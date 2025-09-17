@@ -6,7 +6,7 @@
     "batch_size": 128, 
     "device_batch_size": 32, 
     "sequence_length": 512, 
-    "num_iterations": 2000,
+    "num_iterations": 10000,
     "attack":40,
     "release":256,
     "weight_decay":0,
