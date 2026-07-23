@@ -102,7 +102,7 @@ class vit22_tformer(nn.Module):
         self.denseproj_out = nn.Linear(in_features=self.denseproj_inner_dim, out_features=self.dim, bias=True)
 
     #[x]
-    def self_attn(self, x, attention_mask):
+    def self_attn(self, x, attention_mask, return_kv=False):
         #norm -> {qkvproj -> qknorm{?}
         #reshape_h_d -> attn -> reshape_d_h} -> attnoutproj
         #project
@@ -185,8 +185,12 @@ class vit22_tformer(nn.Module):
         #laser-attn unscale goes here
         #...
 
+        if return_kv:
+            # post-qknorm post-rotary K plus raw V, [B, T, H, dh] -- exactly what a
+            # Q-only MTP borrow layer wants to consume. compile-static branch.
+            return self.attnoutproj(y), (key, value)
         return self.attnoutproj(y)
-    
+
     #[?] --- NEW: CROSS-ATTENTION METHOD ---
     def cross_attn(self, x, encoder_hidden_states, cross_attention_mask):
         B, T_decoder, C = x.shape
@@ -225,7 +229,7 @@ class vit22_tformer(nn.Module):
 
     #parallel forward from kingoflolz/mesh-transformer-jax/! check it out!!
     # "discovered by Wang et al + EleutherAI from GPT-J fame"
-    def forward(self, h_states, attention_mask=None, cross_attention_mask=None, encoder_hidden_states=None):
+    def forward(self, h_states, attention_mask=None, cross_attention_mask=None, encoder_hidden_states=None, return_kv=False):
         # in trad dialect: b->batch, n,i,j,k,l,m,f,a,o -> sequentiality dims,  h->heads, d->embedding dim
         # bat_len, seq_len, emb_dim = h_states.size()
         # ^ detritus from modded-nanogpt transpose implementation. profile later ig.
@@ -233,8 +237,12 @@ class vit22_tformer(nn.Module):
         inner_states = self.layerwisenorm(h_states)
 
         #crunchy parts
-        attn_out = self.self_attn(inner_states, attention_mask)
-                
+        kv = None
+        if return_kv:
+            attn_out, kv = self.self_attn(inner_states, attention_mask, return_kv=True)
+        else:
+            attn_out = self.self_attn(inner_states, attention_mask)
+
         # 2. Cross-Attention (only if this is a decoder and encoder states are provided)
         if self.is_decoder and encoder_hidden_states is not None:
             #cross_attn_in = self.cross_attn_norm(h_states) # Norm before cross-attn
@@ -249,9 +257,12 @@ class vit22_tformer(nn.Module):
         #output w/ unabstracted resnet
         if self.is_decoder and encoder_hidden_states is not None:
             #HYA! PARALLEL X-ATTN & S-ATTN! THE FORBIDDEN TECHNIQUE!
-            return skip_out + dense_out + attn_out + cross_attn_out
+            out = skip_out + dense_out + attn_out + cross_attn_out
         else:
-            return skip_out + dense_out + attn_out
+            out = skip_out + dense_out + attn_out
+        if return_kv:
+            return out, kv
+        return out
 
 def getnorm(type, shape=None):
     if type == "layernorm":
@@ -433,6 +444,13 @@ class PGPT_Lformer(nn.Module):
             ))
         self.tokenpicker_head = nn.Linear(in_features=config["dim"], out_features=config["vocab_size"], bias=False)
         self.tokenpicker_head.weight.data.zero_() #re: @Grad62304977
+
+        # --- NEW: optional joint-pretraining MTP head (T5 mode only for now) ---
+        self.mtp_head = None
+        if "mtp" in config:
+            assert self.is_t5, "mtp head is currently only wired for the t5 forward path"
+            from mtp_head import MTPBlockHead   # lazy import; mtp_head back-imports our idioms
+            self.mtp_head = MTPBlockHead(config)
         """
         self.chatbot_tokenpicker_head = nn.Linear(in_features=config["dim"], out_features=config["vocab_size"], bias=False)
         self.chatbot_tokenpicker_head.weight.data.zero_() #re: @Grad62304977
@@ -458,6 +476,8 @@ class PGPT_Lformer(nn.Module):
             x = decoder(x, attention_mask=attn_mask)
         x = nn.functional.rms_norm(x, (x.size(-1),)) #re: @Grad62304977
         pad_token_id = self.config.get("pad_token_id")
+        z_loss = None
+        loss_per_sequence = None
         if targets is not None:
             #grab some losses woooo
             logits  = self.tokenpicker_head(x)
@@ -487,8 +507,8 @@ class PGPT_Lformer(nn.Module):
             logits = None
         if not return_zloss:
             z_loss = None
-        
-        return logits, loss, z_loss, loss_per_sequence
+
+        return logits, loss, z_loss, loss_per_sequence, None # no mtp head on the AR path (yet)
 
     def forward_t5(self, input_ids, decoder_input_ids, targets, encoder_padding_mask, decoder_padding_mask, return_logits=True, return_zloss=False):
         # 1. Create ENCODER mask (bidirectional + padding)
@@ -510,14 +530,26 @@ class PGPT_Lformer(nn.Module):
         )
         # Cross-attention mask is just the encoder's padding, but shaped for the decoder's queries
         decoder_hidden_states = self.what_the_embedder_doin(decoder_input_ids) #re: @Grad62304977
-        for block in self.decoder:
+        want_mtp = self.mtp_head is not None and targets is not None
+        mtp_kvs = []
+        for li, block in enumerate(self.decoder):
             # Block must be modified to take encoder_hidden_states and perform cross-attention
-            decoder_hidden_states = block(decoder_hidden_states,
-            attention_mask=decoder_self_attn_mask,
-            cross_attention_mask=cross_attn_mask,
-            encoder_hidden_states=encoder_hidden_states)
+            if want_mtp and li in self.mtp_head.borrow_layers:
+                decoder_hidden_states, kv = block(decoder_hidden_states,
+                attention_mask=decoder_self_attn_mask,
+                cross_attention_mask=cross_attn_mask,
+                encoder_hidden_states=encoder_hidden_states,
+                return_kv=True)
+                mtp_kvs.append(kv)
+            else:
+                decoder_hidden_states = block(decoder_hidden_states,
+                attention_mask=decoder_self_attn_mask,
+                cross_attention_mask=cross_attn_mask,
+                encoder_hidden_states=encoder_hidden_states)
         decoder_hidden_states = nn.functional.rms_norm(decoder_hidden_states, (decoder_hidden_states.size(-1),)) #re: @Grad62304977
         pad_token_id = self.config.get("pad_token_id")
+        z_loss = None
+        mtp_loss = None
         if targets is not None:
             logits = self.tokenpicker_head(decoder_hidden_states)
             if return_zloss: #tracking https://arxiv.org/abs/2309.14322 
@@ -534,13 +566,20 @@ class PGPT_Lformer(nn.Module):
             num_real_tokens = (targets != pad_token_id).sum(dim=1)
             loss_per_sequence = loss_per_token.sum(dim=1) / num_real_tokens.clamp(min=1) # Shape: [B]
             loss = loss_per_sequence.mean()
+
+            # --- NEW: joint MTP auxiliary loss. gradients flow into the trunk on purpose.
+            if want_mtp:
+                mtp_loss = self.mtp_head(decoder_hidden_states, decoder_input_ids, targets,
+                                         decoder_padding_mask, mtp_kvs,
+                                         self.what_the_embedder_doin, self.tokenpicker_head)
+                loss = loss + self.mtp_head.alpha * mtp_loss
         else:
-            logits  = self.tokenpicker_head(x[:, [-1], :])  # re: kj:
-            logits  = 30 * torch.tanh(logits / 30) # @Grad62304977 
+            logits  = self.tokenpicker_head(decoder_hidden_states[:, [-1], :])  # re: kj:
+            logits  = 30 * torch.tanh(logits / 30) # @Grad62304977
             logits  = logits.float() # use tf32/fp32 for logits
             loss    = None
             loss_per_sequence = None
-        return logits, loss, z_loss, loss_per_sequence
+        return logits, loss, z_loss, loss_per_sequence, mtp_loss
 
     # --- NEW: Method for efficient T5 encoding ---
     @torch.no_grad()

@@ -240,7 +240,7 @@ class OnlineRolloutSampler:
                 for _ in range(max_new_tokens):
                     x_cond = x if x.size(1) <= metadata['hyperparameters']['model_config']['training_seqlen'] else x[:, -metadata['hyperparameters']['model_config']['training_seqlen']:]
                     
-                    logits, _, _ = model(x_cond, return_logits=True)
+                    logits, *_ = model(x_cond, return_logits=True)
                     # The logits are bfloat16 here. We should cast them to float32
                     # for the numerically sensitive softmax, as is standard practice.
                     logits = logits[:, -1, :].float() / temperature
@@ -484,6 +484,9 @@ if is_t5_model:
     adam1 = torch.optim.Adam([model.what_the_embedder_doin.weight], lr=0.3,    betas=(0.9, 0.95) )
     adam2 = torch.optim.Adam([model.tokenpicker_head.weight],       lr=0.002,  betas=(0.9, 0.95) )
     params = list(model.encoder.parameters()) + list(model.decoder.parameters())
+    if getattr(model, "mtp_head", None) is not None:
+        # mtp head params MUST be appended or they accumulate grads and never step
+        params += list(model.mtp_head.parameters())
 else:
     # modded-nanogpt optimizer inits
     adam1 = torch.optim.Adam([model.what_the_embedder_doin.weight], lr=0.3,    betas=(0.9, 0.95) )
@@ -610,7 +613,7 @@ for step in range(args.num_iterations + 1):
                         "padding_mask": padding_mask.to(device)
                     }
                 with ctx:
-                    _, loss, z_loss, _ = model(**model_args, return_logits=False, return_zloss=args.use_z_loss)
+                    _, loss, z_loss, _, _ = model(**model_args, return_logits=False, return_zloss=args.use_z_loss)
                     val_loss += loss.detach()
                     if z_loss is not None:
                         val_aux_loss += z_loss.detach()*args.z_loss_coefficient
@@ -701,8 +704,9 @@ for step in range(args.num_iterations + 1):
 
         # network forward()
         with ctx:
-            _, loss, z_loss, loss_per_seq = model(**model_args, return_logits=False, return_zloss=args.use_z_loss)
+            _, loss, z_loss, loss_per_seq, mtp_loss = model(**model_args, return_logits=False, return_zloss=args.use_z_loss)
             train_loss = loss.detach()
+            train_mtp_loss = mtp_loss.detach() if mtp_loss is not None else None
             # loss_per_seq is literally already mean reduced along non-skipped indices, ergo
             # loss_per_seq is of shape [B]
             # we may now pass that right into curriculum_sampler;
@@ -726,7 +730,8 @@ for step in range(args.num_iterations + 1):
             loss.backward() # just sync on the last step
         x, y = train_loader.next_batch()
     for p in model.parameters():    #grad accum normalization?
-        p.grad /= train_accumulation_steps
+        if p.grad is not None:      #params off the taken path (e.g. attn-II off) have no grad
+            p.grad /= train_accumulation_steps
     # skip muon momentum warmup since we're adaming it
     #...
     # step the optimizers and schedulers
@@ -742,6 +747,8 @@ for step in range(args.num_iterations + 1):
     if master_process:
         approx_time = training_time_ms + 1000 * (time.time() - t0)
         boring_log = f"step:{step+1}/{args.num_iterations} train_loss:{train_loss.item():.4f} aux_loss:{train_aux_loss.item():.4f} train_time:{approx_time:.0f}ms step_avg:{approx_time/timed_steps:.2f}ms"
+        if train_mtp_loss is not None:
+            boring_log += f" mtp_loss:{train_mtp_loss.item():.4f}"
         aug_log = ""
         
         if is_t5_model:

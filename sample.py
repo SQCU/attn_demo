@@ -94,7 +94,7 @@ def nlm_decode(model, idx, max_new_tokens, max_seq, temperature=1.0, top_k=None)
         # if the sequence context is growing too long we must crop it at max_seq
         idx_cond = idx if idx.size(1) <= max_seq else idx[:, -max_seq:]
         #forward requesting logits not loss:
-        logits, _, _z = model(idx_cond, return_logits=True)
+        logits, *_ = model(idx_cond, return_logits=True)
         # pluck the logits at the final step and scale by desired temperature
         logits = logits[:, -1, :] / temperature
         # optionally crop the logits to only the top k options

@@ -99,7 +99,7 @@ if torch_compile:
 def nlm_decode(model, idx, max_new_tokens, max_seq, temperature=1.0, top_k=None):
     for _ in range(max_new_tokens):
         idx_cond = idx if idx.size(1) <= max_seq else idx[:, -max_seq:]
-        logits, _, _ = model(idx_cond, return_logits=True)
+        logits, *_ = model(idx_cond, return_logits=True)
         logits = logits[:, -1, :] / temperature
         if top_k is not None:
             v, _ = torch.topk(logits, min(top_k, logits.size(-1)))
