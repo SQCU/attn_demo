@@ -185,6 +185,41 @@ class IntelligentAudioDataLoader:
     def reset(self):
         # This loader is stateless, but we need the method for API consistency
         pass
+
+class PairedT5DataLoader:
+    """Paired seq2seq batches from a prebuilt npz: encoder token rows + decoder target rows.
+    Built for the tinystories->latex-render task (see data/prepare_tinystories_latex.py):
+    enc_tokens [N, enc_len] ascii ids, img_tokens [N, <=T] image-patch ids + EOS.
+    next_batch() returns (enc [B, enc_len], targets [B, T]) with targets right-padded
+    to T with pad_token_id -- same (x, y) arity as the other loaders."""
+    def __init__(self, npz_path, B, T, process_rank, num_processes, pad_token_id):
+        self.B, self.T = B, T
+        self.process_rank, self.num_processes = process_rank, num_processes
+        self.pad_token_id = pad_token_id
+        print(f"[Rank {process_rank}] Initializing PairedT5DataLoader from {npz_path}")
+        data = np.load(npz_path)
+        self.enc = data['enc_tokens']
+        self.img = data['img_tokens']
+        assert self.img.shape[1] <= T, f"decoder rows ({self.img.shape[1]}) longer than sequence_length ({T})"
+        self.N = self.enc.shape[0]
+        self.rng = np.random.default_rng(1234 + process_rank)
+        print(f"[Rank {process_rank}] {self.N} pairs, enc_len {self.enc.shape[1]}, dec_len {self.img.shape[1]}")
+        self.reset()
+
+    def reset(self):
+        self.perm = self.rng.permutation(self.N)
+        self.pos = 0
+
+    def next_batch(self):
+        if self.pos + self.B > self.N:
+            self.reset()
+        idx = self.perm[self.pos:self.pos + self.B]
+        self.pos += self.B
+        enc = torch.from_numpy(self.enc[idx].astype(np.int64))
+        tgt = torch.full((self.B, self.T), self.pad_token_id, dtype=torch.long)
+        tgt[:, :self.img.shape[1]] = torch.from_numpy(self.img[idx].astype(np.int64))
+        return enc, tgt
+
 # -----------------------------------------------------------------------------
 # downgrade to poor man's data loader:
 # maybe superfluous bc distributed data loader started working
@@ -421,10 +456,16 @@ elif args.data_format == "audio":
         print(f"Using 'audio' data format from {args.input_npz}")
     train_loader = IntelligentAudioDataLoader(args.input_npz, args.priority_scores_parquet, B, T, ddp_rank, ddp_world_size)
     # For now, validation will just re-sample from the training distribution
-    val_loader = train_loader 
+    val_loader = train_loader
     # A proper val set would use a different npz/parquet file.
+elif args.data_format == "paired_npz":
+    if master_process:
+        print(f"Using 'paired_npz' data format from {args.input_npz}")
+    train_loader = PairedT5DataLoader(args.input_npz, B, T, ddp_rank, ddp_world_size,
+                                      pad_token_id=args.model_config["pad_token_id"])
+    val_loader = train_loader
 else:
-    raise ValueError(f"Unknown data_format: {args.data_format}. Must be 'bin' or 'audio'.")
+    raise ValueError(f"Unknown data_format: {args.data_format}. Must be 'bin', 'audio', or 'paired_npz'.")
 x, y = train_loader.next_batch()
 
 if master_process:
@@ -441,6 +482,8 @@ if args.torch_compile:
     model = torch.compile(model)
 
 is_t5_model = args.model_config.get("is_t5", False)
+# paired mode: prebuilt (encoder, decoder-target) rows; no span corruption, no curriculum
+is_paired = args.data_format == "paired_npz"
 if is_t5_model:
     if master_process:
         print("Model is in T5 mode. Initializing T5BatchProcessor.")
@@ -598,7 +641,16 @@ for step in range(args.num_iterations + 1):
             for _ in range(val_steps):
                 x_val_continuous, y_val_continuous = val_loader.next_batch()
                 # --- Apply same conditional logic as in training ---
-                if is_t5_model:
+                if is_t5_model and is_paired:
+                    dec_in_val = torch.roll(y_val_continuous, shifts=1, dims=1)
+                    dec_in_val[:, 0] = args.model_config["pad_token_id"]
+                    model_args = {
+                        "input_ids": x_val_continuous.to(device), "decoder_input_ids": dec_in_val.to(device),
+                        "targets": y_val_continuous.to(device),
+                        "encoder_padding_mask": (x_val_continuous != args.model_config["pad_token_id"]).to(device),
+                        "decoder_padding_mask": (dec_in_val != args.model_config["pad_token_id"]).to(device)
+                    }
+                elif is_t5_model:
                     masked_inputs, decoder_inputs, target_labels, \
                     encoder_mask, decoder_mask = t5_processor(x_val_continuous, avg_span_length=3, mask_prob=0.15)
                     model_args = {
@@ -668,15 +720,26 @@ for step in range(args.num_iterations + 1):
         break
 
     # NEW: compute task distribution per accumulated batch, not per microbatch
-    if is_t5_model:
+    if is_t5_model and not is_paired:
         crsm_diag = curriculum_sampler.get_distribution(device=device)
         bucket_distribution = crsm_diag['p_final']
 
     # --- train time ---
     model.train()
     for i in range(1, train_accumulation_steps+1):
-        # batch item construction (if you're reviewing this code make this 10x faster ;) ) 
-        if is_t5_model:
+        # batch item construction (if you're reviewing this code make this 10x faster ;) )
+        if is_t5_model and is_paired:
+            # x = encoder rows, y = decoder targets (already padded to T by the loader)
+            decoder_inputs = torch.roll(y, shifts=1, dims=1)
+            decoder_inputs[:, 0] = args.model_config["pad_token_id"]  # t5_utils convention
+            model_args = {
+                "input_ids": x.to(device),
+                "decoder_input_ids": decoder_inputs.to(device),
+                "targets": y.to(device),
+                "encoder_padding_mask": (x != args.model_config["pad_token_id"]).to(device),
+                "decoder_padding_mask": (decoder_inputs != args.model_config["pad_token_id"]).to(device)
+            }
+        elif is_t5_model:
             # Process the continuous batch into a T5 objective
             # this is a very 176k token gem2.5 way of passing variables lol but whatever
             masked_inputs, decoder_inputs, target_labels, \
@@ -710,7 +773,7 @@ for step in range(args.num_iterations + 1):
             # loss_per_seq is literally already mean reduced along non-skipped indices, ergo
             # loss_per_seq is of shape [B]
             # we may now pass that right into curriculum_sampler;
-            if is_t5_model:
+            if is_t5_model and not is_paired:
                 # Update the sampler for each item in the micro-batch
                 for i in range(loss_per_seq.size(0)):
                     bucket_idx = bucket_indices[i].item()
@@ -751,7 +814,7 @@ for step in range(args.num_iterations + 1):
             boring_log += f" mtp_loss:{train_mtp_loss.item():.4f}"
         aug_log = ""
         
-        if is_t5_model:
+        if is_t5_model and not is_paired:
             # -- Tier 1: Concise `stdout` log --
             tgt_l = crsm_diag['target_loss'].item()
             exp_l = crsm_diag['expected_loss'].item()

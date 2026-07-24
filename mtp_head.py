@@ -15,6 +15,21 @@
 # training semantics: for anchor position t and slot k in 1..K, predict targets[t+k]
 # (the trunk's own head already handles targets[t]). hard labels only. per-slot CE is
 # normalized per-valid-token and decayed exp(-k/gamma).
+#
+# attn_impl == "decomposed": the SpecDec fast-training trick (docs/FAST_TRAINING.md),
+# adapted so it stays vectorized at our shapes. instead of one masked SDPA per layer
+# (bool mask -> mem-efficient backend, never flash), split the mask's structure into
+# mask-free pieces and merge them EXACTLY via fp32 logsumexp:
+#   borrow layers: 3 mask-free flash SDPA calls over fully-covered context chunks
+#     (non-qualifying query rows neutralized with lse=-inf -- static shapes, no
+#     data-dependent slicing) + one vectorized fp32 partial-chunk piece gathered
+#     PER ANCHOR (not per query; all K slots share the anchor's chunk).
+#   own layer: no SDPA and no merge at all -- exact windowed gather (W keys) concat
+#     intra-block keys (K) -> ONE softmax over W+K keys. ~17x FLOP cut vs masking
+#     a [Q, T+Q] key space down to 68 live keys per query.
+# the DSpark variant of this trick degenerated to O(B*anchors) kernel launches (see
+# their FAST_TRAINING.md caveat + the .item()-sync postmortem); everything here is
+# O(1) launches in B and A, no python loops over anchors, no host syncs.
 
 import math
 import torch
@@ -23,6 +38,19 @@ import torch.nn as nn
 # reuse trunk idioms -- do not duplicate. pgptlformer imports us lazily inside
 # PGPT_Lformer.__init__ so this back-import does not go circular at module load.
 from pgptlformer import getnorm, swiglu, apply_rotarizer_emb
+
+NEG_INF = float("-inf")
+
+
+def _chunk_lse(qh, kc, scale):
+    """fp32 logsumexp of q@k^T for one context chunk, autocast-proof. kept as a top-level
+    function so it can ride torch.utils.checkpoint: recomputing it in backward (a) saves the
+    [B,H,Q,Wc] score tensor and (b) dodges a torch 2.5.1 inductor miscompile (illegal memory
+    access) in the fused cast+matmul backward kernel at B=32 that eager/checkpointed forms
+    don't trigger."""
+    with torch.autocast(device_type=qh.device.type, enabled=False):
+        return torch.logsumexp(
+            torch.matmul(qh.float(), kc.float().transpose(-1, -2)) * scale, dim=-1)
 
 
 class mtp_layer(nn.Module):
@@ -39,6 +67,13 @@ class mtp_layer(nn.Module):
         self.heads = config["headcount"]
         self.own_kv = own_kv
         self.scale = self.dim_head**-0.5
+        # "dense" | "decomposed" | "own_decomposed" (hybrid: manual own layer, dense borrow --
+        # measured on H200: full decomposition loses on the borrow layers, see readme)
+        impl = config["mtp"].get("attn_impl", "dense")
+        if impl == "own_decomposed":
+            self.attn_impl = "decomposed" if own_kv else "dense"
+        else:
+            self.attn_impl = impl
 
         self.layerwisenorm = getnorm(config["layerwisenorm"], shape=self.dim)
         self.projnorm = getnorm(config["qknorm"], shape=[config["headcount"], config["dim_head"]])
@@ -60,6 +95,8 @@ class mtp_layer(nn.Module):
     def _shape(self, x):
         B, N, _ = x.size()
         return x.view(B, N, self.heads, self.dim_head)
+
+    # ---------------- dense (masked-SDPA) paths ----------------
 
     def attn_own(self, inner, canonical, cos_q, sin_q, cos_can, sin_can, mask):
         # keys = [T canonical history rows ++ A*K block rows]; window/causality live in `mask`
@@ -94,13 +131,147 @@ class mtp_layer(nn.Module):
         y = y.transpose(1, 2).contiguous().view(B, Q, C)
         return self.attnoutproj(y)
 
-    def forward(self, x, *, cos_q, sin_q, mask, canonical=None, cos_can=None, sin_can=None,
-                borrowed_k=None, borrowed_v=None):
+    # ---------------- decomposed (mask-free) paths ----------------
+
+    def attn_own_decomposed(self, inner, canonical, cos_q, sin_q, cos_can, sin_can,
+                            anchors, dec_pad, own_window):
+        """window-gather (W keys) ++ intra-block (K keys) -> one softmax over W+K.
+        exact vs the dense own_mask by construction: those are precisely the live keys."""
+        B, Q, C = inner.size()
+        A = anchors.size(1)
+        K = Q // A
+        W = own_window
+        H, dh = self.heads, self.dim_head
+        dev = inner.device
+
+        q = self._shape(self.queryproj(inner))
+        k_blk = self._shape(self.keyproj(inner))
+        v_blk = self._shape(self.valueproj(inner))
+        k_can = self._shape(self.keyproj(canonical))
+        v_can = self._shape(self.valueproj(canonical))
+        q = apply_rotarizer_emb(self.projnorm(q), cos_q, sin_q)
+        k_blk = apply_rotarizer_emb(self.projnorm(k_blk), cos_q, sin_q)
+        k_can = apply_rotarizer_emb(self.projnorm(k_can), cos_can, sin_can)
+
+        # exact arange-offset window: canonical keys (anchor-W, anchor], clamped
+        offs = torch.arange(W, device=dev)
+        idx_raw = anchors[:, :, None] - (W - 1) + offs[None, None, :]      # [B,A,W]
+        idx = idx_raw.clamp(min=0)
+        bidx = torch.arange(B, device=dev)[:, None, None]
+        kw = k_can[bidx, idx]                                              # [B,A,W,H,dh]
+        vw = v_can[bidx, idx]
+        padw = dec_pad[bidx, idx]                                          # [B,A,W]
+        win_ok = (idx_raw >= 1) & padw   # position 0 is always the rolled-in pad token
+
+        qa = q.view(B, A, K, H, dh)
+        kb = k_blk.view(B, A, K, H, dh)
+        vb = v_blk.view(B, A, K, H, dh)
+        # exact-math zone: autocast would silently downcast these .float() matmuls back to
+        # bf16 (measured: the head then trains ~10x slower -- noisy attention mixtures).
+        with torch.autocast(device_type=inner.device.type, enabled=False):
+            s_win = torch.einsum('bakhd,bawhd->bhakw', qa.float(), kw.float()) * self.scale
+            s_win = s_win.masked_fill(~win_ok[:, None, :, None, :], NEG_INF)
+            s_blk = torch.einsum('bakhd,bajhd->bhakj', qa.float(), kb.float()) * self.scale
+            s = torch.cat([s_win, s_blk], dim=-1)                          # [B,H,A,K,W+K]
+            p = torch.softmax(s, dim=-1)  # never all -inf: intra-block keys are unmasked
+            v_cat = torch.cat([vw, vb], dim=2).float()                     # [B,A,W+K,H,dh]
+            o = torch.einsum('bhakw,bawhd->bakhd', p, v_cat)
+        o = o.reshape(B, Q, C).to(inner.dtype)
+        return self.attnoutproj(o)
+
+    def attn_borrowed_decomposed(self, inner, borrowed_k, borrowed_v, cos_q, sin_q,
+                                 anchors, dec_pad, chunk=128):
+        """3 mask-free flash SDPA calls over fully-covered ctx chunks + one vectorized
+        fp32 partial-chunk piece, merged exactly via fp32 logsumexp (eagle3 algebra)."""
+        B, Q, C = inner.size()
+        A = anchors.size(1)
+        K = Q // A
+        T = borrowed_k.size(1)
+        H, dh = self.heads, self.dim_head
+        dev = inner.device
+        Wc = chunk
+        n_chunks = T // Wc
+        assert n_chunks * Wc == T
+
+        q = self._shape(self.queryproj(inner))
+        q = apply_rotarizer_emb(self.projnorm(q), cos_q, sin_q)            # [B,Q,H,dh]
+        qh = q.transpose(1, 2)                                             # [B,H,Q,dh]
+        kh = borrowed_k.transpose(1, 2)                                    # [B,H,T,dh]
+        vh = borrowed_v.transpose(1, 2)
+        aq = anchors[:, :, None].expand(B, A, K).reshape(B, Q)             # anchor per query row
+
+        outs, lses = [], []
+        # ---- full chunks: unrolled python loop, static trip count (last chunk never full)
+        for c in range(n_chunks - 1):
+            s0 = 1 if c == 0 else 0    # key 0 is the rolled-in pad token; skip it statically
+            kc = kh[:, :, c * Wc + s0:(c + 1) * Wc]
+            vc = vh[:, :, c * Wc + s0:(c + 1) * Wc]
+            o_c = nn.functional.scaled_dot_product_attention(qh, kc, vc, scale=self.scale)
+            if torch.is_grad_enabled():
+                from torch.utils.checkpoint import checkpoint
+                lse_c = checkpoint(_chunk_lse, qh, kc, self.scale, use_reentrant=False)
+            else:
+                lse_c = _chunk_lse(qh, kc, self.scale)
+            qual = (aq >= (c + 1) * Wc)                                    # [B,Q]
+            lse_c = torch.where(qual[:, None, :], lse_c, torch.full_like(lse_c, NEG_INF))
+            outs.append(o_c.float())
+            lses.append(lse_c)
+
+        # ---- partial chunk, gathered PER ANCHOR (all K slots share the anchor's chunk)
+        cid = anchors // Wc                                                # [B,A]
+        bidx = torch.arange(B, device=dev)[:, None]
+        kb4 = borrowed_k.view(B, n_chunks, Wc, H, dh)
+        vb4 = borrowed_v.view(B, n_chunks, Wc, H, dh)
+        kw = kb4[bidx, cid]                                                # [B,A,Wc,H,dh]
+        vw = vb4[bidx, cid]
+        padw = dec_pad.view(B, n_chunks, Wc)[bidx, cid]                    # [B,A,Wc]
+        jg = cid[:, :, None] * Wc + torch.arange(Wc, device=dev)[None, None, :]
+        ok = (jg <= anchors[:, :, None]) & padw
+        # NaN guard (SpecDec's allow[...,0] |= ~allow.any(-1) in vectorized form):
+        # a fully-masked row would softmax to NaN, and 0-weight * NaN is still NaN in the merge.
+        first_col = (torch.arange(Wc, device=dev) == 0)
+        ok = ok | (first_col[None, None, :] & ~ok.any(dim=-1, keepdim=True))
+
+        qa = q.view(B, A, K, H, dh)
+        # exact-math zone (see attn_own_decomposed for why autocast must be off here)
+        with torch.autocast(device_type=inner.device.type, enabled=False):
+            sB = torch.einsum('bakhd,bawhd->bhakw', qa.float(), kw.float()) * self.scale
+            sB = sB.masked_fill(~ok[:, None, :, None, :], NEG_INF)
+            lseB = torch.logsumexp(sB, dim=-1)                             # [B,H,A,K]
+            pB = torch.softmax(sB, dim=-1)
+            oB = torch.einsum('bhakw,bawhd->bhakd', pB, vw.float())        # [B,H,A,K,dh]
+            outs.append(oB.reshape(B, H, Q, dh))
+            lses.append(lseB.reshape(B, H, Q))
+
+            # ---- exact fp32 merge: out = sum_i o_i * exp(lse_i - m) / sum_i exp(lse_i - m)
+            lse_stack = torch.stack(lses)                                  # [P,B,H,Q]
+            m = lse_stack.amax(dim=0)
+            w = torch.exp(lse_stack - m[None])     # exp(-inf - m) == 0 for dead pieces
+            out_stack = torch.stack(outs)                                  # [P,B,H,Q,dh]
+            denom = w.sum(0).clamp(min=torch.finfo(torch.float32).tiny)
+            o = (out_stack * w[..., None]).sum(0) / denom[..., None]
+        o = o.transpose(1, 2).reshape(B, Q, C).to(inner.dtype)
+        return self.attnoutproj(o)
+
+    # ---------------- forward ----------------
+
+    def forward(self, x, *, cos_q, sin_q, mask=None, canonical=None, cos_can=None, sin_can=None,
+                borrowed_k=None, borrowed_v=None, anchors=None, dec_pad=None, own_window=None):
         inner = self.layerwisenorm(x)
-        if self.own_kv:
-            attn_out = self.attn_own(inner, self.layerwisenorm(canonical), cos_q, sin_q, cos_can, sin_can, mask)
+        if self.attn_impl == "decomposed":
+            if self.own_kv:
+                attn_out = self.attn_own_decomposed(inner, self.layerwisenorm(canonical),
+                                                    cos_q, sin_q, cos_can, sin_can,
+                                                    anchors, dec_pad, own_window)
+            else:
+                attn_out = self.attn_borrowed_decomposed(inner, borrowed_k, borrowed_v,
+                                                         cos_q, sin_q, anchors, dec_pad)
         else:
-            attn_out = self.attn_borrowed(inner, borrowed_k, borrowed_v, cos_q, sin_q, mask)
+            if self.own_kv:
+                attn_out = self.attn_own(inner, self.layerwisenorm(canonical),
+                                         cos_q, sin_q, cos_can, sin_can, mask)
+            else:
+                attn_out = self.attn_borrowed(inner, borrowed_k, borrowed_v, cos_q, sin_q, mask)
         dense_out = self.denseproj_out(self.dense_swiggy(self.fused_denseproj_in(inner)))
         return x + self.attn_gate * attn_out + dense_out
 
@@ -117,6 +288,7 @@ class MTPBlockHead(nn.Module):
         self.own_window = mcfg.get("own_window", 64)         # W canonical history
         self.borrow_layers = list(mcfg.get("borrow_layers", [2, 5]))
         self.num_anchors = mcfg.get("num_anchors", 160)      # A, static for compile
+        self.attn_impl = mcfg.get("attn_impl", "dense")      # "dense" | "decomposed"
         self.pad_token_id = config["pad_token_id"]
 
         # anchor-row inputs: cat[token_emb, final_decoder_hidden] -> dim
@@ -151,10 +323,20 @@ class MTPBlockHead(nn.Module):
 
         # ---- anchor selection (static shapes; no nonzero() = no dynamic-shape recompiles)
         validity = (targets != self.pad_token_id).int()
+        # position 0's decoder INPUT is always the rolled-in pad token (t5_utils convention),
+        # so an anchor at 0 would have zero attendable history keys -> fully-masked SDPA row
+        # -> NaN. anchors >= 1 guarantee at least one real key.
+        validity[:, 0] = 0
         picked = torch.topk(validity, A, dim=1)
         keep = picked.values.bool()                          # [B, A] real anchors
-        anchors = picked.indices * keep                      # garbage anchors -> position 0 (always a real
-                                                             # decoder token) so no row ends up keyless/NaN
+        # un-kept anchors route to T-1 (finite full-prefix attention, excluded from loss).
+        # then SORT ascending: keeps the anchor layout monotonic, which the decomposed
+        # path's chunk math likes and the dense path doesn't mind. every downstream gather
+        # (pos, rows, targets, valid) derives from the sorted tensor, so the loss is
+        # permutation-consistent for free.
+        anchors_raw = torch.where(keep, picked.indices, torch.full_like(picked.indices, T - 1))
+        anchors, order = torch.sort(anchors_raw, dim=1)
+        keep = keep.gather(1, order)
         pos = anchors[:, :, None] + torch.arange(1, K + 1, device=dev)  # [B, A, K] = t+k
         pos_flat = pos.reshape(B, A * K)
         anchor_per_q = anchors[:, :, None].expand(B, A, K).reshape(B, A * K)
@@ -171,22 +353,31 @@ class MTPBlockHead(nn.Module):
         cos_q, sin_q = self._rot(pos_flat.clamp(max=self.cos_table.size(0) - 1))
         can_pos = torch.arange(T, device=dev)[None, :].expand(B, T)
         cos_can, sin_can = self._rot(can_pos)
+        dec_pad = decoder_padding_mask.bool()
 
-        # ---- masks (bool, True = attend), all pure broadcasting
-        j = torch.arange(T, device=dev)[None, None, :]       # key positions [1,1,T]
-        aq = anchor_per_q[:, :, None]                        # [B, A*K, 1]
-        dec_pad = decoder_padding_mask.bool()[:, None, :]    # [B, 1, T]
-        causal_ok = (j <= aq) & dec_pad                      # borrowed layers: strictly history <= anchor
-        canon_ok = causal_ok & (j > aq - self.own_window)    # own layer canonical part: windowed
-        qi = torch.arange(A * K, device=dev)
-        same_anchor = (qi[:, None] // K) == (qi[None, :] // K)  # intra-block bidirectional [A*K, A*K]
-        own_mask = torch.cat([canon_ok, same_anchor[None].expand(B, -1, -1)], dim=-1)
+        # ---- layers. each layer resolved its own impl at init ("own_decomposed" hybrid =
+        # manual own layer + dense borrow); only build the dense masks a dense layer will use.
+        own_dense = self.own_layer.attn_impl == "dense"
+        borrow_dense = any(l.attn_impl == "dense" for l in self.borrowed)
+        causal_ok = own_mask = None
+        if own_dense or borrow_dense:
+            # dense masks (bool, True = attend), all pure broadcasting
+            j = torch.arange(T, device=dev)[None, None, :]       # key positions [1,1,T]
+            aq = anchor_per_q[:, :, None]                        # [B, A*K, 1]
+            dp = dec_pad[:, None, :]                             # [B, 1, T]
+            causal_ok = (j <= aq) & dp                           # borrowed layers: history <= anchor
+        if own_dense:
+            canon_ok = causal_ok & (aq - self.own_window < j)    # own layer canonical part: windowed
+            qi = torch.arange(A * K, device=dev)
+            same_anchor = (qi[:, None] // K) == (qi[None, :] // K)  # intra-block bidirectional
+            own_mask = torch.cat([canon_ok, same_anchor[None].expand(B, -1, -1)], dim=-1)
 
-        # ---- layers: own-window first, then the borrowed-KV stack
         x = self.own_layer(rows, cos_q=cos_q, sin_q=sin_q, mask=own_mask,
-                           canonical=decoder_hidden, cos_can=cos_can, sin_can=sin_can)
+                           canonical=decoder_hidden, cos_can=cos_can, sin_can=sin_can,
+                           anchors=anchors, dec_pad=dec_pad, own_window=self.own_window)
         for layer, (bk, bv) in zip(self.borrowed, borrowed_kvs):
-            x = layer(x, cos_q=cos_q, sin_q=sin_q, mask=causal_ok, borrowed_k=bk, borrowed_v=bv)
+            x = layer(x, cos_q=cos_q, sin_q=sin_q, mask=causal_ok,
+                      borrowed_k=bk, borrowed_v=bv, anchors=anchors, dec_pad=dec_pad)
 
         # ---- shared unembed + hard-label CE, per-slot per-valid-token
         x = nn.functional.rms_norm(x, (x.size(-1),))
