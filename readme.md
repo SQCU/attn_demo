@@ -260,6 +260,23 @@ so: the MTP head costs +34% step time here and does not hurt the main loss. the 
 
 two hard-won footnotes: (1) `.float()` does NOT protect exact math inside an autocast region -- autocast re-downcasts matmul inputs, which silently degraded the logsumexp merge and made the head train ~10x slower until wrapped in `autocast(enabled=False)`. (2) torch 2.5.1 inductor miscompiles the fused cast+matmul backward of the chunk-lse at batch 32 (CUDA illegal memory access); routing the lse through `torch.utils.checkpoint` dodges it and saves the score tensor besides.
 
+#### the flex_attention arm (2026-07-24, the RIGHT mechanism)
+
+the post-mortem's conclusion got tested: `attn_impl: "flex"` expresses both head masks directly to `torch.nn.attention.flex_attention` as block masks -- one fused block-sparse kernel per layer, no gathers, no merge, differentiable lse. fourth matched 2000-iter run:
+
+| run | step_avg | peak mem | notes |
+|---|---|---|---|
+| base trunk | 173.8 ms | 7.4 GiB | |
+| + MTP dense | 233.6 ms | 9.9 GiB | reference |
+| + MTP decomposed | 416.4 ms | 18.3 GiB | hand-rolled trick, 1.8x slower |
+| + MTP **flex** | **242.2 ms** | **9.9 GiB** | ~even with dense (+3.7%), 1.72x faster than decomposed, identical memory |
+
+all arms are loss-equivalent at every milestone (residual per-run differences are init-seed variance -- loader does not pin torch seeds). flex's first-batch loss is BIT-IDENTICAL to dense (9.34530258178711). notably the sibling repo's "FlexAttention: bwd crash via eager fallback" rejection does NOT reproduce here: compiled flex fwd+bwd is clean in torch 2.5.1 at these shapes.
+
+why flex only TIES dense instead of winning, despite skipping 29%/67% of blocks: `create_block_mask` is not dynamo-traceable in 2.5.1, so the data-dependent masks are rebuilt per microbatch in an eager island at ~7 ms -- the kernels win ~5 ms and the mask build spends it. newer torch versions make the build compilable; at these tile sizes the expected outcome is flex &lt;= dense either way, with flex pulling ahead at longer contexts/sparser masks.
+
+fix log for this arm, in order hit: (1) create_block_mask inside compile -> dynamo chokes on its inspect.signature; moved to a `@torch.compiler.disable` island. (2) flex_attention is not autocast-managed and refuses mixed dtypes (norms upcast q/k to fp32, v stays bf16; SDPA silently reconciles, flex validates) -> unify on v.dtype. (3) an arithmetic BlockMask builder (`flex_mask_build: "manual"`, from sorted-anchor min/max per q-block) was written to dodge the 7 ms; its first version silently attended padding through full-block claims crossing the pad boundary, its second missed that own-window unions are non-contiguous when anchor spacing exceeds W (both caught by a to_dense equivalence test, now exact across adversarial seeds) -- and after all that it measures 10 ms vs 7 (tiny-op launch overhead + from_kv_blocks validation). kept in-tree as a third honest null; default stays "auto".
+
 post-mortem of the slowdown (profiled per component on the H200, eager isolation): the mask-free flash calls were never the problem (3 chunk SDPAs: 0.17ms vs 0.42ms for the whole dense masked layer). the killer is the gather-then-einsum machinery: per-anchor windows duplicate context K/V 40x (borrow) / 20x (own) into ~1GiB gathers, doubled by .float(), doubled again by einsum's permute-to-bmm copies, and paid back in backward as 503M-element atomic scatter-adds. measured: piece-B 13.8ms and decomposed-own 8.3ms vs sub-ms dense kernels -- FLOP-right, bandwidth-catastrophic. we reinvented math-backend attention with extra gathers, which is the exact anti-pattern fused attention kernels exist to avoid. the duplicate fp32 QK^T for the lse is real but minor (~10%); the aten flash kernel does return lse for free but marks it non-differentiable, so it cannot legally feed the merge weights. the correct expression of this whole idea at our shapes is torch's flex_attention with a block mask (no gathers, no merge, differentiable lse) -- untested here, and note the sibling repo logged a FlexAttention bwd crash in their own setting.
 
 ### Compilation (Triton / Torch Inductor)

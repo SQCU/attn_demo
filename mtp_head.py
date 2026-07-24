@@ -34,12 +34,109 @@
 import math
 import torch
 import torch.nn as nn
+from torch.nn.attention.flex_attention import flex_attention, create_block_mask, BlockMask
 
 # reuse trunk idioms -- do not duplicate. pgptlformer imports us lazily inside
 # PGPT_Lformer.__init__ so this back-import does not go circular at module load.
 from pgptlformer import getnorm, swiglu, apply_rotarizer_emb
 
 NEG_INF = float("-inf")
+
+
+@torch.compiler.disable
+def _build_flex_masks(anchor_per_q, dec_pad, W, T, A, K, B, dev):
+    """block-mask construction is data-dependent (anchors) so it must run per batch, but
+    create_block_mask is not dynamo-traceable in torch 2.5.1 (inspect.signature inside) --
+    so it lives in this deliberate eager island. flex_attention itself stays compiled."""
+    apq, dp = anchor_per_q, dec_pad
+
+    def borrow_mm(b, h, q_idx, kv_idx):
+        return (kv_idx <= apq[b, q_idx]) & dp[b, kv_idx]
+
+    def own_mm(b, h, q_idx, kv_idx):
+        a = apq[b, q_idx]
+        can = (kv_idx < T) & (kv_idx <= a) & (kv_idx > a - W) \
+            & dp[b, kv_idx.clamp(max=T - 1)]
+        blk = (kv_idx >= T) & ((kv_idx - T) // K == q_idx // K)
+        return can | blk
+
+    borrow_bm = create_block_mask(borrow_mm, B, None, A * K, T, device=dev)
+    own_bm = create_block_mask(own_mm, B, None, A * K, T + A * K, device=dev)
+    return borrow_bm, own_bm
+
+
+@torch.compiler.disable
+def _build_flex_masks_manual(anchors, anchor_per_q, dec_pad, W, T, A, K, B, dev):
+    """same BlockMasks as _build_flex_masks but constructed arithmetically from the SORTED
+    anchors instead of evaluating mask_mod over the whole grid -- create_block_mask costs
+    ~7ms/microbatch in eager (untraceable in 2.5.1), which eats flex's kernel win. sorted
+    anchors mean each 128-row q-block spans a contiguous anchor range, so per-q-block
+    [min,max] anchor arithmetic decides block liveness exactly. mask_mods are still attached
+    for correctness inside partial blocks. requires A*K %% 128 == 0 (config guard in init)."""
+    BS = 128
+    n_qb = (A * K) // BS
+    apg = anchors.view(B, n_qb, BS // K)          # anchors grouped per q-block [B,n_qb,32]
+    amin, amax = apg.amin(-1), apg.amax(-1)       # [B, n_qb]
+    apq, dp = anchor_per_q, dec_pad
+
+    def borrow_mm(b, h, q_idx, kv_idx):
+        return (kv_idx <= apq[b, q_idx]) & dp[b, kv_idx]
+
+    def own_mm(b, h, q_idx, kv_idx):
+        a = apq[b, q_idx]
+        can = (kv_idx < T) & (kv_idx <= a) & (kv_idx > a - W) \
+            & dp[b, kv_idx.clamp(max=T - 1)]
+        blk = (kv_idx >= T) & ((kv_idx - T) // K == q_idx // K)
+        return can | blk
+
+    n_kvb = T // BS
+    jb = torch.arange(n_kvb, device=dev)                       # kv-block index [n_kvb]
+    # dec_pad is trailing-only by construction (roll-by-1 + right-padded targets), so the
+    # real-key region is 1..last_real. a FULL block must contain no pad keys -- without this
+    # term, blocks past the pad boundary (reachable via un-kept T-1 anchors) get declared
+    # full and skip the mask_mod, silently attending padding (caught by the equivalence test).
+    last_real = dec_pad.long().sum(-1)                         # [B]
+    lr = last_real[:, None, None]
+    # borrow: block j has any live key iff amax >= j*BS and the block starts in-real;
+    # FULL iff every row attends the whole block AND the block is entirely real
+    # (block 0 is never full: key 0 is the rolled-in pad). partial = live & ~full.
+    live = (amax[:, :, None] >= jb[None, None, :] * BS) & (jb[None, None, :] * BS <= lr)
+    full = (amin[:, :, None] >= jb[None, None, :] * BS + BS - 1) \
+        & (jb[None, None, :] > 0) & (jb[None, None, :] * BS + BS - 1 <= lr)
+    part = live & ~full
+
+    def pack(m):
+        # bool [B,n_qb,n_kvb] -> (num_blocks [B,1,n_qb] int32, indices [B,1,n_qb,n_kvb] int32)
+        num = m.sum(-1, dtype=torch.int32)[:, None, :]
+        idx = torch.argsort(m.int(), dim=-1, descending=True, stable=True).to(torch.int32)[:, None, :, :]
+        return num, idx
+
+    bp_num, bp_idx = pack(part)
+    bf_num, bf_idx = pack(full)
+    borrow_bm = BlockMask.from_kv_blocks(bp_num, bp_idx, bf_num, bf_idx,
+                                         BLOCK_SIZE=BS, mask_mod=borrow_mm)
+
+    # own: canonical windows (a-W, a] do NOT union contiguously within a q-block (anchors
+    # spaced wider than W leave gaps, unlike borrow's nested causal prefixes), so min/max
+    # arithmetic over-lists gap blocks. exact per-anchor interval test instead -- a kv-block
+    # is live iff SOME anchor's window intersects it inside the real-key region.
+    # [B, n_qb, anchors_per_block, n_kvb] bools: tiny. always partial (W < BS); plus the
+    # block-diagonal own-rows kv-block n_kvb + qb index.
+    a4 = apg[:, :, :, None]                                            # [B,n_qb,32,1]
+    j4 = jb[None, None, None, :] * BS                                  # block start
+    left = torch.maximum(torch.maximum(a4 - W + 1, torch.ones_like(a4)), j4)
+    right = torch.minimum(torch.minimum(a4, last_real[:, None, None, None]), j4 + BS - 1)
+    can_part = (left <= right).any(dim=2)                              # [B,n_qb,n_kvb]
+    diag = torch.zeros(B, n_qb, n_qb, dtype=torch.bool, device=dev)
+    qbi = torch.arange(n_qb, device=dev)
+    diag[:, qbi, qbi] = True
+    own_part = torch.cat([can_part, diag], dim=-1)                     # [B,n_qb,n_kvb+n_qb]
+    op_num, op_idx = pack(own_part)
+    of_num = torch.zeros_like(op_num)
+    of_idx = torch.zeros_like(op_idx)
+    own_bm = BlockMask.from_kv_blocks(op_num, op_idx, of_num, of_idx,
+                                      BLOCK_SIZE=BS, mask_mod=own_mm)
+    return borrow_bm, own_bm
 
 
 def _chunk_lse(qh, kc, scale):
@@ -69,6 +166,8 @@ class mtp_layer(nn.Module):
         self.scale = self.dim_head**-0.5
         # "dense" | "decomposed" | "own_decomposed" (hybrid: manual own layer, dense borrow --
         # measured on H200: full decomposition loses on the borrow layers, see readme)
+        # | "flex": torch flex_attention with a block mask -- the mask's structure expressed
+        # directly to one fused kernel. no gathers, no merge, differentiable lse.
         impl = config["mtp"].get("attn_impl", "dense")
         if impl == "own_decomposed":
             self.attn_impl = "decomposed" if own_kv else "dense"
@@ -259,12 +358,55 @@ class mtp_layer(nn.Module):
         o = o.transpose(1, 2).reshape(B, Q, C).to(inner.dtype)
         return self.attnoutproj(o)
 
+    # ---------------- flex_attention paths ----------------
+
+    def attn_own_flex(self, inner, canonical, cos_q, sin_q, cos_can, sin_can, block_mask):
+        # identical projections/rotary to the dense own path; the mask lives in block_mask
+        B, Q, C = inner.size()
+        q = self._shape(self.queryproj(inner))
+        k_blk = self._shape(self.keyproj(inner))
+        v_blk = self._shape(self.valueproj(inner))
+        k_can = self._shape(self.keyproj(canonical))
+        v_can = self._shape(self.valueproj(canonical))
+        q = apply_rotarizer_emb(self.projnorm(q), cos_q, sin_q)
+        k_blk = apply_rotarizer_emb(self.projnorm(k_blk), cos_q, sin_q)
+        k_can = apply_rotarizer_emb(self.projnorm(k_can), cos_can, sin_can)
+        k = torch.cat([k_can, k_blk], dim=1)
+        v = torch.cat([v_can, v_blk], dim=1)
+        # flex_attention is NOT autocast-managed in torch 2.5.1: it validates dtypes where
+        # SDPA silently casts. norm ops upcast q/k to fp32 under autocast while v stays bf16,
+        # so unify on v's dtype (bf16 in training; no-op in full-fp32 runs) = SDPA semantics.
+        dt = v.dtype
+        y = flex_attention(q.transpose(1, 2).to(dt), k.transpose(1, 2).to(dt), v.transpose(1, 2),
+                           block_mask=block_mask, scale=self.scale)
+        y = y.transpose(1, 2).contiguous().view(B, Q, C)
+        return self.attnoutproj(y)
+
+    def attn_borrowed_flex(self, inner, borrowed_k, borrowed_v, cos_q, sin_q, block_mask):
+        B, Q, C = inner.size()
+        q = self._shape(self.queryproj(inner))
+        q = apply_rotarizer_emb(self.projnorm(q), cos_q, sin_q)
+        dt = borrowed_v.dtype  # see attn_own_flex dtype note
+        y = flex_attention(q.transpose(1, 2).to(dt), borrowed_k.transpose(1, 2).to(dt),
+                           borrowed_v.transpose(1, 2),
+                           block_mask=block_mask, scale=self.scale)
+        y = y.transpose(1, 2).contiguous().view(B, Q, C)
+        return self.attnoutproj(y)
+
     # ---------------- forward ----------------
 
     def forward(self, x, *, cos_q, sin_q, mask=None, canonical=None, cos_can=None, sin_can=None,
-                borrowed_k=None, borrowed_v=None, anchors=None, dec_pad=None, own_window=None):
+                borrowed_k=None, borrowed_v=None, anchors=None, dec_pad=None, own_window=None,
+                flex_mask=None):
         inner = self.layerwisenorm(x)
-        if self.attn_impl == "decomposed":
+        if self.attn_impl == "flex":
+            if self.own_kv:
+                attn_out = self.attn_own_flex(inner, self.layerwisenorm(canonical),
+                                              cos_q, sin_q, cos_can, sin_can, flex_mask)
+            else:
+                attn_out = self.attn_borrowed_flex(inner, borrowed_k, borrowed_v,
+                                                   cos_q, sin_q, flex_mask)
+        elif self.attn_impl == "decomposed":
             if self.own_kv:
                 attn_out = self.attn_own_decomposed(inner, self.layerwisenorm(canonical),
                                                     cos_q, sin_q, cos_can, sin_can,
@@ -294,7 +436,8 @@ class MTPBlockHead(nn.Module):
         self.own_window = mcfg.get("own_window", 64)         # W canonical history
         self.borrow_layers = list(mcfg.get("borrow_layers", [2, 5]))
         self.num_anchors = mcfg.get("num_anchors", 160)      # A, static for compile
-        self.attn_impl = mcfg.get("attn_impl", "dense")      # "dense" | "decomposed"
+        self.attn_impl = mcfg.get("attn_impl", "dense")      # "dense" | "decomposed" | "own_decomposed" | "flex"
+        self.flex_mask_build = mcfg.get("flex_mask_build", "auto")  # "auto" (create_block_mask) | "manual" (arithmetic)
         self.pad_token_id = config["pad_token_id"]
 
         # anchor-row inputs: cat[token_emb, final_decoder_hidden] -> dim
@@ -365,6 +508,16 @@ class MTPBlockHead(nn.Module):
         # manual own layer + dense borrow); only build the dense masks a dense layer will use.
         own_dense = self.own_layer.attn_impl == "dense"
         borrow_dense = any(l.attn_impl == "dense" for l in self.borrowed)
+        own_flex_bm = borrow_flex_bm = None
+        if self.attn_impl == "flex":
+            # the mask STRUCTURE handed straight to flex: one block-sparse fused kernel per
+            # layer, masks rebuilt per batch (anchors are data-dependent) in an eager island.
+            if self.flex_mask_build == "manual" and (A * K) % 128 == 0 and T % 128 == 0:
+                borrow_flex_bm, own_flex_bm = _build_flex_masks_manual(
+                    anchors, anchor_per_q, dec_pad, self.own_window, T, A, K, B, dev)
+            else:
+                borrow_flex_bm, own_flex_bm = _build_flex_masks(
+                    anchor_per_q, dec_pad, self.own_window, T, A, K, B, dev)
         causal_ok = own_mask = None
         if own_dense or borrow_dense:
             # dense masks (bool, True = attend), all pure broadcasting
@@ -380,10 +533,12 @@ class MTPBlockHead(nn.Module):
 
         x = self.own_layer(rows, cos_q=cos_q, sin_q=sin_q, mask=own_mask,
                            canonical=decoder_hidden, cos_can=cos_can, sin_can=sin_can,
-                           anchors=anchors, dec_pad=dec_pad, own_window=self.own_window)
+                           anchors=anchors, dec_pad=dec_pad, own_window=self.own_window,
+                           flex_mask=own_flex_bm)
         for layer, (bk, bv) in zip(self.borrowed, borrowed_kvs):
             x = layer(x, cos_q=cos_q, sin_q=sin_q, mask=causal_ok,
-                      borrowed_k=bk, borrowed_v=bv, anchors=anchors, dec_pad=dec_pad)
+                      borrowed_k=bk, borrowed_v=bv, anchors=anchors, dec_pad=dec_pad,
+                      flex_mask=borrow_flex_bm)
 
         # ---- shared unembed + hard-label CE, per-slot per-valid-token
         x = nn.functional.rms_norm(x, (x.size(-1),))
