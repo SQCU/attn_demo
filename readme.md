@@ -795,6 +795,70 @@ if a config declares `mtp.attn_dtype`, it is checked **once**, at construction, 
 
 `tests/test_config_schema.py` walks every file in `configs/` against the extended schema and builds a model from each, exactly as upstream's does.
 
+#### MEASURED ON THE H200 (2026-07-24): the flex arm now BEATS dense
+
+everything above this line was reasoned on a laptop with no GPU. this section is the
+first time any of it ran on the hardware the study is about. torch 2.5.1+cu124, one
+H200 (sm_90), `bench_mtp_arms.py --preset h200 --iters 60 --warmup 12` (B=32, T=512,
+dim=768, 6 layers, A=160, K=4, W=64 -- note B=32, NOT the B=128 of the 2026-07-23
+table, so these are not directly comparable to it):
+
+| arm | step (median of 60) | peak mem | vs base |
+|---|---|---|---|
+| base trunk | 37.18 ms | 6555 MiB | -- |
+| + MTP dense | 51.16 ms | 8930 MiB | 1.376x |
+| + MTP **flex** | **49.09 ms** | **8678 MiB** | **1.320x** |
+
+flex is **1.042x faster than dense and uses less memory**. on 2026-07-24 the flex arm
+was +3.7% SLOWER than dense (242.2 vs 233.6 ms) and the readme attributed that to
+`create_block_mask`'s untraceable eager island costing ~7 ms per microbatch, spending
+exactly what the block-sparse kernels saved. building the `BlockMask` directly from
+bounds removed the island rather than shrinking it, and the sign flipped:
+
+    mask build, BOTH BlockMasks, once per step (the two borrow layers share one): 1.014 ms
+
+against ~7 ms for `create_block_mask` and ~10 ms for the arithmetic builder that was
+written to dodge it. the block structure measured on the real head:
+
+    borrow  128x128 tiles: 33.4% skipped, 12.5% full, 54.1% partial
+            dense [B,H,Q,KV] would be 125.8 MB; block tensors are 13.8 KB  (9102x)
+    own     128x128 tiles: 67.3% skipped,  0.0% full, 32.7% partial
+            dense [B,H,Q,KV] would be 283.1 MB; block tensors are 29.5 KB  (9596x)
+
+the 9102x/9596x ratios are the ones the cpu tests pin exactly, now confirmed against a
+running kernel. also settled, and previously unsettleable on cpu because inductor's
+`flex_attention` lowering is CUDA-only in 2.5.1: **compiled flex fwd+bwd runs clean on
+an H200**, so the sibling repo's "FlexAttention bwd crash" rejection does not reproduce
+here. 349/349 tests pass on the H200.
+
+#### the contaminated-loss fix, confirmed on device
+
+with the MTP head active, `main` is 4.134898; with the head removed entirely it is
+4.134361 -- identical to init noise. under the pre-fix code the column labelled "main
+loss" would have read `main + 0.2*mtp` = 4.965. `total()` reconstructs to the last
+digit from the terms it names.
+
+#### two things that only broke when the code actually ran
+
+1. **`dequantize_optimizer_moment` raised on every small parameter.** bitsandbytes only
+   QUANTIZES tensors above `min_8bit_size` (4096 elements); everything smaller -- every
+   norm weight, gate, bias and learned scalar -- keeps ordinary fp32 state under the
+   SAME `state1`/`state2` keys with no `absmax`/`qmap` beside it. the function read
+   "state1 present, absmax1 absent" as bnb's non-blockwise path and refused, so an
+   instrumented run died on the first norm it met. it now branches on DTYPE, which is
+   what actually distinguishes them. both branches are now exercised against real bnb
+   0.49.2 on an H200: the uint8 blockwise path agrees with fp32 Adam to 1.25% on
+   `exp_avg` and 7.7% on `exp_avg_sq`, which is ordinary 8-bit state error. the two cpu
+   tests covering this had ALSO encoded the wrong dtype (`int8`, where bnb stores
+   `uint8`) -- a synthetic fixture agreeing with a wrong assumption is not evidence.
+
+2. **`test_legacy_topk_anchors_are_frozen` asserted a non-portable tie-break.** it
+   pinned the legacy anchor set to `arange(1, 64)`, which holds on cuda and on arm64
+   cpu but not on x86 cpu (positions 101..197 there). all three cover exactly 64/199 and
+   all three are FROZEN, so the defect is the freeze, not the addresses -- that is what
+   it asserts now. on cuda, the hardware the study ran on, it really was the low indices:
+   the head only ever saw the top of the image.
+
 #### running the MTP tests
 
 ```bash

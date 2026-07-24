@@ -122,13 +122,25 @@ def dequantize_optimizer_moment(state, which):
         return state[key]
     qk, ak, mk = f"state{which}", f"absmax{which}", f"qmap{which}"
     if qk in state:
+        moment = state[qk]
+        # bnb only QUANTIZES tensors above `min_8bit_size` (4096 elements by default).
+        # anything smaller -- every norm weight, gate, bias and learned scalar in this
+        # model -- keeps ordinary fp32 state stored under the SAME `state1`/`state2`
+        # keys, with no absmax/qmap beside it. the first version of this function read
+        # "state1 present, absmax1 absent" as "the non-blockwise 8-bit path" and raised,
+        # which meant an instrumented run on real hardware died on the first small
+        # parameter it met. discovered by running it on an H200; the cpu suite could not
+        # reach this code at all, because bitsandbytes requires CUDA to import.
+        # so: branch on DTYPE, which is the thing that actually distinguishes them.
+        if moment.dtype != torch.uint8:
+            return moment
         if ak not in state or mk not in state:
             raise NotImplementedError(
-                f"optimizer state has {qk!r} but not {ak!r}/{mk!r}: this looks like "
-                f"bitsandbytes' non-blockwise 8-bit path (max/new_max), which this "
+                f"optimizer state has a uint8 {qk!r} but not {ak!r}/{mk!r}: this looks "
+                f"like bitsandbytes' non-blockwise 8-bit path (max/new_max), which this "
                 f"module does not decode. run with instrument_fp32_adam=true.")
         import bitsandbytes.functional as bnbF
-        return bnbF.dequantize_blockwise(state[qk], absmax=state[ak], code=state[mk])
+        return bnbF.dequantize_blockwise(moment, absmax=state[ak], code=state[mk])
     raise NotImplementedError(
         f"cannot read moment {which} from optimizer state with keys {sorted(state)}; "
         f"refusing to interpret quantized bytes as values. "

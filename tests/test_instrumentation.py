@@ -198,11 +198,16 @@ def test_fp32_moments_are_read_directly():
 def test_quantized_state_without_a_codebook_refuses_instead_of_lying():
     """8-bit bytes read as values look like plausible numbers. the instrument must not
     produce them."""
-    st = {"state1": torch.randint(-128, 127, (16,), dtype=torch.int8)}
+    st = {"state1": torch.randint(0, 255, (16,), dtype=torch.uint8)}
     with pytest.raises(NotImplementedError, match="non-blockwise|instrument_fp32_adam"):
         dequantize_optimizer_moment(st, 1)
     with pytest.raises(NotImplementedError, match="refusing to interpret"):
         dequantize_optimizer_moment({"nothing": 1}, 1)
+    # ...but a FLOAT state1 is not quantized at all: bnb leaves parameters below
+    # min_8bit_size (4096 elements) in fp32 under the same key. refusing THAT killed a
+    # real instrumented run on the first norm weight it met. uint8 is the discriminator.
+    plain = torch.randn(16)
+    assert dequantize_optimizer_moment({"state1": plain}, 1) is plain
 
 
 def test_blockwise_dequant_is_routed_to_bitsandbytes(monkeypatch):
@@ -216,7 +221,7 @@ def test_blockwise_dequant_is_routed_to_bitsandbytes(monkeypatch):
 
     def fake_dequantize_blockwise(A, absmax=None, code=None):
         seen.update(A=A, absmax=absmax, code=code)
-        return code[A.long() + 128] * absmax[0]
+        return code[A.long()] * absmax[0]
 
     mod = types.ModuleType("bitsandbytes.functional")
     mod.dequantize_blockwise = fake_dequantize_blockwise
@@ -225,7 +230,9 @@ def test_blockwise_dequant_is_routed_to_bitsandbytes(monkeypatch):
     monkeypatch.setitem(sys.modules, "bitsandbytes", pkg)
     monkeypatch.setitem(sys.modules, "bitsandbytes.functional", mod)
 
-    st = {"state1": torch.tensor([-128, 0, 127], dtype=torch.int8),
+    # bnb stores the quantized moment as UINT8 (verified against bitsandbytes 0.49.2
+    # Adam8bit on an H200: state1 dtype=torch.uint8, qmap1 [256], absmax1 [nblocks]).
+    st = {"state1": torch.tensor([0, 128, 255], dtype=torch.uint8),
           "absmax1": torch.tensor([2.0]),
           "qmap1": torch.linspace(-1, 1, 256)}
     out = dequantize_optimizer_moment(st, 1)

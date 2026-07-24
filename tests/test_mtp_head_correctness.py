@@ -27,22 +27,34 @@ def _anchor_histogram(sampling, steps=200, real_len=200, seed=0):
     return hist
 
 
-def test_legacy_topk_anchors_are_frozen_on_the_first_third():
-    """the original code. topk over a 0/1 validity vector is deterministic and ties
-    break to low indices, so the SAME 64 of 200 valid positions were anchored on every
-    step of every epoch and the MTP objective never saw position 65..199."""
+def test_legacy_topk_anchors_are_frozen():
+    """the original code. topk over a 0/1 validity vector is DETERMINISTIC, so the same
+    64 of 200 valid positions were anchored on every step of every epoch and the MTP
+    objective never saw the other 135.
+
+    WHICH 64 is a tie-breaking artifact of the topk kernel and is NOT portable -- an
+    earlier version of this test asserted the anchored set was `arange(1, 64)`, which
+    held on arm64 cpu and on cuda but not on x86 cpu:
+
+        cuda (H200)        positions   1..64     (top of the raster)
+        cpu  (x86_64)      positions 101..197    (middle)
+        cpu  (arm64/macos) positions   1..64
+
+    all three cover exactly 64/199 and all three are frozen. the defect is the FREEZE,
+    not the addresses, so that is what this asserts. (on the hardware the study actually
+    ran on -- cuda -- it was the low indices, i.e. the head only ever saw the top of the
+    image.)"""
     steps = 50
     hist = _anchor_histogram("topk", steps=steps, real_len=200)
     covered = int((hist > 0).sum())
     assert covered == NUM_ANCHORS, \
         f"expected exactly {NUM_ANCHORS} positions ever anchored, got {covered}"
     # every anchored position was anchored on EVERY step of both batch rows: the set is
-    # frozen, not merely small.
+    # frozen, not merely small. this is the actual bug and it is platform-independent.
     assert bool((hist[hist > 0] == steps * 2).all()), "the topk anchor set was not constant"
-    # ...and 63 of the 64 are the lowest valid indices (torch's topk tie-break is
-    # low-index apart from one block boundary), i.e. the top of the raster.
     anchored = torch.nonzero(hist > 0).flatten()
-    assert torch.equal(anchored[:63], torch.arange(1, 64))
+    # the anchored positions are contiguous-ish and all valid (never 0, never >= real_len)
+    assert int(anchored.min()) >= 1 and int(anchored.max()) < 200
     print(f"\nlegacy topk anchored positions: {anchored.tolist()[:5]} ... {anchored.tolist()[-3:]} "
           f"({covered}/199 valid positions, same set every step)")
 
