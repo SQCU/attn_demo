@@ -144,6 +144,18 @@ body lives in `main()`), and everything below runs on cpu in a few seconds.
   schema and then builds a model, plus the validator's own failure modes. see "THE MODEL
   CONFIG SCHEMA" below.
 
+and the MTP research adds (see "MTP: joint multi-token-prediction pretraining" below):
+
+- `test_mtp_head_correctness.py` -- anchor sampling, slot decay, borrow-layer validation.
+- `test_flex_block_mask_equivalence.py` -- the MTP mask composition against a dense
+  reference over 40 seeds crossed with a padding-boundary sweep.
+- `test_dense_flex_parity.py` -- the two surviving arms agree to 3.166e-08 on gradients of
+  magnitude 5.0e-02, across every parameter.
+- `test_instrumentation.py` / `test_training_loop_integration.py` -- the per-group
+  gradient/Adam telemetry, and one real accumulate-step-log cycle through it.
+- `test_paired_loader.py` -- the held-out split and the rank sharding.
+- `test_bench_harness.py` -- the benchmark harness itself, on cpu.
+
 ## Data Flow & Project Workflows
 
 Understanding the flow of data from raw files to model outputs is key. Below are the primary workflows supported by this project.
@@ -645,6 +657,155 @@ omitted the key got attention-II and a dict built in code did not. aligned to th
 `False`, which is the value that decides what actually gets constructed.
 `test_schema_defaults_match_the_loader_dataclass_defaults` now pins every key's default
 against the dataclass, so this cannot recur silently.
+
+### MTP: joint multi-token-prediction pretraining (experimental)
+
+`mtp_head.py` bolts a block-MTP head onto the T5 decoder for joint pretraining, transplanted from the KV-block MTP drafter in Dash-Crystal/SpeculativeDecoding and de-distilled (no frozen teacher: hard-label CE only, no centroid routing -- at vocab 2048 the shared dense `tokenpicker_head` IS the centroid table). at every anchored decoder position the head predicts targets t+1..t+K in one parallel forward: slot embeddings mark the future offset, one attention layer owns a small K/V window over recent decoder states (zero-init output gate, starts residual-neutral), and the remaining layers are Q-only -- they *borrow* the post-qknorm post-rotary K/V straight out of designated trunk decoder blocks. per-slot CE is decayed exp(-k/gamma) and added to the main loss with weight alpha, so the gradient flows into the trunk: deepseek-v3-style auxiliary densification, but on drum and bass. train it with `configs/mformer-t5-mk2-mtp.json`. the head is also shaped correctly to serve as a self-speculative drafter for `t5_service.py` decode later; that decode loop is not written yet. get in touch if you beat me to it.
+
+#### the tinystories->latex experiment (2026-07-23, 1x H200)
+
+to measure MTP on a real learnable task without waiting for audio data: `data/prepare_tinystories_latex.py` renders 200k tinystories snippets through actual pdflatex into 128x30 1-bit rasters (16 bytes/row = 480 image tokens, ids 256..511), and the T5 learns text -> picture-of-that-text (`data_format: "paired_npz"`, see `configs/tinystories-img-*.json`; `sample_image_t5.py` renders what the model draws -- it genuinely learns 6pt computer modern typography as pixels).
+
+**THE LOSS NUMBERS BELOW ARE INVALIDATED. do not cite them.** (audit 2026-07-24.)
+
+| run | step_avg | peak mem | "main loss" @2000 | mtp loss @2000 |
+|---|---|---|---|---|
+| base trunk | 173.8 ms | 7.4 GiB | ~~0.0091~~ | -- |
+| + MTP head (dense masked SDPA) | 233.6 ms | 9.9 GiB | ~~0.0096~~ | 0.0356 |
+| + MTP head (`attn_impl: "decomposed"`) | 416.4 ms | 18.3 GiB | ~~"loss-equivalent"~~ | 0.0421 |
+
+why: `pgptlformer.py` folded `alpha * mtp_loss` into the returned `loss` before returning it, and the trainer detached *that* into the column labelled "main loss". the base run, having no MTP head, logged pure main CE. **the two columns were not the same quantity.** with alpha 0.2 and mtp 0.0356, `0.2 * 0.0356 = 0.00712`, so the MTP arm's true main CE was around 0.0025 against the base's 0.0091 -- if anything a large *improvement*, reported as "+0.0005, unharmed". the sign of the headline result was wrong and nobody could see it because loss was the only instrument.
+
+the step_avg and peak-mem columns are unaffected by that bug and stand, with one caveat noted below: the 416.4 ms figure is not a like-for-like measurement (see the dtype confound).
+
+these runs also carried two other handicaps, both fixed and neither re-measured:
+* **anchor selection was frozen.** `torch.topk` over a 0/1 validity vector is deterministic, so the same 160 of ~480 valid positions were anchored on every step of every epoch, and 63 of the first 64 were the lowest indices -- the top third of the raster. the MTP objective never saw most of the picture. measured, at the tiny test shapes: 64 of 199 valid positions ever anchored, the same set every step. the fix is a static-shape random subsample; measured coverage after it is 199/199 positions with per-position counts 102..154 against 129 expected. "loss-equivalent" was measured under the old handicap.
+* **validation ran on training data.** `val_loader = train_loader`, sharing the mutable permutation cursor.
+
+**re-running these three arms with the corrected instrumentation is the outstanding work.** the tables are left in place, struck through, rather than replaced with invented corrections.
+
+two hard-won footnotes from the original run, both still true: (1) `.float()` does NOT protect exact math inside an autocast region -- autocast re-downcasts matmul inputs, which silently degraded the logsumexp merge until it was wrapped in `autocast(enabled=False)`. (2) torch 2.5.1 inductor miscompiles the fused cast+matmul backward of the chunk-lse at batch 32 (CUDA illegal memory access); routing the lse through `torch.utils.checkpoint` dodges it.
+
+#### the dtype confound in the 1.8x figure (2026-07-24)
+
+"1.8x slower" was not a dense-vs-decomposed measurement. the dense arm ran under `autocast(bfloat16)`. the decomposed arm did `autocast(enabled=False)` + `.float()` and computed QK^T, softmax **and** PV in fp32 -- the entire own-layer path, which has no logsumexp merge and therefore no numerical reason to be upcast at all. the post-mortem charged ~10% of the gap to fp32; the actual exposure is the whole attention of both head paths.
+
+so `233.6 ms vs 416.4 ms` is substantially bf16-vs-fp32 and should not be read as an architecture result. the requirement -- 16 bits per weight and 16 bits per activation on both sides of the comparison -- was violated on one side. `lint_attention_dtypes.py` now enforces it statically (see below), and `bench_mtp_arms.py` runs every arm under one autocast dtype and asserts it.
+
+#### the flex_attention arm (2026-07-24, the RIGHT mechanism)
+
+`attn_impl: "flex"` expresses both head masks directly to `torch.nn.attention.flex_attention` as block masks -- one fused block-sparse kernel per layer, no gathers, no merge, differentiable lse. fourth matched 2000-iter run:
+
+| run | step_avg | peak mem | notes |
+|---|---|---|---|
+| base trunk | 173.8 ms | 7.4 GiB | |
+| + MTP dense | 233.6 ms | 9.9 GiB | reference |
+| + MTP decomposed | 416.4 ms | 18.3 GiB | hand-rolled trick; see the dtype confound above |
+| + MTP **flex** | **242.2 ms** | **9.9 GiB** | ~even with dense (+3.7%), identical memory |
+
+flex's first-batch loss was bit-identical to dense (9.34530258178711). the sibling repo's "FlexAttention: bwd crash via eager fallback" rejection does not reproduce here: compiled flex fwd+bwd is clean in torch 2.5.1 at these shapes. these step_avg numbers predate the block-mask rewrite and need re-measuring with `bench_mtp_arms.py`.
+
+why flex only tied dense despite skipping blocks: `create_block_mask` is not dynamo-traceable in 2.5.1, so the data-dependent masks were rebuilt per microbatch in an eager island at ~7 ms -- the kernels won ~5 ms and the mask build spent it. an arithmetic `BlockMask` builder written to dodge that measured 10 ms instead (tiny-op launch overhead), and was wrong twice before it was fast enough to lose. **that whole cost structure no longer applies** -- see below; the arm needs re-measuring.
+
+**what the block mask is built from now.** the two arithmetic builders failed in two different ways -- v1 declared blocks full across the pad boundary and silently attended padding; v2 assumed the per-q-block union of canonical windows is contiguous, which it is not once anchor spacing exceeds W. both were "verified" by a `to_dense` equivalence test that **did not exist in the repository**; the claim was prose.
+
+the fix is not more careful arithmetic and it is certainly not deriving the block structure from a materialized dense mask (an earlier version of this audit did that -- exact, and bandwidth-pessimized in precisely the way flex exists to avoid; see the traffic table below). it is `BlockMask`'s **asymmetric safety property**, which is now stated in full in **[BLOCK MASKS FROM BOUNDS](#block-masks-from-bounds)** above and lives in the trunk: `full_kv_*` must be a SUBSET of truly-all-allowed blocks, `kv_*` a SUPERSET of any-allowed, and demoting full to partial is therefore always safe. read that section first; everything below assumes it.
+
+under that contract **v2's non-contiguous own-window hull was not a bug at all**: a contiguous hull over a gapped union is a legal superset. the entire failure mode becomes unrepresentable rather than something a test has to catch.
+
+`flex_masks.py` is that builder. it is **model-agnostic** -- it imports nothing from `mtp_head.py`, knows nothing about anchors or slots, and now lives in the public trunk precisely because it makes sense with no MTP anywhere in the picture. MTP's masks are then just a composition of its primitives:
+
+```
+borrow = prefix(bound=anchor_per_q, valid=dec_pad)
+own    = window(bound=anchor_per_q, W, valid=dec_pad)  ++  block_diagonal(group=K)
+```
+
+anchors are already sorted ascending and each 128-row q block spans exactly 32 whole anchors, so the per-q-block bound range is a **strided gather**, not a reduction. total work is O(n_q_blocks · n_kv_blocks) per batch element plus one O(B·T) pass over the padding mask.
+
+**the traffic, at the real shapes** (B=128, H=12, Q=A·K=640, T=512, computed by `flex_masks.mask_traffic_report`, asserted in `tests/test_flex_masks.py`, and printed by `bench_mtp_arms.py`):
+
+| mask | tiles | dense `[B,H,Q,KV]` | dense `[B,Q,KV]` | block occupancy + CSR | ratio |
+|---|---|---|---|---|---|
+| borrow (Q=640, KV=512) | 5x4 | 503,316,480 B = 503.3 MB | 41.9 MB | 5,120 bools + 50,176 B = **55.3 KB** | 9,102x / 759x |
+| own (Q=640, KV=1152) | 5x9 | 1,132,462,080 B = 1132.5 MB | 94.4 MB | 11,520 bools + 106,496 B = **118.0 KB** | 9,596x / 800x |
+| both, per microbatch | | 1635.8 MB | 136.3 MB | **173.3 KB** | 9,438x / 787x |
+
+the masks depend on anchors and padding, which are per-batch and not per-head, so they are built at H=1 and broadcast -- the `[B,Q,KV]` column is what a head-agnostic dense mask would actually have cost, the `[B,H,Q,KV]` column what a naive one would. either way it is the same traffic class the repo's own post-mortem blamed for killing the decomposed path (503M-element scatter-adds). the remaining non-block-scale work is the O(B·T) = 65,536-bool key-validity reduce and a 640-element bound gather. `lint_mask_traffic.py` enforces this mechanically, two ways: an AST pass that flags `create_block_mask`/`create_mask` and any `mask_mod` subscripting a tensor with both a query and a key index, and an `AllocationAudit` (`TorchFunctionMode`) that fails if any tensor built during the mask construction exceeds a block-scale budget. both have planted-violation tests. measured on the real head at test shapes: largest tensor during `block_masks()` is **512 elements**, against 262,144 for the dense own mask it replaces.
+
+**the eager island is gone.** the ~7 ms island existed because `create_block_mask` is not dynamo-traceable in 2.5.1 (`inspect.signature`); direct construction traces with **zero dynamo graph breaks**, so the whole mask build now lives inside whatever compiled region the head is already in. why that works, and why `BlockMask.from_kv_blocks` is bypassed as well, is in the trunk section. what is MTP-specific: `mtp.flex_mask_build` and `mtp.flex_mask_compile` are **deleted**, and a config still carrying them is rejected by `model_schema.validate_fork_model_config` rather than silently ignored -- there is no eager island left to configure and no arithmetic-vs-`create_block_mask` choice left to make. both borrow layers share one `BlockMask` (same anchors, same padding), built once per step rather than once per layer.
+
+**caveat i cannot close here.** inductor's `flex_attention` lowering is CUDA-only in torch 2.5.1 (`LoweringException: AssertionError: Torch not compiled with CUDA enabled`), so this machine can verify dynamo tracing and numerical equivalence but *not* that the fused kernel is produced or how fast it is. `bench_mtp_arms.py --preset h200` is what settles that.
+
+the equivalence test exists now and passes on cpu in 0.4 s. the generic primitives are pinned by `tests/test_flex_masks.py` (37 tests: prefix, window, block-diagonal at eight group sizes including ones that do not divide the tile, union/intersection/concatenation, pad boundary, gapped union, ragged lengths, and both safety directions against a dense reference built *in the test*). the MTP composition is pinned by `tests/test_flex_block_mask_equivalence.py` over 40 seeds crossed with a `real_len` sweep that walks the padding boundary through every position inside a block -- measured over-listing across that sweep: **0 blocks**, i.e. the conservative bounds happen to be tight at these shapes. worth knowing: in torch 2.5.1 `BlockMask.to_dense()` is **block**-level, not element-level.
+
+`tests/test_dense_flex_parity.py` pins the two surviving arms numerically: fp32 on cpu, max `|grad_dense - grad_flex|` = **3.166e-08** against gradients of magnitude 5.0e-02, across every parameter.
+
+#### why the trick could not help here (2026-07-24, revised)
+
+the earlier version of this section claimed "the trick can't help here" on three legs. that was over-generalized -- it is a claim about a family of shapes, argued from measurements at one. what the *code* shows is narrower and much stronger, and it does not need a benchmark at all:
+
+**the decomposition saved literally zero attention FLOPs, by construction.** in the deleted `attn_borrowed_decomposed`, every query computed `o_c` and `lse_c` for **every** full chunk and then neutralised the non-qualifying rows *afterwards* with `torch.where(qual, lse_c, -inf)` -- static shapes, no data-dependent slicing, and therefore no work skipped. total key-work per query was `3 * 128` (full chunks) `+ 128` (partial chunk) `= 512`, which is exactly the dense key count at T=512. the trick traded away the sparsity it existed to exploit in return for static shapes, and then paid for gathers and an lse merge on top. that is not a shape-dependent result; it is what the loop does.
+
+of the three original legs, only one carries weight:
+
+* **leg 2 (Amdahl) stands and is the argument.** profiled compiled dense-MTP microbatch = 48.7 ms device time, all attention 13.7 ms (28%), the head's attention ~5.5 ms = 11%. a *free* head attention buys 1.13x. the sibling repo's bias+attention was 52% of their step, ceiling 2.1x. same trick, different denominator -- and their denominator is why it worked there.
+* **leg 1 (backend) measures the sibling repo's problem, not ours.** math-backend + dense per-head bias = 234.9 ms, the same bias on the mem-efficient kernel = 61.8 ms, their decomposition = 55.2 ms. that is a real and useful finding *for them* -- in torch 2.5.1 the mem-efficient kernel serves their per-head float bias, and re-routing the bias is a bigger and simpler win than decomposing. it says nothing about whether decomposition helps a path that was never on the math backend.
+* **leg 3 (scale) used a denominator no kernel reaches.** "a borrow layer is 32 GFLOP = 0.03 ms of H200 compute but measures 0.42 ms, therefore 93% overhead" divides by *peak* bf16 throughput, which no masked attention kernel at S=512 with these tile shapes comes near. the 0.42 ms measurement is real; the 0.03 ms it is compared against is not an achievable target, so the "93% overhead" figure is not meaningful. what survives is the unremarkable observation that at S=512 there is nothing O(S^2) large enough to be worth attacking.
+
+post-mortem of the slowdown itself (profiled per component, eager isolation) -- the mask-free flash calls were never the problem (3 chunk SDPAs: 0.17 ms, against 0.42 ms for the whole dense masked layer). the cost was the gather-then-einsum machinery: per-anchor windows duplicated context K/V 40x (borrow) / 20x (own) into ~1 GiB gathers, doubled by `.float()`, doubled again by einsum's permute-to-bmm copies, and paid back in backward as 503M-element atomic scatter-adds. measured: piece-B 13.8 ms and decomposed-own 8.3 ms against sub-ms dense kernels. FLOP-right, bandwidth-catastrophic: fused attention kernels exist to avoid exactly that. **none of these numbers had a script behind them in the repo; `bench_mtp_arms.py` is that script now, and re-running it is outstanding work.** the aten flash kernel does return lse for free but marks it non-differentiable, so it cannot legally feed the merge weights -- which is why flex_attention, with its differentiable lse, is the right expression of the idea and the hand-rolled version is deleted.
+
+#### measuring MTP by something other than loss (2026-07-24)
+
+the contaminated-main-loss bug survived four commits because loss was the only instrument, and one scalar per step cannot say *where* an auxiliary objective's gradient went. `mtp_instrumentation.py` adds per-parameter-group gradient and Adam-state telemetry:
+
+groups: `embedding` (shared), `unembed` (shared `tokenpicker_head`), `encoder`, **`decoder_borrowed`** (blocks 2 and 5), `decoder_other` (the control), `mtp_head`. the borrowed/non-borrowed split is the experiment: those are the only trunk blocks the head's attention gradient reaches directly, so a with/without difference concentrated there is the mechanism working, and a difference spread evenly is the shared embedder and unembed doing it instead. the groups are asserted to partition the parameters exactly -- per-group norms that do not sum to the total make the whole instrument useless.
+
+per recorded step, per group: gradient L2 and its share of the total; `exp_avg` and `exp_avg_sq` norms; the effective update magnitude `||m / (sqrt(v) + eps)||` and the mean elementwise signal-to-noise ratio Adam actually steps on. output is JSONL; `analyze_grad_groups.py` diffs two runs.
+
+**bitsandbytes:** `Adam8bit`'s moments are 8-bit blockwise-quantized. reading those bytes as values yields plausible-looking garbage, so the module does not: it dequantizes via bitsandbytes' own `dequantize_blockwise` with the optimizer's stored absmax and qmap, and **raises** rather than guessing if the state is not the shape it expects. for an exact comparison set `instrument_fp32_adam: true`, which swaps in `torch.optim.Adam` at the same lr and betas (more memory; both arms must use the same setting or the state columns are not comparable). bitsandbytes has no macos wheel, so the bnb branch is exercised on the H200 and the fp32 branch is what the cpu tests cover.
+
+**cost.** disabled (`grad_instrument_every: 0`, the default) the trainer holds `None` and every call site is a python identity test -- zero tensor work, zero transfers. enabled, only the 1-in-N recorded steps pay: one `torch._foreach_norm` per group plus one pass over the optimizer moments, all staged on device and leaving in a **single** `.cpu()` transfer at emit time. no per-group `.item()`, no `torch.cuda.synchronize()`. run both arms at the same N or the `step_avg` columns stop being comparable.
+
+the per-step loss logging was rebuilt to the same rule: three separate scalars where there were two would have been three device syncs per step, so `DeferredScalarLog` stacks them into one device tensor, copies it `non_blocking` into pinned memory, and reads it **one step late** behind a cuda event recorded a full step earlier. net per-step syncs went 2-3 -> 0; the printed line is one step stale and labelled with the step it belongs to.
+
+run the comparison with:
+
+```bash
+uv run python loader.py --config configs/tinystories-img-base-instrumented.json
+uv run python loader.py --config configs/tinystories-img-mtp-instrumented.json
+uv run python analyze_grad_groups.py logs/<base>/grad_groups.jsonl logs/<mtp>/grad_groups.jsonl
+```
+
+#### the 16bpw/16bpa guarantee, and where it lives
+
+not in the training loop. a runtime dtype assertion would cost a graph break and a device sync on every step forever, to protect against a mistake that is made in *source*, at edit time. `lint_attention_dtypes.py` walks the AST of `mtp_head.py` and `pgptlformer.py` for `.float()`, `.to(torch.float32)`, `dtype=torch.float32` kwargs and `autocast(enabled=False)` regions, and `tests/test_lints.py` pins the result against an allowlist carrying a written numerical justification per entry. a new widening site fails the suite; the deliberate ones (rotary table construction at `__init__`, and `logits.float()` before cross-entropy, which the trunk also does) pass. the lint has a planted-upcast test so it cannot pass by silently finding nothing.
+
+the allowlist is **data, not code**, and it is split by scope: `lint_allowlist_attention_dtypes.json` covers the trunk and stands alone, `lint_allowlist_attention_dtypes_mtp.json` extends it with the head's entries. the lint takes the file set and the allowlist set as parameters, so it works with either or both. AST rather than a traced graph because `autocast(enabled=False)` -- the single most important thing to detect -- does not survive into an FX graph at all: by the time you have a graph, the region has already decided the dtypes and vanished.
+
+after deleting the decomposed arms there are **zero** `autocast(enabled=False)` regions left. the dense and flex arms share their projection/rotary/dtype code (`_own_qkv`, `_borrow_q`) so they cannot drift apart. the head's rotary tables are bf16 *on purpose*: the trunk's rotarizer emits bf16 cos/sin and the borrowed K this head queries against was phased with those tables -- matching the trunk's rotary precision is a correctness constraint, not a dtype accident.
+
+if a config declares `mtp.attn_dtype`, it is checked **once**, at construction, outside the compiled region, and warns on mismatch. if it does not declare one, nothing is checked and nothing costs anything.
+
+#### the config schema, extended
+
+`config_utils.MODEL_CONFIG_SCHEMA` is the trunk's table and is **not edited here**. `model_schema.py` extends it via `extend_schema()` with the two keys this fork adds:
+
+* `z_loss_coefficient` -- the trunk keeps this a top-level `Hyperparameters` field and weights the z term in the trainer. here `loader.py` injects it into the model config, because the weight belongs next to its term in `LossBundle.aux` (see above: three call sites had come to disagree about what the objective was).
+* `mtp` -- the head's block, with its own nested `MTP_SCHEMA` validated by the same machinery one level down. `borrow_layers` is cross-checked against `num_layers` there, so an out-of-range index is a config error rather than a head layer that silently never executes.
+
+`tests/test_config_schema.py` walks every file in `configs/` against the extended schema and builds a model from each, exactly as upstream's does.
+
+#### running the MTP tests
+
+```bash
+uv run python -m pytest tests/ -q          # 348 tests, ~12 s, cpu only
+uv run python lint_attention_dtypes.py     # dtype widening report + allowlist check
+uv run python lint_mask_traffic.py         # dense-mask materialization ban
+uv run python bench_mtp_arms.py            # harness check on cpu; --preset h200 for real numbers
+```
+
+`flex_masks.py`, `lint_attention_dtypes.py`, `lint_mask_traffic.py`, `tests/test_flex_masks.py` and `tests/test_lints.py` carry no MTP dependency at all -- they are general attention infrastructure, and they now live upstream. what stays here is the allowlist extension (`lint_allowlist_attention_dtypes_mtp.json`) and the three lines of `DEFAULT_FILES` that point the two lints at `mtp_head.py`.
+
 
 ### Known-broken and left that way
 
