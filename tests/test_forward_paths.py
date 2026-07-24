@@ -5,6 +5,12 @@ forward_arg grew a fourth return value (loss_per_sequence), the samplers kept do
 `logits, _, _ = model(...)`, and loss_per_sequence was never even assigned on the
 no-targets branch. nobody noticed for months because nothing ran the sampler in CI.
 now something does.
+
+the arity changed again in this fork: forward now returns
+(logits, LossBundle, loss_per_sequence). that is a 3-tuple carrying MORE information than
+the old 4-tuple, because every auxiliary term in the bundle travels with its own weight.
+this file asserts the new shape, and asserts that `main` is the PURE main CE -- which is
+the whole point of the bundle. see pgptlformer.LossBundle.
 """
 import pytest
 import torch
@@ -14,7 +20,7 @@ from conftest import ar_batch, build, tiny_config, tiny_t5_config
 import pgptlformer
 
 
-ARITY = 4  # logits, loss, z_loss, loss_per_sequence
+ARITY = 3  # logits, LossBundle, loss_per_sequence
 
 
 @pytest.mark.parametrize("attention_deux", [False, True])
@@ -24,14 +30,22 @@ def test_forward_arg_with_targets(attention_deux, return_zloss):
     x, y, mask = ar_batch()
     out = model(x, targets=y, padding_mask=mask, return_zloss=return_zloss)
     assert len(out) == ARITY
-    logits, loss, z_loss, loss_per_seq = out
+    logits, losses, loss_per_seq = out
+    assert isinstance(losses, pgptlformer.LossBundle)
+    loss = losses.main
     assert logits.shape == (2, 16, 64)
     assert loss.ndim == 0 and torch.isfinite(loss)
     assert loss_per_seq.shape == (2,)
     if return_zloss:
+        z_loss, z_weight = losses.aux["z"]
         assert z_loss is not None and torch.isfinite(z_loss)
+        # tiny_config declares no z_loss_coefficient, so the weight is 0.0 and total()
+        # must therefore equal main exactly -- an unweighted term cannot leak in.
+        assert z_weight == 0.0
+        assert torch.equal(losses.total(), loss)
     else:
-        assert z_loss is None
+        assert "z" not in losses.aux
+        assert torch.equal(losses.total(), loss)
 
 
 @pytest.mark.parametrize("attention_deux", [False, True])
@@ -39,9 +53,11 @@ def test_forward_arg_without_targets(attention_deux):
     """the branch that raised UnboundLocalError: cannot access 'loss_per_sequence'."""
     model = build(tiny_config(attention_deux=attention_deux))
     x, _, mask = ar_batch()
-    logits, loss, z_loss, loss_per_seq = model(x, padding_mask=mask)
+    logits, losses, loss_per_seq = model(x, padding_mask=mask)
     assert logits.shape == (2, 1, 64)  # time dim preserved, last position only
-    assert loss is None and z_loss is None and loss_per_seq is None
+    assert losses.main is None and not losses.aux and loss_per_seq is None
+    with pytest.raises(AssertionError, match="no targets"):
+        losses.total()
 
 
 def test_forward_arg_default_padding_mask_is_not_int64():
@@ -53,10 +69,10 @@ def test_forward_arg_default_padding_mask_is_not_int64():
     model = build(tiny_config())
     x, y, _ = ar_batch()
     # no padding_mask at all -> internal torch.ones_like(input_ids), which is int64
-    logits, loss, _, _ = model(x, targets=y)
-    assert torch.isfinite(loss)
+    logits, losses, _ = model(x, targets=y)
+    assert torch.isfinite(losses.main)
     # and explicitly int64
-    logits2, loss2, _, _ = model(x, targets=y, padding_mask=torch.ones_like(x))
+    logits2, losses2, _ = model(x, targets=y, padding_mask=torch.ones_like(x))
     assert torch.equal(logits, logits2)
 
 
@@ -77,7 +93,8 @@ def test_ar_config_without_pad_token_id_trains():
     model = build(cfg)
     assert model.pad_token_id == pgptlformer.DEFAULT_IGNORE_INDEX
     x, y, mask = ar_batch()
-    _, loss, _, lps = model(x, targets=y, padding_mask=mask)
+    _, losses, lps = model(x, targets=y, padding_mask=mask)
+    loss = losses.main
     assert torch.isfinite(loss)
     # nothing was ignored: every one of the 16 positions counted
     assert torch.allclose(lps.mean(), loss)
@@ -101,27 +118,30 @@ def test_forward_t5_with_targets(attention_deux, return_zloss):
     enc, dec, tgt, enc_m, dec_m = _t5_batch()
     out = model(enc, dec, tgt, enc_m, dec_m, return_zloss=return_zloss)
     assert len(out) == ARITY
-    logits, loss, z_loss, lps = out
+    logits, losses, lps = out
+    assert isinstance(losses, pgptlformer.LossBundle)
     assert logits.shape == (2, 12, 64)
-    assert torch.isfinite(loss)
+    assert torch.isfinite(losses.main)
     assert lps.shape == (2,)
-    assert (z_loss is not None) == return_zloss
+    assert ("z" in losses.aux) == return_zloss
+    # no mtp block in tiny_t5_config, so no mtp term exists to contaminate main
+    assert "mtp" not in losses.aux
 
 
 def test_forward_t5_without_targets():
     """this branch referenced an undefined `x`, copy-pasted from forward_arg."""
     model = build(tiny_t5_config())
     enc, dec, _, enc_m, dec_m = _t5_batch()
-    logits, loss, z_loss, lps = model(enc, dec, None, enc_m, dec_m)
+    logits, losses, lps = model(enc, dec, None, enc_m, dec_m)
     assert logits.shape == (2, 1, 64)
-    assert loss is None and z_loss is None and lps is None
+    assert losses.main is None and not losses.aux and lps is None
 
 
 def test_forward_t5_honors_return_logits():
     model = build(tiny_t5_config())
     enc, dec, tgt, enc_m, dec_m = _t5_batch()
-    logits, loss, _, _ = model(enc, dec, tgt, enc_m, dec_m, return_logits=False)
-    assert logits is None and torch.isfinite(loss)
+    logits, losses, _ = model(enc, dec, tgt, enc_m, dec_m, return_logits=False)
+    assert logits is None and torch.isfinite(losses.main)
 
 
 def test_t5_encode_and_decode_step():

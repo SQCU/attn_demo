@@ -36,7 +36,8 @@ def _accumulate(model, batches, train_accumulation_steps, ddp_run, drop_last_bac
     """
     model.zero_grad(set_to_none=True)
     for micro_step, (x, y, mask) in enumerate(batches, start=1):
-        _, loss, _, _ = model(x, targets=y, padding_mask=mask)
+        _, _losses, _ = model(x, targets=y, padding_mask=mask)
+        loss = _losses.total()
         if ddp_run and micro_step < train_accumulation_steps:
             loss.backward()
         elif ddp_run and drop_last_backward:
@@ -111,7 +112,8 @@ def test_a_short_training_run_is_stable_and_deterministic():
         for step in range(6):
             model.zero_grad(set_to_none=True)
             for x, y, m in _batches(n=2):
-                _, loss, _, _ = model(x, targets=y, padding_mask=m)
+                _, _losses, _ = model(x, targets=y, padding_mask=m)
+                loss = _losses.total()
                 loss.backward()
                 losses.append(loss.detach().clone())
             for p in model.parameters():

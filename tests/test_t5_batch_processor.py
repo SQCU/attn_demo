@@ -162,7 +162,8 @@ def test_a_t5_forward_pass_learns_from_eos():
     eos_only[labels == EOS] = EOS       # loss on the EOS positions and nothing else
     # tokenpicker_head is zero-init, so give it something to differentiate.
     torch.nn.init.normal_(model.tokenpicker_head.weight, std=0.02)
-    _, loss, _, _ = model(enc_in, dec_in, eos_only, enc_m, dec_m)
+    _, _losses, _ = model(enc_in, dec_in, eos_only, enc_m, dec_m)
+    loss = _losses.total()   # LossBundle: backward on the composed objective, not on main
     assert torch.isfinite(loss) and loss > 0
     loss.backward()
     assert model.tokenpicker_head.weight.grad[EOS].abs().sum() > 0

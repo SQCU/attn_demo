@@ -11,7 +11,7 @@ import pytest
 import torch
 import torch._dynamo
 
-from conftest import tiny_config, tiny_t5_config
+from conftest import assert_forward_outputs_equal, tiny_config, tiny_t5_config
 
 import pgptlformer
 
@@ -35,7 +35,8 @@ def test_ar_forward_compiles_fullgraph_and_matches_eager(gate, attn_ii, qknorm):
     got = compiled(x, targets=x, padding_mask=pm)
     ref = model(x, targets=x, padding_mask=pm)
     assert torch.allclose(got[0], ref[0], atol=1e-5)
-    assert torch.allclose(got[1], ref[1], atol=1e-5)
+    # got[1] is a LossBundle; compare main, every aux term, and every aux WEIGHT.
+    assert_forward_outputs_equal(got, ref, exact=False)
 
 
 @pytest.mark.parametrize("gate,attn_ii,qknorm", VARIANTS)
@@ -49,7 +50,7 @@ def test_t5_forward_compiles_fullgraph_and_matches_eager(gate, attn_ii, qknorm):
     enc = torch.randint(0, 60, (2, 14))
     dec = torch.randint(0, 60, (2, 9))
     args = (enc, dec, dec, torch.ones(2, 14, dtype=torch.bool), torch.ones(2, 9, dtype=torch.bool))
-    assert torch.allclose(compiled(*args)[1], model(*args)[1], atol=1e-5)
+    assert_forward_outputs_equal(compiled(*args), model(*args), exact=False)
 
 
 def test_gate_choice_does_not_reach_the_graph():

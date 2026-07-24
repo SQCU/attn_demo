@@ -9,3 +9,4 @@ tencache/**
 *.pt
 # oops i packaged the peek log. never again.
 peek_log.txt
+*.pyc

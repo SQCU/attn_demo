@@ -10,7 +10,8 @@ import copy
 import pytest
 import torch
 
-from conftest import ar_batch, build, tiny_config, tiny_t5_config
+from conftest import (ar_batch, assert_forward_outputs_equal, build, tiny_config,
+                      tiny_t5_config)
 
 import pgptlformer
 
@@ -38,11 +39,7 @@ def test_gate_none_is_bit_identical_to_gate_absent_ar(attention_deux, qknorm):
     x, y, mask = ar_batch()
     a = build(absent)(x, targets=y, padding_mask=mask, return_zloss=True)
     b = build(explicit)(x, targets=y, padding_mask=mask, return_zloss=True)
-    for lhs, rhs in zip(a, b):
-        if lhs is None:
-            assert rhs is None
-        else:
-            assert torch.equal(lhs, rhs)
+    assert_forward_outputs_equal(a, b)
 
 
 @pytest.mark.parametrize("attention_deux", [False, True])
@@ -52,11 +49,7 @@ def test_gate_none_is_bit_identical_to_gate_absent_t5(attention_deux):
     enc, dec, tgt, em, dm = _t5_batch()
     a = build(absent)(enc, dec, tgt, em, dm, return_zloss=True)
     b = build(explicit)(enc, dec, tgt, em, dm, return_zloss=True)
-    for lhs, rhs in zip(a, b):
-        if lhs is None:
-            assert rhs is None
-        else:
-            assert torch.equal(lhs, rhs)
+    assert_forward_outputs_equal(a, b)
 
 
 def test_gate_none_adds_no_parameters():

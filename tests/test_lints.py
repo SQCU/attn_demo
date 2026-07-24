@@ -33,7 +33,7 @@ def test_no_unjustified_dtype_widening_in_the_attention_path():
     assert not unjustified, (
         "new dtype-widening site(s) with no recorded numerical justification:\n  "
         + "\n  ".join(f"{f} in {s}: {d}" for f, s, d in unjustified) +
-        "\n\nif it is necessary, add it to lint_allowlist_attention_dtypes.json with the "
+        "\n\nif it is necessary, add it to lint_allowlist_attention_dtypes_mtp.json with the "
         "NUMERICAL reason and put the same reason in a comment at the site. if it is not, "
         "it is a silent upcast masquerading as an architecture result.")
 
@@ -45,18 +45,30 @@ def test_allowlist_has_no_stale_entries():
     assert not stale, f"stale allowlist entries: {stale}"
 
 
-def test_allowlist_is_data_and_covers_only_this_repos_files():
-    """the allowlist is json, not code, so a downstream consumer can ship an ADDITIONAL
-    file and pass both paths rather than editing this one. that only works if the base
-    file stands alone and names only files this repo actually ships."""
+def test_allowlist_is_data_and_splits_cleanly_by_era():
+    """the allowlist is json, not code, so this fork ships an ADDITIONAL file and passes
+    both paths rather than editing the trunk's. that only works if the base file stands
+    alone -- upstream ships it without this one -- and the extension covers only the
+    fork's own module. if the two ever overlap, a rebase silently drops a justification."""
     base = dtl.load_allowlist(("lint_allowlist_attention_dtypes.json",), ROOT)
+    both = dtl.load_allowlist(root=ROOT)
     assert base, "base allowlist is empty"
-    assert dtl.load_allowlist(root=ROOT) == base, "the default allowlist set is the base"
-    assert {f for f, _, _ in base} == set(dtl.DEFAULT_FILES) == {"pgptlformer.py"}
-    for why in base.values():
+    assert set(base) < set(both), "the fork extension must ADD entries, not replace them"
+    fork_only = set(both) - set(base)
+    assert {f for f, _, _ in base} == {"pgptlformer.py"}
+    assert {f for f, _, _ in fork_only} == {"mtp_head.py"}
+    assert set(dtl.DEFAULT_FILES) == {"mtp_head.py", "pgptlformer.py"}
+    for why in both.values():
         assert len(why) > 20, "every allowlist entry needs a real justification"
         # a justification with no number in it is an opinion.
         assert any(ch.isdigit() for ch in why), why
+
+
+def test_the_mask_lint_covers_the_head_that_builds_the_masks():
+    """mtp_head.py is the file most able to reintroduce a dense mask, having previously
+    derived its block occupancy from one."""
+    assert "mtp_head.py" in mtl.DEFAULT_FILES
+    assert "flex_masks.py" in mtl.DEFAULT_FILES
 
 
 def test_a_missing_extension_allowlist_is_skipped_not_fatal():

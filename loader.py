@@ -26,7 +26,10 @@ import torch._inductor.config as tconfig #... as tconfig? what on earth was that
 from torch.nn.parallel import DistributedDataParallel as DDP
 from datetime import datetime
 
-from config_utils import ConfigError, cfg_get, is_doc_key, validate_model_config
+from config_utils import ConfigError, cfg_get, is_doc_key
+# this fork's schema = upstream's + z_loss_coefficient + mtp. see model_schema.py; the
+# base table in config_utils.py is deliberately not edited.
+from model_schema import FORK_MODEL_CONFIG_SCHEMA, validate_fork_model_config
 from prompt_utils import PromptGenerator
 from sampler_utils import ar_sample
 from t5_utils import T5BatchProcessor, AdaptiveCurriculumSampler # <-- ADD SAMPLER
@@ -386,6 +389,11 @@ class Hyperparameters:
     # evaluation and logging hyperparams
     val_loss_every : int = 200 # every how many steps to evaluate val loss? 0 for only at the end
     val_tokens : int = 5242880 # how many tokens of validation data? it's important to keep this fixed for consistent comparisons
+    val_fraction : float = 0.02 # paired_npz only: fraction of pairs held out of training entirely
+    # per-parameter-group gradient / optimizer-state instrumentation (see mtp_instrumentation.py)
+    grad_instrument_every : int = 0   # 0 = off; otherwise emit one jsonl record every N steps
+    grad_instrument_path : str = ""   # default: logs/<run_id>/grad_groups.jsonl
+    instrument_fp32_adam : bool = False # swap bnb Adam8bit -> torch.optim.Adam so optimizer state is readable exactly
     save_every : int = 12500 # every how many steps to save the checkpoint? 0 for only at the end
     #btw rollout capture will cause cuda graph breaks 
     # so this requires writing attention masking and some other extra stuff to recover lost perf.
@@ -431,7 +439,14 @@ class Hyperparameters:
         "pad_token_id": None,
         "eos_token_id": None,
         "mask_token_start_id": None,
-        "training_seqlen": 512 # This was hardcoded before, good to have it here
+        "training_seqlen": 512, # This was hardcoded before, good to have it here
+        # --- fork keys. see model_schema.py.
+        # the z weight rides WITH the model so the forward can build LossBundle.aux["z"]
+        # complete; injected from the top-level z_loss_coefficient in main().
+        "z_loss_coefficient": 0.0,
+        # the joint-pretraining MTP head. None = no head, and the model is bit-identical
+        # to the trunk.
+        "mtp": None,
     })
 
 # --- REVISED: Simplified config loading logic ---
@@ -485,7 +500,7 @@ def merge_config(args: "Hyperparameters", config_data: dict) -> "Hyperparameters
     # any tensor exists. require_present=False because the dataclass has already supplied
     # every key -- "is it written in the FILE" is checked by tests/test_config_schema.py
     # against the file itself, which is the only place that question has an answer.
-    validate_model_config(args.model_config, require_present=False)
+    validate_fork_model_config(args.model_config, require_present=False)
     return args
 
 
@@ -521,7 +536,7 @@ def _sync_if_cuda(device):
         torch.cuda.synchronize()
 
 
-def build_optimizers(model, is_t5_model):
+def build_optimizers(model, is_t5_model, instrument_fp32_adam=False):
     # bitsandbytes is cuda-only, so it is imported here rather than at module scope. that
     # single import statement is the difference between "this file can be unit tested" and
     # "this file cannot be imported without a gpu".
@@ -531,6 +546,10 @@ def build_optimizers(model, is_t5_model):
         adam1 = torch.optim.Adam([model.what_the_embedder_doin.weight], lr=0.3,    betas=(0.9, 0.95) )
         adam2 = torch.optim.Adam([model.tokenpicker_head.weight],       lr=0.002,  betas=(0.9, 0.95) )
         params = list(model.encoder.parameters()) + list(model.decoder.parameters())
+        if getattr(model, "mtp_head", None) is not None:
+            # the mtp head's params MUST be appended or they accumulate gradients and
+            # never step -- a head that trains nothing, silently.
+            params += list(model.mtp_head.parameters())
     else:
         # modded-nanogpt optimizer inits
         adam1 = torch.optim.Adam([model.what_the_embedder_doin.weight], lr=0.3,    betas=(0.9, 0.95) )
@@ -538,8 +557,16 @@ def build_optimizers(model, is_t5_model):
         params = list(model.lambdaformer.blocks.parameters())
     matrix_params = [p for p in params if p.ndim == 2]
     scalar_params = [p for p in params if p.ndim < 2]
-    adam3 = bnb.optim.Adam8bit(matrix_params, lr=0.02, betas=(0.9, 0.95) ) #tune this, sensitive
-    adam4 = bnb.optim.Adam8bit(scalar_params, lr=0.02, betas=(0.9, 0.95) ) #???, less sensitive
+    if instrument_fp32_adam:
+        # Adam8bit's exp_avg/exp_avg_sq are blockwise-quantized; mtp_instrumentation can
+        # dequantize them, but for the with-MTP vs without-MTP optimizer-state comparison
+        # the exact fp32 moments are worth the memory. same lr/betas, so the comparison
+        # between the two INSTRUMENTED runs is still apples-to-apples.
+        adam3 = torch.optim.Adam(matrix_params, lr=0.02, betas=(0.9, 0.95))
+        adam4 = torch.optim.Adam(scalar_params, lr=0.02, betas=(0.9, 0.95))
+    else:
+        adam3 = bnb.optim.Adam8bit(matrix_params, lr=0.02, betas=(0.9, 0.95) ) #tune this, sensitive
+        adam4 = bnb.optim.Adam8bit(scalar_params, lr=0.02, betas=(0.9, 0.95) ) #???, less sensitive
     return [adam1, adam2, adam3, adam4]
 
 
@@ -606,8 +633,25 @@ def main(argv=None):
         # For now, validation will just re-sample from the training distribution
         val_loader = train_loader
         # A proper val set would use a different npz/parquet file.
+    elif args.data_format == "paired_npz":
+        if master_process:
+            print(f"Using 'paired_npz' data format from {args.input_npz}")
+        # PairedT5DataLoader lives in paired_loader.py so it can be imported and tested
+        # without executing this script's module body.
+        from paired_loader import PairedT5DataLoader
+        train_loader = PairedT5DataLoader(args.input_npz, B, T, ddp_rank, ddp_world_size,
+                                          pad_token_id=args.model_config["pad_token_id"],
+                                          split="train", val_fraction=args.val_fraction,
+                                          verbose=master_process)
+        # real held-out rows, its own permutation state. `val_loader = train_loader`
+        # measured training loss and ate the training permutation while doing it.
+        val_loader = PairedT5DataLoader(args.input_npz, B, T, ddp_rank, ddp_world_size,
+                                        pad_token_id=args.model_config["pad_token_id"],
+                                        split="val", val_fraction=args.val_fraction,
+                                        verbose=master_process)
     else:
-        raise ValueError(f"Unknown data_format: {args.data_format}. Must be 'bin' or 'audio'.")
+        raise ValueError(f"Unknown data_format: {args.data_format}. "
+                         f"Must be 'bin', 'audio', or 'paired_npz'.")
     x, y = train_loader.next_batch()
 
     if master_process:
@@ -615,6 +659,11 @@ def main(argv=None):
 
     # --- REVISED: Model instantiation is now much cleaner ---
     # No more creating a config dict. We just pass the one from our args object.
+    # the z-loss coefficient rides along WITH the model so the forward can weight the term
+    # at construction; LossBundle.total() then takes no arguments and no call site can drop
+    # it. this is the only place it is copied down, and use_z_loss=false spells 0.0 rather
+    # than a second flag the forward would have to consult.
+    args.model_config["z_loss_coefficient"] = args.z_loss_coefficient if args.use_z_loss else 0.0
     model = pgptlformer.PGPT_Lformer(args.model_config)
     if hasattr(tconfig, "coordinate_descent_tuning"):
         #torch._inductor.config as tconfig
@@ -624,11 +673,13 @@ def main(argv=None):
         model = torch.compile(model)
 
     is_t5_model = args.model_config["is_t5"]
+    # paired mode: prebuilt (encoder, decoder-target) rows; no span corruption, no curriculum
+    is_paired = args.data_format == "paired_npz"
     t5_processor = None
     curriculum_sampler = None
     if is_t5_model:
         if master_process:
-            print("Model is in T5 mode. Initializing T5BatchProcessor.")
+            print("Model is in T5 mode.")
         # E.g., vocab_size = 256 for ASCII, pad=256, eos=257, mask_start=258
         pad_token_id = args.model_config['pad_token_id']
         eos_token_id = args.model_config['eos_token_id']
@@ -638,13 +689,20 @@ def main(argv=None):
         if any(tid is None for tid in [pad_token_id, eos_token_id, mask_token_start_id]):
             raise ConfigError("When is_t5=True, the config file must specify 'pad_token_id', 'eos_token_id', and 'mask_token_start_id'.")
 
-        t5_processor = T5BatchProcessor(
-            mask_token_start_id=mask_token_start_id,
-            pad_token_id=pad_token_id,
-            eos_token_id=eos_token_id,
-            vocab_size=vocab_size
-        )
-        curriculum_sampler = AdaptiveCurriculumSampler()
+        # paired_npz rows are prebuilt (encoder, decoder-target) pairs: no span corruption
+        # to apply and no curriculum to sample, so neither object is built. `pad_token_id`
+        # above is still required and still used -- paired mode derives both padding masks
+        # from it.
+        if not is_paired:
+            if master_process:
+                print("Initializing T5BatchProcessor and the curriculum sampler.")
+            t5_processor = T5BatchProcessor(
+                mask_token_start_id=mask_token_start_id,
+                pad_token_id=pad_token_id,
+                eos_token_id=eos_token_id,
+                vocab_size=vocab_size
+            )
+            curriculum_sampler = AdaptiveCurriculumSampler()
 
     # here we wrap model into DDP container
     if args.ddp_run:
@@ -664,7 +722,14 @@ def main(argv=None):
         enable_mem_efficient_sdp(True)
         enable_math_sdp(False)
 
-    optim_ensemble = build_optimizers(model, is_t5_model)
+    optim_ensemble = build_optimizers(model, is_t5_model, args.instrument_fp32_adam)
+
+    # one-shot dtype-intent check (construction time; nothing per-step). only does
+    # anything if the config declared mtp.attn_dtype.
+    if getattr(model, "mtp_head", None) is not None:
+        import mtp_head as _mtp_head_mod
+        _mtp_head_mod.check_declared_attn_dtype(model, torch.bfloat16,
+                                                device_type=torch.device(device).type)
 
     # lr scheduler
     def get_ASR_env(it):
@@ -739,9 +804,35 @@ def main(argv=None):
     # train_loss / aux_loss used to be .item()'d on the step that produced them, which is a
     # full device drain per step for the sake of a print statement. they are now copied
     # asynchronously into pinned host memory and read back one step late. see DeferredScalarLog.
-    LOG_KEYS = ("train_loss", "aux_loss")
+    # the columns are the LossBundle's own scalar names. main_loss is the PURE main CE in
+    # every arm, so a with-MTP run and a without-MTP run log the SAME quantity in that
+    # column -- which they did not, before LossBundle: the logged "main loss" was
+    # main + alpha*mtp, and every MTP-vs-base comparison drawn from it was invalid.
+    # total_loss is what backward() actually saw.
+    LOG_KEYS = ["main_loss", "total_loss", "z_weighted"]
+    if getattr(model, "mtp_head", None) is not None:
+        LOG_KEYS += ["mtp_loss", "mtp_weighted"]
     step_log = DeferredScalarLog(LOG_KEYS, device)
     pending_log = None   # (step, aug_log) awaiting the scalars queued on the previous step
+    _zero_scalar = torch.zeros((), device=device)
+
+    # --- per-parameter-group gradient / Adam-state instrumentation.
+    # `instrumenter is None` when disabled: every call site below is then a python identity
+    # test and costs exactly nothing. see mtp_instrumentation.py's cost model.
+    instrumenter = None
+    if master_process and args.grad_instrument_every > 0:
+        from mtp_instrumentation import GroupInstrumenter
+        _inst_path = args.grad_instrument_path or os.path.join(logdir, "grad_groups.jsonl")
+        instrumenter = GroupInstrumenter(
+            model, optim_ensemble, out_path=_inst_path, every=args.grad_instrument_every,
+            run_name=args.run_name or run_id,
+            meta={"has_mtp": getattr(model, "mtp_head", None) is not None,
+                  "fp32_adam": bool(args.instrument_fp32_adam),
+                  "attn_impl": (args.model_config.get("mtp") or {}).get("attn_impl"),
+                  "batch_size": args.batch_size,
+                  "device_batch_size": args.device_batch_size})
+        print(f"grad/optimizer instrumentation -> {_inst_path} "
+              f"(every {args.grad_instrument_every} steps)")
 
     for step in range(args.num_iterations + 1):
         last_step = (step == args.num_iterations)
@@ -778,10 +869,21 @@ def main(argv=None):
                 val_loader.reset()
                 val_loss = torch.zeros((), device=device)
                 val_aux_loss = torch.zeros((), device=device)
+                val_mtp_loss = torch.zeros((), device=device)
                 for _ in range(val_steps):
                     x_val_continuous, y_val_continuous = val_loader.next_batch()
                     # --- Apply same conditional logic as in training ---
-                    if is_t5_model:
+                    if is_t5_model and is_paired:
+                        dec_in_val = torch.roll(y_val_continuous, shifts=1, dims=1)
+                        dec_in_val[:, 0] = args.model_config["pad_token_id"]
+                        model_args = {
+                            "input_ids": x_val_continuous.to(device),
+                            "decoder_input_ids": dec_in_val.to(device),
+                            "targets": y_val_continuous.to(device),
+                            "encoder_padding_mask": (x_val_continuous != args.model_config["pad_token_id"]).to(device),
+                            "decoder_padding_mask": (dec_in_val != args.model_config["pad_token_id"]).to(device)
+                        }
+                    elif is_t5_model:
                         masked_inputs, decoder_inputs, target_labels, \
                         encoder_mask, decoder_mask = t5_processor(x_val_continuous, avg_span_length=3, mask_prob=0.15)
                         model_args = {
@@ -799,23 +901,30 @@ def main(argv=None):
                         # arity-proof: the val loop used to 4-unpack, which is exactly the
                         # coupling that killed the samplers.
                         outputs = model(**model_args, return_logits=False, return_zloss=args.use_z_loss)
-                        loss, z_loss = outputs[1], outputs[2]
+                        vs = outputs[1].scalars()
+                        # val_loss is the PURE main CE, same quantity as the train column.
                         # accumulate ON DEVICE. no .item() anywhere in the val loop.
-                        val_loss += loss.detach()
-                        if z_loss is not None:
-                            val_aux_loss += z_loss.detach()*args.z_loss_coefficient
+                        val_loss += vs["main_loss"]
+                        val_aux_loss += vs.get("z_weighted", _zero_scalar)
+                        val_mtp_loss += vs.get("mtp_loss", _zero_scalar)
                 if args.ddp_run:
                     dist.all_reduce(val_loss, op=dist.ReduceOp.AVG)
                     dist.all_reduce(val_aux_loss, op=dist.ReduceOp.AVG)
+                    dist.all_reduce(val_mtp_loss, op=dist.ReduceOp.AVG)
                 val_loss /= val_steps
                 val_aux_loss /= val_steps
+                val_mtp_loss /= val_steps
                 # log val loss to console and to logfile
                 if master_process:
                     # ONE host transfer for the whole validation pass, and it is on the
                     # validation interval by construction.
-                    v_loss, v_aux = torch.stack([val_loss, val_aux_loss]).cpu().tolist()
+                    # still ONE host transfer for the whole validation pass, now of three
+                    # scalars instead of two. val_loss is the pure main CE.
+                    v_loss, v_aux, v_mtp = torch.stack(
+                        [val_loss, val_aux_loss, val_mtp_loss]).cpu().tolist()
                     line = (f'step:{step}/{args.num_iterations} val_loss:{v_loss:.4f} '
-                            f'val_aux_loss:{v_aux:.4f} train_time:{training_time_ms:.0f}ms '
+                            f'val_aux_loss:{v_aux:.4f} val_mtp_loss:{v_mtp:.4f} '
+                            f'train_time:{training_time_ms:.0f}ms '
                             f'step_avg:{training_time_ms/(timed_steps-1):.2f}ms')
                     print(line)
                     with open(logfile, "a") as f:
@@ -865,7 +974,7 @@ def main(argv=None):
         # NEW: compute task distribution per accumulated batch, not per microbatch
         bucket_distribution = None
         crsm_diag = None
-        if is_t5_model:
+        if is_t5_model and not is_paired:
             # the curriculum sampler's ENTIRE state is host-side: its ema tensors are cpu
             # tensors and get_distribution() runs scipy's brentq on numpy. asking for the
             # distribution on `device` only to (a) run one multinomial and (b) format it into
@@ -886,7 +995,7 @@ def main(argv=None):
         pending_curriculum = []
         for micro_step in range(1, train_accumulation_steps+1):
             # batch item construction (if you're reviewing this code make this 10x faster ;) )
-            if is_t5_model:
+            if is_t5_model and not is_paired:
                 # Process the continuous batch into a T5 objective
                 # this is a very 176k token gem2.5 way of passing variables lol but whatever
                 masked_inputs, decoder_inputs, target_labels, \
@@ -900,6 +1009,18 @@ def main(argv=None):
                     "targets": target_labels.to(device),
                     "encoder_padding_mask": encoder_mask.to(device),
                     "decoder_padding_mask": decoder_mask.to(device)
+                }
+            elif is_t5_model and is_paired:
+                # x = encoder rows, y = decoder targets (already padded to T by the loader).
+                # no span corruption and no curriculum: the pairs are prebuilt.
+                decoder_inputs = torch.roll(y, shifts=1, dims=1)
+                decoder_inputs[:, 0] = args.model_config["pad_token_id"]  # t5_utils convention
+                model_args = {
+                    "input_ids": x.to(device),
+                    "decoder_input_ids": decoder_inputs.to(device),
+                    "targets": y.to(device),
+                    "encoder_padding_mask": (x != args.model_config["pad_token_id"]).to(device),
+                    "decoder_padding_mask": (decoder_inputs != args.model_config["pad_token_id"]).to(device)
                 }
             else: # Autoregressive mode
                 # Create a simple padding mask (assuming 0 is padding for AR, or none is used)
@@ -915,19 +1036,18 @@ def main(argv=None):
             # network forward()
             with ctx:
                 outputs = model(**model_args, return_logits=False, return_zloss=args.use_z_loss)
-                loss, z_loss, loss_per_seq = outputs[1], outputs[2], outputs[3]
-                train_loss = loss.detach()
+                losses, loss_per_seq = outputs[1], outputs[2]
+                # every term stays separate. `train_scalars` is what gets logged -- main_loss
+                # is the pure main CE -- and the backward scalar is built by NAMING the terms,
+                # each of which carries its own weight. see pgptlformer.LossBundle.
+                train_scalars = losses.scalars()
+                loss = losses.total()
                 # loss_per_seq is literally already mean reduced along non-skipped indices, ergo
                 # loss_per_seq is of shape [B]
                 # we may now pass that right into curriculum_sampler; but NOT one scalar at a
                 # time, and NOT from inside the autocast region.
-                if is_t5_model:
+                if is_t5_model and not is_paired:
                     pending_curriculum.append((bucket_indices, loss_per_seq.detach()))
-                if z_loss is not None:
-                    train_aux_loss = z_loss.detach()*args.z_loss_coefficient
-                    loss = loss+z_loss*args.z_loss_coefficient
-                else:
-                    train_aux_loss = torch.zeros((), device=device)
             # backward pass
             if args.ddp_run and micro_step < train_accumulation_steps:
                 with model.no_sync(): # there's no need to sync gradients every accumulation step
@@ -948,21 +1068,31 @@ def main(argv=None):
         # same count. this transfer is deliberate and irreducible: AdaptiveCurriculumSampler
         # runs scipy.optimize.root_scalar (brentq) on the host, so the losses have to land on
         # the host eventually. once per step, not once per sequence.
-        if is_t5_model and pending_curriculum:
+        if is_t5_model and not is_paired and pending_curriculum:
             all_buckets = torch.cat([b for b, _ in pending_curriculum]).tolist()
             all_losses = torch.cat([l.float() for _, l in pending_curriculum]).cpu().tolist()
             for bucket_idx, item_loss in zip(all_buckets, all_losses):
                 curriculum_sampler.update(bucket_idx, item_loss)
 
         for p in model.parameters():    #grad accum normalization?
-            if p.grad is not None:
+            if p.grad is not None:      #params off the taken path (e.g. attn-II off) have no grad
                 p.grad /= train_accumulation_steps
+        # per-parameter-group gradient instrumentation. this trainer does NOT clip, so the
+        # pre-clip and post-clip records would be the same tensor -- recorded once, labelled
+        # "pre_clip", and clip_ratio reported as 1.0 rather than fabricated.
+        _instrument_now = instrumenter is not None and instrumenter.should_record(step)
+        if _instrument_now:
+            instrumenter.record_gradients(step, phase="pre_clip")
         # skip muon momentum warmup since we're adaming it
         #...
         # step the optimizers and schedulers
         for opt, sched in zip(optim_ensemble, schedulers):
             opt.step()
             sched.step()
+        if _instrument_now:
+            instrumenter.record_optimizer_state(step)
+            # train_scalars are device tensors; emit() folds them into its own transfer.
+            instrumenter.emit(step, extra=train_scalars)
         # null the gradients
         model.zero_grad(set_to_none=True)
         # --- train time is already over ---
@@ -971,7 +1101,7 @@ def main(argv=None):
         #dist.all_reduce(train_loss, op=dist.ReduceOp.AVG) # all-reducing the training loss would be more correct in terms of logging, but slower
         if master_process:
             aug_log = ""
-            if is_t5_model:
+            if is_t5_model and not is_paired:
                 # -- Tier 1: Concise `stdout` log --
                 # all three of these are already host-side tensors (see get_distribution
                 # above), so none of them sync.
@@ -982,14 +1112,13 @@ def main(argv=None):
                 aug_log += f"| crclm: Tgt_L:{tgt_l:.2f} Exp_L:{exp_l:.2f} λ:{lmbda:.2f} Dist:{p_final_str}"
 
             # queue this step's scalars, get the previous step's back.
-            _, previous = step_log.push(step, {"train_loss": train_loss,
-                                               "aux_loss": train_aux_loss})
+            _, previous = step_log.push(
+                step, {k: train_scalars.get(k, _zero_scalar) for k in LOG_KEYS})
             if pending_log is not None and previous is not None:
                 prev_step, prev_aug, prev_time = pending_log
-                prev_loss, prev_aux = previous["train_loss"], previous["aux_loss"]
                 ultimate_log = (f"step:{prev_step+1}/{args.num_iterations} "
-                                f"train_loss:{prev_loss:.4f} aux_loss:{prev_aux:.4f} "
-                                f"train_time:{prev_time:.0f}ms "
+                                + " ".join(f"{k}:{previous[k]:.4f}" for k in LOG_KEYS)
+                                + f" train_time:{prev_time:.0f}ms "
                                 f"step_avg:{prev_time/(float('nan') if prev_step <= 11 else (prev_step-10)+1):.2f}ms"
                                 + prev_aug)
                 print(ultimate_log)
@@ -1004,10 +1133,9 @@ def main(argv=None):
             _, previous = step_log.drain()
             if previous is not None:
                 prev_step, prev_aug, prev_time = pending_log
-                prev_loss, prev_aux = previous["train_loss"], previous["aux_loss"]
                 ultimate_log = (f"step:{prev_step+1}/{args.num_iterations} "
-                                f"train_loss:{prev_loss:.4f} aux_loss:{prev_aux:.4f} "
-                                f"train_time:{prev_time:.0f}ms" + prev_aug)
+                                + " ".join(f"{k}:{previous[k]:.4f}" for k in LOG_KEYS)
+                                + f" train_time:{prev_time:.0f}ms" + prev_aug)
                 print(ultimate_log)
                 with open(logfile, "a") as f:
                     f.write(ultimate_log+"\n")

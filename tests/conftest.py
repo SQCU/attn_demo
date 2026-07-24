@@ -88,3 +88,109 @@ def assert_schema_complete(cfg):
     happens to accept. tests/test_config_schema.py calls this on both of them."""
     from config_utils import validate_model_config
     return validate_model_config(dict(cfg), where="conftest fixture")
+
+
+# =========================================================================================
+# MTP fixtures (fork-only)
+# =========================================================================================
+# these are DELIBERATELY not named tiny_config/tiny_batch. the fork's conftest used those
+# names with an incompatible signature -- tiny_config(attn_impl, **mtp_over) against the
+# trunk's tiny_config(**overrides) -- so merging the two files by overwriting would have
+# silently broken every trunk test that builds a fixture, or vice versa depending on which
+# definition landed last. one name, one meaning.
+#
+# shapes are chosen so A*K and T are multiples of 128 (flex's tile size); see
+# mtp_head.FLEX_BLOCK.
+
+VOCAB = 64
+PAD = 60
+T = 256          # 2 flex q/kv blocks
+NUM_ANCHORS = 64
+DEPTH = 4        # A*K = 256 = 2 blocks
+Z_COEF = 5e-5    # the objective's z weight; rides in model config, not a total() arg
+
+
+def tiny_mtp_config(attn_impl="dense", **mtp_over):
+    """a t5 config carrying an `mtp` block. every trunk schema key is stated explicitly,
+    same as tiny_config, so this is a legal shipped config under the fork schema."""
+    mtp = dict(depth=DEPTH, alpha=0.2, slot_decay_gamma=2.0, own_window=16,
+               borrow_layers=[1, 3], num_anchors=NUM_ANCHORS, attn_impl=attn_impl)
+    mtp.update(mtp_over)
+    return {
+        "vocab_size": VOCAB,
+        "num_layers": 4,
+        "dim": 32,
+        "dim_head": 8,
+        "headcount": 4,
+        "ff_mult": 2,
+        "training_seqlen": T,
+        "layerwisenorm": "rmsnorm",
+        "qknorm": "dynamic_shape_rmsnorm",
+        "lambda": True,
+        "is_t5": True,
+        "attention_deux": False,
+        "attention_deux_norm": "none",
+        "attn_gate": "none",
+        "rotary_embedding_base": 1000,
+        "pad_token_id": PAD,
+        "eos_token_id": PAD - 1,
+        "mask_token_start_id": PAD - 2,
+        "z_loss_coefficient": Z_COEF,
+        "mtp": mtp,
+    }
+
+
+def tiny_mtp_batch(B=2, seed=0, real_len=200, enc_len=32):
+    """(enc, targets, decoder_inputs, enc_mask, dec_mask) in the trainer's paired-mode
+    convention: targets right-padded, decoder inputs = roll(targets, 1) with a pad at 0."""
+    g = torch.Generator().manual_seed(seed)
+    enc = torch.full((B, enc_len), PAD, dtype=torch.long)
+    enc[:, :enc_len // 2] = torch.randint(0, 50, (B, enc_len // 2), generator=g)
+    targets = torch.full((B, T), PAD, dtype=torch.long)
+    targets[:, :real_len] = torch.randint(0, 50, (B, real_len), generator=g)
+    dec_in = torch.roll(targets, shifts=1, dims=1)
+    dec_in[:, 0] = PAD
+    return enc, targets, dec_in, (enc != PAD), (dec_in != PAD)
+
+
+@pytest.fixture
+def cfg_dense():
+    return tiny_mtp_config("dense")
+
+
+@pytest.fixture
+def cfg_flex():
+    return tiny_mtp_config("flex")
+
+
+def assert_forward_outputs_equal(a, b, exact=True, atol=1e-5):
+    """compare two (logits, LossBundle, loss_per_sequence) returns elementwise.
+
+    element 1 is a LossBundle, not a tensor, so `torch.equal` cannot be mapped blindly
+    over the tuple. comparing it means comparing `main` AND every aux term AND its weight
+    -- an aux weight that silently differs is exactly the bug LossBundle exists to prevent,
+    so a comparison helper that ignored weights would be no help at all."""
+    import pgptlformer
+
+    def cmp(lhs, rhs, what):
+        if lhs is None or rhs is None:
+            assert lhs is None and rhs is None, what
+        elif exact:
+            assert torch.equal(lhs, rhs), what
+        else:
+            assert torch.allclose(lhs, rhs, atol=atol), what
+
+    assert len(a) == len(b) == 3
+    for i, (lhs, rhs) in enumerate(zip(a, b)):
+        if isinstance(lhs, pgptlformer.LossBundle):
+            assert isinstance(rhs, pgptlformer.LossBundle)
+            cmp(lhs.main, rhs.main, "LossBundle.main")
+            assert set(lhs.aux) == set(rhs.aux), (sorted(lhs.aux), sorted(rhs.aux))
+            for name in lhs.aux:
+                lterm, lw = lhs.aux[name]
+                rterm, rw = rhs.aux[name]
+                cmp(lterm, rterm, f"aux[{name!r}] term")
+                assert lw == rw, f"aux[{name!r}] weight {lw} != {rw}"
+            cmp(lhs.total(), rhs.total(), "LossBundle.total()")
+        else:
+            cmp(lhs, rhs, f"element {i}")

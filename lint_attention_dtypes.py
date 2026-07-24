@@ -33,7 +33,10 @@ import ast
 import json
 import os
 
-DEFAULT_FILES = ("pgptlformer.py",)
+# FORK: mtp_head.py is this repo's other attention module and carries the study's whole
+# 16-bits-per-activation claim, so it is linted alongside the trunk's. this three-line
+# divergence from upstream is the entire cost of the arrangement.
+DEFAULT_FILES = ("mtp_head.py", "pgptlformer.py")
 
 WIDENING_METHODS = {"float", "double"}
 NARROWING_METHODS = {"bfloat16", "half"}
@@ -156,7 +159,8 @@ def site_key(f):
 # than editing this one. that is what keeps the two maintainable (and rebasable)
 # separately. load_allowlist() skips a path that does not exist, so extending the tuple
 # downstream is safe.
-DEFAULT_ALLOWLISTS = ("lint_allowlist_attention_dtypes.json",)
+DEFAULT_ALLOWLISTS = ("lint_allowlist_attention_dtypes.json",
+                      "lint_allowlist_attention_dtypes_mtp.json")
 
 
 def load_allowlist(paths=DEFAULT_ALLOWLISTS, root="."):

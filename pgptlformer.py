@@ -1,4 +1,7 @@
 # Import necessary, revised, libraries
+import dataclasses
+from typing import Mapping, Optional, Tuple
+
 import torch
 import torch.nn as nn
 import torch.optim as optim
@@ -207,7 +210,7 @@ class vit22_tformer(nn.Module):
         return y * g
 
     #[x]
-    def self_attn(self, x, attention_mask):
+    def self_attn(self, x, attention_mask, return_kv=False):
         #norm -> {qkvproj -> qknorm{?}
         #reshape_h_d -> attn -> reshape_d_h} -> attnoutproj
         #project
@@ -310,8 +313,13 @@ class vit22_tformer(nn.Module):
         #laser-attn unscale goes here
         #...
 
+        if return_kv:
+            # post-qknorm post-rotary K plus raw V, [B, T, H, dh] -- exactly what a
+            # Q-only MTP borrow layer wants to consume. compile-static branch.
+            return self.attnoutproj(y), (key, value)
         return self.attnoutproj(y)
-    
+
+
     #[?] --- NEW: CROSS-ATTENTION METHOD ---
     def cross_attn(self, x, encoder_hidden_states, cross_attention_mask):
         B, T_decoder, C = x.shape
@@ -359,7 +367,7 @@ class vit22_tformer(nn.Module):
 
     #parallel forward from kingoflolz/mesh-transformer-jax/! check it out!!
     # "discovered by Wang et al + EleutherAI from GPT-J fame"
-    def forward(self, h_states, attention_mask=None, cross_attention_mask=None, encoder_hidden_states=None):
+    def forward(self, h_states, attention_mask=None, cross_attention_mask=None, encoder_hidden_states=None, return_kv=False):
         # in trad dialect: b->batch, n,i,j,k,l,m,f,a,o -> sequentiality dims,  h->heads, d->embedding dim
         # bat_len, seq_len, emb_dim = h_states.size()
         # ^ detritus from modded-nanogpt transpose implementation. profile later ig.
@@ -367,8 +375,12 @@ class vit22_tformer(nn.Module):
         inner_states = self.layerwisenorm(h_states)
 
         #crunchy parts
-        attn_out = self.self_attn(inner_states, attention_mask)
-                
+        kv = None
+        if return_kv:
+            attn_out, kv = self.self_attn(inner_states, attention_mask, return_kv=True)
+        else:
+            attn_out = self.self_attn(inner_states, attention_mask)
+
         # 2. Cross-Attention (only if this is a decoder and encoder states are provided)
         if self.is_decoder and encoder_hidden_states is not None:
             #cross_attn_in = self.cross_attn_norm(h_states) # Norm before cross-attn
@@ -383,9 +395,12 @@ class vit22_tformer(nn.Module):
         #output w/ unabstracted resnet
         if self.is_decoder and encoder_hidden_states is not None:
             #HYA! PARALLEL X-ATTN & S-ATTN! THE FORBIDDEN TECHNIQUE!
-            return skip_out + dense_out + attn_out + cross_attn_out
+            out = skip_out + dense_out + attn_out + cross_attn_out
         else:
-            return skip_out + dense_out + attn_out
+            out = skip_out + dense_out + attn_out
+        if return_kv:
+            return out, kv
+        return out
 
 def getnorm(type, shape=None):
     if type == "layernorm":
@@ -549,10 +564,61 @@ def create_attention_mask(padding_mask, is_causal):
         
     return attention_mask
 
+
+@dataclasses.dataclass(frozen=True)
+class LossBundle:
+    """every loss term the forward produced, kept SEPARATE all the way out.
+
+    the old signature returned a single `loss` tensor that already had
+    `alpha * mtp_loss` folded into it, and the trainer then logged `loss.detach()` in a
+    column labelled "main loss". every MTP run's headline number was therefore
+    `main + alpha*mtp` while the base run's was pure main -- the published comparison was
+    invalid. this bundle exists so that mistake cannot be made again: there is no field
+    named `loss`, `main` is never written to after construction (frozen), and the only way
+    to get a backward()-able scalar is to ASK for it via total(), which names every term
+    it adds. detach()-ing `main` gives you main, full stop.
+
+    every auxiliary term travels WITH ITS WEIGHT in `aux`, so total() takes no arguments
+    and no caller can forget one. the earlier shape had `mtp_alpha` as a field but took
+    z's coefficient as a defaulted argument to total(), which is the same disease one
+    level up: a weight living somewhere other than its term. three call sites promptly
+    disagreed about what the objective was -- the trainer used 1e-4, the bench used 5e-5,
+    and the parity test called total() bare, silently dropping z from the backward
+    entirely. a defaulted weight argument cannot delete a loss term if there is no weight
+    argument.
+    """
+    main: Optional[torch.Tensor] = None
+    aux: Mapping[str, Tuple[torch.Tensor, float]] = dataclasses.field(default_factory=dict)
+
+    def total(self) -> torch.Tensor:
+        assert self.main is not None, "no targets were passed; there is no loss to total"
+        out = self.main
+        for _name, (term, weight) in self.aux.items():
+            if term is not None and weight:
+                out = out + weight * term
+        return out
+
+    def scalars(self) -> dict:
+        """detached, still-on-device scalar tensors for logging. keys are the log column
+        names; `total` is reconstructed from the same terms it is logged beside. nothing
+        here calls .item(): the trainer hands the whole dict to loader.DeferredScalarLog,
+        which turns all of them into ONE asynchronous copy."""
+        out = {}
+        if self.main is not None:
+            out["main_loss"] = self.main.detach()
+            out["total_loss"] = self.total().detach()
+        for name, (term, weight) in self.aux.items():
+            if term is None:
+                continue
+            out[f"{name}_loss"] = term.detach()
+            out[f"{name}_weighted"] = (weight * term).detach()
+        return out
+
+
 ###
 ### modelwise config:
 ### {"vocab_size":8000, "num_layers":4}
-### 
+###
 class PGPT_Lformer(nn.Module):
     def __init__(self,config):
         super().__init__()
@@ -571,6 +637,14 @@ class PGPT_Lformer(nn.Module):
         _pad = cfg_get(config, "pad_token_id", None, types=(int, type(None)))
         self.pad_token_id = DEFAULT_IGNORE_INDEX if _pad is None else _pad
 
+        # objective weights belong next to the objective. mtp's alpha already lived in
+        # model config; z's coefficient lived in the trainer and was passed to total() per
+        # call site, which is how three call sites came to disagree. loader.py injects it
+        # from Hyperparameters. 0.0 keeps the term out of the backward exactly as an
+        # omitted argument used to.
+        self.z_loss_coefficient = cfg_get(config, "z_loss_coefficient", 0.0,
+                                          types=(int, float))
+
         self.what_the_embedder_doin = nn.Embedding(vocab_size, dim)
 
         if self.is_t5:
@@ -585,6 +659,15 @@ class PGPT_Lformer(nn.Module):
             ))
         self.tokenpicker_head = nn.Linear(in_features=dim, out_features=vocab_size, bias=False)
         self.tokenpicker_head.weight.data.zero_() #re: @Grad62304977
+
+        # --- optional joint-pretraining MTP head (T5 mode only for now) ---
+        self.mtp_head = None
+        if cfg_get(config, "mtp", None, types=(dict, type(None))) is not None:
+            if not self.is_t5:
+                raise ConfigError("'mtp' is only wired for the t5 forward path; this "
+                                  "config sets is_t5 false")
+            from mtp_head import MTPBlockHead   # lazy: mtp_head back-imports our idioms
+            self.mtp_head = MTPBlockHead(config)
         """
         self.chatbot_tokenpicker_head = nn.Linear(in_features=config["dim"], out_features=config["vocab_size"], bias=False)
         self.chatbot_tokenpicker_head.weight.data.zero_() #re: @Grad62304977
@@ -646,7 +729,11 @@ class PGPT_Lformer(nn.Module):
         if not return_zloss:
             z_loss = None
 
-        return logits, loss, z_loss, loss_per_sequence
+        # no mtp head on the AR path (yet) -> aux carries z alone.
+        aux = {}
+        if z_loss is not None:
+            aux["z"] = (z_loss, self.z_loss_coefficient)
+        return logits, LossBundle(main=loss, aux=aux), loss_per_sequence
 
     def forward_t5(self, input_ids, decoder_input_ids, targets, encoder_padding_mask, decoder_padding_mask, return_logits=True, return_zloss=False):
         # 1. Create ENCODER mask (bidirectional + padding)
@@ -668,12 +755,25 @@ class PGPT_Lformer(nn.Module):
         )
         # Cross-attention mask is just the encoder's padding, but shaped for the decoder's queries
         decoder_hidden_states = self.what_the_embedder_doin(decoder_input_ids) #re: @Grad62304977
-        for block in self.decoder:
+        # the borrow layers hand their post-qknorm post-rotary K/V to the MTP head. the
+        # branch is on `want_mtp`, which is fixed for the life of the module and of the
+        # call, so it is compile-static.
+        want_mtp = self.mtp_head is not None and targets is not None
+        mtp_kvs = []
+        for li, block in enumerate(self.decoder):
             # Block must be modified to take encoder_hidden_states and perform cross-attention
-            decoder_hidden_states = block(decoder_hidden_states,
-            attention_mask=decoder_self_attn_mask,
-            cross_attention_mask=cross_attn_mask,
-            encoder_hidden_states=encoder_hidden_states)
+            if want_mtp and li in self.mtp_head.borrow_layers:
+                decoder_hidden_states, kv = block(decoder_hidden_states,
+                attention_mask=decoder_self_attn_mask,
+                cross_attention_mask=cross_attn_mask,
+                encoder_hidden_states=encoder_hidden_states,
+                return_kv=True)
+                mtp_kvs.append(kv)
+            else:
+                decoder_hidden_states = block(decoder_hidden_states,
+                attention_mask=decoder_self_attn_mask,
+                cross_attention_mask=cross_attn_mask,
+                encoder_hidden_states=encoder_hidden_states)
         decoder_hidden_states = nn.functional.rms_norm(decoder_hidden_states, (decoder_hidden_states.size(-1),)) #re: @Grad62304977
         pad_token_id = self.pad_token_id
         # z_loss used to be returned unconditionally but only ASSIGNED under `if return_zloss`,
@@ -681,6 +781,7 @@ class PGPT_Lformer(nn.Module):
         # loss_per_sequence in forward_arg, same fix: initialize before the branch.
         z_loss = None
         loss_per_sequence = None
+        mtp_loss = None
         if targets is not None:
             logits = self.tokenpicker_head(decoder_hidden_states)
             if return_zloss: #tracking https://arxiv.org/abs/2309.14322
@@ -697,6 +798,15 @@ class PGPT_Lformer(nn.Module):
             num_real_tokens = (targets != pad_token_id).sum(dim=1)
             loss_per_sequence = loss_per_token.sum(dim=1) / num_real_tokens.clamp(min=1) # Shape: [B]
             loss = loss_per_sequence.mean()
+
+            # --- joint MTP auxiliary loss. gradients flow into the trunk on purpose.
+            # NOTE: it is deliberately NOT folded into `loss` here. the caller composes the
+            # backward scalar with LossBundle.total(); `loss` stays the pure main CE so the
+            # with-MTP and without-MTP runs log the SAME quantity. see LossBundle.
+            if want_mtp:
+                mtp_loss = self.mtp_head(decoder_hidden_states, decoder_input_ids, targets,
+                                         decoder_padding_mask, mtp_kvs,
+                                         self.what_the_embedder_doin, self.tokenpicker_head)
         else:
             # this used to read `self.tokenpicker_head(x[:, [-1], :])` -- `x` is not defined
             # anywhere in forward_t5. straight copy-paste from forward_arg, where `x` is the
@@ -712,7 +822,13 @@ class PGPT_Lformer(nn.Module):
         if not return_zloss:
             z_loss = None
 
-        return logits, loss, z_loss, loss_per_sequence
+        # every auxiliary term carries its own weight; see LossBundle.
+        aux = {}
+        if z_loss is not None:
+            aux["z"] = (z_loss, self.z_loss_coefficient)
+        if mtp_loss is not None:
+            aux["mtp"] = (mtp_loss, self.mtp_head.alpha)
+        return logits, LossBundle(main=loss, aux=aux), loss_per_sequence
 
     # --- NEW: Method for efficient T5 encoding ---
     @torch.no_grad()

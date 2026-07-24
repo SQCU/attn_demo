@@ -37,7 +37,9 @@ import torch
 # the attention-carrying source of this repo. flex_masks.py is the mask builder itself;
 # pgptlformer.py is where an attention path could grow a dense mask by accident. a fork
 # adding its own attention module passes --files rather than editing this tuple.
-DEFAULT_FILES = ("flex_masks.py", "pgptlformer.py")
+# FORK: mtp_head.py builds the block masks, so it is the file most able to reintroduce a
+# dense one.
+DEFAULT_FILES = ("flex_masks.py", "mtp_head.py", "pgptlformer.py")
 
 # functions that evaluate a mask over the whole Q x KV grid. legitimate in tests and in
 # one-off tooling; never on a training step.

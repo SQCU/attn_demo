@@ -176,7 +176,8 @@ def test_l2normscale_is_a_trained_parameter_that_receives_gradient():
     S = cfg["training_seqlen"]
     assert math.isclose(block.l2normscale.item(), math.log(S * S - S), rel_tol=1e-5)
     x, y, mask = ar_batch(seqlen=16)
-    _, loss, _, _ = model(x, targets=y, padding_mask=mask)
+    _, _losses, _ = model(x, targets=y, padding_mask=mask)
+    loss = _losses.total()   # LossBundle: backward on the composed objective, not on main
     # tokenpicker_head is zero-init so the logit loss has no gradient path; use the trunk.
     h = model.lambdaformer.blocks[0](torch.randn(2, 16, cfg["dim"]),
                                      attention_mask=pgptlformer.create_attention_mask(mask, True))

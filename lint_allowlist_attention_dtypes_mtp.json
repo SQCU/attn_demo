@@ -1,0 +1,29 @@
+{
+  "_comment": "ERA-3 / fork extension for lint_attention_dtypes.py, covering mtp_head.py. merged on top of lint_allowlist_attention_dtypes.json.",
+  "entries": [
+    [
+      "mtp_head.py",
+      "MTPBlockHead.__init__",
+      ".float()",
+      "rotary table + slot-decay weights computed in fp32 at construction, stored bf16; matches the trunk rotarizer's precision, which is a correctness constraint (the borrowed K was phased with those tables)"
+    ],
+    [
+      "mtp_head.py",
+      "MTPBlockHead._select_anchors",
+      "dtype=torch.float32",
+      "uniform scores for the random anchor subsample; bf16 has 8 mantissa bits and would tie hundreds of the 512 positions, collapsing the subsample"
+    ],
+    [
+      "mtp_head.py",
+      "MTPBlockHead._select_anchors",
+      ".float()",
+      "legacy topk path's 0/1 validity vector; not an activation"
+    ],
+    [
+      "mtp_head.py",
+      "MTPBlockHead.forward",
+      ".float()",
+      "logits.float() before cross_entropy (same reason as the trunk's, and it must match the trunk's or the two CE terms are not comparable) and valid.float(), a 0/1 count"
+    ]
+  ]
+}

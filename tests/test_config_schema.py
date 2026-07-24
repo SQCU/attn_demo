@@ -18,6 +18,11 @@ so: not "fix the six configs", but "assert, for every file in the directory, for
 its KEYS are the schema's keys". a new config that forgets attn_gate fails here, at import
 speed, before it burns a GPU-hour.
 
+this fork adds two things to the schema and one to this file: `z_loss_coefficient` (the
+trunk keeps it a top-level Hyperparameter; here it is injected into the model config so the
+weight lives next to its term in LossBundle.aux) and the nested `mtp` block, which is
+validated with the same Key machinery one level down.
+
 the model build uses a tiny SHAPE override -- a full-size 6-layer d=768 t5 build per config
 is ~40x the wall clock for no extra coverage, and the shape keys are already range-checked
 by the schema. every other key is used EXACTLY as shipped, which is the part that matters:
@@ -30,8 +35,13 @@ import pathlib
 import pytest
 
 import config_utils as cu
+import model_schema as ms
 import pgptlformer
-from config_utils import ConfigError, Key, MODEL_CONFIG_SCHEMA, validate_model_config
+from config_utils import ConfigError, Key
+# this fork validates against ITS schema: upstream's table plus z_loss_coefficient and the
+# nested mtp block. see model_schema.py -- config_utils.py is deliberately unedited.
+from model_schema import (FORK_MODEL_CONFIG_SCHEMA as MODEL_CONFIG_SCHEMA, MTP_SCHEMA,
+                          validate_fork_model_config as validate_model_config)
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 CONFIGS = sorted((REPO / "configs").glob("*.json"))
@@ -40,6 +50,8 @@ NAMES = [p.name for p in CONFIGS]
 # shrink the build without touching a single semantic key.
 TINY_SHAPE = {"num_layers": 1, "dim": 64, "dim_head": 16, "headcount": 4,
               "training_seqlen": 128}
+# A*K must be a multiple of the flex tile size for the flex arm; 32*4 = 128.
+TINY_MTP_ANCHORS = 32
 
 
 def load(path):
@@ -76,6 +88,14 @@ def test_schema_defaults_match_the_loader_dataclass_defaults():
         assert key.default == defaults[key.name], key.name
 
 
+def test_the_mtp_fixture_is_a_legal_config():
+    """tiny_mtp_config drives every mtp test in this suite; if it is not a legal shipped
+    config the mtp half of the suite can be green while every mtp file is rejected."""
+    from conftest import tiny_mtp_config
+    validate_model_config(tiny_mtp_config("dense"))
+    validate_model_config(tiny_mtp_config("flex"))
+
+
 def test_the_shared_fixtures_are_themselves_legal_configs():
     """conftest's tiny_config/tiny_t5_config are what most of this suite builds from. if
     they are not schema-legal, the suite can be entirely green while every file in
@@ -89,7 +109,7 @@ def test_the_shared_fixtures_are_themselves_legal_configs():
 def test_every_schema_key_is_documented():
     for key in MODEL_CONFIG_SCHEMA:
         assert len(key.doc) > 20, f"{key.name} has no usable doc"
-    assert len(cu.schema_table()) == len(MODEL_CONFIG_SCHEMA)
+    assert len(cu.schema_table(MODEL_CONFIG_SCHEMA)) == len(MODEL_CONFIG_SCHEMA)
 
 
 # --- every shipped config, as shipped ------------------------------------------------------
@@ -133,6 +153,11 @@ def test_shipped_config_builds_a_model_and_honors_its_switches(path):
     incident in a new costume."""
     cfg = dict(load(path)["model_config"])
     cfg.update(TINY_SHAPE)
+    if cfg.get("mtp"):
+        # borrow_layers index real decoder blocks, so they must follow the shape override.
+        # everything else about the mtp block is used exactly as shipped.
+        cfg["mtp"] = dict(cfg["mtp"], borrow_layers=[0],
+                          num_anchors=TINY_MTP_ANCHORS, own_window=8)
     model = pgptlformer.PGPT_Lformer(cfg)
     blocks = model.encoder if cfg["is_t5"] else model.lambdaformer.blocks
     block = blocks[0]
@@ -144,6 +169,12 @@ def test_shipped_config_builds_a_model_and_honors_its_switches(path):
     if cfg["is_t5"]:
         assert len(model.encoder) == len(model.decoder) == cfg["num_layers"], path.name
         assert model.pad_token_id == cfg["pad_token_id"], path.name
+    # the mtp head is built iff the file declares one, and never otherwise.
+    assert (model.mtp_head is not None) == bool(cfg.get("mtp")), path.name
+    if cfg.get("mtp"):
+        assert model.mtp_head.attn_impl == cfg["mtp"]["attn_impl"], path.name
+        assert model.mtp_head.depth == cfg["mtp"]["depth"], path.name
+        assert model.mtp_head.alpha == cfg["mtp"]["alpha"], path.name
 
 
 @pytest.mark.parametrize("path", CONFIGS, ids=NAMES)
@@ -264,15 +295,99 @@ def test_extend_schema_adds_and_overrides_without_editing_the_base():
     """the mechanism a fork uses instead of editing MODEL_CONFIG_SCHEMA."""
     extended = cu.extend_schema(
         Key("extra_knob", int, 7, lo=0, required=True, doc="a downstream key"),
-        Key("num_layers", int, 4, lo=2, required=True, doc="tightened downstream"))
+        Key("num_layers", int, 4, lo=2, required=True, doc="tightened downstream"),
+        base=MODEL_CONFIG_SCHEMA)
     names = [k.name for k in extended]
     assert "extra_knob" in names
     assert len(names) == len(set(names)), "extend_schema must not duplicate a key"
     assert {k.name for k in MODEL_CONFIG_SCHEMA} == set(names) - {"extra_knob"}, \
-        "the base schema must be untouched"
+        "the schema passed as base must be untouched"
+    # validate against the extended tuple directly: validate_fork_model_config is bound
+    # to this fork's schema, so the generic validator is the one under test here.
     with pytest.raises(ConfigError, match="extra_knob"):
-        validate_model_config(dict(MINIMAL), schema=extended)
+        cu.validate_model_config(dict(MINIMAL), schema=extended)
     with pytest.raises(ConfigError, match="must be >= 2"):
-        validate_model_config({**MINIMAL, "extra_knob": 1, "num_layers": 1},
-                              schema=extended)
-    validate_model_config({**MINIMAL, "extra_knob": 1}, schema=extended)
+        cu.validate_model_config({**MINIMAL, "extra_knob": 1, "num_layers": 1},
+                                 schema=extended)
+    cu.validate_model_config({**MINIMAL, "extra_knob": 1}, schema=extended)
+
+
+# --- the mtp block ---------------------------------------------------------------------
+
+MTP_MINIMAL = {k.name: (k.default if k.name != "borrow_layers" else [0, 1])
+               for k in MTP_SCHEMA if k.required}
+T5_MINIMAL = {**MINIMAL, "is_t5": True, "pad_token_id": 0, "eos_token_id": 1,
+              "mask_token_start_id": 2, "num_layers": 4}
+
+
+def test_the_minimal_mtp_block_is_valid():
+    validate_model_config({**T5_MINIMAL, "mtp": dict(MTP_MINIMAL)})
+
+
+def test_a_config_without_an_mtp_block_is_still_valid():
+    """the trunk configs in this very directory have no mtp block and must not need one."""
+    validate_model_config(dict(MINIMAL))
+    validate_model_config({**MINIMAL, "mtp": None})
+
+
+def test_mtp_is_rejected_on_a_non_t5_config():
+    """the head is only wired for forward_t5. building it on an AR config used to be an
+    assert three frames into __init__; it is a config error now."""
+    with pytest.raises(ConfigError, match="only wired for the t5"):
+        validate_model_config({**MINIMAL, "is_t5": False, "mtp": dict(MTP_MINIMAL)})
+
+
+def test_mtp_nested_keys_are_type_and_choice_checked():
+    with pytest.raises(ConfigError, match=r"(?s)model_config\.mtp.*'attn_impl' must be one of"):
+        validate_model_config({**T5_MINIMAL,
+                               "mtp": {**MTP_MINIMAL, "attn_impl": "decomposed"}})
+    with pytest.raises(ConfigError, match=r"'depth' must be >= 1"):
+        validate_model_config({**T5_MINIMAL, "mtp": {**MTP_MINIMAL, "depth": 0}})
+    with pytest.raises(ConfigError, match=r"unknown key"):
+        validate_model_config({**T5_MINIMAL, "mtp": {**MTP_MINIMAL, "atn_impl": "flex"}})
+
+
+def test_mtp_required_keys_must_be_written_in_the_file():
+    cfg = dict(MTP_MINIMAL)
+    del cfg["attn_impl"]
+    with pytest.raises(ConfigError, match="'attn_impl' is required and missing"):
+        validate_model_config({**T5_MINIMAL, "mtp": cfg})
+
+
+def test_the_deleted_flex_mask_keys_are_rejected_not_ignored():
+    """`flex_mask_build` / `flex_mask_compile` configured an eager island that no longer
+    exists. a config still carrying them is a config whose author believes something
+    untrue about the run, so it fails rather than being silently ignored."""
+    for dead in ms.DEAD_MTP_KEYS:
+        with pytest.raises(ConfigError, match=f"mtp.{dead}"):
+            validate_model_config({**T5_MINIMAL, "mtp": {**MTP_MINIMAL, dead: True}})
+
+
+def test_borrow_layers_must_index_real_decoder_blocks():
+    """zip(self.borrowed, borrowed_kvs) truncates to the shorter side without a word, so
+    an out-of-range index used to silently delete a head layer -- never executed, never
+    gradient-updated, no error. duplicates silently SWAPPED K/V between head layers."""
+    for bad, why in (([1, 9], "not a valid decoder index"),
+                     ([2, 2], "duplicates"),
+                     ([], "empty")):
+        with pytest.raises(ConfigError, match=why):
+            validate_model_config({**T5_MINIMAL,
+                                   "mtp": {**MTP_MINIMAL, "borrow_layers": bad}})
+
+
+def test_every_mtp_schema_key_is_documented():
+    for key in MTP_SCHEMA:
+        assert len(key.doc) > 20, f"mtp.{key.name} has no usable doc"
+
+
+def test_z_loss_coefficient_is_a_model_config_key_in_this_fork():
+    """upstream keeps it top-level and weights z in the trainer. here it rides in the
+    model config so LossBundle.aux['z'] carries its own weight -- which is the whole
+    reason total() takes no arguments."""
+    names = {k.name for k in MODEL_CONFIG_SCHEMA}
+    assert "z_loss_coefficient" in names and "mtp" in names
+    assert {k.name for k in cu.MODEL_CONFIG_SCHEMA} < names, \
+        "the fork schema must EXTEND upstream's, not replace it"
+    validate_model_config({**MINIMAL, "z_loss_coefficient": 5e-5})
+    with pytest.raises(ConfigError, match="z_loss_coefficient"):
+        validate_model_config({**MINIMAL, "z_loss_coefficient": -1})
