@@ -227,6 +227,12 @@ class mtp_layer(nn.Module):
         padw = dec_pad.view(B, n_chunks, Wc)[bidx, cid]                    # [B,A,Wc]
         jg = cid[:, :, None] * Wc + torch.arange(Wc, device=dev)[None, None, :]
         ok = (jg <= anchors[:, :, None]) & padw
+        # INVARIANT (audit 2026-07-23): key-0 exclusion here and in the s0=1 chunk slice matches
+        # the dense path only because t5_utils guarantees dec_pad[0]=False (rolled-in pad start).
+        # a data path with a live position 0 would silently diverge dense vs decomposed.
+        # also: un-kept anchors (routed to T-1) can land this partial row on all-padding; the
+        # guard below then attends one pad key -- garbage-but-FINITE activations, excluded from
+        # loss by `keep`. loss parity holds; activation parity at unkept rows deliberately not.
         # NaN guard (SpecDec's allow[...,0] |= ~allow.any(-1) in vectorized form):
         # a fully-masked row would softmax to NaN, and 0-weight * NaN is still NaN in the merge.
         first_col = (torch.arange(Wc, device=dev) == 0)
