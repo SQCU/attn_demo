@@ -967,6 +967,106 @@ uv run python bench_mtp_arms.py            # harness check on cpu; --preset h200
 `flex_masks.py`, `lint_attention_dtypes.py`, `lint_mask_traffic.py`, `tests/test_flex_masks.py` and `tests/test_lints.py` carry no MTP dependency at all -- they are general attention infrastructure, and they now live upstream. what stays here is the allowlist extension (`lint_allowlist_attention_dtypes_mtp.json`) and the three lines of `DEFAULT_FILES` that point the two lints at `mtp_head.py`.
 
 
+### SRVQ: the learned tokenizer, and the two runs of that study
+
+`srvq.py` is a support-conditioned residual vector quantizer that REPLACES the analytic
+480-token bit-packing for the tinystories->latex-raster task: instead of 16 bytes/row * 30
+rows of raw pixels, the decoder's target stream is 320 learned code ids (32 slots x 10
+rounds). read `srvq.py`'s header first -- the tiling, the code budget, and the codebook
+utilization it measured are all argued there from measurements that ship with the file
+(`tools/measure_srvq_layout.py`, `tools/fit_srvq.py`).
+
+**the study is exactly two runs**, and the only difference between the two config files is
+the `mtp` block:
+
+```bash
+uv run python loader.py --config_file configs/tinystories-img-srvq-base.json   # arm 1: no head
+uv run python loader.py --config_file configs/tinystories-img-srvq-mtp.json    # arm 2: + MTP head
+```
+
+both read `data/tinystories_img/pairs_200k_v2.npz` and both write
+`logs/<run_name>-<uuid>.txt` plus `logs/<run_name>-<uuid>/srvq_telemetry.npz` (the
+per-(round, slot) codebook telemetry; the scalar half is log columns).
+
+#### the comparability caveat, which is not optional reading
+
+under the analytic tokenizer the decoder targets were a COLUMN OF THE NPZ. under SRVQ they
+are **a function of the model's own parameters, recomputed every step**: the codec encodes
+the raster, argmaxes, and those ids become `targets` and `decoder_input_ids`. three things
+follow, and the third is the one that constrains what the numbers may be compared to.
+
+1. **no gradient reaches the codec from the main CE.** the targets are int64 ids from an
+   argmax; there is no path back. the codec is trained ONLY by its own three terms
+   (`srvq_recon`, `srvq_codebook`, `srvq_commit`), which travel in `LossBundle.aux` with
+   their own weights and are never folded into `main`. "joint end-to-end" here means "in
+   the same optimizer step", not "the CE trains the tokenizer".
+   (`tests/test_srvq.py::test_no_gradient_reaches_the_codec_from_the_main_cross_entropy`.)
+2. **the label set drifts while the trunk learns to predict it.** the codebook moves every
+   step, so the token an image column maps to at step 100 is not the token it maps to at
+   step 2000. main CE is a moving target by construction.
+3. therefore: **main CE is comparable BETWEEN THE TWO ARMS of this study and is not
+   comparable to any analytic-tokenizer run.** both arms drift identically at a fixed seed
+   -- same codec, same init, same data order -- so the with-MTP vs without-MTP contrast is
+   sound. the number itself is a cross-entropy over a 512-way codebook that is still
+   moving; it is not the 480-token bit-packing CE from the tables above, it is not on the
+   same scale as it, and a table putting the two side by side would be meaningless. do not
+   write one.
+
+#### the code budget, and the decision that is NOT made in the code
+
+after a 20,000-step fit only the first ~4 rounds (128 codes) carry information, against a
+nominal 320 and against the shipped `mtp.num_anchors` of 160. that finding is recorded in
+`srvq.py`'s header with the numbers behind it. **the remedy is a study decision and is not
+taken here.** all three candidates are reachable from the config alone:
+
+| remedy | key | note |
+|---|---|---|
+| lower the anchor count | `model_config.mtp.num_anchors` | validated against the stream at construction: `num_anchors >= code_count` and `num_anchors + depth > code_count` are refused, loudly, once, before anything is built |
+| reallocate rounds into slots | `model_config.srvq.slots` / `.rounds` | a fixed product keeps `code_count`; `prefix_depth_probabilities` must then have `rounds` entries, which the schema checks |
+| turn on anti-collapse machinery | `model_config.srvq.simvq` | `"off"` (shipped) / `"per_position"` / `"shared"`; SimVQ, arXiv:2411.02038. `"off"` is bit-identical to the codec without it |
+
+so is the fourth thing that could be wrong: `1 rolled-in pad + code_count codes + 1 eos`
+must fit `sequence_length`, and a config where it does not is refused at construction
+rather than silently truncated.
+
+#### what the wiring actually does per step
+
+* the paired loader runs in `raster_mode`: `next_batch()` hands over the img row **as the
+  raster**, unpadded, because it is the codec's input and not a decoder row.
+* `forward_t5` runs the codec (a submodule -- same autocast region, same compiled graph,
+  parameters in the optimizer and in the state dict), builds the decoder row with
+  `SRVQCodec.build_decoder_stream`, and splices the three loss terms into `LossBundle.aux`
+  with `aux.update(srvq_out.loss_terms)`.
+* the row is `[pad, c_0 ... c_{n-1}, eos, pad ...]`, i.e. exactly the layout the MTP head's
+  masks assume (rolled-in pad at position 0, trailing-only padding), and it is validated
+  once at startup by the same `validate_decoder_pad_convention` the npz path uses -- now
+  against a row this repo builds rather than one the data shipped.
+* `n` is the **presence-prefix draw** (`srvq_prefix_curriculum`, default on): a per-row
+  nested code-prefix depth, drawn once per step outside the compiled region. the target
+  row is TRUNCATED to it, because rounds past the draw were computed but declared absent
+  -- the reconstruction decoder never consumed them and neither loss saw them -- so their
+  argmax ids are not what a full-depth encode would produce. validation always encodes at
+  full depth.
+* telemetry: the scalar half (`srvq/util_frac`, `srvq/perplexity`, `srvq/dead_codes`,
+  `srvq/recon_bit_error`, `srvq/recon_ink_recall`, ...) rides the same single pinned
+  transfer as the loss columns; the `[rounds, slots]` half goes to `DeferredArrayLog`,
+  which is that discipline again -- one stacked pinned copy, read a step late behind a cuda
+  Event -- writing an npz sidecar every `srvq_array_log_every` steps (0 = off). **no
+  per-step device-host sync was added anywhere.**
+
+#### the special ids are the dataset's
+
+both srvq configs originally declared a vocab map of their own (pad 768, eos 769, vocab
+832). `pairs_*_v2.npz` carries **pad id 1024 in its encoder rows** and ends its rows with
+eos 1025 -- the ids the analytic `tinystories-img-*` configs declare, because the npz was
+built for them. the first batch of either arm therefore indexed 1024 into an 832-wide
+embedding and died with a device-side assert on step 0; neither arm could ever have run.
+the ids are now the dataset's (pad 1024, eos 1025, sentinels 1026, vocab 1088) and only the
+code range is srvq's to choose (256..767). `tests/test_srvq.py::
+test_the_srvq_configs_use_the_datasets_own_special_ids` is the version of that check that
+does not need a GPU.
+
+
 ### Known-broken and left that way
 
 `sample_audio_t5_skipdecode.py` is a janky mess and the author says so. it has not been
