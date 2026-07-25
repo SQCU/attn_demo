@@ -1112,8 +1112,23 @@ class GroupInstrumenter:
                 if not st:
                     continue
                 m = dequantize_optimizer_moment(st, 1).to(torch.float32)
-                v = dequantize_optimizer_moment(st, 2).to(torch.float32)
-                u = m / (v.clamp(min=0).sqrt() + EPS)
+                # SECOND-MOMENT-FREE OPTIMIZERS. Adam's step direction is m/sqrt(v), so
+                # that is what "update" means for the three Adam variants this trainer
+                # builds. a Muon-family optimizer (aurora.Aurora) has no v at all: its
+                # direction is the orthogonalized polar factor of m, which is not a
+                # function of anything else in `st`, so it CACHES it under "update"
+                # (Aurora(track_update=True), which loader.build_optimizers sets whenever
+                # instrumentation is on). reading it here rather than fabricating a v
+                # keeps update_l2 and snr_mean meaning the same thing across optimizers;
+                # exp_avg_sq_l2 is reported as 0 for such a group, which is the honest
+                # answer -- the quantity does not exist -- and NOT a measurement of zero.
+                cached = st.get("update", None)
+                if cached is None:
+                    v = dequantize_optimizer_moment(st, 2).to(torch.float32)
+                    u = m / (v.clamp(min=0).sqrt() + EPS)
+                else:
+                    u = cached.to(torch.float32)
+                    v = torch.zeros_like(m)
                 m_sq = m_sq + m.pow(2).sum()
                 v_sq = v_sq + v.pow(2).sum()
                 u_sq = u_sq + u.pow(2).sum()

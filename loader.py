@@ -477,6 +477,37 @@ class Hyperparameters:
     attack : int = 40 # 2*(1-betas)^-1
     release : int = 256 # number of iterations of linear warmup/warmdown for triangular or trapezoidal schedule
     weight_decay : float = 0
+    # --- which optimizer runs the trunk's WEIGHT MATRICES -------------------------------
+    # "adam8bit" is every run that exists today and it is the default: the matrix and
+    # scalar groups get bnb.optim.Adam8bit, or torch.optim.Adam under instrument_fp32_adam,
+    # or FusedInstrumentedAdam when grad_instrument_every > 0. that three-way branch is
+    # untouched by this key and a run that does not set it is bit-identical to before.
+    #
+    # "aurora" swaps ONLY the 2-D weight matrices onto aurora.Aurora (arXiv:2606.27715,
+    # the Muon-family spectral optimizer; see aurora.py). everything else -- the
+    # embedding, the unembedding, biases, norms, learned scalars, the >2-D srvq codebook,
+    # the codec's own group -- stays on exactly the Adam it is on today, which is the
+    # Muon family's own prescription and not a convenience.
+    #
+    # WHY IT IS HERE: the two-arm MTP study found the auxiliary objective buys ~10-12%
+    # at steps 200-600 and nothing by step 800. that is either an OPTIMIZATION effect or
+    # a REPRESENTATIONAL one, and a stronger optimizer distinguishes them -- if the gap
+    # shrinks under Aurora it was optimization. the optimizer is the instrument, so
+    # comparability matters more here than throughput.
+    # "muon" is aurora with the leverage correction off -- the ablation that makes the
+    # paper's central claim falsifiable here rather than merely quoted.
+    optimizer : str = "adam8bit"   # "adam8bit" | "aurora" | "muon"
+    # aurora's hyperparameters. defaults are the reference implementation's EXCEPT
+    # aurora_weight_decay, which is 0.025 upstream and 0 here so that swapping the
+    # optimizer does not also switch on a regularizer no other arm of the study uses.
+    # aurora_lr is NOT on the same scale as the Adam matrix group's 0.02: a Muon-family
+    # update has unit RMS by construction and an Adam update does not.
+    aurora_lr : float = 0.05
+    aurora_weight_decay : float = 0.0
+    aurora_momentum : float = 0.95
+    aurora_nesterov : bool = True
+    aurora_pp_iterations : int = 2   # (balance, polar) rounds; the paper's fixed point by 3
+    aurora_pp_beta : float = 0.5     # 0.5 = undamped square-root correction
     # evaluation and logging hyperparams
     val_loss_every : int = 200 # every how many steps to evaluate val loss? 0 for only at the end
     val_tokens : int = 5242880 # how many tokens of validation data? it's important to keep this fixed for consistent comparisons
@@ -626,6 +657,13 @@ def merge_config(args: "Hyperparameters", config_data: dict) -> "Hyperparameters
     # every key -- "is it written in the FILE" is checked by tests/test_config_schema.py
     # against the file itself, which is the only place that question has an answer.
     validate_fork_model_config(args.model_config, require_present=False)
+    # the top-level optimizer choice gets the same treatment the model_config keys get:
+    # checked by VALUE, at startup, once. "muon" or "Aurora" or "adam" would otherwise be
+    # accepted here and turn into a branch that silently falls through to the default --
+    # which is the failure this file's merge_config docstring is entirely about.
+    if args.optimizer not in OPTIMIZER_CHOICES:
+        raise ConfigError(f"optimizer must be one of {list(OPTIMIZER_CHOICES)}, "
+                          f"got {args.optimizer!r}")
     return args
 
 
@@ -661,8 +699,29 @@ def _sync_if_cuda(device):
         torch.cuda.synchronize()
 
 
+OPTIMIZER_CHOICES = ("adam8bit", "aurora", "muon")
+
+# aurora.Aurora's kwargs, and the Hyperparameters field each one reads. kept as a table
+# so that adding a knob cannot silently fail to be plumbed: tests/test_aurora.py asserts
+# every entry names a real dataclass field and a real Aurora argument.
+AURORA_HPARAMS = {
+    "lr": "aurora_lr",
+    "weight_decay": "aurora_weight_decay",
+    "momentum": "aurora_momentum",
+    "nesterov": "aurora_nesterov",
+    "pp_iterations": "aurora_pp_iterations",
+    "pp_beta": "aurora_pp_beta",
+}
+
+
+def aurora_kwargs_from_args(args):
+    """Hyperparameters -> aurora.Aurora kwargs."""
+    return {k: getattr(args, field) for k, field in AURORA_HPARAMS.items()}
+
+
 def build_optimizers(model, is_t5_model, instrument_fp32_adam=False, fused=False,
-                     compile_optimizer=True, srvq_lr=SRVQ_DEFAULT_LR):
+                     compile_optimizer=True, srvq_lr=SRVQ_DEFAULT_LR,
+                     optimizer="adam8bit", aurora_kwargs=None):
     # bitsandbytes is cuda-only, so it is imported here rather than at module scope. that
     # single import statement is the difference between "this file can be unit tested" and
     # "this file cannot be imported without a gpu".
@@ -701,6 +760,43 @@ def build_optimizers(model, is_t5_model, instrument_fp32_adam=False, fused=False
     matrix_params = [p for p in params if p.ndim >= 2]
     scalar_params = [p for p in params if p.ndim < 2]
     extra = []
+    # --- the Muon-family split, when it is asked for ------------------------------------
+    # aurora governs the 2-D HIDDEN WEIGHT MATRICES and nothing else. the rest of
+    # matrix_params -- which is exactly the >2-D tensors, i.e. the srvq codebook shape
+    # [rounds, slots, codebook_size, code_dimension] if it ever lands in this list -- goes
+    # on with the Adam branches below, because there is no polar factor of a 4-D tensor
+    # and pretending otherwise is how you get a tokenizer that trains nothing.
+    #
+    # note what is NOT here: what_the_embedder_doin (adam1, lr 0.3) and tokenpicker_head
+    # (adam2, lr 0.002) are already their own groups at their own lrs, and the Muon family
+    # deliberately keeps embeddings and the unembedding on Adam -- their rows are TOKENS,
+    # not neurons, so row-uniformity is not a property anyone wants there. the split this
+    # trainer already had is the split Aurora asks for; it only had to be narrowed from
+    # ndim >= 2 to ndim == 2.
+    #
+    # "muon" is the SAME split with the leverage correction switched off (Aurora's
+    # row_balance=False), i.e. the plain polar update. it is the ablation, not a
+    # recommendation: the paper's claim is that Muon starves rows and Aurora does not,
+    # and a claim of the form "A does X and B does not" cannot be checked in a trainer
+    # that only has B. see aurora.aurora_direction.
+    aurora_params = []
+    if optimizer in ("aurora", "muon"):
+        aurora_params = [p for p in matrix_params if p.ndim == 2]
+        matrix_params = [p for p in matrix_params if p.ndim != 2]
+        from aurora import Aurora
+        extra.append(Aurora(aurora_params, track_update=fused or instrument_fp32_adam,
+                            row_balance=(optimizer == "aurora"),
+                            **(aurora_kwargs or {})))
+    elif optimizer != "adam8bit":
+        raise ConfigError(f"unknown optimizer {optimizer!r}; expected one of "
+                          f"{list(OPTIMIZER_CHOICES)}")
+    # matrix_params may now be EMPTY (the AR trunk's only >2-D tensor count is zero, so
+    # under optimizer="aurora" aurora takes all of it), and torch.optim.Optimizer raises
+    # on an empty parameter list. `_group` returns None instead and the None is dropped
+    # from the returned ensemble; every consumer (the LambdaLR loop, the instrumenter)
+    # iterates that list and so sees one group fewer rather than a group of nothing.
+    def _group(ctor, plist, **kw):
+        return ctor(plist, **kw) if plist else None
     if fused:
         # WHICH OPTIMIZER AN INSTRUMENTED RUN USES, stated rather than implied: all four
         # become FusedInstrumentedAdam, i.e. fp32 Adam written in source and torch.compiled
@@ -713,8 +809,8 @@ def build_optimizers(model, is_t5_model, instrument_fp32_adam=False, fused=False
                     compile=compile_optimizer)
         adam2 = _FA([model.tokenpicker_head.weight], lr=0.002, betas=(0.9, 0.95),
                     compile=compile_optimizer)
-        adam3 = _FA(matrix_params, lr=0.02, betas=(0.9, 0.95), compile=compile_optimizer)
-        adam4 = _FA(scalar_params, lr=0.02, betas=(0.9, 0.95), compile=compile_optimizer)
+        adam3 = _group(_FA, matrix_params, lr=0.02, betas=(0.9, 0.95), compile=compile_optimizer)
+        adam4 = _group(_FA, scalar_params, lr=0.02, betas=(0.9, 0.95), compile=compile_optimizer)
         if srvq_params:
             extra.append(_FA(srvq_params, lr=srvq_lr, betas=(0.9, 0.95),
                              compile=compile_optimizer))
@@ -723,16 +819,16 @@ def build_optimizers(model, is_t5_model, instrument_fp32_adam=False, fused=False
         # dequantize them, but for the with-MTP vs without-MTP optimizer-state comparison
         # the exact fp32 moments are worth the memory. same lr/betas, so the comparison
         # between the two INSTRUMENTED runs is still apples-to-apples.
-        adam3 = torch.optim.Adam(matrix_params, lr=0.02, betas=(0.9, 0.95))
-        adam4 = torch.optim.Adam(scalar_params, lr=0.02, betas=(0.9, 0.95))
+        adam3 = _group(torch.optim.Adam, matrix_params, lr=0.02, betas=(0.9, 0.95))
+        adam4 = _group(torch.optim.Adam, scalar_params, lr=0.02, betas=(0.9, 0.95))
         if srvq_params:
             extra.append(torch.optim.Adam(srvq_params, lr=srvq_lr, betas=(0.9, 0.95)))
     else:
-        adam3 = bnb.optim.Adam8bit(matrix_params, lr=0.02, betas=(0.9, 0.95) ) #tune this, sensitive
-        adam4 = bnb.optim.Adam8bit(scalar_params, lr=0.02, betas=(0.9, 0.95) ) #???, less sensitive
+        adam3 = _group(bnb.optim.Adam8bit, matrix_params, lr=0.02, betas=(0.9, 0.95) ) #tune this, sensitive
+        adam4 = _group(bnb.optim.Adam8bit, scalar_params, lr=0.02, betas=(0.9, 0.95) ) #???, less sensitive
         if srvq_params:
             extra.append(bnb.optim.Adam8bit(srvq_params, lr=srvq_lr, betas=(0.9, 0.95)))
-    return [adam1, adam2, adam3, adam4] + extra
+    return [o for o in [adam1, adam2, adam3, adam4] + extra if o is not None]
 
 
 def main(argv=None):
@@ -929,7 +1025,9 @@ def main(argv=None):
 
     optim_ensemble = build_optimizers(model, is_t5_model, args.instrument_fp32_adam,
                                       fused=(args.grad_instrument_every > 0),
-                                      srvq_lr=args.srvq_lr)
+                                      srvq_lr=args.srvq_lr,
+                                      optimizer=args.optimizer,
+                                      aurora_kwargs=aurora_kwargs_from_args(args))
 
     # one-shot dtype-intent check (construction time; nothing per-step). only does
     # anything if the config declared mtp.attn_dtype.
