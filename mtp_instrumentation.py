@@ -51,8 +51,8 @@
 #   * alignment=True  -- cos(grad_main, grad_mtp) per group, and ||grad_mtp||/||grad_main||.
 #     costs A SECOND BACKWARD on aligned steps. requires the trainer to call
 #     backward_with_alignment() instead of losses.total().backward() on those steps; the
-#     gradient the parameters end up with is the same one, tested. WORKS UNDER DDP -- see
-#     backward_with_alignment and _allreduce_align.
+#     gradient the parameters end up with is the same one, tested. SINGLE-PROCESS ONLY;
+#     the trainer disables it under ddp (no config in this repo enables ddp).
 #   * quantiles=True  -- the four log2 histograms above, plus p50/p90/p99 of |exp_avg| and
 #     exp_avg_sq recovered from them. this REPLACED torch.quantile, which sorts (O(n log n),
 #     unfusable) and which additionally had to subsample on a stride to stay under a
@@ -708,8 +708,7 @@ class GroupInstrumenter:
                  drift=False, alignment=False, quantiles=False, effective_step=False,
                  drift_dtype=torch.float32, quantile_max_elems=QUANTILE_MAX_ELEMS,
                  mtp_aux_key="mtp", grad_accum_steps=1, borrow_layers=None,
-                 align_every=1, ddp_world_size=1, master=True,
-                 sketch=False, stable_rank=False, sketch_every=1, rank_every=1):
+                 align_every=1, sketch=False, stable_rank=False, sketch_every=1, rank_every=1):
         assert every > 0, "construct GroupInstrumenter only when it is enabled"
         # BORROW LAYERS MUST BE PASSED EXPLICITLY ON THE BASELINE ARM. build_param_groups
         # defaults to reading them off model.mtp_head, and a run with no head therefore
@@ -747,8 +746,6 @@ class GroupInstrumenter:
         # so every=1, align_every=10 gives the cheap metrics on every step and the cosine
         # on every tenth -- which is the configuration this module is built for.
         self.align_every = max(1, int(align_every))
-        self.ddp_world_size = int(ddp_world_size)
-        self.master = bool(master)
         # the alignment accumulators sum over grad-accumulation micro-steps, i.e. they are
         # PRE-normalization, while record_gradients runs after the trainer's
         # `p.grad /= train_accumulation_steps`. dividing the two component norms by the
@@ -881,9 +878,8 @@ class GroupInstrumenter:
                 "sketch_every": self.sketch_every,
                 "rank_every": self.rank_every,
             }
-        if self.master:
-            with open(self.out_path, "w") as fh:
-                fh.write(json.dumps(header) + "\n")
+        with open(self.out_path, "w") as fh:
+            fh.write(json.dumps(header) + "\n")
 
     def should_record(self, step):
         return (step % self.every) == 0
@@ -955,13 +951,12 @@ class GroupInstrumenter:
         a three-way split would cost a third backward for a term nobody is asking about.
 
         NOTE ON DDP. autograd.grad() does not run the AccumulateGrad hooks DDP installs,
-        so a split backward would skip the gradient all-reduce. under ddp this therefore
-        takes a different route to the same numbers: the TRAINING backward is the ordinary
-        losses.total().backward() (hooks fire, DDP all-reduces p.grad, training is
-        untouched), and autograd.grad is used only to obtain the mtp component for the
-        metric. that component is rank-local while p.grad is rank-averaged, so it is
-        all-reduced in _stage_alignment -- see there for why the tensors and not just the
-        scalars.
+        so under ddp this path would skip the gradient all-reduce. the trainer refuses to
+        enable alignment when world_size > 1 (loader.py) rather than silently desyncing
+        the ranks. that refusal is deliberately the whole of the ddp story here: `ddp_run`
+        is false in all twelve shipped configs and every experiment in this project is one
+        H200, so a reconciled multi-rank cosine would be carefully tested machinery over a
+        path nothing runs.
 
         returns True if the split was taken, False if the bundle has no mtp term (in
         which case a plain total().backward() was done and no alignment row is staged --
@@ -988,33 +983,10 @@ class GroupInstrumenter:
 
         params = [p for g in self.group_names for _, p in self.groups[g] if p.requires_grad]
 
-        if self.ddp_world_size > 1:
-            # UNDER DDP THE TRAINING BACKWARD IS THE ORDINARY ONE. autograd.grad() does not
-            # fire the AccumulateGrad hooks DDP installs, so a split backward would skip
-            # the all-reduce and desync the ranks. so: take the mtp component with
-            # autograd.grad FOR THE METRIC ONLY, then run total().backward() exactly as an
-            # uninstrumented run does -- hooks fire, DDP all-reduces p.grad, and the
-            # TRAINING IS BIT-FOR-BIT UNTOUCHED by the instrument. the reconciliation of
-            # the rank-local mtp component against the rank-averaged p.grad happens in
-            # _stage_alignment; see the algebra there.
-            # THE TRAINING BACKWARD GOES FIRST, and it is the ordinary one. taking the
-            # metric's autograd.grad first was measured to perturb DDP intermittently:
-            # with find_unused_parameters the reducer decides what is used by walking the
-            # graph when the backward starts, and a prior traversal of the same graph made
-            # the embedding's reduced gradient come out different on roughly one run in
-            # five (||g_mtp||/||g_main|| 0.312 against a single-rank 0.221 -- not fp32
-            # noise, a different gradient). ordering the ordinary backward first leaves
-            # DDP looking at exactly what an uninstrumented run gives it; the metric pass
-            # then reads the retained graph and touches nothing DDP owns.
-            losses.total().backward(retain_graph=True)
-            g_mtp = torch.autograd.grad(mtp_side, params, retain_graph=retain_graph,
-                                        allow_unused=True)
-            g_main = [None] * len(params)
-        else:
-            g_main = torch.autograd.grad(main_side, params, retain_graph=True,
-                                         allow_unused=True)
-            g_mtp = torch.autograd.grad(mtp_side, params, retain_graph=retain_graph,
-                                        allow_unused=True)
+        g_main = torch.autograd.grad(main_side, params, retain_graph=True,
+                                     allow_unused=True)
+        g_mtp = torch.autograd.grad(mtp_side, params, retain_graph=retain_graph,
+                                    allow_unused=True)
 
         # ACCUMULATE THE MTP COMPONENT, NOT ITS PER-MICRO-STEP STATISTICS. under gradient
         # accumulation the gradient that is actually applied is the SUM over micro-steps,
@@ -1037,8 +1009,6 @@ class GroupInstrumenter:
             self._align[id(p)] = b32 if cur is None else cur + b32
 
         for p, a, b in zip(params, g_main, g_mtp):
-            if self.ddp_world_size > 1:
-                break            # p.grad came from the ordinary backward above
             if a is None and b is None:
                 continue
             contrib = a if b is None else (b if a is None else a + b)
@@ -1048,40 +1018,6 @@ class GroupInstrumenter:
                 p.grad.add_(contrib.detach())
         return True
 
-    def _allreduce_align(self):
-        """average the accumulated mtp gradient component across ranks, so that the group
-        cosine equals the one a single-rank run over the union batch would report.
-
-        WHY THE TENSORS AND NOT JUST THE SCALARS. the tempting cheap version is to compute
-        <a_r,b_r>, ||a_r||^2, ||b_r||^2 per rank and SUM those three scalars. it does not
-        give the right answer, and the algebra says so in one line: DDP leaves each rank
-        holding the AVERAGED total gradient ghat = mean_r g_r, so the global mtp component
-        is bhat = mean_r b_r and
-
-            ||bhat||^2 = (1/R^2) * sum_{r,s} <b_r, b_s>
-
-        which needs the CROSS terms r != s. sum_r ||b_r||^2 is only the diagonal, and the
-        two differ by exactly the between-rank agreement -- the very thing a cosine is
-        measuring. so a scalar all-reduce reports cos of a gradient no optimizer ever saw,
-        which is the same class of error the per-micro-step accumulation bug was.
-        (<ghat, bhat> alone WOULD be scalar-reducible, since ghat is already replicated;
-        it is ||bhat||^2 that is not.)
-
-        the honest fix is one all-reduce of the mtp component itself, coalesced into a
-        single flat buffer: model-sized traffic, once per ALIGNED step (align_every
-        recorded steps, i.e. once in every*align_every training steps), against DDP's own
-        model-sized all-reduce every step. after it, every rank holds identical bhat and
-        ghat, so the three scalars are computed locally and no further collective is
-        needed."""
-        import torch.distributed as dist
-        keys = sorted(self._align)
-        flat = torch._utils._flatten_dense_tensors([self._align[k] for k in keys])
-        dist.all_reduce(flat, op=dist.ReduceOp.SUM)
-        flat /= self.ddp_world_size
-        for k, t in zip(keys, torch._utils._unflatten_dense_tensors(
-                flat, [self._align[k] for k in keys])):
-            self._align[k].copy_(t)
-
     def _stage_alignment(self):
         """per-group cos(grad_main, grad_mtp) and ||grad_mtp||/||grad_main||, from the
         gradients that are actually applied. called from record_gradients, i.e. AFTER the
@@ -1090,8 +1026,6 @@ class GroupInstrumenter:
         if not self._align:
             self._align = None
             return
-        if self.ddp_world_size > 1:
-            self._allreduce_align()
         k = self.grad_accum_steps
         cos, ratio, mn, tn = [], [], [], []
         for g in self.group_names:
@@ -1298,7 +1232,7 @@ class GroupInstrumenter:
         """rewrite the sidecar .npz. called every 50 records and at close(); the file is
         small enough (a few MB for a 2000-step run) that a whole rewrite is cheaper than
         any appending format worth the dependency."""
-        if not self._npz_dirty or not self.master:
+        if not self._npz_dirty:
             return
         import numpy as np
         payload = {"step": np.asarray(self._arrays["step"], dtype=np.int64)}
@@ -1391,9 +1325,8 @@ class GroupInstrumenter:
                 entry[k.split("::", 1)[1]] = out[k][i]
             rec["groups"][g] = entry
         rec["losses"] = extras
-        if self.master:
-            with open(self.out_path, "a") as fh:
-                fh.write(json.dumps(rec) + "\n")
+        with open(self.out_path, "a") as fh:
+            fh.write(json.dumps(rec) + "\n")
         return rec
 
 

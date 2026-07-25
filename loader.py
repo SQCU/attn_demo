@@ -851,20 +851,27 @@ def main(argv=None):
     # `instrumenter is None` when disabled: every call site below is then a python identity
     # test and costs exactly nothing. see mtp_instrumentation.py's cost model.
     instrumenter = None
-    if args.grad_instrument_every > 0:
-        # CONSTRUCTED ON EVERY RANK, not just rank 0: the ddp alignment path runs a
-        # collective (see GroupInstrumenter._allreduce_align) and a collective every rank
-        # does not enter is a hang. only the master writes the files -- `master=` gates
-        # that, not the arithmetic.
+    if master_process and args.grad_instrument_every > 0:
         from mtp_instrumentation import GroupInstrumenter
         _inst_path = args.grad_instrument_path or os.path.join(logdir, "grad_groups.jsonl")
+        # ALIGNMENT IS SINGLE-PROCESS ONLY. it replaces loss.backward() with two
+        # torch.autograd.grad() calls, and autograd.grad does not fire the AccumulateGrad
+        # hooks DDP installs -- under ddp the all-reduce would simply not happen and the
+        # ranks would silently diverge. refuse loudly rather than produce a broken run.
+        # (this is not a limitation anything here runs into: ddp_run is false in every
+        # shipped config and every experiment in this project is a single H200.)
+        _align = bool(args.instrument_alignment)
+        if _align and ddp_world_size > 1:
+            print("!! instrument_alignment is single-process only (autograd.grad bypasses "
+                  "DDP's gradient hooks); disabling it for this ddp run.")
+            _align = False
         _borrow = ([int(x) for x in args.instrument_borrow_layers.replace(",", " ").split()]
                    if args.instrument_borrow_layers else None)
         instrumenter = GroupInstrumenter(
             model, optim_ensemble, out_path=_inst_path, every=args.grad_instrument_every,
             run_name=args.run_name or run_id, borrow_layers=_borrow,
             drift=bool(args.instrument_drift),
-            alignment=bool(args.instrument_alignment),
+            alignment=_align,
             align_every=int(args.instrument_align_every),
             grad_accum_steps=train_accumulation_steps,
             quantiles=bool(args.instrument_quantiles),
@@ -873,16 +880,14 @@ def main(argv=None):
             sketch_every=int(args.instrument_sketch_every),
             stable_rank=bool(args.instrument_stable_rank),
             rank_every=int(args.instrument_rank_every),
-            ddp_world_size=ddp_world_size, master=master_process,
             meta={"has_mtp": getattr(model, "mtp_head", None) is not None,
                   "fp32_adam": True,      # the fused optimizer is fp32 Adam by construction
                   "attn_impl": (args.model_config.get("mtp") or {}).get("attn_impl"),
                   "batch_size": args.batch_size,
                   "device_batch_size": args.device_batch_size})
-        if master_process:
-            print(f"grad/optimizer instrumentation -> {_inst_path} "
-                  f"(every {args.grad_instrument_every} steps; optimizer = "
-                  f"FusedInstrumentedAdam, fp32 state)")
+        print(f"grad/optimizer instrumentation -> {_inst_path} "
+              f"(every {args.grad_instrument_every} steps; optimizer = "
+              f"FusedInstrumentedAdam, fp32 state)")
 
     for step in range(args.num_iterations + 1):
         last_step = (step == args.num_iterations)
@@ -1113,14 +1118,7 @@ def main(argv=None):
                 # test_alignment_backward_matches_plain_total_backward, because if the
                 # instrumented step trained differently the whole comparison would be void.
                 # single-gpu only; the ddp guard is at construction.
-                # under ddp the split is METRIC-ONLY and the training backward inside
-                # backward_with_alignment is the ordinary one, so it must still sit inside
-                # no_sync() on the non-final micro-steps exactly as the plain path does.
-                if args.ddp_run and micro_step < train_accumulation_steps:
-                    with model.no_sync():
-                        instrumenter.backward_with_alignment(losses)
-                else:
-                    instrumenter.backward_with_alignment(losses)
+                instrumenter.backward_with_alignment(losses)
             elif args.ddp_run and micro_step < train_accumulation_steps:
                 with model.no_sync(): # there's no need to sync gradients every accumulation step
                     loss.backward()
