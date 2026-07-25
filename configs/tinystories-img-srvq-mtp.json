@@ -94,5 +94,7 @@
             "utilization_ema_decay": 0.99,
             "dead_code_threshold": 0.001
         }
-    }
+    },
+    "grad_instrument_every": 10,
+    "instrument_borrow_layers": "2,5"
 }

@@ -61,7 +61,18 @@
             "code_token_base": 256,
             "selection": "nearest",
             "prefix_depth_granularity": "round",
-            "prefix_depth_probabilities": [1, 1, 1, 1, 1, 1, 1, 1, 1, 9],
+            "prefix_depth_probabilities": [
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                9
+            ],
             "reconstruction_weight": 1.0,
             "codebook_weight": 1.0,
             "commitment_weight": 0.25,
@@ -70,5 +81,7 @@
             "utilization_ema_decay": 0.99,
             "dead_code_threshold": 0.001
         }
-    }
+    },
+    "grad_instrument_every": 10,
+    "instrument_borrow_layers": "2,5"
 }
