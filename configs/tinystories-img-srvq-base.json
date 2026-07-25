@@ -1,7 +1,7 @@
 {
     "_note": "arm 1 of 2 of the srvq pretraining study: SRVQ tokenization, NO mtp head. its pair is tinystories-img-srvq-mtp.json, which is this file plus the `mtp` block and nothing else. the two files must stay diff-minimal -- that difference IS the study.",
     "_tokenizer": "the decoder stream is 320 srvq code ids (slots 32 * rounds 10), not the 480 analytic bit-packed image tokens. see srvq.py for the measurement that chose the 30x1 full-height column tile and the 320-code budget.",
-    "_vocab_map": "0..255 ascii (encoder rows) | 256..767 srvq codes (code_token_base 256, codebook_size 512) | 768 pad | 769 eos | 770.. sentinels | 832 total, a multiple of 64.",
+    "_vocab_map": "0..255 ascii (encoder rows) | 256..767 srvq codes (code_token_base 256, codebook_size 512) | 1024 pad | 1025 eos | 1026.. sentinels | 1088 total, a multiple of 64. THE SPECIAL IDS ARE THE DATASET'S, NOT A CHOICE: pairs_*_v2.npz encoder rows carry pad id 1024 verbatim (ascii 32..122 elsewhere), so a config declaring pad 768 indexes 1024 into an 832-wide embedding and dies on the first step with a device-side assert. the srvq code range is unchanged at 256..767 -- it is the ANALYTIC image-token range 256..511 widened, and it collides with nothing the encoder rows contain.",
     "_seqlen": "decoder row = 1 rolled-in pad + 320 codes + 1 eos = 322, padded to 384. encoder rows are 96 ascii.",
     "data_format": "paired_npz",
     "input_npz": "data/tinystories_img/pairs_200k_v2.npz",
@@ -24,7 +24,7 @@
     "use_z_loss": true,
     "z_loss_coefficient": 5e-05,
     "model_config": {
-        "vocab_size": 832,
+        "vocab_size": 1088,
         "num_layers": 6,
         "dim": 768,
         "dim_head": 64,
@@ -39,9 +39,9 @@
         "attention_deux_norm": "none",
         "attn_gate": "none",
         "rotary_embedding_base": 1000,
-        "pad_token_id": 768,
-        "eos_token_id": 769,
-        "mask_token_start_id": 770,
+        "pad_token_id": 1024,
+        "eos_token_id": 1025,
+        "mask_token_start_id": 1026,
         "srvq": {
             "page_height": 30,
             "page_width": 128,

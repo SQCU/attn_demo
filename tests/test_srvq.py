@@ -1556,3 +1556,30 @@ def test_the_schema_and_the_module_agree_on_the_simvq_choice_set():
         "config becomes invalid"
     with pytest.raises(ConfigError):
         srvq.SRVQCodec(tiny_srvq(simvq="rotation"))
+
+
+def test_the_srvq_configs_use_the_datasets_own_special_ids():
+    """THE SHIPPED SRVQ CONFIGS COULD NOT RUN, and this is the test that would have said
+    so before a GPU did. pairs_*_v2.npz carries pad id 1024 in its ENCODER rows (ascii
+    32..122 elsewhere) and eos 1025 -- the ids the analytic tinystories-img configs
+    declare, because the npz was built for them. the srvq configs declared pad 768 / eos
+    769 / vocab 832 on a vocab map of their own, so the first batch indexed 1024 into an
+    832-wide embedding and died with a device-side assert. the special ids are the
+    DATASET's; only the code range is srvq's to choose."""
+    analytic = json.loads((REPO / "configs/tinystories-img-base.json").read_text())
+    ref = analytic["model_config"]
+    for path in SRVQ_CONFIGS:
+        cfg = json.loads(path.read_text())
+        mc = cfg["model_config"]
+        # the two families read different VINTAGES of the same prepared dataset
+        # (data/prepare_tinystories_latex.py), which is where the convention comes from.
+        assert "tinystories_img" in cfg["input_npz"], path.name
+        for name in ("pad_token_id", "eos_token_id", "mask_token_start_id"):
+            assert mc[name] == ref[name], (
+                f"{path.name}: {name}={mc[name]} but the dataset's is {ref[name]}")
+        assert mc["vocab_size"] > mc["mask_token_start_id"], path.name
+        # and the code range still fits under them, disjointly.
+        base, k = mc["srvq"]["code_token_base"], mc["srvq"]["codebook_size"]
+        assert base + k <= mc["vocab_size"], path.name
+        for name in ("pad_token_id", "eos_token_id", "mask_token_start_id"):
+            assert not (base <= mc[name] < base + k), path.name
