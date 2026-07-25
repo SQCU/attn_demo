@@ -1054,6 +1054,36 @@ rather than silently truncated.
   Event -- writing an npz sidecar every `srvq_array_log_every` steps (0 = off). **no
   per-step device-host sync was added anywhere.**
 
+#### the smoke runs (2026-07-25, 1x H200, 300 steps each)
+
+both arms, the shipped configs, `num_iterations` 300 (this is a wiring check, not the
+study). the box was shared with another 91 GiB job throughout, so the step times are
+contended and are a floor on what the arms cost, not a clean measurement.
+
+| arm | step_avg | peak mem | main CE @300 | mtp @300 | srvq_recon @300 | codebook perplexity | ink recall / precision |
+|---|---|---|---|---|---|---|---|
+| `srvq-base` | 577.1 ms | 6923 MiB | 2.874 | -- | 0.344 | 41.79 | 0.330 / 0.524 |
+| `srvq-mtp` | 803.5 ms | 9389 MiB | 3.165 | 4.876 | 0.342 | 43.74 | 0.306 / 0.530 |
+
+all six loss columns present and separate in both arms, telemetry emitting every step, the
+`[rounds, slots]` sidecar written (6 records at `srvq_array_log_every` 50), no NaNs, and the
+MTP head anchors the codec-built target stream without incident. first-step compile is
+~65 s (base) / ~90 s (mtp); the codec's 10 unrolled rounds are most of it.
+
+**do not read the main-CE column as a result.** 300 steps is a smoke test, the two arms'
+codecs have diverged by then (the MTP arm's gradient reaches the trunk, not the codec, but
+the trunk's outputs do not feed the codec either -- what differs is the RNG stream, since
+constructing the head consumes it), and the label set is still moving under both. the study
+is 2000 steps and the arms have to be seeded together.
+
+**the learning rate is a knob you must look at.** the codec has its own optimizer group at
+`srvq_lr` (default 3e-4, which is what `tools/fit_srvq.py` used). the first smoke run
+folded it into the trunk's matrix group at lr 0.02 instead, and the result was unambiguous:
+codebook perplexity **1.008**, 163,452 of 163,840 entries dead, ink recall 0.000, and main
+CE 0.016 by step 300 -- the codec emitted a constant, so the trunk was predicting a constant
+and looked like it was winning. a headline loss number cannot tell those two situations
+apart; `srvq/perplexity` can, which is why it is a log column.
+
 #### the special ids are the dataset's
 
 both srvq configs originally declared a vocab map of their own (pad 768, eos 769, vocab
