@@ -1,0 +1,866 @@
+"""srvq.py: the round-causal support-conditioned quantizer, asserted on real numbers.
+
+The properties here are the ones the port exists to preserve, and each is checked by
+PERTURBATION rather than by inspection -- "round r cannot see round >= r" is a claim about
+what changes when you change something, so the test changes it.
+
+  round-causality        perturb a later round's code / codebook, assert every earlier
+                         round's query and score is BIT-IDENTICAL, and that the later ones
+                         actually moved (an assertion that only checks "unchanged" passes
+                         for a model that computes nothing).
+  straight-through       d(st)/d(x) == d(q)/d(x) exactly, and the codebook receives no
+                         gradient through the straight-through path at all.
+  presence prefix        the nested-prefix mask, the round-granularity deviation, and the
+                         fact that absent positions are excluded from BOTH losses and from
+                         the utilization counts.
+  loss separation        loss_terms is LossBundle.aux-shaped, nothing is pre-weighted, and
+                         total() is main + sum(w*t) with no term folded into another.
+  static shapes          torch.compile(fullgraph=True) captures the whole forward, matches
+                         eager, and does not recompile on a second identical-shape call.
+  telemetry              utilization / perplexity / dead codes computed from known codes.
+  real data              pairs_*_v2.npz: the bit unpack round-trips against numpy exactly,
+                         and a short real fit beats the all-blank baseline.
+
+run:  uv run python -m pytest tests/test_srvq.py -q
+"""
+import json
+import math
+import os
+import pathlib
+
+import numpy as np
+import pytest
+import torch
+import torch._dynamo
+
+from conftest import tiny_t5_config  # noqa: F401  (path insert)
+
+import pgptlformer
+import srvq
+import srvq_schema
+from config_utils import ConfigError
+
+REPO = pathlib.Path(__file__).resolve().parent.parent
+SRVQ_CONFIGS = sorted((REPO / "configs" / "srvq").glob("*.json"))
+SRVQ_NAMES = [p.name for p in SRVQ_CONFIGS]
+
+
+# ============================================================================================
+# fixtures
+# ============================================================================================
+
+def tiny_srvq(**overrides):
+    """the smallest srvq block that exercises every branch, stated key by key.
+
+    every key of SRVQ_SCHEMA appears, at the value the fixture would otherwise get
+    implicitly -- a fixture that is not a legal config is a fixture that can pass while
+    every shipped file is rejected. test_the_tiny_fixture_is_a_legal_srvq_block pins it."""
+    cfg = {
+        "page_height": 6, "page_width": 8,
+        "tile_height": 6, "tile_width": 1,
+        "width": 16, "heads": 2, "ff_mult": 2,
+        "encoder_layers": 1, "encoder_causal": False, "decoder_layers": 1,
+        "norm": "rmsnorm",
+        "slots": 3, "rounds": 4, "codebook_size": 8, "code_dimension": 4,
+        "code_token_base": 0, "selection": "nearest",
+        "prefix_depth_granularity": "round",
+        "prefix_depth_probabilities": [1, 1, 1, 3],
+        "reconstruction_weight": 1.0, "codebook_weight": 1.0, "commitment_weight": 0.25,
+        "ink_pos_weight": 1.0,
+        "utilization_ema_decay": 0.99, "dead_code_threshold": 1e-3,
+    }
+    cfg.update(overrides)
+    return cfg
+
+
+def make_codec(seed=0, **overrides):
+    torch.manual_seed(seed)
+    return srvq.SRVQCodec(tiny_srvq(**overrides))
+
+
+def random_bits(codec, batch=4, seed=0):
+    g = torch.Generator().manual_seed(seed)
+    return (torch.rand(batch, codec.page_h, codec.page_w, generator=g) < 0.2).float()
+
+
+def teacher(codec, batch=4, seed=0):
+    g = torch.Generator().manual_seed(seed)
+    return torch.randint(0, codec.codebook_size, (batch, codec.rounds, codec.slots),
+                         generator=g)
+
+
+# ============================================================================================
+# ROUND-CAUSALITY -- the property the whole port is about
+# ============================================================================================
+
+@pytest.mark.parametrize("perturbed_round", [1, 2, 3])
+def test_perturbing_a_later_rounds_CODE_leaves_every_earlier_round_bit_identical(
+        perturbed_round):
+    """Round r may consume source support and codes from rounds < r, and nothing else.
+
+    Teacher-forcing pins the selected code of every round, so changing the teacher code at
+    round `p` changes exactly one thing: what rounds > p are allowed to see. If any earlier
+    round's query or score moves by a single ulp, the dependency is not round-causal."""
+    codec = make_codec()
+    bits, t = random_bits(codec), teacher(codec)
+    t2 = t.clone()
+    # shift by 1 mod codebook_size so the code genuinely differs at every (b, slot).
+    t2[:, perturbed_round] = (t2[:, perturbed_round] + 1) % codec.codebook_size
+    assert not torch.equal(t, t2)
+
+    with torch.no_grad():
+        a = codec(bits, teacher_codes=t).quantized
+        b = codec(bits, teacher_codes=t2).quantized
+
+    # rounds <= p: the QUERY of round p is built from rounds < p only, so its score is
+    # unaffected too. this is the strong form of the assertion.
+    for r in range(perturbed_round + 1):
+        assert torch.equal(a.queries[:, r], b.queries[:, r]), f"query of round {r} moved"
+        assert torch.equal(a.logits[:, r], b.logits[:, r]), f"score of round {r} moved"
+    # and the later rounds must actually have moved, or the test proves nothing.
+    moved = [r for r in range(perturbed_round + 1, codec.rounds)
+             if not torch.equal(a.queries[:, r], b.queries[:, r])]
+    assert moved == list(range(perturbed_round + 1, codec.rounds)), \
+        f"rounds {moved} moved; expected every round after {perturbed_round}"
+
+
+@pytest.mark.parametrize("perturbed_round", [1, 2, 3])
+def test_perturbing_a_later_rounds_CODEBOOK_leaves_every_earlier_round_bit_identical(
+        perturbed_round):
+    """the same claim from the other side: round r's parameters must not reach round < r."""
+    codec = make_codec()
+    bits = random_bits(codec)
+    with torch.no_grad():
+        a = codec(bits).quantized
+        codec.quantizer.codebooks[perturbed_round].add_(
+            torch.randn_like(codec.quantizer.codebooks[perturbed_round]))
+        b = codec(bits).quantized
+    for r in range(perturbed_round):
+        assert torch.equal(a.queries[:, r], b.queries[:, r]), f"query of round {r} moved"
+        assert torch.equal(a.logits[:, r], b.logits[:, r]), f"score of round {r} moved"
+    assert not torch.equal(a.logits[:, perturbed_round], b.logits[:, perturbed_round])
+
+
+def test_round_zero_consumes_no_prior_codes_at_all():
+    """round 0 has no prior-code attention. its module exists (so a reference checkpoint's
+    parameter numbering survives) and must never be called -- if it were, round 0's query
+    would move when its weights do."""
+    codec = make_codec()
+    bits = random_bits(codec)
+    with torch.no_grad():
+        a = codec(bits).quantized
+        for p in codec.quantizer.prior_attention[0].parameters():
+            p.add_(torch.randn_like(p))
+        b = codec(bits).quantized
+    assert torch.equal(a.queries[:, 0], b.queries[:, 0])
+    assert torch.equal(a.logits, b.logits), "prior_attention[0] reached the graph somewhere"
+
+
+def test_slots_within_a_round_are_independent_of_each_other():
+    """slots in one round execute together and may not consume one another. changing the
+    support seen by the batch cannot be used here, so perturb a slot's OWN codebook column
+    and assert the other slots' scores are untouched."""
+    codec = make_codec()
+    bits = random_bits(codec)
+    with torch.no_grad():
+        a = codec(bits).quantized
+        codec.quantizer.codebooks[2, 1].add_(torch.randn_like(codec.quantizer.codebooks[2, 1]))
+        b = codec(bits).quantized
+    for s in range(codec.slots):
+        if s == 1:
+            assert not torch.equal(a.logits[:, 2, s], b.logits[:, 2, s])
+        else:
+            assert torch.equal(a.logits[:, 2, s], b.logits[:, 2, s]), f"slot {s} moved"
+
+
+def test_it_is_not_subtractive_residual_vq():
+    """every round re-reads the COMPLETE support. a subtractive RVQ's later rounds see a
+    residual that shrinks; here, zeroing the support changes every round's query, including
+    the last, by the same mechanism as the first."""
+    codec = make_codec()
+    bits = random_bits(codec)
+    with torch.no_grad():
+        a = codec(bits).quantized
+        b = codec(torch.zeros_like(bits)).quantized
+    for r in range(codec.rounds):
+        assert not torch.equal(a.queries[:, r], b.queries[:, r]), \
+            f"round {r} did not re-read the source support"
+
+
+# ============================================================================================
+# STRAIGHT-THROUGH
+# ============================================================================================
+
+def test_straight_through_forward_value_is_the_selected_vector():
+    """`q + (selected - q).detach()` is `selected` up to float rounding -- a + (b - a) is
+    not bit-exact in floating point, and that is true of the reference too. The forward
+    VALUE is what matters here; the exactness claim that does hold bit-for-bit is
+    test_lookup_reproduces_the_selected_vectors."""
+    codec = make_codec()
+    q = codec(random_bits(codec)).quantized
+    assert torch.allclose(q.straight_through_vectors, q.selected_vectors, atol=1e-6)
+
+
+def test_straight_through_gradient_is_the_identity_onto_the_query():
+    """st = q + (selected - q).detach(), so d(st)/d(x) == d(q)/d(x) EXACTLY, for any x
+    upstream. compare the two gradients w.r.t. the raster input rather than eyeballing the
+    expression."""
+    codec = make_codec()
+    bits = random_bits(codec).requires_grad_(True)
+    out = codec(bits)
+    g = torch.randn_like(out.quantized.straight_through_vectors)
+    grad_st = torch.autograd.grad(
+        (out.quantized.straight_through_vectors * g).sum(), bits, retain_graph=True)[0]
+    grad_q = torch.autograd.grad(
+        (out.quantized.queries * g).sum(), bits, retain_graph=True)[0]
+    assert torch.equal(grad_st, grad_q)
+    assert grad_st.abs().max() > 0, "no gradient reached the input at all"
+
+
+def test_the_codebook_gets_no_gradient_through_the_straight_through_path():
+    """the table is trained by codebook_loss, never by the straight-through pass-through.
+    if it were, the decoder could move the codebook without the quantization objective."""
+    codec = make_codec()
+    out = codec(random_bits(codec))
+    g = torch.randn_like(out.quantized.straight_through_vectors)
+    grad = torch.autograd.grad(
+        (out.quantized.straight_through_vectors * g).sum(),
+        codec.quantizer.codebooks, retain_graph=True, allow_unused=True)[0]
+    assert grad is None or float(grad.abs().max()) == 0.0
+
+
+def test_selection_is_nearest_neighbour():
+    """score = 2*q.t - ||t||^2 is argmin ||q - t||^2 up to a term that does not depend on
+    the entry index. assert against a literal cdist argmin."""
+    codec = make_codec()
+    q = codec(random_bits(codec)).quantized
+    for r in range(codec.rounds):
+        table = codec.quantizer.codebooks[r]                    # [slots, K, D]
+        for s in range(codec.slots):
+            d = torch.cdist(q.queries[:, r, s].double(), table[s].double())
+            assert torch.equal(d.argmin(dim=-1), q.codes[:, r, s])
+
+
+def test_teacher_codes_override_selection_and_flow_into_later_rounds():
+    codec = make_codec()
+    bits, t = random_bits(codec), teacher(codec)
+    q = codec(bits, teacher_codes=t).quantized
+    assert torch.equal(q.codes, t)
+    assert torch.equal(q.selected_vectors, codec.quantizer.lookup(t))
+
+
+def test_lookup_reproduces_the_selected_vectors():
+    codec = make_codec()
+    q = codec(random_bits(codec)).quantized
+    assert torch.equal(codec.quantizer.lookup(q.codes), q.selected_vectors)
+
+
+# ============================================================================================
+# THE PRESENCE PREFIX (the variable code-depth curriculum)
+# ============================================================================================
+
+def test_presence_is_an_explicit_nested_prefix():
+    codec = make_codec()
+    bits = random_bits(codec, batch=4)
+    active = torch.tensor([codec.slots, 2 * codec.slots, 3 * codec.slots, codec.code_count])
+    out = codec(bits, active_codes=active)
+    present = out.code_present
+    for b in range(4):
+        assert bool(present[b, : int(active[b])].all())
+        assert not bool(present[b, int(active[b]):].any())
+        # nested: presence is monotone non-increasing along the stream.
+        assert bool((present[b].int().diff() <= 0).all())
+
+
+def test_round_granularity_draws_whole_rounds_and_position_granularity_does_not():
+    round_codec = make_codec(prefix_depth_granularity="round",
+                             prefix_depth_probabilities=[1, 1, 1, 1])
+    g = torch.Generator().manual_seed(3)
+    drawn = round_codec.sample_active_codes(64, generator=g)
+    assert bool((drawn % round_codec.slots == 0).all())
+    assert bool((drawn >= round_codec.slots).all()), "a drawn depth of 0 would NaN the softmax"
+    assert bool((drawn <= round_codec.code_count).all())
+
+    pos_codec = make_codec(prefix_depth_granularity="position",
+                           prefix_depth_probabilities=[1.0] * (3 * 4))
+    drawn = pos_codec.sample_active_codes(256, generator=torch.Generator().manual_seed(4))
+    assert bool((drawn >= 1).all()) and bool((drawn <= pos_codec.code_count).all())
+    assert not bool((drawn % pos_codec.slots == 0).all()), \
+        "position granularity must be able to cut mid-round"
+
+
+def test_a_shallower_prefix_changes_the_reconstruction_but_not_the_earlier_rounds():
+    """the prefix is a curriculum, not a mask bolted on afterwards: truncating it must
+    leave the surviving rounds' computation untouched and must change what the decoder
+    sees."""
+    codec = make_codec()
+    bits = random_bits(codec)
+    full = torch.full((bits.size(0),), codec.code_count, dtype=torch.int64)
+    half = torch.full((bits.size(0),), 2 * codec.slots, dtype=torch.int64)
+    with torch.no_grad():
+        a, b = codec(bits, active_codes=full), codec(bits, active_codes=half)
+    for r in range(2):
+        assert torch.equal(a.quantized.queries[:, r], b.quantized.queries[:, r])
+    assert not torch.equal(a.reconstruction_logits, b.reconstruction_logits)
+
+
+def test_absent_positions_are_excluded_from_both_quantizer_losses():
+    """a code position the prefix declared absent was still argmaxed -- slots in a round
+    are computed jointly -- so it must be excluded by WEIGHT, not by hoping it is."""
+    codec = make_codec()
+    bits = random_bits(codec)
+    with torch.no_grad():
+        deep = codec(bits, active_codes=torch.full((4,), codec.code_count))
+        shallow = codec(bits, active_codes=torch.full((4,), codec.slots))
+    # with only round 0 present, both masked losses must equal round 0's unmasked value.
+    q = shallow.quantized
+    cq, sel = q.queries[:, 0], q.selected_vectors[:, 0]
+    expect_cb = (sel - cq).square().sum() / (4 * codec.slots * codec.code_dimension)
+    expect_cm = (cq - sel).square().sum() / (4 * codec.slots * codec.code_dimension)
+    # forward() averages the per-round terms; absent rounds contribute their own value with
+    # a zero weight, i.e. 0, over `rounds` rounds.
+    assert torch.allclose(q.codebook_loss, expect_cb / codec.rounds, atol=1e-6)
+    assert torch.allclose(q.commitment_loss, expect_cm / codec.rounds, atol=1e-6)
+    assert float(deep.quantized.codebook_loss) > float(q.codebook_loss)
+
+
+def test_a_prefix_distribution_that_could_draw_zero_or_sum_to_zero_is_rejected():
+    with pytest.raises(ConfigError, match="sum to 0"):
+        make_codec(prefix_depth_probabilities=[0, 0, 0, 0])
+    with pytest.raises(ConfigError, match="non-negative"):
+        make_codec(prefix_depth_probabilities=[1, -1, 1, 1])
+    with pytest.raises(ConfigError, match="entries"):
+        make_codec(prefix_depth_probabilities=[1, 1, 1])
+
+
+# ============================================================================================
+# LOSS-TERM SEPARATION (the LossBundle contract)
+# ============================================================================================
+
+def test_loss_terms_are_lossbundle_aux_shaped_and_carry_their_own_weights():
+    codec = make_codec(reconstruction_weight=2.0, codebook_weight=0.5,
+                       commitment_weight=0.25)
+    out = codec(random_bits(codec))
+    assert set(out.loss_terms) == {"srvq_recon", "srvq_codebook", "srvq_commit"}
+    weights = {k: w for k, (_t, w) in out.loss_terms.items()}
+    assert weights == {"srvq_recon": 2.0, "srvq_codebook": 0.5, "srvq_commit": 0.25}
+    for _name, (t, _w) in out.loss_terms.items():
+        assert t.ndim == 0 and torch.isfinite(t)
+
+
+def test_nothing_is_pre_weighted():
+    """the reference multiplies commitment_loss by commitment_weight INSIDE the module.
+    this port must not, or LossBundle would apply it a second time."""
+    a = make_codec(seed=7, commitment_weight=0.25)
+    b = make_codec(seed=7, commitment_weight=4.0)
+    bits = random_bits(a)
+    with torch.no_grad():
+        ta = a(bits).loss_terms["srvq_commit"][0]
+        tb = b(bits).loss_terms["srvq_commit"][0]
+    assert torch.allclose(ta, tb), "the commitment TERM moved with its WEIGHT"
+    assert a(bits).loss_terms["srvq_commit"][1] != b(bits).loss_terms["srvq_commit"][1]
+
+
+def test_it_composes_with_lossbundle_and_total_names_every_term():
+    codec = make_codec(reconstruction_weight=1.5, codebook_weight=0.5, commitment_weight=0.25)
+    out = codec(random_bits(codec))
+    main = torch.tensor(3.0)
+    bundle = pgptlformer.LossBundle(main=main, aux=dict(out.loss_terms))
+    expect = main.clone()
+    for _n, (t, w) in out.loss_terms.items():
+        expect = expect + w * t
+    assert torch.allclose(bundle.total(), expect)
+    assert torch.equal(bundle.main, main), "main must be the PURE main term"
+    scalars = bundle.scalars()
+    for name in ("srvq_recon", "srvq_codebook", "srvq_commit"):
+        assert f"{name}_loss" in scalars and f"{name}_weighted" in scalars
+        assert torch.allclose(scalars[f"{name}_weighted"],
+                              out.loss_terms[name][1] * scalars[f"{name}_loss"])
+
+
+def test_the_quantizer_losses_are_the_documented_expressions():
+    codec = make_codec()
+    q = codec(random_bits(codec)).quantized
+    cq, sel = q.queries, q.selected_vectors
+    n = 4 * codec.slots * codec.code_dimension
+    cb = torch.stack([((sel[:, r] - cq[:, r].detach()).square().sum() / n)
+                      for r in range(codec.rounds)]).mean()
+    cm = torch.stack([((cq[:, r] - sel[:, r].detach()).square().sum() / n)
+                      for r in range(codec.rounds)]).mean()
+    assert torch.allclose(q.codebook_loss, cb, atol=1e-6)
+    assert torch.allclose(q.commitment_loss, cm, atol=1e-6)
+
+
+def test_recon_and_quantizer_gradients_reach_different_places():
+    """codebook_loss must move the table, commitment_loss must move the encoder, and the
+    reconstruction must move the decoder. a term that reaches nothing is a term that is
+    silently absent from the objective."""
+    codec = make_codec()
+    out = codec(random_bits(codec))
+    def grads_of(term, params):
+        return torch.autograd.grad(term, params, retain_graph=True, allow_unused=True)
+    enc = codec.encoder.input_projection.weight
+    dec = codec.decoder.output.weight
+    table = codec.quantizer.codebooks
+    cb, = grads_of(out.loss_terms["srvq_codebook"][0], [table])
+    assert cb is not None and float(cb.abs().max()) > 0
+    cm, = grads_of(out.loss_terms["srvq_commit"][0], [enc])
+    assert cm is not None and float(cm.abs().max()) > 0
+    rc = grads_of(out.loss_terms["srvq_recon"][0], [dec, enc])
+    assert all(g is not None and float(g.abs().max()) > 0 for g in rc)
+
+
+# ============================================================================================
+# STATIC SHAPES / torch.compile
+# ============================================================================================
+
+def _compiled_matches_eager(codec, kwargs, atol=1e-5):
+    torch._dynamo.reset()
+    compiled = torch.compile(codec, fullgraph=True, backend="eager")
+    bits = random_bits(codec)
+    with torch.no_grad():
+        got, ref = compiled(bits, **kwargs), codec(bits, **kwargs)
+    assert torch.equal(got.quantized.codes, ref.quantized.codes)
+    assert torch.equal(got.code_tokens, ref.code_tokens)
+    assert torch.allclose(got.reconstruction_logits, ref.reconstruction_logits, atol=atol)
+    for name, (t, w) in got.loss_terms.items():
+        assert w == ref.loss_terms[name][1]
+        assert torch.allclose(t, ref.loss_terms[name][0], atol=atol), name
+    return compiled
+
+
+@pytest.mark.parametrize("kwargs", [
+    {},
+    {"active_codes": torch.full((4,), 6, dtype=torch.int64)},
+])
+def test_forward_compiles_fullgraph_and_matches_eager(kwargs):
+    """fullgraph=True IS the zero-graph-breaks assertion: dynamo raises if it cannot
+    capture the whole forward in one graph. backend='eager' because what is being tested is
+    the TRACE, not codegen -- same arrangement as tests/test_compile.py."""
+    _compiled_matches_eager(make_codec(), kwargs)
+
+
+@pytest.mark.parametrize("selection", ["nearest", "categorical"])
+@pytest.mark.parametrize("causal", [False, True])
+def test_every_config_branch_compiles_fullgraph(selection, causal):
+    _compiled_matches_eager(make_codec(selection=selection, encoder_causal=causal), {})
+
+
+def test_a_second_identically_shaped_call_does_not_recompile():
+    """static shapes: no shape here is data-dependent, so the second step must reuse the
+    first step's graph. a recompile per step is the whole failure mode this repo's
+    performance story is built to avoid."""
+    torch._dynamo.reset()
+    codec = make_codec()
+    compiled = torch.compile(codec, fullgraph=True, backend="eager")
+    with torch.no_grad():
+        compiled(random_bits(codec, seed=1))
+        frames = torch._dynamo.utils.counters["frames"]["ok"]
+        for seed in (2, 3, 4):
+            compiled(random_bits(codec, seed=seed))
+    assert torch._dynamo.utils.counters["frames"]["ok"] == frames, \
+        "the forward recompiled on a second batch of identical shape"
+
+
+def test_the_decode_only_path_compiles_fullgraph():
+    torch._dynamo.reset()
+    codec = make_codec()
+    codes = torch.randint(0, codec.codebook_size, (4, codec.code_count))
+    compiled = torch.compile(codec.decode_from_code_tokens, fullgraph=True, backend="eager")
+    with torch.no_grad():
+        assert torch.allclose(compiled(codes), codec.decode_from_code_tokens(codes), atol=1e-5)
+
+
+def test_no_forward_path_calls_a_host_sync_primitive():
+    """a static lint, not a runtime check. `.item()`, `.cpu()`, `.tolist()` and
+    `torch.cuda.synchronize()` on a per-step path are host-device syncs; this repo puts
+    that class of validation in __init__ or in dataset prep instead. the exceptions are
+    named, and they are the two entry points that are documented as off the hot path."""
+    import ast
+    OFF_HOT_PATH = {"validate_raster_batch"}  # loader-construction only, by contract
+    BANNED = {"item", "cpu", "tolist", "numpy", "synchronize"}
+    tree = ast.parse((REPO / "srvq.py").read_text())
+    hits = []
+    for fn in ast.walk(tree):
+        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if fn.name in OFF_HOT_PATH:
+            continue
+        for node in ast.walk(fn):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) \
+                    and node.func.attr in BANNED:
+                hits.append(f"{fn.name}:{node.lineno} .{node.func.attr}()")
+            # `if <tensor expr>:` cannot be distinguished statically from `if <bool>:`, so
+            # the compile tests above carry that half of the claim: a python branch on a
+            # tensor value is a graph break under fullgraph=True.
+    assert not hits, "host-sync calls on a forward path: " + ", ".join(hits)
+
+
+# ============================================================================================
+# UTILIZATION TELEMETRY -- a RESULT, never a guard
+# ============================================================================================
+
+def test_utilization_telemetry_is_exact_for_known_codes():
+    codec = make_codec()
+    bits = random_bits(codec, batch=4)
+    t = torch.zeros(4, codec.rounds, codec.slots, dtype=torch.int64)   # every slot picks 0
+    tel = codec(bits, teacher_codes=t).telemetry
+    k, d = codec.codebook_size, codec.utilization_ema_decay
+    # one code used per (round, slot) -> perplexity 1, exactly.
+    assert torch.allclose(tel["srvq/batch_perplexity_slot"], torch.ones(codec.rounds, codec.slots))
+    assert torch.allclose(tel["srvq/batch_perplexity"], torch.tensor(1.0))
+    # ema after one step from zero: (1-d) * count. count = batch = 4 for code 0.
+    assert torch.allclose(codec.code_usage_ema[..., 0],
+                          torch.full((codec.rounds, codec.slots), (1 - d) * 4.0))
+    assert float(codec.code_usage_ema[..., 1:].abs().max()) == 0.0
+    assert torch.allclose(tel["srvq/util_frac_slot"],
+                          torch.full((codec.rounds, codec.slots), 1.0 / k))
+    assert torch.allclose(tel["srvq/dead_codes_slot"],
+                          torch.full((codec.rounds, codec.slots), float(k - 1)))
+    assert torch.allclose(tel["srvq/perplexity_slot"], torch.ones(codec.rounds, codec.slots))
+
+
+def test_utilization_counts_a_uniform_spread_at_full_perplexity():
+    codec = make_codec(codebook_size=4)
+    bits = random_bits(codec, batch=4)
+    t = torch.arange(4).reshape(4, 1, 1).expand(4, codec.rounds, codec.slots).contiguous()
+    tel = codec(bits, teacher_codes=t).telemetry
+    assert torch.allclose(tel["srvq/batch_perplexity_slot"],
+                          torch.full((codec.rounds, codec.slots), 4.0), atol=1e-5)
+    assert torch.allclose(tel["srvq/util_frac"], torch.tensor(1.0))
+    assert torch.allclose(tel["srvq/dead_codes"], torch.tensor(0.0))
+
+
+def test_absent_code_positions_are_not_counted_as_utilization():
+    """slots in an absent round were still argmaxed. counting them would overstate
+    utilization at shallow prefix depths, which is precisely the number this study reads."""
+    codec = make_codec()
+    bits = random_bits(codec, batch=4)
+    t = torch.zeros(4, codec.rounds, codec.slots, dtype=torch.int64)
+    codec(bits, teacher_codes=t, active_codes=torch.full((4,), codec.slots))
+    assert float(codec.code_usage_ema[0].sum()) > 0.0
+    assert float(codec.code_usage_ema[1:].abs().max()) == 0.0, \
+        "an absent round contributed to the usage counts"
+
+
+def test_the_usage_buffer_never_reaches_the_model():
+    """there is no anti-collapse machinery in srvq.py, by design. the usage EMA is an
+    instrument: writing it must change no output whatsoever."""
+    codec = make_codec()
+    bits = random_bits(codec)
+    with torch.no_grad():
+        a = codec(bits)
+        codec.code_usage_ema.copy_(torch.rand_like(codec.code_usage_ema) * 100)
+        b = codec(bits)
+    assert torch.equal(a.quantized.codes, b.quantized.codes)
+    assert torch.equal(a.reconstruction_logits, b.reconstruction_logits)
+    for name in a.loss_terms:
+        assert torch.equal(a.loss_terms[name][0], b.loss_terms[name][0])
+
+
+def test_no_anti_collapse_machinery_is_present():
+    """if one is ever added it must be an explicit, documented, CONFIG-GATED choice. this
+    test is the tripwire that forces that conversation rather than letting a restart or an
+    ema codebook appear in a diff nobody reads."""
+    text = (REPO / "srvq.py").read_text().lower()
+    for banned in ("cluster_size", "restart", "kmeans", "k_means", "ema_codebook",
+                   "entropy_bonus", "rotation_trick"):
+        # the header names them in prose to say they are absent; only CODE is searched.
+        code = "\n".join(l for l in (REPO / "srvq.py").read_text().splitlines()
+                         if not l.lstrip().startswith("#"))
+        assert banned not in code.lower(), f"{banned!r} appeared in srvq.py code"
+
+
+def test_reconstruction_telemetry_is_the_documented_quantity():
+    codec = make_codec()
+    bits = random_bits(codec)
+    out = codec(bits)
+    logits = out.reconstruction_logits
+    expect_err = ((logits > 0).float() != bits).float().mean()
+    assert torch.allclose(out.telemetry["srvq/recon_bit_error"], expect_err)
+    ink = bits > 0
+    expect_recall = (((logits > 0) & ink).sum() / ink.sum()).float()
+    assert torch.allclose(out.telemetry["srvq/recon_ink_recall"], expect_recall)
+
+
+# ============================================================================================
+# TILING / SHAPE PLUMBING
+# ============================================================================================
+
+@pytest.mark.parametrize("tile", [(30, 1), (30, 2), (30, 4), (15, 4), (6, 8), (5, 16), (1, 1)])
+def test_the_tiling_is_a_lossless_bijection_on_the_raster(tile):
+    """the code layout is a config key, not a constant, so the claim that 30x1 is the
+    family-neutral choice stays falsifiable. whichever tile is chosen, raster->support must
+    round-trip exactly, or a reconstruction number measures the reshape."""
+    th, tw = tile
+    codec = make_codec(page_height=30, page_width=128, tile_height=th, tile_width=tw,
+                       width=8, heads=2, slots=2, rounds=2, code_dimension=4,
+                       codebook_size=4, prefix_depth_probabilities=[1, 1])
+    bits = torch.rand(3, 30, 128).round()
+    assert torch.equal(codec.support_to_raster(codec.raster_to_support(bits)), bits)
+    assert codec.tokens == (30 // th) * (128 // tw)
+    assert codec.features == th * tw
+
+
+def test_the_shipped_tile_is_the_measured_one():
+    """the file header's measurement chose 30x1 (full-height columns): only full-height
+    tiles are family-neutral on this corpus -- tiles-touched-per-glyph, tall vs the
+    Computer Modern mean, is 1.01-1.02 for 30x4/30x2/30x1 and 1.46-5.20 for everything that
+    cuts along y. if a config ships a different tile, that is a decision, and it must be
+    made deliberately rather than drift in."""
+    for path in SRVQ_CONFIGS:
+        block = json.loads(path.read_text())["model_config"]["srvq"]
+        assert block["tile_height"] == block["page_height"] == 30, path.name
+        assert block["tile_width"] == 1, path.name
+
+
+def test_a_tile_that_does_not_divide_the_page_is_rejected():
+    with pytest.raises(ConfigError, match="does not divide"):
+        make_codec(page_height=30, tile_height=7)
+
+
+def test_code_tokens_are_the_code_ids_offset_into_the_vocab():
+    codec = make_codec(code_token_base=256)
+    out = codec(random_bits(codec))
+    assert torch.equal(out.code_tokens,
+                       out.quantized.codes.reshape(4, codec.code_count) + 256)
+    assert int(out.code_tokens.min()) >= 256
+    assert int(out.code_tokens.max()) < 256 + codec.codebook_size
+
+
+def test_decode_from_code_tokens_matches_the_joint_forward_when_codes_agree():
+    """the sampling path takes ids only -- no encoder, no support, no ground truth. it must
+    produce the same raster the joint forward's decoder did for the same codes."""
+    codec = make_codec(code_token_base=256)
+    out = codec(random_bits(codec))
+    with torch.no_grad():
+        again = codec.decode_from_code_tokens(out.code_tokens, present=out.code_present)
+    assert torch.allclose(again, out.reconstruction_logits, atol=1e-6)
+
+
+def test_decode_to_image_tokens_round_trips_through_the_legacy_packing():
+    """sample_image_t5.py unpacks 480 byte-offset tokens; the codec must be able to hand it
+    exactly that, or the existing renderer stops working."""
+    codec = make_codec(page_height=30, page_width=128, tile_height=30, tile_width=1,
+                       width=8, heads=2, slots=2, rounds=2, code_dimension=4,
+                       codebook_size=4, prefix_depth_probabilities=[1, 1],
+                       code_token_base=0)
+    codes = torch.randint(0, 4, (2, codec.code_count))
+    with torch.no_grad():
+        img = codec.decode_to_image_tokens(codes)
+        logits = codec.decode_from_code_tokens(codes)
+    assert img.shape == (2, 480)
+    assert int(img.min()) >= 256 and int(img.max()) <= 511
+    assert torch.equal(srvq.unpack_image_tokens(img), (logits > 0).float())
+
+
+# ============================================================================================
+# THE CONFIG SCHEMA
+# ============================================================================================
+
+def test_the_tiny_fixture_is_a_legal_srvq_block():
+    """if the fixture that drives this whole file is not a legal block, the suite can be
+    green while every shipped config is rejected. exactly conftest's argument."""
+    srvq_schema.validate_srvq_block(tiny_srvq())
+
+
+def test_the_schema_and_the_module_agree_on_their_choice_sets():
+    """srvq_schema restates these so it does not drag torch into every config consumer,
+    the same arrangement config_utils has with pgptlformer's NORM_KINDS. if they diverge,
+    the schema accepts a value the module then rejects."""
+    assert srvq_schema.SELECTION_KINDS == srvq.SELECTION_KINDS
+    assert srvq_schema.PREFIX_GRANULARITY_KINDS == srvq.PREFIX_GRANULARITY_KINDS
+
+
+def test_every_schema_key_is_documented():
+    for key in srvq_schema.SRVQ_SCHEMA:
+        assert len(key.doc) > 20, f"{key.name} has no usable doc"
+    assert len(srvq_schema.SRVQ_MODEL_KEY.doc) > 20
+
+
+def test_the_srvq_key_is_declared_but_not_installed_into_the_fork_schema():
+    """installing it requires loader.Hyperparameters to gain the key in the same commit --
+    tests/test_config_schema.py asserts the two sets are equal. this test pins the seam so
+    that when the parent DOES install it, this file is the thing that has to change."""
+    import model_schema
+    assert "srvq" not in {k.name for k in model_schema.FORK_MODEL_CONFIG_SCHEMA}
+    assert "srvq" in {k.name for k in srvq_schema.SRVQ_MODEL_CONFIG_SCHEMA}
+
+
+def test_the_config_directory_is_not_empty():
+    assert len(SRVQ_CONFIGS) == 2, SRVQ_NAMES
+
+
+@pytest.mark.parametrize("path", SRVQ_CONFIGS, ids=SRVQ_NAMES)
+def test_shipped_config_validates_as_written(path):
+    """require_present=True: the KEYS are checked against the FILE, not against a merged
+    result. this is the assertion that catches an omission."""
+    srvq_schema.validate_srvq_model_config(json.loads(path.read_text())["model_config"],
+                                           where=path.name)
+
+
+@pytest.mark.parametrize("path", SRVQ_CONFIGS, ids=SRVQ_NAMES)
+def test_shipped_config_builds_a_codec_and_honors_its_switches(path):
+    block = json.loads(path.read_text())["model_config"]["srvq"]
+    codec = srvq.SRVQCodec(block)
+    assert codec.code_count == block["slots"] * block["rounds"]
+    assert codec.tokens == 128 and codec.features == 30
+    assert codec.encoder.causal is block["encoder_causal"]
+    assert codec.quantizer.selection == block["selection"]
+    assert codec.ink_pos_weight == block["ink_pos_weight"]
+    assert len(codec.encoder.attn) == block["encoder_layers"]
+    assert len(codec.decoder.cross_attn) == block["decoder_layers"]
+
+
+@pytest.mark.parametrize("path", SRVQ_CONFIGS, ids=SRVQ_NAMES)
+def test_shipped_config_training_seqlen_and_stream_length_are_coherent(path):
+    raw = json.loads(path.read_text())
+    mc = raw["model_config"]
+    block = mc["srvq"]
+    code_count = block["slots"] * block["rounds"]
+    assert mc["training_seqlen"] == raw["sequence_length"]
+    # 1 rolled-in pad + code_count codes + 1 eos must fit the decoder rows.
+    assert code_count + 2 <= raw["sequence_length"], path.name
+    # the vocab must hold the codes AND the specials, disjointly.
+    base, k = block["code_token_base"], block["codebook_size"]
+    assert base + k <= mc["vocab_size"]
+    for name in ("pad_token_id", "eos_token_id", "mask_token_start_id"):
+        assert not (base <= mc[name] < base + k), f"{name} collides with the code range"
+
+
+def test_the_two_shipped_configs_differ_only_by_the_mtp_block():
+    """the study is exactly two runs. if the arms differ anywhere else, the comparison is
+    not the comparison it claims to be -- this repo has already published one invalid
+    MTP comparison and the reason was exactly this class of drift."""
+    a = json.loads((REPO / "configs/srvq/tinystories-img-srvq-base.json").read_text())
+    b = json.loads((REPO / "configs/srvq/tinystories-img-srvq-mtp.json").read_text())
+    ignore = {"run_name", "_note"}
+    assert {k: v for k, v in a.items() if k not in ignore | {"model_config"}} == \
+           {k: v for k, v in b.items() if k not in ignore | {"model_config"}}
+    ma = {k: v for k, v in a["model_config"].items() if k not in ("mtp",)}
+    mb = {k: v for k, v in b["model_config"].items() if k not in ("mtp",)}
+    assert ma == mb
+    assert a["model_config"].get("mtp") is None
+    assert isinstance(b["model_config"]["mtp"], dict)
+
+
+def test_the_schema_rejects_an_mtp_head_that_cannot_fit_the_code_stream():
+    cfg = json.loads((REPO / "configs/srvq/tinystories-img-srvq-mtp.json").read_text())
+    mc = cfg["model_config"]
+    mc["mtp"] = dict(mc["mtp"], num_anchors=320)
+    with pytest.raises(ConfigError, match="num_anchors"):
+        srvq_schema.validate_srvq_model_config(mc)
+
+
+def test_the_schema_rejects_a_code_range_that_collides_with_a_special_id():
+    cfg = json.loads((REPO / "configs/srvq/tinystories-img-srvq-base.json").read_text())
+    mc = cfg["model_config"]
+    mc["srvq"] = dict(mc["srvq"], code_token_base=700)
+    with pytest.raises(ConfigError, match="pad_token_id"):
+        srvq_schema.validate_srvq_model_config(mc)
+
+
+# ============================================================================================
+# REAL DATA
+# ============================================================================================
+
+def _find_npz():
+    env = os.environ.get("SRVQ_PAIRS_NPZ")
+    candidates = ([pathlib.Path(env)] if env else []) + [
+        REPO / "data/tinystories_img/pairs_20k_v2.npz",
+        REPO / "data/tinystories_img/pairs_200k_v2.npz",
+        pathlib.Path("/mnt/dash-crystal-fs/attn_demo-data/pairs_20k_v2.npz"),
+        pathlib.Path("/mnt/dash-crystal-fs/attn_demo-data/pairs_200k_v2.npz"),
+    ]
+    for p in candidates:
+        if p.exists():
+            return p
+    return None
+
+
+NPZ = _find_npz()
+needs_data = pytest.mark.skipif(
+    NPZ is None,
+    reason="no pairs_*_v2.npz found; set SRVQ_PAIRS_NPZ. these tests DO run on the gpu box, "
+           "where the corpus lives -- see the handover for the numbers they produced.")
+
+
+@needs_data
+def test_the_bit_unpack_matches_numpy_exactly_on_real_rows():
+    """srvq.unpack_image_tokens replaces np.unpackbits on the hot path, so it has to be the
+    same function. checked against the reference implementation on real rows, not on a
+    synthetic byte pattern that could share a bug."""
+    d = np.load(NPZ)
+    rows = d["img_tokens"][:512]
+    ref = np.unpackbits(
+        (rows[:, :480].astype(np.int32) - 256).astype(np.uint8).reshape(-1, 30, 16), axis=2)
+    got = srvq.unpack_image_tokens(torch.from_numpy(rows.astype(np.int64)))
+    assert np.array_equal(got.numpy().astype(np.uint8), ref)
+    assert torch.equal(srvq.pack_bits_to_image_tokens(got),
+                       torch.from_numpy(rows[:, :480].astype(np.int64)))
+
+
+@needs_data
+def test_validate_raster_batch_accepts_the_corpus_and_rejects_a_broken_row():
+    d = np.load(NPZ)
+    assert srvq.validate_raster_batch(d["img_tokens"][:2048]) is True
+    bad = d["img_tokens"][:8].astype(np.int64).copy()
+    bad[0, 0] = 0
+    with pytest.raises(ValueError, match="offset"):
+        srvq.validate_raster_batch(bad)
+
+
+@needs_data
+def test_a_short_fit_on_real_rasters_beats_the_blank_baseline():
+    """reconstruction on REAL data. the baseline is the all-blank page, which scores ~0.90
+    bit accuracy on this corpus for free -- a codec that only beats chance has demonstrated
+    nothing, so the assertion is on INK RECALL, where blank scores exactly 0."""
+    d = np.load(NPZ)
+    rows = torch.from_numpy(d["img_tokens"][:16].astype(np.int64))
+    bits = srvq.unpack_image_tokens(rows)
+    torch.manual_seed(0)
+    codec = srvq.SRVQCodec(tiny_srvq(
+        page_height=30, page_width=128, tile_height=30, tile_width=1,
+        width=64, heads=4, encoder_layers=2, decoder_layers=2,
+        slots=8, rounds=4, codebook_size=64, code_dimension=16,
+        prefix_depth_probabilities=[0, 0, 0, 1], ink_pos_weight=4.0))
+    opt = torch.optim.Adam(codec.parameters(), lr=3e-3)
+    first = None
+    for step in range(300):
+        out = codec(bits)
+        loss = sum(w * t for (t, w) in out.loss_terms.values())
+        opt.zero_grad(set_to_none=True)
+        loss.backward()
+        opt.step()
+        if step == 0:
+            first = float(out.telemetry["srvq/recon_ink_recall"])
+    with torch.no_grad():
+        out = codec(bits)
+    recall = float(out.telemetry["srvq/recon_ink_recall"])
+    err = float(out.telemetry["srvq/recon_bit_error"])
+    blank_err = float((bits > 0).float().mean())
+    assert recall > 0.5, f"ink recall {recall:.3f} after 300 steps (was {first:.3f})"
+    assert err < blank_err, f"bit error {err:.4f} vs the all-blank baseline {blank_err:.4f}"
+    # and the codebook actually moved off its initialization.
+    assert float(out.telemetry["srvq/perplexity"]) > 1.0
+
+
+@needs_data
+def test_the_codec_runs_on_a_real_batch_at_the_shipped_code_budget():
+    """the shipped block, on real rows, once: shapes, finiteness, and the stream length the
+    t5 decoder will actually see."""
+    d = np.load(NPZ)
+    bits = srvq.unpack_image_tokens(torch.from_numpy(d["img_tokens"][:4].astype(np.int64)))
+    block = json.loads(
+        (REPO / "configs/srvq/tinystories-img-srvq-base.json").read_text()
+    )["model_config"]["srvq"]
+    torch.manual_seed(0)
+    codec = srvq.SRVQCodec(block)
+    with torch.no_grad():
+        out = codec(bits, active_codes=codec.sample_active_codes(4))
+    assert out.code_tokens.shape == (4, 320)
+    assert out.reconstruction_logits.shape == (4, 30, 128)
+    for name, (t, _w) in out.loss_terms.items():
+        assert torch.isfinite(t), name
+    for name, t in out.telemetry.items():
+        assert torch.isfinite(t).all(), name
