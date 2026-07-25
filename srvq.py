@@ -186,6 +186,62 @@
 #     a DATASET-PREP entry point called once, off the training path.
 #   * Telemetry returns device tensors.  Nothing is formatted, nothing is synced; the caller
 #     hands them to loader.DeferredScalarLog like every other scalar in this repo.
+#
+# ============================================================================================
+# INTEGRATION -- what the trainer wiring has to connect, and the one thing that is subtle
+# ============================================================================================
+# This module is self-contained and touches nothing.  Wiring it is four seams.
+#
+# 0. THE SUBTLE ONE, first, because it changes what a "target" is.
+#    Under the analytic tokenizer the decoder targets were a COLUMN OF THE NPZ.  Under SRVQ
+#    they are a FUNCTION OF THE MODEL'S OWN PARAMETERS, recomputed every step: the codec
+#    encodes the raster and argmaxes, and those ids become `targets` / `decoder_input_ids`.
+#    Three consequences the wiring must not paper over:
+#      * `targets` are int64 ids from an argmax, so NO gradient flows from the main CE back
+#        into the codec through them.  The codec is trained ONLY by its own three terms
+#        (`srvq_recon`, `srvq_codebook`, `srvq_commit`).  That is what joint end-to-end
+#        means here, and it is not the same as "the CE trains the tokenizer".
+#      * the label set therefore DRIFTS while the trunk learns to predict it.  Main CE is
+#        comparable between the two arms of this study (both drift identically at a fixed
+#        seed) but is NOT comparable to any analytic-tokenizer run.
+#      * the codec forward must run under the same autocast region as the trunk, and its
+#        parameters must be in the optimizer.
+#
+# 1. loader.py -- Hyperparameters.model_config gains `"srvq": None`, so that
+#    tests/test_config_schema.py's schema/dataclass equality still holds once
+#    srvq_schema.SRVQ_MODEL_KEY is installed (see srvq_schema.py's header for that half).
+#
+# 2. loader.py -- the paired batch has to carry the RASTER, not just the token row.
+#    `paired_loader.PairedT5DataLoader.next_batch()` returns `(enc [B,enc_len], img [B,T])`.
+#    `srvq.unpack_image_tokens(img)` -> `[B,30,128]` float bits is static-shape and
+#    sync-free, so it can be called on the batch as-is; `srvq.validate_raster_batch(...)` is
+#    the ONE-TIME check and belongs beside
+#    `paired_loader.validate_decoder_pad_convention`, at loader construction.
+#
+# 3. pgptlformer.py -- `forward_t5` builds `aux` (see LossBundle) as:
+#        aux = {}
+#        if z_loss is not None:   aux["z"]   = (z_loss, self.z_loss_coefficient)
+#        if mtp_loss is not None: aux["mtp"] = (mtp_loss, self.mtp_head.alpha)
+#    SRVQ adds three entries, already in that exact shape and ALREADY CARRYING THEIR OWN
+#    WEIGHTS, so the merge is one line and cannot drop or double-apply a weight:
+#        aux.update(srvq_out.loss_terms)
+#    The names are `srvq_recon`, `srvq_codebook`, `srvq_commit`.  `main` stays the pure
+#    decoder CE over code ids -- nothing here is ever folded into it.
+#
+# 4. loader.py -- logging.  `LossBundle.scalars()` will now emit `srvq_recon_loss`,
+#    `srvq_recon_weighted`, `srvq_codebook_loss`, ... automatically, so LOG_KEYS just needs
+#    the names appended.  The utilization telemetry is separate and is NOT part of the
+#    bundle: `SRVQOutput.telemetry` is a dict of detached device tensors keyed `srvq/...`;
+#    the scalar-valued ones (`srvq/util_frac`, `srvq/perplexity`, `srvq/dead_codes`,
+#    `srvq/batch_perplexity`, `srvq/recon_bit_error`, `srvq/recon_ink_recall`,
+#    `srvq/recon_ink_precision`, `srvq/active_code_frac`) go straight into
+#    DeferredScalarLog; the per-round and per-slot tensors (`srvq/util_frac_slot`,
+#    `srvq/perplexity_slot`, `srvq/dead_codes_slot`, `srvq/batch_perplexity_slot`,
+#    `srvq/util_frac_round`) are [rounds, slots] / [rounds] and want the array logger.
+#
+# The presence-prefix draw is the trainer's call, once per step, outside the compiled
+# region: `active = codec.sample_active_codes(batch, device=device)`, passed as
+# `active_codes=`.  Omitting it means "every code present", which disables the curriculum.
 
 from __future__ import annotations
 
