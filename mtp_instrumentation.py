@@ -1125,7 +1125,6 @@ class GroupInstrumenter:
         self.tensor_group = [k for _, _, k in self._tensors]
         self.tensor_numels = [p.numel() for _, p, _ in self._tensors]
         self.tensor_shapes = [tuple(p.shape) for _, p, _ in self._tensors]
-        self._row_of = {id(p): i for i, (_, p, _) in enumerate(self._tensors)}
         covered = all(id(p) in self._param_to_opt for _, p, _ in self._tensors)
         if covered and self.optimizers and \
                 all(isinstance(o, FusedInstrumentedAdam) for o in self.optimizers):
