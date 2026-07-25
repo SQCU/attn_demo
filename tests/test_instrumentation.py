@@ -958,9 +958,23 @@ def test_families_that_need_the_fused_optimizer_say_so(tmp_path):
 # ---------------------------------------------------------------------------------
 
 def _ddp_align_worker(rank, world, path, q):
+    import os
     import torch.distributed as dist
+    # rendezvous through a per-test file, and with any inherited MASTER_ADDR/MASTER_PORT
+    # removed: a fixed port left in TIME_WAIT by an earlier spawn is the classic way for a
+    # multi-process test to fail one run in five for reasons that have nothing to do with
+    # what it is testing.
+    os.environ.pop("MASTER_ADDR", None)
+    os.environ.pop("MASTER_PORT", None)
     dist.init_process_group("gloo", rank=rank, world_size=world,
                             init_method=f"file://{path}")
+    try:
+        _ddp_align_body(rank, world, path, q)
+    finally:
+        dist.destroy_process_group()
+
+
+def _ddp_align_body(rank, world, path, q):
     torch.manual_seed(0)
     # topk anchors, not the default random subsample: with `random` each rank draws its
     # own anchor set and the two arms of this comparison are then measuring different mtp
@@ -986,9 +1000,8 @@ def _ddp_align_worker(rank, world, path, q):
     inst.record_gradients(0)
     rec = inst.emit(0)
     if rank == 0:
-        q.put({g: (e["grad_cos_main_mtp"], e["grad_ratio_mtp_main"], e["grad_mtp_l2"])
-               for g, e in rec["groups"].items()})
-    dist.destroy_process_group()
+        q.put({g: (e["grad_cos_main_mtp"], e["grad_ratio_mtp_main"], e["grad_mtp_l2"],
+                   e["grad_main_l2"]) for g, e in rec["groups"].items()})
 
 
 def test_alignment_under_ddp_matches_a_single_rank_run(tmp_path):
@@ -1036,7 +1049,14 @@ def test_alignment_under_ddp_matches_a_single_rank_run(tmp_path):
     ref = inst.emit(0)
 
     print("\nddp(2 ranks) vs single-rank cosine:")
-    for g, (cos, ratio, mtp_l2) in got.items():
+    for g, (cos, ratio, mtp_l2, main_l2) in got.items():
+        # the NORMS are the sharp discriminator: the rejected scalar-only reduction gives
+        # sqrt(sum_r ||b_r||^2)/R for ||bhat||, which is a different number entirely, so a
+        # wrong reconciliation cannot survive these two lines.
+        for key, mine in (("grad_mtp_l2", mtp_l2), ("grad_main_l2", main_l2)):
+            ref_v = ref["groups"][g][key]
+            assert abs(mine - ref_v) <= 1e-3 * max(abs(ref_v), 1e-12), \
+                f"{g}.{key}: ddp {mine} vs single-rank {ref_v}"
         rcos = ref["groups"][g]["grad_cos_main_mtp"]
         rratio = ref["groups"][g]["grad_ratio_mtp_main"]
         print(f"  {g:18s} cos {cos: .6f} vs {rcos: .6f}   ratio {ratio:.6f} vs {rratio:.6f}")
@@ -1045,3 +1065,16 @@ def test_alignment_under_ddp_matches_a_single_rank_run(tmp_path):
         assert abs(cos - rcos) <= 2e-3 + 2e-3 * abs(rcos), \
             f"{g}: ddp cosine {cos} vs single-rank {rcos}"
         assert abs(ratio - rratio) <= 2e-3 * max(abs(rratio), 1.0)
+
+
+def test_privatized_histogram_is_identical_to_the_naive_scatter():
+    """the privatization exists for speed (145x the cost of a bare read, down to 8x, on
+    the H200) and it is only allowed to buy that if the counts do not move."""
+    from mtp_instrumentation import _log_hist, HIST_BINS, HIST_LO, HIST_HI
+    torch.manual_seed(0)
+    for n in (7, 1024, HIST_BINS * 1000 + 13):
+        x = torch.randn(n) * 1e-3
+        priv = _log_hist(x, HIST_LO[0], HIST_HI[0], HIST_BINS)
+        naive = _log_hist(x, HIST_LO[0], HIST_HI[0], HIST_BINS, rows=1)
+        assert torch.equal(priv, naive), f"n={n}: privatized counts differ"
+        assert float(priv.sum()) == n, f"n={n}: {float(priv.sum())} counted"

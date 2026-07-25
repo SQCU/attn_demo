@@ -292,12 +292,41 @@ SKETCH_STATS = ("grad", "update", "drift")
 SKETCH_DIM = 64
 
 
-def _log_hist(x, lo, hi, nbins):
-    """counts of |x| in `nbins` log2-spaced bins over [2**lo, 2**hi)."""
-    idx = ((x.abs().log2() - lo) * (nbins / (hi - lo))) \
-        .clamp_(0, nbins - 1).to(torch.int64).reshape(-1)
-    out = torch.zeros(nbins, device=x.device, dtype=torch.float32)
-    return out.scatter_add_(0, idx, torch.ones_like(idx, dtype=torch.float32))
+HIST_PRIVATE_ROWS = 1024
+HIST_PRIVATE_MIN = HIST_PRIVATE_ROWS * 8
+
+
+def _log_hist(x, lo, hi, nbins, rows=HIST_PRIVATE_ROWS):
+    """counts of |x| in `nbins` log2-spaced bins over [2**lo, 2**hi).
+
+    PRIVATIZED, and that is not a detail. the obvious version -- one bin index per element
+    and one scatter_add into a 64-entry histogram -- has EVERY thread on the device
+    contending for one of 64 addresses, and it measures 8.7 ms for 2**24 elements on an
+    H200 against 0.06 ms for merely reading them: 145x the cost of the read, and it was
+    what made an early version of the enabled path 2.2x instead of 1.1x. scattering into
+    1024 private rows first and summing them afterwards spreads the atomics over 65536
+    addresses and measures 0.494 ms for the same input -- 18x faster, and BIT-IDENTICAL
+    counts (asserted in tests). torch.histc is comparable (0.451 ms) but is an aten
+    fallback with its own edge convention; bincount is 0.864 ms. this stays in torch ops
+    that inductor can schedule beside the update."""
+    xf = x.reshape(-1)
+    n = xf.numel()
+    scale = nbins / (hi - lo)
+    dev = x.device
+
+    def _idx(t):
+        return ((t.abs().log2() - lo) * scale).clamp_(0, nbins - 1).to(torch.int64)
+
+    R = rows if n >= HIST_PRIVATE_MIN else 1
+    nf = (n // R) * R
+    i = _idx(xf[:nf]).view(R, -1)
+    priv = torch.zeros(R, nbins, device=dev, dtype=torch.float32)
+    out = priv.scatter_add_(1, i, torch.ones_like(i, dtype=torch.float32)).sum(0)
+    if nf < n:
+        j = _idx(xf[nf:])
+        tail = torch.zeros(nbins, device=dev, dtype=torch.float32)
+        out = out + tail.scatter_add_(0, j, torch.ones_like(j, dtype=torch.float32))
+    return out
 
 
 def _sketch(x, signs, k):
@@ -968,9 +997,18 @@ class GroupInstrumenter:
             # TRAINING IS BIT-FOR-BIT UNTOUCHED by the instrument. the reconciliation of
             # the rank-local mtp component against the rank-averaged p.grad happens in
             # _stage_alignment; see the algebra there.
-            g_mtp = torch.autograd.grad(mtp_side, params, retain_graph=True,
+            # THE TRAINING BACKWARD GOES FIRST, and it is the ordinary one. taking the
+            # metric's autograd.grad first was measured to perturb DDP intermittently:
+            # with find_unused_parameters the reducer decides what is used by walking the
+            # graph when the backward starts, and a prior traversal of the same graph made
+            # the embedding's reduced gradient come out different on roughly one run in
+            # five (||g_mtp||/||g_main|| 0.312 against a single-rank 0.221 -- not fp32
+            # noise, a different gradient). ordering the ordinary backward first leaves
+            # DDP looking at exactly what an uninstrumented run gives it; the metric pass
+            # then reads the retained graph and touches nothing DDP owns.
+            losses.total().backward(retain_graph=True)
+            g_mtp = torch.autograd.grad(mtp_side, params, retain_graph=retain_graph,
                                         allow_unused=True)
-            losses.total().backward(retain_graph=retain_graph)
             g_main = [None] * len(params)
         else:
             g_main = torch.autograd.grad(main_side, params, retain_graph=True,

@@ -219,13 +219,44 @@ def main():
     ap.add_argument("--skip-kernels", action="store_true")
     ap.add_argument("--modes", nargs="*", default=["compiled", "eager"],
                     choices=["compiled", "eager"])
+    # ARMS RUN IN FRESH SUBPROCESSES BY DEFAULT. running them in one process made the
+    # drift arm measure 1.96x when the optimizer step it was blamed on is 20.3ms against
+    # core's 21.2ms -- i.e. the cost was allocator/compile state carried over from the
+    # previous arm, not the family. one process per arm, or the numbers are about the
+    # order the arms were run in.
+    ap.add_argument("--in-process", action="store_true")
+    ap.add_argument("--single", default="")     # internal: run one arm, print json
     args = ap.parse_args()
     device = "cuda" if torch.cuda.is_available() else "cpu"
     preset = args.preset or ("h200" if device == "cuda" else "tiny")
+    if args.single:
+        fam, mode = args.single.split(":")
+        r = run_arm(preset, device, args.iters, args.warmup,
+                    family=(None if fam == "-" else fam),
+                    fused=(mode != "base"), compile_opt=(mode == "compiled"),
+                    sync_check=(mode == "compiled" and fam != "-"))
+        print("__JSON__" + json.dumps(r))
+        return
     print(f"device={device} preset={preset} torch={torch.__version__}")
 
+    import subprocess, sys as _sys
+
+    def arm(fam, mode):
+        if args.in_process:
+            return run_arm(preset, device, args.iters, args.warmup,
+                           family=(None if fam == "-" else fam),
+                           fused=(mode != "base"), compile_opt=(mode == "compiled"),
+                           sync_check=(mode == "compiled" and fam != "-"))
+        cmd = [_sys.executable, "-u", __file__, "--preset", preset, "--iters",
+               str(args.iters), "--warmup", str(args.warmup), "--single", f"{fam}:{mode}"]
+        out = subprocess.run(cmd, capture_output=True, text=True)
+        for line in out.stdout.splitlines():
+            if line.startswith("__JSON__"):
+                return json.loads(line[8:])
+        raise RuntimeError((out.stdout[-800:] + out.stderr[-1500:]) or "no output")
+
     rows = []
-    base = run_arm(preset, device, args.iters, args.warmup, family=None, fused=False)
+    base = arm("-", "base")
     rows.append(base)
     b = base["step_ms_median"]
     print(f"\nmodel: {base['params']:,} parameters in {base['tensors']} tensors")
@@ -233,7 +264,7 @@ def main():
     print(f"{'uninstrumented (bnb Adam8bit)':<34}{b:>10.2f}{1.0:>10.2f}"
           f"{base.get('peak_mem_mib', 0):>10}")
 
-    unarmed = run_arm(preset, device, args.iters, args.warmup, family=None, fused=True)
+    unarmed = arm("-", "compiled")
     unarmed["family"] = "fused optimizer, no instrument"
     rows.append(unarmed)
     print(f"{'fused fp32 Adam, sink unarmed':<34}{unarmed['step_ms_median']:>10.2f}"
@@ -242,9 +273,7 @@ def main():
     for fam in args.families:
         for compiled in [m == "compiled" for m in args.modes]:
             try:
-                r = run_arm(preset, device, args.iters, args.warmup, family=fam,
-                            fused=True, compile_opt=compiled,
-                            sync_check=compiled)
+                r = arm(fam, "compiled" if compiled else "eager")
             except Exception as e:
                 print(f"{fam} compiled={compiled}: FAILED {e!r}")
                 rows.append(dict(family=fam, compiled=compiled, error=repr(e)[:300]))
