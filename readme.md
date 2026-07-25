@@ -1025,6 +1025,20 @@ taken here.** all three candidates are reachable from the config alone:
 | reallocate rounds into slots | `model_config.srvq.slots` / `.rounds` | a fixed product keeps `code_count`; `prefix_depth_probabilities` must then have `rounds` entries, which the schema checks |
 | turn on anti-collapse machinery | `model_config.srvq.simvq` | `"off"` (shipped) / `"per_position"` / `"shared"`; SimVQ, arXiv:2411.02038. `"off"` is bit-identical to the codec without it |
 
+#### a note on the SimVQ commit history
+
+`bd2f12b`'s message says the SimVQ reparameterization was already present in
+`srvq.py` but unreachable -- that `SRVQCodec` read the config key and never passed
+it to the quantizer. **that is not what happened.** SimVQ was being written at that
+moment by a concurrent effort, and the commit captured its in-flight, uncommitted
+edits between two writes; there was never a committed state in which the code
+existed-but-was-unreachable. the CODE is correct and the tests cover it. only the
+commit's account of its own provenance is wrong, and it is left in place rather
+than rewritten because 23 commits sit on top of it. recorded here because this
+repository's whole recent history is an argument for records that say what actually
+occurred.
+
+
 so is the fourth thing that could be wrong: `1 rolled-in pad + code_count codes + 1 eos`
 must fit `sequence_length`, and a config where it does not is refused at construction
 rather than silently truncated.
