@@ -90,14 +90,15 @@
 # typeface and ~3/4 Computer Modern (cmr/cmss/cmtt), and a tiling fitted to either family's
 # glyph geometry is the failure this corpus exists to expose.
 #
-# Measured on all 200k rows of pairs_200k_v2.npz (scripts: the two measure_*.py runs
-# reported in the handover; 2000-3000 rasters/family for the component statistics):
+# Measured on pairs_200k_v2.npz by `tools/measure_srvq_layout.py`, which is shipped so this
+# claim is falsifiable by rerunning it rather than by trusting the comment. All 200k rows for
+# the corpus-level figures, 3000 rasters/family for the component statistics:
 #
 #   connected components (4-connected), median bbox h x w and aspect h/w:
-#       cmr   3x2  aspect med 1.00  p90 2.00  max  7.0   52.9 components/page
-#       cmss  3x2  aspect med 1.00  p90 2.00  max  6.0   46.0
-#       cmtt  2x2  aspect med 1.00  p90 2.00  max  6.0   49.7
-#       tall 14x2  aspect med 5.00  p90 13.00 max 30.0   25.7
+#       cmr   3x2  aspect med 1.00  p90 2.00  max  8.0   53.1 components/page
+#       cmss  3x2  aspect med 1.00  p90 2.00  max  7.0   46.0
+#       cmtt  2x2  aspect med 1.00  p90 2.00  max  6.0   49.6
+#       tall 15x2  aspect med 5.00  p90 13.50 max 30.0   25.4
 #   ink_fraction: cmr .071  cmss .072  cmtt .065  tall .197
 #   n_ink_rows:   cmr 13.7  cmss 12.7  cmtt 12.9  tall 28.9  (tall: 89.9% of pages clipped)
 #
@@ -107,17 +108,22 @@
 # connected component touches, tall vs the cmr/cmss/cmtt mean (1.00 = neutral):
 #
 #     tile hxw   ntok  tiles_per_cc cm / tall   ratio
+#      30x8        16     1.19 / 1.19           1.01     <- full height
 #      30x4        32     1.38 / 1.39           1.01     <- full height
 #      30x2        64     1.76 / 1.78           1.01     <- full height
 #      30x1       128     2.52 / 2.56           1.02     <- full height
+#      15x16       16     1.17 / 1.68           1.44     <- the neutral band ENDS here
 #      15x8        32     1.27 / 1.86           1.46
 #      15x4        64     1.49 / 2.21           1.49
 #      10x8        48     1.35 / 2.37           1.75
-#       8x8-class  ~80    1.48 / 3.41           2.31
+#       6x8        80     1.48 / 3.41           2.31     <- the nearest thing to "8x8"
 #       5x16       48     1.42 / 3.53           2.49
 #       2x16      120     1.97 / 7.73           3.93
 #       2x4       480     2.59 / 10.49          4.05
 #       1x4       960     3.86 / 20.08          5.20
+#
+# (8x8 itself is not a candidate: 8 does not divide 30. 6x8 is the nearest square-ish tile
+# and it is the one a reader would otherwise have reached for.)
 #
 # The result is unambiguous and it is not a close call: ONLY tiles that span the full page
 # height are family-neutral, and every tiling that cuts along y shreds the tall family
