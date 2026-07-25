@@ -1610,3 +1610,27 @@ def test_the_whole_t5_forward_with_the_codec_compiles_fullgraph(curriculum):
         assert torch.allclose(t, ref[1].aux[name][0], atol=1e-5), name
     assert set(got[1].telemetry) == set(ref[1].telemetry)
     assert torch.allclose(got[1].main, ref[1].main, atol=1e-5)
+
+
+def test_the_codec_gets_its_own_optimizer_group_at_its_own_lr():
+    """the codec must be in SOME optimizer or it never moves -- and it must not be in the
+    trunk's matrix group, which runs lr 0.02 against the 3e-4 tools/fit_srvq.py used for
+    the fit srvq.py's header reports. measured at 0.02: perplexity 1.008 and 163,452 of
+    163,840 codebook entries dead inside 300 steps.
+
+    build_optimizers imports bitsandbytes (cuda-only), so this asserts the partition it
+    builds from, plus the default that decides the lr."""
+    import loader
+    assert loader.SRVQ_DEFAULT_LR == 3e-4
+    assert loader.Hyperparameters().srvq_lr == loader.SRVQ_DEFAULT_LR
+    torch.manual_seed(0)
+    model = pgptlformer.PGPT_Lformer(srvq_t5_config())
+    trunk = {id(p) for p in list(model.encoder.parameters())
+             + list(model.decoder.parameters())}
+    codec = {id(p) for p in model.srvq_codec.parameters()}
+    assert codec and not (codec & trunk), "the codec is inside the trunk's group"
+    # every parameter of the model is in exactly one of the four sets build_optimizers
+    # forms, which is the property "a parameter that never steps" violates.
+    covered = trunk | codec | {id(model.what_the_embedder_doin.weight),
+                               id(model.tokenpicker_head.weight)}
+    assert {id(p) for p in model.parameters()} == covered

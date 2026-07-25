@@ -294,6 +294,10 @@ def format_tensor_log(tensor: torch.Tensor, precision: int = 2) -> str:
     return "[" + " ".join([f"{x:.{precision}f}" for x in tensor.tolist()]) + "]"
 
 
+# tools/fit_srvq.py's default, and the lr behind every codec number in srvq.py's header.
+SRVQ_DEFAULT_LR = 3e-4
+
+
 class DeferredScalarLog:
     """per-step logging scalars, read ONE STEP LATE, so the log line never stalls the pipe.
 
@@ -482,6 +486,12 @@ class Hyperparameters:
     # to an npz sidecar beside the run's log, on the same deferred-copy discipline as every
     # other logged number. 0 = off; the SCALAR half is logged every step regardless.
     srvq_array_log_every : int = 50
+    # the codec's OWN learning rate. it is not the trunk's: tools/fit_srvq.py, the fit
+    # whose reconstruction and utilization numbers srvq.py's header reports, used AdamW
+    # 3e-4, and the trunk's matrix group runs at 0.02. at 0.02 the codebook collapses to
+    # perplexity 1.008 inside 300 steps and the code stream goes very nearly constant --
+    # measured, see the readme. this is the knob that says which fit the study is running.
+    srvq_lr : float = SRVQ_DEFAULT_LR
     # the presence-prefix curriculum: draw a nested code-prefix depth per row per step and
     # TRUNCATE the decoder target row to it (see srvq.SRVQCodec.build_decoder_stream).
     # false = every code present on every row, which disables the curriculum -- the codec
@@ -652,7 +662,7 @@ def _sync_if_cuda(device):
 
 
 def build_optimizers(model, is_t5_model, instrument_fp32_adam=False, fused=False,
-                     compile_optimizer=True):
+                     compile_optimizer=True, srvq_lr=SRVQ_DEFAULT_LR):
     # bitsandbytes is cuda-only, so it is imported here rather than at module scope. that
     # single import statement is the difference between "this file can be unit tested" and
     # "this file cannot be imported without a gpu".
@@ -666,22 +676,31 @@ def build_optimizers(model, is_t5_model, instrument_fp32_adam=False, fused=False
             # the mtp head's params MUST be appended or they accumulate gradients and
             # never step -- a head that trains nothing, silently.
             params += list(model.mtp_head.parameters())
-        if getattr(model, "srvq_codec", None) is not None:
-            # same rule, same reason: the codec is trained by its own three loss terms and
-            # by nothing else, so a codec left out here is a TOKENIZER THAT NEVER MOVES
-            # while every reconstruction number stays at its init value.
-            params += list(model.srvq_codec.parameters())
+        # THE CODEC GETS ITS OWN GROUP AND ITS OWN LEARNING RATE, and that is not a
+        # stylistic preference. it must be in SOME optimizer or it is a tokenizer that
+        # never moves (the mtp_head rule, one module over), but folding it into the trunk's
+        # matrix group runs the codebooks at lr 0.02 -- 67x the 3e-4 that
+        # tools/fit_srvq.py used for the fit whose numbers srvq.py's header reports. that
+        # was measured, not reasoned: at 0.02 the codebook collapses to perplexity 1.008
+        # (163,452 of 163,840 entries dead, batch perplexity exactly 1.0) inside 300 steps,
+        # the code stream becomes very nearly constant, and main CE falls to 0.016 because
+        # predicting a constant is easy. a degenerate tokenizer makes both arms of the
+        # study equally meaningless rather than comparable.
+        srvq_params = (list(model.srvq_codec.parameters())
+                       if getattr(model, "srvq_codec", None) is not None else [])
     else:
         # modded-nanogpt optimizer inits
         adam1 = torch.optim.Adam([model.what_the_embedder_doin.weight], lr=0.3,    betas=(0.9, 0.95) )
         adam2 = torch.optim.Adam([model.tokenpicker_head.weight],       lr=0.002,  betas=(0.9, 0.95) )
         params = list(model.lambdaformer.blocks.parameters())
+        srvq_params = []          # the codec is t5-only; PGPT_Lformer refuses it otherwise
     # `p.ndim == 2` plus `p.ndim < 2` is not a partition: a 3-d or 4-d parameter lands in
     # NEITHER list and is silently never stepped. the trunk has none, so it never bit;
     # the srvq codebook is [rounds, slots, codebook_size, code_dimension] and would have
     # been a tokenizer that trains nothing while every loss term still went down.
     matrix_params = [p for p in params if p.ndim >= 2]
     scalar_params = [p for p in params if p.ndim < 2]
+    extra = []
     if fused:
         # WHICH OPTIMIZER AN INSTRUMENTED RUN USES, stated rather than implied: all four
         # become FusedInstrumentedAdam, i.e. fp32 Adam written in source and torch.compiled
@@ -696,6 +715,9 @@ def build_optimizers(model, is_t5_model, instrument_fp32_adam=False, fused=False
                     compile=compile_optimizer)
         adam3 = _FA(matrix_params, lr=0.02, betas=(0.9, 0.95), compile=compile_optimizer)
         adam4 = _FA(scalar_params, lr=0.02, betas=(0.9, 0.95), compile=compile_optimizer)
+        if srvq_params:
+            extra.append(_FA(srvq_params, lr=srvq_lr, betas=(0.9, 0.95),
+                             compile=compile_optimizer))
     elif instrument_fp32_adam:
         # Adam8bit's exp_avg/exp_avg_sq are blockwise-quantized; mtp_instrumentation can
         # dequantize them, but for the with-MTP vs without-MTP optimizer-state comparison
@@ -703,10 +725,14 @@ def build_optimizers(model, is_t5_model, instrument_fp32_adam=False, fused=False
         # between the two INSTRUMENTED runs is still apples-to-apples.
         adam3 = torch.optim.Adam(matrix_params, lr=0.02, betas=(0.9, 0.95))
         adam4 = torch.optim.Adam(scalar_params, lr=0.02, betas=(0.9, 0.95))
+        if srvq_params:
+            extra.append(torch.optim.Adam(srvq_params, lr=srvq_lr, betas=(0.9, 0.95)))
     else:
         adam3 = bnb.optim.Adam8bit(matrix_params, lr=0.02, betas=(0.9, 0.95) ) #tune this, sensitive
         adam4 = bnb.optim.Adam8bit(scalar_params, lr=0.02, betas=(0.9, 0.95) ) #???, less sensitive
-    return [adam1, adam2, adam3, adam4]
+        if srvq_params:
+            extra.append(bnb.optim.Adam8bit(srvq_params, lr=srvq_lr, betas=(0.9, 0.95)))
+    return [adam1, adam2, adam3, adam4] + extra
 
 
 def main(argv=None):
@@ -902,7 +928,8 @@ def main(argv=None):
         enable_math_sdp(False)
 
     optim_ensemble = build_optimizers(model, is_t5_model, args.instrument_fp32_adam,
-                                      fused=(args.grad_instrument_every > 0))
+                                      fused=(args.grad_instrument_every > 0),
+                                      srvq_lr=args.srvq_lr)
 
     # one-shot dtype-intent check (construction time; nothing per-step). only does
     # anything if the config declared mtp.attn_dtype.
