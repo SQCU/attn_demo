@@ -785,13 +785,51 @@ two results that fell out of the tests and contradict things said elsewhere in t
 
 the per-step loss logging was rebuilt to the same rule: three separate scalars where there were two would have been three device syncs per step, so `DeferredScalarLog` stacks them into one device tensor, copies it `non_blocking` into pinned memory, and reads it **one step late** behind a cuda event recorded a full step earlier. net per-step syncs went 2-3 -> 0; the printed line is one step stale and labelled with the step it belongs to.
 
+**measured overhead of a recorded step** (tiny cpu model, 133,451 parameters in 126 tensors, `every=1` so *every* step is recorded -- at the `every=50` a real run uses, divide the excess by 50; there is no gpu on the machine this was measured on and no gpu number is invented here):
+
+| recorded step | ms | vs uninstrumented |
+| --- | --- | --- |
+| uninstrumented | 14.19 | 1.00x |
+| core (grad L2 + Adam state) | 15.13 | 1.07x |
+| + drift | 17.43 | 1.23x |
+| + effective step | 16.05 | 1.13x |
+| + alignment (the second backward) | 21.25 | 1.50x |
+| + m/v quantiles | 28.33 | 2.00x |
+| all four at once | 34.98 | 2.46x |
+
+the quantile cost is the sort, and it is the one to watch: on this model every group fits under the subsample limit, so what is measured is a real sort of every moment element. it is also the one whose *relative* cost falls fastest with model size, because the subsample stride caps the sorted length at 2**23 while everything else grows linearly. the alignment number is the honest one to generalize: a second backward is a second backward.
+
+**a trap this uncovered, which applies to the base arm only.** `build_param_groups` reads `borrow_layers` off `model.mtp_head` -- and the base arm has no head. left to itself it puts **every** decoder block into `decoder_other`, emits no `decoder_borrowed` group at all, and the two JSONL files then do not share a partition: the one contrast the whole instrument exists to draw cannot be drawn, and nothing would have complained. the base arm must therefore be told the treatment arm's layers (`instrument_borrow_layers: "1,3"`); the header records what was used, and `analyze_grad_groups.py` prints a loud mismatch line if the two runs disagree.
+
 run the comparison with:
 
 ```bash
 uv run python loader.py --config configs/tinystories-img-base-instrumented.json
 uv run python loader.py --config configs/tinystories-img-mtp-instrumented.json
 uv run python analyze_grad_groups.py logs/<base>/grad_groups.jsonl logs/<mtp>/grad_groups.jsonl
+uv run python analyze_grad_groups.py logs/<base>/grad_groups.jsonl logs/<mtp>/grad_groups.jsonl --figures figures/
 ```
+
+#### the figures
+
+`analyze_grad_groups.py --figures DIR` writes **PNG files to disk** with matplotlib on the Agg backend. no html, no browser, no window, no artifact link -- the deliverable is image files and their paths. output is deterministic (nothing in the image or its PNG metadata carries a date), so regenerating produces no diff.
+
+every figure is the same small multiple: one panel per parameter group, with **`decoder_borrowed` and `decoder_other` given the entire top row at 1.6x the height of the rest and a shared y axis**. that pairing is the experiment, and a reader should not have to hunt for it or mentally rescale one panel against the other. two series and no more -- baseline (blue `#2a78d6`) and treatment (orange `#eb6834`), assigned to the *run* so a metric one run lacks never repaints the other; validated with the data-viz checker in both light and dark (worst adjacent CVD ΔE 24.7 light / 26.8 dark against a ≥8 target, normal-vision 33.6 / 31.8 against a ≥15 floor, both over 3:1 on their surface). no dual axes anywhere; where two quantities of different scale belong to one story they are two figures. `--theme dark` writes a dark-stepped set beside the light one.
+
+the committed set under `figures/` is the **tiny cpu demo model**, not the research run -- 4 decoder blocks, dim 32, 60 steps -- and every figure says so in its footer, which names both source runs (`base-demo(cpu)` / `mtp-demo(cpu)`), both filenames and the `borrow_layers` used. they exist to show what the instrument produces and to prove the plotting path end to end on a machine with no gpu. regenerate with:
+
+```bash
+uv run python tools/make_grad_group_figures.py     # rewrites figures/ from a fresh 2-arm cpu run
+```
+
+| | |
+| --- | --- |
+| ![gradient L2 per group](figures/01_grad_l2.png) | ![share of the total gradient norm](figures/02_grad_share.png) |
+| ![parameter drift](figures/03_drift_abs.png) | ![relative parameter drift](figures/04_drift_rel.png) |
+| ![cos(grad_main, grad_mtp)](figures/05_alignment.png) | ![grad_mtp over grad_main](figures/06_alignment_ratio.png) |
+| ![m/v quantiles](figures/07_mv_quantiles.png) | ![effective step size](figures/08_eff_step.png) |
+
+things the plotter refuses to do, each of which it was caught doing first: draw an empty axes for a group neither run recorded (it strips the panel to a note); draw the eps-guarded `cos == 0` and `ratio == 1e8` that `mtp_head` produces because its main gradient is *exactly* zero (both are dropped, and the panel says `||grad_main|| is exactly 0`); repeat "this run has no series here" in all six panels when the run has no such column anywhere (said once, under the subtitle); and put a log axis on data spanning less than a decade, where matplotlib grows nine tick labels to say what four would.
 
 #### the 16bpw/16bpa guarantee, and where it lives
 

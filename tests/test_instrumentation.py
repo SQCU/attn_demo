@@ -514,6 +514,158 @@ def test_disabled_instrumentation_costs_nothing():
         GroupInstrumenter(*_model_and_opts(), out_path="/dev/null", every=0)
 
 
+def test_a_baseline_with_no_head_must_be_told_the_borrow_layers(tmp_path):
+    """the base arm has no mtp_head to read borrow_layers off, so by default EVERY
+    decoder block lands in decoder_other and the two arms do not share a partition --
+    the one contrast the instrument exists to draw cannot be drawn. passing them
+    explicitly (loader.py: instrument_borrow_layers) is the fix, and the header records
+    what was used so the analysis can refuse a mismatched pair."""
+    cfg = {k: v for k, v in tiny_mtp_config("dense").items() if k != "mtp"}
+    torch.manual_seed(0)
+    model = pgptlformer.PGPT_Lformer(cfg)
+    assert getattr(model, "mtp_head", None) is None
+    opts = [torch.optim.Adam(list(model.parameters()), lr=0.01)]
+
+    naive = GroupInstrumenter(model, opts, out_path=str(tmp_path / "a.jsonl"), every=1)
+    assert "decoder_borrowed" not in naive.groups, \
+        "the base arm silently partitioned every block into decoder_other"
+
+    told = GroupInstrumenter(model, opts, out_path=str(tmp_path / "b.jsonl"), every=1,
+                             borrow_layers=[1, 3])
+    assert {int(n.split(".")[1]) for n, _ in told.groups["decoder_borrowed"]} == {1, 3}
+    assert {int(n.split(".")[1]) for n, _ in told.groups["decoder_other"]} == {0, 2}
+    assert "mtp_head" not in told.groups, "a model with no head grew a head group"
+    header, _ = load_jsonl(str(tmp_path / "b.jsonl"))
+    assert header["borrow_layers"] == [1, 3]
+    # and the treatment arm reads them off the head, unchanged
+    mtp_model, mtp_opts = _model_and_opts()
+    inst = GroupInstrumenter(mtp_model, mtp_opts, out_path=str(tmp_path / "c.jsonl"),
+                             every=1)
+    assert inst.borrow_layers == [1, 3]
+
+
+# ---------------------------------------------------------------------------------
+# the figures
+# ---------------------------------------------------------------------------------
+
+def _synthetic_jsonl(path, run, steps=8, with_mtp=True):
+    """a jsonl in the emitted shape, written by hand. the point of generating it here
+    rather than committing a fixture blob is that the plotter must survive a BASELINE
+    that legitimately lacks the mtp-only series -- no mtp_head group, no alignment
+    columns -- and a fixture would freeze one shape of that."""
+    groups = ["embedding", "unembed", "encoder", "decoder_borrowed", "decoder_other"]
+    if with_mtp:
+        groups.append("mtp_head")
+    header = {"record": "header", "run": run, "group_order": groups,
+              "borrow_layers": [1, 3], "has_mtp": with_mtp, "fp32_adam": True,
+              "theta0_l2": {g: 1.0 + i for i, g in enumerate(groups)}}
+    with open(path, "w") as fh:
+        fh.write(json.dumps(header) + "\n")
+        for s in range(steps):
+            rec = {"record": "step", "step": s * 4, "run": run, "groups": {},
+                   "losses": {"main_loss": 2.0 - 0.01 * s}}
+            for i, g in enumerate(groups):
+                base = (i + 1) * math.exp(-0.05 * s)
+                e = {"grad_l2": base, "grad_share": base / 21.0,
+                     "exp_avg_l2": base * 0.5, "exp_avg_sq_l2": base * 0.01,
+                     "update_l2": base * 2, "snr_mean": 0.3 + 0.01 * i,
+                     "drift_l2": 0.1 * s * (i + 1), "drift_rel": 0.01 * s,
+                     "exp_avg_abs_p50": base * 1e-3, "exp_avg_abs_p90": base * 5e-3,
+                     "exp_avg_abs_p99": base * 2e-2,
+                     "exp_avg_sq_p50": base * 1e-6, "exp_avg_sq_p90": base * 5e-6,
+                     "exp_avg_sq_p99": base * 2e-5,
+                     "eff_step": 1e-3 * base, "param_l2": 10.0 + i, "lr_mean": 0.02}
+                if with_mtp:
+                    # the head has no main gradient at all: the guarded columns the
+                    # plotter has to drop rather than draw as 0 and 5e6.
+                    head = (g == "mtp_head")
+                    e["grad_main_l2"] = 0.0 if head else base
+                    e["grad_mtp_l2"] = base * 0.2
+                    e["grad_cos_main_mtp"] = 0.0 if head else math.sin(s + i) * 0.4
+                    e["grad_ratio_mtp_main"] = 1e8 if head else 0.2
+                rec["groups"][g] = e
+            fh.write(json.dumps(rec) + "\n")
+    return str(path)
+
+
+def _require_mpl():
+    """per-test, never module-level: a module-level importorskip would take the other
+    twenty-odd tests in this file down with it."""
+    return pytest.importorskip(
+        "matplotlib",
+        reason="the --figures path needs matplotlib: `uv pip install matplotlib`. it is "
+               "deliberately NOT in pyproject.toml -- adding ANY dependency there "
+               "currently makes `uv lock` fail on a pre-existing win32/py3.12 triton pin "
+               "that has nothing to do with plotting, and a broken lock is worse than an "
+               "explicit install line. fix the pin and this becomes a real dependency.")
+
+
+def test_figures_render_end_to_end_and_are_deterministic(tmp_path):
+    _require_mpl()
+    from analyze_grad_groups import write_figures, FIGURES
+    base = _synthetic_jsonl(tmp_path / "base.jsonl", "base", with_mtp=False)
+    mtp = _synthetic_jsonl(tmp_path / "mtp.jsonl", "mtp", with_mtp=True)
+    out = tmp_path / "figs"
+    written = write_figures(base, mtp, str(out), labels=("no MTP", "with MTP"))
+    assert len(written) == len(FIGURES), \
+        f"expected one png per figure, got {[str(p) for p in written]}"
+    first = {}
+    for p in written:
+        blob = open(p, "rb").read()
+        assert blob[:8] == b"\x89PNG\r\n\x1a\n", f"{p} is not a png"
+        assert len(blob) > 20_000, f"{p} is {len(blob)} bytes -- an empty or blank figure"
+        first[p] = blob
+    # deterministic: no timestamp in the image or its metadata, so regenerating the
+    # committed figures does not produce a diff.
+    for p in write_figures(base, mtp, str(out), labels=("no MTP", "with MTP")):
+        assert open(p, "rb").read() == first[p], f"{p} is not byte-reproducible"
+    print("\nfigures:", {p.rsplit("/", 1)[-1]: f"{len(b)//1024} KiB"
+                         for p, b in first.items()})
+
+
+def test_figures_survive_a_baseline_with_no_mtp_series(tmp_path):
+    """the base arm has no mtp_head group and no alignment columns. that must not crash,
+    and must not draw an empty axes either."""
+    _require_mpl()
+    from analyze_grad_groups import write_figures, _series
+    base = _synthetic_jsonl(tmp_path / "base.jsonl", "base", with_mtp=False)
+    mtp = _synthetic_jsonl(tmp_path / "mtp.jsonl", "mtp", with_mtp=True)
+    _, sb = load_jsonl(base)
+    _, st = load_jsonl(mtp)
+    assert _series(sb, "mtp_head", "grad_l2") == ([], [], 0), "fixture is not a baseline"
+    assert _series(sb, "decoder_borrowed", "grad_cos_main_mtp") == ([], [], 0)
+    # the guarded columns: every mtp_head point is dropped, not drawn
+    xs, ys, dropped = _series(st, "mtp_head", "grad_ratio_mtp_main")
+    assert xs == [] and dropped == 8, f"kept {len(xs)} undefined ratio points"
+    written = write_figures(base, mtp, str(tmp_path / "figs"))
+    assert any("05_alignment" in p for p in written), \
+        "the mtp-only figure was dropped when only one run had the column"
+
+
+def test_figures_skip_a_metric_neither_run_recorded(tmp_path):
+    """a run pair with none of the optional families writes the two core figures and no
+    empty files for the rest."""
+    _require_mpl()
+    from analyze_grad_groups import write_figures
+    for name in ("a", "b"):
+        p = tmp_path / f"{name}.jsonl"
+        with open(p, "w") as fh:
+            fh.write(json.dumps({"record": "header", "run": name,
+                                 "group_order": ["encoder", "decoder_borrowed",
+                                                 "decoder_other"]}) + "\n")
+            for s in range(4):
+                fh.write(json.dumps({
+                    "record": "step", "step": s, "run": name, "losses": {},
+                    "groups": {g: {"grad_l2": 1.0 + s, "grad_share": 0.3}
+                               for g in ("encoder", "decoder_borrowed",
+                                         "decoder_other")}}) + "\n")
+    written = write_figures(str(tmp_path / "a.jsonl"), str(tmp_path / "b.jsonl"),
+                            str(tmp_path / "figs"))
+    names = sorted(p.rsplit("/", 1)[-1] for p in written)
+    assert names == ["01_grad_l2.png", "02_grad_share.png"], names
+    assert not any("03_drift" in n for n in names), "drew a figure with no data in it"
+
+
 # ---------------------------------------------------------------------------------
 # bitsandbytes 8-bit state: decode it or refuse, never guess
 # ---------------------------------------------------------------------------------

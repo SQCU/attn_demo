@@ -224,9 +224,18 @@ class GroupInstrumenter:
     def __init__(self, model, optimizers, out_path, every=50, run_name="", meta=None,
                  drift=False, alignment=False, quantiles=False, effective_step=False,
                  drift_dtype=torch.float32, quantile_max_elems=QUANTILE_MAX_ELEMS,
-                 mtp_aux_key="mtp", grad_accum_steps=1):
+                 mtp_aux_key="mtp", grad_accum_steps=1, borrow_layers=None):
         assert every > 0, "construct GroupInstrumenter only when it is enabled"
-        self.groups = build_param_groups(model)
+        # BORROW LAYERS MUST BE PASSED EXPLICITLY ON THE BASELINE ARM. build_param_groups
+        # defaults to reading them off model.mtp_head, and a run with no head therefore
+        # has NO decoder_borrowed group at all -- every decoder block falls into
+        # decoder_other and the one contrast this whole instrument exists to draw cannot
+        # be drawn, because the two files do not even share a partition. the trainer
+        # passes the treatment arm's borrow_layers to both arms; the header records them
+        # so the analysis can refuse to compare two runs that partitioned differently.
+        self.borrow_layers = sorted(borrow_layers) if borrow_layers is not None else \
+            sorted(set(getattr(getattr(model, "mtp_head", None), "borrow_layers", ()) or ()))
+        self.groups = build_param_groups(model, borrow_layers=set(self.borrow_layers))
         self.group_names = list(self.groups.keys())
         self.optimizers = list(optimizers)
         self.every = int(every)
@@ -293,6 +302,7 @@ class GroupInstrumenter:
         os.makedirs(os.path.dirname(os.path.abspath(out_path)) or ".", exist_ok=True)
         header = {"record": "header", "run": run_name,
                   "group_order": self.group_names,
+                  "borrow_layers": self.borrow_layers,
                   "grad_metrics": list(GRAD_METRICS),
                   "state_metrics": list(STATE_METRICS),
                   "optional_metrics": {

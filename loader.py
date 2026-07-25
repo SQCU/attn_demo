@@ -399,6 +399,10 @@ class Hyperparameters:
     instrument_alignment : bool = False   # cos(grad_main, grad_mtp); costs a SECOND BACKWARD on recorded steps; single-gpu only
     instrument_quantiles : bool = False   # p50/p90/p99 of |m| and v; costs a sort per group per recorded step
     instrument_effective_step : bool = False  # lr*||update||/||theta||; ~free on top of the state pass
+    # the BASE arm has no mtp head and so no borrow_layers to read: set this to the
+    # treatment arm's list (e.g. "1,3") or the base run has no decoder_borrowed group at
+    # all and the two files cannot be compared on the group the experiment is about.
+    instrument_borrow_layers : str = ""
     instrument_fp32_adam : bool = False # swap bnb Adam8bit -> torch.optim.Adam so optimizer state is readable exactly
     save_every : int = 12500 # every how many steps to save the checkpoint? 0 for only at the end
     #btw rollout capture will cause cuda graph breaks 
@@ -838,9 +842,11 @@ def main(argv=None):
             print("!! instrument_alignment is single-gpu only (autograd.grad bypasses "
                   "DDP's gradient hooks); disabling it for this ddp run.")
             _align = False
+        _borrow = ([int(x) for x in args.instrument_borrow_layers.replace(",", " ").split()]
+                   if args.instrument_borrow_layers else None)
         instrumenter = GroupInstrumenter(
             model, optim_ensemble, out_path=_inst_path, every=args.grad_instrument_every,
-            run_name=args.run_name or run_id,
+            run_name=args.run_name or run_id, borrow_layers=_borrow,
             drift=bool(args.instrument_drift), alignment=_align,
             grad_accum_steps=train_accumulation_steps,
             quantiles=bool(args.instrument_quantiles),

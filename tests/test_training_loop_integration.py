@@ -138,3 +138,86 @@ def test_full_step_with_instrumentation_and_deferred_log(tmp_path):
         assert rec["groups"]["mtp_head"]["grad_l2"] > 0
         assert rec["groups"]["decoder_borrowed"]["snr_mean"] > 0
         assert rec["losses"]["main_loss"] != rec["losses"]["total_loss"]
+
+
+def test_full_step_with_every_optional_family_and_grad_accumulation(tmp_path):
+    """the whole loop as loader.py runs it on a RECORDED step with all four optional
+    families on: the alignment split replaces backward() inside the micro-step loop, the
+    grads are then normalised by the accumulation count, and everything -- grad, drift,
+    alignment, quantiles, effective step -- leaves in ONE emit. what this catches that
+    the unit tests do not is composition: an alignment buffer that survived across steps,
+    or a drift snapshot read after the optimizer moved the parameters, only shows up here.
+    """
+    import math
+    torch.manual_seed(0)
+    model = pgptlformer.PGPT_Lformer(tiny_mtp_config("dense"))
+    with torch.no_grad():
+        model.tokenpicker_head.weight.normal_(0, 0.05)
+        model.mtp_head.own_layer.attn_gate.fill_(0.7)
+        for layer in model.mtp_head.borrowed:
+            layer.attn_gate.fill_(0.5)
+    params = list(model.encoder.parameters()) + list(model.decoder.parameters()) \
+        + list(model.mtp_head.parameters())
+    opts = [torch.optim.Adam([model.what_the_embedder_doin.weight], lr=0.02),
+            torch.optim.Adam([model.tokenpicker_head.weight], lr=0.002),
+            torch.optim.Adam([p for p in params if p.ndim == 2], lr=0.004),
+            torch.optim.Adam([p for p in params if p.ndim < 2], lr=0.001)]
+    path = str(tmp_path / "grad_groups.jsonl")
+    accum = 2
+    inst = GroupInstrumenter(model, opts, out_path=path, every=2, run_name="all-on",
+                             borrow_layers=[1, 3], drift=True, alignment=True,
+                             quantiles=True, effective_step=True,
+                             grad_accum_steps=accum,
+                             meta={"has_mtp": True, "fp32_adam": True})
+    theta0 = {n: p.detach().clone() for n, p in model.named_parameters()}
+    # three steps, recorded every 2, so the LAST recorded step is also the last step the
+    # optimizer took -- the drift recomputation below is then against the parameters the
+    # instrument actually read, not against two further updates.
+    for step in range(3):
+        rec_now = inst.should_record(step)
+        for micro in range(1, accum + 1):
+            _, losses, _ = _forward(model, step * accum + micro)
+            train_scalars = losses.scalars()
+            if rec_now:
+                inst.backward_with_alignment(losses)
+            else:
+                losses.total().backward()
+        for p in model.parameters():
+            if p.grad is not None:
+                p.grad /= accum
+        if rec_now:
+            inst.record_gradients(step, phase="pre_clip")
+        for o in opts:
+            o.step()
+        if rec_now:
+            inst.record_optimizer_state(step)
+            inst.emit(step, extra=train_scalars)
+        model.zero_grad(set_to_none=True)
+        assert inst._align is None, \
+            "the alignment gradient buffer outlived the step that allocated it"
+
+    from mtp_instrumentation import (load_jsonl, build_param_groups, DRIFT_METRICS,
+                                     ALIGN_METRICS, QUANTILE_METRICS, EFFSTEP_METRICS)
+    header, steps = load_jsonl(path)
+    assert [r["step"] for r in steps] == [0, 2]
+    wanted = set(DRIFT_METRICS + ALIGN_METRICS + QUANTILE_METRICS + EFFSTEP_METRICS)
+    for rec in steps:
+        for g, e in rec["groups"].items():
+            assert wanted <= set(e), f"{g} is missing {wanted - set(e)}"
+            for k, v in e.items():
+                assert math.isfinite(v), f"{g}.{k} is {v}"
+            assert -1.0001 <= e["grad_cos_main_mtp"] <= 1.0001, \
+                f"{g}: cosine {e['grad_cos_main_mtp']} is not a cosine"
+    # drift is measured against theta_0, not against the previous record: it must be
+    # monotone-ish and, at the last record, equal a fresh recomputation.
+    groups = build_param_groups(model, borrow_layers={1, 3})
+    last = steps[-1]["groups"]
+    for g, entry in last.items():
+        naive = math.sqrt(sum(float((p.detach().double() - theta0[n].double()).pow(2).sum())
+                              for n, p in groups[g]))
+        assert abs(entry["drift_l2"] - naive) <= 1e-4 * max(naive, 1e-6), \
+            f"{g}: drift {entry['drift_l2']} vs {naive} recomputed after 3 real steps"
+        assert entry["drift_l2"] > steps[0]["groups"][g]["drift_l2"] > 0
+    print("\ndrift at step 2:", {g: round(e["drift_l2"], 5) for g, e in last.items()})
+    print("cos(main,mtp)  :", {g: round(e["grad_cos_main_mtp"], 4) for g, e in last.items()})
+    print("eff_step       :", {g: round(e["eff_step"], 6) for g, e in last.items()})
