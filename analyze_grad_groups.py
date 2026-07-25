@@ -184,12 +184,18 @@ def _series(steps, group, metric):
 
 
 def _panels(fig, plt):
-    gs = fig.add_gridspec(2, 4, height_ratios=[1.6, 1.0], hspace=0.55, wspace=0.34,
+    # the bottom row is one panel per non-decoder group, so its width is len(BOTTOM_ROW)
+    # rather than the 4 it happened to be when GROUP_ORDER had six entries -- adding a
+    # seventh (srvq_codec) walked straight off the end of a hardcoded gridspec. laid out
+    # in HALF columns so the two decoder panels can each span exactly half the figure
+    # whatever that number is; at len(BOTTOM_ROW) == 4 the geometry is unchanged.
+    n = len(BOTTOM_ROW)
+    gs = fig.add_gridspec(2, 2 * n, height_ratios=[1.6, 1.0], hspace=0.55, wspace=0.34,
                           left=0.075, right=0.985, top=0.775, bottom=0.10)
-    axes = {"decoder_borrowed": fig.add_subplot(gs[0, 0:2])}
-    axes["decoder_other"] = fig.add_subplot(gs[0, 2:4], sharey=axes["decoder_borrowed"])
+    axes = {"decoder_borrowed": fig.add_subplot(gs[0, 0:n])}
+    axes["decoder_other"] = fig.add_subplot(gs[0, n:2 * n], sharey=axes["decoder_borrowed"])
     for i, g in enumerate(BOTTOM_ROW):
-        axes[g] = fig.add_subplot(gs[1, i])
+        axes[g] = fig.add_subplot(gs[1, 2 * i:2 * i + 2])
     return axes
 
 

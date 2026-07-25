@@ -586,9 +586,17 @@ class LossBundle:
     and the parity test called total() bare, silently dropping z from the backward
     entirely. a defaulted weight argument cannot delete a loss term if there is no weight
     argument.
+
+    `telemetry` is the one thing in here that is NOT a loss: detached, still-on-device
+    tensors a forward measured on its way past (the srvq codec's codebook utilization is
+    the first user). it rides here because the alternative -- widening the forward's
+    return arity, or stashing tensors on the module and reading them back after a
+    torch.compile boundary -- is worse. total() cannot see it, scalars() cannot see it,
+    and nothing in it is differentiable.
     """
     main: Optional[torch.Tensor] = None
     aux: Mapping[str, Tuple[torch.Tensor, float]] = dataclasses.field(default_factory=dict)
+    telemetry: Mapping[str, torch.Tensor] = dataclasses.field(default_factory=dict)
 
     def total(self) -> torch.Tensor:
         assert self.main is not None, "no targets were passed; there is no loss to total"
@@ -668,6 +676,32 @@ class PGPT_Lformer(nn.Module):
                                   "config sets is_t5 false")
             from mtp_head import MTPBlockHead   # lazy: mtp_head back-imports our idioms
             self.mtp_head = MTPBlockHead(config)
+
+        # --- optional learned SRVQ tokenizer (T5 mode only). None = the analytic
+        # bit-packed image tokens and a model bit-identical to the trunk.
+        #
+        # IT IS A SUBMODULE ON PURPOSE. its parameters have to be in model.parameters()
+        # (so build_optimizers picks them up -- a codec that accumulates gradient and
+        # never steps is exactly the mtp_head bug, one module over), in the state dict,
+        # and inside the same autocast region and the same compiled graph as the trunk.
+        self.srvq_codec = None
+        _srvq = cfg_get(config, "srvq", None, types=(dict, type(None)))
+        if _srvq is not None:
+            if not self.is_t5:
+                raise ConfigError("'srvq' is only wired for the t5 forward path; this "
+                                  "config sets is_t5 false")
+            # LOUD, ONCE, HERE. every cross-key invariant the codec depends on --
+            # num_anchors against the code_count that IS the decoder stream length, the
+            # code id range against the specials, code_count + 2 against training_seqlen --
+            # is checked at construction so a mismatch is a refusal at startup rather than
+            # a quietly degenerate run. loader.py validates the same things when it merges
+            # the config file; this is the path a config dict built in code takes.
+            from srvq_schema import validate_srvq_block
+            validate_srvq_block(_srvq, where="model_config.srvq", config=config)
+            from srvq import SRVQCodec        # lazy: srvq back-imports our idioms
+            self.srvq_codec = SRVQCodec(_srvq)
+            self.srvq_seq_len = cfg_get(config, "training_seqlen", types=int)
+            self.srvq_eos_token_id = cfg_get(config, "eos_token_id", types=int)
         """
         self.chatbot_tokenpicker_head = nn.Linear(in_features=config["dim"], out_features=config["vocab_size"], bias=False)
         self.chatbot_tokenpicker_head.weight.data.zero_() #re: @Grad62304977
@@ -735,7 +769,31 @@ class PGPT_Lformer(nn.Module):
             aux["z"] = (z_loss, self.z_loss_coefficient)
         return logits, LossBundle(main=loss, aux=aux), loss_per_sequence
 
-    def forward_t5(self, input_ids, decoder_input_ids, targets, encoder_padding_mask, decoder_padding_mask, return_logits=True, return_zloss=False):
+    def forward_t5(self, input_ids, decoder_input_ids, targets, encoder_padding_mask,
+                   decoder_padding_mask, return_logits=True, return_zloss=False,
+                   srvq_bits=None, srvq_active_codes=None):
+        # --- SRVQ: the decoder target stream is not data, it is an argmax over this
+        # model's own codec, recomputed every step. it is built HERE, before anything
+        # reads decoder_input_ids, so that every mask below and the whole mtp head see
+        # the same row layout the analytic path produces (rolled-in pad at 0,
+        # trailing-only padding) and nothing downstream needs a second code path.
+        #
+        # THE CODEC RECEIVES NO GRADIENT FROM THE MAIN CE. `targets` and
+        # `decoder_input_ids` are int64 ids; there is no path from the cross-entropy back
+        # into the encoder, the codebooks or the decoder. the codec is trained ONLY by its
+        # own three terms, which are spliced into aux below. "joint end-to-end" here means
+        # "in the same optimizer step", not "the CE trains the tokenizer".
+        #
+        # the branch is on `is None`, which is fixed for the life of the run, so it is
+        # compile-static exactly like `want_mtp`.
+        srvq_out = None
+        if self.srvq_codec is not None and srvq_bits is not None:
+            srvq_out = self.srvq_codec(srvq_bits, active_codes=srvq_active_codes)
+            targets, decoder_input_ids = self.srvq_codec.build_decoder_stream(
+                srvq_out.code_tokens, seq_len=self.srvq_seq_len,
+                pad_token_id=self.pad_token_id, eos_token_id=self.srvq_eos_token_id,
+                active_codes=srvq_active_codes)
+            decoder_padding_mask = decoder_input_ids != self.pad_token_id
         # 1. Create ENCODER mask (bidirectional + padding)
         # The model receives the padding_mask and determines causality internally.
         encoder_attn_mask = create_attention_mask(encoder_padding_mask, is_causal=False)
@@ -828,7 +886,15 @@ class PGPT_Lformer(nn.Module):
             aux["z"] = (z_loss, self.z_loss_coefficient)
         if mtp_loss is not None:
             aux["mtp"] = (mtp_loss, self.mtp_head.alpha)
-        return logits, LossBundle(main=loss, aux=aux), loss_per_sequence
+        telemetry = {}
+        if srvq_out is not None:
+            # srvq_recon / srvq_codebook / srvq_commit, ALREADY in {name: (tensor, weight)}
+            # shape and already carrying their own weights, so this merge cannot drop or
+            # double-apply one. `main` stays the pure decoder CE over code ids; nothing
+            # here is ever folded into it. see srvq.py's INTEGRATION section.
+            aux.update(srvq_out.loss_terms)
+            telemetry = srvq_out.telemetry
+        return logits, LossBundle(main=loss, aux=aux, telemetry=telemetry), loss_per_sequence
 
     # --- NEW: Method for efficient T5 encoding ---
     @torch.no_grad()

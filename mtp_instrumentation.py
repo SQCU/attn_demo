@@ -97,6 +97,13 @@ GROUP_ORDER = (
     "decoder_borrowed",    # THE experiment: decoder blocks whose K/V the head borrows
     "decoder_other",       # every other decoder block, as the control
     "mtp_head",            # the head itself
+    # the srvq tokenizer, when there is one. it is its OWN group and not folded into
+    # encoder/decoder because it is trained by a disjoint objective: no main-CE and no
+    # MTP gradient reaches it at all (the decoder targets are an int64 argmax), so a
+    # per-group gradient norm that mixed it with the trunk would report the sum of two
+    # unrelated things and the alignment cosine against it is identically zero by
+    # construction rather than by measurement.
+    "srvq_codec",
 )
 
 
@@ -117,6 +124,10 @@ def classify_param(name, borrow_layers):
         return "unembed"
     if n.startswith("mtp_head."):
         return "mtp_head"
+    # BEFORE the encoder/decoder tests: the codec has an `encoder` and a `decoder` of its
+    # own, and "srvq_codec.decoder.0..." must not be read as decoder block 0 of the trunk.
+    if n.startswith("srvq_codec."):
+        return "srvq_codec"
     if n.startswith("encoder."):
         return "encoder"
     if n.startswith("decoder."):

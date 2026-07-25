@@ -247,9 +247,11 @@
 #     hands them to loader.DeferredScalarLog like every other scalar in this repo.
 #
 # ============================================================================================
-# INTEGRATION -- what the trainer wiring has to connect, and the one thing that is subtle
+# INTEGRATION -- where each seam landed, and the one thing that is subtle
 # ============================================================================================
-# This module is self-contained and touches nothing.  Wiring it is four seams.
+# WIRED.  This section was written before the wiring and is kept as the contract; each seam
+# now names the code that satisfies it, and the two places where the plan was wrong are
+# marked CORRECTION rather than quietly rewritten.
 #
 # 0. THE SUBTLE ONE, first, because it changes what a "target" is.
 #    Under the analytic tokenizer the decoder targets were a COLUMN OF THE NPZ.  Under SRVQ
@@ -265,10 +267,25 @@
 #        seed) but is NOT comparable to any analytic-tokenizer run.
 #      * the codec forward must run under the same autocast region as the trunk, and its
 #        parameters must be in the optimizer.
+#    WIRED: `SRVQCodec.build_decoder_stream` builds the row (rolled-in pad, codes, eos,
+#    trailing pad -- the layout mtp_head's masks assume), `pgptlformer.forward_t5` calls it
+#    before anything reads `decoder_input_ids`, and the codec is a SUBMODULE of
+#    PGPT_Lformer, so it is inside the same autocast region and the same compiled graph and
+#    its parameters are in model.parameters() by construction.  The gradient claim is a
+#    test, not a comment: tests/test_srvq.py::
+#    test_no_gradient_reaches_the_codec_from_the_main_cross_entropy.
+#
+#    CORRECTION, not anticipated here: with the presence-prefix curriculum on, the target
+#    row must be TRUNCATED to the drawn depth.  Rounds past the draw were computed but
+#    declared absent -- the reconstruction decoder never consumed them and neither loss saw
+#    them -- so their argmax ids are not the ids a full-depth encode would produce, and
+#    training the trunk on them is training it on noise.  `build_decoder_stream` takes
+#    `active_codes` for exactly this and puts the eos at the end of the drawn prefix.
 #
 # 1. loader.py -- Hyperparameters.model_config gains `"srvq": None`, so that
 #    tests/test_config_schema.py's schema/dataclass equality still holds once
 #    srvq_schema.SRVQ_MODEL_KEY is installed (see srvq_schema.py's header for that half).
+#    WIRED, and the configs moved up into configs/ in the same commit.
 #
 # 2. loader.py -- the paired batch has to carry the RASTER, not just the token row.
 #    `paired_loader.PairedT5DataLoader.next_batch()` returns `(enc [B,enc_len], img [B,T])`.
@@ -276,6 +293,13 @@
 #    sync-free, so it can be called on the batch as-is; `srvq.validate_raster_batch(...)` is
 #    the ONE-TIME check and belongs beside
 #    `paired_loader.validate_decoder_pad_convention`, at loader construction.
+#    CORRECTION: it is not "beside" it, it REPLACES it.  The paired loader pads its rows to
+#    T and validates the pad convention of a decoder row it produces; in srvq mode it
+#    produces no decoder row at all (the 481-token analytic row does not fit the 384-wide
+#    decoder rows an srvq config declares, and must not be made to).  So
+#    `raster_mode=True` hands the raster over unpadded, checks the raster convention here,
+#    and the decoder-row convention is checked once in loader.main against the row
+#    build_decoder_stream actually builds, at both extremes of the curriculum.
 #
 # 3. pgptlformer.py -- `forward_t5` builds `aux` (see LossBundle) as:
 #        aux = {}
@@ -286,6 +310,7 @@
 #        aux.update(srvq_out.loss_terms)
 #    The names are `srvq_recon`, `srvq_codebook`, `srvq_commit`.  `main` stays the pure
 #    decoder CE over code ids -- nothing here is ever folded into it.
+#    WIRED, as exactly that one line.
 #
 # 4. loader.py -- logging.  `LossBundle.scalars()` will now emit `srvq_recon_loss`,
 #    `srvq_recon_weighted`, `srvq_codebook_loss`, ... automatically, so LOG_KEYS just needs
@@ -297,10 +322,22 @@
 #    DeferredScalarLog; the per-round and per-slot tensors (`srvq/util_frac_slot`,
 #    `srvq/perplexity_slot`, `srvq/dead_codes_slot`, `srvq/batch_perplexity_slot`,
 #    `srvq/util_frac_round`) are [rounds, slots] / [rounds] and want the array logger.
+#    WIRED.  The split is `SRVQCodec.TELEMETRY_SCALAR_KEYS` / `TELEMETRY_ARRAY_KEYS`, so
+#    the trainer routes by name and never inspects a shape per step, and a test asserts the
+#    two tuples partition an actual forward's telemetry with the declared ranks.  There was
+#    no array logger: `loader.DeferredArrayLog` is one, on the same deferred-pinned-copy
+#    discipline as DeferredScalarLog, writing logs/<run>/srvq_telemetry.npz every
+#    `srvq_array_log_every` steps (0 = off).  The telemetry crosses the forward boundary in
+#    a new `LossBundle.telemetry` field -- the alternative was widening the forward's
+#    return arity or stashing tensors on a module across a torch.compile boundary.
 #
 # The presence-prefix draw is the trainer's call, once per step, outside the compiled
 # region: `active = codec.sample_active_codes(batch, device=device)`, passed as
 # `active_codes=`.  Omitting it means "every code present", which disables the curriculum.
+#    WIRED as the top-level hyperparameter `srvq_prefix_curriculum` (default true).  The
+#    handle the trainer draws from is taken BEFORE torch.compile so the multinomial runs
+#    eagerly; validation always encodes at full depth, so the val number does not move with
+#    a random depth.
 
 from __future__ import annotations
 
@@ -768,6 +805,23 @@ class SRVQCodec(nn.Module):
     range, default and doc.  Every value is read here by VALUE through config_utils, at
     construction, once."""
 
+    # THE TELEMETRY CONTRACT, stated once so the trainer routes by NAME rather than by
+    # inspecting a shape every step.  The scalar half goes to loader.DeferredScalarLog
+    # (one log column each); the array half is [rounds, slots] except util_frac_round,
+    # which is [rounds], and goes to loader.DeferredArrayLog.  tests/test_srvq.py asserts
+    # these two tuples partition an actual forward's telemetry dict AND that every entry
+    # has the declared rank -- a split that drifts from the thing it splits is a log file
+    # full of zeros with nothing to say so.
+    TELEMETRY_SCALAR_KEYS = (
+        "srvq/util_frac", "srvq/perplexity", "srvq/dead_codes", "srvq/batch_perplexity",
+        "srvq/recon_bit_error", "srvq/recon_ink_recall", "srvq/recon_ink_precision",
+        "srvq/active_code_frac",
+    )
+    TELEMETRY_ARRAY_KEYS = (
+        "srvq/util_frac_slot", "srvq/perplexity_slot", "srvq/dead_codes_slot",
+        "srvq/batch_perplexity_slot", "srvq/util_frac_round",
+    )
+
     def __init__(self, config: Mapping):
         super().__init__()
         self.config = dict(config)
@@ -875,6 +929,14 @@ class SRVQCodec(nn.Module):
 
     # -- shape helpers ---------------------------------------------------------------------
 
+    def telemetry_array_shapes(self):
+        """{name: shape} for TELEMETRY_ARRAY_KEYS, so the array sidecar can size its
+        pinned buffer at construction rather than from the first batch it happens to
+        see."""
+        return {k: ((self.rounds,) if k == "srvq/util_frac_round"
+                    else (self.rounds, self.slots))
+                for k in self.TELEMETRY_ARRAY_KEYS}
+
     def predict_ink(self, logits):
         """reconstruction logits -> bool ink decision, at the objective's OWN threshold.
 
@@ -914,6 +976,61 @@ class SRVQCodec(nn.Module):
             return (drawn + 1) * self.slots
         return drawn + 1
 
+    def build_decoder_stream(self, code_tokens, *, seq_len, pad_token_id, eos_token_id,
+                             active_codes=None):
+        """[B, code_count] code ids -> (targets, decoder_input_ids), both [B, seq_len] int64.
+
+        THIS IS THE SEAM WHERE A TARGET STOPS BEING DATA.  Under the analytic tokenizer the
+        decoder targets were a column of the npz; here they are an argmax over this
+        module's own parameters, rebuilt every step.  The row is laid out exactly as
+        `paired_loader`'s is, so every mask, every convention and every downstream assert
+        keeps meaning what it meant:
+
+            targets            [ c_0 ... c_{n-1}  eos  pad ... ]
+            decoder_input_ids  [ pad  c_0 ... c_{n-1}  eos  pad ... ]
+
+        i.e. decoder_input_ids is targets rolled right by one with a pad rolled in, which is
+        `t5_utils`' convention and the "position 0's decoder input is the rolled-in pad"
+        invariant that mtp_head._select_anchors depends on (it forces anchors >= 1 so that
+        no attention row is fully masked).  Padding is trailing-only, which is the other
+        invariant paired_loader.validate_decoder_pad_convention exists to pin.
+
+        `active_codes` [B] is the presence prefix the curriculum drew.  n = active_codes
+        TRUNCATES the target row to the depth the codec was actually run at.  That is not
+        cosmetic: with a prefix draw, rounds >= the drawn depth were computed but declared
+        absent, the decoder never consumed them and the reconstruction loss never saw them,
+        so their argmax ids are not the ids a full-depth encode would have produced.
+        Training the trunk to predict them would be training it on noise.  None = every
+        code present, the full 'code_count' row.
+
+        Static shapes, tensor-only, no host sync and no python branch on a tensor value.
+        The one python comparison is `seq_len` against `code_count`, two construction-time
+        ints -- the same kind of check mtp_head.forward makes on len(borrowed_kvs)."""
+        if seq_len < self.code_count + 2:
+            raise ConfigError(
+                f"seq_len {seq_len} cannot hold the decoder row: 1 rolled-in pad + "
+                f"code_count {self.code_count} codes + 1 eos = {self.code_count + 2}")
+        b, dev = code_tokens.size(0), code_tokens.device
+        codes = code_tokens.to(torch.int64)
+        body = torch.cat(
+            [codes, torch.full((b, seq_len - self.code_count), pad_token_id,
+                               dtype=torch.int64, device=dev)], dim=1)
+        if active_codes is None:
+            n = torch.full((b, 1), self.code_count, dtype=torch.int64, device=dev)
+        else:
+            n = active_codes.to(device=dev, dtype=torch.int64).reshape(b, 1)
+        pos = torch.arange(seq_len, device=dev)[None, :]
+        targets = torch.where(pos < n, body,
+                              torch.full_like(body, pad_token_id))
+        targets = torch.where(pos == n, torch.full_like(body, eos_token_id), targets)
+        # roll right by one with a pad rolled in. written as a cat rather than
+        # torch.roll + an in-place write to column 0, which is the same row without the
+        # mutation -- and without depending on the last column happening to be pad.
+        decoder_input_ids = torch.cat(
+            [torch.full((b, 1), pad_token_id, dtype=torch.int64, device=dev),
+             targets[:, :-1]], dim=1)
+        return targets, decoder_input_ids
+
     # -- telemetry --------------------------------------------------------------------------
 
     @torch.no_grad()
@@ -933,7 +1050,12 @@ class SRVQCodec(nn.Module):
         batch_perplexity = torch.exp(
             -(batch_p * torch.log(batch_p.clamp_min(1e-12))).sum(dim=1))
 
-        d = self.utilization_ema_decay
+        # EVAL BATCHES DO NOT MOVE THE EMA. d = 1.0 leaves the buffer exactly as it was
+        # (mul by 1, add with alpha 0) while still reporting the window and this batch's
+        # own perplexity, so a validation pass reads the instrument without writing to it.
+        # written as a value rather than a branch: same kernels either way, nothing to
+        # recompile, and no path where the update is silently skipped in training.
+        d = self.utilization_ema_decay if self.training else 1.0
         self.code_usage_ema.mul_(d).add_(counts.reshape(self.rounds, self.slots, k),
                                          alpha=1.0 - d)
         ema = self.code_usage_ema

@@ -81,21 +81,33 @@ class PairedT5DataLoader:
     img_tokens [N, <=T] image-patch ids + EOS.
 
     next_batch() returns (enc [B, enc_len], targets [B, T]) with targets right-padded to
-    T with pad_token_id -- same (x, y) arity as the other loaders."""
+    T with pad_token_id -- same (x, y) arity as the other loaders.
+
+    RASTER MODE (`raster_mode=True`, what an srvq run uses) changes what the second
+    element IS, and nothing else. Under the analytic tokenizer the img_tokens row is the
+    decoder target row. Under srvq it is the RASTER -- the source the codec encodes -- and
+    the decoder targets are an argmax over the codec's parameters, built per step by
+    srvq.SRVQCodec.build_decoder_stream. So the row is handed over unpadded and
+    untruncated (the 481-token analytic row does not fit, and must not be made to fit, in
+    the 384-wide decoder rows an srvq config declares), and the one-time dataset check is
+    srvq.validate_raster_batch instead of the decoder-pad convention -- which now describes
+    a row this loader does not produce, and which the trainer validates where it is built."""
 
     def __init__(self, npz_path, B, T, process_rank, num_processes, pad_token_id,
-                 split="train", val_fraction=0.02, verbose=True):
+                 split="train", val_fraction=0.02, verbose=True, raster_mode=False):
         assert split in ("train", "val"), split
         assert num_processes >= 1 and 0 <= process_rank < num_processes
         self.B, self.T = B, T
         self.process_rank, self.num_processes = process_rank, num_processes
         self.pad_token_id = pad_token_id
         self.split = split
+        self.raster_mode = bool(raster_mode)
         data = np.load(npz_path)
         self.enc = data['enc_tokens']
         self.img = data['img_tokens']
-        assert self.img.shape[1] <= T, \
-            f"decoder rows ({self.img.shape[1]}) longer than sequence_length ({T})"
+        if not self.raster_mode:
+            assert self.img.shape[1] <= T, \
+                f"decoder rows ({self.img.shape[1]}) longer than sequence_length ({T})"
         n_total = self.enc.shape[0]
 
         if 'split' in data.files:
@@ -122,11 +134,18 @@ class PairedT5DataLoader:
         # forward pass on every step.
         self.rng = np.random.default_rng(1234 + process_rank + (7919 if want_val else 0))
         probe = self.indices[:min(256, self.N)]
-        probe_tgt = torch.full((probe.size, T), pad_token_id, dtype=torch.long)
-        probe_tgt[:, :self.img.shape[1]] = torch.from_numpy(self.img[probe].astype(np.int64))
-        probe_dec = torch.roll(probe_tgt, shifts=1, dims=1)
-        probe_dec[:, 0] = pad_token_id
-        validate_decoder_pad_convention(probe_dec != pad_token_id)
+        if self.raster_mode:
+            # the raster convention instead: every img token is a raw byte value offset by
+            # 256, which is what srvq.unpack_image_tokens' shift-and-mask assumes and would
+            # otherwise alias silently. same arrangement -- once, here, on a sample.
+            from srvq import validate_raster_batch
+            validate_raster_batch(torch.from_numpy(self.img[probe].astype(np.int64)))
+        else:
+            probe_tgt = torch.full((probe.size, T), pad_token_id, dtype=torch.long)
+            probe_tgt[:, :self.img.shape[1]] = torch.from_numpy(self.img[probe].astype(np.int64))
+            probe_dec = torch.roll(probe_tgt, shifts=1, dims=1)
+            probe_dec[:, 0] = pad_token_id
+            validate_decoder_pad_convention(probe_dec != pad_token_id)
         if verbose:
             print(f"[Rank {process_rank}] PairedT5DataLoader({split}) from {npz_path}: "
                   f"{self.N}/{n_total} pairs, enc_len {self.enc.shape[1]}, "
@@ -143,6 +162,11 @@ class PairedT5DataLoader:
         sel = self.indices[self.perm[self.pos:self.pos + self.B]]
         self.pos += self.B
         enc = torch.from_numpy(self.enc[sel].astype(np.int64))
+        img = torch.from_numpy(self.img[sel].astype(np.int64))
+        if self.raster_mode:
+            # the raster, as recorded. NOT padded to T and NOT truncated to it: it is the
+            # codec's input, not a decoder row.
+            return enc, img
         tgt = torch.full((self.B, self.T), self.pad_token_id, dtype=torch.long)
-        tgt[:, :self.img.shape[1]] = torch.from_numpy(self.img[sel].astype(np.int64))
+        tgt[:, :self.img.shape[1]] = img
         return enc, tgt

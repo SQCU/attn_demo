@@ -177,3 +177,59 @@ def test_render_batch_survives_every_snippet_failing(monkeypatch):
     items = [("x", {k: v[i] for k, v in lay.items()}) for i in range(4)]
     bi, img, ok = prep.render_batch((0, items, None))
     assert not ok.any() and img.sum() == 0
+
+
+# --- raster mode (srvq) ---------------------------------------------------------------
+# under srvq the img_tokens row is not the decoder target row, it is the RASTER the codec
+# encodes. the decoder row is built per step from the codec's argmax, so this loader stops
+# padding to T -- the 481-token analytic row does not fit, and must not be made to fit, in
+# the 384-wide decoder rows an srvq config declares.
+
+def make_raster_npz(tmp_path, n=64, img_len=481):
+    enc = np.tile(np.arange(n, dtype=np.int16)[:, None], (1, 16))
+    img = np.zeros((n, img_len), dtype=np.int32)
+    rng = np.random.default_rng(0)
+    img[:, :480] = 256 + rng.integers(0, 256, size=(n, 480))
+    img[:, 480] = 1025                     # the analytic row's trailing eos
+    path = str(tmp_path / "raster.npz")
+    np.savez(path, enc_tokens=enc, img_tokens=img)
+    return path
+
+
+def test_raster_mode_hands_over_the_row_unpadded_and_untruncated(tmp_path):
+    p = make_raster_npz(tmp_path)
+    ld = PairedT5DataLoader(p, B=4, T=384, process_rank=0, num_processes=1,
+                            pad_token_id=PAD, split="train", val_fraction=0.25,
+                            verbose=False, raster_mode=True)
+    enc, img = ld.next_batch()
+    assert img.shape == (4, 481), "the raster was padded or truncated to T"
+    assert img.dtype == torch.int64
+    # and it is a raster srvq can actually unpack.
+    import srvq
+    bits = srvq.unpack_image_tokens(img)
+    assert bits.shape == (4, 30, 128)
+    assert set(bits.unique().tolist()) <= {0.0, 1.0}
+
+
+def test_raster_mode_rejects_tokens_outside_the_image_range(tmp_path):
+    """srvq.unpack_image_tokens is a shift-and-mask with no range check -- that check
+    belongs here, once, not in the forward pass. a row outside [256, 511] would alias
+    silently into a different raster."""
+    n = 64
+    enc = np.tile(np.arange(n, dtype=np.int16)[:, None], (1, 16))
+    img = np.full((n, 481), 40, dtype=np.int32)       # ascii ids, not image tokens
+    path = str(tmp_path / "wrong.npz")
+    np.savez(path, enc_tokens=enc, img_tokens=img)
+    with pytest.raises(ValueError, match="image tokens must lie in"):
+        PairedT5DataLoader(path, B=4, T=384, process_rank=0, num_processes=1,
+                           pad_token_id=PAD, split="train", val_fraction=0.25,
+                           verbose=False, raster_mode=True)
+
+
+def test_raster_mode_is_off_by_default_and_the_analytic_row_is_unchanged(tmp_path):
+    p = make_npz(tmp_path, n=500)
+    ld = PairedT5DataLoader(p, B=4, T=64, process_rank=0, num_processes=1,
+                            pad_token_id=PAD, split="train", val_fraction=0.02,
+                            verbose=False)
+    _, tgt = ld.next_batch()
+    assert tgt.shape == (4, 64) and (tgt[:, DEC_LEN:] == PAD).all()

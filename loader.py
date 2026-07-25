@@ -34,6 +34,7 @@ from prompt_utils import PromptGenerator
 from sampler_utils import ar_sample
 from t5_utils import T5BatchProcessor, AdaptiveCurriculumSampler # <-- ADD SAMPLER
 import pgptlformer
+import srvq
 
 # pandas / pyarrow / bitsandbytes are imported at their point of use, not here.
 # reason: this file used to be pure top-level script -- it read its own source at import
@@ -361,6 +362,92 @@ class DeferredScalarLog:
         self.pending_step = None
         return out
 
+
+class DeferredArrayLog:
+    """the same deferred-copy discipline as DeferredScalarLog, for telemetry that is a
+    VECTOR rather than a scalar, written to an npz sidecar instead of a log line.
+
+    srvq's codebook utilization is per (round, slot): 10x32 numbers per metric, five
+    metrics. that is not a log column and it is not a scalar -- and it is also the number
+    the study is actually about, since "the codebook collapsed to ~128 of 320 effective
+    codes" is a statement about WHICH rounds died, not about a mean. so it is recorded in
+    full, and the mean that does fit a log column is recorded beside it by
+    DeferredScalarLog rather than instead of it.
+
+    the copy is one stacked pinned transfer read a step late, for exactly the reason the
+    scalar log gives, and the cuda Event is not optional for exactly the same reason. it
+    is taken every `every` steps rather than every step because nothing here is worth a
+    per-step transfer -- and on the steps in between, `should_log` is a python `%` on an
+    int and the whole object costs nothing.
+    """
+
+    def __init__(self, spec, device, out_path, every=50, flush_every=50):
+        self.keys = list(spec)
+        self.shapes = [tuple(spec[k]) for k in self.keys]
+        self.widths = [int(np.prod(s)) if s else 1 for s in self.shapes]
+        self.every = int(every)
+        self.out_path = out_path
+        self.flush_every = int(flush_every)
+        self.is_cuda = torch.device(device).type == "cuda"
+        self.host = torch.zeros(sum(self.widths), dtype=torch.float32,
+                                pin_memory=self.is_cuda)
+        self.event = torch.cuda.Event() if self.is_cuda else None
+        self.pending_step = None
+        self.steps = []
+        self.rows = {k: [] for k in self.keys}
+        self._dirty = False
+
+    def should_log(self, step):
+        return self.every > 0 and step % self.every == 0
+
+    def _read(self):
+        if self.event is not None:
+            self.event.synchronize()   # waits on a copy enqueued `every` steps ago
+        out, off = {}, 0
+        for k, w, s in zip(self.keys, self.widths, self.shapes):
+            out[k] = self.host[off:off + w].clone().reshape(s).numpy()
+            off += w
+        return out
+
+    def push(self, step, arrays):
+        """queue `step`'s arrays (name -> device tensor of the declared shape); the
+        PREVIOUS submission is retired into the accumulated rows first."""
+        self._retire()
+        stacked = torch.cat([arrays[k].detach().to(torch.float32).reshape(-1)
+                             for k in self.keys])
+        self.host.copy_(stacked, non_blocking=self.is_cuda)
+        if self.event is not None:
+            self.event.record()
+        self.pending_step = step
+
+    def _retire(self):
+        if self.pending_step is None:
+            return
+        values = self._read()
+        self.steps.append(int(self.pending_step))
+        for k in self.keys:
+            self.rows[k].append(values[k])
+        self.pending_step = None
+        self._dirty = True
+        if len(self.steps) % self.flush_every == 0:
+            self.flush()
+
+    def flush(self):
+        """whole-file rewrite, same argument as GroupInstrumenter.flush_arrays: a few MB
+        for a whole run is cheaper than any appending format worth the dependency."""
+        if not self._dirty:
+            return
+        payload = {"step": np.asarray(self.steps, dtype=np.int64)}
+        for k in self.keys:
+            payload[k.replace("/", "_")] = np.stack(self.rows[k])
+        np.savez_compressed(self.out_path, **payload)
+        self._dirty = False
+
+    def close(self):
+        """the last submission is still in flight when the loop ends."""
+        self._retire()
+        self.flush()
+
 ### modded-nanogpt
 ### either 24/16*20=30 batches per 4090 or 24/32*20=15 batches per 4090, 
 ### depending on what kind of v100 tinystories used. 
@@ -390,6 +477,16 @@ class Hyperparameters:
     val_loss_every : int = 200 # every how many steps to evaluate val loss? 0 for only at the end
     val_tokens : int = 5242880 # how many tokens of validation data? it's important to keep this fixed for consistent comparisons
     val_fraction : float = 0.02 # paired_npz only: fraction of pairs held out of training entirely
+    # --- srvq (the learned tokenizer; model_config.srvq is what turns it on) -------------
+    # the [rounds, slots] half of the codec's telemetry does not fit a log column. it goes
+    # to an npz sidecar beside the run's log, on the same deferred-copy discipline as every
+    # other logged number. 0 = off; the SCALAR half is logged every step regardless.
+    srvq_array_log_every : int = 50
+    # the presence-prefix curriculum: draw a nested code-prefix depth per row per step and
+    # TRUNCATE the decoder target row to it (see srvq.SRVQCodec.build_decoder_stream).
+    # false = every code present on every row, which disables the curriculum -- the codec
+    # then only ever trains at full depth and the code stream stops being a nested prefix.
+    srvq_prefix_curriculum : bool = True
     # per-parameter-group gradient / optimizer-state instrumentation (see mtp_instrumentation.py)
     grad_instrument_every : int = 0   # 0 = off; otherwise emit one jsonl record every N steps
     grad_instrument_path : str = ""   # default: logs/<run_id>/grad_groups.jsonl
@@ -569,12 +666,21 @@ def build_optimizers(model, is_t5_model, instrument_fp32_adam=False, fused=False
             # the mtp head's params MUST be appended or they accumulate gradients and
             # never step -- a head that trains nothing, silently.
             params += list(model.mtp_head.parameters())
+        if getattr(model, "srvq_codec", None) is not None:
+            # same rule, same reason: the codec is trained by its own three loss terms and
+            # by nothing else, so a codec left out here is a TOKENIZER THAT NEVER MOVES
+            # while every reconstruction number stays at its init value.
+            params += list(model.srvq_codec.parameters())
     else:
         # modded-nanogpt optimizer inits
         adam1 = torch.optim.Adam([model.what_the_embedder_doin.weight], lr=0.3,    betas=(0.9, 0.95) )
         adam2 = torch.optim.Adam([model.tokenpicker_head.weight],       lr=0.002,  betas=(0.9, 0.95) )
         params = list(model.lambdaformer.blocks.parameters())
-    matrix_params = [p for p in params if p.ndim == 2]
+    # `p.ndim == 2` plus `p.ndim < 2` is not a partition: a 3-d or 4-d parameter lands in
+    # NEITHER list and is silently never stepped. the trunk has none, so it never bit;
+    # the srvq codebook is [rounds, slots, codebook_size, code_dimension] and would have
+    # been a tokenizer that trains nothing while every loss term still went down.
+    matrix_params = [p for p in params if p.ndim >= 2]
     scalar_params = [p for p in params if p.ndim < 2]
     if fused:
         # WHICH OPTIMIZER AN INSTRUMENTED RUN USES, stated rather than implied: all four
@@ -672,16 +778,20 @@ def main(argv=None):
         # PairedT5DataLoader lives in paired_loader.py so it can be imported and tested
         # without executing this script's module body.
         from paired_loader import PairedT5DataLoader
+        # under srvq the img_tokens row is the RASTER, not the decoder target row: the
+        # targets are an argmax over the codec's own parameters and are built per step.
+        # see paired_loader's raster_mode and srvq.SRVQCodec.build_decoder_stream.
+        _raster = args.model_config.get("srvq") is not None
         train_loader = PairedT5DataLoader(args.input_npz, B, T, ddp_rank, ddp_world_size,
                                           pad_token_id=args.model_config["pad_token_id"],
                                           split="train", val_fraction=args.val_fraction,
-                                          verbose=master_process)
+                                          verbose=master_process, raster_mode=_raster)
         # real held-out rows, its own permutation state. `val_loader = train_loader`
         # measured training loss and ate the training permutation while doing it.
         val_loader = PairedT5DataLoader(args.input_npz, B, T, ddp_rank, ddp_world_size,
                                         pad_token_id=args.model_config["pad_token_id"],
                                         split="val", val_fraction=args.val_fraction,
-                                        verbose=master_process)
+                                        verbose=master_process, raster_mode=_raster)
     else:
         raise ValueError(f"Unknown data_format: {args.data_format}. "
                          f"Must be 'bin', 'audio', or 'paired_npz'.")
@@ -698,6 +808,12 @@ def main(argv=None):
     # than a second flag the forward would have to consult.
     args.model_config["z_loss_coefficient"] = args.z_loss_coefficient if args.use_z_loss else 0.0
     model = pgptlformer.PGPT_Lformer(args.model_config)
+    # the codec handle is taken BEFORE torch.compile so the presence-prefix draw (a
+    # multinomial, once per step) runs eagerly, outside the compiled region, exactly as
+    # srvq.py's INTEGRATION section asks. it is the same module object either way: the
+    # codec is a submodule of the model and its forward runs inside the compiled graph.
+    srvq_codec = model.srvq_codec
+    is_srvq = srvq_codec is not None
     if hasattr(tconfig, "coordinate_descent_tuning"):
         #torch._inductor.config as tconfig
         tconfig.coordinate_descent_tuning = True # suggested by @Chillee
@@ -736,6 +852,36 @@ def main(argv=None):
                 vocab_size=vocab_size
             )
             curriculum_sampler = AdaptiveCurriculumSampler()
+
+        if is_srvq:
+            # ONE-TIME validation of the row the codec BUILDS, in the place
+            # paired_loader.validate_decoder_pad_convention would have validated the row
+            # the npz SHIPPED. under srvq the decoder row is manufactured every step, so
+            # the invariant three masks in mtp_head.py depend on -- rolled-in pad at
+            # position 0, trailing-only padding -- is a property of build_decoder_stream
+            # rather than of the data, and it is checked here, once, at the extremes of
+            # the presence-prefix curriculum (shallowest and deepest draw) instead of
+            # inside forward() on every step forever.
+            from paired_loader import validate_decoder_pad_convention
+            _probe_depths = torch.tensor(
+                [srvq_codec.slots, srvq_codec.code_count, srvq_codec.code_count,
+                 srvq_codec.slots], dtype=torch.int64)
+            _probe_codes = torch.full((4, srvq_codec.code_count),
+                                      srvq_codec.code_token_base, dtype=torch.int64)
+            for _active in (None, _probe_depths):
+                _t, _d = srvq_codec.build_decoder_stream(
+                    _probe_codes, seq_len=T, pad_token_id=pad_token_id,
+                    eos_token_id=eos_token_id, active_codes=_active)
+                validate_decoder_pad_convention(_d != pad_token_id)
+            if master_process:
+                print(f"SRVQ tokenizer: {srvq_codec.code_count} codes "
+                      f"({srvq_codec.rounds} rounds x {srvq_codec.slots} slots) of "
+                      f"{srvq_codec.codebook_size}, ids "
+                      f"[{srvq_codec.code_token_base}, "
+                      f"{srvq_codec.code_token_base + srvq_codec.codebook_size}); "
+                      f"decoder row = 1 pad + {srvq_codec.code_count} codes + 1 eos "
+                      f"= {srvq_codec.code_count + 2} of {T}; "
+                      f"prefix curriculum {'ON' if args.srvq_prefix_curriculum else 'OFF'}")
 
     # here we wrap model into DDP container
     if args.ddp_run:
@@ -846,6 +992,25 @@ def main(argv=None):
     LOG_KEYS = ["main_loss", "total_loss", "z_weighted"]
     if getattr(model, "mtp_head", None) is not None:
         LOG_KEYS += ["mtp_loss", "mtp_weighted"]
+    srvq_array_log = None
+    if is_srvq:
+        # LossBundle.scalars() emits these three the moment forward_t5 splices
+        # srvq_out.loss_terms into aux; naming them here is what puts them in a column.
+        # main_loss stays the pure decoder CE over code ids -- nothing srvq is folded into
+        # it, in either arm.
+        for _name in ("srvq_recon", "srvq_codebook", "srvq_commit"):
+            LOG_KEYS += [f"{_name}_loss", f"{_name}_weighted"]
+        # the SCALAR half of the codec's utilization telemetry rides in the same single
+        # pinned transfer as the losses. the [rounds, slots] half cannot -- see
+        # DeferredArrayLog.
+        LOG_KEYS += list(srvq.SRVQCodec.TELEMETRY_SCALAR_KEYS)
+        if master_process and args.srvq_array_log_every > 0:
+            srvq_array_log = DeferredArrayLog(
+                srvq_codec.telemetry_array_shapes(), device,
+                out_path=os.path.join(logdir, "srvq_telemetry.npz"),
+                every=args.srvq_array_log_every)
+            print(f"srvq per-(round,slot) telemetry -> {srvq_array_log.out_path} "
+                  f"(every {args.srvq_array_log_every} steps)")
     step_log = DeferredScalarLog(LOG_KEYS, device)
     pending_log = None   # (step, aug_log) awaiting the scalars queued on the previous step
     _zero_scalar = torch.zeros((), device=device)
@@ -931,7 +1096,22 @@ def main(argv=None):
                 for _ in range(val_steps):
                     x_val_continuous, y_val_continuous = val_loader.next_batch()
                     # --- Apply same conditional logic as in training ---
-                    if is_t5_model and is_paired:
+                    if is_t5_model and is_paired and is_srvq:
+                        # THE PREFIX CURRICULUM IS A TRAINING-TIME DRAW AND IS NOT TAKEN
+                        # HERE. validation encodes at FULL DEPTH, every step, so the val
+                        # number is a fixed quantity rather than one that moves with a
+                        # random depth; and it is the depth the codec is actually asked
+                        # for at sampling time.
+                        model_args = {
+                            "input_ids": x_val_continuous.to(device),
+                            "decoder_input_ids": None,
+                            "targets": None,
+                            "encoder_padding_mask": (x_val_continuous != args.model_config["pad_token_id"]).to(device),
+                            "decoder_padding_mask": None,
+                            "srvq_bits": srvq.unpack_image_tokens(y_val_continuous.to(device)),
+                            "srvq_active_codes": None,
+                        }
+                    elif is_t5_model and is_paired:
                         dec_in_val = torch.roll(y_val_continuous, shifts=1, dims=1)
                         dec_in_val[:, 0] = args.model_config["pad_token_id"]
                         model_args = {
@@ -1073,6 +1253,27 @@ def main(argv=None):
                     "encoder_padding_mask": encoder_mask.to(device),
                     "decoder_padding_mask": decoder_mask.to(device)
                 }
+            elif is_t5_model and is_paired and is_srvq:
+                # x = encoder rows, y = the RASTER as image-token rows. the decoder
+                # targets do not exist yet: forward_t5 encodes the raster with the codec,
+                # argmaxes, and builds the row. everything this branch is responsible for
+                # is the raster and the prefix draw.
+                model_args = {
+                    "input_ids": x.to(device),
+                    "decoder_input_ids": None,
+                    "targets": None,
+                    "encoder_padding_mask": (x != args.model_config["pad_token_id"]).to(device),
+                    "decoder_padding_mask": None,
+                    # ints across the bus, bits unpacked on the device: shift-and-mask,
+                    # static shape, no sync.
+                    "srvq_bits": srvq.unpack_image_tokens(y.to(device)),
+                    # the presence-prefix draw. ONCE PER STEP, EAGERLY, outside the
+                    # compiled region -- it is a multinomial over a [rounds] host-resident
+                    # distribution and it allocates a [B] device tensor.
+                    "srvq_active_codes": (srvq_codec.sample_active_codes(y.size(0),
+                                                                         device=device)
+                                          if args.srvq_prefix_curriculum else None),
+                }
             elif is_t5_model and is_paired:
                 # x = encoder rows, y = decoder targets (already padded to T by the loader).
                 # no span corruption and no curriculum: the pairs are prebuilt.
@@ -1104,6 +1305,12 @@ def main(argv=None):
                 # is the pure main CE -- and the backward scalar is built by NAMING the terms,
                 # each of which carries its own weight. see pgptlformer.LossBundle.
                 train_scalars = losses.scalars()
+                # the codec's telemetry is NOT part of the bundle's scalars(): it is not a
+                # loss, nothing weights it and total() cannot see it. it is merged into the
+                # SAME deferred transfer as the losses because two transfers per step to
+                # print one line is two too many. last micro-step wins, exactly as
+                # train_scalars does.
+                train_telemetry = losses.telemetry
                 loss = losses.total()
                 # loss_per_seq is literally already mean reduced along non-skipped indices, ergo
                 # loss_per_seq is of shape [B]
@@ -1185,7 +1392,11 @@ def main(argv=None):
 
             # queue this step's scalars, get the previous step's back.
             _, previous = step_log.push(
-                step, {k: train_scalars.get(k, _zero_scalar) for k in LOG_KEYS})
+                step, {k: train_scalars.get(k, train_telemetry.get(k, _zero_scalar))
+                       for k in LOG_KEYS})
+            # the per-(round, slot) arrays, on their own interval and their own transfer.
+            if srvq_array_log is not None and srvq_array_log.should_log(step):
+                srvq_array_log.push(step, train_telemetry)
             if pending_log is not None and previous is not None:
                 prev_step, prev_aug, prev_time = pending_log
                 ultimate_log = (f"step:{prev_step+1}/{args.num_iterations} "
@@ -1217,6 +1428,8 @@ def main(argv=None):
     # clean up nice
     if instrumenter is not None:
         instrumenter.close()      # final flush of the sidecar arrays
+    if srvq_array_log is not None:
+        srvq_array_log.close()    # the last push is still in flight; then write the npz
     if args.ddp_run:
         dist.destroy_process_group()
 

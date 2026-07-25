@@ -186,6 +186,14 @@ def test_shipped_config_builds_a_model_and_honors_its_switches(path):
         assert model.mtp_head.attn_impl == cfg["mtp"]["attn_impl"], path.name
         assert model.mtp_head.depth == cfg["mtp"]["depth"], path.name
         assert model.mtp_head.alpha == cfg["mtp"]["alpha"], path.name
+    # the srvq codec is built iff the file declares one, and never otherwise: a config
+    # with no `srvq` block must be bit-identical to the trunk.
+    assert (model.srvq_codec is not None) == bool(cfg.get("srvq")), path.name
+    if cfg.get("srvq"):
+        assert model.srvq_codec.code_count == cfg["srvq"]["slots"] * cfg["srvq"]["rounds"]
+        assert model.srvq_codec.tile_h == cfg["srvq"]["tile_height"], path.name
+        assert model.srvq_codec.tile_w == cfg["srvq"]["tile_width"], path.name
+        assert model.srvq_codec.code_token_base == cfg["srvq"]["code_token_base"], path.name
 
 
 @pytest.mark.parametrize("path", CONFIGS, ids=NAMES)

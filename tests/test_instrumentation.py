@@ -170,7 +170,13 @@ def test_jsonl_round_trips(tmp_path):
     assert [r["step"] for r in emitted] == [0, 2, 4], "interval gating did not gate"
     header, steps = load_jsonl(path)
     assert header["run"] == "rt" and header["has_mtp"] is True
-    assert header["group_order"] == [g for g in GROUP_ORDER]
+    # the header records the groups this model ACTUALLY has, in GROUP_ORDER order.
+    # build_param_groups drops empty ones, and GROUP_ORDER carries groups a given run may
+    # not build at all (srvq_codec here, mtp_head on a baseline arm) -- so the assertion
+    # is "a GROUP_ORDER-ordered subset, and exactly the model's own groups", not equality
+    # with the whole table.
+    assert header["group_order"] == [g for g in GROUP_ORDER if g in inst.groups]
+    assert set(header["group_order"]) == set(inst.groups)
     assert len(steps) == 3
     for got, want in zip(steps, emitted):
         assert json.loads(json.dumps(want)) == got

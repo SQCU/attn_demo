@@ -982,3 +982,285 @@ def test_the_codec_runs_on_a_real_batch_at_the_shipped_code_budget():
         assert torch.isfinite(t), name
     for name, t in out.telemetry.items():
         assert torch.isfinite(t).all(), name
+
+
+# ============================================================================================
+# THE TRAINER SEAM
+#
+# srvq.py's INTEGRATION section describes four connections and says which one is subtle.
+# These are the assertions for each of them, and the subtle one gets the most: under the
+# analytic tokenizer the decoder targets were a column of the npz, and under srvq they are
+# an argmax over the model's OWN parameters, rebuilt every step.
+# ============================================================================================
+
+def srvq_t5_config(**srvq_overrides):
+    """a tiny t5 model config carrying a tiny srvq block. built from the shipped file so
+    that the switches under test are the shipped ones and only the SHAPE is small."""
+    cfg = json.loads((REPO / "configs/tinystories-img-srvq-base.json").read_text())
+    cfg = dict(cfg["model_config"])
+    cfg.update({"num_layers": 2, "dim": 64, "dim_head": 16, "headcount": 4,
+                "training_seqlen": 128, "z_loss_coefficient": 5e-5})
+    cfg["srvq"] = tiny_srvq(page_height=30, page_width=128, tile_height=30, tile_width=1,
+                            code_token_base=cfg["srvq"]["code_token_base"],
+                            codebook_size=32, slots=8, rounds=6,
+                            prefix_depth_probabilities=[1, 1, 1, 1, 1, 1],
+                            **srvq_overrides)
+    return cfg
+
+
+def srvq_mtp_config(**srvq_overrides):
+    cfg = srvq_t5_config(**srvq_overrides)
+    mtp = json.loads(
+        (REPO / "configs/tinystories-img-srvq-mtp.json").read_text()
+    )["model_config"]["mtp"]
+    cfg["mtp"] = {k: v for k, v in mtp.items() if not k.startswith("_")}
+    # A*K = 8*4 = 32, a multiple of the flex tile size, and A < code_count = 48.
+    cfg["mtp"] = dict(cfg["mtp"], borrow_layers=[0], num_anchors=8, own_window=8)
+    return cfg
+
+
+def srvq_batch(cfg, batch=3, seed=0):
+    """(encoder rows, raster bits) the shape loader.py hands forward_t5."""
+    g = torch.Generator().manual_seed(seed)
+    enc = torch.randint(0, 256, (batch, 32), generator=g)
+    img = torch.randint(256, 512, (batch, 481), generator=g)
+    return enc, srvq.unpack_image_tokens(img)
+
+
+# --- 0. the decoder row -------------------------------------------------------------------
+
+def test_build_decoder_stream_lays_out_the_row_every_mask_downstream_assumes():
+    """rolled-in pad at position 0, codes, eos, trailing-only padding. three masks in
+    mtp_head.py depend on it and paired_loader.validate_decoder_pad_convention is the
+    check that says so -- the same check, now applied to a row this repo BUILDS rather
+    than one the npz shipped."""
+    from paired_loader import validate_decoder_pad_convention
+    codec = make_codec()
+    codes = torch.arange(codec.code_count)[None, :].expand(4, -1) % codec.codebook_size
+    tokens = codes + codec.code_token_base
+    tgt, dec = codec.build_decoder_stream(tokens, seq_len=32, pad_token_id=30,
+                                          eos_token_id=31)
+    assert tgt.shape == dec.shape == (4, 32)
+    assert torch.equal(tgt[:, :codec.code_count], tokens)
+    assert (tgt[:, codec.code_count] == 31).all()
+    assert (tgt[:, codec.code_count + 1:] == 30).all()
+    # decoder_input_ids IS targets rolled right by one with a pad rolled in.
+    rolled = torch.roll(tgt, shifts=1, dims=1)
+    rolled[:, 0] = 30
+    assert torch.equal(dec, rolled)
+    assert (dec[:, 0] == 30).all()
+    validate_decoder_pad_convention(dec != 30)
+
+
+def test_the_decoder_row_is_truncated_to_the_presence_prefix():
+    """with a prefix draw, rounds past the drawn depth were computed but declared absent:
+    the decoder never consumed them and the reconstruction loss never saw them, so their
+    argmax ids are NOT what a full-depth encode would have produced. training the trunk to
+    predict them would be training it on noise."""
+    from paired_loader import validate_decoder_pad_convention
+    codec = make_codec()
+    tokens = torch.full((3, codec.code_count), 5) + codec.code_token_base
+    depths = torch.tensor([codec.slots, 2 * codec.slots, codec.code_count])
+    tgt, dec = codec.build_decoder_stream(tokens, seq_len=32, pad_token_id=30,
+                                          eos_token_id=31, active_codes=depths)
+    for row, n in enumerate(depths.tolist()):
+        assert (tgt[row, :n] == 5 + codec.code_token_base).all()
+        assert tgt[row, n] == 31, "eos does not sit at the end of the drawn prefix"
+        assert (tgt[row, n + 1:] == 30).all(), "something survives past the prefix"
+    validate_decoder_pad_convention(dec != 30)
+
+
+def test_build_decoder_stream_refuses_a_row_that_cannot_hold_the_stream():
+    codec = make_codec()
+    with pytest.raises(ConfigError, match="cannot hold the decoder row"):
+        codec.build_decoder_stream(torch.zeros(2, codec.code_count, dtype=torch.int64),
+                                   seq_len=codec.code_count + 1, pad_token_id=30,
+                                   eos_token_id=31)
+
+
+# --- 3. the loss terms, and the gradient that does NOT flow -------------------------------
+
+def test_forward_t5_splices_the_three_terms_and_folds_nothing_into_main():
+    torch.manual_seed(0)
+    model = pgptlformer.PGPT_Lformer(srvq_t5_config())
+    enc, bits = srvq_batch(model.config)
+    _, losses, _ = model(input_ids=enc, decoder_input_ids=None, targets=None,
+                         encoder_padding_mask=torch.ones_like(enc, dtype=torch.bool),
+                         decoder_padding_mask=None, return_logits=False,
+                         return_zloss=True, srvq_bits=bits)
+    assert set(losses.aux) == {"z", "srvq_recon", "srvq_codebook", "srvq_commit"}
+    block = model.config["srvq"]
+    assert losses.aux["srvq_recon"][1] == block["reconstruction_weight"]
+    assert losses.aux["srvq_codebook"][1] == block["codebook_weight"]
+    assert losses.aux["srvq_commit"][1] == block["commitment_weight"]
+    s = losses.scalars()
+    rebuilt = s["main_loss"] + sum(s[f"{k}_weighted"] for k in losses.aux)
+    assert torch.allclose(s["total_loss"], rebuilt, atol=1e-5)
+    # main is the PURE decoder CE over code ids. if any srvq term had been folded in, the
+    # two arms of this study would be logging different quantities in that column -- the
+    # exact incident LossBundle exists to prevent, one objective later.
+    assert not torch.allclose(s["main_loss"], s["total_loss"])
+    for name in ("srvq_recon", "srvq_codebook", "srvq_commit"):
+        assert torch.isfinite(s[f"{name}_loss"]), name
+
+
+def test_no_gradient_reaches_the_codec_from_the_main_cross_entropy():
+    """THE claim of INTEGRATION note 0. `targets` are int64 ids from an argmax, so there
+    is no path from the CE back into the codec at all: it is trained ONLY by its own three
+    terms. an assertion here rather than a sentence in a comment, because a future edit
+    that made the targets differentiable (soft targets, a straight-through on the ids)
+    would change what the study measures without changing anything visible."""
+    torch.manual_seed(0)
+    model = pgptlformer.PGPT_Lformer(srvq_t5_config())
+    with torch.no_grad():
+        # the unembed is zero-initialized (@Grad62304977), so at init dL/dh is exactly 0
+        # and "the trunk got no gradient either" would pass this test vacuously.
+        model.tokenpicker_head.weight.normal_(0, 0.05)
+    enc, bits = srvq_batch(model.config)
+    _, losses, _ = model(input_ids=enc, decoder_input_ids=None, targets=None,
+                         encoder_padding_mask=torch.ones_like(enc, dtype=torch.bool),
+                         decoder_padding_mask=None, return_logits=False,
+                         return_zloss=False, srvq_bits=bits)
+    model.zero_grad(set_to_none=True)
+    losses.main.backward(retain_graph=True)
+    touched = [n for n, p in model.srvq_codec.named_parameters()
+               if p.grad is not None and bool(p.grad.abs().sum() > 0)]
+    assert touched == [], f"the main CE moved codec parameters: {touched}"
+    # and the trunk DID get one, so the test is not passing because nothing ran.
+    assert any(p.grad is not None and bool(p.grad.abs().sum() > 0)
+               for p in model.decoder.parameters())
+    # the codec's own terms do reach it.
+    model.zero_grad(set_to_none=True)
+    sum(w * t for (t, w) in losses.aux.values()).backward()
+    reached = [n for n, p in model.srvq_codec.named_parameters()
+               if p.grad is not None and bool(p.grad.abs().sum() > 0)]
+    assert len(reached) > 5, reached
+
+
+def test_the_codec_is_a_submodule_and_lands_in_the_optimizer_partition():
+    """a codec whose parameters are not in model.parameters() is a TOKENIZER THAT NEVER
+    MOVES. build_optimizers imports bitsandbytes (cuda-only), so the two properties it
+    depends on are asserted directly: the parameters are the model's, and the ndim
+    partition covers them -- `ndim == 2` plus `ndim < 2` silently dropped the codebook,
+    which is [rounds, slots, codebook_size, code_dimension]."""
+    from mtp_instrumentation import build_param_groups, classify_param
+    torch.manual_seed(0)
+    model = pgptlformer.PGPT_Lformer(srvq_t5_config())
+    named = dict(model.named_parameters())
+    assert any(n.startswith("srvq_codec.") for n in named)
+    assert model.srvq_codec.quantizer.codebooks.ndim == 4
+    params = list(model.encoder.parameters()) + list(model.decoder.parameters()) \
+        + list(model.srvq_codec.parameters())
+    matrix = [p for p in params if p.ndim >= 2]
+    scalar = [p for p in params if p.ndim < 2]
+    assert len(matrix) + len(scalar) == len(params), "the ndim partition drops parameters"
+    # the instrumenter partitions by name and REFUSES an unclassified parameter, so the
+    # codec needs its own group -- and it must not be read as the trunk's encoder/decoder,
+    # which it has modules of its own called.
+    assert classify_param("srvq_codec.decoder.cross_attn.0.q_proj.weight", set()) \
+        == "srvq_codec"
+    groups = build_param_groups(model, borrow_layers=set())
+    assert set(groups["srvq_codec"]) == {(n, p) for n, p in named.items()
+                                         if n.startswith("srvq_codec.")}
+
+
+# --- 4. telemetry routing ------------------------------------------------------------------
+
+def test_the_telemetry_key_split_partitions_the_telemetry_and_has_the_declared_ranks():
+    """the trainer routes by NAME (scalars to DeferredScalarLog, [rounds, slots] arrays to
+    DeferredArrayLog) so that it does not inspect a shape every step. a split that drifts
+    from the dict it splits is a log file full of zeros with nothing to say so."""
+    codec = make_codec()
+    out = codec(random_bits(codec))
+    scalar, array = codec.TELEMETRY_SCALAR_KEYS, codec.TELEMETRY_ARRAY_KEYS
+    assert set(scalar) | set(array) == set(out.telemetry)
+    assert not set(scalar) & set(array)
+    for k in scalar:
+        assert out.telemetry[k].ndim == 0, k
+    shapes = codec.telemetry_array_shapes()
+    assert set(shapes) == set(array)
+    for k in array:
+        assert tuple(out.telemetry[k].shape) == shapes[k], k
+
+
+def test_the_array_log_defers_its_copy_and_writes_the_sidecar(tmp_path):
+    from loader import DeferredArrayLog
+    codec = make_codec()
+    spec = codec.telemetry_array_shapes()
+    out = str(tmp_path / "srvq_telemetry.npz")
+    log = DeferredArrayLog(spec, "cpu", out_path=out, every=2, flush_every=1)
+    assert log.should_log(0) and not log.should_log(1) and log.should_log(2)
+    pushed = []
+    for step in (0, 2, 4):
+        t = codec(random_bits(codec, seed=step)).telemetry
+        pushed.append({k: t[k].clone() for k in spec})
+        log.push(step, t)
+    log.close()
+    got = np.load(out)
+    assert got["step"].tolist() == [0, 2, 4]
+    for k in spec:
+        stored = got[k.replace("/", "_")]
+        assert stored.shape == (3,) + tuple(spec[k])
+        for i in range(3):
+            assert np.allclose(stored[i], pushed[i][k].numpy())
+
+
+def test_the_scalar_telemetry_rides_the_loss_transfer(tmp_path):
+    """the trainer builds ONE push from LossBundle.scalars() and LossBundle.telemetry, so
+    a telemetry key that is not in scalars() must still land in its column -- and must not
+    be silently replaced by the zero fallback."""
+    from loader import DeferredScalarLog
+    torch.manual_seed(0)
+    model = pgptlformer.PGPT_Lformer(srvq_t5_config())
+    enc, bits = srvq_batch(model.config)
+    _, losses, _ = model(input_ids=enc, decoder_input_ids=None, targets=None,
+                         encoder_padding_mask=torch.ones_like(enc, dtype=torch.bool),
+                         decoder_padding_mask=None, return_logits=False,
+                         return_zloss=True, srvq_bits=bits)
+    keys = ["main_loss", "srvq_recon_loss"] + list(srvq.SRVQCodec.TELEMETRY_SCALAR_KEYS)
+    log = DeferredScalarLog(keys, "cpu")
+    scalars, telemetry = losses.scalars(), losses.telemetry
+    zero = torch.zeros(())
+    push = {k: scalars.get(k, telemetry.get(k, zero)) for k in keys}
+    log.push(0, push)
+    log.push(1, push)
+    _, previous = log.drain()
+    for k in keys:
+        assert previous[k] == pytest.approx(float(push[k]), rel=1e-5, abs=1e-6), k
+    assert previous["srvq/util_frac"] > 0.0, "the utilization column is the zero fallback"
+
+
+# --- the mtp head against codec-produced targets -------------------------------------------
+
+def test_the_mtp_head_anchors_a_codec_built_target_stream():
+    """the head's anchor machinery is written against the pad/eos conventions of the
+    npz-shipped row. the codec builds its own row now, so the same properties are asserted
+    against THAT: anchors are >= 1 (position 0's decoder input is the rolled-in pad, and an
+    anchor there has no attendable key and NaNs the softmax), every kept anchor lands on a
+    real target, and the loss is finite at the SHALLOWEST prefix the curriculum can draw --
+    the case where valid positions are scarcest."""
+    torch.manual_seed(0)
+    cfg = srvq_mtp_config()
+    model = pgptlformer.PGPT_Lformer(cfg)
+    enc, bits = srvq_batch(cfg)
+    codec = model.srvq_codec
+    for depth in (codec.slots, codec.code_count):
+        active = torch.full((bits.size(0),), depth, dtype=torch.int64)
+        _, losses, _ = model(input_ids=enc, decoder_input_ids=None, targets=None,
+                             encoder_padding_mask=torch.ones_like(enc, dtype=torch.bool),
+                             decoder_padding_mask=None, return_logits=False,
+                             return_zloss=False, srvq_bits=bits, srvq_active_codes=active)
+        mtp_loss = losses.aux["mtp"][0]
+        assert torch.isfinite(mtp_loss), f"mtp loss is not finite at depth {depth}"
+        assert float(mtp_loss) > 0.0
+    # and the anchor selection itself, against the row the codec builds.
+    out = codec(bits)
+    targets, dec_in = codec.build_decoder_stream(
+        out.code_tokens, seq_len=cfg["training_seqlen"], pad_token_id=cfg["pad_token_id"],
+        eos_token_id=cfg["eos_token_id"],
+        active_codes=torch.full((bits.size(0),), codec.slots, dtype=torch.int64))
+    A = min(model.mtp_head.num_anchors, targets.size(1))
+    anchors, keep = model.mtp_head._select_anchors(targets, targets.size(1), A)
+    assert (anchors[keep] >= 1).all(), "an anchor landed on the rolled-in pad"
+    assert (targets.gather(1, anchors)[keep] != cfg["pad_token_id"]).all()
+    assert (dec_in[:, 0] == cfg["pad_token_id"]).all()
