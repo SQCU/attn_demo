@@ -42,7 +42,9 @@ import srvq
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--npz", default="/mnt/dash-crystal-fs/attn_demo-data/pairs_200k_v2.npz")
-    ap.add_argument("--config", default="configs/srvq/tinystories-img-srvq-base.json")
+    # the shipped configs MOVED UP into configs/ when SRVQ_MODEL_KEY was installed (see
+    # srvq_schema.py's header); the old configs/srvq/ path no longer exists.
+    ap.add_argument("--config", default="configs/tinystories-img-srvq-base.json")
     ap.add_argument("--steps", type=int, default=20000)
     ap.add_argument("--batch", type=int, default=256)
     ap.add_argument("--lr", type=float, default=3e-4)
@@ -91,11 +93,34 @@ def main():
     del bits_all
 
     block = json.loads(open(args.config).read())["model_config"]["srvq"]
-    codec = srvq.SRVQCodec(block).to(dev)
+    if args.simvq is not None:
+        block = dict(block, simvq=args.simvq)
+    codec = srvq.SRVQCodec(block)
+    if args.codebook_init_scale != 1.0:
+        with torch.no_grad():
+            codec.quantizer.codebooks.mul_(args.codebook_init_scale)
+    codec = codec.to(dev)
     nparam = sum(p.numel() for p in codec.parameters())
-    print(f"codec params {nparam/1e6:.2f}M  code_count={codec.code_count} "
+    ntrain = sum(p.numel() for p in codec.parameters() if p.requires_grad)
+    arm = {"simvq": codec.simvq, "seed": args.seed, "lr": args.lr,
+           "codebook_init_scale": args.codebook_init_scale,
+           "params": nparam, "trainable_params": ntrain}
+    print(f"ARM {json.dumps(arm)}", flush=True)
+    print(f"codec params {nparam/1e6:.2f}M (trainable {ntrain/1e6:.2f}M)  "
+          f"code_count={codec.code_count} "
           f"codebook={codec.codebook_size} support={codec.tokens}x{codec.features}",
           flush=True)
+
+    # --- IS THE TRANSFORM ACTUALLY TRAINING?  SimVQ's own paper notes that composing two
+    # linear maps is one linear map, so "it works" needs the mechanism shown, not assumed.
+    # Snapshot the singular values of W at init; they are compared against the fitted W at
+    # the end.  A W that has not moved is a no-op with extra parameters.
+    def transform_svals():
+        w = codec.quantizer.code_transform_weight
+        return None if w is None else torch.linalg.svdvals(w.detach().float()).cpu()
+    sv0 = transform_svals()
+    w0 = (None if sv0 is None
+          else codec.quantizer.code_transform_weight.detach().float().cpu().clone())
 
     opt = torch.optim.AdamW(codec.parameters(), lr=args.lr, betas=(0.9, 0.95),
                             weight_decay=0.0)
@@ -103,6 +128,7 @@ def main():
     gen = torch.Generator(device="cpu").manual_seed(1)
 
     t0 = time.time()
+    transform_grad_norms = []
     for step in range(args.steps):
         warm = min(1.0, (step + 1) / args.warmup)
         cos = 0.5 * (1 + math.cos(math.pi * step / args.steps)) * 0.9 + 0.1
@@ -119,6 +145,12 @@ def main():
         loss = sum(w * t for (t, w) in out.loss_terms.values())
         opt.zero_grad(set_to_none=True)
         loss.backward()
+        # the gradient the transform actually receives, sampled BEFORE clipping. requirement
+        # 4's first half: a transform whose gradient is zero is not doing the thing.
+        if codec.quantizer.code_transform_weight is not None and \
+                (step % 500 == 0 or step == args.steps - 1):
+            g = codec.quantizer.code_transform_weight.grad
+            transform_grad_norms.append((step, float(g.norm()) if g is not None else 0.0))
         torch.nn.utils.clip_grad_norm_(codec.parameters(), 1.0)
         opt.step()
         if step % 500 == 0 or step == args.steps - 1:
@@ -134,10 +166,42 @@ def main():
     train_secs = time.time() - t0
 
     codec.eval()
-    report = {"config": block, "npz": args.npz, "steps": args.steps, "batch": args.batch,
+    report = {"config": block, "arm": arm, "npz": args.npz, "steps": args.steps,
+              "batch": args.batch,
               "lr": args.lr, "train_seconds": train_secs, "params": nparam,
               "decoder_stream_length": codec.code_count,
               "nominal_bits_per_page": codec.code_count * math.log2(codec.codebook_size)}
+
+    # --- THE NO-OP CHECK.  Reported for every simvq arm whether or not the arm won.
+    sv1 = transform_svals()
+    if sv1 is not None:
+        w1 = codec.quantizer.code_transform_weight.detach().float().cpu()
+        report["simvq_transform"] = {
+            # singular values, averaged over the transform groups. init is
+            # uniform(+-D**-0.5), so these start near a fixed spectrum; if they have not
+            # MOVED, the reparameterization is inert and any difference is elsewhere.
+            "svals_init_mean": float(sv0.mean()), "svals_final_mean": float(sv1.mean()),
+            "svals_init_max": float(sv0.max()), "svals_final_max": float(sv1.max()),
+            "svals_init_min": float(sv0.min()), "svals_final_min": float(sv1.min()),
+            "svals_mean_abs_shift": float((sv1 - sv0).abs().mean()),
+            "svals_condition_init": float((sv0.max(dim=-1).values
+                                           / sv0.min(dim=-1).values.clamp_min(1e-12)).mean()),
+            "svals_condition_final": float((sv1.max(dim=-1).values
+                                            / sv1.min(dim=-1).values.clamp_min(1e-12)).mean()),
+            "weight_relative_frobenius_change": float((w1 - w0).norm() / w0.norm()),
+            "grad_norm_first": transform_grad_norms[0][1] if transform_grad_norms else None,
+            "grad_norm_last": transform_grad_norms[-1][1] if transform_grad_norms else None,
+            "grad_norm_median": float(np.median([g for _, g in transform_grad_norms]))
+                                if transform_grad_norms else None,
+        }
+        print("\n=== SIMVQ TRANSFORM (the no-op check) ===")
+        print(json.dumps(report["simvq_transform"], indent=2), flush=True)
+    # the effective code norm, both arms: SimVQ's init shrinks it, and the file header's
+    # refuted hypothesis was about exactly this quantity, so it is reported side by side.
+    with torch.no_grad():
+        tables = torch.stack([codec.quantizer._effective_table(r)
+                              for r in range(codec.rounds)])
+        report["effective_code_norm_mean"] = float(tables.float().norm(dim=-1).mean())
 
     @torch.no_grad()
     def evaluate(depth_rounds):
@@ -202,6 +266,14 @@ def main():
         # sum of log2(perplexity) over code positions: the information the code stream
         # ACTUALLY carries, against the nominal code_count*log2(codebook_size).
         "effective_bits_per_page": float(torch.log2(ppl).sum()),
+        # THE NUMBER THE STUDY IS BLOCKED ON, computed rather than eyeballed off the
+        # depth curve.  A code POSITION counts toward the budget when its own code
+        # distribution carries at least `b` bits, i.e. perplexity >= 2**b.  The blocking
+        # comparison is against the shipped mtp num_anchors of 160: srvq.py's header put
+        # the budget at ~128 (the first 4 rounds), which is below it.
+        "effective_code_positions": {
+            f"ppl_ge_{2 ** b}": int((ppl >= 2 ** b).sum()) for b in (1, 2, 3)},
+        "mtp_num_anchors_reference": 160,
     }
     # per-family utilization: does the tall quarter use a different part of the codebook?
     report["utilization_by_family"] = {}
