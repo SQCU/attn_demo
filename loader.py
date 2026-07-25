@@ -393,6 +393,12 @@ class Hyperparameters:
     # per-parameter-group gradient / optimizer-state instrumentation (see mtp_instrumentation.py)
     grad_instrument_every : int = 0   # 0 = off; otherwise emit one jsonl record every N steps
     grad_instrument_path : str = ""   # default: logs/<run_id>/grad_groups.jsonl
+    # the four optional metric families, each switchable ON ITS OWN because they do not
+    # cost the same thing. see mtp_instrumentation.py's cost model and the readme.
+    instrument_drift : bool = False       # ||theta_t - theta_0||; costs 4 bytes/param of device memory, permanently
+    instrument_alignment : bool = False   # cos(grad_main, grad_mtp); costs a SECOND BACKWARD on recorded steps; single-gpu only
+    instrument_quantiles : bool = False   # p50/p90/p99 of |m| and v; costs a sort per group per recorded step
+    instrument_effective_step : bool = False  # lr*||update||/||theta||; ~free on top of the state pass
     instrument_fp32_adam : bool = False # swap bnb Adam8bit -> torch.optim.Adam so optimizer state is readable exactly
     save_every : int = 12500 # every how many steps to save the checkpoint? 0 for only at the end
     #btw rollout capture will cause cuda graph breaks 
@@ -823,9 +829,22 @@ def main(argv=None):
     if master_process and args.grad_instrument_every > 0:
         from mtp_instrumentation import GroupInstrumenter
         _inst_path = args.grad_instrument_path or os.path.join(logdir, "grad_groups.jsonl")
+        # ALIGNMENT IS SINGLE-GPU ONLY. it replaces loss.backward() with two
+        # torch.autograd.grad() calls, and autograd.grad does not fire the AccumulateGrad
+        # hooks DDP installs -- under ddp the all-reduce would simply not happen and the
+        # ranks would silently diverge. refuse loudly rather than produce a broken run.
+        _align = bool(args.instrument_alignment)
+        if _align and ddp_world_size > 1:
+            print("!! instrument_alignment is single-gpu only (autograd.grad bypasses "
+                  "DDP's gradient hooks); disabling it for this ddp run.")
+            _align = False
         instrumenter = GroupInstrumenter(
             model, optim_ensemble, out_path=_inst_path, every=args.grad_instrument_every,
             run_name=args.run_name or run_id,
+            drift=bool(args.instrument_drift), alignment=_align,
+            grad_accum_steps=train_accumulation_steps,
+            quantiles=bool(args.instrument_quantiles),
+            effective_step=bool(args.instrument_effective_step),
             meta={"has_mtp": getattr(model, "mtp_head", None) is not None,
                   "fp32_adam": bool(args.instrument_fp32_adam),
                   "attn_impl": (args.model_config.get("mtp") or {}).get("attn_impl"),
@@ -993,6 +1012,11 @@ def main(argv=None):
         # per optimizer step at B=32, accum=4. it also reused the name `i`, clobbering the
         # gradient-accumulation counter (see below).
         pending_curriculum = []
+        # hoisted above the micro-step loop because the gradient-alignment split has to
+        # replace backward() INSIDE it. should_record() is a pure function of the step, so
+        # hoisting changes nothing about which steps are recorded.
+        _instrument_now = instrumenter is not None and instrumenter.should_record(step)
+        _align_now = _instrument_now and instrumenter.alignment
         for micro_step in range(1, train_accumulation_steps+1):
             # batch item construction (if you're reviewing this code make this 10x faster ;) )
             if is_t5_model and not is_paired:
@@ -1049,7 +1073,17 @@ def main(argv=None):
                 if is_t5_model and not is_paired:
                     pending_curriculum.append((bucket_indices, loss_per_seq.detach()))
             # backward pass
-            if args.ddp_run and micro_step < train_accumulation_steps:
+            if _align_now:
+                # THE RECORDED STEP TAKES A DIFFERENT ROUTE TO THE SAME GRADIENT: two
+                # autograd.grad() calls (main+z, and alpha*mtp) summed into p.grad, which
+                # is what yields cos(grad_main, grad_mtp) per group. the parameters end up
+                # with the same gradient plain backward() would have left -- asserted in
+                # tests/test_instrumentation.py::
+                # test_alignment_backward_matches_plain_total_backward, because if the
+                # instrumented step trained differently the whole comparison would be void.
+                # single-gpu only; the ddp guard is at construction.
+                instrumenter.backward_with_alignment(losses)
+            elif args.ddp_run and micro_step < train_accumulation_steps:
                 with model.no_sync(): # there's no need to sync gradients every accumulation step
                     loss.backward()
             else:
@@ -1080,7 +1114,6 @@ def main(argv=None):
         # per-parameter-group gradient instrumentation. this trainer does NOT clip, so the
         # pre-clip and post-clip records would be the same tensor -- recorded once, labelled
         # "pre_clip", and clip_ratio reported as 1.0 rather than fabricated.
-        _instrument_now = instrumenter is not None and instrumenter.should_record(step)
         if _instrument_now:
             instrumenter.record_gradients(step, phase="pre_clip")
         # skip muon momentum warmup since we're adaming it

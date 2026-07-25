@@ -36,12 +36,17 @@ def _model_and_opts(impl="dense"):
     return model, opts
 
 
-def _step(model, opts, seed=0):
+def _forward(model, seed=0):
     enc, targets, dec_in, enc_mask, dec_mask = tiny_mtp_batch(B=2, seed=seed, real_len=200)
     torch.manual_seed(100 + seed)
     _, losses, _ = model(input_ids=enc, decoder_input_ids=dec_in, targets=targets,
                          encoder_padding_mask=enc_mask, decoder_padding_mask=dec_mask,
                          return_logits=False, return_zloss=True)
+    return losses
+
+
+def _step(model, opts, seed=0):
+    losses = _forward(model, seed)
     losses.total().backward()
     return losses
 
@@ -176,6 +181,330 @@ def test_jsonl_round_trips(tmp_path):
         for e in rec["groups"].values():
             for v in e.values():
                 assert math.isfinite(v)
+
+
+# ---------------------------------------------------------------------------------
+# (a) parameter drift
+# ---------------------------------------------------------------------------------
+
+def test_parameter_drift_matches_a_naive_recomputation(tmp_path):
+    model, opts = _model_and_opts()
+    inst = GroupInstrumenter(model, opts, out_path=str(tmp_path / "g.jsonl"), every=1,
+                             drift=True)
+    theta0 = {n: p.detach().clone() for n, p in model.named_parameters()}
+    header0, _ = load_jsonl(str(tmp_path / "g.jsonl"))
+    for s in range(3):
+        model.zero_grad(set_to_none=True)
+        _step(model, opts, seed=s)
+        for o in opts:
+            o.step()
+    inst.record_optimizer_state(3)
+    rec = inst.emit(3)
+    groups = build_param_groups(model)
+    for g, entry in rec["groups"].items():
+        naive = math.sqrt(sum(float((p.detach().double() - theta0[n].double()).pow(2).sum())
+                              for n, p in groups[g]))
+        n0 = math.sqrt(sum(float(theta0[n].double().pow(2).sum()) for n, _ in groups[g]))
+        assert naive > 0, f"{g} did not move at all; the drift test would pass vacuously"
+        assert abs(entry["drift_l2"] - naive) <= 1e-5 * max(naive, 1e-6), \
+            f"{g}: instrument {entry['drift_l2']} vs naive {naive}"
+        assert abs(entry["drift_rel"] - naive / n0) <= 1e-5 * max(naive / n0, 1e-6)
+        # the header carries ||theta_0|| so drift_rel is reconstructible from the file
+        assert abs(header0["theta0_l2"][g] - n0) <= 1e-5 * n0
+    print("\ndrift after 3 steps  :",
+          {g: round(e["drift_l2"], 6) for g, e in rec["groups"].items()})
+    print("drift relative       :",
+          {g: round(e["drift_rel"], 6) for g, e in rec["groups"].items()})
+
+
+# ---------------------------------------------------------------------------------
+# (b) gradient alignment: cos(grad_main, grad_mtp)
+# ---------------------------------------------------------------------------------
+
+def test_alignment_backward_matches_plain_total_backward(tmp_path):
+    """if the instrumented step trains differently from the uninstrumented one, the whole
+    with/without comparison is void. two backwards summed must equal one backward of the
+    sum, and two grad-accumulation micro-steps must accumulate the same way."""
+    ref_model, ref_opts = _model_and_opts()
+    for micro in range(2):
+        _step(ref_model, ref_opts, seed=micro)
+
+    model, opts = _model_and_opts()
+    inst = GroupInstrumenter(model, opts, out_path=str(tmp_path / "g.jsonl"), every=1,
+                             alignment=True, grad_accum_steps=2)
+    for micro in range(2):
+        took_split = inst.backward_with_alignment(_forward(model, seed=micro))
+        assert took_split, "the mtp term was not found; the split never happened"
+
+    # two tolerances, because they say different things. the GLOBAL one is the one that
+    # matters for "does the instrumented arm train the same way": it is the relative L2 of
+    # the whole gradient vector. the per-parameter one is looser only because a handful of
+    # scalars (decoder.N.learnedlambda) are enormous sum-reductions whose fp32 summation
+    # reassociates between "backward of a sum" and "sum of two backwards" -- that is
+    # float reassociation, not a different gradient, and it is bounded here rather than
+    # waved away.
+    dsq = gsq = 0.0
+    worst, worst_name = 0.0, None
+    for (n, p), (_, q) in zip(model.named_parameters(), ref_model.named_parameters()):
+        assert (p.grad is None) == (q.grad is None), f"{n}: grad presence differs"
+        if p.grad is None:
+            continue
+        dsq += float((p.grad.double() - q.grad.double()).pow(2).sum())
+        gsq += float(q.grad.double().pow(2).sum())
+        scale = max(float(q.grad.abs().max()), 1e-12)
+        rel = float((p.grad - q.grad).abs().max()) / scale
+        if rel > worst:
+            worst, worst_name = rel, n
+    rel_l2 = math.sqrt(dsq) / math.sqrt(gsq)
+    assert rel_l2 < 1e-6, f"split backward differs by {rel_l2:.3e} in relative L2"
+    assert worst < 1e-4, f"{worst_name}: split backward differs by {worst:.3e} relative"
+    print(f"\nsplit-vs-plain backward: relative L2 {rel_l2:.3e}, "
+          f"worst per-parameter {worst:.3e} ({worst_name})")
+
+    # the component norms are summed over micro-steps, so grad_accum_steps puts them on
+    # the same scale as grad_l2, which the trainer records AFTER p.grad /= accum. with
+    # both on one scale the triangle inequality is a real check; without it, it fails.
+    for p in model.parameters():
+        if p.grad is not None:
+            p.grad /= 2
+    inst.record_gradients(0)
+    rec = inst.emit(0)
+    for g, e in rec["groups"].items():
+        a, b, c = e["grad_main_l2"], e["grad_mtp_l2"], e["grad_l2"]
+        assert c <= a + b + 1e-6, f"{g}: ||g|| {c} > ||g_main|| {a} + ||g_mtp|| {b}"
+        assert c >= abs(a - b) - 1e-6, f"{g}: ||g|| {c} < | {a} - {b} |"
+    print("scale check (accum=2): ",
+          {g: (round(e["grad_main_l2"], 5), round(e["grad_mtp_l2"], 5),
+               round(e["grad_l2"], 5)) for g, e in rec["groups"].items()})
+
+
+def test_alignment_matches_a_naive_recomputation(tmp_path):
+    model, opts = _model_and_opts()
+    inst = GroupInstrumenter(model, opts, out_path=str(tmp_path / "g.jsonl"), every=1,
+                             alignment=True)
+    losses = _forward(model, seed=0)
+    # the naive side: the same two grads, computed by hand, before the instrument runs
+    groups = build_param_groups(model)
+    params = [p for g in inst.group_names for _, p in groups[g] if p.requires_grad]
+    main_side = losses.main + sum(w * t for k, (t, w) in losses.aux.items()
+                                  if k != "mtp" and t is not None and w)
+    mtp_side = losses.aux["mtp"][1] * losses.aux["mtp"][0]
+    gm = torch.autograd.grad(main_side, params, retain_graph=True, allow_unused=True)
+    gt = torch.autograd.grad(mtp_side, params, retain_graph=True, allow_unused=True)
+    naive = {}
+    off = 0
+    for g in inst.group_names:
+        n = sum(1 for _, p in groups[g] if p.requires_grad)
+        dot = msq = tsq = 0.0
+        for a, b in zip(gm[off:off + n], gt[off:off + n]):
+            if a is not None:
+                msq += float(a.double().pow(2).sum())
+            if b is not None:
+                tsq += float(b.double().pow(2).sum())
+            if a is not None and b is not None:
+                dot += float((a.double() * b.double()).sum())
+        naive[g] = (dot, math.sqrt(msq), math.sqrt(tsq))
+        off += n
+
+    inst.backward_with_alignment(losses)
+    inst.record_gradients(0)
+    rec = inst.emit(0)
+    for g, (dot, mn, tn) in naive.items():
+        e = rec["groups"][g]
+        assert abs(e["grad_main_l2"] - mn) <= 1e-4 * max(mn, 1e-6), f"{g} main norm"
+        assert abs(e["grad_mtp_l2"] - tn) <= 1e-4 * max(tn, 1e-6), f"{g} mtp norm"
+        cos = dot / (mn * tn + 1e-8)
+        assert abs(e["grad_cos_main_mtp"] - cos) <= 1e-4 * max(abs(cos), 1e-3), \
+            f"{g}: cos {e['grad_cos_main_mtp']} vs naive {cos}"
+        assert abs(e["grad_ratio_mtp_main"] - tn / (mn + 1e-8)) <= 1e-4 * max(tn / (mn + 1e-8), 1e-6)
+        assert math.isfinite(e["grad_cos_main_mtp"])
+    assert naive["decoder_borrowed"][2] > 0.0, \
+        "the borrowed blocks got no MTP gradient; the experiment has no signal"
+    # NOTE, and this contradicts the readme's "the only trunk blocks the head's gradient
+    # reaches": decoder_other is NOT zero. borrow_layers is {1, 3} and block 0 is BELOW
+    # block 1, so the head's gradient reaches blocks 0 and 2 through the residual stream
+    # that feeds the borrowed blocks' K/V. "reaches directly" is right, "only trunk blocks
+    # it reaches" is not -- which is exactly the kind of thing the ratio column is for.
+    print("\n||grad_mtp|| per group:", {g: round(v[2], 6) for g, v in naive.items()})
+    print("\ncos(grad_main, grad_mtp):",
+          {g: round(e["grad_cos_main_mtp"], 5) for g, e in rec["groups"].items()})
+    print("||grad_mtp||/||grad_main||:",
+          {g: round(e["grad_ratio_mtp_main"], 5) for g, e in rec["groups"].items()})
+
+
+def test_alignment_reports_zero_not_nan_when_a_group_has_no_mtp_gradient(tmp_path):
+    """a group the auxiliary gradient never reaches has ||grad_mtp|| == 0, and 0/0 would
+    be nan -- which would poison every plot and every is-finite assertion downstream. the
+    eps guard turns it into an honest 0.0 sitting next to a 0.0 norm."""
+    model, opts = _model_and_opts()
+    inst = GroupInstrumenter(model, opts, out_path=str(tmp_path / "g.jsonl"), every=1,
+                             alignment=True)
+    _step(model, opts, seed=0)
+    # a group the auxiliary gradient never reached: its stored mtp component is all zero
+    # while the main gradient is not, plus one group where both are zero.
+    inst._align = {id(p): torch.zeros_like(p) for _, p in model.named_parameters()}
+    for _, p in build_param_groups(model)["embedding"]:
+        p.grad = torch.zeros_like(p)
+    inst.record_gradients(0)
+    rec = inst.emit(0)
+    for g, e in rec["groups"].items():
+        assert e["grad_cos_main_mtp"] == 0.0 and e["grad_ratio_mtp_main"] == 0.0
+        assert math.isfinite(e["grad_cos_main_mtp"])
+
+
+def test_alignment_on_a_bundle_with_no_mtp_term_falls_back(tmp_path):
+    """the BASELINE arm has no mtp head. it must take a plain backward and emit no
+    alignment columns, rather than crashing or inventing a cosine."""
+    model, opts = _model_and_opts()
+    inst = GroupInstrumenter(model, opts, out_path=str(tmp_path / "g.jsonl"), every=1,
+                             alignment=True)
+    losses = _forward(model, seed=0)
+    bare = pgptlformer.LossBundle(main=losses.main,
+                                  aux={k: v for k, v in losses.aux.items() if k != "mtp"})
+    assert inst.backward_with_alignment(bare) is False
+    assert model.tokenpicker_head.weight.grad is not None
+    inst.record_gradients(0)
+    rec = inst.emit(0)
+    for e in rec["groups"].values():
+        assert not any(k.startswith("grad_cos") or k.startswith("grad_ratio") for k in e)
+
+
+# ---------------------------------------------------------------------------------
+# (c) m / v distribution quantiles
+# ---------------------------------------------------------------------------------
+
+def _train_a_few(model, opts, n=3):
+    for s in range(n):
+        model.zero_grad(set_to_none=True)
+        _step(model, opts, seed=s)
+        for o in opts:
+            o.step()
+
+
+@pytest.mark.parametrize("max_elems,expect_stride", [(1 << 23, False), (2048, True)])
+def test_moment_quantiles_match_a_naive_recomputation(tmp_path, max_elems, expect_stride):
+    """both paths: the exact one, and the fixed-stride subsample that keeps a group above
+    torch.quantile's 2**24-element limit computable."""
+    model, opts = _model_and_opts()
+    _train_a_few(model, opts)
+    path = str(tmp_path / f"g{max_elems}.jsonl")
+    inst = GroupInstrumenter(model, opts, out_path=path, every=1, quantiles=True,
+                             quantile_max_elems=max_elems)
+    header, _ = load_jsonl(path)
+    strides = header["quantile_stride"]
+    assert (max(strides.values()) > 1) == expect_stride, \
+        f"strides {strides} did not exercise the intended path"
+    inst.record_optimizer_state(3)
+    rec = inst.emit(3)
+    groups = build_param_groups(model)
+    param_opt = {id(p): o for o in opts for pg in o.param_groups for p in pg["params"]}
+    for g, entry in rec["groups"].items():
+        stride = strides[g]
+        ms, vs = [], []
+        for _, p in groups[g]:
+            st = param_opt[id(p)].state[p]
+            ms.append(st["exp_avg"].reshape(-1)[::stride].abs())
+            vs.append(st["exp_avg_sq"].reshape(-1)[::stride])
+        qs = torch.tensor([0.5, 0.9, 0.99])
+        qm = torch.quantile(torch.cat(ms), qs)
+        qv = torch.quantile(torch.cat(vs), qs)
+        for j, tag in enumerate(("p50", "p90", "p99")):
+            for key, naive in ((f"exp_avg_abs_{tag}", float(qm[j])),
+                               (f"exp_avg_sq_{tag}", float(qv[j]))):
+                assert abs(entry[key] - naive) <= 1e-5 * max(abs(naive), 1e-9), \
+                    f"{g}.{key}: {entry[key]} vs {naive}"
+        assert entry["exp_avg_abs_p50"] <= entry["exp_avg_abs_p90"] <= entry["exp_avg_abs_p99"]
+    print(f"\nstrides={strides}")
+    print("|exp_avg| p50/p90/p99:",
+          {g: (round(e["exp_avg_abs_p50"], 6), round(e["exp_avg_abs_p90"], 6),
+               round(e["exp_avg_abs_p99"], 6)) for g, e in rec["groups"].items()})
+
+
+# ---------------------------------------------------------------------------------
+# (d) effective step size, with the lr read per param_group
+# ---------------------------------------------------------------------------------
+
+def test_effective_step_uses_the_per_param_group_lr(tmp_path):
+    model, opts = _model_and_opts()
+    _train_a_few(model, opts)
+    # this trainer runs four optimizers at four different lrs and a scheduler rewrites
+    # pg["lr"] in place every step. move one of them AFTER construction: a cached lr, or
+    # a single global lr, gets this wrong by 4x on the groups that straddle two.
+    opts[3].param_groups[0]["lr"] = 0.005
+    inst = GroupInstrumenter(model, opts, out_path=str(tmp_path / "g.jsonl"), every=1,
+                             effective_step=True)
+    inst.record_optimizer_state(3)
+    rec = inst.emit(3)
+    groups = build_param_groups(model)
+    param_lr = {id(p): pg["lr"] for o in opts for pg in o.param_groups for p in pg["params"]}
+    param_opt = {id(p): o for o in opts for pg in o.param_groups for p in pg["params"]}
+    for g, entry in rec["groups"].items():
+        lru_sq = t_sq = 0.0
+        lrw = n = 0.0
+        for _, p in groups[g]:
+            st = param_opt[id(p)].state[p]
+            u = st["exp_avg"].double() / (st["exp_avg_sq"].double().sqrt() + 1e-8)
+            lr = param_lr[id(p)]
+            lru_sq += lr * lr * float(u.pow(2).sum())
+            t_sq += float(p.detach().double().pow(2).sum())
+            lrw += lr * p.numel(); n += p.numel()
+        naive = math.sqrt(lru_sq) / (math.sqrt(t_sq) + 1e-8)
+        assert abs(entry["eff_step"] - naive) <= 1e-4 * max(naive, 1e-9), \
+            f"{g}: eff_step {entry['eff_step']} vs naive {naive}"
+        assert abs(entry["param_l2"] - math.sqrt(t_sq)) <= 1e-4 * math.sqrt(t_sq)
+        assert abs(entry["lr_mean"] - lrw / n) <= 1e-6 * max(lrw / n, 1e-9)
+    lrs = {g: rec["groups"][g]["lr_mean"] for g in rec["groups"]}
+    assert len({round(v, 6) for v in lrs.values()}) > 1, \
+        "every group reported the same lr; the per-param-group read is not being made"
+    mixed = rec["groups"]["decoder_borrowed"]["lr_mean"]
+    assert 0.005 < mixed < 0.02, \
+        f"decoder_borrowed straddles two optimizers (0.02 and 0.005); got {mixed}"
+    print("\nper-group lr_mean:", {g: round(v, 6) for g, v in lrs.items()})
+    print("per-group eff_step:",
+          {g: round(e["eff_step"], 8) for g, e in rec["groups"].items()})
+
+
+def test_optional_metrics_are_absent_and_cost_nothing_when_off(tmp_path):
+    """off means no key in the jsonl, no snapshot allocated, no accumulator, and no
+    second backward -- not 'cheap'."""
+    model, opts = _model_and_opts()
+    _train_a_few(model, opts)
+    path = str(tmp_path / "g.jsonl")
+    inst = GroupInstrumenter(model, opts, out_path=path, every=1)
+    assert inst._theta0 is None and inst._align is None and inst._q_stride == {}
+    with pytest.raises(AssertionError, match="alignment is switched off"):
+        inst.backward_with_alignment(_forward(model, seed=0))
+    inst.record_gradients(0)
+    inst.record_optimizer_state(0)
+    assert not [k for k in inst._pending if k.split("::")[0] in ("drift", "align", "quant", "eff")]
+    rec = inst.emit(0)
+    from mtp_instrumentation import (DRIFT_METRICS, ALIGN_METRICS, QUANTILE_METRICS,
+                                     EFFSTEP_METRICS)
+    optional = set(DRIFT_METRICS + ALIGN_METRICS + QUANTILE_METRICS + EFFSTEP_METRICS)
+    for g, e in rec["groups"].items():
+        assert set(e) & optional == set(), f"{g} emitted {set(e) & optional} while disabled"
+        assert set(e) == {"grad_l2", "grad_share", *("exp_avg_l2", "exp_avg_sq_l2",
+                                                     "update_l2", "snr_mean")}
+    header, _ = load_jsonl(path)
+    assert all(v == [] for v in header["optional_metrics"].values())
+    assert "theta0_l2" not in header and "quantile_stride" not in header
+
+
+def test_every_optional_family_can_be_switched_on_alone(tmp_path):
+    """drift without alignment, quantiles without either: the families are independent."""
+    from mtp_instrumentation import (DRIFT_METRICS, QUANTILE_METRICS, EFFSTEP_METRICS)
+    for flag, expected in (("drift", DRIFT_METRICS), ("quantiles", QUANTILE_METRICS),
+                           ("effective_step", EFFSTEP_METRICS)):
+        model, opts = _model_and_opts()
+        inst = GroupInstrumenter(model, opts, out_path=str(tmp_path / f"{flag}.jsonl"),
+                                 every=1, **{flag: True})
+        _train_a_few(model, opts)
+        inst.record_optimizer_state(3)
+        rec = inst.emit(3)
+        others = set(DRIFT_METRICS + QUANTILE_METRICS + EFFSTEP_METRICS) - set(expected)
+        for g, e in rec["groups"].items():
+            assert set(expected) <= set(e), f"{flag}: {g} missing {set(expected) - set(e)}"
+            assert not (set(e) & others), f"{flag}: {g} leaked {set(e) & others}"
 
 
 def test_disabled_instrumentation_costs_nothing():
