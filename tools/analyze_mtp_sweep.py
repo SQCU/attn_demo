@@ -511,14 +511,55 @@ def main():
                   f"(log {bd['mean']:+.3f} +/- {sem:.3f}, n={bd['n']}){flag}")
 
     # wall-clock cost of the head
-    print("\n== wall-clock (median step_avg from the last logged line)")
+    # the last logged line carries no step_avg (loader drains it without one) and the
+    # first eleven are nan by construction, so this is a nanmedian over the run, not a
+    # read of one line.
+    print("\n== wall-clock (median of step_avg over each run)")
+    wall = {}
     for cap in caps:
         for arm in ("base", "mtp"):
-            vals = [runs[k]["log"].get("step_avg", np.array([np.nan]))[-1]
-                    for k in runs if k[0] == cap and k[1] == arm]
-            vals = [v for v in vals if np.isfinite(v)]
+            vals = []
+            for k in runs:
+                if k[0] != cap or k[1] != arm:
+                    continue
+                sa = runs[k]["log"].get("step_avg")
+                if sa is None:
+                    continue
+                sa = sa[np.isfinite(sa)]
+                if sa.size:
+                    vals.append(float(np.median(sa)))
             if vals:
+                wall[f"{cap}/{arm}"] = float(np.median(vals))
                 print(f"   {cap} {arm}: {np.median(vals):.1f} ms/step (n={len(vals)})")
+        b, m = wall.get(f"{cap}/base"), wall.get(f"{cap}/mtp")
+        if b and m:
+            print(f"   {cap} mtp overhead: {100 * (m / b - 1):+.1f}%")
+            # what the speedup has to beat to be worth the wall clock: an
+            # early-training speedup of k for a per-step cost of c is only a real
+            # time win if k > 1 + c.
+            key = f"{cap}/main_loss"
+            if key in summary:
+                need = m / b
+                got = summary[key]["speedup"]["mean"]
+                print(f"   {cap} WALL-CLOCK-ADJUSTED: speedup {got:.3f} vs "
+                      f"break-even {need:.3f} -> "
+                      f"{'net win' if got > need else 'net LOSS'} in time-to-loss")
+
+    # how much of the apparent advantage is the co-trained tokenizer rather than the
+    # trunk. stated as a fraction so it is not buried in two speedup numbers.
+    print("\n== moving-target attribution")
+    for cap in caps:
+        a_main = summary.get(f"{cap}/main_loss")
+        a_exc = summary.get(f"{cap}/excess_ce")
+        if not a_main or not a_exc:
+            continue
+        num = a_main["speedup"]["mean"] - 1.0
+        den = a_exc["speedup"]["mean"] - 1.0
+        if abs(num) < 1e-9:
+            continue
+        print(f"   {cap}: {100 * (1 - den / num):.0f}% of the raw speedup disappears "
+              f"once the code stream's marginal entropy is subtracted "
+              f"({a_main['speedup']['mean']:.3f} -> {a_exc['speedup']['mean']:.3f})")
 
     if a.csv:
         import csv
