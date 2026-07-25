@@ -98,6 +98,23 @@ class HtmlTarget:
         buf = np.frombuffer(base64.b64decode(b64), dtype=np.uint8)
         return buf.reshape(int(h), int(w), 3)
 
+    def render_treemap(self, view_id, panel_index, norm, w, h, xview=(0.0, 1.0),
+                       gap=1):
+        """-> (h, w, 3) uint8.  The COMPOSITE, not one cell: same layout, same gap
+        rule, same surface fill as viz/mosaic.py, so the agreement claim covers the
+        whole picture and not just the shader."""
+        payload = {"mode": int(norm.mode), "lo": float(norm.lo), "hi": float(norm.hi),
+                   "linthresh": float(norm.linthresh), "floor": float(norm.floor),
+                   "dark": int(norm.dark), "contour": int(norm.contour),
+                   "contourPx": float(norm.contour_px)}
+        b64 = self._page.evaluate(
+            "([v,i,n,w,h,x,g]) => window.__vizRenderTreemap(v,i,n,w,h,x,g)",
+            [view_id, int(panel_index), payload, int(w), int(h),
+             [float(xview[0]), float(xview[1])], int(gap)])
+        assert not self._errors, f"page errors while rendering: {self._errors}"
+        buf = np.frombuffer(base64.b64decode(b64), dtype=np.uint8)
+        return buf.reshape(int(h), int(w), 3)
+
     def close(self):
         try:
             self._browser.close()

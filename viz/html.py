@@ -76,11 +76,21 @@ def _pack_norm(n):
             "contourPx": float(n.contour_px)}
 
 
+def _pack_cell_table(tv, panel_index):
+    from .views import treemap_cell_table
+    rows = treemap_cell_table(tv, panel_index)
+    for r in rows:
+        if not np.isfinite(r["value"]):
+            r["value"] = None
+    return rows
+
+
 def build_payload(triptychs, hists, trajectories, group_order, focus_groups,
-                  meta=None):
+                  meta=None, treemaps=()):
     """triptychs: [(metric, (fa, fb, fd), seq_norm, div_norm)]
     hists:      [(group, stat, (fa, fb, fd), seq_norm, div_norm)]
     trajectories: [views.sketch_trajectory(...) dicts]
+    treemaps:   [views.TreemapView]
     """
     fields, norms, views = {}, {}, []
 
@@ -110,6 +120,27 @@ def build_payload(triptychs, hists, trajectories, group_order, focus_groups,
                       "metric": f"hist:{stat}", "panels": keys,
                       "seqNorm": put_norm(base + "::seq", seq),
                       "divNorm": put_norm(base + "::div", div)})
+    for tv in (treemaps or ()):
+        base = f"treemap::{tv.spec}"
+        panels = []
+        for i, (rname, f) in enumerate(tv.panels):
+            panels.append({"name": rname, "field": put_field(f"{base}::{i}", f),
+                           "table": _pack_cell_table(tv, i)})
+        views.append({
+            "kind": "treemap", "id": base,
+            "label": f"treemap (area = parameters) · {tv.spec}",
+            "spec": tv.spec, "metric": tv.spec, "bandRows": int(tv.band_rows),
+            "panels": panels,
+            "norm": put_norm(f"{base}::norm", tv.norm),
+            "isRows": bool(tv.is_rows),
+            "minAreaFrac": float(tv.min_area_frac),
+            "totalNumel": int(tv.total_numel),
+            "nPooled": int(tv.n_pooled),
+            "cells": [{"key": c.key, "label": c.label, "group": c.group,
+                       "numel": int(c.numel), "members": list(c.members),
+                       "rect": [float(v) for v in c.rect], "band": int(c.band)}
+                      for c in tv.cells],
+        })
     trajs = []
     for t in trajectories:
         trajs.append({
@@ -181,6 +212,9 @@ select, button { font: inherit; padding: 3px 7px; border-radius: 5px;
   color: var(--text-primary); }
 button { cursor: pointer; }
 .panels { display: grid; grid-template-columns: 1fr 1fr 1.25fr; gap: 12px; }
+.panels.tm { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+.timebox { display: inline-flex; gap: 8px; align-items: center; }
+.timebox input[type=range] { width: 190px; }
 @media (max-width: 1050px) { .panels { grid-template-columns: 1fr; } }
 .panel { background: var(--surface-1); border: 1px solid rgba(128,128,128,0.18);
   border-radius: 8px; padding: 8px 10px 10px; min-width: 0; }
@@ -296,14 +330,19 @@ function packTexture(key, rows) {
   }
   return {data: out, rows: R, cols: C};
 }
-function uploadAndDraw(packed, norm, w, h, view) {
+function uploadField(packed) {
   gl.bindTexture(gl.TEXTURE_2D, tex);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32F, packed.cols, packed.rows, 0,
                 gl.RG, gl.FLOAT, packed.data);
-  gl.viewport(0, 0, w, h);
   gl.uniform2f(uni.u_fieldSize, packed.cols, packed.rows);
-  gl.uniform2f(uni.u_outSize, w, h);
+}
+/* one tile: `vp` is the GL viewport [x, y, w, h] with y measured from the BOTTOM.
+   The treemap draws one of these per parameter tensor after a single upload --
+   the same split viz/render_gl.py:render_tiles() makes offline. */
+function drawTile(norm, view, vp) {
+  gl.viewport(vp[0], vp[1], vp[2], vp[3]);
+  gl.uniform2f(uni.u_outSize, vp[2], vp[3]);
   /* view arrives with y measured from the TOP; the shader wants GL bottom-up */
   gl.uniform4f(uni.u_view, view[0], 1 - view[3], view[2], 1 - view[1]);
   gl.uniform1i(uni.u_mode, norm.mode);
@@ -315,6 +354,52 @@ function uploadAndDraw(packed, norm, w, h, view) {
   gl.uniform1i(uni.u_contour, norm.contour);
   gl.uniform1f(uni.u_contourPx, norm.contourPx);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+function uploadAndDraw(packed, norm, w, h, view) {
+  uploadField(packed);
+  drawTile(norm, view, [0, 0, w, h]);
+}
+function surfaceRGB(dark) {
+  const hex = dark ? P.palette.surfaceDark : P.palette.surfaceLight;
+  return [parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255,
+          parseInt(hex.slice(5, 7), 16) / 255];
+}
+/* THE TREEMAP.  One field, one upload, one viewport per cell -- mirrors
+   viz/mosaic.py:tiles_for() + render_tiles() exactly, including the gap rule. */
+function treemapTiles(v, w, h, gap, xlo, xhi) {
+  const out = [];
+  const n = v.cells.length;
+  for (const c of v.cells) {
+    let x0 = Math.round(c.rect[0] * w), y0 = Math.round(c.rect[1] * h);
+    let x1 = Math.max(x0 + 1, Math.round(c.rect[2] * w));
+    let y1 = Math.max(y0 + 1, Math.round(c.rect[3] * h));
+    x0 = Math.min(x0, w - 1); y0 = Math.min(y0, h - 1);
+    x1 = Math.min(x1, w); y1 = Math.min(y1, h);
+    let a0 = x0, a1 = x1, b0 = y0, b1 = y1;
+    if (x1 - x0 >= 2 * gap + 2) { a0 = x0 + gap; a1 = x1 - gap; }
+    if (y1 - y0 >= 2 * gap + 2) { b0 = y0 + gap; b1 = y1 - gap; }
+    out.push({cell: c, px: [a0, b0, a1, b1], hit: [x0, y0, x1, y1],
+              view: [xlo, c.band / n, xhi, (c.band + 1) / n]});
+  }
+  return out;
+}
+function drawTreemapGL(v, key, norm, w, h, gap, xlo, xhi) {
+  glCanvas.width = w; glCanvas.height = h;
+  const s = surfaceRGB(norm.dark);
+  gl.disable(gl.SCISSOR_TEST);
+  gl.viewport(0, 0, w, h);
+  gl.clearColor(s[0], s[1], s[2], 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  const f = fieldValues(key);
+  uploadField(packTexture(key, Array.from({length: f.rows}, (_, i) => i)));
+  gl.enable(gl.SCISSOR_TEST);
+  for (const t of treemapTiles(v, w, h, gap, xlo, xhi)) {
+    const tw = t.px[2] - t.px[0], th = t.px[3] - t.px[1];
+    if (tw <= 0 || th <= 0) continue;
+    const gy = h - t.px[3];
+    gl.scissor(t.px[0], gy, tw, th);
+    drawTile(norm, t.view, [t.px[0], gy, tw, th]);
+  }
+  gl.disable(gl.SCISSOR_TEST);
 }
 
 /* ---- THE PIXEL-AGREEMENT HOOK ---------------------------------------------
@@ -342,6 +427,34 @@ window.__vizRenderField = function (key, normOverride, w, h, view, rowSubset) {
   return btoa(s);
 };
 
+function readbackRGB(w, h) {
+  const buf = new Uint8Array(w * h * 4);
+  gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+  const out = new Uint8Array(w * h * 3);
+  for (let y = 0; y < h; y++) {
+    const sy = h - 1 - y;
+    for (let x = 0; x < w; x++) {
+      out[(y * w + x) * 3]     = buf[(sy * w + x) * 4];
+      out[(y * w + x) * 3 + 1] = buf[(sy * w + x) * 4 + 1];
+      out[(y * w + x) * 3 + 2] = buf[(sy * w + x) * 4 + 2];
+    }
+  }
+  let s = ''; for (let i = 0; i < out.length; i++) s += String.fromCharCode(out[i]);
+  return btoa(s);
+}
+
+/* the treemap's half of the agreement hook: same cells, same gap rule, same
+   surface fill as viz/mosaic.py, so the two targets are compared on the composite
+   and not just on one cell. */
+window.__vizRenderTreemap = function (viewId, panelIndex, normOverride, w, h,
+                                      xview, gap) {
+  const v = P.views.find(x => x.id === viewId);
+  drawTreemapGL(v, v.panels[panelIndex].field, normOverride, w, h,
+                gap === undefined ? 1 : gap,
+                xview ? xview[0] : 0, xview ? xview[1] : 1);
+  return readbackRGB(w, h);
+};
+
 /* ---- state ----------------------------------------------------------------- */
 const S = {
   viewId: P.views[0].id,
@@ -350,6 +463,8 @@ const S = {
   contour: false,
   dark: matchMedia('(prefers-color-scheme: dark)').matches,
   hoverRow: -1, hoverCol: -1,
+  hoverCell: null,
+  playing: false, playTimer: null,
 };
 
 function currentView() { return P.views.find(v => v.id === S.viewId); }
@@ -495,6 +610,91 @@ function drawTrajectory(cv, t) {
   }
 }
 
+/* ---- the treemap panel ------------------------------------------------------ */
+function drawTreemapPanel(panelEl, v, panelIndex) {
+  const cv = panelEl.querySelector('canvas.field');
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.max(160, Math.floor(cv.clientWidth * dpr));
+  const h = Math.max(120, Math.floor(w * 0.62));
+  cv.width = w; cv.height = h;
+  const norm = Object.assign({}, P.norms[v.norm], {dark: S.dark ? 1 : 0, contour: 0});
+  if (!gl) return;
+  drawTreemapGL(v, v.panels[panelIndex].field, norm, w, h, Math.max(1, Math.round(dpr)),
+                S.xlo, S.xhi);
+  const ctx = cv.getContext('2d');
+  ctx.drawImage(glCanvas, 0, 0);
+  /* chrome: group rules + the focus position cue.  Mirrors viz/mosaic.py, and it
+     is drawn OUTSIDE the shader for the same reason as everywhere else -- a line
+     inside the field is the first thing the area-average destroys. */
+  const boxes = {};
+  for (const c of v.cells) {
+    const b = boxes[c.group] || (boxes[c.group] = [1, 1, 0, 0]);
+    b[0] = Math.min(b[0], c.rect[0]); b[1] = Math.min(b[1], c.rect[1]);
+    b[2] = Math.max(b[2], c.rect[2]); b[3] = Math.max(b[3], c.rect[3]);
+  }
+  ctx.save();
+  for (const g of Object.keys(boxes)) {
+    const b = boxes[g], hot = P.focusGroups.includes(g);
+    const t = hot ? 3 : 2;
+    const x0 = Math.round(b[0] * w), y0 = Math.round(b[1] * h);
+    const x1 = Math.round(b[2] * w), y1 = Math.round(b[3] * h);
+    if (x1 - x0 < 2 * t || y1 - y0 < 2 * t) continue;
+    ctx.fillStyle = hot ? css('--text-primary') : css('--axis');
+    ctx.fillRect(x0, y0, x1 - x0, t); ctx.fillRect(x0, y1 - t, x1 - x0, t);
+    ctx.fillRect(x0, y0, t, y1 - y0); ctx.fillRect(x1 - t, y0, t, y1 - y0);
+    if (hot) { ctx.fillStyle = css('--text-primary');
+               ctx.fillRect(x0, y0, 3, y1 - y0); }
+  }
+  if (S.hoverCell) {
+    const c = v.cells.find(x => x.key === S.hoverCell);
+    if (c) {
+      ctx.strokeStyle = css('--text-primary'); ctx.lineWidth = 2;
+      ctx.strokeRect(Math.round(c.rect[0] * w) + 1, Math.round(c.rect[1] * h) + 1,
+                     Math.max(2, Math.round((c.rect[2] - c.rect[0]) * w) - 2),
+                     Math.max(2, Math.round((c.rect[3] - c.rect[1]) * h) - 2));
+    }
+  }
+  ctx.restore();
+}
+
+function wireTreemap(panelEl, v) {
+  const cv = panelEl.querySelector('canvas.field');
+  cv.addEventListener('mousemove', (ev) => {
+    const r = cv.getBoundingClientRect();
+    const fx = (ev.clientX - r.left) / r.width, fy = (ev.clientY - r.top) / r.height;
+    const hit = v.cells.find(c => fx >= c.rect[0] && fx < c.rect[2] &&
+                                  fy >= c.rect[1] && fy < c.rect[3]);
+    S.hoverCell = hit ? hit.key : null;
+    render();
+  });
+  cv.addEventListener('mouseleave', () => { S.hoverCell = null; render(); });
+}
+
+function treemapReadout(v) {
+  const el = document.getElementById('readout');
+  const pooledNote = v.nPooled + ' pooled cell(s); tensors below ' +
+    (v.minAreaFrac * 100).toFixed(3) + '% of the parameter vector are drawn as one ' +
+    '"n small tensors" cell per group, so no parameter leaves the picture.';
+  if (!S.hoverCell) {
+    el.innerHTML = '<span class="note">area = parameter count. ' +
+      'Each arm is its OWN object: no cross-run difference is computed, because ' +
+      'under different initialisations the learned features permute. ' + pooledNote +
+      '</span>';
+    return;
+  }
+  const c = v.cells.find(x => x.key === S.hoverCell);
+  const rows = v.panels.map(p => (p.table.find(t => t.key === c.key) || {}).value);
+  const label = (v.panels[0].table.find(t => t.key === c.key) || {}).value_label || '';
+  el.innerHTML = '<b>' + c.label + '</b> <span class="note">' + c.group + ' · ' +
+    c.numel.toLocaleString() + ' parameters · ' +
+    (100 * c.numel / v.totalNumel).toFixed(3) + '% of the model' +
+    (c.members.length > 1 ? ' · pooled from ' + c.members.length + ' tensors' : '') +
+    '</span><br>' + v.panels.map((p, i) =>
+      p.name + ' ' + label + ' <b>' +
+      (rows[i] === null || rows[i] === undefined ? '--' : fmt(rows[i])) + '</b>')
+      .join(' &nbsp; ');
+}
+
 /* ---- layout ---------------------------------------------------------------- */
 function render() {
   const host = document.getElementById('panels');
@@ -502,6 +702,30 @@ function render() {
   host.innerHTML = '';
   document.getElementById('groupbox').style.display =
     (v.kind === 'triptych' && v.id.startsWith('depth::')) ? '' : 'none';
+  document.getElementById('timebox').style.display =
+    (v.kind === 'treemap') ? '' : 'none';
+  if (v.kind === 'treemap') {
+    host.className = 'panels tm';
+    v.panels.forEach((p, i) => {
+      const d = document.createElement('div');
+      d.className = 'panel';
+      d.innerHTML = '<h3><span>' + p.name + '</span><span class="note">' +
+        (v.isRows ? 'cumulative row fraction' : 'log2, shared scale') + '</span></h3>' +
+        '<div class="cwrap"><canvas class="field"></canvas></div>' +
+        '<div class="legend"><canvas class="lg"></canvas><span class="lgtxt"></span></div>';
+      host.appendChild(d);
+      drawTreemapPanel(d, v, i);
+      drawLegend(d.querySelector('canvas.lg'), v.norm, false);
+      const n = P.norms[v.norm];
+      d.querySelector('.lgtxt').textContent = v.isRows
+        ? ('2^' + n.lo.toFixed(0) + ' … 1  of rows at or below this row norm')
+        : ('2^' + n.lo.toFixed(1) + ' … 2^' + n.hi.toFixed(1));
+      wireTreemap(d, v);
+    });
+    treemapReadout(v);
+    renderTable();
+    return;
+  }
   if (v.kind === 'triptych') {
     host.className = 'panels';
     const titles = ['with-MTP', 'without-MTP',
@@ -584,9 +808,26 @@ function wire(panelEl, key, idx) {
 /* ---- the table view: identity is never colour-alone ------------------------ */
 function renderTable() {
   const v = currentView(), el = document.getElementById('tableview');
-  if (v.kind !== 'triptych' || !document.getElementById('showtable').checked) {
-    el.innerHTML = ''; return;
+  if (!document.getElementById('showtable').checked) { el.innerHTML = ''; return; }
+  if (v.kind === 'treemap') {
+    const t0 = v.panels[0].table;
+    let h = '<table class="tv"><thead><tr><th>cell</th><th>group</th>' +
+      '<th>parameters</th><th>% of model</th>' +
+      v.panels.map(p => '<th>' + p.name + '</th>').join('') + '</tr></thead><tbody>';
+    for (let i = 0; i < t0.length; i++) {
+      h += '<tr><td>' + t0[i].key + '</td><td>' + t0[i].group + '</td><td>' +
+        t0[i].numel.toLocaleString() + '</td><td>' +
+        (100 * t0[i].area_frac).toFixed(3) + '</td>' +
+        v.panels.map(p => '<td>' + (p.table[i].value === null ? '--'
+                                    : fmt(p.table[i].value)) + '</td>').join('') +
+        '</tr>';
+    }
+    el.innerHTML = h + '</tbody></table><div class="note">' +
+      t0[0].value_label + ', at the last step in view. Sorted by group, then by ' +
+      'parameter count.</div>';
+    return;
   }
+  if (v.kind !== 'triptych') { el.innerHTML = ''; return; }
   const keys = v.panels, f0 = P.fields[keys[0]], rows = rowsFor(keys[0]);
   const c = f0.cols - 1;
   const get = (k, sr) => { const f = fieldValues(k);
@@ -632,7 +873,46 @@ function renderTable() {
     render();
   });
   document.getElementById('reset').addEventListener('click', () => {
-    S.xlo = 0; S.xhi = 1; render(); });
+    S.xlo = 0; S.xhi = 1; stopPlay();
+    document.getElementById('tslider').value = 100;
+    document.getElementById('twindow').checked = false; render(); });
+
+  /* ---- the training axis, for the treemap ----------------------------------
+     ONE control, two readings.  Unchecked, the slider sets the RIGHT edge and
+     every cell shows training up to that step -- the cell's own x axis is time,
+     and the shader area-averages it into whatever width the cell got.  Checked,
+     the window narrows to a single recorded step and the slider scrubs it, which
+     is the "chosen step" reading the terminal target gives.  Play sweeps it. */
+  const tslider = document.getElementById('tslider');
+  const twindow = document.getElementById('twindow');
+  function applyTime() {
+    const v = currentView();
+    const key = v.kind === 'treemap' ? v.panels[0].field : null;
+    const cols = key ? P.fields[key].colValues : [];
+    const n = Math.max(cols.length, 1);
+    const t = Math.max(0, Math.min(n - 1, Math.round(tslider.value / 100 * (n - 1))));
+    if (twindow.checked) { S.xlo = t / n; S.xhi = (t + 1) / n; }
+    else { S.xlo = 0; S.xhi = Math.max(1 / n, (t + 1) / n); }
+    document.getElementById('tlabel').textContent =
+      cols.length ? ('step ' + cols[t] + (twindow.checked ? '' : ' (cumulative)')) : '';
+    render();
+  }
+  function stopPlay() {
+    if (S.playTimer) { clearInterval(S.playTimer); S.playTimer = null; }
+    S.playing = false;
+    const b = document.getElementById('tplay'); if (b) b.textContent = 'play';
+  }
+  tslider.addEventListener('input', () => { stopPlay(); applyTime(); });
+  twindow.addEventListener('change', applyTime);
+  document.getElementById('tplay').addEventListener('click', (e) => {
+    if (S.playing) { stopPlay(); return; }
+    S.playing = true; e.target.textContent = 'stop';
+    S.playTimer = setInterval(() => {
+      const nv = (Number(tslider.value) + 4) % 104;
+      tslider.value = Math.min(100, nv);
+      applyTime();
+    }, 120);
+  });
   window.addEventListener('resize', () => render());
   document.documentElement.setAttribute('data-theme', S.dark ? 'dark' : 'light');
   document.getElementById('theme').value = S.dark ? 'dark' : 'light';
@@ -641,7 +921,7 @@ function renderTable() {
 """
 
 
-def build_html(payload, title="MTP instrumentation · depth × step"):
+def build_html(payload, title="MTP instrumentation · parameter treemap + depth × step"):
     fs = _ES300_PREAMBLE + encoding_body()
     vs = _ES300_VS_PREAMBLE + VERTEX_BODY
     data = json.dumps(payload, sort_keys=True, separators=(",", ":"),
@@ -658,6 +938,15 @@ def build_html(payload, title="MTP instrumentation · depth × step"):
         'MTP gradient arrives <em>directly</em>; it also reaches '
         '<b>decoder_other</b> through the residual stream, so that group is a '
         'control, not a null.</p>',
+        '<p class="sub">The <b>treemap</b> views are the area-proportional ones: '
+        'one cell per parameter tensor, <b>cell area = parameter count</b>, so a '
+        '590k-element weight matrix dominates a 768-element norm because it does '
+        'numerically. Each arm is drawn as its own object side by side and '
+        '<b>no cross-run difference is computed</b> — under different '
+        'initialisations the learned features permute, so θ<sub>A</sub> − '
+        'θ<sub>B</sub> is not a meaningful object even where it is computable. '
+        'A cell\'s interior is its row-norm distribution, cumulative from the '
+        'starved end; a blank cell is a tensor that arm does not have.</p>',
         '<div id="nogl" style="display:none;color:#d03b3b">This browser has no '
         'WebGL2; the field panels cannot be drawn.</div>',
         '<div class="controls">',
@@ -667,6 +956,11 @@ def build_html(payload, title="MTP instrumentation · depth × step"):
         '<label><input type="checkbox" id="contour"> zero contour</label>',
         '<label><input type="checkbox" id="showtable"> table view</label>',
         '<button id="reset">reset step range</button>',
+        '<span id="timebox" class="timebox" style="display:none">'
+        '<label>step <input type="range" id="tslider" min="0" max="100" '
+        'value="100"></label><span id="tlabel" class="note"></span>'
+        '<label><input type="checkbox" id="twindow"> single step</label>'
+        '<button id="tplay">play</button></span>',
         '<span id="groupbox" class="groups" style="display:flex">'
         '<span class="note">groups:</span><span id="groups" class="groups"></span>'
         '</span>',
@@ -685,7 +979,7 @@ def build_html(payload, title="MTP instrumentation · depth × step"):
     return html
 
 
-def write_html(path, payload, title="MTP instrumentation · depth × step"):
+def write_html(path, payload, title="MTP instrumentation · parameter treemap + depth × step"):
     html = build_html(payload, title=title)
     with open(path, "w") as fh:
         fh.write(html)
