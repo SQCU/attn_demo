@@ -624,16 +624,51 @@ def test_no_anti_collapse_machinery_is_present():
         assert banned not in code.lower(), f"{banned!r} appeared in srvq.py code"
 
 
-def test_reconstruction_telemetry_is_the_documented_quantity():
-    codec = make_codec()
+@pytest.mark.parametrize("pos_weight", [1.0, 4.0])
+def test_reconstruction_telemetry_is_the_documented_quantity(pos_weight):
+    codec = make_codec(ink_pos_weight=pos_weight)
     bits = random_bits(codec)
     out = codec(bits)
     logits = out.reconstruction_logits
-    expect_err = ((logits > 0).float() != bits).float().mean()
-    assert torch.allclose(out.telemetry["srvq/recon_bit_error"], expect_err)
+    pred = logits > math.log(pos_weight)
+    assert torch.allclose(out.telemetry["srvq/recon_bit_error"],
+                          (pred != (bits > 0)).float().mean())
     ink = bits > 0
-    expect_recall = (((logits > 0) & ink).sum() / ink.sum()).float()
-    assert torch.allclose(out.telemetry["srvq/recon_ink_recall"], expect_recall)
+    assert torch.allclose(out.telemetry["srvq/recon_ink_recall"],
+                          ((pred & ink).sum() / ink.sum()).float())
+    assert torch.allclose(out.telemetry["srvq/recon_ink_precision"],
+                          ((pred & ink).sum() / pred.sum().clamp_min(1)).float())
+
+
+def test_the_decision_threshold_follows_the_pos_weight_not_zero():
+    """BCE under pos_weight w is optimized at sigma(z) = wp/(wp+1-p), so the ink decision
+    'p > 0.5' is 'z > ln(w)'. Thresholding at 0 with w=4 declares ink at p > 0.2, which
+    inflates recall and reports a bit error for a rule the objective never optimized. This
+    caught a real error in the first fit's numbers."""
+    assert make_codec(ink_pos_weight=1.0).decision_logit == 0.0
+    codec = make_codec(ink_pos_weight=4.0)
+    assert math.isclose(codec.decision_logit, math.log(4.0))
+    logits = torch.tensor([[[-1.0, 0.5, 1.5, 2.0]]])
+    # 0.5 and 1.5 sit between 0 and ln(4)=1.386: exactly the band a zero threshold gets wrong.
+    assert torch.equal(codec.predict_ink(logits),
+                       torch.tensor([[[False, False, True, True]]]))
+    with pytest.raises(ConfigError, match="ink_pos_weight"):
+        make_codec(ink_pos_weight=0.0)
+
+
+def test_the_render_path_and_the_telemetry_use_the_SAME_threshold():
+    """a rendered page and a reported bit error must be the same page. they were not, when
+    decode_to_image_tokens hardcoded `> 0` and the telemetry did too but the objective did
+    not."""
+    codec = make_codec(ink_pos_weight=4.0, page_height=30, page_width=128,
+                       tile_height=30, tile_width=1, width=8, heads=2, slots=2, rounds=2,
+                       code_dimension=4, codebook_size=4,
+                       prefix_depth_probabilities=[1, 1])
+    codes = torch.randint(0, 4, (2, codec.code_count))
+    with torch.no_grad():
+        logits = codec.decode_from_code_tokens(codes)
+        img = codec.decode_to_image_tokens(codes)
+    assert torch.equal(srvq.unpack_image_tokens(img), codec.predict_ink(logits).float())
 
 
 # ============================================================================================
@@ -704,7 +739,7 @@ def test_decode_to_image_tokens_round_trips_through_the_legacy_packing():
         logits = codec.decode_from_code_tokens(codes)
     assert img.shape == (2, 480)
     assert int(img.min()) >= 256 and int(img.max()) <= 511
-    assert torch.equal(srvq.unpack_image_tokens(img), (logits > 0).float())
+    assert torch.equal(srvq.unpack_image_tokens(img), codec.predict_ink(logits).float())
 
 
 # ============================================================================================

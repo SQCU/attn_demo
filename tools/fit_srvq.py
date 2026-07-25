@@ -138,7 +138,9 @@ def main():
             f = va_fam[i:i + args.batch]
             with torch.autocast("cuda", dtype=torch.bfloat16, enabled=(dev.type == "cuda")):
                 out = codec(bits, active_codes=active)
-            pred, ink = out.reconstruction_logits.float() > 0, bits > 0
+            # codec.predict_ink, not `> 0`: with ink_pos_weight w the objective's own
+            # decision boundary is ln(w). see srvq.SRVQCodec.decision_logit.
+            pred, ink = codec.predict_ink(out.reconstruction_logits.float()), bits > 0
             stat = torch.stack([
                 (pred & ink).flatten(1).sum(1).double(),      # true positives
                 pred.flatten(1).sum(1).double(),              # predicted ink
@@ -211,7 +213,9 @@ def main():
     print(json.dumps(report["utilization"], indent=2))
 
     json.dump(report, open(args.out, "w"), indent=2)
-    print(f"\nwrote {args.out}")
+    ckpt = args.out.replace(".json", ".pt")
+    torch.save({"model": codec.state_dict(), "config": block}, ckpt)
+    print(f"\nwrote {args.out} and {ckpt}")
 
 
 if __name__ == "__main__":

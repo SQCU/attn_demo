@@ -706,6 +706,16 @@ class SRVQCodec(nn.Module):
         # blank.  pos_weight is the standard, documented correction and is a config key so
         # its value is never implicit.  1.0 disables it.
         self.ink_pos_weight = float(cfg_get(c, "ink_pos_weight", 1.0, types=(int, float)))
+        if self.ink_pos_weight <= 0.0:
+            raise ConfigError("srvq ink_pos_weight must be > 0")
+        # THE DECISION THRESHOLD IS NOT ZERO WHEN pos_weight IS NOT ONE.
+        # BCE-with-logits under pos_weight w is minimized at sigma(z) = w*p / (w*p + 1 - p),
+        # so the ink/no-ink decision "p > 0.5" is "z > ln(w)", not "z > 0".  Thresholding at
+        # 0 with w = 4 declares ink whenever p > 0.2, which inflates recall, deflates
+        # precision, and reports a bit error that is not the bit error the objective was
+        # trained to minimize.  Every threshold in this file -- telemetry and the render
+        # path alike -- uses this one number, so they cannot disagree.
+        self.decision_logit = math.log(self.ink_pos_weight)
 
         # --- presence-prefix curriculum ---------------------------------------------------
         self.prefix_granularity = cfg_choice(c, "prefix_depth_granularity",
@@ -749,6 +759,15 @@ class SRVQCodec(nn.Module):
             raise ConfigError("srvq code_token_base must be >= 0")
 
     # -- shape helpers ---------------------------------------------------------------------
+
+    def predict_ink(self, logits):
+        """reconstruction logits -> bool ink decision, at the objective's OWN threshold.
+
+        `logits > self.decision_logit`, i.e. ln(ink_pos_weight), not 0. See the note beside
+        `decision_logit` in __init__: with pos_weight w, thresholding at 0 declares ink at
+        posterior p > 1/(1+w), and every reported precision/recall/bit-error would be that
+        of a decision rule the objective never optimized."""
+        return logits > self.decision_logit
 
     def raster_to_support(self, bits):
         """[B, page_h, page_w] -> [B, tokens, features].  Tile-major, row-major within tile."""
@@ -851,15 +870,13 @@ class SRVQCodec(nn.Module):
 
         telemetry = dict(self._update_and_report_utilization(q.codes, q.present))
         with torch.no_grad():
-            wrong = (recon > 0).to(torch.float32) != bits
+            pred = self.predict_ink(recon)
             ink = bits > 0
-            telemetry["srvq/recon_bit_error"] = wrong.to(torch.float32).mean()
-            telemetry["srvq/recon_ink_recall"] = (
-                ((recon > 0) & ink).sum().to(torch.float32)
-                / ink.sum().to(torch.float32).clamp_min(1.0))
-            telemetry["srvq/recon_ink_precision"] = (
-                ((recon > 0) & ink).sum().to(torch.float32)
-                / (recon > 0).sum().to(torch.float32).clamp_min(1.0))
+            hit = (pred & ink).sum().to(torch.float32)
+            telemetry["srvq/recon_bit_error"] = (pred != ink).to(torch.float32).mean()
+            telemetry["srvq/recon_ink_recall"] = hit / ink.sum().to(torch.float32).clamp_min(1.0)
+            telemetry["srvq/recon_ink_precision"] = \
+                hit / pred.sum().to(torch.float32).clamp_min(1.0)
             telemetry["srvq/active_code_frac"] = q.present.to(torch.float32).mean()
 
         return SRVQOutput(
@@ -900,6 +917,8 @@ class SRVQCodec(nn.Module):
         """[B, code_count] vocab ids -> [B, 480] legacy image-token rows.
 
         The bridge back to the existing renderer: sample_image_t5.py unpacks exactly this
-        format.  Threshold at logit 0, i.e. probability 0.5."""
+        format.  Thresholded by `predict_ink`, i.e. at ln(ink_pos_weight) -- the same
+        decision the telemetry reports, so a rendered page and a reported bit error can
+        never be two different pages."""
         logits = self.decode_from_code_tokens(code_tokens, present=present)
-        return pack_bits_to_image_tokens(logits > 0)
+        return pack_bits_to_image_tokens(self.predict_ink(logits))

@@ -160,8 +160,11 @@ SRVQ_SCHEMA = (
     Key("ink_pos_weight", (int, float), 1.0, lo=0, required=True,
         doc="pos_weight of the reconstruction BCE. ink is 6.5%-19.7% of pixels by family, "
             "so an unweighted BCE is minimized fastest by predicting blank; this is the "
-            "standard correction. 1.0 disables it. required in the file because it changes "
-            "what 'reconstruction error' means and must never be implicit."),
+            "standard correction. 1.0 disables it. NOTE it also MOVES THE DECISION "
+            "THRESHOLD: srvq.SRVQCodec.predict_ink thresholds at ln(ink_pos_weight), not "
+            "at 0, because BCE under pos_weight w is optimized at sigma(z)=wp/(wp+1-p) and "
+            "'p > 0.5' is 'z > ln(w)'. required in the file because it changes what "
+            "'reconstruction error' means and must never be implicit."),
 
     # --- telemetry (a RESULT, never a guard) ----------------------------------------------
     Key("utilization_ema_decay", (int, float), 0.99, lo=0, hi=0.999999, required=True,
