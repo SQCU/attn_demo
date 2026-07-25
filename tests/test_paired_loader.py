@@ -145,16 +145,22 @@ def test_render_batch_bisects_around_a_bad_snippet(monkeypatch):
 
     calls = []
 
-    def fake_render(snippets, td, tag):
-        calls.append(len(snippets))
-        if "BOOM" in snippets:
+    # _render_pages now takes (items, td, tag, engine, font_dir) and items are
+    # (text, layout_row) pairs -- the renderer partitions a batch by engine, because the
+    # tall family goes through lualatex while the CM families go through pdflatex.
+    def fake_render(items, td, tag, engine, font_dir):
+        texts = [t for t, _ in items]
+        calls.append(len(texts))
+        if "BOOM" in texts:
             raise RuntimeError(f"{tag}: pages != snippets (overflow)")
-        return np.stack([np.full(prep.IMG_TOKENS, ord(s[0]), dtype=np.uint8)
-                         for s in snippets])
+        return np.stack([np.full(prep.IMG_TOKENS, ord(t[0]), dtype=np.uint8)
+                         for t in texts])
 
     monkeypatch.setattr(prep, "_render_pages", fake_render)
     snips = ["a"] * 4 + ["BOOM"] + ["b"] * 3
-    bi, img, ok = prep.render_batch((7, snips))
+    lay = prep.sample_layout(len(snips), seed=0)
+    items = [(t, {k: v[i] for k, v in lay.items()}) for i, t in enumerate(snips)]
+    bi, img, ok = prep.render_batch((7, items, None))
     assert bi == 7
     assert ok.tolist() == [True] * 4 + [False] + [True] * 3
     assert img[0][0] == ord("a") and img[5][0] == ord("b")
@@ -166,6 +172,8 @@ def test_render_batch_bisects_around_a_bad_snippet(monkeypatch):
 def test_render_batch_survives_every_snippet_failing(monkeypatch):
     import prepare_tinystories_latex as prep
     monkeypatch.setattr(prep, "_render_pages",
-                        lambda s, td, tag: (_ for _ in ()).throw(RuntimeError("nope")))
-    bi, img, ok = prep.render_batch((0, ["x"] * 4))
+                        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("nope")))
+    lay = prep.sample_layout(4, seed=0)
+    items = [("x", {k: v[i] for k, v in lay.items()}) for i in range(4)]
+    bi, img, ok = prep.render_batch((0, items, None))
     assert not ok.any() and img.sum() == 0
