@@ -154,6 +154,21 @@ SRVQ_SCHEMA = (
             "'p > 0.5' is 'z > ln(w)'. required in the file because it changes what "
             "'reconstruction error' means and must never be implicit."),
 
+    # --- anti-collapse, off by default ----------------------------------------------------
+    Key("entropy_weight", (int, float), 0.0, lo=0, required=True,
+        doc="weight of the OPTIONAL fourth term 'srvq_entropy' = -H(mean code posterior), "
+            "in nats, per (round, slot), averaged. 0.0 -- the shipped value -- means the "
+            "term is NOT COMPUTED (a python branch on a construction-time float), so a run "
+            "that does not ask for it pays nothing for it, and the codec is the "
+            "no-anti-collapse-machinery codec srvq.py describes. > 0 is the only mechanism "
+            "in this file that reaches an UNSELECTED codebook entry: it is a gradient "
+            "through the softmax over every score, where codebook_loss only ever touches "
+            "the argmax winner. it exists because the measured fit uses ~128 of a nominal "
+            "320 codes; WHICH remedy to take (this, or mtp.num_anchors, or reallocating "
+            "rounds into slots) is a study decision and all three are reachable from the "
+            "config alone. required in the file because a run's objective must be legible "
+            "from the file rather than from a default."),
+
     # --- telemetry (a RESULT, never a guard) ----------------------------------------------
     Key("utilization_ema_decay", (int, float), 0.99, lo=0, hi=0.999999, required=True,
         doc="decay of the per-(round,slot,code) usage EMA that backs the utilization, "

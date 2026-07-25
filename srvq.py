@@ -159,11 +159,12 @@
 # ============================================================================================
 # CODEBOOK UTILIZATION IS A RESULT
 # ============================================================================================
-# There is NO anti-collapse machinery in this file.  No EMA codebook updates, no dead-code
-# restarts, no rotation trick, no entropy bonus, no k-means init.  Codebooks are plain
-# nn.Parameters initialized normal(std=code_dimension**-0.5), exactly as the reference, and
-# they are trained only by `codebook_loss`.  If the codebook collapses, this study is where
-# that is demonstrated, so the telemetry below is first-class and always on:
+# BY DEFAULT there is NO anti-collapse machinery in this file, and the shipped configs run
+# that way: `entropy_weight` is 0.0 in both.  No EMA codebook updates, no dead-code
+# restarts, no rotation trick, no k-means init.  Codebooks are plain nn.Parameters
+# initialized normal(std=code_dimension**-0.5), exactly as the reference, and they are
+# trained only by `codebook_loss`.  If the codebook collapses, this study is where that is
+# demonstrated, so the telemetry below is first-class and always on:
 #
 #     srvq/util_frac_round[r]     fraction of the codebook used, per round (EMA-window)
 #     srvq/util_frac_slot[r,s]    ... per (round, slot)
@@ -229,6 +230,28 @@
 # Matching the norms makes utilization strictly WORSE, monotonically.  The reference's
 # std = code_dimension**-0.5 is the best of the three and is kept unchanged; no config key
 # was added for something the measurement says not to turn.
+#
+# THE REMEDY IS NOT CHOSEN HERE, AND THIS FILE DOES NOT CHOOSE IT.  An effective budget of
+# ~128 codes against num_anchors=160 has three ways out, and which one the study takes is
+# the owner's call, not the wiring's.  All three are reachable BY CONFIG ALONE, with no
+# code change:
+#
+#   1. lower the head's anchor count.   `model_config.mtp.num_anchors`.  Validated against
+#      the stream length at construction: srvq_schema rejects num_anchors >= code_count and
+#      num_anchors + depth > code_count, loudly, once, before anything is built.
+#   2. reallocate rounds into slots.    `slots` x `rounds` at a fixed product keeps
+#      code_count and moves capacity out of the rounds that died and into a round that
+#      does not (32x10 -> 64x5, say).  `prefix_depth_probabilities` must then have
+#      `rounds` entries, which the schema also checks; nothing else in the file is tied to
+#      the split.
+#   3. turn on anti-collapse machinery.  `entropy_weight` > 0 adds a FOURTH loss term,
+#      `srvq_entropy`, in the same {name: (tensor, weight)} shape as the other three, and
+#      it is the one mechanism that reaches an UNSELECTED codebook entry at all: it is a
+#      gradient through the softmax over every score, where codebook_loss only ever
+#      touches the argmax winner.  0.0 -- the shipped value in both configs -- means the
+#      term is not computed, not computed-and-multiplied-by-zero: a python branch on a
+#      construction-time float, so a run that does not ask for it pays nothing for it.
+#      That is why the paragraph above says "by default".
 #
 # The usage EMA is a `persistent=False` buffer updated under no_grad.  It is READ-ONLY with
 # respect to the model: nothing in the forward path branches on it and no parameter is
@@ -367,6 +390,9 @@ IMG_TOKEN_OFFSET = 256
 
 SELECTION_KINDS = ("nearest", "categorical")
 PREFIX_GRANULARITY_KINDS = ("round", "position")
+# SimVQ (arXiv:2411.02038).  "off" is the default and is bit-identical to the pre-SimVQ
+# codec.  See `SupportConditionedRVQ`'s SIMVQ section for what the two live values mean.
+SIMVQ_KINDS = ("off", "per_position", "shared")
 
 
 # ============================================================================================
@@ -612,11 +638,64 @@ class SupportConditionedRVQ(nn.Module):
     queries revisit the source support and prior codes; nothing subtracts a rounded vector
     from a latent."""
 
+    # ---------------------------------------------------------------------------------------
+    # SIMVQ -- "Addressing Representation Collapse in Vector Quantized Models with One Linear
+    # Layer", arXiv:2411.02038 (ICCV 2025), reference impl github.com/youngsheen/SimVQ,
+    # `taming/modules/vqvae/quantize.py::SimVQ`.  OFF BY DEFAULT: `simvq="off"` is
+    # bit-identical to the codec before this existed, so the collapsed baseline in the file
+    # header stays reachable and reproducible without a checkout.
+    #
+    # THE DIAGNOSIS, which is why this and not a norm fix.  `codebook_loss` is
+    # ||selected - sg(q)||^2, and `selected` is a GATHER: its backward scatters gradient into
+    # the argmax winner's row and nowhere else.  An entry that is never selected never moves,
+    # forever.  That is "disjoint codebook optimization" verbatim, and it is consistent with
+    # the refuted init-std sweep in the file header -- a scale intervention cannot fix a
+    # SUPPORT problem.
+    #
+    # THE REPARAMETERIZATION, mapped term for term onto the reference:
+    #     reference:  embedding.weight  [K, D], normal(std=D**-0.5), requires_grad=False
+    #                 embedding_proj    nn.Linear(D, D), WITH bias, learned
+    #                 quant_codebook = embedding_proj(embedding.weight)
+    #     here:       self.codebooks    [R, S, K, D], normal(std=D**-0.5), requires_grad_(False)
+    #                 code_transform_{weight,bias}, learned
+    #                 _effective_table(r) = codebooks[r] @ W^T + b
+    # `quant_codebook` is used by the reference for BOTH the distance argmin and the selected
+    # vector z_q, and so is `_effective_table` here: it replaces `self.codebooks[r]` at the
+    # ONE place the old code read it, so the score, the gather, the straight-through, the
+    # codebook/commitment losses and `lookup` all see the transformed table and cannot
+    # disagree about what a code IS.  The STE is untouched (`q + (selected - q).detach()`,
+    # reference `z + (z_q - z).detach()`), and so are the two loss expressions.
+    # `self.codebooks` stays an nn.Parameter with requires_grad False rather than becoming a
+    # buffer -- exactly what the reference does -- so the state_dict keys are unchanged and a
+    # baseline checkpoint loads into a SimVQ model and vice versa.
+    #
+    # Init is nn.Linear's own: both W and b uniform(-D**-0.5, +D**-0.5).  Not a choice, just
+    # the reference's `nn.Linear(e_dim, e_dim)` written out because W is batched here.
+    #
+    # SHARED ACROSS POSITIONS, OR PER POSITION?  This codec has R*S = 320 codebooks, not one,
+    # so the paper does not answer it and both are offered rather than asserted:
+    #   "per_position"  W is [R, S, D, D]: one transform per codebook, which is the literal
+    #                   translation of "one linear layer per codebook".  Each W still gets
+    #                   gradient from every selection AT ITS OWN POSITION (batch B per step,
+    #                   against the <= B distinct rows the gather touches), and moves all K
+    #                   entries of its codebook.  This is the paper's claim tested where the
+    #                   paper makes it -- WITHIN a codebook.
+    #   "shared"        W is [1, D, D]: every codebook is a different frozen basis through one
+    #                   common linear map, so a gradient from round 0 also moves round 9's
+    #                   table.  That is an EXTRAPOLATION beyond the paper and is labelled as
+    #                   one; it is here because rounds 4-9 are the dead ones and "does
+    #                   borrowed gradient revive them" is the question the study is stuck on.
+    # Cost at the shipped shape (R=10, S=32, D=64): per_position adds 1.31M params to a 30.6M
+    # codec (+4.3%) and one [S,K,D]x[D,D] einsum per round (67 MMAC, batch-independent).
+    # ---------------------------------------------------------------------------------------
+
     def __init__(self, *, width, heads, ff_mult, slots, rounds, codebook_size,
-                 code_dimension, selection, norm_kind):
+                 code_dimension, selection, norm_kind, simvq="off"):
         super().__init__()
         if selection not in SELECTION_KINDS:
             raise ConfigError(f"srvq selection must be one of {SELECTION_KINDS}, got {selection!r}")
+        if simvq not in SIMVQ_KINDS:
+            raise ConfigError(f"srvq simvq must be one of {SIMVQ_KINDS}, got {simvq!r}")
         self.width, self.heads = width, heads
         self.slots, self.rounds = slots, rounds
         self.codebook_size, self.code_dimension = codebook_size, code_dimension
@@ -650,6 +729,51 @@ class SupportConditionedRVQ(nn.Module):
         nn.init.normal_(self.round_embeddings, std=width ** -0.5)
         nn.init.normal_(self.codebooks, std=code_dimension ** -0.5)
 
+        # --- SimVQ.  See the SIMVQ block above for the reference mapping. -------------------
+        self.simvq = simvq
+        if simvq == "off":
+            self.register_parameter("code_transform_weight", None)
+            self.register_parameter("code_transform_bias", None)
+        else:
+            # THE CODEBOOK IS FROZEN, and stays an nn.Parameter (the reference sets
+            # requires_grad=False on nn.Embedding's weight for the same reason): a buffer
+            # would rename the state_dict key and stop a baseline checkpoint loading.
+            self.codebooks.requires_grad_(False)
+            groups = self.code_count if simvq == "per_position" else 1
+            bound = code_dimension ** -0.5   # nn.Linear(D, D)'s default for weight AND bias
+            # RNG-NEUTRAL INIT.  Drawn from a dedicated generator seeded off the run's own
+            # seed, so turning SimVQ on does not shift the global RNG stream and every OTHER
+            # parameter in the codec -- including the decoder's, constructed after this
+            # module -- gets bit-identical init draws with the gate on and off.  That is
+            # what makes the before/after fit an A/B on the mechanism rather than on an
+            # init reshuffle; see requirement 4 of the measurement.
+            seed = (torch.initial_seed() + 0x5119Ac) & ((1 << 63) - 1)
+            g = torch.Generator().manual_seed(seed)
+            w = torch.empty(groups, code_dimension, code_dimension).uniform_(
+                -bound, bound, generator=g)
+            b = torch.empty(groups, code_dimension).uniform_(-bound, bound, generator=g)
+            self.code_transform_weight = nn.Parameter(w)
+            self.code_transform_bias = nn.Parameter(b)
+
+    def _effective_table(self, r: int) -> torch.Tensor:
+        """the codebook of round `r`, [slots, codebook_size, code_dimension].
+
+        Reference: `quant_codebook = self.embedding_proj(self.embedding.weight)`.  With
+        `simvq="off"` this is the raw parameter and the returned tensor is the same object
+        the pre-SimVQ code read, so the gate-off path is bit-identical rather than merely
+        equivalent.  `r` is a python int from a construction-time range, so the branch on
+        `self.simvq` (a construction-time string) never reaches the graph."""
+        table = self.codebooks[r]                                    # [S, K, D]
+        if self.simvq == "off":
+            return table
+        if self.simvq == "shared":
+            return torch.einsum("skd,ed->ske", table, self.code_transform_weight[0]) \
+                + self.code_transform_bias[0]
+        begin = r * self.slots
+        w = self.code_transform_weight[begin:begin + self.slots]     # [S, D, D]
+        b = self.code_transform_bias[begin:begin + self.slots]       # [S, D]
+        return torch.einsum("skd,sed->ske", table, w) + b.unsqueeze(1)
+
     def forward(self, support, *, source_present, active_codes=None, teacher_codes=None,
                 sample=False, generator=None):
         """support [B, S, width]; source_present [B, S] bool.
@@ -681,7 +805,7 @@ class SupportConditionedRVQ(nn.Module):
             code_query = self.query_norm(self.query_to_code(query))
 
             # --- selection: 2 q.t - ||t||^2 is argmin ||q - t||^2 up to a q-only constant -
-            table = self.codebooks[r]
+            table = self._effective_table(r)
             table_norm_squared = table.float().square().sum(dim=-1)
             score = 2.0 * torch.einsum("bsd,skd->bsk", code_query.float(), table.float())
             score = score - table_norm_squared.unsqueeze(0)
@@ -745,7 +869,13 @@ class SupportConditionedRVQ(nn.Module):
         batch = codes.size(0)
         index = codes.to(torch.int64)[..., None, None].expand(
             batch, self.rounds, self.slots, 1, self.code_dimension)
-        table = self.codebooks.unsqueeze(0).expand(batch, -1, -1, -1, -1)
+        # THE SAME TABLE THE ENCODER SELECTED FROM.  The reference's `get_codebook_entry`
+        # returns `self.embedding(indices)` -- the FROZEN basis, un-transformed -- which is
+        # a bug there and would be a much worse one here, because this is the path
+        # `decode_from_code_tokens` uses to render a t5's emitted code stream: the decoder
+        # would be handed vectors the quantizer never produced.
+        full = torch.stack([self._effective_table(r) for r in range(self.rounds)], dim=0)
+        table = full.unsqueeze(0).expand(batch, -1, -1, -1, -1)
         return table.gather(3, index).squeeze(3)
 
 
@@ -850,6 +980,11 @@ class SRVQCodec(nn.Module):
         self.code_token_base = cfg_get(c, "code_token_base", 0, types=int)
         norm_kind = cfg_choice(c, "norm", NORM_KINDS, default="rmsnorm")
         selection = cfg_choice(c, "selection", SELECTION_KINDS, default="nearest")
+        # SimVQ, arXiv:2411.02038.  DEFAULT OFF and bit-identical when off; see the SIMVQ
+        # block in SupportConditionedRVQ.  Not `required=True` in the schema, unlike the
+        # keys around it, for one stated reason: the two shipped srvq configs predate it
+        # and requiring it would invalidate every config file this addition does not touch.
+        self.simvq = cfg_choice(c, "simvq", SIMVQ_KINDS, default="off")
 
         self.encoder = _SupportEncoder(
             tokens=self.tokens, features=self.features, width=self.width, heads=self.heads,
@@ -885,6 +1020,16 @@ class SRVQCodec(nn.Module):
         # trained to minimize.  Every threshold in this file -- telemetry and the render
         # path alike -- uses this one number, so they cannot disagree.
         self.decision_logit = math.log(self.ink_pos_weight)
+
+        # --- anti-collapse, OFF BY DEFAULT AND OFF IN BOTH SHIPPED CONFIGS ----------------
+        # the ONE knob in this file that acts on utilization rather than measuring it. see
+        # the header: the measured fit uses ~128 of a nominal 320 codes, and this is one of
+        # three remedies, all three of which are reachable from the config alone. 0.0 does
+        # not mean "computed and multiplied by zero" -- the term is not computed at all,
+        # under a branch on this construction-time float, so the default run is exactly the
+        # no-anti-collapse-machinery codec the header describes and pays nothing for the
+        # knob's existence.
+        self.entropy_weight = float(cfg_get(c, "entropy_weight", 0.0, types=(int, float)))
 
         # --- presence-prefix curriculum ---------------------------------------------------
         self.prefix_granularity = cfg_choice(c, "prefix_depth_granularity",
@@ -1031,6 +1176,34 @@ class SRVQCodec(nn.Module):
              targets[:, :-1]], dim=1)
         return targets, decoder_input_ids
 
+    # -- the optional anti-collapse term -----------------------------------------------------
+
+    def _entropy_term(self, q: "QuantizedCodes") -> torch.Tensor:
+        """-H(mean code posterior) per (round, slot), averaged.  Nats.  UNWEIGHTED.
+
+        Only reached when `entropy_weight` > 0; the shipped configs are 0.0 and never
+        compute it.  See the header's three-remedies note -- WHICH remedy this study takes
+        is not decided here.
+
+        The mechanism, stated because "add an entropy bonus" is otherwise cargo cult: the
+        selection score is 2*q.t - ||t||^2 and `codebook_loss` is ||selected - sg(q)||^2,
+        so the ONLY codebook entry that receives gradient on a step is the argmax winner.
+        An entry that is never selected is never moved, ever, which is a fixed point and is
+        what a dead code IS.  Softmaxing the score over all K entries and pushing the
+        batch-marginal posterior toward uniform puts a nonzero gradient on every entry,
+        scaled by how close it came to winning.  It is a change to the objective, which is
+        why it is off unless a config asks for it.
+
+        Masked by presence for the same reason the utilization counts are: a code position
+        the prefix declared absent was still argmaxed, and counting it would report a
+        diversity the codec was not asked for.  No sync, static shapes."""
+        w = q.present.to(q.logits.dtype)[..., None]                 # [B, R, S, 1]
+        p = torch.softmax(q.logits.float(), dim=-1) * w             # [B, R, S, K]
+        marginal = p.sum(dim=0) / w.sum(dim=0).clamp_min(1e-6)      # [R, S, K]
+        marginal = marginal / marginal.sum(dim=-1, keepdim=True).clamp_min(1e-12)
+        entropy = -(marginal * torch.log(marginal.clamp_min(1e-12))).sum(dim=-1)  # [R, S]
+        return -entropy.mean()
+
     # -- telemetry --------------------------------------------------------------------------
 
     @torch.no_grad()
@@ -1105,6 +1278,14 @@ class SRVQCodec(nn.Module):
         recon_loss = F.binary_cross_entropy_with_logits(
             recon.float(), bits.float(), pos_weight=pos_weight)
 
+        loss_terms = {
+            "srvq_recon": (recon_loss, self.reconstruction_weight),
+            "srvq_codebook": (q.codebook_loss, self.codebook_weight),
+            "srvq_commit": (q.commitment_loss, self.commitment_weight),
+        }
+        if self.entropy_weight > 0.0:
+            loss_terms["srvq_entropy"] = (self._entropy_term(q), self.entropy_weight)
+
         telemetry = dict(self._update_and_report_utilization(q.codes, q.present))
         with torch.no_grad():
             pred = self.predict_ink(recon)
@@ -1122,11 +1303,7 @@ class SRVQCodec(nn.Module):
             code_present=q.present.reshape(batch, self.code_count),
             reconstruction_logits=recon,
             # {name: (tensor, weight)} -- LossBundle.aux shape, nothing pre-weighted.
-            loss_terms={
-                "srvq_recon": (recon_loss, self.reconstruction_weight),
-                "srvq_codebook": (q.codebook_loss, self.codebook_weight),
-                "srvq_commit": (q.commitment_loss, self.commitment_weight),
-            },
+            loss_terms=loss_terms,
             telemetry=telemetry,
         )
 

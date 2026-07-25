@@ -66,7 +66,7 @@ def tiny_srvq(**overrides):
         "prefix_depth_granularity": "round",
         "prefix_depth_probabilities": [1, 1, 1, 3],
         "reconstruction_weight": 1.0, "codebook_weight": 1.0, "commitment_weight": 0.25,
-        "ink_pos_weight": 1.0,
+        "ink_pos_weight": 1.0, "entropy_weight": 0.0,
         "utilization_ema_decay": 0.99, "dead_code_threshold": 1e-3,
     }
     cfg.update(overrides)
@@ -1000,11 +1000,12 @@ def srvq_t5_config(**srvq_overrides):
     cfg = dict(cfg["model_config"])
     cfg.update({"num_layers": 2, "dim": 64, "dim_head": 16, "headcount": 4,
                 "training_seqlen": 128, "z_loss_coefficient": 5e-5})
-    cfg["srvq"] = tiny_srvq(page_height=30, page_width=128, tile_height=30, tile_width=1,
-                            code_token_base=cfg["srvq"]["code_token_base"],
-                            codebook_size=32, slots=8, rounds=6,
-                            prefix_depth_probabilities=[1, 1, 1, 1, 1, 1],
-                            **srvq_overrides)
+    block = dict(page_height=30, page_width=128, tile_height=30, tile_width=1,
+                 code_token_base=cfg["srvq"]["code_token_base"],
+                 codebook_size=32, slots=8, rounds=6,
+                 prefix_depth_probabilities=[1, 1, 1, 1, 1, 1])
+    block.update(srvq_overrides)
+    cfg["srvq"] = tiny_srvq(**block)
     return cfg
 
 
@@ -1264,3 +1265,111 @@ def test_the_mtp_head_anchors_a_codec_built_target_stream():
     assert (anchors[keep] >= 1).all(), "an anchor landed on the rolled-in pad"
     assert (targets.gather(1, anchors)[keep] != cfg["pad_token_id"]).all()
     assert (dec_in[:, 0] == cfg["pad_token_id"]).all()
+
+
+# ============================================================================================
+# THE CODE BUDGET IS A CONFIG DECISION
+#
+# The measured fit uses ~128 of a nominal 320 codes, which is below the shipped
+# num_anchors of 160. WHICH remedy the study takes is not decided in the code, and these
+# are the assertions that keep it that way: all three routes are reachable from the config
+# alone, and a config whose head does not fit its code stream is refused at construction.
+# ============================================================================================
+
+def test_remedy_one_lowering_num_anchors_is_config_only():
+    cfg = srvq_mtp_config()
+    cfg["mtp"] = dict(cfg["mtp"], num_anchors=4)
+    model = pgptlformer.PGPT_Lformer(cfg)
+    assert model.mtp_head.num_anchors == 4
+    enc, bits = srvq_batch(cfg)
+    _, losses, _ = model(input_ids=enc, decoder_input_ids=None, targets=None,
+                         encoder_padding_mask=torch.ones_like(enc, dtype=torch.bool),
+                         decoder_padding_mask=None, return_logits=False,
+                         return_zloss=False, srvq_bits=bits)
+    assert torch.isfinite(losses.aux["mtp"][0])
+
+
+def test_remedy_two_reallocating_rounds_into_slots_is_config_only():
+    """the same code_count out of a different (rounds, slots) split. nothing in the module
+    is tied to the split except prefix_depth_probabilities, whose length must follow
+    `rounds` -- which the schema checks rather than the reader remembering."""
+    base = srvq_t5_config()
+    a = pgptlformer.PGPT_Lformer(base).srvq_codec
+    wide = srvq_t5_config(slots=16, rounds=3, prefix_depth_probabilities=[1, 1, 1])
+    b = pgptlformer.PGPT_Lformer(wide).srvq_codec
+    assert a.code_count == b.code_count == 48
+    assert (a.rounds, a.slots) == (6, 8) and (b.rounds, b.slots) == (3, 16)
+    for codec in (a, b):
+        out = codec(random_bits(codec, batch=2))
+        assert out.code_tokens.shape == (2, 48)
+    with pytest.raises(ConfigError, match="prefix_depth_probabilities"):
+        srvq.SRVQCodec(tiny_srvq(slots=16, rounds=3))     # probabilities still length 4
+
+
+def test_remedy_three_the_entropy_term_is_off_unless_a_config_asks():
+    """0.0 is not "computed and multiplied by zero": the term is not computed, so the
+    default run is the no-anti-collapse-machinery codec the header describes."""
+    off = make_codec()
+    assert off.entropy_weight == 0.0
+    assert "srvq_entropy" not in off(random_bits(off)).loss_terms
+    on = make_codec(entropy_weight=0.5)
+    out = on(random_bits(on))
+    assert set(out.loss_terms) == {"srvq_recon", "srvq_codebook", "srvq_commit",
+                                   "srvq_entropy"}
+    term, weight = out.loss_terms["srvq_entropy"]
+    assert weight == 0.5, "the weight was folded into the term"
+    assert torch.isfinite(term)
+    # it is -H of a distribution over `codebook_size` entries, so it is in [-ln K, 0].
+    assert -math.log(on.codebook_size) - 1e-5 <= float(term) <= 0.0
+
+
+def test_the_entropy_term_reaches_codebook_entries_the_argmax_never_selects():
+    """the mechanism, asserted rather than asserted-in-a-comment. codebook_loss only ever
+    moves the argmax winner, so an entry that is never selected is never moved -- a fixed
+    point, and what a dead code IS. the entropy term is a gradient through the softmax
+    over EVERY score, so it must reach the entries the other term cannot."""
+    codec = make_codec(entropy_weight=1.0, codebook_size=8)
+    bits = random_bits(codec)
+    out = codec(bits)
+    selected = torch.zeros(codec.rounds, codec.slots, codec.codebook_size, dtype=torch.bool)
+    selected.scatter_(2, out.quantized.codes.permute(1, 2, 0), True)
+    assert bool((~selected).any()), "every entry was selected; the test proves nothing"
+
+    def grad_of(term):
+        codec.zero_grad(set_to_none=True)
+        term.backward(retain_graph=True)
+        return codec.quantizer.codebooks.grad.abs().sum(dim=-1) > 0   # [R, S, K]
+
+    cb_touched = grad_of(out.loss_terms["srvq_codebook"][0])
+    assert not bool((cb_touched & ~selected).any()), \
+        "codebook_loss moved an entry the argmax did not select"
+    ent_touched = grad_of(out.loss_terms["srvq_entropy"][0])
+    assert bool((ent_touched & ~selected).any()), \
+        "the entropy term did not reach a single unselected entry"
+
+
+def test_a_head_that_does_not_fit_its_code_stream_is_refused_at_construction():
+    """loudly, once, before anything is built -- not per step, and not as a degenerate run
+    that trains for eight hours and then has to be explained."""
+    cfg = srvq_mtp_config()
+    bad = dict(cfg, mtp=dict(cfg["mtp"], num_anchors=cfg["srvq"]["slots"]
+                             * cfg["srvq"]["rounds"]))
+    with pytest.raises(ConfigError, match="num_anchors"):
+        pgptlformer.PGPT_Lformer(bad)
+    bad = dict(cfg, mtp=dict(cfg["mtp"], num_anchors=47, depth=4))   # 47 + 4 > 48
+    with pytest.raises(ConfigError, match="num_anchors"):
+        pgptlformer.PGPT_Lformer(bad)
+
+
+def test_a_code_stream_that_does_not_fit_the_decoder_row_is_refused_at_construction():
+    cfg = srvq_t5_config(slots=32, rounds=8, prefix_depth_probabilities=[1] * 8)
+    cfg["training_seqlen"] = 128        # 256 codes + 2 does not fit
+    with pytest.raises(ConfigError, match="does not fit the code stream"):
+        pgptlformer.PGPT_Lformer(cfg)
+
+
+def test_the_srvq_block_is_refused_on_a_non_t5_config():
+    cfg = srvq_t5_config()
+    cfg["is_t5"] = False
+    with pytest.raises(ConfigError, match="t5"):
+        pgptlformer.PGPT_Lformer(cfg)
