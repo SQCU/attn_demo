@@ -160,8 +160,8 @@
 # CODEBOOK UTILIZATION IS A RESULT
 # ============================================================================================
 # BY DEFAULT there is NO anti-collapse machinery in this file, and the shipped configs run
-# that way: `entropy_weight` is 0.0 in both.  No EMA codebook updates, no dead-code
-# restarts, no rotation trick, no k-means init.  Codebooks are plain nn.Parameters
+# that way: `simvq` is "off" in both.  No EMA codebook updates, no dead-code restarts, no
+# rotation trick, no entropy bonus, no k-means init.  Codebooks are plain nn.Parameters
 # initialized normal(std=code_dimension**-0.5), exactly as the reference, and they are
 # trained only by `codebook_loss`.  If the codebook collapses, this study is where that is
 # demonstrated, so the telemetry below is first-class and always on:
@@ -244,14 +244,15 @@
 #      does not (32x10 -> 64x5, say).  `prefix_depth_probabilities` must then have
 #      `rounds` entries, which the schema also checks; nothing else in the file is tied to
 #      the split.
-#   3. turn on anti-collapse machinery.  `entropy_weight` > 0 adds a FOURTH loss term,
-#      `srvq_entropy`, in the same {name: (tensor, weight)} shape as the other three, and
-#      it is the one mechanism that reaches an UNSELECTED codebook entry at all: it is a
-#      gradient through the softmax over every score, where codebook_loss only ever
-#      touches the argmax winner.  0.0 -- the shipped value in both configs -- means the
-#      term is not computed, not computed-and-multiplied-by-zero: a python branch on a
-#      construction-time float, so a run that does not ask for it pays nothing for it.
-#      That is why the paragraph above says "by default".
+#   3. turn on anti-collapse machinery.  `simvq` = "per_position" or "shared" -- the
+#      SimVQ reparameterization already written in this file (see the SIMVQ block on
+#      SupportConditionedRVQ) and now reachable from a config, which it was not: SRVQCodec
+#      read the key and dropped it on the floor instead of handing it to the quantizer.
+#      It is the mechanism aimed at the diagnosis this file records -- codebook_loss's
+#      gradient reaches the argmax winner's row and no other, so an unselected entry never
+#      moves -- because a step on the shared linear map moves every entry at once.  "off",
+#      the shipped value in both configs, is bit-identical to the codec without it, which
+#      is why the paragraph above says "by default".
 #
 # The usage EMA is a `persistent=False` buffer updated under no_grad.  It is READ-ONLY with
 # respect to the model: nothing in the forward path branches on it and no parameter is
@@ -376,7 +377,7 @@ from config_utils import ConfigError, cfg_choice, cfg_flag, cfg_get
 from pgptlformer import NORM_KINDS, getnorm, swiglu
 
 __all__ = [
-    "SELECTION_KINDS", "PREFIX_GRANULARITY_KINDS",
+    "SELECTION_KINDS", "PREFIX_GRANULARITY_KINDS", "SIMVQ_KINDS",
     "QuantizedCodes", "SRVQOutput", "SupportConditionedRVQ", "SRVQCodec",
     "unpack_image_tokens", "pack_bits_to_image_tokens", "validate_raster_batch",
     "IMG_TOKEN_OFFSET", "PAGE_H", "PAGE_W", "ROW_BYTES",
@@ -993,7 +994,8 @@ class SRVQCodec(nn.Module):
         self.quantizer = SupportConditionedRVQ(
             width=self.width, heads=self.heads, ff_mult=self.ff_mult, slots=self.slots,
             rounds=self.rounds, codebook_size=self.codebook_size,
-            code_dimension=self.code_dimension, selection=selection, norm_kind=norm_kind)
+            code_dimension=self.code_dimension, selection=selection, norm_kind=norm_kind,
+            simvq=self.simvq)
         self.decoder = _CodeConditionedDecoder(
             rounds=self.rounds, slots=self.slots, code_dimension=self.code_dimension,
             target_tokens=self.tokens, target_features=self.features, width=self.width,
@@ -1020,16 +1022,6 @@ class SRVQCodec(nn.Module):
         # trained to minimize.  Every threshold in this file -- telemetry and the render
         # path alike -- uses this one number, so they cannot disagree.
         self.decision_logit = math.log(self.ink_pos_weight)
-
-        # --- anti-collapse, OFF BY DEFAULT AND OFF IN BOTH SHIPPED CONFIGS ----------------
-        # the ONE knob in this file that acts on utilization rather than measuring it. see
-        # the header: the measured fit uses ~128 of a nominal 320 codes, and this is one of
-        # three remedies, all three of which are reachable from the config alone. 0.0 does
-        # not mean "computed and multiplied by zero" -- the term is not computed at all,
-        # under a branch on this construction-time float, so the default run is exactly the
-        # no-anti-collapse-machinery codec the header describes and pays nothing for the
-        # knob's existence.
-        self.entropy_weight = float(cfg_get(c, "entropy_weight", 0.0, types=(int, float)))
 
         # --- presence-prefix curriculum ---------------------------------------------------
         self.prefix_granularity = cfg_choice(c, "prefix_depth_granularity",
@@ -1176,34 +1168,6 @@ class SRVQCodec(nn.Module):
              targets[:, :-1]], dim=1)
         return targets, decoder_input_ids
 
-    # -- the optional anti-collapse term -----------------------------------------------------
-
-    def _entropy_term(self, q: "QuantizedCodes") -> torch.Tensor:
-        """-H(mean code posterior) per (round, slot), averaged.  Nats.  UNWEIGHTED.
-
-        Only reached when `entropy_weight` > 0; the shipped configs are 0.0 and never
-        compute it.  See the header's three-remedies note -- WHICH remedy this study takes
-        is not decided here.
-
-        The mechanism, stated because "add an entropy bonus" is otherwise cargo cult: the
-        selection score is 2*q.t - ||t||^2 and `codebook_loss` is ||selected - sg(q)||^2,
-        so the ONLY codebook entry that receives gradient on a step is the argmax winner.
-        An entry that is never selected is never moved, ever, which is a fixed point and is
-        what a dead code IS.  Softmaxing the score over all K entries and pushing the
-        batch-marginal posterior toward uniform puts a nonzero gradient on every entry,
-        scaled by how close it came to winning.  It is a change to the objective, which is
-        why it is off unless a config asks for it.
-
-        Masked by presence for the same reason the utilization counts are: a code position
-        the prefix declared absent was still argmaxed, and counting it would report a
-        diversity the codec was not asked for.  No sync, static shapes."""
-        w = q.present.to(q.logits.dtype)[..., None]                 # [B, R, S, 1]
-        p = torch.softmax(q.logits.float(), dim=-1) * w             # [B, R, S, K]
-        marginal = p.sum(dim=0) / w.sum(dim=0).clamp_min(1e-6)      # [R, S, K]
-        marginal = marginal / marginal.sum(dim=-1, keepdim=True).clamp_min(1e-12)
-        entropy = -(marginal * torch.log(marginal.clamp_min(1e-12))).sum(dim=-1)  # [R, S]
-        return -entropy.mean()
-
     # -- telemetry --------------------------------------------------------------------------
 
     @torch.no_grad()
@@ -1283,9 +1247,6 @@ class SRVQCodec(nn.Module):
             "srvq_codebook": (q.codebook_loss, self.codebook_weight),
             "srvq_commit": (q.commitment_loss, self.commitment_weight),
         }
-        if self.entropy_weight > 0.0:
-            loss_terms["srvq_entropy"] = (self._entropy_term(q), self.entropy_weight)
-
         telemetry = dict(self._update_and_report_utilization(q.codes, q.present))
         with torch.no_grad():
             pred = self.predict_ink(recon)

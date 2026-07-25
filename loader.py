@@ -998,13 +998,7 @@ def main(argv=None):
         # srvq_out.loss_terms into aux; naming them here is what puts them in a column.
         # main_loss stays the pure decoder CE over code ids -- nothing srvq is folded into
         # it, in either arm.
-        _srvq_terms = ["srvq_recon", "srvq_codebook", "srvq_commit"]
-        if srvq_codec.entropy_weight > 0.0:
-            # the optional anti-collapse term. it gets columns only when a config asked
-            # for it: a column that is structurally zero in every row is a column that
-            # teaches a reader the term is off when it is on.
-            _srvq_terms.append("srvq_entropy")
-        for _name in _srvq_terms:
+        for _name in ("srvq_recon", "srvq_codebook", "srvq_commit"):
             LOG_KEYS += [f"{_name}_loss", f"{_name}_weighted"]
         # the SCALAR half of the codec's utilization telemetry rides in the same single
         # pinned transfer as the losses. the [rounds, slots] half cannot -- see

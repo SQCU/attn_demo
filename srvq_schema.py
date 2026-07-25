@@ -37,6 +37,7 @@ __all__ = ["SRVQ_SCHEMA", "SRVQ_MODEL_KEY", "SRVQ_MODEL_CONFIG_SCHEMA",
 # tests/test_srvq.py asserts the two tuples are identical.
 SELECTION_KINDS = ("nearest", "categorical")
 PREFIX_GRANULARITY_KINDS = ("round", "position")
+SIMVQ_KINDS = ("off", "per_position", "shared")
 
 
 SRVQ_SCHEMA = (
@@ -154,21 +155,6 @@ SRVQ_SCHEMA = (
             "'p > 0.5' is 'z > ln(w)'. required in the file because it changes what "
             "'reconstruction error' means and must never be implicit."),
 
-    # --- anti-collapse, off by default ----------------------------------------------------
-    Key("entropy_weight", (int, float), 0.0, lo=0, required=True,
-        doc="weight of the OPTIONAL fourth term 'srvq_entropy' = -H(mean code posterior), "
-            "in nats, per (round, slot), averaged. 0.0 -- the shipped value -- means the "
-            "term is NOT COMPUTED (a python branch on a construction-time float), so a run "
-            "that does not ask for it pays nothing for it, and the codec is the "
-            "no-anti-collapse-machinery codec srvq.py describes. > 0 is the only mechanism "
-            "in this file that reaches an UNSELECTED codebook entry: it is a gradient "
-            "through the softmax over every score, where codebook_loss only ever touches "
-            "the argmax winner. it exists because the measured fit uses ~128 of a nominal "
-            "320 codes; WHICH remedy to take (this, or mtp.num_anchors, or reallocating "
-            "rounds into slots) is a study decision and all three are reachable from the "
-            "config alone. required in the file because a run's objective must be legible "
-            "from the file rather than from a default."),
-
     # --- telemetry (a RESULT, never a guard) ----------------------------------------------
     Key("utilization_ema_decay", (int, float), 0.99, lo=0, hi=0.999999, required=True,
         doc="decay of the per-(round,slot,code) usage EMA that backs the utilization, "
@@ -180,6 +166,28 @@ SRVQ_SCHEMA = (
     Key("dead_code_threshold", (int, float), 1e-3, lo=0, required=True,
         doc="EMA usage below which a code counts as dead in 'srvq/dead_codes_slot'. a "
             "reporting threshold only; nothing acts on it."),
+
+    # --- SimVQ (arXiv:2411.02038), off by default ------------------------------------------
+    # APPENDED, not inserted, and required=False, so that adding it invalidates no config
+    # file that already exists.  Every other key here is required=True because the value
+    # changes what a run MEANS; this one has a default that is bit-identical to the codec
+    # before it existed, so an absent key is unambiguous.
+    Key("simvq", str, "off", choices=SIMVQ_KINDS, required=False,
+        doc="SimVQ, 'Addressing Representation Collapse in Vector Quantized Models with One "
+            "Linear Layer' (arXiv:2411.02038, ICCV 2025). reparameterizes the code vectors "
+            "as a LEARNED linear map over a FROZEN random basis: the [rounds, slots, "
+            "codebook_size, code_dimension] codebook is initialized normal(std=D**-0.5) and "
+            "then frozen, and what trains is a D x D weight+bias applied to it. the point is "
+            "the support of the gradient, not the scale: codebook_loss reaches the argmax "
+            "winner's row and no other, so an unselected entry never moves, whereas a step "
+            "on the transform moves every entry of the codebook at once. 'off' (default) is "
+            "bit-identical to the codec without it -- the measured 92.5%-dead baseline in "
+            "srvq.py's header stays reproducible. 'per_position' gives each of the "
+            "rounds*slots codebooks its own transform, which is the literal reading of 'one "
+            "linear layer per codebook' and tests the paper's claim where the paper makes "
+            "it. 'shared' gives all of them ONE transform, so gradient from a live round "
+            "also moves a dead round's table; that is an extrapolation beyond the paper and "
+            "is labelled as one."),
 )
 
 

@@ -90,7 +90,7 @@
             "codebook_weight": 1.0,
             "commitment_weight": 0.25,
             "ink_pos_weight": 4.0,
-            "entropy_weight": 0.0,
+            "simvq": "off",
             "utilization_ema_decay": 0.99,
             "dead_code_threshold": 0.001
         }

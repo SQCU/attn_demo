@@ -66,7 +66,7 @@ def tiny_srvq(**overrides):
         "prefix_depth_granularity": "round",
         "prefix_depth_probabilities": [1, 1, 1, 3],
         "reconstruction_weight": 1.0, "codebook_weight": 1.0, "commitment_weight": 0.25,
-        "ink_pos_weight": 1.0, "entropy_weight": 0.0,
+        "ink_pos_weight": 1.0,
         "utilization_ema_decay": 0.99, "dead_code_threshold": 1e-3,
     }
     cfg.update(overrides)
@@ -1306,46 +1306,68 @@ def test_remedy_two_reallocating_rounds_into_slots_is_config_only():
         srvq.SRVQCodec(tiny_srvq(slots=16, rounds=3))     # probabilities still length 4
 
 
-def test_remedy_three_the_entropy_term_is_off_unless_a_config_asks():
-    """0.0 is not "computed and multiplied by zero": the term is not computed, so the
-    default run is the no-anti-collapse-machinery codec the header describes."""
+def test_remedy_three_simvq_is_reachable_from_the_config_and_off_by_default():
+    """the SimVQ reparameterization was written in srvq.py and was NOT reachable: SRVQCodec
+    read the `simvq` key and dropped it instead of handing it to the quantizer, and the
+    schema had no key to read. both shipped configs say "off"."""
+    for path in SRVQ_CONFIGS:
+        block = json.loads(path.read_text())["model_config"]["srvq"]
+        assert block["simvq"] == "off", path.name
     off = make_codec()
-    assert off.entropy_weight == 0.0
-    assert "srvq_entropy" not in off(random_bits(off)).loss_terms
-    on = make_codec(entropy_weight=0.5)
-    out = on(random_bits(on))
-    assert set(out.loss_terms) == {"srvq_recon", "srvq_codebook", "srvq_commit",
-                                   "srvq_entropy"}
-    term, weight = out.loss_terms["srvq_entropy"]
-    assert weight == 0.5, "the weight was folded into the term"
-    assert torch.isfinite(term)
-    # it is -H of a distribution over `codebook_size` entries, so it is in [-ln K, 0].
-    assert -math.log(on.codebook_size) - 1e-5 <= float(term) <= 0.0
+    assert off.quantizer.simvq == "off"
+    assert off.quantizer.code_transform_weight is None
+    assert off.quantizer.codebooks.requires_grad
+    for kind in ("per_position", "shared"):
+        on = srvq.SRVQCodec(tiny_srvq(simvq=kind))
+        assert on.quantizer.simvq == kind, "the key did not reach the quantizer"
+        assert on.quantizer.code_transform_weight is not None
+        assert not on.quantizer.codebooks.requires_grad, "the codebook is not frozen"
+        out = on(random_bits(on))
+        assert set(out.loss_terms) == {"srvq_recon", "srvq_codebook", "srvq_commit"}, \
+            "SimVQ changed the objective; it is a reparameterization, not a term"
+        for _name, (t, _w) in out.loss_terms.items():
+            assert torch.isfinite(t)
 
 
-def test_the_entropy_term_reaches_codebook_entries_the_argmax_never_selects():
-    """the mechanism, asserted rather than asserted-in-a-comment. codebook_loss only ever
-    moves the argmax winner, so an entry that is never selected is never moved -- a fixed
-    point, and what a dead code IS. the entropy term is a gradient through the softmax
-    over EVERY score, so it must reach the entries the other term cannot."""
-    codec = make_codec(entropy_weight=1.0, codebook_size=8)
-    bits = random_bits(codec)
-    out = codec(bits)
+def test_simvq_off_is_bit_identical_to_the_codec_without_it():
+    """the collapsed baseline in srvq.py's header has to stay reproducible without a
+    checkout, so the gate-off path must be the same tensor, not an equivalent one."""
+    a, b = make_codec(seed=3), make_codec(seed=3, simvq="off")
+    bits = random_bits(a)
+    with torch.no_grad():
+        oa, ob = a(bits), b(bits)
+    assert torch.equal(oa.reconstruction_logits, ob.reconstruction_logits)
+    assert torch.equal(oa.quantized.codes, ob.quantized.codes)
+    # the same tensor the pre-SimVQ code read, not a transformed copy of it.
+    assert torch.equal(a.quantizer._effective_table(0), a.quantizer.codebooks[0])
+
+
+def test_simvq_moves_codebook_entries_the_argmax_never_selects():
+    """the mechanism, asserted rather than asserted-in-a-comment. `selected` is a GATHER,
+    so codebook_loss's backward scatters into the argmax winner's row and nowhere else --
+    an entry that is never selected never moves, which is what a dead code IS. SimVQ's
+    transform is applied to the WHOLE table, so one step on it moves every entry."""
+    codec = srvq.SRVQCodec(tiny_srvq(simvq="per_position", codebook_size=8))
+    out = codec(random_bits(codec))
     selected = torch.zeros(codec.rounds, codec.slots, codec.codebook_size, dtype=torch.bool)
     selected.scatter_(2, out.quantized.codes.permute(1, 2, 0), True)
     assert bool((~selected).any()), "every entry was selected; the test proves nothing"
-
-    def grad_of(term):
-        codec.zero_grad(set_to_none=True)
-        term.backward(retain_graph=True)
-        return codec.quantizer.codebooks.grad.abs().sum(dim=-1) > 0   # [R, S, K]
-
-    cb_touched = grad_of(out.loss_terms["srvq_codebook"][0])
-    assert not bool((cb_touched & ~selected).any()), \
-        "codebook_loss moved an entry the argmax did not select"
-    ent_touched = grad_of(out.loss_terms["srvq_entropy"][0])
-    assert bool((ent_touched & ~selected).any()), \
-        "the entropy term did not reach a single unselected entry"
+    # the effective table of an unselected entry, before and after one step on the codec's
+    # own objective. under SimVQ the frozen row cannot move, so if the effective vector
+    # moves it moved through the transform.
+    before = torch.stack([codec.quantizer._effective_table(r).detach().clone()
+                          for r in range(codec.rounds)])
+    frozen = codec.quantizer.codebooks.detach().clone()
+    opt = torch.optim.SGD([p for p in codec.parameters() if p.requires_grad], lr=1.0)
+    opt.zero_grad(set_to_none=True)
+    sum(w * t for (t, w) in out.loss_terms.values()).backward()
+    opt.step()
+    after = torch.stack([codec.quantizer._effective_table(r).detach().clone()
+                         for r in range(codec.rounds)])
+    assert torch.equal(codec.quantizer.codebooks, frozen), "the frozen codebook moved"
+    moved = (after - before).abs().sum(dim=-1) > 0
+    assert bool((moved & ~selected).any()), \
+        "no unselected entry moved: the reparameterization is not doing its job"
 
 
 def test_a_head_that_does_not_fit_its_code_stream_is_refused_at_construction():
@@ -1373,3 +1395,164 @@ def test_the_srvq_block_is_refused_on_a_non_t5_config():
     cfg["is_t5"] = False
     with pytest.raises(ConfigError, match="t5"):
         pgptlformer.PGPT_Lformer(cfg)
+
+
+# ============================================================================================
+# SimVQ (arXiv:2411.02038) -- the ONE-LINEAR-LAYER reparameterization, off by default
+#
+# The claim under test is about the SUPPORT of the codebook gradient, not its scale: with
+# `simvq="off"` the codebook_loss reaches the argmax winner's row and no other, so an
+# unselected entry never moves; with it on, the codebook is frozen and what trains is a
+# D x D map applied to ALL entries at once.  Whether that actually raises utilization on
+# this corpus is a MEASUREMENT (tools/fit_srvq.py), not a test.  These tests pin the four
+# things a measurement cannot: that the gate off is bit-identical, that the transform is
+# really the only trained thing and really receives gradient, that the decode-only path
+# sees the same table the encoder selected from, and that the graph stays unbroken.
+# ============================================================================================
+
+def test_simvq_defaults_to_off_and_the_gate_off_forward_is_bit_identical():
+    """the default must reproduce the collapsed baseline in srvq.py's header EXACTLY. an
+    absent key and an explicit "off" must also be the same model, or the shipped configs
+    (which do not carry the key) would drift away from a config that states the default."""
+    assert srvq.SRVQCodec(tiny_srvq()).simvq == "off"
+    absent, explicit = make_codec(), make_codec(simvq="off")
+    assert absent.quantizer.code_transform_weight is None
+    assert absent.quantizer.code_transform_bias is None
+    # not merely equal: `_effective_table` must hand back the parameter itself when off.
+    assert absent.quantizer._effective_table(2) is absent.quantizer.codebooks[2] \
+        or torch.equal(absent.quantizer._effective_table(2), absent.quantizer.codebooks[2])
+    bits = random_bits(absent)
+    with torch.no_grad():
+        a, b = absent(bits), explicit(bits)
+    assert torch.equal(a.quantized.codes, b.quantized.codes)
+    assert torch.equal(a.reconstruction_logits, b.reconstruction_logits)
+    for name in a.loss_terms:
+        assert torch.equal(a.loss_terms[name][0], b.loss_terms[name][0]), name
+
+
+@pytest.mark.parametrize("mode", ["per_position", "shared"])
+def test_turning_simvq_on_does_not_move_the_init_of_any_other_parameter(mode):
+    """THE A/B DEPENDS ON THIS.  The transform is drawn from its own generator (seeded off
+    torch.initial_seed()) precisely so it consumes none of the global RNG stream; if it
+    used nn.init like everything else, every parameter constructed AFTER it -- the whole
+    reconstruction decoder -- would get different draws, and a before/after fit would be
+    confounded by an init reshuffle rather than isolating the mechanism."""
+    off, on = make_codec(seed=7), make_codec(seed=7, simvq=mode)
+    a, b = dict(off.named_parameters()), dict(on.named_parameters())
+    assert set(b) - set(a) == {"quantizer.code_transform_weight",
+                               "quantizer.code_transform_bias"}
+    assert set(a) - set(b) == set()
+    for name in a:
+        assert torch.equal(a[name], b[name]), f"{name} init moved when simvq was turned on"
+
+
+@pytest.mark.parametrize("mode", ["per_position", "shared"])
+def test_simvq_freezes_the_codebook_and_trains_the_transform(mode):
+    """the reference sets requires_grad=False on the embedding and learns embedding_proj.
+    Both halves are asserted: a codebook that still trains is not SimVQ, and a transform
+    that receives no gradient is a no-op dressed up as a method."""
+    codec = make_codec(simvq=mode)
+    q = codec.quantizer
+    assert q.codebooks.requires_grad is False
+    # frozen, but still an nn.Parameter under the SAME state_dict key, so a baseline
+    # checkpoint loads into a SimVQ model and back.
+    assert "quantizer.codebooks" in codec.state_dict()
+    assert q.code_transform_weight.requires_grad and q.code_transform_bias.requires_grad
+    out = codec(random_bits(codec))
+    sum(w * t for (t, w) in out.loss_terms.values()).backward()
+    assert q.codebooks.grad is None
+    for p, nm in ((q.code_transform_weight, "weight"), (q.code_transform_bias, "bias")):
+        assert p.grad is not None and float(p.grad.abs().max()) > 0, \
+            f"code_transform_{nm} received no gradient"
+
+
+def test_the_transform_moves_every_entry_of_the_codebook_not_just_the_selected_one():
+    """the mechanism, stated as an experiment.  With simvq off, a gradient step moves only
+    the rows the argmax picked; with it on, the SAME step moves every row -- that is the
+    whole content of the paper's diagnosis and the only reason to prefer this over a
+    scale fix."""
+    def moved(mode):
+        codec = make_codec(simvq=mode)
+        q = codec.quantizer
+        before = torch.stack([q._effective_table(r).detach().clone()
+                              for r in range(q.rounds)])
+        out = codec(random_bits(codec))
+        sum(w * t for (t, w) in out.loss_terms.values()).backward()
+        with torch.no_grad():
+            for p in codec.parameters():
+                if p.grad is not None:
+                    p.add_(p.grad, alpha=-1.0)
+            after = torch.stack([q._effective_table(r) for r in range(q.rounds)])
+        n_rows = codec.rounds * codec.slots * codec.codebook_size
+        return float((after - before).abs().amax(dim=-1).reshape(-1).gt(0).sum()), n_rows
+
+    off_rows, n = moved("off")
+    on_rows, _ = moved("per_position")
+    assert off_rows < n, "the off arm moved every row; the disjoint-gradient premise is wrong"
+    assert on_rows == n, "simvq left some codebook entry unmoved"
+
+
+@pytest.mark.parametrize("mode", ["per_position", "shared"])
+def test_lookup_and_the_decode_only_path_use_the_TRANSFORMED_table(mode):
+    """the reference's `get_codebook_entry` returns the frozen basis un-transformed, which
+    is a bug there and a much worse one here: decode_from_code_tokens is how a t5's emitted
+    code stream is rendered, so it must hand the decoder the same vectors the quantizer
+    produced."""
+    codec = make_codec(simvq=mode)
+    bits = random_bits(codec)
+    with torch.no_grad():
+        out = codec(bits)
+        looked = codec.quantizer.lookup(out.quantized.codes)
+        assert torch.allclose(looked, out.quantized.selected_vectors, atol=1e-6)
+        # and it is NOT the frozen basis -- otherwise the assertion above would be vacuous.
+        raw = codec.quantizer.codebooks.unsqueeze(0).expand(bits.size(0), -1, -1, -1, -1)
+        idx = out.quantized.codes[..., None, None].expand(
+            bits.size(0), codec.rounds, codec.slots, 1, codec.code_dimension)
+        assert not torch.allclose(raw.gather(3, idx).squeeze(3), looked, atol=1e-6)
+        assert torch.allclose(codec.decode_from_code_tokens(out.code_tokens),
+                              codec.support_to_raster(
+                                  codec.decoder(looked, out.quantized.present)), atol=1e-5)
+
+
+@pytest.mark.parametrize("mode", ["per_position", "shared"])
+def test_simvq_compiles_fullgraph_and_does_not_recompile(mode):
+    """`self.simvq` is a construction-time string and `r` a construction-time int, so the
+    branch in _effective_table is resolved at trace time and never reaches the graph."""
+    codec = make_codec(simvq=mode)
+    compiled = _compiled_matches_eager(codec, {})
+    with torch.no_grad():
+        compiled(random_bits(codec, seed=11))
+        frames = torch._dynamo.utils.counters["frames"]["ok"]
+        for seed in (12, 13):
+            compiled(random_bits(codec, seed=seed))
+    assert torch._dynamo.utils.counters["frames"]["ok"] == frames
+
+
+@pytest.mark.parametrize("mode", ["per_position", "shared"])
+def test_utilization_telemetry_is_unchanged_in_meaning_under_simvq(mode):
+    """the instrument must still count what it counted: SimVQ changes what a code VECTOR
+    is, not what a code ID is, so the histogram/perplexity/dead-code machinery is the same
+    machinery and the deliverable's numbers stay comparable across the gate."""
+    codec = make_codec(simvq=mode, utilization_ema_decay=0.0)
+    codes = teacher(codec)
+    out = codec(random_bits(codec), teacher_codes=codes)
+    counts = torch.zeros(codec.rounds, codec.slots, codec.codebook_size)
+    for r in range(codec.rounds):
+        for s in range(codec.slots):
+            counts[r, s].scatter_add_(0, codes[:, r, s],
+                                      torch.ones(codes.size(0)))
+    p = counts / counts.sum(-1, keepdim=True)
+    want = torch.exp(-(p * torch.log(p.clamp_min(1e-12))).sum(-1))
+    assert torch.allclose(out.telemetry["srvq/perplexity_slot"], want, atol=1e-5)
+    assert torch.allclose(out.telemetry["srvq/batch_perplexity_slot"], want, atol=1e-5)
+
+
+def test_the_schema_and_the_module_agree_on_the_simvq_choice_set():
+    assert srvq_schema.SIMVQ_KINDS == srvq.SIMVQ_KINDS
+    assert set(srvq.SIMVQ_KINDS) >= {"off"}
+    key = {k.name: k for k in srvq_schema.SRVQ_SCHEMA}["simvq"]
+    assert key.default == "off" and key.required is False, \
+        "simvq must default to off and must not be required, or every pre-existing srvq " \
+        "config becomes invalid"
+    with pytest.raises(ConfigError):
+        srvq.SRVQCodec(tiny_srvq(simvq="rotation"))

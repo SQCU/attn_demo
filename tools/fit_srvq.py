@@ -50,10 +50,25 @@ def main():
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--compile", action="store_true")
     ap.add_argument("--out", default="srvq_fit_report.json")
+    # --- ARMS AND CONTROLS.  Every one of these is a MEASUREMENT knob: it overrides the
+    # config block from the command line so that two fits differ in exactly one thing and
+    # the difference is visible in the report's `arm` field rather than in a diff.
+    ap.add_argument("--simvq", default=None, choices=(None,) + srvq.SIMVQ_KINDS,
+                    help="override the config's simvq mode. the A/B this tool exists for.")
+    ap.add_argument("--seed", type=int, default=0,
+                    help="global seed. the SEED-VARIANCE control: run the baseline twice "
+                         "and any effect smaller than the spread is not an effect.")
+    ap.add_argument("--codebook-init-scale", type=float, default=1.0,
+                    help="multiply the codebook init (normal(std=D**-0.5)) by this, AFTER "
+                         "construction. the INIT-SCALE control: SimVQ's transform is "
+                         "initialized uniform(+-D**-0.5), which shrinks the effective code "
+                         "norm to ~0.8 of the frozen basis, so 'it is really just a smaller "
+                         "init' has to be ruled out. srvq.py's header swept this UPWARD "
+                         "only (1.0/8.0/16.0 in units of ||t||); this reaches downward.")
     args = ap.parse_args()
 
     dev = torch.device(args.device)
-    torch.manual_seed(0)
+    torch.manual_seed(args.seed)
 
     d = np.load(args.npz)
     img = d["img_tokens"].astype(np.int64)
