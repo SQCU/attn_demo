@@ -342,7 +342,13 @@ class _Attention(nn.Module):
     `key_mask` is [B, S] bool with True = REAL KEY (i.e. the complement of torch's
     `key_padding_mask`), broadcast to SDPA's bool attn_mask convention where True means the
     element takes part.  Callers must guarantee no row is fully masked; SupportConditionedRVQ
-    does, structurally -- see the note on `_prefix_presence`."""
+    does, structurally -- see the note on `_prefix_presence`.
+
+    The mask is handed to SDPA as [B, 1, 1, S] and BROADCAST, never expanded to
+    [B, H, Q, S].  That is not a style preference: see lint_mask_traffic.py.  The decoder's
+    cross-attention at B=256, H=8, Q=128, KV=320 would be 83,886,080 bools = 83.9 MB per
+    layer per step materialized, against 81.9 KB broadcast -- 1024x -- and it would buy
+    nothing, because the mask does not vary along either the head or the query axis."""
 
     def __init__(self, width: int, heads: int):
         super().__init__()
@@ -361,9 +367,8 @@ class _Attention(nn.Module):
         s_len = memory.size(1)
         k = k.reshape(b, s_len, self.heads, self.head_dim).transpose(1, 2)
         v = v.reshape(b, s_len, self.heads, self.head_dim).transpose(1, 2)
-        attn_mask = None
-        if key_mask is not None:
-            attn_mask = key_mask[:, None, None, :].expand(b, self.heads, q_len, s_len)
+        # [B, 1, 1, S], broadcast by SDPA. never .expand()-ed -- see the docstring.
+        attn_mask = None if key_mask is None else key_mask[:, None, None, :]
         out = F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask)
         out = out.transpose(1, 2).reshape(b, q_len, self.width)
         return self.out_proj(out)
@@ -398,10 +403,12 @@ class _SupportEncoder(nn.Module):
     def forward(self, source, source_present):
         # source [B, tokens, features]; source_present [B, tokens] bool, True = real token.
         x = self.input_projection(source) + self.positions.unsqueeze(0)
+        # [B, 1, 1, S] and broadcast in the (default) bidirectional case; the causal arm
+        # has to be [B, 1, S, S] because the mask genuinely varies along the query axis,
+        # but that is S*S = 128*128 per row, not H*Q*KV. see lint_mask_traffic.py.
         mask = source_present[:, None, None, :]
         if self.causal:
             mask = mask & self.causal_mask[None, None, :, :]
-        mask = mask.expand(x.size(0), 1, self.tokens, self.tokens)
         for attn, an, ff, fn in zip(self.attn, self.attn_norms, self.ff, self.ff_norms):
             h = an(x)
             x = x + _masked_self_attn(attn, h, mask)

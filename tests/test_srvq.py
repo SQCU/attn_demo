@@ -471,6 +471,59 @@ def test_the_decode_only_path_compiles_fullgraph():
         assert torch.allclose(compiled(codes), codec.decode_from_code_tokens(codes), atol=1e-5)
 
 
+def test_no_attention_mask_is_materialized_over_the_head_or_query_axis():
+    """lint_mask_traffic.py's rule, applied to this module's attention.
+
+    Every mask here is constant along the head axis and (except in the optional causal
+    encoder) along the query axis, so it must reach SDPA as a BROADCAST [B,1,1,S] rather
+    than an expanded [B,H,Q,S]. At the shipped shapes the decoder's cross-attention mask
+    would be 83.9 MB per layer per step expanded and is 81.9 KB broadcast. Recorded by
+    intercepting the real SDPA call, not by reading the source, so a helper that expands
+    on the way in is still caught."""
+    codec = make_codec(encoder_causal=False)
+    seen = []
+    real = torch.nn.functional.scaled_dot_product_attention
+
+    def spy(q, k, v, attn_mask=None, **kw):
+        if attn_mask is not None:
+            seen.append(tuple(attn_mask.shape))
+        return real(q, k, v, attn_mask=attn_mask, **kw)
+
+    torch.nn.functional.scaled_dot_product_attention = spy
+    try:
+        codec(random_bits(codec), active_codes=torch.full((4,), 6, dtype=torch.int64))
+    finally:
+        torch.nn.functional.scaled_dot_product_attention = real
+    assert seen, "no masked attention ran at all; the test would pass vacuously"
+    for shape in seen:
+        assert len(shape) == 4, shape
+        assert shape[1] == 1, f"mask materialized over the head axis: {shape}"
+        assert shape[2] == 1, f"mask materialized over the query axis: {shape}"
+
+
+def test_the_causal_encoder_mask_is_the_only_query_varying_one():
+    """the reference-faithful causal encoder genuinely varies along the query axis, so it
+    is [B,1,S,S] -- S*S, never H*Q*KV. this test states that exception so it stays one."""
+    codec = make_codec(encoder_causal=True)
+    seen = []
+    real = torch.nn.functional.scaled_dot_product_attention
+
+    def spy(q, k, v, attn_mask=None, **kw):
+        if attn_mask is not None:
+            seen.append(tuple(attn_mask.shape))
+        return real(q, k, v, attn_mask=attn_mask, **kw)
+
+    torch.nn.functional.scaled_dot_product_attention = spy
+    try:
+        codec(random_bits(codec))
+    finally:
+        torch.nn.functional.scaled_dot_product_attention = real
+    query_varying = [s for s in seen if s[2] != 1]
+    assert query_varying, "the causal encoder produced no query-varying mask"
+    for s in query_varying:
+        assert s[1] == 1 and s[2] == s[3] == codec.tokens, s
+
+
 def test_no_forward_path_calls_a_host_sync_primitive():
     """a static lint, not a runtime check. `.item()`, `.cpu()`, `.tolist()` and
     `torch.cuda.synchronize()` on a per-step path are host-device syncs; this repo puts
