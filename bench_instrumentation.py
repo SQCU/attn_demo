@@ -133,8 +133,20 @@ def run_arm(preset, device, iters, warmup, family=None, fused=True, compile_opt=
         torch.cuda.set_sync_debug_mode("error")
         try:
             one(inst is not None)
+            res_sync = "clean"
         finally:
             torch.cuda.set_sync_debug_mode("default")
+        # and a POSITIVE control, so "clean" is evidence rather than the absence of a
+        # check: the same guard must actually fire on a deliberate .item().
+        torch.cuda.set_sync_debug_mode("error")
+        try:
+            float(torch.zeros((), device="cuda").item())
+            res_sync = "GUARD IS NOT WORKING: .item() did not raise"
+        except RuntimeError:
+            pass
+        finally:
+            torch.cuda.set_sync_debug_mode("default")
+        print(f"sync check [{family}]: {res_sync}")
     for _ in range(iters):
         with timer.measure(times):
             one(inst is not None)
@@ -143,6 +155,7 @@ def run_arm(preset, device, iters, warmup, family=None, fused=True, compile_opt=
         inst.close()
     times.sort()
     res = dict(family=family or "uninstrumented", fused=fused, compiled=compile_opt,
+               sync=("clean" if sync_check and dev.type == "cuda" else "not checked"),
                step_ms_median=times[len(times) // 2], step_ms_min=times[0],
                iters=iters)
     if dev.type == "cuda":
@@ -248,9 +261,11 @@ def main():
                            fused=(mode != "base"), compile_opt=(mode == "compiled"),
                            sync_check=(mode == "compiled" and fam != "-"))
         cmd = [_sys.executable, "-u", __file__, "--preset", preset, "--iters",
-               str(args.iters), "--warmup", str(args.warmup), "--single", f"{fam}:{mode}"]
+               str(args.iters), "--warmup", str(args.warmup), f"--single={fam}:{mode}"]
         out = subprocess.run(cmd, capture_output=True, text=True)
         for line in out.stdout.splitlines():
+            if line.startswith("sync check"):
+                print("  " + line)
             if line.startswith("__JSON__"):
                 return json.loads(line[8:])
         raise RuntimeError((out.stdout[-800:] + out.stderr[-1500:]) or "no output")

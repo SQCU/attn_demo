@@ -762,6 +762,16 @@ groups: `embedding` (shared), `unembed` (shared `tokenpicker_head`), `encoder`, 
 
 per recorded step, per group: gradient L2 and its share of the total; `exp_avg` and `exp_avg_sq` norms; the effective update magnitude `||m / (sqrt(v) + eps)||` and the mean elementwise signal-to-noise ratio Adam actually steps on. output is JSONL; `analyze_grad_groups.py` diffs two runs.
 
+**but a scalar per group per step is not the record.** two runs can carry identical `||grad||` while adapting completely different subspaces, and one number cannot tell them apart. because the reductions are fused into the optimizer's own kernel (below) they are nearly free, so they are not collapsed: the JSONL keeps the per-group scalars every existing figure reads, and a **sidecar `<run>_arrays.npz`** carries the vectors. `mtp_instrumentation.load_run(path)` returns `(header, steps, arrays)`, and the layout is written into the JSONL header under `"arrays"` so a consumer never has to guess it:
+
+| array | shape | what it is |
+| --- | --- | --- |
+| `tensor_acc` | `(n_records, n_tensors, 11)` | **per TENSOR, not per group** -- the per-tensor reductions that the group totals are merely the sum of. `encoder` is ~40 tensors indexed by depth, so every series is a depth x step *field* rather than a line. columns in `acc_columns`; `tensor_names` / `tensor_group` / `tensor_numel` name the axis |
+| `hist` | `(n_records, n_groups, 4, 64)` | full log2-spaced **bin counts** for `|m|`, `v`, `|u|`, `|theta-theta_0|` -- the distributions themselves, not three quantiles off them. edges in `hist_log2_lo` / `hist_log2_hi`; the JSONL's p50/p90/p99 are recovered from exactly these counts |
+| `sketch` | `(n_records, n_groups, 3, 64)` | count-sketch of the `grad` / `update` / `drift` **direction**, into a basis seeded from the parameter NAME. identical architecture in both arms means an identical basis, so the two runs' directions live in one shared 64-dimensional space and their angle per group per step is directly measurable |
+
+that supports depth x step fields, distribution-over-time, and cross-run trajectory geometry. a few MB per run; nothing is thrown away to keep the file small.
+
 **four more families, each switchable on its own** (they do not cost the same thing, so one switch for all four would be a lie):
 
 | flag | columns | what it answers | cost when ON |
@@ -781,25 +791,54 @@ three things about those that are easy to get wrong and are therefore done expli
 
 two results that fell out of the tests and contradict things said elsewhere in this readme: (1) `decoder_other` is **not** free of MTP gradient. `borrow_layers` is `{1, 3}` and block 0 sits *below* block 1, so the head's gradient reaches the non-borrowed blocks through the residual stream that feeds the borrowed blocks' K/V -- "the only trunk blocks it reaches **directly**" is right, "the only ones it reaches" is not. (2) `mtp_head` has `grad_main_l2 == 0` exactly (the main CE does not reach it), so its `grad_ratio_mtp_main` is EPS-limited garbage; read `grad_main_l2` beside it, and the plotter drops ratio points whose main norm is zero.
 
-**bitsandbytes:** `Adam8bit`'s moments are 8-bit blockwise-quantized. reading those bytes as values yields plausible-looking garbage, so the module does not: it dequantizes via bitsandbytes' own `dequantize_blockwise` with the optimizer's stored absmax and qmap, and **raises** rather than guessing if the state is not the shape it expects. for an exact comparison set `instrument_fp32_adam: true`, which swaps in `torch.optim.Adam` at the same lr and betas (more memory; both arms must use the same setting or the state columns are not comparable). bitsandbytes has no macos wheel, so the bnb branch is exercised on the H200 and the fp32 branch is what the cpu tests cover.
+**bitsandbytes:** `Adam8bit`'s moments are 8-bit blockwise-quantized. reading those bytes as values yields plausible-looking garbage, so the module does not: it dequantizes via bitsandbytes' own `dequantize_blockwise` with the optimizer's stored absmax and qmap, and **raises** rather than guessing if the state is not the shape it expects. **an instrumented run does not hit this path at all** -- `grad_instrument_every > 0` builds `FusedInstrumentedAdam`, which is fp32 by construction, so the optimizer-state columns are already exact and `instrument_fp32_adam` only affects uninstrumented runs. bitsandbytes has no macos wheel, so the bnb branch is exercised on the H200 and the fp32 branch is what the cpu tests cover.
 
-**cost.** disabled (`grad_instrument_every: 0`, the default) the trainer holds `None` and every call site is a python identity test -- zero tensor work, zero transfers. enabled, only the 1-in-N recorded steps pay: one `torch._foreach_norm` per group plus one pass over the optimizer moments, all staged on device and leaving in a **single** `.cpu()` transfer at emit time. no per-group `.item()`, no `torch.cuda.synchronize()`. run both arms at the same N or the `step_avg` columns stop being comparable.
+**cost, and how it got there.** the instrument used to make a *second* pass over `theta, grad, m, v` after the optimizer had already read them, and the quantiles made a third with a sort in it. every one of these metrics is **memory-bound, not compute-bound**, so that second pass was pure extra bandwidth buying arithmetic that is free once the values are loaded. so Adam is now written in source -- `FusedInstrumentedAdam`, a `torch.compile`d function, formula for formula `torch.optim.Adam` -- and **every reduction is taken inside the update kernel while the values are still in registers**. extra FLOPs replace extra traffic.
 
-the per-step loss logging was rebuilt to the same rule: three separate scalars where there were two would have been three device syncs per step, so `DeferredScalarLog` stacks them into one device tensor, copies it `non_blocking` into pinned memory, and reads it **one step late** behind a cuda event recorded a full step earlier. net per-step syncs went 2-3 -> 0; the printed line is one step stale and labelled with the step it belongs to.
+* **which optimizer an instrumented run uses**, stated rather than implied: `grad_instrument_every > 0` swaps all four optimizers to `FusedInstrumentedAdam`, which means fp32 optimizer state instead of bnb's 8-bit. **the price of the instrument being cheap is memory, not time.** an uninstrumented run is untouched and still gets `bnb.optim.Adam8bit`. the fused optimizer reproduces `torch.optim.Adam`'s parameter trajectory over five steps to `<1e-6` relative L2 (`test_fused_adam_matches_torch_adam_trajectory`) -- correctness is not negotiable for speed.
+* disabled (`grad_instrument_every: 0`, the default) the trainer holds `None` and every call site is a python identity test -- zero tensor work, zero transfers.
+* **zero host-device syncs in the enabled path**, and proven rather than asserted: every compiled arm of `bench_instrumentation.py` runs one step inside `torch.cuda.set_sync_debug_mode("error")`, which raises on any implicit synchronization -- `sync check [cheap_all]: clean`. and the "clean" is evidence rather than the absence of a check, because the same guard is immediately given a **positive control** (a deliberate `.item()`) and has to raise on it. `emit()` sits deliberately outside the region -- emit *is* the one transfer, by design.
 
-**measured overhead of a recorded step** (tiny cpu model, 133,451 parameters in 126 tensors, `every=1` so *every* step is recorded -- at the `every=50` a real run uses, divide the excess by 50; there is no gpu on the machine this was measured on and no gpu number is invented here):
+**measured on the H200**, `bench_mtp_arms.py --preset h200` shapes (B=32, T=512, dim=768, 6 layers; **171,958,287 parameters in 198 tensors**), `every=1` so *every* step is recorded, cuda-event timed, median of 15 iterations after 4 warmups. **each arm runs in a fresh subprocess** -- measured in one process the `drift` arm read 1.96x while the optimizer step it was blamed for measured 20.3 ms against `core`'s 21.2 ms, i.e. the number was about the order the arms ran in, not the family.
 
-| recorded step | ms | vs uninstrumented |
-| --- | --- | --- |
-| uninstrumented | 14.19 | 1.00x |
-| core (grad L2 + Adam state) | 15.13 | 1.07x |
-| + drift | 17.43 | 1.23x |
-| + effective step | 16.05 | 1.13x |
-| + alignment (the second backward) | 21.25 | 1.50x |
-| + m/v quantiles | 28.33 | 2.00x |
-| all four at once | 34.98 | 2.46x |
+| recorded step, `every=1` | compiled ms | vs base | **eager** ms | vs base |
+| --- | --- | --- | --- | --- |
+| uninstrumented (bnb Adam8bit -- the trainer's real baseline) | 148.10 | **1.00** | -- | -- |
+| fused fp32 Adam, sink unarmed (no instrument) | 136.06 | **0.92** | -- | -- |
+| core (grad + Adam state, per tensor) | 149.94 | **1.01** | 164.75 | 1.11 |
+| + drift | 148.29 | **1.00** | -- | -- |
+| + effective step | 145.21 | **0.98** | -- | -- |
+| + histograms (4 x 64 log2 bins per group) | 164.86 | **1.11** | 216.56 | 1.46 |
+| + direction sketch (k=64) | 155.74 | **1.05** | 182.14 | 1.23 |
+| + stable rank (per 2D weight) | 154.38 | **1.04** | 178.38 | 1.20 |
+| **all four cheap families at once** | **172.28** | **1.16** | 268.24 | 1.81 |
+| + alignment (the second backward), every step | 232.67 | **1.57** | -- | -- |
+| everything, alignment every step | 266.32 | **1.80** | 370.97 | 2.50 |
 
-the quantile cost is the sort, and it is the one to watch: on this model every group fits under the subsample limit, so what is measured is a real sort of every moment element. it is also the one whose *relative* cost falls fastest with model size, because the subsample stride caps the sorted length at 2**23 while everything else grows linearly. the alignment number is the honest one to generalize: a second backward is a second backward.
+reading it honestly:
+
+* **the target was ~15% and the cheap families land at 16%** -- per-tensor gradient and Adam-state reductions, drift, effective step, four full distributions and the direction sketch, on *every* step. that is the configuration this was built for, and it is cheap enough to leave on: real adaptation curves instead of a 1-in-50 sample.
+* three of the families are **free or better** (drift 1.00, effective step 0.98, core 1.01) because the values were already in registers; two more cost 4-5% (sketch, stable rank). **the histogram is the one that costs anything at 11%**, and it is what dominates the 16%.
+* `1.00` and `0.98` are below the baseline because the fused fp32 Adam is itself **8% faster than bnb's Adam8bit** at these shapes (0.92 unarmed). against the fused optimizer rather than against the trainer's baseline, the cheap families cost **+27%**. both denominators are given because they answer different questions: 1.16x is what a run costs you, 1.27x is what the instrument costs the optimizer.
+* **the fusion is doing the work, not `torch.compile` in general**: the same code eager is 1.81x against 1.16x compiled. the compile is not free at build time -- an unrolled 130-tensor optimizer body takes minutes to compile, once.
+* re-measured end to end on the final tree, `core` / `cheap_all` / `alignment` / `everything` came back **1.02 / 1.18 / 1.57 / 1.78** against the table's 1.01 / 1.16 / 1.57 / 1.80 -- so **run-to-run spread is about 2 points**, and no distinction below that is being claimed.
+* **alignment is the one irreducible cost** and it is reported separately for that reason: a second backward is a second backward and no amount of kernel fusion touches it. at `instrument_align_every: 10` it costs a tenth of the +57%, i.e. ~6% amortised, while the cheap metrics still run every step.
+
+**did it actually fuse?** an unfused "fused" optimizer is the failure mode this whole change can have silently, so the generated code is counted rather than assumed. for the `cheap_all` configuration, inductor emitted:
+
+| optimizer | tensors | triton kernels | `extern_kernels.` calls |
+| --- | --- | --- | --- |
+| embedding | 1 | 16 | 0 |
+| unembed | 1 | 16 | 0 |
+| matrices | 130 | **97** | 0 |
+| scalars | 66 | **40** | 0 |
+
+**fewer kernels than parameters** -- 0.75 per tensor for the matrix optimizer, covering the Adam update *and* five reductions *and* the drift *and* three histograms *and* two sketches per tensor -- which is inductor fusing horizontally across parameters as well as vertically through the reductions. no `extern_kernels` fallbacks.
+
+**two things the H200 said that no cpu run could have**, both of which were bugs at the time:
+
+* **the histogram `scatter_add` was 145x the cost of a bare read.** 64 bins means every thread on the device contending for one of 64 addresses: 8.7 ms for 2\*\*24 elements against 0.06 ms to merely read them, and it made the optimizer step 337 ms with histograms against 21 ms without. scattering into **1024 private rows** and summing them afterwards spreads the atomics over 65,536 addresses: **0.494 ms, 18x faster, bit-identical counts** (asserted in `test_privatized_histogram_is_identical_to_the_naive_scatter`). `torch.histc` is comparable at 0.451 ms but is an aten fallback with its own edge convention; `bincount` is 0.864 ms.
+* **dynamo silently fell back to eager.** compiled variants are cached against the *function's code object*, which all four optimizers in the ensemble shared -- four optimizers x {collect, no collect} is exactly torch 2.5's default `cache_size_limit` of 8, and the ninth variant dropped to eager without failing anything. a fresh code object per optimizer instance, and the limit raised.
 
 **a trap this uncovered, which applies to the base arm only.** `build_param_groups` reads `borrow_layers` off `model.mtp_head` -- and the base arm has no head. left to itself it puts **every** decoder block into `decoder_other`, emits no `decoder_borrowed` group at all, and the two JSONL files then do not share a partition: the one contrast the whole instrument exists to draw cannot be drawn, and nothing would have complained. the base arm must therefore be told the treatment arm's layers (`instrument_borrow_layers: "1,3"`); the header records what was used, and `analyze_grad_groups.py` prints a loud mismatch line if the two runs disagree.
 
