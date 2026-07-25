@@ -1583,3 +1583,30 @@ def test_the_srvq_configs_use_the_datasets_own_special_ids():
         assert base + k <= mc["vocab_size"], path.name
         for name in ("pad_token_id", "eos_token_id", "mask_token_start_id"):
             assert not (base <= mc[name] < base + k), path.name
+
+
+@pytest.mark.parametrize("curriculum", [False, True])
+def test_the_whole_t5_forward_with_the_codec_compiles_fullgraph(curriculum):
+    """the trainer compiles the MODEL, and the codec is inside it: the codec forward, the
+    argmax, build_decoder_stream's row construction and the aux merge all have to trace in
+    ONE graph. fullgraph=True is that assertion -- a graph break here would mean the
+    tokenizer runs eagerly inside a compiled step, which is not what the step-time numbers
+    would then be measuring. backend='eager' because what is under test is the trace."""
+    torch._dynamo.reset()
+    cfg = srvq_mtp_config()
+    model = pgptlformer.PGPT_Lformer(cfg)
+    enc, bits = srvq_batch(cfg)
+    active = (model.srvq_codec.sample_active_codes(bits.size(0)) if curriculum else None)
+    args = dict(input_ids=enc, decoder_input_ids=None, targets=None,
+                encoder_padding_mask=torch.ones_like(enc, dtype=torch.bool),
+                decoder_padding_mask=None, return_logits=False, return_zloss=True,
+                srvq_bits=bits, srvq_active_codes=active)
+    compiled = torch.compile(model, fullgraph=True, backend="eager")
+    with torch.no_grad():
+        got, ref = compiled(**args), model(**args)
+    assert set(got[1].aux) == set(ref[1].aux)
+    for name, (t, w) in got[1].aux.items():
+        assert w == ref[1].aux[name][1]
+        assert torch.allclose(t, ref[1].aux[name][0], atol=1e-5), name
+    assert set(got[1].telemetry) == set(ref[1].telemetry)
+    assert torch.allclose(got[1].main, ref[1].main, atol=1e-5)
