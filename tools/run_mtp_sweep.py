@@ -45,6 +45,15 @@ STAGES = {
     2: ([("d192", s) for s in range(4)]
         + [("d384", s) for s in range(4)]
         + [("d1536", s) for s in range(4)]),
+    # stage 3: THE HARNESS CONTROL. same d768 configs, but run through loader.py
+    # DIRECTLY -- no tools/seeded_run.py, so unseeded init and paired_loader's own
+    # hardcoded default_rng(1234) data order, i.e. bit-for-bit the harness that produced
+    # the n=1 finding. it exists to answer the one objection stage 1 cannot answer from
+    # inside itself: if the seeded band disagrees with the original pair, is that because
+    # the original pair was a lucky draw, or because the seeding wrapper changed
+    # something? if these draws land inside the seeded band, it was the draw.
+    # --unpatched is required for this stage; the seeds are labels only.
+    3: [("d768", s) for s in range(3)],
 }
 
 
@@ -85,7 +94,14 @@ def main():
     ap.add_argument("--max-wait-s", type=int, default=7200)
     ap.add_argument("--keep-checkpoints", action="store_true")
     ap.add_argument("--only", default="", help="comma-separated 'cap:seed' filter")
+    ap.add_argument("--unpatched", action="store_true",
+                    help="invoke loader.py directly instead of tools/seeded_run.py: "
+                         "unseeded init and the hardcoded data order. required for "
+                         "stage 3, the harness control.")
     args = ap.parse_args()
+    if (args.stage == 3) != args.unpatched:
+        ap.error("stage 3 is the unpatched harness control and must be run with "
+                 "--unpatched; no other stage may be")
 
     os.makedirs(args.out, exist_ok=True)
     logs_dir = os.path.join(REPO, "logs")
@@ -125,16 +141,24 @@ def main():
         before = snapshot_logs(logs_dir)
         print(f"[sweep] {i}/{len(jobs)} {tag} (gpu {free} MiB free)", flush=True)
 
+        if args.unpatched:
+            # the control: loader.py as it ships, no seeding, no run_name suffix.
+            cmd = [args.python, "-u", os.path.join(REPO, "loader.py"),
+                   "--config_file", cfg]
+            prefix = f"mtp-cap-{cap}-{arm}-"
+        else:
+            cmd = [args.python, "-u", os.path.join(HERE, "seeded_run.py"),
+                   "--config_file", cfg, "--seed", str(seed),
+                   "--run_suffix", f"s{seed}"]
+            prefix = f"mtp-cap-{cap}-{arm}-s{seed}-"
+
         t0 = time.time()
         with open(stdout_path, "w") as fh:
-            rc = subprocess.call(
-                [args.python, "-u", os.path.join(HERE, "seeded_run.py"),
-                 "--config_file", cfg, "--seed", str(seed), "--run_suffix", f"s{seed}"],
-                cwd=REPO, stdout=fh, stderr=subprocess.STDOUT)
+            rc = subprocess.call(cmd, cwd=REPO, stdout=fh, stderr=subprocess.STDOUT)
         elapsed = time.time() - t0
 
         new = sorted(snapshot_logs(logs_dir) - before)
-        run_dir = next((n for n in new if n.startswith(f"mtp-cap-{cap}-{arm}-s{seed}-")
+        run_dir = next((n for n in new if n.startswith(prefix)
                         and not n.endswith(".txt")), None)
         logfile = next((n for n in new if n.endswith(".txt")), None)
 
@@ -146,7 +170,8 @@ def main():
         manifest.append(dict(stage=args.stage, cap=cap, arm=arm, seed=seed,
                              config=os.path.relpath(cfg, REPO), rc=rc, ok=(rc == 0),
                              elapsed_s=round(elapsed, 1), run_dir=run_dir,
-                             logfile=logfile, stdout=os.path.basename(stdout_path)))
+                             logfile=logfile, unpatched=bool(args.unpatched),
+                             stdout=os.path.basename(stdout_path)))
         with open(manifest_path, "w") as f:
             json.dump(manifest, f, indent=2)
         print(f"[sweep] {tag} rc={rc} {elapsed:.0f}s -> {logfile}", flush=True)

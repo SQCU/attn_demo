@@ -403,6 +403,45 @@ def main():
                       f"(base never reached the level inside the run); "
                       f"those speedups are lower bounds")
 
+    # THE PAIRED DIFFERENCE AT FIXED STEPS, with a sign test.
+    #
+    # the speedup statistic integrates over the window, which is what makes it stable,
+    # but it also hides WHEN in the window the arms differ -- and the original finding
+    # was a claim about specific steps. this is the same table the finding was reported
+    # as, except paired within seed and with all seeds shown. the sign test is used
+    # rather than a t-test because with n=6 the distribution of a loss difference is
+    # not something to assume: it asks only "do the pairs agree on the SIGN", which is
+    # exactly the claim, and its p-value is exact.
+    print("\n== paired difference mtp - base at fixed steps (nats), per seed")
+    for cap in caps:
+        seeds = sorted({s for (c, _, s) in runs
+                        if c == cap and (c, "mtp", s) in runs and (c, "base", s) in runs})
+        if not seeds:
+            continue
+        print(f"   -- {cap}   " + "  ".join(f"s{s:<6d}" for s in seeds)
+              + "   mean    sign-test")
+        for t in (100, 200, 300, 400, 500, 600, 700, 800):
+            diffs = []
+            for s in seeds:
+                d = []
+                for arm in ("base", "mtp"):
+                    log = runs[(cap, arm, s)]["log"]
+                    i = int(np.argmin(np.abs(log["step"] - t)))
+                    lo_i, hi_i = max(0, i - a.smooth // 2), i + a.smooth // 2 + 1
+                    d.append(float(np.nanmean(log["main_loss"][lo_i:hi_i])))
+                diffs.append(d[1] - d[0])
+            v = np.asarray(diffs)
+            k = int((v > 0).sum())
+            n = len(v)
+            # exact two-sided sign test
+            from math import comb
+            tail = min(k, n - k)
+            p = 2 * sum(comb(n, i) for i in range(tail + 1)) / 2 ** n
+            p = min(1.0, p)
+            mark = "  <-- all seeds agree" if k in (0, n) else ""
+            print(f"   {t:5d}   " + "  ".join(f"{x:+7.3f} " for x in v)
+                  + f"  {v.mean():+6.3f}  {k}/{n} worse  p={p:.3f}{mark}")
+
     # THE NULL. every base-vs-base seed pair run through the exact same statistic. this
     # is what "speedup" reads on two runs that differ by nothing but the seed, so it is
     # the only honest yardstick for the base-vs-mtp number above -- an effect is real
