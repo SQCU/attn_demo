@@ -10,10 +10,16 @@ WHAT IS BEING MEASURED
     OPTIMIZATION effect) or persist/grow (a REPRESENTATIONAL one).
 
 WHAT IS VARIED, AND WHAT IS DELIBERATELY HELD
-    varied:  model_config.dim in {384, 768, 1536}, i.e. a 4x span, with
+    varied:  model_config.dim in {192, 384, 768, 1536}, i.e. an 8x span, with
              headcount = dim / 64 so the enforced dim_head*headcount == dim holds and
              dim_head stays 64 at every capacity (heads get more numerous, not wider).
              plus the `mtp` block, present or absent. that is the whole grid.
+
+             the ladder runs DOWN from the measured capacity as well as up. dim 192 is
+             nearly free to run and it is the end of the ladder where an optimization
+             effect should be LARGEST, so it does more to determine the trend's slope
+             than a fourth point at the top would. see the memory note below for why
+             the top of the ladder is the expensive end.
 
     held:    num_layers 6, ff_mult 4, every norm/rotary/attention flag, batch_size 128,
              device_batch_size 32, sequence_length 384, all optimizer lrs, and --
@@ -30,6 +36,12 @@ WHAT IS VARIED, AND WHAT IS DELIBERATELY HELD
 
     consequences that CANNOT be held and must be read as confounds:
       * parameter count scales ~dim^2. that IS the treatment; it is not removable.
+        it also makes memory scale ~dim^2: the instrumented run uses fp32 Adam (16
+        bytes/param of state), so dim 1536 is ~18 GiB against dim 768's measured 7.9
+        GiB. device_batch_size is NOT reduced to compensate, deliberately --
+        srvq/batch_perplexity, which normalises the moving-target confound, is computed
+        per MICRO-batch, so halving device_batch_size would shift the normaliser at one
+        capacity only and break the cross-capacity comparison it exists to enable.
       * every Adam lr is a constant (0.3 / 0.002 / 0.02 / 0.02 / srvq 3e-4) and does
         not scale with dim, so effective per-layer step size is not matched across
         capacities. matching it would mean choosing a scaling rule, which is a second
@@ -70,7 +82,7 @@ REPO = os.path.dirname(HERE)
 BASE_SRC = os.path.join(REPO, "configs", "tinystories-img-srvq-base.json")
 MTP_SRC = os.path.join(REPO, "configs", "tinystories-img-srvq-mtp.json")
 
-DIMS = (384, 768, 1536)
+DIMS = (192, 384, 768, 1536)
 NUM_ITERATIONS = 900
 DIM_HEAD = 64
 

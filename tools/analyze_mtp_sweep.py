@@ -105,6 +105,35 @@ def parse_logfile(path):
     return out
 
 
+def parse_grad_groups(run_dir):
+    """logs/<run>/grad_groups.jsonl -> {group: {metric: (steps, values)}}.
+
+    read as plain jsonl rather than through mtp_instrumentation.load_jsonl on purpose:
+    this analysis has to run wherever the LOGS are, including a machine with no torch,
+    and the file format is a flat record per step."""
+    p = os.path.join(run_dir, "grad_groups.jsonl")
+    if not os.path.exists(p):
+        return None
+    steps, per = [], {}
+    with open(p) as f:
+        for line in f:
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if rec.get("record") != "step":
+                continue
+            steps.append(rec["step"])
+            for g, m in rec["groups"].items():
+                for k, v in m.items():
+                    per.setdefault(g, {}).setdefault(k, []).append(v)
+    if not steps:
+        return None
+    s = np.asarray(steps, dtype=float)
+    return {g: {k: (s, np.asarray(v, dtype=float)) for k, v in m.items()}
+            for g, m in per.items()}
+
+
 def marginal_entropy(run_dir):
     """H_marg(step) in nats from srvq_telemetry.npz, or None if absent."""
     p = os.path.join(run_dir, "srvq_telemetry.npz")
@@ -213,11 +242,13 @@ def load_runs(manifests, logs_dir):
             if not r.get("ok") or not r.get("logfile"):
                 continue
             log = parse_logfile(os.path.join(logs_dir, r["logfile"]))
-            entry = dict(rec=r, log=log, hmarg=None)
+            entry = dict(rec=r, log=log, hmarg=None, grad=None)
             if r.get("run_dir"):
-                he = marginal_entropy(os.path.join(logs_dir, r["run_dir"]))
+                rd = os.path.join(logs_dir, r["run_dir"])
+                he = marginal_entropy(rd)
                 if he is not None:
                     entry["hmarg"] = he
+                entry["grad"] = parse_grad_groups(rd)
             runs[(r["cap"], r["arm"], r["seed"])] = entry
     return runs
 
@@ -431,6 +462,54 @@ def main():
                   f"mean sd in window {M[:, sel].std(axis=0, ddof=1).mean():.4f}  "
                   f"max sd {M[:, sel].std(axis=0, ddof=1).max():.4f}")
 
+    # WHERE the two arms' training differs, per parameter group, inside the window.
+    # decoder_borrowed (blocks 2 and 5) is the only trunk group the MTP head's attention
+    # gradient reaches directly; a difference concentrated there is the head's mechanism,
+    # and a difference spread evenly over decoder_other as well is the shared
+    # embedder/unembed doing it instead. reported as a log-ratio so it is symmetric, and
+    # banded over seeds so a one-seed excursion cannot carry it.
+    print("\n== per-group telemetry, mtp/base ratio in the window "
+          f"({lo}-{hi}), mean over seeds")
+    grad_summary = {}
+    for cap in caps:
+        seeds = sorted({s for (c, _, s) in runs if c == cap})
+        rows_g = {}
+        for s in seeds:
+            b, m = runs.get((cap, "base", s)), runs.get((cap, "mtp", s))
+            if not b or not m or not b["grad"] or not m["grad"]:
+                continue
+            for g in sorted(set(b["grad"]) & set(m["grad"])):
+                for metric in ("grad_l2", "grad_share", "snr_mean", "update_l2"):
+                    if metric not in b["grad"][g] or metric not in m["grad"][g]:
+                        continue
+                    sb, vb = b["grad"][g][metric]
+                    sm, vm = m["grad"][g][metric]
+                    selb = (sb >= lo) & (sb <= hi)
+                    selm = (sm >= lo) & (sm <= hi)
+                    if not selb.any() or not selm.any():
+                        continue
+                    xb, xm = vb[selb], vm[selm]
+                    n = min(len(xb), len(xm))
+                    xb, xm = xb[:n], xm[:n]
+                    ok = (xb > 0) & (xm > 0)
+                    if ok.sum() < 3:
+                        continue
+                    rows_g.setdefault((g, metric), []).append(
+                        float(np.mean(np.log(xm[ok] / xb[ok]))))
+        if not rows_g:
+            continue
+        print(f"   -- {cap}")
+        for (g, metric), vals in sorted(rows_g.items()):
+            bd = band(vals)
+            ratio = math.exp(bd["mean"])
+            # sem of the log-ratio, expressed as a multiplicative band
+            sem = bd["sem"] if np.isfinite(bd["sem"]) else 0.0
+            flag = "  *" if abs(bd["mean"]) > 2 * sem and sem > 0 else ""
+            grad_summary[f"{cap}/{g}/{metric}"] = dict(
+                log_ratio=bd["mean"], sem=sem, n=bd["n"], ratio=ratio)
+            print(f"      {g:18s} {metric:11s} x{ratio:7.3f}  "
+                  f"(log {bd['mean']:+.3f} +/- {sem:.3f}, n={bd['n']}){flag}")
+
     # wall-clock cost of the head
     print("\n== wall-clock (median step_avg from the last logged line)")
     for cap in caps:
@@ -451,7 +530,7 @@ def main():
     if a.json:
         with open(a.json, "w") as f:
             json.dump(dict(window=window, smooth=a.smooth, summary=summary,
-                           rows=rows), f, indent=2)
+                           grad_groups=grad_summary, rows=rows), f, indent=2)
         print(f"wrote {a.json}")
     if a.figures:
         for p in write_figures(runs, caps, window, a.smooth, a.figures):

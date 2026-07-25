@@ -40,8 +40,11 @@ STAGES = {
     # stage 1: the seed band at the capacity the finding was measured at.
     1: [("d768", s) for s in range(6)],
     # stage 2: the capacity arms. d768 is stage 1's data, reused -- rerunning it would
-    # be a different seed band for the same cell.
-    2: [("d384", s) for s in range(4)] + [("d1536", s) for s in range(4)],
+    # be a different seed band for the same cell. ordered cheap-first so a sweep that
+    # has to be cut short still has complete capacities rather than a ragged grid.
+    2: ([("d192", s) for s in range(4)]
+        + [("d384", s) for s in range(4)]
+        + [("d1536", s) for s in range(4)]),
 }
 
 
