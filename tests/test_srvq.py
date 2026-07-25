@@ -41,7 +41,7 @@ import srvq_schema
 from config_utils import ConfigError
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
-SRVQ_CONFIGS = sorted((REPO / "configs" / "srvq").glob("*.json"))
+SRVQ_CONFIGS = sorted((REPO / "configs").glob("*srvq*.json"))
 SRVQ_NAMES = [p.name for p in SRVQ_CONFIGS]
 
 
@@ -766,13 +766,43 @@ def test_every_schema_key_is_documented():
     assert len(srvq_schema.SRVQ_MODEL_KEY.doc) > 20
 
 
-def test_the_srvq_key_is_declared_but_not_installed_into_the_fork_schema():
-    """installing it requires loader.Hyperparameters to gain the key in the same commit --
-    tests/test_config_schema.py asserts the two sets are equal. this test pins the seam so
-    that when the parent DOES install it, this file is the thing that has to change."""
+def test_the_srvq_key_is_installed_in_the_fork_schema_and_in_the_loader_dataclass():
+    """the seam this used to pin OPEN. installing the Key requires
+    loader.Hyperparameters.model_config to gain it in the same commit --
+    tests/test_config_schema.py asserts the two sets are equal -- so all three facts are
+    asserted together here as well: schema, dataclass, and the identity of the two
+    tables (extend_schema OVERRIDES a key of the same name, it does not duplicate it)."""
+    import loader
     import model_schema
-    assert "srvq" not in {k.name for k in model_schema.FORK_MODEL_CONFIG_SCHEMA}
-    assert "srvq" in {k.name for k in srvq_schema.SRVQ_MODEL_CONFIG_SCHEMA}
+    assert "srvq" in {k.name for k in model_schema.FORK_MODEL_CONFIG_SCHEMA}
+    assert "srvq" in loader.Hyperparameters().model_config
+    assert {k.name for k in srvq_schema.SRVQ_MODEL_CONFIG_SCHEMA} == \
+           {k.name for k in model_schema.FORK_MODEL_CONFIG_SCHEMA}
+
+
+def test_importing_either_schema_module_first_works():
+    """srvq_schema and model_schema import each other's names. if either one reaches for
+    the other at MODULE scope in both directions, whichever is imported first raises
+    ImportError -- and the failure depends on import order, which is the worst kind."""
+    import subprocess
+    import sys
+    for first, second in (("srvq_schema", "model_schema"), ("model_schema", "srvq_schema")):
+        r = subprocess.run(
+            [sys.executable, "-c",
+             f"import {first}, {second}; "
+             f"assert 'srvq' in {{k.name for k in model_schema.FORK_MODEL_CONFIG_SCHEMA}}"],
+            cwd=str(REPO), capture_output=True, text=True)
+        assert r.returncode == 0, f"import {first} then {second}: {r.stderr}"
+
+
+def test_the_shipped_configs_live_in_configs_where_the_directory_test_covers_them():
+    """they shipped in configs/srvq/ only because `srvq` was an unknown key to the
+    configs/*.json glob in tests/test_config_schema.py. the key is installed; they are
+    ordinary configs now and that test parametrizes over them like every other file."""
+    covered = {p.name for p in sorted((REPO / "configs").glob("*.json"))}
+    assert {p.name for p in SRVQ_CONFIGS} <= covered, covered
+    assert len(SRVQ_CONFIGS) == 2
+    assert not (REPO / "configs" / "srvq").exists()
 
 
 def test_the_config_directory_is_not_empty():
@@ -820,8 +850,8 @@ def test_the_two_shipped_configs_differ_only_by_the_mtp_block():
     """the study is exactly two runs. if the arms differ anywhere else, the comparison is
     not the comparison it claims to be -- this repo has already published one invalid
     MTP comparison and the reason was exactly this class of drift."""
-    a = json.loads((REPO / "configs/srvq/tinystories-img-srvq-base.json").read_text())
-    b = json.loads((REPO / "configs/srvq/tinystories-img-srvq-mtp.json").read_text())
+    a = json.loads((REPO / "configs/tinystories-img-srvq-base.json").read_text())
+    b = json.loads((REPO / "configs/tinystories-img-srvq-mtp.json").read_text())
     ignore = {"run_name", "_note"}
     assert {k: v for k, v in a.items() if k not in ignore | {"model_config"}} == \
            {k: v for k, v in b.items() if k not in ignore | {"model_config"}}
@@ -833,7 +863,7 @@ def test_the_two_shipped_configs_differ_only_by_the_mtp_block():
 
 
 def test_the_schema_rejects_an_mtp_head_that_cannot_fit_the_code_stream():
-    cfg = json.loads((REPO / "configs/srvq/tinystories-img-srvq-mtp.json").read_text())
+    cfg = json.loads((REPO / "configs/tinystories-img-srvq-mtp.json").read_text())
     mc = cfg["model_config"]
     mc["mtp"] = dict(mc["mtp"], num_anchors=320)
     with pytest.raises(ConfigError, match="num_anchors"):
@@ -841,7 +871,7 @@ def test_the_schema_rejects_an_mtp_head_that_cannot_fit_the_code_stream():
 
 
 def test_the_schema_rejects_a_code_range_that_collides_with_a_special_id():
-    cfg = json.loads((REPO / "configs/srvq/tinystories-img-srvq-base.json").read_text())
+    cfg = json.loads((REPO / "configs/tinystories-img-srvq-base.json").read_text())
     mc = cfg["model_config"]
     mc["srvq"] = dict(mc["srvq"], code_token_base=700)
     with pytest.raises(ConfigError, match="pad_token_id"):
@@ -940,7 +970,7 @@ def test_the_codec_runs_on_a_real_batch_at_the_shipped_code_budget():
     d = np.load(NPZ)
     bits = srvq.unpack_image_tokens(torch.from_numpy(d["img_tokens"][:4].astype(np.int64)))
     block = json.loads(
-        (REPO / "configs/srvq/tinystories-img-srvq-base.json").read_text()
+        (REPO / "configs/tinystories-img-srvq-base.json").read_text()
     )["model_config"]["srvq"]
     torch.manual_seed(0)
     codec = srvq.SRVQCodec(block)

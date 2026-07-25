@@ -25,6 +25,7 @@
 
 from config_utils import (ConfigError, Key, MODEL_CONFIG_SCHEMA, extend_schema,
                           is_doc_key, validate_model_config)
+from srvq_schema import SRVQ_MODEL_KEY, validate_srvq_block
 
 __all__ = ["FORK_MODEL_CONFIG_SCHEMA", "MTP_SCHEMA", "validate_fork_model_config",
            "ATTN_IMPL_KINDS", "ANCHOR_SAMPLING_KINDS", "ATTN_DTYPE_KINDS", "DEAD_MTP_KEYS"]
@@ -90,6 +91,10 @@ FORK_MODEL_CONFIG_SCHEMA = extend_schema(
         doc="the joint-pretraining multi-slot prediction head. absent or null = no head, "
             "and the model is bit-identical to the trunk. t5 only. see MTP_SCHEMA for the "
             "nested keys."),
+    # the nested `srvq` block lives in srvq_schema.py -- it is as big as this whole file
+    # and it must not drag torch. THE IMPORT IS ONE-WAY: srvq_schema never imports this
+    # module at scope (see its header), so this line cannot deadlock.
+    SRVQ_MODEL_KEY,
 )
 
 
@@ -101,6 +106,9 @@ def validate_fork_model_config(config, where="model_config", require_present=Tru
                           require_present=require_present)
     mtp = config.get("mtp")
     if mtp is None:
+        # the srvq block is validated whether or not there is an mtp head: the base arm of
+        # the study has no head and its tokenizer still has to be coherent.
+        validate_srvq_block(config.get("srvq"), where=f"{where}.srvq", config=config)
         return config
     if not isinstance(mtp, dict):
         raise ConfigError(f"{where}: 'mtp' must be an object, got {type(mtp).__name__}")
@@ -135,4 +143,8 @@ def validate_fork_model_config(config, where="model_config", require_present=Tru
     validate_model_config({k: v for k, v in mtp.items() if not is_doc_key(k)},
                           schema=MTP_SCHEMA, where=f"{where}.mtp",
                           require_present=require_present)
+    # LAST, because its cross-key checks read the mtp block (num_anchors and depth against
+    # the code_count that IS the decoder stream length) and there is no point reporting
+    # "num_anchors does not fit" about an mtp block that is not itself legal.
+    validate_srvq_block(config.get("srvq"), where=f"{where}.srvq", config=config)
     return config

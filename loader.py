@@ -462,6 +462,9 @@ class Hyperparameters:
         # the joint-pretraining MTP head. None = no head, and the model is bit-identical
         # to the trunk.
         "mtp": None,
+        # the learned SRVQ tokenizer. None = the analytic 480-token bit-packing, and the
+        # model is bit-identical to the trunk. see srvq.py / srvq_schema.py.
+        "srvq": None,
     })
 
 # --- REVISED: Simplified config loading logic ---

@@ -8,36 +8,24 @@
 #     {k.name for k in FORK_MODEL_CONFIG_SCHEMA} == set(loader.Hyperparameters().model_config)
 #
 # so a key added to FORK_MODEL_CONFIG_SCHEMA is a key that must ALSO appear in loader.py's
-# Hyperparameters dataclass, in the same commit, or that test goes red.  Wiring loader.py is
-# not this change's job, so the `srvq` Key is declared here, exported, and NOT installed.
-# Installing it is one line each in two files -- see INTEGRATION below.
+# Hyperparameters dataclass, in the same commit, or that test goes red.  IT IS NOW
+# INSTALLED: model_schema.py imports SRVQ_MODEL_KEY into FORK_MODEL_CONFIG_SCHEMA and calls
+# validate_srvq_block from validate_fork_model_config, loader.Hyperparameters.model_config
+# carries `"srvq": None`, and the two shipped configs have MOVED UP into configs/ where
+# tests/test_config_schema.py's `configs/*.json` glob covers them like every other file.
+# This file stays separate for the reason it always was: it must not drag torch, and the
+# srvq block is big enough that inlining it would bury MTP_SCHEMA.
 #
-# The same reasoning applies to the shipped configs: tests/test_config_schema.py walks
-# `configs/*.json` (non-recursive) and validates each against FORK_MODEL_CONFIG_SCHEMA, where
-# `srvq` would be an unknown key.  The srvq configs therefore ship in `configs/srvq/`, which
-# that glob does not match, and MOVE UP to configs/ in the same commit that installs the key.
-# tests/test_srvq.py validates them where they are, as written, with the same machinery.
-#
-# ============================================================================================
-# INTEGRATION (the parent agent's two-line install)
-# ============================================================================================
-#   1. model_schema.py:
-#          from srvq_schema import SRVQ_MODEL_KEY
-#          FORK_MODEL_CONFIG_SCHEMA = extend_schema(Key("z_loss_coefficient", ...),
-#                                                   Key("mtp", ...),
-#                                                   SRVQ_MODEL_KEY)
-#      and, in validate_fork_model_config, after the mtp block:
-#          from srvq_schema import validate_srvq_block
-#          validate_srvq_block(config.get("srvq"), where=where, config=config)
-#   2. loader.py Hyperparameters.model_config: add `"srvq": None`.
-#   3. move configs/srvq/*.json up into configs/.
+# THE IMPORT DIRECTION IS DELIBERATE.  model_schema imports THIS file; this file must not
+# import model_schema at module scope or the two deadlock on whichever is imported first.
+# `SRVQ_MODEL_CONFIG_SCHEMA` is therefore resolved lazily (module __getattr__ below) and
+# every function that needs the fork validator imports it inside its body.
 #
 # Everything below is checked at STARTUP only, exactly like the rest of this repo's schema
 # work: it is O(number of keys), touches no tensor and no device, and is nowhere near a
 # forward pass.
 
 from config_utils import ConfigError, Key, NORM_KINDS, is_doc_key, validate_model_config
-from model_schema import FORK_MODEL_CONFIG_SCHEMA
 from config_utils import extend_schema
 
 __all__ = ["SRVQ_SCHEMA", "SRVQ_MODEL_KEY", "SRVQ_MODEL_CONFIG_SCHEMA",
@@ -187,8 +175,20 @@ SRVQ_MODEL_KEY = Key(
         "the trunk. t5 only. see SRVQ_SCHEMA in srvq_schema.py for the nested keys.")
 
 # the full model-config schema a srvq run validates against: this fork's, plus `srvq`.
-# NOT installed into model_schema.FORK_MODEL_CONFIG_SCHEMA -- see the header.
-SRVQ_MODEL_CONFIG_SCHEMA = extend_schema(SRVQ_MODEL_KEY, base=FORK_MODEL_CONFIG_SCHEMA)
+# NOW that SRVQ_MODEL_KEY is installed, this is the same table as
+# model_schema.FORK_MODEL_CONFIG_SCHEMA -- extend_schema OVERRIDES a key of the same name
+# rather than duplicating it, so the identity is by construction and is asserted in
+# tests/test_srvq.py.  The name is kept because it says what it is at the call site.
+#
+# It is resolved LAZILY: model_schema imports this module, so importing model_schema back
+# at module scope would fail for whichever of the two is imported first.
+
+
+def __getattr__(name):
+    if name == "SRVQ_MODEL_CONFIG_SCHEMA":
+        from model_schema import FORK_MODEL_CONFIG_SCHEMA
+        return extend_schema(SRVQ_MODEL_KEY, base=FORK_MODEL_CONFIG_SCHEMA)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def validate_srvq_block(srvq, where="model_config.srvq", config=None):
@@ -245,6 +245,19 @@ def validate_srvq_block(srvq, where="model_config.srvq", config=None):
         if config.get("is_t5", False) is not True:
             errors.append("'srvq' is only meaningful on the t5 forward path, but is_t5 is "
                           "not true")
+        # THE DECODER ROW HAS TO HOLD THE STREAM.  srvq.SRVQCodec.build_decoder_stream
+        # writes 1 rolled-in pad + code_count codes + 1 eos into a training_seqlen-wide
+        # row; if it does not fit, the eos (and then the codes) fall off the end and the
+        # run trains on a silently truncated tokenization.  merge_config overwrites
+        # training_seqlen from the top-level sequence_length, so this is the same number
+        # the run will actually use.
+        seqlen = config.get("training_seqlen")
+        if isinstance(seqlen, int) and not isinstance(seqlen, bool) \
+                and code_count + 2 > seqlen:
+            errors.append(
+                f"the decoder row does not fit the code stream: 1 rolled-in pad + "
+                f"code_count={code_count} codes + 1 eos = {code_count + 2} > "
+                f"training_seqlen={seqlen}")
         # the MTP head anchors A positions in a stream of code_count codes.
         mtp = config.get("mtp")
         if isinstance(mtp, dict):
@@ -267,16 +280,11 @@ def validate_srvq_block(srvq, where="model_config.srvq", config=None):
 def validate_srvq_model_config(config, where="model_config", require_present=True):
     """validate a WHOLE model config that carries an `srvq` block.
 
-    this is what tests/test_srvq.py checks the shipped configs with, and what
-    model_schema.validate_fork_model_config becomes once SRVQ_MODEL_KEY is installed."""
-    validate_model_config(config, schema=SRVQ_MODEL_CONFIG_SCHEMA, where=where,
-                          require_present=require_present)
-    from model_schema import validate_fork_model_config  # nested mtp block + its cross-keys
-    mtp = config.get("mtp")
-    if mtp is not None:
-        # reuse the fork validator's mtp half without re-running the top-level table (which
-        # does not know about `srvq`). it raises on the same errors.
-        stripped = {k: v for k, v in config.items() if k != "srvq"}
-        validate_fork_model_config(stripped, where=where, require_present=require_present)
-    validate_srvq_block(config.get("srvq"), where=f"{where}.srvq", config=config)
-    return config
+    SRVQ_MODEL_KEY is installed, so this is now exactly
+    model_schema.validate_fork_model_config -- top-level table, nested mtp block, nested
+    srvq block, one path.  It is kept as a name because it says at the call site which
+    kind of config is being validated, and because tests/test_srvq.py is written in terms
+    of it.  There is deliberately no second implementation: two validators that agree
+    today are two validators that disagree in six weeks."""
+    from model_schema import validate_fork_model_config
+    return validate_fork_model_config(config, where=where, require_present=require_present)

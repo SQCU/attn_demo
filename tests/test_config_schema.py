@@ -52,6 +52,15 @@ TINY_SHAPE = {"num_layers": 1, "dim": 64, "dim_head": 16, "headcount": 4,
               "training_seqlen": 128}
 # A*K must be a multiple of the flex tile size for the flex arm; 32*4 = 128.
 TINY_MTP_ANCHORS = 32
+# the srvq codec is a second network with its own shape keys, and the shipped one is 320
+# codes of a 512-entry codebook -- 10.5M parameters of codebook alone, per config, for a
+# test that is asking whether the FILE is coherent. shrunk on exactly the same terms as
+# TINY_SHAPE: the geometric keys (page/tile) are used as shipped because they are the
+# claim; the budget keys are not. code_count = 4*16 = 64 still leaves room for
+# TINY_MTP_ANCHORS + depth, and prefix_depth_probabilities must have `rounds` entries.
+TINY_SRVQ = {"rounds": 4, "slots": 16, "codebook_size": 32, "width": 64, "heads": 4,
+             "encoder_layers": 1, "decoder_layers": 1,
+             "prefix_depth_probabilities": [1, 1, 1, 1]}
 
 
 def load(path):
@@ -158,6 +167,8 @@ def test_shipped_config_builds_a_model_and_honors_its_switches(path):
         # everything else about the mtp block is used exactly as shipped.
         cfg["mtp"] = dict(cfg["mtp"], borrow_layers=[0],
                           num_anchors=TINY_MTP_ANCHORS, own_window=8)
+    if cfg.get("srvq"):
+        cfg["srvq"] = dict(cfg["srvq"], **TINY_SRVQ)
     model = pgptlformer.PGPT_Lformer(cfg)
     blocks = model.encoder if cfg["is_t5"] else model.lambdaformer.blocks
     block = blocks[0]
