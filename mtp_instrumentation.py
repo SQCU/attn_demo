@@ -34,6 +34,16 @@
 #   * per-group log2 HISTOGRAMS of |m|, v, |u| and |drift|, (n_records, n_groups, 4, 64).
 #     distributions, not three quantiles off them -- the p50/p90/p99 in the JSONL are
 #     recovered from these same counts host-side.
+#   * per-TENSOR ROW reductions, norm(dim=-1) of grad / update / exp_avg / exp_avg_sq /
+#     drift. `row_acc` is (n_records, n_tensors, 5, 6) with columns ROW_ACC_COLUMNS and
+#     `row_hist` is (n_records, n_tensors, 5, 64) log2 counts of the row norm DIVIDED BY
+#     the tensor's rms row norm. this is the only family here that is not elementwise, and
+#     therefore the only one that can see a starved-NEURON population -- see the block
+#     above ROW_STATS for the measurement that made it necessary.
+#   * per-TENSOR gradient NOISE SCALE inputs, `noise` (n_records, n_tensors, 2): the sum
+#     over gradient-accumulation micro-steps of |g_i|^2, and |g_bar|^2 of the accumulated
+#     gradient. B_simple = tr(Sigma)/|G|^2 per group is rolled up into the jsonl from
+#     these two numbers.
 #   * per-group count-SKETCHES of the grad / update / drift direction into a fixed
 #     64-dimensional basis seeded from the parameter NAME, (n_records, n_groups, 3, 64).
 #     identical architecture => identical basis => two runs' directions are comparable in
@@ -65,6 +75,51 @@
 #     device memory (the int8 sign vector) and one extra strided reduction per sketched
 #     quantity; the hash is i mod k precisely so that no index tensor has to be
 #     materialized or read. see _sketch.
+#   * rows=True       -- the per-tensor row reduction described above. it rides in the
+#     fused optimizer's own kernel (one extra reduction per quantity, over data already in
+#     registers, plus a handful of ops on the resulting n_rows-element vector), and it also
+#     works on the EAGER path -- which matters because an Aurora or Muon run never builds a
+#     FusedInstrumentedAdam at all, and those are precisely the runs whose neurons the
+#     literature says die. `drift` rows need drift=True; without it that slot is zeroed and
+#     n_rows reads 0.
+#   * noise_scale=True -- the gradient noise scale / critical batch size of McCandlish et
+#     al. 2018 (arXiv:1812.06162), eq A.2, estimated from the gradient-accumulation
+#     micro-steps the trainer already computes: B_small is the device batch, B_big the
+#     accumulated one. it needs the trainer to call observe_microbatch() after each
+#     micro-step's backward, it needs k >= 2 micro-steps (it REFUSES to start otherwise
+#     rather than fabricating a second batch size), and it costs one fp32 gradient snapshot
+#     (4 bytes/param) plus three passes over the gradient per micro-step ON RECORDED STEPS.
+#     WHAT IT IS BIASED BY, stated once here and repeated at the estimator:
+#       - the derivation assumes the two gradient estimates come from INDEPENDENT draws,
+#         and whether this trainer's micro-steps are depends on WHICH LOADER is running:
+#           * paired_loader (the image/pairs runs, and the mtp study): a fresh permutation
+#             per epoch, consecutive disjoint slices of it. that is sampling WITHOUT
+#             replacement from N=200k, which is the paper's own footnote-6 case: the
+#             variance carries a (1/B - 1/N) rather than a 1/B, i.e. a correction of order
+#             B/N ~ 1e-4 here. negligible, and the estimate is honest on this path.
+#           * the T5 curriculum path draws ONE bucket distribution per OPTIMIZER step and
+#             shares it across the micro-steps, so the span-corruption difficulty is a
+#             nuisance variable held FIXED within the step. its contribution to the true
+#             per-example variance is therefore invisible to the estimator and tr(Sigma)
+#             is understated by however much the curriculum mixture matters.
+#           * the AR .bin loader (DistributedDataLoader) hands out CONSECUTIVE windows of
+#             one token stream, so micro-steps within a step are adjacent text from the
+#             same documents -- positively correlated, again understating tr(Sigma).
+#         in all three the bias is one-signed: correlated micro-steps look more alike than
+#         independent ones, so B_simple comes out LOW, never high.
+#       - it is the noise scale of the TOTAL training gradient, z-loss and MTP term
+#         included, at this learning rate. the paper notes the measurement is not
+#         comparable across learning rates.
+#       - bf16 autocast puts quantization noise in the gradient, which inflates tr(Sigma)
+#         slightly; nothing here corrects for it.
+#       - B_noise = tr(H Sigma) / (G^T H G) IS NOT COMPUTED, and cannot be from what this
+#         trainer has: tr(H Sigma) needs a Hessian-vector product against EACH microbatch
+#         gradient, i.e. k retained graphs and k double-backwards per recorded step, which
+#         is a different trainer and not a cheap addition to this one. B_simple is what the
+#         paper itself reports for the same reason, and it equals B_noise exactly when the
+#         Hessian is a multiple of the identity ("differ only by a small constant
+#         multiplicative factor" empirically). approximating it silently would be worse
+#         than not having it.
 #   * stable_rank=True -- ||A||_F^2 / ||A||_2^2 per 2D weight for the update and the drift:
 #     is the auxiliary objective causing low-rank or high-rank adaptation. two matvecs per
 #     2D weight per step, against a power iterate persisted across steps. the priciest of
@@ -81,6 +136,7 @@
 # want the optimizer-state columns to be exact rather than 8-bit-quantized.
 
 import json
+import math
 import os
 import types
 import zlib
@@ -306,6 +362,70 @@ SKETCH_DIM = 64
 HIST_PRIVATE_ROWS = 1024
 HIST_PRIVATE_MIN = HIST_PRIVATE_ROWS * 8
 
+# ---- the per-ROW reduction -------------------------------------------------------
+# WHY IT EXISTS. everything above is ELEMENTWISE -- per-group L2s and log2 histograms --
+# and every elementwise statistic is invariant to permuting the elements. structure in the
+# ROW index is therefore invisible to it in principle, not by tuning. that is not
+# hypothetical: evidence/aurora-neuron-death/RESULTS.md records a three-arm run where the
+# per-row drift spread max/min over 4096 rows differed 15-25x between Muon and Aurora while
+# the only column in this file that moved at all was exp_avg_abs_p99/p50, at 2.0-2.5x and
+# only after step 125. so: one reduction along the row axis, per tensor, per quantity.
+#
+# THE ROW AXIS IS dim=-1, ALWAYS, AND NOTHING IS TRANSPOSED. a parameter of shape
+# [out, in] therefore has one row per OUTPUT NEURON, which is the axis the neuron-death
+# claim lives on (a Muon polar factor is orthonormal in its COLUMNS for a tall matrix and
+# says nothing about its rows; row i is neuron i). every 2-D parameter in this repo is
+# stored [out, in] -- they are nn.Linear weights -- and this module does NOT try to guess
+# otherwise: it records each tensor's shape in the header, so a consumer looking at a
+# hypothetical [in, out] tensor can see that its "rows" are input features. guessing an
+# orientation from the shape (e.g. "tall means [out, in]") would silently relabel every
+# square weight, and there are many.
+#   * ndim >= 3 (the srvq codebook, [rounds, slots, codebook_size, code_dimension]) is
+#     reshaped to (-1, shape[-1]) in C order, so a "row" is one CODE VECTOR and the row
+#     index runs rounds-major. that is the right axis there too: a dead row of the
+#     codebook is a dead code, which is the collapse mode srvq.py already fights.
+#   * ndim == 1 (norms, gates, biases) has NO row axis: norm(dim=-1) of a vector is its
+#     own L2, which ACC_COLUMNS already carries. those tensors emit n_rows = 0 and all-zero
+#     row columns rather than a duplicate of a number that is already there.
+ROW_STATS = ("grad", "update", "exp_avg", "exp_avg_sq", "drift")
+ROW_MAX, ROW_MIN, ROW_SUM, ROW_SUMSQ, ROW_STARVED, ROW_N = 0, 1, 2, 3, 4, 5
+N_ROW_ACC = 6
+ROW_ACC_COLUMNS = ("row_max", "row_min", "row_sum", "row_sumsq", "rows_below_frac_rms",
+                   "n_rows")
+# the row-norm distribution is histogrammed RELATIVE TO THE TENSOR'S RMS ROW NORM, i.e.
+# the bins hold log2(r_i / sqrt(mean_i r_i^2)). three reasons, and the choice is between
+# this and a fixed set of quantiles:
+#   * SCALE-FREE. row norms grow by orders of magnitude over a run and differ by orders of
+#     magnitude between layers and between optimizers (a Muon update has unit RMS by
+#     construction, an Adam update does not). an absolute-log2 histogram would spend most
+#     of its bins empty and would not be comparable across tensors or arms; the relative
+#     one is directly comparable, which is the entire point of a compute-matched study.
+#   * THE NORMALIZER IS ALREADY THERE. sum(r^2) is the tensor's ||.||_F^2, the same number
+#     ACC_COLUMNS keeps, so the normalization costs one reduction over a vector of n_rows
+#     elements -- not a second pass over the parameter.
+#   * A DISTRIBUTION ANSWERS QUESTIONS THAT WERE NOT ASKED YET. fixed quantiles fix the
+#     threshold at emit time; from counts, ANY quantile and any relative-threshold starved
+#     fraction is recoverable host-side (that is how the "below 0.2x the tensor median"
+#     column is produced, at a threshold that was chosen by the evidence file rather than
+#     by this module).
+# the exact max, min and a below-0.2*RMS count are kept BESIDE the histogram because they
+# are exact and fusible, and max/min is the number the evidence table reports.
+ROW_HIST_BINS = 64
+ROW_HIST_LO, ROW_HIST_HI = -20.0, 4.0     # log2(r / rms_row_norm); 0.375 log2/bin = 1.30x
+ROW_STARVED_FRACTION = 0.2
+# what "starved" means, and why 0.2: evidence/aurora-neuron-death/analyze2.py defines the
+# starved population as rows drifting less than 20% of the LAYER MEDIAN, and that is the
+# number RESULTS.md tabulates (adam 3.3%, muon 0.07%, aurora 0.0000 on the worst layer).
+# this module reproduces that definition host-side off the histogram, and additionally
+# emits an EXACT count against 0.2 * the RMS row norm -- the same threshold against a
+# fusible normalizer, so that one column needs no interpolation at all. they are different
+# statistics (rms >= median when the population is right-skewed, so the rms column counts
+# at least as many rows) and both are labelled.
+ROW_SPREAD_UNBOUNDED = 1e30
+# a tensor with an EXACTLY zero row has an unbounded max/min. json has no infinity that
+# round-trips through other readers, so the rollup reports this sentinel and says so in
+# the header; the raw max and min are in the npz either way, so nothing is lost.
+
 
 def _log_hist(x, lo, hi, nbins, rows=HIST_PRIVATE_ROWS):
     """counts of |x| in `nbins` log2-spaced bins over [2**lo, 2**hi).
@@ -338,6 +458,79 @@ def _log_hist(x, lo, hi, nbins, rows=HIST_PRIVATE_ROWS):
         tail = torch.zeros(nbins, device=dev, dtype=torch.float32)
         out = out + tail.scatter_add_(0, j, torch.ones_like(j, dtype=torch.float32))
     return out
+
+
+def _row_pack(quantities, device):
+    """[tensor or None] -> ((S, N_ROW_ACC), (S, ROW_HIST_BINS)) for S = len(quantities).
+
+    THE ONLY PASS OVER THE PARAMETER-SIZED DATA IS `(A*A).sum(-1)`, one per quantity: the
+    row sum of squares is the same arithmetic as the total sum of squares with the
+    reduction stopped one axis early, on values the update kernel has already loaded. that
+    is what makes this fuse into the pass ACC_COLUMNS already makes.
+
+    EVERYTHING AFTER THAT IS BATCHED ACROSS THE QUANTITIES, and that is not tidiness. all
+    the quantities of one tensor -- gradient, update, both moments, drift -- have the
+    SAME SHAPE, so their row-norm vectors stack into one (S, n_rows) matrix and the max,
+    min, sums, threshold count and histogram are one batched reduction each instead of S.
+    the first version took them per quantity and measured 1.16x a step on the H200,
+    because ~30 tiny kernels per tensor times 198 tensors is a launch-bound program no
+    matter how little arithmetic is in it; see the numbers in the readme.
+
+    a quantity that does not exist for this tensor -- drift when the drift family is off,
+    anything at all for a 1-D parameter -- is a python None here, i.e. resolved at trace
+    time, and is masked to ZEROS with n_rows == 0. that zero is not a measurement of zero
+    and the n_rows column is what says so, which is why n_rows is stored per
+    (tensor, stat) rather than once per tensor.
+
+    zeros are handled without a branch: an all-zero row gives r = 0, log2(0) = -inf, and
+    the clamp puts it in bin 0 -- the underflow bin, documented as a bound. an all-zero
+    TENSOR gives rms = 0 and r/(rms+EPS) = 0, i.e. every row in bin 0, and no nan."""
+    S = len(quantities)
+    rsqs, present = [], []
+    n, ref = 0, None
+    for x in quantities:
+        ok = x is not None and x.dim() >= 2
+        present.append(1.0 if ok else 0.0)
+        if ok:
+            A = x.reshape(-1, x.shape[-1])
+            rsq = (A * A).sum(-1)
+            assert n == 0 or rsq.numel() == n, (
+                "the quantities of one parameter must share its shape; got "
+                f"{rsq.numel()} rows against {n}")
+            n, ref = rsq.numel(), rsq
+            rsqs.append(rsq)
+        else:
+            rsqs.append(None)
+    if ref is None:
+        return (torch.zeros(S, N_ROW_ACC, device=device, dtype=torch.float32),
+                torch.zeros(S, ROW_HIST_BINS, device=device, dtype=torch.float32))
+    z = torch.zeros_like(ref)
+    RSQ = torch.stack([z if q is None else q for q in rsqs])          # (S, n)
+    R = RSQ.sqrt()
+    tot = RSQ.sum(1)                                                  # (S,)
+    rms = (tot / n).sqrt()
+    scale = ROW_HIST_BINS / (ROW_HIST_HI - ROW_HIST_LO)
+    idx = (((R / (rms[:, None] + EPS)).log2() - ROW_HIST_LO) * scale) \
+        .clamp_(0, ROW_HIST_BINS - 1).to(torch.int64)
+    mask = torch.tensor(present, device=device, dtype=torch.float32)[:, None]
+    hist = torch.zeros(S, ROW_HIST_BINS, device=device, dtype=torch.float32) \
+        .scatter_add_(1, idx, torch.ones_like(idx, dtype=torch.float32)) * mask
+    acc = torch.stack([R.max(1).values, R.min(1).values, R.sum(1), tot,
+                       (R < ROW_STARVED_FRACTION * rms[:, None]).to(torch.float32).sum(1),
+                       torch.full((S,), float(n), device=device, dtype=torch.float32)],
+                      dim=1) * mask
+    return acc, hist
+
+
+def _row_reduce(x):
+    """the row reduction of ONE tensor: ((N_ROW_ACC,), (ROW_HIST_BINS,)).
+
+    the same code path as the batched one, deliberately: a second implementation for the
+    one-tensor case is a second thing to keep in agreement with the first, and the
+    checkpoint verification in evidence/aurora-neuron-death/verify_row_instrument.py calls
+    THIS while the trainer calls _row_pack."""
+    a, h = _row_pack([x], x.device)
+    return a[0], h[0]
 
 
 def _sketch(x, signs, k):
@@ -382,7 +575,8 @@ def _power_sigma(A, vec):
 
 def _fused_adam_body(params, grads, exp_avgs, exp_avg_sqs, theta0s, signs, pvec_u,
                      pvec_d, gidx, n_groups, lr, step_t, beta1, beta2, eps, weight_decay,
-                     collect, want_drift, want_eff, want_hist, want_sketch, want_rank):
+                     collect, want_drift, want_eff, want_hist, want_sketch, want_rank,
+                     want_rows=False):
     """one Adam step over one param_group, plus every reduction the instrument wants.
 
     `collect` and every `want_*` are PYTHON bools, so dynamo specializes one graph per
@@ -400,6 +594,7 @@ def _fused_adam_body(params, grads, exp_avgs, exp_avg_sqs, theta0s, signs, pvec_
 
     zero = torch.zeros((), device=lr.device, dtype=fp)
     rows = []
+    rowacc, rowhist = [], []
     hist = [[None] * len(HIST_STATS) for _ in range(n_groups)]
     sk = [[None] * len(SKETCH_STATS) for _ in range(n_groups)]
 
@@ -452,6 +647,14 @@ def _fused_adam_body(params, grads, exp_avgs, exp_avg_sqs, theta0s, signs, pvec_
             _bump(sk, k, 1, _sketch(uf, s, SKETCH_DIM))
             if d is not None:
                 _bump(sk, k, 2, _sketch(d, s, SKETCH_DIM))
+        if want_rows:
+            # ROW_STATS order. every one of these is already in registers -- gf/uf/mf/vf
+            # were loaded for the update itself and d for the drift column -- so the row
+            # reduction adds arithmetic, not traffic. a 1-D p contributes zeros (see
+            # _row_pack) and costs one branch that dynamo resolves at trace time.
+            ra, rh = _row_pack([gf, uf, mf, vf, d], lr.device)
+            rowacc.append(ra)
+            rowhist.append(rh)
         if want_rank and p.dim() == 2:
             su, nvu = _power_sigma(uf, pvec_u[i])
             pvec_u[i].copy_(nvu)
@@ -463,14 +666,16 @@ def _fused_adam_body(params, grads, exp_avgs, exp_avg_sqs, theta0s, signs, pvec_
         rows.append(torch.stack(row))
 
     if not collect:
-        return None, None, None
+        return None, None, None, None, None
     zb = torch.zeros(HIST_BINS, device=lr.device, dtype=fp)
     zs = torch.zeros(SKETCH_DIM, device=lr.device, dtype=fp)
     return (torch.stack(rows),
             torch.stack([torch.stack([zb if c is None else c for c in r]) for r in hist])
             if want_hist else None,
             torch.stack([torch.stack([zs if c is None else c for c in r]) for r in sk])
-            if want_sketch else None)
+            if want_sketch else None,
+            torch.stack(rowacc) if want_rows else None,
+            torch.stack(rowhist) if want_rows else None)
 
 
 class MetricSink:
@@ -482,7 +687,7 @@ class MetricSink:
     same parameters, and a metric group can straddle two optimizers."""
 
     def __init__(self, tensors, n_groups, device, theta0=None, drift=False,
-                 effective_step=False, hist=False, sketch=False, rank=False):
+                 effective_step=False, hist=False, sketch=False, rank=False, rows=False):
         # tensors: [(name, param, group_index)] in the emitted row order
         self.tensor_names = [n for n, _, _ in tensors]
         self.group_index = [k for _, _, k in tensors]
@@ -492,6 +697,7 @@ class MetricSink:
         self.shapes = [tuple(p.shape) for _, p, _ in tensors]
         self.drift, self.effective_step = bool(drift), bool(effective_step)
         self.hist, self.sketch, self.rank = bool(hist), bool(sketch), bool(rank)
+        self.rows = bool(rows)
         self.theta0 = dict(theta0 or {})
         # THE SKETCH BASIS IS SEEDED FROM THE PARAMETER NAME, not from a run seed and not
         # from an enumeration order: two runs with the same architecture then project onto
@@ -523,9 +729,17 @@ class MetricSink:
                                     device=device) if hist else None
         self.sketch_acc = torch.zeros(n_groups, len(SKETCH_STATS), SKETCH_DIM,
                                       device=device) if sketch else None
+        # PER TENSOR, not per group: a group's tensors have different row counts and
+        # different row semantics (an attention projection's rows are heads x head_dim,
+        # an MLP up-projection's rows are neurons), so summing them would be summing two
+        # different populations. group summaries are formed host-side, after the transfer.
+        self.row_acc = torch.zeros(t, len(ROW_STATS), N_ROW_ACC,
+                                   device=device) if rows else None
+        self.row_hist = torch.zeros(t, len(ROW_STATS), ROW_HIST_BINS,
+                                    device=device) if rows else None
         self.armed = False
         self.want = dict(drift=self.drift, eff=self.effective_step, hist=self.hist,
-                         sketch=self.sketch, rank=self.rank)
+                         sketch=self.sketch, rank=self.rank, rows=self.rows)
 
     def arm(self, **overrides):
         """called immediately before the optimizers step, on a recorded step. zeroing is
@@ -537,17 +751,27 @@ class MetricSink:
             self.hist_acc.zero_()
         if self.sketch_acc is not None:
             self.sketch_acc.zero_()
+        if self.row_acc is not None:
+            # ZEROED LIKE acc, and for the same reason: a parameter that had no gradient
+            # this step is not in any optimizer's plan, so its row is never written, and
+            # without this it would carry the PREVIOUS recorded step's numbers forward
+            # under this step's label. n_rows == 0 then correctly reads as "not measured".
+            self.row_acc.zero_()
+            self.row_hist.zero_()
         self.want = dict(drift=self.drift, eff=self.effective_step, hist=self.hist,
-                         sketch=self.sketch, rank=self.rank)
+                         sketch=self.sketch, rank=self.rank, rows=self.rows)
         self.want.update(overrides)
         self.armed = True
 
-    def add(self, row_ids, acc, h, s):
+    def add(self, row_ids, acc, h, s, ra=None, rh=None):
         self.acc.index_copy_(0, row_ids, acc)
         if h is not None:
             self.hist_acc += h
         if s is not None:
             self.sketch_acc += s
+        if ra is not None:
+            self.row_acc.index_copy_(0, row_ids, ra)
+            self.row_hist.index_copy_(0, row_ids, rh)
 
 
 class FusedInstrumentedAdam(torch.optim.Optimizer):
@@ -639,7 +863,7 @@ class FusedInstrumentedAdam(torch.optim.Optimizer):
             plan["step_t"] += 1
             plan["lr_t"].fill_(pg["lr"])          # device write, no host sync
             w = sink.want if collect else {}
-            acc, h, s = self._body(
+            acc, h, s, ra, rh = self._body(
                 plan["params"], [p.grad for p in plan["params"]], plan["ms"], plan["vs"],
                 plan["theta0"], plan["signs"], plan["pvec_u"], plan["pvec_d"],
                 plan["gidx"], sink.n_groups if sink is not None else 1,
@@ -647,9 +871,9 @@ class FusedInstrumentedAdam(torch.optim.Optimizer):
                 pg["weight_decay"], collect,
                 collect and w.get("drift", False), collect and w.get("eff", False),
                 collect and w.get("hist", False), collect and w.get("sketch", False),
-                collect and w.get("rank", False))
+                collect and w.get("rank", False), collect and w.get("rows", False))
             if collect:
-                sink.add(plan["row_ids"], acc, h, s)
+                sink.add(plan["row_ids"], acc, h, s, ra, rh)
         return None
 
 
@@ -679,6 +903,29 @@ def _hist_quantiles(counts, lo, hi, qs=None):
     return out
 
 
+def _hist_frac_below(counts, lo, hi, value):
+    """the fraction of a log2 histogram's mass strictly below `value`, host-side.
+
+    the inverse of _hist_quantiles and interpolated the same way -- linearly in log2
+    inside the crossing bin -- so the two agree: _hist_frac_below(counts, lo, hi,
+    _hist_quantiles(counts, lo, hi, (q,))[0]) is q up to the interpolation. RESOLUTION IS
+    THE BIN WIDTH: at ROW_HIST's 0.375 log2/bin a threshold lands within 1.30x of where it
+    would land with the exact values, and the count returned is exact for every bin that
+    does not straddle the threshold. that is the price of not sorting, it is stated here,
+    and tests/test_instrumentation.py measures it against an exact recomputation."""
+    n = float(sum(counts))
+    if n <= 0 or value <= 0:
+        return 0.0
+    w = (hi - lo) / len(counts)
+    pos = (math.log2(value) - lo) / w
+    if pos <= 0:
+        return 0.0
+    if pos >= len(counts):
+        return 1.0
+    b = int(pos)
+    return (sum(counts[:b]) + counts[b] * (pos - b)) / n
+
+
 GRAD_METRICS = ("grad_l2",)
 STATE_METRICS = ("exp_avg_l2", "exp_avg_sq_l2", "update_l2", "snr_mean")
 
@@ -689,6 +936,31 @@ STATE_METRICS = ("exp_avg_l2", "exp_avg_sq_l2", "update_l2", "snr_mean")
 DRIFT_METRICS = ("drift_l2", "drift_rel")
 RANK_METRICS = ("stable_rank_update", "stable_rank_drift")
 ALIGN_METRICS = ("grad_main_l2", "grad_mtp_l2", "grad_cos_main_mtp", "grad_ratio_mtp_main")
+# the row family's GROUP-level summary. the per-tensor numbers are the primary record and
+# live in the npz; these three summaries per quantity are what the jsonl carries:
+#   row_spread_<q>      -- the WORST tensor's max/min row norm in the group. worst-case,
+#                          not mean: a dead-neuron population is a property of the layer
+#                          that has it, and averaging it against nine healthy layers is
+#                          how a 40x spread becomes a 5x one and stops being visible.
+#   row_starved_<q>     -- rows below ROW_STARVED_FRACTION x THEIR OWN TENSOR'S MEDIAN,
+#                          as a fraction of all the group's rows. a population fraction,
+#                          so it is row-count weighted rather than tensor-averaged, and it
+#                          is the statistic evidence/aurora-neuron-death tabulates.
+#   row_starved_rms_<q> -- the same threshold against the rms row norm instead of the
+#                          median: exact (no histogram interpolation), always >= the
+#                          median version for a right-skewed population.
+ROW_METRICS = (tuple(f"row_spread_{s}" for s in ROW_STATS)
+               + tuple(f"row_starved_{s}" for s in ROW_STATS)
+               + tuple(f"row_starved_rms_{s}" for s in ROW_STATS))
+# the noise-scale family. |G|^2 and tr(Sigma) are the UNBIASED per-step estimates of
+# eq A.2 and either can come out NEGATIVE on a single step -- that is not a bug, it is
+# what an unbiased difference of two noisy squared norms does, and the paper's own
+# prescription is to average numerator and denominator separately over many steps and
+# take the ratio of the averages. b_simple below is the raw per-step ratio, kept because
+# it is cheap and occasionally informative, and it is a BIASED estimator of the noise
+# scale (E[x/y] >= E[x]/E[y]); analyze_grad_groups.py forms the ratio-of-means instead.
+NOISE_METRICS = ("noise_grad_sq_micro", "noise_grad_sq_full", "noise_g2",
+                 "noise_tr_sigma", "noise_b_simple")
 QUANTILE_METRICS = ("exp_avg_abs_p50", "exp_avg_abs_p90", "exp_avg_abs_p99",
                     "exp_avg_sq_p50", "exp_avg_sq_p90", "exp_avg_sq_p99")
 EFFSTEP_METRICS = ("param_l2", "lr_mean", "eff_step")
@@ -719,7 +991,9 @@ class GroupInstrumenter:
                  drift=False, alignment=False, quantiles=False, effective_step=False,
                  drift_dtype=torch.float32, quantile_max_elems=QUANTILE_MAX_ELEMS,
                  mtp_aux_key="mtp", grad_accum_steps=1, borrow_layers=None,
-                 align_every=1, sketch=False, stable_rank=False, sketch_every=1, rank_every=1):
+                 align_every=1, sketch=False, stable_rank=False, sketch_every=1, rank_every=1,
+                 rows=False, row_every=1, noise_scale=False, noise_every=1,
+                 micro_batch_size=0):
         assert every > 0, "construct GroupInstrumenter only when it is enabled"
         # BORROW LAYERS MUST BE PASSED EXPLICITLY ON THE BASELINE ARM. build_param_groups
         # defaults to reading them off model.mtp_head, and a run with no head therefore
@@ -745,6 +1019,26 @@ class GroupInstrumenter:
         self.effective_step = bool(effective_step)
         self.sketch = bool(sketch)
         self.stable_rank = bool(stable_rank)
+        self.rows = bool(rows)
+        self.row_every = max(1, int(row_every))
+        self.noise_scale = bool(noise_scale)
+        self.noise_every = max(1, int(noise_every))
+        # the SMALL batch of the two-batch-size estimator, in the unit the trainer counts
+        # examples in (sequences). it is the DEVICE batch, i.e. what one micro-step sees.
+        # 0 means the trainer did not say, and the noise family then refuses to start
+        # rather than reporting a critical batch size in unknown units.
+        self.micro_batch_size = int(micro_batch_size)
+        if self.noise_scale:
+            assert int(grad_accum_steps) >= 2, (
+                "the gradient noise scale needs gradients at TWO batch sizes and this "
+                f"trainer runs {grad_accum_steps} micro-step(s) per optimizer step, i.e. "
+                "one. there is no second batch size to compare against -- raise "
+                "batch_size above device_batch_size, or switch instrument_noise_scale "
+                "off. (an estimate from one microbatch would be tr(Sigma)/|G|^2 with "
+                "both terms taken from the same draw, which is not an estimate.)")
+            assert self.micro_batch_size > 0, (
+                "instrument_noise_scale needs micro_batch_size (the device batch) to put "
+                "B_simple in units of sequences; the trainer did not pass it")
         # the two structural families get their own intervals for the same reason
         # alignment does: they are the ones whose cost is not obviously ~0, so they are
         # separable in a measurement rather than bundled into one number.
@@ -821,6 +1115,17 @@ class GroupInstrumenter:
         self._sink = None
         self._tensors = [(n, p, gi) for gi, g in enumerate(self.group_names)
                          for n, p in self.groups[g]]
+        # the tensor axis of every sidecar array, described ONCE and owned by the
+        # instrumenter rather than by the sink: the row and noise families work on
+        # p.grad and on the parameter itself, so they exist on the EAGER path too (an
+        # Aurora or Muon run never builds a FusedInstrumentedAdam and would otherwise
+        # have no per-tensor record at all -- which is exactly the run the row reduction
+        # was built for).
+        self.tensor_names = [n for n, _, _ in self._tensors]
+        self.tensor_group = [k for _, _, k in self._tensors]
+        self.tensor_numels = [p.numel() for _, p, _ in self._tensors]
+        self.tensor_shapes = [tuple(p.shape) for _, p, _ in self._tensors]
+        self._row_of = {id(p): i for i, (_, p, _) in enumerate(self._tensors)}
         covered = all(id(p) in self._param_to_opt for _, p, _ in self._tensors)
         if covered and self.optimizers and \
                 all(isinstance(o, FusedInstrumentedAdam) for o in self.optimizers):
@@ -828,7 +1133,7 @@ class GroupInstrumenter:
                 self._tensors, len(self.group_names), self._ref_device(),
                 theta0=self._theta0_by_id, drift=self.drift,
                 effective_step=self.effective_step, hist=self.quantiles,
-                sketch=self.sketch, rank=self.stable_rank)
+                sketch=self.sketch, rank=self.stable_rank, rows=self.rows)
             for o in self.optimizers:
                 o.attach_sink(self._sink)
         else:
@@ -836,9 +1141,35 @@ class GroupInstrumenter:
                 "sketch and stable_rank exist only in the fused optimizer path; build the "
                 "run with FusedInstrumentedAdam (loader: grad_instrument_every > 0) or "
                 "switch them off")
+        # -- THE GRADIENT NOISE SCALE (McCandlish et al. 2018, arXiv:1812.06162 A.1) -----
+        # two accumulators per tensor, both on device, both filled from p.grad and
+        # therefore independent of which optimizer this run uses:
+        #   col 0: sum over micro-steps of |g_i|^2, g_i the i-th MICROBATCH gradient
+        #   col 1: |g_bar|^2, the accumulated-and-averaged gradient the optimizer steps on
+        # the microbatch gradients are not separately materialized by this trainer (every
+        # backward ADDS into p.grad), so col 0 is taken by differencing p.grad against a
+        # snapshot of itself from the previous micro-step. that snapshot is the family's
+        # whole cost: 4 bytes per parameter of device memory, allocated once and reused,
+        # plus three passes over the gradient per micro-step ON RECORDED STEPS ONLY.
+        self._noise_acc = None
+        self._micro_prev = None
+        self._micro_count = 0
+        self._noise_k = 0
+        if self.noise_scale:
+            self._noise_acc = torch.zeros(len(self._tensors), 2,
+                                          device=self._ref_device(), dtype=torch.float32)
+
         # the sidecar arrays, accumulated host-side and flushed to .npz
         self._npz_path = os.path.splitext(out_path)[0] + "_arrays.npz"
-        self._arrays = {k: [] for k in ("step", "tensor_acc", "hist", "sketch")}
+        self._arrays = {k: [] for k in ("step", "tensor_acc", "hist", "sketch",
+                                        "row_acc", "row_hist", "noise")}
+        # k (the number of micro-steps) per RECORD, not once: a run whose last step has a
+        # short accumulation loop would otherwise have its noise estimate rescaled by a k
+        # it never used.
+        self._arrays_noise_k = []
+        self._array_steps = {k: [] for k in ("tensor_acc", "hist", "sketch", "row_acc",
+                                             "row_hist", "noise")}
+        self._eager_rows = False
         self._npz_dirty = False
 
         os.makedirs(os.path.dirname(os.path.abspath(out_path)) or ".", exist_ok=True)
@@ -853,6 +1184,8 @@ class GroupInstrumenter:
                       "quantiles": list(QUANTILE_METRICS) if self.quantiles else [],
                       "effective_step": list(EFFSTEP_METRICS) if self.effective_step else [],
                       "stable_rank": list(RANK_METRICS) if self.stable_rank else [],
+                      "rows": list(ROW_METRICS) if self.rows else [],
+                      "noise_scale": list(NOISE_METRICS) if self.noise_scale else [],
                   },
                   "fused": self._sink is not None,
                   **self.meta}
@@ -865,30 +1198,77 @@ class GroupInstrumenter:
         if self.alignment:
             header["alignment_mtp_key"] = mtp_aux_key
             header["align_every"] = self.align_every
-        if self._sink is not None:
+        if self._sink is not None or self.rows or self.noise_scale:
             # THE LAYOUT OF THE SIDECAR, written down so the consumer never has to guess.
+            # every array is float32 unless said otherwise, and its FIRST axis is the
+            # record axis, aligned element-for-element with the int64 `step` array.
             header["arrays"] = {
                 "path": os.path.basename(self._npz_path),
-                "tensor_names": self._sink.tensor_names,
-                "tensor_group": self._sink.group_index,
-                "tensor_numel": self._sink.numels,
-                "tensor_shape": [list(s) for s in self._sink.shapes],
-                "tensor_acc_columns": list(ACC_COLUMNS),
-                "tensor_acc_shape": ["n_records", len(self._sink.tensor_names), N_ACC],
-                "hist_stats": list(HIST_STATS),
-                "hist_bins": HIST_BINS,
-                "hist_log2_lo": list(HIST_LO),
-                "hist_log2_hi": list(HIST_HI),
-                "hist_shape": ["n_records", len(self.group_names), len(HIST_STATS),
-                               HIST_BINS],
-                "sketch_stats": list(SKETCH_STATS),
-                "sketch_dim": SKETCH_DIM,
-                "sketch_shape": ["n_records", len(self.group_names), len(SKETCH_STATS),
-                                 SKETCH_DIM],
-                "sketch_seed": "crc32(parameter name); hash h(i)=i mod k, signs +-1",
-                "sketch_every": self.sketch_every,
-                "rank_every": self.rank_every,
+                "tensor_names": self.tensor_names,
+                "tensor_group": self.tensor_group,
+                "tensor_numel": self.tensor_numels,
+                "tensor_shape": [list(s) for s in self.tensor_shapes],
+                # EVERY array X in the npz is accompanied by an int64 X_step of the same
+                # length, holding the trainer step each of its records was taken at. the
+                # families have their own intervals, so the record axes are not all the
+                # same length and position is not an index -- align on X_step.
+                "record_index": "<array>_step, int64, one per record of <array>",
             }
+            if self._sink is not None:
+                header["arrays"].update({
+                    "tensor_acc_columns": list(ACC_COLUMNS),
+                    "tensor_acc_shape": ["n_records", len(self.tensor_names), N_ACC],
+                    "hist_stats": list(HIST_STATS),
+                    "hist_bins": HIST_BINS,
+                    "hist_log2_lo": list(HIST_LO),
+                    "hist_log2_hi": list(HIST_HI),
+                    "hist_shape": ["n_records", len(self.group_names), len(HIST_STATS),
+                                   HIST_BINS],
+                    "sketch_stats": list(SKETCH_STATS),
+                    "sketch_dim": SKETCH_DIM,
+                    "sketch_shape": ["n_records", len(self.group_names),
+                                     len(SKETCH_STATS), SKETCH_DIM],
+                    "sketch_seed": "crc32(parameter name); hash h(i)=i mod k, signs +-1",
+                    "sketch_every": self.sketch_every,
+                    "rank_every": self.rank_every,
+                })
+            if self.rows:
+                header["arrays"].update({
+                    "row_stats": list(ROW_STATS),
+                    "row_acc_columns": list(ROW_ACC_COLUMNS),
+                    "row_acc_shape": ["n_records", len(self.tensor_names),
+                                      len(ROW_STATS), N_ROW_ACC],
+                    "row_hist_shape": ["n_records", len(self.tensor_names),
+                                       len(ROW_STATS), ROW_HIST_BINS],
+                    "row_hist_bins": ROW_HIST_BINS,
+                    # the bins are log2 of the row norm DIVIDED BY the tensor's rms row
+                    # norm, so bin centres are scale-free and comparable across tensors,
+                    # layers, arms and steps. bin 0 is the underflow bin and holds every
+                    # exactly-zero row.
+                    "row_hist_log2_lo": ROW_HIST_LO,
+                    "row_hist_log2_hi": ROW_HIST_HI,
+                    "row_hist_relative_to": "rms_row_norm",
+                    "row_axis": "dim=-1; a tensor of shape [a,b,...,z] has "
+                                "prod(a..y) rows of length z, C order. ndim==1 has no "
+                                "row axis and reports n_rows=0 with zeroed columns.",
+                    "row_starved_fraction": ROW_STARVED_FRACTION,
+                    "row_spread_unbounded": ROW_SPREAD_UNBOUNDED,
+                    "row_every": self.row_every,
+                })
+            if self.noise_scale:
+                header["arrays"].update({
+                    "noise_columns": ["grad_sq_micro_sum", "grad_sq_full"],
+                    "noise_shape": ["n_records", len(self.tensor_names), 2],
+                    "noise_micro_batch_size": self.micro_batch_size,
+                    "noise_microbatches": int(self.grad_accum_steps),
+                    "noise_big_batch_size": int(self.micro_batch_size
+                                                * self.grad_accum_steps),
+                    "noise_every": self.noise_every,
+                    "noise_estimator": "McCandlish et al. 2018 (arXiv:1812.06162) eq A.2, "
+                                       "B_small=device batch, B_big=accumulated batch; "
+                                       "grad_sq_micro_sum is sum_i |g_i|^2 over the k "
+                                       "micro-steps and grad_sq_full is |mean_i g_i|^2",
+                })
         with open(self.out_path, "w") as fh:
             fh.write(json.dumps(header) + "\n")
 
@@ -900,6 +1280,78 @@ class GroupInstrumenter:
         return self.alignment and self.should_record(step) and \
             ((step // self.every) % self.align_every) == 0
 
+    def should_noise(self, step):
+        """the noise scale's own interval, counted in RECORDED steps. it is the one family
+        besides alignment whose cost lands INSIDE the micro-step loop, so the trainer must
+        be able to ask before the loop starts."""
+        return self.noise_scale and self.should_record(step) and \
+            ((step // self.every) % self.noise_every) == 0
+
+    def should_row(self, step):
+        return self.rows and self.should_record(step) and self._on(step, self.row_every)
+
+    # -- the gradient noise scale ----------------------------------------------------
+
+    @torch.no_grad()
+    def observe_microbatch(self, micro_step):
+        """called after each micro-step's backward, on noise-recorded steps only.
+
+        WHAT IT TAKES: |g_i|^2 per tensor, where g_i is the gradient of the i-th
+        MICROBATCH alone. this trainer never materializes that -- every backward adds into
+        p.grad -- so g_i is recovered as (p.grad now) - (p.grad after the previous
+        micro-step), which is exact, and the snapshot is the cost. micro_step 1 needs no
+        subtraction because the trainer zeroes with set_to_none=True, so the running sum
+        is the microbatch itself; parameters whose grad is still None at micro_step i
+        contribute nothing, which is correct (they received no gradient from that batch).
+
+        NO SYNCS: three _foreach passes and one index_add, all on device, no branch on a
+        tensor value. the python branch is on micro_step, which is a python int."""
+        if self._noise_acc is None:
+            return
+        # _tensors defines the npz's tensor axis, so iterating it IS the row order and no
+        # index tensor is needed anywhere in this family.
+        params = [p for _, p, _ in self._tensors]
+        if micro_step == 1:
+            self._noise_acc.zero_()
+            self._micro_count = 0
+            if self._micro_prev is None:
+                self._micro_prev = [torch.zeros_like(p, dtype=torch.float32)
+                                    for p in params]
+            else:
+                torch._foreach_zero_(self._micro_prev)
+        cur = [p.grad.to(torch.float32) if p.grad is not None
+               else torch.zeros_like(self._micro_prev[i])
+               for i, p in enumerate(params)]
+        # THE DIFFERENCE IS TAKEN IN THE SNAPSHOT ITSELF, not into a new buffer: prev <-
+        # -prev, prev <- prev + cur leaves g_i in prev, and prev is then overwritten with
+        # cur for the next micro-step. same number of passes as the obvious
+        # `_foreach_sub(cur, prev)` and one fewer full-gradient-sized allocation, which at
+        # 172M parameters is 688 MB of transient device memory not asked for.
+        torch._foreach_neg_(self._micro_prev)
+        torch._foreach_add_(self._micro_prev, cur)
+        n = torch.stack(torch._foreach_norm(self._micro_prev)).to(torch.float32)
+        self._noise_acc[:, 0] += n * n
+        torch._foreach_copy_(self._micro_prev, cur)
+        self._micro_count += 1
+
+    @torch.no_grad()
+    def _stage_noise(self):
+        """the large-batch half: |g_bar|^2 per tensor, off the SAME p.grad the optimizer is
+        about to step on (so the estimator describes the gradient this run actually used,
+        including its z-loss and MTP terms). called from record_gradients, i.e. after the
+        trainer's p.grad /= train_accumulation_steps, which is exactly the mean of the
+        micro-step gradients."""
+        if self._noise_acc is None or not self._micro_count:
+            return
+        g = [p.grad.to(torch.float32) if p.grad is not None
+             else torch.zeros((), device=self._noise_acc.device)
+             for _, p, _ in self._tensors]
+        n = torch.stack(torch._foreach_norm(g)).to(torch.float32)
+        self._noise_acc[:, 1] = n * n
+        self._pending["vec::noise"] = self._noise_acc.clone()
+        self._noise_k = self._micro_count
+        self._micro_count = 0
+
     # -- gradients -----------------------------------------------------------------
 
     def record_gradients(self, step, phase="pre_clip"):
@@ -910,11 +1362,14 @@ class GroupInstrumenter:
         there is nothing to do here but arm the sink; on the eager path it is one
         torch._foreach_norm per group. no sync either way."""
         self._grad_phase = phase
+        self._stage_noise()
         if self._sink is not None:
             self._sink.arm(sketch=self.sketch and self._on(step, self.sketch_every),
-                           rank=self.stable_rank and self._on(step, self.rank_every))
+                           rank=self.stable_rank and self._on(step, self.rank_every),
+                           rows=self.rows and self._on(step, self.row_every))
             self._stage_alignment()
             return
+        self._eager_rows = self.rows and self._on(step, self.row_every)
         norms = []
         for g in self.group_names:
             grads = [p.grad for _, p in self.groups[g] if p.grad is not None]
@@ -1089,6 +1544,11 @@ class GroupInstrumenter:
         drows = {m: [] for m in DRIFT_METRICS}
         qrows = {m: [] for m in QUANTILE_METRICS}
         erows = {m: [] for m in EFFSTEP_METRICS}
+        # the row family on the EAGER path. it is a second pass over m/v/u/drift, unlike
+        # the fused path where it rides along in the update kernel -- that is what the
+        # eager path already does for every other column, and it is the path an Aurora or
+        # Muon run takes, so the alternative is not a cheaper measurement, it is none.
+        row_pending = [] if getattr(self, "_eager_rows", False) else None
         zero = lambda: torch.zeros((), device=dev, dtype=torch.float32)
         for g in self.group_names:
             m_sq, v_sq, u_sq, snr_sum = zero(), zero(), zero(), zero()
@@ -1100,16 +1560,23 @@ class GroupInstrumenter:
             for i, (_, p) in enumerate(self.groups[g]):
                 # -- (a) drift and (d) ||theta||: parameter-side, so they are computed
                 # BEFORE the "no optimizer state" continue below.
+                d = None
                 if self.drift:
-                    d_sq = d_sq + (p.detach().to(theta0[i].dtype) - theta0[i]) \
-                        .to(torch.float32).pow(2).sum()
+                    d = (p.detach().to(theta0[i].dtype) - theta0[i]).to(torch.float32)
+                    d_sq = d_sq + d.pow(2).sum()
                 if self.effective_step:
                     t_sq = t_sq + p.detach().to(torch.float32).pow(2).sum()
                 opt = self._param_to_opt.get(id(p))
-                if opt is None:
-                    continue
-                st = opt.state.get(p, None)
+                st = opt.state.get(p, None) if opt is not None else None
                 if not st:
+                    # NO OPTIMIZER STATE (a parameter no optimizer owns, or one that has
+                    # not stepped yet). the moment columns cannot be computed, but the
+                    # gradient and drift rows can, and on this path -- the one an Aurora
+                    # or Muon run takes -- they are the columns the row family exists for.
+                    if row_pending is not None:
+                        row_pending.append(_row_pack(
+                            [p.grad.to(torch.float32) if p.grad is not None else None,
+                             None, None, None, d], dev))
                     continue
                 m = dequantize_optimizer_moment(st, 1).to(torch.float32)
                 # SECOND-MOMENT-FREE OPTIMIZERS. Adam's step direction is m/sqrt(v), so
@@ -1147,6 +1614,14 @@ class GroupInstrumenter:
                     lru_sq = lru_sq + (lr * lr) * u.pow(2).sum()
                     lr_weighted += lr * p.numel()
                     lr_count += p.numel()
+                if row_pending is not None:
+                    # `v` is a zero tensor under a Muon-family optimizer (there is no
+                    # second moment); _row_pack sees a real tensor and reports real rows
+                    # of zeros. the exp_avg_sq_l2 column beside it is 0 for the same
+                    # reason and is documented there as "the quantity does not exist".
+                    row_pending.append(_row_pack(
+                        [p.grad.to(torch.float32) if p.grad is not None else None,
+                         u, m, v, d], dev))
             denom = max(count, 1)
             rows["exp_avg_l2"].append(m_sq.sqrt())
             rows["exp_avg_sq_l2"].append(v_sq.sqrt())
@@ -1178,6 +1653,12 @@ class GroupInstrumenter:
         if self.quantiles:
             for m in QUANTILE_METRICS:
                 self._pending[f"quant::{m}"] = torch.stack(qrows[m])
+        if row_pending:
+            assert len(row_pending) == len(self._tensors), (
+                f"row stats cover {len(row_pending)} tensors but the npz tensor axis has "
+                f"{len(self._tensors)}: the eager loop and _tensors disagree on order")
+            self._pending["vec::row_acc"] = torch.stack([a for a, _ in row_pending])
+            self._pending["vec::row_hist"] = torch.stack([h for _, h in row_pending])
 
     def _quantiles(self, chunks, dev):
         """p50/p90/p99 of a group's values, staying on device.
@@ -1208,6 +1689,9 @@ class GroupInstrumenter:
             self._pending["vec::hist"] = s.hist_acc
         if s.sketch_acc is not None:
             self._pending["vec::sketch"] = s.sketch_acc
+        if s.row_acc is not None and s.want.get("rows", False):
+            self._pending["vec::row_acc"] = s.row_acc
+            self._pending["vec::row_hist"] = s.row_hist
         s.armed = False
 
     def _rollup(self, A, H):
@@ -1254,6 +1738,86 @@ class GroupInstrumenter:
                     out[f"quant::{name}_{tag}"] = [q[t] for q in qs]
         return out
 
+    def _rollup_rows(self, R, H):
+        """per-group row summaries from the per-tensor row arrays, host-side, after the
+        single transfer. R is (n_tensors, N_ROW_STATS, N_ROW_ACC), H the matching
+        (n_tensors, N_ROW_STATS, ROW_HIST_BINS) counts.
+
+        the group summary of a max/min SPREAD is the worst tensor's, not the mean: see
+        ROW_METRICS. the group summary of a starved FRACTION is the row-count-weighted
+        pool, i.e. the true fraction of the group's rows, which is what a population
+        statistic means."""
+        G = len(self.group_names)
+        out = {}
+        for j, stat in enumerate(ROW_STATS):
+            spread = [0.0] * G
+            starved = [0.0] * G
+            starved_rms = [0.0] * G
+            nrows = [0.0] * G
+            starved_n = [0.0] * G
+            starved_rms_n = [0.0] * G
+            for t, k in enumerate(self.tensor_group):
+                n = float(R[t, j, ROW_N])
+                if n <= 0:
+                    continue
+                mx, mn = float(R[t, j, ROW_MAX]), float(R[t, j, ROW_MIN])
+                r = ROW_SPREAD_UNBOUNDED if mn <= 0 else min(mx / mn,
+                                                             ROW_SPREAD_UNBOUNDED)
+                spread[k] = max(spread[k], r)
+                nrows[k] += n
+                starved_rms_n[k] += float(R[t, j, ROW_STARVED])
+                counts = H[t, j].tolist()
+                med = _hist_quantiles(counts, ROW_HIST_LO, ROW_HIST_HI, (0.5,))[0]
+                starved_n[k] += n * _hist_frac_below(counts, ROW_HIST_LO, ROW_HIST_HI,
+                                                     ROW_STARVED_FRACTION * med)
+            for k in range(G):
+                d = max(nrows[k], 1.0)
+                starved[k] = starved_n[k] / d
+                starved_rms[k] = starved_rms_n[k] / d
+            out[f"rows::row_spread_{stat}"] = spread
+            out[f"rows::row_starved_{stat}"] = starved
+            out[f"rows::row_starved_rms_{stat}"] = starved_rms
+        return out
+
+    def _rollup_noise(self, Nz):
+        """per-group |G|^2, tr(Sigma) and B_simple from the two accumulated squared norms.
+
+        McCandlish et al. 2018 (arXiv:1812.06162) eq A.2, with B_small the device batch and
+        B_big = k * B_small the accumulated batch:
+
+            |G|^2_est = (B_big |G_Bbig|^2 - B_small |G_Bsmall|^2) / (B_big - B_small)
+            S_est     = (|G_Bsmall|^2 - |G_Bbig|^2) / (1/B_small - 1/B_big)
+
+        |G_Bsmall|^2 is estimated as the MEAN of the k micro-step squared norms rather than
+        one of them -- same expectation, k times less variance, and it is the average the
+        accumulated gradient is built from anyway.
+
+        both are per-GROUP because |G|^2 and tr(Sigma) are both additive over a partition
+        of the parameters: the whole-model numbers are the sums of these columns, and
+        B_simple for the whole model is sum(S) / sum(|G|^2), NOT any average of the
+        per-group ratios."""
+        k = float(self._noise_k)
+        if k < 2 or self.micro_batch_size <= 0:
+            return {}
+        Bs = float(self.micro_batch_size)
+        G = len(self.group_names)
+        small = [0.0] * G
+        big = [0.0] * G
+        for t, kk in enumerate(self.tensor_group):
+            small[kk] += float(Nz[t, 0])
+            big[kk] += float(Nz[t, 1])
+        g2, trs, bsimple = [], [], []
+        for i in range(G):
+            gs, gb = small[i] / k, big[i]
+            g2.append((k * gb - gs) / (k - 1.0))
+            trs.append((gs - gb) * k * Bs / (k - 1.0))
+            bsimple.append(trs[-1] / g2[-1] if g2[-1] != 0.0 else 0.0)
+        return {"noise::noise_grad_sq_micro": [small[i] / k for i in range(G)],
+                "noise::noise_grad_sq_full": big,
+                "noise::noise_g2": g2,
+                "noise::noise_tr_sigma": trs,
+                "noise::noise_b_simple": bsimple}
+
     def flush_arrays(self):
         """rewrite the sidecar .npz. called every 50 records and at close(); the file is
         small enough (a few MB for a 2000-step run) that a whole rewrite is cheaper than
@@ -1262,18 +1826,33 @@ class GroupInstrumenter:
             return
         import numpy as np
         payload = {"step": np.asarray(self._arrays["step"], dtype=np.int64)}
-        for k in ("tensor_acc", "hist", "sketch"):
+        for k in ("tensor_acc", "hist", "sketch", "row_acc", "row_hist", "noise"):
             if self._arrays[k]:
                 payload[k] = np.stack(self._arrays[k])
-        payload["tensor_names"] = np.asarray(self._sink.tensor_names)
-        payload["tensor_group"] = np.asarray(self._sink.group_index, dtype=np.int64)
-        payload["tensor_numel"] = np.asarray(self._sink.numels, dtype=np.int64)
+                # the record axis of THIS array, in trainer steps. `step` is the union;
+                # a family with its own interval (row_every, noise_every) is a subset of
+                # it, and the consumer aligns on this rather than on position.
+                payload[k + "_step"] = np.asarray(self._array_steps[k], dtype=np.int64)
+        payload["tensor_names"] = np.asarray(self.tensor_names)
+        payload["tensor_group"] = np.asarray(self.tensor_group, dtype=np.int64)
+        payload["tensor_numel"] = np.asarray(self.tensor_numels, dtype=np.int64)
         payload["group_order"] = np.asarray(self.group_names)
         payload["acc_columns"] = np.asarray(list(ACC_COLUMNS))
         payload["hist_stats"] = np.asarray(list(HIST_STATS))
         payload["hist_log2_lo"] = np.asarray(HIST_LO, dtype=np.float64)
         payload["hist_log2_hi"] = np.asarray(HIST_HI, dtype=np.float64)
         payload["sketch_stats"] = np.asarray(list(SKETCH_STATS))
+        if self.rows:
+            payload["row_stats"] = np.asarray(list(ROW_STATS))
+            payload["row_acc_columns"] = np.asarray(list(ROW_ACC_COLUMNS))
+            payload["row_hist_log2_lo"] = np.asarray(ROW_HIST_LO, dtype=np.float64)
+            payload["row_hist_log2_hi"] = np.asarray(ROW_HIST_HI, dtype=np.float64)
+        if self.noise_scale:
+            payload["noise_columns"] = np.asarray(["grad_sq_micro_sum", "grad_sq_full"])
+            payload["noise_micro_batch_size"] = np.asarray(self.micro_batch_size,
+                                                           dtype=np.int64)
+            payload["noise_microbatches"] = np.asarray(self._arrays_noise_k,
+                                                       dtype=np.int64)
         np.savez_compressed(self._npz_path, **payload)
         self._npz_dirty = False
 
@@ -1307,20 +1886,35 @@ class GroupInstrumenter:
                 vecs[k[5:]] = seg.reshape(sh)
             else:
                 out[k] = seg.tolist()
-        if "acc" in vecs:
+        if vecs:
             # the vectors go to the sidecar; the per-group scalars the JSONL has always
             # carried are rolled up from the same numbers, so the two files agree by
             # construction rather than by a second measurement.
+            #
+            # A RECORD IS A ROW OF EVERY ARRAY THE RUN EMITS. the families have different
+            # intervals (row_every, sketch_every), so a step that records the cheap
+            # columns but not the row reduction would leave a hole -- and a hole in a
+            # stacked array is indistinguishable from a measurement of zero. so an array
+            # is only appended on the steps where it is actually taken, and each array's
+            # own `<name>_step` index says which records those were.
             self._arrays["step"].append(int(step))
-            self._arrays["tensor_acc"].append(vecs["acc"].numpy())
-            if "hist" in vecs:
-                self._arrays["hist"].append(vecs["hist"].numpy())
-            if "sketch" in vecs:
-                self._arrays["sketch"].append(vecs["sketch"].numpy())
+            for key, arr in (("acc", "tensor_acc"), ("hist", "hist"),
+                             ("sketch", "sketch"), ("row_acc", "row_acc"),
+                             ("row_hist", "row_hist"), ("noise", "noise")):
+                if key in vecs:
+                    self._arrays[arr].append(vecs[key].numpy())
+                    self._array_steps[arr].append(int(step))
+            if "noise" in vecs:
+                self._arrays_noise_k.append(int(self._noise_k))
             self._npz_dirty = True
             if len(self._arrays["step"]) % 50 == 0:
                 self.flush_arrays()
-            out.update(self._rollup(vecs["acc"], vecs.get("hist")))
+            if "acc" in vecs:
+                out.update(self._rollup(vecs["acc"], vecs.get("hist")))
+            if "row_acc" in vecs:
+                out.update(self._rollup_rows(vecs["row_acc"], vecs["row_hist"]))
+            if "noise" in vecs:
+                out.update(self._rollup_noise(vecs["noise"]))
         keys = sorted(out)
         extras = {}
         for k in extra_keys:
@@ -1364,8 +1958,17 @@ def load_run(path):
         tensor_acc  (n_records, n_tensors, N_ACC)   columns = ACC_COLUMNS
         hist        (n_records, n_groups, 4, 64)    stats   = HIST_STATS, log2-spaced
         sketch      (n_records, n_groups, 3, 64)    stats   = SKETCH_STATS
+        row_acc     (n_records, n_tensors, 5, 6)    stats   = ROW_STATS,
+                                                    columns = ROW_ACC_COLUMNS
+        row_hist    (n_records, n_tensors, 5, 64)   log2(row norm / rms row norm),
+                                                    [ROW_HIST_LO, ROW_HIST_HI)
+        noise       (n_records, n_tensors, 2)       sum_i |g_i|^2 over micro-steps,
+                                                    and |g_bar|^2
     with `tensor_names` / `tensor_group` / `tensor_numel` naming the tensor axis and
-    `group_order` the group axis."""
+    `group_order` the group axis. EVERY array X carries an int64 `X_step` of the same
+    length giving the trainer step of each of its records: the families have their own
+    intervals, so the arrays do NOT all share one record axis and position is not an
+    index. `step` is the union of them."""
     header, steps = load_jsonl(path)
     npz = os.path.splitext(path)[0] + "_arrays.npz"
     if not os.path.exists(npz):

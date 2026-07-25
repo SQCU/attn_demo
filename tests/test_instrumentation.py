@@ -970,3 +970,319 @@ def test_privatized_histogram_is_identical_to_the_naive_scatter():
         naive = _log_hist(x, HIST_LO[0], HIST_HI[0], HIST_BINS, rows=1)
         assert torch.equal(priv, naive), f"n={n}: privatized counts differ"
         assert float(priv.sum()) == n, f"n={n}: {float(priv.sum())} counted"
+
+
+# ---------------------------------------------------------------------------------
+# the per-ROW reduction: the one family that is not elementwise
+# ---------------------------------------------------------------------------------
+#
+# WHY IT IS TESTED AGAINST norm(dim=-1) AND NOT AGAINST ITSELF. the whole claim of this
+# family is that it measures a structure every other column is blind to, and the evidence
+# it has to reproduce (evidence/aurora-neuron-death/RESULTS.md) was produced by exactly
+# `(W_400 - W_0).norm(dim=-1)` on checkpoints. so the reference here is that expression,
+# recomputed naively, and not a golden number.
+
+def test_row_reduction_is_norm_dim_minus_one_and_nothing_cleverer():
+    """max/min/sum/sumsq/n_rows of _row_reduce ARE the row norms, exactly."""
+    from mtp_instrumentation import _row_reduce, ROW_MAX, ROW_MIN, ROW_SUM, ROW_SUMSQ, \
+        ROW_STARVED, ROW_N, ROW_STARVED_FRACTION
+    torch.manual_seed(3)
+    for shape in [(64, 16), (16, 64), (33, 33), (4, 2, 8, 6)]:
+        x = torch.randn(*shape)
+        x.reshape(-1, shape[-1])[::5] *= 1e-3          # a starved row population
+        r = x.reshape(-1, shape[-1]).norm(dim=-1)
+        acc, hist = _row_reduce(x)
+        assert float(acc[ROW_N]) == r.numel(), f"{shape}: wrong row count"
+        assert abs(float(acc[ROW_MAX]) - float(r.max())) <= 1e-6 * float(r.max())
+        assert abs(float(acc[ROW_MIN]) - float(r.min())) <= 1e-6 * float(r.min())
+        assert abs(float(acc[ROW_SUM]) - float(r.sum())) <= 1e-5 * float(r.sum())
+        assert abs(float(acc[ROW_SUMSQ]) - float(r.pow(2).sum())) \
+            <= 1e-5 * float(r.pow(2).sum())
+        rms = r.pow(2).mean().sqrt()
+        assert float(acc[ROW_STARVED]) == float((r < ROW_STARVED_FRACTION * rms).sum())
+        assert float(hist.sum()) == r.numel(), "a row fell out of the histogram"
+
+
+def test_row_histogram_recovers_the_starved_fraction_within_the_bin_resolution():
+    """the row histogram replaces a SORT, so it is allowed to be coarser than the exact
+    fraction -- by the bin width, 2**0.375 = 1.30x -- and it is not allowed to be wrong.
+
+    the input is the pathology itself: a leverage-skewed matrix whose rows span four
+    orders of magnitude, which is what a starved neuron population looks like."""
+    from mtp_instrumentation import (_row_reduce, _hist_quantiles, _hist_frac_below,
+                                     ROW_HIST_LO, ROW_HIST_HI, ROW_STARVED_FRACTION)
+    torch.manual_seed(5)
+    for dead_stride, dead_scale in ((7, 1e-4), (3, 0.05), (101, 1e-2)):
+        x = torch.randn(4096, 512)
+        x[::dead_stride] *= dead_scale
+        r = x.norm(dim=-1)
+        exact_med = float(r.median())
+        exact_frac = float((r < ROW_STARVED_FRACTION * exact_med).float().mean())
+        _, hist = _row_reduce(x)
+        counts = hist.tolist()
+        rms = float(r.pow(2).mean().sqrt())
+        got_med = _hist_quantiles(counts, ROW_HIST_LO, ROW_HIST_HI, (0.5,))[0] * rms
+        got_frac = _hist_frac_below(counts, ROW_HIST_LO, ROW_HIST_HI,
+                                    ROW_STARVED_FRACTION * got_med / rms)
+        assert abs(math.log2(got_med / exact_med)) <= 0.375, \
+            f"median off by more than one bin: {got_med} vs {exact_med}"
+        assert abs(got_frac - exact_frac) <= 0.02 + 0.1 * exact_frac, \
+            f"starved fraction {got_frac} vs exact {exact_frac}"
+
+
+def test_the_row_family_sees_a_permutation_the_elementwise_family_cannot():
+    """the measured blind spot, closed. shuffling the elements of a tensor leaves every
+    elementwise statistic bit-identical and destroys the row structure; the row reduction
+    reports the difference."""
+    from mtp_instrumentation import _log_hist, _row_reduce, HIST_LO, HIST_HI, HIST_BINS, \
+        ROW_MAX, ROW_MIN
+    torch.manual_seed(11)
+    x = torch.randn(512, 64)
+    x[::7] *= 1e-4
+    y = x.reshape(-1)[torch.randperm(x.numel())].reshape(x.shape)
+    hx = _log_hist(x.reshape(-1), HIST_LO[2], HIST_HI[2], HIST_BINS)
+    hy = _log_hist(y.reshape(-1), HIST_LO[2], HIST_HI[2], HIST_BINS)
+    assert torch.equal(hx, hy), "the elementwise histogram is supposed to be blind here"
+    ax, _ = _row_reduce(x)
+    ay, _ = _row_reduce(y)
+    sx = float(ax[ROW_MAX] / ax[ROW_MIN])
+    sy = float(ay[ROW_MAX] / ay[ROW_MIN])
+    assert sx > 20 * sy, f"row spread {sx} vs shuffled {sy}: the structure is not visible"
+
+
+@pytest.mark.parametrize("fused", [False, True])
+def test_row_stats_match_a_naive_recomputation_on_both_paths(tmp_path, fused):
+    """end to end: the npz row columns are norm(dim=-1) of the drift and of the moments
+    the optimizer actually holds, on the fused path AND on the eager one (which is the
+    path an Aurora or Muon run takes -- see build_optimizers -- and therefore the path
+    the neuron-death measurement has to work on)."""
+    from mtp_instrumentation import load_run, ROW_STATS, ROW_MAX, ROW_MIN, ROW_N, N_ROW_ACC
+    model, opts = _model_and_opts()
+    if fused:
+        opts = _fused_opts(model)
+    path = str(tmp_path / "g.jsonl")
+    inst, rec = _run_fused(model, opts, path, steps=3, drift=True, rows=True)
+    assert (inst._sink is not None) == fused
+    header, steps, arr = load_run(path)
+    T = len(header["arrays"]["tensor_names"])
+    assert arr["row_acc"].shape == (len(steps), T, len(ROW_STATS), N_ROW_ACC)
+    assert list(arr["row_stats"]) == list(ROW_STATS)
+    theta0 = inst._theta0_by_id
+    checked = 0
+    for t, name in enumerate(header["arrays"]["tensor_names"]):
+        p = dict(model.named_parameters())[name]
+        if p.dim() < 2:
+            assert arr["row_acc"][-1, t, :, ROW_N].sum() == 0, \
+                f"{name} is 1-D and has no row axis, but rows were reported"
+            continue
+        checked += 1
+        d = (p.detach().float() - theta0[id(p)]).reshape(-1, p.shape[-1])
+        r = d.norm(dim=-1)
+        j = ROW_STATS.index("drift")
+        assert arr["row_acc"][-1, t, j, ROW_N] == r.numel()
+        assert abs(float(arr["row_acc"][-1, t, j, ROW_MAX]) - float(r.max())) \
+            <= 1e-5 * float(r.max()), f"{name}: row max"
+        assert abs(float(arr["row_acc"][-1, t, j, ROW_MIN]) - float(r.min())) \
+            <= 1e-5 * float(r.min()), f"{name}: row min"
+        m = opts[2].state.get(p, {}).get("exp_avg")
+        if m is not None:
+            jm = ROW_STATS.index("exp_avg")
+            rm = m.float().reshape(-1, p.shape[-1]).norm(dim=-1)
+            assert abs(float(arr["row_acc"][-1, t, jm, ROW_MAX]) - float(rm.max())) \
+                <= 1e-5 * float(rm.max()), f"{name}: exp_avg row max"
+    assert checked > 5
+    # and the group rollup in the jsonl is the worst tensor's spread
+    for g, e in rec["groups"].items():
+        assert e["row_spread_drift"] >= 1.0
+        assert 0.0 <= e["row_starved_drift"] <= 1.0
+
+
+def test_row_family_is_absent_when_off_and_alone_when_on(tmp_path):
+    from mtp_instrumentation import ROW_METRICS
+    model, opts = _model_and_opts()
+    _, rec = _run_fused(model, opts, str(tmp_path / "off.jsonl"), steps=1)
+    for g, e in rec["groups"].items():
+        assert not (set(e) & set(ROW_METRICS))
+    inst, rec = _run_fused(model, opts, str(tmp_path / "on.jsonl"), steps=1, rows=True)
+    assert inst._sink is None or inst._sink.row_acc is not None
+    for g, e in rec["groups"].items():
+        assert set(ROW_METRICS) <= set(e), f"{g} missing {set(ROW_METRICS) - set(e)}"
+    header, _ = load_jsonl(str(tmp_path / "on.jsonl"))
+    a = header["arrays"]
+    for k in ("row_stats", "row_acc_columns", "row_acc_shape", "row_hist_shape",
+              "row_hist_log2_lo", "row_hist_relative_to", "row_axis",
+              "row_starved_fraction", "row_spread_unbounded", "record_index"):
+        assert k in a, f"the header does not document {k}"
+
+
+# ---------------------------------------------------------------------------------
+# the gradient noise scale (McCandlish et al. 2018, arXiv:1812.06162)
+# ---------------------------------------------------------------------------------
+
+def _microbatch_grads(model, seeds):
+    """the per-microbatch gradients, materialized the expensive way (one zero_grad per
+    micro-step) so the instrument's differencing trick has something to be right about."""
+    out = []
+    for s in seeds:
+        model.zero_grad(set_to_none=True)
+        _step(model, None, seed=s)
+        out.append({n: (p.grad.detach().clone() if p.grad is not None else None)
+                    for n, p in model.named_parameters()})
+    model.zero_grad(set_to_none=True)
+    return out
+
+
+def test_noise_scale_matches_the_two_batch_estimator_computed_the_expensive_way(tmp_path):
+    """the estimator is eq A.2 of the paper, and the microbatch squared norms it needs are
+    recovered here by DIFFERENCING p.grad against a snapshot rather than by materializing
+    each microbatch gradient. this test does it both ways and demands they agree."""
+    from mtp_instrumentation import GroupInstrumenter, build_param_groups
+    model, opts = _model_and_opts()
+    seeds = [1, 2, 3, 4]
+    k, B = len(seeds), 8
+    ref = _microbatch_grads(model, seeds)
+    path = str(tmp_path / "g.jsonl")
+    inst = GroupInstrumenter(model, opts, out_path=path, every=1, noise_scale=True,
+                             grad_accum_steps=k, micro_batch_size=B)
+    model.zero_grad(set_to_none=True)
+    for i, s in enumerate(seeds, start=1):
+        losses = _forward(model, seed=s)
+        losses.total().backward()
+        inst.observe_microbatch(i)
+    for p in model.parameters():
+        if p.grad is not None:
+            p.grad /= k
+    inst.record_gradients(0)
+    inst.record_optimizer_state(0)
+    rec = inst.emit(0)
+    inst.close()
+    groups = build_param_groups(model)
+    for g, entry in rec["groups"].items():
+        names = [n for n, _ in groups[g]]
+        # |G_small|^2 as the mean of the k microbatch squared norms, and |G_big|^2 as the
+        # squared norm of their mean -- both from the separately materialized gradients.
+        small = sum(sum(float(r[n].pow(2).sum()) for n in names if r[n] is not None)
+                    for r in ref) / k
+        big = sum(float(sum(r[n] for r in ref if r[n] is not None).div(k).pow(2).sum())
+                  for n in names
+                  if any(r[n] is not None for r in ref))
+        g2 = (k * big - small) / (k - 1)
+        trs = (small - big) * k * B / (k - 1)
+        assert abs(entry["noise_grad_sq_micro"] - small) <= 1e-4 * abs(small), \
+            f"{g}: |G_small|^2 {entry['noise_grad_sq_micro']} vs {small}"
+        assert abs(entry["noise_grad_sq_full"] - big) <= 1e-4 * abs(big), \
+            f"{g}: |G_big|^2 {entry['noise_grad_sq_full']} vs {big}"
+        assert abs(entry["noise_g2"] - g2) <= 1e-3 * abs(g2), f"{g}: |G|^2"
+        assert abs(entry["noise_tr_sigma"] - trs) <= 1e-3 * abs(trs), f"{g}: tr(Sigma)"
+    print("\nB_simple per group:",
+          {g: round(e["noise_b_simple"], 1) for g, e in rec["groups"].items()})
+
+
+def test_noise_scale_is_additive_over_the_group_partition(tmp_path):
+    """|G|^2 and tr(Sigma) are sums over any partition of the parameters, which is what
+    makes a per-group column meaningful and what makes the whole-model B_simple the ratio
+    of the SUMS rather than any average of the per-group ratios."""
+    from mtp_instrumentation import load_run
+    model, opts = _model_and_opts()
+    path = str(tmp_path / "g.jsonl")
+    inst = GroupInstrumenter(model, opts, out_path=path, every=1, noise_scale=True,
+                             grad_accum_steps=2, micro_batch_size=16)
+    model.zero_grad(set_to_none=True)
+    for i, s in enumerate((7, 8), start=1):
+        _forward(model, seed=s).total().backward()
+        inst.observe_microbatch(i)
+    for p in model.parameters():
+        if p.grad is not None:
+            p.grad /= 2
+    inst.record_gradients(0)
+    rec = inst.emit(0)
+    inst.close()
+    _, _, arr = load_run(path)
+    tot_small = float(arr["noise"][-1, :, 0].sum()) / 2
+    tot_big = float(arr["noise"][-1, :, 1].sum())
+    assert abs(sum(e["noise_grad_sq_micro"] for e in rec["groups"].values()) - tot_small) \
+        <= 1e-4 * tot_small
+    assert abs(sum(e["noise_grad_sq_full"] for e in rec["groups"].values()) - tot_big) \
+        <= 1e-4 * tot_big
+
+
+def test_noise_scale_refuses_a_trainer_that_has_only_one_batch_size(tmp_path):
+    """one micro-step means one batch size means no estimator. saying so is the only
+    honest option: tr(Sigma)/|G|^2 from a single draw is not an estimate of anything."""
+    model, opts = _model_and_opts()
+    with pytest.raises(AssertionError, match="TWO batch sizes"):
+        GroupInstrumenter(model, opts, out_path=str(tmp_path / "g.jsonl"), every=1,
+                          noise_scale=True, grad_accum_steps=1, micro_batch_size=8)
+    with pytest.raises(AssertionError, match="micro_batch_size"):
+        GroupInstrumenter(model, opts, out_path=str(tmp_path / "g.jsonl"), every=1,
+                          noise_scale=True, grad_accum_steps=4)
+
+
+def test_noise_scale_recovers_a_known_noise_scale_on_a_synthetic_quadratic():
+    """A CALIBRATION, not a round trip. for a loss whose per-example gradient is
+    G + noise with iid N(0, sigma^2) components in D dimensions, tr(Sigma) = D sigma^2 and
+    B_simple = D sigma^2 / |G|^2 exactly. the estimator is run on samples drawn from that
+    distribution and has to land on it."""
+    torch.manual_seed(0)
+    D, sigma, B, k, trials = 4096, 0.5, 16, 4, 400
+    Gtrue = torch.full((D,), 0.05)
+    tr_sigma = D * sigma ** 2
+    want = tr_sigma / float(Gtrue.pow(2).sum())
+    num, den = 0.0, 0.0
+    for _ in range(trials):
+        # k microbatch gradients, each the mean of B per-example gradients
+        gs = [Gtrue + torch.randn(D) * sigma / math.sqrt(B) for _ in range(k)]
+        small = sum(float(g.pow(2).sum()) for g in gs) / k
+        big = float((sum(gs) / k).pow(2).sum())
+        num += (small - big) * k * B / (k - 1)
+        den += (k * big - small) / (k - 1)
+    got = num / den
+    assert abs(math.log(got / want)) < 0.15, \
+        f"B_simple {got:.1f} vs the constructed {want:.1f}"
+    print(f"\nsynthetic B_simple: got {got:.1f}, constructed {want:.1f} "
+          f"(ratio of means over {trials} steps)")
+
+
+def test_analyze_loads_and_diffs_the_new_series(tmp_path):
+    """the consumer contract: analyze_grad_groups must load the row and noise series out
+    of two real emitted runs and diff them, without the viz layer existing yet."""
+    import analyze_grad_groups as A
+    paths = []
+    for arm in ("a", "b"):
+        model, opts = _model_and_opts()
+        path = str(tmp_path / f"{arm}.jsonl")
+        inst = GroupInstrumenter(model, opts, out_path=path, every=1, drift=True,
+                                 rows=True, noise_scale=True, grad_accum_steps=2,
+                                 micro_batch_size=8, run_name=arm)
+        for s in range(3):
+            model.zero_grad(set_to_none=True)
+            for micro in (1, 2):
+                _forward(model, seed=10 * s + micro + (100 if arm == "b" else 0)) \
+                    .total().backward()
+                inst.observe_microbatch(micro)
+            for p in model.parameters():
+                if p.grad is not None:
+                    p.grad /= 2
+            inst.record_gradients(s)
+            for o in opts:
+                o.step()
+            inst.record_optimizer_state(s)
+            inst.emit(s)
+        inst.close()
+        paths.append(path)
+    hb, sb = load_jsonl(paths[0])
+    ht, st = load_jsonl(paths[1])
+    common = sorted({r["step"] for r in sb} & {r["step"] for r in st})
+    nrows = A.noise_report(hb, sb, ht, st, common, ("a", "b"))
+    assert nrows and all(r["metric"] == "noise_b_simple" for r in nrows)
+    # B_simple is the ratio of the MEANS, not the mean of the ratios: check one group
+    # against a recomputation, because getting that backwards is the whole footnote.
+    g = nrows[0]["group"]
+    mg = sum(A.series(sb, g, "noise_g2")[s] for s in common) / len(common)
+    mt = sum(A.series(sb, g, "noise_tr_sigma")[s] for s in common) / len(common)
+    assert abs(nrows[0]["baseline"] - mt / mg) <= 1e-9 * abs(mt / mg)
+    rrows = A.rows_report(paths[0], paths[1], ("a", "b"), top=3)
+    assert rrows and any(r["metric"].startswith("row_spread_") for r in rrows)
+    # and the row family is reachable through the ordinary metric table too
+    assert any(m in e for m in A.ROW_METRICS for r in sb
+               for e in r.get("groups", {}).values())

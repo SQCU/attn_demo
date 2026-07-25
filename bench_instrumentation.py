@@ -38,9 +38,16 @@ FAMILIES = {
     "sketch": dict(sketch=True),
     "stable_rank": dict(stable_rank=True),
     "alignment": dict(alignment=True),
+    # the row reduction, alone and on top of drift. ALONE it has no drift rows to take
+    # (the drift snapshot does not exist), so the pair is what separates "the row
+    # reduction costs X" from "the drift snapshot costs Y".
+    "rows": dict(rows=True),
+    "rows_drift": dict(rows=True, drift=True),
     "cheap_all": dict(drift=True, effective_step=True, quantiles=True, sketch=True),
+    "cheap_all_rows": dict(drift=True, effective_step=True, quantiles=True, sketch=True,
+                           rows=True),
     "everything": dict(drift=True, effective_step=True, quantiles=True, sketch=True,
-                       stable_rank=True, alignment=True),
+                       stable_rank=True, alignment=True, rows=True),
 }
 
 
@@ -222,6 +229,69 @@ def kernel_report(preset, device, family="cheap_all"):
     return out
 
 
+def noise_probe(preset, device, k=4, iters=20, warmup=5):
+    """what the gradient noise scale costs, which the family table above cannot measure.
+
+    every other family's cost lands in the optimizer step, so an arm is one timed step.
+    this one lands INSIDE the gradient-accumulation loop -- one observe_microbatch per
+    micro-step -- so the thing to time is a whole k-micro-step optimizer step with and
+    without it, and nothing else about the step may change. that is what this does.
+
+    it also runs the sync check around the observation, because a family that reads
+    p.grad per micro-step is exactly where a stray .item() would hide."""
+    p, model, opts = build(preset, device, fused=True, compile_opt=True)
+    batch = make_batch(p, device)
+    dev = torch.device(device)
+    ctx = (torch.amp.autocast(device_type=dev.type, dtype=torch.bfloat16)
+           if dev.type == "cuda" else contextlib.nullcontext())
+    inst = GroupInstrumenter(model, opts, out_path="/tmp/bench_noise.jsonl", every=1,
+                             run_name="bench-noise", noise_scale=True, grad_accum_steps=k,
+                             micro_batch_size=p["B"])
+    timer = Timer(device)
+
+    def one(observe):
+        model.zero_grad(set_to_none=True)
+        for micro in range(1, k + 1):
+            with ctx:
+                _, losses, _ = model(**batch, return_logits=False, return_zloss=True)
+            losses.total().backward()
+            if observe:
+                inst.observe_microbatch(micro)
+        for q in model.parameters():
+            if q.grad is not None:
+                q.grad /= k
+        if observe:
+            inst.record_gradients(0)
+        for o in opts:
+            o.step()
+
+    out = {}
+    for observe in (False, True):
+        for _ in range(warmup):
+            one(observe)
+        times = []
+        for _ in range(iters):
+            with timer.measure(times):
+                one(observe)
+        times.sort()
+        out["with" if observe else "without"] = times[len(times) // 2]
+    if dev.type == "cuda":
+        torch.cuda.synchronize()
+        torch.cuda.set_sync_debug_mode("error")
+        try:
+            one(True)
+            out["sync"] = "clean"
+        except RuntimeError as e:
+            out["sync"] = f"SYNC: {e!r}"[:200]
+        finally:
+            torch.cuda.set_sync_debug_mode("default")
+    out["k"] = k
+    out["ratio"] = out["with"] / out["without"]
+    out["params"] = sum(q.numel() for q in model.parameters())
+    inst.close()
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--preset", default=None, choices=list(PRESETS))
@@ -230,6 +300,12 @@ def main():
     ap.add_argument("--json", default="")
     ap.add_argument("--families", nargs="*", default=list(FAMILIES))
     ap.add_argument("--skip-kernels", action="store_true")
+    ap.add_argument("--kernel-families", nargs="*", default=["cheap_all"],
+                    help="which families to count inductor kernels for; pass two to see "
+                         "what one family adds to the generated code")
+    ap.add_argument("--noise-probe", action="store_true",
+                    help="time the gradient-noise-scale family, whose cost is inside the "
+                         "accumulation loop rather than in the optimizer step")
     ap.add_argument("--modes", nargs="*", default=["compiled", "eager"],
                     choices=["compiled", "eager"])
     # ARMS RUN IN FRESH SUBPROCESSES BY DEFAULT. running them in one process made the
@@ -298,20 +374,29 @@ def main():
             print(f"{tag:<34}{r['step_ms_median']:>10.2f}"
                   f"{r['step_ms_median'] / b:>10.2f}{r.get('peak_mem_mib', 0):>10}")
 
+    noise = {}
+    if args.noise_probe:
+        noise = noise_probe(preset, device, iters=args.iters, warmup=args.warmup)
+        print(f"\ngradient noise scale, k={noise['k']} micro-steps per optimizer step:"
+              f"\n  without observation {noise['without']:.2f} ms"
+              f"\n  with observation    {noise['with']:.2f} ms  ({noise['ratio']:.3f}x)"
+              f"\n  sync check          {noise.get('sync', 'not checked')}")
+
     kern = {}
     if not args.skip_kernels and device == "cuda":
-        try:
-            kern = kernel_report(preset, device)
-            print("\ninductor kernels for the fused optimizer body (cheap_all):")
-            for k, v in kern.items():
-                print(f"  {k}: {v}")
-        except Exception as e:
-            print(f"kernel report failed: {e!r}")
+        for fam in args.kernel_families:
+            try:
+                kern[fam] = kernel_report(preset, device, family=fam)
+                print(f"\ninductor kernels for the fused optimizer body ({fam}):")
+                for k, v in kern[fam].items():
+                    print(f"  {k}: {v}")
+            except Exception as e:
+                print(f"kernel report failed for {fam}: {e!r}")
 
     if args.json:
         with open(args.json, "w") as fh:
-            json.dump(dict(device=device, preset=preset, rows=rows, kernels=kern), fh,
-                      indent=1)
+            json.dump(dict(device=device, preset=preset, rows=rows, kernels=kern,
+                           noise=noise), fh, indent=1)
         print(f"\nwrote {args.json}")
 
 

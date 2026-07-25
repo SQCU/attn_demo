@@ -531,7 +531,7 @@ class Hyperparameters:
     # per-parameter-group gradient / optimizer-state instrumentation (see mtp_instrumentation.py)
     grad_instrument_every : int = 0   # 0 = off; otherwise emit one jsonl record every N steps
     grad_instrument_path : str = ""   # default: logs/<run_id>/grad_groups.jsonl
-    # the four optional metric families, each switchable ON ITS OWN because they do not
+    # the optional metric families, each switchable ON ITS OWN because they do not
     # cost the same thing. see mtp_instrumentation.py's cost model and the readme.
     instrument_drift : bool = False       # ||theta_t - theta_0||; costs 4 bytes/param of device memory, permanently
     instrument_alignment : bool = False   # cos(grad_main, grad_mtp); costs a SECOND BACKWARD; the one family the fusion cannot help
@@ -542,6 +542,18 @@ class Hyperparameters:
     instrument_sketch_every : int = 1     # in RECORDED steps
     instrument_stable_rank : bool = False # ||A||_F^2/||A||_2^2 per 2D weight, one power iteration/step
     instrument_rank_every : int = 1       # in RECORDED steps; the priciest of the fused families
+    # per-ROW reductions: norm(dim=-1) of grad/update/exp_avg/exp_avg_sq/drift per tensor.
+    # the one family that is not elementwise, i.e. the only one that can see a starved
+    # NEURON population (evidence/aurora-neuron-death). fuses into the update kernel.
+    instrument_rows : bool = False
+    instrument_row_every : int = 1        # in RECORDED steps
+    # the gradient noise scale / critical batch size (McCandlish et al. 2018,
+    # arXiv:1812.06162 A.1), estimated from the gradient accumulation micro-steps this
+    # trainer already computes. needs batch_size > device_batch_size (k >= 2 micro-steps)
+    # and costs, on recorded steps only, one fp32 snapshot of the gradient (4 bytes/param)
+    # and three extra passes over it per micro-step.
+    instrument_noise_scale : bool = False
+    instrument_noise_every : int = 1      # in RECORDED steps
     # the BASE arm has no mtp head and so no borrow_layers to read: set this to the
     # treatment arm's list (e.g. "1,3") or the base run has no decoder_borrowed group at
     # all and the two files cannot be compared on the group the experiment is about.
@@ -1158,6 +1170,23 @@ def main(argv=None):
             print("!! instrument_alignment is single-process only (autograd.grad bypasses "
                   "DDP's gradient hooks); disabling it for this ddp run.")
             _align = False
+        # THE NOISE SCALE IS SINGLE-PROCESS ONLY, and for a sharper reason than alignment:
+        # under ddp the gradient all-reduce fires on the LAST micro-step, so the difference
+        # this family takes between consecutive p.grad snapshots would be
+        # (world-averaged sum) - (local sum) on that step -- not a microbatch gradient at
+        # all, and the resulting tr(Sigma) would be a measurement of the all-reduce.
+        _noise = bool(args.instrument_noise_scale)
+        if _noise and ddp_world_size > 1:
+            print("!! instrument_noise_scale is single-process only (the ddp all-reduce "
+                  "lands inside the accumulation loop it differences); disabling it.")
+            _noise = False
+        if _noise and train_accumulation_steps < 2:
+            print(f"!! instrument_noise_scale needs two batch sizes and this run has "
+                  f"{train_accumulation_steps} micro-step(s) per optimizer step "
+                  f"(batch_size {args.batch_size} == device_batch_size {B}); disabling "
+                  f"it. raise batch_size to get a large-batch gradient to compare "
+                  f"against.")
+            _noise = False
         _borrow = ([int(x) for x in args.instrument_borrow_layers.replace(",", " ").split()]
                    if args.instrument_borrow_layers else None)
         instrumenter = GroupInstrumenter(
@@ -1173,6 +1202,14 @@ def main(argv=None):
             sketch_every=int(args.instrument_sketch_every),
             stable_rank=bool(args.instrument_stable_rank),
             rank_every=int(args.instrument_rank_every),
+            rows=bool(args.instrument_rows),
+            row_every=int(args.instrument_row_every),
+            noise_scale=_noise,
+            noise_every=int(args.instrument_noise_every),
+            # B_small of the two-batch-size noise-scale estimator, in sequences. this is
+            # the DEVICE batch -- what one micro-step's backward sees -- and B_big is
+            # train_accumulation_steps times it, which is args.batch_size.
+            micro_batch_size=B,
             meta={"has_mtp": getattr(model, "mtp_head", None) is not None,
                   "fp32_adam": True,      # the fused optimizer is fp32 Adam by construction
                   "attn_impl": (args.model_config.get("mtp") or {}).get("attn_impl"),
@@ -1361,6 +1398,10 @@ def main(argv=None):
         # hoisting changes nothing about which steps are recorded.
         _instrument_now = instrumenter is not None and instrumenter.should_record(step)
         _align_now = instrumenter is not None and instrumenter.should_align(step)
+        # the gradient noise scale needs the MICROBATCH gradients, which exist only inside
+        # the loop below, so like alignment its gate is hoisted: a python bool tested once
+        # per micro-step and false on every unrecorded step.
+        _noise_now = instrumenter is not None and instrumenter.should_noise(step)
         for micro_step in range(1, train_accumulation_steps+1):
             # batch item construction (if you're reviewing this code make this 10x faster ;) )
             if is_t5_model and not is_paired:
@@ -1464,6 +1505,12 @@ def main(argv=None):
                 # its gradient and never synced. single-gpu runs were unaffected, which is
                 # why it survived: nobody here has been running ddp.
                 loss.backward() # just sync on the last step
+            if _noise_now:
+                # |g_i|^2 for THIS micro-step's gradient, recovered by differencing
+                # p.grad against the previous micro-step's snapshot. it must run before
+                # the next backward adds into p.grad, i.e. here, and it is the only work
+                # this family does inside the loop.
+                instrumenter.observe_microbatch(micro_step)
             x, y = train_loader.next_batch()
 
         # ONE host transfer per optimizer step for the whole curriculum update, replaying the

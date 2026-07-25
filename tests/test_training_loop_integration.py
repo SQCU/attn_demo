@@ -144,9 +144,11 @@ def test_full_step_with_every_optional_family_and_grad_accumulation(tmp_path):
     """the whole loop as loader.py runs it on a RECORDED step with all four optional
     families on: the alignment split replaces backward() inside the micro-step loop, the
     grads are then normalised by the accumulation count, and everything -- grad, drift,
-    alignment, quantiles, effective step -- leaves in ONE emit. what this catches that
-    the unit tests do not is composition: an alignment buffer that survived across steps,
-    or a drift snapshot read after the optimizer moved the parameters, only shows up here.
+    alignment, quantiles, effective step, the row reduction and the noise scale -- leaves
+    in ONE emit. what this catches that the unit tests do not is composition: an alignment
+    buffer that survived across steps, a drift snapshot read after the optimizer moved the
+    parameters, or a noise-scale snapshot that was not reset at the start of the next
+    accumulation loop, only show up here.
     """
     import math
     torch.manual_seed(0)
@@ -166,7 +168,8 @@ def test_full_step_with_every_optional_family_and_grad_accumulation(tmp_path):
     accum = 2
     inst = GroupInstrumenter(model, opts, out_path=path, every=2, run_name="all-on",
                              borrow_layers=[1, 3], drift=True, alignment=True,
-                             quantiles=True, effective_step=True,
+                             quantiles=True, effective_step=True, rows=True,
+                             noise_scale=True, micro_batch_size=4,
                              grad_accum_steps=accum,
                              meta={"has_mtp": True, "fp32_adam": True})
     theta0 = {n: p.detach().clone() for n, p in model.named_parameters()}
@@ -182,6 +185,11 @@ def test_full_step_with_every_optional_family_and_grad_accumulation(tmp_path):
                 inst.backward_with_alignment(losses)
             else:
                 losses.total().backward()
+            if rec_now:
+                # loader.py calls this here, after the backward and before the next
+                # micro-step's, because that is the only point at which p.grad holds
+                # exactly the first `micro` microbatch gradients.
+                inst.observe_microbatch(micro)
         for p in model.parameters():
             if p.grad is not None:
                 p.grad /= accum
@@ -195,12 +203,15 @@ def test_full_step_with_every_optional_family_and_grad_accumulation(tmp_path):
         model.zero_grad(set_to_none=True)
         assert inst._align is None, \
             "the alignment gradient buffer outlived the step that allocated it"
+    inst.close()          # the final flush of the sidecar arrays, as loader.py does
 
-    from mtp_instrumentation import (load_jsonl, build_param_groups, DRIFT_METRICS,
-                                     ALIGN_METRICS, QUANTILE_METRICS, EFFSTEP_METRICS)
+    from mtp_instrumentation import (load_jsonl, load_run, build_param_groups,
+                                     DRIFT_METRICS, ALIGN_METRICS, QUANTILE_METRICS,
+                                     EFFSTEP_METRICS, ROW_METRICS, ROW_STATS, ROW_N)
     header, steps = load_jsonl(path)
     assert [r["step"] for r in steps] == [0, 2]
-    wanted = set(DRIFT_METRICS + ALIGN_METRICS + QUANTILE_METRICS + EFFSTEP_METRICS)
+    wanted = set(DRIFT_METRICS + ALIGN_METRICS + QUANTILE_METRICS + EFFSTEP_METRICS
+                 + ROW_METRICS + ("noise_g2", "noise_tr_sigma", "noise_b_simple"))
     for rec in steps:
         for g, e in rec["groups"].items():
             assert wanted <= set(e), f"{g} is missing {wanted - set(e)}"
@@ -221,3 +232,15 @@ def test_full_step_with_every_optional_family_and_grad_accumulation(tmp_path):
     print("\ndrift at step 2:", {g: round(e["drift_l2"], 5) for g, e in last.items()})
     print("cos(main,mtp)  :", {g: round(e["grad_cos_main_mtp"], 4) for g, e in last.items()})
     print("eff_step       :", {g: round(e["eff_step"], 6) for g, e in last.items()})
+    print("B_simple       :", {g: round(e["noise_b_simple"], 2) for g, e in last.items()})
+    # the sidecar carries the per-tensor row arrays for both recorded steps, and every
+    # 2-D parameter reports its rows on this path (which is the eager one -- these are
+    # plain torch.optim.Adam optimizers, exactly like an Aurora run's ensemble).
+    _, _, arr = load_run(path)
+    assert arr["row_acc"].shape[0] == 2 and list(arr["row_acc_step"]) == [0, 2]
+    names = list(arr["tensor_names"])
+    j = ROW_STATS.index("drift")
+    got = {n: int(arr["row_acc"][-1, i, j, ROW_N]) for i, n in enumerate(names)}
+    for n, p in model.named_parameters():
+        want = p.numel() // p.shape[-1] if p.dim() >= 2 else 0
+        assert got[n] == want, f"{n}: {got[n]} rows reported, {want} expected"

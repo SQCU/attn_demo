@@ -520,27 +520,28 @@ def test_the_group_instrumenter_reads_aurora_without_inventing_a_second_moment()
     assert entry["exp_avg_sq_l2"] >= 0.0
 
 
-def test_the_group_instrumenter_cannot_see_row_death_and_that_is_worth_knowing():
-    """A FACT ABOUT OUR INSTRUMENT, pinned so nobody later assumes otherwise.
+def test_the_group_instrumenter_sees_row_death_now_and_the_elementwise_columns_still_do_not():
+    """WHAT THIS TEST USED TO SAY, AND WHY IT CHANGED.
 
-    mtp_instrumentation aggregates ELEMENTWISE: per-group L2 norms, and log2 histograms
-    of |exp_avg|, exp_avg_sq, |update| and |drift| over every element of the group. a
-    dead-row population is a structure in the ROW index, and every one of those
-    reductions is invariant to a permutation of the elements. so the histogram of a
-    Muon update whose rows span 100x and the histogram of the same numbers reshuffled
-    are identical, and neither the norms nor the quantiles can distinguish "some neurons
-    are starved" from "the whole tensor is a bit spread out".
+    it used to be called ...cannot_see_row_death_and_that_is_worth_knowing, and it pinned
+    a GAP: mtp_instrumentation aggregated ELEMENTWISE -- per-group L2 norms and log2
+    histograms over every element -- and every one of those reductions is invariant to a
+    permutation of the elements. a dead-row population is structure in the ROW index, so
+    it was invisible by construction rather than by tuning, and the measured consequence
+    is in evidence/aurora-neuron-death/RESULTS.md: ground-truth row spread differed 15-25x
+    between Muon and Aurora while the only telemetry column that moved at all,
+    exp_avg_abs_p99/p50, differed 2.0-2.5x and only after step 125.
 
-    the elementwise histogram DOES widen -- a starved row contributes small elements --
-    so the signal is not absent, it is confounded. reading neuron death off it requires
-    assuming the only source of a heavy left tail is row structure, which is exactly the
-    assumption a per-row reduction would not need.
-
-    what would fix it: a per-tensor row-norm reduction (one `norm(dim=-1)` per 2-D
-    weight, cheap, and it fuses into the same pass ACC_COLUMNS already makes). that is
-    not built here -- this test states the gap, it does not paper over it.
+    the gap is now closed by a per-tensor row reduction (mtp_instrumentation._row_reduce,
+    instrument_rows), so this test asserts the CAPABILITY instead of the absence of it.
+    the first half is kept exactly as it was -- the elementwise histogram is still blind,
+    that was never a bug in it -- and the second half is the new measurement, on the same
+    Muon update the old test built.
     """
-    from mtp_instrumentation import _log_hist, HIST_LO, HIST_HI, HIST_BINS
+    from mtp_instrumentation import (_log_hist, _row_reduce, _hist_quantiles,
+                                     _hist_frac_below, HIST_LO, HIST_HI, HIST_BINS,
+                                     ROW_HIST_LO, ROW_HIST_HI, ROW_MAX, ROW_MIN,
+                                     ROW_STARVED_FRACTION)
     m, n = 512, 64
     M = leverage_skewed_grad((m, n), seed=17)
     muon = polar(M) * math.sqrt(m / n)
@@ -550,9 +551,85 @@ def test_the_group_instrumenter_cannot_see_row_death_and_that_is_worth_knowing()
     h_shuf = _log_hist(shuffled, lo, hi, HIST_BINS)
     assert torch.equal(h_real.sum(0), h_shuf.sum(0)), \
         "if these ever differ, the histogram has become order-sensitive and this test is stale"
-    # the row structure is invisible to it, but plainly visible to a row reduction.
+    # -- and now the row reduction, which is what the instrument emits.
     rows = muon.norm(dim=-1)
-    assert (rows.max() / rows.min()) > 20
+    acc, hist = _row_reduce(muon)
+    assert abs(float(acc[ROW_MAX]) - float(rows.max())) <= 1e-6 * float(rows.max())
+    assert abs(float(acc[ROW_MIN]) - float(rows.min())) <= 1e-6 * float(rows.min())
+    spread = float(acc[ROW_MAX] / acc[ROW_MIN])
+    assert spread > 20, spread
+    # the same statistic on the SHUFFLED tensor -- the one the elementwise histogram
+    # cannot tell apart from the real one -- is a couple of percent, not 20x.
+    shuf_acc, _ = _row_reduce(shuffled.reshape(m, n))
+    assert float(shuf_acc[ROW_MAX] / shuf_acc[ROW_MIN]) < spread / 10
+    # and the starved population is reported as a population, from the row histogram
+    counts = hist.tolist()
+    med = _hist_quantiles(counts, ROW_HIST_LO, ROW_HIST_HI, (0.5,))[0]
+    frac = _hist_frac_below(counts, ROW_HIST_LO, ROW_HIST_HI, ROW_STARVED_FRACTION * med)
+    exact = float((rows < ROW_STARVED_FRACTION * rows.median()).float().mean())
+    assert abs(frac - exact) <= 0.02, f"starved {frac} vs exact {exact}"
+    assert exact > 0.1, "the constructed pathology should starve ~1/7 of the rows"
+
+
+def test_an_aurora_run_takes_the_eager_path_and_the_row_family_works_there():
+    """THE PATH THE MEASUREMENT ACTUALLY RUNS ON, AND THE CONTRAST IT HAS TO SHOW.
+
+    build_optimizers puts the 2-D matrices on Aurora, so the ensemble is not
+    all-FusedInstrumentedAdam and GroupInstrumenter falls back to its eager path -- which
+    is where the aurora-probe runs in evidence/aurora-neuron-death were instrumented. a
+    row family that lived only inside the fused optimizer would be a row family that never
+    runs on the runs it was built for.
+
+    the assertion is the paper's claim, measured THROUGH the instrument on the two arms
+    that differ only in row_balance: on a leverage-skewed momentum buffer, the plain polar
+    update (muon) has strongly non-uniform row norms on a tall matrix and the row-oblique
+    one (aurora) does not."""
+    from mtp_instrumentation import (GroupInstrumenter, load_run, ROW_STATS, ROW_MAX,
+                                     ROW_MIN, ROW_N)
+    import tempfile, os as _os
+    spread = {}
+    for arm, balance in (("muon", False), ("aurora", True)):
+        torch.manual_seed(0)
+        model = build(tiny_config())
+        # a REAL gradient with a starved row population, so the row columns have something
+        # to be right about rather than gaussian noise.
+        for _, q in model.named_parameters():
+            g = torch.randn_like(q)
+            if q.ndim == 2:
+                g.reshape(-1, q.shape[-1])[::7] *= 1e-4
+            q.grad = g
+        mats = [q for q in model.lambdaformer.parameters() if q.ndim == 2]
+        rest = [q for q in model.parameters() if id(q) not in {id(x) for x in mats}]
+        opts = [Aurora(mats, lr=0.05, track_update=True, row_balance=balance),
+                torch.optim.Adam(rest, lr=0.02)]
+        tall = {id(q) for q in mats if q.shape[0] > q.shape[1]}
+        assert tall, "the fixture has no tall matrix and the claim lives on tall matrices"
+        with tempfile.TemporaryDirectory() as d:
+            path = _os.path.join(d, "g.jsonl")
+            inst = GroupInstrumenter(model, opts, out_path=path, every=1, drift=True,
+                                     rows=True, borrow_layers=set())
+            assert inst._sink is None, "an Aurora ensemble must not take the fused path"
+            inst.record_gradients(0)
+            for o in opts:
+                o.step()
+            inst.record_optimizer_state(0)
+            rec = inst.emit(0)
+            inst.close()
+            header, steps, arr = load_run(path)
+        j = ROW_STATS.index("update")
+        names = dict(model.named_parameters())
+        live = [t for t, n in enumerate(header["arrays"]["tensor_names"])
+                if arr["row_acc"][-1, t, j, ROW_N] > 0 and id(names[n]) in tall]
+        assert live, "no tall tensor reported update rows on the eager path"
+        spread[arm] = max(
+            float(arr["row_acc"][-1, t, j, ROW_MAX] / arr["row_acc"][-1, t, j, ROW_MIN])
+            for t in live)
+        for g, e in rec["groups"].items():
+            assert "row_spread_update" in e and "row_starved_drift" in e
+    print(f"\nupdate row spread on tall matrices: muon {spread['muon']:.1f}, "
+          f"aurora {spread['aurora']:.2f}")
+    assert spread["aurora"] < 2.0, spread
+    assert spread["muon"] > 5 * spread["aurora"], spread
 
 
 # --- 5. compile --------------------------------------------------------------------------
