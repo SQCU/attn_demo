@@ -231,6 +231,112 @@
 # std = code_dimension**-0.5 is the best of the three and is kept unchanged; no config key
 # was added for something the measurement says not to turn.
 #
+# ============================================================================================
+# SIX ARMS: SIMVQ, AND WHAT THEY DID TO THE METRIC THE STUDY WAS BLOCKED ON
+# ============================================================================================
+# The `simvq` key above was added to test arXiv:2411.02038 against the collapse recorded in
+# this header.  Six 20,000-step fits at batch 256, one protocol, `tools/fit_srvq.py`, val
+# split 4,000 pages, GPU, bf16 autocast.  A-C are the A/B; D-F are CONTROLS chosen before
+# the arms were read.
+#
+#   READ THIS FIRST: every number below is at ink_pos_weight = 4.0, the shipped value.  The
+#   "WHAT IT ACTUALLY DID" block above was measured at 1.0, before the ln(w) threshold
+#   commit.  A_baseline_off, not that block, is the baseline these six share.
+#
+#   arm                        used     ppl   dead%    bits   pos>=1b   biterr   ink F1
+#   A  baseline, seed 0        23.5   12.37   95.41   561.3      136    0.0792   0.5757
+#   B  simvq=per_position      71.3   35.05   86.07   587.3      107    0.0801   0.5596
+#   C  simvq=shared           115.7   42.98   77.39   727.9      128    0.0766   0.5909
+#   D  baseline, seed 1        30.5   12.78   94.04   592.7      153    0.0804   0.5681
+#   E  baseline, lr 1e-3       15.0   10.82   97.06   391.2       85    0.0545   0.7270
+#   F  baseline, init x0.8175  25.1   11.53   95.09   559.1      136    0.0812   0.5583
+#
+#   `used`/`ppl` are means over the 320 (round, slot) codebooks of 512.  `bits` is
+#   sum log2(perplexity) over code positions.  `pos>=1b` counts code positions whose own
+#   code distribution carries at least one bit, i.e. perplexity >= 2 -- the operationalized
+#   "effective code budget", the thing that has to clear mtp num_anchors = 160.
+#
+#   per-round mean perplexity, which is where the story is:
+#     A   69.3  27.6   4.4  15.5   1.2   1.1   1.4   1.1   1.0   1.0
+#     B  281.0  44.0   1.9  17.4   1.0   1.0   1.1   1.0   1.0   1.0
+#     C  250.5  90.1  79.4   3.6   1.1   1.0   1.0   1.0   1.0   1.0
+#     D   68.5  27.4  19.8   2.8   3.0   1.6   1.3   1.1   1.1   1.2
+#     E   54.2  30.3  16.3   1.0   1.0   1.0   1.0   1.3   1.0   1.0
+#     F   57.5  26.8  20.9   2.7   2.0   1.1   1.1   1.0   1.0   1.0
+#
+# 1. THE MECHANISM REPRODUCES.  SimVQ does what the paper says, and it is not a no-op.  The
+#    transform trains hard: relative Frobenius change of W is 2.61 (per_position) and 3.57
+#    (shared), its largest singular value moves 1.20 -> 13.07 and 1.15 -> 8.35, its condition
+#    number 855 -> 17,967 and 133 -> 83,356, and its gradient is non-zero throughout
+#    (1.7e-2 first step, 3.5e-4 last).  Codebook occupancy rises exactly as advertised:
+#    round 0 goes from 86.5 codes of 512 at perplexity 69 to 422.7 at 281 (B) and 399.4 at
+#    250 (C).  The controls say this is the reparameterization and not a confound: matching
+#    SimVQ's init scale WITHOUT its transform (F, codebook x0.8175 so ||t|| matches SimVQ's
+#    0.814) reproduces none of it -- 25.1 codes used against A's 23.5 -- and raising the
+#    learning rate 3.3x (E) moves utilization the WRONG way, to 15.0.  Nothing but the
+#    transform produces the transform's effect.
+#
+# 2. AND IT DOES NOT UNBLOCK THE STUDY.  No arm clears 160 effective positions; the two
+#    SimVQ arms are the two LOWEST of the four at lr 3e-4 (107 and 128 against 136/153/136).
+#    What SimVQ bought is bits per position, not positions: C carries 727.9 effective bits
+#    against a baseline family mean of 571.0 (+27%, 8.3 sd) while its position count falls.
+#    Its reconstruction gain is NOT established -- ink F1 0.5909 against a baseline-family
+#    {0.5757, 0.5681, 0.5583}, mean 0.5674, sd 0.0087.  That is +2.70 sd but INSIDE a 95%
+#    prediction interval from n=3 (half-width 0.043), and the gain (+0.0152 over A) is
+#    smaller than the baseline family's own range (0.0174).  Do not report C as a win.
+#
+# 3. THE BLOCKING METRIC CANNOT ADJUDICATE ITSELF.  `pos>=1b` moved 136 -> 153 on a SEED
+#    CHANGE ALONE (A vs D, everything else identical).  That is 17 points of noise against
+#    the 24-point gap (136 -> 160) it was introduced to settle, at n=2 seeds.  "Nothing
+#    clears 160" IS THEREFORE NOT DEFENSIBLE FOR THE BASELINE from this data -- the honest
+#    statement is that the baseline is 136-153 and 160 has not been excluded.  To exclude
+#    it, from a range-based sd of ~15 on n=2 (itself very uncertain: the 95% interval on an
+#    sd estimated from two points spans roughly half to several times the estimate), a
+#    one-sided test at 80% power needs about 8 seeds per arm -- ~3 GPU-hours at this
+#    protocol -- and the sd should be re-estimated after the first four rather than trusted
+#    from two.
+#      WHY it is this noisy is structural, and it will not go away with a better threshold:
+#      slots within a round are computed jointly and live or die together, so the statistic
+#      moves in blocks of up to `slots` = 32, and the marginal round sits exactly on the
+#      cut (rounds 3-4 are 15.5/1.2 in A, 2.8/3.0 in D, 2.7/2.0 in F).  Its effective sample
+#      size is `rounds` = 10, not `positions` = 320.  A count with a 32-position quantum
+#      cannot resolve a 24-position question at any n.
+#      USE `bits` INSTEAD for codec health: on the same three baseline arms it is
+#      571.0 +- 18.8 (CV 3.3%) and it separates C at +8.3 sd, where the position count puts
+#      C at -1.4 sd.  It is smooth, threshold-free and sums over all 320 positions.  It does
+#      not answer the MTP question, which is about positions -- see 5.
+#
+# 4. WHICH ROUNDS CARRY INFORMATION IS NOT STABLE, and an earlier reading of this file
+#    overstated it.  Rounds 2 and 3 SWAP between seeds: 4.4/15.5 in A, 19.8/2.8 in D,
+#    20.9/2.7 in F.  "Rounds 4-9 are dead" is also too strong -- D has round 4 at 3.0 and
+#    round 5 at 1.6, F has round 4 at 2.0.  The strongest claims the six arms actually
+#    support, stated as the min and max over all six:
+#      * rounds 0 and 1 are alive in 6/6 arms, never below perplexity 26.8.
+#      * rounds 6, 7, 8, 9 are degenerate in 6/6 arms, never above 1.43 -- 128 positions
+#        that no intervention tried here (either SimVQ variant, a 3.3x learning rate, an
+#        init rescale, a seed) moved off a near-constant.
+#      * the number of rounds at perplexity >= 4 is 3 or 4 in 6/6 arms.
+#    So 3-4 rounds carry essentially everything, which at slots = 32 is 96-128 positions,
+#    and WHICH of rounds 2-5 is marginal is a coin flip.  This is a claim about rounds at
+#    slots = 32.  It does NOT establish that the alive-round count is invariant to the
+#    slots/rounds split, and nothing here has tested that.
+#
+# 5. THE LEARNING RATE DWARFS ALL OF IT, and it was found in a control.  E, which changes
+#    only lr 3e-4 -> 1e-3, reconstructs far better than every other arm: ink F1 0.7270
+#    against 0.5583-0.5909, bit error 0.0545 against 0.0766-0.0812, and per family
+#    cmr 0.601 / cmss 0.674 / cmtt 0.598 / tall 0.826 against 0.436-0.449 / 0.552-0.560 /
+#    0.353-0.388 / 0.647-0.699.  cmtt -- the family this header calls "close to
+#    unreconstructed" -- goes 0.379 -> 0.598.  That is +0.16 ink F1 against SimVQ's
+#    unestablished +0.015, and it says the 3e-4 in tools/fit_srvq.py is simply too low and
+#    every reconstruction number measured at it, including the ones above, is off the pace.
+#      E ALSO HAS THE WORST UTILIZATION OF ANY ARM (15.0 codes used, 391.2 bits, 85
+#      positions).  So utilization and reconstruction come apart, and the direction depends
+#      on what is varied: among the five arms at lr 3e-4 the two track each other
+#      (r(bits, ink F1) = +0.82), but adding E flips the correlation negative (-0.71).
+#      Utilization is a within-protocol proxy for codec health at best.  It is NOT a
+#      quantity to optimize across a protocol change, and this file should stop treating a
+#      collapsed codebook as self-evidently the problem to solve.
+#
 # THE REMEDY IS NOT CHOSEN HERE, AND THIS FILE DOES NOT CHOOSE IT.  An effective budget of
 # ~128 codes against num_anchors=160 has three ways out, and which one the study takes is
 # the owner's call, not the wiring's.  All three are reachable BY CONFIG ALONE, with no
@@ -244,15 +350,38 @@
 #      does not (32x10 -> 64x5, say).  `prefix_depth_probabilities` must then have
 #      `rounds` entries, which the schema also checks; nothing else in the file is tied to
 #      the split.
-#   3. turn on anti-collapse machinery.  `simvq` = "per_position" or "shared" -- the
-#      SimVQ reparameterization already written in this file (see the SIMVQ block on
-#      SupportConditionedRVQ) and now reachable from a config, which it was not: SRVQCodec
-#      read the key and dropped it on the floor instead of handing it to the quantizer.
-#      It is the mechanism aimed at the diagnosis this file records -- codebook_loss's
-#      gradient reaches the argmax winner's row and no other, so an unselected entry never
-#      moves -- because a step on the shared linear map moves every entry at once.  "off",
-#      the shipped value in both configs, is bit-identical to the codec without it, which
-#      is why the paragraph above says "by default".
+#   3. turn on anti-collapse machinery.  `simvq` = "per_position" or "shared", the SimVQ
+#      reparameterization (see the SIMVQ block on SupportConditionedRVQ).  It is the
+#      mechanism aimed at the diagnosis this file records -- codebook_loss's gradient
+#      reaches the argmax winner's row and no other, so an unselected entry never moves --
+#      because a step on the linear map moves every entry at once.  "off", the shipped
+#      value in both configs, is bit-identical to the codec without it, which is why the
+#      paragraph above says "by default".
+#      MEASURED, AND IT DOES NOT DELIVER THIS REMEDY.  See the six-arm block: the mechanism
+#      reproduces (occupancy up 3-5x, controls rule out init scale and learning rate) but
+#      the effective position count goes DOWN, 136 -> 107 (per_position) / 128 (shared),
+#      and the reconstruction gain is inside the baseline's own seed spread.  It buys bits
+#      per position, which is not what num_anchors needs.  Left reachable and OFF; it is a
+#      recorded negative result, not a lever to reach for.
+#
+# WHAT THE SIX ARMS SAY THE DECISION SHOULD NOW REST ON.  Not on remedy 3, and not on the
+# position count as currently measured:
+#   * The gate itself is unsound at n=1.  Before any of these three is chosen on the basis
+#     of "the budget is ~128", the baseline needs k seeds -- ~8 to exclude 160 at 80% power,
+#     with the sd re-estimated after four.  One fit cannot decide it and this file should
+#     not pretend otherwise.
+#   * Remedy 2 is the one this data actually motivates, and for a reason the header did not
+#     previously have: the alive-round count is 3-4 in 6/6 arms and rounds 6-9 are
+#     degenerate in 6/6, across both SimVQ variants, a 3.3x learning rate and two seeds.
+#     Depth past ~4 rounds is not being used by anything.  If the alive-round count is a
+#     property of round-causal DEPTH rather than of slot width, then 64x5 puts 3 alive
+#     rounds at 192 positions and clears 160 with margin.  THAT CONDITIONAL IS UNTESTED --
+#     it is the one arm worth running next, and what it would settle is precisely whether
+#     alive-round count is invariant to the slots/rounds split.  If it is not, remedy 1 is
+#     the honest fallback.
+#   * Fix the learning rate first, whatever is chosen.  E reconstructs +0.16 ink F1 over
+#     every other arm by changing lr alone, so every arm above is a comparison between
+#     under-trained codecs, and a shape decision taken at 3e-4 may not survive at 1e-3.
 #
 # The usage EMA is a `persistent=False` buffer updated under no_grad.  It is READ-ONLY with
 # respect to the model: nothing in the forward path branches on it and no parameter is
