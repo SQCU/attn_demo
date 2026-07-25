@@ -396,9 +396,14 @@ class Hyperparameters:
     # the four optional metric families, each switchable ON ITS OWN because they do not
     # cost the same thing. see mtp_instrumentation.py's cost model and the readme.
     instrument_drift : bool = False       # ||theta_t - theta_0||; costs 4 bytes/param of device memory, permanently
-    instrument_alignment : bool = False   # cos(grad_main, grad_mtp); costs a SECOND BACKWARD on recorded steps; single-gpu only
-    instrument_quantiles : bool = False   # p50/p90/p99 of |m| and v; costs a sort per group per recorded step
-    instrument_effective_step : bool = False  # lr*||update||/||theta||; ~free on top of the state pass
+    instrument_alignment : bool = False   # cos(grad_main, grad_mtp); costs a SECOND BACKWARD; the one family the fusion cannot help
+    instrument_align_every : int = 1      # in RECORDED steps: 1 = every recorded step, 10 = every tenth
+    instrument_quantiles : bool = False   # log2 histograms of |m|, v, |u|, |drift| (p50/p90/p99 recovered from them)
+    instrument_effective_step : bool = False  # lr*||update||/||theta||; free on top of the fused step
+    instrument_sketch : bool = False      # count-sketch of grad/update/drift direction, name-seeded, k=64
+    instrument_sketch_every : int = 1     # in RECORDED steps
+    instrument_stable_rank : bool = False # ||A||_F^2/||A||_2^2 per 2D weight, one power iteration/step
+    instrument_rank_every : int = 1       # in RECORDED steps; the priciest of the fused families
     # the BASE arm has no mtp head and so no borrow_layers to read: set this to the
     # treatment arm's list (e.g. "1,3") or the base run has no decoder_borrowed group at
     # all and the two files cannot be compared on the group the experiment is about.
@@ -546,7 +551,8 @@ def _sync_if_cuda(device):
         torch.cuda.synchronize()
 
 
-def build_optimizers(model, is_t5_model, instrument_fp32_adam=False):
+def build_optimizers(model, is_t5_model, instrument_fp32_adam=False, fused=False,
+                     compile_optimizer=True):
     # bitsandbytes is cuda-only, so it is imported here rather than at module scope. that
     # single import statement is the difference between "this file can be unit tested" and
     # "this file cannot be imported without a gpu".
@@ -567,7 +573,21 @@ def build_optimizers(model, is_t5_model, instrument_fp32_adam=False):
         params = list(model.lambdaformer.blocks.parameters())
     matrix_params = [p for p in params if p.ndim == 2]
     scalar_params = [p for p in params if p.ndim < 2]
-    if instrument_fp32_adam:
+    if fused:
+        # WHICH OPTIMIZER AN INSTRUMENTED RUN USES, stated rather than implied: all four
+        # become FusedInstrumentedAdam, i.e. fp32 Adam written in source and torch.compiled
+        # so the telemetry reductions fuse into the update kernel. that means an
+        # instrumented run also pays fp32 optimizer state instead of bnb's 8-bit -- the
+        # cost of the instrument being cheap is memory, not time. an UNINSTRUMENTED run is
+        # untouched and still gets bnb.optim.Adam8bit below.
+        from mtp_instrumentation import FusedInstrumentedAdam as _FA
+        adam1 = _FA([model.what_the_embedder_doin.weight], lr=0.3, betas=(0.9, 0.95),
+                    compile=compile_optimizer)
+        adam2 = _FA([model.tokenpicker_head.weight], lr=0.002, betas=(0.9, 0.95),
+                    compile=compile_optimizer)
+        adam3 = _FA(matrix_params, lr=0.02, betas=(0.9, 0.95), compile=compile_optimizer)
+        adam4 = _FA(scalar_params, lr=0.02, betas=(0.9, 0.95), compile=compile_optimizer)
+    elif instrument_fp32_adam:
         # Adam8bit's exp_avg/exp_avg_sq are blockwise-quantized; mtp_instrumentation can
         # dequantize them, but for the with-MTP vs without-MTP optimizer-state comparison
         # the exact fp32 moments are worth the memory. same lr/betas, so the comparison
@@ -732,7 +752,8 @@ def main(argv=None):
         enable_mem_efficient_sdp(True)
         enable_math_sdp(False)
 
-    optim_ensemble = build_optimizers(model, is_t5_model, args.instrument_fp32_adam)
+    optim_ensemble = build_optimizers(model, is_t5_model, args.instrument_fp32_adam,
+                                      fused=(args.grad_instrument_every > 0))
 
     # one-shot dtype-intent check (construction time; nothing per-step). only does
     # anything if the config declared mtp.attn_dtype.
@@ -830,34 +851,38 @@ def main(argv=None):
     # `instrumenter is None` when disabled: every call site below is then a python identity
     # test and costs exactly nothing. see mtp_instrumentation.py's cost model.
     instrumenter = None
-    if master_process and args.grad_instrument_every > 0:
+    if args.grad_instrument_every > 0:
+        # CONSTRUCTED ON EVERY RANK, not just rank 0: the ddp alignment path runs a
+        # collective (see GroupInstrumenter._allreduce_align) and a collective every rank
+        # does not enter is a hang. only the master writes the files -- `master=` gates
+        # that, not the arithmetic.
         from mtp_instrumentation import GroupInstrumenter
         _inst_path = args.grad_instrument_path or os.path.join(logdir, "grad_groups.jsonl")
-        # ALIGNMENT IS SINGLE-GPU ONLY. it replaces loss.backward() with two
-        # torch.autograd.grad() calls, and autograd.grad does not fire the AccumulateGrad
-        # hooks DDP installs -- under ddp the all-reduce would simply not happen and the
-        # ranks would silently diverge. refuse loudly rather than produce a broken run.
-        _align = bool(args.instrument_alignment)
-        if _align and ddp_world_size > 1:
-            print("!! instrument_alignment is single-gpu only (autograd.grad bypasses "
-                  "DDP's gradient hooks); disabling it for this ddp run.")
-            _align = False
         _borrow = ([int(x) for x in args.instrument_borrow_layers.replace(",", " ").split()]
                    if args.instrument_borrow_layers else None)
         instrumenter = GroupInstrumenter(
             model, optim_ensemble, out_path=_inst_path, every=args.grad_instrument_every,
             run_name=args.run_name or run_id, borrow_layers=_borrow,
-            drift=bool(args.instrument_drift), alignment=_align,
+            drift=bool(args.instrument_drift),
+            alignment=bool(args.instrument_alignment),
+            align_every=int(args.instrument_align_every),
             grad_accum_steps=train_accumulation_steps,
             quantiles=bool(args.instrument_quantiles),
             effective_step=bool(args.instrument_effective_step),
+            sketch=bool(args.instrument_sketch),
+            sketch_every=int(args.instrument_sketch_every),
+            stable_rank=bool(args.instrument_stable_rank),
+            rank_every=int(args.instrument_rank_every),
+            ddp_world_size=ddp_world_size, master=master_process,
             meta={"has_mtp": getattr(model, "mtp_head", None) is not None,
-                  "fp32_adam": bool(args.instrument_fp32_adam),
+                  "fp32_adam": True,      # the fused optimizer is fp32 Adam by construction
                   "attn_impl": (args.model_config.get("mtp") or {}).get("attn_impl"),
                   "batch_size": args.batch_size,
                   "device_batch_size": args.device_batch_size})
-        print(f"grad/optimizer instrumentation -> {_inst_path} "
-              f"(every {args.grad_instrument_every} steps)")
+        if master_process:
+            print(f"grad/optimizer instrumentation -> {_inst_path} "
+                  f"(every {args.grad_instrument_every} steps; optimizer = "
+                  f"FusedInstrumentedAdam, fp32 state)")
 
     for step in range(args.num_iterations + 1):
         last_step = (step == args.num_iterations)
@@ -1022,7 +1047,7 @@ def main(argv=None):
         # replace backward() INSIDE it. should_record() is a pure function of the step, so
         # hoisting changes nothing about which steps are recorded.
         _instrument_now = instrumenter is not None and instrumenter.should_record(step)
-        _align_now = _instrument_now and instrumenter.alignment
+        _align_now = instrumenter is not None and instrumenter.should_align(step)
         for micro_step in range(1, train_accumulation_steps+1):
             # batch item construction (if you're reviewing this code make this 10x faster ;) )
             if is_t5_model and not is_paired:
@@ -1088,7 +1113,14 @@ def main(argv=None):
                 # test_alignment_backward_matches_plain_total_backward, because if the
                 # instrumented step trained differently the whole comparison would be void.
                 # single-gpu only; the ddp guard is at construction.
-                instrumenter.backward_with_alignment(losses)
+                # under ddp the split is METRIC-ONLY and the training backward inside
+                # backward_with_alignment is the ordinary one, so it must still sit inside
+                # no_sync() on the non-final micro-steps exactly as the plain path does.
+                if args.ddp_run and micro_step < train_accumulation_steps:
+                    with model.no_sync():
+                        instrumenter.backward_with_alignment(losses)
+                else:
+                    instrumenter.backward_with_alignment(losses)
             elif args.ddp_run and micro_step < train_accumulation_steps:
                 with model.no_sync(): # there's no need to sync gradients every accumulation step
                     loss.backward()
@@ -1182,6 +1214,8 @@ def main(argv=None):
             print(f"peak memory consumption: {torch.cuda.max_memory_allocated() // 1024 // 1024} MiB")
 
     # clean up nice
+    if instrumenter is not None:
+        instrumenter.close()      # final flush of the sidecar arrays
     if args.ddp_run:
         dist.destroy_process_group()
 

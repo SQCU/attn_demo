@@ -33,7 +33,12 @@ METRICS = ("grad_l2", "grad_share", "exp_avg_l2", "exp_avg_sq_l2", "update_l2", 
            "grad_cos_main_mtp", "grad_ratio_mtp_main", "grad_main_l2", "grad_mtp_l2",
            "exp_avg_abs_p50", "exp_avg_abs_p90", "exp_avg_abs_p99",
            "exp_avg_sq_p50", "exp_avg_sq_p90", "exp_avg_sq_p99",
-           "eff_step", "param_l2", "lr_mean")
+           "eff_step", "param_l2", "lr_mean",
+           # structural rather than magnitude: mean ||A||_F^2/||A||_2^2 over the group's 2D
+           # weights. the PER-TENSOR values, the full histograms and the direction sketches
+           # live in the sidecar <run>_arrays.npz (mtp_instrumentation.load_run) -- this
+           # script reads only the JSONL rollup.
+           "stable_rank_update", "stable_rank_drift")
 
 # ---------------------------------------------------------------------------------
 # figures
