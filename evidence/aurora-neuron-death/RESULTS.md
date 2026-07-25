@@ -62,7 +62,42 @@ so the phenomenon shows up as a faint, confounded elementwise widening rather th
 measurement. `tests/test_aurora.py::test_the_group_instrumenter_cannot_see_row_death_and_that_is_worth_knowing`
 pins the gap rather than papering over it.
 
-**the fix, not built:** a per-tensor `norm(dim=-1)` row reduction. cheap, and it fuses into
-the pass `ACC_COLUMNS` already makes. this is the same gap as the outstanding request for a
-"literal low-rank, visually compressed representation of each parameter group" -- row
-structure is exactly what elementwise statistics destroy, and one row reduction serves both.
+**the fix, now built:** a per-tensor `norm(dim=-1)` row reduction (`instrument_rows`,
+`mtp_instrumentation._row_reduce`), taken inside the fused optimizer's own kernel and also
+on the eager path -- which is the one that matters here, since an Aurora or Muon ensemble
+never builds a `FusedInstrumentedAdam` and so was never going to be measured by a
+fused-only family. this is the same gap as the outstanding request for a "literal low-rank,
+visually compressed representation of each parameter group" -- row structure is exactly what
+elementwise statistics destroy, and one row reduction serves both.
+
+## does the instrument reproduce the table above?
+
+`verify_row_instrument.py` beside this file runs the instrument's row reduction over the
+same two checkpoints per arm and prints it against the naive `(W_400 - W_0).norm(dim=-1)`.
+run on the H200, 2026-07-25:
+
+* **max/min row drift: exact agreement.** largest relative disagreement across all 42
+  (layer x arm) cells is `2.25e-07`, i.e. fp32 rounding. every number in the table above --
+  encoder.1 51.4 / 22.3 / **1.5**, encoder.3 178.3 / 27.7 / **1.8**, decoder.3 8.1 / 39.7 /
+  **1.6** -- comes out of `row_acc[:, :, ROW_MAX] / row_acc[:, :, ROW_MIN]` unchanged.
+* **starved fraction: within the bin resolution, and the ordering is intact.** the
+  histogram-recovered "below 0.2x the layer median" reads 0.0340 where the exact value is
+  0.0330 (adam, encoder.1), 0.0011 vs 0.0007 (muon, decoder.3) and 0.0000 vs 0.0000
+  (aurora, everywhere). the histogram replaces a sort, so it is coarse by exactly one bin
+  width (2**0.375 = 1.30x) and no more; the 47x adam-vs-muon contrast and the aurora zero
+  survive it.
+* `what_the_embedder_doin.weight` has exactly-zero rows in all three arms -- 84% of the
+  vocabulary is never seen in 400 steps -- so its ratio is genuinely unbounded and the
+  rollup reports the documented `ROW_SPREAD_UNBOUNDED` sentinel rather than a number.
+* the *other* starved column, the exact count below `0.2 x the RMS row norm`, is a
+  DIFFERENT statistic and the checkpoints show how different: 0.4919 vs 0.0017 on adam's
+  encoder.3, because that population is so right-skewed that its rms sits far above its
+  median. it is emitted because it needs no interpolation; it is not the median column and
+  must not be read as one.
+
+what this does NOT establish: that the row family is right about a LIVE run's optimizer
+moments (the checkpoint test only exercises drift). that half is pinned on synthetic and
+tiny-model runs in `tests/test_instrumentation.py` and, for the Muon-vs-Aurora contrast
+through the eager instrument, in
+`tests/test_aurora.py::test_an_aurora_run_takes_the_eager_path_and_the_row_family_works_there`
+(update row spread on tall matrices: muon 16875x, aurora 1.05x, same gradients).

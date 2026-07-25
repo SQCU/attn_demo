@@ -24,7 +24,9 @@ import math
 import os
 import sys
 
-from mtp_instrumentation import load_jsonl, GROUP_ORDER
+from mtp_instrumentation import (load_jsonl, load_run, GROUP_ORDER, ROW_METRICS,
+                                 ROW_STATS, ROW_MAX, ROW_MIN, ROW_N, ROW_STARVED,
+                                 ROW_SPREAD_UNBOUNDED, ROW_STARVED_FRACTION)
 
 METRICS = ("grad_l2", "grad_share", "exp_avg_l2", "exp_avg_sq_l2", "update_l2", "snr_mean",
            # the four opt-in families (mtp_instrumentation.py); absent from a run that did
@@ -38,7 +40,22 @@ METRICS = ("grad_l2", "grad_share", "exp_avg_l2", "exp_avg_sq_l2", "update_l2", 
            # weights. the PER-TENSOR values, the full histograms and the direction sketches
            # live in the sidecar <run>_arrays.npz (mtp_instrumentation.load_run) -- this
            # script reads only the JSONL rollup.
-           "stable_rank_update", "stable_rank_drift")
+           "stable_rank_update", "stable_rank_drift",
+           # the ROW family: not elementwise, and therefore the only columns here that can
+           # see a starved-neuron population. row_spread_* is a max/min ratio and
+           # row_starved_* a fraction, both per group, both summarizing the per-TENSOR
+           # arrays in <run>_arrays.npz (--rows reads those directly).
+           *ROW_METRICS)
+
+# the NOISE-SCALE family is deliberately NOT in METRICS. |G|^2 and tr(Sigma) are unbiased
+# per-step estimates formed by SUBTRACTING two noisy squared norms, so either can come out
+# negative on a single step -- a geometric mean over them would silently drop exactly the
+# steps where the estimator is working hardest, and a mean of the per-step ratios is a
+# biased estimate of the noise scale (E[x/y] >= E[x]/E[y]; the paper says so in a
+# footnote). the ratio of the time-averaged numerator and denominator is the estimator the
+# paper prescribes, and it gets its own section below.
+NOISE_METRICS = ("noise_g2", "noise_tr_sigma", "noise_grad_sq_micro",
+                 "noise_grad_sq_full", "noise_b_simple")
 
 # ---------------------------------------------------------------------------------
 # figures
@@ -356,6 +373,144 @@ def series(steps, group, metric):
     return out
 
 
+def noise_report(hb, sb, ht, st, common, labels):
+    """critical batch size per group, the way McCandlish et al. 2018 prescribe it.
+
+    B_simple = tr(Sigma) / |G|^2, formed as the ratio of the TIME AVERAGES of the two
+    unbiased per-step estimates and not as any average of the per-step ratios. the
+    per-step |G|^2 is a difference of two noisy squared norms and goes negative when the
+    two batch sizes disagree by less than their own noise; that is the estimator working
+    correctly, and it is reported as a diagnostic rather than filtered away.
+
+    THE COMPARISON THIS EXISTS FOR: two architectural variants at the same compute have
+    different critical batch sizes, so the batch size that is right for one is wrong for
+    the other. this table is what says by how much and where."""
+    print("=== gradient noise scale  (McCandlish et al. 2018, arXiv:1812.06162) ===")
+    for h, lab in ((hb, labels[0]), (ht, labels[1])):
+        a = (h or {}).get("arrays", {})
+        if "noise_micro_batch_size" in a:
+            print(f"  {lab}: B_small {a['noise_micro_batch_size']} x "
+                  f"{a['noise_microbatches']} micro-steps = B_big "
+                  f"{a['noise_big_batch_size']} sequences")
+    rows = []
+    tot = {0: [0.0, 0.0], 1: [0.0, 0.0]}
+    print(f"{'group':<20} {'B_simple ' + labels[0][:6]:>16} "
+          f"{'B_simple ' + labels[1][:6]:>16} {'ratio':>8} {'neg |G|^2':>12}")
+    for g in GROUP_ORDER:
+        cells, negs = [], []
+        for steps in (sb, st):
+            g2 = series(steps, g, "noise_g2")
+            ts = series(steps, g, "noise_tr_sigma")
+            pairs = [(g2[s], ts[s]) for s in common if s in g2 and s in ts]
+            if not pairs:
+                cells.append(None)
+                negs.append(None)
+                continue
+            mg = sum(p[0] for p in pairs) / len(pairs)
+            mt = sum(p[1] for p in pairs) / len(pairs)
+            cells.append(mt / mg if mg > 0 else float("nan"))
+            negs.append(sum(1 for p in pairs if p[0] <= 0) / len(pairs))
+            tot[len(cells) - 1][0] += mg
+            tot[len(cells) - 1][1] += mt
+        if cells[0] is None and cells[1] is None:
+            continue
+        b, t = cells
+        ratio = (t / b) if (b and t and b > 0) else float("nan")
+        neg = "/".join("-" if n is None else f"{n:.0%}" for n in negs)
+        print(f"{g:<20} {_fmt(b):>16} {_fmt(t):>16} {ratio:>8.3f} {neg:>12}")
+        rows.append({"metric": "noise_b_simple", "group": g, "baseline": b,
+                     "treatment": t, "ratio": ratio})
+    # the whole-model number is the ratio of the SUMS, because |G|^2 and tr(Sigma) are
+    # both additive over the group partition. it is NOT the mean of the column above.
+    whole = []
+    for i in (0, 1):
+        whole.append(tot[i][1] / tot[i][0] if tot[i][0] > 0 else float("nan"))
+    print(f"{'WHOLE MODEL':<20} {_fmt(whole[0]):>16} {_fmt(whole[1]):>16} "
+          f"{(whole[1] / whole[0] if whole[0] else float('nan')):>8.3f}")
+    print("  B_simple is in SEQUENCES and is the ratio of time-averaged tr(Sigma) and\n"
+          "  |G|^2 over the common steps; a large 'neg |G|^2' column means the two batch\n"
+          "  sizes are too close together at that point in training for this estimator\n"
+          "  and the average is carrying it. B_simple assumes H is a multiple of the\n"
+          "  identity; B_noise = tr(H Sigma)/(G'HG) is NOT computed -- see the module\n"
+          "  header in mtp_instrumentation.py for why it cannot be, from what a trainer\n"
+          "  that keeps no graph past its backward already has.\n")
+    return rows
+
+
+def _fmt(v):
+    if v is None:
+        return "-"
+    if v != v:
+        return "nan"
+    return f"{v:,.1f}" if abs(v) < 1e7 else f"{v:.3g}"
+
+
+def _spread(v):
+    """a max/min row ratio, printed so the unbounded case reads as a fact and not as a
+    36-digit number: a zero row (an untouched neuron, or a zero-init tensor that has not
+    moved yet) makes the ratio infinite and that is worth seeing as a word."""
+    if v >= ROW_SPREAD_UNBOUNDED:
+        return "unbounded"
+    return f"{v:,.1f}" if v < 1e6 else f"{v:.3e}"
+
+
+def rows_report(baseline, treatment, labels, top=12):
+    """the PER-TENSOR row structure, from the sidecar arrays, diffed between two runs.
+
+    the JSONL carries a group summary; this reads the primary record. it is the table that
+    answers "which layer's neurons died", which is a question about a tensor and not about
+    a group, and the ordering is by the ratio between the arms so that the biggest
+    disagreement is the first line rather than the deepest layer."""
+    out = []
+    runs = {}
+    for path, lab in ((baseline, labels[0]), (treatment, labels[1])):
+        h, s, arr = load_run(path)
+        if "row_acc" not in arr:
+            print(f"(no row arrays in {os.path.basename(path)}: run it with "
+                  f"instrument_rows to get them)\n")
+            return out
+        runs[lab] = (h, arr)
+    names = {lab: list(arr["tensor_names"]) for lab, (_, arr) in runs.items()}
+    shared = [n for n in names[labels[0]] if n in set(names[labels[1]])]
+    if not shared:
+        print("the two runs share no tensor names -- different architectures?\n")
+        return out
+    for stat in ROW_STATS:
+        j = ROW_STATS.index(stat)
+        lines = []
+        for n in shared:
+            cell = []
+            for lab in labels:
+                _, arr = runs[lab]
+                t = names[lab].index(n)
+                a = arr["row_acc"][-1, t, j]
+                if a[ROW_N] <= 0:
+                    cell.append(None)
+                    continue
+                spread = (ROW_SPREAD_UNBOUNDED if a[ROW_MIN] <= 0
+                          else float(a[ROW_MAX] / a[ROW_MIN]))
+                cell.append((spread, float(a[ROW_STARVED] / a[ROW_N]), int(a[ROW_N])))
+            if cell[0] is None or cell[1] is None:
+                continue
+            lines.append((n, cell[0], cell[1]))
+        if not lines:
+            continue
+        lines.sort(key=lambda r: -(max(r[1][0], r[2][0]) / max(min(r[1][0], r[2][0]), 1e-9)))
+        print(f"=== row structure of `{stat}`, last common record, worst {top} tensors ===")
+        print(f"{'tensor':<46}{'rows':>7}{'  max/min ' + labels[0][:8]:>20}"
+              f"{'  max/min ' + labels[1][:8]:>20}{'  starved b/t':>16}")
+        for n, b, t in lines[:top]:
+            print(f"{n[-46:]:<46}{b[2]:>7}{_spread(b[0]):>20}{_spread(t[0]):>20}"
+                  f"{b[1]:>8.4f}{t[1]:>8.4f}")
+            out.append({"metric": f"row_spread_{stat}", "group": n, "baseline": b[0],
+                        "treatment": t[0], "ratio": t[0] / b[0] if b[0] else float("nan")})
+        print(f"  (max/min is over rows of one tensor; 'starved' is the exact fraction "
+              f"below {ROW_STARVED_FRACTION} x the tensor's RMS row norm.\n"
+              f"   'unbounded' means the tensor has an exactly-zero row -- an untouched "
+              f"neuron, or a zero-init weight that has not moved yet.)\n")
+    return out
+
+
 def geomean(xs):
     import math
     xs = [x for x in xs if x > 0]
@@ -375,6 +530,10 @@ def main():
                     help="write PNG figures into DIR (matplotlib, files only, no window)")
     ap.add_argument("--theme", default="light", choices=("light", "dark", "both"),
                     help="figure theme; 'dark' writes <name>.dark.png beside the light set")
+    ap.add_argument("--rows", action="store_true",
+                    help="per-TENSOR row-structure table from the sidecar .npz arrays "
+                         "(needs runs recorded with instrument_rows)")
+    ap.add_argument("--rows-top", type=int, default=12)
     ap.add_argument("--labels", default="baseline,MTP",
                     help="two comma-separated series labels for the figures")
     a = ap.parse_args()
@@ -427,6 +586,13 @@ def main():
                          "treatment": gt, "ratio": ratio})
         print()
 
+    labels = tuple(x.strip() for x in a.labels.split(","))
+    assert len(labels) == 2, "--labels takes exactly two comma-separated names"
+    if any("noise_g2" in e for r in sb + st for e in r.get("groups", {}).values()):
+        rows += noise_report(hb, sb, ht, st, common, labels)
+    if a.rows:
+        rows += rows_report(a.baseline, a.treatment, labels, top=a.rows_top)
+
     # the loss columns, which are only trustworthy now that main is not main+alpha*mtp
     lb = [r["losses"].get("main_loss") for r in sb if r["step"] in common]
     lt = [r["losses"].get("main_loss") for r in st if r["step"] in common]
@@ -446,8 +612,6 @@ def main():
         print(f"\nwrote {a.csv}")
 
     if a.figures:
-        labels = tuple(x.strip() for x in a.labels.split(","))
-        assert len(labels) == 2, "--labels takes exactly two comma-separated names"
         for theme in (("light", "dark") if a.theme == "both" else (a.theme,)):
             for p in write_figures(a.baseline, a.treatment, a.figures, theme=theme,
                                    labels=labels):
