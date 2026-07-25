@@ -146,6 +146,9 @@
 #   * The decoder stream length IS code_count.  The MTP head anchors A positions
 #     (num_anchors=160 in the shipped mtp configs), and needs a target stream meaningfully
 #     longer than A: 320 = 2*160.  This, not rate, is what sets code_count.
+#   * MEASURED CAVEAT, see "WHAT IT ACTUALLY DID" below: after a 20k-step fit only the
+#     first ~4 rounds (128 codes) carry information, which is BELOW num_anchors=160. The
+#     budget is stated here as designed; the fit says the design is not yet met.
 #   * 320 codes x 9 bits = 2880 bits against a 3840-bit raster (75%), and against a measured
 #     upper bound on the raster's entropy of <= 996 bits (cmr) / 1526 bits (tall) -- the
 #     fully-sampled 2x4-tile marginal-entropy sum, which upper-bounds the joint.  The budget
@@ -170,6 +173,62 @@
 #     srvq/recon_bit_error        mean bit error rate of the reconstruction
 #     srvq/recon_ink_recall       recall on inked pixels (bit error is dominated by the ~90%
 #                                 background, so a codec that emits all-zero scores 0.07)
+#
+# WHAT IT ACTUALLY DID.  20,000 steps at batch 256 (5.1M pages, ~26 epochs) on the shipped
+# block, measured on the recorded val split (3,840 pages) by `tools/fit_srvq.py`.  These are
+# the numbers, not a summary of them:
+#
+#   reconstruction at full depth (320 codes), val split.  bit error is reported against the
+#   ALL-BLANK baseline, because ink is 6.5%-19.7% of pixels and a blank page already scores
+#   ~0.90 bit accuracy for free; ink F1 is the number with content.
+#
+#     family   ink     bit error   blank    rel. gain   ink P    ink R    ink F1
+#     cmr      0.0716    0.0695    0.0716      2.9%     0.527    0.283    0.369
+#     cmss     0.0728    0.0654    0.0728     10.2%     0.574    0.397    0.470
+#     cmtt     0.0645    0.0636    0.0645      1.4%     0.515    0.240    0.327
+#     tall     0.1981    0.1531    0.1981     22.7%     0.636    0.531    0.579
+#     all      0.1024    0.0884    0.1024     13.7%     0.598    0.418    0.492
+#
+#   THE TALL QUARTER RECONSTRUCTS BETTER THAN THE COMPUTER MODERN QUARTERS, NOT WORSE, and
+#   by a wide margin: F1 0.579 against 0.327-0.470, and a 22.7% bit-error gain over blank
+#   against 1.4%-10.2%.  This inverts the expectation the corpus was built to test.  It is
+#   consistent with the geometry rather than at odds with it: the tiling was chosen NOT to
+#   privilege either family, and what is left is that tall's glyphs are large-featured
+#   (15x2 median bbox, 28.9 inked rows/page) while Computer Modern's are 2x2 and 3x2 with
+#   13 inked rows, so CM detail is the first thing a lossy codec drops.  cmtt is the worst
+#   case at 1.4% over blank -- a monospace face at 5-9pt is very nearly the hardest thing
+#   in the corpus, and at this fit it is close to unreconstructed.
+#
+#   codes used per (round,slot), of 512:   38.2 mean          dead codes: 92.5%
+#   mean code perplexity:                  16.7
+#   effective bits/page (sum log2 ppl):    794.5   against a nominal 320*9 = 2880
+#
+#   per round, mean codes used / mean perplexity:
+#     r0  87.0 / 43.6    r1  91.1 / 52.3    r2  61.3 / 25.9    r3  68.2 / 32.9
+#     r4  10.6 /  1.19   r5  47.8 /  5.76   r6   2.5 /  1.39   r7   7.8 /  1.64
+#     r8   4.6 /  1.62   r9   1.1 /  1.03
+#
+# ROUNDS 4-9 ARE ESSENTIALLY DEAD.  Round 9 uses 1.06 codes at perplexity 1.03 -- it emits a
+# constant.  The depth curve says the same thing from the reconstruction side: ink F1 by
+# prefix depth is 0.183, 0.307, 0.364, 0.462, 0.469, 0.480, 0.485, 0.486, 0.491, 0.492, so
+# 94% of the achieved quality is in the first four rounds (128 codes) and rounds 5-10 add
+# +0.030 between them.  THE EFFECTIVE CODE BUDGET IS ~128, NOT 320.  That matters for the
+# study rather than only for the codec: it is below the shipped mtp num_anchors of 160.
+#
+# This is not a porting bug and it is not an initialization artifact.  The obvious mechanism
+# -- `code_query` is RMSNormed so ||q|| = sqrt(64) = 8 exactly while the codebook inits at
+# std = D**-0.5 so ||t|| ~= 1, an 8x radial mismatch that the codebook_loss has to close
+# before any of it is used, and unselected entries never receive gradient -- was TESTED and
+# REFUTED.  Sweeping the init std with everything else fixed (4,000 steps, batch 128):
+#
+#     init std   ||t||   ink F1    perplexity   codes used   effective bits
+#     0.125 (=D^-0.5, the reference)  1.00   0.467     12.6         29.6          697
+#     1.000 (matches ||q||)           8.00   0.466      4.6         18.8          242
+#     2.000                          16.00   0.373      1.5          4.6          127
+#
+# Matching the norms makes utilization strictly WORSE, monotonically.  The reference's
+# std = code_dimension**-0.5 is the best of the three and is kept unchanged; no config key
+# was added for something the measurement says not to turn.
 #
 # The usage EMA is a `persistent=False` buffer updated under no_grad.  It is READ-ONLY with
 # respect to the model: nothing in the forward path branches on it and no parameter is
