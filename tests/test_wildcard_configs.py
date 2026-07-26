@@ -633,6 +633,38 @@ def test_the_shipped_study_arms_are_unaffected(name):
     assert args.model_config["srvq"]["rounds"] == raw["model_config"]["srvq"]["rounds"]
 
 
+def test_the_demo_arm_pair_is_legal_and_blocks():
+    """configs/wildcard-demo/ is the end-to-end demonstration: the two shipped study arms
+    with ONE inert field wildcarded (srvq.utilization_ema_decay, which srvq_schema declares
+    an INSTRUMENT -- nothing in any forward path reads it). they live in a subdirectory
+    because tests/test_config_schema.py globs `configs/*.json` and validates every file
+    there by value, and a wildcard is not a legal by-value config. so they are validated
+    HERE instead, and to the same standard: declarations legal, resolution legal, and the
+    pair blocks."""
+    import pathlib
+    import loader
+    from model_schema import validate_fork_model_config
+
+    demo = pathlib.Path(__file__).resolve().parent.parent / "configs" / "wildcard-demo"
+    paths = sorted(demo.glob("*.json"))
+    assert len(paths) == 2, [p.name for p in paths]
+
+    resolved = {}
+    for path in paths:
+        raw = json.loads(path.read_text())
+        assert wc.has_wildcards(raw), f"{path.name} is the wildcard demo and has none"
+        wc.validate_wildcard_declarations(raw, key_for_path=key_for_path)
+        args = loader.load_config(["--config_file", str(path)])
+        validate_fork_model_config(args.model_config, require_present=False)
+        assert [r["pointer"] for r in args.wildcard_resolution.log] == \
+            ["model_config.srvq.utilization_ema_decay"]
+        resolved[path.name] = args.model_config["srvq"]["utilization_ema_decay"]
+
+    (a, va), (b, vb) = resolved.items()
+    assert va == vb, f"{a} drew {va} and {b} drew {vb}: the pair is not blocked"
+    assert 0.90 <= va <= 0.99
+
+
 # --- the check_value seam ------------------------------------------------------------------------
 
 def test_check_value_is_the_same_check_the_validator_applies():
