@@ -567,9 +567,10 @@ def _tau_wls_slope(x, y, w):
 def _tau_contrast(field, n, live, frac=3):
     """LATE minus EARLY, pooled over the first and last third of the live bins.
 
-    a WLS slope summarizes a curve as a line, and on this data the curve is not one: the
-    trunk's per-position CE on an srvq code stream falls by two orders of magnitude over
-    the first half and turns back up at the eos. the early/late contrast makes no
+    a WLS slope summarizes a curve as a line, and there is no reason for the curve to be
+    one: a per-position CE profile can fall steeply over the first part of a row, flatten,
+    and turn back up at the end-of-sequence token, and a line fit through that reports a
+    number that is arithmetic rather than a description. the early/late contrast makes no
     linearity assumption at all -- it is two pooled means -- so it is the number to
     believe when the two disagree, and the disagreement itself is worth seeing."""
     import numpy as np
@@ -682,10 +683,11 @@ def _tau_print_field(s, pop):
 def tau_report(paths, labels, label_name="position", show_field=False):
     """print the whole answer for one or two arms. `paths` are tau npz files.
 
-    `label_name` selects the binning axis; the file may carry several (position, and for
-    the srvq stream its residual round and slot-within-round, which are the confound
-    controls for a position slope on a round-major code stream). the available names are
-    printed so a run's axes are discoverable from its own file."""
+    `label_name` selects the binning axis; the file may carry several. position is always
+    there; anything else was supplied by whoever drove the probe (modality of the anchor,
+    modality of the target, segment id, distance since the last modality switch, or a
+    stream-geometry label that exists to be a confound control for a position slope). the
+    available names are printed so a run's axes are discoverable from its own file."""
     import numpy as np
     series = [_tau_series(p, label_name) for p in paths]
     rows = []
@@ -853,7 +855,7 @@ def main():
     ap.add_argument("treatment", nargs="?")
     ap.add_argument("--tau-label", default="position",
                     help="which binning axis in the tau file to report (default position; "
-                         "an srvq run also carries srvq_round and srvq_slot)")
+                         "the file names the axes it carries and the report prints them)")
     ap.add_argument("--tau-field", action="store_true",
                     help="also print the pooled [position bin, tau] cells themselves, "
                          "not only the slopes fit through them")
@@ -904,9 +906,9 @@ def main():
         sys.exit("the two runs share no recorded steps -- were they run at the same "
                  "grad_instrument_every?")
     print(f"baseline   : {a.baseline}  run={hb.get('run')} has_mtp={hb.get('has_mtp')} "
-          f"fp32_adam={hb.get('fp32_adam')} attn_impl={hb.get('attn_impl')}")
+          f"fp32_adam={hb.get('fp32_adam')} optimizer={hb.get('optimizer')}")
     print(f"treatment  : {a.treatment}  run={ht.get('run')} has_mtp={ht.get('has_mtp')} "
-          f"fp32_adam={ht.get('fp32_adam')} attn_impl={ht.get('attn_impl')}")
+          f"fp32_adam={ht.get('fp32_adam')} optimizer={ht.get('optimizer')}")
     # the base arm has no mtp head to read borrow_layers off, so unless it was TOLD
     # (instrument_borrow_layers) it has no decoder_borrowed group at all and the two files
     # do not share a partition. that is not a comparison, so say so first and loudly.

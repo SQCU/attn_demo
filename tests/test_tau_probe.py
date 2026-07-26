@@ -25,7 +25,7 @@ import pgptlformer
 
 
 def _head_and_batch(B=3, real_len=200, seed=0, **cfg_over):
-    cfg = tiny_mtp_config("dense", **cfg_over)
+    cfg = tiny_mtp_config(**cfg_over)
     torch.manual_seed(11)
     head = MTPBlockHead(cfg)
     enc, targets, dec_in, _, dec_mask = tiny_mtp_batch(B=B, seed=seed, real_len=real_len)
@@ -505,3 +505,86 @@ def test_out_of_range_labels_go_to_an_overflow_bin_not_bin_zero(tmp_path):
     assert n.sum() > 0
     share = n[0].sum() / n.sum()
     assert share < 0.45, f"bin 0 holds {share:.2f} of all cells -- the -1s were clamped into it"
+
+
+# ---------------------------------------------------------------------------------
+# the runner: representation-agnostic, and it has to stay that way
+# ---------------------------------------------------------------------------------
+#
+# measure_tau used to build its own batches out of a specific token packing. it does not
+# any more: the seam is a batch iterator the caller supplies, and the contract is four
+# keys. these pin that the contract is honoured and that nothing in the runner knows what
+# a token means -- the batches below are random ids with no representation at all.
+
+def _tau_batches(cfg, n, B=2, labels=None, seed=0):
+    T, pad, V = cfg["training_seqlen"], cfg["pad_token_id"], cfg["vocab_size"]
+    g = torch.Generator().manual_seed(seed)
+    real = T - 12
+    for _ in range(n):
+        targets = torch.full((B, T), pad, dtype=torch.long)
+        targets[:, :real] = torch.randint(0, 50, (B, real), generator=g)
+        dec_in = torch.roll(targets, 1, dims=1)
+        dec_in[:, 0] = pad
+        batch = {"enc_ids": torch.randint(0, 50, (B, 24), generator=g),
+                 "dec_in": dec_in, "targets": targets}
+        if labels is not None:
+            batch["labels"] = {k: v[None, :].expand(B, T).contiguous()
+                               for k, v in labels.items()}
+        yield batch
+
+
+def test_runner_drives_both_the_head_field_and_the_control(tmp_path):
+    import numpy as np
+    import measure_tau as mt
+    from conftest import build
+    cfg = tiny_mtp_config("dense")
+    model = build(cfg).eval()
+    probe = mt.build_probe(model, cfg, "cpu", str(tmp_path / "r.npz"), n_bins=8)
+    assert model.mtp_head.tau_probe is probe
+    n = mt.run_probe(model, _tau_batches(cfg, 5), probe, cfg, device="cpu")
+    assert n == 5
+    d = mi.load_tau(probe.out_path)["labels"]["position"]
+    assert d["mtp_n"].shape[0] == 5, "one record per batch is what the error bar is over"
+    assert d["mtp_n"].sum() > 0, "the head never observed itself"
+    assert np.isfinite(d["main_ce"]).any(), "the control never ran"
+
+
+def test_runner_needs_no_head_for_the_control(tmp_path):
+    """the base arm. the runner must not require an MTP head to produce the control --
+    that is the arm the control exists to be compared against."""
+    import numpy as np
+    import measure_tau as mt
+    from conftest import tiny_t5_config, build
+    cfg = tiny_t5_config(training_seqlen=32, vocab_size=64)
+    model = build(cfg).eval()
+    assert model.mtp_head is None
+    probe = mt.build_probe(model, cfg, "cpu", str(tmp_path / "b.npz"), n_bins=4)
+    mt.run_probe(model, _tau_batches(cfg, 3), probe, cfg, device="cpu")
+    d = mi.load_tau(probe.out_path)["labels"]["position"]
+    assert np.isfinite(d["main_ce"]).any()
+    assert np.isnan(d["mtp_ce"]).all()
+
+
+def test_runner_passes_caller_labels_through(tmp_path):
+    """a supplied [B, T] label reaches the probe and bins the field. this is the seam the
+    cross-modal form of the hypothesis plugs into -- modality of the anchor, modality of
+    the target, segment id, distance since the last switch -- and it must not require the
+    runner to know anything about them."""
+    import numpy as np
+    import measure_tau as mt
+    from conftest import build
+    cfg = tiny_mtp_config("dense")
+    T = cfg["training_seqlen"]
+    labs = [mi.TauLabeling(mi.TAU_POSITION, 8, "anchor"),
+            mi.TauLabeling("alternating", 2, "anchor")]
+    model = build(cfg).eval()
+    probe = mt.build_probe(model, cfg, "cpu", str(tmp_path / "l.npz"), labelings=labs)
+    alt = torch.arange(T) % 2
+    mt.run_probe(model, _tau_batches(cfg, 4, labels={"alternating": alt}), probe, cfg,
+                 device="cpu")
+    d = mi.load_tau(probe.out_path)["labels"]
+    assert set(d) == {"position", "alternating"}
+    n = d["alternating"]["mtp_n"]
+    assert (n.sum(axis=(0, 1, 3)) > 0).all(), "one of the two label values never binned"
+    # the two axes see the SAME cells, differently grouped
+    assert abs(n.sum() - d["position"]["mtp_n"].sum()) < 1e-6

@@ -1,5 +1,4 @@
-#!/usr/bin/env python
-# measure_tau.py -- run the position-resolved tau measurement over a trained checkpoint.
+# measure_tau.py -- drive the position/label-resolved tau measurement over a checkpoint.
 #
 # THE HYPOTHESIS THIS EXISTS TO FALSIFY (DeepSeek-v3/v4 joint multi-token-prediction
 # pretraining), stated so that it can lose:
@@ -37,22 +36,47 @@
 #     emitted and the report shows both.
 #
 # WHY THIS IS AN EVAL PASS AND NOT A TRAINING HOOK. the control needs the trunk's
-# [B, T, V] logits and its decoder targets. under the SRVQ tokenizer the decoder targets
-# do not exist until forward_t5 has run the codec and argmaxed it, and they are never
-# returned to the trainer -- a training-loop control would have to widen pgptlformer's
-# return arity. an eval pass rebuilds the codec stream itself, measures both arms on
-# IDENTICAL batches at identical model states, and costs the training loop exactly zero
-# rather than nearly zero. it also gets far more anchors per bin than a sampled training
-# step does, which is what the sensitivity statement in analyze_grad_groups --tau needs.
+# [B, T, V] logits and its decoder targets. when the decoder targets are built INSIDE
+# forward_t5 (any learned tokenizer does this: the target stream is an argmax over the
+# model's own codec, recomputed every step) they are never returned to the trainer, so a
+# training-loop control would have to widen pgptlformer's return arity. an eval pass is
+# handed the targets directly, measures both arms on IDENTICAL batches at identical model
+# states, and costs the training loop exactly zero rather than nearly zero. it also gets
+# far more anchors per bin than a sampled training step does, which is what the
+# sensitivity statement in analyze_grad_groups --tau needs.
 #
-# usage:
-#   uv run python measure_tau.py --config_file configs/tinystories-img-srvq-mtp.json \
-#       --ckpt logs/<run>/state_step002000.pt --out tau_mtp.npz --batches 40
-#   uv run python analyze_grad_groups.py --tau tau_base.npz tau_mtp.npz
-
-import argparse
-import os
-import sys
+# ---------------------------------------------------------------------------------
+# THIS MODULE IS DELIBERATELY REPRESENTATION-AGNOSTIC AND HAS NO DATA LOADER.
+#
+# it used to build its own batches: unpack 1-bit raster pages into 480 image tokens at
+# ids 256..511, run the codec, and read the residual-VQ round/slot geometry off the
+# resulting stream as a confound label. that entire pipeline is retired, and a runner
+# that names a token packing is a runner that has to be rewritten every time the data
+# specification moves. so the seam is a BATCH ITERATOR the caller supplies, and nothing
+# in this file knows what a token means:
+#
+#     for batch in batches:      # each an iterate_batches()-shaped TauBatch
+#         ...
+#
+# WHAT A NEW PIPELINE MUST SUPPLY (this is the whole contract):
+#   enc_ids     [B, S] int64   encoder input ids
+#   dec_in      [B, T] int64   decoder input ids -- targets rolled right by one with a
+#                              pad rolled in at position 0. mtp_head._select_anchors
+#                              DEPENDS on position 0 being the rolled-in pad (it forces
+#                              anchors >= 1 so no attention row is fully masked), and
+#                              padding must be TRAILING-ONLY.
+#   targets     [B, T] int64   the decoder targets. must be the ids the main CE is taken
+#                              against -- if a codec builds them, build them here, before
+#                              the forward, and pass them in.
+#   labels      {name: [B, T] int64} or None
+#                              the binning axes beyond position, ALREADY reduced to bin
+#                              ids in [0, n_bins). out-of-range (including the -1 that
+#                              means "tail / padding / not applicable") is routed to an
+#                              overflow cell and never enters a bin -- see TauLabeling.
+#                              position is synthesized by the probe and must NOT appear.
+#
+# T is whatever the config's training_seqlen is; the probe is built from that and from
+# the head's depth. no other shape is assumed anywhere in this file.
 
 import torch
 
@@ -71,6 +95,8 @@ def _strip_compile_prefix(sd):
 
 
 def build_model(config_file, ckpt, device):
+    """(hyperparameters, model_config, model, checkpoint step). representation-agnostic:
+    it reads a config and a state dict and nothing about what the tokens are."""
     from loader import load_config
     args = load_config(["--config_file", config_file])
     cfg = dict(args.model_config)
@@ -92,135 +118,66 @@ def build_model(config_file, ckpt, device):
     else:
         step = -1        # an UNTRAINED model. legitimate as a null: the hypothesis is
         # about what a trained policy accumulates, so a random-init run of this same
-        # measurement is the floor any claimed slope has to clear.
+        # measurement is the floor any claimed slope has to clear. note that a zero-init
+        # unembed makes every record identical and the analysis reports DEGENERATE rather
+        # than a verdict -- which is the correct reading of an untrained arm.
     return args, cfg, model.to(device).eval(), step
 
 
-def srvq_stream_labels(codec, seq_len, device):
-    """the SRVQ decoder stream's own geometry as two [T] label vectors.
+def build_probe(model, cfg, device, out_path, n_bins=None, labelings=None,
+                record_every=1):
+    """a TauProbe sized for this model, attached to its head if it has one.
 
-    THIS IS A CONFOUND CONTROL, and for this tokenizer it is not an optional one. the
-    decoder row is `rounds x slots` residual-VQ codes laid out ROUND-MAJOR:
-    targets[i] = code i = round i//slots, slot i%slots. so "position in the sequence" and
-    "which residual round" are the same axis up to a bin edge, and a position slope could
-    be nothing but "later rounds are cheaper to predict because they are refinements of
-    an already-committed prefix" -- a property of the residual quantizer, not of anything
-    accumulating in the residual STREAM.
-
-    binning the same reduction against round (and against slot-within-round, which is
-    NON-monotonic in position and therefore cannot carry a position effect at all) says
-    which one it is. it is also the first non-default labeling, so it exercises the
-    generic label path on real shapes.
-
-    positions past the code region (the eos and the padding) go to the last bin and are
-    excluded by the validity mask anyway."""
-    pos = torch.arange(seq_len, device=device, dtype=torch.int64)
-    code = pos.clamp(max=codec.code_count - 1)      # targets[i] is code i
-    return {"srvq_round": (code // codec.slots).clamp(0, codec.rounds - 1),
-            "srvq_slot": (code % codec.slots).clamp(0, codec.slots - 1)}
-
-
-def measure(config_file, ckpt, out_path, batches=40, device="cuda", n_bins=None,
-            split="val", batch_size=None, seed=1234, record_every=1, srvq_labels=False):
-    args, cfg, model, step = build_model(config_file, ckpt, device)
+    the BASE arm has no head; the probe is still built and still records, because
+    observe_main -- the control the position slope needs -- is what the base arm
+    contributes and it is driven from outside the model either way."""
     T = cfg["training_seqlen"]
-    pad = cfg["pad_token_id"]
-    eos = cfg["eos_token_id"]
-    is_srvq = model.srvq_codec is not None
-    B = int(batch_size or args.device_batch_size)
-    n_bins = int(n_bins or mi.TAU_DEFAULT_BINS)
-
-    from paired_loader import PairedT5DataLoader
-    assert args.data_format == "paired_npz", \
-        f"measure_tau speaks the paired/srvq path; this config is {args.data_format}"
-    loader = PairedT5DataLoader(args.input_npz, B, T, 0, 1, pad, split=split,
-                                raster_mode=is_srvq)
-
     depth = model.mtp_head.depth if model.mtp_head is not None else 1
-    labelings = [mi.TauLabeling(mi.TAU_POSITION, n_bins, "anchor")]
-    stream_labels = None
-    if srvq_labels:
-        assert is_srvq, "--srvq_labels needs an srvq config"
-        c = model.srvq_codec
-        labelings += [mi.TauLabeling("srvq_round", c.rounds, "anchor"),
-                      mi.TauLabeling("srvq_slot", c.slots, "anchor")]
-        stream_labels = srvq_stream_labels(c, T, device)
+    if labelings is None:
+        labelings = mi.default_tau_labelings(int(n_bins or mi.TAU_DEFAULT_BINS))
     probe = mi.TauProbe(depth=depth, seq_len=T, device=device, out_path=out_path,
-                        labelings=labelings, every=record_every, pad_token_id=pad)
+                        labelings=labelings, every=record_every,
+                        pad_token_id=cfg["pad_token_id"])
     if model.mtp_head is not None:
         model.mtp_head.tau_probe = probe
+    return probe
 
+
+def run_probe(model, batches, probe, cfg, device="cuda", seed=1234, meta=None):
+    """drive `probe` over an iterable of batches. ONE record per batch by default, which
+    is what the analysis' per-record error bar and sensitivity statement are built on --
+    one batch is one independent draw of sequences.
+
+    each batch is a mapping with keys `enc_ids`, `dec_in`, `targets` and optionally
+    `labels` (see the contract at the top of this file). they are moved to `device` here
+    so a caller may hand over cpu tensors.
+
+    nothing in the loop reads a tensor value on the host, branches on one, or
+    synchronizes: the probe accumulates on device and drains through one pinned transfer
+    per record."""
+    pad = cfg["pad_token_id"]
     dev = torch.device(device)
     ctx = torch.amp.autocast(device_type=dev.type, dtype=torch.bfloat16,
                              enabled=(dev.type == "cuda"))
-    torch.manual_seed(seed)          # the anchor subsample is random per batch, on purpose
+    # the anchor subsample is redrawn per batch on purpose -- that is what makes the bins
+    # fill uniformly -- so the seed is set once and the draw is reproducible per run.
+    torch.manual_seed(seed)
+    n = 0
     with torch.no_grad():
-        for i in range(batches):
-            enc, img = loader.next_batch()
-            enc = enc.to(dev)
-            if stream_labels is not None:
-                B_ = enc.size(0)
-                probe.set_labels({k: v[None, :].expand(B_, T)
-                                  for k, v in stream_labels.items()})
+        for i, batch in enumerate(batches):
+            enc = batch["enc_ids"].to(dev)
+            dec_in = batch["dec_in"].to(dev)
+            targets = batch["targets"].to(dev)
+            if batch.get("labels"):
+                probe.set_labels({k: v.to(dev) for k, v in batch["labels"].items()})
             with ctx:
-                if is_srvq:
-                    import srvq
-                    bits = srvq.unpack_image_tokens(img.to(dev))
-                    # active_codes=None is FULL DEPTH deliberately. training draws a
-                    # presence prefix from a curriculum; a measurement that redrew it
-                    # would put a random per-sequence truncation on the position axis,
-                    # which is a position-dependent difficulty confound invented by the
-                    # instrument. every measured row is the codec's full 320-code stream.
-                    out = model.srvq_codec(bits, active_codes=None)
-                    targets, dec_in = model.srvq_codec.build_decoder_stream(
-                        out.code_tokens, seq_len=T, pad_token_id=pad, eos_token_id=eos,
-                        active_codes=None)
-                else:
-                    targets = torch.nn.functional.pad(
-                        img.to(dev), (0, T - img.size(1)), value=pad)[:, :T]
-                    dec_in = torch.roll(targets, 1, dims=1)
-                    dec_in[:, 0] = pad
-                # srvq_bits is deliberately NOT passed: the codec stream was built above
-                # so that `targets` is in hand for the control. forward_t5 then takes the
-                # plain paired path over exactly those ids.
                 logits, _bundle, _ = model.forward_t5(
                     enc, dec_in, targets,
                     encoder_padding_mask=(enc != pad),
                     decoder_padding_mask=(dec_in != pad),
                     return_logits=True)
             probe.observe_main(logits.float(), targets)
-            probe.record(i, meta={"ckpt_step": int(step if step is not None else -1)})
+            probe.record(i, meta=meta)
+            n += 1
     probe.close()
-    return probe.out_path
-
-
-def main(argv=None):
-    p = argparse.ArgumentParser(description=__doc__,
-                                formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--config_file", required=True)
-    p.add_argument("--ckpt", default="", help="state_stepNNNNNN.pt; empty = untrained (the null)")
-    p.add_argument("--out", required=True, help="tau npz to write")
-    p.add_argument("--batches", type=int, default=40)
-    p.add_argument("--batch_size", type=int, default=0)
-    p.add_argument("--bins", type=int, default=0, help=f"position bins (default {mi.TAU_DEFAULT_BINS})")
-    p.add_argument("--record_every", type=int, default=1,
-                   help="batches accumulated per emitted record. 1 = one record per batch, "
-                        "which is what the bootstrap over records needs")
-    p.add_argument("--split", default="val", choices=("train", "val"))
-    p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
-    p.add_argument("--srvq_labels", action="store_true",
-                   help="also bin against the SRVQ stream's own geometry (residual round, "
-                        "slot within round). the confound control for this tokenizer: "
-                        "position and round are the same axis, and slot is not")
-    p.add_argument("--seed", type=int, default=1234)
-    a = p.parse_args(argv)
-    path = measure(a.config_file, a.ckpt, a.out, batches=a.batches, device=a.device,
-                   n_bins=a.bins or None, split=a.split,
-                   batch_size=a.batch_size or None, seed=a.seed,
-                   record_every=a.record_every, srvq_labels=a.srvq_labels)
-    print(f"wrote {path}")
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+    return n
