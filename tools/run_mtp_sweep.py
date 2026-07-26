@@ -160,7 +160,15 @@ def main():
         new = sorted(snapshot_logs(logs_dir) - before)
         run_dir = next((n for n in new if n.startswith(prefix)
                         and not n.endswith(".txt")), None)
-        logfile = next((n for n in new if n.endswith(".txt")), None)
+        # DERIVED, not matched. loader.py builds both names from one run_id --
+        # logs/<run_id>/ and logs/<run_id>.txt -- so the directory determines the file.
+        # the previous version took "the new .txt in logs/" instead, which on a SHARED
+        # box silently attributed another user's concurrently-finishing run to this job:
+        # a manifest that points a d768-base row at someone else's mtp log is worse than
+        # a crash, because every number downstream still computes.
+        logfile = (run_dir + ".txt") if run_dir else None
+        if logfile and not os.path.exists(os.path.join(logs_dir, logfile)):
+            logfile = None
 
         if run_dir and not args.keep_checkpoints:
             for f in os.listdir(os.path.join(logs_dir, run_dir)):

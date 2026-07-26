@@ -241,6 +241,11 @@ def load_runs(manifests, logs_dir):
         for r in recs:
             if not r.get("ok") or not r.get("logfile"):
                 continue
+            # the harness control (stage 3) reuses the d768 CONFIG, so it would collide
+            # with stage 1's d768 cell key for key and silently overwrite three of its
+            # seeds. it is a different population -- unseeded init, hardcoded data order
+            # -- so it gets its own cell.
+            cap = r["cap"] + ("ctl" if r.get("unpatched") else "")
             log = parse_logfile(os.path.join(logs_dir, r["logfile"]))
             entry = dict(rec=r, log=log, hmarg=None, grad=None)
             if r.get("run_dir"):
@@ -249,7 +254,7 @@ def load_runs(manifests, logs_dir):
                 if he is not None:
                     entry["hmarg"] = he
                 entry["grad"] = parse_grad_groups(rd)
-            runs[(r["cap"], r["arm"], r["seed"])] = entry
+            runs[(cap, r["arm"], r["seed"])] = entry
     return runs
 
 
@@ -324,7 +329,9 @@ def write_figures(runs, caps, window, smooth_w, outdir):
             if not vals:
                 continue
             bd = band(vals)
-            xs.append(int(cap.lstrip("d")))
+            if cap.endswith("ctl"):
+                continue          # a different population, not a capacity point
+            xs.append(int(re.sub(r"\D", "", cap)))
             ys.append(bd["mean"])
             es.append(0.0 if not np.isfinite(bd["sem"]) else bd["sem"])
         if xs:
@@ -363,7 +370,8 @@ def main():
     lo, hi = (int(x) for x in a.window.split(","))
     window = (lo, hi)
     runs = load_runs(a.manifest, a.logs_dir)
-    caps = sorted({c for (c, _, _) in runs}, key=lambda c: int(c.lstrip("d")))
+    caps = sorted({c for (c, _, _) in runs},
+                  key=lambda c: (int(re.sub(r"\D", "", c)), c))
 
     print(f"loaded {len(runs)} runs across caps {caps}")
     rows, summary = [], {}
