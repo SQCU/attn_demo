@@ -1001,9 +1001,25 @@ def main(argv=None):
                                         pad_token_id=args.model_config["pad_token_id"],
                                         split="val", val_fraction=args.val_fraction,
                                         verbose=master_process, raster_mode=_raster)
+    elif args.data_format == "interleaved_npz":
+        # the single interleaved image/text stream (interleaved_format.py). it has the
+        # SAME (x, y) arity as paired_npz on purpose -- x is a constant null encoder
+        # prompt, y is the stream, already seq_len wide -- so the paired branch below
+        # drives it verbatim and there is no second training code path. the per-token
+        # segment/modality/distance labels ride on `train_loader.labels`, refreshed by
+        # every next_batch(), for the MTP head's binned loss reduction.
+        if master_process:
+            print(f"Using 'interleaved_npz' data format from {args.input_npz}")
+        from interleaved_format import InterleavedDataLoader
+        train_loader = InterleavedDataLoader(args.input_npz, B, T, ddp_rank, ddp_world_size,
+                                             pad_token_id=args.model_config["pad_token_id"],
+                                             split="train", verbose=master_process)
+        val_loader = InterleavedDataLoader(args.input_npz, B, T, ddp_rank, ddp_world_size,
+                                           pad_token_id=args.model_config["pad_token_id"],
+                                           split="val", verbose=master_process)
     else:
         raise ValueError(f"Unknown data_format: {args.data_format}. "
-                         f"Must be 'bin', 'audio', or 'paired_npz'.")
+                         f"Must be 'bin', 'audio', 'paired_npz' or 'interleaved_npz'.")
     x, y = train_loader.next_batch()
 
     if master_process:
@@ -1032,7 +1048,10 @@ def main(argv=None):
 
     is_t5_model = args.model_config["is_t5"]
     # paired mode: prebuilt (encoder, decoder-target) rows; no span corruption, no curriculum
-    is_paired = args.data_format == "paired_npz"
+    # "paired" here means "the rows are prebuilt (encoder, decoder-target) pairs": no
+    # span corruption, no curriculum. the interleaved stream is prebuilt in exactly that
+    # sense, so it takes the same branch rather than growing a third one.
+    is_paired = args.data_format in ("paired_npz", "interleaved_npz")
     t5_processor = None
     curriculum_sampler = None
     if is_t5_model:
