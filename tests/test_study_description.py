@@ -74,19 +74,33 @@ def test_the_mtp_arm_is_the_base_arm_plus_a_head(described):
 def test_the_rate_is_reported_and_the_LEARNED_codec_is_reported_as_UNVERIFIED(described, arm):
     """THE STANDING TERM IS 'SRVQ at q90's DISTORTION, and the rate is the result'.
 
-    the codec's rate arithmetic is exact and is asserted here, including the value bits --
-    decision (a) retains unquantized ground-truth coefficients, so a rate quoted as the
-    support alone would be a codec that cannot be decoded. q90's bits and the null's bits
-    are measured on the batch. the one number a forward pass cannot produce is where the
-    LEARNED sparsifier lands, and this test exists to make sure nobody closes that hole
-    with a default."""
+    the whole bitstream is the code indices. no values, no block exponents, no side
+    channel -- a rate with a second term in it would be conveying magnitude or position
+    through a channel the total does not name, which is the failure this codec exists to
+    not have. so the rate is asserted to be exactly log2(codebook_size^code_count) and to
+    have no other term. q90's bits and RMSE are measured on the batch. the one number a
+    forward pass cannot produce is where the LEARNED sparsifier lands, and this test exists
+    to make sure nobody closes that hole with a default."""
     m = described[arm]["matched_distortion"]
     s = described[arm]["codec_shape"]
-    assert m["codec"]["support_bits_per_page"] == s["decoder_stream_length"] * 9.0
-    assert m["codec"]["value_bits_per_page"] == s["decoder_stream_length"] * 32.0
-    assert m["codec"]["bits_per_page"] == (m["codec"]["support_bits_per_page"]
-                                           + m["codec"]["value_bits_per_page"])
+    codec = m["codec"]
+    assert codec["bits_per_page"] == s["decoder_stream_length"] * 9.0
+    assert codec["bits_per_page"] == sum(r["token_bits"] for r in s["addressing"])
     assert m["q90"]["bits_per_page"] > 0 and m["q90"]["rmse8"] > 0
     assert m["learned_codec_at_matched_distortion"] is None, \
         "where the learned codec lands at q90's distortion needs a fit, not a default"
     assert "a fit" in m["what_would_close_it"]
+
+
+@pytest.mark.parametrize("arm", ["base", "mtp"])
+def test_the_decoder_reads_no_part_of_the_image_it_is_decoding(described, arm):
+    """THE DIRECTIVE: 'the decoder takes the token stream plus fixed shared parameters and
+    nothing else.'
+
+    a decoder handed anything derived from the source is a saliency map with a rate
+    attached, not a compressor, and the failure is invisible in every rate and distortion
+    number -- they all look better. so it is checked directly: decoding from the ids ALONE
+    must reproduce the encoder's reconstruction exactly."""
+    v = described[arm]["decode_invariant"]
+    assert v["identical_from_ids_alone"]
+    assert v["decoder_inputs"][0] == "token ids"

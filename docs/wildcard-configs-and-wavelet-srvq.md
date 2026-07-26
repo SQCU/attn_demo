@@ -159,67 +159,199 @@ sparsity level "keep levels 0..d".
 this is what makes the depth curriculum mean something. truncating after round d **is** the
 d-th sparsity level, so `prefix_depth_probabilities` is literally a distribution over
 imposed sparsity levels rather than a truncation of an unordered set. the round-causal
-structure is unchanged: round r draws fresh queries from the complete support and from
-present codes of rounds < r, and nothing subtracts a rounded vector from a latent.
+structure is unchanged: at ENCODE time round r draws fresh queries from the complete support
+and from present codes of rounds < r, and nothing subtracts a rounded vector from a latent.
+at decode time no round attends to anything — see the decode invariant below.
 
-for the corpus's 128x256 page, `levels` is 7 — the structural limit, past which an axis
-drops below 2 samples. that gives 8 rounds over sets of 6, 18, 72, 288, 1152, 4608, 18432
-and 73728 coefficients, which is 98304 in total: the transform is a change of basis, not a
-change of size.
+`rounds == levels + 1` is forced: a `levels`-level separable decomposition has exactly
+`levels` detail scales plus one approximation, every coefficient belongs to exactly one of
+them, and any other count leaves a scale with no round or a round with no scale. `rounds` is
+therefore not a config key.
 
-### support, not value
+`levels` **is** a config key and it is a declared **search dimension**, not a pin: it sets
+the token count and therefore the rate, and the rate is what this study measures. its stated
+default is 7, which is the deepest a 128x256 page admits — the ceiling is a fact about the
+shape, but sitting on it is a choice, and calling that choice `FORCED` by pointing at the
+ceiling is exactly the laundering `docs/no-inductive-biases.md` §3.3 exists to catch. `slots`
+and `codebook_size` are the other two factors of the rate and are declared the same way, in
+`lint_study_choices.SEARCH`.
 
-the codebook selects **positions**; the ground-truth coefficient value at each selected
-position is retained, unquantized. "recovers a sparse subset of ground-truth wavelets" is a
-claim about which wavelets survive, not about what their amplitudes round to.
+at the default, 8 rounds sit over sets of 6, 18, 72, 288, 1152, 4608, 18432 and 73728
+coefficients — 98304 in total: the transform is a change of basis, not a change of size. the
+deepest bands are shorter than the 9-tap filter, so their coefficients are mostly boundary;
+that shows up in `srvq/support_energy_frac_round` rather than being hidden behind a
+shallower cap.
 
-two things this costs, and neither is hidden:
+### the bitstream is the code indices
 
-- **the rate has two parts.** support bits are `code_count * log2(codebook_size)`; value
-  bits are `code_count * 32`, because a retained value has to be transmitted and nothing
-  quantizes it. a rate quoted as the support alone would describe a codec that cannot be
-  decoded. on the shipped layout that is 2304 + 8192 = 10496 bits/page, and the value bits
-  dominate.
-- **a code stream alone is not an image.** `decode_from_code_tokens` takes the coefficient
-  plane as an argument. the ids carry the support; the picture needs the values.
+that is the entire bitstream. a code is an **atom**: entry *k* of the (round, slot)
+dictionary decodes to one coefficient **position** — (channel, band, row, column) inside
+that round's bands — and one **amplitude** to place there, both readouts of that entry's
+vector and of nothing else. not a vector of coefficients, not a region, not an offset.
 
-### how a code becomes a position
+nothing rides alongside. no values, no block exponents, no side channel of any kind. the
+rate is `code_count * log2(codebook_size)` and `rate_bits_per_page` has no second term.
+
+this is stated as the two traps it replaces, because both looked like careful engineering
+and both were the same mistake:
+
+**trap 1 — retain the ground-truth coefficient at each selected position.** "the values are
+the true values" reads as faithful and is not. a float32 coefficient carries an 8-bit
+exponent, so keeping it spends 8 bits of per-coefficient dynamic range that no rate
+accounting ever charged for: a per-coefficient scale smuggled through a mantissa. it made
+the magnitude side of the problem disappear instead of be learned; the values were 78% of
+the rate; and the null it implied needed 31,642 *float32* coefficients to match q90, a
+strawman because no codec stores float32 coefficients.
+
+**trap 2 — delete the mantissa and add a shared-scale field.** quantize the amplitudes to
+fp4 (E2M1) and put the dynamic range in per-block E8M0 exponents, MX-style. this is the same
+side channel with better paperwork: **1,264 of 3,568 bits — 35% of the rate** — spent
+re-supplying magnitude in parallel. two things make it wrong here rather than merely
+expensive:
+
+- MX's block exponent is the right design for a tensor with **no dictionary**. it is what
+  nvfp4 is for — activations and weights, where nothing learned can absorb the range. this
+  codec *has* a dictionary per `(round, slot)`; the round index already carries the band's
+  characteristic magnitude, and the atom carries the rest. a large-amplitude atom and a
+  small-amplitude atom are two different entries, and choosing between them is what the
+  index already pays 9 bits for. the field expressed, in a per-image channel, what the
+  codebook expresses for free — and codebook entries are model weights, amortized over the
+  corpus, transmitted zero times.
+- **which atom is chosen is learned; a block exponent is a fixed `amax` over 32 elements.**
+  half the amplitude information in a supposedly learned sparse coding space would have been
+  decided by a heuristic nobody chose.
+
+quantizing the *stored* entries to fp4 was the same error one level down. fp4 binds what is
+**transmitted**, and what is transmitted is an index — already discrete, already 9 bits.
+constraining the stored values reduced the bitstream by exactly zero bits and then needed a
+1,264-bit field to undo. codebook entries live at whatever precision the model trains in.
+
+if the dictionary cannot span the range, **that is a capacity finding** and it is reported
+as one. the remedies are more entries or per-round specialization — both declared search
+dimensions — and not a side channel under a new name. a trap worth naming for whoever trains
+this first: at initialisation every round's entries are drawn from one distribution while
+LL₇ coefficients are orders of magnitude larger than the finest band's, so early descent is
+dominated by the coarse rounds. per-round magnitude is a thing the dictionary has to
+**learn**, which is the point; a data-dependent initialisation would be the side channel
+again, wearing an init's clothes.
+
+### the rate, and why the budget closes
+
+```
+256 tokens * log2(512)   =  2,304 bits/page   (0.070 bpp)
+                                              and there is no second line
+```
+
+**2,304 bits is less than the 2,561 it costs to name an arbitrary 256 of 98,304 positions —
+before any amplitude at all.** that is not an accounting error and it is not an uncounted
+channel:
+
+> there are `codebook_size^code_count` = 512²⁵⁶ = 2²³⁰⁴ distinct token streams, each
+> decoding to exactly one reconstruction. so 2,304 bits is not an *estimate* of the
+> addressing cost — it **is** the addressing cost, and the budget closes as an identity
+> rather than as an inequality.
+
+the 257-bit gap is the measure of the restriction: the codec reaches 2²³⁰⁴ of roughly 2²⁵⁶¹
+supports, about one in 2²⁵⁷, and each one it reaches arrives with its amplitudes already
+fixed by the dictionary.
+
+what it buys is bounded, and the bound is the point. slot *s* of round *r* can place its
+atom at one of at most `codebook_size` positions, so a round reaches at most
+`slots * codebook_size` of its own and occupies at most `slots` of them at once:
+
+| round | positions | reachable (ceiling) | realised at init | at once |
+|---|---|---|---|---|
+| 0 | 6 | 6 (100%) | 6 | 6 |
+| 1 | 18 | 18 (100%) | 18 | 18 |
+| 2–5 | 72 … 4,608 | all (100%) | 72 … 3,829 | 32 |
+| 6 | 18,432 | 16,384 (89%) | 8,314 | 32 |
+| 7 | 73,728 | 16,384 (22%) | 12,380 | 32 |
+
+**this is a capacity ceiling and it is the interesting property of the whole approach.** a
+learned dictionary buys cheap addressing by being able to point only where it has learned to
+point, and the price is distortion. `SRVQCodec.addressing()` is the arithmetic;
+`SRVQCodec.reachable_positions()` is how much of it the built model uses, because entries
+collide on positions and at initialisation they collide a lot.
+`tools/describe_study.py` prints both beside the rate so a reader checks the budget instead
+of trusting a total.
+
+### the decode invariant
+
+> **the decoder reads the token stream and fixed shared parameters. it reads nothing derived
+> from the image being decoded.**
+
+shared parameters — the codebooks and the four key tables — are legitimate in exactly the
+way a JPEG quantization table is: they ship with the decoder, they are identical for every
+page, they cost nothing per page. anything computed *from this page* at decode time is an
+oracle, and a codec with an oracle is a saliency map with a rate attached.
+
+what enforces it:
+
+- `decode_from_code_tokens(code_tokens)` takes the ids and nothing else. no coefficient
+  plane, no scale plane, no encoder call, no ground truth — and nothing left that one could
+  be smuggled in as.
+- it reaches the codebook through `lookup`, a gather on the parameter table by id. the
+  round-causal loop that cross-attends the complete source support is **encoder-side only** —
+  it decides *which* id a slot emits. at decode time no round attends to anything, so "what
+  do later rounds attend to when there is no source" does not arise.
+- the straight-through is written `selected.detach() + (code_query - code_query.detach())`
+  and not the reference's `code_query + (selected - code_query).detach()`. same gradient,
+  same value in exact arithmetic — but in float `a + (b - a)` is not `b`, and the decoder
+  reaches the table through `lookup`, which returns `b`. a load-bearing invariant checked
+  with a tolerance is an invariant with an argument attached.
+- `tools/describe_study.py` demonstrates it: decode the ids alone and check the
+  reconstruction is identical. `tests/test_study_description.py` holds that check, because
+  the failure mode is invisible in every rate and distortion number — they all look *better*.
+
+### how a code becomes an atom
 
 the selected codebook vector is matched against four small learned key tables — channel,
 band (`approx | LH | HL | HH`), row, column — and the position is the argmax of the sum of
 the four inner products. the score is additive over the axes, so the joint softmax over the
 round's positions factorises into four independent softmaxes and the joint argmax into four
-independent argmaxes: the finest round's 73728-way choice is a 3-, a 3-, a 64- and a
-128-way one. any single position is still reachable, which is all a slot needs.
+independent argmaxes: the finest round's 73,728-way choice is a 3-, a 3-, a 64- and a
+128-way one. the amplitude is a linear readout of the same vector — a readout rather than a
+second table so that an atom is one thing and there is no extra initialisation to justify.
 
-the support mask is straight-through — hard union forward, soft outer product backward, no
-temperature — so every position in a round receives gradient in proportion to the
-coefficient sitting on it. the map from a code id to a position is a function of the
-parameters only, so a decoder holding the tables recovers the support from the ids.
-
-there is no learned reconstruction decoder. the reconstruction is `W^-1` of the ground-truth
-coefficients on the selected support.
+one straight-through and nowhere else: the position field is hard forward and soft backward,
+so every position in a round receives gradient in proportion to what sits there. the
+amplitude is continuous and needs no relaxation. no temperature. slots landing on the same
+position **add**, which is what a dictionary of atoms does.
 
 ### the null
 
-**top-k by magnitude.** it is what a linear codec does, it is free, and a learned
-sparsifier is only interesting if it beats it at equal sparsity — by keeping coefficients
-that matter semantically rather than energetically. it is computed on every forward at the
-same per-round budget the codec spent (`srvq/null_rmse8`, `srvq/null_psnr`,
-`srvq/null_energy_frac`), and `tools/describe_study.py` reports the support size at which
-it reaches q90's distortion. it is the zero of the scale, not an arm. if we cannot beat
+**top-k by magnitude.** nothing quantizes it and nothing quantizes the codec's amplitudes,
+so the two differ in exactly one thing: *which* coefficients each one keeps. it is computed
+on every forward at the same per-round budget (`srvq/null_rmse8`, `srvq/null_psnr`,
+`srvq/null_energy_frac`).
+
+it is a **distortion** reference, not a rate reference. pricing it needs a value precision,
+which is the question the dictionary answers by not asking it — so where a rate is quoted
+for the null it is the **address-only** floor `log2 C(N, k)`, a lower bound on any codec that
+transmits its support explicitly. it is the zero of the scale, not an arm. if we cannot beat
 magnitude-thresholding, the honest result is that we cannot beat magnitude-thresholding.
 
 ### matched distortion
 
-the comparison against JPEG XL holds **q90's distortion** and counts the bits each codec
-spends to reach it. rate is the result. both codecs are quoted as RMSE in 8-bit code values
-against their own input — q90's is `image_arms.render_page`'s `q90_rmse`, the codec's is
-`srvq/recon_rmse8` — which is the one scale they share.
+the comparison holds **q90's distortion** and counts the bits each codec spends to reach it.
+rate is the result. both codecs are quoted as RMSE in 8-bit code values against their own
+input — q90's is `image_arms.render_page`'s `q90_rmse`, the codec's is `srvq/recon_rmse8`.
 
-`tools/describe_study.py` renders real q90 pages, measures q90's bits and RMSE on them, and
-puts the codec's rate arithmetic and the null's matched-distortion support beside them. the
-learned codec's place on that axis is what a fit settles and nothing stands in for it.
+`tools/describe_study.py` renders real q90 pages and measures. on that batch:
+
+| | bits/page | bpp | at |
+|---|---|---|---|
+| JPEG XL q90 | 102,700 | 3.134 | RMSE 3.69 |
+| SRVQ, whole stream | 2,304 | 0.070 | — untrained |
+| top-k null, **address only** | 89,096 | 2.719 | RMSE 3.69, 31,642 of 98,304 coefficients |
+
+the null number is the one to sit with. **naming the support alone — no values at all —
+costs 87% of q90's entire budget** to reach q90's distortion in this basis. that is the bar
+the dictionary's 2,304 bits has to clear by being restricted rather than by being cheap, and
+whether it clears it is what a fit settles. nothing here stands in for that.
+
+*(measured on `tools/describe_study.py`'s two-page batch and the CDF 9/7 basis at 7 levels;
+retire the numbers with either.)*
 
 ### the reconstruction domains, and what is actually available
 

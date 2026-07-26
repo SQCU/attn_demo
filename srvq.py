@@ -33,7 +33,7 @@
 #     identical across k for a fixed q, so argmax of this == argmin of ||q - table||^2),
 #     with an optional additive `code_bias` for `categorical` selection.
 #   * argmax / multinomial / teacher-forced selection.
-#   * straight-through: `code_query + (selected - code_query).detach()`.
+#   * straight-through from the code query to the selected entry (see deviation 7).
 #   * codebook_loss = ||selected - sg(q)||^2, commitment_loss = ||q - sg(selected)||^2,
 #     both masked by presence and normalized by (present count * code_dimension).
 #   * the presence prefix: an explicit variable code-depth curriculum drawn from
@@ -78,6 +78,11 @@
 #      reconstruction a function of the code vectors rather than of the coefficients they
 #      point at, which is the other half of the support-vs-value question and not the half
 #      this codec answers.
+#   7. The straight-through is written `selected.detach() + (code_query - code_query.detach())`
+#      rather than the reference's `code_query + (selected - code_query).detach()`.  Same
+#      gradient exactly, same value in exact arithmetic, but in float `a + (b - a)` is not
+#      `b` -- and the decode invariant needs the forward value to BE the table row, because
+#      that is what `lookup` hands the decoder.
 #   6. Repo idioms: `pgptlformer.getnorm` for every norm (so `norm` is a config key drawn
 #      from the same NORM_KINDS table as the trunk), `pgptlformer.swiglu` for the FF
 #      activation with the same fused single-matmul up/gate projection the trunk uses,
@@ -122,56 +127,167 @@
 # F.4, which is where wavelets.CDF97_ALPHA..CDF97_K come from verbatim.  `wavelets.py`
 # implements that transform and takes no family argument, so there is nothing to ablate.
 #
-# SUPPORT, NOT VALUE.  The codec chooses POSITIONS and the ground-truth coefficient values
-# at those positions are retained unquantized -- decision (a) of
-# docs/wildcard-configs-and-wavelet-srvq.md, taken because "recovers a sparse subset of
-# ground-truth wavelets" is a statement about which wavelets survive and not about what
-# their amplitudes are rounded to.  Two consequences that are the price of that reading:
-#   * THE RATE HAS TWO PARTS.  `support_bits_per_page` is code_count * log2(codebook_size);
-#     `value_bits_per_page` is code_count * COEFFICIENT_VALUE_BITS, because a retained value
-#     has to be transmitted too and nothing here quantizes it.  A rate quoted as the support
-#     alone would be a codec that cannot be decoded.
-#   * A CODE STREAM ALONE IS NOT AN IMAGE.  `decode_from_code_tokens` takes the coefficient
-#     plane as a second argument, because the ids carry the support and the support is not
-#     the picture.  Under decision (b) it would not need one.  This is stated rather than
-#     papered over: it is what decision (a) costs the t5 rendering path.
+# THE BITSTREAM IS THE CODE INDICES.  THAT IS THE ENTIRE BITSTREAM.  A CODE IS AN ATOM:
+# entry k of (round r, slot s) decodes to a POSITION and an AMPLITUDE, both functions of that
+# entry's vector and of nothing else, and a token is an index into that dictionary.  Nothing
+# rides alongside: no values, no block exponents, no side channel of any kind.  The rate is
+# code_count * log2(codebook_size) and `rate_bits_per_page` has no second term to add.
 #
-# ROUNDS ARE SCALES.  `rounds == levels + 1`: round 0 selects within LL_n, round r within
-# the (LH, HL, HH) triple at decomposition level r, coarse to fine, and every coefficient of
-# the Mallat plane belongs to exactly one round (wavelets.level_map is that addressing).
-# Truncating after round d therefore IS the d-th sparsity level, which is the property
-# `prefix_depth_probabilities` was already assuming and could not have, because an unordered
-# set has no d-th anything.  The round-causal structure is untouched: round r still draws
-# fresh queries from the COMPLETE support and from present codes of rounds < r, and nothing
+# THIS IS THE WHOLE POINT, so it is stated as the two traps it replaces, because both looked
+# like careful engineering and both were the same mistake.
+#
+#   TRAP 1: RETAIN THE GROUND-TRUTH COEFFICIENT AT EACH SELECTED POSITION.  "The values are
+#   the true values" reads as faithful and is not.  A float32 coefficient carries an 8-bit
+#   exponent, so keeping it spends 8 bits of per-coefficient dynamic range that no rate
+#   accounting ever charged for -- a per-coefficient scale smuggled through a mantissa.  It
+#   made the magnitude side of the problem disappear instead of be learned; the values were
+#   78% of the rate; and the top-k null it implied needed 31,642 float32 coefficients to
+#   match q90, which is a strawman because no codec stores float32 coefficients.
+#
+#   TRAP 2: DELETE THE MANTISSA AND ADD A SHARED-SCALE FIELD.  Quantize the amplitudes to
+#   fp4 (E2M1) and put the dynamic range in per-block E8M0 exponents, MX-style.  This is the
+#   SAME side channel with better paperwork: 1,264 bits of the 3,568 -- 35% of the rate --
+#   spent re-supplying magnitude in parallel.  Two things make it wrong here rather than
+#   merely expensive:
+#     * MX's block exponent is the right design for a tensor with NO DICTIONARY.  It is what
+#       nvfp4 is for -- activations and weights, where nothing learned can absorb the range.
+#       This codec has a dictionary per (round, slot), the round index already carries the
+#       band's characteristic magnitude, and the atom carries the rest: a large-amplitude
+#       atom and a small-amplitude atom are two different entries, and choosing between them
+#       is what the index already pays log2(codebook_size) bits for.  The field expressed,
+#       in a per-image channel, what the codebook expresses for free -- and codebook entries
+#       are model weights, amortized over the corpus and transmitted zero times.
+#     * WHICH ATOM IS CHOSEN IS LEARNED; a block exponent is a fixed `amax` over 32
+#       elements.  Half the amplitude information in a supposedly learned sparse coding space
+#       would have been decided by a heuristic nobody chose.
+#   Quantizing the STORED entries to fp4 was the same error one level down: fp4 binds what is
+#   TRANSMITTED, and what is transmitted is an index, already discrete and already
+#   log2(codebook_size) bits.  Constraining the stored values reduced the bitstream by zero
+#   bits and then needed a 1,264-bit field to undo.  Codebook entries live at whatever
+#   precision the model trains in.
+#
+# IF THE DICTIONARY CANNOT SPAN THE RANGE, THAT IS A CAPACITY FINDING and it is reported as
+# one.  The remedies are more entries or per-round specialization -- both of which are in the
+# declared search dimensions -- and NOT a side channel under a new name.  A trap worth
+# naming for whoever trains this first: at initialisation every round's entries are drawn
+# from one distribution, while LL_7 coefficients are orders of magnitude larger than the
+# finest detail band's, so early descent is dominated by the coarse rounds.  Per-round
+# magnitude is a thing the dictionary has to LEARN, which is the point; a data-dependent
+# initialisation would be the side channel again, wearing an init's clothes.
+#
+# ============================================================================================
+# THE DECODE INVARIANT.  This one is load-bearing; if it breaks, this is not a codec.
+# ============================================================================================
+#     THE DECODER READS THE TOKEN STREAM AND FIXED SHARED PARAMETERS.  IT READS NOTHING
+#     DERIVED FROM THE IMAGE BEING DECODED.
+#
+# Shared parameters -- the codebooks and the four key tables -- are legitimate, in exactly
+# the way a JPEG quantization table is: they ship with the decoder, they are the same for
+# every page, and they cost nothing per page.  Anything computed FROM THIS PAGE at decode
+# time is an oracle, and a codec with an oracle is a saliency map with a rate attached.
+#
+# WHAT ENFORCES IT, structurally rather than by docstring:
+#   * `decode_from_code_tokens(code_tokens)` takes the ids and nothing else.  There is no
+#     coefficient plane, no scale plane, no encoder call and no ground truth in its
+#     signature or its body, and there is nothing left one could be smuggled in as.
+#   * it reaches the codebook through `SupportConditionedRVQ.lookup`, which is a GATHER on
+#     the parameter table by id.  The round loop -- the part that cross-attends the complete
+#     source support and the prior codes -- is ENCODER-SIDE ONLY.  That attention is how a
+#     slot decides WHICH id to emit; once the ids exist, decoding is a table lookup and a
+#     sum, so the question "what do later rounds attend to when there is no source" does not
+#     arise: at decode time no round attends to anything.
+#   tools/describe_study.py demonstrates it rather than asserting it: encode a batch, decode
+#   the ids alone, and check the reconstruction is identical.
+#   tests/test_study_description.py holds that check, because the failure mode is invisible
+#   in every rate and distortion number -- they all look BETTER.
+#
+# ============================================================================================
+# THE CAPACITY CEILING -- what 2,304 bits can and cannot say
+# ============================================================================================
+# Naming an ARBITRARY 256 of 98,304 positions costs log2 C(98304, 256) = 2,561 bits, BEFORE
+# any amplitude at all.  The whole bitstream is 256 * log2(512) = 2,304 bits, amplitudes
+# included.  It is 257 bits under the address-only floor, and that is not an accounting
+# error: THIS CODEC CANNOT EXPRESS AN ARBITRARY SUPPORT, and the rate is exactly the size of
+# what it can express.
+#
+# The stream space and the reconstruction space are the same size by construction.  There
+# are codebook_size^code_count = 512^256 = 2^2304 distinct token streams, each decoding to
+# one reconstruction, so 2,304 bits is not an estimate of the addressing cost -- it IS the
+# addressing cost, and the budget closes as an identity rather than as an inequality.  What
+# the 257-bit gap says is how hard the restriction bites: the codec reaches 2^2304 of the
+# roughly 2^2561 possible supports, about one in 2^257 of them, and each one it reaches
+# arrives with its amplitudes already fixed by the dictionary.
+#
+# WHAT ONE CODE ADDRESSES, exactly: ONE coefficient position -- (channel, band, row, column)
+# inside its own round's bands -- and ONE amplitude to place there.  Not a vector of
+# coefficients, not a region, not an offset.  Slot s of round r has its own dictionary of
+# `codebook_size` entries, so it can place its atom at one of at most `codebook_size`
+# positions, and a round of `slots` slots can reach at most slots * codebook_size of its
+# n_r positions and can occupy at most `slots` of them at once.
+#
+# So the ceiling is real and it is worst at the fine scales.  With slots=32 and K=512 the
+# finest round can ever reach 16,384 of its 73,728 positions -- 22% -- and the coarse rounds
+# reach all of theirs several times over.  THIS IS THE INTERESTING PROPERTY OF THE WHOLE
+# APPROACH, not a defect to be engineered around: a learned dictionary buys its cheap
+# addressing by being able to point only where it has learned to point, and the price is
+# paid in distortion.  `SRVQCodec.addressing()` is that arithmetic and
+# `SRVQCodec.reachable_positions()` is how much of it the built model actually uses (the
+# dictionary's entries may collide on a position, and at initialisation they do);
+# tools/describe_study.py prints both beside the rate so a reader checks the budget instead
+# of trusting a total.
+#
+# ============================================================================================
+# ROUNDS ARE SCALES, and that now does double duty.  `rounds == levels + 1`: round 0
+# selects within LL_n, round r within the (LH, HL, HH) triple at decomposition level r,
+# coarse to fine, and every coefficient of the Mallat plane belongs to exactly one round
+# (wavelets.level_map is that addressing).  So (i) truncating after round d IS the d-th
+# sparsity level, which is the property `prefix_depth_probabilities` was already assuming
+# and could not have, because an unordered set has no d-th anything; and (ii) the round
+# index is WHERE THE CROSS-SCALE DYNAMIC RANGE LIVES.  CDF 9/7 coefficient magnitudes span
+# orders of magnitude between LL_7 and the finest detail band and fp4 spans a factor of 12;
+# the shared scales absorb the between-band range so that fp4 only ever has to carry the
+# shape within a block.  The round-causal structure is untouched: round r still draws fresh
+# queries from the COMPLETE support and from present codes of rounds < r, and nothing
 # subtracts a rounded vector from a latent.
 #
-# HOW A CODE BECOMES A POSITION.  The selected codebook vector is matched against four
-# small learned key tables -- channel, band (approx | LH | HL | HH), row, column -- and the
+# HOW A CODE BECOMES AN ATOM.  The selected codebook vector is matched against four small
+# learned key tables -- channel, band (approx | LH | HL | HH), row, column -- and the
 # position is the argmax of the sum of the four inner products.  The score is additive over
 # the four axes, so the joint softmax over the round's positions FACTORISES into four
 # independent softmaxes and the joint argmax factorises into four independent argmaxes;
 # that is what makes selecting one position out of the finest round's 73,728 an outer
 # product of a 3-, a 3-, a 64- and a 128-way softmax instead of a 73,728-way one.  A single
-# position is still freely addressable, which is all a slot needs.  The map from a code id
-# to a position is a function of the parameters ONLY, so a decoder holding the tables can
-# recover the support from the ids.
+# position is still freely addressable, which is all a slot needs.  The AMPLITUDE is a
+# linear readout of the same vector, quantized to E2M1.  Both are functions of the entry
+# and of nothing else, so a decoder holding the tables reconstructs the atom from the id.
+# Two slots landing on one position ADD, which is what a dictionary of atoms does.
 #
-# HOW IT GETS A GRADIENT.  The support mask is straight-through: the forward value is the
-# hard union of the slots' one-hot positions, clamped to 1 where two slots collide, and the
-# backward is the soft outer-product mask, so every position in the round receives gradient
-# in proportion to the coefficient sitting there.  There is no temperature.
+# HOW IT GETS A GRADIENT.  Straight-through, once and nowhere else: the position field's
+# forward value is the hard one-hot outer product and its backward is the soft one, so every
+# position in the round receives gradient in proportion to what sits there.  The amplitude
+# needs no relaxation -- it is continuous.  There is no temperature and there is no
+# anti-collapse machinery.
 #
 # THE NULL: TOP-k BY MAGNITUDE.  A linear codec keeps the largest coefficients, it costs
 # nothing, and a learned sparsifier is only interesting if it beats that at equal sparsity.
-# Every forward computes it at the SAME per-round support size the codec spent
-# (`srvq/null_rmse8`, `srvq/null_psnr`, `srvq/null_energy_frac`) and reports it as
-# telemetry.  It is not an arm and it is not in the objective; it is the zero of the scale.
+# Nothing quantizes the null and nothing quantizes the codec's amplitudes, so the two differ
+# in exactly one thing: WHICH coefficients each one keeps.  Every forward computes it at the
+# same per-round budget (`srvq/null_rmse8`, `srvq/null_psnr`, `srvq/null_energy_frac`).  It
+# is a DISTORTION reference and not a rate reference -- pricing it would need a value
+# precision, which is the question the dictionary answers by not asking it.  It is not an arm
+# and it is not in the objective; it is the zero of the scale.
 #
 # MATCHED DISTORTION, NOT MATCHED RATE.  The comparison against JPEG XL is: hold q90's
 # distortion, and count the bits each codec spends to reach it.  Rate is the RESULT.  Both
 # codecs are quoted as RMSE in 8-bit code values against their own input -- q90's is
-# image_arms.render_page's `q90_rmse`, the codec's is `srvq/recon_rmse8` -- and
-# tools/describe_study.py puts the two, and the bits behind them, on one page.
+# image_arms.render_page's `q90_rmse`, the codec's is `srvq/recon_rmse8`.
+#
+# tools/describe_study.py renders real q90 pages, measures q90's bits and RMSE on them, and
+# reports the SUPPORT SIZE at which the null reaches that distortion together with the
+# address-only information floor log2 C(N, k) for a support that size.  It multiplies nothing
+# by an invented value width, so that number is a LOWER bound on any codec that transmits its
+# support explicitly -- if this codec's rate sits above it, the dictionary has bought
+# nothing.
 #
 # THE THREE RECONSTRUCTION DOMAINS, AND WHAT IS ACTUALLY AVAILABLE.  The specification asks
 # for a Wasserstein reconstruction metric over pixels, an SDF fit and an SVG fit.  Only the
@@ -208,7 +324,8 @@
 # change of basis and not a change of size, so the patch grid is unchanged and each token
 # carries a 16x16x3 window of coefficients instead of samples.
 #
-# THE RATE IS support bits + value bits, and it is the RESULT of holding q90's distortion,
+# THE RATE IS the token stream and nothing else, and it is the RESULT of holding q90's
+# distortion,
 # never a constraint imposed on the codec.  tools/describe_study.py puts the codec's bits
 # per page beside q90's measured bits per page on the same images and reports both
 # distortions; whether the codec wins, loses or ties there is a finding.
@@ -323,8 +440,8 @@ from pgptlformer import NORM_KINDS, getnorm, swiglu
 from wavelets import band_slices, from_mallat, max_levels, to_mallat, wavedec2, waverec2
 
 __all__ = [
-    "SELECTION_KINDS", "WAVELET_FAMILY", "COEFFICIENT_VALUE_BITS", "QuantizedCodes",
-    "SRVQOutput", "SupportConditionedRVQ", "SRVQCodec", "samples_from_uint8",
+    "SELECTION_KINDS", "WAVELET_FAMILY", "QuantizedCodes", "SRVQOutput",
+    "SupportConditionedRVQ", "SRVQCodec", "samples_from_uint8",
 ]
 
 SELECTION_KINDS = ("nearest", "categorical")
@@ -338,14 +455,6 @@ SELECTION_KINDS = ("nearest", "categorical")
 # defines irreversible as "disallows lossless recovery ... can only lead to lossy
 # compression".  The corpus is lossy (cjxl -q 90), so the lossy-mode filter is the one.
 WAVELET_FAMILY = "cdf97"
-
-# PROVENANCE: FORCED -- the storage width of the thing that is retained.  Decision (a)
-# keeps the GROUND-TRUTH coefficient at each selected position and nothing in this file
-# quantizes it, so the exact cost of describing one retained value is the width of the
-# float32 the transform produced.  Quantizing it would be decision (b), which is a
-# different codec with a different accounting and is not implemented.
-COEFFICIENT_VALUE_BITS = 32
-
 
 # ============================================================================================
 # corpus npz -> codec input.  LOADER SIDE, not the hot path.
@@ -650,7 +759,16 @@ class SupportConditionedRVQ(nn.Module):
                 batch, self.slots, 1, self.code_dimension)
             selected = table.unsqueeze(0).expand(batch, -1, -1, -1).gather(
                 2, gather_index).squeeze(2)
-            straight_through = code_query + (selected - code_query).detach()
+            # WRITTEN AS `selected.detach() + (code_query - code_query.detach())` AND NOT
+            # AS the reference's `code_query + (selected - code_query).detach()`.  The two
+            # have the same gradient exactly -- d/d code_query = 1, d/d table = 0 -- and
+            # the same forward value in exact arithmetic.  In FLOAT they do not: a + (b - a)
+            # is not b, it is b plus a rounding error.  That error is the difference between
+            # the decode invariant holding exactly and holding approximately, because the
+            # decoder reaches the table through `lookup`, which returns b itself.  A
+            # load-bearing invariant checked with a tolerance is an invariant with an
+            # argument attached, so the forward value is made exact instead.
+            straight_through = selected.detach() + (code_query - code_query.detach())
 
             begin = r * self.slots
             round_present = present[:, begin:begin + self.slots]
@@ -704,12 +822,13 @@ class SupportConditionedRVQ(nn.Module):
 
 
 # ============================================================================================
-# code vector -> one coefficient position
+# code vector -> one atom: a position and an fp4 amplitude
 # ============================================================================================
 
-class _CoefficientPositions(nn.Module):
-    """Turns a selected codebook vector into one position in its round's coefficient set,
-    and a round's slots into a support mask over that round's bands.
+class _CoefficientAtoms(nn.Module):
+    """Turns a selected codebook vector into ONE ATOM -- a position in its round's
+    coefficient set and an fp4 amplitude to put there -- and a round's slots into the
+    contribution field over that round's bands.
 
     A position is (channel, band, row, column) and the score is the SUM of four inner
     products against four key tables.  Additive over the axes means the joint softmax over
@@ -723,10 +842,21 @@ class _CoefficientPositions(nn.Module):
     own codebook, so a per-round table would be a second copy of a distinction that is
     already made, at the cost of one table per scale.
 
-    The mask this returns is STRAIGHT-THROUGH: the forward value is the hard union of the
-    slots' one-hot positions, clamped where two slots collide; the backward is the soft
-    outer-product mask, so every position in the round receives gradient in proportion to
-    the coefficient sitting on it.  There is no temperature."""
+    THE AMPLITUDE is a linear readout of the SAME vector, at whatever precision the model
+    trains in.  It is a readout rather than its own table so that an atom is one thing: the
+    entry's vector determines where it goes and how big it is, and there is no second
+    parameter with an initialisation of its own to justify.  It is NOT quantized -- what is
+    transmitted is an index, already discrete and already log2(codebook_size) bits, and
+    constraining the stored value would reduce the bitstream by exactly zero bits.
+
+    ONE straight-through, and nowhere else.  The position field's forward value is the hard
+    one-hot outer product and its backward is the soft one, so every position in the round
+    receives gradient in proportion to what sits there.  The amplitude is continuous and
+    needs no relaxation.  There is no temperature.
+
+    Slots that land on the same position ADD.  Nothing is clamped -- two atoms on one
+    coefficient is a legal thing for a dictionary to express, and clamping it would be the
+    support-mask reading of a codec that no longer has a support mask."""
 
     # (approx, LH, HL, HH).  PROVENANCE: FORCED -- a separable 2-D decomposition level has
     # exactly these four bands and no others; wavelets.band_slices names the same four.
@@ -738,6 +868,7 @@ class _CoefficientPositions(nn.Module):
         self.band_keys = nn.Parameter(torch.empty(self.BAND_KINDS, code_dimension))
         self.row_keys = nn.Parameter(torch.empty(max_band_height, code_dimension))
         self.col_keys = nn.Parameter(torch.empty(max_band_width, code_dimension))
+        self.amplitude_readout = nn.Linear(code_dimension, 1, bias=False)
         # PROVENANCE: REFERENCE -- the reference SupportConditionedRVQ initialises the
         # codebook these keys are matched against at normal(std=code_dimension**-0.5)
         # (iji_model/model.py); a key table drawn from a different scale would put the
@@ -756,22 +887,39 @@ class _CoefficientPositions(nn.Module):
     @staticmethod
     def _outer(channel, band, row, col, weight):
         """the four axis distributions -> [B, channels, bands, rows, cols], summed over
-        slots.  `weight` [B, S] zeroes the slots the presence prefix declared absent."""
+        slots.  `weight` [B, S] carries the presence prefix and the atom amplitude."""
         a = channel.unsqueeze(-1) * band.unsqueeze(-2) * weight[..., None, None]
         g = row.unsqueeze(-1) * col.unsqueeze(-2)
         return torch.einsum("bsck,bshw->bckhw", a, g)
 
-    def forward(self, vectors, weight, *, band_lo, band_hi, height, width):
-        """vectors [B, slots, D], weight [B, slots] float presence -> the round's support
-        mask [B, channels, band_hi - band_lo, height, width], values in [0, 1]."""
+    def amplitudes(self, vectors):
+        """[B, slots, D] -> [B, slots] atom amplitudes, in coefficient units."""
+        return self.amplitude_readout(vectors).squeeze(-1)
+
+    def forward(self, vectors, present, *, band_lo, band_hi, height, width):
+        """vectors [B, slots, D], present [B, slots] float -> two fields over the round's
+        bands, both [B, channels, band_hi - band_lo, height, width]:
+
+            contribution -- the summed atom amplitudes, in coefficient units
+            support      -- 1 where at least one slot landed, for telemetry only
+        """
         bands = self.band_keys[band_lo:band_hi]
         pc, hc = self._axis(vectors, self.channel_keys)
         pb, hb = self._axis(vectors, bands)
         py, hy = self._axis(vectors, self.row_keys[:height])
         px, hx = self._axis(vectors, self.col_keys[:width])
-        soft = self._outer(pc, pb, py, px, weight)
-        hard = self._outer(hc, hb, hy, hx, weight).detach()
-        return (hard + soft - soft.detach()).clamp(max=1.0)
+        amplitude = present * self.amplitudes(vectors)
+        # The two branches carry DIFFERENT gradients on purpose.  `hard` is the forward
+        # value and the amplitude's gradient path -- exact, and localised at the position
+        # the atom actually landed on.  `soft` is the position scores' gradient path, at a
+        # detached amplitude, so an amplitude does not get a second gradient through the
+        # relaxation it is not responsible for.
+        soft = self._outer(pc, pb, py, px, amplitude.detach())
+        hard = self._outer(hc, hb, hy, hx, amplitude)
+        contribution = hard + soft - soft.detach()
+        with torch.no_grad():
+            support = self._outer(hc, hb, hy, hx, present).clamp(max=1.0)
+        return contribution, support
 
 
 # ============================================================================================
@@ -831,13 +979,24 @@ class SRVQCodec(nn.Module):
         self.features = self.patch * self.patch * self.channels
 
         # --- THE TRANSFORM, AND THE SCALE HIERARCHY THE ROUNDS ARE ------------------------
-        # `levels` is the only shape key of the front end; `rounds` is not a key, because
-        # ROUNDS ARE SCALES: round 0 selects within LL_n and round r within the (LH, HL, HH)
-        # triple at level r.  PROVENANCE of the identity rounds == levels + 1: FORCED -- a
-        # `levels`-level separable decomposition has exactly `levels` detail scales plus one
-        # approximation, and every coefficient of the Mallat plane belongs to exactly one of
-        # them (wavelets.level_map).  A `rounds` that disagreed would leave a scale with no
-        # round or a round with no scale.
+        # `levels` is the only shape key of the front end; `rounds` is not a key.
+        #
+        # PROVENANCE of `levels`: SEARCHED, declared as `model_config.srvq.levels` in
+        # lint_study_choices.SEARCH with the stated default 7.  It sets the number of
+        # rounds, hence the token count, hence the rate, and the rate is the quantity this
+        # study MEASURES at matched distortion -- so it is a search axis by definition.
+        # 7 is the deepest a 128x256 page admits and that is a fact about the shape, but
+        # USING the deepest is a choice and was tagged FORCED once by pointing at the
+        # ceiling instead of at the decision to sit on it.  The deepest bands are shorter
+        # than the 9-tap filter, so their coefficients are mostly boundary; that shows up in
+        # `srvq/support_energy_frac_round` rather than being hidden behind a shallower cap.
+        #
+        # PROVENANCE of the identity rounds == levels + 1: FORCED -- the constraint is the
+        # specification's own sentence, "round r selects support within decomposition level
+        # r, coarse to fine".  A `levels`-level separable decomposition has exactly `levels`
+        # detail scales plus one approximation and every coefficient of the Mallat plane
+        # belongs to exactly one of them (wavelets.level_map), so any other count leaves a
+        # scale with no round or a round with no scale.
         self.levels = cfg_get(c, "levels", types=int)
         structural = max_levels(self.page_h, self.page_w)
         if not 1 <= self.levels <= structural:
@@ -867,7 +1026,7 @@ class SRVQCodec(nn.Module):
             width=self.width, heads=self.heads, ff_mult=self.ff_mult, slots=self.slots,
             rounds=self.rounds, codebook_size=self.codebook_size,
             code_dimension=self.code_dimension, selection=selection, norm_kind=norm_kind)
-        self.positions = _CoefficientPositions(
+        self.atoms = _CoefficientAtoms(
             channels=self.channels, code_dimension=self.code_dimension,
             max_band_height=max(g["height"] for g in self.round_geometry),
             max_band_width=max(g["width"] for g in self.round_geometry))
@@ -995,33 +1154,46 @@ class SRVQCodec(nn.Module):
         x = x.reshape(b, self.grid_h, self.patch, self.grid_w, self.patch, self.channels)
         return x.permute(0, 1, 3, 2, 4, 5).reshape(b, self.tokens, self.features)
 
-    def support_mask(self, code_vectors, present):
+    def atom_field(self, code_vectors, present):
         """[B, rounds, slots, code_dimension] + [B, rounds, slots] bool ->
-        [B, channels, page_h, page_w] in [0, 1]: which coefficients survive.
+        (contribution, support), each [B, channels, page_h, page_w].
 
-        Straight-through (see `_CoefficientPositions`), so this is differentiable even
-        though its forward value is a hard 0/1 mask."""
+        `contribution` IS the coefficient plane the codes reconstruct -- there is nothing
+        further to apply to it.  `support` is 1 where at least one atom landed and exists
+        for telemetry only."""
         b = code_vectors.size(0)
-        plane = code_vectors.new_zeros(b, self.channels, self.page_h, self.page_w)
+        field = code_vectors.new_zeros(b, self.channels, self.page_h, self.page_w)
+        support = torch.zeros_like(field)
         for r, g in enumerate(self.round_geometry):
-            mask = self.positions(
+            contribution, hit = self.atoms(
                 code_vectors[:, r], present[:, r].to(code_vectors.dtype),
                 band_lo=g["band_lo"], band_hi=g["band_hi"],
                 height=g["height"], width=g["width"])
             for j, (rows, cols) in enumerate(g["slices"]):
-                plane[:, :, rows, cols] = mask[:, :, j]
-        return plane
+                field[:, :, rows, cols] = contribution[:, :, j]
+                support[:, :, rows, cols] = hit[:, :, j]
+        return field, support
 
     @torch.no_grad()
-    def magnitude_support_mask(self, coefficients, present):
+    def magnitude_null(self, coefficients, present):
         """THE NULL: top-k by magnitude, at the same per-round budget the codec spent.
 
         Round r keeps its `slots` largest-magnitude coefficients (all of them, when the
-        round holds fewer than `slots`), and keeps nothing in a round the presence prefix
-        declared absent.  That budget is a CEILING on what the codec spent, because two of
-        the codec's slots may collide on one position and the null's never do -- the null
-        is made as hard to beat as the budget allows, which is the only way a null is worth
-        reporting."""
+        round holds fewer than `slots`) and keeps nothing in a round the presence prefix
+        declared absent.  Nothing quantizes them, because nothing quantizes the codec's
+        amplitudes either -- the ONLY difference between the two is WHICH coefficients each
+        one keeps, which is the only way a null is worth reporting.
+
+        The null is a DISTORTION reference, not a rate reference.  It is the best any
+        support of that size can do, so the codec beating it would mean the dictionary
+        found coefficients that matter more than the largest ones; the codec losing to it
+        is the honest outcome the specification names.  Pricing it would need a value
+        precision, which is the question the dictionary answers by not asking it -- see
+        tools/describe_study.py, which quotes the null's SUPPORT SIZE and its address-only
+        information floor and multiplies nothing by an invented value width.
+
+        The budget is a CEILING on what the codec spent, because two of the codec's slots
+        may collide on one position and the null's never do."""
         b = coefficients.size(0)
         plane = torch.zeros_like(coefficients)
         for r, g in enumerate(self.round_geometry):
@@ -1031,10 +1203,9 @@ class SRVQCodec(nn.Module):
             k = min(self.slots, flat.size(1))
             keep = torch.zeros_like(flat)
             keep.scatter_(1, flat.abs().topk(k, dim=1).indices, 1.0)
-            keep = keep * present[:, r, :1].to(flat.dtype)
-            keep = keep.reshape(band.shape)
+            keep = (keep * present[:, r, :1].to(flat.dtype)).reshape(band.shape)
             for j, (rows, cols) in enumerate(g["slices"]):
-                plane[:, :, rows, cols] = keep[:, :, j]
+                plane[:, :, rows, cols] = coefficients[:, :, rows, cols] * keep[:, :, j]
         return plane
 
     # -- shape helpers ---------------------------------------------------------------------
@@ -1048,26 +1219,66 @@ class SRVQCodec(nn.Module):
         return {k: ((self.rounds,) if k in per_round else (self.rounds, self.slots))
                 for k in self.TELEMETRY_ARRAY_KEYS}
 
-    def support_bits_per_page(self):
-        """The cost of naming the support: code_count * log2(codebook_size) bits."""
-        return self.code_count * math.log2(self.codebook_size)
+    def addressing(self):
+        """The budget, per round, as arithmetic -- no data and no forward pass.
 
-    def value_bits_per_page(self):
-        """The cost of carrying the retained coefficient values.
+        Each entry: how many positions the round holds, how many its dictionaries can ever
+        REACH (slots * codebook_size, before collisions), how many can be occupied AT ONCE
+        (slots), and the bits the round's tokens cost.  The point of printing it is that
+        `sum(bits)` and `code_count * log2(codebook_size)` are the same number and the
+        reachability column is where the capacity ceiling shows up."""
+        rows = []
+        for n in self.positions_per_round():
+            rows.append({
+                "positions": n,
+                "reachable": min(self.slots * self.codebook_size, n),
+                "reachable_ceiling": min(1.0, self.slots * self.codebook_size / n),
+                "simultaneous": min(self.slots, n),
+                "token_bits": self.slots * math.log2(self.codebook_size),
+            })
+        return rows
 
-        Decision (a) retains the GROUND-TRUTH coefficient at each selected position and
-        nothing quantizes it, so this is code_count * COEFFICIENT_VALUE_BITS.  It is not
-        zero and it is not optional: a support with no values decodes to nothing."""
-        return self.code_count * COEFFICIENT_VALUE_BITS
+    @torch.no_grad()
+    def reachable_positions(self):
+        """[rounds] int64 device tensor: how many DISTINCT positions each round's
+        dictionaries actually map to, on the parameters as they currently stand.
+
+        `addressing()['reachable']` is the ceiling; this is the realised value, and the gap
+        between them is entries that collide on a position. At initialisation the gap is
+        large, and it is a utilization number rather than a defect -- it belongs beside
+        `srvq/dead_codes`, and like every utilization number here it is reported and never
+        acted on.
+
+        A DIAGNOSTIC, not a step: it runs over the whole codebook, it is called by
+        tools/describe_study.py, and nothing in any forward path reads it."""
+        counts = []
+        for r, g in enumerate(self.round_geometry):
+            vectors = self.quantizer.codebooks[r].reshape(-1, self.code_dimension)
+            bands = self.atoms.band_keys[g["band_lo"]:g["band_hi"]]
+            channel = (vectors @ self.atoms.channel_keys.t()).argmax(dim=-1)
+            band = (vectors @ bands.t()).argmax(dim=-1)
+            row = (vectors @ self.atoms.row_keys[:g["height"]].t()).argmax(dim=-1)
+            col = (vectors @ self.atoms.col_keys[:g["width"]].t()).argmax(dim=-1)
+            nb, h, w = g["band_hi"] - g["band_lo"], g["height"], g["width"]
+            index = ((channel * nb + band) * h + row) * w + col
+            hit = torch.zeros(self.channels * nb * h * w, device=index.device)
+            hit.scatter_(0, index, 1.0)
+            counts.append(hit.sum().to(torch.int64))
+        return torch.stack(counts)
 
     def rate_bits_per_page(self):
-        """The codec's rate: support bits + value bits.
+        """THE WHOLE RATE: code_count * log2(codebook_size) bits, and there is nothing else.
+
+        The bitstream is the code indices.  Not indices plus values, not indices plus block
+        exponents, not indices plus anything -- an index is already discrete and already
+        log2(codebook_size) bits, and the atom it names carries its own position and its own
+        amplitude out of a dictionary that is model weights, amortized over the corpus and
+        transmitted zero times.
 
         Arithmetic on the code layout, so it needs no data.  It is a RESULT and never a
         constraint -- the comparison against JPEG XL q90 holds q90's DISTORTION and counts
-        what each codec spends to reach it, which is a measurement against the corpus's
-        recorded per-document `jxl_bytes` and `q90_rmse` and is not made here."""
-        return self.support_bits_per_page() + self.value_bits_per_page()
+        what each codec spends to reach it."""
+        return self.code_count * math.log2(self.codebook_size)
 
     def sample_active_codes(self, batch, *, device=None, generator=None):
         """Draw explicit nested-prefix lengths from the configured distribution -> [B] int64.
@@ -1185,7 +1396,7 @@ class SRVQCodec(nn.Module):
         }
 
     @torch.no_grad()
-    def _report_reconstruction(self, samples, coefficients, mask, recon, present):
+    def _report_reconstruction(self, samples, coefficients, support, recon, present):
         """Everything measured about the reconstruction, including the null it is measured
         AGAINST.  Detached device tensors; no sync, no formatting, no branch on a value.
 
@@ -1206,8 +1417,8 @@ class SRVQCodec(nn.Module):
                 10.0 * torch.log10(255.0 ** 2 / mse8.clamp_min(1e-12))
 
         pixel_metrics("recon", recon)
-        null_mask = self.magnitude_support_mask(coefficients, present)
-        pixel_metrics("null", self.synthesize(coefficients * null_mask))
+        null = self.magnitude_null(coefficients, present)
+        pixel_metrics("null", self.synthesize(null))
 
         # THE PIXEL-DOMAIN WASSERSTEIN, and it is the only one of the specification's three
         # domains the corpus supports -- see the file header on why an SDF or an SVG target
@@ -1224,14 +1435,15 @@ class SRVQCodec(nn.Module):
         # level of imposed sparsity"), per round and pooled, for the codec and for the null.
         energy = coefficients.float().square()
         total = energy.sum(dim=(1, 2, 3)).clamp_min(1e-12)
+        null_support = (null != 0).to(energy.dtype)
         out["srvq/support_energy_frac"] = (
-            (energy * mask.float()).sum(dim=(1, 2, 3)) / total).mean()
+            (energy * support.float()).sum(dim=(1, 2, 3)) / total).mean()
         out["srvq/null_energy_frac"] = (
-            (energy * null_mask.float()).sum(dim=(1, 2, 3)) / total).mean()
+            (energy * null_support).sum(dim=(1, 2, 3)) / total).mean()
 
         kept, held = [], []
         for g in self.round_geometry:
-            m = torch.stack([mask[:, :, rows, cols] for rows, cols in g["slices"]], dim=2)
+            m = torch.stack([support[:, :, rows, cols] for rows, cols in g["slices"]], dim=2)
             e = torch.stack([energy[:, :, rows, cols] for rows, cols in g["slices"]], dim=2)
             kept.append(m.float().mean(dim=(1, 2, 3, 4)))
             held.append((e * m.float()).sum(dim=(1, 2, 3, 4)) / total)
@@ -1263,16 +1475,19 @@ class SRVQCodec(nn.Module):
                            active_codes=active_codes, teacher_codes=teacher_codes,
                            sample=sample, generator=generator)
 
-        # SUPPORT, NOT VALUE: the mask says which ground-truth coefficients survive, and
-        # their values are the ones the transform produced.  Nothing is predicted here.
-        mask = self.support_mask(q.straight_through_vectors, q.present)
-        recon = self.synthesize(coefficients * mask)
+        # A CODE IS AN ATOM: a position and an amplitude, both out of the codebook entry.
+        # The ground-truth coefficients are read to build the encoder's support and to score
+        # the result; not one of their values, and no function of them, reaches the
+        # reconstruction.  That is the decode invariant, enforced by there being nothing
+        # else to pass.
+        field, support_mask = self.atom_field(q.straight_through_vectors, q.present)
+        recon = self.synthesize(field)
 
         # THE ONE RECONSTRUCTION TERM.  mean squared error against continuous samples in
         # [0, 1].  The reconstruction is NOT squashed or clamped for the objective: an
-        # inverse wavelet transform of a truncated support overshoots at edges (ringing),
+        # inverse wavelet transform of a sparse fp4 field overshoots at edges (ringing),
         # that overshoot is real error, and clamping it would zero the gradient exactly on
-        # the coefficients whose absence caused it.
+        # the atoms whose absence caused it.
         recon_loss = F.mse_loss(recon.float(), samples.float())
 
         loss_terms = {
@@ -1282,8 +1497,8 @@ class SRVQCodec(nn.Module):
         }
         telemetry = dict(self._update_and_report_utilization(q.codes, q.present))
         with torch.no_grad():
-            telemetry.update(self._report_reconstruction(samples, coefficients, mask,
-                                                         recon, q.present))
+            telemetry.update(self._report_reconstruction(
+                samples, coefficients, support_mask, recon, q.present))
             telemetry["srvq/active_code_frac"] = q.present.to(torch.float32).mean()
 
         return SRVQOutput(
@@ -1291,7 +1506,7 @@ class SRVQCodec(nn.Module):
             code_tokens=q.codes.reshape(batch, self.code_count) + self.code_token_base,
             code_present=q.present.reshape(batch, self.code_count),
             coefficients=coefficients,
-            support=mask,
+            support=support_mask,
             reconstruction=recon,
             # {name: (tensor, weight)} -- LossBundle.aux shape, nothing pre-weighted.
             loss_terms=loss_terms,
@@ -1300,17 +1515,14 @@ class SRVQCodec(nn.Module):
 
     # -- the codes-only reconstruction path (sampling / rendering) --------------------------
 
-    def decode_from_code_tokens(self, code_tokens, coefficients, *, present=None):
-        """[B, code_count] vocab ids (as the t5 decoder emits them) + the coefficient plane
-        -> [B, page_h, page_w, channels] reconstructed samples.
+    def decode_from_code_tokens(self, code_tokens, *, present=None):
+        """[B, code_count] vocab ids (as the t5 decoder emits them) ->
+        [B, page_h, page_w, channels] reconstructed samples.
 
-        THE SECOND ARGUMENT IS WHAT DECISION (a) COSTS.  The ids carry the SUPPORT and
-        nothing else; the values on that support are the ground-truth coefficients, which
-        are not in the stream.  So a code stream a t5 emitted is a set of positions, and
-        rendering it as a picture needs the coefficients those positions point at.  Under
-        decision (b) -- codebook selects positions AND quantized values -- this argument
-        would not exist.  It is stated as an argument rather than hidden behind a stored
-        buffer so that a caller cannot forget which half of the codec it is holding.
+        THE WHOLE BITSTREAM AND NOTHING ELSE.  The ids carry the atoms -- position and
+        amplitude both -- and there is no second argument, because there is nothing else in
+        the stream.  No coefficients, no scales, no encoder, no ground truth: a t5's emitted
+        code stream decodes to a picture on its own.
 
         `present` [B, code_count] bool defaults to all-true; pass a prefix mask to render a
         truncated code stream (the presence-prefix curriculum, and the scale ordering of the
@@ -1326,5 +1538,5 @@ class SRVQCodec(nn.Module):
                                  device=code_tokens.device)
         else:
             present = present.reshape(batch, self.rounds, self.slots)
-        mask = self.support_mask(self.quantizer.lookup(codes), present)
-        return self.synthesize(coefficients * mask)
+        field, _ = self.atom_field(self.quantizer.lookup(codes), present)
+        return self.synthesize(field)

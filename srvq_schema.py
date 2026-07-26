@@ -71,8 +71,11 @@ SRVQ_SCHEMA = (
     Key("levels", int, 7, lo=1, required=True,
         doc="CDF 9/7 decomposition levels. THE ROUNDS ARE THE SCALES: rounds == levels + 1, "
             "round 0 selecting within LL_n and round r within the (LH, HL, HH) triple at "
-            "level r, so truncating after round d IS the d-th sparsity level. 7 is the "
-            "structural limit for a 128x256 page -- past it an axis drops below 2 samples "
+            "level r, so truncating after round d IS the d-th sparsity level and the round "
+            "index is also where the cross-scale dynamic range lives. A SEARCH DIMENSION: "
+            "it sets the token count and therefore the rate, and the rate is what this "
+            "study measures -- see model_config.srvq.levels in lint_study_choices.SEARCH. "
+            "7 is the deepest a 128x256 page admits; past it an axis drops below 2 samples "
             "and wavelets.wavedec2 raises. every level's input axes must be even, or that "
             "level's three detail bands differ in shape and one position distribution "
             "cannot address all three; srvq.SRVQCodec checks both at construction, because "
@@ -84,16 +87,19 @@ SRVQ_SCHEMA = (
     # --- the code layout -------------------------------------------------------------------
     Key("slots", int, 32, lo=1, required=True,
         doc="independent code slots per round. slots in one round are computed jointly and "
-            "may not depend on each other. each slot names ONE coefficient position within "
-            "its round's scale, so `slots` is the per-scale support size and code_count = "
-            "slots * (levels + 1) is the DECODER STREAM LENGTH, which must be meaningfully "
-            "longer than the MTP head's num_anchors: 32*8 = 256 against the shipped mtp "
-            "num_anchors of 160."),
+            "may not depend on each other. each slot names ONE ATOM -- a coefficient "
+            "position within its round's scale and an fp4 amplitude to put there -- so "
+            "`slots` is the per-scale support size and code_count = slots * (levels + 1) "
+            "is the DECODER STREAM LENGTH, which must be meaningfully longer than the MTP "
+            "head's num_anchors: 32*8 = 256 against the shipped mtp num_anchors of 160. A "
+            "SEARCH DIMENSION, as a factor of the rate; see lint_study_choices.SEARCH."),
     Key("codebook_size", int, 512, lo=2, required=True,
-        doc="entries per (round, slot) codebook. the t5 vocab must reserve this many ids "
-            "starting at code_token_base; the code's (round, slot) is implied by its "
-            "POSITION in the decoder stream, so one id range of this size suffices for all "
-            "slots*rounds codebooks."),
+        doc="atoms in each (round, slot) dictionary. log2 of it is what ONE TOKEN COSTS, "
+            "and the token stream plus the shared scales is the whole rate -- there is no "
+            "value stream. the t5 vocab must reserve this many ids starting at "
+            "code_token_base; the atom's (round, slot) is implied by its POSITION in the "
+            "decoder stream, so one id range of this size suffices for all slots*rounds "
+            "dictionaries. A SEARCH DIMENSION; see lint_study_choices.SEARCH."),
     Key("code_dimension", int, 64, lo=1, required=True,
         doc="codebook vector width. selection score is 2*q.t - ||t||^2, which is argmin "
             "||q-t||^2 up to a constant that does not depend on t's index."),

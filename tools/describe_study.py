@@ -225,30 +225,70 @@ def codec_shape(codec):
         "coefficients_per_patch_token": codec.features,
         "codebook_size": codec.codebook_size,
         "decoder_stream_length": codec.code_count,
-        "support_vs_value":
-            "SUPPORT. the codes name POSITIONS and the ground-truth coefficient at each is "
-            "retained unquantized, because 'recovers a sparse subset of ground-truth "
-            "wavelets' is a claim about which wavelets survive and not about what their "
-            "amplitudes round to. the rate therefore carries value bits, and a code stream "
-            "alone is not an image.",
+        "a_code_is_an_atom":
+            "the codebook is a learned dictionary. entry k of (round, slot) decodes to ONE "
+            "coefficient POSITION -- (channel, band, row, column) inside that round's "
+            "bands -- and ONE AMPLITUDE, both readouts of that entry's vector and of "
+            "nothing else. not a vector of coefficients, not a region, not an offset. THE "
+            "BITSTREAM IS THE INDICES: no values, no block exponents, no side channel. an "
+            "index is already discrete and already log2(codebook_size) bits, and the "
+            "dictionary is model weights -- amortized over the corpus, transmitted zero "
+            "times.",
         "sparsity": codec.code_count / sum(per_round),
+        "addressing": codec.addressing(),
+        "reachable_realised": codec.reachable_positions().tolist(),
+        "budget_closes_because":
+            "there are codebook_size^code_count = %d^%d distinct token streams, each "
+            "decoding to one reconstruction, so %.0f bits is not an estimate of the "
+            "addressing cost -- it IS the addressing cost. naming an ARBITRARY %d of %d "
+            "positions costs %.0f bits BEFORE any amplitude, so the codec sits %.0f bits "
+            "UNDER the address-only floor: it reaches 2^%.0f of roughly 2^%.0f supports, "
+            "about one in 2^%.0f, each arriving with its amplitudes already fixed by the "
+            "dictionary. that is the capacity ceiling -- what a learned dictionary buys "
+            "its cheap addressing with -- and it is paid in distortion."
+            % (codec.codebook_size, codec.code_count, codec.rate_bits_per_page(),
+               codec.code_count, sum(per_round),
+               _subset_bits(sum(per_round), codec.code_count),
+               _subset_bits(sum(per_round), codec.code_count) - codec.rate_bits_per_page(),
+               codec.rate_bits_per_page(), _subset_bits(sum(per_round), codec.code_count),
+               _subset_bits(sum(per_round), codec.code_count) - codec.rate_bits_per_page()),
     }
+
+
+def decode_invariant(codec, samples, active):
+    """THE LOAD-BEARING CHECK: the decoder reads the token stream, the transmitted scales,
+    and fixed shared parameters -- and nothing derived from the image.
+
+    Demonstrated rather than asserted in prose.  Encode a batch, then decode from the ids
+    ALONE.  If the reconstruction is bit-identical to the encoder's, then nothing derived
+    from the source reached the decoder.  A codec that failed this would be a saliency map
+    over ground truth with a rate attached."""
+    with torch.no_grad():
+        out = codec(samples, active_codes=active)
+        again = codec.decode_from_code_tokens(out.code_tokens, present=out.code_present)
+        return {
+            "decoder_inputs": ["token ids",
+                               "codebooks and key tables (shared, per-decoder, not "
+                               "per-page)"],
+            "identical_from_ids_alone": bool(torch.equal(again, out.reconstruction)),
+            "round_causality_at_decode":
+                "no round attends to anything at decode time. the support-conditioned "
+                "round loop is ENCODER-SIDE ONLY -- it decides WHICH id a slot emits; "
+                "decoding reaches the codebook through a gather on the parameter table by "
+                "id, so 'what do later rounds attend to when there is no source' does not "
+                "arise.",
+        }
 
 
 def _subset_bits(n, k):
     """log2 C(n, k): the exact cost of naming an unordered k-subset of n positions.
 
-    This is the null's support cost.  It is not the codec's -- the codec spends
+    This is the null's addressing cost.  It is not the codec's -- the codec spends
     log2(codebook_size) per slot whatever the round holds -- and quoting one for the other
     would be crediting each codec with the other's addressing."""
     if k <= 0 or k >= n:
         return 0.0
     return (math.lgamma(n + 1) - math.lgamma(k + 1) - math.lgamma(n - k + 1)) / math.log(2.0)
-
-
-def _rmse8(codec, coefficients, mask, samples):
-    recon = codec.synthesize(coefficients * mask).float().clamp(0.0, 1.0)
-    return float((((recon - samples.float()) * 255.0) ** 2).mean().sqrt())
 
 
 def matched_distortion(codec, samples, q90):
@@ -260,35 +300,47 @@ def matched_distortion(codec, samples, q90):
     is the one scale both sit on.
 
     The learned codec is UNTRAINED here, so its distortion is not reported as a result.
-    What is reported is the null: top-k by magnitude is parameter-free, so the smallest
-    support that reaches q90's RMSE is a MEASUREMENT, taken by bisection over one inverse
-    transform per step.  It is the zero of the scale the learned codec has to beat."""
+    What IS reported without a fit is the NULL, top-k by magnitude, which is parameter-free:
+    the smallest support that reaches q90's RMSE, found by bisection over one inverse
+    transform per step.
+
+    THE NULL IS PRICED AT ITS ADDRESS-ONLY INFORMATION FLOOR, log2 C(N, k), and nothing is
+    multiplied by an invented value width.  That makes it a LOWER BOUND on any codec that
+    transmits its support explicitly -- the number a real one would beat is larger.  It is
+    quoted that way deliberately: the previous version of this comparison priced the null's
+    values at 32 bits each and produced a 10.7x figure that was an artefact of the pricing
+    rather than a fact about the basis."""
+    px = codec.page_h * codec.page_w
+    target = sum(r["rmse8"] for r in q90) / len(q90)
+    q90_bits = sum(r["bits"] for r in q90) / len(q90)
+    n_coefficients = codec.page_h * codec.page_w * codec.channels
+
     with torch.no_grad():
         coefficients = codec.analyze(samples)
-        n = coefficients[0].numel()
         flat = coefficients.abs().reshape(coefficients.size(0), -1)
         order = flat.argsort(dim=1, descending=True)
 
-        def mask_for(k):
-            m = torch.zeros_like(flat)
-            m.scatter_(1, order[:, :k], 1.0)
-            return m.reshape(coefficients.shape)
+        def rmse8_of(plane):
+            recon = codec.synthesize(plane).float().clamp(0.0, 1.0)
+            return float((((recon - samples.float()) * 255.0) ** 2).mean().sqrt())
 
-        target = sum(r["rmse8"] for r in q90) / len(q90)
-        lo, hi = 0, n
-        while lo < hi:                       # smallest k with rmse8(top-k) <= target
+        def top_k(k):
+            keep = torch.zeros_like(flat)
+            keep.scatter_(1, order[:, :k], 1.0)
+            return coefficients * keep.reshape(coefficients.shape)
+
+        at_codec_support = rmse8_of(top_k(min(codec.code_count, n_coefficients)))
+        lo, hi = 0, n_coefficients
+        while lo < hi:                          # smallest k with rmse8(top-k) <= target
             mid = (lo + hi) // 2
-            if _rmse8(codec, coefficients, mask_for(mid), samples) <= target:
+            if rmse8_of(top_k(mid)) <= target:
                 hi = mid
             else:
                 lo = mid + 1
         k_star = lo
-        at_codec_support = _rmse8(codec, coefficients,
-                                  mask_for(min(codec.code_count, n)), samples)
 
-    px = codec.page_h * codec.page_w
-    q90_bits = sum(r["bits"] for r in q90) / len(q90)
-    null_bits = _subset_bits(n, k_star) + k_star * srvq.COEFFICIENT_VALUE_BITS
+    codec_bits = codec.rate_bits_per_page()
+    null_floor = _subset_bits(n_coefficients, k_star)
     return {
         "images": len(q90),
         "arms": [r["arm"] for r in q90],
@@ -297,30 +349,30 @@ def matched_distortion(codec, samples, q90):
                 "rmse8": target,
                 "psnr": sum(r["psnr"] for r in q90) / len(q90)},
         "codec": {
-            "support_bits_per_page": codec.support_bits_per_page(),
-            "value_bits_per_page": codec.value_bits_per_page(),
-            "bits_per_page": codec.rate_bits_per_page(),
-            "bits_per_pixel": codec.rate_bits_per_page() / px,
-            "coefficients_retained": codec.code_count,
+            "bits_per_page": codec_bits,
+            "bits_per_pixel": codec_bits / px,
+            "bits_vs_q90": codec_bits / q90_bits if q90_bits else None,
+            "atoms": codec.code_count,
             "rmse8_at_this_support_if_it_were_optimal": at_codec_support,
-            "note": "the last number is TOP-k BY MAGNITUDE at the codec's own support size, "
-                    "i.e. the best a support of this size can do. it is not the codec's "
-                    "score; the codec is untrained.",
+            "note": "the last number is TOP-k BY MAGNITUDE at the codec's own atom count, "
+                    "i.e. the best any choice of that many coefficients can do. it is not "
+                    "the codec's score; the codec is untrained.",
         },
         "null_at_matched_distortion": {
-            "coefficients_retained": k_star,
-            "of": n,
-            "support_bits_per_page": _subset_bits(n, k_star),
-            "value_bits_per_page": k_star * srvq.COEFFICIENT_VALUE_BITS,
-            "bits_per_page": null_bits,
-            "bits_per_pixel": null_bits / px,
-            "vs_q90": null_bits / q90_bits if q90_bits else None,
+            "atoms": k_star,
+            "of": n_coefficients,
+            "address_bits_per_page": null_floor,
+            "bits_per_pixel": null_floor / px,
+            "vs_q90": null_floor / q90_bits if q90_bits else None,
+            "note": "ADDRESS ONLY -- log2 C(N, k), the information floor for naming that "
+                    "support. no value bits, because pricing them needs a precision nobody "
+                    "chose. a LOWER bound: a real codec spends more.",
         },
         "learned_codec_at_matched_distortion": None,
         "what_would_close_it":
-            "a fit. the learned sparsifier's support size at q90's distortion is the thing "
-            "training settles, and nothing here stands in for it. this script runs one "
-            "forward pass and no optimizer step.",
+            "a fit. where the learned sparsifier lands is the thing training settles, and "
+            "nothing here stands in for it. this script runs one forward pass and no "
+            "optimizer step.",
     }
 
 
@@ -416,6 +468,7 @@ def describe(path, batch=2):
         "codecs": 1,
         "token_stream": token_stream(model.srvq_codec, mc, cfg),
         "codec_shape": codec_shape(model.srvq_codec),
+        "decode_invariant": decode_invariant(model.srvq_codec, samples, active),
         "matched_distortion": matched_distortion(model.srvq_codec, samples, q90),
         "codec_telemetry": {k: [round(float(x), 4) for x in v.reshape(-1).tolist()]
                             if v.dim() else round(float(v), 4)
@@ -479,32 +532,41 @@ def render(d):
     a(f"  patch {r['patch']} over the Mallat plane -> {r['patch_tokens']} support tokens "
       f"of {r['coefficients_per_patch_token']}")
     a(f"  {r['rounds']} rounds x {r['slots_per_round']} slots. {r['rounds_are_scales']}")
-    for i, n in enumerate(r["positions_per_round"]):
-        a(f"    round {i}: {r['slots_per_round']:>4} slots select from {n:>7,} "
-          f"coefficients ({min(r['slots_per_round'], n) / n:>7.2%})")
+    a("    round   positions   reachable(ceil)   realised   at once   token bits")
+    for i, (row, real) in enumerate(zip(r["addressing"], r["reachable_realised"])):
+        a(f"    {i:>5}   {row['positions']:>9,}   {row['reachable']:>9,} "
+          f"({row['reachable_ceiling']:>5.1%})   {real:>8,}   {row['simultaneous']:>7}   "
+          f"{row['token_bits']:>10,.0f}")
     a(f"  decoder stream length = {r['decoder_stream_length']} codes of "
       f"{r['codebook_size']}; overall sparsity {r['sparsity']:.4%}")
-    a(f"  support vs value: {r['support_vs_value']}")
+    a(f"  {r['budget_closes_because']}")
+    a(f"  {r['a_code_is_an_atom']}")
+    a("")
+    a("DECODE INVARIANT (the decoder reads no part of the image it is decoding)")
+    v = d["decode_invariant"]
+    a(f"  decoder inputs: {', '.join(v['decoder_inputs'])}")
+    a(f"  reconstruction from the ids ALONE is identical: {v['identical_from_ids_alone']}")
+    a(f"  {v['round_causality_at_decode']}")
     a("")
     a("MATCHED DISTORTION vs JPEG XL q90")
     m = d["matched_distortion"]
     a(f"  {m['images']} real q90 pages, arms {m['arms']}; the target is q90's own RMSE "
-      f"{m['distortion_target_rmse8']:.3f} in 8-bit codes "
-      f"({m['q90']['psnr']:.2f} dB)")
+      f"{m['distortion_target_rmse8']:.3f} in 8-bit codes ({m['q90']['psnr']:.2f} dB)")
     a(f"  q90            {m['q90']['bits_per_page']:>12,.0f} bits/page  "
       f"{m['q90']['bits_per_pixel']:>8.4f} bpp   at RMSE {m['q90']['rmse8']:.3f}")
     c = m["codec"]
-    a(f"  SRVQ layout    {c['bits_per_page']:>12,.0f} bits/page  "
-      f"{c['bits_per_pixel']:>8.4f} bpp   "
-      f"({c['support_bits_per_page']:,.0f} support + {c['value_bits_per_page']:,.0f} value)")
-    a(f"                 {c['coefficients_retained']} coefficients; best possible RMSE at "
-      f"that support = {c['rmse8_at_this_support_if_it_were_optimal']:.3f}")
+    a(f"  SRVQ           {c['bits_per_page']:>12,.0f} bits/page  "
+      f"{c['bits_per_pixel']:>8.4f} bpp   = {c['bits_vs_q90']:.4f}x q90, and that is the "
+      f"WHOLE stream")
+    a(f"                 {c['atoms']} atoms; best possible RMSE at that atom count = "
+      f"{c['rmse8_at_this_support_if_it_were_optimal']:.3f}")
     a(f"                 {c['note']}")
     n = m["null_at_matched_distortion"]
-    a(f"  NULL (top-k)   {n['bits_per_page']:>12,.0f} bits/page  "
+    a(f"  NULL (top-k)   {n['address_bits_per_page']:>12,.0f} bits/page  "
       f"{n['bits_per_pixel']:>8.4f} bpp   at q90's RMSE")
-    a(f"                 needs {n['coefficients_retained']:,} of {n['of']:,} coefficients "
+    a(f"                 needs {n['atoms']:,} of {n['of']:,} coefficients "
       f"= {n['vs_q90']:.2f}x q90's bits")
+    a(f"                 {n['note']}")
     a(f"  learned codec at matched distortion: {m['learned_codec_at_matched_distortion']}")
     a(f"  {m['what_would_close_it']}")
     a("")

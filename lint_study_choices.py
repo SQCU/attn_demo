@@ -104,6 +104,21 @@ SEARCH = {
     "weight_decay": "descent search.",
     "aurora_lr": "descent search (only read when optimizer is aurora/muon).",
     "srvq_lr": "descent search, the codec's own lr.",
+    # THE CODEC'S RATE KNOBS.  the study measures the codec's RATE at q90's distortion, and
+    # rate = code_count * log2(codebook_size) + scale bits, with code_count = slots *
+    # (levels + 1). every factor of that product is therefore an axis the measurement moves,
+    # and none of the three has a citation or a measurement behind its current value. they
+    # are declared here rather than left as FIXED constants, because a rate knob pinned
+    # without evidence is exactly the laundered `FORCED` this registry exists to prevent.
+    "model_config.srvq.levels":
+        "CDF 9/7 decomposition levels; rounds = levels + 1, so this sets the token count. "
+        "default 7, which is the deepest a 128x256 page admits -- the ceiling is a fact "
+        "about the shape, sitting on it is a choice.",
+    "model_config.srvq.slots":
+        "atoms per scale, i.e. the per-round support size. default 32.",
+    "model_config.srvq.codebook_size":
+        "atoms in each (round, slot) dictionary; log2 of it is the bits one token costs. "
+        "default 512.",
     "model_config.num_layers": "MODEL SIZE. a search dimension.",
     "model_config.dim": "MODEL SIZE.",
     "model_config.dim_head": "MODEL SIZE.",
