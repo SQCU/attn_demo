@@ -32,11 +32,21 @@
 #     math backend, so it ran mem-efficient reading a [B, H, Q, KV] mask out of HBM --
 #     a surcharge measured in the trunk at T/(4*dim) of the K/V traffic, 17% at T=512
 #     and 58% at T=1792. deleted 2026-07-25 (restored-and-deleted; see below).
-#   * flex_attention with BlockMasks built from bounds. after the build was rewritten to
-#     derive block occupancy from bounds instead of from a materialized mask (mask build
-#     ~7 ms -> 1.014 ms for both masks, once per step), it is the fastest and the
-#     smallest: measured on an H200 at B=32 T=512 dim=768 L=6, 49.09 ms/step and
-#     8678 MiB against dense's 51.16 ms/step and 8930 MiB.
+#   * flex_attention with BlockMasks built from bounds.
+#
+# the reason to prefer the second is ARITHMETIC, not a benchmark. a dense mask costs
+# B*H*Q*KV bytes that must be written and then read back; a block mask costs one entry
+# per tile. at this study's shapes, computed from the construction and not from any run:
+# borrow 125.8 MB dense vs 13.5 KB of block tensors (9,102x), own 283.1 MB vs 28.8 KB
+# (9,596x). that ratio is derived from the shapes and cannot be argued with.
+#
+# there IS a microbenchmark agreeing with it -- bench_mtp_arms.py on an H200 at B=32
+# T=512 dim=768 L=6 gave 49.09 ms/step and 8678 MiB for flex against 51.16 and 8930 for
+# dense -- but it is a synthetic-shape microbenchmark, NOT a training run, and it is
+# recorded here as corroboration only. no training run of this study has ever completed,
+# so nothing here rests on one. do not promote that number to the justification: the
+# consolidation this file reverses was itself carried by a benchmark number that had
+# expired, and a benchmark that happens to still agree is the same kind of evidence.
 #
 # an earlier consolidation deleted the wrong one of those two: it kept dense on the
 # strength of a "flex ties dense" measurement taken BEFORE the bounds rewrite. this file
