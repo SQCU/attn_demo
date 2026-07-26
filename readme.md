@@ -658,6 +658,73 @@ omitted the key got attention-II and a dict built in code did not. aligned to th
 `test_schema_defaults_match_the_loader_dataclass_defaults` now pins every key's default
 against the dataclass, so this cannot recur silently.
 
+### WILDCARD CONFIGS: a declared distribution instead of a literal
+
+`wildcard.py`. design: `docs/wildcard-configs-and-wavelet-srvq.md` part 1.
+
+A sweep used to cost one JSON file per point. Any config value may instead be a **wildcard**
+-- a JSON object carrying exactly one `$`-key -- and the loader **resolves** every wildcard
+into a concrete value at startup, before the merge and before the schema validator ever sees
+it:
+
+```json
+{"$choice": ["haar", "cdf53", "cdf97"]}          uniform over an explicit set
+{"$choice": ["a", "b"], "$p": [0.7, 0.3]}        weighted
+{"$uniform": [0.05, 0.5]}                        continuous
+{"$loguniform": [1e-5, 1e-1]}                    log-spaced (learning rates)
+{"$intuniform": [6, 12]}                         integer, inclusive at both ends
+{"$ref": "model_config.srvq.rounds"}             copy another resolved value
+```
+
+Anything that is *not* an object with a `$`-key is a literal and is left alone, so every
+config shipped today passes through byte-identically. Wildcards may appear at any depth,
+including inside `model_config.srvq` and inside lists.
+
+**The seed is a GROUP seed, not a run seed.** `wildcard_group_seed` is a top-level
+hyperparameter (`--wildcard_group_seed` overrides it), and every arm of one comparison states
+the same number, so both arms draw the same value for every shared key. That is **blocking**
+-- a paired design that removes whatever variance the drawn nuisance explains from the
+per-pair estimate. It is *not* bias prevention: drawing a nuisance independently of the
+treatment does not confound the treatment, it marginalizes over it, and per-run draws would
+give an unbiased estimate of the arm effect averaged over the nuisance distribution. Blocking
+is the right default because it is never worse in expectation and costs nothing to arrange;
+**how much it buys here is unmeasured**, and the one real arm pair we have run suggests the
+tokenizer is only weakly coupled to the arm (utilization 0.3576 -> 0.0544 base, 0.3637 ->
+0.0514 mtp). Its cost is that the nuisance x arm *interaction* becomes estimable only by
+deliberately running all the blocks.
+
+Draw order is canonical (depth-first, keys sorted), and each site's RNG is seeded from
+`sha256(group_seed, pointer)` -- a `random.Random`, explicitly **not** torch's global
+generator, which the trainer also consumes. Per-site seeding is what makes the arms agree
+even when one of them wildcards something the other does not have (`mtp` sorts before
+`srvq`, so a single shared stream would desync every later draw).
+
+**Validated twice.** After resolution the concrete config goes through the ordinary
+`validate_fork_model_config`. And at *declaration* time every value a wildcard can produce is
+checked against the same `Key` table: each `$choice` candidate individually, and for the
+continuous forms the range **endpoints** (every distribution here is supported on the closed
+interval `[lo, hi]`, so endpoints in-schema is exactly every drawable value in-schema). So
+`{"$choice": ["haar", "cdf53", "banana"]}` and `{"$uniform": [0.9, 1.0]}` on a key bounded at
+`0.999999` both fail when the config is written, not on the unlucky run.
+
+**Persistence.** A run whose config had wildcards writes two files into `logs/<run_id>/`:
+
+```
+resolved_config.json    the fully concrete config -- RUNNABLE AS IS, feed it back to
+                        --config_file and it reproduces the run with nothing left to draw
+resolution.json         {group_seed, source, resolutions: [{pointer, spec, value,
+                        group_seed}, ...]} -- so "which value did run 7 get" is a grep and
+                        "every run that drew cdf97" is a filter over runs, rather than a
+                        filename convention nobody maintained
+```
+
+`tests/test_wildcard_configs.py` asserts the fixed point the design doc names as the
+acceptance criterion: resolve -> write -> re-load -> resolve again is identical, with no
+wildcards left.
+
+This is **not** a scheduler, a search strategy, or a stopping rule. It draws values and
+writes down what it drew; anything smarter would consume these logs and is a separate thing.
+
 ### MTP: joint multi-token-prediction pretraining (experimental)
 
 `mtp_head.py` bolts a block-MTP head onto the T5 decoder for joint pretraining, transplanted from the KV-block MTP drafter in Dash-Crystal/SpeculativeDecoding and de-distilled (no frozen teacher: hard-label CE only, no centroid routing -- at vocab 2048 the shared dense `tokenpicker_head` IS the centroid table). at every anchored decoder position the head predicts targets t+1..t+K in one parallel forward: slot embeddings mark the future offset, one attention layer owns a small K/V window over recent decoder states (zero-init output gate, starts residual-neutral), and the remaining layers are Q-only -- they *borrow* the post-qknorm post-rotary K/V straight out of designated trunk decoder blocks. per-slot CE is decayed exp(-k/gamma) and added to the main loss with weight alpha, so the gradient flows into the trunk: deepseek-v3-style auxiliary densification, but on drum and bass. train it with `configs/mformer-t5-mk2-mtp.json`. the head is also shaped correctly to serve as a self-speculative drafter for `t5_service.py` decode later; that decode loop is not written yet. get in touch if you beat me to it.

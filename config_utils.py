@@ -16,7 +16,7 @@
 
 __all__ = ["ConfigError", "cfg_get", "cfg_flag", "cfg_choice", "REQUIRED",
            "Key", "MODEL_CONFIG_SCHEMA", "validate_model_config", "extend_schema",
-           "schema_table", "is_doc_key"]
+           "schema_table", "is_doc_key", "check_value"]
 
 
 class ConfigError(ValueError):
@@ -266,6 +266,20 @@ def _check_value(key, value, errors):
         errors.append(f"{key.name!r} must be >= {key.lo}, got {value!r}")
     if key.hi is not None and value > key.hi:
         errors.append(f"{key.name!r} must be <= {key.hi}, got {value!r}")
+
+
+def check_value(key, value):
+    """one Key, one candidate value -> a list of problems (empty if it is legal).
+
+    the same check validate_model_config applies to a config entry, exposed for a caller
+    that has a value but no config to put it in. wildcard.py is that caller: it checks every
+    value a declared distribution can PRODUCE at declaration time, against the very same
+    table, so `{"$choice": ["haar", "cdf53", "banana"]}` fails when the config is written
+    rather than on the one run in three that draws `banana`. deliberately a thin wrapper --
+    a second implementation of the same rules is two implementations that agree today."""
+    errors = []
+    _check_value(key, value, errors)
+    return errors
 
 
 def validate_model_config(config, schema=MODEL_CONFIG_SCHEMA, where="model_config",

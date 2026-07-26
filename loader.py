@@ -26,7 +26,7 @@ import torch._inductor.config as tconfig #... as tconfig? what on earth was that
 from torch.nn.parallel import DistributedDataParallel as DDP
 from datetime import datetime
 
-from config_utils import ConfigError, cfg_get, is_doc_key
+from config_utils import ConfigError, Key, cfg_get, is_doc_key
 # this fork's schema = upstream's + z_loss_coefficient + mtp. see model_schema.py; the
 # base table in config_utils.py is deliberately not edited.
 from model_schema import FORK_MODEL_CONFIG_SCHEMA, validate_fork_model_config
@@ -528,6 +528,14 @@ class Hyperparameters:
     # false = every code present on every row, which disables the curriculum -- the codec
     # then only ever trains at full depth and the code stream stops being a nested prefix.
     srvq_prefix_curriculum : bool = True
+    # --- wildcard configs (see wildcard.py, docs/wildcard-configs-and-wavelet-srvq.md) ---
+    # the seed every wildcard in this config resolves against. it is a GROUP seed, not a run
+    # seed: every arm of one comparison states the SAME number, so every arm draws the same
+    # value for every shared key. that is a paired design (blocking on the drawn nuisance),
+    # and it is why this is a config key rather than something derived from run_name or the
+    # wall clock -- either of those would vary per arm and silently unblock the pair.
+    # it is inert for a config with no wildcards in it, which is every config shipped today.
+    wildcard_group_seed : int = 0
     # per-parameter-group gradient / optimizer-state instrumentation (see mtp_instrumentation.py)
     grad_instrument_every : int = 0   # 0 = off; otherwise emit one jsonl record every N steps
     grad_instrument_path : str = ""   # default: logs/<run_id>/grad_groups.jsonl
@@ -679,9 +687,46 @@ def merge_config(args: "Hyperparameters", config_data: dict) -> "Hyperparameters
     return args
 
 
-def load_config(argv=None):
+def wildcard_key_for_path(path):
+    """the schema Key governing a dotted config path, for THIS file's config shape.
+
+    wildcard.default_key_for_path answers for everything under `model_config` (the fork
+    table, the nested mtp block, the nested srvq block). the TOP level of a config file is
+    not a Key table at all -- it is this dataclass -- so this wraps it and answers for the
+    top level out of the dataclass's own defaults. that is what makes a wildcard on, say,
+    `num_iterations` type-checked at declaration time instead of silently drawing a float
+    into an int field.
+
+    a float field accepts an int too (json writes 1 for 1.0, and every numeric
+    Hyperparameter here is read arithmetically), which mirrors the (int, float) pairs the
+    model schema already uses. an unknown top-level name is an error here rather than an
+    ignored wildcard, for exactly the reason merge_config raises on an unknown key."""
+    import wildcard as _wc
+    if "." in path:
+        return _wc.default_key_for_path(path)
+    defaults = Hyperparameters()
+    known = {f.name for f in fields(defaults)}
+    if path not in known:
+        raise _wc.WildcardError(
+            f"{path}: unknown top-level hyperparameter. known keys: {sorted(known)}")
+    if path == "wildcard_group_seed":
+        raise _wc.WildcardError(
+            "wildcard_group_seed cannot itself be a wildcard: it is the seed every wildcard "
+            "in the file is drawn against, so drawing it would have to draw itself.")
+    if path == "model_config":
+        return None                       # a dict; its LEAVES are what carry schema keys
+    default = getattr(defaults, path)
+    types = (int, float) if isinstance(default, float) else type(default)
+    return Key(path, types, default, doc=f"Hyperparameters.{path}")
+
+
+def load_config(argv=None, resolve_wildcards=True):
     parser = argparse.ArgumentParser(description="Train a PGPT-Lformer model.")
     parser.add_argument("--config_file", type=str, default="", help="Path to a JSON configuration file.")
+    parser.add_argument("--wildcard_group_seed", type=int, default=None,
+                        help="override the config's wildcard_group_seed (see wildcard.py). "
+                             "it is a GROUP seed: every arm of one comparison passes the "
+                             "same number and draws the same values for every shared key.")
     cli_args, _ = parser.parse_known_args(argv)
 
     args = Hyperparameters()
@@ -691,6 +736,36 @@ def load_config(argv=None):
         print(f"Loading configuration from: {config_path}")
         with open(config_path) as f:
             config_data = json.load(f)
+        # WILDCARDS RESOLVE BEFORE THE MERGE, and that ordering is not incidental:
+        # merge_config validates against the by-value schema, and a wildcard -- a dict where
+        # an int belongs -- is not a legal schema value. so the file is made concrete first
+        # and then goes through exactly the same merge and the same validator every config
+        # has always gone through. a file with no wildcards comes back unchanged, and the
+        # branch below is skipped entirely, so this is a no-op for every config shipped.
+        if resolve_wildcards:
+            import wildcard
+            seed = cli_args.wildcard_group_seed
+            if seed is None:
+                seed = config_data.get("wildcard_group_seed", args.wildcard_group_seed)
+            if wildcard.has_wildcards(config_data):
+                resolution = wildcard.resolve_config_file(
+                    config_data, seed, key_for_path=wildcard_key_for_path,
+                    source=config_path)
+                config_data = resolution.resolved_config
+                print(f"resolved {len(resolution.log)} wildcard(s) at group_seed {seed}:")
+                for record in resolution.log:
+                    print(f"    {record['pointer']} = {record['value']!r}  "
+                          f"<- {json.dumps(record['spec'])}")
+                # main() writes this beside the run once the log directory exists. it is an
+                # attribute rather than a dataclass field on purpose: asdict(args) goes into
+                # every logfile's ACTIVE HYPERPARAMETERS block and the resolution has its
+                # own two files, so putting it in both would be two copies to disagree.
+                args.wildcard_resolution = resolution
+            else:
+                # declaration validation is O(0) here, but calling it unconditionally means
+                # the no-wildcard path and the wildcard path run the same code.
+                wildcard.validate_wildcard_declarations(
+                    config_data, key_for_path=wildcard_key_for_path)
         args = merge_config(args, config_data)
     else:
         args.model_config['training_seqlen'] = args.sequence_length
@@ -1079,6 +1154,14 @@ def main(argv=None):
         logdir = 'logs/%s/' % run_id
         os.makedirs(logdir, exist_ok=True)
         logfile = 'logs/%s.txt' % run_id
+        # the wildcard resolution, beside the run it produced. resolved_config.json is
+        # RUNNABLE AS IS -- feeding it back to --config_file reproduces this run with
+        # nothing left to draw -- and resolution.json is what makes "which value did run 7
+        # get" a grep over runs instead of a filename convention nobody maintained.
+        _resolution = getattr(args, "wildcard_resolution", None)
+        if _resolution is not None:
+            _paths = _resolution.write(logdir)
+            print(f"wrote {' and '.join(_paths)}")
         # create the log file
         if args.capture_rollouts_every > 0:
             print("Scroingling eval toingos. Kindly wait.")
