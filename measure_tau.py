@@ -96,8 +96,32 @@ def build_model(config_file, ckpt, device):
     return args, cfg, model.to(device).eval(), step
 
 
+def srvq_stream_labels(codec, seq_len, device):
+    """the SRVQ decoder stream's own geometry as two [T] label vectors.
+
+    THIS IS A CONFOUND CONTROL, and for this tokenizer it is not an optional one. the
+    decoder row is `rounds x slots` residual-VQ codes laid out ROUND-MAJOR:
+    targets[i] = code i = round i//slots, slot i%slots. so "position in the sequence" and
+    "which residual round" are the same axis up to a bin edge, and a position slope could
+    be nothing but "later rounds are cheaper to predict because they are refinements of
+    an already-committed prefix" -- a property of the residual quantizer, not of anything
+    accumulating in the residual STREAM.
+
+    binning the same reduction against round (and against slot-within-round, which is
+    NON-monotonic in position and therefore cannot carry a position effect at all) says
+    which one it is. it is also the first non-default labeling, so it exercises the
+    generic label path on real shapes.
+
+    positions past the code region (the eos and the padding) go to the last bin and are
+    excluded by the validity mask anyway."""
+    pos = torch.arange(seq_len, device=device, dtype=torch.int64)
+    code = pos.clamp(max=codec.code_count - 1)      # targets[i] is code i
+    return {"srvq_round": (code // codec.slots).clamp(0, codec.rounds - 1),
+            "srvq_slot": (code % codec.slots).clamp(0, codec.slots - 1)}
+
+
 def measure(config_file, ckpt, out_path, batches=40, device="cuda", n_bins=None,
-            split="val", batch_size=None, seed=1234, record_every=1):
+            split="val", batch_size=None, seed=1234, record_every=1, srvq_labels=False):
     args, cfg, model, step = build_model(config_file, ckpt, device)
     T = cfg["training_seqlen"]
     pad = cfg["pad_token_id"]
@@ -113,9 +137,16 @@ def measure(config_file, ckpt, out_path, batches=40, device="cuda", n_bins=None,
                                 raster_mode=is_srvq)
 
     depth = model.mtp_head.depth if model.mtp_head is not None else 1
+    labelings = [mi.TauLabeling(mi.TAU_POSITION, n_bins, "anchor")]
+    stream_labels = None
+    if srvq_labels:
+        assert is_srvq, "--srvq_labels needs an srvq config"
+        c = model.srvq_codec
+        labelings += [mi.TauLabeling("srvq_round", c.rounds, "anchor"),
+                      mi.TauLabeling("srvq_slot", c.slots, "anchor")]
+        stream_labels = srvq_stream_labels(c, T, device)
     probe = mi.TauProbe(depth=depth, seq_len=T, device=device, out_path=out_path,
-                        labelings=[mi.TauLabeling("position", n_bins, "anchor")],
-                        every=record_every, pad_token_id=pad)
+                        labelings=labelings, every=record_every, pad_token_id=pad)
     if model.mtp_head is not None:
         model.mtp_head.tau_probe = probe
 
@@ -127,6 +158,10 @@ def measure(config_file, ckpt, out_path, batches=40, device="cuda", n_bins=None,
         for i in range(batches):
             enc, img = loader.next_batch()
             enc = enc.to(dev)
+            if stream_labels is not None:
+                B_ = enc.size(0)
+                probe.set_labels({k: v[None, :].expand(B_, T)
+                                  for k, v in stream_labels.items()})
             with ctx:
                 if is_srvq:
                     import srvq
@@ -173,12 +208,16 @@ def main(argv=None):
                         "which is what the bootstrap over records needs")
     p.add_argument("--split", default="val", choices=("train", "val"))
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    p.add_argument("--srvq_labels", action="store_true",
+                   help="also bin against the SRVQ stream's own geometry (residual round, "
+                        "slot within round). the confound control for this tokenizer: "
+                        "position and round are the same axis, and slot is not")
     p.add_argument("--seed", type=int, default=1234)
     a = p.parse_args(argv)
     path = measure(a.config_file, a.ckpt, a.out, batches=a.batches, device=a.device,
                    n_bins=a.bins or None, split=a.split,
                    batch_size=a.batch_size or None, seed=a.seed,
-                   record_every=a.record_every)
+                   record_every=a.record_every, srvq_labels=a.srvq_labels)
     print(f"wrote {path}")
     return 0
 

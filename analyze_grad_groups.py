@@ -577,12 +577,17 @@ def _tau_series(path, label_name="position"):
     raw = d["raw"]
     nb = lab["n_bins"]
     seq_len = int(raw["seq_len"])
-    centres = (np.arange(nb) + 0.5) * (seq_len / nb)
+    # bin CENTRES in the label's own units. for the position labeling that is tokens
+    # (fixed width seq_len/nb); for any other labeling a bin IS one label value, so the
+    # centre is the value itself and a "slope" is per unit of that label.
+    centres = ((np.arange(nb) + 0.5) * (seq_len / nb) if label_name == "position"
+               else np.arange(nb).astype(float))
     pops = [str(x) for x in raw["populations"]]
     K = int(raw["depth"])
     R = lab["mtp_ce"].shape[0]
 
     out = {"path": path, "n_records": R, "n_bins": nb, "seq_len": seq_len,
+           "all_labels": list(d["labels"]),
            "depth": K, "centres": centres, "pops": pops,
            "ckpt_step": int(raw["meta_ckpt_step"][0]) if "meta_ckpt_step" in raw else None}
     for pi, pop in enumerate(pops):
@@ -648,7 +653,12 @@ def _tau_print_field(s, pop):
 
 
 def tau_report(paths, labels, label_name="position", show_field=False):
-    """print the whole answer for one or two arms. `paths` are tau npz files."""
+    """print the whole answer for one or two arms. `paths` are tau npz files.
+
+    `label_name` selects the binning axis; the file may carry several (position, and for
+    the srvq stream its residual round and slot-within-round, which are the confound
+    controls for a position slope on a round-major code stream). the available names are
+    printed so a run's axes are discoverable from its own file."""
     import numpy as np
     series = [_tau_series(p, label_name) for p in paths]
     rows = []
@@ -656,10 +666,14 @@ def tau_report(paths, labels, label_name="position", show_field=False):
     print("TAU vs ANCHOR POSITION")
     print("=" * 78)
     s0 = series[0]
-    print(f"label axis  : {label_name}, {s0['n_bins']} fixed-width bins over "
-          f"[0, {s0['seq_len']}) = {s0['seq_len']/s0['n_bins']:.1f} tokens per bin")
+    print(f"label axis  : {label_name}, {s0['n_bins']} bins"
+          + (f" of fixed width {s0['seq_len']/s0['n_bins']:.1f} tokens over "
+             f"[0, {s0['seq_len']})" if label_name == "position" else ""))
+    print(f"also in file: {', '.join(s0['all_labels'])}  (--tau-label to switch)")
     print(f"records     : " + ", ".join(f"{l}={s['n_records']}" for l, s in zip(labels, series)))
-    print("slopes are d(quantity)/d(anchor position), reported PER 100 TOKENS, fit by "
+    unit = "100 TOKENS" if label_name == "position" else f"100 {label_name} BINS"
+    U = "100tok" if label_name == "position" else "100bin"
+    print(f"slopes are d(quantity)/d({label_name}), reported PER {unit}, fit by "
           "weighted\nleast squares against the bin centre with the cell's own valid count "
           "as the weight.\nan empty cell is NaN and carries weight 0; it is never a zero.")
     print(f"population  : {TAU_POP_READ} (anchors all K of whose targets are valid, so "
@@ -683,8 +697,8 @@ def tau_report(paths, labels, label_name="position", show_field=False):
             alev = s[f"mtp_acc_level_{pop}"]
             tag = "  <== read this one" if pop == TAU_POP_READ else ""
             print(f"  [{pop}]{tag}")
-            print(f"    {'tau=k':>6} {'CE level':>10} {'dCE/100tok':>12} {'+-':>8} "
-                  f"{'acc level':>10} {'dacc/100tok':>12} {'+-':>8}")
+            print(f"    {'tau=k':>6} {'CE level':>10} {'dCE/'+U:>12} {'+-':>8} "
+                  f"{'acc level':>10} {'dacc/'+U:>12} {'+-':>8}")
             for k in range(s["depth"]):
                 print(f"    {k+1:>6} {lev[k]:>10.4f} {100*m[k]:>12.5f} {100*se[k]:>8.5f} "
                       f"{alev[k]:>10.4f} {100*am[k]:>12.5f} {100*ase[k]:>8.5f}")
@@ -698,7 +712,7 @@ def tau_report(paths, labels, label_name="position", show_field=False):
             per_rec = np.array([_tau_wls_slope(kk, sl[r], np.ones_like(kk))
                                 for r in range(sl.shape[0])])
             dm, dse = _mean_se(per_rec)
-            print(f"    d(dCE/dpos)/d(tau) = {100*dm:+.5f} +- {100*dse:.5f} per 100 tok per slot")
+            print(f"    d(dCE/d{label_name})/d(tau) = {100*dm:+.5f} +- {100*dse:.5f} per {U} per slot")
             # a zero error bar is NOT infinite confidence. an untrained model has a
             # zero-init unembed, every logit is equal, every record gives byte-identical
             # numbers and the s.e. is exactly 0 -- which would otherwise let a -0.0
@@ -718,7 +732,7 @@ def tau_report(paths, labels, label_name="position", show_field=False):
                 verdict = "NOT RESOLVED: |effect| < 2 s.e."
             print(f"      -> {verdict}")
             print(f"      sensitivity: this run resolves |d(slope)/d(tau)| >= "
-                  f"{2*100*dse:.5f} per 100 tok per slot")
+                  f"{2*100*dse:.5f} per {U} per slot")
             rows.append({"metric": f"tau_slope_vs_tau_per100[{pop}]", "group": lbl,
                          "baseline": float(100 * dm), "treatment": float(100 * dse),
                          "ratio": float("nan")})
@@ -728,10 +742,10 @@ def tau_report(paths, labels, label_name="position", show_field=False):
         acm, acse = _mean_se(s["main_acc_slope"])
         c_rel, c_rel_se = 1e4 * cm / clev, 1e4 * cse / clev
         print(f"  [control] trunk main CE over the same bins: level {clev:.4f}, "
-              f"slope {100*cm:+.5f} +- {100*cse:.5f} /100tok "
-              f"= {c_rel:+.4f} +- {c_rel_se:.4f} % of level /100tok")
+              f"slope {100*cm:+.5f} +- {100*cse:.5f} /{U} "
+              f"= {c_rel:+.4f} +- {c_rel_se:.4f} % of level /{U}")
         print(f"            trunk main accuracy: level {s['main_acc_level']:.4f}, "
-              f"slope {100*acm:+.5f} +- {100*acse:.5f} /100tok")
+              f"slope {100*acm:+.5f} +- {100*acse:.5f} /{U}")
         rows.append({"metric": "main_ce_slope_per100", "group": lbl,
                      "baseline": float(clev), "treatment": float(100 * cm),
                      "ratio": float(100 * cse)})
@@ -745,7 +759,7 @@ def tau_report(paths, labels, label_name="position", show_field=False):
             # the trunk number, the MTP slope is the data being easier later, not the
             # head coordinating better later.
             print("  [control comparison] RELATIVE slope, % of that quantity's own level "
-                  "per 100 tokens:")
+                  f"per {U}:")
             print(f"    {'tau=k':>6} {'MTP':>12} {'+-':>8}   trunk main = "
                   f"{c_rel:+.4f} +- {c_rel_se:.4f}")
             for k in range(s["depth"]):
@@ -772,10 +786,10 @@ def tau_report(paths, labels, label_name="position", show_field=False):
         dse_ = float(np.hypot(ase_, bse_))
         print(f"  {labels[0]} {100*am_:+.5f} +- {100*ase_:.5f} | "
               f"{labels[1]} {100*bm_:+.5f} +- {100*bse_:.5f} | "
-              f"difference {100*d:+.5f} +- {100*dse_:.5f} /100tok")
+              f"difference {100*d:+.5f} +- {100*dse_:.5f} /{U}")
         print(f"  -> the MTP arm's TRUNK is {'' if abs(d) > 2*dse_ else 'NOT '}"
               f"measurably different in how its main loss varies with position; "
-              f"this run resolves a difference of {2*100*dse_:.5f} /100tok")
+              f"this run resolves a difference of {2*100*dse_:.5f} /{U}")
         print()
     return rows
 
@@ -784,6 +798,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("baseline", nargs="?")
     ap.add_argument("treatment", nargs="?")
+    ap.add_argument("--tau-label", default="position",
+                    help="which binning axis in the tau file to report (default position; "
+                         "an srvq run also carries srvq_round and srvq_slot)")
     ap.add_argument("--tau-field", action="store_true",
                     help="also print the pooled [position bin, tau] cells themselves, "
                          "not only the slopes fit through them")
@@ -812,7 +829,8 @@ def main():
         if len(labels) < len(a.tau):
             labels += [os.path.splitext(os.path.basename(p))[0]
                        for p in a.tau[len(labels):]]
-        rows = tau_report(a.tau, labels[:len(a.tau)], show_field=a.tau_field)
+        rows = tau_report(a.tau, labels[:len(a.tau)], label_name=a.tau_label,
+                          show_field=a.tau_field)
         if a.csv:
             with open(a.csv, "w", newline="") as fh:
                 w = csv.DictWriter(fh, fieldnames=["metric", "group", "baseline",
