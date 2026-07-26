@@ -134,49 +134,10 @@ def test_loader_rejects_a_dataset_that_breaks_the_pad_invariant(tmp_path):
 
 
 # ---------------------------------------------------------------------------------
-# data prep fault tolerance
+# NOTE: the data-prep fault-tolerance tests (render_batch bisecting around a bad snippet)
+# moved to tests/test_jxl_renderer.py along with the renderer itself, when the 1-bit PBM
+# pipeline was replaced by the continuous-tone JPEG XL one. they were never loader tests.
 # ---------------------------------------------------------------------------------
-
-def test_render_batch_bisects_around_a_bad_snippet(monkeypatch):
-    """one pdflatex failure in 200 batches used to raise out of imap_unordered and
-    destroy hours of rendering. now the batch is bisected and only the irreducible bad
-    row is dropped."""
-    import prepare_tinystories_latex as prep
-
-    calls = []
-
-    # _render_pages now takes (items, td, tag, engine, font_dir) and items are
-    # (text, layout_row) pairs -- the renderer partitions a batch by engine, because the
-    # tall family goes through lualatex while the CM families go through pdflatex.
-    def fake_render(items, td, tag, engine, font_dir):
-        texts = [t for t, _ in items]
-        calls.append(len(texts))
-        if "BOOM" in texts:
-            raise RuntimeError(f"{tag}: pages != snippets (overflow)")
-        return np.stack([np.full(prep.IMG_TOKENS, ord(t[0]), dtype=np.uint8)
-                         for t in texts])
-
-    monkeypatch.setattr(prep, "_render_pages", fake_render)
-    snips = ["a"] * 4 + ["BOOM"] + ["b"] * 3
-    lay = prep.sample_layout(len(snips), seed=0)
-    items = [(t, {k: v[i] for k, v in lay.items()}) for i, t in enumerate(snips)]
-    bi, img, ok = prep.render_batch((7, items, None))
-    assert bi == 7
-    assert ok.tolist() == [True] * 4 + [False] + [True] * 3
-    assert img[0][0] == ord("a") and img[5][0] == ord("b")
-    assert img[4].sum() == 0
-    # log2(8)-ish bisection, not 8 individual retries
-    assert len(calls) <= 8, calls
-
-
-def test_render_batch_survives_every_snippet_failing(monkeypatch):
-    import prepare_tinystories_latex as prep
-    monkeypatch.setattr(prep, "_render_pages",
-                        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("nope")))
-    lay = prep.sample_layout(4, seed=0)
-    items = [("x", {k: v[i] for k, v in lay.items()}) for i in range(4)]
-    bi, img, ok = prep.render_batch((0, items, None))
-    assert not ok.any() and img.sum() == 0
 
 
 # --- raster mode (srvq) ---------------------------------------------------------------
