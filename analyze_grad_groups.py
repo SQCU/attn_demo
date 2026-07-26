@@ -564,6 +564,27 @@ def _tau_wls_slope(x, y, w):
     return float((w * (x - mx) * (y - my)).sum() / den)
 
 
+def _tau_contrast(field, n, live, frac=3):
+    """LATE minus EARLY, pooled over the first and last third of the live bins.
+
+    a WLS slope summarizes a curve as a line, and on this data the curve is not one: the
+    trunk's per-position CE on an srvq code stream falls by two orders of magnitude over
+    the first half and turns back up at the eos. the early/late contrast makes no
+    linearity assumption at all -- it is two pooled means -- so it is the number to
+    believe when the two disagree, and the disagreement itself is worth seeing."""
+    import numpy as np
+    idx = np.nonzero(live)[0]
+    if idx.size < 2 * frac:
+        return np.nan
+    cut = max(1, idx.size // frac)
+    early, late = idx[:cut], idx[-cut:]
+    def pooled(bins):
+        num = np.nansum(np.where(n[bins] > 0, field[bins] * n[bins], 0.0), axis=0)
+        den = np.nansum(np.where(n[bins] > 0, n[bins], 0.0), axis=0)
+        return np.where(den > 0, num / np.maximum(den, 1), np.nan)
+    return pooled(late) - pooled(early)
+
+
 def _tau_series(path, label_name="position"):
     """per-record slopes and levels for one arm's tau npz.
 
@@ -599,6 +620,9 @@ def _tau_series(path, label_name="position"):
                 for k in range(K):
                     sl[r, k] = _tau_wls_slope(centres, field[r, :, k], n[r, :, k])
             out[f"mtp_{quant}_slope_{pop}"] = sl
+            live = (np.nansum(n, axis=(0, 2)) > 0)
+            out[f"mtp_{quant}_contrast_{pop}"] = np.array(
+                [_tau_contrast(field[r], n[r], live) for r in range(R)])
             with np.errstate(invalid="ignore"):
                 num = np.nansum(np.where(n > 0, field * n, 0.0), axis=(0, 1))
                 den = np.nansum(np.where(n > 0, n, 0.0), axis=(0, 1))
@@ -609,6 +633,9 @@ def _tau_series(path, label_name="position"):
         field, n = lab[key], lab["main_n"]                        # [R, nb]
         sl = np.array([_tau_wls_slope(centres, field[r], n[r]) for r in range(R)])
         out[f"main_{quant}_slope"] = sl
+        mlive = (np.nansum(n, axis=0) > 0)
+        out[f"main_{quant}_contrast"] = np.array(
+            [_tau_contrast(field[r][:, None], n[r][:, None], mlive)[0] for r in range(R)])
         num = np.nansum(np.where(n > 0, field * n, 0.0))
         den = np.nansum(np.where(n > 0, n, 0.0))
         out[f"main_{quant}_level"] = num / den if den > 0 else float("nan")
@@ -712,6 +739,25 @@ def tau_report(paths, labels, label_name="position", show_field=False):
             per_rec = np.array([_tau_wls_slope(kk, sl[r], np.ones_like(kk))
                                 for r in range(sl.shape[0])])
             dm, dse = _mean_se(per_rec)
+            ctr = s[f"mtp_ce_contrast_{pop}"]
+            actr = s[f"mtp_acc_contrast_{pop}"]
+            cm_, cse_ = _mean_se(ctr)
+            am_, ase_ = _mean_se(actr)
+            print(f"    -- assumption-free: LATE third minus EARLY third of the live bins --")
+            print(f"    {'tau=k':>6} {'dCE':>12} {'+-':>8} {'dacc':>12} {'+-':>8}")
+            for k in range(s["depth"]):
+                print(f"    {k+1:>6} {cm_[k]:>12.5f} {cse_[k]:>8.5f} "
+                      f"{am_[k]:>12.5f} {ase_[k]:>8.5f}")
+            cper = np.array([_tau_wls_slope(np.arange(1., s["depth"] + 1), ctr[r],
+                                            np.ones(s["depth"]))
+                             for r in range(ctr.shape[0])])
+            cpm, cpse = _mean_se(cper)
+            print(f"    d(late-early CE)/d(tau) = {cpm:+.5f} +- {cpse:.5f} per slot"
+                  + ("   <- steepens" if cpm + 2 * cpse < 0 else
+                     "   <- flattens" if cpm - 2 * cpse > 0 else "   <- NOT RESOLVED"))
+            rows.append({"metric": f"tau_ce_lateminusearly_vs_tau[{pop}]", "group": lbl,
+                         "baseline": float(cpm), "treatment": float(cpse),
+                         "ratio": float("nan")})
             print(f"    d(dCE/d{label_name})/d(tau) = {100*dm:+.5f} +- {100*dse:.5f} per {U} per slot")
             # a zero error bar is NOT infinite confidence. an untrained model has a
             # zero-init unembed, every logit is equal, every record gives byte-identical
@@ -746,6 +792,13 @@ def tau_report(paths, labels, label_name="position", show_field=False):
               f"= {c_rel:+.4f} +- {c_rel_se:.4f} % of level /{U}")
         print(f"            trunk main accuracy: level {s['main_acc_level']:.4f}, "
               f"slope {100*acm:+.5f} +- {100*acse:.5f} /{U}")
+        kcm, kcse = _mean_se(s["main_ce_contrast"])
+        kam, kase = _mean_se(s["main_acc_contrast"])
+        print(f"            assumption-free late-early: CE {kcm:+.5f} +- {kcse:.5f}, "
+              f"acc {kam:+.5f} +- {kase:.5f}")
+        rows.append({"metric": "main_ce_lateminusearly", "group": lbl,
+                     "baseline": float(kcm), "treatment": float(kcse),
+                     "ratio": float("nan")})
         rows.append({"metric": "main_ce_slope_per100", "group": lbl,
                      "baseline": float(clev), "treatment": float(100 * cm),
                      "ratio": float(100 * cse)})
@@ -778,7 +831,7 @@ def tau_report(paths, labels, label_name="position", show_field=False):
         print()
 
     if len(series) == 2:
-        print("--- arm difference (treatment - baseline), trunk main CE slope ---")
+        print(f"--- file difference ({labels[1]} - {labels[0]}), trunk main CE slope ---")
         a, b = series[0], series[1]
         am_, ase_ = _mean_se(a["main_ce_slope"])
         bm_, bse_ = _mean_se(b["main_ce_slope"])
@@ -787,8 +840,8 @@ def tau_report(paths, labels, label_name="position", show_field=False):
         print(f"  {labels[0]} {100*am_:+.5f} +- {100*ase_:.5f} | "
               f"{labels[1]} {100*bm_:+.5f} +- {100*bse_:.5f} | "
               f"difference {100*d:+.5f} +- {100*dse_:.5f} /{U}")
-        print(f"  -> the MTP arm's TRUNK is {'' if abs(d) > 2*dse_ else 'NOT '}"
-              f"measurably different in how its main loss varies with position; "
+        print(f"  -> the two trunks are {'' if abs(d) > 2*dse_ else 'NOT '}"
+              f"measurably different in how their main loss varies with {label_name}; "
               f"this run resolves a difference of {2*100*dse_:.5f} /{U}")
         print()
     return rows
