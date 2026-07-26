@@ -397,9 +397,13 @@ def test_no_lossless_raster_survives_render_page():
     assert isinstance(blob, (bytes, bytearray))
     assert all(np.ndim(v) == 0 for v in meas.values()), list(meas)
     assert set(meas) == set(A.ARM_MEASURED_DTYPES)
-    # the returned image is the DECODE, so re-encoding it is not a no-op round trip of a
-    # stored lossless original -- there is no stored lossless original
-    assert not np.array_equal(dec, A.jxl_decode(A.jxl_encode(dec))) or True
+    # the codec characterisation is the ONLY thing the pre-encode buffer is allowed to
+    # produce, and it must survive as scalars only -- an array-valued error map would be a
+    # lossless-raster reconstruction target wearing a different name
+    assert meas["q90_rmse"].shape == () and meas["q90_max_abs"].shape == ()
+    # and the returned image really is the decode, not the buffer: it must be a q90 fixed
+    # point, i.e. what you get by decoding the bitstream that was actually stored
+    assert np.array_equal(dec, A.jxl_decode(blob))
 
 
 @needs_jxl
