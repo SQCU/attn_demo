@@ -138,65 +138,77 @@ def main():
               "anchors": int(args.anchors), "depth": int(K), "seq_len": int(T),
               "directions": {}}
 
-    for direction in DIRECTIONS:
-        rows, meta = ile.build_eval_rows(enc, img, targets, fillers, direction, T,
-                                         seed=args.seed)
-        keep = meta["kept"]
-        spans = rows["intact"][1]
-        # every arm shares the geometry; assert it rather than assume it, once.
-        for arm in ARMS:
-            assert np.array_equal(rows[arm][1], spans), f"{arm} moved the measured block"
-        anchors = ile.anchor_grid(spans, args.anchors, K)
-        per_arm = {}
-        for arm in ARMS:
-            mtp, main = score(model, rows[arm][0], anchors, device, args.batch, pad_id,
-                              autocast)
-            per_arm[arm] = {"mtp": mtp[keep], "main": main[keep]}
-            print(f"  {direction:14s} {arm:11s} main {main[keep].mean():.4f}  "
-                  + "  ".join(f"k{k+1} {mtp[keep][:, :, k].mean():.4f}" for k in range(K)))
+    # WINDOW 96: the same post-switch span in both directions, which is the only way
+    # "order-invariant at matched distance" can be measured when one modality's block
+    # is 481 tokens and the other's is ~90. WINDOW 0: the whole measured block, which
+    # for the image direction reaches 480 tokens past the switch. Both are reported;
+    # the matched one is the claim, the full one says whether it decays.
+    for window in (96, 0):
+        wk = f"window{window}" if window else "wholeblock"
+        report["directions"][wk] = {}
+        for direction in DIRECTIONS:
+            rows, meta = ile.build_eval_rows(enc, img, targets, fillers, direction, T,
+                                             seed=args.seed)
+            keep = meta["kept"]
+            spans = rows["intact"][1]
+            # every arm shares the geometry; assert it rather than assume it, once.
+            for arm in ARMS:
+                assert np.array_equal(rows[arm][1], spans), f"{arm} moved the measured block"
+            anchors = ile.anchor_grid(spans, args.anchors, K, window=window)
+            per_arm = {}
+            for arm in ARMS:
+                mtp, main = score(model, rows[arm][0], anchors, device, args.batch, pad_id,
+                                  autocast)
+                per_arm[arm] = {"mtp": mtp[keep], "main": main[keep]}
+                print(f"  [{wk}] {direction:14s} {arm:11s} main {main[keep].mean():.4f}  "
+                      + "  ".join(f"k{k+1} {mtp[keep][:, :, k].mean():.4f}" for k in range(K)))
 
-        d = {"n_rows": int(keep.sum()),
-             "distance_donor_to_measured": 0,
-             "measured_block_len": int(np.median(spans[keep, 1] - spans[keep, 0])),
-             "absolute": {arm: {"main": float(per_arm[arm]["main"].mean()),
-                                "mtp_per_slot": [float(per_arm[arm]["mtp"][:, :, k].mean())
-                                                 for k in range(K)]}
-                          for arm in ARMS},
-             "contrasts": {}}
-        for arm in ("ablated", "mismatched"):
-            c = {"main": paired_stats(per_arm["intact"]["main"].mean(1),
-                                      per_arm[arm]["main"].mean(1))}
+            d = {"n_rows": int(keep.sum()),
+                 "distance_donor_to_measured": 0,
+                 "anchor_span": [int(np.median(anchors[keep, 0] - spans[keep, 0])),
+                                 int(np.median(anchors[keep, -1] - spans[keep, 0]))],
+                 "measured_block_len": int(np.median(spans[keep, 1] - spans[keep, 0])),
+                 "absolute": {arm: {"main": float(per_arm[arm]["main"].mean()),
+                                    "mtp_per_slot": [float(per_arm[arm]["mtp"][:, :, k].mean())
+                                                     for k in range(K)]}
+                              for arm in ARMS},
+                 "contrasts": {}}
+            for arm in ("ablated", "mismatched"):
+                c = {"main": paired_stats(per_arm["intact"]["main"].mean(1),
+                                          per_arm[arm]["main"].mean(1))}
+                for k in range(K):
+                    c[f"k{k+1}"] = paired_stats(per_arm["intact"]["mtp"][:, :, k].mean(1),
+                                                per_arm[arm]["mtp"][:, :, k].mean(1))
+                d["contrasts"][f"{arm}_minus_intact"] = c
+            # the arm that separates "saw more tokens" from "saw THIS document's other
+            # modality": mismatched vs ablated. if this is zero, real-but-wrong content
+            # is worth exactly as much as noise.
+            c = {}
             for k in range(K):
-                c[f"k{k+1}"] = paired_stats(per_arm["intact"]["mtp"][:, :, k].mean(1),
-                                            per_arm[arm]["mtp"][:, :, k].mean(1))
-            d["contrasts"][f"{arm}_minus_intact"] = c
-        # the arm that separates "saw more tokens" from "saw THIS document's other
-        # modality": mismatched vs ablated. if this is zero, real-but-wrong content is
-        # worth exactly as much as noise.
-        c = {}
-        for k in range(K):
-            c[f"k{k+1}"] = paired_stats(per_arm["mismatched"]["mtp"][:, :, k].mean(1),
-                                        per_arm["ablated"]["mtp"][:, :, k].mean(1))
-        c["main"] = paired_stats(per_arm["mismatched"]["main"].mean(1),
-                                 per_arm["ablated"]["main"].mean(1))
-        d["contrasts"]["ablated_minus_mismatched"] = c
-        report["directions"][direction] = d
+                c[f"k{k+1}"] = paired_stats(per_arm["mismatched"]["mtp"][:, :, k].mean(1),
+                                            per_arm["ablated"]["mtp"][:, :, k].mean(1))
+            c["main"] = paired_stats(per_arm["mismatched"]["main"].mean(1),
+                                     per_arm["ablated"]["main"].mean(1))
+            d["contrasts"]["ablated_minus_mismatched"] = c
+            report["directions"][wk][direction] = d
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w") as f:
         json.dump(report, f, indent=2)
     print(f"wrote {args.out}")
 
-    print("\n--- effect (nats/token; positive = arm is WORSE than intact) ---")
-    for direction in DIRECTIONS:
-        d = report["directions"][direction]
-        print(f"{direction}:")
-        for name, c in d["contrasts"].items():
-            for k in ["main"] + [f"k{i+1}" for i in range(K)]:
-                s = c[k]
-                flag = "*" if abs(s["mean"]) > s["ci95"] else " "
-                print(f"  {name:26s} {k:5s} {s['mean']:+.4f} +/-{s['ci95']:.4f} {flag}"
-                      f"   mde80 {s['mde80']:.4f}")
+    print("\n--- effect (nats/token; a POSITIVE ablated/mismatched-minus-intact means "
+          "the arm is WORSE than intact, i.e. transfer) ---")
+    for wk, block in report["directions"].items():
+        for direction, d in block.items():
+            print(f"[{wk}] {direction}  (n={d['n_rows']}, anchors at +{d['anchor_span'][0]}"
+                  f"..+{d['anchor_span'][1]} past the switch):")
+            for name, c in d["contrasts"].items():
+                for k in ["main"] + [f"k{i+1}" for i in range(K)]:
+                    s = c[k]
+                    flag = "*" if abs(s["mean"]) > s["ci95"] else " "
+                    print(f"  {name:26s} {k:5s} {s['mean']:+.4f} +/-{s['ci95']:.4f} {flag}"
+                          f"   mde80 {s['mde80']:.4f}")
 
 
 if __name__ == "__main__":

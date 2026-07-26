@@ -246,16 +246,25 @@ def build_eval_rows(enc_tokens, img_tokens, target_docs, filler_docs, direction,
     return out, meta
 
 
-def anchor_grid(spans, n_anchors, depth):
+def anchor_grid(spans, n_anchors, depth, window=0):
     """[R, n_anchors] anchors evenly spaced inside each measured block, chosen so that
     ALL depth slots' targets stay inside the block. identical across arms because the
     spans are. rows whose block cannot hold n_anchors+depth get their anchors clamped
     into range (they repeat, which double-counts a few positions rather than changing
-    the shape -- static shapes, no data-dependent slicing)."""
+    the shape -- static shapes, no data-dependent slicing).
+
+    `window` > 0 restricts the anchors to the first `window` tokens AFTER the modality
+    switch. This is what makes the two directions comparable: a text block is ~90
+    tokens and an image block is 481, so anchors spread over the whole block sit at
+    wildly different distances from the donor in the two directions, and a transfer
+    effect that decays with distance would be diluted in one arm and not the other.
+    window=96 measures the same post-switch span in both."""
     R = spans.shape[0]
     a = np.zeros((R, n_anchors), dtype=np.int64)
     for r in range(R):
         lo, hi = int(spans[r, 0]), int(spans[r, 1]) - depth
+        if window:
+            hi = min(hi, int(spans[r, 0]) + window)
         if hi <= lo:
             hi = lo + 1
         a[r] = np.clip(np.round(np.linspace(lo, hi - 1, n_anchors)).astype(np.int64), 1, None)
