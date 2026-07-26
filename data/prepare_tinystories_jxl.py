@@ -949,8 +949,12 @@ def main():
                 done += 1
                 if done % 10 == 0 or done == len(todo):
                     el = time.time() - t0
+                    # flush: this script is meant to be launched detached with its stdout
+                    # redirected to a log, and python block-buffers a redirected stdout --
+                    # so without this the progress of a multi-hour run is invisible until
+                    # it finishes, which is precisely when you no longer need it.
                     print(f"rendered {done}/{len(todo)} batches ({int(ok.sum())} good rows, "
-                          f"{done * BATCH_PAGES / max(el, 1e-9):.0f} pages/s)")
+                          f"{done * BATCH_PAGES / max(el, 1e-9):.0f} pages/s)", flush=True)
     render_s = time.time() - t0
 
     dropped = int((~ok).sum())
