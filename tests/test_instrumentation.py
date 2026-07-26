@@ -17,9 +17,9 @@ from mtp_instrumentation import (GroupInstrumenter, build_param_groups,
                                  GROUP_ORDER)
 
 
-def _model_and_opts(impl="dense"):
+def _model_and_opts():
     torch.manual_seed(0)
-    model = pgptlformer.PGPT_Lformer(tiny_mtp_config(impl))
+    model = pgptlformer.PGPT_Lformer(tiny_mtp_config())
     # tokenpicker_head and the head's attn_gate are zero-init, so at step 0 every
     # gradient behind them is exactly zero and a norm test would pass vacuously.
     with torch.no_grad():
@@ -518,7 +518,7 @@ def test_a_baseline_with_no_head_must_be_told_the_borrow_layers(tmp_path):
     the one contrast the instrument exists to draw cannot be drawn. passing them
     explicitly (loader.py: instrument_borrow_layers) is the fix, and the header records
     what was used so the analysis can refuse a mismatched pair."""
-    cfg = {k: v for k, v in tiny_mtp_config("dense").items() if k != "mtp"}
+    cfg = {k: v for k, v in tiny_mtp_config().items() if k != "mtp"}
     torch.manual_seed(0)
     model = pgptlformer.PGPT_Lformer(cfg)
     assert getattr(model, "mtp_head", None) is None

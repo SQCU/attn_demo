@@ -34,12 +34,18 @@ import os
 
 import torch
 
-# the attention-carrying source of this repo. flex_masks.py is the mask builder itself;
-# pgptlformer.py is where an attention path could grow a dense mask by accident. a fork
-# adding its own attention module passes --files rather than editing this tuple.
-# FORK: mtp_head.py builds the block masks, so it is the file most able to reintroduce a
-# dense one.
-DEFAULT_FILES = ("flex_masks.py", "mtp_head.py", "pgptlformer.py")
+# the attention-carrying source of this repo. pgptlformer.py is where an attention path
+# could grow a dense mask by accident; mtp_head.py is the fork's other attention module.
+# a fork adding its own attention module passes --files rather than editing this tuple.
+#
+# NOTE 2026-07-25: flex_masks.py used to head this list. the head's flex arm and the
+# block-mask builder are deleted, and mtp_head.masks() now builds a [B, Q, KV] bool mask
+# for SDPA ON PURPOSE -- that is what the one surviving attention implementation consumes.
+# the static pass below flags create_block_mask / create_mask and mask_mod-shaped
+# functions, none of which mtp_head.py contains any more, so the lint still passes and
+# still catches a reintroduction of the machinery. what it no longer polices is the SIZE
+# of the dense mask, because there is no longer a sparse alternative to compare it to.
+DEFAULT_FILES = ("mtp_head.py", "pgptlformer.py")
 
 # functions that evaluate a mask over the whole Q x KV grid. legitimate in tests and in
 # one-off tooling; never on a training step.
@@ -128,7 +134,7 @@ class AllocationAudit(torch.overrides.TorchFunctionMode):
     """watch every tensor produced inside the block and remember the largest.
 
         with AllocationAudit(max_elems=B*Q) as audit:
-            head.block_masks(...)
+            head.masks(...)
         assert audit.largest <= B*Q, audit.report()
 
     with raise_on_violation=True it throws DenseMaskViolation at the offending op

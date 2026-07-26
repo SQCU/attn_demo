@@ -1314,7 +1314,19 @@ def main(argv=None):
             micro_batch_size=B,
             meta={"has_mtp": getattr(model, "mtp_head", None) is not None,
                   "fp32_adam": True,      # the fused optimizer is fp32 Adam by construction
-                  "attn_impl": (args.model_config.get("mtp") or {}).get("attn_impl"),
+                  # the SEARCH DIMENSIONS this run sat at. `optimizer` is one of them (see
+                  # Hyperparameters.optimizer): the study optimizes each arm for its own
+                  # fastest loss descent and holds only compute constant, so the optimizer
+                  # is allowed to differ BETWEEN arms and that difference is a result. it
+                  # is recorded here so a comparison can state where each arm sat rather
+                  # than assume they matched.
+                  # NOTE the trunk's per-group learning rates (0.3 / 0.002 / 0.02) are
+                  # STILL hardcoded in build_optimizers and are not sweepable from a
+                  # config. see tools/describe_study.py, which reports that as an open
+                  # gap rather than pretending the search dimension exists.
+                  "optimizer": args.optimizer,
+                  "aurora_lr": args.aurora_lr,
+                  "srvq_lr": args.srvq_lr,
                   "batch_size": args.batch_size,
                   "device_batch_size": args.device_batch_size})
         print(f"grad/optimizer instrumentation -> {_inst_path} "

@@ -28,7 +28,7 @@ def _forward(model, seed):
 
 def test_logged_main_is_pure_main_and_backward_saw_the_total():
     torch.manual_seed(0)
-    model = pgptlformer.PGPT_Lformer(tiny_mtp_config("dense"))
+    model = pgptlformer.PGPT_Lformer(tiny_mtp_config())
     with torch.no_grad():
         model.tokenpicker_head.weight.normal_(0, 0.05)
         model.mtp_head.own_layer.attn_gate.fill_(0.7)
@@ -47,7 +47,7 @@ def test_logged_main_is_pure_main_and_backward_saw_the_total():
     # trunk weights are COPIED across so this compares the statistic, not two inits --
     # constructing the head consumes the rng stream, which is precisely the "residual
     # per-run differences are init-seed variance" caveat in the readme.
-    cfg = tiny_mtp_config("dense"); cfg.pop("mtp")
+    cfg = tiny_mtp_config(); cfg.pop("mtp")
     base = pgptlformer.PGPT_Lformer(cfg)
     missing, unexpected = base.load_state_dict(
         {k: v for k, v in model.state_dict().items() if not k.startswith("mtp_head.")},
@@ -68,7 +68,7 @@ def test_every_microbatch_contributes_gradient():
     single-process shape of that check: N microbatches must scale the accumulated
     gradient like N, not like N-1."""
     torch.manual_seed(0)
-    model = pgptlformer.PGPT_Lformer(tiny_mtp_config("dense"))
+    model = pgptlformer.PGPT_Lformer(tiny_mtp_config())
     with torch.no_grad():
         model.tokenpicker_head.weight.normal_(0, 0.05)
     accum = 4
@@ -86,7 +86,7 @@ def test_every_microbatch_contributes_gradient():
 
 def test_full_step_with_instrumentation_and_deferred_log(tmp_path):
     torch.manual_seed(0)
-    model = pgptlformer.PGPT_Lformer(tiny_mtp_config("flex"))
+    model = pgptlformer.PGPT_Lformer(tiny_mtp_config())
     with torch.no_grad():
         model.tokenpicker_head.weight.normal_(0, 0.05)
         model.mtp_head.own_layer.attn_gate.fill_(0.7)
@@ -98,7 +98,7 @@ def test_full_step_with_instrumentation_and_deferred_log(tmp_path):
             torch.optim.Adam([p for p in params if p.ndim < 2], lr=0.02)]
     path = str(tmp_path / "grad_groups.jsonl")
     inst = GroupInstrumenter(model, opts, out_path=path, every=2, run_name="itest",
-                             meta={"has_mtp": True, "fp32_adam": True, "attn_impl": "flex"})
+                             meta={"has_mtp": True, "fp32_adam": True, "optimizer": "adam8bit"})
     keys = ["main_loss", "total_loss", "z_weighted", "mtp_loss", "mtp_weighted"]
     dlog = DeferredScalarLog(keys, "cpu")
     accum = 2
@@ -131,7 +131,7 @@ def test_full_step_with_instrumentation_and_deferred_log(tmp_path):
 
     from mtp_instrumentation import load_jsonl
     header, steps = load_jsonl(path)
-    assert header["attn_impl"] == "flex"
+    assert header["optimizer"] == "adam8bit"
     assert [r["step"] for r in steps] == [0, 2]
     for rec in steps:
         assert rec["groups"]["decoder_borrowed"]["grad_l2"] > 0
@@ -152,7 +152,7 @@ def test_full_step_with_every_optional_family_and_grad_accumulation(tmp_path):
     """
     import math
     torch.manual_seed(0)
-    model = pgptlformer.PGPT_Lformer(tiny_mtp_config("dense"))
+    model = pgptlformer.PGPT_Lformer(tiny_mtp_config())
     with torch.no_grad():
         model.tokenpicker_head.weight.normal_(0, 0.05)
         model.mtp_head.own_layer.attn_gate.fill_(0.7)

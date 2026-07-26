@@ -70,7 +70,7 @@ def arm_config(with_mtp=False, **top):
     if with_mtp:
         cfg["model_config"]["mtp"] = {
             "depth": 4, "alpha": 0.2, "slot_decay_gamma": 2.0, "own_window": 64,
-            "num_anchors": 160, "borrow_layers": [2, 5], "attn_impl": "dense",
+            "num_anchors": 160, "borrow_layers": [2, 5],
         }
     cfg.update(top)
     return cfg

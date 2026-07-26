@@ -70,7 +70,7 @@ def run(with_mtp, out_path):
         run_name=("mtp-demo(cpu)" if with_mtp else "base-demo(cpu)"),
         borrow_layers=BORROW, drift=True, alignment=with_mtp, quantiles=True,
         effective_step=True,
-        meta={"has_mtp": with_mtp, "fp32_adam": True, "attn_impl": "dense",
+        meta={"has_mtp": with_mtp, "fp32_adam": True,
               "note": "tiny cpu demo model, not the research run"})
     for step in range(STEPS + 1):
         model.zero_grad(set_to_none=True)

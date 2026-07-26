@@ -15,8 +15,8 @@ import pgptlformer
 # 1. anchor selection covered ~A/T of the sequence FOREVER
 # ---------------------------------------------------------------------------------
 
-def _anchor_histogram(sampling, steps=200, real_len=200, seed=0):
-    head = MTPBlockHead(tiny_mtp_config("dense", anchor_sampling=sampling))
+def _anchor_histogram(steps=200, real_len=200, seed=0):
+    head = MTPBlockHead(tiny_mtp_config())
     _, targets, _, _, _ = tiny_mtp_batch(B=2, seed=seed, real_len=real_len)
     hist = torch.zeros(T)
     torch.manual_seed(1)
@@ -27,43 +27,20 @@ def _anchor_histogram(sampling, steps=200, real_len=200, seed=0):
     return hist
 
 
-def test_legacy_topk_anchors_are_frozen():
-    """the original code. topk over a 0/1 validity vector is DETERMINISTIC, so the same
-    64 of 200 valid positions were anchored on every step of every epoch and the MTP
-    objective never saw the other 135.
-
-    WHICH 64 is a tie-breaking artifact of the topk kernel and is NOT portable -- an
-    earlier version of this test asserted the anchored set was `arange(1, 64)`, which
-    held on arm64 cpu and on cuda but not on x86 cpu:
-
-        cuda (H200)        positions   1..64     (top of the raster)
-        cpu  (x86_64)      positions 101..197    (middle)
-        cpu  (arm64/macos) positions   1..64
-
-    all three cover exactly 64/199 and all three are frozen. the defect is the FREEZE,
-    not the addresses, so that is what this asserts. (on the hardware the study actually
-    ran on -- cuda -- it was the low indices, i.e. the head only ever saw the top of the
-    image.)"""
-    steps = 50
-    hist = _anchor_histogram("topk", steps=steps, real_len=200)
-    covered = int((hist > 0).sum())
-    assert covered == NUM_ANCHORS, \
-        f"expected exactly {NUM_ANCHORS} positions ever anchored, got {covered}"
-    # every anchored position was anchored on EVERY step of both batch rows: the set is
-    # frozen, not merely small. this is the actual bug and it is platform-independent.
-    assert bool((hist[hist > 0] == steps * 2).all()), "the topk anchor set was not constant"
-    anchored = torch.nonzero(hist > 0).flatten()
-    # the anchored positions are contiguous-ish and all valid (never 0, never >= real_len)
-    assert int(anchored.min()) >= 1 and int(anchored.max()) < 200
-    print(f"\nlegacy topk anchored positions: {anchored.tolist()[:5]} ... {anchored.tolist()[-3:]} "
-          f"({covered}/199 valid positions, same set every step)")
+# the legacy `anchor_sampling="topk"` sampler is DELETED, not defaulted-off, so the test
+# that characterised its freeze is deleted with it (it needed the sampler to run). what
+# the sampler did is recorded in mtp_head._select_anchors and in DEAD_MTP_KEYS: topk over
+# a 0/1 validity vector is deterministic and tie-breaks low, so the same 64 of 200 valid
+# positions were anchored on every step of every epoch. that is a bug, and a bug is not
+# an arm. the test below is the one that matters -- it asserts the surviving sampler has
+# the property the broken one lacked.
 
 
 def test_random_anchors_cover_the_whole_valid_region():
     """the fix. over 200 steps every valid position must be anchored, and roughly
     uniformly -- the objective sees the whole sequence, not its first third."""
     real_len = 200
-    hist = _anchor_histogram("random", steps=200, real_len=real_len)
+    hist = _anchor_histogram(steps=200, real_len=real_len)
     valid = hist[1:real_len]                       # position 0 is the rolled-in pad
     assert int((valid > 0).sum()) == real_len - 1, \
         f"only {int((valid > 0).sum())} of {real_len - 1} valid positions were ever anchored"
@@ -82,7 +59,7 @@ def test_random_anchors_cover_the_whole_valid_region():
 def test_anchor_shapes_are_static_regardless_of_validity():
     """the randomization must not introduce a data-dependent shape (that would recompile
     every step, which is worse than the bug it fixes)."""
-    head = MTPBlockHead(tiny_mtp_config("dense"))
+    head = MTPBlockHead(tiny_mtp_config())
     torch.manual_seed(0)
     for real_len in (8, 100, 200, T):
         _, targets, _, _, _ = tiny_mtp_batch(B=2, seed=real_len, real_len=real_len)
@@ -102,29 +79,29 @@ def test_out_of_range_borrow_layer_raises():
     it, zip() dropped the corresponding head layer, and that layer never executed and
     never received gradient -- with no error anywhere."""
     with pytest.raises(AssertionError, match="not a valid decoder index"):
-        MTPBlockHead(tiny_mtp_config("dense", borrow_layers=[1, 9]))
+        MTPBlockHead(tiny_mtp_config(borrow_layers=[1, 9]))
 
 
 def test_duplicate_borrow_layer_raises():
     with pytest.raises(AssertionError, match="duplicates"):
-        MTPBlockHead(tiny_mtp_config("dense", borrow_layers=[2, 2]))
+        MTPBlockHead(tiny_mtp_config(borrow_layers=[2, 2]))
 
 
 def test_empty_borrow_layers_raises():
     with pytest.raises(AssertionError, match="empty"):
-        MTPBlockHead(tiny_mtp_config("dense", borrow_layers=[]))
+        MTPBlockHead(tiny_mtp_config(borrow_layers=[]))
 
 
 def test_unsorted_borrow_layers_are_sorted_not_swapped():
     """the trunk captures K/V in ascending decoder depth; the head's ModuleList follows
     the config list. an unsorted config silently paired head layer 0 with trunk block 3's
     K/V and vice versa -- no error, just a different (wrong) model."""
-    head = MTPBlockHead(tiny_mtp_config("dense", borrow_layers=[3, 1]))
+    head = MTPBlockHead(tiny_mtp_config(borrow_layers=[3, 1]))
     assert head.borrow_layers == [1, 3]
 
 
 def test_kv_count_mismatch_is_caught_not_zipped_away():
-    head = MTPBlockHead(tiny_mtp_config("dense"))
+    head = MTPBlockHead(tiny_mtp_config())
     enc, targets, dec_in, _, dec_mask = tiny_mtp_batch(B=2, seed=0)
     hidden = torch.randn(2, T, 32)
     emb = torch.nn.Embedding(64, 32)
@@ -170,13 +147,19 @@ def test_dataset_invariant_helper_rejects_interior_padding():
 # ---------------------------------------------------------------------------------
 # 4. the deleted arms must stay deleted
 # ---------------------------------------------------------------------------------
+# there is no attn_impl. "dense"/"flex"/"decomposed"/"own_decomposed" are all gone and
+# the key itself is rejected by the schema (model_schema.DEAD_MTP_KEYS) and by the head's
+# constructor. tests/test_config_schema.py::test_the_deleted_mtp_keys_are_rejected_not_ignored
+# is the single place that is asserted, because the list lives in one place.
 
-@pytest.mark.parametrize("impl", ["decomposed", "own_decomposed"])
-def test_deleted_arms_fail_loudly(impl):
-    with pytest.raises(AssertionError, match="deleted"):
-        MTPBlockHead(tiny_mtp_config(impl))
 
-
-def test_flex_requires_block_aligned_shapes():
-    with pytest.raises(AssertionError, match="not multiples of it"):
-        MTPBlockHead(tiny_mtp_config("flex", num_anchors=63))
+def test_the_head_takes_no_attention_implementation_argument():
+    """no attribute, no key, no branch. if one grows back this fails before any config
+    ever reaches it."""
+    head = MTPBlockHead(tiny_mtp_config())
+    assert not hasattr(head, "attn_impl")
+    assert not hasattr(head, "anchor_sampling")
+    assert not hasattr(head, "block_masks") and not hasattr(head, "mask_mods")
+    assert callable(head.masks), "masks() is the ONE definition of what the head attends to"
+    with pytest.raises(AssertionError, match="no longer exists"):
+        MTPBlockHead(tiny_mtp_config(attn_impl="dense"))

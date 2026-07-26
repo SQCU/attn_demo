@@ -44,8 +44,7 @@
             "slot_decay_gamma": 2.0,
             "own_window": 64,
             "num_anchors": 256,
-            "borrow_layers": [2, 5],
-            "attn_impl": "dense"
+            "borrow_layers": [2, 5]
         }
     },
     "grad_instrument_every": 0,

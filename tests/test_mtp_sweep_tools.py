@@ -120,7 +120,7 @@ def test_mtp_head_construction_consumes_no_global_rng():
     torch.manual_seed(7)
     before = torch.randn(4)
     torch.manual_seed(7)
-    MTPBlockHead(tiny_mtp_config("dense"))
+    MTPBlockHead(tiny_mtp_config())
     after = torch.randn(4)
     assert torch.equal(before, after), \
         "MTPBlockHead.__init__ still advances the global RNG"
@@ -132,9 +132,9 @@ def test_mtp_head_init_is_itself_deterministic_under_the_patch():
 
     S._patch_mtp_head_rng_neutral()
     torch.manual_seed(11)
-    a = [p.detach().clone() for p in MTPBlockHead(tiny_mtp_config("dense")).parameters()]
+    a = [p.detach().clone() for p in MTPBlockHead(tiny_mtp_config()).parameters()]
     torch.manual_seed(11)
-    b = [p.detach().clone() for p in MTPBlockHead(tiny_mtp_config("dense")).parameters()]
+    b = [p.detach().clone() for p in MTPBlockHead(tiny_mtp_config()).parameters()]
     assert len(a) == len(b) and all(torch.equal(x, y) for x, y in zip(a, b))
 
 

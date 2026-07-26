@@ -28,23 +28,30 @@ from config_utils import (ConfigError, Key, MODEL_CONFIG_SCHEMA, extend_schema,
 from srvq_schema import SRVQ_MODEL_KEY, validate_srvq_block
 
 __all__ = ["FORK_MODEL_CONFIG_SCHEMA", "MTP_SCHEMA", "validate_fork_model_config",
-           "ATTN_IMPL_KINDS", "ANCHOR_SAMPLING_KINDS", "ATTN_DTYPE_KINDS", "DEAD_MTP_KEYS"]
+           "ATTN_DTYPE_KINDS", "DEAD_MTP_KEYS"]
 
 
-# "decomposed" and "own_decomposed" were deleted: the hand-rolled decomposed path was
-# 1.8x slower than dense and the flex path ties dense while beating the trick by 1.72x.
-ATTN_IMPL_KINDS = ("dense", "flex")
-# "topk" is the ORIGINAL behaviour and a known bug, kept only to reproduce old runs: topk
-# over a 0/1 validity vector is deterministic and tie-breaks to low indices, so the same
-# A positions were anchored every step and the objective never saw the rest of the
-# sequence. "random" resamples every step and is the default.
-ANCHOR_SAMPLING_KINDS = ("random", "topk")
 ATTN_DTYPE_KINDS = ("bfloat16", "bf16", "float16", "fp16", "float32", "fp32")
 
-# keys that used to exist and must now be REJECTED rather than ignored. the mask build has
-# no eager island and no arithmetic-vs-create_block_mask choice left to make, so a config
-# still carrying these is a config whose author believes something untrue about the run.
-DEAD_MTP_KEYS = ("flex_mask_build", "flex_mask_compile")
+# KEYS THAT USED TO EXIST AND MUST NOW BE REJECTED RATHER THAN IGNORED.
+#
+# every one of these was an ARM of something -- a second attention implementation, a
+# second anchor sampler, a knob on a mask builder that no longer exists. the study's
+# question is MTP-on vs MTP-off; a config that still carries one of these is a config
+# whose author believes an alternative is available, and silently ignoring the key would
+# let them keep believing it. rejecting is the point: there is no deprecation window and
+# no default-to-one-value, because a flag pinned to one value is still a claim that
+# somebody might reasonably pick the other.
+#
+#   attn_impl        -- "dense" | "flex". flex TIED dense at the study's shapes; a tie is
+#                       not a reason to carry two attention implementations, two mask
+#                       definitions that must agree, and a 128-tile alignment constraint
+#                       on num_anchors. deleted with flex_masks.py (2026-07-25).
+#   anchor_sampling  -- "random" | "topk". topk was the original and is a known bug (it
+#                       anchored the same A positions every step). a bug is not an arm.
+#   flex_mask_build,
+#   flex_mask_compile-- configured an eager island in a mask builder that no longer exists.
+DEAD_MTP_KEYS = ("attn_impl", "anchor_sampling", "flex_mask_build", "flex_mask_compile")
 
 
 MTP_SCHEMA = (
@@ -60,19 +67,12 @@ MTP_SCHEMA = (
         doc="W, the canonical-history window the head's own attention layer sees."),
     Key("num_anchors", int, 160, lo=1, required=True,
         doc="A, the number of anchor positions sampled per sequence. STATIC, because it "
-            "is a compile-time shape; A*K must be a multiple of the flex tile size when "
-            "attn_impl is 'flex'."),
+            "is a compile-time shape. anchors are sampled uniformly at random from the "
+            "valid positions afresh every step; there is no sampler choice."),
     Key("borrow_layers", list, None, required=True,
         doc="decoder block indices whose post-qknorm post-rotary K/V the Q-only head "
             "layers borrow. must be in range, duplicate-free and non-empty; mtp_head "
             "sorts them, because capture order follows trunk depth."),
-    Key("attn_impl", str, "dense", choices=ATTN_IMPL_KINDS, required=True,
-        doc="'dense' masked SDPA or 'flex' flex_attention with block masks built by "
-            "flex_masks.py. required in the file: it is the axis the whole study "
-            "compares, and it must never be inherited by accident."),
-    Key("anchor_sampling", str, "random", choices=ANCHOR_SAMPLING_KINDS, required=False,
-        doc="'random' (default, correct) or 'topk' (the original, deterministic, "
-            "known-broken sampler, kept only to reproduce old runs)."),
     Key("attn_dtype", (str, type(None)), None, choices=ATTN_DTYPE_KINDS, required=False,
         doc="optional DECLARED activation dtype for the head's attention, checked once at "
             "construction against the real autocast dtype. it does not cast anything; it "
@@ -117,8 +117,9 @@ def validate_fork_model_config(config, where="model_config", require_present=Tru
     for dead in DEAD_MTP_KEYS:
         if dead in mtp:
             errors.append(
-                f"'mtp.{dead}' no longer exists: the mask build has no eager island and no "
-                f"arithmetic-vs-create_block_mask choice to make. delete the key.")
+                f"'mtp.{dead}' no longer exists: it named an ALTERNATIVE, and the study has "
+                f"none. delete the key; see DEAD_MTP_KEYS in model_schema.py for what "
+                f"replaced it.")
     if config.get("is_t5", False) is not True:
         errors.append("'mtp' is only wired for the t5 forward path, but is_t5 is not true")
     # cross-key: borrow_layers must index real decoder blocks, be duplicate-free and

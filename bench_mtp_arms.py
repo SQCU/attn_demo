@@ -5,11 +5,13 @@
 # every number in commits f014826 and 5b383ad (0.17ms, 0.42ms, 13.8ms, 503M elements,
 # 234.9/61.8/55.2ms, 11%, 29%/67% sparsity) was reported without a script that produces
 # it. this is the script. it measures:
-#   * step time for base trunk / trunk+MTP(dense) / trunk+MTP(flex), fwd+bwd
+#   * step time for base trunk / trunk+MTP, fwd+bwd
 #   * peak memory per arm
-#   * the mask-build cost separately from the attention kernels, because that is the
-#     specific thing that decided the flex-vs-dense result
-#   * block sparsity actually achieved (fraction of 128x128 tiles skipped)
+#
+# THE ARMS ARE THE STUDY'S ARMS: base and mtp. there used to be three, because the head
+# had two attention implementations; that axis was deleted 2026-07-25 along with
+# flex_masks.py and the mask-build benchmark that existed to adjudicate it. MTP-on vs
+# MTP-off is the comparison, so it is the only comparison this script can express.
 #
 # DTYPE PARITY IS ENFORCED, not assumed: every arm runs under the same autocast dtype.
 # the deleted decomposed arm did not, which is why "233.6ms dense vs 416.4ms decomposed"
@@ -21,14 +23,14 @@
 #
 # ON THIS MACHINE (no GPU) it runs at tiny shapes in fp32 on cpu, with wall-clock
 # timing, and proves the harness works. THE NUMBERS FROM A CPU RUN MEAN NOTHING about
-# the arms -- flex_attention and SDPA have completely different cpu fallbacks. real
+# the arms -- the cpu SDPA fallback has nothing to do with the H200 kernel. real
 # numbers require the H200:
 #   uv run python bench_mtp_arms.py --preset h200
 #
 # usage:
 #   uv run python bench_mtp_arms.py                     # auto: h200 preset on cuda, tiny on cpu
 #   uv run python bench_mtp_arms.py --preset tiny --iters 3
-#   uv run python bench_mtp_arms.py --arms base dense flex --json bench.json
+#   uv run python bench_mtp_arms.py --arms base mtp --json bench.json
 
 import argparse
 import contextlib
@@ -37,9 +39,7 @@ import time
 
 import torch
 
-import flex_masks as fm
 import pgptlformer
-from mtp_head import FLEX_BLOCK
 
 PRESETS = {
     # the configs/tinystories-img-* shapes the readme's table was measured at
@@ -53,7 +53,7 @@ PRESETS = {
 }
 
 
-def build_config(p, attn_impl):
+def build_config(p, with_mtp):
     cfg = {
         "vocab_size": p["vocab"], "pad_token_id": p["pad"], "eos_token_id": p["pad"] - 1,
         "mask_token_start_id": p["pad"] - 2,
@@ -66,10 +66,10 @@ def build_config(p, attn_impl):
         # timing a different objective than the one being trained.
         "z_loss_coefficient": 1e-4,
     }
-    if attn_impl is not None:
+    if with_mtp:
         cfg["mtp"] = dict(depth=p["depth"], alpha=0.2, slot_decay_gamma=2.0,
                           own_window=p["own_window"], borrow_layers=p["borrow_layers"],
-                          num_anchors=p["num_anchors"], attn_impl=attn_impl)
+                          num_anchors=p["num_anchors"])
     return cfg
 
 
@@ -115,9 +115,9 @@ class Timer:
             out.append(1000 * (time.perf_counter() - t))
 
 
-def bench_arm(p, attn_impl, device, iters, warmup, compile_model, amp_dtype):
+def bench_arm(p, with_mtp, device, iters, warmup, compile_model, amp_dtype):
     torch.manual_seed(0)
-    cfg = build_config(p, attn_impl)
+    cfg = build_config(p, with_mtp)
     model = pgptlformer.PGPT_Lformer(cfg).to(device)
     if compile_model:
         model = torch.compile(model)
@@ -146,7 +146,7 @@ def bench_arm(p, attn_impl, device, iters, warmup, compile_model, amp_dtype):
             one()
     times.sort()
     res = {
-        "arm": attn_impl or "base",
+        "arm": "mtp" if with_mtp else "base",
         "step_ms_median": times[len(times) // 2],
         "step_ms_min": times[0],
         "step_ms_max": times[-1],
@@ -158,56 +158,11 @@ def bench_arm(p, attn_impl, device, iters, warmup, compile_model, amp_dtype):
     return res
 
 
-def bench_mask_build(p, device, iters, warmup):
-    """the mask build in isolation. it is what decided the flex-vs-dense result, and it
-    was previously attributed ~7ms with no measurement in the repo.
-
-    also reports the traffic arithmetic: the dense [B,H,Q,KV] mask this path refuses to
-    build, against the block tensors it does build. that is pure arithmetic and
-    allocates nothing, so it is honest on any machine."""
-    from mtp_head import MTPBlockHead
-    torch.manual_seed(0)
-    cfg = build_config(p, "flex")
-    head = MTPBlockHead(cfg).to(device)
-    B, T = p["B"], p["T"]
-    A, K = min(p["num_anchors"], T), p["depth"]
-    batch = make_batch(p, device)
-    anchors, _ = head._select_anchors(batch["targets"].clone(), T, A)
-    apq = anchors[:, :, None].expand(B, A, K).reshape(B, A * K)
-    dec_pad = batch["decoder_padding_mask"]
-    timer = Timer(device)
-
-    blk_t = []
-    for i in range(warmup + iters):
-        rec = blk_t if i >= warmup else []
-        with timer.measure(rec):
-            head.block_masks(anchors, apq, dec_pad, T, A, K)
-    blk_t.sort()
-
-    borrow_bm, own_bm = head.block_masks(anchors, apq, dec_pad, T, A, K)
-
-    def occupancy(bm, n_kvb):
-        listed = bm.to_dense()[:, 0].bool()
-        live = listed.float().mean().item()
-        full_n = bm.full_kv_num_blocks.sum().item()
-        total = listed.numel()
-        return {"blocks_live": live, "blocks_skipped": 1.0 - live,
-                "blocks_full": full_n / total, "n_kv_blocks": n_kvb}
-
-    heads = p["heads"]
-    return {
-        "block_mask_ms_median": blk_t[len(blk_t) // 2],
-        "borrow": occupancy(borrow_bm, T // FLEX_BLOCK),
-        "own": occupancy(own_bm, (T + A * K) // FLEX_BLOCK),
-        "traffic_borrow": fm.mask_traffic_report(B, A * K, T, FLEX_BLOCK, heads),
-        "traffic_own": fm.mask_traffic_report(B, A * K, T + A * K, FLEX_BLOCK, heads),
-    }
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--preset", choices=list(PRESETS), default=None)
-    ap.add_argument("--arms", nargs="*", default=["base", "dense", "flex"])
+    ap.add_argument("--arms", nargs="*", choices=["base", "mtp"],
+                    default=["base", "mtp"])
     ap.add_argument("--iters", type=int, default=None)
     ap.add_argument("--warmup", type=int, default=None)
     ap.add_argument("--device", default=None)
@@ -233,14 +188,13 @@ def main():
           f"A={p['num_anchors']} K={p['depth']} W={p['own_window']}")
     if not on_cuda:
         print("\n!! CPU RUN: this proves the harness runs and the arms produce numbers.\n"
-              "!! it says NOTHING about relative arm speed -- flex_attention and SDPA have\n"
-              "!! unrelated cpu fallbacks. real numbers require the H200 (--preset h200).\n")
+              "!! it says NOTHING about relative arm speed -- the cpu SDPA fallback has\n"
+              "!! nothing to do with the H200 kernel. real numbers require --preset h200.\n")
 
     results = {"device": device, "preset": preset, "shapes": p, "torch": torch.__version__,
                "compile": compile_model, "arms": []}
     for arm in a.arms:
-        impl = None if arm == "base" else arm
-        r = bench_arm(p, impl, device, iters, warmup, compile_model, amp_dtype)
+        r = bench_arm(p, arm == "mtp", device, iters, warmup, compile_model, amp_dtype)
         results["arms"].append(r)
         mem = f" peak {r['peak_mem_mib']} MiB" if "peak_mem_mib" in r else ""
         print(f"  {arm:<8} {r['step_ms_median']:8.2f} ms/step (median of {iters};"
@@ -252,21 +206,6 @@ def main():
             if r["arm"] != "base":
                 r["vs_base"] = r["step_ms_median"] / base["step_ms_median"]
                 print(f"  {r['arm']:<8} = {r['vs_base']:.3f}x base")
-
-    if "flex" in a.arms:
-        mb = bench_mask_build(p, device, iters, warmup)
-        results["mask_build"] = mb
-        print(f"\nmask build (both BlockMasks, once per step -- the two borrow layers "
-              f"share one): {mb['block_mask_ms_median']:.3f} ms")
-        for k in ("borrow", "own"):
-            s = mb[k]
-            t = mb["traffic_" + k]
-            print(f"  {k:<7} {FLEX_BLOCK}x{FLEX_BLOCK} tiles: "
-                  f"{s['blocks_skipped']:.1%} skipped, {s['blocks_full']:.1%} full "
-                  f"(no mask_mod), {s['blocks_live'] - s['blocks_full']:.1%} partial")
-            print(f"          traffic: dense [B,H,Q,KV] would be "
-                  f"{t['dense_mask_bytes']/1e6:.1f} MB; block tensors are "
-                  f"{t['block_total_bytes']/1e3:.1f} KB ({t['ratio_dense_over_block']:.0f}x)")
 
     if a.json:
         with open(a.json, "w") as fh:

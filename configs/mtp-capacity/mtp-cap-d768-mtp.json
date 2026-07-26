@@ -52,8 +52,7 @@
             "borrow_layers": [
                 2,
                 5
-            ],
-            "attn_impl": "dense"
+            ]
         },
         "srvq": {
             "page_height": 30,

@@ -65,10 +65,9 @@ def test_allowlist_is_data_and_splits_cleanly_by_era():
 
 
 def test_the_mask_lint_covers_the_head_that_builds_the_masks():
-    """mtp_head.py is the file most able to reintroduce a dense mask, having previously
-    derived its block occupancy from one."""
-    assert "mtp_head.py" in mtl.DEFAULT_FILES
-    assert "flex_masks.py" in mtl.DEFAULT_FILES
+    """mtp_head.py is the file most able to reintroduce the block-mask machinery, having
+    previously carried all of it. flex_masks.py left DEFAULT_FILES when it was deleted."""
+    assert set(mtl.DEFAULT_FILES) == {"mtp_head.py", "pgptlformer.py"}
 
 
 def test_a_missing_extension_allowlist_is_skipped_not_fatal():
@@ -152,15 +151,27 @@ def test_allocation_audit_catches_a_dense_mask_however_it_is_spelled():
 
 
 def test_allocation_audit_passes_a_block_scale_builder():
-    import flex_masks as fm
+    """the auditor still distinguishes block-scale work from Q*KV work. it used to be
+    demonstrated on flex_masks.py, which is deleted; a block-occupancy reduction over the
+    same shapes demonstrates the same thing and depends on no deleted module.
+
+    NOTE what this no longer claims: mtp_head.masks() DOES build a [B, Q, KV] bool mask,
+    on purpose, because masked SDPA is the one attention implementation and that is what
+    it consumes. the auditor is kept because it is the mechanism that would catch a Q*KV
+    tensor appearing somewhere that must not have one."""
     B, Q, KV, blk = 4, 640, 512, 128
     bound = torch.arange(Q).repeat(B, 1)
     valid = torch.ones(B, KV, dtype=torch.bool)
     with mtl.AllocationAudit(max_elems=B * Q) as audit:
-        ka, kal = fm.key_block_validity(valid, blk)
-        lo, hi = fm.qblock_bounds(bound, blk, monotonic=True)
-        occ = fm.prefix_blocks(lo, hi, KV // blk, blk, ka, kal)
-        fm.build_block_mask(occ, fm.prefix_mask_mod(bound, valid), blk)
+        # block bounds per q tile, then a per-(q block, kv block) occupancy: O(B * n_q *
+        # n_kv), never O(Q * KV).
+        lo = bound.reshape(B, Q // blk, blk).amin(dim=-1) // blk
+        hi = bound.reshape(B, Q // blk, blk).amax(dim=-1) // blk
+        key_any = valid.reshape(B, KV // blk, blk).any(dim=-1)
+        kvb = torch.arange(KV // blk)[None, None, :]
+        occ = (kvb <= hi[:, :, None]) & key_any[:, None, :]
+        assert occ.shape == (B, Q // blk, KV // blk)
+        occ.sum()
     assert audit.largest <= B * Q, audit.report()
     assert not audit.violations
     print(f"\nblock-scale builder: largest tensor {audit.worst[1]} = {audit.largest} "

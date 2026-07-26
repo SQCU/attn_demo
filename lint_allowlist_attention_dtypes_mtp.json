@@ -15,12 +15,6 @@
     ],
     [
       "mtp_head.py",
-      "MTPBlockHead._select_anchors",
-      ".float()",
-      "legacy topk path's 0/1 validity vector; not an activation"
-    ],
-    [
-      "mtp_head.py",
       "MTPBlockHead.forward",
       ".float()",
       "logits.float() before cross_entropy (same reason as the trunk's, and it must match the trunk's or the two CE terms are not comparable) and valid.float(), a 0/1 count"

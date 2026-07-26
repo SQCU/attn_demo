@@ -94,27 +94,28 @@ def assert_schema_complete(cfg):
 # MTP fixtures (fork-only)
 # =========================================================================================
 # these are DELIBERATELY not named tiny_config/tiny_batch. the fork's conftest used those
-# names with an incompatible signature -- tiny_config(attn_impl, **mtp_over) against the
+# names with an incompatible signature -- tiny_config(**mtp_over) against the
 # trunk's tiny_config(**overrides) -- so merging the two files by overwriting would have
 # silently broken every trunk test that builds a fixture, or vice versa depending on which
 # definition landed last. one name, one meaning.
 #
-# shapes are chosen so A*K and T are multiples of 128 (flex's tile size); see
-# mtp_head.FLEX_BLOCK.
+# shapes are inherited from when A*K and T had to be multiples of the 128 flex tile.
+# that constraint is gone with the flex arm; the numbers are kept because every pinned
+# expectation in the suite is written against them and re-deriving them buys nothing.
 
 VOCAB = 64
 PAD = 60
-T = 256          # 2 flex q/kv blocks
+T = 256
 NUM_ANCHORS = 64
-DEPTH = 4        # A*K = 256 = 2 blocks
+DEPTH = 4        # A*K = 256
 Z_COEF = 5e-5    # the objective's z weight; rides in model config, not a total() arg
 
 
-def tiny_mtp_config(attn_impl="dense", **mtp_over):
+def tiny_mtp_config(**mtp_over):
     """a t5 config carrying an `mtp` block. every trunk schema key is stated explicitly,
     same as tiny_config, so this is a legal shipped config under the fork schema."""
     mtp = dict(depth=DEPTH, alpha=0.2, slot_decay_gamma=2.0, own_window=16,
-               borrow_layers=[1, 3], num_anchors=NUM_ANCHORS, attn_impl=attn_impl)
+               borrow_layers=[1, 3], num_anchors=NUM_ANCHORS)
     mtp.update(mtp_over)
     return {
         "vocab_size": VOCAB,
@@ -154,13 +155,10 @@ def tiny_mtp_batch(B=2, seed=0, real_len=200, enc_len=32):
 
 
 @pytest.fixture
-def cfg_dense():
-    return tiny_mtp_config("dense")
-
-
-@pytest.fixture
-def cfg_flex():
-    return tiny_mtp_config("flex")
+def cfg_mtp():
+    """THE mtp config. there used to be cfg_mtp and cfg_flex; the head has one
+    attention implementation, so it has one fixture."""
+    return tiny_mtp_config()
 
 
 def assert_forward_outputs_equal(a, b, exact=True, atol=1e-5):

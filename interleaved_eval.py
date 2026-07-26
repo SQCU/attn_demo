@@ -121,9 +121,7 @@ def mtp_anchor_ce(head, decoder_hidden, decoder_input_ids, targets, decoder_padd
     a real (non-pad) target. returns (ce [B, A, K] float32, valid [B, A, K] bool).
 
     this is MTPBlockHead.forward with (a) the anchor draw hoisted to the caller and
-    (b) the reduction removed. dense arm only: the flex arm's BlockMask builder is
-    keyed on the head's own anchor count and this experiment's configs run dense."""
-    assert head.attn_impl == "dense", "the intervention scorer runs the dense arm"
+    (b) the reduction removed."""
     B, T = decoder_input_ids.shape
     K = head.depth
     A = anchors.shape[1]
@@ -144,14 +142,13 @@ def mtp_anchor_ce(head, decoder_hidden, decoder_input_ids, targets, decoder_padd
     can_pos = torch.arange(T, device=dev)[None, :].expand(B, T)
     cos_can, sin_can = head._rot(can_pos)
     dec_pad = decoder_padding_mask.bool()
-    borrow_mask, own_mask = head.reference_masks(anchor_per_q, dec_pad, T, A, K)
+    borrow_mask, own_mask = head.masks(anchor_per_q, dec_pad, T, A, K)
 
     x = head.own_layer(rows, cos_q=cos_q, sin_q=sin_q, mask=own_mask,
-                       canonical=decoder_hidden, cos_can=cos_can, sin_can=sin_can,
-                       flex_mask=None)
+                       canonical=decoder_hidden, cos_can=cos_can, sin_can=sin_can)
     for layer, (bk, bv) in zip(head.borrowed, borrowed_kvs):
         x = layer(x, cos_q=cos_q, sin_q=sin_q, mask=borrow_mask,
-                  borrowed_k=bk, borrowed_v=bv, flex_mask=None)
+                  borrowed_k=bk, borrowed_v=bv)
 
     x = nn.functional.rms_norm(x, (x.size(-1),))
     logits = tokenpicker_head(x)

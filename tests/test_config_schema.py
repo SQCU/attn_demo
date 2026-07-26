@@ -101,8 +101,7 @@ def test_the_mtp_fixture_is_a_legal_config():
     """tiny_mtp_config drives every mtp test in this suite; if it is not a legal shipped
     config the mtp half of the suite can be green while every mtp file is rejected."""
     from conftest import tiny_mtp_config
-    validate_model_config(tiny_mtp_config("dense"))
-    validate_model_config(tiny_mtp_config("flex"))
+    validate_model_config(tiny_mtp_config())
 
 
 def test_the_shared_fixtures_are_themselves_legal_configs():
@@ -183,7 +182,6 @@ def test_shipped_config_builds_a_model_and_honors_its_switches(path):
     # the mtp head is built iff the file declares one, and never otherwise.
     assert (model.mtp_head is not None) == bool(cfg.get("mtp")), path.name
     if cfg.get("mtp"):
-        assert model.mtp_head.attn_impl == cfg["mtp"]["attn_impl"], path.name
         assert model.mtp_head.depth == cfg["mtp"]["depth"], path.name
         assert model.mtp_head.alpha == cfg["mtp"]["alpha"], path.name
     # the srvq codec is built iff the file declares one, and never otherwise: a config
@@ -357,26 +355,24 @@ def test_mtp_is_rejected_on_a_non_t5_config():
 
 
 def test_mtp_nested_keys_are_type_and_choice_checked():
-    with pytest.raises(ConfigError, match=r"(?s)model_config\.mtp.*'attn_impl' must be one of"):
-        validate_model_config({**T5_MINIMAL,
-                               "mtp": {**MTP_MINIMAL, "attn_impl": "decomposed"}})
     with pytest.raises(ConfigError, match=r"'depth' must be >= 1"):
         validate_model_config({**T5_MINIMAL, "mtp": {**MTP_MINIMAL, "depth": 0}})
     with pytest.raises(ConfigError, match=r"unknown key"):
-        validate_model_config({**T5_MINIMAL, "mtp": {**MTP_MINIMAL, "atn_impl": "flex"}})
+        validate_model_config({**T5_MINIMAL, "mtp": {**MTP_MINIMAL, "num_ankers": 8}})
 
 
 def test_mtp_required_keys_must_be_written_in_the_file():
     cfg = dict(MTP_MINIMAL)
-    del cfg["attn_impl"]
-    with pytest.raises(ConfigError, match="'attn_impl' is required and missing"):
+    del cfg["num_anchors"]
+    with pytest.raises(ConfigError, match="'num_anchors' is required and missing"):
         validate_model_config({**T5_MINIMAL, "mtp": cfg})
 
 
-def test_the_deleted_flex_mask_keys_are_rejected_not_ignored():
-    """`flex_mask_build` / `flex_mask_compile` configured an eager island that no longer
-    exists. a config still carrying them is a config whose author believes something
-    untrue about the run, so it fails rather than being silently ignored."""
+def test_the_deleted_mtp_keys_are_rejected_not_ignored():
+    """every DEAD_MTP_KEY named an ALTERNATIVE -- a second attention implementation, a
+    second anchor sampler, a knob on a mask builder that no longer exists. a config still
+    carrying one is a config whose author believes an alternative is available, so it
+    fails rather than being silently ignored. there is no deprecation window."""
     for dead in ms.DEAD_MTP_KEYS:
         with pytest.raises(ConfigError, match=f"mtp.{dead}"):
             validate_model_config({**T5_MINIMAL, "mtp": {**MTP_MINIMAL, dead: True}})

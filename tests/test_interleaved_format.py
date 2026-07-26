@@ -349,13 +349,13 @@ def test_anchor_grid_stays_inside_the_measured_block():
 # the scorer, against the head it drives
 # ---------------------------------------------------------------------------------
 
-def test_scorer_matches_head(cfg_dense):
+def test_scorer_matches_head(cfg_mtp):
     """interleaved_eval.mtp_anchor_ce, reduced the way MTPBlockHead.forward reduces,
     must equal MTPBlockHead.forward -- given the head's own anchors. this is what
     makes the intervention's numbers the head's numbers."""
     from conftest import build, tiny_mtp_batch, PAD
     torch.manual_seed(3)
-    model = build(cfg_dense).eval()
+    model = build(cfg_mtp).eval()
     enc, targets, dec_in, enc_mask, dec_mask = tiny_mtp_batch()
     head = model.mtp_head
 
@@ -376,13 +376,13 @@ def test_scorer_matches_head(cfg_dense):
     assert torch.allclose(got, want, atol=1e-5), (float(got), float(want))
 
 
-def test_scorer_is_sensitive_to_the_donor_tokens(cfg_dense):
+def test_scorer_is_sensitive_to_the_donor_tokens(cfg_mtp):
     """a scorer that ignored the stream would return the same CE for every arm and the
     whole experiment would report a null for free. change tokens BEFORE the anchors and
     the CE must move."""
     from conftest import build, tiny_mtp_batch
     torch.manual_seed(5)
-    model = build(cfg_dense).eval()
+    model = build(cfg_mtp).eval()
     # AT INIT the head is deliberately residual-neutral (zero-init gates, zero-init
     # denseproj_out) and the untrained unembed is near-uniform, so every arm would
     # return log(vocab) and the sensitivity check would pass vacuously in the wrong
