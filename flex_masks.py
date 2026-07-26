@@ -14,8 +14,8 @@
 #   full_kv_num_blocks / full_kv_indices
 #       must be a SUBSET of the truly-all-allowed blocks. flex SKIPS mask_mod entirely
 #       inside a full block, so over-claiming FULL silently attends forbidden keys.
-#       this is the unsafe direction. every historical bug in this repo's mask builders
-#       was an over-claim here (a block straddling the padding boundary declared full).
+#       this is the unsafe direction; a block straddling the padding boundary is the
+#       shape that tempts an over-claim.
 #
 #   kv_num_blocks / kv_indices  (the partial list)
 #       must be a SUPERSET of every block containing any allowed element. flex evaluates
@@ -31,19 +31,12 @@
 # function here be O(n_q_blocks * n_kv_blocks) instead of O(Q * KV).
 #
 # =================================================================================
-# WHY THIS IS NOT OPTIONAL
+# SHAPE
 # =================================================================================
-# the obvious way to derive block occupancy is any()/all() over a materialized dense
-# mask. exact, structurally impossible to get wrong -- and bandwidth-pessimized in
-# precisely the way flex_attention exists to avoid. at a representative training shape
-# (B=128, H=12, Q=640, KV=512) a [B,H,Q,KV] bool mask is 503,316,480 elements = 503.3 MB
-# per layer per step; the block-level occupancy at H=1 and BLOCK=128 is 2*128*5*4 = 5,120
-# bools, and the int32 CSR that flex actually consumes is 50,176 bytes, for 55.3 KB
-# total -- a ratio of 9,102x. against the occupancy alone the ratio is the asymptotic
-# BLOCK^2 * H / 2 = 98,304.
-#
-# mask_traffic_report() below computes those numbers rather than asserting them by hand,
-# so they are derived at the call site rather than transcribed.
+# every function here is O(n_q_blocks * n_kv_blocks) plus, where a padding mask is
+# involved, one O(B * KV) pass over it. no tensor of Q*KV shape is ever allocated:
+# lint_mask_traffic.py enforces that mechanically, both statically (an AST pass over
+# every mask-building module) and dynamically (a TorchFunctionMode allocation auditor).
 #
 # masks here are built with H=1 and broadcast across heads. every pattern in this module
 # is a function of (batch, query position, key position) only; if you need a genuinely
@@ -123,8 +116,8 @@ def qblock_bounds(bound, block=DEFAULT_BLOCK, monotonic=False):
 
     monotonic=True (bound non-decreasing along Q) makes this a STRIDED GATHER of the
     first and last element of each block -- O(B * n_q_blocks). otherwise it is an
-    amin/amax over the query axis, O(B * Q), which at B=128, Q=640 is 81,920 elements:
-    still four orders below a dense mask, but pay it only when you must.
+    amin/amax over the query axis, O(B * Q) -- pay it only when the bound is genuinely
+    not monotonic.
 
     Q need not be a multiple of `block`. the tail tile is completed by REPLICATING the
     last real bound: the queries that would occupy it do not exist, flex never computes
@@ -180,9 +173,9 @@ def window_blocks(lo, hi, window, n_kv_blocks, block=DEFAULT_BLOCK, key_any=None
     """mask: `bound[q] - window < kv_idx <= bound[q]` -- the sliding-window family.
 
     the per-q-block union of windows is NOT contiguous once the bounds inside a block
-    are spaced further apart than `window`. that used to be treated as a bug; under the
-    contract it is not one. the convex hull [lo - window + 1, hi] is a legal SUPERSET,
-    and mask_mod removes the gaps in-kernel:
+    are spaced further apart than `window`. under the contract that is not a defect: the
+    convex hull [lo - window + 1, hi] is a legal SUPERSET, and mask_mod removes the gaps
+    in-kernel:
         partial superset:  kv_block_start <= hi  AND  kv_block_end >= lo - window + 1
 
     full blocks are NOT claimed by default. a kv block is all-allowed only if it sits
@@ -269,8 +262,8 @@ def concat_kv_blocks(*occs):
 # mask_mod primitives -- evaluated IN-KERNEL, inside partial blocks only
 # ---------------------------------------------------------------------------------
 # every one of these closes over tensors that are O(B*Q) or O(B*KV) at worst and never
-# over anything O(Q*KV). a mask_mod that indexes a dense [B, Q, KV] tensor makes the
-# kernel read the very thing this module exists not to build.
+# over anything O(Q*KV). a mask_mod that indexes a [B, Q, KV] tensor makes the kernel
+# read a Q*KV allocation out of HBM.
 #
 # SCALARS IN A mask_mod ARE 0-d TENSORS, not python ints. dynamo lifts a mask_mod's free
 # variables into flex's `mask_mod_other_buffers`, which must all be tensors -- and with
@@ -395,24 +388,4 @@ def assert_block_aligned(block=DEFAULT_BLOCK, **lengths):
     if bad:
         raise AssertionError(
             f"flex_attention tiles at {block}; these lengths are not multiples of it: "
-            f"{bad}. pad the sequence, change the block size, or use a dense masked SDPA "
-            f"path for this shape.")
-
-
-def mask_traffic_report(batch, q_len, kv_len, block=DEFAULT_BLOCK, heads=1):
-    """element/byte counts for the dense mask this module refuses to build vs the block
-    tensors it does build. pure arithmetic -- allocates nothing, so it is safe to call
-    anywhere, and it is what the readme quotes."""
-    n_qb, n_kvb = -(-q_len // block), -(-kv_len // block)
-    dense = batch * heads * q_len * kv_len
-    occ = 2 * batch * 1 * n_qb * n_kvb                       # partial + full bools
-    # int32 CSR, both orientations, partial + full
-    csr = 4 * (2 * (batch * n_qb * n_kvb + batch * n_kvb * n_qb)
-               + 2 * (batch * n_qb + batch * n_kvb))
-    return {
-        "n_q_blocks": n_qb, "n_kv_blocks": n_kvb,
-        "dense_mask_elems": dense, "dense_mask_bytes": dense,      # bool = 1 byte
-        "block_occupancy_elems": occ, "block_csr_bytes": csr,
-        "block_total_bytes": occ + csr,
-        "ratio_dense_over_block": dense / max(occ + csr, 1),
-    }
+            f"{bad}. pad the sequence, or change the block size.")

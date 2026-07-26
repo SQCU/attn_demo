@@ -1,15 +1,11 @@
 #!/usr/bin/env python
 # lint_study_choices.py -- there is exactly one of everything in the study path.
 #
-# WHAT THIS EXISTS TO STOP.  This repo hosts a fork of a public trunk plus the residue of
-# a year of exploring, and the exploring left arms behind: three attention
-# implementations, two anchor samplers, three SimVQ modes, two prefix granularities, a
-# causal-encoder flag, a binary-BCE objective with a pos_weight.  None of them was ever
-# the study.  An alternative left in a config is a claim that somebody might reasonably
-# pick it, and the cost is not the code -- it is that a reader of the config cannot tell
-# what the experiment is.  Most of that is now deleted outright.  This lint is what stops
-# it growing back, in the same spirit as lint_attention_dtypes.py and lint_mask_traffic.py:
-# a static pass over declared source, run in CI, costing the training loop zero.
+# WHAT THIS EXISTS TO STOP.  An alternative left in a study config is a claim that
+# somebody might reasonably pick it, and the cost is not the code -- it is that a reader
+# of the config cannot tell what the experiment is.  This lint is what keeps them out, in
+# the same spirit as lint_attention_dtypes.py and lint_mask_traffic.py: a static pass over
+# declared source, run in CI, costing the training loop zero.
 #
 # THE HARD PART, and why the rule is not "no enums in the study config".
 # ---------------------------------------------------------------------
@@ -20,8 +16,7 @@
 # fastest loss descent, and hold only compute constant -- so anything that affects descent
 # speed is a search dimension by definition, and the optimal optimizer MAY DIFFER between
 # the two arms.  That difference is a RESULT.  Pinning it would destroy the signal the
-# design exists to capture.  `attn_impl` had two implementations that tied, and was a
-# leftover.  The difference is in the study's design, not in the syntax.
+# design exists to capture.  The difference is in the study's design, not in the syntax.
 #
 # So the rule is a REGISTRY, not an inference.  Every key in a study config must be
 # accounted for by exactly one of four declarations below, and an unaccounted key fails.
@@ -249,13 +244,30 @@ def scan(root=ROOT, configs=STUDY_CONFIGS):
                 f"delete the alternative, or pin the key here with a stated reason, or -- "
                 f"if it really is something a descent search sweeps -- declare it in SEARCH."))
 
-    # 4. dead keys must not reappear. the schemas reject them, but this says so by name
-    #    at the study path, where the message is about the study rather than about a dict.
-    dead = tuple(model_schema.DEAD_MTP_KEYS) + tuple(srvq_schema.DEAD_SRVQ_KEYS)
+    # 4. a key under `model_config` that the schema does not declare is not a key of this
+    #    model. the schema raises on it at load; this says so at the study path, where the
+    #    message names the config file.
+    declared = {k.name for k in model_schema.FORK_MODEL_CONFIG_SCHEMA}
+    declared |= {k.name for k in config_utils.MODEL_CONFIG_SCHEMA}
+    mtp_declared = {k.name for k in model_schema.MTP_SCHEMA}
+    srvq_declared = {k.name for k in srvq_schema.SRVQ_SCHEMA}
     for rel, flat in loaded.items():
         for key in sorted(flat):
-            if key.rsplit(".", 1)[-1] in dead:
-                findings.append(("error", f"{rel}:{key}", "is a DELETED key"))
+            if _is_doc(key) or not key.startswith("model_config."):
+                continue
+            rest = key[len("model_config."):]
+            if rest.startswith("srvq."):
+                table, where = srvq_declared, "model_config.srvq"
+            elif rest.startswith("mtp."):
+                table, where = mtp_declared, "model_config.mtp"
+            elif "." in rest:
+                continue                      # a leaf of some other nested block
+            else:
+                table, where = declared, "model_config"
+            if rest.rsplit(".", 1)[-1] not in table:
+                findings.append((
+                    "error", f"{rel}:{key}",
+                    f"is not a key of {where}. the schema rejects it at load; delete it."))
 
     report = {
         "configs": list(configs),

@@ -29,38 +29,13 @@ from config_utils import ConfigError, Key, NORM_KINDS, is_doc_key, validate_mode
 from config_utils import extend_schema
 
 __all__ = ["SRVQ_SCHEMA", "SRVQ_MODEL_KEY", "SRVQ_MODEL_CONFIG_SCHEMA",
-           "SELECTION_KINDS", "DEAD_SRVQ_KEYS",
+           "SELECTION_KINDS",
            "validate_srvq_block", "validate_srvq_model_config"]
 
 # restated here rather than imported from srvq.py for the same reason config_utils restates
 # pgptlformer's NORM_KINDS: this file must not drag torch into every config consumer.
 # tests/test_srvq.py asserts the two tuples are identical.
 SELECTION_KINDS = ("nearest", "categorical")
-
-# KEYS THAT USED TO EXIST AND MUST NOW BE REJECTED RATHER THAN IGNORED, same discipline
-# and same reason as model_schema.DEAD_MTP_KEYS. every one of them either named an
-# ALTERNATIVE the study does not have, or belonged to the 1-bit bit-packed corpus that was
-# retired on 2026-07-25 in favour of continuous-tone JPEG XL q90 pages.
-#
-#   simvq                    -- off | per_position | shared. a codebook reparameterization
-#                               offered as a three-way choice; every arm of the six-arm
-#                               result that motivated and measured it was taken on the
-#                               retired corpus, so the result is void as well as plural.
-#   encoder_causal           -- an image is not a streamed time series. the support encoder
-#                               is bidirectional and there is no other option.
-#   prefix_depth_granularity -- round | position. a mid-round cut declares absent some
-#                               slots produced by the same op as the slots kept; that is
-#                               not a variant of this codec, it is an inconsistent one.
-#   ink_pos_weight           -- the pos_weight of a binary BCE over a 1-bit raster, and the
-#                               ln(w) decision threshold that came with it. the objective
-#                               is now MSE over continuous samples. there is nothing to
-#                               threshold.
-#   tile_height, tile_width  -- a (height, width) pair existed to express non-square tiles,
-#                               which existed to express a glyph-shaped prior on a 1-bit
-#                               raster. replaced by ONE square `patch`, which is the
-#                               renderer's patch (image_arms.PATCH).
-DEAD_SRVQ_KEYS = ("simvq", "encoder_causal", "prefix_depth_granularity",
-                  "ink_pos_weight", "tile_height", "tile_width")
 
 
 SRVQ_SCHEMA = (
@@ -199,14 +174,7 @@ def validate_srvq_block(srvq, where="model_config.srvq", config=None):
         return None
     if not isinstance(srvq, dict):
         raise ConfigError(f"{where} must be an object, got {type(srvq).__name__}")
-    # DEAD KEYS FIRST, and by name, because the alternative is a bare "unknown key
-    # 'simvq'" that reads as a typo rather than as a deleted arm.
-    dead = [k for k in DEAD_SRVQ_KEYS if k in srvq]
-    if dead:
-        raise ConfigError(
-            f"{where}: these keys no longer exist -- each named an ALTERNATIVE the study "
-            f"does not have, or belonged to the retired 1-bit corpus: "
-            f"{', '.join(dead)}. delete them; see DEAD_SRVQ_KEYS in srvq_schema.py.")
+    # validate_model_config rejects any key that is not in SRVQ_SCHEMA, by name.
     validate_model_config(srvq, schema=SRVQ_SCHEMA, where=where, require_present=True)
 
     errors = []

@@ -47,7 +47,7 @@
         "eos_token_id": 1025,
         "mask_token_start_id": 1026,
         "mtp": {
-            "_note": "num_anchors 160 against a 320-code decoder stream: 2x headroom. srvq_schema rejects num_anchors + depth > code_count. anchors are sampled uniformly at random from the valid positions afresh every step; there is no sampler choice and no attention-implementation choice -- see model_schema.DEAD_MTP_KEYS.",
+            "_note": "num_anchors 160 against a 320-code decoder stream: 2x headroom. srvq_schema rejects num_anchors + depth > code_count. anchors are sampled uniformly at random from the valid positions afresh every step.",
             "depth": 4,
             "alpha": 0.2,
             "slot_decay_gamma": 2.0,

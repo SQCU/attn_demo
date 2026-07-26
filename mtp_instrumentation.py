@@ -18,7 +18,6 @@
 #     grad, m and v are already in registers. the instrument makes no second pass over any
 #     parameter. results stay ON DEVICE and leave in a SINGLE .cpu() at emit() time --
 #     no per-group .item(), no python branch on a tensor value, no cuda synchronize.
-#     see bench_instrumentation.py for the measured numbers and the kernel counts.
 #   * the one exception is alignment, which is a second BACKWARD rather than a second pass
 #     over memory. fusion cannot help it, so it has its own interval (align_every).
 #   * if the optimizers are NOT FusedInstrumentedAdam (a bnb Adam8bit run, or a test
@@ -365,11 +364,9 @@ HIST_PRIVATE_MIN = HIST_PRIVATE_ROWS * 8
 # ---- the per-ROW reduction -------------------------------------------------------
 # WHY IT EXISTS. everything above is ELEMENTWISE -- per-group L2s and log2 histograms --
 # and every elementwise statistic is invariant to permuting the elements. structure in the
-# ROW index is therefore invisible to it in principle, not by tuning. that is not
-# hypothetical: evidence/aurora-neuron-death/RESULTS.md records a three-arm run where the
-# per-row drift spread max/min over 4096 rows differed 15-25x between Muon and Aurora while
-# the only column in this file that moved at all was exp_avg_abs_p99/p50, at 2.0-2.5x and
-# only after step 125. so: one reduction along the row axis, per tensor, per quantity.
+# ROW index is therefore invisible to it in principle, not by tuning. a starved-NEURON
+# population is exactly that kind of structure. so: one reduction along the row axis, per
+# tensor, per quantity.
 #
 # THE ROW AXIS IS dim=-1, ALWAYS, AND NOTHING IS TRANSPOSED. a parameter of shape
 # [out, in] therefore has one row per OUTPUT NEURON, which is the axis the neuron-death
@@ -409,18 +406,16 @@ ROW_ACC_COLUMNS = ("row_max", "row_min", "row_sum", "row_sumsq", "rows_below_fra
 #     column is produced, at a threshold that was chosen by the evidence file rather than
 #     by this module).
 # the exact max, min and a below-0.2*RMS count are kept BESIDE the histogram because they
-# are exact and fusible, and max/min is the number the evidence table reports.
+# are exact and fusible.
 ROW_HIST_BINS = 64
 ROW_HIST_LO, ROW_HIST_HI = -20.0, 4.0     # log2(r / rms_row_norm); 0.375 log2/bin = 1.30x
 ROW_STARVED_FRACTION = 0.2
-# what "starved" means, and why 0.2: evidence/aurora-neuron-death/analyze2.py defines the
-# starved population as rows drifting less than 20% of the LAYER MEDIAN, and that is the
-# number RESULTS.md tabulates (adam 3.3%, muon 0.07%, aurora 0.0000 on the worst layer).
-# this module reproduces that definition host-side off the histogram, and additionally
-# emits an EXACT count against 0.2 * the RMS row norm -- the same threshold against a
-# fusible normalizer, so that one column needs no interpolation at all. they are different
-# statistics (rms >= median when the population is right-skewed, so the rms column counts
-# at least as many rows) and both are labelled.
+# what "starved" means: a row drifting less than 20% of the LAYER MEDIAN. that definition
+# is reproduced host-side off the histogram, and an EXACT count against 0.2 * the RMS row
+# norm is emitted alongside it -- the same threshold against a fusible normalizer, so that
+# one column needs no interpolation at all. they are different statistics (rms >= median
+# when the population is right-skewed, so the rms column counts at least as many rows) and
+# both are labelled.
 ROW_SPREAD_UNBOUNDED = 1e30
 # a tensor with an EXACTLY zero row has an unbounded max/min. json has no infinity that
 # round-trips through other readers, so the rollup reports this sentinel and says so in
@@ -526,9 +521,7 @@ def _row_reduce(x):
     """the row reduction of ONE tensor: ((N_ROW_ACC,), (ROW_HIST_BINS,)).
 
     the same code path as the batched one, deliberately: a second implementation for the
-    one-tensor case is a second thing to keep in agreement with the first, and the
-    checkpoint verification in evidence/aurora-neuron-death/verify_row_instrument.py calls
-    THIS while the trainer calls _row_pack."""
+    one-tensor case is a second thing to keep in agreement with the first."""
     a, h = _row_pack([x], x.device)
     return a[0], h[0]
 
@@ -944,8 +937,7 @@ ALIGN_METRICS = ("grad_main_l2", "grad_mtp_l2", "grad_cos_main_mtp", "grad_ratio
 #                          how a 40x spread becomes a 5x one and stops being visible.
 #   row_starved_<q>     -- rows below ROW_STARVED_FRACTION x THEIR OWN TENSOR'S MEDIAN,
 #                          as a fraction of all the group's rows. a population fraction,
-#                          so it is row-count weighted rather than tensor-averaged, and it
-#                          is the statistic evidence/aurora-neuron-death tabulates.
+#                          so it is row-count weighted rather than tensor-averaged.
 #   row_starved_rms_<q> -- the same threshold against the rms row norm instead of the
 #                          median: exact (no histogram interpolation), always >= the
 #                          median version for a right-skewed population.

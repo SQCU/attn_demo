@@ -28,33 +28,10 @@ from config_utils import (ConfigError, Key, MODEL_CONFIG_SCHEMA, extend_schema,
 from srvq_schema import SRVQ_MODEL_KEY, validate_srvq_block
 
 __all__ = ["FORK_MODEL_CONFIG_SCHEMA", "MTP_SCHEMA", "validate_fork_model_config",
-           "ATTN_DTYPE_KINDS", "DEAD_MTP_KEYS"]
+           "ATTN_DTYPE_KINDS"]
 
 
 ATTN_DTYPE_KINDS = ("bfloat16", "bf16", "float16", "fp16", "float32", "fp32")
-
-# KEYS THAT USED TO EXIST AND MUST NOW BE REJECTED RATHER THAN IGNORED.
-#
-# every one of these was an ARM of something -- a second attention implementation, a
-# second anchor sampler, a knob on a mask builder that no longer exists. the study's
-# question is MTP-on vs MTP-off; a config that still carries one of these is a config
-# whose author believes an alternative is available, and silently ignoring the key would
-# let them keep believing it. rejecting is the point: there is no deprecation window and
-# no default-to-one-value, because a flag pinned to one value is still a claim that
-# somebody might reasonably pick the other.
-#
-#   attn_impl        -- "dense" | "flex". the study's question is MTP-on vs MTP-off, and it
-#                       does not need two attention implementations with two mask
-#                       definitions that must agree. what survives is the ONE that measured
-#                       faster and smaller, not the one that was easier to delete: an
-#                       earlier consolidation cut flex on the strength of a "flex ties
-#                       dense" number taken BEFORE the build-from-bounds rewrite, and that
-#                       number was stale when it was read. do not re-derive it from here.
-#   anchor_sampling  -- "random" | "topk". topk was the original and is a known bug (it
-#                       anchored the same A positions every step). a bug is not an arm.
-#   flex_mask_build,
-#   flex_mask_compile-- configured an eager island in a mask builder that no longer exists.
-DEAD_MTP_KEYS = ("attn_impl", "anchor_sampling", "flex_mask_build", "flex_mask_compile")
 
 
 MTP_SCHEMA = (
@@ -117,12 +94,6 @@ def validate_fork_model_config(config, where="model_config", require_present=Tru
         raise ConfigError(f"{where}: 'mtp' must be an object, got {type(mtp).__name__}")
 
     errors = []
-    for dead in DEAD_MTP_KEYS:
-        if dead in mtp:
-            errors.append(
-                f"'mtp.{dead}' no longer exists: it named an ALTERNATIVE, and the study has "
-                f"none. delete the key; see DEAD_MTP_KEYS in model_schema.py for what "
-                f"replaced it.")
     if config.get("is_t5", False) is not True:
         errors.append("'mtp' is only wired for the t5 forward path, but is_t5 is not true")
     # cross-key: borrow_layers must index real decoder blocks, be duplicate-free and

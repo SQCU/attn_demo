@@ -115,11 +115,6 @@ seed_prompts = prompt_generator.get_prompts(
     prompt_length=args.prompt_length
 ).to(args.device)
 
-# (t5_decode_fully_batched and t5_infill_batched lived here: ~95 lines, two complete
-#  copies of the decode loop, both superseded by _t5_decoder_engine below and neither called
-#  from anywhere. deleted. the surviving loop now delegates to sampler_utils.t5_decode, so
-#  there is exactly one of these in the repo.)
-
 # --- NEW: High-Level Continuation Wrapper ---
 def t5_continue_step(model, context, max_new, temp, top_k):
     """

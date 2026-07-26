@@ -552,7 +552,7 @@ class Hyperparameters:
     instrument_rank_every : int = 1       # in RECORDED steps; the priciest of the fused families
     # per-ROW reductions: norm(dim=-1) of grad/update/exp_avg/exp_avg_sq/drift per tensor.
     # the one family that is not elementwise, i.e. the only one that can see a starved
-    # NEURON population (evidence/aurora-neuron-death). fuses into the update kernel.
+    # NEURON population. fuses into the update kernel.
     instrument_rows : bool = False
     instrument_row_every : int = 1        # in RECORDED steps
     # the gradient noise scale / critical batch size (McCandlish et al. 2018,

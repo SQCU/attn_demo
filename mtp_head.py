@@ -17,44 +17,22 @@
 # normalized per-valid-token and decayed exp(-k/gamma).
 #
 # ---------------------------------------------------------------------------------
-# THERE IS ONE ATTENTION IMPLEMENTATION: flex_attention over BlockMasks built from
-# conservative bounds by flex_masks.py. it is not a config key, it is not selectable,
-# and `attn_impl` does not exist.
+# WHAT THE HEAD ATTENDS TO. every attention here is flex_attention over a BlockMask
+# built from conservative bounds by flex_masks.py.
 #
-# the history, so nobody re-derives it. three implementations were written and measured:
-#   * the hand-rolled "decomposed" / "own_decomposed" arms (the SpecDec fast-training
-#     trick: flash pieces over mask-free context chunks, merged by fp32 logsumexp) could
-#     not have won -- every query computed o_c/lse_c for EVERY full chunk and discarded
-#     the non-qualifying rows afterwards, so key-work per query was 3*128 + 128 = 512 ==
-#     the dense key count EXACTLY. deleted 2026-07-24.
-#   * masked SDPA over a dense bool [B, A*K, T] mask. it lost, twice over. passing an
-#     attn_mask to SDPA makes the FLASH backend ineligible, and loader.py disables the
-#     math backend, so it ran mem-efficient reading a [B, H, Q, KV] mask out of HBM --
-#     a surcharge measured in the trunk at T/(4*dim) of the K/V traffic, 17% at T=512
-#     and 58% at T=1792. deleted 2026-07-25 (restored-and-deleted; see below).
-#   * flex_attention with BlockMasks built from bounds.
+#   borrow layers: a PREFIX over the trunk's canonical key space -- keys 0..anchor,
+#                  minus padding.
+#   own layer:     a CONCATENATED key space -- a sliding window (anchor-W, anchor] over
+#                  canonical history, then the A*K block rows block-diagonal in groups
+#                  of K so an anchor's K slots see each other bidirectionally.
 #
-# the reason to prefer the second is ARITHMETIC, not a benchmark. a dense mask costs
-# B*H*Q*KV bytes that must be written and then read back; a block mask costs one entry
-# per tile. at this study's shapes, computed from the construction and not from any run:
-# borrow 125.8 MB dense vs 13.5 KB of block tensors (9,102x), own 283.1 MB vs 28.8 KB
-# (9,596x). that ratio is derived from the shapes and cannot be argued with.
+# MTPBlockHead.block_masks() below is the one place that says so. the mask_mod is the
+# definition; the BlockMask beside it is a conservative BOUND on where that mask_mod can
+# be true, under flex_masks.py's subset/superset contract.
 #
-# there IS a microbenchmark agreeing with it -- bench_mtp_arms.py on an H200 at B=32
-# T=512 dim=768 L=6 gave 49.09 ms/step and 8678 MiB for flex against 51.16 and 8930 for
-# dense -- but it is a synthetic-shape microbenchmark, NOT a training run, and it is
-# recorded here as corroboration only. no training run of this study has ever completed,
-# so nothing here rests on one. do not promote that number to the justification: the
-# consolidation this file reverses was itself carried by a benchmark number that had
-# expired, and a benchmark that happens to still agree is the same kind of evidence.
-#
-# an earlier consolidation deleted the wrong one of those two: it kept dense on the
-# strength of a "flex ties dense" measurement taken BEFORE the bounds rewrite. this file
-# is the reversal. there is still exactly one mechanism -- the block-mask construction in
-# MTPBlockHead.block_masks() below -- and it has two EXECUTION modes, not two
-# implementations: on cuda inductor lowers and fuses flex_attention, on cpu (torch 2.5.1
-# has no cpu lowering) it runs eagerly, correct and slow. that is adequate for the suite
-# and it is not a reason for a second mask.
+# the mask build has two EXECUTION modes: on cuda inductor lowers and fuses
+# flex_attention, on cpu (torch 2.5.1 has no cpu lowering) it runs eagerly, correct and
+# slow. that is adequate for the suite.
 
 import math
 import warnings
@@ -76,15 +54,19 @@ FLEX_BLOCK = fm.DEFAULT_BLOCK   # flex_attention's tile size on both mask axes
 # ---------------------------------------------------------------------------------
 # dtype policy
 # ---------------------------------------------------------------------------------
-# the study's requirement is 16 bits per weight and 16 bits per activation on BOTH
-# sides of every comparison. inside this head that means: attention (QK^T, softmax, PV)
-# runs at whatever dtype the surrounding autocast produced for the value projection,
-# which is bf16 in training and fp32 in the fp32 parity tests. the ONLY deliberate
-# widening left in this file is `logits.float()` before cross_entropy -- CE over a 2048
-# vocab in bf16 loses ~3 decimal digits of the log-sum-exp and is the standard fp32
-# island everywhere else in this repo too (pgptlformer.py does the same for the trunk).
-# lint_attention_dtypes.py enforces that list; tests/test_attention_dtype_lint.py fails
-# the suite if a new widening site appears. nothing checks dtypes per step.
+# the study's requirement is 16 bits per weight and 16 bits per activation on both study
+# arms. inside this head that means: attention (QK^T, softmax, PV) runs at whatever dtype
+# the surrounding autocast produced for the value projection, which is bf16 in training
+# and fp32 in the fp32 tests. the ONLY deliberate widening in this file is
+# `logits.float()` before cross_entropy -- CE over a 2048 vocab in bf16 loses ~3 decimal
+# digits of the log-sum-exp, and is the standard fp32 island everywhere else in this repo
+# too (pgptlformer.py does the same for the trunk). lint_attention_dtypes.py enforces that
+# list; tests/test_lints.py fails the suite if a new widening site appears. nothing checks
+# dtypes per step.
+#
+# torch 2.5.1 fact: `.float()` does NOT make a region fp32 inside an autocast region --
+# autocast re-downcasts matmul inputs, so an fp32 reduction has to be wrapped in
+# `autocast(enabled=False)` to actually be fp32.
 
 _DTYPE_WARNED = False
 
@@ -92,7 +74,7 @@ _DTYPE_WARNED = False
 def check_declared_attn_dtype(model, autocast_dtype, device_type="cuda"):
     """ONE-SHOT, construction-time. call from the trainer after the model is built and
     before the loop, only ever once per process. if (and only if) the config declared
-    mtp.attn_dtype, verify the arm will actually realize it and warn if not.
+    mtp.attn_dtype, verify the head will actually realize it and warn if not.
 
     deliberately NOT a per-step assert and NOT inside forward(): a dtype check in the
     hot path costs a graph break, and a `.item()`/`.any()` check costs a device sync.
@@ -109,8 +91,8 @@ def check_declared_attn_dtype(model, autocast_dtype, device_type="cuda"):
     if realized != declared:
         warnings.warn(
             f"mtp.attn_dtype declares {declared} but the trainer's autocast will realize "
-            f"{realized} on {device_type}: the arms are NOT dtype-matched and any speed "
-            f"comparison against another arm is confounded. (warned once)",
+            f"{realized} on {device_type}: the head will not run at the declared dtype. "
+            f"(warned once)",
             RuntimeWarning, stacklevel=2)
 
 
@@ -155,7 +137,7 @@ class mtp_layer(nn.Module):
         B, N, _ = x.size()
         return x.view(B, N, self.heads, self.dim_head)
 
-    # ---------------- the flex_attention paths (the only ones) ----------------
+    # ---------------- the attention paths ----------------
 
     def attn_own(self, inner, canonical, cos_q, sin_q, cos_can, sin_can, block_mask, kv_pad):
         # keys = [T+kv_pad canonical history rows ++ A*K block rows]; window, causality
@@ -240,14 +222,6 @@ class MTPBlockHead(nn.Module):
         self.gamma = mcfg.get("slot_decay_gamma", 2.0)       # exp(-k/gamma) slot decay
         self.own_window = mcfg.get("own_window", 64)         # W canonical history
         self.num_anchors = mcfg.get("num_anchors", 160)      # A, static for compile
-        # KEYS THAT NO LONGER EXIST, rejected rather than ignored -- a config still
-        # carrying one is a config whose author believes something untrue about the run.
-        # the single source of the list is model_schema.DEAD_MTP_KEYS; it is imported
-        # rather than re-spelled so the two cannot drift.
-        from model_schema import DEAD_MTP_KEYS
-        for dead in DEAD_MTP_KEYS:
-            assert dead not in mcfg, (
-                f"mtp.{dead} no longer exists; delete the key. see model_schema.py.")
         declared = mcfg.get("attn_dtype", None)
         assert declared is None or declared in _DTYPE_ALIASES, \
             f"mtp.attn_dtype={declared!r} not one of {sorted(_DTYPE_ALIASES)}"
@@ -320,18 +294,13 @@ class MTPBlockHead(nn.Module):
         validity = targets != self.pad_token_id
         # position 0's decoder INPUT is always the rolled-in pad token (t5_utils
         # convention), so an anchor at 0 would have zero attendable history keys ->
-        # fully-masked SDPA row -> NaN. anchors >= 1 guarantee at least one real key.
+        # fully-masked attention row -> NaN. anchors >= 1 guarantee at least one real key.
         validity[:, 0] = False
-        # THE ONE SAMPLER: a uniform random subsample of the valid positions, without
+        # anchors are a uniform random subsample of the valid positions, without
         # replacement, at a fixed output size -- rand in [0,1) for valid, -1 for invalid,
         # take the top A. invalid positions can only be selected once the valid ones are
-        # exhausted, and then they carry score -1, which is exactly the keep test.
-        #
-        # the legacy `anchor_sampling="topk"` alternative is deleted, not defaulted-off.
-        # it was topk over a 0/1 validity vector, which is deterministic and tie-breaks to
-        # low indices, so the same A positions were anchored on every step of every epoch
-        # and the objective never saw the rest of the sequence. that is a bug, and a bug
-        # is not an arm.
+        # exhausted, and then they carry score -1, which is exactly the keep test. the
+        # subsample is drawn afresh every step.
         score = torch.rand(validity.shape, device=targets.device, dtype=torch.float32)
         score = score.masked_fill(~validity, -1.0)
         picked = torch.topk(score, A, dim=1)

@@ -15,9 +15,8 @@ which is exactly the quantity the instrument accumulates, measured over the whol
 run instead of per recorded step.  It is one record, at the last step.
 
 IT IS NOT A SECOND IMPLEMENTATION.  The reduction is `mtp_instrumentation._row_reduce`
-itself, imported from the training module -- the same function
-`evidence/aurora-neuron-death/verify_row_instrument.py` calls.  Nothing here
-recomputes a histogram bin edge or an rms.
+itself, imported from the training module.  Nothing here recomputes a histogram bin
+edge or an rms.
 
 OUTPUT.  A derived run directory in the ORDINARY on-disk schema -- the original
 `grad_groups.jsonl` header with a `row_*` block added to `header["arrays"]`, and
