@@ -537,7 +537,7 @@ def test_runner_drives_both_the_head_field_and_the_control(tmp_path):
     import numpy as np
     import measure_tau as mt
     from conftest import build
-    cfg = tiny_mtp_config("dense")
+    cfg = tiny_mtp_config()
     model = build(cfg).eval()
     probe = mt.build_probe(model, cfg, "cpu", str(tmp_path / "r.npz"), n_bins=8)
     assert model.mtp_head.tau_probe is probe
@@ -573,7 +573,7 @@ def test_runner_passes_caller_labels_through(tmp_path):
     import numpy as np
     import measure_tau as mt
     from conftest import build
-    cfg = tiny_mtp_config("dense")
+    cfg = tiny_mtp_config()
     T = cfg["training_seqlen"]
     labs = [mi.TauLabeling(mi.TAU_POSITION, 8, "anchor"),
             mi.TauLabeling("alternating", 2, "anchor")]
