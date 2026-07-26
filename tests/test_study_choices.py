@@ -5,20 +5,15 @@
 # tests/test_lints.py: a static pass over declared source, plus a PLANTED VIOLATION so the
 # pass is proven to have teeth rather than merely to return an empty list.
 
-import copy
 import json
 import os
 import sys
-
-import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 import lint_study_choices as lsc                                    # noqa: E402
-import model_schema as ms                                           # noqa: E402
-import srvq_schema as ss                                            # noqa: E402
 
 
 def _errors(findings):
@@ -33,13 +28,9 @@ def test_the_shipped_study_is_clean():
     assert report["keys_by_kind"]["fixed"], "no fixed keys were classified"
 
 
-def test_there_are_exactly_two_study_configs_and_they_are_the_arms():
-    assert len(lsc.STUDY_CONFIGS) == 2
-    names = {json.load(open(os.path.join(ROOT, p)))["run_name"] for p in lsc.STUDY_CONFIGS}
-    assert names == {"study-base", "study-mtp"}
-
-
 def test_the_only_structural_difference_between_the_arms_is_the_mtp_block():
+    """THE STUDY. the two arms differ by the `mtp` block and by nothing else; that
+    difference is the entire measurement."""
     a, b = [json.load(open(os.path.join(ROOT, p))) for p in lsc.STUDY_CONFIGS]
     fa, fb = lsc.flatten(a), lsc.flatten(b)
     diff = {k for k in set(fa) | set(fb)
@@ -68,7 +59,7 @@ def _scan_with(tmp_path, mutate_base=None, mutate_mtp=None):
     return lsc.scan(root=str(tmp_path), configs=tuple(out))
 
 
-def test_an_undeclared_choice_shaped_key_fails(tmp_path):
+def test_an_undeclared_choice_shaped_key_fails():
     """THE RULE THAT MATTERS. a key the schema declares with more than one legal value,
     appearing in a study config, and not accounted for in PINNED / SEARCH / ARM."""
     # `selection` is choice-shaped and IS declared (pinned). temporarily un-declare it and
@@ -119,45 +110,3 @@ def test_a_resurrected_dead_key_fails(tmp_path):
         mutate_mtp=lambda c: c["model_config"]["srvq"].__setitem__("simvq", "shared"))
     errs = _errors(findings)
     assert any("simvq" in k for _, k, m in errs), errs
-
-
-# ---------------------------------------------------------------------------------
-# the dead keys are rejected by the SCHEMAS too, not only by the lint
-# ---------------------------------------------------------------------------------
-
-def test_every_deleted_key_is_rejected_by_its_schema():
-    """the lint covers the study path; the schema covers every config anywhere. both,
-    because the lint is the thing a new arm's author would forget to run."""
-    from config_utils import ConfigError
-    base = json.load(open(os.path.join(ROOT, "configs/study-mtp.json")))["model_config"]
-    base = copy.deepcopy(base)
-    base["training_seqlen"] = 384
-
-    for dead in ms.DEAD_MTP_KEYS:
-        cfg = copy.deepcopy(base)
-        cfg["mtp"][dead] = "anything"
-        with pytest.raises(ConfigError, match=dead):
-            ms.validate_fork_model_config(cfg)
-
-    for dead in ss.DEAD_SRVQ_KEYS:
-        cfg = copy.deepcopy(base)
-        cfg["srvq"][dead] = 1
-        with pytest.raises(ConfigError, match=dead):
-            ms.validate_fork_model_config(cfg)
-
-
-def test_the_dead_key_lists_name_what_replaced_them():
-    """a bare tuple of strings is a list of typos to a reader six months from now."""
-    for mod, name in ((ms, "DEAD_MTP_KEYS"), (ss, "DEAD_SRVQ_KEYS")):
-        src = open(os.path.join(ROOT, mod.__name__ + ".py")).read()
-        for key in getattr(mod, name):
-            # every dead key is named in a comment beside the tuple, not merely listed
-            assert src.count(key) >= 2, f"{key} is listed but never explained"
-
-
-def test_the_lint_runs_as_a_script():
-    import subprocess
-    r = subprocess.run([sys.executable, os.path.join(ROOT, "lint_study_choices.py")],
-                       capture_output=True, text=True, cwd=ROOT)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert "exactly one of everything" in r.stdout

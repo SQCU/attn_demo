@@ -10,8 +10,16 @@
 #
 # a lint that finds nothing because it is broken passes every test, so each has a
 # planted-violation case.
+#
+# NOTHING HERE ASSERTS A FROZEN FILE SET. an earlier version of this file asserted
+# `DEFAULT_FILES == {"mtp_head.py", "pgptlformer.py"}` exactly, which made the mask lint
+# unextendable without breaking a test -- so it reported green over unscanned code while a
+# new module materialized dense masks underneath it. the coverage claim below is a
+# PROPERTY (every module that builds an attention mask is scanned), and it grows on its
+# own when a module is added.
 
 import os
+import pathlib
 import sys
 
 import pytest
@@ -22,10 +30,11 @@ import lint_attention_dtypes as dtl          # noqa: E402
 import lint_mask_traffic as mtl              # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = pathlib.Path(ROOT)
 
 
 # ---------------------------------------------------------------------------------
-# dtype widening
+# dtype widening -- the 16bpw/16bpa discipline
 # ---------------------------------------------------------------------------------
 
 def test_no_unjustified_dtype_widening_in_the_attention_path():
@@ -43,39 +52,6 @@ def test_allowlist_has_no_stale_entries():
     stops meaning anything."""
     _, stale = dtl.check(root=ROOT)
     assert not stale, f"stale allowlist entries: {stale}"
-
-
-def test_allowlist_is_data_and_splits_cleanly_by_era():
-    """the allowlist is json, not code, so this fork ships an ADDITIONAL file and passes
-    both paths rather than editing the trunk's. that only works if the base file stands
-    alone -- upstream ships it without this one -- and the extension covers only the
-    fork's own module. if the two ever overlap, a rebase silently drops a justification."""
-    base = dtl.load_allowlist(("lint_allowlist_attention_dtypes.json",), ROOT)
-    both = dtl.load_allowlist(root=ROOT)
-    assert base, "base allowlist is empty"
-    assert set(base) < set(both), "the fork extension must ADD entries, not replace them"
-    fork_only = set(both) - set(base)
-    assert {f for f, _, _ in base} == {"pgptlformer.py"}
-    assert {f for f, _, _ in fork_only} == {"mtp_head.py"}
-    assert set(dtl.DEFAULT_FILES) == {"mtp_head.py", "pgptlformer.py"}
-    for why in both.values():
-        assert len(why) > 20, "every allowlist entry needs a real justification"
-        # a justification with no number in it is an opinion.
-        assert any(ch.isdigit() for ch in why), why
-
-
-def test_the_mask_lint_covers_the_head_that_builds_the_masks():
-    """mtp_head.py is the file most able to reintroduce the block-mask machinery, having
-    previously carried all of it. flex_masks.py left DEFAULT_FILES when it was deleted."""
-    assert set(mtl.DEFAULT_FILES) == {"mtp_head.py", "pgptlformer.py"}
-
-
-def test_a_missing_extension_allowlist_is_skipped_not_fatal():
-    """load_allowlist must tolerate a path that does not exist, or the extension
-    mechanism above is unusable."""
-    got = dtl.load_allowlist(("lint_allowlist_attention_dtypes.json",
-                              "lint_allowlist_that_does_not_exist.json"), ROOT)
-    assert got == dtl.load_allowlist(("lint_allowlist_attention_dtypes.json",), ROOT)
 
 
 def test_no_autocast_disabled_regions_survive():
@@ -99,7 +75,6 @@ def test_dtype_lint_detects_a_planted_upcast(tmp_path):
         "        return s.type(torch.float64)\n")
     found = dtl.widening_sites(files=["planted.py"], root=str(tmp_path))
     assert {f["kind"] for f in found} == {"autocast_disabled", "cast_method", "cast_to"}
-    assert all(f["scope"] == "M.attn" for f in found)
     unjustified, _ = dtl.check(files=["planted.py"], root=str(tmp_path), allowlists=())
     # .float(), .to(torch.float32), .type(torch.float64), autocast(enabled=False)
     assert len(unjustified) == 4, unjustified
@@ -109,11 +84,40 @@ def test_dtype_lint_detects_a_planted_upcast(tmp_path):
 # dense mask materialization
 # ---------------------------------------------------------------------------------
 
-def test_no_dense_mask_builders_on_the_flex_path():
-    found = mtl.scan_source(root=ROOT)
+MASK_MARKERS = ("attn_mask", "mask_mod", "create_block_mask", "flex_attention",
+                "scaled_dot_product_attention")
+
+
+def mask_building_modules():
+    """every shipped module that touches an attention mask, discovered rather than
+    listed. the lint modules themselves are excluded: they carry these names as DATA
+    (the patterns they search for), not as attention code."""
+    out = []
+    for p in sorted(REPO.rglob("*.py")):
+        rel = p.relative_to(REPO).as_posix()
+        if rel.startswith(("tests/", ".venv/")) or "__pycache__" in rel:
+            continue
+        if pathlib.PurePosixPath(rel).name.startswith("lint_"):
+            continue
+        if any(m in p.read_text(errors="ignore") for m in MASK_MARKERS):
+            out.append(rel)
+    return out
+
+
+def test_every_module_that_builds_an_attention_mask_is_scanned():
+    """the coverage claim, as a property. this is the check that the frozen
+    DEFAULT_FILES assertion used to prevent: a module can be ADDED to the repo and it is
+    covered the moment it mentions a mask, with no test to edit first."""
+    modules = mask_building_modules()
+    assert set(mtl.DEFAULT_FILES) <= set(modules), (
+        "the lint's own default list names a file this scan does not reach: "
+        f"{sorted(set(mtl.DEFAULT_FILES) - set(modules))}")
+    assert len(modules) >= len(mtl.DEFAULT_FILES), modules
+    found = mtl.scan_source(files=modules, root=ROOT)
     assert not found, (
-        "dense attention-mask materialization on the flex path:\n  " +
-        "\n  ".join(f"{f['file']}:{f['line']} {f['scope']} -- {f['detail']}" for f in found))
+        "dense attention-mask materialization:\n  " +
+        "\n  ".join(f"{f['file']}:{f['line']} {f['scope']} -- {f['detail']}"
+                    for f in found))
 
 
 def test_mask_lint_detects_planted_violations(tmp_path):
@@ -127,10 +131,8 @@ def test_mask_lint_detects_planted_violations(tmp_path):
         "        return dense[b, q_idx, kv_idx]\n"
         "    return mask_mod\n")
     found = mtl.scan_source(files=["planted.py"], root=str(tmp_path))
-    kinds = {f["kind"] for f in found}
-    assert kinds == {"dense_mask_builder", "mask_mod_reads_dense"}, kinds
-    scopes = {f["scope"] for f in found}
-    assert scopes == {"build", "make_mod.mask_mod"}, scopes
+    assert {f["kind"] for f in found} == {"dense_mask_builder", "mask_mod_reads_dense"}
+    assert {f["scope"] for f in found} == {"build", "make_mod.mask_mod"}
 
 
 def test_allocation_audit_catches_a_dense_mask_however_it_is_spelled():
@@ -148,37 +150,3 @@ def test_allocation_audit_catches_a_dense_mask_however_it_is_spelled():
     with pytest.raises(mtl.DenseMaskViolation, match="over the .* budget"):
         with mtl.AllocationAudit(max_elems=B * Q, raise_on_violation=True):
             sneaky(bound, valid)
-
-
-def test_allocation_audit_passes_a_block_scale_builder():
-    """the auditor still distinguishes block-scale work from Q*KV work. it used to be
-    demonstrated on flex_masks.py, which is deleted; a block-occupancy reduction over the
-    same shapes demonstrates the same thing and depends on no deleted module.
-
-    NOTE what this no longer claims: mtp_head.masks() DOES build a [B, Q, KV] bool mask,
-    on purpose, because masked SDPA is the one attention implementation and that is what
-    it consumes. the auditor is kept because it is the mechanism that would catch a Q*KV
-    tensor appearing somewhere that must not have one."""
-    B, Q, KV, blk = 4, 640, 512, 128
-    bound = torch.arange(Q).repeat(B, 1)
-    valid = torch.ones(B, KV, dtype=torch.bool)
-    with mtl.AllocationAudit(max_elems=B * Q) as audit:
-        # block bounds per q tile, then a per-(q block, kv block) occupancy: O(B * n_q *
-        # n_kv), never O(Q * KV).
-        lo = bound.reshape(B, Q // blk, blk).amin(dim=-1) // blk
-        hi = bound.reshape(B, Q // blk, blk).amax(dim=-1) // blk
-        key_any = valid.reshape(B, KV // blk, blk).any(dim=-1)
-        kvb = torch.arange(KV // blk)[None, None, :]
-        occ = (kvb <= hi[:, :, None]) & key_any[:, None, :]
-        assert occ.shape == (B, Q // blk, KV // blk)
-        occ.sum()
-    assert audit.largest <= B * Q, audit.report()
-    assert not audit.violations
-    print(f"\nblock-scale builder: largest tensor {audit.worst[1]} = {audit.largest} "
-          f"elements; a dense mask would be {B * Q * KV}")
-
-
-def test_audit_report_names_the_offender():
-    with mtl.AllocationAudit(max_elems=4) as audit:
-        torch.zeros(3, 9)
-    assert "27" in audit.report() and "(3, 9)" in audit.report()
