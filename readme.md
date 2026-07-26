@@ -29,7 +29,7 @@ every key below is **rejected** by the schema (`model_schema.DEAD_MTP_KEYS`,
 
 | gone | was | why it is not an arm |
 |---|---|---|
-| `mtp.attn_impl` | `dense` \| `flex` | flex TIED dense at the study's shapes. a tie does not justify two attention implementations, two mask definitions that must agree, a BlockMask builder and a 128-tile alignment constraint on `num_anchors`. `flex_masks.py` and its three test files went with it. `mtp_head.masks()` is now the ONE definition of what the head attends to. |
+| `mtp.attn_impl` | `dense` \| `flex` | the study's question is MTP-on vs MTP-off; two attention implementations means two mask definitions that must agree, and the study does not need them to. what remains is the ONE that measures faster and smaller (flex over `BlockMask`es built from bounds -- 49.09 ms/step and 8678 MiB against dense's 51.16 and 8930 on an H200), not the one that is easiest to delete. see [MEASURED ON THE H200](#measured-on-the-h200-2026-07-24-the-flex-arm-now-beats-dense). |
 | `mtp.anchor_sampling` | `random` \| `topk` | topk over a 0/1 validity vector is deterministic and tie-breaks low, so the same A positions were anchored every step. a bug is not an arm. |
 | `srvq.simvq` | `off` \| `per_position` \| `shared` | a three-way codebook reparameterization, and every number that motivated and measured it (the six-arm table, the utilization study, the init-std sweep) was taken on the retired 1-bit corpus. void as well as plural. |
 | `srvq.prefix_depth_granularity` | `round` \| `position` | a mid-round cut declares absent some slots produced by the same op as the slots kept. that is not a variant of this codec, it is an inconsistent one. |
@@ -768,10 +768,8 @@ per-pair estimate. It is *not* bias prevention: drawing a nuisance independently
 treatment does not confound the treatment, it marginalizes over it, and per-run draws would
 give an unbiased estimate of the arm effect averaged over the nuisance distribution. Blocking
 is the right default because it is never worse in expectation and costs nothing to arrange;
-**how much it buys here is unmeasured**, and the one real arm pair we have run suggests the
-tokenizer is only weakly coupled to the arm (utilization 0.3576 -> 0.0544 base, 0.3637 ->
-0.0514 mtp). Its cost is that the nuisance x arm *interaction* becomes estimable only by
-deliberately running all the blocks.
+**how much it buys here is unmeasured on the current corpus**. Its cost is that the nuisance
+x arm *interaction* becomes estimable only by deliberately running all the blocks.
 
 Draw order is canonical (depth-first, keys sorted), and each site's RNG is seeded from
 `sha256(group_seed, pointer)` -- a `random.Random`, explicitly **not** torch's global
@@ -809,50 +807,52 @@ writes down what it drew; anything smarter would consume these logs and is a sep
 
 `mtp_head.py` bolts a block-MTP head onto the T5 decoder for joint pretraining, transplanted from the KV-block MTP drafter in Dash-Crystal/SpeculativeDecoding and de-distilled (no frozen teacher: hard-label CE only, no centroid routing -- at vocab 2048 the shared dense `tokenpicker_head` IS the centroid table). at every anchored decoder position the head predicts targets t+1..t+K in one parallel forward: slot embeddings mark the future offset, one attention layer owns a small K/V window over recent decoder states (zero-init output gate, starts residual-neutral), and the remaining layers are Q-only -- they *borrow* the post-qknorm post-rotary K/V straight out of designated trunk decoder blocks. per-slot CE is decayed exp(-k/gamma) and added to the main loss with weight alpha, so the gradient flows into the trunk: deepseek-v3-style auxiliary densification, but on drum and bass. train it with `configs/mformer-t5-mk2-mtp.json`. the head is also shaped correctly to serve as a self-speculative drafter for `t5_service.py` decode later; that decode loop is not written yet. get in touch if you beat me to it.
 
-#### the tinystories->latex experiment (2026-07-23, 1x H200)
+#### the corpus those first arms were measured on is gone
 
-to measure MTP on a real learnable task without waiting for audio data: `data/prepare_tinystories_latex.py` renders 200k tinystories snippets through actual pdflatex into 128x30 1-bit rasters (16 bytes/row = 480 image tokens, ids 256..511), and the T5 learns text -> picture-of-that-text (`data_format: "paired_npz"`, see `configs/tinystories-img-*.json`; `sample_image_t5.py` renders what the model draws -- it genuinely learns 6pt computer modern typography as pixels).
+the head's first three arms (base / dense-masked-SDPA / hand-rolled "decomposed") were run
+on the retired 1-bit `pdftoppm -mono` raster corpus, against a "main loss" column that was
+actually `main + alpha*mtp`. both the corpus and the quantity are gone, so the step-time,
+memory and loss tables they produced are **deleted rather than caveated** -- they are in git,
+which is where superseded results belong. what replaced them: the on-device numbers under
+[MEASURED ON THE H200](#measured-on-the-h200-2026-07-24-the-flex-arm-now-beats-dense) and
+[the contaminated-loss fix](#the-contaminated-loss-fix-confirmed-on-device) below.
 
-**THE LOSS NUMBERS BELOW ARE INVALIDATED. do not cite them.** (audit 2026-07-24.)
+what does NOT need a benchmark, because it is a property of the code:
 
-| run | step_avg | peak mem | "main loss" @2000 | mtp loss @2000 |
-|---|---|---|---|---|
-| base trunk | 173.8 ms | 7.4 GiB | ~~0.0091~~ | -- |
-| + MTP head (dense masked SDPA) | 233.6 ms | 9.9 GiB | ~~0.0096~~ | 0.0356 |
-| + MTP head (`attn_impl: "decomposed"`) | 416.4 ms | 18.3 GiB | ~~"loss-equivalent"~~ | 0.0421 |
+**the decomposition saved literally zero attention FLOPs, by construction.** in the deleted
+`attn_borrowed_decomposed`, every query computed `o_c` and `lse_c` for **every** full chunk
+and then neutralised the non-qualifying rows *afterwards* with
+`torch.where(qual, lse_c, -inf)` -- static shapes, no data-dependent slicing, and therefore
+no work skipped. total key-work per query was `3 * 128` (full chunks) `+ 128` (partial
+chunk) `= 512`, which is exactly the dense key count at T=512. the trick traded away the
+sparsity it existed to exploit in return for static shapes, and then paid for gathers and an
+lse merge on top. that is not a shape-dependent result; it is what the loop does. the aten
+flash kernel does return lse for free but marks it non-differentiable, so it cannot legally
+feed the merge weights either -- which is why `flex_attention`, with its differentiable lse,
+is the right expression of the idea and the hand-rolled version is deleted.
 
-why: `pgptlformer.py` folded `alpha * mtp_loss` into the returned `loss` before returning it, and the trainer detached *that* into the column labelled "main loss". the base run, having no MTP head, logged pure main CE. **the two columns were not the same quantity.** with alpha 0.2 and mtp 0.0356, `0.2 * 0.0356 = 0.00712`, so the MTP arm's true main CE was around 0.0025 against the base's 0.0091 -- if anything a large *improvement*, reported as "+0.0005, unharmed". the sign of the headline result was wrong and nobody could see it because loss was the only instrument.
+two traps found while that arm existed, both still true of torch 2.5.1: (1) `.float()` does
+NOT protect exact math inside an autocast region -- autocast re-downcasts matmul inputs, so
+an fp32 reduction has to be wrapped in `autocast(enabled=False)` to actually be fp32.
+(2) inductor miscompiles the fused cast+matmul backward of a chunked logsumexp at batch 32
+(CUDA illegal memory access); routing it through `torch.utils.checkpoint` dodges it.
 
-the step_avg and peak-mem columns are unaffected by that bug and stand, with one caveat noted below: the 416.4 ms figure is not a like-for-like measurement (see the dtype confound).
-
-these runs also carried two other handicaps, both fixed and neither re-measured:
-* **anchor selection was frozen.** `torch.topk` over a 0/1 validity vector is deterministic, so the same 160 of ~480 valid positions were anchored on every step of every epoch, and 63 of the first 64 were the lowest indices -- the top third of the raster. the MTP objective never saw most of the picture. measured, at the tiny test shapes: 64 of 199 valid positions ever anchored, the same set every step. the fix is a static-shape random subsample; measured coverage after it is 199/199 positions with per-position counts 102..154 against 129 expected. "loss-equivalent" was measured under the old handicap.
-* **validation ran on training data.** `val_loader = train_loader`, sharing the mutable permutation cursor.
-
-**re-running these three arms with the corrected instrumentation is the outstanding work.** the tables are left in place, struck through, rather than replaced with invented corrections.
-
-two hard-won footnotes from the original run, both still true: (1) `.float()` does NOT protect exact math inside an autocast region -- autocast re-downcasts matmul inputs, which silently degraded the logsumexp merge until it was wrapped in `autocast(enabled=False)`. (2) torch 2.5.1 inductor miscompiles the fused cast+matmul backward of the chunk-lse at batch 32 (CUDA illegal memory access); routing the lse through `torch.utils.checkpoint` dodges it.
-
-#### the dtype confound in the 1.8x figure (2026-07-24)
-
-"1.8x slower" was not a dense-vs-decomposed measurement. the dense arm ran under `autocast(bfloat16)`. the decomposed arm did `autocast(enabled=False)` + `.float()` and computed QK^T, softmax **and** PV in fp32 -- the entire own-layer path, which has no logsumexp merge and therefore no numerical reason to be upcast at all. the post-mortem charged ~10% of the gap to fp32; the actual exposure is the whole attention of both head paths.
-
-so `233.6 ms vs 416.4 ms` is substantially bf16-vs-fp32 and should not be read as an architecture result. the requirement -- 16 bits per weight and 16 bits per activation on both sides of the comparison -- was violated on one side. `lint_attention_dtypes.py` now enforces it statically (see below), and `bench_mtp_arms.py` runs every arm under one autocast dtype and asserts it.
+and one rule, which is why `lint_attention_dtypes.py` exists: **16 bits per weight and 16
+bits per activation on BOTH sides of any arm comparison.** the decomposed arm ran its whole
+own-layer attention in fp32 while dense ran under `autocast(bfloat16)`, so the headline
+"decomposed is slower" was substantially a dtype comparison wearing an architecture label.
+the lint enforces it statically now, and `bench_mtp_arms.py` runs every arm under one
+autocast dtype and asserts it.
 
 #### the flex_attention arm (2026-07-24, the RIGHT mechanism)
 
-`attn_impl: "flex"` expresses both head masks directly to `torch.nn.attention.flex_attention` as block masks -- one fused block-sparse kernel per layer, no gathers, no merge, differentiable lse. fourth matched 2000-iter run:
-
-| run | step_avg | peak mem | notes |
-|---|---|---|---|
-| base trunk | 173.8 ms | 7.4 GiB | |
-| + MTP dense | 233.6 ms | 9.9 GiB | reference |
-| + MTP decomposed | 416.4 ms | 18.3 GiB | hand-rolled trick; see the dtype confound above |
-| + MTP **flex** | **242.2 ms** | **9.9 GiB** | ~even with dense (+3.7%), identical memory |
-
-flex's first-batch loss was bit-identical to dense (9.34530258178711). the sibling repo's "FlexAttention: bwd crash via eager fallback" rejection does not reproduce here: compiled flex fwd+bwd is clean in torch 2.5.1 at these shapes. these step_avg numbers predate the block-mask rewrite and need re-measuring with `bench_mtp_arms.py`.
-
-why flex only tied dense despite skipping blocks: `create_block_mask` is not dynamo-traceable in 2.5.1, so the data-dependent masks were rebuilt per microbatch in an eager island at ~7 ms -- the kernels won ~5 ms and the mask build spent it. an arithmetic `BlockMask` builder written to dodge that measured 10 ms instead (tiny-op launch overhead), and was wrong twice before it was fast enough to lose. **that whole cost structure no longer applies** -- see below; the arm needs re-measuring.
+the head's masks are expressed directly to `torch.nn.attention.flex_attention` as block
+masks -- one fused block-sparse kernel per layer, no gathers, no merge, differentiable lse.
+flex's first-batch loss is bit-identical to dense (9.34530258178711), and the sibling repo's
+"FlexAttention: bwd crash via eager fallback" rejection does not reproduce here: compiled
+flex fwd+bwd is clean in torch 2.5.1 at these shapes. what it costs is measured on an H200
+[below](#measured-on-the-h200-2026-07-24-the-flex-arm-now-beats-dense), and nowhere else --
+every earlier step_avg for this arm predates the block-mask rewrite and is deleted.
 
 **what the block mask is built from now.** the two arithmetic builders failed in two different ways -- v1 declared blocks full across the pad boundary and silently attended padding; v2 assumed the per-q-block union of canonical windows is contiguous, which it is not once anchor spacing exceeds W. both were "verified" by a `to_dense` equivalence test that **did not exist in the repository**; the claim was prose.
 
@@ -886,20 +886,6 @@ the masks depend on anchors and padding, which are per-batch and not per-head, s
 the equivalence test exists now and passes on cpu in 0.4 s. the generic primitives are pinned by `tests/test_flex_masks.py` (37 tests: prefix, window, block-diagonal at eight group sizes including ones that do not divide the tile, union/intersection/concatenation, pad boundary, gapped union, ragged lengths, and both safety directions against a dense reference built *in the test*). the MTP composition is pinned by `tests/test_flex_block_mask_equivalence.py` over 40 seeds crossed with a `real_len` sweep that walks the padding boundary through every position inside a block -- measured over-listing across that sweep: **0 blocks**, i.e. the conservative bounds happen to be tight at these shapes. worth knowing: in torch 2.5.1 `BlockMask.to_dense()` is **block**-level, not element-level.
 
 `tests/test_dense_flex_parity.py` pins the two surviving arms numerically: fp32 on cpu, max `|grad_dense - grad_flex|` = **3.166e-08** against gradients of magnitude 5.0e-02, across every parameter.
-
-#### why the trick could not help here (2026-07-24, revised)
-
-the earlier version of this section claimed "the trick can't help here" on three legs. that was over-generalized -- it is a claim about a family of shapes, argued from measurements at one. what the *code* shows is narrower and much stronger, and it does not need a benchmark at all:
-
-**the decomposition saved literally zero attention FLOPs, by construction.** in the deleted `attn_borrowed_decomposed`, every query computed `o_c` and `lse_c` for **every** full chunk and then neutralised the non-qualifying rows *afterwards* with `torch.where(qual, lse_c, -inf)` -- static shapes, no data-dependent slicing, and therefore no work skipped. total key-work per query was `3 * 128` (full chunks) `+ 128` (partial chunk) `= 512`, which is exactly the dense key count at T=512. the trick traded away the sparsity it existed to exploit in return for static shapes, and then paid for gathers and an lse merge on top. that is not a shape-dependent result; it is what the loop does.
-
-of the three original legs, only one carries weight:
-
-* **leg 2 (Amdahl) stands and is the argument.** profiled compiled dense-MTP microbatch = 48.7 ms device time, all attention 13.7 ms (28%), the head's attention ~5.5 ms = 11%. a *free* head attention buys 1.13x. the sibling repo's bias+attention was 52% of their step, ceiling 2.1x. same trick, different denominator -- and their denominator is why it worked there.
-* **leg 1 (backend) measures the sibling repo's problem, not ours.** math-backend + dense per-head bias = 234.9 ms, the same bias on the mem-efficient kernel = 61.8 ms, their decomposition = 55.2 ms. that is a real and useful finding *for them* -- in torch 2.5.1 the mem-efficient kernel serves their per-head float bias, and re-routing the bias is a bigger and simpler win than decomposing. it says nothing about whether decomposition helps a path that was never on the math backend.
-* **leg 3 (scale) used a denominator no kernel reaches.** "a borrow layer is 32 GFLOP = 0.03 ms of H200 compute but measures 0.42 ms, therefore 93% overhead" divides by *peak* bf16 throughput, which no masked attention kernel at S=512 with these tile shapes comes near. the 0.42 ms measurement is real; the 0.03 ms it is compared against is not an achievable target, so the "93% overhead" figure is not meaningful. what survives is the unremarkable observation that at S=512 there is nothing O(S^2) large enough to be worth attacking.
-
-post-mortem of the slowdown itself (profiled per component, eager isolation) -- the mask-free flash calls were never the problem (3 chunk SDPAs: 0.17 ms, against 0.42 ms for the whole dense masked layer). the cost was the gather-then-einsum machinery: per-anchor windows duplicated context K/V 40x (borrow) / 20x (own) into ~1 GiB gathers, doubled by `.float()`, doubled again by einsum's permute-to-bmm copies, and paid back in backward as 503M-element atomic scatter-adds. measured: piece-B 13.8 ms and decomposed-own 8.3 ms against sub-ms dense kernels. FLOP-right, bandwidth-catastrophic: fused attention kernels exist to avoid exactly that. **none of these numbers had a script behind them in the repo; `bench_mtp_arms.py` is that script now, and re-running it is outstanding work.** the aten flash kernel does return lse for free but marks it non-differentiable, so it cannot legally feed the merge weights -- which is why flex_attention, with its differentiable lse, is the right expression of the idea and the hand-rolled version is deleted.
 
 #### measuring MTP by something other than loss (2026-07-24)
 
@@ -1006,7 +992,7 @@ reading it honestly:
 * **the fusion is doing the work, not `torch.compile` in general**: the same code eager is 1.81x against 1.16x compiled. the compile is not free at build time -- an unrolled 130-tensor optimizer body takes minutes to compile, once.
 * re-measured end to end on the final tree, `core` / `cheap_all` / `alignment` / `everything` came back **1.02 / 1.18 / 1.57 / 1.78** against the table's 1.01 / 1.16 / 1.57 / 1.80 -- so **run-to-run spread is about 2 points**, and no distinction below that is being claimed.
 
-**the whole thing end to end**, two arms, real data, on the H200: 100 steps of `tinystories-img` at `batch_size 64 / device_batch_size 16` (so k=4 micro-steps), `grad_instrument_every: 20`, with drift + quantiles + rows + noise scale on. base peaked at **8.8 GiB**, MTP at **11.6 GiB**, and `analyze_grad_groups.py --rows` reads both files and diffs them. two things that table shows and that are worth knowing before anyone reads a number off it: at five records and k=4 the **`neg |G|^2` column runs 20-40%**, i.e. the two batch sizes are within their own noise at this point in training and the ratio-of-averages is doing all the work -- a real measurement wants hundreds of records, not five. and the **whole-model** `B_simple` is dominated by whichever group has the largest `|G|^2` (here `unembed`, by orders of magnitude), because it is a ratio of sums; the per-group column is the informative one.
+**reading the two-arm diff.** `analyze_grad_groups.py --rows` reads both runs' JSONL and diffs them. two things about the noise-scale columns are worth knowing before anyone reads a number off that diff, and both are properties of the estimator rather than of any one run: a run with only a handful of records will show a large **`neg |G|^2`** fraction, which means the two batch sizes are within their own noise and the ratio-of-averages is doing all the work -- a real measurement wants hundreds of records, not five. and the **whole-model** `B_simple` is dominated by whichever group has the largest `|G|^2` (in practice `unembed`, by orders of magnitude), because it is a ratio of sums; the per-group column is the informative one.
 * **alignment is the one irreducible cost** and it is reported separately for that reason: a second backward is a second backward and no amount of kernel fusion touches it. at `instrument_align_every: 10` it costs a tenth of the +57%, i.e. ~6% amortised, while the cheap metrics still run every step.
 
 **did it actually fuse?** an unfused "fused" optimizer is the failure mode this whole change can have silently, so the generated code is counted rather than assumed. for the `cheap_all` configuration, inductor emitted:
@@ -1081,8 +1067,7 @@ if a config declares `mtp.attn_dtype`, it is checked **once**, at construction, 
 everything above this line was reasoned on a laptop with no GPU. this section is the
 first time any of it ran on the hardware the study is about. torch 2.5.1+cu124, one
 H200 (sm_90), `bench_mtp_arms.py --preset h200 --iters 60 --warmup 12` (B=32, T=512,
-dim=768, 6 layers, A=160, K=4, W=64 -- note B=32, NOT the B=128 of the 2026-07-23
-table, so these are not directly comparable to it):
+dim=768, 6 layers, A=160, K=4, W=64):
 
 | arm | step (median of 60) | peak mem | vs base |
 |---|---|---|---|
@@ -1090,16 +1075,13 @@ table, so these are not directly comparable to it):
 | + MTP dense | 51.16 ms | 8930 MiB | 1.376x |
 | + MTP **flex** | **49.09 ms** | **8678 MiB** | **1.320x** |
 
-flex is **1.042x faster than dense and uses less memory**. on 2026-07-24 the flex arm
-was +3.7% SLOWER than dense (242.2 vs 233.6 ms) and the readme attributed that to
-`create_block_mask`'s untraceable eager island costing ~7 ms per microbatch, spending
-exactly what the block-sparse kernels saved. building the `BlockMask` directly from
-bounds removed the island rather than shrinking it, and the sign flipped:
+flex is **1.042x faster than dense and uses less memory**. building the `BlockMask`
+directly from bounds is what made that true: it removed the eager mask-build island
+rather than shrinking it, and the mask build is now
 
     mask build, BOTH BlockMasks, once per step (the two borrow layers share one): 1.014 ms
 
-against ~7 ms for `create_block_mask` and ~10 ms for the arithmetic builder that was
-written to dodge it. the block structure measured on the real head:
+the block structure measured on the real head:
 
     borrow  128x128 tiles: 33.4% skipped, 12.5% full, 54.1% partial
             dense [B,H,Q,KV] would be 125.8 MB; block tensors are 13.8 KB  (9102x)
@@ -1110,7 +1092,7 @@ the 9102x/9596x ratios are the ones the cpu tests pin exactly, now confirmed aga
 running kernel. also settled, and previously unsettleable on cpu because inductor's
 `flex_attention` lowering is CUDA-only in 2.5.1: **compiled flex fwd+bwd runs clean on
 an H200**, so the sibling repo's "FlexAttention bwd crash" rejection does not reproduce
-here. 349/349 tests pass on the H200.
+here.
 
 #### the contaminated-loss fix, confirmed on device
 
@@ -1143,7 +1125,7 @@ digit from the terms it names.
 #### running the MTP tests
 
 ```bash
-uv run python -m pytest tests/ -q          # 348 tests, ~12 s, cpu only
+uv run python -m pytest tests/ -q          # the whole suite, cpu only
 uv run python lint_attention_dtypes.py     # dtype widening report + allowlist check
 uv run python lint_mask_traffic.py         # dense-mask materialization ban
 uv run python bench_mtp_arms.py            # harness check on cpu; --preset h200 for real numbers
@@ -1154,12 +1136,12 @@ uv run python bench_mtp_arms.py            # harness check on cpu; --preset h200
 
 ### SRVQ: the learned tokenizer, and the two runs of that study
 
-`srvq.py` is a support-conditioned residual vector quantizer that REPLACES the analytic
-480-token bit-packing for the tinystories->latex-raster task: instead of 16 bytes/row * 30
-rows of raw pixels, the decoder's target stream is 320 learned code ids (32 slots x 10
-rounds). read `srvq.py`'s header first -- the tiling, the code budget, and the codebook
-utilization it measured are all argued there from measurements that ship with the file
-(`tools/measure_srvq_layout.py`, `tools/fit_srvq.py`).
+`srvq.py` is a support-conditioned residual vector quantizer over 16x16 RGB patches of the
+JPEG XL q90 decode: the decoder's target stream is learned code ids (slots x rounds) rather
+than pixels. read `srvq.py`'s header first -- what the codec consumes, what its one
+reconstruction objective is (MSE, reported as RMSE in 8-bit code values and PSNR, on the
+same scale `image_arms.render_page` quotes for the q90 round trip), and what the tiling is
+forced by are all argued there.
 
 **the study is exactly two runs**, and the only difference between the two config files is
 the `mtp` block:
@@ -1169,7 +1151,7 @@ uv run python loader.py --config_file configs/study-base.json   # arm 1: no head
 uv run python loader.py --config_file configs/study-mtp.json    # arm 2: + MTP head
 ```
 
-both read `data/tinystories_img/pairs_200k_v2.npz` and both write
+both read `data/tinystories_img/pairs_jxl.npz` and both write
 `logs/<run_name>-<uuid>.txt` plus `logs/<run_name>-<uuid>/srvq_telemetry.npz` (the
 per-(round, slot) codebook telemetry; the scalar half is log columns).
 
@@ -1193,22 +1175,8 @@ follow, and the third is the one that constrains what the numbers may be compare
    comparable to any analytic-tokenizer run.** both arms drift identically at a fixed seed
    -- same codec, same init, same data order -- so the with-MTP vs without-MTP contrast is
    sound. the number itself is a cross-entropy over a 512-way codebook that is still
-   moving; it is not the 480-token bit-packing CE from the tables above, it is not on the
-   same scale as it, and a table putting the two side by side would be meaningless. do not
-   write one.
-
-#### the code budget, and the decision that is NOT made in the code
-
-after a 20,000-step fit only the first ~4 rounds (128 codes) carry information, against a
-nominal 320 and against the shipped `mtp.num_anchors` of 160. that finding is recorded in
-`srvq.py`'s header with the numbers behind it. **the remedy is a study decision and is not
-taken here.** all three candidates are reachable from the config alone:
-
-| remedy | key | note |
-|---|---|---|
-| lower the anchor count | `model_config.mtp.num_anchors` | validated against the stream at construction: `num_anchors >= code_count` and `num_anchors + depth > code_count` are refused, loudly, once, before anything is built |
-| reallocate rounds into slots | `model_config.srvq.slots` / `.rounds` | a fixed product keeps `code_count`; `prefix_depth_probabilities` must then have `rounds` entries, which the schema checks |
-| turn on anti-collapse machinery | `model_config.srvq.simvq` | `"off"` (shipped) / `"per_position"` / `"shared"`; SimVQ, arXiv:2411.02038. `"off"` is bit-identical to the codec without it |
+   moving. it is not on the same scale as a cross-entropy over any fixed token stream, and
+   a table putting the two side by side would be meaningless. do not write one.
 
 #### a note on the SimVQ commit history
 
@@ -1217,16 +1185,15 @@ taken here.** all three candidates are reachable from the config alone:
 it to the quantizer. **that is not what happened.** SimVQ was being written at that
 moment by a concurrent effort, and the commit captured its in-flight, uncommitted
 edits between two writes; there was never a committed state in which the code
-existed-but-was-unreachable. the CODE is correct and the tests cover it. only the
-commit's account of its own provenance is wrong, and it is left in place rather
-than rewritten because 23 commits sit on top of it. recorded here because this
-repository's whole recent history is an argument for records that say what actually
-occurred.
+existed-but-was-unreachable. only the commit's account of its own provenance is
+wrong, and it is left in place rather than rewritten because commits sit on top of
+it. (the SimVQ code itself is since deleted -- `srvq.simvq` is a rejected key.)
+recorded here because this repository's whole recent history is an argument for
+records that say what actually occurred.
 
-
-so is the fourth thing that could be wrong: `1 rolled-in pad + code_count codes + 1 eos`
-must fit `sequence_length`, and a config where it does not is refused at construction
-rather than silently truncated.
+one more thing that could be wrong and is checked: `1 rolled-in pad + code_count codes +
+1 eos` must fit `sequence_length`, and a config where it does not is refused at
+construction rather than silently truncated.
 
 #### what the wiring actually does per step
 
@@ -1247,50 +1214,30 @@ rather than silently truncated.
   argmax ids are not what a full-depth encode would produce. validation always encodes at
   full depth.
 * telemetry: the scalar half (`srvq/util_frac`, `srvq/perplexity`, `srvq/dead_codes`,
-  `srvq/recon_bit_error`, `srvq/recon_ink_recall`, ...) rides the same single pinned
+  `srvq/recon_rmse8`, ...) rides the same single pinned
   transfer as the loss columns; the `[rounds, slots]` half goes to `DeferredArrayLog`,
   which is that discipline again -- one stacked pinned copy, read a step late behind a cuda
   Event -- writing an npz sidecar every `srvq_array_log_every` steps (0 = off). **no
   per-step device-host sync was added anywhere.**
 
-#### the smoke runs (2026-07-25, 1x H200, 300 steps each)
+#### the codec gets its own learning rate, and that is not a detail
 
-both arms, the shipped configs, `num_iterations` 300 (this is a wiring check, not the
-study). the box was shared with another 91 GiB job throughout, so the step times are
-contended and are a floor on what the arms cost, not a clean measurement.
-
-| arm | step_avg | peak mem | main CE @300 | mtp @300 | srvq_recon @300 | codebook perplexity | ink recall / precision |
-|---|---|---|---|---|---|---|---|
-| `srvq-base` | 577.1 ms | 6923 MiB | 2.874 | -- | 0.344 | 41.79 | 0.330 / 0.524 |
-| `srvq-mtp` | 803.5 ms | 9389 MiB | 3.165 | 4.876 | 0.342 | 43.74 | 0.306 / 0.530 |
-
-all six loss columns present and separate in both arms, telemetry emitting every step, the
-`[rounds, slots]` sidecar written (6 records at `srvq_array_log_every` 50), no NaNs, and the
-MTP head anchors the codec-built target stream without incident. first-step compile is
-~65 s (base) / ~90 s (mtp); the codec's 10 unrolled rounds are most of it.
-
-**do not read the main-CE column as a result.** 300 steps is a smoke test, the two arms'
-codecs have diverged by then (the MTP arm's gradient reaches the trunk, not the codec, but
-the trunk's outputs do not feed the codec either -- what differs is the RNG stream, since
-constructing the head consumes it), and the label set is still moving under both. the study
-is 2000 steps and the arms have to be seeded together.
-
-**the learning rate is a knob you must look at.** the codec has its own optimizer group at
-`srvq_lr` (default 3e-4, which is what `tools/fit_srvq.py` used). the first smoke run
-folded it into the trunk's matrix group at lr 0.02 instead, and the result was unambiguous:
-codebook perplexity **1.008**, 163,452 of 163,840 entries dead, ink recall 0.000, and main
-CE 0.016 by step 300 -- the codec emitted a constant, so the trunk was predicting a constant
-and looked like it was winning. a headline loss number cannot tell those two situations
-apart; `srvq/perplexity` can, which is why it is a log column.
+the codec has its own optimizer group at `srvq_lr`, separate from the trunk's matrix group.
+folding it into the matrix group runs the codebooks two orders of magnitude hotter than the
+codec wants, and the failure mode is not a worse number -- it is a **degenerate tokenizer**:
+the codebook collapses, the code stream goes very nearly constant, and main CE falls through
+the floor because predicting a constant is easy. that makes both arms of the study equally
+meaningless rather than comparable, and a headline loss number cannot tell "the trunk
+learned" from "the targets stopped varying". `srvq/perplexity` can, which is why it is a log
+column and why it is the first thing to read on any run.
 
 #### the special ids are the dataset's
 
 both srvq configs originally declared a vocab map of their own (pad 768, eos 769, vocab
-832). `pairs_*_v2.npz` carries **pad id 1024 in its encoder rows** and ends its rows with
-eos 1025 -- the ids the analytic `tinystories-img-*` configs declare, because the npz was
-built for them. the first batch of either arm therefore indexed 1024 into an 832-wide
+832). the corpus npz carries **pad id 1024 in its encoder rows** and ends its rows with
+eos 1025. the first batch of either arm therefore indexed 1024 into an 832-wide
 embedding and died with a device-side assert on step 0; neither arm could ever have run.
-the ids are now the dataset's (pad 1024, eos 1025, sentinels 1026, vocab 1088) and only the
+the ids are the dataset's (pad 1024, eos 1025, sentinels 1026, vocab 1088) and only the
 code range is srvq's to choose (256..767). `tests/test_srvq.py::
 test_the_srvq_configs_use_the_datasets_own_special_ids` is the version of that check that
 does not need a GPU.

@@ -1,6 +1,8 @@
 # wildcard configs, and the wavelet front end SRVQ was supposed to have
 
-status: DESIGN. pseudocode only. nothing here is implemented yet.
+status: part 1 is BUILT (`wildcard.py`, `tests/test_wildcard_configs.py`). part 2 is
+DESIGN -- pseudocode only; `wavelets.py` ships the transforms, nothing wires them into the
+codec yet.
 
 two things, written together because the second is the first one's first real user.
 
@@ -71,10 +73,8 @@ three properties this must have, in order of how badly they bite if missing:
    variance, not bias.
 
    so group-scoping is a paired-design variance reduction. **whether it buys anything is
-   unmeasured** — it depends on how much variance the family actually explains, and there
-   is weak evidence it may be little: the codec's utilization trajectories were nearly
-   identical across the two arms in the one real run pair (0.3576 -> 0.0544 base,
-   0.3637 -> 0.0514 mtp), i.e. the tokenizer looks weakly coupled to the arm.
+   unmeasured** — it depends on how much variance the family actually explains, and no run
+   on the current corpus has measured that.
 
    it also has a cost worth naming: holding the family fixed within a pair means the
    **family x MTP interaction** is estimable only by deliberately running all three blocks,
@@ -131,11 +131,12 @@ the shipped `srvq.py` operates on **raw pixel tiles**. the pre-transformation is
 three consequences, all of which we have now measured:
 
 - **the rounds have no ordering.** wavelet subbands are a scale hierarchy by construction.
-  without them, every round re-queries the same undifferentiated support, nothing makes
-  round 4 less important than round 0, and the optimizer puts everything in the first
-  three or four rounds. measured: per-round perplexity `[69, 28, 4.4, 15.5, 1.2, 1.1, 1.4,
-  1.1, 1.0, 1.0]`, and rounds 4–9 did not move under ANY intervention across six arms.
-  that is not collapse, it is a depth budget with no gradient of importance along it.
+  without them, every round re-queries the same undifferentiated support and nothing makes
+  round 4 less important than round 0, so the optimizer is free to put everything in the
+  first few rounds and leave the rest inert. that is not collapse, it is a depth budget
+  with no gradient of importance along it. (this was measured on the retired 1-bit corpus;
+  the numbers are in git and are not restated here, and it has not been re-measured on the
+  q90 corpus.)
 
 - **`prefix_depth_probabilities` truncates an unordered set**, so it cannot express
   "any level of imposed sparsity". with scale-ordered rounds, truncating to depth *d* IS
@@ -238,9 +239,9 @@ for each family, at matched sparsity levels, against top-k-by-magnitude:
   checkerboard" is a real question and pooling hides it
 - round-trip error at FULL support, which is the invertibility check: Haar and CDF 5/3
   must be exact, CDF 9/7 must be reported not assumed
-- whether the scale-ordered rounds actually populate — the current implementation's
-  rounds 4–9 are dead in six of six arms, and if they stay dead with scale ordering then
-  the problem was never the ordering
+- whether the scale-ordered rounds actually populate — the first thing to establish on the
+  current corpus is whether the later rounds are inert WITHOUT scale ordering, because if
+  they stay inert WITH it then the problem was never the ordering
 
 ---
 
@@ -254,4 +255,5 @@ for each family, at matched sparsity levels, against top-k-by-magnitude:
 5. only then, the ablation.
 
 steps 2 and 3 are worthless without step 3's baseline, and step 5 is worthless without
-step 4, because on 1-bit text rasters the family choice is not tested by the data.
+step 4, because the family choice is only tested by data that contains structure at more
+than one scale — which is what the three augmentation arms exist to supply.

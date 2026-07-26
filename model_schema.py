@@ -43,10 +43,13 @@ ATTN_DTYPE_KINDS = ("bfloat16", "bf16", "float16", "fp16", "float32", "fp32")
 # no default-to-one-value, because a flag pinned to one value is still a claim that
 # somebody might reasonably pick the other.
 #
-#   attn_impl        -- "dense" | "flex". flex TIED dense at the study's shapes; a tie is
-#                       not a reason to carry two attention implementations, two mask
-#                       definitions that must agree, and a 128-tile alignment constraint
-#                       on num_anchors. deleted with flex_masks.py (2026-07-25).
+#   attn_impl        -- "dense" | "flex". the study's question is MTP-on vs MTP-off, and it
+#                       does not need two attention implementations with two mask
+#                       definitions that must agree. what survives is the ONE that measured
+#                       faster and smaller, not the one that was easier to delete: an
+#                       earlier consolidation cut flex on the strength of a "flex ties
+#                       dense" number taken BEFORE the build-from-bounds rewrite, and that
+#                       number was stale when it was read. do not re-derive it from here.
 #   anchor_sampling  -- "random" | "topk". topk was the original and is a known bug (it
 #                       anchored the same A positions every step). a bug is not an arm.
 #   flex_mask_build,

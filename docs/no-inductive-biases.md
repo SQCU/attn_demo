@@ -94,6 +94,41 @@ hyperparameters.
   bug, not a baseline.
 - **check what the x-axis costs.** equal steps at unequal per-step cost is not a comparison.
 
+## 5b. a measurement is a claim with an implicit timestamp, and the tree does not show it
+
+the same family as §3, one level up. every constant in §3 was a belief about the DATA that
+nobody registered as a question. this one is a belief about TIME: a number written into the
+tree reads as a claim about the present, and nothing beside it says when it stopped being
+one.
+
+> **the tree states what is true now. git states what was true then.**
+
+a superseded measurement is therefore **deleted, not annotated.** not "(superseded)", not
+struck through, not kept "for context" — a struck-through table is still a table, and
+somebody will read it and act. if a number is not current, its place is in the commit that
+produced it.
+
+**what this already cost.** a consolidation pass read a claim in the tree saying *"flex ties
+dense"*, concluded that a tie did not justify two attention implementations, and deleted
+`flex_masks.py`, keeping dense masked SDPA — which materializes a mask and makes the flash
+backend ineligible. the claim was **true when written and false when read**: it predated the
+BlockMask-from-bounds rewrite, after which flex measured 49.09 ms/step against dense's 51.16
+with less memory. the agent reasoned correctly from evidence that had silently expired. the
+defect was not the reasoning and it was not the original measurement; it was that the
+expired number was still sitting where a reader would take it as current.
+
+two corollaries:
+
+- **a measurement is scoped to the code, corpus and metric it was taken on.** when any of
+  those three is retired, every number taken against it is retired with it, whether or not
+  anyone re-derives a replacement. "we have not re-measured it yet" is not a reason to leave
+  the old number in place; it is the reason to delete it.
+- **the method survives the number.** "test tiling family-neutrality geometrically, because
+  per-tile entropy is confounded by ink density" is a method and stays. the specific ratio it
+  produced on a corpus that no longer exists does not. deleting a result should never delete
+  the reason the experiment was worth running — if it would, restate the method and drop the
+  number.
+
 ## 6. the last integration phase
 
 before the study runs, one review pass whose only job is to find inductive biases that
