@@ -58,14 +58,31 @@ three properties this must have, in order of how badly they bite if missing:
    same config, on any machine, any torch version. the rng is seeded explicitly and is
    NOT `torch`'s global generator, which the trainer also uses.
 
-2. **group-scoped, not run-scoped.** the two study arms differ only by the `mtp` block.
-   if the wavelet family were drawn per run, the arms would get different tokenizers and
-   the comparison would be confounded by the thing we are ablating. so the seed is a
-   **group seed** shared by every arm of a comparison, and the draw order is canonical, so
-   both arms resolve identically for every shared key.
+2. **group-scoped, not run-scoped — this is BLOCKING, not confound prevention.** the seed
+   is a **group seed** shared by every arm of a comparison, and the draw order is
+   canonical, so both arms resolve identically for every shared key.
 
-   an arm-varying key would need an explicit opt-out. we do not need one yet and should
-   not build one until we do.
+   the first version of this document said per-run draws would "confound" the two-arm
+   comparison. that is wrong. **randomizing a nuisance variable independently of the
+   treatment does not confound — it marginalizes.** confounding requires the nuisance to
+   correlate with the arm. drawn independently of whether MTP is on, per-run families give
+   an unbiased estimate of the MTP effect *averaged over the family distribution*, which is
+   arguably a more general result than one conditioned on a single family. the cost is
+   variance, not bias.
+
+   so group-scoping is a paired-design variance reduction. **whether it buys anything is
+   unmeasured** — it depends on how much variance the family actually explains, and there
+   is weak evidence it may be little: the codec's utilization trajectories were nearly
+   identical across the two arms in the one real run pair (0.3576 -> 0.0544 base,
+   0.3637 -> 0.0514 mtp), i.e. the tokenizer looks weakly coupled to the arm.
+
+   it also has a cost worth naming: holding the family fixed within a pair means the
+   **family x MTP interaction** is estimable only by deliberately running all three blocks,
+   not incidentally.
+
+   an arm-varying opt-out is not built. unblocked draws would be a legitimate design
+   (marginalize over families), not a mistake — so if the opt-out ever falls out for free,
+   it should not be actively prevented.
 
 3. **validated after resolution, not before.** the repo validates model configs by value
    against a declared schema (`config_utils.MODEL_CONFIG_SCHEMA`, extended by
