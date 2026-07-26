@@ -384,3 +384,92 @@ def test_record_accumulates_over_the_interval_and_resets(tmp_path):
     c0 = raw["mtp_acc"][0, qi["count"]].sum()
     c1 = raw["mtp_acc"][1, qi["count"]].sum()
     assert c1 > c0, "the second record did not accumulate three batches"
+
+
+# ---------------------------------------------------------------------------------
+# the analysis: it has to be able to SAY YES and it has to be able to SAY NO
+# ---------------------------------------------------------------------------------
+#
+# a measurement whose analysis cannot report a negative is not a measurement. these two
+# tests drive analyze_grad_groups.tau_report over synthetic fields with a KNOWN
+# tau-dependence and pin that the verdict follows the data in both directions.
+
+def _synthetic_tau(path, slope_per_tok, tau_gain, records=20, seed=0, B=8, A=64,
+                   nb=16, K=DEPTH, seq_len=T, real_len=None):
+    """a tau field with CE = base + slope*(1 + tau_gain*(k-1))*t + noise.
+
+    tau_gain == 0 is the FALSIFYING shape: a real position slope that is identical at
+    every tau, i.e. "later positions are easier", which is not the claim.
+    tau_gain > 0 is the CONFIRMING shape: the slope steepens with tau."""
+    real_len = real_len or (seq_len - 60)
+    g = torch.Generator().manual_seed(seed)
+    p = mi.TauProbe(depth=K, seq_len=seq_len, device="cpu", out_path=path,
+                    labelings=[mi.TauLabeling("position", nb, "anchor")], pad_token_id=PAD)
+    V = 32
+    kk = torch.arange(1, K + 1).float()
+    for r in range(records):
+        anchors = torch.randint(1, real_len, (B, A), generator=g)
+        pos = anchors[:, :, None] + torch.arange(1, K + 1)
+        valid = pos < real_len
+        ce = (4.0 + slope_per_tok * (1 + tau_gain * (kk - 1))[None, None, :]
+              * anchors[:, :, None].float() + 0.5 * torch.randn(B, A, K, generator=g))
+        p.observe_mtp(ce=ce, valid=valid,
+                      logits=torch.randn(B, A * K, V, generator=g),
+                      targets=torch.randint(0, V, (B, A * K), generator=g),
+                      anchors=anchors, target_pos=pos.reshape(B, A * K), seq_len=seq_len)
+        p.observe_main(torch.randn(2, seq_len, V, generator=g),
+                       torch.randint(0, V, (2, seq_len), generator=g))
+        p.record(r)
+    p.close()
+    return path
+
+
+def test_analysis_reports_the_confirming_signature(tmp_path, capsys):
+    import analyze_grad_groups as ag
+    _synthetic_tau(str(tmp_path / "c.npz"), -0.001, 1.0, seed=5)
+    ag.tau_report([str(tmp_path / "c.npz")], ["steepening"])
+    out = capsys.readouterr().out
+    assert "STEEPENS with tau (consistent with the mechanism)" in out
+    assert "NOT RESOLVED" not in out.split("[common]")[1].split("[control]")[0]
+
+
+def test_analysis_reports_the_falsifying_signature(tmp_path, capsys):
+    """a REAL position slope that does not depend on tau must be reported as
+    unresolved, not as a confirmation. this is the failure mode the whole design is
+    arranged against: the generic 'later positions are easier' effect wearing the
+    hypothesis' clothes."""
+    import analyze_grad_groups as ag
+    _synthetic_tau(str(tmp_path / "f.npz"), -0.001, 0.0, seed=1)
+    ag.tau_report([str(tmp_path / "f.npz")], ["flat-in-tau"])
+    out = capsys.readouterr().out
+    common = out.split("[common]")[1].split("[control]")[0]
+    assert "NOT RESOLVED" in common
+    assert "STEEPENS" not in common
+    # the position slope itself is real and must still be reported as such
+    assert "-0.1" in common, "the flat-in-tau arm still has a genuine position slope"
+
+
+def test_analysis_always_states_a_sensitivity(tmp_path, capsys):
+    """whether or not anything is found, the report must say what effect size the run
+    could have resolved. an absent signature is only informative with that number."""
+    import analyze_grad_groups as ag
+    _synthetic_tau(str(tmp_path / "s.npz"), 0.0, 0.0, seed=2)
+    ag.tau_report([str(tmp_path / "s.npz")], ["null"])
+    out = capsys.readouterr().out
+    assert out.count("sensitivity: this run resolves") >= 2   # one per population
+    assert "NOT RESOLVED" in out
+
+
+def test_analysis_handles_an_arm_with_no_head(tmp_path, capsys):
+    import analyze_grad_groups as ag
+    V, L = 32, 64
+    p = mi.TauProbe(depth=4, seq_len=L, device="cpu", out_path=str(tmp_path / "b.npz"),
+                    labelings=[mi.TauLabeling("position", 8, "anchor")], pad_token_id=PAD)
+    for r in range(6):
+        p.observe_main(torch.randn(2, L, V), torch.randint(0, V, (2, L)))
+        p.record(r)
+    p.close()
+    ag.tau_report([str(tmp_path / "b.npz")], ["base"])
+    out = capsys.readouterr().out
+    assert "no MTP cells in this file" in out
+    assert "[control] trunk main CE" in out

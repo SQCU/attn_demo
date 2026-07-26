@@ -519,10 +519,231 @@ def geomean(xs):
     return math.exp(sum(math.log(x) for x in xs) / len(xs))
 
 
+# ---------------------------------------------------------------------------------
+# TAU: the position-resolved per-slot field (mtp_instrumentation.TauProbe)
+# ---------------------------------------------------------------------------------
+#
+# WHAT CONFIRMS AND WHAT FALSIFIES, in code rather than in a paragraph. the hypothesis is
+#
+#     later anchors in a rollout have better tau, because a later anchor's residual
+#     stream has accumulated more self-coordination through the attention projections.
+#
+# CONFIRMING requires all three of:
+#   (a) slope_k < 0 for CE (or > 0 for accuracy): prediction quality improves with the
+#       anchor's position;
+#   (b) d(slope)/d(tau) < 0 for CE: the improvement is LARGER for distant slots. this is
+#       the load-bearing one. a mechanism that accumulates coordination in the residual
+#       stream must help a far prediction more than an adjacent one;
+#   (c) the trunk's own main-CE slope over the same bins does not reproduce it.
+#
+# FALSIFYING is any of: slope_k ~ 0; slope_k the same at every k (that is "later positions
+# are easier", which is true of the NEXT token too and is not the claim); or a main-CE
+# slope of the same relative size (the data, not the mechanism).
+#
+# every number below is computed PER RECORD (one eval batch = one record = one independent
+# draw of sequences) and then averaged, so the standard error is over records and the
+# sensitivity statement is a real one: an effect smaller than 2 s.e. is an effect this run
+# could not have resolved, and that is printed whether or not anything was found.
+
+TAU_POP_READ = "common"     # the population a CROSS-TAU slope may be read off; see below
+
+
+def _tau_wls_slope(x, y, w):
+    """weighted least-squares slope of y on x. NaN cells carry weight 0 and are dropped;
+    a fit with fewer than 3 live points is NaN rather than a number."""
+    import numpy as np
+    ok = np.isfinite(y) & np.isfinite(w) & (w > 0)
+    if ok.sum() < 3:
+        return float("nan")
+    x, y, w = x[ok], y[ok], w[ok]
+    sw = w.sum()
+    mx, my = (w * x).sum() / sw, (w * y).sum() / sw
+    den = (w * (x - mx) ** 2).sum()
+    if den <= 0:
+        return float("nan")
+    return float((w * (x - mx) * (y - my)).sum() / den)
+
+
+def _tau_series(path, label_name="position"):
+    """per-record slopes and levels for one arm's tau npz.
+
+    returns a dict with, per population and per slot, the per-record WLS slope of the
+    cell mean against the bin's centre position (in tokens), plus the pooled level. the
+    trunk control is the same fit over `main_ce`."""
+    import numpy as np
+    import mtp_instrumentation as mi
+    d = mi.load_tau(path)
+    lab = d["labels"][label_name]
+    raw = d["raw"]
+    nb = lab["n_bins"]
+    seq_len = int(raw["seq_len"])
+    centres = (np.arange(nb) + 0.5) * (seq_len / nb)
+    pops = [str(x) for x in raw["populations"]]
+    K = int(raw["depth"])
+    R = lab["mtp_ce"].shape[0]
+
+    out = {"path": path, "n_records": R, "n_bins": nb, "seq_len": seq_len,
+           "depth": K, "centres": centres, "pops": pops,
+           "ckpt_step": int(raw["meta_ckpt_step"][0]) if "meta_ckpt_step" in raw else None}
+    for pi, pop in enumerate(pops):
+        for quant in ("ce", "acc"):
+            key = "mtp_ce" if quant == "ce" else "mtp_acc"
+            field, n = lab[key][:, pi], lab["mtp_n"][:, pi]      # [R, nb, K]
+            sl = np.full((R, K), np.nan)
+            for r in range(R):
+                for k in range(K):
+                    sl[r, k] = _tau_wls_slope(centres, field[r, :, k], n[r, :, k])
+            out[f"mtp_{quant}_slope_{pop}"] = sl
+            with np.errstate(invalid="ignore"):
+                num = np.nansum(np.where(n > 0, field * n, 0.0), axis=(0, 1))
+                den = np.nansum(np.where(n > 0, n, 0.0), axis=(0, 1))
+                out[f"mtp_{quant}_level_{pop}"] = np.where(den > 0, num / np.maximum(den, 1), np.nan)
+            out[f"mtp_n_{pop}"] = n
+            out[f"mtp_{quant}_field_{pop}"] = field
+    for quant, key in (("ce", "main_ce"), ("acc", "main_acc")):
+        field, n = lab[key], lab["main_n"]                        # [R, nb]
+        sl = np.array([_tau_wls_slope(centres, field[r], n[r]) for r in range(R)])
+        out[f"main_{quant}_slope"] = sl
+        num = np.nansum(np.where(n > 0, field * n, 0.0))
+        den = np.nansum(np.where(n > 0, n, 0.0))
+        out[f"main_{quant}_level"] = num / den if den > 0 else float("nan")
+        out[f"main_{quant}_field"] = field
+    out["main_n"] = lab["main_n"]
+    return out
+
+
+def _mean_se(x, axis=0):
+    import numpy as np
+    m = np.nanmean(x, axis=axis)
+    n = np.sum(np.isfinite(x), axis=axis)
+    sd = np.nanstd(x, axis=axis, ddof=1)
+    return m, sd / np.sqrt(np.maximum(n, 1))
+
+
+def tau_report(paths, labels, label_name="position"):
+    """print the whole answer for one or two arms. `paths` are tau npz files."""
+    import numpy as np
+    series = [_tau_series(p, label_name) for p in paths]
+    rows = []
+    print("=" * 78)
+    print("TAU vs ANCHOR POSITION")
+    print("=" * 78)
+    s0 = series[0]
+    print(f"label axis  : {label_name}, {s0['n_bins']} fixed-width bins over "
+          f"[0, {s0['seq_len']}) = {s0['seq_len']/s0['n_bins']:.1f} tokens per bin")
+    print(f"records     : " + ", ".join(f"{l}={s['n_records']}" for l, s in zip(labels, series)))
+    print("slopes are d(quantity)/d(anchor position), reported PER 100 TOKENS, fit by "
+          "weighted\nleast squares against the bin centre with the cell's own valid count "
+          "as the weight.\nan empty cell is NaN and carries weight 0; it is never a zero.")
+    print(f"population  : {TAU_POP_READ} (anchors all K of whose targets are valid, so "
+          f"every slot\n              sees the identical anchor set in every bin -- the "
+          f"only population a\n              CROSS-TAU comparison may be read off). "
+          f"'slotwise' is printed below it.\n")
+
+    for lbl, s in zip(labels, series):
+        if s["ckpt_step"] is not None:
+            print(f"--- {lbl} (checkpoint step {s['ckpt_step']}) ---")
+        else:
+            print(f"--- {lbl} ---")
+        for pop in s["pops"]:
+            sl = s[f"mtp_ce_slope_{pop}"]
+            if not np.isfinite(sl).any():
+                print(f"  [{pop}] no MTP cells in this file (an arm with no head)")
+                break
+            m, se = _mean_se(sl)
+            am, ase = _mean_se(s[f"mtp_acc_slope_{pop}"])
+            lev = s[f"mtp_ce_level_{pop}"]
+            alev = s[f"mtp_acc_level_{pop}"]
+            tag = "  <== read this one" if pop == TAU_POP_READ else ""
+            print(f"  [{pop}]{tag}")
+            print(f"    {'tau=k':>6} {'CE level':>10} {'dCE/100tok':>12} {'+-':>8} "
+                  f"{'acc level':>10} {'dacc/100tok':>12} {'+-':>8}")
+            for k in range(s["depth"]):
+                print(f"    {k+1:>6} {lev[k]:>10.4f} {100*m[k]:>12.5f} {100*se[k]:>8.5f} "
+                      f"{alev[k]:>10.4f} {100*am[k]:>12.5f} {100*ase[k]:>8.5f}")
+                rows.append({"metric": f"tau_ce_slope_per100[{pop}]", "group": f"k={k+1}",
+                             "baseline": float(lev[k]), "treatment": float(100 * m[k]),
+                             "ratio": float(100 * se[k])})
+            # (b) THE LOAD-BEARING TEST: does the slope steepen with tau?
+            # fit slope_k on k PER RECORD, so the error bar is over records and the
+            # correlation between slots within a record is carried rather than assumed away.
+            kk = np.arange(1, s["depth"] + 1, dtype=float)
+            per_rec = np.array([_tau_wls_slope(kk, sl[r], np.ones_like(kk))
+                                for r in range(sl.shape[0])])
+            dm, dse = _mean_se(per_rec)
+            print(f"    d(dCE/dpos)/d(tau) = {100*dm:+.5f} +- {100*dse:.5f} per 100 tok per slot")
+            verdict = ("STEEPENS with tau (consistent with the mechanism)" if dm + 2 * dse < 0
+                       else "FLATTENS with tau (opposite of the mechanism)" if dm - 2 * dse > 0
+                       else "NOT RESOLVED: |effect| < 2 s.e.")
+            print(f"      -> {verdict}")
+            print(f"      sensitivity: this run resolves |d(slope)/d(tau)| >= "
+                  f"{2*100*dse:.5f} per 100 tok per slot")
+            rows.append({"metric": f"tau_slope_vs_tau_per100[{pop}]", "group": lbl,
+                         "baseline": float(100 * dm), "treatment": float(100 * dse),
+                         "ratio": float("nan")})
+        # (c) THE CONTROL
+        cm, cse = _mean_se(s["main_ce_slope"])
+        clev = s["main_ce_level"]
+        acm, acse = _mean_se(s["main_acc_slope"])
+        c_rel, c_rel_se = 1e4 * cm / clev, 1e4 * cse / clev
+        print(f"  [control] trunk main CE over the same bins: level {clev:.4f}, "
+              f"slope {100*cm:+.5f} +- {100*cse:.5f} /100tok "
+              f"= {c_rel:+.4f} +- {c_rel_se:.4f} % of level /100tok")
+        print(f"            trunk main accuracy: level {s['main_acc_level']:.4f}, "
+              f"slope {100*acm:+.5f} +- {100*acse:.5f} /100tok")
+        rows.append({"metric": "main_ce_slope_per100", "group": lbl,
+                     "baseline": float(clev), "treatment": float(100 * cm),
+                     "ratio": float(100 * cse)})
+        sl = s.get(f"mtp_ce_slope_{TAU_POP_READ}")
+        if sl is not None and np.isfinite(sl).any():
+            m, se = _mean_se(sl)
+            lev = s[f"mtp_ce_level_{TAU_POP_READ}"]
+            # THE CONTROL COMPARISON. CE levels differ between the head and the trunk,
+            # so absolute slopes are not comparable; the fraction of a quantity's OWN
+            # level that it moves per 100 tokens is. if the MTP number is within error of
+            # the trunk number, the MTP slope is the data being easier later, not the
+            # head coordinating better later.
+            print("  [control comparison] RELATIVE slope, % of that quantity's own level "
+                  "per 100 tokens:")
+            print(f"    {'tau=k':>6} {'MTP':>12} {'+-':>8}   trunk main = "
+                  f"{c_rel:+.4f} +- {c_rel_se:.4f}")
+            for k in range(s["depth"]):
+                rel = 1e4 * m[k] / lev[k]
+                rse = 1e4 * se[k] / lev[k]
+                note = ("  (indistinguishable from the trunk control)"
+                        if abs(rel - c_rel) < 2 * float(np.hypot(rse, c_rel_se)) else "")
+                print(f"    {k+1:>6} {rel:>12.4f} {rse:>8.4f}{note}")
+                rows.append({"metric": "tau_ce_relslope_pct_per100", "group": f"{lbl} k={k+1}",
+                             "baseline": float(c_rel), "treatment": float(rel),
+                             "ratio": float(rse)})
+        print()
+
+    if len(series) == 2:
+        print("--- arm difference (treatment - baseline), trunk main CE slope ---")
+        a, b = series[0], series[1]
+        am_, ase_ = _mean_se(a["main_ce_slope"])
+        bm_, bse_ = _mean_se(b["main_ce_slope"])
+        d = bm_ - am_
+        dse_ = float(np.hypot(ase_, bse_))
+        print(f"  {labels[0]} {100*am_:+.5f} +- {100*ase_:.5f} | "
+              f"{labels[1]} {100*bm_:+.5f} +- {100*bse_:.5f} | "
+              f"difference {100*d:+.5f} +- {100*dse_:.5f} /100tok")
+        print(f"  -> the MTP arm's TRUNK is {'' if abs(d) > 2*dse_ else 'NOT '}"
+              f"measurably different in how its main loss varies with position; "
+              f"this run resolves a difference of {2*100*dse_:.5f} /100tok")
+        print()
+    return rows
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("baseline")
-    ap.add_argument("treatment")
+    ap.add_argument("baseline", nargs="?")
+    ap.add_argument("treatment", nargs="?")
+    ap.add_argument("--tau", nargs="+", metavar="NPZ", default=None,
+                    help="tau npz files written by measure_tau.py (one per arm). reports "
+                         "the position-resolved per-slot field, its tau-dependence, the "
+                         "trunk main-loss control on the same bins, and the effect size "
+                         "this run could have resolved. see the TAU block above.")
     ap.add_argument("--metric", default=None,
                     help=f"one of {METRICS}; default: report all present")
     ap.add_argument("--csv", default=None)
@@ -538,6 +759,23 @@ def main():
                     help="two comma-separated series labels for the figures")
     a = ap.parse_args()
 
+    if a.tau:
+        labels = [x.strip() for x in a.labels.split(",")]
+        if len(labels) < len(a.tau):
+            labels += [os.path.splitext(os.path.basename(p))[0]
+                       for p in a.tau[len(labels):]]
+        rows = tau_report(a.tau, labels[:len(a.tau)])
+        if a.csv:
+            with open(a.csv, "w", newline="") as fh:
+                w = csv.DictWriter(fh, fieldnames=["metric", "group", "baseline",
+                                                   "treatment", "ratio"])
+                w.writeheader()
+                w.writerows(rows)
+            print(f"wrote {a.csv}")
+        return
+
+    if not a.baseline or not a.treatment:
+        ap.error("two grad_groups.jsonl paths are required unless --tau is given")
     hb, sb = load_jsonl(a.baseline)
     ht, st = load_jsonl(a.treatment)
     if not sb or not st:
