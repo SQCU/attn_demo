@@ -1991,3 +1991,441 @@ def load_jsonl(path):
             else:
                 steps.append(rec)
     return header, steps
+
+
+# ---------------------------------------------------------------------------------
+# TAU: the per-slot loss RESOLVED ALONG A LABEL AXIS
+# ---------------------------------------------------------------------------------
+#
+# WHAT THIS EXISTS TO TEST. the MTP head predicts targets t+1..t+K from anchor t, and
+# tau IS the lookahead offset k. the DeepSeek-v3/v4 joint-MTP pretraining claim, stated
+# so it can be falsified:
+#
+#     later anchors in a rollout have BETTER tau than earlier anchors, because a later
+#     anchor's residual stream has accumulated more self-coordination through the
+#     attention projections, and that accumulated coordination is what lets it predict
+#     further ahead.
+#
+# mtp_head.forward already computes per-(batch, anchor, slot) cross-entropy and then
+# sums it over (batch, anchor) -- the position axis, i.e. the ONLY axis the hypothesis is
+# about, is reduced away and thrown out one line before it could be read. this probe
+# keeps it.
+#
+# WHAT IS EMITTED. per recorded interval, a [n_bins, K] field of
+#   (sum of CE, sum of top-1 hits, count of valid cells)
+# per labeling, per anchor POPULATION (see below). CE and top-1 accuracy are BOTH kept
+# because they can move in opposite directions -- CE is sensitive to the whole predicted
+# distribution and a model can sharpen its wrong answers while getting more of them
+# right, or vice versa -- and "prediction quality" for a categorical target is more
+# directly the accuracy.
+#
+# THE LABEL AXIS IS NOT HARD-CODED TO POSITION. the bin index for a cell comes from a
+# caller-supplied [B, T] int64 label tensor, gathered either at the ANCHOR position t or
+# at the TARGET position t+k. position bins are the DEFAULT labeling and are synthesized
+# internally (bin = pos * n_bins // seq_len, fixed width), so the default reproduces
+# exactly the position-resolved field the hypothesis above is about. everything else --
+# modality of the anchor, modality of the target, segment id, same-segment vs
+# cross-segment, distance since the last modality switch -- is the same reduction against
+# a different [B, T] tensor, which is what the cross-modal form of the hypothesis needs:
+#
+#     interleaved image/text pretraining: segment A's image tokens should improve
+#     segment B's tau and vice versa, REGARDLESS of the within-turn order of the two
+#     modalities.
+#
+# MULTI-LABEL COST. several labelings are reduced in ONE scatter_add over one flat
+# buffer, not one pass each: each labeling contributes its own [B, A, K] cell-index block
+# and the blocks are concatenated, with a per-labeling offset into the shared bin axis.
+# so N labelings cost N index computations (a gather + an integer multiply-add each,
+# O(B*A*K) = tens of thousands of elements) and exactly ONE scatter kernel, and they all
+# ride in the SAME pinned transfer. the only per-labeling storage is 3 * 2 * n_bins * K
+# floats, which is noise.
+#
+# THE TWO ANCHOR POPULATIONS, AND WHY THE BOUNDARY MATTERS. an anchor at t has target
+# t+k, and for large k that target can fall past the end of the real sequence. mtp_head
+# CLAMPS the gather index (so the kernel is static) and then kills the cell in `valid`,
+# so a clamped cell contributes nothing to either the numerator or the denominator -- no
+# fabricated target is ever scored. that is enough to keep any single slot honest. it is
+# NOT enough to compare slots: within the last bin, slot k=4's surviving anchors are only
+# those with t <= T_real-4, i.e. a subsample biased toward the START of the bin, while
+# slot k=1 keeps almost all of them. a slope read across tau off that would be reading
+# the boundary, not the mechanism. so both populations are emitted:
+#   "slotwise" -- every cell that is valid for ITS OWN slot. more data, tail-biased.
+#   "common"   -- only anchors all K of whose targets are valid. every slot then sees the
+#                 IDENTICAL anchor set in every bin, which is the population a
+#                 cross-tau slope comparison requires. this is the one to read.
+# they cost one extra scatter block each, not an extra pass.
+#
+# THE CONTROL. `observe_main` bins the TRUNK's own per-token CE against the same label
+# axis. it is the control the position slope needs: later positions have more context for
+# ANY prediction, so if the main CE falls with position at the same relative rate as the
+# MTP CE, the MTP slope is not evidence of anything MTP-specific. it takes the same
+# labelings, it runs on the BASE arm too (which has no head at all), and it rides in the
+# same transfer.
+#
+# COST. disabled means `mtp_head.tau_probe is None` and every call site is a python
+# identity test -- zero tensors allocated, zero kernels, zero transfers. enabled, per
+# observed batch: one argmax over the head's already-materialized [B, A*K, V] logits, a
+# handful of O(B*A*K) integer ops, and one scatter_add. per RECORDED interval: one
+# pinned transfer of the whole accumulator. nothing here reads a tensor value on the
+# host, branches on one, or synchronizes; the accumulation is on device and the drain is
+# event-deferred exactly like loader.DeferredArrayLog (which it uses).
+#
+# WHERE IT RUNS. the shipped measurement (measure_tau.py) is an EVAL pass, not a training
+# hook, and deliberately: the control needs the trunk's [B, T, V] logits and its decoder
+# targets, and under the SRVQ tokenizer the decoder targets are built inside forward_t5
+# from the codec's own argmax and never returned to the trainer -- so a training-loop
+# control would have to widen pgptlformer's return arity. an eval pass reconstructs the
+# codec stream itself, measures both arms on identical batches at identical model states,
+# and costs the training loop exactly zero rather than nearly zero. the probe is not
+# torch.compile-safe (a scatter into a buffer held by a plain python object is a side
+# effect dynamo will break the graph on); the eval pass does not compile.
+
+TAU_QUANTITIES = ("ce_sum", "hit_sum", "count")
+TAU_POPULATIONS = ("slotwise", "common")
+TAU_WHERE = ("anchor", "target")
+TAU_DEFAULT_BINS = 16
+
+
+class TauLabeling:
+    """one binning axis: a name, a bin count, and where the label is read.
+
+    `where`:
+      "anchor" -- the label is gathered at the anchor position t. use for "what kind of
+                  context does this prediction start from" (position, anchor modality,
+                  segment id of the anchor).
+      "target" -- gathered at the target position t+k, clamped exactly as the head clamps
+                  it. use for "what kind of token is being predicted" (target modality),
+                  and note that for a target-side labeling the bin of a cell depends on k
+                  as well as on t, which is the point.
+
+    `labels` is a [B, T] int64 tensor already reduced to bin ids in [0, n_bins), supplied
+    per batch by set_labels(). the one exception is "position", which the probe
+    synthesizes (fixed-width bins, bin = pos * n_bins // seq_len) so that the default
+    needs no caller at all."""
+
+    def __init__(self, name, n_bins, where="anchor"):
+        assert where in TAU_WHERE, f"where={where!r} not in {TAU_WHERE}"
+        assert int(n_bins) > 0
+        self.name = str(name)
+        self.n_bins = int(n_bins)
+        self.where = where
+
+    def __repr__(self):
+        return f"TauLabeling({self.name!r}, {self.n_bins}, {self.where!r})"
+
+
+def default_tau_labelings(n_bins=TAU_DEFAULT_BINS):
+    """the position labeling, and nothing else. this is what the position-resolved tau
+    measurement is: fixed-width anchor-position bins over [0, seq_len)."""
+    return [TauLabeling("position", n_bins, "anchor")]
+
+
+class TauProbe:
+    """label-binned per-slot MTP telemetry, plus the main-CE control on the same axis.
+
+    device-resident accumulators, one scatter per observed batch, one pinned transfer per
+    recorded interval, an npz at the end. see the block comment above for the semantics;
+    everything below is bookkeeping.
+
+    usage:
+        probe = TauProbe(depth=K, seq_len=T, device=dev, out_path="tau.npz", every=1)
+        model.mtp_head.tau_probe = probe          # None on the base arm; there is no head
+        ...per batch...
+        probe.set_labels({"anchor_modality": mod})   # only for non-default labelings
+        logits, losses, _ = model(...)               # the head observes itself
+        probe.observe_main(logits, targets)          # the control, both arms
+        probe.record(batch_index)                    # gated on `every`
+        probe.close()
+    """
+
+    def __init__(self, depth, seq_len, device, out_path, labelings=None, every=1,
+                 pad_token_id=None):
+        self.depth = int(depth)
+        self.seq_len = int(seq_len)
+        self.every = max(1, int(every))
+        self.pad_token_id = pad_token_id
+        self.labelings = list(labelings) if labelings is not None else default_tau_labelings()
+        assert self.labelings, "a TauProbe with no labeling has no bin axis"
+        names = [l.name for l in self.labelings]
+        assert len(set(names)) == len(names), f"duplicate labeling names: {names}"
+        self.label_offsets = []
+        off = 0
+        for l in self.labelings:
+            self.label_offsets.append(off)
+            off += l.n_bins
+        self.total_bins = off
+        self.device = torch.device(device)
+
+        K, P, Q = self.depth, len(TAU_POPULATIONS), len(TAU_QUANTITIES)
+        # [Q, P, total_bins, K] for the head, [Q, total_bins] for the trunk control.
+        # flat, because the reduction is a scatter_add and a scatter wants one axis.
+        self._mtp = torch.zeros(Q * P * self.total_bins * K, dtype=torch.float32,
+                                device=self.device)
+        self._main = torch.zeros(Q * self.total_bins, dtype=torch.float32,
+                                 device=self.device)
+        self._mtp_shape = (Q, P, self.total_bins, K)
+        self._main_shape = (Q, self.total_bins)
+        self._labels = {}
+        self._pos_cache = {}
+        self._n_mtp_batches = 0
+        self._n_main_batches = 0
+        self._records = 0
+
+        self._log = _tau_array_log(
+            {"mtp_acc": self._mtp_shape, "main_acc": self._main_shape},
+            self.device, out_path=out_path, probe=self)
+
+    # ---- labels ------------------------------------------------------------------
+
+    def set_labels(self, labels):
+        """{name: [B, T] int64 bin ids} for this batch. names must be labelings of this
+        probe; "position" is synthesized and must NOT be supplied."""
+        for name, t in labels.items():
+            assert name in {l.name for l in self.labelings}, \
+                f"no labeling named {name!r}; this probe has {[l.name for l in self.labelings]}"
+            assert name != "position", "the position labeling is synthesized, not supplied"
+            self._labels[name] = t
+        return self
+
+    def _position_labels(self, n_bins, seq_len, device):
+        key = (n_bins, seq_len, str(device))
+        if key not in self._pos_cache:
+            pos = torch.arange(seq_len, device=device, dtype=torch.int64)
+            self._pos_cache[key] = (pos * n_bins) // seq_len
+        return self._pos_cache[key]
+
+    def _bins_at(self, labeling, idx, seq_len):
+        """bin ids for the flat index tensor `idx` (any shape, values in [0, seq_len))."""
+        if labeling.name == "position":
+            return self._position_labels(labeling.n_bins, seq_len, idx.device)[idx]
+        lab = self._labels.get(labeling.name)
+        assert lab is not None, (
+            f"labeling {labeling.name!r} has no [B, T] tensor for this batch; call "
+            f"set_labels() before the forward")
+        # lab is [B, T]; idx is [B, ...] over positions. one gather per labeling.
+        flat = lab.gather(1, idx.reshape(lab.size(0), -1)).reshape(idx.shape)
+        return flat.clamp_(0, labeling.n_bins - 1)
+
+    # ---- the head's reduction ------------------------------------------------------
+
+    def observe_mtp(self, *, ce, valid, logits, targets, anchors, target_pos, seq_len):
+        """called from mtp_head.forward with the quantities it has already computed.
+
+        ce         [B, A, K]  per-cell cross-entropy, detached
+        valid      [B, A, K]  bool: kept anchor, target in range, target not padding
+        logits     [B, A*K, V] the head's logits (fp32, already materialized for the CE)
+        targets    [B, A*K]  the gathered hard labels
+        anchors    [B, A]    anchor positions t
+        target_pos [B, A*K]  t+k, UNCLAMPED (values >= seq_len are already invalid)
+        """
+        B, A, K = ce.shape
+        assert K == self.depth, f"probe built for depth {self.depth}, head gave {K}"
+        with torch.no_grad():
+            hit = (logits.argmax(dim=-1) == targets).view(B, A, K)
+            w_slot = valid.to(torch.float32)
+            # the common population: an anchor counts only if ALL K of its targets are
+            # valid, so every slot sees the identical anchor set in every bin.
+            w_common = w_slot * valid.all(dim=2, keepdim=True).to(torch.float32)
+            ce_ = ce.to(torch.float32)
+            hit_ = hit.to(torch.float32)
+
+            # cell index per labeling: (label_offset + bin) * K + k, [n_lab, B, A, K]
+            tgt_idx = target_pos.clamp(max=seq_len - 1).view(B, A, K)
+            k_ax = torch.arange(K, device=ce.device, dtype=torch.int64)
+            cells = []
+            for lab, off in zip(self.labelings, self.label_offsets):
+                if lab.where == "anchor":
+                    b = self._bins_at(lab, anchors, seq_len)[:, :, None].expand(B, A, K)
+                else:
+                    b = self._bins_at(lab, tgt_idx, seq_len)
+                cells.append((off + b) * K + k_ax)
+            cell = torch.stack(cells, dim=0).reshape(-1)          # [n_lab*B*A*K]
+            n_lab = len(self.labelings)
+
+            stride_p = self.total_bins * K
+            stride_q = len(TAU_POPULATIONS) * stride_p
+            idx, val = [], []
+            for qi, (num_slot, num_common) in enumerate((
+                    (ce_ * w_slot, ce_ * w_common),
+                    (hit_ * w_slot, hit_ * w_common),
+                    (w_slot, w_common))):
+                for pi, num in enumerate((num_slot, num_common)):
+                    idx.append(cell + (qi * stride_q + pi * stride_p))
+                    val.append(num.reshape(-1).repeat(n_lab))
+            self._mtp.scatter_add_(0, torch.cat(idx), torch.cat(val))
+            self._n_mtp_batches += 1
+
+    # ---- the control ---------------------------------------------------------------
+
+    def observe_main(self, logits, targets, pad_token_id=None):
+        """the trunk's OWN per-token CE, binned on the same axis. [B, T, V] and [B, T].
+
+        this is the control for the position slope and it runs on both arms. a
+        target-side labeling and an anchor-side labeling coincide here: the trunk
+        predicts targets[t] at position t, so there is one position per cell."""
+        pad = self.pad_token_id if pad_token_id is None else pad_token_id
+        assert pad is not None, "observe_main needs a pad_token_id to mask padding"
+        with torch.no_grad():
+            B, T, V = logits.shape
+            lg = logits.reshape(-1, V).float()
+            tg = targets.reshape(-1)
+            ce = torch.nn.functional.cross_entropy(lg, tg, reduction="none").view(B, T)
+            hit = (lg.argmax(dim=-1) == tg).view(B, T).to(torch.float32)
+            w = (targets != pad).to(torch.float32)
+            pos = torch.arange(T, device=logits.device, dtype=torch.int64)[None, :].expand(B, T)
+            cells = [(off + self._bins_at(lab, pos, T))
+                     for lab, off in zip(self.labelings, self.label_offsets)]
+            cell = torch.stack(cells, dim=0).reshape(-1)
+            n_lab = len(self.labelings)
+            idx, val = [], []
+            for qi, num in enumerate((ce * w, hit * w, w)):
+                idx.append(cell + qi * self.total_bins)
+                val.append(num.reshape(-1).repeat(n_lab))
+            self._main.scatter_add_(0, torch.cat(idx), torch.cat(val))
+            self._n_main_batches += 1
+
+    # ---- drain ---------------------------------------------------------------------
+
+    def should_record(self, i):
+        return (i % self.every) == 0
+
+    def record(self, i, meta=None):
+        """stage the accumulators into the ONE pinned transfer and zero them. the copy is
+        async and the zeroing is enqueued behind it on the same stream, so the transfer
+        cannot race the reset; the HOST side is read one record late, event-synchronized,
+        exactly as loader.DeferredArrayLog documents."""
+        if not self.should_record(i):
+            return False
+        # push FIRST, then describe: push() retires the PREVIOUS record, and the meta
+        # ride-along has to be the previous record's when it does.
+        self._log.push(i, {"mtp_acc": self._mtp.view(self._mtp_shape),
+                           "main_acc": self._main.view(self._main_shape)})
+        self._log.push_meta(int(self._n_mtp_batches), int(self._n_main_batches), meta)
+        self._mtp.zero_()
+        self._main.zero_()
+        self._n_mtp_batches = 0
+        self._n_main_batches = 0
+        self._records += 1
+        return True
+
+    def close(self):
+        self._log.close()
+
+    @property
+    def out_path(self):
+        return self._log.out_path
+
+
+_TAU_LOG_CLS = None
+
+
+def _tau_array_log(spec, device, out_path, probe):
+    """loader.DeferredArrayLog's transfer discipline, with the label-axis metadata the
+    field is meaningless without written into the same npz.
+
+    the subclass is built on first use rather than at import: DeferredArrayLog lives in
+    loader.py, loader.py imports torch and numpy at module scope, and this module is
+    imported BY loader.py -- resolving the base eagerly would make the import order of
+    the two files load-bearing. loader.py is importable without a gpu, so the lazy import
+    costs a test nothing (see the DeferredScalarLog note above)."""
+    global _TAU_LOG_CLS
+    if _TAU_LOG_CLS is None:
+        import numpy as np
+        from loader import DeferredArrayLog
+
+        class _TauArrayLog(DeferredArrayLog):
+            def __init__(self, spec, device, out_path, probe):
+                # flush_every is effectively infinite: a tau file is one small array per
+                # record and the whole point of the run is the file at the end, so it is
+                # written once at close() instead of rewritten every ten records.
+                super().__init__(spec, device, out_path=out_path, every=1,
+                                 flush_every=10**9)
+                self.probe = probe
+                self._meta = []
+                self._pending_meta = None
+
+            def push_meta(self, n_mtp, n_main, meta):
+                self._pending_meta = {"n_mtp_batches": n_mtp, "n_main_batches": n_main,
+                                      **(meta or {})}
+
+            def _retire(self):
+                had = self.pending_step is not None
+                super()._retire()
+                if had and self._pending_meta is not None:
+                    self._meta.append(self._pending_meta)
+                    self._pending_meta = None
+
+            def flush(self):
+                if not self._dirty:
+                    return
+                p = self.probe
+                payload = {"step": np.asarray(self.steps, dtype=np.int64)}
+                for k in self.keys:
+                    payload[k] = np.stack(self.rows[k])
+                payload["quantities"] = np.asarray(list(TAU_QUANTITIES))
+                payload["populations"] = np.asarray(list(TAU_POPULATIONS))
+                payload["label_names"] = np.asarray([l.name for l in p.labelings])
+                payload["label_nbins"] = np.asarray([l.n_bins for l in p.labelings],
+                                                    dtype=np.int64)
+                payload["label_where"] = np.asarray([l.where for l in p.labelings])
+                payload["label_offsets"] = np.asarray(p.label_offsets, dtype=np.int64)
+                payload["depth"] = np.asarray(p.depth, dtype=np.int64)
+                payload["seq_len"] = np.asarray(p.seq_len, dtype=np.int64)
+                payload["n_mtp_batches"] = np.asarray(
+                    [m["n_mtp_batches"] for m in self._meta], dtype=np.int64)
+                payload["n_main_batches"] = np.asarray(
+                    [m["n_main_batches"] for m in self._meta], dtype=np.int64)
+                for extra in sorted({k for m in self._meta for k in m}
+                                    - {"n_mtp_batches", "n_main_batches"}):
+                    payload["meta_" + extra] = np.asarray([m.get(extra) for m in self._meta])
+                np.savez_compressed(self.out_path, **payload)
+                self._dirty = False
+
+        _TAU_LOG_CLS = _TauArrayLog
+    return _TAU_LOG_CLS(spec, device, out_path=out_path, probe=probe)
+
+
+def load_tau(path):
+    """the tau npz as a dict of arrays, plus derived per-cell MEANS with empty cells as
+    NaN rather than zero.
+
+    returns {"raw": {...}, "labels": {name: {...}}}, where each label entry carries
+
+        mtp_ce   [n_records, n_pop, n_bins, K]   sum_ce / count, NaN where count == 0
+        mtp_acc  [n_records, n_pop, n_bins, K]   sum_hit / count, likewise
+        mtp_n    [n_records, n_pop, n_bins, K]   the counts themselves
+        main_ce  [n_records, n_bins]             the trunk control on the same axis
+        main_acc [n_records, n_bins]
+        main_n   [n_records, n_bins]
+
+    A BIN WITH NO ANCHORS IS NOT A ZERO. every consumer here divides by the count of the
+    cell it is in and gets NaN when that count is 0, and every statistic downstream is a
+    nan-aware reduction. an empty bin averaged as a zero would read as a perfect
+    prediction and would manufacture exactly the downward-with-position slope this
+    measurement exists to test for."""
+    import numpy as np
+    with np.load(path, allow_pickle=False) as z:
+        raw = {k: z[k] for k in z.files}
+    names = [str(x) for x in raw["label_names"]]
+    offs = raw["label_offsets"]
+    nbins = raw["label_nbins"]
+    qi = {q: i for i, q in enumerate(str(x) for x in raw["quantities"])}
+    out = {}
+    for name, off, nb in zip(names, offs, nbins):
+        sl = slice(int(off), int(off) + int(nb))
+        ce_s = raw["mtp_acc"][:, qi["ce_sum"], :, sl, :]
+        hit_s = raw["mtp_acc"][:, qi["hit_sum"], :, sl, :]
+        n = raw["mtp_acc"][:, qi["count"], :, sl, :]
+        mn = raw["main_acc"][:, qi["count"], sl]
+        with np.errstate(invalid="ignore", divide="ignore"):
+            mtp_ce = np.where(n > 0, ce_s / np.maximum(n, 1e-30), np.nan)
+            mtp_ac = np.where(n > 0, hit_s / np.maximum(n, 1e-30), np.nan)
+            main_ce = np.where(mn > 0, raw["main_acc"][:, qi["ce_sum"], sl]
+                               / np.maximum(mn, 1e-30), np.nan)
+            main_ac = np.where(mn > 0, raw["main_acc"][:, qi["hit_sum"], sl]
+                               / np.maximum(mn, 1e-30), np.nan)
+        out[name] = {"mtp_ce": mtp_ce, "mtp_acc": mtp_ac, "mtp_n": n,
+                     "main_ce": main_ce, "main_acc": main_ac, "main_n": mn,
+                     "n_bins": int(nb),
+                     "where": str(raw["label_where"][names.index(name)])}
+    return {"raw": raw, "labels": out}

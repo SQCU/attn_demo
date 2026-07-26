@@ -324,6 +324,20 @@ class MTPBlockHead(nn.Module):
         w = torch.exp(-torch.arange(1, self.depth + 1).float() / self.gamma)
         self.register_buffer("slot_weights", w / w.sum(), persistent=False)
 
+        # --- the tau probe (mtp_instrumentation.TauProbe), or None.
+        # per-slot CE is summed over (batch, anchor) at the bottom of forward() and
+        # divided by that slot's valid count, which reduces AWAY the anchor-position axis
+        # -- the only axis the DeepSeek joint-MTP hypothesis is about ("later anchors have
+        # better tau, because a later anchor's residual stream has accumulated more
+        # self-coordination"). the quantity exists one line before it is thrown out. an
+        # attached probe keeps it, binned against a caller-supplied label axis.
+        # None means one python identity test per forward and nothing else: no tensor, no
+        # kernel, no transfer. it is a plain attribute rather than a config key on purpose
+        # -- the two shipped arms differ by the `mtp` block and nothing else, and a
+        # measurement must not become part of that difference. the BASE arm has no head at
+        # all, so the control (TauProbe.observe_main) is driven from outside either way.
+        self.tau_probe = None
+
     def _rot(self, pos):
         # pos [B, N] -> cos/sin [B, N, 1, dh/2] for apply_rotarizer_emb broadcasting
         return self.cos_table[pos][:, :, None, :], self.sin_table[pos][:, :, None, :]
@@ -490,6 +504,18 @@ class MTPBlockHead(nn.Module):
         ce = nn.functional.cross_entropy(
             logits.reshape(-1, logits.size(-1)), mtp_targets.reshape(-1), reduction='none'
         ).view(B, A, K)
-        valid = valid.view(B, A, K).float()
+        valid = valid.view(B, A, K)
+
+        # POSITION-RESOLVED TAU, taken here because here is where the data already is.
+        # `ce` and `valid` are [B, A, K] for exactly one more line; the reduction below
+        # collapses (B, A) and the anchor axis stops existing. see mtp_instrumentation's
+        # TAU block for what the probe does with it and why the boundary needs two
+        # populations. detached: this is a measurement, not a term.
+        if self.tau_probe is not None:
+            self.tau_probe.observe_mtp(
+                ce=ce.detach(), valid=valid, logits=logits.detach(),
+                targets=mtp_targets, anchors=anchors, target_pos=pos_flat, seq_len=T)
+
+        valid = valid.float()
         loss_per_slot = (ce * valid).sum(dim=(0, 1)) / valid.sum(dim=(0, 1)).clamp(min=1)  # [K]
         return (self.slot_weights * loss_per_slot).sum()
