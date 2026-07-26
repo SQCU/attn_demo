@@ -24,18 +24,31 @@
 # ==================================================================================
 # THE STREAM LAYOUT
 # ==================================================================================
-# source corpus: data/prepare_tinystories_latex.py's pairs npz.
-#     enc_tokens [N, 96] int16   ascii 0..255, RIGHT-PADDED with PAD (1024)
-#     img_tokens [N, 481] int16  480 image-patch tokens (256..511) + EOS (1025)
-# the image is a LaTeX rendering OF that row's text, so the two modalities of one
-# document carry (nearly) the same information -- which is exactly the mutual
-# information the transfer claim predicts the model can move across the modality
-# boundary. Two different documents share nothing but corpus statistics; that is the
-# `mismatched` control.
+# source corpus: ANY paired npz of the shape
+#     enc_tokens [N, Lt] int   text modality ids, RIGHT-PADDED with pad_id
+#     img_tokens [N, Li] int   image modality ids, optionally eos-terminated
+#     split      [N]     int   0 train, 1 val
+# where the two modalities occupy DISJOINT id ranges. Nothing here knows how the image
+# was produced or how many tokens a page is.
+#
+# THIS IS A DELIBERATE REWRITE (2026-07-26). The first cut hardcoded the retired
+# pdflatex -> 1-bit PBM -> 16-bytes-per-row pipeline: IMG_TOKENS = 480, image ids
+# pinned to 256..511, text ids pinned to ascii 0..255. That corpus is gone (continuous
+# tone, three augmentation arms, JPEG XL q90 decode IS the image), and the constants
+# would have been silently wrong rather than loudly absent -- an image block of the
+# wrong length still packs, and a noise donor drawn from 256..511 still looks like a
+# donor. Everything corpus-specific now lives in StreamSpec, is DERIVED from the source
+# npz by the packing tool, and is RECORDED in the packed npz so a reader never guesses.
+#
+# the image is a rendering OF that row's text, so the two modalities of one document
+# carry (nearly) the same information -- which is exactly the mutual information the
+# transfer claim predicts the model can move across the modality boundary. Two
+# different documents share nothing but corpus statistics; that is the `mismatched`
+# control.
 #
 # a BLOCK is one modality of one document, EOS-terminated:
-#     text block  = n_chars(d) ascii tokens ++ [EOS]        (variable, 2..97)
-#     image block = 480 image tokens ++ [EOS]               (fixed, 481)
+#     text block  = the row's live (non-pad) prefix ++ [EOS]   (variable)
+#     image block = spec.image_body_len ids ++ [EOS]           (fixed)
 # a SEGMENT is one document's two blocks, in an order drawn per segment:
 #     order 0 (TEXT_FIRST)  = [text block][image block]
 #     order 1 (IMAGE_FIRST) = [image block][text block]
@@ -97,6 +110,33 @@
 # repo's T5 plumbing, which is what a DeepSeek-style MTP pretraining setup is.
 #
 # ==================================================================================
+# WHAT A LONGER ROW COSTS  (read this before picking seq_len)
+# ==================================================================================
+# Interleaving buys the cross-modal test by making the row LONGER, and attention is
+# O(T^2), so seq_len is the most expensive number in the config. The 2026-07-26 run at
+# seq_len 1792 measured 2150 ms/step against 182 ms/step for the paired study at 512.
+# Roughly 4-6x of that is arithmetic (3.5x the row, 1.75x the tokens); the rest is two
+# structural things, and only one of them is this format's to fix.
+#
+#   * THE TRUNK NEVER USES FLASH ATTENTION. pgptlformer.create_attention_mask builds a
+#     dense [B, T, T] bool and every block hands it to SDPA as `attn_mask`, which makes
+#     the flash backend ineligible; loader.py disables math, so everything runs
+#     mem_efficient with a mask read from HBM. The surcharge is B*T^2 bytes against a
+#     K/V working set of 4*B*T*dim bytes -- T/(4*dim), which is 17% at T=512 and 58% at
+#     T=1792. It is invisible at the paired study's length and dominant at this one.
+#     Fixing it is a trunk change (pass is_causal=True and lean on the right-padding
+#     paired_loader.validate_decoder_pad_convention already guarantees) and is NOT made
+#     here. tests/test_interleaved_format.py carries the arithmetic.
+#   * DEVICE BATCH. a ~10 GiB share of a shared GPU at T=1792 forced device_batch 4,
+#     i.e. 16 accumulation micro-steps for the same tokens the paired study did in 4.
+#     That is the argument for the shorter row the shipped configs declare.
+#
+# This module's own contribution to the step is bounded and tested: the loader emits
+# ONE shape forever (variable segment counts live in label VALUES, never in a shape, so
+# nothing recompiles), the null encoder batch is built once, and the label tensors are
+# derived lazily so a run with the tau probe off never pays for them.
+#
+# ==================================================================================
 # THE LABEL TENSORS  (contract with mtp_head.py's binned loss reduction)
 # ==================================================================================
 # batch_labels() returns a dict of torch.int64 tensors, each SHAPE [B, T], aligned
@@ -120,17 +160,12 @@
 # an anchor index path; the npz stores them narrower and batch_labels widens once per
 # batch on the host, alongside the token copy that already happens there.
 
+import dataclasses
+import json
+
 import numpy as np
 import torch
 
-# ---- token space (shared with data/prepare_tinystories_latex.py) ------------------
-ASCII_LO, ASCII_HI = 0, 255
-IMG_LO, IMG_HI = 256, 511
-PAD_ID = 1024
-EOS_ID = 1025
-
-IMG_TOKENS = 480              # 30 rows x 16 bytes, fixed by the page geometry
-IMG_BLOCK_LEN = IMG_TOKENS + 1
 ENC_LEN = 8                   # the null prompt's width; see "THE ENCODER SIDE"
 
 # modality codes
@@ -141,7 +176,7 @@ ORDER_TEXT_FIRST, ORDER_IMAGE_FIRST = 0, 1
 # npz self-description. the loader refuses an npz that does not carry it, because the
 # paired loader would happily read an interleaved npz as a pair and train nonsense.
 SCHEMA_KEY = "interleaved_schema"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2            # v1 hardcoded the retired 1-bit/480-token corpus
 
 LABEL_KEYS = ("segment_id", "modality_id", "block_id",
               "pos_in_segment", "pos_in_block", "switch_distance")
@@ -149,44 +184,123 @@ LABEL_KEYS = ("segment_id", "modality_id", "block_id",
 STORED_LABEL_KEYS = ("segment_id", "modality_id", "block_id")
 
 
-def null_encoder_row(enc_len=ENC_LEN, dtype=np.int16):
+@dataclasses.dataclass(frozen=True)
+class StreamSpec:
+    """everything about the stream that is a property of the CORPUS rather than of the
+    interleaving. derived once by the packing tool, recorded in the npz, never guessed.
+
+    the ranges are INCLUSIVE. they must be disjoint from each other and must not
+    contain pad_id or eos_id -- otherwise a noise donor could emit a pad into the
+    interior of the stream (which mtp_head's masks read as the end of the live prefix)
+    or an eos in the middle of a block (which is the block delimiter)."""
+
+    text_lo: int
+    text_hi: int
+    image_lo: int
+    image_hi: int
+    image_body_len: int        # ids per image block, NOT counting the EOS terminator
+    pad_id: int
+    eos_id: int
+
+    def __post_init__(self):
+        for name, lo, hi in (("text", self.text_lo, self.text_hi),
+                             ("image", self.image_lo, self.image_hi)):
+            if lo > hi:
+                raise ValueError(f"{name} id range is empty: [{lo}, {hi}]")
+            for special in ("pad_id", "eos_id"):
+                v = getattr(self, special)
+                if lo <= v <= hi:
+                    raise ValueError(
+                        f"{special}={v} lies inside the {name} id range [{lo}, {hi}]. a "
+                        f"noise donor would emit it into the interior of the stream.")
+        if self.text_lo <= self.image_hi and self.image_lo <= self.text_hi:
+            raise ValueError(
+                f"text [{self.text_lo}, {self.text_hi}] and image [{self.image_lo}, "
+                f"{self.image_hi}] id ranges overlap. modality is carried by the id "
+                f"range -- overlapping ranges make the stream not self-delimiting and "
+                f"make the modality label unverifiable against the tokens.")
+        if self.image_body_len < 1:
+            raise ValueError(f"image_body_len={self.image_body_len}")
+
+    @property
+    def image_block_len(self):
+        return self.image_body_len + 1
+
+    def range_of(self, modality):
+        return ((self.text_lo, self.text_hi) if modality == MOD_TEXT
+                else (self.image_lo, self.image_hi))
+
+    def to_json(self):
+        return json.dumps(dataclasses.asdict(self), sort_keys=True)
+
+    @staticmethod
+    def from_json(s):
+        return StreamSpec(**json.loads(str(s)))
+
+
+def derive_spec(enc_tokens, img_tokens, pad_id, eos_id,
+                text_range=None, image_range=None):
+    """read a StreamSpec off a paired corpus. explicit ranges win; otherwise the
+    OBSERVED min/max of the live ids is used, and that is the honest estimate -- a
+    codec that never emitted its extreme codes in this corpus has no other evidence
+    of them here. the tool prints which it used."""
+    enc = np.asarray(enc_tokens)
+    img = np.asarray(img_tokens)
+    # an image row may or may not already carry its EOS terminator.
+    body = img[:, :-1] if bool((img[:, -1] == eos_id).all()) else img
+    live_text = enc[(enc != pad_id) & (enc != eos_id)]
+    if text_range is None:
+        text_range = (int(live_text.min()), int(live_text.max()))
+    if image_range is None:
+        image_range = (int(body.min()), int(body.max()))
+    return StreamSpec(text_lo=text_range[0], text_hi=text_range[1],
+                      image_lo=image_range[0], image_hi=image_range[1],
+                      image_body_len=int(body.shape[1]),
+                      pad_id=int(pad_id), eos_id=int(eos_id))
+
+
+def null_encoder_row(spec, enc_len=ENC_LEN, dtype=np.int64):
     """the constant encoder prompt. one live key, zero document information."""
-    row = np.full(enc_len, PAD_ID, dtype=dtype)
-    row[0] = EOS_ID
+    row = np.full(enc_len, spec.pad_id, dtype=dtype)
+    row[0] = spec.eos_id
     return row
 
 
-def text_block(enc_row):
-    """[n_chars ascii ids ++ EOS] from one enc_tokens row. trailing pads stripped.
+def text_block(enc_row, spec):
+    """[live text ids ++ EOS] from one enc_tokens row. trailing pads stripped.
 
     the pads MUST be trailing-only in the source row; an interior pad would land
     inside the stream and break the trailing-only invariant the whole repo assumes,
     so it is checked here rather than discovered as a NaN in an attention row."""
     row = np.asarray(enc_row)
-    live = row != PAD_ID
+    live = row != spec.pad_id
     n = int(live.sum())
     if n and not bool(live[:n].all()):
         raise ValueError("enc row has interior padding; the stream would inherit it")
-    return np.concatenate([row[:n].astype(np.int64), np.array([EOS_ID], dtype=np.int64)])
+    return np.concatenate([row[:n].astype(np.int64),
+                           np.array([spec.eos_id], dtype=np.int64)])
 
 
-def image_block(img_row):
-    """[480 image ids ++ EOS]. the corpus row already ends in EOS; rebuilt rather than
-    trusted so a mismatched/ablated donor is byte-identical in shape to an intact one."""
-    row = np.asarray(img_row)[:IMG_TOKENS].astype(np.int64)
-    return np.concatenate([row, np.array([EOS_ID], dtype=np.int64)])
+def image_block(img_row, spec):
+    """[spec.image_body_len ids ++ EOS]. the terminator is REBUILT rather than trusted
+    from the source row, so an intact, an ablated and a mismatched donor are identical
+    in shape and in terminator whatever the source corpus did."""
+    row = np.asarray(img_row)[:spec.image_body_len].astype(np.int64)
+    if row.size != spec.image_body_len:
+        raise ValueError(f"image row has {row.size} ids, spec says {spec.image_body_len}")
+    return np.concatenate([row, np.array([spec.eos_id], dtype=np.int64)])
 
 
-def noise_block(n_tokens, modality, rng):
+def noise_block(n_tokens, modality, rng, spec):
     """a same-length, same-modality, CONTENT-FREE donor: i.i.d. uniform ids from the
     modality's id range, EOS-terminated exactly like a real block.
 
     this is the `ablated` arm. it is NOT pad-filled: interior pads are forbidden (see
     the header), and a pad-filled donor would also shorten the live prefix, so the
     ablation would confound "no information" with "less context"."""
-    lo, hi = (ASCII_LO, ASCII_HI) if modality == MOD_TEXT else (IMG_LO, IMG_HI)
+    lo, hi = spec.range_of(modality)
     body = rng.integers(lo, hi + 1, size=n_tokens - 1, dtype=np.int64)
-    return np.concatenate([body, np.array([EOS_ID], dtype=np.int64)])
+    return np.concatenate([body, np.array([spec.eos_id], dtype=np.int64)])
 
 
 # ==================================================================================
@@ -211,27 +325,27 @@ class SegmentSpec:
         self.override = override
 
 
-def segment_blocks(spec, enc_tokens, img_tokens):
+def segment_blocks(seg, enc_tokens, img_tokens, spec):
     """-> [(modality, tokens), (modality, tokens)] in stream order."""
-    t = text_block(enc_tokens[spec.doc])
-    i = image_block(img_tokens[spec.doc])
-    if spec.override is not None:
-        mod, toks = spec.override
+    t = text_block(enc_tokens[seg.doc], spec)
+    i = image_block(img_tokens[seg.doc], spec)
+    if seg.override is not None:
+        mod, toks = seg.override
         toks = np.asarray(toks, dtype=np.int64)
         if mod == MOD_TEXT:
             t = toks
         else:
             i = toks
-    if spec.order == ORDER_TEXT_FIRST:
+    if seg.order == ORDER_TEXT_FIRST:
         return [(MOD_TEXT, t), (MOD_IMAGE, i)]
     return [(MOD_IMAGE, i), (MOD_TEXT, t)]
 
 
-def segment_len(spec, enc_tokens, img_tokens):
-    return sum(len(b) for _, b in segment_blocks(spec, enc_tokens, img_tokens))
+def segment_len(seg, enc_tokens, img_tokens, spec):
+    return sum(len(b) for _, b in segment_blocks(seg, enc_tokens, img_tokens, spec))
 
 
-def build_sequence(specs, enc_tokens, img_tokens, seq_len):
+def build_sequence(segs, enc_tokens, img_tokens, seq_len, spec):
     """concatenate `specs` into one [seq_len] stream + its stored labels.
 
     returns (tokens int64 [T], segment_id int8 [T], modality_id int8 [T],
@@ -241,17 +355,17 @@ def build_sequence(specs, enc_tokens, img_tokens, seq_len):
 
     raises if the specs do not fit in seq_len - 1 (the reserved tail pad); callers
     that pack greedily are expected to have checked."""
-    toks = np.full(seq_len, PAD_ID, dtype=np.int64)
+    toks = np.full(seq_len, spec.pad_id, dtype=np.int64)
     seg = np.full(seq_len, -1, dtype=np.int8)
     mod = np.full(seq_len, MOD_NONE, dtype=np.int8)
     blk = np.full(seq_len, -1, dtype=np.int8)
     spans = []
     cur = 0
-    for si, spec in enumerate(specs):
-        for bi, (m, body) in enumerate(segment_blocks(spec, enc_tokens, img_tokens)):
+    for si, one in enumerate(segs):
+        for bi, (m, body) in enumerate(segment_blocks(one, enc_tokens, img_tokens, spec)):
             stop = cur + len(body)
             if stop > seq_len - 1:
-                raise ValueError(f"segment specs overflow seq_len={seq_len}")
+                raise ValueError(f"segments overflow seq_len={seq_len}")
             toks[cur:stop] = body
             seg[cur:stop] = si
             mod[cur:stop] = m
@@ -332,47 +446,75 @@ class InterleavedDataLoader:
     branch drives it with no second code path: x is the constant null prompt, y is the
     interleaved stream, already exactly seq_len wide. The labels ride alongside rather
     than through the return tuple, because the trainer's paired branch does not know
-    about them and must not have to."""
+    about them and must not have to.
+
+    TWO THINGS ARE NOT DONE PER BATCH, on purpose:
+      * the null encoder row is the SAME [B, ENC_LEN] tensor every time. it was being
+        rebuilt with np.tile + from_numpy on every next_batch(), i.e. once per
+        gradient-accumulation micro-step, to produce a tensor that is a compile-time
+        constant. it is built once in __init__.
+      * the label tensors are LAZY. `labels` is a property that derives the three
+        positional labelings on first access and caches per batch. training with the
+        tau probe off never touches them, and deriving six [B, T] int64 tensors per
+        micro-step for a consumer that does not exist is exactly the kind of quiet
+        per-step host work this repo bans in the hot path."""
 
     def __init__(self, npz_path, B, T, process_rank, num_processes, pad_token_id,
                  split="train", verbose=True):
         assert split in ("train", "val"), split
         assert num_processes >= 1 and 0 <= process_rank < num_processes
-        assert pad_token_id == PAD_ID, \
-            f"interleaved streams are built with pad {PAD_ID}, config says {pad_token_id}"
         data = np.load(npz_path)
         assert SCHEMA_KEY in data.files, (
             f"{npz_path} is not an interleaved npz (no {SCHEMA_KEY!r}). the paired "
             f"loader would read it as an encoder/decoder pair and train nonsense.")
         assert int(data[SCHEMA_KEY]) == SCHEMA_VERSION, \
             f"interleaved schema v{int(data[SCHEMA_KEY])}, this code speaks v{SCHEMA_VERSION}"
+        self.spec = StreamSpec.from_json(data["stream_spec"])
+        assert pad_token_id == self.spec.pad_id, \
+            f"stream was built with pad {self.spec.pad_id}, config says {pad_token_id}"
         self.B, self.T = B, T
         self.tokens = data["tokens"]
         assert self.tokens.shape[1] == T, \
             f"npz rows are {self.tokens.shape[1]} wide, config sequence_length is {T}"
         self.stored = {k: data[k] for k in STORED_LABEL_KEYS}
-        self.enc_row = np.asarray(data["enc_row"]).astype(np.int64)
+        self.enc_batch = torch.from_numpy(
+            np.ascontiguousarray(np.tile(np.asarray(data["enc_row"]).astype(np.int64),
+                                         (B, 1))))
         is_val = np.asarray(data["split"]).astype(bool)
         self.indices = np.nonzero(is_val == (split == "val"))[0][process_rank::num_processes]
         self.N = self.indices.size
         assert self.N >= B, f"rank {process_rank} {split} shard has {self.N} rows < batch {B}"
         self.rng = np.random.default_rng(1234 + process_rank + (7919 if split == "val" else 0))
-        self.labels = None
+        self._sel = None
+        self._labels = None
         if verbose:
             print(f"[Rank {process_rank}] InterleavedDataLoader({split}) from {npz_path}: "
-                  f"{self.N}/{self.tokens.shape[0]} sequences of {T}")
+                  f"{self.N}/{self.tokens.shape[0]} sequences of {T}, spec "
+                  f"text[{self.spec.text_lo},{self.spec.text_hi}] "
+                  f"image[{self.spec.image_lo},{self.spec.image_hi}] "
+                  f"image_block={self.spec.image_block_len}")
         self.reset()
 
     def reset(self):
         self.perm = self.rng.permutation(self.N)
         self.pos = 0
 
+    @property
+    def labels(self):
+        """{name: int64 [B, T]} for the batch next_batch() last returned. derived on
+        demand; None before the first batch."""
+        if self._sel is None:
+            return None
+        if self._labels is None:
+            self._labels = batch_labels(*(self.stored[k][self._sel]
+                                          for k in STORED_LABEL_KEYS))
+        return self._labels
+
     def next_batch(self):
         if self.pos + self.B > self.N:
             self.reset()
         sel = self.indices[self.perm[self.pos:self.pos + self.B]]
         self.pos += self.B
+        self._sel, self._labels = sel, None
         y = torch.from_numpy(self.tokens[sel].astype(np.int64))
-        x = torch.from_numpy(np.tile(self.enc_row, (self.B, 1)))
-        self.labels = batch_labels(*(self.stored[k][sel] for k in STORED_LABEL_KEYS))
-        return x, y
+        return self.enc_batch, y

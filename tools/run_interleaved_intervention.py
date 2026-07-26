@@ -51,11 +51,11 @@ def load_model(config_path, checkpoint, device):
 
 
 @torch.no_grad()
-def score(model, tokens, anchors, device, batch, pad_id, autocast):
+def score(model, tokens, anchors, device, batch, pad_id, autocast, spec):
     """-> (mtp_ce [R, A, K], main_ce [R, A]) as float64 numpy, averaged over nothing."""
     R, T = tokens.shape
     K = model.mtp_head.depth
-    enc_row = torch.from_numpy(ilf.null_encoder_row().astype(np.int64))
+    enc_row = torch.from_numpy(ilf.null_encoder_row(spec).astype(np.int64))
     out_mtp = np.zeros((R, anchors.shape[1], K), dtype=np.float64)
     out_main = np.zeros((R, anchors.shape[1]), dtype=np.float64)
     for s in range(0, R, batch):
@@ -100,6 +100,10 @@ def main():
     ap.add_argument("--checkpoint", required=True)
     ap.add_argument("--config", required=True)
     ap.add_argument("--pairs", required=True)
+    ap.add_argument("--stream_npz", default="",
+                    help="the packed stream the model trained on. optional, but when "
+                         "given its recorded StreamSpec is checked against the one "
+                         "derived from --pairs.")
     ap.add_argument("--out", required=True)
     ap.add_argument("--rows", type=int, default=512)
     ap.add_argument("--anchors", type=int, default=48)
@@ -122,10 +126,20 @@ def main():
 
     src = np.load(args.pairs)
     enc, img = src["enc_tokens"], src["img_tokens"]
+    # the stream spec is a property of the CORPUS. read it off the same npz the eval
+    # rows are built from, and cross-check it against the packed stream if one was
+    # given, rather than assuming any particular image length or id range.
+    spec = ilf.derive_spec(enc, img, pad_id, cfg["model_config"]["eos_token_id"])
+    if args.stream_npz:
+        packed = ilf.StreamSpec.from_json(np.load(args.stream_npz)["stream_spec"])
+        assert packed == spec, (
+            f"the model was trained on a stream built with {packed}\nbut these pairs "
+            f"derive {spec}. the intervention would be off-distribution.")
+    print(f"stream spec: {spec.to_json()}")
     # VAL DOCUMENTS ONLY. the model trained on the train half of this same corpus; an
     # intervention measured on documents it memorised would be measuring the memory.
     val = np.nonzero(np.asarray(src["split"]).astype(bool))[0]
-    n_chars = (enc[val] != ilf.PAD_ID).sum(1)
+    n_chars = (enc[val] != spec.pad_id).sum(1)
     val = val[n_chars >= args.min_chars]
     rng = np.random.default_rng(args.seed)
     val = val[rng.permutation(val.size)]
@@ -148,7 +162,7 @@ def main():
         report["directions"][wk] = {}
         for direction in DIRECTIONS:
             rows, meta = ile.build_eval_rows(enc, img, targets, fillers, direction, T,
-                                             seed=args.seed)
+                                             spec, seed=args.seed)
             keep = meta["kept"]
             spans = rows["intact"][1]
             # every arm shares the geometry; assert it rather than assume it, once.
@@ -157,8 +171,8 @@ def main():
             anchors = ile.anchor_grid(spans, args.anchors, K, window=window)
             per_arm = {}
             for arm in ARMS:
-                mtp, main = score(model, rows[arm][0], anchors, device, args.batch, pad_id,
-                                  autocast)
+                mtp, main = score(model, rows[arm][0], anchors, device, args.batch,
+                                  pad_id, autocast, spec)
                 per_arm[arm] = {"mtp": mtp[keep], "main": main[keep]}
                 print(f"  [{wk}] {direction:14s} {arm:11s} main {main[keep].mean():.4f}  "
                       + "  ".join(f"k{k+1} {mtp[keep][:, :, k].mean():.4f}" for k in range(K)))

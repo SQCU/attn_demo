@@ -72,8 +72,7 @@ import torch
 import torch.nn as nn
 
 import interleaved_format as ilf
-from interleaved_format import (MOD_TEXT, MOD_IMAGE, ORDER_TEXT_FIRST, ORDER_IMAGE_FIRST,
-                                PAD_ID, EOS_ID)
+from interleaved_format import MOD_TEXT, MOD_IMAGE, ORDER_TEXT_FIRST, ORDER_IMAGE_FIRST
 
 ARMS = ("intact", "ablated", "mismatched")
 DIRECTIONS = ("image_to_text", "text_to_image")
@@ -121,7 +120,9 @@ def mtp_anchor_ce(head, decoder_hidden, decoder_input_ids, targets, decoder_padd
     a real (non-pad) target. returns (ce [B, A, K] float32, valid [B, A, K] bool).
 
     this is MTPBlockHead.forward with (a) the anchor draw hoisted to the caller and
-    (b) the reduction removed."""
+    (b) the reduction removed. it deliberately does NOT call head.tau_probe: the probe
+    is the training-time telemetry seam, and an intervention feeding it counterfactual
+    sequences would contaminate the run's recorded tau."""
     B, T = decoder_input_ids.shape
     K = head.depth
     A = anchors.shape[1]
@@ -168,26 +169,26 @@ def mtp_anchor_ce(head, decoder_hidden, decoder_input_ids, targets, decoder_padd
 # building the eval batches
 # ==================================================================================
 
-def _same_length_donor(enc_tokens, img_tokens, modality, want_len, other_doc):
+def _same_length_donor(enc_tokens, img_tokens, modality, want_len, other_doc, spec):
     """another document's block of `modality`, cut to EXACTLY want_len (EOS included).
 
-    an image block is always 481 so the cut is a no-op there. a text donor is cut to
-    the target's character count; if the donor is shorter it is tiled, because a
+    every image block is the same length, so the cut is a no-op there. a text donor is
+    cut to the target's live length; if the donor is shorter it is TILED, because a
     shorter donor would change the geometry and the geometry is what is being held
-    fixed. tiling repeats real ascii text, which is a fair 'well-formed and wrong'."""
+    fixed. tiling repeats real text, which is a fair 'well-formed and wrong'."""
     if modality == MOD_IMAGE:
-        blk = ilf.image_block(img_tokens[other_doc])
+        blk = ilf.image_block(img_tokens[other_doc], spec)
     else:
-        blk = ilf.text_block(enc_tokens[other_doc])
+        blk = ilf.text_block(enc_tokens[other_doc], spec)
     body = blk[:-1]
     need = want_len - 1
     if body.size < need:
         body = np.tile(body, int(np.ceil(need / max(body.size, 1))))
-    return np.concatenate([body[:need], np.array([EOS_ID], dtype=np.int64)])
+    return np.concatenate([body[:need], np.array([spec.eos_id], dtype=np.int64)])
 
 
 def build_eval_rows(enc_tokens, img_tokens, target_docs, filler_docs, direction,
-                    seq_len, seed=20260725, n_filler=2):
+                    seq_len, spec, seed=20260725, n_filler=2):
     """one eval row per target document, for every arm, at identical geometry.
 
     returns dict arm -> (tokens int64 [R, T], measured_span int64 [R, 2]) plus the
@@ -211,25 +212,26 @@ def build_eval_rows(enc_tokens, img_tokens, target_docs, filler_docs, direction,
     # mismatch and the pool is exactly the same corpus the intact donors come from.
     other = np.asarray(target_docs)[(np.arange(R) + 1 + rng.integers(0, R - 1)) % R]
 
-    out = {a: (np.full((R, seq_len), PAD_ID, dtype=np.int64),
+    out = {a: (np.full((R, seq_len), spec.pad_id, dtype=np.int64),
                np.zeros((R, 2), dtype=np.int64)) for a in ARMS}
     kept = np.ones(R, dtype=bool)
     for r in range(R):
         d = int(target_docs[r])
-        donor_len = (ilf.IMG_BLOCK_LEN if donor_mod == MOD_IMAGE
-                     else len(ilf.text_block(enc_tokens[d])))
+        donor_len = (spec.image_block_len if donor_mod == MOD_IMAGE
+                     else len(ilf.text_block(enc_tokens[d], spec)))
         donors = {
             "intact": None,
-            "ablated": ilf.noise_block(donor_len, donor_mod, rng),
+            "ablated": ilf.noise_block(donor_len, donor_mod, rng, spec),
             "mismatched": _same_length_donor(enc_tokens, img_tokens, donor_mod,
-                                             donor_len, int(other[r])),
+                                             donor_len, int(other[r]), spec),
         }
         base = [ilf.SegmentSpec(int(f), int(rng.integers(0, 2))) for f in filler_docs[r]]
         for arm in ARMS:
             ov = None if donors[arm] is None else (donor_mod, donors[arm])
-            specs = base + [ilf.SegmentSpec(d, order, override=ov)]
+            segs = base + [ilf.SegmentSpec(d, order, override=ov)]
             try:
-                toks, _, _, _, spans = ilf.build_sequence(specs, enc_tokens, img_tokens, seq_len)
+                toks, _, _, _, spans = ilf.build_sequence(segs, enc_tokens, img_tokens,
+                                                          seq_len, spec)
             except ValueError:
                 kept[r] = False
                 break
