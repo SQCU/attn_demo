@@ -98,8 +98,9 @@ def test_cell_normalization_is_per_cell(tmp_path):
     d = mi.load_tau(head.tau_probe.out_path)
     raw, lab = d["raw"], d["labels"]["position"]
     qi = {str(q): i for i, q in enumerate(raw["quantities"])}
-    ce_sum = raw["mtp_acc"][0, qi["ce_sum"], 0]
-    cnt = raw["mtp_acc"][0, qi["count"], 0]
+    nb = int(raw["label_nbins"][0])
+    ce_sum = raw["mtp_acc"][0, qi["ce_sum"], 0, :nb]
+    cnt = raw["mtp_acc"][0, qi["count"], 0, :nb]
     ok = cnt > 0
     assert np.allclose(lab["mtp_ce"][0, 0][ok], (ce_sum / np.maximum(cnt, 1e-30))[ok])
     # and the counts genuinely differ between cells, so the distinction is not vacuous
@@ -473,3 +474,34 @@ def test_analysis_handles_an_arm_with_no_head(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "no MTP cells in this file" in out
     assert "[control] trunk main CE" in out
+
+
+def test_out_of_range_labels_go_to_an_overflow_bin_not_bin_zero(tmp_path):
+    """the interleaved format spells "tail / padding / not applicable" as -1. clamping
+    that into bin 0 would pour every such token into the FIRST position bin, which is the
+    bin a position slope is measured from -- a silent, direction-setting corruption.
+    out-of-range labels must land in a dedicated overflow cell that no mean or slope
+    ever sees."""
+    import numpy as np
+    head, args = _head_and_batch(B=3, real_len=150)
+    B = args[0].shape[0]
+    nb = 4
+    # label = -1 for the first half of the sequence, 0..nb-1 after it. clamping would put
+    # every one of those -1s into bin 0.
+    lab = torch.full((T,), -1, dtype=torch.long)
+    lab[T // 2:] = torch.arange(T - T // 2) % nb
+    head.tau_probe = _probe(head, tmp_path,
+                            labelings=[mi.TauLabeling("sparse", nb, "anchor")])
+    head.tau_probe.set_labels({"sparse": lab[None, :].expand(B, T).contiguous()})
+    torch.manual_seed(9)
+    _run(head, args, n=3)
+    head.tau_probe.record(0)
+    head.tau_probe.close()
+    d = mi.load_tau(head.tau_probe.out_path)["labels"]["sparse"]
+    n = d["mtp_n"][0, 0]
+    oob = d["oob_mtp_n"][0, 0]
+    assert oob.sum() > 0, "no anchor landed on a -1 label; the fixture stopped testing this"
+    # every in-range bin holds a comparable share; bin 0 is not a landfill
+    assert n.sum() > 0
+    share = n[0].sum() / n.sum()
+    assert share < 0.45, f"bin 0 holds {share:.2f} of all cells -- the -1s were clamped into it"

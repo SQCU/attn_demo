@@ -2104,13 +2104,23 @@ class TauLabeling:
     `labels` is a [B, T] int64 tensor already reduced to bin ids in [0, n_bins), supplied
     per batch by set_labels(). the one exception is "position", which the probe
     synthesizes (fixed-width bins, bin = pos * n_bins // seq_len) so that the default
-    needs no caller at all."""
+    needs no caller at all.
+
+    A LABEL OUTSIDE [0, n_bins) IS NOT CLAMPED. it goes to a dedicated overflow bin,
+    n_slots-1, which the analysis reports separately and never mixes into a slope. the
+    interleaved-format labels spell "tail / padding / not applicable" as -1, and clamping
+    that to 0 would silently pour every tail token into the FIRST bin -- the bin a
+    position slope is measured from. an extra cell per labeling is free; a silent merge
+    into bin 0 is not."""
+
+    OOB = "out_of_range"
 
     def __init__(self, name, n_bins, where="anchor"):
         assert where in TAU_WHERE, f"where={where!r} not in {TAU_WHERE}"
         assert int(n_bins) > 0
         self.name = str(name)
         self.n_bins = int(n_bins)
+        self.n_slots = self.n_bins + 1        # + the overflow bin
         self.where = where
 
     def __repr__(self):
@@ -2155,7 +2165,7 @@ class TauProbe:
         off = 0
         for l in self.labelings:
             self.label_offsets.append(off)
-            off += l.n_bins
+            off += l.n_slots                  # n_bins reported + 1 overflow
         self.total_bins = off
         self.device = torch.device(device)
 
@@ -2208,7 +2218,9 @@ class TauProbe:
             f"set_labels() before the forward")
         # lab is [B, T]; idx is [B, ...] over positions. one gather per labeling.
         flat = lab.gather(1, idx.reshape(lab.size(0), -1)).reshape(idx.shape)
-        return flat.clamp_(0, labeling.n_bins - 1)
+        # out of range -> the overflow bin. NOT clamped: see TauLabeling's docstring.
+        return torch.where((flat >= 0) & (flat < labeling.n_bins), flat,
+                           torch.full_like(flat, labeling.n_bins))
 
     # ---- the head's reduction ------------------------------------------------------
 
@@ -2371,6 +2383,8 @@ def _tau_array_log(spec, device, out_path, probe):
                 payload["label_names"] = np.asarray([l.name for l in p.labelings])
                 payload["label_nbins"] = np.asarray([l.n_bins for l in p.labelings],
                                                     dtype=np.int64)
+                payload["label_nslots"] = np.asarray([l.n_slots for l in p.labelings],
+                                                     dtype=np.int64)
                 payload["label_where"] = np.asarray([l.where for l in p.labelings])
                 payload["label_offsets"] = np.asarray(p.label_offsets, dtype=np.int64)
                 payload["depth"] = np.asarray(p.depth, dtype=np.int64)
@@ -2401,6 +2415,12 @@ def load_tau(path):
         main_ce  [n_records, n_bins]             the trunk control on the same axis
         main_acc [n_records, n_bins]
         main_n   [n_records, n_bins]
+        oob_mtp_n / oob_main_n                   how many cells carried a label OUTSIDE
+                                                 [0, n_bins). these are kept apart and
+                                                 never enter a bin, a mean or a slope --
+                                                 a -1 "not applicable" label clamped into
+                                                 bin 0 would corrupt the very bin a
+                                                 position slope is measured from.
 
     A BIN WITH NO ANCHORS IS NOT A ZERO. every consumer here divides by the count of the
     cell it is in and gets NaN when that count is 0, and every statistic downstream is a
@@ -2417,6 +2437,7 @@ def load_tau(path):
     out = {}
     for name, off, nb in zip(names, offs, nbins):
         sl = slice(int(off), int(off) + int(nb))
+        oob = int(off) + int(nb)
         ce_s = raw["mtp_acc"][:, qi["ce_sum"], :, sl, :]
         hit_s = raw["mtp_acc"][:, qi["hit_sum"], :, sl, :]
         n = raw["mtp_acc"][:, qi["count"], :, sl, :]
@@ -2430,6 +2451,8 @@ def load_tau(path):
                                / np.maximum(mn, 1e-30), np.nan)
         out[name] = {"mtp_ce": mtp_ce, "mtp_acc": mtp_ac, "mtp_n": n,
                      "main_ce": main_ce, "main_acc": main_ac, "main_n": mn,
+                     "oob_mtp_n": raw["mtp_acc"][:, qi["count"], :, oob, :],
+                     "oob_main_n": raw["main_acc"][:, qi["count"], oob],
                      "n_bins": int(nb),
                      "where": str(raw["label_where"][names.index(name)])}
     return {"raw": raw, "labels": out}
