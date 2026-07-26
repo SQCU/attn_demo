@@ -17,35 +17,50 @@
 # normalized per-valid-token and decayed exp(-k/gamma).
 #
 # ---------------------------------------------------------------------------------
-# THERE IS ONE ATTENTION IMPLEMENTATION: masked SDPA over dense bool masks. it is not a
-# config key, it is not selectable, and `attn_impl` no longer exists.
+# THERE IS ONE ATTENTION IMPLEMENTATION: flex_attention over BlockMasks built from
+# conservative bounds by flex_masks.py. it is not a config key, it is not selectable,
+# and `attn_impl` does not exist.
 #
-# the history, so nobody re-derives it: three implementations were written and measured.
-# the hand-rolled "decomposed" / "own_decomposed" arms (the SpecDec fast-training trick:
-# flash pieces over mask-free context chunks, merged by fp32 logsumexp) could not have
-# won -- every query computed o_c/lse_c for EVERY full chunk and discarded the
-# non-qualifying rows afterwards, so key-work per query was 3*128 + 128 = 512 == the
-# dense key count EXACTLY. they were deleted 2026-07-24. the flex_attention arm TIED
-# dense at the study's shapes and beat the deleted trick by 1.72x; a tie is not a reason
-# to carry a second attention implementation, two mask definitions that must agree, a
-# BlockMask builder and a block-alignment constraint on num_anchors through a study whose
-# question is MTP-on vs MTP-off. it was deleted 2026-07-25 along with flex_masks.py.
+# the history, so nobody re-derives it. three implementations were written and measured:
+#   * the hand-rolled "decomposed" / "own_decomposed" arms (the SpecDec fast-training
+#     trick: flash pieces over mask-free context chunks, merged by fp32 logsumexp) could
+#     not have won -- every query computed o_c/lse_c for EVERY full chunk and discarded
+#     the non-qualifying rows afterwards, so key-work per query was 3*128 + 128 = 512 ==
+#     the dense key count EXACTLY. deleted 2026-07-24.
+#   * masked SDPA over a dense bool [B, A*K, T] mask. it lost, twice over. passing an
+#     attn_mask to SDPA makes the FLASH backend ineligible, and loader.py disables the
+#     math backend, so it ran mem-efficient reading a [B, H, Q, KV] mask out of HBM --
+#     a surcharge measured in the trunk at T/(4*dim) of the K/V traffic, 17% at T=512
+#     and 58% at T=1792. deleted 2026-07-25 (restored-and-deleted; see below).
+#   * flex_attention with BlockMasks built from bounds. after the build was rewritten to
+#     derive block occupancy from bounds instead of from a materialized mask (mask build
+#     ~7 ms -> 1.014 ms for both masks, once per step), it is the fastest and the
+#     smallest: measured on an H200 at B=32 T=512 dim=768 L=6, 49.09 ms/step and
+#     8678 MiB against dense's 51.16 ms/step and 8930 MiB.
 #
-# what that buys: `masks()` below is the ONE definition of what this head attends to,
-# num_anchors is free of the 128-tile alignment constraint, and there is no arm axis for
-# a reader to mistake for part of the study.
+# an earlier consolidation deleted the wrong one of those two: it kept dense on the
+# strength of a "flex ties dense" measurement taken BEFORE the bounds rewrite. this file
+# is the reversal. there is still exactly one mechanism -- the block-mask construction in
+# MTPBlockHead.block_masks() below -- and it has two EXECUTION modes, not two
+# implementations: on cuda inductor lowers and fuses flex_attention, on cpu (torch 2.5.1
+# has no cpu lowering) it runs eagerly, correct and slow. that is adequate for the suite
+# and it is not a reason for a second mask.
 
 import math
 import warnings
 
 import torch
 import torch.nn as nn
+from torch.nn.attention.flex_attention import flex_attention
+
+import flex_masks as fm
 
 # reuse trunk idioms -- do not duplicate. pgptlformer imports us lazily inside
 # PGPT_Lformer.__init__ so this back-import does not go circular at module load.
 from pgptlformer import getnorm, swiglu, apply_rotarizer_emb
 
 NEG_INF = float("-inf")
+FLEX_BLOCK = fm.DEFAULT_BLOCK   # flex_attention's tile size on both mask axes
 
 
 # ---------------------------------------------------------------------------------
@@ -130,32 +145,34 @@ class mtp_layer(nn.Module):
         B, N, _ = x.size()
         return x.view(B, N, self.heads, self.dim_head)
 
-    # ---------------- the masked-SDPA paths (the only ones) ----------------
+    # ---------------- the flex_attention paths (the only ones) ----------------
 
-    def attn_own(self, inner, canonical, cos_q, sin_q, cos_can, sin_can, mask):
-        # keys = [T canonical history rows ++ A*K block rows]; window/causality live in `mask`
+    def attn_own(self, inner, canonical, cos_q, sin_q, cos_can, sin_can, block_mask, kv_pad):
+        # keys = [T+kv_pad canonical history rows ++ A*K block rows]; window, causality
+        # and the intra-block diagonal all live in `block_mask`'s mask_mod, evaluated
+        # in-kernel inside partial blocks and never read from memory.
         B, Q, C = inner.size()
-        q, k, v = self._own_qkv(inner, canonical, cos_q, sin_q, cos_can, sin_can)
-        y = nn.functional.scaled_dot_product_attention(
-            q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2),
-            attn_mask=mask[:, None, :, :], scale=self.scale)
+        q, k, v = self._own_qkv(inner, canonical, cos_q, sin_q, cos_can, sin_can, kv_pad)
+        y = flex_attention(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2),
+                           block_mask=block_mask, scale=self.scale)
         y = y.transpose(1, 2).contiguous().view(B, Q, C)
         return self.attnoutproj(y)
 
-    def attn_borrowed(self, inner, borrowed_k, borrowed_v, cos_q, sin_q, mask):
+    def attn_borrowed(self, inner, borrowed_k, borrowed_v, cos_q, sin_q, block_mask):
         # borrowed_k/v: [B, T, H, dh] straight from a trunk decoder block's self_attn,
         # already qknormed + rotarized at positions 0..T-1. we only make queries.
         B, Q, C = inner.size()
-        q = self._borrow_q(inner, cos_q, sin_q, borrowed_v.dtype)
-        y = nn.functional.scaled_dot_product_attention(
-            q.transpose(1, 2), borrowed_k.transpose(1, 2), borrowed_v.transpose(1, 2),
-            attn_mask=mask[:, None, :, :], scale=self.scale)
+        dt = borrowed_v.dtype
+        q = self._borrow_q(inner, cos_q, sin_q, dt)
+        y = flex_attention(q.transpose(1, 2), borrowed_k.transpose(1, 2).to(dt),
+                           borrowed_v.transpose(1, 2),
+                           block_mask=block_mask, scale=self.scale)
         y = y.transpose(1, 2).contiguous().view(B, Q, C)
         return self.attnoutproj(y)
 
-    # ---------------- shared projection/rotary (identical across arms) -------------
+    # ---------------- shared projection/rotary -------------
 
-    def _own_qkv(self, inner, canonical, cos_q, sin_q, cos_can, sin_can):
+    def _own_qkv(self, inner, canonical, cos_q, sin_q, cos_can, sin_can, kv_pad=0):
         q = self._shape(self.queryproj(inner))
         k_blk = self._shape(self.keyproj(inner))
         v_blk = self._shape(self.valueproj(inner))
@@ -164,13 +181,23 @@ class mtp_layer(nn.Module):
         q = apply_rotarizer_emb(self.projnorm(q), cos_q, sin_q)
         k_blk = apply_rotarizer_emb(self.projnorm(k_blk), cos_q, sin_q)  # block keys sit at query positions
         k_can = apply_rotarizer_emb(self.projnorm(k_can), cos_can, sin_can)
+        if kv_pad:
+            # the own layer's key space is a CONCATENATION, and flex_masks.concat_kv_blocks
+            # requires every sub-space but the last to end on a tile edge -- otherwise one
+            # 128-wide block would hold both canonical keys and block rows and neither
+            # operand's occupancy would describe it. so the canonical sub-space is padded
+            # up to the tile with keys that dec_pad marks invalid: they are never listed
+            # live, never claimed full, and never read. kv_pad is 0 for every shipped
+            # config (training_seqlen 384 and 512 are both multiples of 128).
+            k_can = nn.functional.pad(k_can, (0, 0, 0, 0, 0, kv_pad))
+            v_can = nn.functional.pad(v_can, (0, 0, 0, 0, 0, kv_pad))
         k = torch.cat([k_can, k_blk], dim=1)
         v = torch.cat([v_can, v_blk], dim=1)
         # the qk-norm can hand back fp32 under autocast while the value projection stays
-        # at the autocast dtype. SDPA reconciles silently; flex_attention validates and
-        # throws. either way an fp32 q/k against a bf16 v is a 32bpa attention wearing a
-        # 16bpa label, so both arms land on v's dtype -- which IS the autocast dtype in
-        # training and fp32 in the fp32 parity tests. no widening anywhere.
+        # at the autocast dtype. flex_attention VALIDATES q/k/v dtypes and throws on a
+        # mismatch; an fp32 q/k against a bf16 v would in any case be a 32bpa attention
+        # wearing a 16bpa label, so everything lands on v's dtype -- which IS the autocast
+        # dtype in training and fp32 in the fp32 tests. no widening anywhere.
         dt = v.dtype
         return q.to(dt), k.to(dt), v
 
@@ -180,14 +207,14 @@ class mtp_layer(nn.Module):
 
     # ---------------- forward ----------------
 
-    def forward(self, x, *, cos_q, sin_q, mask=None, canonical=None, cos_can=None, sin_can=None,
-                borrowed_k=None, borrowed_v=None):
+    def forward(self, x, *, cos_q, sin_q, block_mask=None, canonical=None,
+                cos_can=None, sin_can=None, borrowed_k=None, borrowed_v=None, kv_pad=0):
         inner = self.layerwisenorm(x)
         if self.own_kv:
             attn_out = self.attn_own(inner, self.layerwisenorm(canonical),
-                                     cos_q, sin_q, cos_can, sin_can, mask)
+                                     cos_q, sin_q, cos_can, sin_can, block_mask, kv_pad)
         else:
-            attn_out = self.attn_borrowed(inner, borrowed_k, borrowed_v, cos_q, sin_q, mask)
+            attn_out = self.attn_borrowed(inner, borrowed_k, borrowed_v, cos_q, sin_q, block_mask)
         dense_out = self.denseproj_out(self.dense_swiggy(self.fused_denseproj_in(inner)))
         return x + self.attn_gate * attn_out + dense_out
 
@@ -307,27 +334,65 @@ class MTPBlockHead(nn.Module):
         anchors, order = torch.sort(anchors_raw, dim=1)
         return anchors, keep.gather(1, order)
 
-    def masks(self, anchor_per_q, dec_pad, T, A, K):
-        """THE definition of what this head attends to. dense bool [True = attend].
+    @staticmethod
+    def canonical_kv_pad(T, block=FLEX_BLOCK):
+        """how many invalid keys the canonical sub-space is padded with so the block-row
+        sub-space starts on a tile edge. 0 whenever T is already a multiple of the tile,
+        which is every shipped config."""
+        return -T % block
 
-        there is exactly one of these. it used to be stated twice -- once here and once as
-        flex mask_mods -- and an equivalence test existed to keep the two honest. deleting
-        the flex arm deleted the second statement and the test that policed it.
+    def block_masks(self, anchor_per_q, dec_pad_padded, T_pad, A, K):
+        """THE definition of what this head attends to, and the only one.
 
-        borrow layers: keys 0..anchor, minus padding.
-        own layer: [ canonical keys in (anchor-W, anchor] minus padding
-                   ++ the A*K block rows, bidirectional within an anchor's K slots ]."""
-        B = dec_pad.size(0)
-        dev = dec_pad.device
-        j = torch.arange(T, device=dev)[None, None, :]       # key positions [1,1,T]
-        aq = anchor_per_q[:, :, None]                        # [B, A*K, 1]
-        dp = dec_pad[:, None, :]                             # [B, 1, T]
-        borrow_mask = (j <= aq) & dp
-        canon_ok = borrow_mask & (aq - self.own_window < j)
-        qi = torch.arange(A * K, device=dev)
-        same_anchor = (qi[:, None] // K) == (qi[None, :] // K)  # intra-block bidirectional
-        own_mask = torch.cat([canon_ok, same_anchor[None].expand(B, -1, -1)], dim=-1)
-        return borrow_mask, own_mask
+        borrow layers: a PREFIX mask -- keys 0..anchor, minus padding.
+        own layer: a concatenated key space,
+            [0, T_pad)          canonical history: a sliding WINDOW (anchor-W, anchor],
+                                minus padding.
+            [T_pad, T_pad+A*K)  the block rows: BLOCK-DIAGONAL in groups of K, so an
+                                anchor's K slots see each other bidirectionally.
+
+        it is stated ONCE, as a mask_mod -- a function of (b, h, q_idx, kv_idx) that flex
+        evaluates in-kernel, on registers, inside partial blocks only. the BlockMask
+        beside it is not a second statement of the same thing: it is a conservative
+        BOUND on where the mask_mod can be true, and flex_masks.py's contract says
+        exactly how conservative it is allowed to be (full must be a subset of
+        truly-all-allowed, live a superset of any-allowed, and demoting full to partial
+        is always safe). a bound that is too loose costs kernel time and cannot change a
+        single attention weight, because the mask_mod runs inside every partial block and
+        filters exactly.
+
+        the whole construction is O(n_q_blocks * n_kv_blocks) plus one O(B*T) pass over
+        dec_pad. nothing here is O(Q*KV) -- lint_mask_traffic.py enforces that, both by
+        scanning this file and by auditing every tensor this method allocates.
+
+        anchors are sorted ascending and each q block therefore spans a contiguous run of
+        them, so the per-q-block bound range is a strided GATHER, not a reduction."""
+        blk = FLEX_BLOCK
+        AK = A * K
+        # the concat precondition, checked on python ints: free, and it is the invariant
+        # canonical_kv_pad() exists to maintain.
+        fm.assert_block_aligned(blk, canonical_key_space=T_pad)
+        n_kvb_can = T_pad // blk
+        n_qb = -(-AK // blk)
+
+        key_any, key_all = fm.key_block_validity(dec_pad_padded, blk)
+        lo, hi = fm.qblock_bounds(anchor_per_q, blk, monotonic=True)
+
+        borrow_occ = fm.prefix_blocks(lo, hi, n_kvb_can, blk, key_any, key_all)
+        canon_occ = fm.window_blocks(lo, hi, self.own_window, n_kvb_can, blk, key_any)
+        diag_occ = fm.group_diagonal_blocks(
+            n_q_blocks=n_qb, group_size=K, n_kv_blocks=n_qb, block=blk,
+            batch=dec_pad_padded.size(0), kv_offset=0, device=dec_pad_padded.device)
+        own_occ = fm.concat_kv_blocks(canon_occ, diag_occ)
+
+        dev = dec_pad_padded.device
+        borrow_mod = fm.prefix_mask_mod(anchor_per_q, dec_pad_padded)
+        own_mod = fm.concat_kv_mask_mod(
+            splits=(T_pad, AK), device=dev,
+            mods=(fm.window_mask_mod(anchor_per_q, self.own_window, dec_pad_padded),
+                  fm.group_mask_mod(K, kv_offset=T_pad, device=dev)))
+        return (fm.build_block_mask(borrow_occ, borrow_mod, blk),
+                fm.build_block_mask(own_occ, own_mod, blk))
 
     def forward(self, decoder_hidden, decoder_input_ids, targets, decoder_padding_mask,
                 borrowed_kvs, embedder, tokenpicker_head):
@@ -360,15 +425,21 @@ class MTPBlockHead(nn.Module):
         can_pos = torch.arange(T, device=dev)[None, :].expand(B, T)
         cos_can, sin_can = self._rot(can_pos)
         dec_pad = decoder_padding_mask.bool()
+        # the mask_mods index dec_pad by kv_idx over the TILED key axis, so it is padded
+        # to the tile once, with False: those keys are invalid, and every builder and
+        # every mod reads the same padded vector. O(B*T), once per step.
+        kv_pad = self.canonical_kv_pad(T)
+        dec_pad_padded = nn.functional.pad(dec_pad, (0, kv_pad)) if kv_pad else dec_pad
 
-        # BOTH borrow layers share one mask (same anchors, same padding), so it is built
-        # once per step, not once per layer.
-        borrow_mask, own_mask = self.masks(anchor_per_q, dec_pad, T, A, K)
+        # BOTH borrow layers share one BlockMask (same anchors, same padding), so it is
+        # built once per step, not once per layer.
+        borrow_bm, own_bm = self.block_masks(anchor_per_q, dec_pad_padded, T + kv_pad, A, K)
 
-        x = self.own_layer(rows, cos_q=cos_q, sin_q=sin_q, mask=own_mask,
-                           canonical=decoder_hidden, cos_can=cos_can, sin_can=sin_can)
+        x = self.own_layer(rows, cos_q=cos_q, sin_q=sin_q, block_mask=own_bm,
+                           canonical=decoder_hidden, cos_can=cos_can, sin_can=sin_can,
+                           kv_pad=kv_pad)
         for layer, (bk, bv) in zip(self.borrowed, borrowed_kvs):
-            x = layer(x, cos_q=cos_q, sin_q=sin_q, mask=borrow_mask,
+            x = layer(x, cos_q=cos_q, sin_q=sin_q, block_mask=borrow_bm,
                       borrowed_k=bk, borrowed_v=bv)
 
         # ---- shared unembed + hard-label CE, per-slot per-valid-token

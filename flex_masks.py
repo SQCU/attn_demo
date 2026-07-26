@@ -43,14 +43,14 @@
 # BLOCK^2 * H / 2 = 98,304.
 #
 # mask_traffic_report() below computes those numbers rather than asserting them by hand,
-# and tests/test_flex_masks.py pins them.
+# so they are derived at the call site rather than transcribed.
 #
 # masks here are built with H=1 and broadcast across heads. every pattern in this module
 # is a function of (batch, query position, key position) only; if you need a genuinely
 # head-dependent mask, pass n_heads explicitly and pay for it deliberately.
 #
-# lint_mask_traffic.py enforces the ban mechanically (both statically and with a
-# TorchFunctionMode allocation auditor); tests/test_flex_masks.py pins the contract.
+# lint_mask_traffic.py enforces the ban mechanically, both statically (an AST pass over
+# every mask-building module) and dynamically (a TorchFunctionMode allocation auditor).
 
 import dataclasses
 from typing import Callable, Optional, Sequence
@@ -103,10 +103,18 @@ def key_block_validity(valid_keys, block=DEFAULT_BLOCK):
     O(B * KV), which is the whole point: it is linear in the key axis, not quadratic.
     at B=128, KV=512 that is 65,536 bools. it makes no assumption about WHERE the
     padding is -- trailing, leading, interior -- so the "padding is a trailing suffix"
-    convention is not load-bearing here."""
+    convention is not load-bearing here.
+
+    KV need not be a multiple of `block`. flex tiles the key axis at `block` and simply
+    does not read keys past KV, which is what torch's own create_block_mask does when it
+    rounds the grid up; the tail tile is completed here with INVALID keys, so it can
+    never be claimed full and is listed partial only if it holds a real allowed key."""
     B, KV = valid_keys.shape
-    assert KV % block == 0, f"key length {KV} is not a multiple of block {block}"
-    v = valid_keys.view(B, KV // block, block)
+    tail = -KV % block
+    if tail:
+        valid_keys = torch.cat(
+            [valid_keys, valid_keys.new_zeros(B, tail)], dim=1)
+    v = valid_keys.view(B, (KV + tail) // block, block)
     return v.any(-1), v.all(-1)
 
 
@@ -116,14 +124,22 @@ def qblock_bounds(bound, block=DEFAULT_BLOCK, monotonic=False):
     monotonic=True (bound non-decreasing along Q) makes this a STRIDED GATHER of the
     first and last element of each block -- O(B * n_q_blocks). otherwise it is an
     amin/amax over the query axis, O(B * Q), which at B=128, Q=640 is 81,920 elements:
-    still four orders below a dense mask, but pay it only when you must."""
+    still four orders below a dense mask, but pay it only when you must.
+
+    Q need not be a multiple of `block`. the tail tile is completed by REPLICATING the
+    last real bound: the queries that would occupy it do not exist, flex never computes
+    them, and replicating keeps a monotonic bound monotonic while leaving lo/hi over the
+    real queries in the tile exactly what they were."""
     B, Q = bound.shape
-    assert Q % block == 0, f"query length {Q} is not a multiple of block {block}"
+    tail = -Q % block
+    if tail:
+        bound = torch.cat([bound, bound[:, -1:].expand(B, tail)], dim=1)
+        Q = Q + tail
     n_qb = Q // block
     if monotonic:
         idx = torch.arange(n_qb, device=bound.device) * block
         return bound[:, idx], bound[:, idx + block - 1]
-    b = bound.view(B, n_qb, block)
+    b = bound.reshape(B, n_qb, block)
     return b.amin(-1), b.amax(-1)
 
 
@@ -237,7 +253,14 @@ def intersect_blocks(a, b):
 def concat_kv_blocks(*occs):
     """occupancy for a key space that is the CONCATENATION of several key spaces --
     e.g. [canonical history keys ++ in-block keys]. each operand's kv blocks keep their
-    own semantics and are laid out end to end."""
+    own semantics and are laid out end to end.
+
+    PRECONDITION: every operand except the LAST must have a block-aligned key length.
+    the block grid of the concatenated space is the concatenation of the operands' grids
+    only if each boundary falls on a tile edge; a sub-space ending mid-tile would put two
+    different key semantics inside one block and neither operand's occupancy would
+    describe it. the last operand may end anywhere -- there is nothing after it. use
+    assert_block_aligned() on the earlier lengths, or pad those key spaces."""
     return BlockOccupancy(partial=torch.cat([o.partial for o in occs], dim=-1),
                           full=torch.cat([o.full for o in occs], dim=-1))
 
@@ -248,6 +271,19 @@ def concat_kv_blocks(*occs):
 # every one of these closes over tensors that are O(B*Q) or O(B*KV) at worst and never
 # over anything O(Q*KV). a mask_mod that indexes a dense [B, Q, KV] tensor makes the
 # kernel read the very thing this module exists not to build.
+#
+# SCALARS IN A mask_mod ARE 0-d TENSORS, not python ints. dynamo lifts a mask_mod's free
+# variables into flex's `mask_mod_other_buffers`, which must all be tensors -- and with
+# automatic_dynamic_shapes on (the default) the SECOND distinct value of a closed-over
+# int makes dynamo treat it as a SymInt, at which point flex_attention raises
+# "Other buffers must be tensors." a process that builds masks at two different window
+# widths / group sizes / split points would fail on the second one. holding them as 0-d
+# tensors from the start uses the mechanism as designed and costs one scalar allocation.
+
+
+def _scalar(v, device):
+    return torch.as_tensor(int(v), dtype=torch.int32, device=device)
+
 
 def prefix_mask_mod(bound, valid_keys=None):
     def mod(b, h, q_idx, kv_idx):
@@ -257,16 +293,21 @@ def prefix_mask_mod(bound, valid_keys=None):
 
 
 def window_mask_mod(bound, window, valid_keys=None):
+    w = _scalar(window, bound.device)
+
     def mod(b, h, q_idx, kv_idx):
         t = bound[b, q_idx]
-        m = (kv_idx <= t) & (kv_idx > t - window)
+        m = (kv_idx <= t) & (kv_idx > t - w)
         return m & valid_keys[b, kv_idx] if valid_keys is not None else m
     return mod
 
 
-def group_mask_mod(group_size, kv_offset=0):
+def group_mask_mod(group_size, kv_offset=0, device=None):
+    g = _scalar(group_size, device)
+    off = _scalar(kv_offset, device)
+
     def mod(b, h, q_idx, kv_idx):
-        return (q_idx // group_size) == ((kv_idx - kv_offset) // group_size)
+        return (q_idx // g) == ((kv_idx - off) // g)
     return mod
 
 
@@ -279,21 +320,22 @@ def union_mask_mod(*mods):
     return mod
 
 
-def concat_kv_mask_mod(splits, mods):
+def concat_kv_mask_mod(splits, mods, device=None):
     """one mask_mod over a concatenated key space. `splits` are the lengths of each
     sub-space in order; sub-mod i sees kv indices already offset into the whole space
     (so build it with the same kv_offset you passed to the occupancy builder)."""
     assert len(splits) == len(mods)
-    bounds = []
+    edges = []
     acc = 0
     for s in splits:
+        edges.append(_scalar(acc, device))
         acc += s
-        bounds.append(acc)
+        edges.append(_scalar(acc, device))
+    pairs = list(zip(edges[0::2], edges[1::2]))
 
     def mod(b, h, q_idx, kv_idx):
         out = None
-        lo = 0
-        for hi, m in zip(bounds, mods):
+        for (lo, hi), m in zip(pairs, mods):
             sel = (kv_idx >= lo) & (kv_idx < hi)
             # flex evaluates the WHOLE expression at every kv index and only then
             # selects, so a sub-mod that indexes a tensor sized to its own sub-space
@@ -304,7 +346,6 @@ def concat_kv_mask_mod(splits, mods):
             safe = kv_idx.clamp(lo, hi - 1)
             piece = sel & m(b, h, q_idx, safe)
             out = piece if out is None else (out | piece)
-            lo = hi
         return out
     return mod
 
@@ -332,8 +373,8 @@ def build_block_mask(occ, mask_mod, block=DEFAULT_BLOCK):
     equivalence test, not here).
 
     the q-orientation lists flex's backward needs are the transpose of the kv ones, and
-    the transpose of a packed occupancy is the packing of the transposed occupancy:
-    tests/test_flex_masks.py asserts this is bit-identical to torch's _transpose_ordered.
+    the transpose of a packed occupancy is the packing of the transposed occupancy, which
+    is what the four pack_occupancy calls below spell out.
 
     measured on torch 2.5.1: constructing BlockMask this way inside a torch.compile
     region produces ZERO dynamo graph breaks, so the mask build does not need an eager

@@ -143,12 +143,18 @@ def mtp_anchor_ce(head, decoder_hidden, decoder_input_ids, targets, decoder_padd
     can_pos = torch.arange(T, device=dev)[None, :].expand(B, T)
     cos_can, sin_can = head._rot(can_pos)
     dec_pad = decoder_padding_mask.bool()
-    borrow_mask, own_mask = head.masks(anchor_per_q, dec_pad, T, A, K)
+    # the head's own mask construction, at the caller's anchor count. A is free here --
+    # the block grid rounds up and flex simply does not read past the real lengths -- so
+    # this needs no alignment concession and no second mask.
+    kv_pad = head.canonical_kv_pad(T)
+    dec_pad_padded = nn.functional.pad(dec_pad, (0, kv_pad)) if kv_pad else dec_pad
+    borrow_bm, own_bm = head.block_masks(anchor_per_q, dec_pad_padded, T + kv_pad, A, K)
 
-    x = head.own_layer(rows, cos_q=cos_q, sin_q=sin_q, mask=own_mask,
-                       canonical=decoder_hidden, cos_can=cos_can, sin_can=sin_can)
+    x = head.own_layer(rows, cos_q=cos_q, sin_q=sin_q, block_mask=own_bm,
+                       canonical=decoder_hidden, cos_can=cos_can, sin_can=sin_can,
+                       kv_pad=kv_pad)
     for layer, (bk, bv) in zip(head.borrowed, borrowed_kvs):
-        x = layer(x, cos_q=cos_q, sin_q=sin_q, mask=borrow_mask,
+        x = layer(x, cos_q=cos_q, sin_q=sin_q, block_mask=borrow_bm,
                   borrowed_k=bk, borrowed_v=bv)
 
     x = nn.functional.rms_norm(x, (x.size(-1),))
