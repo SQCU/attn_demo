@@ -2083,6 +2083,9 @@ def load_jsonl(path):
 TAU_QUANTITIES = ("ce_sum", "hit_sum", "count")
 TAU_POPULATIONS = ("slotwise", "common")
 TAU_WHERE = ("anchor", "target")
+# the ONE reserved labeling name. it is synthesized from the position index rather than
+# supplied, so the default measurement needs no caller and cannot be given a wrong tensor.
+TAU_POSITION = "position"
 TAU_DEFAULT_BINS = 16
 
 
@@ -2117,7 +2120,7 @@ class TauLabeling:
 def default_tau_labelings(n_bins=TAU_DEFAULT_BINS):
     """the position labeling, and nothing else. this is what the position-resolved tau
     measurement is: fixed-width anchor-position bins over [0, seq_len)."""
-    return [TauLabeling("position", n_bins, "anchor")]
+    return [TauLabeling(TAU_POSITION, n_bins, "anchor")]
 
 
 class TauProbe:
@@ -2183,7 +2186,8 @@ class TauProbe:
         for name, t in labels.items():
             assert name in {l.name for l in self.labelings}, \
                 f"no labeling named {name!r}; this probe has {[l.name for l in self.labelings]}"
-            assert name != "position", "the position labeling is synthesized, not supplied"
+            assert name != TAU_POSITION, \
+                f"the {TAU_POSITION!r} labeling is synthesized, not supplied"
             self._labels[name] = t
         return self
 
@@ -2196,7 +2200,7 @@ class TauProbe:
 
     def _bins_at(self, labeling, idx, seq_len):
         """bin ids for the flat index tensor `idx` (any shape, values in [0, seq_len))."""
-        if labeling.name == "position":
+        if labeling.name == TAU_POSITION:
             return self._position_labels(labeling.n_bins, seq_len, idx.device)[idx]
         lab = self._labels.get(labeling.name)
         assert lab is not None, (
