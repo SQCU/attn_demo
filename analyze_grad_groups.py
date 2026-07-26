@@ -620,7 +620,34 @@ def _mean_se(x, axis=0):
     return m, sd / np.sqrt(np.maximum(n, 1))
 
 
-def tau_report(paths, labels, label_name="position"):
+def _tau_print_field(s, pop):
+    """the pooled [n_bins, K] field itself, alongside the trunk control on the same bins.
+    slopes are a summary; a reader who wants to see whether the shape is a line, a step or
+    a tail artifact needs the cells."""
+    import numpy as np
+    n = s[f"mtp_n_{pop}"]
+    f = s[f"mtp_ce_field_{pop}"]
+    num = np.nansum(np.where(n > 0, f * n, 0.0), axis=0)
+    den = np.nansum(np.where(n > 0, n, 0.0), axis=0)
+    with np.errstate(invalid="ignore"):
+        cell = np.where(den > 0, num / np.maximum(den, 1), np.nan)
+    mn = s["main_n"]
+    mnum = np.nansum(np.where(mn > 0, s["main_ce_field"] * mn, 0.0), axis=0)
+    mden = np.nansum(np.where(mn > 0, mn, 0.0), axis=0)
+    with np.errstate(invalid="ignore"):
+        mcell = np.where(mden > 0, mnum / np.maximum(mden, 1), np.nan)
+    K = s["depth"]
+    print(f"  [field:{pop}] pooled mean CE per (position bin, tau). '.' = no valid cell.")
+    print("    " + f"{'bin':>4} {'centre':>7} " + " ".join(f"{'k='+str(k+1):>9}" for k in range(K))
+          + f" {'main':>9} {'n(k=1)':>9}")
+    for b in range(cell.shape[0]):
+        cells = " ".join(("        ." if not np.isfinite(cell[b, k]) else f"{cell[b,k]:>9.4f}")
+                         for k in range(K))
+        m = "        ." if not np.isfinite(mcell[b]) else f"{mcell[b]:>9.4f}"
+        print(f"    {b:>4} {s['centres'][b]:>7.1f} {cells} {m} {den[b,0]:>9.0f}")
+
+
+def tau_report(paths, labels, label_name="position", show_field=False):
     """print the whole answer for one or two arms. `paths` are tau npz files."""
     import numpy as np
     series = [_tau_series(p, label_name) for p in paths]
@@ -672,9 +699,23 @@ def tau_report(paths, labels, label_name="position"):
                                 for r in range(sl.shape[0])])
             dm, dse = _mean_se(per_rec)
             print(f"    d(dCE/dpos)/d(tau) = {100*dm:+.5f} +- {100*dse:.5f} per 100 tok per slot")
-            verdict = ("STEEPENS with tau (consistent with the mechanism)" if dm + 2 * dse < 0
-                       else "FLATTENS with tau (opposite of the mechanism)" if dm - 2 * dse > 0
-                       else "NOT RESOLVED: |effect| < 2 s.e.")
+            # a zero error bar is NOT infinite confidence. an untrained model has a
+            # zero-init unembed, every logit is equal, every record gives byte-identical
+            # numbers and the s.e. is exactly 0 -- which would otherwise let a -0.0
+            # effect print as a confirmation. no variance across records means no error
+            # estimate, so it means no verdict.
+            if not (np.isfinite(dm) and np.isfinite(dse)):
+                verdict = "NOT RESOLVED: the fit did not produce a number"
+            elif dse <= 0:
+                verdict = ("DEGENERATE: every record gave the identical slope and the "
+                           "estimator has no variance, so there is no error bar to test "
+                           "against (an untrained arm looks exactly like this)")
+            elif dm + 2 * dse < 0:
+                verdict = "STEEPENS with tau (consistent with the mechanism)"
+            elif dm - 2 * dse > 0:
+                verdict = "FLATTENS with tau (opposite of the mechanism)"
+            else:
+                verdict = "NOT RESOLVED: |effect| < 2 s.e."
             print(f"      -> {verdict}")
             print(f"      sensitivity: this run resolves |d(slope)/d(tau)| >= "
                   f"{2*100*dse:.5f} per 100 tok per slot")
@@ -716,6 +757,10 @@ def tau_report(paths, labels, label_name="position"):
                 rows.append({"metric": "tau_ce_relslope_pct_per100", "group": f"{lbl} k={k+1}",
                              "baseline": float(c_rel), "treatment": float(rel),
                              "ratio": float(rse)})
+            if show_field:
+                _tau_print_field(s, TAU_POP_READ)
+        elif show_field:
+            _tau_print_field(s, s["pops"][0])
         print()
 
     if len(series) == 2:
@@ -739,6 +784,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("baseline", nargs="?")
     ap.add_argument("treatment", nargs="?")
+    ap.add_argument("--tau-field", action="store_true",
+                    help="also print the pooled [position bin, tau] cells themselves, "
+                         "not only the slopes fit through them")
     ap.add_argument("--tau", nargs="+", metavar="NPZ", default=None,
                     help="tau npz files written by measure_tau.py (one per arm). reports "
                          "the position-resolved per-slot field, its tau-dependence, the "
@@ -764,7 +812,7 @@ def main():
         if len(labels) < len(a.tau):
             labels += [os.path.splitext(os.path.basename(p))[0]
                        for p in a.tau[len(labels):]]
-        rows = tau_report(a.tau, labels[:len(a.tau)])
+        rows = tau_report(a.tau, labels[:len(a.tau)], show_field=a.tau_field)
         if a.csv:
             with open(a.csv, "w", newline="") as fh:
                 w = csv.DictWriter(fh, fieldnames=["metric", "group", "baseline",
