@@ -3,13 +3,17 @@
 MTP early-acceleration study.
 
 WHAT IS BEING MEASURED
-    configs/tinystories-img-srvq-{base,mtp}.json differ by the `mtp` block and nothing
+    configs/study-{base,mtp}.json differ by the `mtp` block and nothing
     else, and n=1 per arm showed the MTP arm ~10-12% lower main_loss at steps 200-600
     with the advantage gone by step 800. This grid asks two questions: (Stage 1) does
     that survive a seed band, and (Stage 2) does it shrink with trunk capacity (an
     OPTIMIZATION effect) or persist/grow (a REPRESENTATIONAL one).
 
 WHAT IS VARIED, AND WHAT IS DELIBERATELY HELD
+    MODEL SIZE IS A DECLARED SEARCH DIMENSION (lint_study_choices.SEARCH), not an arm:
+    this grid sweeps it deliberately, and the generated files inherit every PINNED value
+    from the two study configs unchanged.
+
     varied:  model_config.dim in {192, 384, 768, 1536}, i.e. an 8x span, with
              headcount = dim / 64 so the enforced dim_head*headcount == dim holds and
              dim_head stays 64 at every capacity (heads get more numerous, not wider).
@@ -79,8 +83,8 @@ import os
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 
-BASE_SRC = os.path.join(REPO, "configs", "tinystories-img-srvq-base.json")
-MTP_SRC = os.path.join(REPO, "configs", "tinystories-img-srvq-mtp.json")
+BASE_SRC = os.path.join(REPO, "configs", "study-base.json")
+MTP_SRC = os.path.join(REPO, "configs", "study-mtp.json")
 
 DIMS = (192, 384, 768, 1536)
 NUM_ITERATIONS = 900
@@ -145,6 +149,9 @@ def main():
         b2, m2 = copy.deepcopy(b), copy.deepcopy(m)
         for d in (b2, m2):
             d.pop("_note"), d.pop("run_name")
+            # prose keys inherited from the two study configs, which say which arm they are
+            for k in [k for k in d if k.startswith("_")]:
+                d.pop(k)
         m2["model_config"].pop("mtp")
         assert b2 == m2, f"d{dim} arms differ by more than the mtp block"
 

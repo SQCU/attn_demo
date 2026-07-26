@@ -189,8 +189,8 @@ def test_shipped_config_builds_a_model_and_honors_its_switches(path):
     assert (model.srvq_codec is not None) == bool(cfg.get("srvq")), path.name
     if cfg.get("srvq"):
         assert model.srvq_codec.code_count == cfg["srvq"]["slots"] * cfg["srvq"]["rounds"]
-        assert model.srvq_codec.tile_h == cfg["srvq"]["tile_height"], path.name
-        assert model.srvq_codec.tile_w == cfg["srvq"]["tile_width"], path.name
+        assert model.srvq_codec.patch == cfg["srvq"]["patch"], path.name
+        assert model.srvq_codec.channels == cfg["srvq"]["channels"], path.name
         assert model.srvq_codec.code_token_base == cfg["srvq"]["code_token_base"], path.name
 
 

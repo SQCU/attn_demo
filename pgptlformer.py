@@ -771,7 +771,7 @@ class PGPT_Lformer(nn.Module):
 
     def forward_t5(self, input_ids, decoder_input_ids, targets, encoder_padding_mask,
                    decoder_padding_mask, return_logits=True, return_zloss=False,
-                   srvq_bits=None, srvq_active_codes=None):
+                   srvq_samples=None, srvq_active_codes=None):
         # --- SRVQ: the decoder target stream is not data, it is an argmax over this
         # model's own codec, recomputed every step. it is built HERE, before anything
         # reads decoder_input_ids, so that every mask below and the whole mtp head see
@@ -787,8 +787,8 @@ class PGPT_Lformer(nn.Module):
         # the branch is on `is None`, which is fixed for the life of the run, so it is
         # compile-static exactly like `want_mtp`.
         srvq_out = None
-        if self.srvq_codec is not None and srvq_bits is not None:
-            srvq_out = self.srvq_codec(srvq_bits, active_codes=srvq_active_codes)
+        if self.srvq_codec is not None and srvq_samples is not None:
+            srvq_out = self.srvq_codec(srvq_samples, active_codes=srvq_active_codes)
             targets, decoder_input_ids = self.srvq_codec.build_decoder_stream(
                 srvq_out.code_tokens, seq_len=self.srvq_seq_len,
                 pad_token_id=self.pad_token_id, eos_token_id=self.srvq_eos_token_id,

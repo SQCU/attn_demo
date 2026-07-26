@@ -12,21 +12,25 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 from paired_loader import PairedT5DataLoader, derive_split, SPLIT_SEED  # noqa: E402
 
 PAD = 1024
-DEC_LEN = 49
+# a tiny stand-in for the corpus's page geometry (the real one is 128x256x3).
+PAGE_H, PAGE_W, N_CH = 8, 16, 3
 
 
 def make_npz(tmp_path, n=500, with_split=False, val_fraction=0.02):
+    """the corpus shape: enc_tokens + `img`, the JPEG XL q90 DECODE as uint8 samples.
+
+    there is no `img_tokens` and no decoder target row. under the one codec the decoder
+    targets are an argmax over the codec's own parameters, rebuilt every step."""
     enc = np.tile(np.arange(n, dtype=np.int16)[:, None], (1, 16))
-    img = np.zeros((n, DEC_LEN), dtype=np.int16)
-    img[:, :DEC_LEN - 1] = 256 + (np.arange(n)[:, None] % 200)
-    img[:, DEC_LEN - 1] = 1025
+    img = np.zeros((n, PAGE_H, PAGE_W, N_CH), dtype=np.uint8)
+    img[:, 0, 0, 0] = (np.arange(n) % 256).astype(np.uint8)
     path = str(tmp_path / "pairs.npz")
     kw = {}
     if with_split:
         s = np.zeros(n, dtype=np.int8)
         s[:50] = 1
         kw["split"] = s
-    np.savez(path, enc_tokens=enc, img_tokens=img, **kw)
+    np.savez(path, enc_tokens=enc, img=img, **kw)
     return path
 
 
@@ -110,87 +114,57 @@ def test_split_is_stable_across_processes_and_runs():
     assert not np.array_equal(a, derive_split(1000, 0.02, seed=SPLIT_SEED + 1))
 
 
-def test_batches_carry_the_trainer_pad_convention(tmp_path):
+def test_the_batch_is_the_image_and_only_the_image(tmp_path):
+    """ONE MODE. the second element is the q90 decode as uint8 samples -- not padded, not
+    truncated, not a decoder target row. `raster_mode` is deleted along with the analytic
+    480-token bit-packed row it switched between."""
     p = make_npz(tmp_path, n=200)
     tr = PairedT5DataLoader(p, B=4, T=64, process_rank=0, num_processes=1,
                             pad_token_id=PAD, split="train", verbose=False)
-    _, tgt = tr.next_batch()
-    assert tgt.shape == (4, 64)
-    assert bool((tgt[:, DEC_LEN:] == PAD).all()), "targets not right-padded to T"
-
-
-def test_loader_rejects_a_dataset_that_breaks_the_pad_invariant(tmp_path):
-    """interior padding in the decoder rows makes the head's masks disagree about which
-    keys are live. caught at construction, once."""
-    n = 200
-    enc = np.zeros((n, 16), dtype=np.int16)
-    img = np.full((n, DEC_LEN), 300, dtype=np.int16)
-    img[3, 10] = PAD                       # an interior pad
-    path = str(tmp_path / "bad.npz")
-    np.savez(path, enc_tokens=enc, img_tokens=img)
-    with pytest.raises(ValueError, match="interior"):
-        PairedT5DataLoader(path, B=4, T=64, process_rank=0, num_processes=1,
-                           pad_token_id=PAD, split="train", verbose=False)
-
-
-# ---------------------------------------------------------------------------------
-# NOTE: the data-prep fault-tolerance tests (render_batch bisecting around a bad snippet)
-# moved to tests/test_jxl_renderer.py along with the renderer itself, when the 1-bit PBM
-# pipeline was replaced by the continuous-tone JPEG XL one. they were never loader tests.
-# ---------------------------------------------------------------------------------
-
-
-# --- raster mode (srvq) ---------------------------------------------------------------
-# under srvq the img_tokens row is not the decoder target row, it is the RASTER the codec
-# encodes. the decoder row is built per step from the codec's argmax, so this loader stops
-# padding to T -- the 481-token analytic row does not fit, and must not be made to fit, in
-# the 384-wide decoder rows an srvq config declares.
-
-def make_raster_npz(tmp_path, n=64, img_len=481):
-    enc = np.tile(np.arange(n, dtype=np.int16)[:, None], (1, 16))
-    img = np.zeros((n, img_len), dtype=np.int32)
-    rng = np.random.default_rng(0)
-    img[:, :480] = 256 + rng.integers(0, 256, size=(n, 480))
-    img[:, 480] = 1025                     # the analytic row's trailing eos
-    path = str(tmp_path / "raster.npz")
-    np.savez(path, enc_tokens=enc, img_tokens=img)
-    return path
-
-
-def test_raster_mode_hands_over_the_row_unpadded_and_untruncated(tmp_path):
-    p = make_raster_npz(tmp_path)
-    ld = PairedT5DataLoader(p, B=4, T=384, process_rank=0, num_processes=1,
-                            pad_token_id=PAD, split="train", val_fraction=0.25,
-                            verbose=False, raster_mode=True)
-    enc, img = ld.next_batch()
-    assert img.shape == (4, 481), "the raster was padded or truncated to T"
-    assert img.dtype == torch.int64
-    # and it is a raster srvq can actually unpack.
+    enc, img = tr.next_batch()
+    assert img.shape == (4, PAGE_H, PAGE_W, N_CH)
+    assert img.dtype == torch.uint8, "uint8 across the bus; /255 happens on the device"
+    assert not hasattr(tr, "raster_mode")
+    # and it is what the codec's one adapter consumes.
     import srvq
-    bits = srvq.unpack_image_tokens(img)
-    assert bits.shape == (4, 30, 128)
-    assert set(bits.unique().tolist()) <= {0.0, 1.0}
+    samples = srvq.samples_from_uint8(img)
+    assert samples.dtype == torch.float32
+    assert float(samples.min()) >= 0.0 and float(samples.max()) <= 1.0
 
 
-def test_raster_mode_rejects_tokens_outside_the_image_range(tmp_path):
-    """srvq.unpack_image_tokens is a shift-and-mask with no range check -- that check
-    belongs here, once, not in the forward pass. a row outside [256, 511] would alias
-    silently into a different raster."""
+def test_a_corpus_without_the_image_is_refused_loudly(tmp_path):
+    """a corpus built with --store_pixels no carries only the JPEG XL bitstreams. there is
+    NO fallback path: silently training on a different representation is exactly the
+    failure this loader exists to make impossible."""
     n = 64
-    enc = np.tile(np.arange(n, dtype=np.int16)[:, None], (1, 16))
-    img = np.full((n, 481), 40, dtype=np.int32)       # ascii ids, not image tokens
-    path = str(tmp_path / "wrong.npz")
-    np.savez(path, enc_tokens=enc, img_tokens=img)
-    with pytest.raises(ValueError, match="image tokens must lie in"):
-        PairedT5DataLoader(path, B=4, T=384, process_rank=0, num_processes=1,
-                           pad_token_id=PAD, split="train", val_fraction=0.25,
-                           verbose=False, raster_mode=True)
+    np.savez(str(tmp_path / "nopix.npz"),
+             enc_tokens=np.zeros((n, 16), dtype=np.int16),
+             jxl_data=np.zeros(8, dtype=np.uint8))
+    with pytest.raises(ValueError, match="no 'img' array"):
+        PairedT5DataLoader(str(tmp_path / "nopix.npz"), B=4, T=64, process_rank=0,
+                           num_processes=1, pad_token_id=PAD, split="train", verbose=False)
 
 
-def test_raster_mode_is_off_by_default_and_the_analytic_row_is_unchanged(tmp_path):
-    p = make_npz(tmp_path, n=500)
-    ld = PairedT5DataLoader(p, B=4, T=64, process_rank=0, num_processes=1,
-                            pad_token_id=PAD, split="train", val_fraction=0.02,
-                            verbose=False)
-    _, tgt = ld.next_batch()
-    assert tgt.shape == (4, 64) and (tgt[:, DEC_LEN:] == PAD).all()
+def test_a_flat_image_array_is_refused(tmp_path):
+    """[N, L] is the shape the retired bit-packing had. it is not an image."""
+    n = 64
+    np.savez(str(tmp_path / "flat.npz"),
+             enc_tokens=np.zeros((n, 16), dtype=np.int16),
+             img=np.zeros((n, 481), dtype=np.uint8))
+    with pytest.raises(ValueError, match=r"img must be \[N, page_h"):
+        PairedT5DataLoader(str(tmp_path / "flat.npz"), B=4, T=64, process_rank=0,
+                           num_processes=1, pad_token_id=PAD, split="train", verbose=False)
+
+
+# ---------------------------------------------------------------------------------
+# THE DECODER-PAD CONVENTION IS STILL CHECKED, JUST NOT HERE.
+#
+# `validate_decoder_pad_convention` survives in paired_loader.py and is exercised by
+# tests/test_srvq.py against the row srvq.SRVQCodec.build_decoder_stream BUILDS, at both
+# extremes of the presence-prefix curriculum. it left this file with the npz-shipped
+# decoder row, because this loader no longer produces one.
+#
+# the data-prep fault-tolerance tests (render_batch bisecting around a bad snippet) moved
+# to tests/test_jxl_renderer.py along with the renderer itself. they were never loader
+# tests.
+# ---------------------------------------------------------------------------------

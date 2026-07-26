@@ -29,37 +29,59 @@ from config_utils import ConfigError, Key, NORM_KINDS, is_doc_key, validate_mode
 from config_utils import extend_schema
 
 __all__ = ["SRVQ_SCHEMA", "SRVQ_MODEL_KEY", "SRVQ_MODEL_CONFIG_SCHEMA",
-           "SELECTION_KINDS", "PREFIX_GRANULARITY_KINDS",
+           "SELECTION_KINDS", "DEAD_SRVQ_KEYS",
            "validate_srvq_block", "validate_srvq_model_config"]
 
 # restated here rather than imported from srvq.py for the same reason config_utils restates
 # pgptlformer's NORM_KINDS: this file must not drag torch into every config consumer.
 # tests/test_srvq.py asserts the two tuples are identical.
 SELECTION_KINDS = ("nearest", "categorical")
-PREFIX_GRANULARITY_KINDS = ("round", "position")
-SIMVQ_KINDS = ("off", "per_position", "shared")
+
+# KEYS THAT USED TO EXIST AND MUST NOW BE REJECTED RATHER THAN IGNORED, same discipline
+# and same reason as model_schema.DEAD_MTP_KEYS. every one of them either named an
+# ALTERNATIVE the study does not have, or belonged to the 1-bit bit-packed corpus that was
+# retired on 2026-07-25 in favour of continuous-tone JPEG XL q90 pages.
+#
+#   simvq                    -- off | per_position | shared. a codebook reparameterization
+#                               offered as a three-way choice; every arm of the six-arm
+#                               result that motivated and measured it was taken on the
+#                               retired corpus, so the result is void as well as plural.
+#   encoder_causal           -- an image is not a streamed time series. the support encoder
+#                               is bidirectional and there is no other option.
+#   prefix_depth_granularity -- round | position. a mid-round cut declares absent some
+#                               slots produced by the same op as the slots kept; that is
+#                               not a variant of this codec, it is an inconsistent one.
+#   ink_pos_weight           -- the pos_weight of a binary BCE over a 1-bit raster, and the
+#                               ln(w) decision threshold that came with it. the objective
+#                               is now MSE over continuous samples. there is nothing to
+#                               threshold.
+#   tile_height, tile_width  -- a (height, width) pair existed to express non-square tiles,
+#                               which existed to express a glyph-shaped prior on a 1-bit
+#                               raster. replaced by ONE square `patch`, which is the
+#                               renderer's patch (image_arms.PATCH).
+DEAD_SRVQ_KEYS = ("simvq", "encoder_causal", "prefix_depth_granularity",
+                  "ink_pos_weight", "tile_height", "tile_width")
 
 
 SRVQ_SCHEMA = (
     # --- the page and the tiling -------------------------------------------------------
-    Key("page_height", int, 30, lo=1, required=True,
-        doc="raster rows. 30 for this corpus; the analytic tokenizer srvq replaces packs "
-            "16 bytes/row * 30 rows = 480 tokens."),
-    Key("page_width", int, 128, lo=1, required=True,
-        doc="raster columns. 128 for this corpus, i.e. 16 bytes/row * 8 bits."),
-    Key("tile_height", int, 30, lo=1, required=True,
-        doc="support/target tile height. MUST divide page_height. 30 (full height) is the "
-            "measured choice: only full-height tiles are family-neutral on this corpus. "
-            "mean tiles touched per connected component, tall vs the cmr/cmss/cmtt mean, "
-            "is 1.01-1.02 for 30x4/30x2/30x1 and 1.46-5.20 for every tiling that cuts "
-            "along y (8x8 lands at 2.31), because tall glyphs are 14px median high and 2px "
-            "wide while Computer Modern glyphs are 3x2. required in the file: it is the "
-            "one geometric assumption the whole tokenizer rests on and it must never be "
-            "inherited by accident."),
-    Key("tile_width", int, 1, lo=1, required=True,
-        doc="support/target tile width. MUST divide page_width. 1 breaks the three-way tie "
-            "between the family-neutral candidates (30x1/30x2/30x4) on decoder resolution: "
-            "30 bits per target query rather than 60 or 120."),
+    Key("page_height", int, 128, lo=1, required=True,
+        doc="page rows. THE RENDERER'S, not a choice: image_arms.PAGE_H. a config that "
+            "disagrees with the corpus it reads fails on the first batch's reshape."),
+    Key("page_width", int, 256, lo=1, required=True,
+        doc="page columns. image_arms.PAGE_W."),
+    Key("channels", int, 3, lo=1, required=True,
+        doc="colour channels. 3: arm 1 draws two bright colours and arm 2 produces "
+            "channel-correlated chromatic fringing, so the page is RGB and there is no "
+            "grayscale shortcut. the channel axis lives INSIDE the patch feature vector, "
+            "because a codec that quantizes the three channels of a subpixel-antialiased "
+            "glyph edge independently cannot represent their correlation at any rate."),
+    Key("patch", int, 16, lo=1, required=True,
+        doc="ONE square patch edge, in pixels. MUST divide both page dimensions. 16 is "
+            "image_arms.PATCH: 2 DCT blocks at this page size, giving 16x8 = 128 tokens "
+            "of 16*16*3 = 768 continuous samples. it replaces the tile_height/tile_width "
+            "pair, which existed to express non-square tiles, which existed to express a "
+            "glyph-shaped prior on a 1-bit raster. there is no such prior here."),
 
     # --- the trunk of the codec ----------------------------------------------------------
     Key("width", int, 256, lo=1, required=True,
@@ -71,13 +93,6 @@ SRVQ_SCHEMA = (
         doc="SwiGLU hidden width as a multiple of `width`, same meaning as the trunk's."),
     Key("encoder_layers", int, 4, lo=1, required=True,
         doc="support-encoder blocks over the tile tokens."),
-    Key("encoder_causal", bool, False, required=True,
-        doc="strict left-to-right causality over SUPPORT tokens. the reference "
-            "SupportConditionedRVQ pairs with a CausalSupportEncoder because its source is "
-            "a streamed time series; a raster is not streamed and a causal column encoder "
-            "forbids a column from seeing the glyph it belongs to, so this fork defaults to "
-            "false. it does NOT affect round-causality, which is over codes and is always "
-            "enforced. required in the file so the deviation is stated per config."),
     Key("decoder_layers", int, 2, lo=1, required=True,
         doc="reconstruction-decoder blocks (self-attn over target queries, cross-attn to "
             "the code prefix, SwiGLU FF). the reference decoder is a single cross-attn+FF "
@@ -114,30 +129,22 @@ SRVQ_SCHEMA = (
             "code_bias to the score, as in the reference's policy channels."),
 
     # --- the presence-prefix curriculum -------------------------------------------------
-    Key("prefix_depth_granularity", str, "round", choices=PREFIX_GRANULARITY_KINDS,
-        required=True,
-        doc="'round' (default) truncates the nested code prefix at round boundaries; "
-            "'position' at any code position, which is the reference's behaviour. round "
-            "granularity is the deviation: slots within a round are computed jointly, so a "
-            "mid-round cut declares absent some slots produced by the same op as the slots "
-            "kept, whereas a round boundary leaves the round-causal dependency graph "
-            "self-consistent -- round r' < r never consumed anything from round >= r. the "
-            "reference channels have code_count=8 where the difference is small; here "
-            "slots=32."),
     Key("prefix_depth_probabilities", list, None, required=True,
         doc="unnormalized weights of the drawn code depth, the variable code-depth "
             "curriculum that makes the code stream a NESTED PREFIX (a t5 decoder may stop "
-            "early and still decode). length must be `rounds` at round granularity and "
-            "`slots*rounds` at position granularity; entry i weights depth i+1. must be "
-            "non-negative and sum > 0. entry 0 must be reachable-or-not by choice, but the "
-            "drawn depth is always >= 1, which is what stops the prior-code attention from "
-            "ever seeing a fully masked key row (a NaN softmax)."),
+            "early and still decode). the cut is always at a ROUND boundary, so length "
+            "must be `rounds` and entry i weights a prefix of i+1 rounds. must be "
+            "non-negative and sum > 0. the drawn depth is always >= slots >= 1, which is "
+            "what stops the prior-code attention from ever seeing a fully masked key row "
+            "(a NaN softmax)."),
 
     # --- objective weights: each rides with its term in LossBundle.aux --------------------
     Key("reconstruction_weight", (int, float), 1.0, lo=0, required=True,
-        doc="weight of the 'srvq_recon' term (BCE-with-logits over raster bits). it is "
-            "handed to LossBundle.aux next to its tensor and is never folded into any other "
-            "term."),
+        doc="weight of the 'srvq_recon' term: MEAN SQUARED ERROR against the JPEG XL q90 "
+            "decode's samples in [0, 1]. there is exactly one reconstruction objective and "
+            "it is never measured against a lossless raster -- the pre-encode float buffer "
+            "does not survive the renderer. the weight is handed to LossBundle.aux next to "
+            "its tensor and is never folded into any other term."),
     Key("codebook_weight", (int, float), 1.0, lo=0, required=True,
         doc="weight of 'srvq_codebook' = ||selected - sg(q)||^2, the term that moves the "
             "codebook toward the queries."),
@@ -146,15 +153,6 @@ SRVQ_SCHEMA = (
             "encoder toward its chosen code. 0.25 is the reference's value. NOTE the "
             "reference multiplies this in inside the module; this port returns the term "
             "UNWEIGHTED so the weight lives next to the term in LossBundle.aux."),
-    Key("ink_pos_weight", (int, float), 1.0, lo=0, required=True,
-        doc="pos_weight of the reconstruction BCE. ink is 6.5%-19.7% of pixels by family, "
-            "so an unweighted BCE is minimized fastest by predicting blank; this is the "
-            "standard correction. 1.0 disables it. NOTE it also MOVES THE DECISION "
-            "THRESHOLD: srvq.SRVQCodec.predict_ink thresholds at ln(ink_pos_weight), not "
-            "at 0, because BCE under pos_weight w is optimized at sigma(z)=wp/(wp+1-p) and "
-            "'p > 0.5' is 'z > ln(w)'. required in the file because it changes what "
-            "'reconstruction error' means and must never be implicit."),
-
     # --- telemetry (a RESULT, never a guard) ----------------------------------------------
     Key("utilization_ema_decay", (int, float), 0.99, lo=0, hi=0.999999, required=True,
         doc="decay of the per-(round,slot,code) usage EMA that backs the utilization, "
@@ -165,29 +163,7 @@ SRVQ_SCHEMA = (
             "where that is demonstrated."),
     Key("dead_code_threshold", (int, float), 1e-3, lo=0, required=True,
         doc="EMA usage below which a code counts as dead in 'srvq/dead_codes_slot'. a "
-            "reporting threshold only; nothing acts on it."),
-
-    # --- SimVQ (arXiv:2411.02038), off by default ------------------------------------------
-    # APPENDED, not inserted, and required=False, so that adding it invalidates no config
-    # file that already exists.  Every other key here is required=True because the value
-    # changes what a run MEANS; this one has a default that is bit-identical to the codec
-    # before it existed, so an absent key is unambiguous.
-    Key("simvq", str, "off", choices=SIMVQ_KINDS, required=False,
-        doc="SimVQ, 'Addressing Representation Collapse in Vector Quantized Models with One "
-            "Linear Layer' (arXiv:2411.02038, ICCV 2025). reparameterizes the code vectors "
-            "as a LEARNED linear map over a FROZEN random basis: the [rounds, slots, "
-            "codebook_size, code_dimension] codebook is initialized normal(std=D**-0.5) and "
-            "then frozen, and what trains is a D x D weight+bias applied to it. the point is "
-            "the support of the gradient, not the scale: codebook_loss reaches the argmax "
-            "winner's row and no other, so an unselected entry never moves, whereas a step "
-            "on the transform moves every entry of the codebook at once. 'off' (default) is "
-            "bit-identical to the codec without it -- the measured 92.5%-dead baseline in "
-            "srvq.py's header stays reproducible. 'per_position' gives each of the "
-            "rounds*slots codebooks its own transform, which is the literal reading of 'one "
-            "linear layer per codebook' and tests the paper's claim where the paper makes "
-            "it. 'shared' gives all of them ONE transform, so gradient from a live round "
-            "also moves a dead round's table; that is an extrapolation beyond the paper and "
-            "is labelled as one."),
+            "reporting threshold only; nothing acts on it.")
 )
 
 
@@ -223,27 +199,32 @@ def validate_srvq_block(srvq, where="model_config.srvq", config=None):
         return None
     if not isinstance(srvq, dict):
         raise ConfigError(f"{where} must be an object, got {type(srvq).__name__}")
+    # DEAD KEYS FIRST, and by name, because the alternative is a bare "unknown key
+    # 'simvq'" that reads as a typo rather than as a deleted arm.
+    dead = [k for k in DEAD_SRVQ_KEYS if k in srvq]
+    if dead:
+        raise ConfigError(
+            f"{where}: these keys no longer exist -- each named an ALTERNATIVE the study "
+            f"does not have, or belonged to the retired 1-bit corpus: "
+            f"{', '.join(dead)}. delete them; see DEAD_SRVQ_KEYS in srvq_schema.py.")
     validate_model_config(srvq, schema=SRVQ_SCHEMA, where=where, require_present=True)
 
     errors = []
-    ph, pw = srvq["page_height"], srvq["page_width"]
-    th, tw = srvq["tile_height"], srvq["tile_width"]
-    if ph % th:
-        errors.append(f"tile_height {th} does not divide page_height {ph}")
-    if pw % tw:
-        errors.append(f"tile_width {tw} does not divide page_width {pw}")
+    ph, pw, patch = srvq["page_height"], srvq["page_width"], srvq["patch"]
+    if ph % patch:
+        errors.append(f"patch {patch} does not divide page_height {ph}")
+    if pw % patch:
+        errors.append(f"patch {patch} does not divide page_width {pw}")
     if srvq["width"] % srvq["heads"]:
         errors.append(f"width {srvq['width']} is not divisible by heads {srvq['heads']}")
 
     rounds, slots = srvq["rounds"], srvq["slots"]
     code_count = rounds * slots
     probs = srvq["prefix_depth_probabilities"]
-    want = rounds if srvq["prefix_depth_granularity"] == "round" else code_count
-    if len(probs) != want:
+    if len(probs) != rounds:
         errors.append(
-            f"prefix_depth_probabilities has {len(probs)} entries; "
-            f"prefix_depth_granularity={srvq['prefix_depth_granularity']!r} requires "
-            f"{want} (rounds={rounds}, code_count={code_count})")
+            f"prefix_depth_probabilities has {len(probs)} entries; the prefix is cut at "
+            f"ROUND boundaries, so it must have one per round ({rounds})")
     bad = [p for p in probs
            if isinstance(p, bool) or not isinstance(p, (int, float)) or p < 0]
     if bad:

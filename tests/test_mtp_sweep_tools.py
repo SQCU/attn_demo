@@ -51,6 +51,9 @@ def test_arms_differ_only_by_the_mtp_block(dim):
     for d in (b, m):
         d.pop("_note")
         d.pop("run_name")
+        # prose keys inherited from the two study configs, which say which arm they are
+        for k in [k for k in d if k.startswith("_")]:
+            d.pop(k)
     m["model_config"].pop("mtp")
     assert b == m, f"d{dim} arms differ by more than the mtp block"
 

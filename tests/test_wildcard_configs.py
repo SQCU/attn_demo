@@ -78,15 +78,13 @@ def arm_config(with_mtp=False, **top):
 
 def srvq_block(**overrides):
     block = {
-        "page_height": 30, "page_width": 128, "tile_height": 30, "tile_width": 1,
+        "page_height": 128, "page_width": 256, "channels": 3, "patch": 16,
         "width": 256, "heads": 8, "ff_mult": 4, "encoder_layers": 4,
-        "encoder_causal": False, "decoder_layers": 2, "norm": "rmsnorm",
+        "decoder_layers": 2, "norm": "rmsnorm",
         "slots": 32, "rounds": 10, "codebook_size": 512, "code_dimension": 64,
         "code_token_base": 256, "selection": "nearest",
-        "prefix_depth_granularity": "round",
         "prefix_depth_probabilities": [1, 1, 1, 1, 1, 1, 1, 1, 1, 9],
         "reconstruction_weight": 1.0, "codebook_weight": 1.0, "commitment_weight": 0.25,
-        "ink_pos_weight": 4.0, "simvq": "off",
         "utilization_ema_decay": 0.99, "dead_code_threshold": 0.001,
     }
     block.update(overrides)
@@ -618,8 +616,7 @@ def test_loader_leaves_a_wildcard_free_config_alone(tmp_path):
     assert getattr(args, "wildcard_resolution", None) is None
 
 
-@pytest.mark.parametrize("name", ["tinystories-img-srvq-base.json",
-                                  "tinystories-img-srvq-mtp.json"])
+@pytest.mark.parametrize("name", ["study-base.json", "study-mtp.json"])
 def test_the_shipped_study_arms_are_unaffected(name):
     """the two arms this machinery was built for must be bit-identical through it until
     somebody deliberately wildcards something in them."""

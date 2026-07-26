@@ -53,8 +53,8 @@
 #      lives next to its term; pre-multiplying here would either double-apply the weight or
 #      hide it from `LossBundle.scalars()`.  `SRVQOutput.loss_terms` is already in the
 #      `{name: (tensor, weight)}` shape and splices straight into `LossBundle.aux`.
-#   3. The presence prefix is quantized to ROUND boundaries by default
-#      (`prefix_depth_granularity: "round"`).  The reference truncates at any code POSITION.
+#   3. The presence prefix is quantized to ROUND boundaries.  The reference truncates at
+#      any code POSITION; that alternative is DELETED, not defaulted-off.
 #      Reason, and it is structural rather than cosmetic: slots within a round are
 #      independent and computed jointly, so a mid-round cut declares some slots absent that
 #      were produced by the same op as the slots kept.  Round boundaries are exactly the
@@ -63,329 +63,60 @@
 #      that is bit-identical to the one a shallower model would have run.  The reference
 #      channels have code_count = 8 (slots=4, rounds=2), where a mid-round cut is a small
 #      perturbation; here slots=32, so a mid-round cut would routinely mean half a round.
-#      `prefix_depth_granularity: "position"` restores the reference behaviour exactly, and
-#      is tested.
-#   4. The support encoder is BIDIRECTIONAL by default (`encoder_causal: false`).  The
-#      reference `CausalSupportEncoder` is strict-causal because its source is a streamed
-#      time series.  A raster is not streamed: the codec is not autoregressive over support
-#      columns, and left-to-right causality would forbid a column from seeing the glyph it
-#      is part of.  `encoder_causal: true` restores the reference behaviour and is tested.
+#      A mid-round cut is not a variant of this codec, it is an inconsistent one.
+#   4. The support encoder is BIDIRECTIONAL, with no option to be otherwise.  The reference
+#      `CausalSupportEncoder` is strict-causal because its source is a streamed time series.
+#      An image is not streamed: the codec is not autoregressive over patches, and
+#      left-to-right causality would forbid a patch from seeing the glyph it is part of.
+#      `encoder_causal: true` was a config key and is DELETED.
 #      NOTE this does not touch round-causality, which is over CODES and is preserved.
 #   5. The reconstruction decoder gains self-attention among target queries and a
 #      configurable depth (`decoder_layers`).  The reference decoder is a single
 #      cross-attention + FF over independent coordinate queries.  Reference-equivalence is
-#      NOT claimed for the decoder; it is a measurement instrument for the codec, and 128
-#      column queries that cannot see each other cannot express that adjacent columns of a
-#      glyph agree.  The quantizer -- the thing this port is about -- is unchanged by it.
+#      NOT claimed for the decoder; it is a measurement instrument for the codec, and patch
+#      queries that cannot see each other cannot express that adjacent patches agree.  The quantizer -- the thing this port is about -- is unchanged by it.
 #   6. Repo idioms: `pgptlformer.getnorm` for every norm (so `norm` is a config key drawn
 #      from the same NORM_KINDS table as the trunk), `pgptlformer.swiglu` for the FF
 #      activation with the same fused single-matmul up/gate projection the trunk uses,
 #      and `config_utils` value-reads throughout.
 #
 # ============================================================================================
-# THE CODE LAYOUT, AND THE MEASUREMENT THAT CHOSE IT
+# WHAT THE CODEC CONSUMES, AND WHAT IT IS MEASURED AGAINST
 # ============================================================================================
-# The raster is 128x30, 1 bit per pixel.  A tiling has to be chosen for the support tokens
-# (encoder input) and the reconstruction targets.  The corpus is ~1/4 a synthesized `tall`
-# typeface and ~3/4 Computer Modern (cmr/cmss/cmtt), and a tiling fitted to either family's
-# glyph geometry is the failure this corpus exists to expose.
+# THE IMAGE IS THE JPEG XL q90 DECODE.  data/prepare_tinystories_jxl.py composites a
+# continuous-tone RGB page (see image_arms.py: three augmentation arms, linear-light
+# compositing, 8-bit sRGB), hands it to cjxl -q 90, and stores the DECODE.  The pre-encode
+# float buffer is a local inside the compositor and dies when it returns, so there is no
+# lossless raster anywhere in this pipeline and no metric in this file may reference one.
+# This codec's input is that decode, in [0, 1], shape [B, page_h, page_w, channels].
 #
-# Measured on pairs_200k_v2.npz by `tools/measure_srvq_layout.py`, which is shipped so this
-# claim is falsifiable by rerunning it rather than by trusting the comment. All 200k rows for
-# the corpus-level figures, 3000 rasters/family for the component statistics:
+# THERE IS ONE RECONSTRUCTION OBJECTIVE: mean squared error against those samples.  Its
+# telemetry is RMSE in 8-bit code values (`srvq/recon_rmse8`) and the PSNR that follows
+# from it -- the same two numbers image_arms.render_page reports for the q90 round trip
+# itself (`q90_rmse` / `q90_psnr`), so the codec and the reference codec are quoted on one
+# scale and a comparison is arithmetic rather than translation.
 #
-#   connected components (4-connected), median bbox h x w and aspect h/w:
-#       cmr   3x2  aspect med 1.00  p90 2.00  max  8.0   53.1 components/page
-#       cmss  3x2  aspect med 1.00  p90 2.00  max  7.0   46.0
-#       cmtt  2x2  aspect med 1.00  p90 2.00  max  6.0   49.6
-#       tall 15x2  aspect med 5.00  p90 13.50 max 30.0   25.4
-#   ink_fraction: cmr .071  cmss .072  cmtt .065  tall .197
-#   n_ink_rows:   cmr 13.7  cmss 12.7  cmtt 12.9  tall 28.9  (tall: 89.9% of pages clipped)
+# WHAT WAS DELETED, 2026-07-25, AND WILL NOT COME BACK.  The previous corpus was a 1-bit
+# PBM raster from `pdftoppm -mono`, bit-packed 16 bytes/row x 30 rows into 480 tokens at
+# ids 256..511.  That is a LOSSLESS RASTER ENCODING, so everything that hung off it was
+# measuring a bit-packing and not an image: `ink_pos_weight`, the BCE-with-logits
+# reconstruction term, its ln(pos_weight) decision threshold, `predict_ink`, bit-error
+# rate, ink recall, ink precision, ink F1, `unpack_image_tokens`,
+# `pack_bits_to_image_tokens`, `validate_raster_batch`, `decode_to_image_tokens`, and the
+# 30x1 full-height column tiling those measurements chose.  Deleted, not deprecated.  Every
+# codebook-utilization number and every SimVQ arm this header used to report was measured
+# on that corpus and is therefore void; it has been removed rather than restated with a
+# caveat, because a caveated number is a number somebody will quote.
 #
-# A per-tile ENTROPY comparison is confounded -- tall pages carry ~3x the ink under any
-# tiling, which is a corpus fact and not a tiling defect.  The unconfounded, purely
-# geometric test is how badly a tiling SHREDS a family's glyphs: mean number of tiles a
-# connected component touches, tall vs the cmr/cmss/cmtt mean (1.00 = neutral):
+# THE TILING IS THE RENDERER'S PATCH, NOT A CHOICE.  `patch` is a single square edge, and
+# image_arms.PATCH fixes it at 16: 16 px is 2 DCT blocks at the corpus's page size, and a
+# 256x128 page is 16x8 = 128 patch tokens of 16*16*3 = 768 continuous samples each.  The
+# `tile_height`/`tile_width` pair it replaces existed to express non-square tiles, which
+# existed to express a glyph-shaped prior on a 1-bit raster.  There is no such prior here.
 #
-#     tile hxw   ntok  tiles_per_cc cm / tall   ratio
-#      30x8        16     1.19 / 1.19           1.01     <- full height
-#      30x4        32     1.38 / 1.39           1.01     <- full height
-#      30x2        64     1.76 / 1.78           1.01     <- full height
-#      30x1       128     2.52 / 2.56           1.02     <- full height
-#      15x16       16     1.17 / 1.68           1.44     <- the neutral band ENDS here
-#      15x8        32     1.27 / 1.86           1.46
-#      15x4        64     1.49 / 2.21           1.49
-#      10x8        48     1.35 / 2.37           1.75
-#       6x8        80     1.48 / 3.41           2.31     <- the nearest thing to "8x8"
-#       5x16       48     1.42 / 3.53           2.49
-#       2x16      120     1.97 / 7.73           3.93
-#       2x4       480     2.59 / 10.49          4.05
-#       1x4       960     3.86 / 20.08          5.20
-#
-# (8x8 itself is not a candidate: 8 does not divide 30. 6x8 is the nearest square-ish tile
-# and it is the one a reader would otherwise have reached for.)
-#
-# The result is unambiguous and it is not a close call: ONLY tiles that span the full page
-# height are family-neutral, and every tiling that cuts along y shreds the tall family
-# 1.5x-5.2x more than Computer Modern.  The mechanism is exactly the geometry the corpus was
-# built around -- tall glyphs are 14px median (22 p90, 30 max) high and 2px wide, so any
-# horizontal cut line crosses them; both families have median glyph WIDTH 2 and p90 width
-# 5-6, so once you stop cutting along y the two families are statistically the same object.
-# A square 8x8 tile -- the thing one would reach for by habit -- lands at ratio 2.3 and is
-# precisely the assumption this data exists to break.
-#
-# So: TILE = 30 x 1, i.e. one full-height column per token.
-#     support/target = 128 tokens of 30 features.
-# Among the three neutral candidates (30x4 1.01, 30x2 1.01, 30x1 1.02 -- a three-way tie
-# within noise on the primary criterion) the tie is broken on decoder resolution: 30x1 asks
-# one query vector for 30 bits, 30x4 asks for 120.  Finest neutral tiling wins.
-# The choice is a config key (`tile_height`/`tile_width`), not a constant, so the claim
-# above is falsifiable without editing this file.
-#
-# CODE BUDGET.  slots=32, rounds=10 -> code_count = 320, codebook_size = 512.
-#   * The decoder stream length IS code_count.  The MTP head anchors A positions
-#     (num_anchors=160 in the shipped mtp configs), and needs a target stream meaningfully
-#     longer than A: 320 = 2*160.  This, not rate, is what sets code_count.
-#   * MEASURED CAVEAT, see "WHAT IT ACTUALLY DID" below: after a 20k-step fit only the
-#     first ~4 rounds (128 codes) carry information, which is BELOW num_anchors=160. The
-#     budget is stated here as designed; the fit says the design is not yet met.
-#   * 320 codes x 9 bits = 2880 bits against a 3840-bit raster (75%), and against a measured
-#     upper bound on the raster's entropy of <= 996 bits (cmr) / 1526 bits (tall) -- the
-#     fully-sampled 2x4-tile marginal-entropy sum, which upper-bounds the joint.  The budget
-#     is therefore ~2-3x the information actually present.  That is a deliberate consequence
-#     of the MTP stream-length requirement and it is stated rather than tuned away; it is
-#     also the reason codebook utilization is worth measuring rather than assuming.
-#
-# ============================================================================================
-# CODEBOOK UTILIZATION IS A RESULT
-# ============================================================================================
-# BY DEFAULT there is NO anti-collapse machinery in this file, and the shipped configs run
-# that way: `simvq` is "off" in both.  No EMA codebook updates, no dead-code restarts, no
-# rotation trick, no entropy bonus, no k-means init.  Codebooks are plain nn.Parameters
-# initialized normal(std=code_dimension**-0.5), exactly as the reference, and they are
-# trained only by `codebook_loss`.  If the codebook collapses, this study is where that is
-# demonstrated, so the telemetry below is first-class and always on:
-#
-#     srvq/util_frac_round[r]     fraction of the codebook used, per round (EMA-window)
-#     srvq/util_frac_slot[r,s]    ... per (round, slot)
-#     srvq/perplexity_slot[r,s]   exp(H) of the EMA code distribution, in [1, codebook_size]
-#     srvq/dead_codes_slot[r,s]   codes whose EMA usage is below `dead_code_threshold`
-#     srvq/batch_perplexity_slot  same, from THIS batch only (no window)
-#     srvq/recon_bit_error        mean bit error rate of the reconstruction
-#     srvq/recon_ink_recall       recall on inked pixels (bit error is dominated by the ~90%
-#                                 background, so a codec that emits all-zero scores 0.07)
-#
-# WHAT IT ACTUALLY DID.  20,000 steps at batch 256 (5.1M pages, ~26 epochs) on the shipped
-# block, measured on the recorded val split (3,840 pages) by `tools/fit_srvq.py`.  These are
-# the numbers, not a summary of them:
-#
-#   reconstruction at full depth (320 codes), val split.  bit error is reported against the
-#   ALL-BLANK baseline, because ink is 6.5%-19.7% of pixels and a blank page already scores
-#   ~0.90 bit accuracy for free; ink F1 is the number with content.
-#
-#     family   ink     bit error   blank    rel. gain   ink P    ink R    ink F1
-#     cmr      0.0716    0.0695    0.0716      2.9%     0.527    0.283    0.369
-#     cmss     0.0728    0.0654    0.0728     10.2%     0.574    0.397    0.470
-#     cmtt     0.0645    0.0636    0.0645      1.4%     0.515    0.240    0.327
-#     tall     0.1981    0.1531    0.1981     22.7%     0.636    0.531    0.579
-#     all      0.1024    0.0884    0.1024     13.7%     0.598    0.418    0.492
-#
-#   THE TALL QUARTER RECONSTRUCTS BETTER THAN THE COMPUTER MODERN QUARTERS, NOT WORSE, and
-#   by a wide margin: F1 0.579 against 0.327-0.470, and a 22.7% bit-error gain over blank
-#   against 1.4%-10.2%.  This inverts the expectation the corpus was built to test.  It is
-#   consistent with the geometry rather than at odds with it: the tiling was chosen NOT to
-#   privilege either family, and what is left is that tall's glyphs are large-featured
-#   (15x2 median bbox, 28.9 inked rows/page) while Computer Modern's are 2x2 and 3x2 with
-#   13 inked rows, so CM detail is the first thing a lossy codec drops.  cmtt is the worst
-#   case at 1.4% over blank -- a monospace face at 5-9pt is very nearly the hardest thing
-#   in the corpus, and at this fit it is close to unreconstructed.
-#
-#   codes used per (round,slot), of 512:   38.2 mean          dead codes: 92.5%
-#   mean code perplexity:                  16.7
-#   effective bits/page (sum log2 ppl):    794.5   against a nominal 320*9 = 2880
-#
-#   per round, mean codes used / mean perplexity:
-#     r0  87.0 / 43.6    r1  91.1 / 52.3    r2  61.3 / 25.9    r3  68.2 / 32.9
-#     r4  10.6 /  1.19   r5  47.8 /  5.76   r6   2.5 /  1.39   r7   7.8 /  1.64
-#     r8   4.6 /  1.62   r9   1.1 /  1.03
-#
-# ROUNDS 4-9 ARE ESSENTIALLY DEAD.  Round 9 uses 1.06 codes at perplexity 1.03 -- it emits a
-# constant.  The depth curve says the same thing from the reconstruction side: ink F1 by
-# prefix depth is 0.183, 0.307, 0.364, 0.462, 0.469, 0.480, 0.485, 0.486, 0.491, 0.492, so
-# 94% of the achieved quality is in the first four rounds (128 codes) and rounds 5-10 add
-# +0.030 between them.  THE EFFECTIVE CODE BUDGET IS ~128, NOT 320.  That matters for the
-# study rather than only for the codec: it is below the shipped mtp num_anchors of 160.
-#
-# This is not a porting bug and it is not an initialization artifact.  The obvious mechanism
-# -- `code_query` is RMSNormed so ||q|| = sqrt(64) = 8 exactly while the codebook inits at
-# std = D**-0.5 so ||t|| ~= 1, an 8x radial mismatch that the codebook_loss has to close
-# before any of it is used, and unselected entries never receive gradient -- was TESTED and
-# REFUTED.  Sweeping the init std with everything else fixed (4,000 steps, batch 128):
-#
-#     init std   ||t||   ink F1    perplexity   codes used   effective bits
-#     0.125 (=D^-0.5, the reference)  1.00   0.467     12.6         29.6          697
-#     1.000 (matches ||q||)           8.00   0.466      4.6         18.8          242
-#     2.000                          16.00   0.373      1.5          4.6          127
-#
-# Matching the norms makes utilization strictly WORSE, monotonically.  The reference's
-# std = code_dimension**-0.5 is the best of the three and is kept unchanged; no config key
-# was added for something the measurement says not to turn.
-#
-# ============================================================================================
-# SIX ARMS: SIMVQ, AND WHAT THEY DID TO THE METRIC THE STUDY WAS BLOCKED ON
-# ============================================================================================
-# The `simvq` key above was added to test arXiv:2411.02038 against the collapse recorded in
-# this header.  Six 20,000-step fits at batch 256, one protocol, `tools/fit_srvq.py`, val
-# split 4,000 pages, GPU, bf16 autocast.  A-C are the A/B; D-F are CONTROLS chosen before
-# the arms were read.
-#
-#   READ THIS FIRST: every number below is at ink_pos_weight = 4.0, the shipped value.  The
-#   "WHAT IT ACTUALLY DID" block above was measured at 1.0, before the ln(w) threshold
-#   commit.  A_baseline_off, not that block, is the baseline these six share.
-#
-#   arm                        used     ppl   dead%    bits   pos>=1b   biterr   ink F1
-#   A  baseline, seed 0        23.5   12.37   95.41   561.3      136    0.0792   0.5757
-#   B  simvq=per_position      71.3   35.05   86.07   587.3      107    0.0801   0.5596
-#   C  simvq=shared           115.7   42.98   77.39   727.9      128    0.0766   0.5909
-#   D  baseline, seed 1        30.5   12.78   94.04   592.7      153    0.0804   0.5681
-#   E  baseline, lr 1e-3       15.0   10.82   97.06   391.2       85    0.0545   0.7270
-#   F  baseline, init x0.8175  25.1   11.53   95.09   559.1      136    0.0812   0.5583
-#
-#   `used`/`ppl` are means over the 320 (round, slot) codebooks of 512.  `bits` is
-#   sum log2(perplexity) over code positions.  `pos>=1b` counts code positions whose own
-#   code distribution carries at least one bit, i.e. perplexity >= 2 -- the operationalized
-#   "effective code budget", the thing that has to clear mtp num_anchors = 160.
-#
-#   per-round mean perplexity, which is where the story is:
-#     A   69.3  27.6   4.4  15.5   1.2   1.1   1.4   1.1   1.0   1.0
-#     B  281.0  44.0   1.9  17.4   1.0   1.0   1.1   1.0   1.0   1.0
-#     C  250.5  90.1  79.4   3.6   1.1   1.0   1.0   1.0   1.0   1.0
-#     D   68.5  27.4  19.8   2.8   3.0   1.6   1.3   1.1   1.1   1.2
-#     E   54.2  30.3  16.3   1.0   1.0   1.0   1.0   1.3   1.0   1.0
-#     F   57.5  26.8  20.9   2.7   2.0   1.1   1.1   1.0   1.0   1.0
-#
-# 1. THE MECHANISM REPRODUCES.  SimVQ does what the paper says, and it is not a no-op.  The
-#    transform trains hard: relative Frobenius change of W is 2.61 (per_position) and 3.57
-#    (shared), its largest singular value moves 1.20 -> 13.07 and 1.15 -> 8.35, its condition
-#    number 855 -> 17,967 and 133 -> 83,356, and its gradient is non-zero throughout
-#    (1.7e-2 first step, 3.5e-4 last).  Codebook occupancy rises exactly as advertised:
-#    round 0 goes from 86.5 codes of 512 at perplexity 69 to 422.7 at 281 (B) and 399.4 at
-#    250 (C).  The controls say this is the reparameterization and not a confound: matching
-#    SimVQ's init scale WITHOUT its transform (F, codebook x0.8175 so ||t|| matches SimVQ's
-#    0.814) reproduces none of it -- 25.1 codes used against A's 23.5 -- and raising the
-#    learning rate 3.3x (E) moves utilization the WRONG way, to 15.0.  Nothing but the
-#    transform produces the transform's effect.
-#
-# 2. AND IT DOES NOT UNBLOCK THE STUDY.  No arm clears 160 effective positions; the two
-#    SimVQ arms are the two LOWEST of the four at lr 3e-4 (107 and 128 against 136/153/136).
-#    What SimVQ bought is bits per position, not positions: C carries 727.9 effective bits
-#    against a baseline family mean of 571.0 (+27%, 8.3 sd) while its position count falls.
-#    Its reconstruction gain is NOT established -- ink F1 0.5909 against a baseline-family
-#    {0.5757, 0.5681, 0.5583}, mean 0.5674, sd 0.0087.  That is +2.70 sd but INSIDE a 95%
-#    prediction interval from n=3 (half-width 0.043), and the gain (+0.0152 over A) is
-#    smaller than the baseline family's own range (0.0174).  Do not report C as a win.
-#
-# 3. THE BLOCKING METRIC CANNOT ADJUDICATE ITSELF.  `pos>=1b` moved 136 -> 153 on a SEED
-#    CHANGE ALONE (A vs D, everything else identical).  That is 17 points of noise against
-#    the 24-point gap (136 -> 160) it was introduced to settle, at n=2 seeds.  "Nothing
-#    clears 160" IS THEREFORE NOT DEFENSIBLE FOR THE BASELINE from this data -- the honest
-#    statement is that the baseline is 136-153 and 160 has not been excluded.  To exclude
-#    it, from a range-based sd of ~15 on n=2 (itself very uncertain: the 95% interval on an
-#    sd estimated from two points spans roughly half to several times the estimate), a
-#    one-sided test at 80% power needs about 8 seeds per arm -- ~3 GPU-hours at this
-#    protocol -- and the sd should be re-estimated after the first four rather than trusted
-#    from two.
-#      WHY it is this noisy is structural, and it will not go away with a better threshold:
-#      slots within a round are computed jointly and live or die together, so the statistic
-#      moves in blocks of up to `slots` = 32, and the marginal round sits exactly on the
-#      cut (rounds 3-4 are 15.5/1.2 in A, 2.8/3.0 in D, 2.7/2.0 in F).  Its effective sample
-#      size is `rounds` = 10, not `positions` = 320.  A count with a 32-position quantum
-#      cannot resolve a 24-position question at any n.
-#      USE `bits` INSTEAD for codec health: on the same three baseline arms it is
-#      571.0 +- 18.8 (CV 3.3%) and it separates C at +8.3 sd, where the position count puts
-#      C at -1.4 sd.  It is smooth, threshold-free and sums over all 320 positions.  It does
-#      not answer the MTP question, which is about positions -- see 5.
-#
-# 4. WHICH ROUNDS CARRY INFORMATION IS NOT STABLE, and an earlier reading of this file
-#    overstated it.  Rounds 2 and 3 SWAP between seeds: 4.4/15.5 in A, 19.8/2.8 in D,
-#    20.9/2.7 in F.  "Rounds 4-9 are dead" is also too strong -- D has round 4 at 3.0 and
-#    round 5 at 1.6, F has round 4 at 2.0.  The strongest claims the six arms actually
-#    support, stated as the min and max over all six:
-#      * rounds 0 and 1 are alive in 6/6 arms, never below perplexity 26.8.
-#      * rounds 6, 7, 8, 9 are degenerate in 6/6 arms, never above 1.43 -- 128 positions
-#        that no intervention tried here (either SimVQ variant, a 3.3x learning rate, an
-#        init rescale, a seed) moved off a near-constant.
-#      * the number of rounds at perplexity >= 4 is 3 or 4 in 6/6 arms.
-#    So 3-4 rounds carry essentially everything, which at slots = 32 is 96-128 positions,
-#    and WHICH of rounds 2-5 is marginal is a coin flip.  This is a claim about rounds at
-#    slots = 32.  It does NOT establish that the alive-round count is invariant to the
-#    slots/rounds split, and nothing here has tested that.
-#
-# 5. THE LEARNING RATE DWARFS ALL OF IT, and it was found in a control.  E, which changes
-#    only lr 3e-4 -> 1e-3, reconstructs far better than every other arm: ink F1 0.7270
-#    against 0.5583-0.5909, bit error 0.0545 against 0.0766-0.0812, and per family
-#    cmr 0.601 / cmss 0.674 / cmtt 0.598 / tall 0.826 against 0.436-0.449 / 0.552-0.560 /
-#    0.353-0.388 / 0.647-0.699.  cmtt -- the family this header calls "close to
-#    unreconstructed" -- goes 0.379 -> 0.598.  That is +0.16 ink F1 against SimVQ's
-#    unestablished +0.015, and it says the 3e-4 in tools/fit_srvq.py is simply too low and
-#    every reconstruction number measured at it, including the ones above, is off the pace.
-#      E ALSO HAS THE WORST UTILIZATION OF ANY ARM (15.0 codes used, 391.2 bits, 85
-#      positions).  So utilization and reconstruction come apart, and the direction depends
-#      on what is varied: among the five arms at lr 3e-4 the two track each other
-#      (r(bits, ink F1) = +0.82), but adding E flips the correlation negative (-0.71).
-#      Utilization is a within-protocol proxy for codec health at best.  It is NOT a
-#      quantity to optimize across a protocol change, and this file should stop treating a
-#      collapsed codebook as self-evidently the problem to solve.
-#
-# THE REMEDY IS NOT CHOSEN HERE, AND THIS FILE DOES NOT CHOOSE IT.  An effective budget of
-# ~128 codes against num_anchors=160 has three ways out, and which one the study takes is
-# the owner's call, not the wiring's.  All three are reachable BY CONFIG ALONE, with no
-# code change:
-#
-#   1. lower the head's anchor count.   `model_config.mtp.num_anchors`.  Validated against
-#      the stream length at construction: srvq_schema rejects num_anchors >= code_count and
-#      num_anchors + depth > code_count, loudly, once, before anything is built.
-#   2. reallocate rounds into slots.    `slots` x `rounds` at a fixed product keeps
-#      code_count and moves capacity out of the rounds that died and into a round that
-#      does not (32x10 -> 64x5, say).  `prefix_depth_probabilities` must then have
-#      `rounds` entries, which the schema also checks; nothing else in the file is tied to
-#      the split.
-#   3. turn on anti-collapse machinery.  `simvq` = "per_position" or "shared", the SimVQ
-#      reparameterization (see the SIMVQ block on SupportConditionedRVQ).  It is the
-#      mechanism aimed at the diagnosis this file records -- codebook_loss's gradient
-#      reaches the argmax winner's row and no other, so an unselected entry never moves --
-#      because a step on the linear map moves every entry at once.  "off", the shipped
-#      value in both configs, is bit-identical to the codec without it, which is why the
-#      paragraph above says "by default".
-#      MEASURED, AND IT DOES NOT DELIVER THIS REMEDY.  See the six-arm block: the mechanism
-#      reproduces (occupancy up 3-5x, controls rule out init scale and learning rate) but
-#      the effective position count goes DOWN, 136 -> 107 (per_position) / 128 (shared),
-#      and the reconstruction gain is inside the baseline's own seed spread.  It buys bits
-#      per position, which is not what num_anchors needs.  Left reachable and OFF; it is a
-#      recorded negative result, not a lever to reach for.
-#
-# WHAT THE SIX ARMS SAY THE DECISION SHOULD NOW REST ON.  Not on remedy 3, and not on the
-# position count as currently measured:
-#   * The gate itself is unsound at n=1.  Before any of these three is chosen on the basis
-#     of "the budget is ~128", the baseline needs k seeds -- ~8 to exclude 160 at 80% power,
-#     with the sd re-estimated after four.  One fit cannot decide it and this file should
-#     not pretend otherwise.
-#   * Remedy 2 is the one this data actually motivates, and for a reason the header did not
-#     previously have: the alive-round count is 3-4 in 6/6 arms and rounds 6-9 are
-#     degenerate in 6/6, across both SimVQ variants, a 3.3x learning rate and two seeds.
-#     Depth past ~4 rounds is not being used by anything.  If the alive-round count is a
-#     property of round-causal DEPTH rather than of slot width, then 64x5 puts 3 alive
-#     rounds at 192 positions and clears 160 with margin.  THAT CONDITIONAL IS UNTESTED --
-#     it is the one arm worth running next, and what it would settle is precisely whether
-#     alive-round count is invariant to the slots/rounds split.  If it is not, remedy 1 is
-#     the honest fallback.
-#   * Fix the learning rate first, whatever is chosen.  E reconstructs +0.16 ink F1 over
-#     every other arm by changing lr alone, so every arm above is a comparison between
-#     under-trained codecs, and a shape decision taken at 3e-4 may not survive at 1e-3.
-#
-# The usage EMA is a `persistent=False` buffer updated under no_grad.  It is READ-ONLY with
-# respect to the model: nothing in the forward path branches on it and no parameter is
-# written from it.  That is the whole point -- it is an instrument, not a controller.
+# THE RATE IS code_count * log2(codebook_size) BITS PER PAGE, and matching it to q90 is a
+# measurement against the corpus's recorded `jxl_bytes`, not a config default.
+# tools/describe_study.py reports the codec's rate and says so.
 #
 # ============================================================================================
 # HOT PATH RULES (this repo's, and they are enforced by tests)
@@ -394,8 +125,7 @@
 #     so it unrolls at trace time; there is no data-dependent shape anywhere.
 #   * No `.item()`, `.cpu()`, `.tolist()`, `torch.cuda.synchronize()`, and no python branch
 #     on a tensor value in any forward path.  Every check that could be a hot-path assert
-#     lives in `__init__` (shapes, config coherence) or in `validate_raster_batch`, which is
-#     a DATASET-PREP entry point called once, off the training path.
+#     lives in `__init__` (shapes, config coherence).
 #   * Telemetry returns device tensors.  Nothing is formatted, nothing is synced; the caller
 #     hands them to loader.DeferredScalarLog like every other scalar in this repo.
 #
@@ -440,19 +170,12 @@
 #    srvq_schema.SRVQ_MODEL_KEY is installed (see srvq_schema.py's header for that half).
 #    WIRED, and the configs moved up into configs/ in the same commit.
 #
-# 2. loader.py -- the paired batch has to carry the RASTER, not just the token row.
-#    `paired_loader.PairedT5DataLoader.next_batch()` returns `(enc [B,enc_len], img [B,T])`.
-#    `srvq.unpack_image_tokens(img)` -> `[B,30,128]` float bits is static-shape and
-#    sync-free, so it can be called on the batch as-is; `srvq.validate_raster_batch(...)` is
-#    the ONE-TIME check and belongs beside
-#    `paired_loader.validate_decoder_pad_convention`, at loader construction.
-#    CORRECTION: it is not "beside" it, it REPLACES it.  The paired loader pads its rows to
-#    T and validates the pad convention of a decoder row it produces; in srvq mode it
-#    produces no decoder row at all (the 481-token analytic row does not fit the 384-wide
-#    decoder rows an srvq config declares, and must not be made to).  So
-#    `raster_mode=True` hands the raster over unpadded, checks the raster convention here,
-#    and the decoder-row convention is checked once in loader.main against the row
-#    build_decoder_stream actually builds, at both extremes of the curriculum.
+# 2. loader.py -- the batch has to carry the IMAGE.  the corpus npz stores `img`
+#    [N, page_h, page_w, 3] uint8 (the q90 decode); `srvq.samples_from_uint8(img)` ->
+#    [B, page_h, page_w, 3] float in [0, 1] is static-shape and sync-free, so it can be
+#    called on the batch as it arrives.  there is no one-time raster validation any more:
+#    the old one checked that every token lay in the 256..511 byte range a bit-packing
+#    needed, and uint8 samples have no such convention to violate.
 #
 # 3. pgptlformer.py -- `forward_t5` builds `aux` (see LossBundle) as:
 #        aux = {}
@@ -502,85 +225,36 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from config_utils import ConfigError, cfg_choice, cfg_flag, cfg_get
+from config_utils import ConfigError, cfg_choice, cfg_get
 from pgptlformer import NORM_KINDS, getnorm, swiglu
 
 __all__ = [
-    "SELECTION_KINDS", "PREFIX_GRANULARITY_KINDS", "SIMVQ_KINDS",
-    "QuantizedCodes", "SRVQOutput", "SupportConditionedRVQ", "SRVQCodec",
-    "unpack_image_tokens", "pack_bits_to_image_tokens", "validate_raster_batch",
-    "IMG_TOKEN_OFFSET", "PAGE_H", "PAGE_W", "ROW_BYTES",
+    "SELECTION_KINDS", "QuantizedCodes", "SRVQOutput", "SupportConditionedRVQ",
+    "SRVQCodec", "samples_from_uint8",
 ]
 
-
-# the analytic bit-packing this codec REPLACES, retained only to read the npz.  see
-# sample_image_t5.py: 16 bytes/row * 30 rows = 480 tokens, each a raw byte value + 256.
-PAGE_H, PAGE_W, ROW_BYTES = 30, 128, 16
-IMG_TOKEN_OFFSET = 256
-
 SELECTION_KINDS = ("nearest", "categorical")
-PREFIX_GRANULARITY_KINDS = ("round", "position")
-# SimVQ (arXiv:2411.02038).  "off" is the default and is bit-identical to the pre-SimVQ
-# codec.  See `SupportConditionedRVQ`'s SIMVQ section for what the two live values mean.
-SIMVQ_KINDS = ("off", "per_position", "shared")
 
 
 # ============================================================================================
-# raster <-> npz token rows.  DATASET-PREP / LOADER SIDE, not the hot path.
+# corpus npz -> codec input.  LOADER SIDE, not the hot path.
 # ============================================================================================
 
-def unpack_image_tokens(img_tokens: torch.Tensor) -> torch.Tensor:
-    """[B, >=480] int image-token rows -> [B, 30, 128] float bits, 1.0 = ink.
+def samples_from_uint8(img: torch.Tensor) -> torch.Tensor:
+    """[N, page_h, page_w, channels] uint8 sRGB (the corpus's `img`, i.e. the q90 decode)
+    -> the same shape in float32 [0, 1].
 
-    Static shape, no host sync, no branch on a tensor value: pure shift-and-mask, so it is
-    safe to call inside a compiled step if the loader hands raw token rows through.  The
-    trailing EOS column of img_tokens (index 480) is dropped by the slice.
+    THE WHOLE ADAPTER.  It is a divide.  It is written down as a named function anyway so
+    that there is exactly one statement of what "the image" is on the way into the codec,
+    and so the [0, 1] convention the MSE term assumes is asserted in one place instead of
+    being an unwritten agreement between the loader and the loss.
 
-    It does NOT validate the token range -- that is `validate_raster_batch`'s job, once, at
-    loader construction.  A row outside [256, 511] would silently alias here."""
-    b = img_tokens[:, : PAGE_H * ROW_BYTES].to(torch.int64) - IMG_TOKEN_OFFSET
-    b = b.reshape(-1, PAGE_H, ROW_BYTES, 1)
-    # bit 7 is the leftmost pixel, matching np.unpackbits' big-endian default.
-    shifts = torch.arange(7, -1, -1, device=img_tokens.device, dtype=torch.int64)
-    bits = (b >> shifts) & 1
-    return bits.reshape(-1, PAGE_H, PAGE_W).to(torch.float32)
-
-
-def pack_bits_to_image_tokens(bits: torch.Tensor) -> torch.Tensor:
-    """[B, 30, 128] bits (any dtype; nonzero = ink) -> [B, 480] int64 token rows.
-
-    The inverse of `unpack_image_tokens` minus the EOS column.  Used by the reconstruction
-    path so a decoded raster can be handed to the same renderer sample_image_t5.py uses."""
-    b = (bits > 0).to(torch.int64).reshape(-1, PAGE_H, ROW_BYTES, 8)
-    shifts = torch.arange(7, -1, -1, device=bits.device, dtype=torch.int64)
-    packed = (b << shifts).sum(dim=-1)
-    return (packed + IMG_TOKEN_OFFSET).reshape(-1, PAGE_H * ROW_BYTES)
-
-
-def validate_raster_batch(img_tokens, sample_rows: Optional[int] = 4096) -> bool:
-    """ONE-TIME dataset validation of the image-token convention.  Loader construction only.
-
-    Same arrangement, and the same reason, as
-    paired_loader.validate_decoder_pad_convention: this is a property of the DATASET, so it
-    is checked once on a sample of rows rather than inside forward() on every step forever,
-    where the `.any()` would be a host-device sync costing more than the bug it guards."""
-    t = torch.as_tensor(img_tokens)
-    if t.dim() != 2:
-        raise ValueError(f"img_tokens must be [N, T], got shape {tuple(t.shape)}")
-    if t.size(1) < PAGE_H * ROW_BYTES:
-        raise ValueError(
-            f"img_tokens rows are {t.size(1)} long; the raster needs "
-            f"{PAGE_H * ROW_BYTES} = {ROW_BYTES} bytes/row * {PAGE_H} rows")
-    if sample_rows is not None and t.size(0) > sample_rows:
-        t = t[:sample_rows]
-    body = t[:, : PAGE_H * ROW_BYTES].to(torch.int64)
-    lo, hi = int(body.min()), int(body.max())
-    if lo < IMG_TOKEN_OFFSET or hi > IMG_TOKEN_OFFSET + 255:
-        raise ValueError(
-            f"image tokens must lie in [{IMG_TOKEN_OFFSET}, {IMG_TOKEN_OFFSET + 255}] "
-            f"(a raw byte value offset by {IMG_TOKEN_OFFSET}); this data has [{lo}, {hi}]. "
-            f"srvq.unpack_image_tokens would alias silently.")
-    return True
+    Static shape, no host sync, no branch on a tensor value, so it is safe inside a
+    compiled step.  It does NOT convert out of gamma sRGB: the codec models the stored
+    8-bit sRGB samples, which are what the corpus contains and what q90 was measured on.
+    Converting to linear light here would put the reconstruction error on a different
+    scale from image_arms' q90_rmse and make the two uncomparable."""
+    return img.to(torch.float32) / 255.0
 
 
 # ============================================================================================
@@ -614,7 +288,7 @@ class SRVQOutput:
     quantized: QuantizedCodes
     code_tokens: torch.Tensor                        # [B, code_count] int64 vocab ids
     code_present: torch.Tensor                       # [B, code_count] bool
-    reconstruction_logits: torch.Tensor              # [B, page_h, page_w] bit logits
+    reconstruction: torch.Tensor                     # [B, page_h, page_w, channels] samples
     loss_terms: Mapping[str, Tuple[torch.Tensor, float]]
     telemetry: Mapping[str, torch.Tensor]            # detached device tensors
 
@@ -683,16 +357,17 @@ class _Attention(nn.Module):
 
 
 class _SupportEncoder(nn.Module):
-    """Support encoder over tile tokens.  Reference: `CausalSupportEncoder`.
+    """Support encoder over patch tokens.  Reference: `CausalSupportEncoder`.
 
-    Deviation 4: bidirectional by default (`encoder_causal`).  When `encoder_causal` is
-    true this is the reference's strict-causal encoder; the causal mask is a
-    construction-time buffer, so the choice never reaches the graph as a branch."""
+    Deviation 4: BIDIRECTIONAL, with no option to be otherwise.  The reference is
+    strict-causal because its source is a streamed time series; an image is not streamed,
+    and left-to-right causality over patches would forbid a patch from seeing the glyph it
+    is part of.  `encoder_causal` was a config key and is deleted, not defaulted-off.
+    Round-causality -- which is over CODES, in the quantizer -- is untouched."""
 
-    def __init__(self, *, tokens, features, width, heads, layers, ff_mult, norm_kind,
-                 causal):
+    def __init__(self, *, tokens, features, width, heads, layers, ff_mult, norm_kind):
         super().__init__()
-        self.tokens, self.width, self.causal = tokens, width, causal
+        self.tokens, self.width = tokens, width
         self.input_projection = nn.Linear(features, width, bias=False)
         self.positions = nn.Parameter(torch.empty(tokens, width))
         self.attn = nn.ModuleList(_Attention(width, heads) for _ in range(layers))
@@ -701,22 +376,13 @@ class _SupportEncoder(nn.Module):
         self.ff_norms = nn.ModuleList(getnorm(norm_kind, shape=width) for _ in range(layers))
         self.final_norm = getnorm(norm_kind, shape=width)
         nn.init.normal_(self.positions, std=width ** -0.5)
-        # True = may attend.  Registered either way so the state_dict shape does not depend
-        # on the flag; used only when self.causal, which is a construction-time python bool.
-        self.register_buffer(
-            "causal_mask",
-            torch.ones(tokens, tokens, dtype=torch.bool).tril(),
-            persistent=False)
 
     def forward(self, source, source_present):
         # source [B, tokens, features]; source_present [B, tokens] bool, True = real token.
         x = self.input_projection(source) + self.positions.unsqueeze(0)
-        # [B, 1, 1, S] and broadcast in the (default) bidirectional case; the causal arm
-        # has to be [B, 1, S, S] because the mask genuinely varies along the query axis,
-        # but that is S*S = 128*128 per row, not H*Q*KV. see lint_mask_traffic.py.
+        # [B, 1, 1, S], broadcast. the mask does not vary along the query axis and there
+        # is no longer any arm in which it could; see lint_mask_traffic.py.
         mask = source_present[:, None, None, :]
-        if self.causal:
-            mask = mask & self.causal_mask[None, None, :, :]
         for attn, an, ff, fn in zip(self.attn, self.attn_norms, self.ff, self.ff_norms):
             h = an(x)
             x = x + _masked_self_attn(attn, h, mask)
@@ -768,64 +434,24 @@ class SupportConditionedRVQ(nn.Module):
     queries revisit the source support and prior codes; nothing subtracts a rounded vector
     from a latent."""
 
-    # ---------------------------------------------------------------------------------------
-    # SIMVQ -- "Addressing Representation Collapse in Vector Quantized Models with One Linear
-    # Layer", arXiv:2411.02038 (ICCV 2025), reference impl github.com/youngsheen/SimVQ,
-    # `taming/modules/vqvae/quantize.py::SimVQ`.  OFF BY DEFAULT: `simvq="off"` is
-    # bit-identical to the codec before this existed, so the collapsed baseline in the file
-    # header stays reachable and reproducible without a checkout.
-    #
-    # THE DIAGNOSIS, which is why this and not a norm fix.  `codebook_loss` is
-    # ||selected - sg(q)||^2, and `selected` is a GATHER: its backward scatters gradient into
-    # the argmax winner's row and nowhere else.  An entry that is never selected never moves,
-    # forever.  That is "disjoint codebook optimization" verbatim, and it is consistent with
-    # the refuted init-std sweep in the file header -- a scale intervention cannot fix a
-    # SUPPORT problem.
-    #
-    # THE REPARAMETERIZATION, mapped term for term onto the reference:
-    #     reference:  embedding.weight  [K, D], normal(std=D**-0.5), requires_grad=False
-    #                 embedding_proj    nn.Linear(D, D), WITH bias, learned
-    #                 quant_codebook = embedding_proj(embedding.weight)
-    #     here:       self.codebooks    [R, S, K, D], normal(std=D**-0.5), requires_grad_(False)
-    #                 code_transform_{weight,bias}, learned
-    #                 _effective_table(r) = codebooks[r] @ W^T + b
-    # `quant_codebook` is used by the reference for BOTH the distance argmin and the selected
-    # vector z_q, and so is `_effective_table` here: it replaces `self.codebooks[r]` at the
-    # ONE place the old code read it, so the score, the gather, the straight-through, the
-    # codebook/commitment losses and `lookup` all see the transformed table and cannot
-    # disagree about what a code IS.  The STE is untouched (`q + (selected - q).detach()`,
-    # reference `z + (z_q - z).detach()`), and so are the two loss expressions.
-    # `self.codebooks` stays an nn.Parameter with requires_grad False rather than becoming a
-    # buffer -- exactly what the reference does -- so the state_dict keys are unchanged and a
-    # baseline checkpoint loads into a SimVQ model and vice versa.
-    #
-    # Init is nn.Linear's own: both W and b uniform(-D**-0.5, +D**-0.5).  Not a choice, just
-    # the reference's `nn.Linear(e_dim, e_dim)` written out because W is batched here.
-    #
-    # SHARED ACROSS POSITIONS, OR PER POSITION?  This codec has R*S = 320 codebooks, not one,
-    # so the paper does not answer it and both are offered rather than asserted:
-    #   "per_position"  W is [R, S, D, D]: one transform per codebook, which is the literal
-    #                   translation of "one linear layer per codebook".  Each W still gets
-    #                   gradient from every selection AT ITS OWN POSITION (batch B per step,
-    #                   against the <= B distinct rows the gather touches), and moves all K
-    #                   entries of its codebook.  This is the paper's claim tested where the
-    #                   paper makes it -- WITHIN a codebook.
-    #   "shared"        W is [1, D, D]: every codebook is a different frozen basis through one
-    #                   common linear map, so a gradient from round 0 also moves round 9's
-    #                   table.  That is an EXTRAPOLATION beyond the paper and is labelled as
-    #                   one; it is here because rounds 4-9 are the dead ones and "does
-    #                   borrowed gradient revive them" is the question the study is stuck on.
-    # Cost at the shipped shape (R=10, S=32, D=64): per_position adds 1.31M params to a 30.6M
-    # codec (+4.3%) and one [S,K,D]x[D,D] einsum per round (67 MMAC, batch-independent).
-    # ---------------------------------------------------------------------------------------
+    # SIMVQ (arXiv:2411.02038) was implemented here as a three-way config choice
+    # off/per_position/shared and is DELETED, 2026-07-25.  Two independent reasons, and
+    # either alone is sufficient: (a) every number that motivated it and every number that
+    # measured it was taken on the 1-bit bit-packed corpus, so the whole six-arm result is
+    # void; (b) it was a codebook reparameterization offered as an ALTERNATIVE, and the
+    # study has none.  What survives is the diagnosis it was a response to, which is a
+    # property of the code and not of the corpus: `codebook_loss` is ||selected - sg(q)||^2
+    # and `selected` is a GATHER, so its backward scatters gradient into the argmax
+    # winner's row and nowhere else, and an entry that is never selected never moves.
+    # There is still NO anti-collapse machinery in this file (no EMA codebook, no dead-code
+    # restarts, no rotation trick, no entropy bonus).  If the codebook collapses on the
+    # continuous-tone corpus, this is where that is demonstrated, from scratch.
 
     def __init__(self, *, width, heads, ff_mult, slots, rounds, codebook_size,
-                 code_dimension, selection, norm_kind, simvq="off"):
+                 code_dimension, selection, norm_kind):
         super().__init__()
         if selection not in SELECTION_KINDS:
             raise ConfigError(f"srvq selection must be one of {SELECTION_KINDS}, got {selection!r}")
-        if simvq not in SIMVQ_KINDS:
-            raise ConfigError(f"srvq simvq must be one of {SIMVQ_KINDS}, got {simvq!r}")
         self.width, self.heads = width, heads
         self.slots, self.rounds = slots, rounds
         self.codebook_size, self.code_dimension = codebook_size, code_dimension
@@ -859,51 +485,6 @@ class SupportConditionedRVQ(nn.Module):
         nn.init.normal_(self.round_embeddings, std=width ** -0.5)
         nn.init.normal_(self.codebooks, std=code_dimension ** -0.5)
 
-        # --- SimVQ.  See the SIMVQ block above for the reference mapping. -------------------
-        self.simvq = simvq
-        if simvq == "off":
-            self.register_parameter("code_transform_weight", None)
-            self.register_parameter("code_transform_bias", None)
-        else:
-            # THE CODEBOOK IS FROZEN, and stays an nn.Parameter (the reference sets
-            # requires_grad=False on nn.Embedding's weight for the same reason): a buffer
-            # would rename the state_dict key and stop a baseline checkpoint loading.
-            self.codebooks.requires_grad_(False)
-            groups = self.code_count if simvq == "per_position" else 1
-            bound = code_dimension ** -0.5   # nn.Linear(D, D)'s default for weight AND bias
-            # RNG-NEUTRAL INIT.  Drawn from a dedicated generator seeded off the run's own
-            # seed, so turning SimVQ on does not shift the global RNG stream and every OTHER
-            # parameter in the codec -- including the decoder's, constructed after this
-            # module -- gets bit-identical init draws with the gate on and off.  That is
-            # what makes the before/after fit an A/B on the mechanism rather than on an
-            # init reshuffle; see requirement 4 of the measurement.
-            seed = (torch.initial_seed() + 0x5119Ac) & ((1 << 63) - 1)
-            g = torch.Generator().manual_seed(seed)
-            w = torch.empty(groups, code_dimension, code_dimension).uniform_(
-                -bound, bound, generator=g)
-            b = torch.empty(groups, code_dimension).uniform_(-bound, bound, generator=g)
-            self.code_transform_weight = nn.Parameter(w)
-            self.code_transform_bias = nn.Parameter(b)
-
-    def _effective_table(self, r: int) -> torch.Tensor:
-        """the codebook of round `r`, [slots, codebook_size, code_dimension].
-
-        Reference: `quant_codebook = self.embedding_proj(self.embedding.weight)`.  With
-        `simvq="off"` this is the raw parameter and the returned tensor is the same object
-        the pre-SimVQ code read, so the gate-off path is bit-identical rather than merely
-        equivalent.  `r` is a python int from a construction-time range, so the branch on
-        `self.simvq` (a construction-time string) never reaches the graph."""
-        table = self.codebooks[r]                                    # [S, K, D]
-        if self.simvq == "off":
-            return table
-        if self.simvq == "shared":
-            return torch.einsum("skd,ed->ske", table, self.code_transform_weight[0]) \
-                + self.code_transform_bias[0]
-        begin = r * self.slots
-        w = self.code_transform_weight[begin:begin + self.slots]     # [S, D, D]
-        b = self.code_transform_bias[begin:begin + self.slots]       # [S, D]
-        return torch.einsum("skd,sed->ske", table, w) + b.unsqueeze(1)
-
     def forward(self, support, *, source_present, active_codes=None, teacher_codes=None,
                 sample=False, generator=None):
         """support [B, S, width]; source_present [B, S] bool.
@@ -935,7 +516,7 @@ class SupportConditionedRVQ(nn.Module):
             code_query = self.query_norm(self.query_to_code(query))
 
             # --- selection: 2 q.t - ||t||^2 is argmin ||q - t||^2 up to a q-only constant -
-            table = self._effective_table(r)
+            table = self.codebooks[r]
             table_norm_squared = table.float().square().sum(dim=-1)
             score = 2.0 * torch.einsum("bsd,skd->bsk", code_query.float(), table.float())
             score = score - table_norm_squared.unsqueeze(0)
@@ -1004,7 +585,7 @@ class SupportConditionedRVQ(nn.Module):
         # a bug there and would be a much worse one here, because this is the path
         # `decode_from_code_tokens` uses to render a t5's emitted code stream: the decoder
         # would be handed vectors the quantizer never produced.
-        full = torch.stack([self._effective_table(r) for r in range(self.rounds)], dim=0)
+        full = self.codebooks
         table = full.unsqueeze(0).expand(batch, -1, -1, -1, -1)
         return table.gather(3, index).squeeze(3)
 
@@ -1059,7 +640,7 @@ class _CodeConditionedDecoder(nn.Module):
 # ============================================================================================
 
 class SRVQCodec(nn.Module):
-    """The canonical tokenizer: raster bits -> code ids -> raster bits.
+    """THE codec: continuous-tone image samples -> code ids -> continuous-tone samples.
 
     Config is the nested `srvq` block; see srvq_schema.SRVQ_SCHEMA for every key, its type,
     range, default and doc.  Every value is read here by VALUE through config_utils, at
@@ -1074,8 +655,7 @@ class SRVQCodec(nn.Module):
     # full of zeros with nothing to say so.
     TELEMETRY_SCALAR_KEYS = (
         "srvq/util_frac", "srvq/perplexity", "srvq/dead_codes", "srvq/batch_perplexity",
-        "srvq/recon_bit_error", "srvq/recon_ink_recall", "srvq/recon_ink_precision",
-        "srvq/active_code_frac",
+        "srvq/recon_rmse8", "srvq/recon_psnr", "srvq/active_code_frac",
     )
     TELEMETRY_ARRAY_KEYS = (
         "srvq/util_frac_slot", "srvq/perplexity_slot", "srvq/dead_codes_slot",
@@ -1087,17 +667,25 @@ class SRVQCodec(nn.Module):
         self.config = dict(config)
         c = self.config
 
-        self.page_h = cfg_get(c, "page_height", 30, types=int)
-        self.page_w = cfg_get(c, "page_width", 128, types=int)
-        self.tile_h = cfg_get(c, "tile_height", 30, types=int)
-        self.tile_w = cfg_get(c, "tile_width", 1, types=int)
-        if self.page_h % self.tile_h or self.page_w % self.tile_w:
+        # THE PAGE IS THE RENDERER'S PAGE AND THE PATCH IS THE RENDERER'S PATCH. these
+        # are not choices this file makes; image_arms.PAGE_W/PAGE_H/PATCH/N_CH fix them,
+        # and a config that disagrees with the corpus it reads will fail on the first
+        # batch's reshape rather than silently model a different image.
+        self.page_h = cfg_get(c, "page_height", types=int)
+        self.page_w = cfg_get(c, "page_width", types=int)
+        self.channels = cfg_get(c, "channels", types=int)
+        # ONE square patch edge, not a (height, width) pair. the pair existed to express
+        # non-square tiles, which existed to express a glyph-shaped prior on a 1-bit
+        # raster; there is no such prior on a continuous-tone RGB page and a rectangular
+        # patch would be an unmotivated inductive-bias choice.
+        self.patch = cfg_get(c, "patch", types=int)
+        if self.page_h % self.patch or self.page_w % self.patch:
             raise ConfigError(
-                f"srvq tile {self.tile_h}x{self.tile_w} does not divide the page "
+                f"srvq patch {self.patch} does not divide the page "
                 f"{self.page_h}x{self.page_w}")
-        self.grid_h, self.grid_w = self.page_h // self.tile_h, self.page_w // self.tile_w
+        self.grid_h, self.grid_w = self.page_h // self.patch, self.page_w // self.patch
         self.tokens = self.grid_h * self.grid_w
-        self.features = self.tile_h * self.tile_w
+        self.features = self.patch * self.patch * self.channels
 
         self.width = cfg_get(c, "width", types=int)
         self.heads = cfg_get(c, "heads", types=int)
@@ -1110,21 +698,15 @@ class SRVQCodec(nn.Module):
         self.code_token_base = cfg_get(c, "code_token_base", 0, types=int)
         norm_kind = cfg_choice(c, "norm", NORM_KINDS, default="rmsnorm")
         selection = cfg_choice(c, "selection", SELECTION_KINDS, default="nearest")
-        # SimVQ, arXiv:2411.02038.  DEFAULT OFF and bit-identical when off; see the SIMVQ
-        # block in SupportConditionedRVQ.  Not `required=True` in the schema, unlike the
-        # keys around it, for one stated reason: the two shipped srvq configs predate it
-        # and requiring it would invalidate every config file this addition does not touch.
-        self.simvq = cfg_choice(c, "simvq", SIMVQ_KINDS, default="off")
 
         self.encoder = _SupportEncoder(
             tokens=self.tokens, features=self.features, width=self.width, heads=self.heads,
             layers=cfg_get(c, "encoder_layers", types=int), ff_mult=self.ff_mult,
-            norm_kind=norm_kind, causal=cfg_flag(c, "encoder_causal", default=False))
+            norm_kind=norm_kind)
         self.quantizer = SupportConditionedRVQ(
             width=self.width, heads=self.heads, ff_mult=self.ff_mult, slots=self.slots,
             rounds=self.rounds, codebook_size=self.codebook_size,
-            code_dimension=self.code_dimension, selection=selection, norm_kind=norm_kind,
-            simvq=self.simvq)
+            code_dimension=self.code_dimension, selection=selection, norm_kind=norm_kind)
         self.decoder = _CodeConditionedDecoder(
             rounds=self.rounds, slots=self.slots, code_dimension=self.code_dimension,
             target_tokens=self.tokens, target_features=self.features, width=self.width,
@@ -1137,31 +719,20 @@ class SRVQCodec(nn.Module):
         self.codebook_weight = float(cfg_get(c, "codebook_weight", 1.0, types=(int, float)))
         self.commitment_weight = float(cfg_get(c, "commitment_weight", 0.25,
                                                types=(int, float)))
-        # ink is ~7-20% of pixels; an unweighted BCE is minimized fastest by predicting
-        # blank.  pos_weight is the standard, documented correction and is a config key so
-        # its value is never implicit.  1.0 disables it.
-        self.ink_pos_weight = float(cfg_get(c, "ink_pos_weight", 1.0, types=(int, float)))
-        if self.ink_pos_weight <= 0.0:
-            raise ConfigError("srvq ink_pos_weight must be > 0")
-        # THE DECISION THRESHOLD IS NOT ZERO WHEN pos_weight IS NOT ONE.
-        # BCE-with-logits under pos_weight w is minimized at sigma(z) = w*p / (w*p + 1 - p),
-        # so the ink/no-ink decision "p > 0.5" is "z > ln(w)", not "z > 0".  Thresholding at
-        # 0 with w = 4 declares ink whenever p > 0.2, which inflates recall, deflates
-        # precision, and reports a bit error that is not the bit error the objective was
-        # trained to minimize.  Every threshold in this file -- telemetry and the render
-        # path alike -- uses this one number, so they cannot disagree.
-        self.decision_logit = math.log(self.ink_pos_weight)
+        # THERE IS NO ink_pos_weight, NO DECISION THRESHOLD AND NO BINARY DECISION.  the
+        # reconstruction objective is mean squared error against continuous samples in
+        # [0, 1]; there is nothing to threshold, so there is nothing to disagree about.
 
         # --- presence-prefix curriculum ---------------------------------------------------
-        self.prefix_granularity = cfg_choice(c, "prefix_depth_granularity",
-                                             PREFIX_GRANULARITY_KINDS, default="round")
+        # ROUND granularity, always. see deviation 3 in the file header: slots within a
+        # round are computed jointly, so a mid-round cut declares absent some slots
+        # produced by the same op as the slots kept. `prefix_depth_granularity` was a
+        # config key offering the reference's position granularity and is DELETED.
         probs = cfg_get(c, "prefix_depth_probabilities", types=list)
-        expected = self.rounds if self.prefix_granularity == "round" else self.code_count
-        if len(probs) != expected:
+        if len(probs) != self.rounds:
             raise ConfigError(
-                f"srvq prefix_depth_probabilities has {len(probs)} entries; with "
-                f"prefix_depth_granularity={self.prefix_granularity!r} it must have "
-                f"{expected} (rounds={self.rounds}, code_count={self.code_count})")
+                f"srvq prefix_depth_probabilities has {len(probs)} entries; it must have "
+                f"one per round ({self.rounds}); entry i weights a prefix of i+1 rounds")
         if any((not isinstance(p, (int, float))) or isinstance(p, bool) or p < 0
                for p in probs):
             raise ConfigError("srvq prefix_depth_probabilities must be non-negative numbers")
@@ -1203,44 +774,50 @@ class SRVQCodec(nn.Module):
                     else (self.rounds, self.slots))
                 for k in self.TELEMETRY_ARRAY_KEYS}
 
-    def predict_ink(self, logits):
-        """reconstruction logits -> bool ink decision, at the objective's OWN threshold.
+    def image_to_support(self, samples):
+        """[B, page_h, page_w, channels] -> [B, tokens, features].
 
-        `logits > self.decision_logit`, i.e. ln(ink_pos_weight), not 0. See the note beside
-        `decision_logit` in __init__: with pos_weight w, thresholding at 0 declares ink at
-        posterior p > 1/(1+w), and every reported precision/recall/bit-error would be that
-        of a decision rule the objective never optimized."""
-        return logits > self.decision_logit
-
-    def raster_to_support(self, bits):
-        """[B, page_h, page_w] -> [B, tokens, features].  Tile-major, row-major within tile."""
-        b = bits.size(0)
-        x = bits.reshape(b, self.grid_h, self.tile_h, self.grid_w, self.tile_w)
-        x = x.permute(0, 1, 3, 2, 4).reshape(b, self.tokens, self.features)
+        Patch-major (row-major over the patch grid), then row-major within the patch, then
+        channel.  The channel axis is INSIDE the feature vector rather than being a batch
+        axis: the three channels of a subpixel-antialiased glyph edge are correlated by
+        construction (see image_arms arm 2), and a codec that quantizes them independently
+        cannot represent that correlation at any rate."""
+        b = samples.size(0)
+        x = samples.reshape(b, self.grid_h, self.patch, self.grid_w, self.patch,
+                            self.channels)
+        x = x.permute(0, 1, 3, 2, 4, 5).reshape(b, self.tokens, self.features)
         return x
 
-    def support_to_raster(self, tiles):
-        """[B, tokens, features] -> [B, page_h, page_w].  Inverse of raster_to_support."""
-        b = tiles.size(0)
-        x = tiles.reshape(b, self.grid_h, self.grid_w, self.tile_h, self.tile_w)
-        x = x.permute(0, 1, 3, 2, 4).reshape(b, self.page_h, self.page_w)
+    def support_to_image(self, patches):
+        """[B, tokens, features] -> [B, page_h, page_w, channels].  Inverse of the above."""
+        b = patches.size(0)
+        x = patches.reshape(b, self.grid_h, self.grid_w, self.patch, self.patch,
+                            self.channels)
+        x = x.permute(0, 1, 3, 2, 4, 5).reshape(b, self.page_h, self.page_w, self.channels)
         return x
+
+    def rate_bits_per_page(self):
+        """the codec's RATE: code_count * log2(codebook_size) bits per page.
+
+        A property of the code layout, so it is arithmetic and needs no data. Matching it
+        to JPEG XL q90 is a comparison against the corpus's recorded per-document
+        `jxl_bytes`, which is a MEASUREMENT and is not made here or defaulted anywhere."""
+        return self.code_count * math.log2(self.codebook_size)
 
     def sample_active_codes(self, batch, *, device=None, generator=None):
         """Draw explicit nested-prefix lengths from the configured distribution -> [B] int64.
 
-        Reference: `SRVQChannel.sample_active_codes`.  The `+1` (and, at round granularity,
-        the `*slots`) is what guarantees active_codes >= 1, which is what keeps the
-        prior-code attention from ever seeing a fully masked key row.  Called by the
+        Reference: `SRVQChannel.sample_active_codes`.  The `+1`, and the `*slots` that
+        makes the cut a ROUND boundary, is what guarantees active_codes >= slots >= 1,
+        which is what keeps the prior-code attention from ever seeing a fully masked key
+        row.  Entry i of the distribution weights a prefix of i+1 rounds.  Called by the
         TRAINER, once per step, outside the compiled region; it allocates a [B] device
         tensor and syncs nothing."""
         p = self.prefix_depth_probabilities
         if device is not None and p.device != device:
             p = p.to(device)
         drawn = torch.multinomial(p, batch, replacement=True, generator=generator)
-        if self.prefix_granularity == "round":
-            return (drawn + 1) * self.slots
-        return drawn + 1
+        return (drawn + 1) * self.slots
 
     def build_decoder_stream(self, code_tokens, *, seq_len, pad_token_id, eos_token_id,
                              active_codes=None):
@@ -1344,32 +921,34 @@ class SRVQCodec(nn.Module):
 
     # -- forward ----------------------------------------------------------------------------
 
-    def forward(self, bits, *, active_codes=None, teacher_codes=None, sample=False,
+    def forward(self, samples, *, active_codes=None, teacher_codes=None, sample=False,
                 generator=None, source_present=None):
-        """bits [B, page_h, page_w] float, 1.0 = ink.  Returns SRVQOutput.
+        """samples [B, page_h, page_w, channels] float in [0, 1] -- the JPEG XL q90 decode,
+        via `samples_from_uint8`.  Returns SRVQOutput.
 
-        `source_present` defaults to all-true: the raster is a fixed 128x30 page and every
-        tile token is real.  It is kept as an argument for faithfulness to the reference and
-        because a future variable-width page would need it."""
-        batch = bits.size(0)
-        support_in = self.raster_to_support(bits)
+        `source_present` defaults to all-true: the page is a fixed size and every patch
+        token is real.  It is kept as an argument for faithfulness to the reference and
+        because a future variable-size page would need it."""
+        batch = samples.size(0)
+        support_in = self.image_to_support(samples)
         if source_present is None:
             source_present = torch.ones((batch, self.tokens), dtype=torch.bool,
-                                        device=bits.device)
+                                        device=samples.device)
         support = self.encoder(support_in, source_present)
         q = self.quantizer(support, source_present=source_present,
                            active_codes=active_codes, teacher_codes=teacher_codes,
                            sample=sample, generator=generator)
 
-        recon_tiles = self.decoder(q.straight_through_vectors, q.present)
-        recon = self.support_to_raster(recon_tiles)
+        recon_patches = self.decoder(q.straight_through_vectors, q.present)
+        recon = self.support_to_image(recon_patches)
 
-        pos_weight = None
-        if self.ink_pos_weight != 1.0:
-            pos_weight = torch.tensor(self.ink_pos_weight, device=bits.device,
-                                      dtype=torch.float32)
-        recon_loss = F.binary_cross_entropy_with_logits(
-            recon.float(), bits.float(), pos_weight=pos_weight)
+        # THE ONE RECONSTRUCTION TERM.  mean squared error against continuous samples in
+        # [0, 1].  The decoder emits an unbounded value and it is NOT squashed: a sigmoid
+        # would make the gradient vanish exactly at the saturated background and the
+        # saturated ink, which is most of the page, and clamping would zero the gradient
+        # outside [0, 1] and stall a patch that starts on the wrong side. The error at a
+        # sample that predicts out of range is real error and the term should feel it.
+        recon_loss = F.mse_loss(recon.float(), samples.float())
 
         loss_terms = {
             "srvq_recon": (recon_loss, self.reconstruction_weight),
@@ -1378,20 +957,25 @@ class SRVQCodec(nn.Module):
         }
         telemetry = dict(self._update_and_report_utilization(q.codes, q.present))
         with torch.no_grad():
-            pred = self.predict_ink(recon)
-            ink = bits > 0
-            hit = (pred & ink).sum().to(torch.float32)
-            telemetry["srvq/recon_bit_error"] = (pred != ink).to(torch.float32).mean()
-            telemetry["srvq/recon_ink_recall"] = hit / ink.sum().to(torch.float32).clamp_min(1.0)
-            telemetry["srvq/recon_ink_precision"] = \
-                hit / pred.sum().to(torch.float32).clamp_min(1.0)
+            # RMSE IN 8-BIT CODE VALUES, and the PSNR that follows from it. this is the
+            # SAME definition image_arms.render_page reports for the q90 round trip
+            # (`q90_rmse` / `q90_psnr`), so the codec and the reference codec are quoted on
+            # one scale. the reconstruction is clamped to the representable range FOR THE
+            # METRIC ONLY -- a metric quoted against 8-bit sRGB may not credit or charge a
+            # model for predicting a sample that could not be stored -- and never for the
+            # objective, which is the tensor above.
+            err8 = (recon.float().clamp(0.0, 1.0) - samples.float()) * 255.0
+            mse8 = (err8 ** 2).mean()
+            telemetry["srvq/recon_rmse8"] = mse8.sqrt()
+            telemetry["srvq/recon_psnr"] = \
+                10.0 * torch.log10(255.0 ** 2 / mse8.clamp_min(1e-12))
             telemetry["srvq/active_code_frac"] = q.present.to(torch.float32).mean()
 
         return SRVQOutput(
             quantized=q,
             code_tokens=q.codes.reshape(batch, self.code_count) + self.code_token_base,
             code_present=q.present.reshape(batch, self.code_count),
-            reconstruction_logits=recon,
+            reconstruction=recon,
             # {name: (tensor, weight)} -- LossBundle.aux shape, nothing pre-weighted.
             loss_terms=loss_terms,
             telemetry=telemetry,
@@ -1400,12 +984,18 @@ class SRVQCodec(nn.Module):
     # -- the codes-only reconstruction path (sampling / rendering) --------------------------
 
     def decode_from_code_tokens(self, code_tokens, *, present=None):
-        """[B, code_count] vocab ids (as the t5 decoder emits them) -> [B, 30, 128] logits.
+        """[B, code_count] vocab ids (as the t5 decoder emits them) ->
+        [B, page_h, page_w, channels] reconstructed samples.
 
-        This is what a `sample_image_t5.py`-style renderer calls: no encoder, no support,
-        no ground-truth raster.  `present` [B, code_count] bool defaults to all-true; pass a
-        prefix mask to render a truncated code stream (the presence-prefix curriculum is
-        exactly what makes that meaningful)."""
+        This is what a renderer calls: no encoder, no support, no ground-truth image.
+        `present` [B, code_count] bool defaults to all-true; pass a prefix mask to render a
+        truncated code stream (the presence-prefix curriculum is exactly what makes that
+        meaningful).
+
+        THERE IS NO SECOND DECODE PATH.  `decode_to_image_tokens`, which packed a
+        thresholded reconstruction back into the 480-token bit-packing, is deleted with the
+        bit-packing.  A caller that wants 8-bit sRGB does `(x.clamp(0, 1) * 255).round()`
+        at the point of display, which is a display concern and not the codec's."""
         batch = code_tokens.size(0)
         codes = (code_tokens.to(torch.int64) - self.code_token_base).reshape(
             batch, self.rounds, self.slots)
@@ -1415,14 +1005,4 @@ class SRVQCodec(nn.Module):
         else:
             present = present.reshape(batch, self.rounds, self.slots)
         vectors = self.quantizer.lookup(codes)
-        return self.support_to_raster(self.decoder(vectors, present))
-
-    def decode_to_image_tokens(self, code_tokens, *, present=None):
-        """[B, code_count] vocab ids -> [B, 480] legacy image-token rows.
-
-        The bridge back to the existing renderer: sample_image_t5.py unpacks exactly this
-        format.  Thresholded by `predict_ink`, i.e. at ln(ink_pos_weight) -- the same
-        decision the telemetry reports, so a rendered page and a reported bit error can
-        never be two different pages."""
-        logits = self.decode_from_code_tokens(code_tokens, present=present)
-        return pack_bits_to_image_tokens(self.predict_ink(logits))
+        return self.support_to_image(self.decoder(vectors, present))

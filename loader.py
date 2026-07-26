@@ -981,26 +981,26 @@ def main(argv=None):
         # For now, validation will just re-sample from the training distribution
         val_loader = train_loader
         # A proper val set would use a different npz/parquet file.
-    elif args.data_format == "paired_npz":
+    elif args.data_format == "jxl_npz":
         if master_process:
-            print(f"Using 'paired_npz' data format from {args.input_npz}")
+            print(f"Using 'jxl_npz' data format from {args.input_npz}")
         # PairedT5DataLoader lives in paired_loader.py so it can be imported and tested
-        # without executing this script's module body.
+        # without executing this script's module body. it hands over (ascii encoder rows,
+        # the JPEG XL q90 DECODE as uint8 samples); the decoder targets do not exist yet,
+        # because they are an argmax over the codec's own parameters, built per step by
+        # srvq.SRVQCodec.build_decoder_stream. it was called "paired_npz" while it also
+        # served the retired 1-bit bit-packed corpus, which had two modes; it has one.
         from paired_loader import PairedT5DataLoader
-        # under srvq the img_tokens row is the RASTER, not the decoder target row: the
-        # targets are an argmax over the codec's own parameters and are built per step.
-        # see paired_loader's raster_mode and srvq.SRVQCodec.build_decoder_stream.
-        _raster = args.model_config.get("srvq") is not None
         train_loader = PairedT5DataLoader(args.input_npz, B, T, ddp_rank, ddp_world_size,
                                           pad_token_id=args.model_config["pad_token_id"],
                                           split="train", val_fraction=args.val_fraction,
-                                          verbose=master_process, raster_mode=_raster)
+                                          verbose=master_process)
         # real held-out rows, its own permutation state. `val_loader = train_loader`
         # measured training loss and ate the training permutation while doing it.
         val_loader = PairedT5DataLoader(args.input_npz, B, T, ddp_rank, ddp_world_size,
                                         pad_token_id=args.model_config["pad_token_id"],
                                         split="val", val_fraction=args.val_fraction,
-                                        verbose=master_process, raster_mode=_raster)
+                                        verbose=master_process)
     elif args.data_format == "interleaved_npz":
         # the single interleaved image/text stream (interleaved_format.py). it has the
         # SAME (x, y) arity as paired_npz on purpose -- x is a constant null encoder
@@ -1019,7 +1019,7 @@ def main(argv=None):
                                            split="val", verbose=master_process)
     else:
         raise ValueError(f"Unknown data_format: {args.data_format}. "
-                         f"Must be 'bin', 'audio', 'paired_npz' or 'interleaved_npz'.")
+                         f"Must be 'bin', 'audio', 'jxl_npz' or 'interleaved_npz'.")
     x, y = train_loader.next_batch()
 
     if master_process:
@@ -1051,7 +1051,7 @@ def main(argv=None):
     # "paired" here means "the rows are prebuilt (encoder, decoder-target) pairs": no
     # span corruption, no curriculum. the interleaved stream is prebuilt in exactly that
     # sense, so it takes the same branch rather than growing a third one.
-    is_paired = args.data_format in ("paired_npz", "interleaved_npz")
+    is_paired = args.data_format in ("jxl_npz", "interleaved_npz")
     t5_processor = None
     curriculum_sampler = None
     if is_t5_model:
@@ -1384,7 +1384,7 @@ def main(argv=None):
                             "targets": None,
                             "encoder_padding_mask": (x_val_continuous != args.model_config["pad_token_id"]).to(device),
                             "decoder_padding_mask": None,
-                            "srvq_bits": srvq.unpack_image_tokens(y_val_continuous.to(device)),
+                            "srvq_samples": srvq.samples_from_uint8(y_val_continuous.to(device)),
                             "srvq_active_codes": None,
                         }
                     elif is_t5_model and is_paired:
@@ -1534,19 +1534,20 @@ def main(argv=None):
                     "decoder_padding_mask": decoder_mask.to(device)
                 }
             elif is_t5_model and is_paired and is_srvq:
-                # x = encoder rows, y = the RASTER as image-token rows. the decoder
-                # targets do not exist yet: forward_t5 encodes the raster with the codec,
+                # x = ascii encoder rows, y = THE IMAGE (uint8 q90 decode). the decoder
+                # targets do not exist yet: forward_t5 encodes the image with the codec,
                 # argmaxes, and builds the row. everything this branch is responsible for
-                # is the raster and the prefix draw.
+                # is the image and the prefix draw.
                 model_args = {
                     "input_ids": x.to(device),
                     "decoder_input_ids": None,
                     "targets": None,
                     "encoder_padding_mask": (x != args.model_config["pad_token_id"]).to(device),
                     "decoder_padding_mask": None,
-                    # ints across the bus, bits unpacked on the device: shift-and-mask,
-                    # static shape, no sync.
-                    "srvq_bits": srvq.unpack_image_tokens(y.to(device)),
+                    # uint8 across the bus (4x less traffic than float32), divided by 255
+                    # on the device: static shape, no sync, and the [0, 1] convention is
+                    # stated in exactly one place.
+                    "srvq_samples": srvq.samples_from_uint8(y.to(device)),
                     # the presence-prefix draw. ONCE PER STEP, EAGERLY, outside the
                     # compiled region -- it is a multinomial over a [rounds] host-resident
                     # distribution and it allocates a [B] device tensor.

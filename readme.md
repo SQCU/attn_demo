@@ -13,6 +13,86 @@ instead, code before report. such is the way of the world.
 
 a closing remark: these models have been tested, and actually work! they have also been tested and found to be compilable. compiling makes the models run good. you can train more model per second, (or serve more batches of user inputs per second) if you compile your models good. get in touch (you can find this account's handle on the search engines) if you are interested in hosting such models but do not instantly figure out your integrations from pure gnosis and skimming provided code.
 
+---
+
+## WHAT WAS DELETED ON 2026-07-25, AND IS NOT COMING BACK
+
+**Everything below this notice that describes one of these is HISTORY, not the current
+code.** The study's scope is now fixed -- imageGPT, one stream of text and text-as-image,
+MTP-on vs MTP-off as the only comparison, a hyperparameter search over fastest loss
+descent per arm -- and an alternative left in a config is a claim that somebody might
+reasonably pick it. None of these was ever the study. They are deleted, not deprecated:
+every key below is **rejected** by the schema (`model_schema.DEAD_MTP_KEYS`,
+`srvq_schema.DEAD_SRVQ_KEYS`), not defaulted to one value.
+
+**The arms that were alternatives**
+
+| gone | was | why it is not an arm |
+|---|---|---|
+| `mtp.attn_impl` | `dense` \| `flex` | flex TIED dense at the study's shapes. a tie does not justify two attention implementations, two mask definitions that must agree, a BlockMask builder and a 128-tile alignment constraint on `num_anchors`. `flex_masks.py` and its three test files went with it. `mtp_head.masks()` is now the ONE definition of what the head attends to. |
+| `mtp.anchor_sampling` | `random` \| `topk` | topk over a 0/1 validity vector is deterministic and tie-breaks low, so the same A positions were anchored every step. a bug is not an arm. |
+| `srvq.simvq` | `off` \| `per_position` \| `shared` | a three-way codebook reparameterization, and every number that motivated and measured it (the six-arm table, the utilization study, the init-std sweep) was taken on the retired 1-bit corpus. void as well as plural. |
+| `srvq.prefix_depth_granularity` | `round` \| `position` | a mid-round cut declares absent some slots produced by the same op as the slots kept. that is not a variant of this codec, it is an inconsistent one. |
+| `srvq.encoder_causal` | `false` \| `true` | an image is not a streamed time series. |
+| the "three code-budget remedies" | prose + 3 tests | a menu. there is no menu. |
+
+**The 1-bit lineage, and everything measured against it**
+
+`pdftoppm -mono` -> 1-bit PBM -> 16 bytes/row x 30 rows -> 480 tokens at ids 256..511 is a
+**lossless raster encoding**. Everything that hung off it was measuring a bit-packing and
+not an image, so it is gone: `ink_pos_weight`, the BCE-with-logits reconstruction term and
+its `ln(pos_weight)` decision threshold, `predict_ink`, bit-error rate, ink recall, ink
+precision, ink F1, `unpack_image_tokens`, `pack_bits_to_image_tokens`,
+`validate_raster_batch`, `decode_to_image_tokens`, the `tile_height`/`tile_width` pair and
+the 30x1 tiling those measurements chose. Deleted with them: `sample_image_t5.py`,
+`tools/fit_srvq.py`, `tools/measure_srvq_layout.py`, `tools/measure_wavelet_compaction.py`,
+every `configs/tinystories-img-*.json`, and the figures and run logs rendered from those
+runs. `wavelets.py` itself survives -- it is a tested transform library; only its
+*compaction measurements taken on 1-bit rasters* are void.
+
+**What replaces it.** One corpus: continuous-tone RGB pages, three drawn augmentation arms
+(`image_arms.py`), JPEG XL at quality 90, and **the q90 decode IS the image**. The
+pre-encode float buffer dies inside the compositor, so no metric can be pointed at a
+lossless raster. One codec: SRVQ over 16x16 RGB patches of that decode. One reconstruction
+objective: **mean squared error**, reported as RMSE in 8-bit code values and PSNR -- the
+same two numbers `image_arms.render_page` quotes for the q90 round trip, so the codec and
+the reference codec sit on one scale.
+
+**What is still plural, deliberately**
+
+* **MTP on/off** -- the ablation. `configs/study-base.json` vs `configs/study-mtp.json`,
+  which differ by the `mtp` block and the run name. That diff IS the study.
+* **the descent search** -- `optimizer` (Adam8bit / Muon / Aurora), batch size, model size.
+  The design optimizes each arm for its OWN fastest loss descent and holds only compute
+  constant, so the optimal optimizer may differ BETWEEN arms and **that difference is a
+  result**, not a nuisance. Recorded in the run header so a comparison can state where each
+  arm sat instead of assuming they matched.
+* **instrument gating** -- measurement may distinguish anything; the objective may
+  distinguish nothing.
+
+**What is pinned rather than deleted.** `attn_gate`, `attention_deux` and its
+normalization, the `qknorm` variants and the rotary base are era-1 trunk capabilities with
+their own upstream measurements, and they live in `SQCU/attn_demo`. They are not deleted.
+The study pins them to one value and does not exercise the alternatives.
+
+**What stops this growing back.** `lint_study_choices.py` -- a static pass, same
+discipline as `lint_attention_dtypes.py` and `lint_mask_traffic.py`. Every key in a study
+config must be accounted for by name in one of four registries (PINNED / SEARCH / ARM /
+FIXED), and a choice-shaped key that is not fails the suite. Adding an arm therefore
+requires editing that file, and the edit shows up in the diff beside the config change.
+
+**How to see the whole thing without training it.** `tools/describe_study.py` runs one
+forward pass on one synthetic batch and prints the topology, the parameter counts by group,
+every loss term by name with its shape and weight, the token stream, the codec's rate and
+the optimizer partition. Read it and count: there should be exactly one of everything.
+
+```
+uv run python tools/describe_study.py
+uv run python lint_study_choices.py
+```
+
+---
+
 ## Getting Started
 
 ### Installation
@@ -950,8 +1030,8 @@ reading it honestly:
 run the comparison with:
 
 ```bash
-uv run python loader.py --config configs/tinystories-img-base-instrumented.json
-uv run python loader.py --config configs/tinystories-img-mtp-instrumented.json
+uv run python loader.py --config_file configs/study-base.json
+uv run python loader.py --config_file configs/study-mtp.json
 uv run python analyze_grad_groups.py logs/<base>/grad_groups.jsonl logs/<mtp>/grad_groups.jsonl
 uv run python analyze_grad_groups.py logs/<base>/grad_groups.jsonl logs/<mtp>/grad_groups.jsonl --figures figures/
 ```
@@ -1085,8 +1165,8 @@ utilization it measured are all argued there from measurements that ship with th
 the `mtp` block:
 
 ```bash
-uv run python loader.py --config_file configs/tinystories-img-srvq-base.json   # arm 1: no head
-uv run python loader.py --config_file configs/tinystories-img-srvq-mtp.json    # arm 2: + MTP head
+uv run python loader.py --config_file configs/study-base.json   # arm 1: no head
+uv run python loader.py --config_file configs/study-mtp.json    # arm 2: + MTP head
 ```
 
 both read `data/tinystories_img/pairs_200k_v2.npz` and both write
