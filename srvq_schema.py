@@ -68,11 +68,15 @@ SRVQ_SCHEMA = (
         doc="SwiGLU hidden width as a multiple of `width`, same meaning as the trunk's."),
     Key("encoder_layers", int, 4, lo=1, required=True,
         doc="support-encoder blocks over the tile tokens."),
-    Key("decoder_layers", int, 2, lo=1, required=True,
-        doc="reconstruction-decoder blocks (self-attn over target queries, cross-attn to "
-            "the code prefix, SwiGLU FF). the reference decoder is a single cross-attn+FF "
-            "over independent coordinate queries; reference-equivalence is not claimed for "
-            "the decoder, which is a measurement instrument for the codec."),
+    Key("levels", int, 7, lo=1, required=True,
+        doc="CDF 9/7 decomposition levels. THE ROUNDS ARE THE SCALES: rounds == levels + 1, "
+            "round 0 selecting within LL_n and round r within the (LH, HL, HH) triple at "
+            "level r, so truncating after round d IS the d-th sparsity level. 7 is the "
+            "structural limit for a 128x256 page -- past it an axis drops below 2 samples "
+            "and wavelets.wavedec2 raises. every level's input axes must be even, or that "
+            "level's three detail bands differ in shape and one position distribution "
+            "cannot address all three; srvq.SRVQCodec checks both at construction, because "
+            "this file must not import torch."),
     Key("norm", str, "rmsnorm", choices=NORM_KINDS, required=True,
         doc="norm kind for every norm in the codec, drawn from the same table as the "
             "trunk's layerwisenorm via pgptlformer.getnorm."),
@@ -80,12 +84,11 @@ SRVQ_SCHEMA = (
     # --- the code layout -------------------------------------------------------------------
     Key("slots", int, 32, lo=1, required=True,
         doc="independent code slots per round. slots in one round are computed jointly and "
-            "may not depend on each other. code_count = slots * rounds."),
-    Key("rounds", int, 10, lo=1, required=True,
-        doc="round-causal refinement rounds. round r sees the full support plus present "
-            "codes from rounds < r, and nothing from rounds >= r. slots*rounds is the "
-            "DECODER STREAM LENGTH, which must be meaningfully longer than the MTP head's "
-            "num_anchors: 32*10 = 320 = 2 * the shipped mtp num_anchors of 160."),
+            "may not depend on each other. each slot names ONE coefficient position within "
+            "its round's scale, so `slots` is the per-scale support size and code_count = "
+            "slots * (levels + 1) is the DECODER STREAM LENGTH, which must be meaningfully "
+            "longer than the MTP head's num_anchors: 32*8 = 256 against the shipped mtp "
+            "num_anchors of 160."),
     Key("codebook_size", int, 512, lo=2, required=True,
         doc="entries per (round, slot) codebook. the t5 vocab must reserve this many ids "
             "starting at code_token_base; the code's (round, slot) is implied by its "
@@ -108,18 +111,22 @@ SRVQ_SCHEMA = (
         doc="unnormalized weights of the drawn code depth, the variable code-depth "
             "curriculum that makes the code stream a NESTED PREFIX (a t5 decoder may stop "
             "early and still decode). the cut is always at a ROUND boundary, so length "
-            "must be `rounds` and entry i weights a prefix of i+1 rounds. must be "
-            "non-negative and sum > 0. the drawn depth is always >= slots >= 1, which is "
-            "what stops the prior-code attention from ever seeing a fully masked key row "
-            "(a NaN softmax)."),
+            "must be levels + 1 and entry i weights a prefix of i+1 rounds. because rounds "
+            "are SCALES, a prefix of i+1 rounds is the reconstruction from decomposition "
+            "levels 0..i and this list is literally the distribution over imposed sparsity "
+            "levels. must be non-negative and sum > 0. the drawn depth is always >= slots "
+            ">= 1, which is what stops the prior-code attention from ever seeing a fully "
+            "masked key row (a NaN softmax)."),
 
     # --- objective weights: each rides with its term in LossBundle.aux --------------------
     Key("reconstruction_weight", (int, float), 1.0, lo=0, required=True,
         doc="weight of the 'srvq_recon' term: MEAN SQUARED ERROR against the JPEG XL q90 "
-            "decode's samples in [0, 1]. there is exactly one reconstruction objective and "
-            "it is never measured against a lossless raster -- the pre-encode float buffer "
-            "does not survive the renderer. the weight is handed to LossBundle.aux next to "
-            "its tensor and is never folded into any other term."),
+            "decode's samples in [0, 1], where the reconstruction is the inverse CDF 9/7 "
+            "transform of the ground-truth coefficients on the support the codes selected. "
+            "there is exactly one reconstruction objective and it is never measured against "
+            "a lossless raster -- the pre-encode float buffer does not survive the "
+            "renderer. the weight is handed to LossBundle.aux next to its tensor and is "
+            "never folded into any other term."),
     Key("codebook_weight", (int, float), 1.0, lo=0, required=True,
         doc="weight of 'srvq_codebook' = ||selected - sg(q)||^2, the term that moves the "
             "codebook toward the queries."),
@@ -186,13 +193,17 @@ def validate_srvq_block(srvq, where="model_config.srvq", config=None):
     if srvq["width"] % srvq["heads"]:
         errors.append(f"width {srvq['width']} is not divisible by heads {srvq['heads']}")
 
-    rounds, slots = srvq["rounds"], srvq["slots"]
+    # ROUNDS ARE SCALES: one per detail level plus one for the approximation. `rounds` is
+    # not a config key, because a `rounds` that disagreed with `levels` would leave a scale
+    # with no round or a round with no scale.
+    rounds, slots = srvq["levels"] + 1, srvq["slots"]
     code_count = rounds * slots
     probs = srvq["prefix_depth_probabilities"]
     if len(probs) != rounds:
         errors.append(
             f"prefix_depth_probabilities has {len(probs)} entries; the prefix is cut at "
-            f"ROUND boundaries, so it must have one per round ({rounds})")
+            f"ROUND boundaries and there is one round per scale, so it must have "
+            f"levels + 1 = {rounds}")
     bad = [p for p in probs
            if isinstance(p, bool) or not isinstance(p, (int, float)) or p < 0]
     if bad:

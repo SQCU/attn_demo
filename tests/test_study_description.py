@@ -10,8 +10,10 @@
 #   * the mtp arm is the base arm plus a head, and the only extra loss term is the
 #     ablation -- the two arms differ only by the `mtp` block, and that difference is the
 #     study.
-#   * the q90 rate match is reported UNVERIFIED -- a constant that has not been measured
-#     must not be asserted from a default.
+#   * the LEARNED codec's place at q90's matched distortion is reported UNVERIFIED -- a
+#     number that only a fit can produce must not be asserted from a default. what IS
+#     reported there is measured on the batch: q90's own bits and RMSE, and the
+#     top-k-by-magnitude null, which is parameter-free and therefore needs no fit.
 
 import os
 import sys
@@ -69,15 +71,22 @@ def test_the_mtp_arm_is_the_base_arm_plus_a_head(described):
 
 
 @pytest.mark.parametrize("arm", ["base", "mtp"])
-def test_the_rate_is_reported_and_the_q90_match_is_reported_as_UNVERIFIED(described, arm):
-    """THE STANDING TERM IS 'SRVQ at matched rate to JPEG XL q90' AND IT IS NOT MET.
+def test_the_rate_is_reported_and_the_LEARNED_codec_is_reported_as_UNVERIFIED(described, arm):
+    """THE STANDING TERM IS 'SRVQ at q90's DISTORTION, and the rate is the result'.
 
-    the rate itself is arithmetic and is reported exactly. the MATCH is a comparison
-    against the corpus's recorded per-document jxl_bytes, the corpus does not exist, and
-    this test exists to make sure nobody closes that hole with an assumed q90 bitrate --
-    `matched` must stay None until a measurement fills it."""
-    r = described[arm]["codec_rate"]
-    assert r["bits_per_page"] == r["code_count"] * 9.0        # log2(512)
-    assert r["matched"] is None, \
-        "the q90 rate match must not be asserted from a default; it needs the corpus"
-    assert "corpus does not exist" in r["how_to_close_it"]
+    the codec's rate arithmetic is exact and is asserted here, including the value bits --
+    decision (a) retains unquantized ground-truth coefficients, so a rate quoted as the
+    support alone would be a codec that cannot be decoded. q90's bits and the null's bits
+    are measured on the batch. the one number a forward pass cannot produce is where the
+    LEARNED sparsifier lands, and this test exists to make sure nobody closes that hole
+    with a default."""
+    m = described[arm]["matched_distortion"]
+    s = described[arm]["codec_shape"]
+    assert m["codec"]["support_bits_per_page"] == s["decoder_stream_length"] * 9.0
+    assert m["codec"]["value_bits_per_page"] == s["decoder_stream_length"] * 32.0
+    assert m["codec"]["bits_per_page"] == (m["codec"]["support_bits_per_page"]
+                                           + m["codec"]["value_bits_per_page"])
+    assert m["q90"]["bits_per_page"] > 0 and m["q90"]["rmse8"] > 0
+    assert m["learned_codec_at_matched_distortion"] is None, \
+        "where the learned codec lands at q90's distortion needs a fit, not a default"
+    assert "a fit" in m["what_would_close_it"]

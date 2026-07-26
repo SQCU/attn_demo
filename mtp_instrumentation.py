@@ -179,8 +179,8 @@ def classify_param(name, borrow_layers):
         return "unembed"
     if n.startswith("mtp_head."):
         return "mtp_head"
-    # BEFORE the encoder/decoder tests: the codec has an `encoder` and a `decoder` of its
-    # own, and "srvq_codec.decoder.0..." must not be read as decoder block 0 of the trunk.
+    # BEFORE the encoder/decoder tests: the codec has an `encoder` of its own, and
+    # "srvq_codec.encoder.0..." must not be read as encoder block 0 of the trunk.
     if n.startswith("srvq_codec."):
         return "srvq_codec"
     if n.startswith("encoder."):

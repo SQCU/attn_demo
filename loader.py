@@ -1103,7 +1103,8 @@ def main(argv=None):
                 validate_decoder_pad_convention(_d != pad_token_id)
             if master_process:
                 print(f"SRVQ tokenizer: {srvq_codec.code_count} codes "
-                      f"({srvq_codec.rounds} rounds x {srvq_codec.slots} slots) of "
+                      f"({srvq_codec.rounds} scale-ordered rounds x {srvq_codec.slots} "
+                      f"slots) of "
                       f"{srvq_codec.codebook_size}, ids "
                       f"[{srvq_codec.code_token_base}, "
                       f"{srvq_codec.code_token_base + srvq_codec.codebook_size}); "

@@ -68,7 +68,7 @@
 #
 # 3. VALIDATED TWICE.  a wildcard is not a legal schema value, so the concrete result is
 #    validated after resolution by the existing by-value schema. that alone is not enough:
-#    it only ever checks the value that was DRAWN. {"$choice": ["haar", "cdf53", "banana"]}
+#    it only ever checks the value that was DRAWN. {"$choice": ["rmsnorm", "layernorm", "banana"]}
 #    would then pass on two runs in three and fail on the third, hours later, on a machine
 #    nobody is watching. so every wildcard is ALSO validated at DECLARATION time, against
 #    the same Key table, for every value it can produce:

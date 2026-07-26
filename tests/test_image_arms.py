@@ -31,23 +31,9 @@ HAVE_JXL = bool(shutil.which(A.CJXL) and shutil.which(A.DJXL))
 needs_jxl = pytest.mark.skipif(not HAVE_JXL, reason="cjxl/djxl not on PATH")
 
 
-def synthetic_coverage(h=A.PAGE_H, w=A.RENDER_W, seed=0):
-    """a stand-in for a poppler grayscale page: stems, bars and a soft edge, at 3x
-    horizontal resolution."""
-    rng = np.random.default_rng(seed)
-    cov = np.zeros((h, w), np.float32)
-    for line in range(4):
-        y = 8 + line * 30
-        if y + 20 > h:
-            break
-        for g in range(36):
-            x = 20 + g * 20
-            if x + 8 > w:
-                break
-            cov[y : y + 18, x : x + 2 + (g % 4)] = 1.0
-        cov[y + 9 : y + 11, 20 : w - 20] = 0.6
-    cov += 0.05 * rng.random((h, w)).astype(np.float32)
-    return np.clip(cov, 0.0, 1.0)
+# the stand-in for a poppler grayscale page lives in image_arms, because
+# tools/describe_study.py needs the same one and two of them would drift.
+synthetic_coverage = A.stand_in_coverage
 
 
 def test_arms_are_a_partition_with_the_other_arms_switched_off():

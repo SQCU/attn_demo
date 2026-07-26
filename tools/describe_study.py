@@ -5,39 +5,40 @@
     uv run python tools/describe_study.py --config configs/study-mtp.json --json out.json
 
 THE EXPLICIT ASK: see what these definitions look like without a training run.  So this
-script does exactly one forward pass on exactly one synthetic batch and then stops.  There
-is no loop, no optimizer step, no data file, no accelerator.  It reports:
+script does exactly one forward pass on exactly one batch and then stops.  There is no
+loop, no optimizer step, no fit, no accelerator.  It reports:
 
     * the model topology and parameter counts BY GROUP
     * EVERY loss term the forward produces, by name, with its shape and its weight --
       there must be exactly ONE for the sequence model
     * the token stream's composition and vocabulary usage
-    * the codec's rate
+    * THE CODEC'S SHAPE: the transform, its levels, the coefficients each round may select
+      from, the support size per round, and the decoder stream length that follows
+    * MATCHED DISTORTION against JPEG XL q90 -- q90's measured bits and RMSE on the same
+      images, the codec's rate arithmetic, and the top-k-by-magnitude null
+    * the codec's utilization telemetry, which is a RESULT and never a guard
     * the optimizer/parameter partition
 
 READ THE OUTPUT AND COUNT.  If there is more than one of anything that is not the MTP
 ablation, a declared search dimension, or an instrument, something grew back.
 
-WHY A SYNTHETIC BATCH IS HONEST HERE.  Every quantity above is a property of the CONFIG
-and the MODULE GRAPH, not of the data: parameter counts, loss-term names, term shapes,
-term weights, the vocabulary partition and the code rate are all fixed before a byte of
-corpus is read.  The one thing a synthetic batch cannot tell you is a loss VALUE, and this
-script does not print one -- it prints each term's shape and weight and whether it is
-finite, which is what "the forward produces exactly these terms" means.
+THE BATCH IS REAL q90 PAGES, and that is what makes the rate comparison possible.  It is
+built by image_arms: the three augmentation arms are drawn in full and composited, cjxl -q
+90 encodes, djxl decodes, and the DECODE is the codec's input -- the same pipeline
+data/prepare_tinystories_jxl.py runs.  The one substitution is the text coverage map, which
+comes from image_arms.stand_in_coverage because pdflatex and poppler are not installed
+everywhere; every number below is therefore scoped to that stand-in and to this batch, and
+none of it is a corpus statistic.  Two things this buys that a random-uint8 batch could
+not: q90's own bits and RMSE are MEASURED on exactly the images the codec is measured on,
+and a wavelet codec fed uniform noise would report an energy compaction that no image has.
 
-JUDGEMENT CALL 1, FLAGGED FOR REVIEW: THE RATE IS NOT VERIFIED AGAINST q90.
-The standing term is "exactly one codec, SRVQ at matched rate to JPEG XL q90".  This
-script reports the codec's rate exactly -- code_count * log2(codebook_size) bits per page,
-which is arithmetic -- but it CANNOT report the match, because the match is a comparison
-against the corpus's recorded per-document `jxl_bytes` and the corpus does not exist yet.
-No default in any config stands in for that measurement, and this script refuses to
-compute a match from an assumed q90 bitrate.  What it does instead: prints the codec's
-bits/page and bpp beside the arithmetic that would close the comparison, so the missing
-number is visible as a hole rather than absent.  Note the shipped layout is 0.088 bpp,
-and a q90 photographic page is conventionally ~1-2 bpp; if that holds on this corpus the
-matched rate is on the order of 5,000 codes/page against a decoder row that holds ~380,
-and the standing term is unsatisfiable at this sequence length.  THAT IS A DESIGN
-DECISION, not a bug, and it is not made here.
+WHAT A FORWARD PASS CANNOT TELL YOU, STATED SO NOBODY READS IT AS A VERDICT.  The codec is
+UNTRAINED here, so `srvq/recon_rmse8` is the distortion of a random support and means
+nothing.  What does mean something without a fit is the NULL: top-k by magnitude is
+parameter-free, so "how many coefficients does a linear codec need to reach q90's
+distortion, and what do they cost" is a measurement, and it is reported.  The learned
+codec's place on that axis is exactly the thing a fit would settle, and no number here
+stands in for it.
 """
 
 import argparse
@@ -50,8 +51,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
+import numpy as np                                                  # noqa: E402
 import torch                                                        # noqa: E402
 
+import image_arms                                                   # noqa: E402
 import model_schema                                                 # noqa: E402
 import pgptlformer                                                  # noqa: E402
 import srvq                                                         # noqa: E402
@@ -102,17 +105,35 @@ def param_groups(model):
 # 2. one batch, one forward
 # ---------------------------------------------------------------------------------
 
-def synthetic_batch(cfg, mc, batch=2):
-    """one batch of the shape the loader produces.  ENCODER rows are ascii ids; the second
-    element is THE IMAGE -- uint8 sRGB samples, the JPEG XL q90 decode -- exactly as
-    paired_loader.next_batch hands it over."""
-    s = mc["srvq"]
-    enc_len = 96
-    g = torch.Generator().manual_seed(0)
-    enc = torch.randint(32, 123, (batch, enc_len), generator=g)
-    img = torch.randint(0, 256, (batch, s["page_height"], s["page_width"], s["channels"]),
-                        generator=g, dtype=torch.uint8)
-    return enc, img
+# the seed the batch's arm draws come from.  it is a description, not a measurement
+# campaign, so it is fixed rather than swept -- but it is named here rather than inlined so
+# that a reader can see there is one and change it.
+BATCH_SEED = 0
+
+
+def study_batch(cfg, mc, batch=2):
+    """one batch of the shape the loader produces -> (encoder rows, image, q90 measurements).
+
+    THE IMAGE IS A REAL q90 DECODE, rendered here rather than read from a corpus: the arms
+    are drawn by image_arms.sample_arms, composited over image_arms.stand_in_coverage,
+    encoded by cjxl -q 90 and decoded by djxl.  `q90` is what render_page measured on the
+    way through -- the bytes it spent and the RMSE it spent them at -- which is the other
+    half of the matched-distortion comparison and cannot be obtained from the decode alone,
+    because the pre-encode buffer dies inside the compositor."""
+    rows = image_arms.sample_arms(batch, BATCH_SEED)
+    coverage = image_arms.stand_in_coverage()
+    pages, q90 = [], []
+    for i in range(batch):
+        decode, blob, meas = image_arms.render_page(
+            coverage, {k: v[i] for k, v in rows.items()})
+        pages.append(decode)
+        q90.append({"arm": image_arms.ARMS[int(rows["arm"][i])],
+                    "bits": 8.0 * len(blob),
+                    "rmse8": float(meas["q90_rmse"]),
+                    "psnr": float(meas["q90_psnr"])})
+    g = torch.Generator().manual_seed(BATCH_SEED)
+    enc = torch.randint(32, 123, (batch, 96), generator=g)
+    return enc, torch.from_numpy(np.stack(pages)), q90
 
 
 def run_forward(model, mc, enc, img):
@@ -172,28 +193,134 @@ def token_stream(codec, mc, cfg):
 
 
 # ---------------------------------------------------------------------------------
-# 4. the codec's rate
+# 4. the codec's shape, and its rate at matched distortion
 # ---------------------------------------------------------------------------------
 
-def codec_rate(codec):
-    px = codec.page_h * codec.page_w
-    bits = codec.rate_bits_per_page()
+def codec_shape(codec):
+    """WHAT THE CODEC IS, before any data touches it: the transform, the scale hierarchy
+    its rounds are, and the stream that comes out."""
+    per_round = codec.positions_per_round()
     return {
         "page": [codec.page_h, codec.page_w, codec.channels],
+        "transform": srvq.WAVELET_FAMILY,
+        "transform_citation":
+            "ITU-T Rec. T.800 (08/2002) | ISO/IEC 15444-1:2002. Table A.20 lists the two "
+            "transformations a codestream may declare -- '9-7 irreversible filter' and "
+            "'5-3 reversible filter'; clause 3.4 names the 9-7 pair; clause 3.52 defines "
+            "irreversible as a process that 'disallows lossless recovery ... can only lead "
+            "to lossy compression'. the corpus is lossy (cjxl -q 90), so the 9-7 is the "
+            "lossy-mode filter. forward lifting steps F.4.8.2, parameters Table F.4.",
+        "levels": codec.levels,
+        "rounds": codec.rounds,
+        "rounds_are_scales":
+            "round 0 selects within LL_%d; round r within the (LH, HL, HH) triple at level "
+            "r, coarse to fine. truncating after round d IS the d-th sparsity level."
+            % codec.levels,
+        "slots_per_round": codec.slots,
+        "positions_per_round": per_round,
+        "coefficients": sum(per_round),
+        "samples": codec.page_h * codec.page_w * codec.channels,
         "patch": codec.patch,
         "patch_tokens": codec.tokens,
-        "samples_per_patch": codec.features,
-        "code_count": codec.code_count,
+        "coefficients_per_patch_token": codec.features,
         "codebook_size": codec.codebook_size,
-        "bits_per_page": bits,
-        "bits_per_pixel": bits / px,
-        "bits_per_sample": bits / (px * codec.channels),
-        "reference": "JPEG XL q90, the corpus's own codec",
-        "matched": None,
-        "how_to_close_it": "mean(corpus['jxl_bytes']) * 8 / page_pixels is the reference "
-                           "bpp; the match holds when it equals bits_per_pixel above. the "
-                           "corpus does not exist yet and no config default stands in for "
-                           "the measurement. SEE JUDGEMENT CALL 1 IN THIS FILE'S HEADER.",
+        "decoder_stream_length": codec.code_count,
+        "support_vs_value":
+            "SUPPORT. the codes name POSITIONS and the ground-truth coefficient at each is "
+            "retained unquantized, because 'recovers a sparse subset of ground-truth "
+            "wavelets' is a claim about which wavelets survive and not about what their "
+            "amplitudes round to. the rate therefore carries value bits, and a code stream "
+            "alone is not an image.",
+        "sparsity": codec.code_count / sum(per_round),
+    }
+
+
+def _subset_bits(n, k):
+    """log2 C(n, k): the exact cost of naming an unordered k-subset of n positions.
+
+    This is the null's support cost.  It is not the codec's -- the codec spends
+    log2(codebook_size) per slot whatever the round holds -- and quoting one for the other
+    would be crediting each codec with the other's addressing."""
+    if k <= 0 or k >= n:
+        return 0.0
+    return (math.lgamma(n + 1) - math.lgamma(k + 1) - math.lgamma(n - k + 1)) / math.log(2.0)
+
+
+def _rmse8(codec, coefficients, mask, samples):
+    recon = codec.synthesize(coefficients * mask).float().clamp(0.0, 1.0)
+    return float((((recon - samples.float()) * 255.0) ** 2).mean().sqrt())
+
+
+def matched_distortion(codec, samples, q90):
+    """THE COMPARISON: hold q90's distortion, count the bits.
+
+    q90's numbers are measured by image_arms.render_page on the way through -- bytes spent,
+    and the RMSE in 8-bit code values it spent them at, against its own input.  The codec's
+    distortion is quoted the same way, against ITS own input, which is q90's decode.  That
+    is the one scale both sit on.
+
+    The learned codec is UNTRAINED here, so its distortion is not reported as a result.
+    What is reported is the null: top-k by magnitude is parameter-free, so the smallest
+    support that reaches q90's RMSE is a MEASUREMENT, taken by bisection over one inverse
+    transform per step.  It is the zero of the scale the learned codec has to beat."""
+    with torch.no_grad():
+        coefficients = codec.analyze(samples)
+        n = coefficients[0].numel()
+        flat = coefficients.abs().reshape(coefficients.size(0), -1)
+        order = flat.argsort(dim=1, descending=True)
+
+        def mask_for(k):
+            m = torch.zeros_like(flat)
+            m.scatter_(1, order[:, :k], 1.0)
+            return m.reshape(coefficients.shape)
+
+        target = sum(r["rmse8"] for r in q90) / len(q90)
+        lo, hi = 0, n
+        while lo < hi:                       # smallest k with rmse8(top-k) <= target
+            mid = (lo + hi) // 2
+            if _rmse8(codec, coefficients, mask_for(mid), samples) <= target:
+                hi = mid
+            else:
+                lo = mid + 1
+        k_star = lo
+        at_codec_support = _rmse8(codec, coefficients,
+                                  mask_for(min(codec.code_count, n)), samples)
+
+    px = codec.page_h * codec.page_w
+    q90_bits = sum(r["bits"] for r in q90) / len(q90)
+    null_bits = _subset_bits(n, k_star) + k_star * srvq.COEFFICIENT_VALUE_BITS
+    return {
+        "images": len(q90),
+        "arms": [r["arm"] for r in q90],
+        "distortion_target_rmse8": target,
+        "q90": {"bits_per_page": q90_bits, "bits_per_pixel": q90_bits / px,
+                "rmse8": target,
+                "psnr": sum(r["psnr"] for r in q90) / len(q90)},
+        "codec": {
+            "support_bits_per_page": codec.support_bits_per_page(),
+            "value_bits_per_page": codec.value_bits_per_page(),
+            "bits_per_page": codec.rate_bits_per_page(),
+            "bits_per_pixel": codec.rate_bits_per_page() / px,
+            "coefficients_retained": codec.code_count,
+            "rmse8_at_this_support_if_it_were_optimal": at_codec_support,
+            "note": "the last number is TOP-k BY MAGNITUDE at the codec's own support size, "
+                    "i.e. the best a support of this size can do. it is not the codec's "
+                    "score; the codec is untrained.",
+        },
+        "null_at_matched_distortion": {
+            "coefficients_retained": k_star,
+            "of": n,
+            "support_bits_per_page": _subset_bits(n, k_star),
+            "value_bits_per_page": k_star * srvq.COEFFICIENT_VALUE_BITS,
+            "bits_per_page": null_bits,
+            "bits_per_pixel": null_bits / px,
+            "vs_q90": null_bits / q90_bits if q90_bits else None,
+        },
+        "learned_codec_at_matched_distortion": None,
+        "what_would_close_it":
+            "a fit. the learned sparsifier's support size at q90's distortion is the thing "
+            "training settles, and nothing here stands in for it. this script runs one "
+            "forward pass and no optimizer step.",
     }
 
 
@@ -245,7 +372,7 @@ def describe(path, batch=2):
     cfg, mc = load_study_config(path)
     torch.manual_seed(0)
     model = pgptlformer.PGPT_Lformer(mc).eval()
-    enc, img = synthetic_batch(cfg, mc, batch)
+    enc, img, q90 = study_batch(cfg, mc, batch)
     losses, samples, active = run_forward(model, mc, enc, img)
 
     terms = {"main": {"shape": list(losses.main.shape), "weight": 1.0,
@@ -255,7 +382,8 @@ def describe(path, batch=2):
     what = {
         "z": "a numerical stabilizer on the logit scale, not an objective over the data.",
         "mtp": "THE ABLATION. absent in the base arm by construction.",
-        "srvq_recon": "the CODEC's reconstruction: MSE against the q90 decode's samples.",
+        "srvq_recon": "the CODEC's reconstruction: MSE of the inverse transform of the "
+                      "selected coefficient support, against the q90 decode's samples.",
         "srvq_codebook": "the CODEC's ||selected - sg(q)||^2.",
         "srvq_commit": "the CODEC's ||q - sg(selected)||^2.",
     }
@@ -287,10 +415,14 @@ def describe(path, batch=2):
         "reconstruction_objectives": 1,
         "codecs": 1,
         "token_stream": token_stream(model.srvq_codec, mc, cfg),
-        "codec_rate": codec_rate(model.srvq_codec),
+        "codec_shape": codec_shape(model.srvq_codec),
+        "matched_distortion": matched_distortion(model.srvq_codec, samples, q90),
+        "codec_telemetry": {k: [round(float(x), 4) for x in v.reshape(-1).tolist()]
+                            if v.dim() else round(float(v), 4)
+                            for k, v in sorted(losses.telemetry.items())},
         "optimizer_partition": optimizer_partition(model, cfg),
         "prefix_curriculum": {
-            "cut": "ROUND boundaries only",
+            "cut": "ROUND boundaries only, and a round IS a scale",
             "drawn_depths_this_batch": active.tolist(),
             "weights": model.srvq_codec.prefix_depth_probabilities.tolist(),
         },
@@ -339,14 +471,51 @@ def render(d):
     a(f"  vocabulary in use: {s['ids_used_of_vocab']:.1%}")
     a(f"  {s['note']}")
     a("")
-    a("CODEC RATE")
-    r = d["codec_rate"]
-    a(f"  page {r['page'][0]}x{r['page'][1]}x{r['page'][2]}, patch {r['patch']} "
-      f"-> {r['patch_tokens']} tokens of {r['samples_per_patch']} samples")
-    a(f"  {r['code_count']} codes of {r['codebook_size']} "
-      f"= {r['bits_per_page']:.0f} bits/page = {r['bits_per_pixel']:.4f} bpp")
-    a(f"  vs {r['reference']}: matched={r['matched']}")
-    a(f"  {r['how_to_close_it']}")
+    a("CODEC SHAPE")
+    r = d["codec_shape"]
+    a(f"  page {r['page'][0]}x{r['page'][1]}x{r['page'][2]} = {r['samples']:,} samples "
+      f"--W--> {r['coefficients']:,} {r['transform']} coefficients ({r['levels']} levels)")
+    a(f"    {r['transform_citation']}")
+    a(f"  patch {r['patch']} over the Mallat plane -> {r['patch_tokens']} support tokens "
+      f"of {r['coefficients_per_patch_token']}")
+    a(f"  {r['rounds']} rounds x {r['slots_per_round']} slots. {r['rounds_are_scales']}")
+    for i, n in enumerate(r["positions_per_round"]):
+        a(f"    round {i}: {r['slots_per_round']:>4} slots select from {n:>7,} "
+          f"coefficients ({min(r['slots_per_round'], n) / n:>7.2%})")
+    a(f"  decoder stream length = {r['decoder_stream_length']} codes of "
+      f"{r['codebook_size']}; overall sparsity {r['sparsity']:.4%}")
+    a(f"  support vs value: {r['support_vs_value']}")
+    a("")
+    a("MATCHED DISTORTION vs JPEG XL q90")
+    m = d["matched_distortion"]
+    a(f"  {m['images']} real q90 pages, arms {m['arms']}; the target is q90's own RMSE "
+      f"{m['distortion_target_rmse8']:.3f} in 8-bit codes "
+      f"({m['q90']['psnr']:.2f} dB)")
+    a(f"  q90            {m['q90']['bits_per_page']:>12,.0f} bits/page  "
+      f"{m['q90']['bits_per_pixel']:>8.4f} bpp   at RMSE {m['q90']['rmse8']:.3f}")
+    c = m["codec"]
+    a(f"  SRVQ layout    {c['bits_per_page']:>12,.0f} bits/page  "
+      f"{c['bits_per_pixel']:>8.4f} bpp   "
+      f"({c['support_bits_per_page']:,.0f} support + {c['value_bits_per_page']:,.0f} value)")
+    a(f"                 {c['coefficients_retained']} coefficients; best possible RMSE at "
+      f"that support = {c['rmse8_at_this_support_if_it_were_optimal']:.3f}")
+    a(f"                 {c['note']}")
+    n = m["null_at_matched_distortion"]
+    a(f"  NULL (top-k)   {n['bits_per_page']:>12,.0f} bits/page  "
+      f"{n['bits_per_pixel']:>8.4f} bpp   at q90's RMSE")
+    a(f"                 needs {n['coefficients_retained']:,} of {n['of']:,} coefficients "
+      f"= {n['vs_q90']:.2f}x q90's bits")
+    a(f"  learned codec at matched distortion: {m['learned_codec_at_matched_distortion']}")
+    a(f"  {m['what_would_close_it']}")
+    a("")
+    a("CODEC TELEMETRY (a RESULT, never a guard; the codec is UNTRAINED here)")
+    for k, v in d["codec_telemetry"].items():
+        # the [rounds, slots] arrays go to the array logger, not to a terminal; printing
+        # 256 numbers per key would bury the seven that a reader can act on.
+        if isinstance(v, list) and len(v) > d["codec_shape"]["rounds"]:
+            continue
+        a(f"  {k:<34} {v}")
+    a("  (the per-slot arrays go to logs/<run>/srvq_telemetry.npz, not here)")
     a("")
     a("OPTIMIZER PARTITION")
     o = d["optimizer_partition"]

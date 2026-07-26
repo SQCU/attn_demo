@@ -1,8 +1,7 @@
-# wildcard configs, and the wavelet front end SRVQ was supposed to have
+# wildcard configs, and SRVQ's wavelet front end
 
-status: part 1 is BUILT (`wildcard.py`, `tests/test_wildcard_configs.py`). part 2 is
-DESIGN -- pseudocode only; `wavelets.py` ships the transforms, nothing wires them into the
-codec yet.
+status: both parts are BUILT. part 1 is `wildcard.py`; part 2 is `wavelets.py` +
+`srvq.py`.
 
 two things, written together because the second is the first one's first real user.
 
@@ -13,9 +12,9 @@ two things, written together because the second is the first one's first real us
 ### the problem
 
 a sweep currently costs one JSON file per point. `configs/` already carries twelve, the
-two study arms are required to stay diff-minimal, and provenance is by filename. adding a
-three-way wavelet ablation across two arms means six more files that must stay in lockstep
-on every field except the two that vary.
+two study arms are required to stay diff-minimal, and provenance is by filename. a
+three-point sweep of any codec dimension across two arms means six more files that must
+stay in lockstep on every field except the two that vary.
 
 worse, the interesting sweeps are not grids. we want to sample.
 
@@ -89,8 +88,8 @@ three properties this must have, in order of how badly they bite if missing:
    `model_schema` / `srvq_schema`). a wildcard is not a legal schema value. so:
    resolve first, then validate the concrete result, and additionally validate at
    *declaration* time that every value a wildcard can produce is in-schema — a
-   `{"$choice": ["haar", "cdf53", "banana"]}` should fail when the config is written,
-   not on the run that happens to draw `banana`.
+   `{"$choice": ["rmsnorm", "layernorm", "banana"]}` should fail when the config is
+   written, not on the run that happens to draw `banana`.
 
 ### persistence
 
@@ -104,9 +103,9 @@ logs/<run_name>-<uuid>/
 with no wildcards left. that is the test: resolve, write, re-load, assert the second
 resolution is a fixed point.
 
-`resolution.json` is what makes post-facto discovery work: "which wavelet did run 7 use"
-is a grep, and "collect every run that drew cdf97" is a filter over runs rather than a
-naming convention nobody maintained.
+`resolution.json` is what makes post-facto discovery work: "what did run 7 draw for this
+key" is a grep, and "collect every run that drew a given value" is a filter over runs
+rather than a naming convention nobody maintained.
 
 ### what this does NOT do
 
@@ -118,142 +117,134 @@ would consume these logs, and should not be smuggled in here.
 
 ## part 2 — the wavelet front end
 
-### what was specified, and what shipped
-
-the intent, restated:
+### the specification
 
 > given a pre-transformation into wavelet basis function coefficients, use an internal
 > codebook which recovers a sparse subset of ground-truth wavelets, such that the most
 > energy — and the most image-semantic content — is recovered at any level of imposed
 > sparsity.
 
-the shipped `srvq.py` operates on **raw pixel tiles**. the pre-transformation is absent.
-three consequences, all of which we have now measured:
-
-- **the rounds have no ordering.** wavelet subbands are a scale hierarchy by construction.
-  without them, every round re-queries the same undifferentiated support and nothing makes
-  round 4 less important than round 0, so the optimizer is free to put everything in the
-  first few rounds and leave the rest inert. that is not collapse, it is a depth budget
-  with no gradient of importance along it. (this was measured on the retired 1-bit corpus;
-  the numbers are in git and are not restated here, and it has not been re-measured on the
-  q90 corpus.)
-
-- **`prefix_depth_probabilities` truncates an unordered set**, so it cannot express
-  "any level of imposed sparsity". with scale-ordered rounds, truncating to depth *d* IS
-  the *d*-th sparsity level, and the depth curriculum trains one model to be good at every
-  rate — progressive decoding, learned.
-
-- **there is no rate knob and no exact-at-full-support property.** a complete invertible
-  transform gives both.
-
-### where it sits
-
 ```
-raster  --W-->  coefficients  --SRVQ-->  sparse support + values  --W^-1-->  reconstruction
-                                                                              |
-                                                          +-------------------+-------------------+
-                                                          |                   |                   |
-                                                       pixels             SDF fit             SVG fit
+q90 decode  --W-->  coefficients  --SRVQ-->  sparse support  --W^-1-->  reconstruction
 ```
 
-the codec's job moves from "compress pixels" to **"choose which coefficients survive"**.
+the codec's job is **"choose which coefficients survive"**.
 
-that is the thesis, and it has an obvious null to beat: **top-k by magnitude**. that is
-what a linear codec does, it is free, and a learned sparsifier is only interesting if it
-beats it at equal sparsity — by keeping coefficients that matter semantically rather than
-energetically. every experiment below reports against that baseline. if we cannot beat
+### the transform
+
+CDF 9/7, the JPEG 2000 lossy-mode filter, in `wavelets.py`, which implements that one
+transform and takes no family argument.
+
+ITU-T Rec. T.800 (08/2002) | ISO/IEC 15444-1:2002 offers exactly two transformations —
+Table A.20 lists `9-7 irreversible filter` and `5-3 reversible filter`. clause 3.4 names
+the 9-7 pair; clause 3.52 defines *irreversible* as a process that "disallows lossless
+recovery … can only lead to lossy compression", and Annex G says the same on the colour
+side ("one multiple component transformation is reversible and may be used for lossy or
+lossless coding. the other is irreversible and may only be used for lossy coding"). the
+corpus is `cjxl -q 90`, so we are lossy, so we take the lossy-mode filter. the forward
+lifting steps are F.4.8.2 (`1D_FILTD 9-7I`) and the four lifting parameters plus the
+scaling parameter K are Table F.4, verbatim.
+
+boundary handling is JPEG 2000's whole-point symmetric extension, folded to edge
+replication; the transform is critically sampled at every level (N samples in, N
+coefficients out) and the round trip is exact in exact arithmetic, near-exact in float.
+
+### rounds are scales
+
+`rounds == levels + 1`. round 0 selects within LL_n; round r selects within the (LH, HL,
+HH) triple at decomposition level r, coarse to fine. `wavelets.level_map` is that
+addressing: `level_map == r` is the support round r may draw from, `level_map <= d` is the
+sparsity level "keep levels 0..d".
+
+this is what makes the depth curriculum mean something. truncating after round d **is** the
+d-th sparsity level, so `prefix_depth_probabilities` is literally a distribution over
+imposed sparsity levels rather than a truncation of an unordered set. the round-causal
+structure is unchanged: round r draws fresh queries from the complete support and from
+present codes of rounds < r, and nothing subtracts a rounded vector from a latent.
+
+for the corpus's 128x256 page, `levels` is 7 — the structural limit, past which an axis
+drops below 2 samples. that gives 8 rounds over sets of 6, 18, 72, 288, 1152, 4608, 18432
+and 73728 coefficients, which is 98304 in total: the transform is a change of basis, not a
+change of size.
+
+### support, not value
+
+the codebook selects **positions**; the ground-truth coefficient value at each selected
+position is retained, unquantized. "recovers a sparse subset of ground-truth wavelets" is a
+claim about which wavelets survive, not about what their amplitudes round to.
+
+two things this costs, and neither is hidden:
+
+- **the rate has two parts.** support bits are `code_count * log2(codebook_size)`; value
+  bits are `code_count * 32`, because a retained value has to be transmitted and nothing
+  quantizes it. a rate quoted as the support alone would describe a codec that cannot be
+  decoded. on the shipped layout that is 2304 + 8192 = 10496 bits/page, and the value bits
+  dominate.
+- **a code stream alone is not an image.** `decode_from_code_tokens` takes the coefficient
+  plane as an argument. the ids carry the support; the picture needs the values.
+
+### how a code becomes a position
+
+the selected codebook vector is matched against four small learned key tables — channel,
+band (`approx | LH | HL | HH`), row, column — and the position is the argmax of the sum of
+the four inner products. the score is additive over the axes, so the joint softmax over the
+round's positions factorises into four independent softmaxes and the joint argmax into four
+independent argmaxes: the finest round's 73728-way choice is a 3-, a 3-, a 64- and a
+128-way one. any single position is still reachable, which is all a slot needs.
+
+the support mask is straight-through — hard union forward, soft outer product backward, no
+temperature — so every position in a round receives gradient in proportion to the
+coefficient sitting on it. the map from a code id to a position is a function of the
+parameters only, so a decoder holding the tables recovers the support from the ids.
+
+there is no learned reconstruction decoder. the reconstruction is `W^-1` of the ground-truth
+coefficients on the selected support.
+
+### the null
+
+**top-k by magnitude.** it is what a linear codec does, it is free, and a learned
+sparsifier is only interesting if it beats it at equal sparsity — by keeping coefficients
+that matter semantically rather than energetically. it is computed on every forward at the
+same per-round budget the codec spent (`srvq/null_rmse8`, `srvq/null_psnr`,
+`srvq/null_energy_frac`), and `tools/describe_study.py` reports the support size at which
+it reaches q90's distortion. it is the zero of the scale, not an arm. if we cannot beat
 magnitude-thresholding, the honest result is that we cannot beat magnitude-thresholding.
 
-### the three families, and why all three
+### matched distortion
 
-| family | orthogonality | arithmetic | invertible | taps | where it wins |
-|---|---|---|---|---|---|
-| **Haar** | orthogonal | integer, lifting | exact | 2 | hard edges, binary-ish content, cheapest |
-| **CDF 5/3** | biorthogonal | integer, lifting | exact | 5/3 | JPEG2000 lossless mode; smooth + edges |
-| **CDF 9/7** | biorthogonal | float | near-exact | 9/7 | JPEG2000 lossy mode; best energy compaction on continuous tone |
+the comparison against JPEG XL holds **q90's distortion** and counts the bits each codec
+spends to reach it. rate is the result. both codecs are quoted as RMSE in 8-bit code values
+against their own input — q90's is `image_arms.render_page`'s `q90_rmse`, the codec's is
+`srvq/recon_rmse8` — which is the one scale they share.
 
-they are ablated rather than chosen because our own data no longer justifies a choice by
-inspection. the renderer now emits three arms — a fractal-SDF gaussian field (energy at
-every scale), a rotated checkerboard (regular high-frequency structure, aliasing, and
-foreground no longer separable from background), and subpixel anti-aliasing (continuous
-tone and chromatic fringing). picking Haar because "it's text, it's basically binary" is
-the same bitter-lesson error as picking a tile size from Computer Modern's glyph
-geometry, and the data exists specifically to make that error fail loudly.
+`tools/describe_study.py` renders real q90 pages, measures q90's bits and RMSE on them, and
+puts the codec's rate arithmetic and the null's matched-distortion support beside them. the
+learned codec's place on that axis is what a fit settles and nothing stands in for it.
 
-### pseudocode
+### the reconstruction domains, and what is actually available
 
-```
-FORWARD (analysis), one level, separable:
-    for each row:    lo, hi = lifting_predict_update(row, family)
-    for each column: apply the same to lo and to hi
-    -> subbands LL, LH, HL, HH   each half resolution in both axes
-    recurse on LL for `levels` levels
+the specification asks for a Wasserstein metric over pixels, an SDF fit and an SVG fit,
+measured rather than trained. only the **pixel** domain is defined for the corpus as it
+exists:
 
-    LL_n is the coarsest approximation; the (LH, HL, HH) triples are detail at each scale.
+| arm | SDF ground truth | SVG ground truth |
+|---|---|---|
+| dragon | exists upstream (`image_arms.edt` builds the field from one) but is not retained | the dragon polyline is genuine vector data and is not retained |
+| checker | none — a rotated checkerboard has no outline and no distance function | none |
+| subpixel | none retained | real glyph outlines exist upstream in LaTeX; rasterisation throws them away |
 
-INVERSE (synthesis): run the lifting steps in reverse order with signs flipped.
-    for Haar and CDF 5/3 with integer lifting this is EXACT.
-    for CDF 9/7 it is exact in exact arithmetic; in float it is near-exact and the
-    round-trip error must be MEASURED, not assumed.
+so an SDF or SVG target here would be a fit to the reconstruction's own rasterisation
+wearing a ground truth's name, and it is not built. what is built is the pixel-domain
+Wasserstein-1 (`srvq/recon_w1_8`), exact because a 1-D W1 between two equal-size empirical
+samples is the mean absolute difference of their sorted values. it is blind to where a
+sample sits, which is why it is reported beside RMSE and not instead of it.
 
-SCALE-ORDERED ROUNDS:
-    round r of SRVQ selects support within the subbands of decomposition level r,
-    coarse to fine.  round 0 sees LL_n (few coefficients, most energy); the last round
-    sees the finest detail bands.
-    truncating after round d = keeping levels 0..d = a coarser reconstruction.
-    THIS is what makes the depth curriculum mean something.
+retaining the outlines is a change to `image_arms.render_page` and to the corpus format,
+not to the codec.
 
-SUPPORT vs VALUE  -- an open question this document does not close:
-    (a) codebook selects POSITIONS, true coefficient values are kept.
-        rate = cost of describing the support. reconstruction at full support is exact.
-    (b) codebook selects positions AND quantized values.
-        rate = support + value bits. this is closer to a real codec and further from
-        "recovers a sparse subset of ground truth wavelets".
-    the phrasing of the spec reads as (a). (b) is what JPEG does. they are different
-    problems with different rate accounting and they should not be conflated silently.
-    DECIDE BEFORE IMPLEMENTING.
-```
+### utilization is a result
 
-### reconstruction targets
-
-pixels is the easy one and the least interesting. the other two are where "semantic"
-acquires teeth, because a stroke that is thin in energy can be decisive for an outline:
-
-- **SDF fit** — signed distance to the glyph outline. the standard GPU text
-  representation; smooth, and it penalises topology errors that pixel MSE forgives.
-- **SVG fit** — the true vector outlines. and we do not have to fit these post hoc: the
-  renderer is LaTeX, so ground-truth outlines are available upstream of rasterisation.
-  supervising against the real vector form rather than a rasterised proxy of it is a
-  strictly stronger signal and we are currently throwing it away.
-
-all three can be eval-only at first. only the pixel term needs to be in the training loss
-on day one.
-
-### what the ablation measures
-
-for each family, at matched sparsity levels, against top-k-by-magnitude:
-
-- reconstruction error in all three targets
-- error conditioned on the recorded per-document render parameters (the renderer already
-  records ~19 of them; the three new arms add theirs) — "which family handles the
-  checkerboard" is a real question and pooling hides it
-- round-trip error at FULL support, which is the invertibility check: Haar and CDF 5/3
-  must be exact, CDF 9/7 must be reported not assumed
-- whether the scale-ordered rounds actually populate — the first thing to establish on the
-  current corpus is whether the later rounds are inert WITHOUT scale ordering, because if
-  they stay inert WITH it then the problem was never the ordering
-
----
-
-## build order
-
-1. wildcard resolution + persistence, with the fixed-point test. no wavelets involved.
-2. the three transforms, with exactness tests before anything learned touches them.
-3. scale-ordered rounds in SRVQ, with the magnitude-thresholding baseline implemented
-   FIRST so there is something to lose to.
-4. the three-arm renderer.
-5. only then, the ablation.
-
-steps 2 and 3 are worthless without step 3's baseline, and step 5 is worthless without
-step 4, because the family choice is only tested by data that contains structure at more
-than one scale — which is what the three augmentation arms exist to supply.
+per-round and per-slot utilization, perplexity and dead-code counts are emitted as
+telemetry. never as a guard, never as an objective. there is no anti-collapse machinery in
+`srvq.py` — no EMA codebook, no dead-code restarts, no rotation trick, no entropy bonus. if
+the codebook collapses, that is the finding.

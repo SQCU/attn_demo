@@ -761,6 +761,31 @@ def render_page(cov_hi, row):
     return dec, blob, meas
 
 
+def stand_in_coverage(h=PAGE_H, w=RENDER_W, seed=0):
+    """A grayscale coverage map shaped like a poppler page, for the compositor's callers
+    that have no render box: stems, bars and a soft edge at 3x horizontal resolution.
+
+    THE CORPUS DOES NOT USE THIS.  data/prepare_tinystories_jxl.py feeds render_page the
+    real pdftoppm output.  This exists so that the compositor and the codec can be exercised
+    where pdflatex and poppler are not installed, and every number taken through it is
+    scoped to it: it stands in for the TEXT, not for the arms, which are drawn in full
+    either way."""
+    rng = np.random.default_rng(seed)
+    cov = np.zeros((h, w), np.float32)
+    for line in range(4):
+        y = 8 + line * 30
+        if y + 20 > h:
+            break
+        for g in range(36):
+            x = 20 + g * 20
+            if x + 8 > w:
+                break
+            cov[y : y + 18, x : x + 2 + (g % 4)] = 1.0
+        cov[y + 9 : y + 11, 20 : w - 20] = 0.6
+    cov += 0.05 * rng.random((h, w)).astype(np.float32)
+    return np.clip(cov, 0.0, 1.0)
+
+
 # ---- the recorded spec ---------------------------------------------------------------
 ARM_SPEC = {
     "note": "per-document augmentation draws; the arms are a PARTITION, one per document",

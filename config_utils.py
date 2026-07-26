@@ -274,7 +274,7 @@ def check_value(key, value):
     the same check validate_model_config applies to a config entry, exposed for a caller
     that has a value but no config to put it in. wildcard.py is that caller: it checks every
     value a declared distribution can PRODUCE at declaration time, against the very same
-    table, so `{"$choice": ["haar", "cdf53", "banana"]}` fails when the config is written
+    table, so `{"$choice": ["rmsnorm", "layernorm", "banana"]}` fails when the config is written
     rather than on the one run in three that draws `banana`. deliberately a thin wrapper --
     a second implementation of the same rules is two implementations that agree today."""
     errors = []
