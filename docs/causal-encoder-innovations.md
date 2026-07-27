@@ -41,7 +41,9 @@ Smoothing beats filtering pointwise: E[(x_i - E[x_i | x_all])^2] <= E[(x_i - E[x
 x_{<i}])^2]. But the codec does not transmit per-position estimates. It transmits a
 T-token summary formed after the whole prefix has been read, and reconstruction
 conditions on ALL tokens: the decoder's ordinal queries attend the full token set.
-Bidirectional inference lives on the decoder side, where it already is.
+Bidirectional inference lives on the decoder side, where it already is. And the
+per-position estimate is worth defining ANYWAY -- causally, on both sides -- see
+"Per-position estimates on both sides", below.
 
 ## What causality buys here
 
@@ -63,6 +65,76 @@ Bidirectional inference lives on the decoder side, where it already is.
 
 4.  The online mask-distillation recipe (docs/online-mask-distillation.md) applies to
     the encoder trunk verbatim -- same masks, same certificates.
+
+## Per-position estimates on both sides: three GPT losses, one codelength
+
+Revision (user, 2026-07-27): define the per-position estimate anyway -- causally masked
+per-position-so-far mixing on BOTH the encoder and the decoder, in the manner of the
+decoder-only GPT loss.
+
+Three sequences, one causal species, three codelength losses. x is the coefficient
+stream in coarse-first Morton order; z is the token stream:
+
+    encoder trunk   GPT over [x]        L_E = sum_i -log q( x_{i+1} | x_{<=i} )
+    token prior     GPT over [z]        L_R = sum_t -log q( z_t     | z_{<t}  )
+    decoder (bits)  GPT over [z ; x]    L_D = sum_i -log q( x_i     | x_{<i}, z )
+
+The decoder is a decoder-only stack whose PREFIX is the tokens; the loss sits on the x
+positions only. Prefix-causal is still lower-triangular in the concatenated order, so
+the single mask family (doc-packed, causal, windowed, full every k) covers all three.
+
+Well-defined, and none is a proxy: each loss is an exact codelength. L_E upper-bounds
+H(x) in the model class -- it is the learned innovations representation of the section
+above, its conditional mean at i IS E[x_{i+1} | x_{<=i}], now supervised at every
+position instead of implied. L_D is the RESIDUAL rate: the bits an arithmetic coder
+pays for x given the tokens. Total transmission is the MDL two-part code
+
+    bits(field) = L_R(z) + L_D(x | z)
+
+and the tokens' worth is a measured column, per field and per budget T:
+
+    Delta(T) = L_D(x | empty) - L_D(x | z_{1:T})
+
+-- the reconstruction-per-bits curve in actual bits. The unconditional-decode and
+code-transplant controls become loss columns of the same model (L_D with z, with empty
+z, with another field's z) rather than external audits. The prior defect "R is
+bits/token, not bits/image" is structurally gone: everything is summed bits per field.
+
+Training strength per example and per GFLOP:
+
+1.  Gradient rank. Under a terminal loss the encoder trunk's gradient factors through
+    the bottleneck read-out and lies in a subspace of dimension <= T*d_code -- every
+    position's error squeezed through 7..27 vectors. Per-position heads open N parallel
+    paths; supervision rank rises toward N*d.
+2.  Density per FLOP. The trunk matmuls at all N positions are already paid; the heads
+    are linear (~0.2-0.6 GF against a 2.6-8.7 GF trunk at page scale). Supervision goes
+    from one terminal quantity to N + N + T likelihood targets per forward. This is the
+    economics that made decoder-only LMs the compute-optimal pretraining shape.
+3.  No objective waste: every loss is bits of one MDL objective; nothing trains a proxy
+    to be reconciled later by a lambda.
+4.  Teacher forcing is EXACTLY correct here, uniquely: in compression the decoder
+    conditions on the losslessly-decoded true prefix, so AR generation's exposure bias
+    does not exist for the codec use.
+
+Two decoder read-outs, deliberately different conditionals: the lossy RENDER uses the
+z-only conditional-mean head (the ordinal-query decoder -- parallel, no confabulation
+channel, since sampling is never the evaluation); the BITS use the causal likelihood
+head over [z ; x]. They may share the token-side computation; they must not share the
+x-side mixing.
+
+Freebies:
+- With a scale-predicting likelihood (mu_i, sigma_i per position), calibration is
+  auditable against the corpus: on lowfloornoise the predicted sigma at content-free
+  positions must recover the DECLARED floor -- a per-position falsifiable check.
+- Fixed-sigma Gaussian NLL is the existing MSE up to an affine map, so the current loss
+  already was the likelihood at frozen scale; predicting sigma makes the bits adaptive,
+  discretized likelihoods make them exact over quantized coefficients.
+- The encoder head's predicted innovation variance is the span router's teacher and the
+  per-position signal for the mask-distillation certificates.
+
+Cost, named: the encoder trunk serves two masters -- next-coefficient prediction and
+the bottleneck read-out. Aligned but not identical tasks; the weighting is a thing to
+measure, not to assume.
 
 ## Costs, named
 
