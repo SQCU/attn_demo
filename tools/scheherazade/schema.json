@@ -1,0 +1,21 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["levels"],
+  "properties": {
+    "levels": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["depth", "text"],
+        "properties": {
+          "depth": {"type": "integer"},
+          "text": {"type": "string"}
+        }
+      }
+    }
+  }
+}

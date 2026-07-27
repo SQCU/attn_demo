@@ -170,7 +170,7 @@ therefore not a config key.
 
 `levels` **is** a config key and it is a declared **search dimension**, not a pin: it sets
 the token count and therefore the rate, and the rate is what this study measures. its stated
-default is 7, which is the deepest a 128x256 page admits — the ceiling is a fact about the
+default is 6, which is the deepest a 320x960 page admits with even axes at every level — the ceiling is a fact about the
 shape, but sitting on it is a choice, and calling that choice `FORCED` by pointing at the
 ceiling is exactly the laundering `docs/no-inductive-biases.md` §3.3 exists to catch. `slots`
 and `codebook_size` are the other two factors of the rate and are declared the same way, in

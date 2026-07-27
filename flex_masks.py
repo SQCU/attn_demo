@@ -168,6 +168,32 @@ def prefix_blocks(lo, hi, n_kv_blocks, block=DEFAULT_BLOCK,
     return _disjoin(partial, full)
 
 
+def suffix_blocks(lo, hi, n_kv_blocks, block=DEFAULT_BLOCK,
+                  key_any=None, key_all=None):
+    """mask: `kv_idx >= bound[q]` (and optionally `valid_keys[kv_idx]`).
+
+    the mirror of prefix_blocks, and the half a PACKED-DOCUMENT mask needs that a prefix
+    bound cannot express: isolation is a two-sided constraint, kv >= doc_start[q] AND
+    kv <= doc_end[q], and only the second is a prefix. intersect the two.
+
+    lo/hi are the per-q-block min/max of `bound` from qblock_bounds().
+        partial superset:  kv_block_end   >= lo
+        full subset:       kv_block_start >= hi
+    both are exact for this family, as for prefix_blocks, so the full-block fast path
+    survives the intersection."""
+    ks, ke = _kv_block_edges(n_kv_blocks, block, lo.device)
+    lo4, hi4 = lo[:, None, :, None], hi[:, None, :, None]
+    partial = ke[None] >= lo4
+    full = ks[None] >= hi4
+    if key_any is not None:
+        partial = partial & key_any[:, None, None, :]
+    if key_all is not None:
+        full = full & key_all[:, None, None, :]
+    elif key_any is not None:
+        full = torch.zeros_like(full)
+    return _disjoin(partial, full)
+
+
 def window_blocks(lo, hi, window, n_kv_blocks, block=DEFAULT_BLOCK, key_any=None,
                   allow_full=False, key_all=None):
     """mask: `bound[q] - window < kv_idx <= bound[q]` -- the sliding-window family.

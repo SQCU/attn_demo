@@ -1,32 +1,39 @@
 # prepare_tinystories_jxl.py -- tinystories text -> continuous-tone JPEG XL image pairs
 #
-# THE DATA IS IMAGES. the encoder reads a story snippet as raw ascii; the decoder target
-# is a 256x128 RGB PAGE, JPEG XL encoded at quality 90, and THE q90 DECODE IS THE IMAGE.
-# there is exactly one codec and its version is recorded in the npz, because the codec is
-# part of the specification of the data.
+# THE DATA IS IMAGES. the encoder reads ONE WHOLE STORY as raw ascii; the decoder target is
+# a 320x960 RGB PAGE, JPEG XL encoded at quality 90, and THE q90 DECODE IS THE IMAGE. there
+# is exactly one codec and its version is recorded in the npz, because the codec is part of
+# the specification of the data.
 #
-# WHAT THIS REPLACED, AND WHY IT WAS DELETED RATHER THAN DEPRECATED
-# -----------------------------------------------------------------
-# data/prepare_tinystories_latex.py rendered 1-bit PBM via `pdftoppm -mono` and bit-packed
-# 16 bytes/row x 30 rows into 480 image tokens at ids 256..511. that is a LOSSLESS RASTER
-# ENCODING of a thresholded page, and everything downstream of it -- `ink_pos_weight`,
-# binary BCE, bit-error rate, ink recall, "exact reconstruction" -- was a metric against a
-# lossless raster, i.e. wrong by construction. there is no ablation against it and no
-# compatibility path: the file is gone.
+# ONE WHOLE TINYSTORY PER PAGE
+# ----------------------------
+# there is no snippet. the previous cut of this file cut every story to SNIPPET_CHARS = 96
+# characters at a word boundary, drew a per-document `n_chars` budget in [20, 96], and used
+# that budget to ESTIMATE the typeset height of the block so it could place it -- so the
+# page geometry, the point size range and the vertical placement were all functions of a
+# character budget rather than of the text. all of it is gone: SNIPPET_CHARS, N_CHARS_LO/HI,
+# the n_chars draw, cut_to(), snippet_of(), and block_h_est with the block-relative
+# y_offset it fed. a story goes on a page. the median TinyStory is 784 printable characters
+# and the longest in the first 300k is 5495; at the drawn point sizes most fit, and one
+# that does not CLIPS at the media box. the clip is the render, not a defect to engineer
+# around, and the fraction of clipped pages is REPORTED rather than controlled.
 #
 # THE PIPELINE
 # ------------
-#   TinyStories-train.txt (hf hub)
-#     -> snippet + latex-escape
-#     -> batched pdflatex / lualatex, ONE PAGE PER SNIPPET on a 256x128 pt media box
-#     -> pdftoppm -gray -scale-to-x 768 -scale-to-y 128   (3x horizontal, 1x vertical:
+#   TinyStories-train.txt (huggingface CDN over urllib -- no `datasets`, no
+#     `huggingface_hub`; the file is a flat utf-8 stream split on <|endoftext|>)
+#     -> sanitize to printable ascii + latex-escape. NO truncation anywhere.
+#     -> batched pdflatex / lualatex, ONE PAGE PER STORY on a 320x960 pt media box
+#     -> pdftoppm -gray -scale-to-x 960 -scale-to-y 960   (3x horizontal, 1x vertical:
 #        the anisotropic sampling an RGB-stripe subpixel renderer wants; poppler already
 #        antialiases, so no vertical supersampling is needed)
 #     -> image_arms.render_page: one of three drawn augmentation arms, composited in
 #        linear light, encoded to 8-bit sRGB, handed to cjxl -q 90, decoded by djxl
-#     -> pairs.npz {enc_tokens [N,96] int16, jxl_data/jxl_offsets (the bitstreams),
-#        img [N,128,256,3] uint8 (the q90 decode), split [N] int8, the ~19 layout draws,
-#        the ~30 arm draws, and the codec version string}
+#     -> pairs.npz {enc_data/enc_offsets (the ascii, PACKED -- stories are 100..5500
+#        characters and a rectangular array padded to the longest is mostly padding;
+#        enc_matrix() materialises the [N, max_len] view for consumers), jxl_data/
+#        jxl_offsets (the bitstreams), img [N,960,320,3] uint8 (the q90 decode),
+#        split [N] int8, the layout draws, the arm draws, and the codec version string}
 #
 # THE THREE ARMS live in image_arms.py; see its module docstring. they are a PARTITION --
 # one arm per document -- so that "per-arm statistics" is a clean stratification and the
@@ -46,16 +53,43 @@
 # fixed 7-row pitch, and 76.7% of the target was the single byte 0. a downstream
 # auxiliary-objective study anchored on rows that are blank in every sample and therefore
 # measured nothing. every document therefore draws its own font family/series/shape, size,
-# leading, horizontal condensation, vertical origin, margins and snippet length, seeded
-# off --seed, and every draw is recorded in the npz.
+# leading, horizontal condensation, vertical origin and margins, seeded off --seed, and
+# every draw is recorded in the npz. what is NOT drawn any more is the amount of text:
+# that is the story's, and the story is not negotiable.
 #
 # the tall family (see build_tall_font) is likewise inherited: a synthesized 5.6:1
 # TrueType face that makes "a glyph is about one character cell" false on a quarter of the
 # corpus.
 #
-# needs on the render box: texlive-latex-base texlive-latex-extra texlive-fonts-recommended
-# texlive-luatex texlive-xetex poppler-utils, fonttools in the python env, and libjxl's
-# cjxl/djxl on PATH (v0.12.0 -- see image_arms.codec_version, recorded into the npz).
+# needs on the render box: a LaTeX distribution providing BOTH pdflatex and lualatex, with
+# geometry / fix-cm / graphicx / fontspec and the Computer Modern Type1 fonts; poppler's
+# pdftoppm; fonttools in the python env; and libjxl's cjxl/djxl on PATH (v0.12.0 -- see
+# image_arms.codec_version, recorded into the npz).
+#
+# ON DEBIAN THAT IS: texlive-latex-base texlive-latex-extra texlive-fonts-recommended
+# texlive-luatex texlive-xetex poppler-utils.
+#
+# ON A MACHINE WITHOUT ROOT (a laptop, a shared box) it is TinyTeX, which installs entirely
+# under $HOME:
+#     curl -sL https://yihui.org/tinytex/install-bin-unix.sh | sh
+#     ~/Library/TinyTeX/bin/universal-darwin/tlmgr install cm-super luatexbase ctablestack
+#     brew install poppler        # /opt/homebrew is user-owned; pdftoppm, pdffonts
+# the TinyTeX installer's last step wants root to symlink its binaries into /usr/local/bin
+# and is EXPECTED to fail without it; the distribution itself is complete either way, and
+# _ensure_tex_on_path() below finds it, so nothing needs a shell profile edited.
+#
+# WHY NOT tectonic, since it is one self-contained binary and the obvious choice here: it
+# is XeTeX-only, and under XeLaTeX this preamble runs in TU encoding, where \fontfamily{cmss}
+# and \fontfamily{cmtt} are UNDEFINED SHAPES and LaTeX silently substitutes Latin Modern
+# Roman for both -- measured: a two-page probe embedded LMRoman9 and LMRoman12 where cmssi9
+# and cmitt10 were asked for, with the substitution confined to a font warning in the log.
+# Latin Modern is Computer Modern's lookalike, so the pages would have looked right and two
+# of the four typeface strata would have been the SAME FACE as the third. adding
+# \usepackage[OT1]{fontenc} does fix it (the same probe then embeds genuine CMSSI9/CMITT10
+# and reports identical \ht/\dp), but the fix is a preamble change made to accommodate an
+# engine the corpus was not specified against, so the engines the spec names are used
+# instead. tectonic is not a supported path here.
+#
 # usage: uv run python data/prepare_tinystories_jxl.py --num_stories 200000 --workers 14
 
 import argparse
@@ -67,20 +101,150 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.request
 
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import image_arms as A                                                    # noqa: E402
+import image_arms as A
+import page                                                    # noqa: E402
+import page_layout as PL                                                  # noqa: E402
+
+
+# ---- finding the typesetter ------------------------------------------------------
+# a system-wide texlive puts pdflatex on PATH and none of this does anything. a rootless
+# TinyTeX does not: its installer's final step symlinks the binaries into /usr/local/bin
+# and that step needs root, so on a machine where it was declined the distribution is
+# complete and invisible. PATH is repaired HERE, in the process that shells out to the
+# engine, rather than in a shell profile, because the workers are spawned and a profile is
+# not a property of the corpus build.
+#
+# $TEXBINDIR overrides everything, for a distribution in none of these places.
+TEX_BIN_GLOBS = [
+    "~/Library/TinyTeX/bin/*",      # TinyTeX on macOS
+    "~/.TinyTeX/bin/*",             # TinyTeX on linux
+    "/usr/local/texlive/*/bin/*",   # a manual texlive install
+]
+TEX_BINARIES = ["pdflatex", "lualatex"]
+
+
+def _ensure_tex_on_path():
+    """prepend the first directory that holds ALL of TEX_BINARIES to os.environ['PATH'].
+
+    all of them, not any: a distribution with pdflatex but no lualatex renders the three CM
+    families and drops the entire tall stratum through render_batch's per-story fallback,
+    which is a quarter of the corpus disappearing into a drop count."""
+    import glob
+    have = [b for b in TEX_BINARIES
+            if any(os.access(os.path.join(d, b), os.X_OK)
+                   for d in os.environ.get("PATH", "").split(os.pathsep) if d)]
+    if len(have) == len(TEX_BINARIES):
+        return None
+    cands = ([os.environ["TEXBINDIR"]] if os.environ.get("TEXBINDIR") else [])
+    for pat in TEX_BIN_GLOBS:
+        cands += sorted(glob.glob(os.path.expanduser(pat)))
+    for d in cands:
+        if all(os.access(os.path.join(d, b), os.X_OK) for b in TEX_BINARIES):
+            os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
+            return d
+    return None
+
+
+TEX_BIN_DIR = _ensure_tex_on_path()
 
 # ---- geometry / token space ------------------------------------------------------
-PAGE_W, PAGE_H = A.PAGE_W, A.PAGE_H       # 256 x 128 px at 72dpi == pt
-RENDER_W, RENDER_H = A.RENDER_W, A.RENDER_H   # 768 x 128 grayscale coverage
-ENC_LEN = 96
-SNIPPET_CHARS = 96                # hard cap: the encoder row is ENC_LEN wide, and the
-                                  # encoder must see EXACTLY the text that was drawn.
+# NO PAGE CONSTANTS. Geometry is a Page, drawn per document, passed explicitly -- see
+# page.py for why the globals had to go rather than gain a second value.
 PAD_ID = 1024
-BATCH_PAGES = 500                 # 500 x 98 KB of PGM is a ~50 MB scratch dir per worker
+BATCH_PAGES = 100                 # 100 x 0.92 MB of PGM is a ~92 MB scratch dir per
+                                  # worker. the page is 22x the pixels it was, so the
+                                  # 500-page batch that was 50 MB would now be 460 MB per
+                                  # worker and 6.4 GB across 14 of them.
+
+# ---- the corpus ------------------------------------------------------------------
+# urllib and a split on <|endoftext|>. `datasets` / `huggingface_hub` / `transformers` are
+# not dependencies of this repo and are not going to become one to read a text file.
+HF_BASE = "https://huggingface.co/datasets/roneneldan/TinyStories/resolve/main/"
+CORPUS_FILES = {"train": "TinyStories-train.txt", "valid": "TinyStories-valid.txt"}
+CORPUS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "raw")
+STORY_SEP = "<|endoftext|>"
+MIN_STORY_CHARS = 20              # a "story" of under 20 printable characters is a parse
+                                  # artifact of the separator, not a story. there is no
+                                  # upper bound: that would be the snippet cap again.
+
+
+def fetch_corpus(split="train", root=CORPUS_DIR, quiet=False):
+    """download CORPUS_FILES[split] into `root` if it is not already complete; return the
+    path. resumable via HTTP Range, because the train file is 1.9 GB and a killed transfer
+    that restarts from zero is how corpus prep becomes an afternoon.
+
+    completeness is decided by Content-Length, never by existence: a truncated file from an
+    interrupted run is the failure mode that silently produces a short corpus."""
+    os.makedirs(root, exist_ok=True)
+    url = HF_BASE + CORPUS_FILES[split]
+    path = os.path.join(root, CORPUS_FILES[split])
+    part = path + ".part"
+    ua = {"User-Agent": "attn_demo-corpus-fetch/1 (urllib)"}
+    with urllib.request.urlopen(
+            urllib.request.Request(url, method="HEAD", headers=ua)) as r:
+        total = int(r.headers["Content-Length"])
+    if os.path.exists(path) and os.path.getsize(path) == total:
+        return path
+    have = os.path.getsize(part) if os.path.exists(part) else 0
+    if have >= total:
+        have = 0
+    hdrs = dict(ua, **({"Range": f"bytes={have}-"} if have else {}))
+    with urllib.request.urlopen(urllib.request.Request(url, headers=hdrs)) as r, \
+            open(part, "ab" if have else "wb") as fh:
+        got = have
+        while True:
+            chunk = r.read(1 << 22)
+            if not chunk:
+                break
+            fh.write(chunk)
+            got += len(chunk)
+            if not quiet:
+                print(f"\r  {CORPUS_FILES[split]}  {got / 2**20:8.1f} / "
+                      f"{total / 2**20:.1f} MiB", end="", flush=True)
+    if not quiet:
+        print()
+    if os.path.getsize(part) != total:
+        raise RuntimeError(f"short download: {os.path.getsize(part)} != {total}")
+    os.replace(part, path)
+    return path
+
+
+def iter_stories(path, limit=None, skip=0):
+    """yield WHOLE sanitized stories. streamed, because the caller only ever wants the
+    first --num_stories of a 1.9 GB file and there is no reason to hold the rest."""
+    n, seen, buf = 0, 0, ""
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        while True:
+            block = fh.read(1 << 22)
+            if not block:
+                break
+            buf += block
+            while True:
+                i = buf.find(STORY_SEP)
+                if i < 0:
+                    break
+                s, buf = sanitize(buf[:i]), buf[i + len(STORY_SEP):]
+                if len(s) >= MIN_STORY_CHARS:
+                    # SKIP IS COUNTED IN STORIES THAT WOULD HAVE BEEN YIELDED, not in bytes
+                    # or in separators, so two machines given disjoint [skip, skip+limit)
+                    # windows render disjoint TEXT. Splitting by seed instead would render
+                    # the same stories twice under different layouts -- more fields, but a
+                    # corpus whose text side is duplicated.
+                    if seen < skip:
+                        seen += 1
+                        continue
+                    yield s
+                    n += 1
+                    if limit is not None and n >= limit:
+                        return
+    s = sanitize(buf)
+    if len(s) >= MIN_STORY_CHARS and seen >= skip:
+        yield s
 
 # ==================================================================================
 # THE TALL-NARROW TYPEFACE, synthesized here so the corpus does not depend on a font
@@ -365,47 +529,146 @@ FAMILY_VARIANTS = {                      # (series, shape) -> weight
 }
 FAMILY_ENGINE = {"cmr": "pdflatex", "cmss": "pdflatex", "cmtt": "pdflatex",
                  "tall": "lualatex"}
-# POINT SIZES, rescaled for the 256x128 page. the old page was 128x30 pt and the CM
-# families were set 5-9 pt. the new page has 8.53x the area, and for a FIXED character
-# budget (SNIPPET_CHARS = 96, which the encoder row pins) the ink area of a page scales as
-# size^2 -- so holding the ink FRACTION roughly where it was means scaling point sizes by
-# sqrt(8.53) = 2.92. that lands CM on 14-26 pt and the tall face on 20-36 pt, which is
-# what is used here. the range is kept wide for the same reason it was wide before: the
-# largest sizes overflow the page and clip, the smallest leave a small block that the
-# vertical-origin draw can put anywhere, and the two together are what stop any raster row
-# from being blank in every sample.
-FONT_SIZES = {"cmr": list(range(14, 27)),
-              "cmss": list(range(14, 27)),
-              "cmtt": list(range(14, 27)),
-              "tall": list(range(20, 38, 2))}
+# POINT SIZES. the page is 320x960 pt at 1 pt == 1 px, so a point size IS a pixel size.
+#
+# PROVENANCE, since this is a constant an architecture depends on: the range is FORCED to
+# span the regime, not fitted to the corpus. it is NOT chosen so that a story of the median
+# length fits -- choosing it that way is exactly the "size the font against the measured
+# story length" mechanism this rewrite deletes, and it would also hide the clipping regime
+# that the arms and the codec have to survive. what is asserted is only the two ends:
+#   * at the SMALL end a glyph must still be a glyph. cmr's x-height is ~0.43 em, so 8 pt
+#     is a 3.4 px x-height and a ~0.6 px stem -- faint grey rather than black, which is
+#     legal here because nothing thresholds any more, and below that the letterforms stop
+#     being distinguishable at all rather than merely being hard.
+#   * at the LARGE end the page must be able to overflow. 24 pt cmr in a 280 pt column is
+#     ~25 characters a line and ~33 lines, i.e. ~830 characters -- around the median story,
+#     so the top of the size range clips the top half of the corpus.
+# the tall face is set SMALLER, not larger, and the reason is arithmetic: its x-height band
+# is TALL_BODY/TALL_UPM = 1.9 em (against cmr's 0.43) and its ascender is 3.0 em, so one
+# tall line at 16 pt is already 62 px of ink. its range 5..16 pt puts its x-height in
+# 9.5..30 px -- comparable to or larger than the CM families at the same nominal size,
+# which is the point of the family, while leaving room for more than three lines on a page.
+#
+# THE RANGE IS UNCHANGED AND THE DRAW IS NO LONGER UNIFORM. the reason is not "so the median
+# story fits":
+#
+# MEASURED, and it is why the range did not move: raising the top of the range to 32 pt was
+# tried in the same change as the shaped text region, and the two together took the fraction
+# of stories that fit whole from 62.5% to 26.5% on a 120-page build -- the typeset block ran
+# a median 2772 pt against a 960 pt page and only 43% of it was visible. the clip is the
+# render and it is not a defect, but a corpus in which three quarters of every encoder row
+# describes ink that is not on the page is a corpus whose PAIRING has been degraded to buy
+# density, and that is the same trade as the greyscale one. the shaped region already moved
+# the ink; the size range did not need to.
+#   * uniform over 8..24 has mean 16, and at 16 pt a median story covers about a fifth of
+#     the page. the CENTRE of the old draw was the sparse regime, so the sparse regime was
+#     the corpus and the dense one was a tail. that is a statement about the distribution,
+#     not about any individual page.
+#   * `size_gamma` is drawn per document and the size is picked at u**gamma through the
+#     family's list. gamma < 1 pushes a document's draw toward the top of the range, gamma >
+#     1 toward the bottom. so the corpus contains a "mostly small type" population and a
+#     "mostly huge type" population instead of one uniform smear, and BOTH ends are dense.
+# the point size is still INDEPENDENT OF THE TEXT: gamma is drawn from the seed, nothing
+# measures the story, and a bigger range clips MORE pages rather than fewer. the deleted
+# mechanism (estimate block height from a character budget, choose the size so it fits) is
+# not what this is.
+FONT_SIZES = {"cmr": list(range(8, 25)),
+              "cmss": list(range(8, 25)),
+              "cmtt": list(range(8, 25)),
+              "tall": list(range(5, 17))}
+# log-uniform, straddling 1: the median document draws close to uniform and the tails are a
+# factor of ~2.2 in either direction. drawn per document and RECORDED, so a consumer can
+# stratify on it.
+SIZE_GAMMA_LO, SIZE_GAMMA_HI = 0.45, 2.20
 # vertical extent of the first line's ink above its baseline, in em, per family. used to
 # turn the drawn "top of ink" into the TeX baseline lift, so y_offset means the same thing
-# for a 16pt cmr line and a 34pt tall line.
+# for a 16pt cmr line and a 12pt tall line.
 FAMILY_ASCENT_EM = {"cmr": 0.75, "cmss": 0.75, "cmtt": 0.75,
                     "tall": (1.55 * TALL_BODY) / TALL_UPM}
-LEADING_LO, LEADING_HI = 0.95, 1.60      # baselineskip = leading_ratio * font_size.
-                                         # <1 lets consecutive lines' ink touch/merge,
-                                         # which is what kills a fixed row pitch.
-# VERTICAL PLACEMENT. y_offset is the intended top of the first line's ink, pt from the
-# top of the page; negative means the first line is partly clipped off the top, which is
-# what puts ink on row 0. it is drawn RELATIVE TO THE BLOCK'S OWN ESTIMATED HEIGHT h:
-#     y ~ U(-Y_OVERHANG*h, PAGE_H - (1-Y_OVERHANG)*h)
-# a short block can therefore land anywhere on the page (so every row is reachable), while
-# a block taller than the page is placed near-centred instead of being pushed off the
-# bottom. drawing y uniformly over a FIXED range regardless of block height was measured
-# to be strictly worse: it clipped tall blocks away and cost real ink.
-Y_OVERHANG = 0.22
+# the vertical extent of ONE LINE of the family, in em: ascender + descender. leading is
+# expressed as a multiple of THIS rather than of the point size, because the tall face's
+# line is 3.9 em and the CM families' is 1.0 em -- a leading_ratio that means "lines just
+# touch" for cmr means "lines overlap by 300%" for tall, and the previous file, which
+# multiplied the point size directly, had exactly that defect: at leading 1.2 and 20 pt the
+# tall family's 78 px lines sat on a 24 px pitch and the page was solid ink. MEASURED from
+# the face's own metrics (TALL_ASC - TALL_DESC) / TALL_UPM, not eyeballed.
+FAMILY_BODY_EM = {"cmr": 1.0, "cmss": 1.0, "cmtt": 1.0,
+                  "tall": (TALL_ASC - TALL_DESC) / TALL_UPM}
+LEADING_LO, LEADING_HI = 0.95, 1.60      # baselineskip = leading_ratio * font_size *
+                                         # FAMILY_BODY_EM. <1 lets consecutive lines' ink
+                                         # touch/merge, which is what kills a fixed row
+                                         # pitch.
+# VERTICAL PLACEMENT. y_offset is now a JITTER on the top of the annealed text band rather
+# than an absolute page coordinate: the first line's ink is intended at
+# `lay_band_top + y_offset`, so the layout chooses where the block goes and this draw
+# perturbs it. it keeps both of its old properties -- a negative draw puts ink on row 0 and
+# clips the top of the first line, and the draw is INDEPENDENT OF THE TEXT (there is still
+# no block-height estimate and still no character budget for one to be estimated from). the
+# range is symmetric now, because a band top is a two-sided thing in a way that a page top
+# is not.
+Y_TOP_LO, Y_TOP_HI = -12.0, 30.0
+# ---- SHAPED NEGATIVE SPACE ---------------------------------------------------------
+# see page_layout.py for the mechanism and for why it exists. these are the per-document
+# draws its objective is annealed against. all of them are drawn from the seed alone.
+#   lay_key    -- 63-bit key; seeds the cat-map site process and the metropolis walk
+#   lay_sites  -- number of voronoi cells
+#   lay_burn   -- cat-map iterations discarded before the sites are read off
+#   lay_fill   -- target text-region area as a fraction of the page
+#   lay_cx/cy  -- target centroid of the text region, in page fractions. THIS is the draw
+#                 that stops the empty space from always being the bottom four fifths: it
+#                 is uniform over the page, so ink sits low as often as it sits high.
+#   lay_spread -- target rms radius of the text region about its centroid. 0.408 is the
+#                 value for a region covering the whole page uniformly, so the top of the
+#                 range is "spans the page" and the bottom is "one compact blob".
+#   lay_aniso  -- target (var_x - var_y)/(var_x + var_y): -1 is a tall column, +1 a wide
+#                 band, 0 isotropic.
+LAY_SITES_LO, LAY_SITES_HI = 3, 14
+LAY_BURN_LO, LAY_BURN_HI = 4, 20
+LAY_FILL_LO, LAY_FILL_HI = 0.34, 0.97
+LAY_CENTRE_LO, LAY_CENTRE_HI = 0.12, 0.88
+LAY_SPREAD_LO, LAY_SPREAD_HI = 0.11, 0.40
+LAY_ANISO_LO, LAY_ANISO_HI = -0.85, 0.85
+#   lay_yfrac  -- how far down its own band the flow starts, as a fraction of the band
+#                 height. see page_layout.line_shapes(): without it a short story always
+#                 lands against the top of its region, which is the defect at a smaller
+#                 scale. text-independent, and the tail clips.
+LAY_YFRAC_LO, LAY_YFRAC_HI = 0.0, 0.22
+#   lay_minw   -- the narrowest line the flow may be given, as a fraction of this
+#                 document's own column_w. see page_layout.min_line_w(): a 28 pt absolute
+#                 floor alone let the annealed region hand the flow an 80 pt column inside a
+#                 declared 272 pt one, and a story set four characters to the line is a
+#                 block many PAGES tall. narrow columns are meant to be a DRAW, not the
+#                 default outcome of the region search.
+LAY_MINW_LO, LAY_MINW_HI = 0.24, 0.62
+#                 NOTE the range came DOWN once the two-pass size fit existed. minw was
+#                 first set at 0.38..0.85 as the sole guard against line-count blowup, and
+#                 at that setting it killed too many raster rows: the text band's median
+#                 height fell to 488 pt and the window the block was fitted into to 406 pt,
+#                 so the fit dutifully shrank the type to the 8 pt floor on 64% of documents
+#                 and the corpus came out sparser than the one it replaced. the fit is the primary guard now; minw only has to
+#                 stop a column so narrow it sets four characters to the line.
+# PROVENANCE for those two numbers, because they trade one measured quantity against
+# another and the trade is the whole content of the choice. capacity is estimated as
+# sum(parshape lengths)/(0.5 em) over 400 drawn layouts; placement spread is the sd of the
+# first baseline in page fractions. MEASURED, on the layouts, not on a hunch:
+#   lay_yfrac<=0.00  fill>=0.26   capacity 689 chars   placement sd 0.163
+#   lay_yfrac<=0.20  fill>=0.26   capacity 634         placement sd 0.159
+#   lay_yfrac<=0.45  fill>=0.26   capacity 562         placement sd 0.177
+#   lay_yfrac<=0.30  fill>=0.35   capacity 619         placement sd 0.162
+# the top of the yfrac range buys very little spread for a lot of capacity, because
+# lay_band_top already moves the flow; what yfrac buys that band_top does not is moving a
+# SHORT story off the top of a tall band, which no aggregate over all story lengths shows
+# well.
+#
+# the top of the range then came DOWN again, 0.30 -> 0.22, when the two-pass size fit
+# arrived: yfrac eats the window the fit aims the block at, so every point of it is paid for
+# twice, once in capacity and once in a smaller fitted point size. at 0.22 with the fit in
+# place a 300-page build reads "fit on the page whole" 70.2% against the old
+# rectangle-column corpus's 67.8% -- so the shaped region costs no pairing at all any more.
 X_LEFT_LO, X_LEFT_HI = 0.0, 22.0         # left margin, pt (2x the old page's, as is the
 X_RIGHT_LO, X_RIGHT_HI = 0.0, 18.0       # page width)
 COLUMN_FRAC_LO, COLUMN_FRAC_HI = 0.55, 1.0
 MIN_COLUMN_W = 60.0                      # pt; floor on the text column width
-# SNIPPET LENGTH. skewed toward the 96-char cap rather than uniform: the encoder row is
-# ENC_LEN=96 wide and the image must show exactly what the encoder read, so 96 characters
-# is a HARD ceiling on how much ink can exist on a page. a uniform draw over 20..96 has
-# mean 58; the skew below (n = HI - (HI-LO)*u^2) has mean ~71 while still reaching 20, so
-# short sparse pages still occur.
-N_CHARS_LO, N_CHARS_HI = 20, SNIPPET_CHARS
-N_CHARS_SKEW = 2.0
 # ANISOTROPIC CONDENSATION. the page body is typeset into a column of width
 # column_w/aspect and then \scalebox{aspect}[1.0]-ed back down, so glyphs are squeezed
 # horizontally while their height and the leading are untouched.
@@ -414,17 +677,16 @@ N_CHARS_SKEW = 2.0
 # condensed stem narrower than ~0.4 px THRESHOLDED AWAY to a blank page. there is no
 # threshold any more -- a 0.2 px stem renders as a faint grey -- so the constraint is now
 # only that a stem stay above about one code value of coverage, which is a good deal
-# looser. ASPECT_MIN_PT is therefore 6.0 pt rather than the 8.75 that a pure 2.92x rescale
-# of the old 3.0 would give.
+# looser.
 ASPECT_FLOOR = 0.35
-ASPECT_MIN_PT = {"cmr": 6.0, "cmss": 6.0, "cmtt": 6.0, "tall": 13.0}
+ASPECT_MIN_PT = {"cmr": 5.0, "cmss": 5.0, "cmtt": 5.0, "tall": 4.0}
 # aspect = 1 - (1-lo)*u^ASPECT_SKEW. the whole [lo,1] range still occurs (so the axis is
 # sweepable), but density is higher near 1 because condensation multiplies the ink area by
 # `aspect` and a uniform draw (mean 0.68) throws away a third of the corpus' ink.
 ASPECT_SKEW = 2.0
-# mean advance width per character, em, per family. only used to PLACE the text block; it
-# is an estimate, and nothing downstream depends on it being exact.
-FAMILY_ADV_EM = {"cmr": 0.46, "cmss": 0.46, "cmtt": 0.525, "tall": TALL_ADV / TALL_UPM}
+# FAMILY_ADV_EM (mean advance width per character, per family) is GONE with the block
+# height estimate it fed. it existed only to guess how many lines a character budget would
+# make, and there is no character budget.
 
 LAYOUT_SPEC = {
     "note": "per-document layout draws; all independent given --seed unless noted",
@@ -433,7 +695,10 @@ LAYOUT_SPEC = {
     "family_engine": FAMILY_ENGINE,
     "family_variants": {k: [[s, sh, w] for s, sh, w in v] for k, v in FAMILY_VARIANTS.items()},
     "font_sizes_pt": FONT_SIZES,
-    "font_size_dist": "uniform over font_sizes_pt[family]",
+    "font_size_dist": "font_sizes_pt[family][int(u**size_gamma * len)], u ~ U(0,1); "
+                      "size_gamma ~ logU(%.2f, %.2f) per document. NOT uniform, and NOT a "
+                      "function of the text: gamma is drawn from the seed."
+                      % (SIZE_GAMMA_LO, SIZE_GAMMA_HI),
     "tall_face": {"upm": TALL_UPM, "ink_box_units": [TALL_X0, TALL_X1],
                   "advance_units": TALL_ADV, "x_height_units": TALL_BODY,
                   "stem_units": TALL_STEM, "slant": TALL_SLANT,
@@ -444,51 +709,71 @@ LAYOUT_SPEC = {
                   "note": "synthesized in build_tall_font(); glyph coverage = all of "
                           "ascii 33..126 plus space"},
     "leading_ratio": {"dist": "uniform", "lo": LEADING_LO, "hi": LEADING_HI,
-                      "note": "baselineskip_pt = leading_ratio * font_size_pt"},
+                      "note": "baselineskip_pt = leading_ratio * font_size_pt * "
+                              "family_body_em",
+                      "family_body_em": FAMILY_BODY_EM},
     "aspect_scale": {"dist": "1 - (1-lo)*u^%.1f, u~U(0,1)" % ASPECT_SKEW,
                      "lo": "max(%.2f, %s[family]/font_size)" % (ASPECT_FLOOR, ASPECT_MIN_PT),
                      "hi": 1.0,
                      "note": "horizontal-only scale; text is set at column_w/aspect then "
                              "\\scalebox{aspect}[1.0]"},
-    "y_offset_pt": {"dist": "uniform, block-relative",
-                    "lo": "-%.2f*block_h_est" % Y_OVERHANG,
-                    "hi": "%d - %.2f*block_h_est" % (PAGE_H, 1 - Y_OVERHANG),
-                    "note": "intended top of first line ink, pt from page top; "
-                            "tex baseline lift = y_offset + FAMILY_ASCENT_EM*font_size"},
-    "block_h_est": {"formula":
-                    "lines = max(1, ceil(n_chars*FAMILY_ADV_EM*font_size*aspect/column_w)); "
-                    "h = (lines-1)*baselineskip + (FAMILY_ASCENT_EM+0.25)*font_size",
-                    "family_adv_em": FAMILY_ADV_EM,
-                    "note": "an ESTIMATE used only to place the block; recorded so the "
-                            "placement rule is reconstructible"},
+    "y_offset_pt": {"dist": "uniform", "lo": Y_TOP_LO, "hi": Y_TOP_HI,
+                    "note": "JITTER on the annealed text band's top. intended top of first "
+                            "line ink = lay_band_top + y_offset, and the tex baseline lift "
+                            "= that + FAMILY_ASCENT_EM*font_size. INDEPENDENT OF THE TEXT: "
+                            "there is no block-height estimate and no character budget for "
+                            "one to be estimated from."},
+    "negative_space": dict(
+        PL.LAYOUT_SHAPE_SPEC,
+        draws={"lay_sites": [LAY_SITES_LO, LAY_SITES_HI],
+               "lay_burn": [LAY_BURN_LO, LAY_BURN_HI],
+               "lay_fill": [LAY_FILL_LO, LAY_FILL_HI],
+               "lay_cx": [LAY_CENTRE_LO, LAY_CENTRE_HI],
+               "lay_cy": [LAY_CENTRE_LO, LAY_CENTRE_HI],
+               "lay_spread": [LAY_SPREAD_LO, LAY_SPREAD_HI],
+               "lay_aniso": [LAY_ANISO_LO, LAY_ANISO_HI],
+               "lay_yfrac": [LAY_YFRAC_LO, LAY_YFRAC_HI],
+               "lay_minw": [LAY_MINW_LO, LAY_MINW_HI],
+               "dist": "uniform, independent, from the seed"},
+        why="a 700-char story at 13pt filled the top fifth of the page and the other four "
+            "fifths were the same flat rectangle on every page. the amount of empty space "
+            "was never the problem -- its being in the same PLACE and the same SHAPE every "
+            "time was, because a region predictable from the page index alone dominates "
+            "any distortion measurement taken over it."),
     "family_ascent_em": FAMILY_ASCENT_EM,
     "x_offset_pt": {"dist": "uniform", "lo": X_LEFT_LO, "hi": X_LEFT_HI},
     "right_margin_pt": {"dist": "uniform", "lo": X_RIGHT_LO, "hi": X_RIGHT_HI},
     "column_frac": {"dist": "uniform", "lo": COLUMN_FRAC_LO, "hi": COLUMN_FRAC_HI},
     "column_w_pt": {"formula": "max(%.1f, column_frac * (%d - x_offset - right_margin))"
-                    % (MIN_COLUMN_W, PAGE_W)},
-    "n_chars": {"dist": "hi - (hi-lo)*u^%.1f, u~U(0,1), rounded" % N_CHARS_SKEW,
-                "lo": N_CHARS_LO, "hi": N_CHARS_HI,
-                "note": "snippet is cut to n_chars at a word boundary; the encoder row "
-                        "holds EXACTLY the cut text, so enc and image always agree"},
+                    % (MIN_COLUMN_W, page.NOMINAL_W)},
+    "text": {"unit": "ONE WHOLE STORY per page",
+             "min_chars": MIN_STORY_CHARS, "max_chars": None,
+             "note": "there is no snippet, no character budget and no truncation. the "
+                     "encoder row holds exactly the story that was typeset."},
     "overflow_policy": "clip",
     "overflow_note":
-        "the joint draw deliberately includes combinations that do not fit. they are NOT "
-        "resampled: the page body is emitted inside a \\raisebox{..}[0pt][0pt]{} of "
-        "DECLARED zero height and depth, so TeX's page builder always accepts it and emits "
-        "exactly one page per snippet (this is also what keeps the strict page-count check "
-        "meaningful), and everything outside the media box is dropped by pdftoppm. "
-        "overflow is silent in the tex log but VISIBLE in the recorded per-document "
-        "measurements: last_ink_row == PAGE_H-1 with a high ink_fraction marks a clip.",
-    "page_w_px": PAGE_W, "page_h_px": PAGE_H,
-    "coverage_render": {"w": RENDER_W, "h": RENDER_H,
-                        "cmd": "pdftoppm -gray -scale-to-x %d -scale-to-y %d"
-                               % (RENDER_W, RENDER_H),
-                        "note": "3x horizontal / 1x vertical: the RGB-stripe sampling arm "
-                                "2 needs. poppler antialiases its own grayscale output."},
+        "a story that does not fit CLIPS. it is not resampled, not cut, and not reset to a "
+        "smaller point size: the page body is emitted inside a \\raisebox{..}[0pt][0pt]{} "
+        "of DECLARED zero height and depth, so TeX's page builder always accepts it and "
+        "emits exactly one page per story (this is also what keeps the strict page-count "
+        "check meaningful), and everything outside the media box is dropped by pdftoppm. "
+        "the clip is silent in the tex log but MEASURED per document from TeX's own \\ht "
+        "and \\dp of the box: `clipped` is 1 when the block's extent left the bottom of "
+        "the media box and 2 when it left the top.",
+    "page": {"drawn_per_document": True, "nominal_px": [page.NOMINAL_W, page.NOMINAL_H],
+             "area_x_nominal": [page.AREA_LO, page.AREA_HI],
+             "ratio_w_over_h": [page.RATIO_LO, page.RATIO_HI], "ratio_dist": "log-uniform",
+             "min_side_px": page.MIN_SIDE, "snapped_to": None},
+    "coverage_render": {"w": "page_w * %d" % page.SUBPX, "h": "page_h",
+                        "cmd": "pdftoppm -gray -scale-to-x (page_w * %d) -scale-to-y page_h"
+                               % page.SUBPX,
+                        "note": "%dx horizontal / 1x vertical: the RGB-stripe sampling arm "
+                                "2 needs. poppler antialiases its own grayscale output."
+                                % page.SUBPX},
 }
 
-_LEN_SETUP = r"""\pagestyle{empty}
+_LEN_SETUP = r"""\newsavebox{\pgbox}
+\pagestyle{empty}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{0pt}
 \setlength{\topskip}{0pt}
@@ -497,18 +782,42 @@ _LEN_SETUP = r"""\pagestyle{empty}
 \hbadness=10000 \vbadness=10000 \hfuzz=500pt \vfuzz=500pt
 """
 
-LATEX_HEAD_PDF = (r"""\documentclass{article}
-\usepackage[paperwidth=%dpt,paperheight=%dpt,margin=0pt]{geometry}
+_HEAD_PDF = r"""\documentclass{article}
+\usepackage[%s]{geometry}
 \usepackage{fix-cm}
 \usepackage{graphicx}
-""" % (PAGE_W, PAGE_H)) + _LEN_SETUP + "\\begin{document}\n"
+"""
 
-LATEX_HEAD_LUA = (r"""\documentclass{article}
-\usepackage[paperwidth=%dpt,paperheight=%dpt,margin=0pt]{geometry}
+_HEAD_LUA = r"""\documentclass{article}
+\usepackage[%s]{geometry}
 \usepackage{fontspec}
 \usepackage{graphicx}
-\setmainfont[Path=%%s]{tallface.ttf}
-""" % (PAGE_W, PAGE_H)) + _LEN_SETUP + "\\begin{document}\n"
+\setmainfont[Path=%s]{tallface.ttf}
+"""
+
+
+def latex_head(engine, font_dir):
+    """the preamble. `geometry` sets the INITIAL media box; each page then overrides it.
+
+    Partitioning a render batch by page size was the obvious reading of "geometry sets one
+    media box per document" and it cost a factor of fourteen: with the shape drawn per
+    document, every group held exactly one page, so a 100-page multipage run became 100
+    single-page pdflatex invocations and throughput fell from 326 pages/s to 22.5. The media
+    box is not actually fixed per document -- pdfTeX exposes \\pdfpagewidth/\\pdfpageheight
+    and LuaTeX \\pagewidth/\\pageheight as per-page primitives -- so one run holds every
+    shape and the batch survives."""
+    if engine == "pdflatex":
+        head = _HEAD_PDF % page.NOMINAL.latex_geometry()
+    else:
+        head = _HEAD_LUA % (page.NOMINAL.latex_geometry(), font_dir.rstrip("/") + "/")
+    return head + _LEN_SETUP + "\\begin{document}\n"
+
+
+def page_size_directive(engine, pg):
+    """set THIS page's media box. pdfTeX and LuaTeX spell the primitives differently."""
+    if engine == "pdflatex":
+        return f"\\pdfpagewidth={pg.w}bp\\relax\\pdfpageheight={pg.h}bp\\relax\n"
+    return f"\\pagewidth={pg.w}bp\\relax\\pageheight={pg.h}bp\\relax\n"
 
 LATEX_TAIL = "\n\\end{document}\n"
 
@@ -530,28 +839,74 @@ PARAM_DTYPES = {
     "baselineskip": np.float32, # pt
     "leading_ratio": np.float32,
     "aspect_scale": np.float32, # horizontal-only condensation, 1.0 = none
-    "block_h_est": np.float32,  # estimated typeset height, pt (drives y_offset)
     "y_offset": np.float32,     # intended top of first line ink, pt from page top
     "x_offset": np.float32,     # pt
     "right_margin": np.float32, # pt
     "column_frac": np.float32,  # drawn fraction of the available width
     "column_w": np.float32,     # pt
-    "n_chars": np.int16,        # requested budget (pre word-boundary cut)
+    "size_gamma": np.float32,   # point size = sizes[u**gamma * len], u ~ U(0,1)
+    "family_body_em": np.float32,
+    "lay_key": np.int64,        # seeds the cat-map site process AND the metropolis walk;
+                                # the page's shape is reproducible from this row alone
+    "lay_sites": np.int8, "lay_burn": np.int8,
+    "lay_fill": np.float32,     # annealing targets, see page_layout.py
+    "lay_cx": np.float32, "lay_cy": np.float32,
+    "lay_spread": np.float32, "lay_aniso": np.float32, "lay_yfrac": np.float32,
+    "lay_minw": np.float32, "blk_fill": np.float32,
+    "story_chars": np.int32,    # length of the WHOLE story that was typeset. a
+                                # measurement of the corpus, not a budget: nothing is
+                                # drawn from it and nothing is cut to it.
 }
 # measured from the COVERAGE map (i.e. from the glyphs, before any arm is composited and
 # before the codec sees anything). this is the layout-degeneracy instrumentation and it
 # must stay a property of the text, not of the background: with a full-bleed checkerboard
 # under the text every raster row carries signal trivially, and a row-variance check on
 # the final image would have no teeth on that arm.
-TEXT_ROW_THRESH = 0.05      # peak coverage in a row, above which the row "has text"
 MEASURED_DTYPES = {
-    "ink_fraction": np.float32,  # mean glyph coverage over the page
-    "n_lines": np.int8,          # maximal runs of text-bearing rows (adjacent lines MERGE
-                                 # at tight leading; a measurement, not TeX's line count)
-    "first_ink_row": np.int16,   # -1 if the page has no text
-    "last_ink_row": np.int16,
-    "n_ink_rows": np.int16,
+    "block_top": np.float32,     # pt from page top to the top of the typeset block, from
+    "block_bottom": np.float32,  # TeX's own \ht/\dp. negative top / a bottom past page_h
+                                 # is the story running off the media box.
+    "clipped": np.int8,          # bitmask: 1 = ran off the bottom, 2 = ran off the top.
+                                 # MEASURED and reported; nothing acts on it.
 }
+# measured by page_layout while it builds the shape, so they describe the REGION rather than
+# the realised ink: the difference between the two is exactly "how much of its region did
+# this story actually fill", which is the quantity the codec's rate ladder has to be set
+# against. float32 across the board; the keys are page_layout's stats dict.
+LAYOUT_MEASURED = ("lay_y0", "lay_area", "lay_void_cy", "lay_band_top", "lay_band_h",
+                   "lay_energy", "lay_lines", "lay_minw_used",
+                   # the two-pass size fit. `font_size` in the params is the DRAWN size;
+                   # `size_final` is what was actually set, and the pair is what makes the
+                   # fit auditable rather than a silent rewrite of a recorded draw.
+                   "size_drawn", "size_final",
+                   "blk_h_drawn",    # block height at the drawn size, from TeX (pass 1)
+                   "blk_h_target",   # what blk_fill asked for
+                   "blk_h_final")    # what pass 2 actually produced
+MEASURED_DTYPES.update({k: np.float32 for k in LAYOUT_MEASURED})
+
+
+def toolchain_version():
+    """the engines and the rasteriser, as one line, RESOLVED -- absolute paths and version
+    banners, not names. printed at the top of every run and reproduced in the sample-page
+    figures, because "which pdflatex was this" is the first question about a corpus whose
+    typesetter can come from three different places on one machine."""
+    import shutil
+    out = []
+    for b, flag in [(t, "--version") for t in TEX_BINARIES] + [("pdftoppm", "-v")]:
+        p = shutil.which(b)
+        if p is None:
+            out.append(f"{b}=MISSING")
+            continue
+        try:
+            r = subprocess.run([p, flag], capture_output=True, timeout=60)
+            v = (r.stdout + r.stderr).decode(errors="replace").splitlines()
+            v = next((ln.strip() for ln in v if ln.strip()), "?")
+        except Exception as exc:
+            v = f"(version query failed: {exc})"
+        out.append(f"{b}={v} [{p}]")
+    if TEX_BIN_DIR:
+        out.append(f"(tex bin dir prepended to PATH: {TEX_BIN_DIR})")
+    return "\n            ".join(out)
 
 
 def sanitize(text):
@@ -561,19 +916,6 @@ def sanitize(text):
                 .replace("\u2014", "-").replace("\u2013", "-"))
     text = "".join(c if 32 <= ord(c) < 127 else " " for c in text)
     return re.sub(r"\s+", " ", text).strip()
-
-
-def cut_to(s, n_chars):
-    """cut to n_chars at a word boundary (unless that costs more than half the text)."""
-    s = s[:n_chars]
-    cut = s.rfind(" ")
-    if cut > n_chars // 2:
-        s = s[:cut]
-    return s.strip()
-
-
-def snippet_of(story):
-    return cut_to(sanitize(story), SNIPPET_CHARS)
 
 
 def latex_escape(s):
@@ -593,6 +935,7 @@ def sample_layout(n, seed):
     shp = np.zeros(n, dtype=np.int8)
     size = np.zeros(n, dtype=np.float32)
     aspect = np.zeros(n, dtype=np.float32)
+    gamma = np.exp(rng.uniform(math.log(SIZE_GAMMA_LO), math.log(SIZE_GAMMA_HI), size=n))
     for fi, fname in enumerate(FAMILIES):
         m = fam == fi
         k = int(m.sum())
@@ -604,7 +947,8 @@ def sample_layout(n, seed):
         ser[m] = np.array([SERIES_CODES.index(variants[j][0]) for j in pick], np.int8)
         shp[m] = np.array([SHAPE_CODES.index(variants[j][1]) for j in pick], np.int8)
         sizes = np.array(FONT_SIZES[fname], dtype=np.float32)
-        s = sizes[rng.integers(0, len(sizes), size=k)]
+        u = rng.random(k) ** gamma[m]
+        s = sizes[np.minimum((u * len(sizes)).astype(np.int64), len(sizes) - 1)]
         size[m] = s
         lo = np.maximum(ASPECT_FLOOR, ASPECT_MIN_PT[fname] / s)
         aspect[m] = 1.0 - (1.0 - lo) * rng.random(k) ** ASPECT_SKEW
@@ -612,17 +956,31 @@ def sample_layout(n, seed):
     x = rng.uniform(X_LEFT_LO, X_LEFT_HI, size=n).astype(np.float32)
     rm = rng.uniform(X_RIGHT_LO, X_RIGHT_HI, size=n).astype(np.float32)
     cfrac = rng.uniform(COLUMN_FRAC_LO, COLUMN_FRAC_HI, size=n).astype(np.float32)
-    n_chars = np.rint(N_CHARS_HI - (N_CHARS_HI - N_CHARS_LO)
-                      * rng.random(n) ** N_CHARS_SKEW).astype(np.int16)
-    col_w = np.maximum(MIN_COLUMN_W, cfrac * (PAGE_W - x - rm)).astype(np.float32)
-    baseline = (size * lead).astype(np.float32)
-    adv = np.array([FAMILY_ADV_EM[FAMILIES[i]] for i in fam], dtype=np.float32)
-    asc = np.array([FAMILY_ASCENT_EM[FAMILIES[i]] for i in fam], dtype=np.float32)
-    lines = np.maximum(1.0, np.ceil(n_chars * adv * size * aspect / col_w))
-    h = ((lines - 1.0) * baseline + (asc + 0.25) * size).astype(np.float32)
-    y_lo = -Y_OVERHANG * h
-    y_hi = np.maximum(y_lo + 0.5, PAGE_H - (1.0 - Y_OVERHANG) * h)
-    y = (y_lo + (y_hi - y_lo) * rng.random(n)).astype(np.float32)
+    pages = page.sample(n, seed)
+    pg_w = np.array([p.w for p in pages], np.int32)
+    pg_h = np.array([p.h for p in pages], np.int32)
+    col_w = np.maximum(MIN_COLUMN_W, cfrac * (pg_w - x - rm)).astype(np.float32)
+    body = np.array([FAMILY_BODY_EM[FAMILIES[i]] for i in fam], dtype=np.float32)
+    baseline = (size * lead * body).astype(np.float32)
+    y = rng.uniform(Y_TOP_LO, Y_TOP_HI, size=n).astype(np.float32)
+    # SHAPED NEGATIVE SPACE. lay_key is the only one page_layout needs to reproduce a page's
+    # site process and metropolis walk; the rest are its objective's targets. int64 because
+    # the cat map is seeded through splitmix64 and a 32-bit key would collide across a
+    # multi-million-document corpus.
+    lay_key = rng.integers(1, 2 ** 62, size=n).astype(np.int64)
+    lay_sites = rng.integers(LAY_SITES_LO, LAY_SITES_HI + 1, size=n).astype(np.int8)
+    lay_burn = rng.integers(LAY_BURN_LO, LAY_BURN_HI + 1, size=n).astype(np.int8)
+    lay_fill = rng.uniform(LAY_FILL_LO, LAY_FILL_HI, size=n).astype(np.float32)
+    lay_cx = rng.uniform(LAY_CENTRE_LO, LAY_CENTRE_HI, size=n).astype(np.float32)
+    lay_cy = rng.uniform(LAY_CENTRE_LO, LAY_CENTRE_HI, size=n).astype(np.float32)
+    lay_spread = rng.uniform(LAY_SPREAD_LO, LAY_SPREAD_HI, size=n).astype(np.float32)
+    lay_aniso = rng.uniform(LAY_ANISO_LO, LAY_ANISO_HI, size=n).astype(np.float32)
+    lay_yfrac = rng.uniform(LAY_YFRAC_LO, LAY_YFRAC_HI, size=n).astype(np.float32)
+    lay_minw = rng.uniform(LAY_MINW_LO, LAY_MINW_HI, size=n).astype(np.float32)
+    # the block height this document ASKS for, as a fraction of its own window. log-uniform
+    # and straddling 1: a third of the corpus asks to overflow. see _fit_sizes().
+    blk_fill = np.exp(rng.uniform(math.log(BLK_FILL_LO), math.log(BLK_FILL_HI),
+                                  size=n)).astype(np.float32)
     return {
         "font_family": fam.astype(np.int8),
         "font_series": ser,
@@ -630,44 +988,75 @@ def sample_layout(n, seed):
         "font_size": size,
         "leading_ratio": lead,
         "baselineskip": baseline,
+        "page_w": pg_w, "page_h": pg_h,
         "aspect_scale": aspect.astype(np.float32),
-        "block_h_est": h,
         "y_offset": y,
         "x_offset": x,
         "right_margin": rm,
         "column_frac": cfrac,
         "column_w": col_w,
-        "n_chars": n_chars,
+        "size_gamma": gamma.astype(np.float32),
+        # RECORDED DERIVED, not re-derived downstream: page_layout needs the family's line
+        # height in em to know which raster rows a baseline's ink covers, and it must not
+        # import this file to get it (that is a cycle, and it would make the shape depend on
+        # the corpus builder rather than on the row).
+        "family_body_em": body.astype(np.float32),
+        "lay_key": lay_key, "lay_sites": lay_sites, "lay_burn": lay_burn,
+        "lay_fill": lay_fill, "lay_cx": lay_cx, "lay_cy": lay_cy,
+        "lay_spread": lay_spread, "lay_aniso": lay_aniso, "lay_yfrac": lay_yfrac,
+        "lay_minw": lay_minw, "blk_fill": blk_fill,
     }
 
 
-def page_body(text, row):
-    """one page of latex for `text` under the layout dict `row` (python scalars).
+def page_body(text, row, shape, pg):
+    """one page of latex for `text` under the layout dict `row` (python scalars) and the
+    (y0_pt, [(indent, length), ...]) shape page_layout drew for it.
 
     the whole body is a \\raisebox{-lift}[0pt][0pt]{} -- a box that DECLARES zero height
     and zero depth. that is deliberate: TeX's page builder then always accepts it, so a
-    snippet that typesets taller than the page can never spill onto a second page. exactly
-    one page per snippet, always, which is what makes the strict page-count check a real
-    check instead of a coin flip. content past the media box is clipped by pdftoppm."""
+    story that typesets taller than the page can never spill onto a second page. exactly
+    one page per story, always, which is what makes the strict page-count check a real
+    check instead of a coin flip -- and it is what lets a long story simply CLIP: content
+    past the media box is dropped by pdftoppm and that is the render.
+
+    THE COLUMN IS NOT A RECTANGLE ANY MORE. the minipage is the full page width and the
+    per-line indents and lengths come from \\parshape, so the left AND right edges of the
+    text are functions of the annealed voronoi region. x_offset and column_w survive
+    unchanged -- page_layout intersects the region with them -- so the global margins are
+    still the axes they were, with a shape inside them."""
     fam = FAMILIES[row["font_family"]]
-    lift = row["y_offset"] + FAMILY_ASCENT_EM[fam] * row["font_size"]
+    y0, shapes = shape
+    lift = y0 + FAMILY_ASCENT_EM[fam] * row["font_size"]
     asp = max(1e-3, float(row["aspect_scale"]))
     font = "" if fam == "tall" else (
         "\\fontfamily{%s}\\fontseries{%s}\\fontshape{%s}\\selectfont" % (
             fam, SERIES_CODES[row["font_series"]], SHAPE_CODES[row["font_shape"]]))
+    # the block is set into a NAMED BOX first and its natural height and depth are written
+    # to the tex log (\typeout) before it is placed. that is the exact typeset extent of
+    # the story, from TeX, and it is what "does the story fit on the page" is decided by --
+    # ink in the last raster row is a proxy that misses the common case, a story whose last
+    # baseline lands above the bottom edge with the rest of it below.
+    #
+    # IT IS ALSO THE MEASUREMENT THE SIZE FIT READS. see _fit_sizes(): this same \typeout is
+    # what the first of the two passes collects.
     return (
-        "\\noindent\\hspace*{%.3fpt}\\raisebox{-%.3fpt}[0pt][0pt]{%%\n"
+        "\\sbox\\pgbox{%%\n"
         "\\scalebox{%.4f}[1.0]{%%\n"
-        "\\begin{minipage}[t]{%.3fpt}%%\n"
+        "\\begin{minipage}[t]{%.3fbp}%%\n"
         "%s\\fontsize{%.2f}{%.2f}\\selectfont\\raggedright\n"
-        "%s%%\n\\end{minipage}}}"
-    ) % (row["x_offset"], lift, asp, row["column_w"] / asp, font,
+        "%s\n"
+        "%s%%\n\\end{minipage}}}%%\n"
+        "\\typeout{TSHT \\the\\ht\\pgbox\\space\\the\\dp\\pgbox}%%\n"
+        "\\noindent\\raisebox{-%.3fbp}[0pt][0pt]{\\usebox\\pgbox}"
+    ) % (asp, pg.w / asp, font,
          row["font_size"], row["baselineskip"],
-         latex_escape(text) if text else "~")
+         PL.parshape_tex(shapes, asp),
+         latex_escape(text) if text else "~",
+         lift)
 
 
-def coverage_of(path):
-    """a poppler grayscale page -> [RENDER_H, RENDER_W] float32 glyph coverage in [0,1].
+def coverage_of(path, pg):
+    """a poppler grayscale page -> [pg.render_h, pg.render_w] float32 coverage in [0,1].
 
     the page is black text on white paper, so coverage = 1 - grey. this is the ONLY thing
     TeX contributes: colour, background and anti-aliasing style are all decided by the
@@ -676,63 +1065,167 @@ def coverage_of(path):
         g = A.parse_pnm(fh.read())
     if g.ndim != 2:
         raise ValueError(f"expected grayscale PGM, got shape {g.shape}")
-    out = np.zeros((RENDER_H, RENDER_W), np.float32)
-    h, w = min(g.shape[0], RENDER_H), min(g.shape[1], RENDER_W)
+    # poppler rasterises at SUBPX x SUBPX (isotropic, because -r is a scale). The horizontal
+    # 3x IS the subpixel grid and stays; the vertical 3x is box-filtered back down, which is
+    # supersampling the fixed-size path never did.
+    k = A.SUBPX
+    out = np.zeros((pg.render_h * k, pg.render_w), np.float32)
+    h, w = min(g.shape[0], pg.render_h * k), min(g.shape[1], pg.render_w)
     out[:h, :w] = 1.0 - g[:h, :w].astype(np.float32) / 255.0
-    return out
+    return out.reshape(pg.render_h, k, pg.render_w).mean(axis=1)
 
 
-def measure_coverage(cov_page):
-    """[n, PAGE_H, PAGE_W] page-resolution coverage -> dict of MEASURED_DTYPES arrays,
-    plus the [n, PAGE_H] bool row-ink map the degeneracy guard is built on."""
-    n = cov_page.shape[0]
-    row_ink = cov_page.max(axis=2) > TEXT_ROW_THRESH                # [n, H]
-    out = {"ink_fraction": cov_page.reshape(n, -1).mean(axis=1).astype(np.float32)}
-    pad = np.concatenate([np.zeros((n, 1), bool), row_ink], axis=1)
-    out["n_lines"] = np.minimum((pad[:, 1:] & ~pad[:, :-1]).sum(axis=1), 127).astype(np.int8)
-    out["n_ink_rows"] = row_ink.sum(axis=1).astype(np.int16)
-    any_ink = row_ink.any(axis=1)
-    idx = np.arange(PAGE_H)[None, :]
-    out["first_ink_row"] = np.where(
-        any_ink, np.where(row_ink, idx, PAGE_H).min(axis=1), -1).astype(np.int16)
-    out["last_ink_row"] = np.where(
-        any_ink, np.where(row_ink, idx, -1).max(axis=1), -1).astype(np.int16)
-    return out, row_ink
+def measure_block(extent, lifts, page_h):
+    """TeX's (height, depth) per story + the baseline lift it was placed at -> the block's
+    extent on the page, and whether it left it.
+
+    A minipage[t]'s reference point is its FIRST BASELINE, so the block occupies
+    [lift - height, lift + depth] and fits exactly when that interval is inside [0, page_h].
+    This is TeX's own measurement of its own box; nothing here looks at the raster."""
+    top = lifts - extent[:, 0]
+    bot = lifts + extent[:, 1]
+    return {"block_top": top.astype(np.float32),
+            "block_bottom": bot.astype(np.float32),
+            "clipped": ((bot > page_h).astype(np.int8)        # bit 0: off the bottom
+                        + 2 * (top < 0.0).astype(np.int8))}   # bit 1: off the top
+
+
+_TSHT_RE = re.compile(rb"TSHT ([-\d.]+)pt ([-\d.]+)pt")
+
+
+# ---- fitting the block to the window -------------------------------------------------
+# THE DEFECT THIS EXISTS FOR. nothing anywhere constrained the TEXT DIV to the page. the
+# recorded `clipped` bit measures the block against the media box, and the report prints the
+# fraction that clips -- but neither is a constraint, and with the shaped column the block
+# ran away: MEASURED over 300 pages, the typeset block's p90 height was 4.66 PAGES and its
+# maximum was 14.8, against 1.01 and 2.5 under the old rectangular column. A story whose
+# galley is 7,470 pt behind a 960 pt window is not a page with a clipped tail. It is a
+# fragment of an extremely tall narrow column, and every page being one is an aspect ratio
+# nobody drew -- the corpus reads as far more vertical than its own 1:3 media box.
+#
+# WHY A MEASUREMENT AND NOT AN ESTIMATE. the deleted mechanism this repo is careful about
+# was: estimate the block height from a character budget, then choose the point size so it
+# fits. The estimate needed FAMILY_ADV_EM, it was wrong for hyphenation and \raggedright,
+# and with \parshape it would be much worse still -- every line has a different width now,
+# so "chars per line" is not a number. So the size is not estimated. It is MEASURED: pass 1
+# typesets the story at the drawn size and reads TeX's own \ht+\dp out of the log, pass 2
+# re-typesets at the size that measurement implies. Block height goes as roughly the SQUARE
+# of the point size (lines get taller AND there are more of them), hence the sqrt.
+#
+# WHY THIS IS NOT "SIZE THE FONT TO THE STORY". the target is DRAWN, not satisfied:
+# `blk_fill` is the block height the document wants as a fraction of its own available
+# window, drawn log-uniform over a range that STRADDLES 1. Half the corpus asks to overflow.
+# And the fitted size is clamped into the family's own range, so a 5,000-character story at
+# the 8 pt floor still clips and a 200-character one at the 24 pt ceiling still cannot fill.
+# The clipping regime is preserved by construction and is still measured and reported; what
+# is removed is the 15x tail that no draw asked for.
+BLK_FILL_LO, BLK_FILL_HI = 0.65, 1.90
+
+
+def _fit_sizes(items, shapes, heights):
+    """(rows, shapes, measured block heights) -> new rows at the fitted point size.
+
+    returns (rows2, shapes2, fitstats) -- rows2 are COPIES; the drawn row is never mutated,
+    because it is what the npz records as the draw."""
+    rows2, fit = [], []
+    for (_, row, _), (y0, _, st), (h, d) in zip(items, shapes, heights):
+        pg = page.Page.from_row(row)
+        fam = FAMILIES[row["font_family"]]
+        sizes = FONT_SIZES[fam]
+        s1 = float(row["font_size"])
+        h1 = float(h) + float(d)
+        # the window the block is aimed at: from its own first line down to whichever comes
+        # first, the bottom of its text band or the bottom of the page. floored at 60 pt so
+        # a band that starts near the bottom edge asks for a small size rather than a zero.
+        room = max(60.0, min(float(pg.h), st["lay_band_top"] + st["lay_band_h"]) - y0)
+        target = float(row["blk_fill"]) * room
+        s2 = s1 * math.sqrt(target / max(h1, 1e-3)) if h1 > 1e-3 else s1
+        s2 = float(min(max(s2, sizes[0]), sizes[-1]))
+        r2 = dict(row)
+        r2["font_size"] = s2
+        r2["baselineskip"] = s2 * float(row["leading_ratio"]) * float(row["family_body_em"])
+        rows2.append(r2)
+        fit.append((s1, s2, h1, target))
+    shapes2 = [PL.line_shapes(r, page.Page.from_row(r)) for r in rows2]
+    return rows2, shapes2, fit
 
 
 def _render_pages(items, td, tag, engine, font_dir):
     """items = [(text, layout_row, arm_row)], ALL of the same engine -> a list of
-    [RENDER_H, RENDER_W] float32 coverage maps. raises on any failure; callers set policy.
+    ([pg.render_h, pg.render_w] float32 coverage map, typeset (h, d) in pt, layout stats
+    dict). raises on any failure; callers set policy.
+
+    THE SHAPE IS RECOMPUTED HERE, in the worker, rather than plumbed in with the row. it is
+    a pure function of the row's recorded scalars, so recomputing it cannot disagree with
+    what the npz says, and it costs ~17 ms against pdflatex's ~50-100 ms per page. the
+    alternative -- carrying a few hundred float pairs per document through the job tuple and
+    the checkpoint -- would put the layout in two places and make one of them authoritative
+    for no gain.
 
     -scale-to-x/-scale-to-y rather than -r: `geometry` shaves the media box by a fraction
     of a point, so `-r 216` returns 766 px some of the time and 768 others, and a silent
     2 px crop would shift every glyph by a subpixel and corrupt arm 2's stripe phase."""
-    tex = os.path.join(td, "b.tex")
-    head = (LATEX_HEAD_PDF if engine == "pdflatex"
-            else LATEX_HEAD_LUA % (font_dir.rstrip("/") + "/"))
-    with open(tex, "w") as fh:
-        fh.write(head)
-        fh.write("\n\\newpage\n".join(page_body(t, r) for t, r, _ in items))
-        fh.write(LATEX_TAIL)
-    r = subprocess.run([engine, "-interaction=batchmode", "-halt-on-error",
-                        "-output-directory", td, tex],
-                       capture_output=True, timeout=1800,
-                       env={**os.environ, "TEXMFVAR": os.path.join(font_dir, "texmfvar")})
-    pdf = os.path.join(td, "b.pdf")
-    if r.returncode != 0 or not os.path.exists(pdf):
-        raise RuntimeError(f"{engine} failed for {tag}: "
-                           f"{r.stdout[-500:].decode(errors='replace')}")
-    subprocess.run(["pdftoppm", "-gray",
-                    "-scale-to-x", str(RENDER_W), "-scale-to-y", str(RENDER_H),
-                    pdf, os.path.join(td, "p")], check=True, timeout=1800)
-    pages = sorted(f for f in os.listdir(td) if f.startswith("p") and f.endswith(".pgm"))
+    head = latex_head(engine, font_dir)
+
+    def typeset(rows, shapes, name, raster):
+        """write one multipage document, run the engine, return TeX's per-story (ht, dp).
+        rasterises only when asked -- pass 1 wants the log, not the pixels."""
+        tex = os.path.join(td, name + ".tex")
+        with open(tex, "w") as fh:
+            fh.write(head)
+            fh.write("\n\\newpage\n".join(
+                page_size_directive(engine, page.Page.from_row(r))
+                + page_body(t, r, (y0, sh), page.Page.from_row(r))
+                for (t, _, _), r, (y0, sh, _) in zip(items, rows, shapes)))
+            fh.write(LATEX_TAIL)
+        r = subprocess.run([engine, "-interaction=batchmode", "-halt-on-error",
+                            "-output-directory", td, tex],
+                           capture_output=True, timeout=1800,
+                           env={**os.environ,
+                                "TEXMFVAR": os.path.join(font_dir, "texmfvar")})
+        pdf = os.path.join(td, name + ".pdf")
+        if r.returncode != 0 or not os.path.exists(pdf):
+            raise RuntimeError(f"{engine} failed for {tag} ({name}): "
+                               f"{r.stdout[-500:].decode(errors='replace')}")
+        with open(os.path.join(td, name + ".log"), "rb") as fh:
+            hts = _TSHT_RE.findall(fh.read())
+        if len(hts) != len(items):
+            raise RuntimeError(f"{tag} ({name}): {len(hts)} TSHT lines != {len(items)} "
+                               f"stories; the typeset-extent measurement and the pages "
+                               f"have desynchronised")
+        if raster:
+            # UNIFORM RESOLUTION, ONE CALL. -scale-to-x/-scale-to-y force one output size,
+            # which cannot serve a run whose pages differ. -r is a SCALE, so it serves every
+            # shape at once: at 3*72 dpi a w x h pt page rasterises to exactly 3w x 3h px,
+            # and coverage_of box-filters the vertical 3x back down. That is 3x vertical
+            # supersampling the old path did not have -- more work, better antialiasing, and
+            # one subprocess instead of one per distinct shape.
+            subprocess.run(["pdftoppm", "-gray", "-r", str(72 * page.SUBPX),
+                            pdf, os.path.join(td, name + "p")],
+                           check=True, timeout=1800)
+        return [(float(h), float(d)) for h, d in hts]
+
+    # PASS 1 -- measure. the engine runs, the rasteriser does not; this pass exists only to
+    # read TeX's own \ht+\dp for each story at the DRAWN point size.
+    rows1 = [r for _, r, _ in items]
+    shapes1 = [PL.line_shapes(r, page.Page.from_row(r)) for r in rows1]
+    h1 = typeset(rows1, shapes1, "m", raster=False)
+
+    # PASS 2 -- render at the size that measurement implies.
+    rows2, shapes2, fit = _fit_sizes(items, shapes1, h1)
+    hts = typeset(rows2, shapes2, "b", raster=True)
+
+    pages = sorted(f for f in os.listdir(td) if f.startswith("bp") and f.endswith(".pgm"))
     if len(pages) != len(items):
         # with the zero-height page body this should be unreachable; it is kept because it
         # is the only thing standing between a silent one-page slip and a dataset in which
         # every image after the slip is paired with the wrong text.
-        raise RuntimeError(f"{tag}: {len(pages)} pages != {len(items)} snippets "
-                           f"(a snippet overflowed to a second page)")
-    return [coverage_of(os.path.join(td, p)) for p in pages]
+        raise RuntimeError(f"{tag}: {len(pages)} pages != {len(items)} stories "
+                           f"(a story overflowed to a second page)")
+    return [(coverage_of(os.path.join(td, p), page.Page.from_row(r)), hd,
+             dict(st, lay_y0=y0, size_drawn=f[0], size_final=f[1],
+                  blk_h_drawn=f[2], blk_h_target=f[3], blk_h_final=hd[0] + hd[1]))
+            for p, hd, (y0, _, st), f, (_, r, _) in zip(pages, hts, shapes2, fit, items)]
 
 
 def render_batch(job):
@@ -743,17 +1236,18 @@ def render_batch(job):
     document, then scattered back to the original row order. one lualatex run for a whole
     batch's tall pages instead of one per page is what keeps the tall family affordable.
 
-    FAULT TOLERANCE: a single bad snippet anywhere in 400 batches used to raise out of
+    FAULT TOLERANCE: a single bad story anywhere in 400 batches used to raise out of
     imap_unordered and destroy hours of rendering with no checkpoint and no retry -- and
     the strict page-count assert made that a LIKELY path. now a failed group is bisected
     down to the offending rows: halves are retried independently, and only the individual
-    snippets that genuinely cannot render are dropped. the caller checkpoints, so a killed
+    stories that genuinely cannot render are dropped. the caller checkpoints, so a killed
     run resumes instead of restarting."""
     batch_idx, items, font_dir = job
     n = len(items)
-    cov_page = np.zeros((n, PAGE_H, PAGE_W), np.float32)
+    extent = np.zeros((n, 2), np.float32)      # TeX's (height, depth) of the story's box
     blobs = [b""] * n
     meas = {k: np.zeros(n, v) for k, v in A.ARM_MEASURED_DTYPES.items()}
+    lay = {k: np.zeros(n, np.float32) for k in LAYOUT_MEASURED}
     ok = np.zeros(n, dtype=bool)
 
     groups = {}
@@ -768,19 +1262,22 @@ def render_batch(job):
                 covs = _render_pages([items[i] for i in idx], td,
                                      f"batch {batch_idx} {engine}[{idx[0]}..{idx[-1]}]",
                                      engine, font_dir)
-            for i, cov in zip(idx, covs):
+            for i, (cov, hd, st) in zip(idx, covs):
                 arm_row = items[i][2]
-                dec, blob, m = A.render_page(cov, arm_row)
+                extent[i] = hd
+                for k in lay:
+                    lay[k][i] = st[k]
+                dec, blob, m = A.render_page(cov, arm_row, st["size_final"],
+                                             FAMILIES[items[i][1]["font_family"]])
                 del dec                     # the decode is reproduced from the bitstream
                 blobs[i] = blob
                 for k, v in m.items():
                     meas[k][i] = v
-                cov_page[i] = cov.reshape(PAGE_H, PAGE_W, A.SUBPX).mean(axis=2)
                 ok[i] = True
             return
         except Exception as exc:
             if len(idx) == 1:
-                print(f"  [batch {batch_idx}] dropping snippet {idx[0]}: {exc}", flush=True)
+                print(f"  [batch {batch_idx}] dropping story {idx[0]}: {exc}", flush=True)
                 return
             mid = len(idx) // 2
             attempt(engine, idx[:mid])
@@ -788,333 +1285,56 @@ def render_batch(job):
 
     for engine, idx in groups.items():
         attempt(engine, idx)
-    md, row_ink = measure_coverage(cov_page)
+    # the lift is measured from the shape's OWN y0 (band top + the y_offset jitter), not
+    # from y_offset alone -- otherwise `block_top`/`block_bottom`/`clipped` would all be
+    # computed against a placement the page was not typeset at.
+    # the ascent term uses the FITTED size, because that is the size the page was set at.
+    # using the drawn size here would put block_top/block_bottom/clipped in a different
+    # coordinate system from the render, which is exactly the class of bug this batch of
+    # work exists to remove.
+    lifts = np.array([lay["lay_y0"][i]
+                      + FAMILY_ASCENT_EM[FAMILIES[r["font_family"]]] * lay["size_final"][i]
+                      for i, (_, r, _) in enumerate(items)], np.float32)
+    md = measure_block(extent, lifts, np.array([r["page_h"] for _, r, _ in items], np.float32))
     md = {k: v.astype(MEASURED_DTYPES[k]) for k, v in md.items()}
-    return batch_idx, blobs, meas, md, row_ink, ok
+    md.update({k: v.astype(MEASURED_DTYPES[k]) for k, v in lay.items()})
+    return batch_idx, blobs, meas, md, ok
 
 
-def _pack_blobs(blobs):
-    off = np.zeros(len(blobs) + 1, np.int64)
-    off[1:] = np.cumsum([len(b) for b in blobs])
-    return np.frombuffer(b"".join(blobs), np.uint8), off
+def _pack_enc(stories):
+    """[str] -> (flat int16 ascii ids, int64 offsets).
+
+    PACKED, not padded. stories run 100..5500 characters; a rectangular [N, max_len] array
+    is 85% PAD_ID by volume, and at 200k documents that is 2 GB of padding held in memory
+    to be written to disk. the rectangular view is a CONSUMER's choice, so it is built by
+    enc_matrix() on demand -- and it is built from the whole story, because nothing here
+    truncates one."""
+    ids = np.concatenate([np.frombuffer(s.encode("ascii"), np.uint8).astype(np.int16)
+                          for s in stories]) if stories else np.zeros(0, np.int16)
+    off = np.zeros(len(stories) + 1, np.int64)
+    off[1:] = np.cumsum([len(s) for s in stories])
+    return ids, off
 
 
-def _unpack_blobs(data, off):
-    raw = data.tobytes()
-    return [raw[off[i]:off[i + 1]] for i in range(len(off) - 1)]
+def enc_matrix(enc_data, enc_offsets, pad_id=PAD_ID, max_len=None):
+    """(packed ascii) -> [N, L] int16 right-padded, L = the longest story unless capped.
+
+    `max_len` exists for a consumer whose encoder has a fixed width; it is NOT used when
+    the corpus is built, and a corpus is never written truncated. if you pass it, you are
+    the one throwing text away and the returned matrix no longer shows what was drawn."""
+    n = len(enc_offsets) - 1
+    lens = np.diff(enc_offsets)
+    L = int(lens.max()) if max_len is None else int(max_len)
+    out = np.full((n, L), pad_id, np.int16)
+    for i in range(n):
+        row = enc_data[enc_offsets[i]:enc_offsets[i + 1]][:L]
+        out[i, :len(row)] = row
+    return out
 
 
-def decode_corpus(data, off, workers=1):
-    """(jxl_data, jxl_offsets) -> [N, PAGE_H, PAGE_W, 3] uint8.
-
-    the bitstream is the canonical artifact; this is how a consumer materialises the q90
-    decode when the npz was written without pixels. JPEG XL 8-bit decode is deterministic,
-    so this reproduces byte-for-byte what --store_pixels would have written."""
-    blobs = _unpack_blobs(data, off)
-    if workers > 1:
-        from multiprocessing import Pool
-        with Pool(workers) as p:
-            return np.stack(p.map(A.jxl_decode, blobs, chunksize=64))
-    return np.stack([A.jxl_decode(b) for b in blobs])
-
-
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--num_stories", type=int, default=200_000)
-    ap.add_argument("--workers", type=int, default=14)
-    ap.add_argument("--out", type=str, default="data/tinystories_jxl/pairs.npz")
-    ap.add_argument("--seed", type=int, default=20260725,
-                    help="recorded in the npz; drives the layout AND arm draws AND the split")
-    ap.add_argument("--val_fraction", type=float, default=0.02,
-                    help="held out and recorded in the npz as 'split' (0=train, 1=val)")
-    ap.add_argument("--checkpoint_dir", type=str, default=None,
-                    help="default <out>.parts; completed batches land here and are reused, "
-                         "so a killed run resumes instead of restarting")
-    ap.add_argument("--restart", action="store_true", help="ignore existing checkpoints")
-    ap.add_argument("--store_pixels", choices=["auto", "yes", "no"], default="auto",
-                    help="auto: store the decoded q90 pixels when they fit in "
-                         "--pixel_budget_gb, otherwise store bitstreams only "
-                         "(decode_corpus() reproduces them exactly)")
-    ap.add_argument("--pixel_budget_gb", type=float, default=6.0)
-    args = ap.parse_args()
-    ckpt_dir = args.checkpoint_dir or (args.out + ".parts")
-    os.makedirs(ckpt_dir, exist_ok=True)
-
-    codec = A.codec_version()
-    print(f"codec: {codec}  (quality {A.JXL_QUALITY}, effort {A.JXL_EFFORT})")
-
-    # the tall face is BUILT, not shipped: deterministic, no binary in the repo, and the
-    # design lives next to the mixture weights that reference it.
-    font_dir = os.path.join(ckpt_dir, "font")
-    os.makedirs(font_dir, exist_ok=True)
-    build_tall_font(os.path.join(font_dir, "tallface.ttf"))
-    _xh = ((TALL_BODY + TALL_STEM)
-           / ((TALL_X1 - TALL_X0) + TALL_STEM + TALL_SLANT * TALL_BODY))
-    print(f"built tall face -> {font_dir}/tallface.ttf (x-height bbox aspect {_xh:.1f}:1)")
-
-    from huggingface_hub import hf_hub_download
-    print("downloading TinyStories-train.txt ...")
-    path = hf_hub_download(repo_id="roneneldan/TinyStories", repo_type="dataset",
-                           filename="TinyStories-train.txt")
-    print("parsing stories ...")
-    stories = []
-    with open(path, encoding="utf-8", errors="replace") as fh:
-        buf = []
-        for line in fh:
-            if "<|endoftext|>" in line:
-                snip = snippet_of(" ".join(buf))
-                if len(snip) >= 20:
-                    stories.append(snip)
-                buf = []
-                if len(stories) >= args.num_stories:
-                    break
-            else:
-                buf.append(line.strip())
-    print(f"{len(stories)} snippets, e.g.: {stories[0]!r}")
-
-    # LAYOUT AND ARM DRAWS. done once, up front, from (seed) alone -- so they are identical
-    # whether the run is fresh, resumed from checkpoints, or run at a different worker
-    # count. workers never touch an rng.
-    n = len(stories)
-    params = sample_layout(n, args.seed)
-    arms = A.sample_arms(n, args.seed)
-    lrows = [{k: v[i].item() for k, v in params.items()} for i in range(n)]
-    arows = [{k: v[i].item() for k, v in arms.items()} for i in range(n)]
-    stories = [cut_to(s, lrows[i]["n_chars"]) for i, s in enumerate(stories)]
-    fam_counts = np.bincount(params["font_family"], minlength=len(FAMILIES))
-    arm_counts = np.bincount(arms["arm"], minlength=len(A.ARMS))
-    print("layout drawn: " + ", ".join(f"{f}={c}" for f, c in zip(FAMILIES, fam_counts))
-          + f"; aspect {params['aspect_scale'].min():.2f}..1.00; "
-            f"n_chars {params['n_chars'].min()}..{params['n_chars'].max()}")
-    print("arms drawn:   " + ", ".join(f"{a}={c}" for a, c in zip(A.ARMS, arm_counts)))
-
-    n_batches = (n + BATCH_PAGES - 1) // BATCH_PAGES
-    blobs = [b""] * n
-    ok = np.zeros(n, dtype=bool)
-    row_ink = np.zeros((n, PAGE_H), bool)
-    meas = {k: np.zeros(n, v) for k, v in A.ARM_MEASURED_DTYPES.items()}
-    measured = {k: np.zeros(n, v) for k, v in MEASURED_DTYPES.items()}
-
-    def absorb(bi, bl, me, md, ri, bok):
-        lo = bi * BATCH_PAGES
-        blobs[lo:lo + len(bl)] = bl
-        ok[lo:lo + len(bok)] = bok
-        row_ink[lo:lo + len(ri)] = ri
-        for k in meas:
-            meas[k][lo:lo + len(me[k])] = me[k]
-        for k in measured:
-            measured[k][lo:lo + len(md[k])] = md[k]
-
-    todo = []
-    for bi in range(n_batches):
-        part = os.path.join(ckpt_dir, f"part_{bi:05d}.npz")
-        lo = bi * BATCH_PAGES
-        if not args.restart and os.path.exists(part):
-            try:
-                d = np.load(part)
-                absorb(bi, _unpack_blobs(d["jxl_data"], d["jxl_off"]),
-                       {k: d["m_" + k] for k in meas}, {k: d["t_" + k] for k in measured},
-                       d["row_ink"], d["ok"])
-                continue
-            except Exception as exc:
-                print(f"checkpoint {part} unreadable ({exc}); re-rendering batch {bi}")
-        todo.append((bi, list(zip(stories[lo:lo + BATCH_PAGES],
-                                  lrows[lo:lo + BATCH_PAGES],
-                                  arows[lo:lo + BATCH_PAGES])), font_dir))
-    print(f"{n_batches - len(todo)}/{n_batches} batches restored from {ckpt_dir}, "
-          f"{len(todo)} to render")
-
-    t0 = time.time()
-    if todo:
-        # PRE-WARM the luaotfload font cache single-threaded. the first lualatex run that
-        # sees a new ttf builds a cache under TEXMFVAR; N workers doing that concurrently
-        # race on the same file and some of them fail.
-        with tempfile.TemporaryDirectory(prefix="tsjxl_warm_") as td:
-            warm = [it for it in todo[0][1]
-                    if FAMILY_ENGINE[FAMILIES[it[1]["font_family"]]] == "lualatex"][:1]
-            if warm:
-                _render_pages(warm, td, "warmup", "lualatex", font_dir)
-                print("luaotfload cache warmed")
-        from multiprocessing import Pool
-        with Pool(args.workers) as pool:
-            done = 0
-            for bi, bl, me, md, ri, bok in pool.imap_unordered(render_batch, todo):
-                absorb(bi, bl, me, md, ri, bok)
-                data, off = _pack_blobs(bl)
-                np.savez_compressed(
-                    os.path.join(ckpt_dir, f"part_{bi:05d}.npz"),
-                    jxl_data=data, jxl_off=off, row_ink=ri, ok=bok,
-                    **{"m_" + k: v for k, v in me.items()},
-                    **{"t_" + k: v for k, v in md.items()})
-                done += 1
-                if done % 10 == 0 or done == len(todo):
-                    el = time.time() - t0
-                    # flush: this script is meant to be launched detached with its stdout
-                    # redirected to a log, and python block-buffers a redirected stdout --
-                    # so without this the progress of a multi-hour run is invisible until
-                    # it finishes, which is precisely when you no longer need it.
-                    print(f"rendered {done}/{len(todo)} batches ({int(ok.sum())} good rows, "
-                          f"{done * BATCH_PAGES / max(el, 1e-9):.0f} pages/s)", flush=True)
-    render_s = time.time() - t0
-
-    dropped = int((~ok).sum())
-    print(f"dropped {dropped} of {n} snippets that would not render "
-          f"({dropped / max(n, 1):.3%})")
-    assert ok.sum() > 0.9 * n, f"only {int(ok.sum())}/{n} rendered; something is broken"
-    keep = np.nonzero(ok)[0]
-    blobs = [blobs[i] for i in keep]
-    stories = [stories[i] for i in keep]
-    params = {k: v[keep] for k, v in params.items()}
-    arms = {k: v[keep] for k, v in arms.items()}
-    meas = {k: v[keep] for k, v in meas.items()}
-    measured = {k: v[keep] for k, v in measured.items()}
-    row_ink = row_ink[keep]
-    nk = len(blobs)
-
-    # ---- the report ----------------------------------------------------------------
-    print(report(params, arms, meas, measured, row_ink, render_s, nk))
-
-    enc = np.full((nk, ENC_LEN), PAD_ID, dtype=np.int16)
-    for i, s in enumerate(stories):
-        ids = [ord(c) for c in s[:ENC_LEN]]
-        enc[i, : len(ids)] = ids
-
-    # HELD-OUT SPLIT, recorded here rather than re-derived by every consumer. 0 = train,
-    # 1 = val; the seed is recorded so the split is reproducible from the file alone.
-    rng = np.random.default_rng(args.seed)
-    perm = rng.permutation(nk)
-    split = np.zeros(nk, dtype=np.int8)
-    split[perm[:int(round(nk * args.val_fraction))]] = 1
-    print(f"split: {int((split == 0).sum())} train / {int((split == 1).sum())} val "
-          f"(seed {args.seed}, val_fraction {args.val_fraction})")
-
-    data, off = _pack_blobs(blobs)
-    px_gb = nk * PAGE_H * PAGE_W * 3 / 2 ** 30
-    store_px = (args.store_pixels == "yes"
-                or (args.store_pixels == "auto" and px_gb <= args.pixel_budget_gb))
-    payload = {}
-    if store_px:
-        print(f"decoding {nk} bitstreams to pixels ({px_gb:.2f} GiB) ...")
-        payload["img"] = decode_corpus(data, off, workers=args.workers)
-    else:
-        print(f"NOT storing pixels ({px_gb:.2f} GiB > budget {args.pixel_budget_gb} GiB); "
-              f"use decode_corpus(d['jxl_data'], d['jxl_offsets']) -- the decode is "
-              f"deterministic, so nothing is lost")
-
-    extra = {k: v.astype(PARAM_DTYPES[k]) for k, v in params.items()}
-    extra.update({k: v.astype(A.ARM_DTYPES[k]) for k, v in arms.items()})
-    extra.update({k: v.astype(A.ARM_MEASURED_DTYPES[k]) for k, v in meas.items()})
-    extra.update({k: v.astype(MEASURED_DTYPES[k]) for k, v in measured.items()})
-    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-    np.savez_compressed(
-        args.out, enc_tokens=enc, split=split,
-        jxl_data=data, jxl_offsets=off, text_row_ink=row_ink,
-        seed=np.int64(args.seed), val_fraction=np.float64(args.val_fraction),
-        num_dropped=np.int64(dropped),
-        codec_version=np.array(codec), jxl_quality=np.int32(A.JXL_QUALITY),
-        jxl_effort=np.int32(A.JXL_EFFORT),
-        page_shape=np.array([PAGE_H, PAGE_W, 3], np.int32),
-        font_family_names=np.array(FAMILIES),
-        font_series_names=np.array(SERIES_CODES),
-        font_shape_names=np.array(SHAPE_CODES),
-        arm_names=np.array(A.ARMS),
-        layout_spec=np.array(json.dumps(LAYOUT_SPEC)),
-        arm_spec=np.array(A.spec_json()),
-        **payload, **extra)
-    print(f"wrote {args.out}: enc {enc.shape} jxl {data.nbytes / 2**20:.1f} MiB"
-          + (f" img {payload['img'].shape}" if store_px else ""))
-    print("params recorded: " + ", ".join(sorted(extra)))
-    print(f"checkpoints kept in {ckpt_dir} -- delete when you are happy with the npz")
-
-
-def report(params, arms, meas, measured, row_ink, render_s, nk):
-    """the numbers the specification asks for, printed at the end of every run.
-
-    per-arm AND per-typeface, never pooled-only: a pooled row-blankness number cannot see
-    a stratum that is itself rigid, which is exactly the defect the previous corpus had."""
-    L = []
-    a = np.asarray
-    L.append("\n==== corpus report ====")
-    L.append(f"n = {nk}   render wall time {render_s:.1f}s  "
-             f"({nk / max(render_s, 1e-9):.1f} pages/s aggregate)")
-    b, bpp = meas["jxl_bytes"].astype(float), meas["jxl_bpp"].astype(float)
-    q = np.percentile(b, [5, 25, 50, 75, 95])
-    L.append(f"\n-- q90 encoded size --\n  bytes  mean {b.mean():.0f}  "
-             f"p05/p25/p50/p75/p95 {q[0]:.0f}/{q[1]:.0f}/{q[2]:.0f}/{q[3]:.0f}/{q[4]:.0f}"
-             f"  max {b.max():.0f}\n  bpp    mean {bpp.mean():.3f}  "
-             f"p50 {np.median(bpp):.3f}  max {bpp.max():.3f}")
-    r = meas["q90_rmse"].astype(float)
-    p = meas["q90_psnr"].astype(float)
-    L.append("\n-- q90 decode error vs the PRE-ENCODE buffer --")
-    L.append("  (a CHARACTERISATION OF THE CODEC. it is not a reconstruction target and "
-             "nothing\n   downstream may use it as one: the pre-encode buffer is never "
-             "stored.)")
-    qq = np.percentile(r, [5, 50, 95])
-    L.append(f"  rmse (8-bit code values)  mean {r.mean():.3f}  "
-             f"p05/p50/p95 {qq[0]:.3f}/{qq[1]:.3f}/{qq[2]:.3f}  max {r.max():.3f}")
-    L.append(f"  max |err| per page        mean {meas['q90_max_abs'].mean():.2f}  "
-             f"max {meas['q90_max_abs'].max():.0f}")
-    L.append(f"  psnr (dB)                 mean {p.mean():.2f}  min {p.min():.2f}  "
-             f"max {p.max():.2f}")
-    L.append(f"\n-- tokens --\n  {A.TOKENS_PER_IMAGE} tokens/image at a "
-             f"{A.PATCH}x{A.PATCH} patch tokenizer ({A.PAGE_W}x{A.PAGE_H} RGB); "
-             f"{(A.PAGE_W // 8) * (A.PAGE_H // 8)} at 8x8.\n"
-             f"  the encoder row is {ENC_LEN} ascii tokens, so the image costs "
-             f"{A.TOKENS_PER_IMAGE / ENC_LEN:.2f}x the text it depicts\n"
-             f"  (the deleted pipeline spent 480 tokens on <= 96 characters: 5.0x).")
-
-    def strat(name, codes, labels):
-        L.append(f"\n-- per {name} --")
-        L.append(f"  {'':10s} {'n':>7s} {'blank@':>7s} {'worst':>6s} {'always':>6s} "
-                 f"{'ink':>7s} {'inkstd':>7s} {'bytes':>7s} {'rmse':>6s}")
-        for ci, lab in enumerate(labels):
-            m = a(codes) == ci
-            if not m.any():
-                continue
-            rb = row_ink[m].mean(axis=0)
-            blank = 1.0 - rb
-            L.append(f"  {lab:10s} {int(m.sum()):7d} {int(blank.argmax()):7d} "
-                     f"{blank.max():6.3f} {int((blank == 1.0).sum()):6d} "
-                     f"{measured['ink_fraction'][m].mean():7.4f} "
-                     f"{measured['ink_fraction'][m].std():7.4f} "
-                     f"{b[m].mean():7.0f} {r[m].mean():6.3f}")
-    strat("arm", arms["arm"], A.ARMS)
-    strat("typeface", params["font_family"], FAMILIES)
-    L.append("\n  blank@ = the raster row that is textless in the largest fraction of that")
-    L.append("  stratum's samples; worst = that fraction; always = rows textless in 100%.")
-    L.append("  the requirement is always == 0 in EVERY stratum, not merely pooled.")
-
-    pooled_blank = 1.0 - row_ink.mean(axis=0)
-    L.append(f"\n  pooled: worst row {int(pooled_blank.argmax())} textless in "
-             f"{pooled_blank.max():.3f} of samples; "
-             f"{int((pooled_blank == 1.0).sum())} rows textless in 100%")
-
-    L.append("\n-- arm parameter distributions (drawn, then realised) --")
-    d = arms["arm"] == 0
-    if d.any():
-        occ = meas["d_occupancy"][d].astype(float)
-        L.append(f"  dragon   n={int(d.sum())}  order {arms['d_order'][d].min()}"
-                 f"..{arms['d_order'][d].max()}  "
-                 f"amp_frac {arms['d_amp_frac'][d].min():.3f}"
-                 f"..{arms['d_amp_frac'][d].max():.3f} (cap {A.MAX_AMP_FRAC})  "
-                 f"occupancy mean {occ.mean():.3f} max {occ.max():.3f} "
-                 f"(cap {A.MAX_OCCUPANCY})")
-    c = arms["arm"] == 1
-    if c.any():
-        L.append(f"  checker  n={int(c.sum())}  period {arms['c_period'][c].min():.2f}"
-                 f"..{arms['c_period'][c].max():.2f} px  theta 0..pi/2  "
-                 f"min contrast vs text {arms['c_contrast_min'][c].min():.2f} "
-                 f"(floor {A.CHECK_MIN_CONTRAST})  "
-                 f"pair separation >= {arms['c_separation'][c].min():.3f}")
-    s = arms["arm"] == 2
-    if s.any():
-        L.append(f"  subpixel n={int(s.sum())}  alpha {arms['s_alpha'][s].min():.2f}"
-                 f"..{arms['s_alpha'][s].max():.2f}  "
-                 f"fir {arms['s_fir'][s].min():.2f}..{arms['s_fir'][s].max():.2f} subpx  "
-                 f"gamma {arms['s_gamma'][s].min():.2f}..{arms['s_gamma'][s].max():.2f}  "
-                 f"bgr {float((arms['s_order'][s] == 1).mean()):.2f}")
-    return "\n".join(L)
-
-
-if __name__ == "__main__":
-    main()
+# THE JXL CORPUS BUILDER USED TO CONTINUE HERE -- main(), the bitstream packing, the decode
+# helpers and ~340 lines of reporting. It is gone, not disabled. data/build_fields.py is the
+# builder now and the stored artifact is a coefficient support, so nothing downstream reads
+# a jxl blob; keeping a second builder alive would mean two definitions of the corpus and
+# one of them silently wrong. What remains in this file is the TYPESETTING: the layout draw,
+# the tall face, the story reader, and _render_pages.

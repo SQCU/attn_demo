@@ -8,6 +8,10 @@ dependencies = [
     "bitsandbytes>=0.45.1",
     "encodec>=0.1.1",
     "ffmpeg>=1.4",
+    # data/prepare_tinystories_jxl.py SYNTHESIZES the tall-narrow face with fontTools at
+    # corpus-build time. it was used but never declared, so a fresh env built the corpus
+    # only if something else had dragged fonttools in.
+    "fonttools>=4.50",
     "huggingface-hub>=0.28.1",
     "numpy>=2.2.2",
     "packaging>=24.2",
@@ -18,9 +22,8 @@ dependencies = [
     "setuptools>=75.8.0",
     "soundfile>=0.13.1",
     "tiktoken>=0.8.0",
-    "torch==2.5.1",
-    "torchaudio==2.5.1",
-    "torchvision==0.20.1",
+    "torch==2.13.0",
+    "de-fault-transformer",
     "tqdm>=4.67.1",
     "redis",
     "pyyaml"
@@ -46,6 +49,8 @@ cuda = [
 # plotting is not needed to train or sample. `uv sync --extra viz` if you want figures.
 viz = [
     "matplotlib>=3.8",
+    # tools/render_sample_pages.py sets the stand-in text through FreeType.
+    "pillow>=10.0",
 ]
 
 [[tool.uv.index]]
@@ -57,12 +62,7 @@ explicit = true
 torch = [
   { index = "pytorch-cu124", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
 ]
-torchvision = [
-  { index = "pytorch-cu124", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
-]
-torchaudio = [
-  { index = "pytorch-cu124", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
-]
+de-fault-transformer = { path = "../de-fault-transformer", editable = true }
 
 #[tool.uv]
 #no-build-isolation-package = ['flash-attn']

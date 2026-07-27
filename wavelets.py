@@ -60,8 +60,8 @@
 # ODD AXES.  ceil/floor splitting handles them at every level, on both axes independently.
 #
 # MAXIMUM `levels`.  `max_levels(h, w)` is structural: an axis must stay >= 2 to be split at
-# all.  For the corpus's 128x256 page that is 7 (128 -> ... -> 1, 256 -> ... -> 2), leaving
-# LL_7 at 1x2.  Beyond it there is nothing left to halve and `wavedec2` raises.  9/7's
+# all.  For the corpus's 960x320 page that is 9, leaving LL_9 at 4x2 -- though the codec
+# binds at 6, where every level's input is still even (960 = 2^6*15, 320 = 2^6*5).  Beyond it there is nothing left to halve and `wavedec2` raises.  9/7's
 # filter support is 9 taps, so the deepest levels of a decomposition this deep operate on
 # arrays shorter than the filter and their coefficients are mostly boundary; that is not
 # hidden behind a shallower cap, it is visible as per-round energy in the codec's telemetry.
@@ -302,7 +302,7 @@ def max_levels(h: int, w: int) -> int:
     """The deepest `levels` an (h, w) array admits: an axis must stay >= 2 to be split.
 
     Purely a function of the shape, and the transform is invertible at every level up to
-    it.  For the corpus's 128x256 page it is 7, with LL_7 at 1x2."""
+    it.  For the corpus's 960x320 page it is 9, with LL_9 at 4x2."""
     lv = 0
     while h >= 2 and w >= 2:
         h, w = (h + 1) // 2, (w + 1) // 2
@@ -318,8 +318,14 @@ def wavedec2(x: torch.Tensor, levels: int = 1, normalize: bool = True) -> Subban
     if x.dim() < 2:
         raise ValueError(f"need at least 2 dims, got {tuple(x.shape)}")
     h, w = int(x.size(-2)), int(x.size(-1))
-    if levels < 1:
-        raise ValueError(f"levels must be >= 1, got {levels}")
+    # LEVELS=0 IS THE IDENTITY, NOT AN ERROR. An array with an axis below 2 samples -- a
+    # 1xN strip, a single pixel -- admits no split, and max_levels correctly returns 0 for
+    # it. Refusing that made the transform undefined on exactly the shapes it should handle
+    # most trivially: the whole array IS its own approximation band, there are no details,
+    # and waverec2 returns it unchanged. A codec that cannot encode a 1x1 image has a size
+    # requirement, which is the thing this transform exists to not have.
+    if levels < 0:
+        raise ValueError(f"levels must be >= 0, got {levels}")
     lim = max_levels(h, w)
     if levels > lim:
         raise ValueError(

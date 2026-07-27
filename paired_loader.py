@@ -16,6 +16,8 @@
 #     built by a prepare script that recorded its own split (key "split": 0=train,
 #     1=val), that split wins -- provenance beats re-derivation.
 
+import os
+
 import numpy as np
 import torch
 
@@ -78,7 +80,7 @@ class PairedT5DataLoader:
     """Paired seq2seq batches from a prebuilt npz: ascii encoder rows + the image.
 
     Built for the tinystories->latex-render task (data/prepare_tinystories_jxl.py):
-        enc_tokens [N, enc_len] int  ascii ids
+        enc_data/enc_offsets      packed ascii ids, ONE WHOLE STORY per row
         img        [N, page_h, page_w, 3] uint8  THE JPEG XL q90 DECODE
 
     next_batch() returns (enc [B, enc_len] int64, img [B, page_h, page_w, 3] uint8).
@@ -107,7 +109,21 @@ class PairedT5DataLoader:
         self.pad_token_id = pad_token_id
         self.split = split
         data = np.load(npz_path)
-        self.enc = data['enc_tokens']
+        # THE ENCODER TEXT IS PACKED. one page is one WHOLE TinyStory, 100..5500 characters,
+        # so the corpus stores the ascii as a flat run plus offsets rather than a
+        # rectangular array that would be five-sixths PAD_ID. the rectangular view is built
+        # here, once, from the whole story: nothing is truncated at build time and nothing
+        # is truncated here. see data/prepare_tinystories_jxl.enc_matrix.
+        if 'enc_data' in data.files:
+            import sys as _sys
+            _sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                             'data'))
+            from prepare_tinystories_jxl import enc_matrix
+            self.enc = enc_matrix(data['enc_data'], data['enc_offsets'],
+                                  pad_id=int(data['pad_id']) if 'pad_id' in data.files
+                                  else pad_token_id)
+        else:
+            self.enc = data['enc_tokens']
         if 'img' not in data.files:
             raise ValueError(
                 f"{npz_path} has no 'img' array. the corpus stores the JPEG XL q90 DECODE "
