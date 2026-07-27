@@ -17,9 +17,14 @@ def draw_stages(total, gen, keep_all):
     return int(torch.randint(1, total + 1, (1,), generator=gen))
 
 
-def step(model, prior, fields, spec, gen):
+def step(model, prior, fields, spec, gen, weights=None):
     """one training step over a ragged batch of SparseFields. Returns the loss and the
-    per-loss columns, all in bits per coefficient (or per symbol for L_R)."""
+    per-loss columns, all in bits per coefficient (or per symbol for L_R). `weights` maps
+    loss names to scalars; a zero weight skips that branch's compute entirely, so a
+    reconstruction-only run never builds the prior or the innovation head's graph."""
+    w = {"L_E": 1.0, "L_R": 1.0, "L_D": 1.0, "render": 1.0, "cb": 1.0}
+    if weights:
+        w.update(weights)
     B = spec.mask.block
     dev = next(model.parameters()).device
     T = spec.codebook.tokens
@@ -36,8 +41,11 @@ def step(model, prior, fields, spec, gen):
     h = model.encode(x_emb_p, doc_causal(doc_x_p, spec))[:n_x]
 
     # L_E: innovation head, next brick within the same document
-    succ = (doc_x[1:] == doc_x[:-1])
-    le = gaussian_bits(model.innovation(h[:-1][succ]), bricks[1:][succ]).mean()
+    if w["L_E"]:
+        succ = (doc_x[1:] == doc_x[:-1])
+        le = gaussian_bits(model.innovation(h[:-1][succ]), bricks[1:][succ]).mean()
+    else:
+        le = bricks.new_zeros(())
 
     # read-out: T slots per document cross-attend that document's trunk
     slot_q = model.slots.repeat(len(fields), 1)
@@ -59,10 +67,13 @@ def step(model, prior, fields, spec, gen):
     v_flat = v.reshape(-1, v.shape[-1])
     ids_flat = ids.reshape(-1)
     doc_z = doc_s[keep].repeat_interleave(s)
-    v_p, _ = pad_to(v_flat, B)
-    ids_p, _ = pad_to(ids_flat, B)
     doc_z_p, _ = pad_to(doc_z, B, value=PAD_DOC)
-    lr, n_sym = prior(v_p, ids_p, doc_causal(doc_z_p, spec), doc_z_p)
+    if w["L_R"]:
+        v_p, _ = pad_to(v_flat, B)
+        ids_p, _ = pad_to(ids_flat, B)
+        lr, n_sym = prior(v_p, ids_p, doc_causal(doc_z_p, spec), doc_z_p)
+    else:
+        lr, n_sym = bricks.new_zeros(()), ids_flat.numel()
 
     # L_D: decoder-only GPT over [z ; x] per document, loss on x positions
     z_vec = model.z_up(v_flat)
@@ -97,10 +108,15 @@ def step(model, prior, fields, spec, gen):
                          doc_cross(doc_x_p, doc_z_p, spec))[:n_x]
     render = torch.nn.functional.mse_loss(mu, bricks)
 
-    loss = le + lr + ld + render + cb
+    loss = (w["L_E"] * le + w["L_R"] * lr + w["L_D"] * ld
+            + w["render"] * render + w["cb"] * cb)
+    with torch.no_grad():
+        rel_q = float((query[keep] - zq).norm() / query[keep].norm().clamp(min=1e-9))
+        usage = int(torch.unique(ids_flat).numel())
     return loss, {"L_E": float(le), "L_R": float(lr), "L_D": float(ld),
                   "render": float(render), "cb": float(cb), "stages": s,
-                  "kept": int(keep.sum()), "symbols": int(n_sym)}
+                  "kept": int(keep.sum()), "symbols": int(n_sym),
+                  "relQ": rel_q, "usage": usage}
 
 
 def main():

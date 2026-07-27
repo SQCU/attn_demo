@@ -73,7 +73,7 @@ class DragonSheet:
         Point-to-segment against the dragon polyline. This is the ONLY place the fractal
         enters, and it enters as a modulation of the sheet's radius -- so the sheet is
         crinkled by the dragon rather than being a smooth spiral with a dragon drawn on it."""
-        out = torch.empty(uv.shape[0])
+        out = torch.empty(uv.shape[0], device=uv.device)
         for lo in range(0, uv.shape[0], self.chunk):
             p = uv[lo:lo + self.chunk]
             ap = p[:, None, :] - self.seg_a[None, :, :]
@@ -92,7 +92,7 @@ class DragonSheet:
         theta = torch.atan2(p[:, 1], p[:, 0]) % (2.0 * math.pi)
         v = (p[:, 2] / HEIGHT + 0.5).clamp(0.0, 1.0)
 
-        best = torch.full((p.shape[0],), float("inf"))
+        best = torch.full((p.shape[0],), float("inf"), device=p.device)
         for m in range(int(math.ceil(self.turns)) + 1):
             u = (theta + 2.0 * math.pi * m) / (self.turns * 2.0 * math.pi)
             live = (u >= 0.0) & (u <= 1.0)
