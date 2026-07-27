@@ -58,12 +58,12 @@ def dwtn(x, levels, k):
     out = x.clone()
     ext = list(x.shape[-k:])
     for _ in range(levels):
-        cur = out[tuple(slice(0, e) for e in ext)]
+        cur = out[(Ellipsis, *(slice(0, e) for e in ext))]
         for ax in range(k):
             cur = cur.movedim(-k + ax, -1)
             s, d = wavelets.dwt1(cur)
             cur = torch.cat([s, d], dim=-1).movedim(-1, -k + ax)
-        out[tuple(slice(0, e) for e in ext)] = cur
+        out[(Ellipsis, *(slice(0, e) for e in ext))] = cur
         ext = [(e + 1) // 2 for e in ext]
     return out
 
@@ -77,13 +77,13 @@ def idwtn(a, levels, k):
         exts.append(list(ext))
         ext = [(e + 1) // 2 for e in ext]
     for ext in reversed(exts):
-        cur = out[tuple(slice(0, e) for e in ext)]
+        cur = out[(Ellipsis, *(slice(0, e) for e in ext))]
         for ax in reversed(range(k)):
             cur = cur.movedim(-k + ax, -1)
             n = cur.size(-1)
             ns = (n + 1) // 2
             cur = wavelets.idwt1(cur[..., :ns], cur[..., ns:], n=n).movedim(-1, -k + ax)
-        out[tuple(slice(0, e) for e in ext)] = cur
+        out[(Ellipsis, *(slice(0, e) for e in ext))] = cur
     return out
 
 
@@ -170,6 +170,60 @@ def encode(sampler, grid, brick, levels, keep_ratio=None, threshold=None, chunk=
         ordinals = torch.zeros(0, dtype=torch.int64)
         bricks = torch.zeros(0, *brick)
     return SparseField(k, grid, brick, levels, ordinals, bricks, coords.shape[0])
+
+
+# ---- the three coefficient imagespaces -------------------------------------------------
+# One sampler, three targets. `budgetpresparsified` (encode, above) zeroes sub-threshold
+# coefficients and leaves unoccupied bricks absent; `fullcoeffs` discards nothing;
+# `lowfloornoise` discards nothing and floods every coefficient with a declared noise
+# floor. A codec is trained and measured against all three, so an implementation that keys
+# on zeros, on absence, or on a pre-sparsified target shows up as a discontinuity across
+# imagespaces of the SAME field rather than as a silent win on one of them.
+
+
+def fullcoeffs(sampler, grid, brick, levels, chunk=64):
+    """every brick and every coefficient, nothing thresholded, nothing dropped:
+    bricks_stored == bricks_total and the store's only loss is the transform's own float
+    roundtrip. exact zeros keep their ordinary L2 weight, so matching them earns nothing."""
+    k = len(brick)
+    if k not in K_SUPPORTED:
+        raise ValueError(f"k={k} unsupported; mortcoder handles {K_SUPPORTED}")
+    for g, b in zip(grid, brick):
+        if g % b:
+            raise ValueError(f"grid {grid} is not a whole number of {brick} bricks")
+    gshape = tuple(g // b for g, b in zip(grid, brick))
+    order, _ = mortcoder.grid_order(gshape)
+    coords = mortcoder.grid_coords(gshape)[order]
+    blocks = []
+    for lo in range(0, coords.shape[0], chunk):
+        cc = coords[lo:lo + chunk]
+        vals = torch.stack([
+            sampler([int(c[d]) * brick[d] for d in range(k)], brick) for c in cc])
+        blocks.append(dwtn(vals, levels, k))
+    bricks = torch.cat(blocks) if blocks else torch.zeros(0, *brick)
+    return SparseField(k, grid, brick, levels,
+                       torch.arange(bricks.shape[0], dtype=torch.int64), bricks,
+                       coords.shape[0])
+
+
+def lowfloornoise(sampler, grid, brick, levels, floor, seed, chunk=64):
+    """fullcoeffs plus zero-mean gaussian noise of std `floor` on every coefficient of
+    every brick -- every channel the sampler emits, the entire grid. Nothing is exactly
+    zero afterward, so nothing downstream can key on zeros or on absence. A content-free
+    position reads as a draw from N(0, floor^2) and a content-bearing one as its
+    coefficient plus the same draw, so the coordinate projection -- the value itself --
+    separates the two populations against the declared floor. The added lossiness of the
+    target is known exactly: floor^2 per coefficient. Pure function of (sampler, seed)."""
+    field = fullcoeffs(sampler, grid, brick, levels, chunk)
+    g = torch.Generator().manual_seed(int(seed))
+    noise = torch.randn(field.bricks.shape, generator=g) * float(floor)
+    return SparseField(field.k, field.grid, field.brick, field.levels, field.ordinals,
+                       field.bricks + noise, field.total_bricks)
+
+
+# the third imagespace is the encoder above, under its imagespace name: sub-threshold
+# coefficients zeroed, unoccupied bricks absent, lossiness measured rather than declared.
+budgetpresparsified = encode
 
 
 def brick_of(points, grid, brick):
