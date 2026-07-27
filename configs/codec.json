@@ -3,19 +3,16 @@
     "entries": 512,
     "dim": 64,
     "seed": 20260727,
-    "stages": 4
-  },
-  "reserved": {
-    "stop": 0,
-    "prune": 1,
-    "content": 2
+    "stages": 4,
+    "tokens": 64
   },
   "width": {
     "model": 256,
     "heads": 8,
     "head": 32,
     "ff": 1024,
-    "chunk": 192
+    "chunk": 192,
+    "brick": 512
   },
   "depth": {
     "encoder": 4,

@@ -15,6 +15,17 @@ def attention(spec):
     ))
 
 
+def cross_attention(spec):
+    return DCAttentionLayer(DCAttentionConfig(
+        head_dim=spec.width.head,
+        num_heads=spec.width.heads,
+        hidden_dim=spec.width.model,
+        kv_hidden_dim=spec.width.model,
+        rope_dims=[],
+        ctx_len=spec.mask.ctx_len,
+    ))
+
+
 def block(spec):
     return PreNormDenseTransformerBlock(
         norm1=RMSNorm(spec.width.model, eps=spec.norm.eps),

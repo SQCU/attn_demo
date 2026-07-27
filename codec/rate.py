@@ -3,6 +3,7 @@ import math
 import torch
 
 from .blocks import block, norm
+from .masks import PAD_DOC
 
 
 class Prior(torch.nn.Module):
@@ -23,7 +24,7 @@ class Prior(torch.nn.Module):
     def forward(self, vectors, ids, mask, doc):
         lg = self.logits(vectors, mask)
         tgt = torch.full_like(ids, self.spec.k.ignore)
-        tgt[:-1] = torch.where(doc[1:] == doc[:-1], ids[1:],
+        tgt[:-1] = torch.where((doc[1:] == doc[:-1]) & (doc[:-1] != PAD_DOC), ids[1:],
                                torch.full_like(ids[:-1], self.spec.k.ignore))
         nats = torch.nn.functional.cross_entropy(
             lg, tgt, ignore_index=self.spec.k.ignore, reduction="sum")

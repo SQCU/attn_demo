@@ -13,8 +13,6 @@ def load(path):
     if cfg["width"]["heads"] * cfg["width"]["head"] != cfg["width"]["model"]:
         raise ValueError(f"heads {cfg['width']['heads']} * head {cfg['width']['head']} "
                          f"!= model {cfg['width']['model']}")
-    if cfg["reserved"]["content"] >= cfg["codebook"]["entries"]:
-        raise ValueError("reserved entries consume the whole vocabulary")
     if cfg["codebook"]["stages"] < 1:
         raise ValueError("codebook.stages must be >= 1")
     if cfg["width"]["chunk"] < 1:

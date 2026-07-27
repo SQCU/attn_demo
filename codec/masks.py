@@ -56,3 +56,30 @@ def doc_causal(doc, spec):
         return (doc[q] == doc[k]) & (k <= q)
 
     return F.build_block_mask(_occupancy(doc, block, True), mod, block)
+
+
+def doc_cross(q_doc, kv_doc, spec):
+    """rectangular: query stream positions attend key/value stream positions of the SAME
+    document. Both streams padded to the mask block with PAD_DOC; PAD matches only PAD, so
+    real queries never read pad keys."""
+    block = spec.mask.block
+    F.assert_block_aligned(block, q=int(q_doc.shape[0]), kv=int(kv_doc.shape[0]))
+    n_kv = int(kv_doc.shape[0]) // block
+    shift = int(min(int(q_doc.min()), int(kv_doc.min())))
+    qk = q_doc - shift
+    kk = kv_doc - shift
+    k = int(max(int(qk.max()), int(kk.max()))) + 1
+    idx = torch.arange(kv_doc.shape[0], device=kv_doc.device)
+    first = torch.full((k,), int(kv_doc.shape[0]), dtype=torch.int64, device=kv_doc.device)
+    last = torch.full((k,), -1, dtype=torch.int64, device=kv_doc.device)
+    first.scatter_reduce_(0, kk, idx, "amin", include_self=True)
+    last.scatter_reduce_(0, kk, idx, "amax", include_self=True)
+    lo_s, hi_s = F.qblock_bounds(first[qk][None], block, monotonic=False)
+    lower = F.suffix_blocks(lo_s, hi_s, n_kv, block)
+    lo_e, hi_e = F.qblock_bounds(last[qk][None], block, monotonic=False)
+    upper = F.prefix_blocks(lo_e, hi_e, n_kv, block)
+
+    def mod(_b, _h, q, kv):
+        return q_doc[q] == kv_doc[kv]
+
+    return F.build_block_mask(F.intersect_blocks(lower, upper), mod, block)

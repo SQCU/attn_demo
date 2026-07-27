@@ -46,6 +46,7 @@
 # every mask-building module) and dynamically (a TorchFunctionMode allocation auditor).
 
 import dataclasses
+import inspect
 from typing import Callable, Optional, Sequence
 
 import torch
@@ -402,8 +403,17 @@ def build_block_mask(occ, mask_mod, block=DEFAULT_BLOCK):
     qn, qi = pack_occupancy(occ.partial.transpose(-1, -2))
     fkn, fki = pack_occupancy(occ.full)
     fqn, fqi = pack_occupancy(occ.full.transpose(-1, -2))
-    bs = (block, block)
-    return BlockMask(kn, ki, fkn, fki, qn, qi, fqn, fqi, bs, mask_mod)
+    # KEYWORD construction: torch 2.13 prepended `seq_lengths` to BlockMask.__init__, so
+    # the positional call built here for 2.5.1 landed every field one slot late (BLOCK_SIZE
+    # received the mask_mod function; flex_attention then died on BLOCK_SIZE[0]). Keywords
+    # are stable across both; seq_lengths is supplied only where the signature has it.
+    kw = dict(kv_num_blocks=kn, kv_indices=ki, full_kv_num_blocks=fkn,
+              full_kv_indices=fki, q_num_blocks=qn, q_indices=qi,
+              full_q_num_blocks=fqn, full_q_indices=fqi,
+              BLOCK_SIZE=(block, block), mask_mod=mask_mod)
+    if "seq_lengths" in inspect.signature(BlockMask.__init__).parameters:
+        kw["seq_lengths"] = (occ.n_q_blocks * block, occ.n_kv_blocks * block)
+    return BlockMask(**kw)
 
 
 def assert_block_aligned(block=DEFAULT_BLOCK, **lengths):
