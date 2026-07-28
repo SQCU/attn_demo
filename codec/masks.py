@@ -14,6 +14,67 @@ def pad_to(x, block, value=0):
     return torch.cat([x, tail]), n
 
 
+def layout(lengths, device):
+    """doc layout from host-side lengths: one H2D copy, no device reductions, no syncs."""
+    lt = torch.tensor(lengths, dtype=torch.int64)
+    doc = torch.repeat_interleave(torch.arange(len(lengths)), lt).to(device)
+    starts, at = [], 0
+    for n in lengths:
+        starts.append(at)
+        at += n
+    return doc, starts, at
+
+
+def _bounds(values, lengths, n_pad, fill, device):
+    v = torch.repeat_interleave(torch.tensor(values, dtype=torch.int64),
+                                torch.tensor(lengths, dtype=torch.int64))
+    if n_pad > v.shape[0]:
+        v = torch.cat([v, torch.full((n_pad - v.shape[0],), fill, dtype=torch.int64)])
+    return v.to(device)[None]
+
+
+def causal_from_lengths(doc_p, starts, lengths, spec):
+    """doc-isolated causal mask with occupancy built from host ints -- zero syncs."""
+    block = spec.mask.block
+    n = int(doc_p.shape[0])
+    n_kv = n // block
+    dev = doc_p.device
+    lo = _bounds(starts, lengths, n, n, dev)
+    lo_s, hi_s = F.qblock_bounds(lo, block, monotonic=True)
+    lower = F.suffix_blocks(lo_s, hi_s, n_kv, block)
+    pos = torch.arange(n, device=dev)[None]
+    lo_e, hi_e = F.qblock_bounds(pos, block, monotonic=True)
+    upper = F.prefix_blocks(lo_e, hi_e, n_kv, block)
+
+    def mod(_b, _h, q, k):
+        return (doc_p[q] == doc_p[k]) & (k <= q)
+
+    return F.build_block_mask(F.intersect_blocks(lower, upper), mod, block)
+
+
+def cross_from_lengths(q_doc_p, q_lengths, kv_doc_p, kv_starts, kv_lengths, spec):
+    """rectangular doc-matched mask; every bound is host arithmetic -- zero syncs."""
+    block = spec.mask.block
+    nq = int(q_doc_p.shape[0])
+    n_kv = int(kv_doc_p.shape[0]) // block
+    dev = q_doc_p.device
+    kv_len_total = int(kv_doc_p.shape[0])
+    kv_ends = [s + max(n - 1, 0) if n > 0 else -1
+               for s, n in zip(kv_starts, kv_lengths)]
+    lo = _bounds([kv_starts[d] if kv_lengths[d] > 0 else kv_len_total
+                  for d in range(len(q_lengths))], q_lengths, nq, kv_len_total, dev)
+    hi = _bounds([kv_ends[d] for d in range(len(q_lengths))], q_lengths, nq, -1, dev)
+    lo_s, hi_s = F.qblock_bounds(lo, block, monotonic=False)
+    lower = F.suffix_blocks(lo_s, hi_s, n_kv, block)
+    lo_e, hi_e = F.qblock_bounds(hi, block, monotonic=False)
+    upper = F.prefix_blocks(lo_e, hi_e, n_kv, block)
+
+    def mod(_b, _h, q, kv):
+        return q_doc_p[q] == kv_doc_p[kv]
+
+    return F.build_block_mask(F.intersect_blocks(lower, upper), mod, block)
+
+
 def _spans(doc):
     n = doc.shape[0]
     idx = torch.arange(n, device=doc.device)

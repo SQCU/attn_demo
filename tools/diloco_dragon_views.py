@@ -12,10 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import dragonviews                                                       # noqa: E402
 from codec.codec import Codec                                            # noqa: E402
 from codec.spec import load                                              # noqa: E402
-from codec.train import step                                             # noqa: E402
-
-RECON = {"L_E": 0.0, "L_R": 0.0, "L_D": 1.0, "render": 1.0, "cb": 1.0}
-
+from codec.train import RECON, step                                      # noqa: E402
 
 def flat_params(model):
     return torch.cat([p.detach().reshape(-1).cpu() for p in model.parameters()])
@@ -53,6 +50,8 @@ def main():
     ap.add_argument("--lr", type=float, default=3e-4)
     ap.add_argument("--outer_lr", type=float, default=0.7)
     ap.add_argument("--outer_mom", type=float, default=0.9)
+    ap.add_argument("--bf16", action="store_true")
+    ap.add_argument("--ckpt", default="")
     a = ap.parse_args()
 
     dist.init_process_group("gloo", init_method=f"tcp://{a.master}",
@@ -67,6 +66,8 @@ def main():
     gen = torch.Generator().manual_seed(1000 + a.rank)      # draws differ per rank
     sheets = dragonviews.sheet_pool(6, 500 + a.rank, dev)
 
+    sheets = sheets
+    cache = None
     outer = flat_params(model)
     vel = torch.zeros_like(outer)
     log = open(a.out, "w")
@@ -78,7 +79,10 @@ def main():
             fs = dragonviews.fields(sheets, a.views, a.side, a.side, brick,
                                     spec.field.levels, seed=a.rank * 10 ** 7 + it * 100,
                                     device=dev)
-            loss, cols = step(model, None, fs, spec, gen, weights=RECON)
+            tele = (it % 10 == 0)
+            with torch.autocast("cuda", dtype=torch.bfloat16, enabled=a.bf16):
+                loss, cols, cache = step(model, None, fs, spec, gen, weights=RECON,
+                                         cache=cache, telemetry=tele)
             opt.zero_grad(set_to_none=True)
             loss.backward()
             if h == 0:                        # gradient-noise probe, once per round
@@ -119,6 +123,8 @@ def main():
         load_flat(model, outer)
         rounds += 1
 
+    if a.ckpt and a.rank == 0:
+        torch.save(model.state_dict(), a.ckpt)
     log.write(json.dumps({"done": True, "iters": it, "rounds": rounds,
                           "seconds": round(time.time() - t0, 1)}) + "\n")
     log.close()

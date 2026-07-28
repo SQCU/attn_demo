@@ -14,74 +14,126 @@ def sheet_to(sheet, device):
     return sheet
 
 
-def sheet_pool(n, seed, device):
-    """n DragonSheets with drawn (turns, amp). Built once per worker: DragonSheet.__init__
-    precomputes the uv distance grid, so sheets are pooled and the per-view diversity comes
-    from the slice frame, the in-plane affine, and the chroma draws."""
+def _grid_crinkle(sheet, res, device):
+    """crinkle is a fixed function of (u, v) on [0,1]^2 per sheet. Exact evaluation builds
+    a [points, 2^order, 3] segment-distance tensor per call -- measured at ~2.4 GB of
+    traffic per chunk per winding, the whole generator cost. Precompute it ONCE on a
+    res x res grid with the exact code, then bilinear-sample. The definition keeps one
+    home; this is a resolution choice, stated, not a second implementation."""
+    uu, vv = torch.meshgrid(torch.linspace(0, 1, res, device=device),
+                            torch.linspace(0, 1, res, device=device), indexing="ij")
+    grid = sheet.crinkle(torch.stack([uu.reshape(-1), vv.reshape(-1)], dim=1))
+    grid = grid.reshape(1, 1, res, res)
+
+    def fast(uv):
+        q = uv * 2.0 - 1.0
+        pts = torch.stack([q[:, 1], q[:, 0]], dim=1).reshape(1, 1, -1, 2)
+        return torch.nn.functional.grid_sample(
+            grid, pts, mode="bilinear", align_corners=True).reshape(-1)
+
+    sheet.crinkle = fast
+    return sheet
+
+
+def sheet_pool(n, seed, device, crinkle_res=1024):
+    """n DragonSheets with drawn (turns, amp), built once per worker, crinkle gridded."""
     g = torch.Generator().manual_seed(seed)
     out = []
     for _ in range(n):
         turns = 1.6 + 1.6 * float(torch.rand((), generator=g))
         amp = 0.05 + 0.09 * float(torch.rand((), generator=g))
-        out.append(sheet_to(DragonSheet(turns=turns, amp=amp), device))
+        sheet = sheet_to(DragonSheet(turns=turns, amp=amp), device)
+        out.append(_grid_crinkle(sheet, crinkle_res, device))
     return out
 
 
-def _rotation(g):
-    q = torch.randn(4, generator=g)
-    q = q / q.norm()
-    w, x, y, z = q
-    return torch.tensor([
-        [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
-        [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
-        [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
+def _rotation(q):
+    q = q / q.norm(dim=-1, keepdim=True)
+    w, x, y, z = q.unbind(-1)
+    return torch.stack([
+        torch.stack([1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)], -1),
+        torch.stack([2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)], -1),
+        torch.stack([2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)], -1),
+    ], -2)
 
 
-def view(sheets, h, w, seed, device):
-    """one (3, h, w) linear-RGB field: an affine-transformed planar slice through the
-    dragon sheet inside its icosahedron, with drawn chroma for the two signed sides and a
-    drawn background gradient. Pure function of (sheets, seed). The PBR/translucency lever
-    is NOT here: the volume renderer is retired with highdim, and a slice carries no
-    shading -- that axis is deliberately absent, not approximated."""
+def draw_params(n, n_sheets, seed):
+    """[n, 28] every scalar that defines a view. The drawn parameters ARE the latent
+    description; the eval regresses token representations against them."""
     g = torch.Generator().manual_seed(seed)
-    sheet = sheets[int(torch.randint(len(sheets), (1,), generator=g))]
-    rot = _rotation(g).to(device)
-    off = (0.5 * torch.rand((), generator=g) - 0.25).to(device)
-    th = 2.0 * torch.pi * torch.rand((), generator=g)
-    sc = torch.exp(torch.rand(2, generator=g) * 0.9 - 0.45)
-    sh = 0.5 * torch.rand((), generator=g) - 0.25
-    tr = 0.7 * torch.rand(2, generator=g) - 0.35
-    a2 = torch.tensor([[torch.cos(th) * sc[0], -torch.sin(th) * sc[0] + sh],
-                       [torch.sin(th) * sc[1], torch.cos(th) * sc[1]]])
-    yy, xx = torch.meshgrid(torch.linspace(-1.0, 1.0, h, device=device),
-                            torch.linspace(-1.0, 1.0, w, device=device), indexing="ij")
-    plane = torch.stack([xx, yy], -1).reshape(-1, 2) @ a2.T.to(device) + tr.to(device)
-    p = torch.cat([plane, torch.zeros(plane.shape[0], 1, device=device)], -1)
-    p = p @ rot.T + off * rot[:, 2]
-    f = sheet.texture(p).reshape(h, w)
+    si = torch.randint(n_sheets, (n,), generator=g)
+    quat = torch.randn(n, 4, generator=g)
+    off = 0.5 * torch.rand(n, generator=g) - 0.25
+    th = 2.0 * torch.pi * torch.rand(n, generator=g)
+    sc = torch.exp(torch.rand(n, 2, generator=g) * 0.9 - 0.45)
+    sh = 0.5 * torch.rand(n, generator=g) - 0.25
+    tr = 0.7 * torch.rand(n, 2, generator=g) - 0.35
+    cols = torch.rand(n, 4, 3, generator=g)          # cpos, cneg, cb0, cb1
+    gph = 2.0 * torch.pi * torch.rand(n, generator=g)
+    gfx = torch.randn(n, 2, generator=g)
 
-    def colour():
-        return torch.rand(3, generator=g).to(device)
+    return torch.cat([si[:, None].float(), quat, off[:, None], th[:, None], sc,
+                      sh[:, None], tr, cols.reshape(n, -1), gph[:, None], gfx], dim=1)
 
-    cpos, cneg, cb0, cb1 = colour(), colour(), colour(), colour()
-    u = (0.5 + 0.5 * torch.sin(
-        2.0 * torch.pi * torch.rand((), generator=g).to(device)
-        + xx * float(torch.randn((), generator=g)) + yy * float(torch.randn((), generator=g))))
-    bg = cb0[:, None, None] * (1 - u) + cb1[:, None, None] * u
-    a = f.abs().clamp(0, 1)
-    fg = torch.where(f[None] > 0, cpos[:, None, None], cneg[:, None, None])
+
+PARAM_NAMES = (["sheet"] + [f"quat{i}" for i in range(4)] + ["off", "theta", "sx", "sy",
+               "shear", "tx", "ty"] + [f"c{i}" for i in range(12)]
+               + ["gphase", "gfx", "gfy"])
+
+
+def sample_at(sheets, params, xy, device):
+    """THE DEFINITION: view values at arbitrary continuous points. params [n,28],
+    xy [n,K,2] in [-1,1]^2 -> [n,3,K]. views() renders the pixel grid through this same
+    function, so raster and eval share one implementation. PBR/translucency lever
+    deliberately absent (volume renderer retired with highdim; a slice has no shading)."""
+    n, K = xy.shape[0], xy.shape[1]
+    si = params[:, 0].long()
+    quat, off = params[:, 1:5], params[:, 5]
+    th, sc, sh, tr = params[:, 6], params[:, 7:9], params[:, 9], params[:, 10:12]
+    cols = params[:, 12:24].reshape(n, 4, 3).to(device)
+    gph = params[:, 24].to(device)
+    gfx = params[:, 25].to(device)
+    gfy = params[:, 26].to(device)
+    rot = _rotation(quat).to(device)
+    a2 = torch.stack([
+        torch.stack([torch.cos(th) * sc[:, 0], -torch.sin(th) * sc[:, 0] + sh], -1),
+        torch.stack([torch.sin(th) * sc[:, 1], torch.cos(th) * sc[:, 1]], -1)], -2).to(device)
+    plane = xy @ a2.transpose(-1, -2) + tr.to(device)[:, None, :]
+    p3 = torch.cat([plane, torch.zeros(n, K, 1, device=device)], -1)
+    p3 = p3 @ rot.transpose(-1, -2) + (off.to(device)[:, None, None] * rot[:, None, :, 2])
+
+    f = torch.empty(n, K, device=device)
+    for k in range(len(sheets)):
+        m = (si == k).to(device)
+        if bool(m.any()):
+            idx = torch.nonzero(m, as_tuple=True)[0]
+            f[idx] = sheets[k].texture(p3[idx].reshape(-1, 3)).reshape(idx.numel(), K)
+
+    u = 0.5 + 0.5 * torch.sin(gph[:, None] + xy[..., 0] * gfx[:, None]
+                              + xy[..., 1] * gfy[:, None])
+    bg = cols[:, 2, :, None] * (1 - u[:, None]) + cols[:, 3, :, None] * u[:, None]
+    a = f.abs().clamp(0, 1)[:, None]
+    fg = torch.where(f[:, None, :] > 0, cols[:, 0, :, None], cols[:, 1, :, None])
     return bg * (1 - a) + fg * a
 
 
-def fields(sheets, n, h, w, brick, levels, seed, device):
-    """n views -> n SparseField-shaped batch entries (bricks in Morton order via
-    mortcoder.tile, coefficients via sparsefield.dwtn -- nothing discarded: the fullcoeffs
-    imagespace of each view)."""
-    out = []
-    for i in range(n):
-        img = view(sheets, h, w, seed + i, device)
-        blocks, _ = mortcoder.tile(img, brick)
-        coef = sparsefield.dwtn(blocks, levels, len(brick))
-        out.append(types.SimpleNamespace(
-            bricks=coef, ordinals=torch.arange(coef.shape[0], device=device)))
-    return out
+def views(sheets, n, h, w, seed, device):
+    params = draw_params(n, len(sheets), seed)
+    yy, xx = torch.meshgrid(torch.linspace(-1.0, 1.0, h, device=device),
+                            torch.linspace(-1.0, 1.0, w, device=device), indexing="ij")
+    xy = torch.stack([xx, yy], -1).reshape(1, -1, 2).expand(n, -1, -1)
+    vals = sample_at(sheets, params, xy, device)
+    return vals.reshape(n, 3, h, w), params
+
+
+def fields(sheets, n, h, w, brick, levels, seed, device, with_params=False):
+    """n views -> SparseField-shaped entries. tile per view (pure indexing), then ONE
+    batched dwtn over all views' bricks."""
+    imgs, params = views(sheets, n, h, w, seed, device)
+    blocks = torch.stack([mortcoder.tile(imgs[i], brick)[0] for i in range(n)])
+    coef = sparsefield.dwtn(blocks.reshape(-1, *brick), levels, len(brick))
+    coef = coef.reshape(n, -1, *brick)
+    per = coef.shape[1]
+    ords = torch.arange(per, device=device)
+    out = [types.SimpleNamespace(bricks=coef[i], ordinals=ords) for i in range(n)]
+    return (out, imgs, params) if with_params else out
