@@ -45,7 +45,9 @@ def main():
     torch.manual_seed(0)
     model = Codec(spec, k=3).to(dev)
     if a.ckpt:
-        model.load_state_dict(torch.load(a.ckpt, map_location=dev, weights_only=True))
+        state = torch.load(a.ckpt, map_location=dev, weights_only=True)
+        state = {k.replace("._orig_mod.", "."): v for k, v in state.items()}
+        model.load_state_dict(state)
     model.eval()
     sheets = dragonviews.sheet_pool(6, a.seed, dev)
     os.makedirs(a.out, exist_ok=True)
