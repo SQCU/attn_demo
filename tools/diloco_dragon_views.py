@@ -49,6 +49,11 @@ def main():
     ap.add_argument("--config", default="configs/dragon_views.json")
     ap.add_argument("--out", required=True)
     ap.add_argument("--lr", type=float, default=3e-4)
+    ap.add_argument("--optim", choices=("adamw", "aurora"), default="adamw")
+    ap.add_argument("--warmup", type=int, default=0,
+                    help="linear lr warmup steps; 0 = the cold-start control")
+    ap.add_argument("--commit", type=float, default=RECON["commit"])
+    ap.add_argument("--cbw", type=float, default=RECON["cb"])
     ap.add_argument("--outer_lr", type=float, default=0.7)
     ap.add_argument("--outer_mom", type=float, default=0.9)
     ap.add_argument("--bf16", action="store_true")
@@ -67,8 +72,18 @@ def main():
 
     torch.manual_seed(0)                      # identical init on every rank
     model = Codec(spec, k=3).to(dev)
-    opt = torch.optim.AdamW(model.parameters(), lr=a.lr,
-                            fused=torch.cuda.is_available())
+    if a.optim == "aurora":
+        from aurora import Aurora
+        mats = [p for p in model.parameters() if p.ndim == 2]
+        rest = [p for p in model.parameters() if p.ndim != 2]
+        opts = [Aurora(mats, lr=a.lr),
+                torch.optim.AdamW(rest, lr=3e-4, fused=torch.cuda.is_available())]
+    else:
+        opts = [torch.optim.AdamW(model.parameters(), lr=a.lr,
+                                  fused=torch.cuda.is_available())]
+    for o in opts:
+        for g in o.param_groups:
+            g["base_lr"] = g["lr"]
     sheets = dragonviews.sheet_pool(6, 500 + a.rank, dev)
 
     cache = None
@@ -91,9 +106,18 @@ def main():
             fs = dragonviews.fields(sheets, a.views, a.side, a.side,
                                     spec.field.levels, seed=a.rank * 10 ** 7 + it * 100,
                                     device=dev)
+            if a.warmup:
+                s_ = min(1.0, (it + 1) / a.warmup)
+                for o in opts:
+                    for g in o.param_groups:
+                        g["lr"] = g["base_lr"] * s_
+            weights = dict(RECON)
+            weights["commit"], weights["cb"] = a.commit, a.cbw
             with torch.autocast("cuda", dtype=torch.bfloat16, enabled=a.bf16):
-                loss, cols, cache = step(model, None, fs, spec, cache=cache)
-            opt.zero_grad(set_to_none=True)
+                loss, cols, cache = step(model, None, fs, spec, weights=weights,
+                                         cache=cache)
+            for o in opts:
+                o.zero_grad(set_to_none=True)
             loss.backward()
             if h == 0:                        # gradient-noise probe, once per round
                 g = flat_grads(model)
@@ -105,7 +129,8 @@ def main():
                     cols["gnoise_var"] = var
                     cols["gnorm2"] = float(gm.pow(2).sum())
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            opt.step()
+            for o in opts:
+                o.step()
             vals = torch.stack([cols[k] if torch.is_tensor(cols[k])
                                 else torch.tensor(cols[k], device=dev)
                                 for k in tele.keys])
