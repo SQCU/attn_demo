@@ -34,16 +34,22 @@ class Encoder(torch.nn.Module):
 
     def forward(self, bricks, ordinals, mask, readout_idx, n_x):
         h = (self.value(bricks) + self.pos(ordinals)).unsqueeze(0)
+        # RoPE positions: the flat packed index. RoPE is relative, and the doc
+        # mask admits only same-document pairs, whose flat difference equals
+        # their within-document difference -- so one arange serves every doc.
+        rp = [torch.arange(h.shape[1], device=h.device)]
         for b in self.trunk:
-            h = b(h, block_mask=mask)
+            h = b(h, block_mask=mask, positions=rp)
         h = self.norm(h.squeeze(0)[:n_x])
         return self.to_code(h[readout_idx])
 
 
 def readout_positions(x_starts, x_lengths, tokens):
     """the declared free choice: p_t = start + ceil((t+1) * n / T) - 1, evenly spaced
-    along each document's Morton sequence. Host arithmetic; returns a flat index."""
+    along each document's Morton sequence. Host arithmetic; returns a flat index.
+    Integer ceil, reviewed: the floor form drifted below the declaration and, for
+    n < T, indexed start-1 -- a cross-document read the mask never sees."""
     idx = []
     for s, n in zip(x_starts, x_lengths):
-        idx.extend(s + (((t + 1) * n) // tokens) - 1 for t in range(tokens))
+        idx.extend(s + (((t + 1) * n - 1) // tokens) for t in range(tokens))
     return torch.tensor(idx, dtype=torch.int64)

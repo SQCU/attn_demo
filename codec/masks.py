@@ -33,8 +33,10 @@ def _bounds(values, lengths, n_pad, fill, device):
     return v.to(device)[None]
 
 
-def causal_from_lengths(doc_p, starts, lengths, spec):
-    """doc-isolated causal mask with occupancy built from host ints -- zero syncs."""
+def causal_from_lengths(doc_p, starts, lengths, spec, mutable=False):
+    """doc-isolated causal mask with occupancy built from host ints -- zero syncs.
+    mutable=True: doc_p is a buffer rewritten after construction (live/dead ids), so
+    every tile must run mask_mod -- full tiles are demoted (F.demote_full)."""
     block = spec.mask.block
     n = int(doc_p.shape[0])
     n_kv = n // block
@@ -49,11 +51,14 @@ def causal_from_lengths(doc_p, starts, lengths, spec):
     def mod(_b, _h, q, k):
         return (doc_p[q] == doc_p[k]) & (k <= q)
 
-    return F.build_block_mask(F.intersect_blocks(lower, upper), mod, block)
+    occ = F.intersect_blocks(lower, upper)
+    return F.build_block_mask(F.demote_full(occ) if mutable else occ, mod, block)
 
 
-def cross_from_lengths(q_doc_p, q_lengths, kv_doc_p, kv_starts, kv_lengths, spec):
-    """rectangular doc-matched mask; every bound is host arithmetic -- zero syncs."""
+def cross_from_lengths(q_doc_p, q_lengths, kv_doc_p, kv_starts, kv_lengths, spec,
+                       mutable=False):
+    """rectangular doc-matched mask; every bound is host arithmetic -- zero syncs.
+    mutable=True: kv_doc_p is rewritten after construction; demote full tiles."""
     block = spec.mask.block
     nq = int(q_doc_p.shape[0])
     n_kv = int(kv_doc_p.shape[0]) // block
@@ -72,7 +77,8 @@ def cross_from_lengths(q_doc_p, q_lengths, kv_doc_p, kv_starts, kv_lengths, spec
     def mod(_b, _h, q, kv):
         return q_doc_p[q] == kv_doc_p[kv]
 
-    return F.build_block_mask(F.intersect_blocks(lower, upper), mod, block)
+    occ = F.intersect_blocks(lower, upper)
+    return F.build_block_mask(F.demote_full(occ) if mutable else occ, mod, block)
 
 
 def _spans(doc):

@@ -36,9 +36,9 @@ def make_cache(x_lengths, spec, device):
         "z_starts": z_starts, "n_z": n_z, "zdoc_buf": zdoc_buf,
         "readout": readout_positions(x_starts, x_lengths, T).to(device),
         "m_x": causal_from_lengths(doc_x_p, x_starts, x_lengths, spec),
-        "m_z": causal_from_lengths(zdoc_buf, z_starts, [T] * D, spec),
+        "m_z": causal_from_lengths(zdoc_buf, z_starts, [T] * D, spec, mutable=True),
         "m_cross": cross_from_lengths(doc_x_p, x_lengths, zdoc_buf, z_starts,
-                                      [T] * D, spec),
+                                      [T] * D, spec, mutable=True),
     }
 
 
@@ -56,7 +56,8 @@ def step(model, prior, fields, spec, gen, weights=None, cache=None):
 
     bricks = torch.cat([f.bricks.reshape(f.bricks.shape[0], -1) for f in fields])
     ordinals = torch.cat([f.ordinals for f in fields])
-    query = model.encoder(bricks, ordinals, c["m_x"], c["readout"], c["n_x"])
+    query = model.encoder(pad_to(bricks, B)[0], pad_to(ordinals, B)[0], c["m_x"],
+                          c["readout"], c["n_x"])
 
     s = draw_stages(S, gen, spec.dropout.keep_all)
     budgets = [draw_budget(T, gen) for _ in range(D)]
@@ -82,7 +83,10 @@ def step(model, prior, fields, spec, gen, weights=None, cache=None):
         z_lengths = [int(b) * s for b in budgets]
         doc_r, r_starts, _ = layout(z_lengths, dev)
         doc_r_p, _ = pad_to(doc_r, B, value=PAD_DOC)
-        v_p, _ = pad_to(model.book.synthesis(ids).reshape(-1, query.shape[-1]), B)
+        # detached: the prior models the ids; letting it push the table through
+        # synthesis would break "cb is the only gradient into reparam"
+        v_p, _ = pad_to(model.book.synthesis(ids).detach().reshape(-1, query.shape[-1]),
+                        B)
         ids_p, _ = pad_to(ids_flat, B)
         m_r = causal_from_lengths(doc_r_p, r_starts, z_lengths, spec)
         lr, n_sym = prior(v_p, ids_p, m_r, doc_r_p)

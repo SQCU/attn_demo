@@ -33,8 +33,13 @@ class Decoder(torch.nn.Module):
 
     def forward(self, tokens_p, m_z, ordinals_p, m_cross, n_x):
         h = self.z_up(tokens_p).unsqueeze(0)
+        # RoPE positions for the token trunk (reviewed: the docstring claimed
+        # RoPE while no position ever reached the layer -- the trunk was
+        # position-blind). Flat packed index; relative differences within a
+        # document are what RoPE sees, and the mask admits nothing else.
+        rp = [torch.arange(h.shape[1], device=h.device)]
         for b in self.trunk:
-            h = b(h, block_mask=m_z)
+            h = b(h, block_mask=m_z, positions=rp)
         h = self.z_norm(h.squeeze(0))
         q = self.read(x=self.pos(ordinals_p).unsqueeze(0), kv_input=h.unsqueeze(0),
                       block_mask=m_cross)

@@ -270,6 +270,17 @@ def intersect_blocks(a, b):
     return _disjoin(a.live & b.live, a.full & b.full)
 
 
+def demote_full(occ):
+    """every live block listed partial, none full -- mask_mod runs everywhere.
+
+    THE mutable-buffer rule (reviewed): full blocks SKIP mask_mod, so a mask whose mod
+    closes over a buffer that is REWRITTEN after construction (live/dead token doc ids)
+    silently keeps the occupancy of construction time inside its full tiles. A geometry
+    where a whole kv tile sits inside one document turns that into cross-boundary
+    attention. Demotion costs kernel time and is always correct -- see THE CONTRACT."""
+    return BlockOccupancy(partial=occ.live, full=torch.zeros_like(occ.full))
+
+
 def concat_kv_blocks(*occs):
     """occupancy for a key space that is the CONCATENATION of several key spaces --
     e.g. [canonical history keys ++ in-block keys]. each operand's kv blocks keep their
