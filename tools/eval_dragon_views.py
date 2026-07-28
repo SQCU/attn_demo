@@ -54,6 +54,7 @@ def main():
     ids_all, feat_q, feat_z, params_all = [], [], [], []
     def_err, ras_err = [], []
     bud_err = {}
+    pfx_err = []
     per_view = 0
     with torch.no_grad():
         for lo in range(0, a.views, 16):
@@ -86,6 +87,9 @@ def main():
             # straight-through at eval.
             est = model.decoder(pad_to(v.sum(dim=1), B)[0], cache["m_z"],
                                 cache["n_z"]).reshape(16, T, per_view, -1)
+            # the full per-prefix curve in coefficient space: the training loss's
+            # own T points, on eval data -- the martingale/knee theses read here
+            pfx_err.append((est - coef[:, None]).pow(2).mean(dim=(0, 2, 3)).cpu())
             budget_recs = {}
             for bud in (7, 17, 27, T):
                 budget_recs[bud] = serializer.useful_deserializer(
@@ -142,6 +146,11 @@ def main():
     report["tokens"]["stage0_bigram_cond_bits"] = round(
         entropy_bits(cj) - entropy_bits(c0), 3)
     report["tokens"]["log2_vocab"] = round(math.log2(spec.codebook.entries), 1)
+
+    pfx = torch.stack(pfx_err).mean(0)
+    report["per_prefix_mse"] = [round(float(v_), 5) for v_ in pfx]
+    report["per_prefix_monotone_violations"] = int(
+        (pfx[1:] > pfx[:-1] + 1e-6).sum())
 
     de = torch.cat(def_err)
     ra = torch.cat(ras_err)
