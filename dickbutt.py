@@ -1,6 +1,6 @@
 import torch
 
-import mortcoder
+import serializer
 
 
 def glyph(n=15):
@@ -109,14 +109,12 @@ def unpack(plane, bands, levels):
 
 
 def serialize(plane):
-    """Morton walk of the packed plane: the ordinal is a NAME. It carries no claim about
-    content, locality, or relevance -- a level span is simply an addressable interval of
-    names, which is all the ablation below needs of it."""
+    """THE shared walk (serializer.plane_walk), imposed identically on this basis and on
+    CDF 9/7: level-major prefixes, ancestry at t>>2, sibling strides -- the permutation's
+    properties, none of them owed to the atom's quality."""
     h, w = plane.shape[-2:]
-    order, _ = mortcoder.grid_order((h, w))
-    coords = mortcoder.grid_coords((h, w))[order]
-    idx = coords[:, 0].to(torch.int64) * w + coords[:, 1].to(torch.int64)
-    return plane.reshape(*plane.shape[:-2], -1)[..., idx], idx
+    order, _ = serializer.plane_walk(h, w, plane.device)
+    return plane.reshape(*plane.shape[:-2], -1)[..., order], order
 
 
 def levelspan(plane, bands, levels_hit, op, gen=None, sigma=1.0):

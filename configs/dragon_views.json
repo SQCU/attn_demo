@@ -9,5 +9,5 @@
   "k": {"ignore": -100},
   "mask": {"block": 128, "ctx_len": 65536},
   "dropout": {"keep_all": 0.25},
-  "field": {"levels": 2}
+  "field": {"levels": 4}
 }

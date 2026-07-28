@@ -9,8 +9,7 @@ import torch
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import dragonviews                                                       # noqa: E402
-import mortcoder                                                         # noqa: E402
-import sparsefield                                                       # noqa: E402
+import serializer                                                        # noqa: E402
 from codec.codec import Codec                                            # noqa: E402
 from codec.spec import load                                              # noqa: E402
 from codec.train import make_cache                                       # noqa: E402
@@ -37,7 +36,6 @@ def main():
     a = ap.parse_args()
     dev = torch.device(a.device)
     spec = load(a.config)
-    brick = (3, 8, 8)
     B = spec.mask.block
     T = spec.codebook.tokens
     S = spec.codebook.stages
@@ -55,18 +53,17 @@ def main():
 
     ids_all, feat_q, feat_z, params_all = [], [], [], []
     def_err, ras_err = [], []
+    bud_err = {}
     per_view = 0
     with torch.no_grad():
         for lo in range(0, a.views, 16):
             imgs, params = dragonviews.views(sheets, 16, a.side, a.side,
                                              a.seed * 1000 + lo, dev)
-            blocks = torch.stack([mortcoder.tile(imgs[i], brick)[0] for i in range(16)])
-            coef = sparsefield.dwtn(blocks.reshape(-1, *brick), spec.field.levels, 3)
-            coef = coef.reshape(16, -1, *brick)
+            coef = serializer.useful_serializer(imgs, spec.field.levels)
             per_view = coef.shape[1]
             x_lengths = [per_view] * 16
             cache = make_cache(x_lengths, spec, dev)
-            bricks = coef.reshape(-1, coef.shape[-3] * coef.shape[-2] * coef.shape[-1])
+            bricks = coef.reshape(-1, coef.shape[-1])
             ords = torch.arange(per_view, device=dev).repeat(16)
             query = model.encoder(bricks, ords, cache["m_x"], cache["readout"],
                                   cache["n_x"])
@@ -77,17 +74,29 @@ def main():
             feat_q.append(query.reshape(16, T, -1).mean(dim=1).cpu())
             params_all.append(params)
 
-            # reconstruction at FULL budget, all stages: the transmitted tokens are
-            # the quantized sums (no straight-through at eval; nothing trains here)
-            tokens = v.sum(dim=1)
-            mu = model.decoder(pad_to(tokens, B)[0], cache["m_z"],
-                               pad_to(ords, B)[0], cache["m_cross"], cache["n_x"])
-            mu_b = mu.reshape(16, per_view, *brick)
-            rec = sparsefield.idwtn(mu_b.reshape(-1, *brick), spec.field.levels, 3)
-            rec_imgs = torch.stack([
-                mortcoder.untile(rec.reshape(16, per_view, *brick)[i],
-                                 (1, a.side // 8, a.side // 8), brick)
-                for i in range(16)])
+            # reconstruction at the BUDGET TRIPLET plus full: same source image. Under
+            # the level-Morton serializer a brick prefix IS a resolution truncation, so
+            # the first b tokens read genuinely coarse-first prefixes -- the property
+            # the spatial-Morton path only claimed. Dead tokens are zeroed and
+            # mask-isolated exactly as in training; quantized sums, no straight-through.
+            tokens_full = v.sum(dim=1)
+            n_z = cache["n_z"]
+            off = torch.arange(T, device=dev)[None, :]
+            docids = torch.arange(16, device=dev)[:, None].expand(16, T)
+            zstart = torch.tensor(cache["z_starts"], dtype=torch.int64,
+                                  device=dev)[:, None]
+            budget_recs = {}
+            for bud in (7, 17, 27, T):
+                live2d = off < bud
+                cache["zdoc_buf"][:n_z].copy_(
+                    torch.where(live2d, docids, -(2 + zstart + off)).reshape(-1))
+                tk = tokens_full * live2d.reshape(-1, 1)
+                mu = model.decoder(pad_to(tk, B)[0], cache["m_z"],
+                                   pad_to(ords, B)[0], cache["m_cross"], cache["n_x"])
+                budget_recs[bud] = serializer.useful_deserializer(
+                    mu.reshape(16, per_view, -1), (3, a.side, a.side),
+                    spec.field.levels)
+            rec_imgs = budget_recs[T]
 
             # error against THE DEFINITION at fresh continuous points, plus the raster
             # discretisation floor measured the same way
@@ -102,16 +111,22 @@ def main():
                 imgs, grid, mode="bilinear", align_corners=True).reshape(16, 3, K)
             def_err.append((r_at - truth).pow(2).mean(dim=(1, 2)).cpu())
             ras_err.append((i_at - truth).pow(2).mean(dim=(1, 2)).cpu())
+            for bud, ri in budget_recs.items():
+                b_at = torch.nn.functional.grid_sample(
+                    ri, grid, mode="bilinear", align_corners=True).reshape(16, 3, K)
+                bud_err.setdefault(bud, []).append(
+                    (b_at - truth).pow(2).mean(dim=(1, 2)).cpu())
 
             if lo == 0:
                 try:
                     from PIL import Image
                     import numpy as np
                     for i in range(min(a.renders, 16)):
-                        pair = torch.cat([imgs[i], rec_imgs[i]], dim=2).clamp(0, 1)
-                        arr = (pair.permute(1, 2, 0).cpu().numpy() * 255).astype("uint8")
-                        Image.fromarray(arr).save(
-                            os.path.join(a.out, f"view{i:02d}_in_vs_recon.png"))
+                        strip = torch.cat([imgs[i]] + [budget_recs[b_][i] for b_ in
+                                          (7, 17, 27, T)], dim=2).clamp(0, 1)
+                        arr = (strip.permute(1, 2, 0).cpu().numpy() * 255).astype("uint8")
+                        Image.fromarray(arr).save(os.path.join(
+                            a.out, f"view{i:02d}_in_7_17_27_full.png"))
                 except Exception as exc:                          # noqa: BLE001
                     report["render_note"] = f"PNG write failed: {exc}"
 
@@ -136,6 +151,10 @@ def main():
 
     de = torch.cat(def_err)
     ra = torch.cat(ras_err)
+    report["definition_space_by_budget"] = {
+        str(b_): {"rmse": round(float(torch.cat(v_).mean().sqrt()), 5),
+                  "psnr_db": round(float(10 * torch.log10(1.0 / torch.cat(v_).mean())), 2)}
+        for b_, v_ in sorted(bud_err.items())}
     report["definition_space"] = {
         "recon_rmse": round(float(de.mean().sqrt()), 5),
         "recon_psnr_db": round(float(10 * torch.log10(1.0 / de.mean())), 2),

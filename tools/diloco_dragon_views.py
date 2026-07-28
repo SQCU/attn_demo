@@ -64,7 +64,6 @@ def main():
                             rank=a.rank, world_size=a.world)
     dev = torch.device(a.device)
     spec = load(a.config)
-    brick = (3, 8, 8)
 
     torch.manual_seed(0)                      # identical init on every rank
     model = Codec(spec, k=3).to(dev)
@@ -78,10 +77,8 @@ def main():
         import dragonviews as _dv
         _dv.encode_views = torch.compile(_dv.encode_views)
         torch.set_float32_matmul_precision("high")
-        model.encode = torch.compile(model.encode)
-        model.decode_bits = torch.compile(model.decode_bits)
-        model.read_tokens = torch.compile(model.read_tokens)
-        model.render_mu = torch.compile(model.render_mu)
+        model.encoder = torch.compile(model.encoder)
+        model.decoder = torch.compile(model.decoder)
     outer = flat_params(model)
     vel = torch.zeros_like(outer)
     tele = Telemetry(a.out, ["loss", "L_E", "L_D", "render", "cb", "relQ",
@@ -92,7 +89,7 @@ def main():
     rounds = 0
     while time.time() - t0 < a.minutes * 60.0:
         for h in range(a.inner):
-            fs = dragonviews.fields(sheets, a.views, a.side, a.side, brick,
+            fs = dragonviews.fields(sheets, a.views, a.side, a.side,
                                     spec.field.levels, seed=a.rank * 10 ** 7 + it * 100,
                                     device=dev)
             with torch.autocast("cuda", dtype=torch.bfloat16, enabled=a.bf16):

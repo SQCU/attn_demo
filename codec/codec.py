@@ -8,7 +8,8 @@ from .encoder_ii import Encoder
 class Codec(torch.nn.Module):
     """the transport, and nothing else:
 
-        field -> vectors      fixed analysis (CDF 9/7 bricks, Morton order) -- not here
+        field -> vectors      fixed analysis (serializer.useful_serializer: global
+                              CDF 9/7, level-Morton walk) -- not here
         vectors -> tokens     Encoder (causal trunk, prefix-checkpoint readouts)
         tokens <-> ids        Codebook (SimVQ adjoint pair, residual stages)
         tokens -> vectors'    Decoder (causal over tokens, ordinal-named reads)
