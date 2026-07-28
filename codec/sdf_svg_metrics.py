@@ -1,0 +1,535 @@
+"""Signed-distance and vector-contour transport metrics for image codecs.
+
+This is an evaluation metric, not an image featurizer used by a codec.  Each
+target image defines several scalar colour fields and absolute iso-values.  The
+same fields and iso-values are then applied to its reconstruction:
+
+    RGB field -> binary sublevel volume -> signed distance field -> SVG contour
+
+The numeric report keeps the failure modes separate:
+
+* contour W1 compares the arclength measures of vectorized zero contours;
+* volume W1 compares the filled-region measures;
+* perimeter and area mismatches retain mass information discarded by balanced
+  Wasserstein distances;
+* SDF L1 measures signed interior/exterior displacement directly.
+
+All coordinates are normalized by the image's longest side.  Identity therefore
+scores exactly zero (up to floating-point roundoff) at every resolution and
+aspect ratio, while a missing foreground receives explicit empty-measure
+penalties instead of being mistaken for a contour with zero cost.
+"""
+
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from functools import lru_cache
+import math
+from pathlib import Path
+from typing import Iterable
+
+import numpy as np
+from scipy.ndimage import distance_transform_edt
+from scipy.stats import wasserstein_distance
+
+
+LOWER_IS_BETTER = {
+    "sdf_svg_transport_distance",
+    "sdf_svg_contour_transport",
+    "sdf_svg_contour_w1",
+    "sdf_svg_perimeter_mismatch",
+    "sdf_svg_volume_transport",
+    "sdf_svg_volume_w1",
+    "sdf_svg_area_mismatch",
+    "sdf_svg_sdf_l1",
+}
+
+
+@dataclass
+class GeometrySlice:
+    """One target-defined scalar iso-surface and its reconstruction."""
+
+    name: str
+    threshold: float
+    target_mask: np.ndarray
+    reconstruction_mask: np.ndarray
+    target_sdf: np.ndarray
+    reconstruction_sdf: np.ndarray
+    target_segments: np.ndarray
+    reconstruction_segments: np.ndarray
+    statistics: dict[str, float]
+
+
+@dataclass
+class ImageGeometry:
+    """Complete SDF/vector evaluation for one reconstruction pair."""
+
+    height: int
+    width: int
+    slices: list[GeometrySlice]
+    statistics: dict[str, float]
+
+    def representative_slice(self) -> GeometrySlice:
+        """Choose a non-degenerate foreground slice for a diagnostic figure."""
+        if not self.slices:
+            raise ValueError("image geometry has no scalar slices")
+
+        def score(item: GeometrySlice) -> tuple[float, float]:
+            foreground = float(item.target_mask.mean())
+            nontrivial = 1.0 - abs(2.0 * foreground - 1.0)
+            preference = 1.0 if item.name.startswith("foreground") else 0.0
+            return preference + nontrivial, -abs(foreground - 0.35)
+
+        return max(self.slices, key=score)
+
+
+def _as_hwc(image: np.ndarray) -> np.ndarray:
+    values = np.asarray(image, dtype=np.float32)
+    if values.ndim != 3:
+        raise ValueError("one image must have rank three")
+    if values.shape[0] == 3:
+        values = np.moveaxis(values, 0, -1)
+    if values.shape[-1] != 3:
+        raise ValueError("one image must have three colour channels")
+    return np.clip(values, 0.0, 1.0)
+
+
+def _border_colour(target: np.ndarray) -> np.ndarray:
+    border = np.concatenate(
+        (
+            target[0],
+            target[-1],
+            target[1:-1, 0],
+            target[1:-1, -1],
+        ),
+        axis=0,
+    )
+    return np.median(border, axis=0)
+
+
+def _scalar_fields(
+    image: np.ndarray,
+    *,
+    target_border: np.ndarray,
+) -> dict[str, np.ndarray]:
+    red, green, blue = np.moveaxis(image, -1, 0)
+    return {
+        "foreground": np.linalg.norm(
+            image - target_border[None, None, :],
+            axis=-1,
+        ) / math.sqrt(3.0),
+        "luma": 0.2126 * red + 0.7152 * green + 0.0722 * blue,
+        "red_green": 0.5 * (red - green),
+        "blue_yellow": 0.5 * blue - 0.25 * (red + green),
+    }
+
+
+def _thresholds(
+    target: np.ndarray,
+    fractions: tuple[float, ...],
+    *,
+    eps: float,
+) -> tuple[float, ...]:
+    low, high = np.quantile(target, (0.02, 0.98))
+    if high - low <= eps:
+        return (float(0.5 * (low + high)),)
+    return tuple(float(low + fraction * (high - low)) for fraction in fractions)
+
+
+def signed_distance(mask: np.ndarray) -> np.ndarray:
+    """Return an SDF normalized to ``[-1, 1]`` by the raster diagonal."""
+    mask = np.asarray(mask, dtype=bool)
+    if mask.ndim != 2:
+        raise ValueError("an SDF mask must be two-dimensional")
+    if not mask.any():
+        return np.ones(mask.shape, dtype=np.float32)
+    if mask.all():
+        return -np.ones(mask.shape, dtype=np.float32)
+    outside = distance_transform_edt(~mask)
+    inside = distance_transform_edt(mask)
+    diagonal = math.hypot(*mask.shape)
+    return np.clip((outside - inside) / diagonal, -1.0, 1.0).astype(
+        np.float32
+    )
+
+
+def marching_squares_segments(sdf: np.ndarray) -> np.ndarray:
+    """Vectorize the SDF zero sublevel boundary in source-pixel coordinates.
+
+    A binary SDF's zero set lies on pixel-cell boundaries.  Extracting all
+    horizontal and vertical sign changes in two array operations is the exact
+    polygonization of that raster volume and avoids a Python loop over cells.
+    The historical function name is retained for callers that used the earlier
+    interpolating implementation.
+    """
+    sdf = np.asarray(sdf, dtype=np.float32)
+    if sdf.ndim != 2:
+        raise ValueError("marching squares expects a two-dimensional SDF")
+    mask = sdf < 0.0
+    if not mask.any():
+        return np.empty((0, 2, 2), dtype=np.float32)
+
+    height, width = mask.shape
+    padded_x = np.pad(mask, ((0, 0), (1, 1)), constant_values=False)
+    vertical = padded_x[:, 1:] != padded_x[:, :-1]
+    rows, columns = np.nonzero(vertical)
+    vertical_segments = np.stack(
+        (
+            np.stack((columns, rows), axis=-1),
+            np.stack((columns, rows + 1), axis=-1),
+        ),
+        axis=1,
+    )
+
+    padded_y = np.pad(mask, ((1, 1), (0, 0)), constant_values=False)
+    horizontal = padded_y[1:] != padded_y[:-1]
+    rows, columns = np.nonzero(horizontal)
+    horizontal_segments = np.stack(
+        (
+            np.stack((columns, rows), axis=-1),
+            np.stack((columns + 1, rows), axis=-1),
+        ),
+        axis=1,
+    )
+    return np.concatenate(
+        (vertical_segments, horizontal_segments),
+        axis=0,
+    ).astype(np.float32, copy=False)
+
+
+@lru_cache(maxsize=16)
+def _directions(count: int) -> np.ndarray:
+    if count < 2:
+        raise ValueError("sliced transport needs at least two directions")
+    angles = (np.arange(count, dtype=np.float64) + 0.5) * (math.pi / count)
+    return np.stack((np.cos(angles), np.sin(angles)), axis=-1)
+
+
+@lru_cache(maxsize=16)
+def _normalized_grid(height: int, width: int) -> np.ndarray:
+    longest = float(max(height, width))
+    yy, xx = np.meshgrid(
+        (np.arange(height, dtype=np.float64) + 0.5) / longest,
+        (np.arange(width, dtype=np.float64) + 0.5) / longest,
+        indexing="ij",
+    )
+    return np.stack((xx, yy), axis=-1)
+
+
+def _normalized_segments(
+    segments: np.ndarray,
+    height: int,
+    width: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    if not len(segments):
+        return np.empty((0, 2), dtype=np.float64), np.empty(0)
+    longest = float(max(height, width))
+    normalized = segments.astype(np.float64, copy=True)
+    normalized[..., 0] = normalized[..., 0] / longest
+    normalized[..., 1] = normalized[..., 1] / longest
+    vectors = normalized[:, 1] - normalized[:, 0]
+    lengths = np.linalg.norm(vectors, axis=-1)
+    valid = lengths > 1e-12
+    return normalized[valid].mean(axis=1), lengths[valid]
+
+
+def _sliced_w1(
+    first_points: np.ndarray,
+    second_points: np.ndarray,
+    *,
+    first_weights: np.ndarray | None,
+    second_weights: np.ndarray | None,
+    directions: int,
+) -> float:
+    if not len(first_points) and not len(second_points):
+        return 0.0
+    if not len(first_points) or not len(second_points):
+        return 1.0
+    distances = [
+        wasserstein_distance(
+            (
+                first_points[:, 0] * direction[0]
+                + first_points[:, 1] * direction[1]
+            ),
+            (
+                second_points[:, 0] * direction[0]
+                + second_points[:, 1] * direction[1]
+            ),
+            u_weights=first_weights,
+            v_weights=second_weights,
+        )
+        for direction in _directions(directions)
+    ]
+    # With longest-side coordinates the maximum possible Euclidean distance is
+    # at most sqrt(2); use the same normalization for every aspect ratio.
+    return float(np.mean(distances) / math.sqrt(2.0))
+
+
+def _slice_statistics(
+    target_mask: np.ndarray,
+    reconstruction_mask: np.ndarray,
+    target_sdf: np.ndarray,
+    reconstruction_sdf: np.ndarray,
+    target_segments: np.ndarray,
+    reconstruction_segments: np.ndarray,
+    *,
+    directions: int,
+) -> dict[str, float]:
+    height, width = target_mask.shape
+    target_points, target_lengths = _normalized_segments(
+        target_segments,
+        height,
+        width,
+    )
+    reconstruction_points, reconstruction_lengths = _normalized_segments(
+        reconstruction_segments,
+        height,
+        width,
+    )
+    contour_w1 = _sliced_w1(
+        target_points,
+        reconstruction_points,
+        first_weights=target_lengths if len(target_lengths) else None,
+        second_weights=(
+            reconstruction_lengths if len(reconstruction_lengths) else None
+        ),
+        directions=directions,
+    )
+    target_perimeter = float(target_lengths.sum())
+    reconstruction_perimeter = float(reconstruction_lengths.sum())
+    perimeter_mismatch = abs(
+        target_perimeter - reconstruction_perimeter
+    ) / max(target_perimeter + reconstruction_perimeter, 1e-12)
+
+    grid = _normalized_grid(height, width)
+    target_volume = grid[target_mask]
+    reconstruction_volume = grid[reconstruction_mask]
+    volume_w1 = _sliced_w1(
+        target_volume,
+        reconstruction_volume,
+        first_weights=None,
+        second_weights=None,
+        directions=directions,
+    )
+    target_area = float(target_mask.mean())
+    reconstruction_area = float(reconstruction_mask.mean())
+    area_mismatch = abs(target_area - reconstruction_area)
+    sdf_l1 = float(np.abs(target_sdf - reconstruction_sdf).mean() * 0.5)
+
+    contour_transport = 0.5 * (contour_w1 + perimeter_mismatch)
+    volume_transport = 0.5 * (volume_w1 + area_mismatch)
+    transport = (contour_transport + volume_transport + sdf_l1) / 3.0
+    return {
+        "sdf_svg_transport_distance": transport,
+        "sdf_svg_contour_transport": contour_transport,
+        "sdf_svg_contour_w1": contour_w1,
+        "sdf_svg_perimeter_mismatch": perimeter_mismatch,
+        "sdf_svg_volume_transport": volume_transport,
+        "sdf_svg_volume_w1": volume_w1,
+        "sdf_svg_area_mismatch": area_mismatch,
+        "sdf_svg_sdf_l1": sdf_l1,
+    }
+
+
+def analyze_image_geometry(
+    reconstruction: np.ndarray,
+    target: np.ndarray,
+    *,
+    level_fractions: tuple[float, ...] = (0.25, 0.5, 0.75),
+    directions: int = 16,
+    eps: float = 1e-6,
+) -> ImageGeometry:
+    """Evaluate one reconstruction and retain its vectorized diagnostic data."""
+    if not level_fractions or any(
+        not 0.0 < fraction < 1.0 for fraction in level_fractions
+    ):
+        raise ValueError("SDF level fractions must lie strictly between zero and one")
+    reconstruction = _as_hwc(reconstruction)
+    target = _as_hwc(target)
+    if reconstruction.shape != target.shape:
+        raise ValueError("reconstruction and target shapes must match")
+    height, width = target.shape[:2]
+    border = _border_colour(target)
+    target_fields = _scalar_fields(target, target_border=border)
+    reconstruction_fields = _scalar_fields(
+        reconstruction,
+        target_border=border,
+    )
+
+    slices = []
+    for field_name, target_field in target_fields.items():
+        for level_index, threshold in enumerate(
+            _thresholds(target_field, level_fractions, eps=eps)
+        ):
+            reconstruction_field = reconstruction_fields[field_name]
+            target_mask = target_field >= threshold
+            reconstruction_mask = reconstruction_field >= threshold
+            target_sdf = signed_distance(target_mask)
+            reconstruction_sdf = signed_distance(reconstruction_mask)
+            target_segments = marching_squares_segments(target_sdf)
+            reconstruction_segments = marching_squares_segments(
+                reconstruction_sdf
+            )
+            statistics = _slice_statistics(
+                target_mask,
+                reconstruction_mask,
+                target_sdf,
+                reconstruction_sdf,
+                target_segments,
+                reconstruction_segments,
+                directions=directions,
+            )
+            slices.append(
+                GeometrySlice(
+                    name=f"{field_name}_level{level_index}",
+                    threshold=threshold,
+                    target_mask=target_mask,
+                    reconstruction_mask=reconstruction_mask,
+                    target_sdf=target_sdf,
+                    reconstruction_sdf=reconstruction_sdf,
+                    target_segments=target_segments,
+                    reconstruction_segments=reconstruction_segments,
+                    statistics=statistics,
+                )
+            )
+
+    means = {
+        name: float(np.mean([item.statistics[name] for item in slices]))
+        for name in sorted(LOWER_IS_BETTER)
+    }
+    means["sdf_svg_slice_count"] = float(len(slices))
+    return ImageGeometry(
+        height=height,
+        width=width,
+        slices=slices,
+        statistics=means,
+    )
+
+
+def evaluate_geometry_batch(
+    reconstructions: np.ndarray,
+    targets: np.ndarray,
+    *,
+    level_fractions: tuple[float, ...] = (0.25, 0.5, 0.75),
+    directions: int = 16,
+    workers: int = 0,
+) -> dict[str, np.ndarray]:
+    """Evaluate ``[rate, image, 3, H, W]`` reconstructions on CPU.
+
+    The caller should downsample and transfer one stacked tensor from the
+    accelerator before invoking this function.  CPU work is parallelized only
+    after that transfer, avoiding a device synchronization per metric.
+    """
+    reconstructions = np.asarray(reconstructions, dtype=np.float32)
+    targets = np.asarray(targets, dtype=np.float32)
+    if reconstructions.ndim != 5 or targets.ndim != 4:
+        raise ValueError(
+            "expected reconstructions [rate,image,3,H,W] and targets [image,3,H,W]"
+        )
+    if reconstructions.shape[1:] != targets.shape:
+        raise ValueError("reconstruction and target batch shapes must agree")
+
+    rates, images = reconstructions.shape[:2]
+
+    def evaluate(index: tuple[int, int]) -> tuple[int, int, dict[str, float]]:
+        rate, image = index
+        result = analyze_image_geometry(
+            reconstructions[rate, image],
+            targets[image],
+            level_fractions=level_fractions,
+            directions=directions,
+        )
+        return rate, image, result.statistics
+
+    indices = [(rate, image) for rate in range(rates) for image in range(images)]
+    if workers > 1:
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            results = list(executor.map(evaluate, indices))
+    else:
+        results = [evaluate(index) for index in indices]
+
+    names = sorted(LOWER_IS_BETTER)
+    values = {
+        name: np.zeros((rates, images), dtype=np.float64)
+        for name in names
+    }
+    slice_counts = np.zeros((rates, images), dtype=np.float64)
+    for rate, image, statistics in results:
+        for name in names:
+            values[name][rate, image] = statistics[name]
+        slice_counts[rate, image] = statistics["sdf_svg_slice_count"]
+    values["sdf_svg_slice_count"] = slice_counts
+    return values
+
+
+def _segments_path(segments: np.ndarray) -> str:
+    return " ".join(
+        f"M {first[0]:.4f} {first[1]:.4f} L {second[0]:.4f} {second[1]:.4f}"
+        for first, second in segments
+    )
+
+
+def write_contour_svg(
+    destination: str | Path,
+    geometry: ImageGeometry,
+    *,
+    title: str = "SDF-derived SVG contours",
+) -> None:
+    """Write actual vector contours: target cyan, reconstruction magenta."""
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    width = geometry.width
+    height = geometry.height
+    view_width = 2 * width
+    rows = [
+        (
+            '<svg xmlns="http://www.w3.org/2000/svg" '
+            f'viewBox="0 0 {view_width} {height + 20}" '
+            'shape-rendering="geometricPrecision">'
+        ),
+        f"<title>{title}</title>",
+        f'<rect width="{view_width}" height="{height + 20}" fill="#111"/>',
+        '<text x="4" y="14" fill="#8ff" font-size="11">target</text>',
+        (
+            f'<text x="{width + 4}" y="14" fill="#f8f" '
+            'font-size="11">reconstruction</text>'
+        ),
+        f'<g transform="translate(0 20)">',
+    ]
+    for item in geometry.slices:
+        if len(item.target_segments):
+            rows.append(
+                '<path d="'
+                + _segments_path(item.target_segments)
+                + '" fill="none" stroke="#55ffff" stroke-width="0.7" '
+                'stroke-opacity="0.34"/>'
+            )
+    rows.append("</g>")
+    rows.append(f'<g transform="translate({width} 20)">')
+    for item in geometry.slices:
+        if len(item.reconstruction_segments):
+            rows.append(
+                '<path d="'
+                + _segments_path(item.reconstruction_segments)
+                + '" fill="none" stroke="#ff55ff" stroke-width="0.7" '
+                'stroke-opacity="0.34"/>'
+            )
+    rows.extend(("</g>", "</svg>"))
+    destination.write_text("\n".join(rows) + "\n")
+
+
+def mean_geometry_statistics(
+    values: dict[str, np.ndarray],
+) -> list[dict[str, float]]:
+    """Reduce per-image geometry arrays to one report row per token rate."""
+    if not values:
+        return []
+    rates = next(iter(values.values())).shape[0]
+    return [
+        {
+            name: float(metric_values[rate].mean())
+            for name, metric_values in sorted(values.items())
+        }
+        for rate in range(rates)
+    ]

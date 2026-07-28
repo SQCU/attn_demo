@@ -49,6 +49,47 @@
 # adjacent in space are adjacent in the ordinal, so the fetch is a short run rather than a
 # scatter. This is the same reason JPEG is per-block and not per-image.
 
+
+# ##########################################################################################
+# ##########################################################################################
+# ##
+# ##      G R A V E S T O N E   --   T H I S   I S   N O T   T H E   C O N T R A C T
+# ##
+# ##      YOU ARE NOT RUNNING THIS. DO NOT IMPORT IT. DO NOT CALL IT. DO NOT COPY IT.
+# ##
+# ##########################################################################################
+# ##########################################################################################
+#
+# ONE contract encodes fields into coefficients, and it is NOT this one:
+#
+#       sparsefield.SparseField    Morton-indexed sparse BRICKS, separable CDF 9/7
+#       sparsefield.encode(sampler, grid, brick, levels, keep_ratio=..., threshold=...)
+#
+# This file is the DCT-II variant of the same idea. Both are sparse {ordinal -> block}
+# stores with absence first-class; they differ only in basis, and the corpus, wavelets.py
+# and arbfield.py are all CDF 9/7. Two encoders for one job is how two definitions of the
+# corpus get built, and this is the one that loses.
+#
+# Everything above this banner is retained as the record of what it was and why. Nothing
+# below it will execute. Port your call site to sparsefield and delete the import.
+
+import sys as _sys
+
+_sys.stderr.write(
+    "\n"
+    "################################################################################\n"
+    "##  highdim.py IS RETIRED. YOU ARE NOT RUNNING THIS.                          ##\n"
+    "##                                                                            ##\n"
+    "##  The field -> coefficient contract is sparsefield.SparseField:              ##\n"
+    "##      Morton-indexed sparse bricks, separable CDF 9/7, absence first-class.  ##\n"
+    "##                                                                            ##\n"
+    "##  This module is the DCT-II variant. It is kept ONLY as a written record.    ##\n"
+    "##  Port the call site. Do not revive it, do not copy out of it.               ##\n"
+    "################################################################################\n"
+    "\n")
+
+_YOU_ARE_NOT_RUNNING_THIS = 1 / 0
+
 import math
 
 import torch

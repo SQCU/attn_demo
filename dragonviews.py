@@ -119,11 +119,49 @@ def sample_at(sheets, params, xy, device):
 
 def views(sheets, n, h, w, seed, device):
     params = draw_params(n, len(sheets), seed)
+    return render_params(sheets, params, h, w, device)
+
+
+def render_params(sheets, params, h, w, device):
+    """Render an explicit parameter batch through the continuous definition."""
+    n = params.shape[0]
     yy, xx = torch.meshgrid(torch.linspace(-1.0, 1.0, h, device=device),
                             torch.linspace(-1.0, 1.0, w, device=device), indexing="ij")
     xy = torch.stack([xx, yy], -1).reshape(1, -1, 2).expand(n, -1, -1)
     vals = sample_at(sheets, params, xy, device)
     return vals.reshape(n, 3, h, w), params
+
+
+def phased_views(sheets, n, h, w, seed, device, phases):
+    """Repeated latent views at stratified in-plane and texture phases.
+
+    Random quaternions already cover SO(3). This construction keeps each
+    quaternion and the rest of its latent geometry fixed while rotating the
+    sampled plane, so every small batch deliberately sees multiple directional
+    phases of the same difficult boundary.
+    """
+    phases = int(phases)
+    if phases <= 0 or n % phases:
+        raise ValueError("the view count must be divisible by a positive phase count")
+    base = draw_params(n // phases, len(sheets), seed)
+    params = base[:, None, :].expand(-1, phases, -1).clone()
+    offsets = (
+        torch.arange(phases, dtype=params.dtype)
+        * (2.0 * torch.pi / phases)
+    )
+    params[:, :, 6] += offsets[None, :]
+    # Sweep the background in the opposite direction with a half-bin offset.
+    # Unlike a fixed integer permutation, this remains non-degenerate when the
+    # requested phase count shares factors with that integer (notably 3).
+    background_offsets = -offsets + torch.pi / phases
+    params[:, :, 24] += background_offsets[None, :]
+    return render_params(
+        sheets,
+        params.reshape(n, -1),
+        h,
+        w,
+        device,
+    )
 
 
 def encode_views(sheets, params, h, w, levels, device):

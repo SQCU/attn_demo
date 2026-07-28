@@ -26,7 +26,6 @@ import math
 import numpy as np
 import torch
 
-import highdim
 import image_arms as A
 
 SUBPX = A.SUBPX
@@ -229,77 +228,6 @@ def compose(cov, rows, dragon=None, dev=None):
         cch = torch.where(arm == 2, chromatic_wash(cch, rows, dev), cch)
     txt = _col(rows, ("text_r", "text_g", "text_b"), b, dev)
     return srgb_encode(bg * (1.0 - cch) + txt * cch)
-
-
-def to_coefficients(rgb, block=(3, 8, 8), energy_drop=0.002, sub=16):
-    """[B,h,w,3] sRGB -> per page (int32 flat index, fp16 value, discarded energy).
-
-    THE STORED ARTIFACT, and the reason cjxl is gone. Not pixels: a support of coefficients
-    on the same separable DCT the codec consumes, so the corpus needs no decode at training
-    time. The sparsity is EXACT -- magnitudes sorted, cut where the cumulative squared sum
-    crosses the budget -- and the fraction actually discarded is returned rather than
-    implied by a quality number nobody can invert.
-
-    BATCHED, AND WITH ONE SYNC FOR THE WHOLE GROUP. This was a Python loop that sorted
-    921,600 values and then called .cpu() once per page: B sorts too small to fill the card,
-    each followed by a full device-host round trip that drains the queue behind it. The sort,
-    the cumulative sum, the threshold search and the gather are all batched; the ragged
-    result is recovered with a single nonzero() over the keep mask, which returns
-    (page, index) pairs already ordered by page and then by index -- exactly the layout the
-    shard wants, so the raggedness costs one launch rather than one round trip per page.
-
-    AND IT IS A HISTOGRAM, NOT A SORT. Batching the sort made it SLOWER (0.55 -> 0.74
-    ms/page) because the sort was never the small-launch problem -- it is O(N log N) over
-    921,600 values and it reads the array log N times. What is actually wanted is a
-    THRESHOLD, and a threshold is one pass: bucket the squared magnitudes by exponent,
-    accumulate energy per bucket, and cut at the bucket where the cumulative sum crosses the
-    budget. Two passes over the data instead of ~20.
-
-    The cut therefore lands on a bucket edge rather than on an individual coefficient, so
-    the discarded energy comes in at or just under the target instead of exactly on it. That
-    is why this function has always RETURNED the realised fraction rather than the requested
-    one: the number the corpus records is measured, and it stays measured.
-
-    Bucket energy accumulates in float64. Summing 921,600 squared magnitudes in float32
-    loses the tail, and the tail is precisely what the threshold is being placed in."""
-    b, h, w, c = rgb.shape
-    bc, bh, bw = block
-    x = rgb.permute(0, 3, 1, 2).contiguous()
-    blk = x.reshape(b, c // bc, bc, h // bh, bh, w // bw, bw)
-    blk = blk.permute(0, 1, 3, 5, 2, 4, 6).reshape(b, -1, bc, bh, bw)
-    flat = highdim.dctn(blk, len(block)).reshape(b, -1)
-    n = flat.shape[1]
-    out = []
-    for s0 in range(0, b, sub):
-        v = flat[s0:s0 + sub]
-        m = v.shape[0]
-        mag2 = v.float().pow(2)
-        nb = 4096
-        lg = torch.log2(mag2.clamp(min=1e-30))
-        lo, hi = -100.0, 20.0
-        bn = ((lg - lo) * (nb / (hi - lo))).clamp(0, nb - 1).long()
-        hist = torch.zeros(m, nb, dtype=torch.float32, device=v.device)
-        hist.scatter_add_(1, bn, mag2)
-        cum = hist.cumsum(1)
-        total = cum[:, -1:]
-        cut = torch.searchsorted(cum.contiguous(), energy_drop * total).clamp(0, nb - 1)
-        # keep everything AT OR ABOVE the crossing bucket; the buckets below it are the
-        # discarded energy, and `disc` reports exactly how much that turned out to be.
-        keep = bn >= cut
-        disc = torch.where(cut > 0, torch.gather(cum, 1, (cut - 1).clamp(min=0)),
-                           torch.zeros_like(total)) / total.clamp(min=1e-30)
-        pg, ix = torch.nonzero(keep, as_tuple=True)
-        cnt = keep.sum(1)
-        ix_c = ix.to(torch.int32).cpu().numpy()
-        vl_c = v[pg, ix].to(torch.float16).cpu().numpy()
-        cnt_c = cnt.cpu().numpy()
-        disc_c = disc.reshape(-1).cpu().numpy()
-        at = 0
-        for i in range(m):
-            k = int(cnt_c[i])
-            out.append((ix_c[at:at + k], vl_c[at:at + k], float(disc_c[i])))
-            at += k
-    return out
 
 
 def rows_to_torch(arms, idx, xh):

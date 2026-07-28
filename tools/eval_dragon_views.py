@@ -2,8 +2,10 @@ import argparse
 import json
 import math
 import os
+from pathlib import Path
 import sys
 
+import numpy as np
 import torch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -11,7 +13,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import dragonviews                                                       # noqa: E402
 import serializer                                                        # noqa: E402
 from codec.codec import Codec                                            # noqa: E402
+from codec.eval_figures import write_evidence_png                        # noqa: E402
 from codec.spec import load                                              # noqa: E402
+from codec.sdf_svg_metrics import (                                     # noqa: E402
+    analyze_image_geometry,
+    write_contour_svg,
+)
+from codec.strict_image_eval import StrictImageAccumulator               # noqa: E402
 from codec.train import make_cache                                       # noqa: E402
 from codec.masks import pad_to                                           # noqa: E402
 
@@ -33,12 +41,38 @@ def main():
     ap.add_argument("--seed", type=int, default=900)
     ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--out", default="eval_out")
+    ap.add_argument("--histogram-bins", type=int, default=64)
+    ap.add_argument("--geometry-views", type=int, default=64)
+    ap.add_argument("--geometry-side", type=int, default=64)
+    ap.add_argument(
+        "--geometry-workers",
+        type=int,
+        default=min(8, os.cpu_count() or 1),
+    )
     a = ap.parse_args()
+    if a.views % 16:
+        raise ValueError("--views must be divisible by the evaluator batch of 16")
+    if a.renders < 1:
+        raise ValueError(
+            "strict codec evaluation requires at least one rendered "
+            "colour/SDF/SVG evidence figure"
+        )
+    if not 2 <= a.geometry_views <= a.views:
+        raise ValueError("--geometry-views must lie in [2, --views]")
     dev = torch.device(a.device)
     spec = load(a.config)
     B = spec.mask.block
     T = spec.codebook.tokens
     S = spec.codebook.stages
+    evaluation_budgets = tuple(dict.fromkeys((7, 17, 27, T)))
+    strict_evaluator = StrictImageAccumulator(
+        rates=len(evaluation_budgets),
+        expected_views=a.views,
+        histogram_bins=a.histogram_bins,
+        geometry_views=a.geometry_views,
+        geometry_side=a.geometry_side,
+        geometry_workers=a.geometry_workers,
+    )
 
     torch.manual_seed(0)
     model = Codec(spec, k=3).to(dev)
@@ -56,6 +90,7 @@ def main():
     bud_err = {}
     pfx_err = []
     per_view = 0
+    render_tensor = None
     with torch.no_grad():
         for lo in range(0, a.views, 16):
             imgs, params = dragonviews.views(sheets, 16, a.side, a.side,
@@ -91,10 +126,17 @@ def main():
             # own T points, on eval data -- the martingale/knee theses read here
             pfx_err.append((est - coef[:, None]).pow(2).mean(dim=(0, 2, 3)).cpu())
             budget_recs = {}
-            for bud in (7, 17, 27, T):
+            for bud in evaluation_budgets:
                 budget_recs[bud] = serializer.useful_deserializer(
                     est[:, bud - 1], (3, a.side, a.side), spec.field.levels)
             rec_imgs = budget_recs[T]
+            strict_evaluator.add(
+                imgs,
+                torch.stack(
+                    [budget_recs[budget] for budget in evaluation_budgets],
+                    dim=0,
+                ),
+            )
 
             # error against THE DEFINITION at fresh continuous points, plus the raster
             # discretisation floor measured the same way
@@ -115,18 +157,85 @@ def main():
                 bud_err.setdefault(bud, []).append(
                     (b_at - truth).pow(2).mean(dim=(1, 2)).cpu())
 
-            if lo == 0:
-                try:
-                    from PIL import Image
-                    import numpy as np
-                    for i in range(min(a.renders, 16)):
-                        strip = torch.cat([imgs[i]] + [budget_recs[b_][i] for b_ in
-                                          (7, 17, 27, T)], dim=2).clamp(0, 1)
-                        arr = (strip.permute(1, 2, 0).cpu().numpy() * 255).astype("uint8")
-                        Image.fromarray(arr).save(os.path.join(
-                            a.out, f"view{i:02d}_in_7_17_27_full.png"))
-                except Exception as exc:                          # noqa: BLE001
-                    report["render_note"] = f"PNG write failed: {exc}"
+            if lo == 0 and a.renders > 0:
+                render_count = min(a.renders, 16)
+                render_tensor = (
+                    torch.stack(
+                        [imgs[:render_count]]
+                        + [
+                            budget_recs[budget][:render_count]
+                            for budget in evaluation_budgets
+                        ],
+                        dim=0,
+                    )
+                    .float()
+                    .clamp(0.0, 1.0)
+                    .detach()
+                )
+
+    strict = strict_evaluator.finalize()
+    evidence = []
+    if render_tensor is not None:
+        from PIL import Image
+
+        render_arrays = render_tensor.cpu().numpy()
+        labels = [
+            str(budget)
+            for budget in evaluation_budgets[:-1]
+        ] + ["full"]
+        suffix = "_".join(labels)
+        for index in range(render_arrays.shape[1]):
+            strip = np.concatenate(
+                [
+                    np.moveaxis(render_arrays[rate, index], 0, -1)
+                    for rate in range(len(evaluation_budgets) + 1)
+                ],
+                axis=1,
+            )
+            strip_name = f"view{index:02d}_in_{suffix}.png"
+            Image.fromarray(
+                np.round(strip * 255.0).astype(np.uint8)
+            ).save(os.path.join(a.out, strip_name))
+            for rate, budget in enumerate(evaluation_budgets):
+                target = render_arrays[0, index]
+                reconstruction = render_arrays[rate + 1, index]
+                geometry = analyze_image_geometry(reconstruction, target)
+                histogram_w1 = float(
+                    np.abs(
+                        np.sort(target.reshape(3, -1), axis=-1)
+                        - np.sort(
+                            reconstruction.reshape(3, -1),
+                            axis=-1,
+                        )
+                    ).mean()
+                )
+                prefix = f"view{index:02d}_budget{budget:04d}"
+                evidence_name = prefix + "_evidence.png"
+                svg_name = prefix + "_sdf_contours.svg"
+                write_evidence_png(
+                    os.path.join(a.out, evidence_name),
+                    target=target,
+                    reconstruction=reconstruction,
+                    geometry=geometry,
+                    color_histogram_w1=histogram_w1,
+                    budget=budget,
+                    checkpoint_step=-1,
+                    context=Path(a.ckpt).name if a.ckpt else "untrained",
+                )
+                write_contour_svg(
+                    os.path.join(a.out, svg_name),
+                    geometry,
+                    title=f"view {index}, {budget} tokens",
+                )
+                evidence.append(
+                    {
+                        "view": index,
+                        "budget": budget,
+                        "reconstruction_strip": strip_name,
+                        "evidence_png": evidence_name,
+                        "contours_svg": svg_name,
+                    }
+                )
 
     ids = torch.cat(ids_all)                                     # [E, T, S]
     E = ids.shape[0]
@@ -163,6 +272,26 @@ def main():
         "recon_psnr_db": round(float(10 * torch.log10(1.0 / de.mean())), 2),
         "raster_floor_rmse": round(float(ra.mean().sqrt()), 5),
         "raster_floor_psnr_db": round(float(10 * torch.log10(1.0 / ra.mean())), 2)}
+    report["image_statistics_by_budget"] = {
+        str(budget): row
+        for budget, row in zip(
+            evaluation_budgets,
+            strict["statistics_by_rate"],
+        )
+    }
+    report["color_histogram_conditioning_controls_by_budget"] = {
+        str(budget): row
+        for budget, row in zip(
+            evaluation_budgets,
+            strict["histogram_conditioning_controls_by_rate"],
+        )
+    }
+    report["image_statistic_nulls"] = strict["image_statistic_nulls"]
+    report["strict_image_evaluation"] = {
+        **strict["configuration"],
+        "geometry_nulls": strict["geometry_nulls"],
+        "evidence": evidence,
+    }
 
     X = torch.cat(feat_z)
     Xq = torch.cat(feat_q)
