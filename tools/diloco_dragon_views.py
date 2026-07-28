@@ -44,7 +44,7 @@ def main():
     ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--minutes", type=float, default=5.0)
     ap.add_argument("--views", type=int, default=16)
-    ap.add_argument("--inner", type=int, default=25)
+    ap.add_argument("--inner", type=int, default=100)
     ap.add_argument("--side", type=int, default=128)
     ap.add_argument("--config", default="configs/dragon_views.json")
     ap.add_argument("--out", required=True)
@@ -76,7 +76,7 @@ def main():
         from aurora import Aurora
         mats = [p for p in model.parameters() if p.ndim == 2]
         rest = [p for p in model.parameters() if p.ndim != 2]
-        opts = [Aurora(mats, lr=a.lr),
+        opts = [Aurora(mats, lr=a.lr, compile=bool(a.compile)),
                 torch.optim.AdamW(rest, lr=3e-4, fused=torch.cuda.is_available())]
     else:
         opts = [torch.optim.AdamW(model.parameters(), lr=a.lr,
@@ -119,7 +119,10 @@ def main():
             for o in opts:
                 o.zero_grad(set_to_none=True)
             loss.backward()
-            if h == 0:                        # gradient-noise probe, once per round
+            # gradient-noise probe: measured at 3s+ per 86MB x world CPU gather --
+            # profiled as the dominant wall cost at every-round cadence. Every 8th
+            # round keeps the measurement and retires the tax.
+            if h == 0 and rounds % 8 == 0:
                 g = flat_grads(model)
                 gs = [torch.zeros_like(g) for _ in range(a.world)]
                 dist.all_gather(gs, g)
@@ -160,14 +163,11 @@ def main():
         outer = outer - a.outer_lr * (a.outer_mom * vel + mean_d)   # nesterov
         load_flat(model, outer)
         rounds += 1
-        if a.ckpt and a.rank == 0:
-            # every round, overwritten, plus a kept snapshot every 8th: the dv8
-            # endpoint landed inside a blow-up episode and the working mid-run
-            # model was never on disk. Same cost class as the flat_params gather
-            # this block already pays.
+        if a.ckpt and a.rank == 0 and rounds % 8 == 0:
+            # every 8th round (86MB per save was a per-round wall tax), plus the
+            # final save at exit; snapshots keep the episode-proof history.
             torch.save(model.state_dict(), a.ckpt)
-            if rounds % 8 == 0:
-                torch.save(model.state_dict(), f"{a.ckpt}.r{rounds}")
+            torch.save(model.state_dict(), f"{a.ckpt}.r{rounds}")
 
     if a.ckpt and a.rank == 0:
         torch.save(model.state_dict(), a.ckpt)
