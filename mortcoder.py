@@ -32,6 +32,7 @@
 
 import argparse
 import json
+import functools
 import math
 
 import torch
@@ -91,7 +92,8 @@ def grid_coords(grid_shape):
     return torch.stack([m.reshape(-1) for m in mesh], dim=1)
 
 
-def grid_order(grid_shape):
+@functools.lru_cache(maxsize=64)
+def _grid_order_cached(grid_shape):
     """-> (order, inverse). `order` maps Morton position -> row-major flat index.
 
     The grid does NOT have to be a power of two or a cube. Morton order on a non-power-of-two
@@ -362,3 +364,9 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def grid_order(grid_shape):
+    """cached: a pure function of the shape, recomputed per call before -- measured as a
+    real cost when a generator tiles thousands of same-shape fields."""
+    return _grid_order_cached(tuple(int(g) for g in grid_shape))

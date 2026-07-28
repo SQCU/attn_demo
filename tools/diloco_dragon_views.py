@@ -13,6 +13,7 @@ import dragonviews                                                       # noqa:
 from codec.codec import Codec                                            # noqa: E402
 from codec.spec import load                                              # noqa: E402
 from codec.train import RECON, step                                      # noqa: E402
+from de_fault_transformer.telemetry import Telemetry                     # noqa: E402
 
 def flat_params(model):
     return torch.cat([p.detach().reshape(-1).cpu() for p in model.parameters()])
@@ -52,6 +53,11 @@ def main():
     ap.add_argument("--outer_mom", type=float, default=0.9)
     ap.add_argument("--bf16", action="store_true")
     ap.add_argument("--ckpt", default="")
+    ap.add_argument("--compile", action="store_true")
+    ap.add_argument("--render_only", action="store_true",
+                    help="the pure definition: loss reaches x' only through the tokens "
+                         "(render MSE + codebook term); no [z;x] decoder, no bypass "
+                         "question, the tokens are a cut vertex")
     a = ap.parse_args()
 
     dist.init_process_group("gloo", init_method=f"tcp://{a.master}",
@@ -62,15 +68,25 @@ def main():
 
     torch.manual_seed(0)                      # identical init on every rank
     model = Codec(spec, k=3).to(dev)
-    opt = torch.optim.AdamW(model.parameters(), lr=a.lr)
+    opt = torch.optim.AdamW(model.parameters(), lr=a.lr,
+                            fused=torch.cuda.is_available())
     gen = torch.Generator().manual_seed(1000 + a.rank)      # draws differ per rank
     sheets = dragonviews.sheet_pool(6, 500 + a.rank, dev)
 
-    sheets = sheets
     cache = None
+    if a.compile:
+        import dragonviews as _dv
+        _dv.encode_views = torch.compile(_dv.encode_views)
+        torch.set_float32_matmul_precision("high")
+        model.encode = torch.compile(model.encode)
+        model.decode_bits = torch.compile(model.decode_bits)
+        model.read_tokens = torch.compile(model.read_tokens)
+        model.render_mu = torch.compile(model.render_mu)
     outer = flat_params(model)
     vel = torch.zeros_like(outer)
-    log = open(a.out, "w")
+    tele = Telemetry(a.out, ["loss", "L_E", "L_D", "render", "cb", "relQ",
+                             "types", "kept", "stages"])
+    log = open(a.out + ".outer", "w")
     t0 = time.time()
     it = 0
     rounds = 0
@@ -79,10 +95,11 @@ def main():
             fs = dragonviews.fields(sheets, a.views, a.side, a.side, brick,
                                     spec.field.levels, seed=a.rank * 10 ** 7 + it * 100,
                                     device=dev)
-            tele = (it % 10 == 0)
+            w = ({"L_E": 0.0, "L_R": 0.0, "L_D": 0.0, "render": 1.0, "cb": 1.0}
+                 if a.render_only else RECON)
             with torch.autocast("cuda", dtype=torch.bfloat16, enabled=a.bf16):
-                loss, cols, cache = step(model, None, fs, spec, gen, weights=RECON,
-                                         cache=cache, telemetry=tele)
+                loss, cols, cache = step(model, None, fs, spec, gen, weights=w,
+                                         cache=cache)
             opt.zero_grad(set_to_none=True)
             loss.backward()
             if h == 0:                        # gradient-noise probe, once per round
@@ -96,10 +113,13 @@ def main():
                     cols["gnorm2"] = float(gm.pow(2).sum())
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             opt.step()
-            cols.update(t=round(time.time() - t0, 2), it=it, round=rounds,
-                        loss=float(loss))
-            log.write(json.dumps(cols) + "\n")
-            log.flush()
+            vals = torch.stack([cols[k] if torch.is_tensor(cols[k])
+                                else torch.tensor(cols[k], device=dev)
+                                for k in tele.keys])
+            meta = {"it": it, "round": rounds, "t": round(time.time() - t0, 2)}
+            if "gnoise_var" in cols:
+                meta.update(gnoise_var=cols["gnoise_var"], gnorm2=cols["gnorm2"])
+            tele.log(meta, vals)
             it += 1
             if time.time() - t0 >= a.minutes * 60.0:
                 break
@@ -125,6 +145,7 @@ def main():
 
     if a.ckpt and a.rank == 0:
         torch.save(model.state_dict(), a.ckpt)
+    tele.close()
     log.write(json.dumps({"done": True, "iters": it, "rounds": rounds,
                           "seconds": round(time.time() - t0, 1)}) + "\n")
     log.close()

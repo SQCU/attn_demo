@@ -102,12 +102,13 @@ def sample_at(sheets, params, xy, device):
     p3 = torch.cat([plane, torch.zeros(n, K, 1, device=device)], -1)
     p3 = p3 @ rot.transpose(-1, -2) + (off.to(device)[:, None, None] * rot[:, None, :, 2])
 
-    f = torch.empty(n, K, device=device)
-    for k in range(len(sheets)):
-        m = (si == k).to(device)
-        if bool(m.any()):
-            idx = torch.nonzero(m, as_tuple=True)[0]
-            f[idx] = sheets[k].texture(p3[idx].reshape(-1, 3)).reshape(idx.numel(), K)
+    # STATIC over the pool: evaluate all points under every sheet and gather by the
+    # drawn index. 6x the pointwise arithmetic (which is nearly free) for a shape that
+    # never depends on the draw -- the data-dependent group loop was what kept the
+    # generator out of the compiled graph.
+    flat = p3.reshape(-1, 3)
+    all_f = torch.stack([sh.texture(flat) for sh in sheets]).reshape(len(sheets), n, K)
+    f = all_f.gather(0, si.to(device)[None, :, None].expand(1, n, K))[0]
 
     u = 0.5 + 0.5 * torch.sin(gph[:, None] + xy[..., 0] * gfx[:, None]
                               + xy[..., 1] * gfy[:, None])
@@ -126,13 +127,32 @@ def views(sheets, n, h, w, seed, device):
     return vals.reshape(n, 3, h, w), params
 
 
-def fields(sheets, n, h, w, brick, levels, seed, device, with_params=False):
-    """n views -> SparseField-shaped entries. tile per view (pure indexing), then ONE
-    batched dwtn over all views' bricks."""
-    imgs, params = views(sheets, n, h, w, seed, device)
-    blocks = torch.stack([mortcoder.tile(imgs[i], brick)[0] for i in range(n)])
+def tile_batch(imgs, brick, device):
+    """[n, C, H, W] -> [n, blocks, *brick] in Morton order, one gather, cached order."""
+    n = imgs.shape[0]
+    bc, bh, bw = brick
+    C, H, W = imgs.shape[1:]
+    gs = (C // bc, H // bh, W // bw)
+    order, _ = mortcoder.grid_order(gs)
+    x = imgs.reshape(n, gs[0], bc, gs[1], bh, gs[2], bw)
+    x = x.permute(0, 1, 3, 5, 2, 4, 6).reshape(n, -1, bc, bh, bw)
+    return x[:, order.to(device)]
+
+
+def encode_views(sheets, params, h, w, brick, levels, device):
+    """params -> coefficient bricks, all tensor ops, no data-dependent shapes."""
+    yy, xx = torch.meshgrid(torch.linspace(-1.0, 1.0, h, device=device),
+                            torch.linspace(-1.0, 1.0, w, device=device), indexing="ij")
+    xy = torch.stack([xx, yy], -1).reshape(1, -1, 2).expand(params.shape[0], -1, -1)
+    imgs = sample_at(sheets, params, xy, device).reshape(params.shape[0], 3, h, w)
+    blocks = tile_batch(imgs, brick, device)
     coef = sparsefield.dwtn(blocks.reshape(-1, *brick), levels, len(brick))
-    coef = coef.reshape(n, -1, *brick)
+    return coef.reshape(params.shape[0], -1, *brick), imgs
+
+
+def fields(sheets, n, h, w, brick, levels, seed, device, with_params=False):
+    params = draw_params(n, len(sheets), seed)
+    coef, imgs = encode_views(sheets, params, h, w, brick, levels, device)
     per = coef.shape[1]
     ords = torch.arange(per, device=device)
     out = [types.SimpleNamespace(bricks=coef[i], ordinals=ords) for i in range(n)]
