@@ -51,3 +51,26 @@ saddle, and cold AdamW's first ~50 uncoordinated steps strand the encoder on it.
   routing/sparsity mechanisms (indexer, SWA alternation) are still absent from
   the trunks since the _ii rewrite dropped them.
 - Codebook utilization ~1-3% of 512 entries per stage.
+
+## Matched-wallclock experiment (8 min each; snapshot evals on 128 fresh views)
+
+| config | steps | ms/step | eval mse: r8 -> r24 -> r48 -> final | bits | types | psnr |
+|--------|-------|---------|--------------------------------------|------|-------|------|
+| S1 1xGPU        | 9534 | 50  | 0.0324 -> 0.0295 -> 0.0290 -> 0.0284 | 1.27 | 171 | 14.94 |
+| S2 1xGPU seed7  | 9534 | 50  | (r24 0.0294) -> final 0.0282         | 1.25 | 160 | 14.96 |
+| D2 2xGPU box    | 8935 | 54  | 0.0321 -> 0.0284 -> 0.0282 -> 0.0278 | 1.25 | 145 | 15.01 |
+| D4 4xGPU x-box  | 2900 | 160 | 0.0571 -> 0.0534 -> 0.0534 -> 0.0532 | 0.70 |  26 | 12.45 |
+
+Monotone eval improvement with wallclock: HOLDS for S1/S2/D2 at every snapshot --
+the demanded property, measured for the first time. D4's plateau is STEP
+STARVATION from the cross-box comm tax (3x fewer steps per wallclock), not
+averaging damage: D2 beats the singles slightly at matched wallclock with FEWER
+steps, so same-box DiLoCo averaging helps. Ranking per wallclock: D2 >= S >> D4.
+
+Corrections to the prior suspicion: outer averaging is not destructive; gigabit
+cross-box sync is. Codebook utilization exploded with steps (145-188 types,
+1.25-1.28 bits/image vs D4's 26 types / 0.7 bits); PSNR 15.0 vs 11.83 mean-only.
+Open: prefix curve still flat in every config (tokens = shared summary); the
+quantized ridge probe is unstable at 128 views (use 256+); RoPE bf16 fallback
+still costs; phased_views landed in dragonviews (stratified phase augmentation,
+not yet wired to the trainer).
