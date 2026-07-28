@@ -1,0 +1,157 @@
+"""Compare strict codec reports without promoting MSE/SSIM to headline metrics."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from codec.eval_figures import write_trajectory_montage                 # noqa: E402
+
+
+def _statistics(report: dict) -> tuple[dict, int | None]:
+    if "image_statistics" in report:
+        return report["image_statistics"], None
+    budgets = [int(value) for value in report["image_statistics_by_budget"]]
+    budget = max(budgets)
+    return report["image_statistics_by_budget"][str(budget)], budget
+
+
+def _evidence(report: dict, budget: int | None) -> dict:
+    evidence = report["strict_image_evaluation"]["evidence"]
+    if budget is None:
+        return evidence[0]
+    return next(
+        item
+        for item in evidence
+        if item["view"] == 0 and item["budget"] == budget
+    )
+
+
+def _plot(destination: Path, rows: list[dict]) -> None:
+    try:
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except ImportError as error:
+        raise RuntimeError(
+            "comparison plots require `uv sync --extra viz`"
+        ) from error
+
+    labels = [row["label"] for row in rows]
+    figure, axes = plt.subplots(1, 2, figsize=(13, 5), constrained_layout=True)
+    lower = (
+        ("color_histogram_w1", "histogram W1"),
+        ("sdf_svg_transport_distance", "SDF/SVG transport"),
+        ("sdf_svg_contour_transport", "contour transport"),
+        ("sdf_svg_volume_transport", "volume transport"),
+    )
+    higher = (
+        ("color_histogram_conditioning", "hist conditioning"),
+        ("color_histogram_recovery_fraction", "colour recovery"),
+        ("sdf_svg_recovery_fraction", "geometry recovery"),
+    )
+    width = 0.8 / len(lower)
+    positions = list(range(len(rows)))
+    for index, (metric, label) in enumerate(lower):
+        axes[0].bar(
+            [position - 0.4 + width * (index + 0.5) for position in positions],
+            [row["metrics"][metric] for row in rows],
+            width=width,
+            label=label,
+        )
+    axes[0].set_title("distribution/geometry distances — lower is better")
+    axes[0].set_xticks(positions, labels, rotation=20, ha="right")
+    axes[0].grid(axis="y", alpha=0.25)
+    axes[0].legend(fontsize=8)
+
+    width = 0.8 / len(higher)
+    for index, (metric, label) in enumerate(higher):
+        axes[1].bar(
+            [position - 0.4 + width * (index + 0.5) for position in positions],
+            [row["metrics"][metric] for row in rows],
+            width=width,
+            label=label,
+        )
+    axes[1].axhline(0.0, color="black", linewidth=0.8)
+    axes[1].set_title("conditional recovery — higher is better")
+    axes[1].set_xticks(positions, labels, rotation=20, ha="right")
+    axes[1].grid(axis="y", alpha=0.25)
+    axes[1].legend(fontsize=8)
+    figure.savefig(destination.with_suffix(".png"), dpi=160)
+    figure.savefig(destination.with_suffix(".svg"))
+    plt.close(figure)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--report", action="append", required=True)
+    parser.add_argument("--out", required=True)
+    args = parser.parse_args()
+    if len(args.report) < 2:
+        raise ValueError("strict comparison requires at least two reports")
+
+    rows = []
+    montage = []
+    for value in args.report:
+        path = Path(value).resolve()
+        report = json.loads(path.read_text())
+        statistics, budget = _statistics(report)
+        label = path.parent.name
+        rows.append(
+            {
+                "label": label,
+                "report": str(path),
+                "budget": budget,
+                "metrics": {
+                    name: statistics[name]
+                    for name in (
+                        "color_histogram_w1",
+                        "color_histogram_conditioning",
+                        "color_histogram_recovery_fraction",
+                        "sdf_svg_transport_distance",
+                        "sdf_svg_contour_transport",
+                        "sdf_svg_volume_transport",
+                        "sdf_svg_recovery_fraction",
+                    )
+                },
+            }
+        )
+        item = _evidence(report, budget)
+        montage.append(
+            (
+                (
+                    f"{label}\n"
+                    f"hist {statistics['color_histogram_w1']:.3f}\n"
+                    f"SDF/SVG {statistics['sdf_svg_transport_distance']:.3f}"
+                ),
+                path.parent / item["evidence_png"],
+            )
+        )
+
+    output = Path(args.out)
+    output.mkdir(parents=True, exist_ok=True)
+    comparison = {
+        "reports": rows,
+        "figures": {
+            "rendered_evidence": "rendered_evidence.png",
+            "strict_metrics_png": "strict_metrics.png",
+            "strict_metrics_svg": "strict_metrics.svg",
+        },
+    }
+    (output / "comparison.json").write_text(
+        json.dumps(comparison, indent=1) + "\n"
+    )
+    write_trajectory_montage(output / "rendered_evidence.png", montage)
+    _plot(output / "strict_metrics", rows)
+    print(json.dumps(comparison, indent=1))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

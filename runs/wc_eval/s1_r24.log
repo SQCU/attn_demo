@@ -1,0 +1,98 @@
+/home/user/dftenv/lib/python3.14/site-packages/torch/nn/attention/flex_attention.py:2481: UserWarning: flex_attention called without torch.compile() - this will use an unfused implementation that materializes the full scores matrix instead of generating a fused kernel.
+
+SOLUTION: Use torch.compile(flex_attention)(...)
+
+If you want to debug your score_mod/mask_mod, you can set:
+torch.nn.attention.flex_attention._FLEX_ATTENTION_DISABLE_COMPILE_DEBUG = True
+
+This will allow you to use print statements or breakpoints. Note: This doesn't work with the backwards pass and may produce incorrect results.
+  _warn_once(
+{
+ "ckpt": "/home/user/wc_s1.ckpt.r24",
+ "views": 128,
+ "tokens": {
+  "stage0": {
+   "unigram_bits": 0.395,
+   "types": 89,
+   "top10_mass": 0.975
+  },
+  "stage1": {
+   "unigram_bits": 0.368,
+   "types": 51,
+   "top10_mass": 0.981
+  },
+  "stage2": {
+   "unigram_bits": 0.283,
+   "types": 14,
+   "top10_mass": 0.998
+  },
+  "stage3": {
+   "unigram_bits": 0.204,
+   "types": 11,
+   "top10_mass": 1.0
+  },
+  "stage0_bigram_cond_bits": 0.0,
+  "log2_vocab": 9.0
+ },
+ "per_prefix_mse": [
+  0.02953,
+  0.02946,
+  0.02946,
+  0.02946,
+  0.02946,
+  0.02946,
+  0.02946,
+  0.02946,
+  0.02946,
+  0.02946,
+  0.02946,
+  0.02946,
+  0.02946,
+  0.02946,
+  0.02946,
+  0.02946,
+  0.02946,
+  0.02946,
+  0.02946,
+  0.02946,
+  0.02946,
+  0.02946,
+  0.02946,
+  0.02946,
+  0.02946,
+  0.02946,
+  0.02946,
+  0.02946,
+  0.02946,
+  0.02946,
+  0.02946,
+  0.02946
+ ],
+ "per_prefix_monotone_violations": 0,
+ "definition_space_by_budget": {
+  "7": {
+   "rmse": 0.18149,
+   "psnr_db": 14.82
+  },
+  "17": {
+   "rmse": 0.18148,
+   "psnr_db": 14.82
+  },
+  "27": {
+   "rmse": 0.18149,
+   "psnr_db": 14.82
+  },
+  "32": {
+   "rmse": 0.18149,
+   "psnr_db": 14.82
+  }
+ },
+ "definition_space": {
+  "recon_rmse": 0.18149,
+  "recon_psnr_db": 14.82,
+  "raster_floor_rmse": 0.03447,
+  "raster_floor_psnr_db": 29.25
+ }
+}
+  probe[quantized] best-recovered: c6=-0.13  c7=-0.36  c1=-0.56  sx=-0.77  off=-0.79  shear=-0.90
+  probe[continuous] best-recovered: c7=+0.61  c8=+0.34  c6=+0.22  gfx=+0.21  c11=+0.20  off=+0.16

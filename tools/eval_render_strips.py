@@ -1,0 +1,203 @@
+"""Apply the strict colour/SDF/SVG suite to existing codec render strips."""
+
+from __future__ import annotations
+
+import argparse
+import glob
+import json
+import os
+from pathlib import Path
+import sys
+
+import numpy as np
+from PIL import Image
+import torch
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from codec.eval_figures import write_evidence_png                        # noqa: E402
+from codec.sdf_svg_metrics import (                                     # noqa: E402
+    analyze_image_geometry,
+    write_contour_svg,
+)
+from codec.strict_image_eval import StrictImageAccumulator               # noqa: E402
+
+
+def _infer_panels(path: Path) -> int:
+    suffix = path.stem.split("_in_", 1)
+    if len(suffix) != 2:
+        raise ValueError(
+            f"cannot infer panel count from {path.name}; pass --panels"
+        )
+    if suffix[1] == "vs_recon":
+        return 2
+    return 1 + len(suffix[1].split("_"))
+
+
+def _load_pairs(
+    paths: list[Path],
+    *,
+    panels: int,
+    reconstruction_panel: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    targets = []
+    reconstructions = []
+    expected_shape = None
+    for path in paths:
+        pixels = np.asarray(Image.open(path).convert("RGB"), dtype=np.float32) / 255.0
+        if pixels.shape[1] % panels:
+            raise ValueError(
+                f"{path} width {pixels.shape[1]} is not divisible by {panels} panels"
+            )
+        width = pixels.shape[1] // panels
+        panel = reconstruction_panel % panels
+        if panel == 0:
+            raise ValueError("panel zero is the target, not a reconstruction")
+        target = pixels[:, :width]
+        reconstruction = pixels[:, panel * width : (panel + 1) * width]
+        if expected_shape is None:
+            expected_shape = target.shape
+        if target.shape != expected_shape:
+            raise ValueError("every render strip must have the same panel shape")
+        targets.append(np.moveaxis(target, -1, 0))
+        reconstructions.append(np.moveaxis(reconstruction, -1, 0))
+    return np.stack(targets), np.stack(reconstructions)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--strip-glob", action="append", required=True)
+    parser.add_argument(
+        "--panels",
+        type=int,
+        default=0,
+        help="total panels including the input; zero infers from filenames",
+    )
+    parser.add_argument(
+        "--reconstruction-panel",
+        type=int,
+        default=-1,
+        help="zero-based panel to evaluate; -1 selects the final reconstruction",
+    )
+    parser.add_argument("--out", required=True)
+    parser.add_argument("--device", default="cpu")
+    parser.add_argument("--renders", type=int, default=8)
+    parser.add_argument("--histogram-bins", type=int, default=64)
+    parser.add_argument("--geometry-views", type=int, default=64)
+    parser.add_argument("--geometry-side", type=int, default=64)
+    parser.add_argument(
+        "--geometry-workers",
+        type=int,
+        default=min(8, os.cpu_count() or 1),
+    )
+    args = parser.parse_args()
+    if args.renders < 1:
+        raise ValueError(
+            "strict codec evaluation requires at least one rendered "
+            "colour/SDF/SVG evidence figure"
+        )
+
+    paths = sorted(
+        {
+            Path(value).resolve()
+            for pattern in args.strip_glob
+            for value in glob.glob(pattern)
+        }
+    )
+    if len(paths) < 2:
+        raise ValueError("strict rendered evaluation needs at least two strips")
+    panels = args.panels or _infer_panels(paths[0])
+    if panels < 2:
+        raise ValueError("a render strip needs input and reconstruction panels")
+    targets, reconstructions = _load_pairs(
+        paths,
+        panels=panels,
+        reconstruction_panel=args.reconstruction_panel,
+    )
+    views = len(paths)
+    geometry_views = min(args.geometry_views, views)
+    if geometry_views < 2:
+        raise ValueError("strict geometry evaluation needs at least two views")
+    device = torch.device(args.device)
+    target_tensor = torch.from_numpy(targets).to(device)
+    reconstruction_tensor = torch.from_numpy(reconstructions).to(device)
+    evaluator = StrictImageAccumulator(
+        rates=1,
+        expected_views=views,
+        histogram_bins=args.histogram_bins,
+        geometry_views=geometry_views,
+        geometry_side=args.geometry_side,
+        geometry_workers=args.geometry_workers,
+    )
+    evaluator.add(target_tensor, reconstruction_tensor.unsqueeze(0))
+    strict = evaluator.finalize()
+
+    output = Path(args.out)
+    output.mkdir(parents=True, exist_ok=True)
+    evidence = []
+    for index in range(min(args.renders, views)):
+        geometry = analyze_image_geometry(
+            reconstructions[index],
+            targets[index],
+        )
+        histogram_w1 = float(
+            np.abs(
+                np.sort(targets[index].reshape(3, -1), axis=-1)
+                - np.sort(
+                    reconstructions[index].reshape(3, -1),
+                    axis=-1,
+                )
+            ).mean()
+        )
+        evidence_name = f"view{index:02d}_evidence.png"
+        svg_name = f"view{index:02d}_sdf_contours.svg"
+        write_evidence_png(
+            output / evidence_name,
+            target=targets[index],
+            reconstruction=reconstructions[index],
+            geometry=geometry,
+            color_histogram_w1=histogram_w1,
+            budget=args.reconstruction_panel,
+            checkpoint_step=-1,
+            context=output.name,
+        )
+        write_contour_svg(
+            output / svg_name,
+            geometry,
+            title=f"{paths[index].name}, panel {args.reconstruction_panel}",
+        )
+        evidence.append(
+            {
+                "source_strip": str(paths[index]),
+                "evidence_png": evidence_name,
+                "contours_svg": svg_name,
+                "color_histogram_w1": round(histogram_w1, 6),
+                "sdf_svg_transport_distance": round(
+                    geometry.statistics["sdf_svg_transport_distance"],
+                    6,
+                ),
+            }
+        )
+
+    report = {
+        "source_strips": [str(path) for path in paths],
+        "panels": panels,
+        "reconstruction_panel": args.reconstruction_panel % panels,
+        "strict_image_evaluation": {
+            **strict["configuration"],
+            "geometry_nulls": strict["geometry_nulls"],
+            "evidence": evidence,
+        },
+        "image_statistics": strict["statistics_by_rate"][0],
+        "color_histogram_conditioning_controls": (
+            strict["histogram_conditioning_controls_by_rate"][0]
+        ),
+        "image_statistic_nulls": strict["image_statistic_nulls"],
+    }
+    (output / "eval.json").write_text(json.dumps(report, indent=1) + "\n")
+    print(json.dumps(report, indent=1))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

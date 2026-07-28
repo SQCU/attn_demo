@@ -1,5 +1,20 @@
 # attn_demo
 
+## learned field-codec experiments
+
+The current image-codec line studies exactly invertible learned
+field/coefficient maps, large factorized one-token VQ vocabularies, learned
+variable-support sparse rows, variable-rate prefixes, and arbitrary
+rectangular rasters.
+
+- [codec experiment lineage](docs/codec-experiment-series.md)
+- [strict image-codec evaluation contract](docs/strict-codec-evaluation.md)
+- [latest handoff and experiment inventory](docs/handoff-2026-07-25.md)
+
+The strict evaluator never reports raster error alone: every result is paired
+with rendered colour-histogram conditioning and SDF-to-SVG contour/volume
+transport evidence.
+
 ## forenote:
 this is the fourth major patch or so!
 we went from 'something like a nanogpt' to 'something a lot weirder than a nanogpt' to 'what's the best way to sample from raw audio streams to train a model to play drum and bass on a thirty minute deadline?'. 

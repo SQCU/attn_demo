@@ -1,5 +1,61 @@
 logs/**
-data/**
-__pycache__/**
+data/raw/**
+data/splits/batches/**
+data/splits/logs/**
+data/tinystories_fields/**
+**/__pycache__/**
 generated_audio/**
 project_outputs/**
+tencache/**
+.pytest_cache/**
+# checkpoints and sampled token tapes: generated artifacts, not source.
+*.pt
+*.pt.best
+*.npy
+
+# Regenerable local corpora and intermediate shard-construction work.
+data/work/**
+data/scheherazade_work/**
+data/tinystories_jxl_shard400/**
+
+# Evaluator development smoke output; curated evidence lives under
+# figures/strict_eval_baselines/.
+figures/eval_suite_smoke*/
+figures/eval_suite_*_smoke*/
+
+# Generated training/evaluation media. Keep the compact strict comparison
+# PNGs and JSON reports in git; regenerate raw grids, per-view contours, and
+# movies from checkpoints.
+figures/codec_train/**
+figures/dragon_views_codex*/**
+figures/dragon_views_intercode*/**
+figures/dragon_volume/**
+figures/pages_real/**
+figures/pages_shaped/**
+figures/*.mp4
+figures/*.html
+figures/blockcodec.png
+figures/codec_inputs.png
+figures/strict_eval_baselines/*/view*_evidence.png
+figures/strict_eval_baselines/*/view*_sdf_contours.svg
+figures/strict_eval_baselines/comparison/strict_metrics.svg
+
+# Raw training streams are local telemetry. Curated JSON reports and Markdown
+# result ledgers remain trackable.
+runs/**/*.jsonl
+runs/**/*.stdout
+runs/**/*.log
+runs/**/*.outer
+runs/**/eval.best.json
+runs/**/eval.final.json
+
+# oops i packaged the peek log. never again.
+peek_log.txt
+*.pyc
+
+# uv resolves this from pyproject.toml; it was 320K of churn in every diff and its
+# stale cp310 win32 triton pin blocked `uv lock` outright. regenerate with `uv sync`.
+uv.lock
+
+# macos finder droppings
+.DS_Store
