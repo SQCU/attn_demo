@@ -3,7 +3,7 @@ import torch
 from .encoder_ii import readout_positions
 from .masks import PAD_DOC, causal_from_lengths, layout, pad_to
 
-RECON = {"L_R": 0.0, "render": 1.0, "cb": 1.0}
+RECON = {"L_R": 0.0, "render": 1.0, "cb": 1.0, "commit": 0.25}
 
 
 def make_cache(x_lengths, spec, device):
@@ -59,7 +59,7 @@ def step(model, prior, fields, spec, weights=None, cache=None):
     ordinals = torch.cat([f.ordinals for f in fields])
     query = model.encoder(pad_to(bricks, B)[0], pad_to(ordinals, B)[0], c["m_x"],
                           c["readout"], c["n_x"])
-    ids, zst, cb = model.book.residual(query, S)
+    ids, zst, cb, commit = model.book.residual(query, S)
     est = model.decoder(pad_to(zst, B)[0], c["m_z"], c["n_z"])       # [D*T, F]
     per = (est.reshape(D, T, -1)
            - bricks.reshape(D, 1, -1)).pow(2).mean(dim=(0, 2))       # [T]
@@ -80,10 +80,10 @@ def step(model, prior, fields, spec, weights=None, cache=None):
     else:
         lr, n_sym = bricks.new_zeros(()), ids.numel()
 
-    loss = w["render"] * recon + w["cb"] * cb + w["L_R"] * lr
+    loss = w["render"] * recon + w["cb"] * cb + w["commit"] * commit + w["L_R"] * lr
     counts = torch.bincount(ids.reshape(-1), minlength=spec.codebook.entries)
     tele = {"loss": loss.detach(), "L_E": bricks.new_zeros(()), "L_D": bricks.new_zeros(()),
-            "render": render.detach(), "cb": cb.detach(),
+            "render": render.detach(), "cb": cb.detach(), "commit": commit.detach(),
             "relQ": ((query - zst).norm() / query.norm().clamp(min=1e-9)).detach(),
             "types": (counts > 0).sum().detach().float(),
             "kept": float(D * T), "stages": float(S)}

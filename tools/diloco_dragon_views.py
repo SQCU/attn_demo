@@ -80,8 +80,8 @@ def main():
         model.decoder = torch.compile(model.decoder)
     outer = flat_params(model)
     vel = torch.zeros_like(outer)
-    tele = Telemetry(a.out, ["loss", "L_E", "L_D", "render", "cb", "relQ",
-                             "types", "kept", "stages"])
+    tele = Telemetry(a.out, ["loss", "L_E", "L_D", "render", "cb", "commit",
+                             "relQ", "types", "kept", "stages"])
     log = open(a.out + ".outer", "w")
     t0 = time.time()
     it = 0

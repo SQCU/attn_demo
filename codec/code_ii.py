@@ -13,10 +13,18 @@ class Codebook(torch.nn.Module):
     synthesis id -> its atom.
     residual  r0 = q; id_s = select(r^{s-1}); r^s = r^{s-1} - synthesis(id_s); output
               sum_s synthesis(id_s), straight-through (forward the quantized sum,
-              backward the identity), plus the codebook term
-              sum_s ||sg(r^{s-1}) - synthesis(id_s)||^2 -- the only gradient path into
-              W; measured: without it W never moves. The stage count at call time is
-              the trainer's dropout choice, a property of the call, not the scheme."""
+              backward the identity), plus the reference pair of auxiliary terms
+              with OPPOSITE sg orientations:
+                codebook    sum_s ||synthesis(id_s) - sg(r^{s-1})||^2 -- the only
+                            gradient into W; atoms chase the queries.
+                commitment  sum_s ||r^{s-1} - sg(synthesis(id_s))||^2 -- the only
+                            encoder-side auxiliary; queries chase their atoms.
+              The commitment term is VQ-VAE's beta term, kept by official SimVQ
+              (what SimVQ deletes is EMA and dead-code restarts); it bounds the STE
+              bias and is the restoring force that holds query diversity through
+              any transient in which the decoder-mediated gradient is useless --
+              the measured two-phase encoder collapse. The stage count at call time
+              is a property of the call, not the scheme."""
 
     def __init__(self, spec):
         super().__init__()
@@ -45,12 +53,14 @@ class Codebook(torch.nn.Module):
         ids = []
         out = torch.zeros_like(query)
         cb = query.new_zeros(())
+        commit = query.new_zeros(())
         for _ in range(stages):
             i = self.select(r)
             atom = self.synthesis(i)
             ids.append(i)
             out = out + atom
             cb = cb + torch.nn.functional.mse_loss(atom, r.detach())
+            commit = commit + torch.nn.functional.mse_loss(r, atom.detach())
             r = r - atom.detach()
         passthrough = query + (out - query).detach()
-        return torch.stack(ids, dim=-1), passthrough, cb / stages
+        return torch.stack(ids, dim=-1), passthrough, cb / stages, commit / stages

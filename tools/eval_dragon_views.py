@@ -74,7 +74,7 @@ def main():
             ords = torch.arange(per_view, device=dev).repeat(16)
             query = model.encoder(pad_to(bricks, B)[0], pad_to(ords, B)[0],
                                   cache["m_x"], cache["readout"], cache["n_x"])
-            ids, zst, _ = model.book.residual(query, S)
+            ids, zst, _, _ = model.book.residual(query, S)
             ids_all.append(ids.reshape(16, T, S).cpu())
             v = model.book.synthesis(ids)                       # [16*T, S, dim]
             feat_z.append(v.reshape(16, T, S, -1).mean(dim=1).reshape(16, -1).cpu())
