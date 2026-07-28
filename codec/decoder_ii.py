@@ -12,8 +12,9 @@ class Decoder(torch.nn.Module):
     mix    causally-and-doc-masked imported blocks over the decoder's OWN sequence, the
            tokens: g_t = f(z_{<=t}). Per-position-so-far mixing over tokens' ->
            embeddings', never over x. Whether a token-prefix's state is a sensible
-           partial estimate is the TRAINED property, pressured by budget truncation and
-           measured by the budget curves.
+           partial estimate is MEASURED by the eval's budget curves; no training-time
+           truncation exists (the one that stood here was an uninstructed import of
+           the eval demonstration into the loss, and it starved the token channel).
     read   x_n = O sum_t alpha_{n,t} W_v g_t with alpha = softmax_t <W_q P'(o_n),
            W_k g_t>: every output vector is an ordinal-addressed convex combination
            over token states. N and T are unrelated by construction; absence is the

@@ -69,7 +69,6 @@ def main():
     model = Codec(spec, k=3).to(dev)
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr,
                             fused=torch.cuda.is_available())
-    gen = torch.Generator().manual_seed(1000 + a.rank)      # draws differ per rank
     sheets = dragonviews.sheet_pool(6, 500 + a.rank, dev)
 
     cache = None
@@ -93,7 +92,7 @@ def main():
                                     spec.field.levels, seed=a.rank * 10 ** 7 + it * 100,
                                     device=dev)
             with torch.autocast("cuda", dtype=torch.bfloat16, enabled=a.bf16):
-                loss, cols, cache = step(model, None, fs, spec, gen, cache=cache)
+                loss, cols, cache = step(model, None, fs, spec, cache=cache)
             opt.zero_grad(set_to_none=True)
             loss.backward()
             if h == 0:                        # gradient-noise probe, once per round
