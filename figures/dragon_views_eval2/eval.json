@@ -1,0 +1,92 @@
+{
+ "ckpt": "/home/user/dragon_ckpt2.pt",
+ "views": 256,
+ "tokens": {
+  "stage0": {
+   "unigram_bits": -0.0,
+   "types": 1,
+   "top10_mass": 1.0
+  },
+  "stage1": {
+   "unigram_bits": -0.0,
+   "types": 1,
+   "top10_mass": 1.0
+  },
+  "stage2": {
+   "unigram_bits": -0.0,
+   "types": 1,
+   "top10_mass": 1.0
+  },
+  "stage3": {
+   "unigram_bits": 0.18,
+   "types": 2,
+   "top10_mass": 1.0
+  },
+  "stage0_bigram_cond_bits": 0.0,
+  "log2_vocab": 9.0
+ },
+ "definition_space": {
+  "recon_rmse": 0.25474,
+  "recon_psnr_db": 11.88,
+  "raster_floor_rmse": 0.03387,
+  "raster_floor_psnr_db": 29.4
+ },
+ "latent_probe_r2": {
+  "quantized": {
+   "quat0": -0.078,
+   "quat1": -0.009,
+   "quat2": -0.023,
+   "quat3": -0.056,
+   "off": -0.014,
+   "theta": -0.008,
+   "sx": -0.036,
+   "sy": -0.015,
+   "shear": -0.001,
+   "tx": -0.008,
+   "ty": -0.019,
+   "c0": -0.007,
+   "c1": 0.034,
+   "c2": 0.013,
+   "c3": 0.001,
+   "c4": 0.04,
+   "c5": -0.022,
+   "c6": 0.003,
+   "c7": 0.014,
+   "c8": 0.021,
+   "c9": 0.024,
+   "c10": 0.045,
+   "c11": 0.025,
+   "gphase": 0.001,
+   "gfx": 0.01,
+   "gfy": -0.01
+  },
+  "continuous": {
+   "quat0": -0.457,
+   "quat1": -0.386,
+   "quat2": -0.282,
+   "quat3": -0.522,
+   "off": -0.313,
+   "theta": -0.437,
+   "sx": -0.072,
+   "sy": -0.213,
+   "shear": 0.004,
+   "tx": 0.057,
+   "ty": -0.339,
+   "c0": -0.121,
+   "c1": -0.058,
+   "c2": -0.231,
+   "c3": -0.252,
+   "c4": -0.02,
+   "c5": 0.016,
+   "c6": -0.072,
+   "c7": 0.019,
+   "c8": 0.366,
+   "c9": -0.119,
+   "c10": 0.197,
+   "c11": 0.263,
+   "gphase": -0.325,
+   "gfx": -0.225,
+   "gfy": -0.778
+  }
+ }
+}
