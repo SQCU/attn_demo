@@ -76,7 +76,10 @@ def main():
         from aurora import Aurora
         mats = [p for p in model.parameters() if p.ndim == 2]
         rest = [p for p in model.parameters() if p.ndim != 2]
-        opts = [Aurora(mats, lr=a.lr, compile=bool(a.compile)),
+        # Aurora's direction stays EAGER: compiled with dynamic=False it re-traces
+        # per distinct matrix shape (62 here) and blows the dynamo cache limit.
+        # 27 ms/step measured eager -- not the wall.
+        opts = [Aurora(mats, lr=a.lr),
                 torch.optim.AdamW(rest, lr=3e-4, fused=torch.cuda.is_available())]
     else:
         opts = [torch.optim.AdamW(model.parameters(), lr=a.lr,
