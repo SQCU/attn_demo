@@ -50,6 +50,8 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--lr", type=float, default=3e-4)
     ap.add_argument("--optim", choices=("adamw", "aurora"), default="adamw")
+    ap.add_argument("--seed", type=int, default=0,
+                    help="data-stream offset so parallel world=1 runs differ")
     ap.add_argument("--warmup", type=int, default=0,
                     help="linear lr warmup steps; 0 = the cold-start control")
     ap.add_argument("--commit", type=float, default=RECON["commit"])
@@ -87,7 +89,7 @@ def main():
     for o in opts:
         for g in o.param_groups:
             g["base_lr"] = g["lr"]
-    sheets = dragonviews.sheet_pool(6, 500 + a.rank, dev)
+    sheets = dragonviews.sheet_pool(6, 500 + a.seed + a.rank, dev)
 
     cache = None
     if a.compile:
@@ -107,7 +109,7 @@ def main():
     while time.time() - t0 < a.minutes * 60.0:
         for h in range(a.inner):
             fs = dragonviews.fields(sheets, a.views, a.side, a.side,
-                                    spec.field.levels, seed=a.rank * 10 ** 7 + it * 100,
+                                    spec.field.levels, seed=(a.seed + a.rank) * 10 ** 7 + it * 100,
                                     device=dev)
             if a.warmup:
                 s_ = min(1.0, (it + 1) / a.warmup)
