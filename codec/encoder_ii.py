@@ -41,7 +41,12 @@ class Encoder(torch.nn.Module):
         for b in self.trunk:
             h = b(h, block_mask=mask, positions=rp)
         h = self.norm(h.squeeze(0)[:n_x])
-        return self.to_code(h[readout_idx])
+        q = self.to_code(h[readout_idx])
+        # FIXED, NON-AFFINE RMS anchor: E's codomain is the unit-RMS sphere. This
+        # breaks the gauge (q -> a q, reparam -> a W, z_up -> z_up / a) that left ids
+        # and reconstruction invariant while cb -> a^2 cb -- the measured blow-up
+        # episodes. No learnable gain here: a gain would reopen the gauge.
+        return torch.nn.functional.rms_norm(q, (q.shape[-1],), eps=self.spec.norm.eps)
 
 
 def readout_positions(x_starts, x_lengths, tokens):

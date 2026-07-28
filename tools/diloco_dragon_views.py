@@ -136,6 +136,14 @@ def main():
         outer = outer - a.outer_lr * (a.outer_mom * vel + mean_d)   # nesterov
         load_flat(model, outer)
         rounds += 1
+        if a.ckpt and a.rank == 0:
+            # every round, overwritten, plus a kept snapshot every 8th: the dv8
+            # endpoint landed inside a blow-up episode and the working mid-run
+            # model was never on disk. Same cost class as the flat_params gather
+            # this block already pays.
+            torch.save(model.state_dict(), a.ckpt)
+            if rounds % 8 == 0:
+                torch.save(model.state_dict(), f"{a.ckpt}.r{rounds}")
 
     if a.ckpt and a.rank == 0:
         torch.save(model.state_dict(), a.ckpt)
