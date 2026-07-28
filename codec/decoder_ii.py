@@ -15,10 +15,12 @@ class Decoder(torch.nn.Module):
            partial estimate is MEASURED by the eval's budget curves; no training-time
            truncation exists (the one that stood here was an uninstructed import of
            the eval demonstration into the loss, and it starved the token channel).
-    read   x_n = O sum_t alpha_{n,t} W_v g_t with alpha = softmax_t <W_q P'(o_n),
-           W_k g_t>: every output vector is an ordinal-addressed convex combination
-           over token states. N and T are unrelated by construction; absence is the
-           mask; truncation is fewer checkpoints attended."""
+    read   x_n^{(j)} = O sum_{t<=j} alpha_{n,t} W_v g_t with alpha = softmax over
+           t <= j: the read is CAUSAL in the token axis, so one set of trunk states
+           yields a prediction after EVERY prefix j -- the causal trunk computes all
+           prefix states in one pass, and a read that attended all tokens threw those
+           predictions away (the eval re-ran the decoder once per budget: the smell).
+           N and T are unrelated by construction; absence is the mask."""
 
     def __init__(self, spec, k):
         super().__init__()
@@ -32,7 +34,7 @@ class Decoder(torch.nn.Module):
         self.out_norm = norm(spec)
         self.out = torch.nn.Linear(spec.width.model, spec.width.brick, bias=False)
 
-    def forward(self, tokens_p, m_z, ordinals_p, m_cross, n_x):
+    def states(self, tokens_p, m_z):
         h = self.z_up(tokens_p).unsqueeze(0)
         # RoPE positions for the token trunk (reviewed: the docstring claimed
         # RoPE while no position ever reached the layer -- the trunk was
@@ -41,7 +43,12 @@ class Decoder(torch.nn.Module):
         rp = [torch.arange(h.shape[1], device=h.device)]
         for b in self.trunk:
             h = b(h, block_mask=m_z, positions=rp)
-        h = self.z_norm(h.squeeze(0))
+        return self.z_norm(h.squeeze(0))
+
+    def read_out(self, h, ordinals_p, m_cross, n_x):
         q = self.read(x=self.pos(ordinals_p).unsqueeze(0), kv_input=h.unsqueeze(0),
                       block_mask=m_cross)
         return self.out(self.out_norm(q.squeeze(0)[:n_x]))
+
+    def forward(self, tokens_p, m_z, ordinals_p, m_cross, n_x):
+        return self.read_out(self.states(tokens_p, m_z), ordinals_p, m_cross, n_x)

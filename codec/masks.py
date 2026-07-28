@@ -56,9 +56,13 @@ def causal_from_lengths(doc_p, starts, lengths, spec, mutable=False):
 
 
 def cross_from_lengths(q_doc_p, q_lengths, kv_doc_p, kv_starts, kv_lengths, spec,
-                       mutable=False):
+                       mutable=False, kv_off=None, kv_limit=None):
     """rectangular doc-matched mask; every bound is host arithmetic -- zero syncs.
-    mutable=True: kv_doc_p is rewritten after construction; demote full tiles."""
+    mutable=True: kv_doc_p is rewritten after construction; demote full tiles.
+    kv_off/kv_limit: restrict keys to within-doc offset < kv_limit -- the token-axis
+    CAUSAL family. Evaluated at every limit j in 1..T it materializes the prediction
+    after every token prefix from one set of trunk states; full tiles demote because
+    the mod is stricter than the bounds."""
     block = spec.mask.block
     nq = int(q_doc_p.shape[0])
     n_kv = int(kv_doc_p.shape[0]) // block
@@ -74,8 +78,15 @@ def cross_from_lengths(q_doc_p, q_lengths, kv_doc_p, kv_starts, kv_lengths, spec
     lo_e, hi_e = F.qblock_bounds(hi, block, monotonic=False)
     upper = F.prefix_blocks(lo_e, hi_e, n_kv, block)
 
-    def mod(_b, _h, q, kv):
-        return q_doc_p[q] == kv_doc_p[kv]
+    if kv_off is not None:
+        lim = torch.tensor(int(kv_limit), dtype=torch.int64, device=dev)
+
+        def mod(_b, _h, q, kv):
+            return (q_doc_p[q] == kv_doc_p[kv]) & (kv_off[kv] < lim)
+        mutable = True
+    else:
+        def mod(_b, _h, q, kv):
+            return q_doc_p[q] == kv_doc_p[kv]
 
     occ = F.intersect_blocks(lower, upper)
     return F.build_block_mask(F.demote_full(occ) if mutable else occ, mod, block)

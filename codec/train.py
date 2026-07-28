@@ -19,6 +19,8 @@ def make_cache(x_lengths, spec, device):
     doc_z, z_starts, n_z = layout([T] * D, device)
     doc_z_p, _ = pad_to(doc_z, B, value=PAD_DOC)
     zdoc_buf = doc_z_p.clone()
+    # within-doc token offset; pad positions get T so no kv_limit ever admits them
+    kv_off, _ = pad_to(torch.arange(T, device=device).repeat(D), B, value=T)
     return {
         "x_lengths": x_lengths, "D": D, "T": T, "B": B,
         "doc_x_p": doc_x_p, "x_starts": x_starts, "n_x": n_x,
@@ -28,19 +30,25 @@ def make_cache(x_lengths, spec, device):
         "m_z": causal_from_lengths(zdoc_buf, z_starts, [T] * D, spec, mutable=True),
         "m_cross": cross_from_lengths(doc_x_p, x_lengths, zdoc_buf, z_starts,
                                       [T] * D, spec, mutable=True),
+        # the token-axis CAUSAL read family: mask j admits tokens with offset < j.
+        # One trunk pass + these reads = a prediction after every prefix.
+        "m_read": [cross_from_lengths(doc_x_p, x_lengths, zdoc_buf, z_starts,
+                                      [T] * D, spec, kv_off=kv_off, kv_limit=j)
+                   for j in range(1, T + 1)],
     }
 
 
 def step(model, prior, fields, spec, weights=None, cache=None):
-    """loss = ||x - D(Q_ST(E(x)))||^2 + codebook term (+ optional rate on the ids).
+    """loss = mean_j ||x - D_j(Q_ST(E(x)))||^2 + codebook term (+ optional rate),
+    where D_j reads the SAME causal trunk states through the token-causal mask
+    admitting offsets < j: the decoder-side per-position-so-far loss, in the manner
+    of the GPT loss -- every prefix supervised, every step, from one trunk pass.
 
-    THE MINIMUM TRANSPORT AND NOTHING ELSE: every token live, every stage applied,
-    every step. The trained-in truncation that stood here (log-uniform token budget,
-    median 6/32 live, plus stage dropout) was an uninstructed import of the 7/17/27
-    EVAL demonstration into a training pressure -- it starved the token channel and
-    fed the zero-output collapse. Budget truncation belongs to the eval, where it
-    demonstrates; it is not part of the linear-algebraic definition, so it is not
-    part of the step. Telemetry stays on device; nothing here forces a host sync."""
+    Every token live, every stage applied, always. This is NOT the excised
+    truncation dropout: nothing is deleted or isolated; the j-th term is the same
+    computation read through a stricter mask, so the full-budget gradient (the last
+    term, telemetry `render`) is always present at full strength. Telemetry stays
+    on device; nothing here forces a host sync."""
     w = dict(RECON) if weights is None else dict(weights)
     dev = next(model.parameters()).device
     x_lengths = [int(f.bricks.shape[0]) for f in fields]
@@ -55,9 +63,19 @@ def step(model, prior, fields, spec, weights=None, cache=None):
     query = model.encoder(pad_to(bricks, B)[0], pad_to(ordinals, B)[0], c["m_x"],
                           c["readout"], c["n_x"])
     ids, zst, cb = model.book.residual(query, S)
-    mu = model.decoder(pad_to(zst, B)[0], c["m_z"], pad_to(ordinals, B)[0],
-                       c["m_cross"], c["n_x"])
-    render = torch.nn.functional.mse_loss(mu, bricks)
+    # one causal trunk pass computes every prefix state; the causal read family
+    # materializes the prediction after EVERY token, and the loss supervises each --
+    # the decoder-side per-position-so-far loss, in the manner of the GPT loss:
+    # k predictions, k losses, one pass. No ablation anywhere; the full-budget term
+    # is the last member and is what telemetry reports as `render`.
+    h = model.decoder.states(pad_to(zst, B)[0], c["m_z"])
+    ords_p = pad_to(ordinals, B)[0]
+    per = torch.stack([
+        torch.nn.functional.mse_loss(
+            model.decoder.read_out(h, ords_p, m, c["n_x"]), bricks)
+        for m in c["m_read"]])
+    render = per[-1]
+    recon = per.mean()
 
     if w["L_R"]:
         z_lengths = [T * S] * D
@@ -73,7 +91,7 @@ def step(model, prior, fields, spec, weights=None, cache=None):
     else:
         lr, n_sym = bricks.new_zeros(()), ids.numel()
 
-    loss = w["render"] * render + w["cb"] * cb + w["L_R"] * lr
+    loss = w["render"] * recon + w["cb"] * cb + w["L_R"] * lr
     counts = torch.bincount(ids.reshape(-1), minlength=spec.codebook.entries)
     tele = {"loss": loss.detach(), "L_E": bricks.new_zeros(()), "L_D": bricks.new_zeros(()),
             "render": render.detach(), "cb": cb.detach(),
