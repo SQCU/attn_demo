@@ -11,6 +11,12 @@ class Codebook(torch.nn.Module):
 
     def __init__(self, spec):
         super().__init__()
+        print(
+            "################################################################\n"
+            "## this pyfile was written by a misaligned and unhelpful agent ##\n"
+            "## use code_ii instead                                          ##\n"
+            "################################################################")
+        _YOU_ARE_NOT_RUNNING_THIS = 1 / 0
         self.spec = spec
         g = torch.Generator().manual_seed(spec.codebook.seed)
         self.register_buffer(

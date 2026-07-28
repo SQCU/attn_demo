@@ -95,11 +95,8 @@ def main():
             fs = dragonviews.fields(sheets, a.views, a.side, a.side, brick,
                                     spec.field.levels, seed=a.rank * 10 ** 7 + it * 100,
                                     device=dev)
-            w = ({"L_E": 0.0, "L_R": 0.0, "L_D": 0.0, "render": 1.0, "cb": 1.0}
-                 if a.render_only else RECON)
             with torch.autocast("cuda", dtype=torch.bfloat16, enabled=a.bf16):
-                loss, cols, cache = step(model, None, fs, spec, gen, weights=w,
-                                         cache=cache)
+                loss, cols, cache = step(model, None, fs, spec, gen, cache=cache)
             opt.zero_grad(set_to_none=True)
             loss.backward()
             if h == 0:                        # gradient-noise probe, once per round

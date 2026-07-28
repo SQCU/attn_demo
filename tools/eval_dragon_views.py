@@ -13,8 +13,8 @@ import mortcoder                                                         # noqa:
 import sparsefield                                                       # noqa: E402
 from codec.codec import Codec                                            # noqa: E402
 from codec.spec import load                                              # noqa: E402
-from codec.train import make_cache, step                                 # noqa: E402
-from codec.masks import PAD_DOC, cross_from_lengths, layout, pad_to      # noqa: E402
+from codec.train import make_cache                                       # noqa: E402
+from codec.masks import pad_to                                           # noqa: E402
 
 
 def entropy_bits(counts):
@@ -66,28 +66,20 @@ def main():
             cache = make_cache(x_lengths, spec, dev)
             bricks = coef.reshape(-1, coef.shape[-3] * coef.shape[-2] * coef.shape[-1])
             ords = torch.arange(per_view, device=dev).repeat(16)
-            x_emb = model.embed_x(bricks, ords)
-            h = model.encode(pad_to(x_emb, B)[0], cache["m_x"])[:cache["n_x"]]
-            slot_q = model.slots.repeat(16, 1)
-            query = model.read_tokens(pad_to(h, B)[0], pad_to(slot_q, B)[0],
-                                      cache["m_read"])[:cache["n_s"]]
-            ids, zq, _ = model.book.residual(query, S)
+            query = model.encoder(bricks, ords, cache["m_x"], cache["readout"],
+                                  cache["n_x"])
+            ids, zst, _ = model.book.residual(query, S)
             ids_all.append(ids.reshape(16, T, S).cpu())
             v = model.book.synthesis(ids)                       # [16*T, S, dim]
             feat_z.append(v.reshape(16, T, S, -1).mean(dim=1).reshape(16, -1).cpu())
             feat_q.append(query.reshape(16, T, -1).mean(dim=1).cpu())
             params_all.append(params)
 
-            # render reconstruction at FULL budget, all stages
-            z_vec = model.z_up(v.reshape(-1, v.shape[-1]))
-            z_lengths = [T * S] * 16
-            doc_z, z_starts, _ = layout(z_lengths, dev)
-            doc_z_p, _ = pad_to(doc_z, B, value=PAD_DOC)
-            m_render = cross_from_lengths(cache["doc_x_p"], x_lengths, doc_z_p,
-                                          z_starts, z_lengths, spec)
-            q_r = model.pos(ords)
-            mu = model.render_mu(pad_to(q_r, B)[0], pad_to(z_vec, B)[0],
-                                 m_render)[:cache["n_x"]]
+            # reconstruction at FULL budget, all stages: the transmitted tokens are
+            # the quantized sums (no straight-through at eval; nothing trains here)
+            tokens = v.sum(dim=1)
+            mu = model.decoder(pad_to(tokens, B)[0], cache["m_z"],
+                               pad_to(ords, B)[0], cache["m_cross"], cache["n_x"])
             mu_b = mu.reshape(16, per_view, *brick)
             rec = sparsefield.idwtn(mu_b.reshape(-1, *brick), spec.field.levels, 3)
             rec_imgs = torch.stack([
