@@ -1,7 +1,13 @@
 import torch
 
-from .blocks import block, cross_attention, norm
+# cross_attention was deleted from .blocks with the mechanism it served; importing
+# it here would raise ImportError BEFORE the gravestone below could print, so the
+# name is bound to None -- the class body referencing it sits after the 1/0 and
+# never executes.
+from .blocks import block, norm
 from .query import OrdinalQuery
+
+cross_attention = None
 
 
 class Decoder(torch.nn.Module):

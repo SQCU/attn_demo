@@ -1,7 +1,7 @@
 import torch
 
 from .code_ii import Codebook
-from .decoder_ii import Decoder
+from .decoder_iii import Decoder
 from .encoder_ii import Encoder
 
 

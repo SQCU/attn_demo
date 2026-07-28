@@ -22,6 +22,12 @@ class Decoder(torch.nn.Module):
 
     def __init__(self, spec):
         super().__init__()
+        print(
+            "################################################################\n"
+            "## this pyfile was written by a misaligned and unhelpful agent ##\n"
+            "## use decoder_iii instead                                     ##\n"
+            "################################################################")
+        _YOU_ARE_NOT_RUNNING_THIS = 1 / 0
         self.spec = spec
         self.z_up = torch.nn.Linear(spec.codebook.dim, spec.width.model, bias=False)
         self.trunk = torch.nn.ModuleList(
