@@ -33,10 +33,11 @@ def _bounds(values, lengths, n_pad, fill, device):
     return v.to(device)[None]
 
 
-def causal_from_lengths(doc_p, starts, lengths, spec, mutable=False):
+def causal_from_lengths(doc_p, starts, lengths, spec):
     """doc-isolated causal mask with occupancy built from host ints -- zero syncs.
-    mutable=True: doc_p is a buffer rewritten after construction (live/dead ids), so
-    every tile must run mask_mod -- full tiles are demoted (F.demote_full)."""
+    No buffer this mask closes over is ever rewritten: the mutation machinery
+    (live/dead ids, demoted tiles, the cross-read mask family) existed to serve an
+    unauthorized decoder read and left with it."""
     block = spec.mask.block
     n = int(doc_p.shape[0])
     n_kv = n // block
@@ -51,45 +52,7 @@ def causal_from_lengths(doc_p, starts, lengths, spec, mutable=False):
     def mod(_b, _h, q, k):
         return (doc_p[q] == doc_p[k]) & (k <= q)
 
-    occ = F.intersect_blocks(lower, upper)
-    return F.build_block_mask(F.demote_full(occ) if mutable else occ, mod, block)
-
-
-def cross_from_lengths(q_doc_p, q_lengths, kv_doc_p, kv_starts, kv_lengths, spec,
-                       mutable=False, kv_off=None, kv_limit=None):
-    """rectangular doc-matched mask; every bound is host arithmetic -- zero syncs.
-    mutable=True: kv_doc_p is rewritten after construction; demote full tiles.
-    kv_off/kv_limit: restrict keys to within-doc offset < kv_limit -- the token-axis
-    CAUSAL family. Evaluated at every limit j in 1..T it materializes the prediction
-    after every token prefix from one set of trunk states; full tiles demote because
-    the mod is stricter than the bounds."""
-    block = spec.mask.block
-    nq = int(q_doc_p.shape[0])
-    n_kv = int(kv_doc_p.shape[0]) // block
-    dev = q_doc_p.device
-    kv_len_total = int(kv_doc_p.shape[0])
-    kv_ends = [s + max(n - 1, 0) if n > 0 else -1
-               for s, n in zip(kv_starts, kv_lengths)]
-    lo = _bounds([kv_starts[d] if kv_lengths[d] > 0 else kv_len_total
-                  for d in range(len(q_lengths))], q_lengths, nq, kv_len_total, dev)
-    hi = _bounds([kv_ends[d] for d in range(len(q_lengths))], q_lengths, nq, -1, dev)
-    lo_s, hi_s = F.qblock_bounds(lo, block, monotonic=False)
-    lower = F.suffix_blocks(lo_s, hi_s, n_kv, block)
-    lo_e, hi_e = F.qblock_bounds(hi, block, monotonic=False)
-    upper = F.prefix_blocks(lo_e, hi_e, n_kv, block)
-
-    if kv_off is not None:
-        lim = torch.tensor(int(kv_limit), dtype=torch.int64, device=dev)
-
-        def mod(_b, _h, q, kv):
-            return (q_doc_p[q] == kv_doc_p[kv]) & (kv_off[kv] < lim)
-        mutable = True
-    else:
-        def mod(_b, _h, q, kv):
-            return q_doc_p[q] == kv_doc_p[kv]
-
-    occ = F.intersect_blocks(lower, upper)
-    return F.build_block_mask(F.demote_full(occ) if mutable else occ, mod, block)
+    return F.build_block_mask(F.intersect_blocks(lower, upper), mod, block)
 
 
 def _spans(doc):

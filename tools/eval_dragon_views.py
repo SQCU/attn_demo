@@ -65,8 +65,8 @@ def main():
             cache = make_cache(x_lengths, spec, dev)
             bricks = coef.reshape(-1, coef.shape[-1])
             ords = torch.arange(per_view, device=dev).repeat(16)
-            query = model.encoder(bricks, ords, cache["m_x"], cache["readout"],
-                                  cache["n_x"])
+            query = model.encoder(pad_to(bricks, B)[0], pad_to(ords, B)[0],
+                                  cache["m_x"], cache["readout"], cache["n_x"])
             ids, zst, _ = model.book.residual(query, S)
             ids_all.append(ids.reshape(16, T, S).cpu())
             v = model.book.synthesis(ids)                       # [16*T, S, dim]
@@ -74,28 +74,16 @@ def main():
             feat_q.append(query.reshape(16, T, -1).mean(dim=1).cpu())
             params_all.append(params)
 
-            # reconstruction at the BUDGET TRIPLET plus full: same source image. Under
-            # the level-Morton serializer a brick prefix IS a resolution truncation, so
-            # the first b tokens read genuinely coarse-first prefixes -- the property
-            # the spatial-Morton path only claimed. Dead tokens are zeroed and
-            # mask-isolated exactly as in training; quantized sums, no straight-through.
-            tokens_full = v.sum(dim=1)
-            n_z = cache["n_z"]
-            off = torch.arange(T, device=dev)[None, :]
-            docids = torch.arange(16, device=dev)[:, None].expand(16, T)
-            zstart = torch.tensor(cache["z_starts"], dtype=torch.int64,
-                                  device=dev)[:, None]
+            # the BUDGET TRIPLET plus full, same source image, from ONE decoder
+            # pass: the causal trunk + unembedding emit a whole-field estimate
+            # after every token; budget b is row b-1. Quantized sums, no
+            # straight-through at eval.
+            est = model.decoder(pad_to(v.sum(dim=1), B)[0], cache["m_z"],
+                                cache["n_z"]).reshape(16, T, per_view, -1)
             budget_recs = {}
             for bud in (7, 17, 27, T):
-                live2d = (off < bud).expand(16, T)
-                cache["zdoc_buf"][:n_z].copy_(
-                    torch.where(live2d, docids, -(2 + zstart + off)).reshape(-1))
-                tk = tokens_full * live2d.reshape(-1, 1)
-                mu = model.decoder(pad_to(tk, B)[0], cache["m_z"],
-                                   pad_to(ords, B)[0], cache["m_cross"], cache["n_x"])
                 budget_recs[bud] = serializer.useful_deserializer(
-                    mu.reshape(16, per_view, -1), (3, a.side, a.side),
-                    spec.field.levels)
+                    est[:, bud - 1], (3, a.side, a.side), spec.field.levels)
             rec_imgs = budget_recs[T]
 
             # error against THE DEFINITION at fresh continuous points, plus the raster

@@ -20,21 +20,6 @@ def attention(spec):
     ))
 
 
-def cross_attention(spec):
-    # same qk anchor; it also absorbs the scale of the raw ordinal-query input on
-    # the x side, which reaches this layer without a preceding block norm.
-    return DCAttentionLayer(DCAttentionConfig(
-        head_dim=spec.width.head,
-        num_heads=spec.width.heads,
-        hidden_dim=spec.width.model,
-        kv_hidden_dim=spec.width.model,
-        rope_dims=[],
-        ctx_len=spec.mask.ctx_len,
-        qk_norm=True,
-        qk_scale=1.0,
-    ))
-
-
 def block(spec):
     return PreNormDenseTransformerBlock(
         norm1=RMSNorm(spec.width.model, eps=spec.norm.eps),

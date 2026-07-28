@@ -12,7 +12,8 @@ class Codec(torch.nn.Module):
                               CDF 9/7, level-Morton walk) -- not here
         vectors -> tokens     Encoder (causal trunk, prefix-checkpoint readouts)
         tokens <-> ids        Codebook (SimVQ adjoint pair, residual stages)
-        tokens -> vectors'    Decoder (causal over tokens, ordinal-named reads)
+        tokens -> vectors'    Decoder (embedding, causal self-attention depth,
+                              unembedding -- a whole-field estimate per prefix)
         vectors' -> field'    fixed synthesis -- not here
 
     loss = ||vectors - vectors'||^2 + the codebook term. The decoder consumes the
@@ -25,4 +26,4 @@ class Codec(torch.nn.Module):
         self.spec = spec
         self.encoder = Encoder(spec, k)
         self.book = Codebook(spec)
-        self.decoder = Decoder(spec, k)
+        self.decoder = Decoder(spec)

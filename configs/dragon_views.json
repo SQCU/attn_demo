@@ -8,5 +8,5 @@
   "init": {"std": 0.125},
   "k": {"ignore": -100},
   "mask": {"block": 128, "ctx_len": 65536},
-  "field": {"levels": 4}
+  "field": {"levels": 4, "bricks": 256}
 }
