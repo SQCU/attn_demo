@@ -8,7 +8,16 @@ RECON = {"L_R": 0.0, "render": 1.0, "cb": 1.0}
 
 def make_cache(x_lengths, spec, device):
     """static across steps for a fixed batch shape: layouts, the two causal masks,
-    and the readout index. Nothing any mask closes over is ever rewritten."""
+    and the readout index. Nothing any mask closes over is ever rewritten.
+
+    Uniform lengths are a REQUIREMENT of the whole-field unembedding, asserted here
+    at construction (reviewed: lengths [255, 257] pass the loss reshape and silently
+    hand one document's bricks to another's estimates). How the unembedding meets
+    ragged documents is an open design question, stated, not guessed."""
+    if any(n != spec.field.bricks for n in x_lengths):
+        raise AssertionError(
+            f"whole-field unembedding requires every document to have exactly "
+            f"spec.field.bricks={spec.field.bricks} bricks; got {sorted(set(x_lengths))}")
     B = spec.mask.block
     T = spec.codebook.tokens
     D = len(x_lengths)
@@ -33,9 +42,10 @@ def step(model, prior, fields, spec, weights=None, cache=None):
     decoder-side per-position-so-far loss in the manner of the GPT loss, as a
     tensor operation rather than a loop of masked reads.
 
-    Every token live, every stage applied, always. The full-budget gradient is the
-    last row (telemetry `render`) at full strength; earlier rows add the dense
-    per-prefix pressure. Telemetry stays on device; nothing forces a host sync."""
+    Every token live, every stage applied, always. Each prefix row carries weight
+    1/T -- the full-budget row included (`render` is telemetry, not a privileged
+    term); token j's structural exposure is (T-j+1)/T, the mean-over-prefixes
+    weighting. Telemetry stays on device; nothing forces a host sync."""
     w = dict(RECON) if weights is None else dict(weights)
     dev = next(model.parameters()).device
     x_lengths = [int(f.bricks.shape[0]) for f in fields]

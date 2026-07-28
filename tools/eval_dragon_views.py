@@ -61,6 +61,12 @@ def main():
                                              a.seed * 1000 + lo, dev)
             coef = serializer.useful_serializer(imgs, spec.field.levels)
             per_view = coef.shape[1]
+            if per_view != spec.field.bricks or coef.shape[-1] != spec.width.brick:
+                raise AssertionError(
+                    f"--side {a.side} serializes to {per_view} bricks of "
+                    f"{coef.shape[-1]}; the config's unembedding emits "
+                    f"{spec.field.bricks} x {spec.width.brick} -- a mismatch is "
+                    f"silently regrouped by the deserializer, so it is refused here")
             x_lengths = [per_view] * 16
             cache = make_cache(x_lengths, spec, dev)
             bricks = coef.reshape(-1, coef.shape[-1])
