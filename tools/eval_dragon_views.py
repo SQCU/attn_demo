@@ -87,7 +87,7 @@ def main():
                                   device=dev)[:, None]
             budget_recs = {}
             for bud in (7, 17, 27, T):
-                live2d = off < bud
+                live2d = (off < bud).expand(16, T)
                 cache["zdoc_buf"][:n_z].copy_(
                     torch.where(live2d, docids, -(2 + zstart + off)).reshape(-1))
                 tk = tokens_full * live2d.reshape(-1, 1)
