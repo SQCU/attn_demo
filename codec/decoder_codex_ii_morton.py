@@ -62,18 +62,10 @@ class Decoder(torch.nn.Module):
             4 * dimension * rank
             + 4 * sequence * code * rank
         )
-        delta_readout = (
-            2
-            * sequence
-            * self.delta_readout.components
-            * code
-            * code
-        )
         if self.refiner is None:
-            return tied_basis + delta_readout
+            return tied_basis
         return (
             tied_basis
-            + delta_readout
             + self.refiner.active_parameter_flops(sequence)
         )
 
@@ -99,19 +91,12 @@ class Decoder(torch.nn.Module):
         # R_t: quantized analysis/update (4), decode (2), and sparse pursuit
         # analysis/update (4), in units of T*R*C.
         frame = 10 * sequence * rank * code
-        delta_readout = (
-            2
-            * sequence
-            * self.delta_readout.components
-            * code
-            * code
-        )
         refiner = (
             0
             if self.refiner is None
             else self.refiner.active_parameter_flops(sequence)
         )
-        return field + frame + delta_readout + refiner
+        return field + frame + refiner
 
     def from_groups(
         self,

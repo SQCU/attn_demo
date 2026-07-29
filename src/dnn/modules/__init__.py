@@ -22,6 +22,7 @@ from .intercode import (
     SparseTokenBottleneck,
     VariableSupportTokenizer,
 )
+from .identity_lift import IdentityGatedOrthogonalFrames
 from .normalization import RMSPostNorm
 from .packed_radial import (
     IntercodeIV,
@@ -87,6 +88,7 @@ __all__ = [
     "IntercodeVContext",
     "IntercodeVCore",
     "IntercodeVEncoding",
+    "IdentityGatedOrthogonalFrames",
     "LearnedRadialRMSConditioner",
     "LearnedRoutedSparseAttention",
     "LearnedSparseExpertFFN",

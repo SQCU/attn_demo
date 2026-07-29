@@ -45,25 +45,19 @@ def _logit(value: float) -> float:
 
 
 class PackedDeltaReadout(torch.nn.Module):
-    """Parallel private-slice readout for one packed categorical token.
+    """Sum the private slices of one packed categorical token.
 
     The public token has one scalar ID.  Its factorized embedding yields
     ``components`` delta vectors, which remain separate until this module.
-    Identity maps followed by summation exactly reproduce the old four-token
-    RVQ decoder; learned maps make that decoder strictly more expressive.
+    Their learned coordinate lift belongs to the shared vocabulary tables
+    used by both VQ search and embedding.  A second decoder-only matrix would
+    be a redundant, independently drifting copy of that operation.
     """
 
     def __init__(self, dimension: int, components: int):
         super().__init__()
         if dimension <= 0 or components <= 0:
             raise ValueError("packed delta readout dimensions must be positive")
-        self.maps = torch.nn.Parameter(
-            torch.eye(int(dimension)).expand(
-                int(components),
-                -1,
-                -1,
-            ).clone()
-        )
         self.dimension = int(dimension)
         self.components = int(components)
 
@@ -72,35 +66,7 @@ class PackedDeltaReadout(torch.nn.Module):
             raise ValueError(
                 "packed delta slices must end in [components, dimension]"
             )
-        mapped = torch.einsum(
-            "...sd,sde->...se",
-            slices,
-            self.maps.to(dtype=slices.dtype, device=slices.device),
-        )
-        return mapped.sum(dim=-2)
-
-    def _load_from_state_dict(
-        self,
-        state_dict,
-        prefix,
-        local_metadata,
-        strict,
-        missing_keys,
-        unexpected_keys,
-        error_msgs,
-    ):
-        maps = prefix + "maps"
-        if maps not in state_dict:
-            state_dict[maps] = self.maps.detach().clone()
-        super()._load_from_state_dict(
-            state_dict,
-            prefix,
-            local_metadata,
-            strict,
-            missing_keys,
-            unexpected_keys,
-            error_msgs,
-        )
+        return slices.sum(dim=-2)
 
 
 class IntercodeIV(torch.nn.Module):

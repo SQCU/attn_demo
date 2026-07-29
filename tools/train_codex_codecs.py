@@ -424,10 +424,11 @@ def main():
     parser.add_argument(
         "--codebook-weight",
         type=float,
-        default=0.05,
+        default=0.0,
         help=(
             "Weight for ||sg(encoder_vector)-token_embedding||^2. "
-            "This is the codebook-facing half of the VQ straight-through pair."
+            "This is opt-in so historical Morton runs retain their exact "
+            "one-sided VQ objective."
         ),
     )
     parser.add_argument("--basis-lr-ratio", type=float)

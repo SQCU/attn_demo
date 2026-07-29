@@ -33,6 +33,7 @@ config="${CONFIG:-configs/dragon_views_codex_ii_morton_xl.json}"
   --sparse-pursuit-weight 7.5 \
   --router-balance-weight 0.01 \
   --commitment-weight 0.05 \
+  --codebook-weight 0 \
   --basis-lr-ratio 0.5 \
   --log-every 10
 

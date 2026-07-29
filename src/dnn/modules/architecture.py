@@ -27,6 +27,7 @@ APPROVED_RUNTIME_EXPORTS = frozenset(
         "IntercodeVContext",
         "IntercodeVCore",
         "IntercodeVEncoding",
+        "IdentityGatedOrthogonalFrames",
         "LearnedRadialRMSConditioner",
         "LearnedRoutedSparseAttention",
         "LearnedSparseExpertFFN",

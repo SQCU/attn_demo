@@ -155,6 +155,7 @@ class FactorizedTokenQuantizer(FactorizedNearestTokenizer):
         beam_width: int = 1,
         straight_through_temperature: float = 1.0,
         learnable_transforms: bool = True,
+        transform_seed: int = 0,
     ):
         vocabulary = SparseFactorizedVocabulary(
             dimension=dimension,
@@ -163,6 +164,7 @@ class FactorizedTokenQuantizer(FactorizedNearestTokenizer):
             amplitudes=amplitudes,
             trainable_amplitudes=trainable_amplitudes,
             learnable_transforms=learnable_transforms,
+            transform_seed=transform_seed,
         )
         super().__init__(
             vocabulary,
@@ -180,14 +182,19 @@ class FactorizedTokenQuantizer(FactorizedNearestTokenizer):
         unexpected_keys,
         error_msgs,
     ):
-        """Lift pre-rewrite amplitude checkpoints into E=CB at identity."""
+        """Lift historical axis-vocabulary checkpoints at exact identity."""
         legacy_amplitudes = prefix + "amplitudes"
         amplitudes = prefix + "vocabulary.amplitudes"
-        transforms = prefix + "vocabulary.transforms"
         if legacy_amplitudes in state_dict and amplitudes not in state_dict:
             state_dict[amplitudes] = state_dict.pop(legacy_amplitudes)
-        if transforms not in state_dict:
-            state_dict[transforms] = self.vocabulary.transforms.detach().clone()
+        lift = self.vocabulary.slice_lift
+        if lift.directions is not None:
+            directions = prefix + "vocabulary.slice_lift.directions"
+            gates = prefix + "vocabulary.slice_lift.gates"
+            if directions not in state_dict:
+                state_dict[directions] = lift.directions.detach().clone()
+            if gates not in state_dict:
+                state_dict[gates] = lift.gates.detach().clone()
         super()._load_from_state_dict(
             state_dict,
             prefix,
@@ -299,9 +306,10 @@ def token_quantizer_from_spec(
             getattr(
                 spec.experiment,
                 "learnable_token_factor_transforms",
-                True,
+                False,
             )
         ),
+        transform_seed=int(getattr(spec.codebook, "seed", 0)),
     )
 
 

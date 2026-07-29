@@ -3,6 +3,8 @@ import math
 
 import torch
 
+from src.dnn.modules.identity_lift import IdentityGatedOrthogonalFrames
+
 
 class SparseFactorizedVocabulary(torch.nn.Module):
     """One categorical vocabulary whose embedding matrix is never materialized.
@@ -18,10 +20,11 @@ class SparseFactorizedVocabulary(torch.nn.Module):
     matrix algebraically.  Its sparse factorization is an implementation of
     that matrix, not an extra token axis exposed to the codec.
 
-    The component tables are initialized from the previous axis/amplitude
-    atoms, followed by an independently learned linear change of basis for
-    each component.  Identity transforms reproduce the old decoder exactly;
-    learning can make the component atoms dense without allocating E.
+    The component tables begin as the previous axis/amplitude atoms.  An
+    optional shared analysis/embedding lift gives every private component an
+    identity-gated orthogonal coordinate frame.  The same table is used for
+    VQ search and decoder embedding: there is no independently drifting
+    decoder map and no scale/shear gauge.
     """
 
     def __init__(
@@ -33,6 +36,7 @@ class SparseFactorizedVocabulary(torch.nn.Module):
         amplitudes: torch.Tensor,
         trainable_amplitudes: bool,
         learnable_transforms: bool = True,
+        transform_seed: int = 0,
     ):
         super().__init__()
         levels = torch.as_tensor(amplitudes)
@@ -74,14 +78,12 @@ class SparseFactorizedVocabulary(torch.nn.Module):
         else:
             self.register_buffer("amplitudes", levels.clone())
 
-        transforms = torch.eye(
+        self.slice_lift = IdentityGatedOrthogonalFrames(
+            self.components,
             self.dimension,
-            dtype=levels.dtype,
-        ).expand(self.components, -1, -1).clone()
-        if learnable_transforms:
-            self.transforms = torch.nn.Parameter(transforms)
-        else:
-            self.register_buffer("transforms", transforms)
+            learnable=learnable_transforms,
+            initialization_seed=transform_seed,
+        )
 
         # Row strides only name rows of E. They are kept as an explicit buffer
         # so all row addressing lives here and no encoder/decoder grows a
@@ -108,9 +110,8 @@ class SparseFactorizedVocabulary(torch.nn.Module):
         ).reshape(self.component_entries, self.dimension)
 
     def component_tables(self) -> torch.Tensor:
-        """Learned B blocks, [components, component_entries, dimension]."""
-        base = self.base_table()
-        return torch.einsum("kd,sde->ske", base, self.transforms)
+        """Shared VQ-search/embedding blocks, ``[s, entries, dimension]``."""
+        return self.slice_lift(self.base_table())
 
     def row_components(self, token_ids: torch.Tensor) -> torch.Tensor:
         """Sparse row coordinates of E, private to the vocabulary operator."""

@@ -43,6 +43,8 @@ Sparse learned compute:
 
 Conditioning, vocabulary, and one-token vector quantization:
 
+- `IdentityGatedOrthogonalFrames` supplies shared, exactly identity-initialized
+  learned coordinate changes without introducing a scale/shear gauge.
 - `IntercodeIV`, `IntercodeIVContext`, and `PackedDeltaReadout` are the
   established paired radial/RMS map and private-slice readout, moved here
   unchanged from the prior codec source.
