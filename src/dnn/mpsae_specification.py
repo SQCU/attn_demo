@@ -168,6 +168,121 @@ The only exact zeros imposed architecturally are therefore on the decoder’s le
 
 No sparse input document, skip grammar, Morton-tree operator algebra, or handwritten support semantics is needed.
 
+## External module ownership
+
+The learned sparse output selector is not an inline codec network. Its dependency
+direction is:
+
+`MPSAE codec -> de-fault-transformer -> dc-attention`.
+
+`dc-attention.sparse_cross` owns the generic indexing algebra and sparse tensor
+lowering:
+
+- `SparseCrossIndexerConfig`
+- `SparseCrossIndexer`
+- `SparseCrossSelection`
+- `gather_sparse_cross`
+- `scatter_sparse_cross`
+
+`SparseCrossIndexer` receives decoder source states
+`(batch, token_count, model_dim)`, destination feature vectors
+`(batch, coefficient_block_count, address_dim)`, and an explicit legality mask
+`(batch, token_count, coefficient_block_count)`. It uses learned source,
+destination, and head-gating projections to form inexpensive low-dimensional
+DSA-style cross scores. It then produces either a hard top-\(k\) support or a
+hard top-\(p\) support bounded by a configured route capacity.
+
+The route gate is exactly one for a selected edge and exactly zero for an
+unselected edge in the forward pass. Its backward derivative is taken through
+the selected softmax probability. Thus reconstruction gradients train the
+indexer without probability-attenuating the magnitude of a selected coefficient
+write. This routing STE is independent of, and does not replace, the accepted
+identity STE at the categorical VQ boundary.
+
+Only the low-dimensional index score table is dense. Destination features are
+gathered after support selection, coefficient deltas are computed only for those
+selected rows, and the selected deltas are scatter-added. The DCA primitive has
+no Morton knowledge, image semantics, causal policy, per-position parameters, or
+learned state outside its shared projections.
+
+`de_fault_transformer.sparse_cross` owns the model-facing learned composition:
+
+- `SparseCrossWriteLayerConfig`
+- `SparseCrossWriteLayer`
+- `SparseCrossWriteLayerOutput`
+
+For each selected pair of decoder state \(g_t\) and address feature \(r_j\), the
+layer computes:
+
+\[
+\Delta_{t,j}
+=
+W_o\operatorname{SiLU}(W_g g_t + W_r r_j).
+\]
+
+The source, destination, and output maps are ordinary shared learned linear
+projections. They are shared over every token, coefficient address, resolution,
+and aspect ratio. The layer returns both selected per-edge writes and the
+complete scatter-added destination table, along with route diagnostics such as
+support cardinality, selected probability mass, and route entropy.
+
+The codec imports this layer directly:
+
+```
+from de_fault_transformer.sparse_cross import (
+    SparseCrossWriteLayer,
+    SparseCrossWriteLayerConfig,
+)
+```
+
+The codec does not redefine a query projection, destination projection, head
+gate, route STE, selected-value network, gather, or scatter. Its local
+responsibilities are limited to constructing the public Morton-address features
+\(r_j\), constructing the batch padding/validity mask, invoking the imported
+layer, and interpreting the returned destination rows as coefficient blocks.
+
+The two masks in this decoder have different types and must not be conflated:
+
+1. The decoder causal attention mask has shape over token positions and ensures
+   \(g_t\) depends only on \(a_{\leq t}\).
+2. The sparse-cross legality mask has shape over token positions and output
+   coefficient addresses. It excludes only nonexistent or padded addresses for
+   the current aspect ratio and resolution. Every valid output address is legal
+   for every token.
+
+There is no notion of a “future coefficient address.” Once a causally valid
+decoder hidden state exists, it may route a write to any valid Morton-addressed
+coefficient block, including a disconnected block far from every address chosen
+by earlier tokens. The selected support is recomputed from the categorical token
+prefix and public layout metadata, so it is not serialized and consumes no
+side-channel bits.
+
+The model-facing configuration names every capacity rather than embedding codec
+constants in the network:
+
+```
+SparseCrossWriteLayerConfig(
+    source_dim=model_dim,
+    destination_dim=morton_address_dim,
+    index_heads=index_heads,
+    index_head_dim=index_head_dim,
+    route_capacity=maximum_routes_per_token,
+    write_hidden_dim=write_hidden_dim,
+    output_dim=coefficient_block_dim,
+    selection_mode=selection_mode,
+    top_p=top_p,
+    temperature=route_temperature,
+    bias=use_projection_bias,
+)
+```
+
+For arbitrary shapes, a batch may pad its destination-address table to a common
+coefficient-block extent and mark only the padding invalid. The address features
+remain functions of Morton ordinal and public layout \(L\); no per-resolution
+table or per-position parameter is introduced. A top-\(k\) route capacity is an
+explicit work budget. In top-\(p\) mode it is only the maximum storage/kernel
+capacity for the learned variable-size support.
+
 ## NVFP4 Fourier-address capacity
 
 Let the complete embedding width be `embdim = D` and reserve `d` coordinates
