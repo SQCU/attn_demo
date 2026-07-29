@@ -73,7 +73,9 @@ APPROVED_RUNTIME_EXPORTS = frozenset(
         "VectorPrefix",
         "CausalTokenLatentReadout",
         "hard_identity_quantization",
+        "multi_rate_reconstruction_loss",
         "paired_identity_reflectors",
+        "packed_document_mean",
         "topk_straight_through",
         "variable_topk_straight_through",
     }

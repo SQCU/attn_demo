@@ -24,7 +24,12 @@ from .source import (
     open_source,
     prepare_batch,
 )
-from .tokens import PackedTokenSchedule, prefix_token_schedule
+from .tokens import (
+    PackedTokenPrefixes,
+    PackedTokenSchedule,
+    pack_token_prefixes,
+    prefix_token_schedule,
+)
 
 __all__ = [
     "CoefficientBatch",
@@ -33,9 +38,11 @@ __all__ = [
     "CoefficientLayout",
     "CoefficientProducer",
     "PackedTokenSchedule",
+    "PackedTokenPrefixes",
     "open_source",
     "pack_documents",
     "pack_subbands",
+    "pack_token_prefixes",
     "plane_order",
     "prefix_token_schedule",
     "prepare_batch",

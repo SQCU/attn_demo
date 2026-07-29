@@ -81,6 +81,11 @@ Morton prefix streaming:
   vocabulary lookup from integer IDs and public `CoefficientGeometry` only.
   These two paths have the same forward token vectors and the latter is the
   deployment/evaluation bitstream boundary.
+- `pack_token_prefixes` forms arbitrary heterogeneous rate examples by
+  concatenating selected token prefixes and complete targets. The
+  metric-neutral `multi_rate_reconstruction_loss` accepts a caller-selected
+  per-block metric and balances its reduction over the resulting packed
+  reconstruction documents.
 - `MPSAEConfig`, `MPSAEVocabularyConfig`, and `MPSAERoutingConfig` describe
   capacity only. Source sampling, token-budget sampling, and evaluation policy
   remain outside the network configuration.

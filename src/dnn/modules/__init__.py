@@ -45,6 +45,10 @@ from .mpsae_codec import (
     MPSAEEncoding,
     MPSAETrainingOutput,
 )
+from .mpsae_loss import (
+    multi_rate_reconstruction_loss,
+    packed_document_mean,
+)
 from .packed_radial import (
     IntercodeIV,
     IntercodeIVContext,
@@ -169,6 +173,8 @@ __all__ = [
     "assert_composition_only_codec_tree",
     "composition_only_violations",
     "hard_identity_quantization",
+    "multi_rate_reconstruction_loss",
+    "packed_document_mean",
     "paired_identity_reflectors",
     "topk_straight_through",
     "variable_topk_straight_through",

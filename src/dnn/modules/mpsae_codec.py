@@ -14,7 +14,9 @@ from de_fault_transformer.sparse_cross import (
 from src.data import (
     CoefficientBatch,
     CoefficientGeometry,
+    PackedTokenPrefixes,
     PackedTokenSchedule,
+    pack_token_prefixes,
 )
 
 from .morton_embedding import (
@@ -165,6 +167,31 @@ class MPSAECodec(nn.Module):
             self.intercode.lookup(token_ids),
             token_offsets,
             geometry,
+        )
+
+    def decode_prefixes(
+        self,
+        encoding: MPSAEEncoding,
+        coefficients: CoefficientBatch,
+        source_documents: tuple[int, ...],
+        prefix_counts: torch.Tensor,
+    ) -> tuple[MPSAEDecoderOutput, CoefficientBatch]:
+        """Decode heterogeneous training prefixes in one packed sparse pass."""
+
+        prefixes: PackedTokenPrefixes = pack_token_prefixes(
+            encoding.tokens.passthrough,
+            encoding.encoder.token_offsets,
+            coefficients,
+            source_documents,
+            prefix_counts,
+        )
+        return (
+            self.decoder(
+                prefixes.values,
+                prefixes.token_offsets,
+                prefixes.geometry,
+            ),
+            prefixes.targets,
         )
 
     def forward(
