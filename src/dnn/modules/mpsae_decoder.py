@@ -62,6 +62,7 @@ class MPSAEDecoder(nn.Module):
         destination_features = self.coefficient_addresses(
             geometry.document_offsets,
             geometry.layout_coordinates,
+            geometry.brick_count,
         )
         sparse_writes = self.coefficient_write(
             token_states,

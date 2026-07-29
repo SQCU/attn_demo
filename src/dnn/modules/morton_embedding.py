@@ -54,6 +54,7 @@ class PackedMortonFourierEmbedding(nn.Module):
         self,
         sequence_offsets: torch.Tensor,
         layout_coordinates: torch.Tensor,
+        output_size: int,
     ) -> torch.Tensor:
         counts = sequence_offsets[1:] - sequence_offsets[:-1]
         document_ids = torch.repeat_interleave(
@@ -63,6 +64,7 @@ class PackedMortonFourierEmbedding(nn.Module):
                 device=counts.device,
             ),
             counts,
+            output_size=output_size,
         )
         local_ordinals = (
             torch.arange(
@@ -126,6 +128,7 @@ class PackedSplitEmbedding(nn.Module):
                 self.addresses(
                     sequence_offsets,
                     layout_coordinates,
+                    values.shape[0],
                 ),
                 self.content(values),
             ),
