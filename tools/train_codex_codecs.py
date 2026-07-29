@@ -37,6 +37,14 @@ from codec.rectangular_field import (                                   # noqa: 
 )
 from codec.spec import load                                              # noqa: E402
 from codec.token_autoencoder import TokenAutoencoderCodec                # noqa: E402
+from codec.training_evidence import (                                    # noqa: E402
+    add_training_evidence_arguments,
+    coordinate_training,
+    is_training_worker,
+    telemetry_path,
+    training_evidence_protocol,
+    trajectory_path,
+)
 
 
 RECOVERY_WEIGHT_ARGUMENTS = {
@@ -352,6 +360,15 @@ def write_json_line(handle, row):
 
 
 def main():
+    repository = Path(__file__).resolve().parents[1]
+    coordinated = coordinate_training(
+        entry_script=Path(sys.argv[0]),
+        repository=repository,
+        fixed_scheme=None,
+    )
+    if coordinated is not None:
+        return coordinated
+
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--scheme",
@@ -441,6 +458,7 @@ def main():
             "distribution/geometry trajectory evaluation"
         ),
     )
+    add_training_evidence_arguments(parser)
     args = parser.parse_args()
     if args.basis_lr_ratio is None:
         if args.scheme == "codex_ii_householder":
@@ -587,6 +605,10 @@ def main():
             ),
             "directory": args.ckpt + ".trajectory",
         },
+        "training_evidence": training_evidence_protocol(
+            args,
+            repository=repository,
+        ),
     }
 
     torch.manual_seed(args.seed)
@@ -968,11 +990,15 @@ def main():
         900 + args.seed,
         device,
     )
-    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    log_path = telemetry_path(args.out)
+    os.makedirs(log_path.parent, exist_ok=True)
     os.makedirs(os.path.dirname(os.path.abspath(args.ckpt)), exist_ok=True)
-    trajectory_directory = Path(args.ckpt + ".trajectory")
+    trajectory_directory = trajectory_path(args.ckpt)
+    protocol["trajectory_checkpoints"]["directory"] = str(
+        trajectory_directory
+    )
     trajectory_directory.mkdir(parents=True, exist_ok=True)
-    log = open(args.out, "w")
+    log = log_path.open("w")
     start = time.perf_counter()
 
     model.eval()
@@ -1449,15 +1475,13 @@ def main():
                 )
             )
         )
-        crossed_snapshot = None
         while (
             next_snapshot < args.trajectory_snapshots - 1
             and stopping_progress
             >= next_snapshot / (args.trajectory_snapshots - 1)
         ):
-            crossed_snapshot = next_snapshot
+            snapshot_index = next_snapshot
             next_snapshot += 1
-        if crossed_snapshot is not None:
             torch.save(
                 {
                     "scheme": args.scheme,
@@ -1474,7 +1498,7 @@ def main():
                 },
                 trajectory_directory
                 / (
-                    f"snapshot_{crossed_snapshot:02d}_"
+                    f"snapshot_{snapshot_index:02d}_"
                     f"step{step:08d}.pt"
                 ),
             )
@@ -1510,6 +1534,21 @@ def main():
         **protocol,
     }
     torch.save(checkpoint, args.ckpt)
+    while next_snapshot < args.trajectory_snapshots - 1:
+        catchup_checkpoint = dict(checkpoint)
+        catchup_checkpoint["trajectory_requested_fraction"] = (
+            next_snapshot / (args.trajectory_snapshots - 1)
+        )
+        catchup_checkpoint["trajectory_catchup_at_final"] = True
+        torch.save(
+            catchup_checkpoint,
+            trajectory_directory
+            / (
+                f"snapshot_{next_snapshot:02d}_"
+                f"step{step:08d}.pt"
+            ),
+        )
+        next_snapshot += 1
     torch.save(
         checkpoint,
         trajectory_directory
@@ -1532,19 +1571,20 @@ def main():
         },
     )
     log.close()
-    print(
-        json.dumps(
-            {
-                "scheme": args.scheme,
-                "steps": step,
-                "images_seen": images_seen,
-                "seconds": round(elapsed, 3),
-                "parameters": parameter_count,
-                **{key: round(value, 6) for key, value in final.items()},
-            },
-            indent=1,
+    if not is_training_worker():
+        print(
+            json.dumps(
+                {
+                    "scheme": args.scheme,
+                    "steps": step,
+                    "images_seen": images_seen,
+                    "seconds": round(elapsed, 3),
+                    "parameters": parameter_count,
+                    **{key: round(value, 6) for key, value in final.items()},
+                },
+                indent=1,
+            )
         )
-    )
     return 0
 
 

@@ -135,7 +135,7 @@ swizzle.
   ```
 
   The trainer writes the final checkpoint, a `.best` checkpoint, and
-  wallclock-uniform snapshots under
+  wallclock-uniform snapshots in an attempt-specific directory beneath
   `runs/dragon_views_codex_iv_xl.pt.trajectory/`.
 - `tools/eval_codex_codecs.py` is the strict common checkpoint evaluator.
 - `tools/eval_codec_trajectory.py` evaluates optimization trajectories rather
@@ -147,3 +147,17 @@ swizzle.
 See `docs/strict-codec-evaluation.md` for the mandatory colour-distribution,
 histogram-conditioning, SDF, vector-contour, and filled-volume evidence
 contract.
+
+The modern training entry points enforce that contract transactionally. Raw
+JSONL is written to a private pending path while optimization runs. Once the
+training worker exits and releases the accelerator, every retained checkpoint
+is evaluated and rendered into a fresh attempt directory beneath the
+gitignored `figures/training_evidence/` tree (or a gitignored `--evidence-dir`
+beneath `figures/`). The requested `--out` file is atomically published only
+after the trajectory JSON, colour/SDF evidence PNGs, contour SVGs, and summary
+figures have all been verified and attached to the terminal `phase: "final"`
+row. A failed or interrupted evidence pass therefore cannot leave a new run
+that looks like completed training telemetry.
+Published telemetry is immutable at the entry point: `--out` must name a fresh
+path, so an older completed run cannot be silently relabelled by a failed
+replacement attempt.

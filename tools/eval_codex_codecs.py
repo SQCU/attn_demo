@@ -687,6 +687,7 @@ def main():
                 "decoder_coefficient_order",
                 "code_order_semantics",
                 "intercode",
+                "training_evidence",
             )
             if key in checkpoint
         },

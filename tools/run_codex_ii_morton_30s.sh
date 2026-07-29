@@ -32,18 +32,9 @@ config="${CONFIG:-configs/dragon_views_codex_ii_morton.json}"
   --sparse-pursuit-weight 7.5 \
   --commitment-weight 0.05 \
   --basis-lr-ratio 0.5 \
-  --log-every 10
-
-"${python_bin}" tools/eval_codex_codecs.py \
-  --scheme codex_ii_morton \
-  --config "${config}" \
-  --ckpt "${checkpoint_dir}/${run_name}.pt.best" \
-  --views 256 \
-  --side 128 \
-  --batch 16 \
-  --renders 8 \
-  --defpoints 4096 \
-  --seed 900 \
-  --device "${device}" \
-  --out "${figure_dir}" \
-  --image-statistics
+  --log-every 10 \
+  --evidence-dir "${figure_dir}" \
+  --evidence-views 256 \
+  --evidence-batch 16 \
+  --evidence-renders 8 \
+  --evidence-geometry-views 64

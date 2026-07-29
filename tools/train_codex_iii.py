@@ -25,6 +25,14 @@ from codec.critical_batch import (                                       # noqa:
 )
 from codec.image_losses import recovery_losses                           # noqa: E402
 from codec.spec import load                                              # noqa: E402
+from codec.training_evidence import (                                    # noqa: E402
+    add_training_evidence_arguments,
+    coordinate_training,
+    is_training_worker,
+    telemetry_path,
+    training_evidence_protocol,
+    trajectory_path,
+)
 from tools.train_codex_codecs import (                                   # noqa: E402
     bricks_to_image,
     evaluate,
@@ -734,6 +742,15 @@ def main(adapter: CodecTrainingAdapter | None = None):
     adapter = CodexIIITrainingAdapter() if adapter is None else adapter
     if not adapter.scheme or not adapter.field_scheme:
         raise ValueError("codec training adapter requires scheme names")
+    repository = Path(__file__).resolve().parents[1]
+    coordinated = coordinate_training(
+        entry_script=Path(sys.argv[0]),
+        repository=repository,
+        fixed_scheme=adapter.scheme,
+    )
+    if coordinated is not None:
+        return coordinated
+
     parser = argparse.ArgumentParser(
         description=(
             f"Train {adapter.scheme} on the procedural variable-rate "
@@ -873,6 +890,7 @@ def main(adapter: CodecTrainingAdapter | None = None):
             "distribution/geometry trajectory evaluation"
         ),
     )
+    add_training_evidence_arguments(parser)
     args = parser.parse_args()
     if args.minutes <= 0.0:
         raise ValueError("--minutes must be positive")
@@ -1276,13 +1294,21 @@ def main(adapter: CodecTrainingAdapter | None = None):
             "schedule": "uniform_training_wallclock_including_initial_and_final",
             "directory": args.ckpt + ".trajectory",
         },
+        "training_evidence": training_evidence_protocol(
+            args,
+            repository=repository,
+        ),
     }
 
-    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    log_path = telemetry_path(args.out)
+    os.makedirs(log_path.parent, exist_ok=True)
     os.makedirs(os.path.dirname(os.path.abspath(args.ckpt)), exist_ok=True)
-    trajectory_directory = Path(args.ckpt + ".trajectory")
+    trajectory_directory = trajectory_path(args.ckpt)
+    protocol["trajectory_checkpoints"]["directory"] = str(
+        trajectory_directory
+    )
     trajectory_directory.mkdir(parents=True, exist_ok=True)
-    log = open(args.out, "w")
+    log = log_path.open("w")
     model.eval()
     with torch.no_grad():
         initial = evaluate(
@@ -2020,36 +2046,37 @@ def main(adapter: CodecTrainingAdapter | None = None):
         flush=True,
     )
     log.close()
-    print(
-        json.dumps(
-            {
-                "scheme": adapter.scheme,
-                "steps": update,
-                "images_seen": images_seen,
-                "seconds": round(elapsed, 3),
-                "parameters": parameter_count,
-                "failure": failure,
-                "throughput_state": throughput_state,
-                "peak_memory_gib": (
-                    round(
-                        torch.cuda.max_memory_allocated(device) / 2**30,
-                        4,
-                    )
-                    if device.type == "cuda"
-                    else None
-                ),
-                **{
-                    key: round(value, 6)
-                    for key, value in final_throughput.items()
+    if not is_training_worker():
+        print(
+            json.dumps(
+                {
+                    "scheme": adapter.scheme,
+                    "steps": update,
+                    "images_seen": images_seen,
+                    "seconds": round(elapsed, 3),
+                    "parameters": parameter_count,
+                    "failure": failure,
+                    "throughput_state": throughput_state,
+                    "peak_memory_gib": (
+                        round(
+                            torch.cuda.max_memory_allocated(device) / 2**30,
+                            4,
+                        )
+                        if device.type == "cuda"
+                        else None
+                    ),
+                    **{
+                        key: round(value, 6)
+                        for key, value in final_throughput.items()
+                    },
+                    **{
+                        key: round(value, 6)
+                        for key, value in final.items()
+                    },
                 },
-                **{
-                    key: round(value, 6)
-                    for key, value in final.items()
-                },
-            },
-            indent=1,
+                indent=1,
+            )
         )
-    )
     return 0 if failure is None else 1
 
 
