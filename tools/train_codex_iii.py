@@ -276,6 +276,65 @@ def summarize_metric_rows(
         "finite_updates": int(finite.sum()),
         "clipped_updates": int(clipped.sum()),
         "active_components": float(active_components),
+        "update_health": [
+            {
+                "gradient_norm": float(gradient_norms[index]),
+                "finite": bool(finite[index]),
+                "clipped": bool(clipped[index]),
+            }
+            for index in range(rows.shape[0])
+        ],
+    }
+
+
+@torch.no_grad()
+def post_clip_gradient_failure_report(
+    named_parameters,
+) -> dict:
+    """Attribute nonfinite gradient elements after a rejected update.
+
+    This runs only after an interval has already failed and training is about
+    to stop.  It therefore adds no kernels or synchronization to a healthy
+    optimization trajectory.  The gradients have passed through
+    ``clip_grad_norm_``; the report explicitly records that stage so it cannot
+    be mistaken for a pre-clipping magnitude profile.
+    """
+
+    affected = []
+    total_nonfinite = 0
+    tensors_with_gradients = 0
+    for name, parameter in named_parameters:
+        gradient = parameter.grad
+        if gradient is None:
+            continue
+        tensors_with_gradients += 1
+        detached = gradient.detach()
+        nonfinite = ~torch.isfinite(detached)
+        count = int(nonfinite.sum().cpu())
+        if not count:
+            continue
+        total_nonfinite += count
+        finite_maximum = torch.nan_to_num(
+            detached.abs(),
+            nan=0.0,
+            posinf=0.0,
+            neginf=0.0,
+        ).amax()
+        affected.append(
+            {
+                "parameter": name,
+                "shape": list(parameter.shape),
+                "dtype": str(detached.dtype),
+                "nonfinite_elements": count,
+                "finite_max_abs_after_clip": float(finite_maximum.cpu()),
+            }
+        )
+    return {
+        "stage": "after_clip_grad_norm_and_before_next_zero_grad",
+        "tensors_with_gradients": tensors_with_gradients,
+        "tensors_with_nonfinite_gradients": len(affected),
+        "nonfinite_gradient_elements": total_nonfinite,
+        "affected_parameters": affected,
     }
 
 
@@ -1083,6 +1142,11 @@ def main(adapter: CodecTrainingAdapter | None = None):
         for parameter in model.parameters()
         if parameter.requires_grad
     )
+    named_trainable_parameters = tuple(
+        (name, parameter)
+        for name, parameter in model.named_parameters()
+        if parameter.requires_grad
+    )
     parameter_count = sum(
         parameter.numel() for parameter in trainable_parameters
     )
@@ -1387,6 +1451,7 @@ def main(adapter: CodecTrainingAdapter | None = None):
     interval_microbatches = 0
     interval_examples = 0
     interval_active_tokens = 0
+    interval_update_contexts = []
 
     while time.perf_counter() - train_start < duration:
         if args.steps and update >= args.steps:
@@ -1624,6 +1689,16 @@ def main(adapter: CodecTrainingAdapter | None = None):
             examples=effective_batch,
             active_tokens=active_tokens,
         )
+        interval_update_contexts.append(
+            {
+                "step": update + 1,
+                "budget": budget,
+                "shape": [height, width],
+                "rate_bin": bin_index,
+                "effective_batch": effective_batch,
+                "gradient_accumulations": accumulations,
+            }
+        )
         step_timer.mark("trained")
         del effective_images, effective_coefficients
         step_timer.mark("diagnostics")
@@ -1688,6 +1763,19 @@ def main(adapter: CodecTrainingAdapter | None = None):
         finite_updates = interval_summary["finite_updates"]
         if finite_updates != interval_updates:
             failure = "nonfinite_training_update"
+        if len(interval_update_contexts) != len(
+            interval_summary["update_health"]
+        ):
+            raise RuntimeError(
+                "update contexts and device metric rows lost alignment"
+            )
+        interval_update_health = [
+            context | health
+            for context, health in zip(
+                interval_update_contexts,
+                interval_summary["update_health"],
+            )
+        ]
         throughput_state["active_train_seconds"] += interval_seconds
         throughput_state["optimizer_attempts"] += interval_updates
         throughput_state["optimizer_updates"] += finite_updates
@@ -1735,6 +1823,7 @@ def main(adapter: CodecTrainingAdapter | None = None):
             "interval_updates": interval_updates,
             "interval_finite_updates": finite_updates,
             "interval_clipped_updates": interval_summary["clipped_updates"],
+            "interval_update_health": interval_update_health,
             **{
                 name: round(value, 6)
                 for name, value in phase_seconds.items()
@@ -1838,6 +1927,12 @@ def main(adapter: CodecTrainingAdapter | None = None):
                 row["best_checkpoint"] = True
             while next_validation <= elapsed:
                 next_validation += validation_interval
+        if failure is not None:
+            row["gradient_failure_report"] = (
+                post_clip_gradient_failure_report(
+                    named_trainable_parameters
+                )
+            )
         should_log = (
             update - last_train_log >= train_log_every
             or validated
@@ -1891,6 +1986,7 @@ def main(adapter: CodecTrainingAdapter | None = None):
         interval_microbatches = 0
         interval_examples = 0
         interval_active_tokens = 0
+        interval_update_contexts = []
         interval_start = time.perf_counter()
         if failure is not None:
             break
