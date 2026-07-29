@@ -1,0 +1,139 @@
+"""Shared Morton/layout embeddings over packed sequence spans."""
+
+import math
+
+import torch
+import torch.nn.functional as F
+from torch import nn
+
+from .mpsae_config import MortonFourierConfig
+
+
+class PackedMortonFourierEmbedding(nn.Module):
+    """Fourier features of local Morton rank and public document layout.
+
+    Every sine/cosine pair receives the local ordinal at a successive
+    radix-sized period.  A shared learned projection contributes public layout
+    phase.  There are no position tables or parameters indexed by a document,
+    resolution, aspect ratio, coefficient value, or source identity.
+    """
+
+    def __init__(
+        self,
+        config: MortonFourierConfig,
+        *,
+        device: torch.device | str | None = None,
+        dtype: torch.dtype | None = None,
+    ) -> None:
+        super().__init__()
+        pair_count = config.dimension // 2
+        self.layout_phase = nn.Linear(
+            config.layout_dimensions,
+            pair_count,
+            bias=False,
+            device=device,
+            dtype=dtype,
+        )
+        inverse_periods = torch.exp(
+            -math.log(config.radix)
+            * torch.arange(
+                1,
+                pair_count + 1,
+                dtype=torch.float32,
+                device=device,
+            )
+        )
+        self.register_buffer(
+            "inverse_periods",
+            inverse_periods,
+            persistent=False,
+        )
+        self.dimension = config.dimension
+
+    def forward(
+        self,
+        sequence_offsets: torch.Tensor,
+        layout_coordinates: torch.Tensor,
+    ) -> torch.Tensor:
+        counts = sequence_offsets[1:] - sequence_offsets[:-1]
+        document_ids = torch.repeat_interleave(
+            torch.arange(
+                counts.shape[0],
+                dtype=torch.int64,
+                device=counts.device,
+            ),
+            counts,
+        )
+        local_ordinals = (
+            torch.arange(
+                document_ids.shape[0],
+                dtype=torch.int64,
+                device=counts.device,
+            )
+            - sequence_offsets[:-1][document_ids]
+        )
+        layout_phase = F.linear(
+            layout_coordinates[document_ids].float(),
+            self.layout_phase.weight.float(),
+        )
+        phase = (
+            local_ordinals[:, None].float()
+            * self.inverse_periods.float()[None, :]
+            + layout_phase
+        )
+        angles = math.tau * phase
+        features = torch.stack(
+            (
+                torch.sin(angles),
+                torch.cos(angles),
+            ),
+            dim=-1,
+        ).flatten(-2)
+        return features.to(dtype=self.layout_phase.weight.dtype)
+
+
+class PackedSplitEmbedding(nn.Module):
+    """Concatenate shared learned content with packed sequence coordinates."""
+
+    def __init__(
+        self,
+        input_dim: int,
+        model_dim: int,
+        addresses: PackedMortonFourierEmbedding,
+        *,
+        bias: bool,
+        device: torch.device | str | None = None,
+        dtype: torch.dtype | None = None,
+    ) -> None:
+        super().__init__()
+        self.addresses = addresses
+        self.content = nn.Linear(
+            input_dim,
+            model_dim - addresses.dimension,
+            bias=bias,
+            device=device,
+            dtype=dtype,
+        )
+
+    def forward(
+        self,
+        values: torch.Tensor,
+        sequence_offsets: torch.Tensor,
+        layout_coordinates: torch.Tensor,
+    ) -> torch.Tensor:
+        return torch.cat(
+            (
+                self.addresses(
+                    sequence_offsets,
+                    layout_coordinates,
+                ),
+                self.content(values),
+            ),
+            dim=-1,
+        )
+
+
+__all__ = [
+    "PackedMortonFourierEmbedding",
+    "PackedSplitEmbedding",
+]

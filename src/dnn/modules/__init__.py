@@ -23,6 +23,21 @@ from .intercode import (
 )
 from .identity_lift import IdentityGatedOrthogonalFrames
 from .normalization import CausalSourceRelativeRMSGate, RMSPostNorm
+from .morton_embedding import (
+    PackedMortonFourierEmbedding,
+    PackedSplitEmbedding,
+)
+from .mpsae_config import (
+    MPSAEConfig,
+    MPSAERoutingConfig,
+    MPSAEVocabularyConfig,
+    MortonFourierConfig,
+)
+from .mpsae_encoder import (
+    CausalTokenLatentReadout,
+    MPSAEEncoder,
+    MPSAEEncoderOutput,
+)
 from .packed_radial import (
     IntercodeIV,
     IntercodeIVContext,
@@ -105,6 +120,14 @@ __all__ = [
     "LearnedSparseExpertFFN",
     "LearnedTopKRouter",
     "LearnedVariableSupportRouter",
+    "MPSAEConfig",
+    "MPSAEEncoder",
+    "MPSAEEncoderOutput",
+    "MPSAERoutingConfig",
+    "MPSAEVocabularyConfig",
+    "MortonFourierConfig",
+    "PackedMortonFourierEmbedding",
+    "PackedSplitEmbedding",
     "PrefixZeroUnpack",
     "PackedDeltaReadout",
     "RMSPostNorm",
@@ -128,6 +151,7 @@ __all__ = [
     "VectorAnalysisOutput",
     "VectorPack",
     "VectorPrefix",
+    "CausalTokenLatentReadout",
     "assert_composition_only",
     "assert_composition_only_codec_tree",
     "composition_only_violations",

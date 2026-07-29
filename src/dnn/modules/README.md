@@ -11,6 +11,11 @@ its earned coarse-to-fine Morton coefficient order; none of these modules
 invent scale labels, image patches, square layouts, or a hidden second
 serialization. Vector prefixes preserve the caller's order.
 
+The one admitted specialization is the explicitly named MPSAE boundary:
+`PackedMortonFourierEmbedding` represents the local rank and public layout of
+an already Morton-serialized coefficient document. It does not perform a
+transform, infer support, skip input rows, or reinterpret coefficient content.
+
 ## Endorsed runtime vocabulary
 
 Normalization:
@@ -51,6 +56,22 @@ Sparse learned compute:
   bounded source-relative output gate. Hidden post-normalization controls
   routed compute; the source-relative gate separately controls coefficient
   geometry.
+
+Morton prefix streaming:
+
+- `MortonFourierConfig` names the address subspace width, public layout width,
+  and radix. `PackedMortonFourierEmbedding` constructs shared Fourier address
+  rows over packed document spans without a position table.
+- `PackedSplitEmbedding` concatenates those address rows with one shared
+  learned projection of a complete coefficient block or categorical
+  vocabulary row.
+- `CausalTokenLatentReadout` gathers the public monotone token opportunities,
+  projects their causal prefix states, and RMS-normalizes each complete VQ
+  vector. `MPSAEEncoder` composes that readout with an imported packed causal
+  `TransformerModel`; it defines no attention or FFN internally.
+- `MPSAEConfig`, `MPSAEVocabularyConfig`, and `MPSAERoutingConfig` describe
+  capacity only. Source sampling, token-budget sampling, and evaluation policy
+  remain outside the network configuration.
 
 Conditioning, vocabulary, and one-token vector quantization:
 

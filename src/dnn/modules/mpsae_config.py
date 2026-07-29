@@ -1,0 +1,71 @@
+"""Configuration records for the Morton prefix streaming autoencoder."""
+
+from dataclasses import dataclass
+
+from de_fault_transformer.config import TransformerConfig
+
+
+@dataclass(frozen=True, slots=True)
+class MortonFourierConfig:
+    """Width and frequency law for one packed sequence-address subspace."""
+
+    dimension: int
+    layout_dimensions: int
+    radix: float
+
+
+@dataclass(frozen=True, slots=True)
+class MPSAEVocabularyConfig:
+    """One categorical, factorized sparse vocabulary."""
+
+    max_components: int
+    amplitudes: tuple[float, ...]
+    maximum_amplitude: float
+    temperature: float
+    router_strength: float
+    eps: float
+
+
+@dataclass(frozen=True, slots=True)
+class MPSAERoutingConfig:
+    """Learned token-to-coefficient sparse-write capacity."""
+
+    index_heads: int
+    index_head_dim: int
+    route_capacity: int
+    write_hidden_dim: int
+    selection_mode: str
+    top_p: float
+    temperature: float
+    bias: bool
+
+
+@dataclass(frozen=True, slots=True)
+class MPSAEConfig:
+    """Complete capacity description without source or rate sampling policy.
+
+    The supplied Transformer configurations own attention and FFN capacity.
+    MPSAE configurations use causal packed execution, RMS-normalized code
+    latents, and the Transformer hidden state before any standalone language
+    model output head.  Accordingly the supplied backbones select RMSNorm and
+    ``use_output_proj=False``.
+    """
+
+    coefficient_dim: int
+    code_dim: int
+    coefficient_address: MortonFourierConfig
+    token_address: MortonFourierConfig
+    encoder_backbone: TransformerConfig
+    decoder_backbone: TransformerConfig
+    vocabulary: MPSAEVocabularyConfig
+    routing: MPSAERoutingConfig
+    projection_bias: bool
+    vq_normalization_eps: float
+
+
+__all__ = [
+    "MPSAEConfig",
+    "MPSAERoutingConfig",
+    "MPSAEVocabularyConfig",
+    "MortonFourierConfig",
+]
