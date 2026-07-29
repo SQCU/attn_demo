@@ -108,6 +108,44 @@ class CodexIVTrainingAdapter(CodecTrainingAdapter):
                     "additive_coupling": True,
                 },
             }
+        if kernel == "streamed_householder_v2":
+            householder = spec.reversible.householder
+            return {
+                "kind": "identity_initialized_streamed_householder",
+                "version": 2,
+                "kernel": kernel,
+                "reversible": {
+                    "blocks": 0,
+                    "analysis": "ordered_product_of_learned_reflectors",
+                    "synthesis": "reverse_order_same_parameter_reflectors",
+                    "orthogonal_for_every_parameter_value": True,
+                    "condition_number": 1.0,
+                    "reflectors": int(householder.reflectors),
+                    "identity_initialization": (
+                        "adjacent_equal_independently_learnable_pairs"
+                    ),
+                    "initialization_seed": int(
+                        householder.initialization_seed
+                    ),
+                    "accumulation_dtype": str(
+                        householder.accumulation_dtype
+                    ),
+                },
+                "streaming": {
+                    "dense_matrix_materialized": False,
+                    "compact_wy_panels": True,
+                    "value_rows": int(householder.value_rows),
+                    "coordinates": int(householder.coordinates),
+                    "reflector_panel": int(
+                        householder.reflector_panel
+                    ),
+                },
+                "ablated": {
+                    "routed_sparse_attention": True,
+                    "sparse_expert_ffn": True,
+                    "additive_coupling": True,
+                },
+            }
         if kernel != "routed_sparse_v1":
             raise ValueError(
                 f"unknown Codec IV architecture kernel {kernel!r}"

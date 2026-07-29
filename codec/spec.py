@@ -108,20 +108,64 @@ def _validate_codex_iv(cfg):
 
     reversible = cfg["reversible"]
     kernel = reversible.get("kernel")
-    if kernel not in ("identity_v0", "routed_sparse_v1"):
+    if kernel not in (
+        "identity_v0",
+        "routed_sparse_v1",
+        "streamed_householder_v2",
+    ):
         raise ValueError(
-            "codex_iv reversible.kernel must be identity_v0 or "
-            "routed_sparse_v1"
+            "codex_iv reversible.kernel must be identity_v0, "
+            "routed_sparse_v1, or streamed_householder_v2"
         )
-    expected_blocks = 0 if kernel == "identity_v0" else None
+    expected_blocks = (
+        0
+        if kernel in ("identity_v0", "streamed_householder_v2")
+        else None
+    )
     if expected_blocks is not None and reversible["blocks"] != expected_blocks:
         raise ValueError(
-            "codex_iv identity_v0 requires reversible.blocks == 0"
+            f"codex_iv {kernel} requires reversible.blocks == 0"
         )
     if kernel == "routed_sparse_v1" and reversible["blocks"] < 1:
         raise ValueError(
             "codex_iv routed_sparse_v1 requires positive reversible.blocks"
         )
+    if kernel == "streamed_householder_v2":
+        householder = reversible.get("householder")
+        if not isinstance(householder, dict):
+            raise ValueError(
+                "streamed_householder_v2 requires reversible.householder"
+            )
+        for name in (
+            "reflectors",
+            "value_rows",
+            "coordinates",
+            "reflector_panel",
+        ):
+            value = householder.get(name)
+            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                raise ValueError(
+                    f"codex_iv reversible.householder.{name} must be "
+                    "a positive integer"
+                )
+        if householder["reflectors"] % 2:
+            raise ValueError(
+                "identity-initialized Householder reflector count must be even"
+            )
+        seed = householder.get("initialization_seed")
+        if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
+            raise ValueError(
+                "codex_iv Householder initialization seed must be "
+                "a nonnegative integer"
+            )
+        if householder.get("accumulation_dtype") not in (
+            "float32",
+            "float64",
+        ):
+            raise ValueError(
+                "codex_iv Householder accumulation dtype must be "
+                "float32 or float64"
+            )
     if reversible["projection_bias"] is not False:
         raise ValueError(
             "codex_iv reversible projections must be bias-free so zero "

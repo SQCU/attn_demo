@@ -4,12 +4,14 @@ import torch
 
 import serializer
 from src.dnn.modules import (
+    HouseholderTilePlan,
     IntercodeVAux,
     IntercodeVContext,
     LearnedRoutedSparseAttention,
     LearnedSparseExpertFFN,
     ReversibleCouplingStack,
     RoutedSparseSequenceUpdate,
+    StreamingHouseholder,
 )
 
 from .decoder_codex_i import Decoder as DecoderI
@@ -972,7 +974,7 @@ class CodexIVCodec(torch.nn.Module):
 
         kernel = str(spec.reversible.kernel)
         if kernel == "identity_v0":
-            update_pairs = []
+            transform = ReversibleCouplingStack([], split_dim=-1)
         elif kernel == "routed_sparse_v1":
             half_width = self.feature // 2
             update_pairs = [
@@ -982,12 +984,38 @@ class CodexIVCodec(torch.nn.Module):
                 )
                 for _ in range(int(spec.reversible.blocks))
             ]
+            transform = ReversibleCouplingStack(
+                update_pairs,
+                split_dim=-1,
+            )
+        elif kernel == "streamed_householder_v2":
+            householder = spec.reversible.householder
+            accumulation_name = str(householder.accumulation_dtype)
+            if accumulation_name == "float32":
+                accumulation_dtype = torch.float32
+            elif accumulation_name == "float64":
+                accumulation_dtype = torch.float64
+            else:
+                raise ValueError(
+                    "unknown streamed Householder accumulation dtype "
+                    f"{accumulation_name!r}"
+                )
+            transform = StreamingHouseholder.identity_initialized(
+                self.feature,
+                int(householder.reflectors),
+                tiles=HouseholderTilePlan(
+                    value_rows=int(householder.value_rows),
+                    coordinates=int(householder.coordinates),
+                    reflectors=int(householder.reflector_panel),
+                ),
+                accumulation_dtype=accumulation_dtype,
+                parameter_dtype=amplitudes.dtype,
+                initialization_seed=int(householder.initialization_seed),
+                learnable=True,
+                device=amplitudes.device,
+            )
         else:
             raise ValueError(f"unknown Codec IV reversible kernel {kernel!r}")
-        transform = ReversibleCouplingStack(
-            update_pairs,
-            split_dim=-1,
-        )
         self.analysis = EncoderIV(
             transform,
             field_width=self.feature,

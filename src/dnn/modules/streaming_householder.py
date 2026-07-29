@@ -151,6 +151,67 @@ class StreamingHouseholder(ReversibleModule):
         self.accumulation_dtype = accumulation_dtype
         self.learnable = learnable
 
+    @classmethod
+    def identity_initialized(
+        cls,
+        dimension: int,
+        reflector_count: int,
+        *,
+        tiles: HouseholderTilePlan,
+        accumulation_dtype: torch.dtype,
+        parameter_dtype: torch.dtype,
+        initialization_seed: int,
+        learnable: bool,
+        device: torch.device | str | None = None,
+    ) -> StreamingHouseholder:
+        """Construct a deterministic identity product with live directions.
+
+        The reflector count is even because adjacent independently stored
+        directions begin equal. Randomness chooses only a tangent direction;
+        the represented operator itself is exactly identity for every seed.
+        """
+
+        if dimension <= 0:
+            raise ValueError("Householder dimension must be positive")
+        if reflector_count <= 0 or reflector_count % 2:
+            raise ValueError(
+                "identity initialization needs a positive even reflector count"
+            )
+        if initialization_seed < 0:
+            raise ValueError(
+                "Householder initialization seed cannot be negative"
+            )
+        parameter_probe = torch.empty((), dtype=parameter_dtype)
+        if (
+            not parameter_probe.is_floating_point()
+            or parameter_probe.is_complex()
+        ):
+            raise TypeError(
+                "Householder parameter dtype must be real and floating"
+            )
+
+        generator = torch.Generator(device="cpu")
+        generator.manual_seed(int(initialization_seed))
+        directions = torch.empty(
+            reflector_count // 2,
+            int(dimension),
+            dtype=parameter_dtype,
+            device="cpu",
+        )
+        torch.nn.init.normal_(
+            directions,
+            mean=0.0,
+            std=float(dimension) ** -0.5,
+            generator=generator,
+        )
+        reflectors = paired_identity_reflectors(directions).to(device=device)
+        return cls(
+            reflectors,
+            tiles=tiles,
+            accumulation_dtype=accumulation_dtype,
+            learnable=learnable,
+        )
+
     def _parameter_tile(
         self,
         panel: torch.Tensor,
