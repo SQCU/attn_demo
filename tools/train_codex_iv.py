@@ -91,9 +91,31 @@ class CodexIVTrainingAdapter(CodecTrainingAdapter):
         }
 
     def architecture_protocol(self, spec) -> dict:
+        kernel = str(spec.reversible.kernel)
+        if kernel == "identity_v0":
+            return {
+                "kind": "exact_identity_backbone_ablation",
+                "version": 0,
+                "kernel": kernel,
+                "reversible": {
+                    "blocks": 0,
+                    "analysis": "identity",
+                    "synthesis": "same_identity_inverse",
+                },
+                "ablated": {
+                    "routed_sparse_attention": True,
+                    "sparse_expert_ffn": True,
+                    "additive_coupling": True,
+                },
+            }
+        if kernel != "routed_sparse_v1":
+            raise ValueError(
+                f"unknown Codec IV architecture kernel {kernel!r}"
+            )
         return {
             "kind": "exact_reversible_sparse_coupling",
             "version": 6,
+            "kernel": kernel,
             "normalization": {
                 "kind": (
                     "rms_prenorm_sparse_branches_with_bounded_source_relative_"

@@ -21,6 +21,7 @@
     "decoder": 0
   },
   "reversible": {
+    "kernel": "routed_sparse_v1",
     "blocks": 4,
     "projection_bias": false,
     "input_initialization_std": 0.02,

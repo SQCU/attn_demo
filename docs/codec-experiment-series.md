@@ -42,6 +42,7 @@ ratios from 1:4 through 4:1 are first-class inputs.
 | Rectangular token AE | Generalize the field interface to arbitrary rectangular rasters and compare several one-token factorized vocabularies, including lookup-free scalar/binary and routed NVFP4 experiments. | `encoder_token_ae.py`, `decoder_token_ae.py`, `token_autoencoder.py`, `rectangular_field.py`, `tied_field_basis.py` | `dragon_views_token_ae.json`, `dragon_views_token_ae_routed_nvfp4.json` |
 | Codex III | Establish the learned reversible-transform and one-row vocabulary checkpoint. A shared reversible transform maps Morton coefficients to ordinary continuous VQ vectors; each vector becomes one scalar token naming a factorized row whose private slices are read in parallel. | `encoder_codex_iii.py`, `decoder_codex_iii.py`, `codex_iii_lifting.py`, `vocab_codex_iii.py`, `intercode_iv.py` | `dragon_views_codex_iii_xl.json` |
 | Codex IV / Intercode V / Decoder IV | Current scalable composition. A shared additive-coupling map uses learned, strictly causal routed sparse attention and learned sparse expert FFNs. Intercode V performs bounded conditioning and learned variable-support residual VQ. Every selected vector produces exactly one scalar token; token-only synthesis zero-fills the omitted suffix and runs the same coupling parameters through their exact algebraic inverse. | `encoder_iv.py`, `intercode_v.py`, `decoder_iv.py`, `codex_experiment.py`; reusable algebra in `src/dnn/modules/` | `dragon_views_codex_iv_xl.json` |
+| Codex IV kernel 0 | Identity-backbone control for separating Intercode-V optimization from the routed sparse transform. Morton packing, vocabulary, losses, variable-rate curriculum, and strict evaluation are unchanged; only the reversible coupling stack is empty. | same IV/V/IV composition with `reversible.kernel=identity_v0` | `dragon_views_codex_iv_identity_v0.json` |
 
 `codec/codex_experiment.py` is the common assembly layer. It wires the detached
 analysis, vocabulary/intercode, and synthesis modules into rate-matched codec
@@ -79,16 +80,22 @@ synthesis. Token IDs have no separately imposed coarse/fine labels; their
 useful prefix behavior follows from preserving the already ordered
 coefficient stream through vector packing.
 
-`A_theta` is a stack of additive coupling blocks. Each learned coupling update
-projects its current half-state into a model vector, applies content-routed
-sparse dot-product attention, residual RMS post-normalization, a routed sparse
-low-rank expert FFN, a second residual RMS post-normalization, and an output
-projection. Attention can gather only complete preceding blocks and never
-forms an `N x N` score matrix. The FFN is positionwise. Consequently the
-learned update is causally ordered, while the shared additive-coupling
-equations make synthesis the exact algebraic inverse of analysis before and
-after every optimizer step. Increasing the learned updater's capacity does
-not weaken that inverse.
+In routed sparse kernel 1, `A_theta` is a stack of additive coupling blocks.
+Each learned coupling update projects its current half-state into a model
+vector, applies RMS-preconditioned content-routed sparse dot-product
+attention, writes that update into an unnormalized residual stream, applies
+an RMS-preconditioned routed sparse low-rank expert FFN, and projects the
+completed residual into a bounded source-relative coupling update. Attention
+can gather only complete preceding blocks and never forms an `N x N` score
+matrix. The FFN is positionwise. Consequently the learned update is causally
+ordered, while the shared additive-coupling equations make synthesis the
+exact algebraic inverse of analysis before and after every optimizer step.
+Increasing the learned updater's capacity does not weaken that inverse.
+
+Identity kernel 0 uses the same analysis/synthesis interfaces with an empty
+coupling stack. It is not a proposed final codec. It is the exact control for
+asking whether Intercode V and its loss learn smoothly before any sparse
+backbone parameters are introduced.
 
 Intercode V then applies learned per-position/per-axis RMS units and an
 invertible bounded radial compander. Its residual tokenizer learns both which

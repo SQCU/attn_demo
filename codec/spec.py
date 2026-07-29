@@ -107,8 +107,21 @@ def _validate_codex_iv(cfg):
         raise ValueError("codex_iv radial vector dimension must be even")
 
     reversible = cfg["reversible"]
-    if reversible["blocks"] < 1:
-        raise ValueError("codex_iv reversible.blocks must be positive")
+    kernel = reversible.get("kernel")
+    if kernel not in ("identity_v0", "routed_sparse_v1"):
+        raise ValueError(
+            "codex_iv reversible.kernel must be identity_v0 or "
+            "routed_sparse_v1"
+        )
+    expected_blocks = 0 if kernel == "identity_v0" else None
+    if expected_blocks is not None and reversible["blocks"] != expected_blocks:
+        raise ValueError(
+            "codex_iv identity_v0 requires reversible.blocks == 0"
+        )
+    if kernel == "routed_sparse_v1" and reversible["blocks"] < 1:
+        raise ValueError(
+            "codex_iv routed_sparse_v1 requires positive reversible.blocks"
+        )
     if reversible["projection_bias"] is not False:
         raise ValueError(
             "codex_iv reversible projections must be bias-free so zero "

@@ -970,14 +970,20 @@ class CodexIVCodec(torch.nn.Module):
                 "Codec IV codebook.dim must divide the coefficient brick width"
             )
 
-        half_width = self.feature // 2
-        update_pairs = [
-            (
-                _codex_iv_sparse_update(spec, half_width),
-                _codex_iv_sparse_update(spec, half_width),
-            )
-            for _ in range(int(spec.reversible.blocks))
-        ]
+        kernel = str(spec.reversible.kernel)
+        if kernel == "identity_v0":
+            update_pairs = []
+        elif kernel == "routed_sparse_v1":
+            half_width = self.feature // 2
+            update_pairs = [
+                (
+                    _codex_iv_sparse_update(spec, half_width),
+                    _codex_iv_sparse_update(spec, half_width),
+                )
+                for _ in range(int(spec.reversible.blocks))
+            ]
+        else:
+            raise ValueError(f"unknown Codec IV reversible kernel {kernel!r}")
         transform = ReversibleCouplingStack(
             update_pairs,
             split_dim=-1,
