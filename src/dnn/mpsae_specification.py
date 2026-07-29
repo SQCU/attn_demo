@@ -211,7 +211,7 @@ learned state outside its shared projections.
 
 - `SparseCrossWriteLayerConfig`
 - `SparseCrossWriteLayer`
-- `SparseCrossWriteLayerOutput`
+- `SparseCrossWriteOutput`
 
 For each selected pair of decoder state \(g_t\) and address feature \(r_j\), the
 layer computes:
@@ -385,4 +385,36 @@ The format details are documented by NVIDIA:
 
 - [NVFP4 data format and hierarchical block scaling](https://docs.nvidia.com/deeplearning/transformer-engine-releases/release-2.16/user-guide/features/low_precision_training/nvfp4/nvfp4.html)
 - [E2M1 representable magnitudes](https://developer.nvidia.com/blog/creating-the-nvidia-nemotron-3-ultra-nvfp4-checkpoint-with-nvidia-model-optimizer/)
+
+## Implemented source mapping
+
+The first-pass functions above are split at their actual algebraic boundaries:
+
+- `src.data.CoefficientGeometry` is the bitstream-public document framing. It
+  contains layouts, packed offsets, and layout coordinates but no coefficient
+  values or source parameters.
+- `src.data.prefix_token_schedule` maps caller-owned token counts to monotone
+  coefficient-prefix states. `src.data.pack_token_prefixes` forms heterogeneous
+  multi-rate decoder work without padding or a same-shape batch axis.
+- `src.dnn.modules.PackedMortonFourierEmbedding` and
+  `PackedSplitEmbedding` implement the admitted encoder-embedding and
+  decoder-unembedding address bias.
+- `src.dnn.modules.MPSAEEncoder` owns complete-block embedding, imported packed
+  causal Transformer execution, and RMS-normalized latent readout.
+- `src.dnn.modules.MPSAEIntercode` applies the established factorized
+  one-ID-to-one-vector vocabulary and hard identity STE directly, without the
+  Intercode IV radial conditioner or an installed VQ auxiliary loss.
+- `src.dnn.modules.MPSAEDecoder` owns categorical-row embedding, imported packed
+  causal Transformer execution, and the imported packed CSR sparse write.
+- `src.dnn.modules.MPSAECodec.decode_ids` is the strict categorical-ID plus
+  public-geometry decoder boundary. Its training `forward` has the identical
+  hard token-vector forward value and only adds the accepted encoder-gradient
+  estimator.
+- `src.dnn.modules.multi_rate_reconstruction_loss` performs only a
+  metric-neutral packed document reduction. The caller selects the actual
+  coefficient metric; the codec does not silently install MSE, a variational
+  objective, commitment weighting, or corpus calibration.
+- `codec/encoder_mpsae.py`, `codec/intercode_mpsae.py`,
+  `codec/decoder_mpsae.py`, and `codec/mpsae.py` are stable composition-only
+  checkpoint/import names.
 """
