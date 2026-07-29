@@ -1,7 +1,6 @@
 """Analyze strict codec recovery, token rate, and training speed over time.
 
-This tool consumes the ``trajectory.json`` written by
-``tools/eval_codec_trajectory.py``.  The trajectory's checkpoint rows point at
+This tool consumes a ``trajectory.json`` report. Its checkpoint rows point at
 the complete strict ``eval.json`` reports; those reports are loaded so that
 every evaluated token budget, rather than only the full-rate summary, is
 analyzed.

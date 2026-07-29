@@ -40,7 +40,6 @@
 # usage:
 #   uv run python lint_no_literals.py                        # scan the scoped folders
 #   uv run python lint_no_literals.py --entry train.py       # + fatal import-closure check
-#   uv run python lint_no_literals.py --selftest             # prove both severities
 #   uv run python lint_no_literals.py --json
 #
 # from a script, as the guard that crashes before training:
@@ -250,99 +249,13 @@ def enforce(entry, root=None, scoped_dirs=SCOPED_DIRS, allowed=ALLOWED_THIRD_PAR
     return True
 
 
-# ---- the proof -----------------------------------------------------------------------
-def selftest(root=None):
-    """demonstrate BOTH severities against fixture trees, and return non-zero if either
-    behaves differently from the specification in docs/codec-rewrite-pseudocode.md."""
-    root = root or repo_root()
-    fx = os.path.join(root, "tools", "lint_fixtures")
-    ok = True
-
-    def case(name, got, want):
-        nonlocal ok
-        good = got == want
-        ok = ok and good
-        print(f"  [{'PASS' if good else 'FAIL'}] {name}: got {got}, want {want}")
-
-    print("\n=== proof 1: a CLEAN scoped tree is silent ===")
-    f, files = scan_scope(fx, ("clean/models",))
-    print(f"  scanned {len(files)} file(s)")
-    for s, w, why in f:
-        print(f"    unexpected: [{s}] {w}: {why}")
-    case("clean tree findings", len(f), 0)
-    print("  clean/models/encoder.py imports a repo module and takes every scalar off the "
-          "spec it is handed, so there is nothing to report.")
-
-    print("\n=== proof 2: a foldered but UNIMPORTED dirty file WARNS ===")
-    f, files = scan_scope(fx, ("dirty/models",))
-    unimported = [x for x in f if "orphan.py" in x[1]]
-    print(f"  scanned {len(files)} file(s); {len(f)} finding(s) total")
-    for s, w, why in f:
-        print(f"    [{s}] {w}: {why}")
-    case("orphan.py warned about", len(unimported) > 0, True)
-    case("all findings are warnings", all(s == "warn" for s, _, _ in f), True)
-    print("  nothing imports orphan.py. the folder scan reports it anyway, which is the "
-          "point: a latent violation is still a violation.")
-
-    print("\n=== proof 3: an IMPORTED dirty module is FATAL ===")
-    entry = os.path.join(fx, "dirty", "entry.py")
-    f = check_closure(entry, fx, ("dirty/models",))
-    for s, w, why in f:
-        print(f"    [{s}] {w}: {why}")
-    case("fatal findings raised", len(f) > 0, True)
-    case("severity is fatal", all(s == "fatal" for s, _, _ in f), True)
-    case("orphan.py NOT in the closure", any("orphan" in w for _, w, _ in f), False)
-    print("  entry.py imports models/leaky.py, which holds a literal. orphan.py is dirty "
-          "too but is not imported, so it is absent here and present in proof 2 -- which is "
-          "exactly the warn/fatal split.")
-
-    print("\n=== proof 4: enforce() actually crashes the script ===")
-    crashed, msg = False, ""
-    try:
-        enforce(entry, fx, ("dirty/models",))
-    except SystemExit as exc:
-        crashed, msg = True, str(exc)
-    case("enforce() raised SystemExit", crashed, True)
-    print(f"  and logged: {msg}")
-
-    print("\n=== proof 5: enforce() is silent on the clean tree ===")
-    clean_entry = os.path.join(fx, "clean", "entry.py")
-    passed = False
-    try:
-        passed = enforce(clean_entry, fx, ("clean/models",))
-    except SystemExit as exc:
-        print(f"    unexpected crash: {exc}")
-    case("enforce() returned True", passed, True)
-
-    # THE PROOF THAT THE PROOFS ARE NOT VACUOUS. proof 5 passed even while import
-    # resolution was completely broken, because an unresolvable import walks nothing and
-    # a closure of one clean file is silent. "no findings" and "nothing was looked at" are
-    # indistinguishable from the outside, so the closure is required to have actually
-    # REACHED the modules it claims to have cleared.
-    print("\n=== proof 6: the closure walk is not empty (no vacuous pass) ===")
-    seen = set()
-    _closure_violations(clean_entry, fx, ALLOWED_THIRD_PARTY, seen)
-    names = sorted(os.path.relpath(p, fx) for p in seen)
-    print(f"  closure of clean/entry.py reached: {', '.join(names)}")
-    case("reached encoder.py", any(n.endswith("encoder.py") for n in names), True)
-    case("reached ops.py transitively", any(n.endswith("ops.py") for n in names), True)
-
-    print("\n" + ("all six proofs hold." if ok else "SOME PROOFS FAILED."))
-    return 0 if ok else 1
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--entry", default=None,
                     help="also run the FATAL import-closure check from this entry point")
-    ap.add_argument("--selftest", action="store_true",
-                    help="prove both severities against tools/lint_fixtures/")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-
-    if a.selftest:
-        return selftest()
 
     findings, files = scan_scope()
     if a.entry:

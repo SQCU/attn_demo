@@ -1,4 +1,8 @@
 {
+  "data": {
+    "source": "src.data.sources.dragon:prepare",
+    "channels": 3
+  },
   "codebook": {
     "kind": "codex_iii",
     "entries": 512,

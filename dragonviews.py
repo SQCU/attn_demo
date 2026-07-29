@@ -1,13 +1,7 @@
-import types
-
 import torch
 
-import serializer
 import dragonsdf
 from dragonsdf import DragonSheet
-
-
-_PIXEL_GRIDS = {}
 
 
 def sheet_to(sheet, device):
@@ -195,6 +189,26 @@ def draw_params(n, n_sheets, seed):
                       sh[:, None], tr, cols.reshape(n, -1), gph[:, None], gfx], dim=1)
 
 
+def draw_phased_params(n, n_sheets, seed, phases):
+    """Draw source parameters, optionally sharing geometry across phase rotations."""
+    phases = int(phases)
+    if phases == 1:
+        return draw_params(n, n_sheets, seed)
+    if phases <= 0 or n % phases:
+        raise ValueError(
+            "the document count must be divisible by a positive phase count"
+        )
+    base = draw_params(n // phases, n_sheets, seed)
+    parameters = base[:, None, :].expand(-1, phases, -1).clone()
+    offsets = (
+        torch.arange(phases, dtype=parameters.dtype)
+        * (2.0 * torch.pi / phases)
+    )
+    parameters[:, :, 6] += offsets[None, :]
+    parameters[:, :, 24] += (-offsets + torch.pi / phases)[None, :]
+    return parameters.reshape(n, -1)
+
+
 PARAM_NAMES = (["sheet"] + [f"quat{i}" for i in range(4)] + ["off", "theta", "sx", "sy",
                "shear", "tx", "ty"] + [f"c{i}" for i in range(12)]
                + ["gphase", "gfx", "gfy"])
@@ -202,9 +216,9 @@ PARAM_NAMES = (["sheet"] + [f"quat{i}" for i in range(4)] + ["off", "theta", "sx
 
 def sample_at(sheets, params, xy, device):
     """THE DEFINITION: view values at arbitrary continuous points. params [n,28],
-    xy [n,K,2] in [-1,1]^2 -> [n,3,K]. views() renders the pixel grid through this same
-    function, so raster and eval share one implementation. PBR/translucency lever
-    deliberately absent (volume renderer retired with highdim; a slice has no shading)."""
+    xy [n,K,2] in [-1,1]^2 -> [n,3,K]. Coefficient sources project this function
+    directly through streaming lifting; this module has no sampled-grid output.
+    PBR/translucency is deliberately absent (a slice has no shading)."""
     params = params.to(device=device)
     n, K = xy.shape[0], xy.shape[1]
     si = params[:, 0].long()
@@ -241,78 +255,3 @@ def sample_at(sheets, params, xy, device):
     a = f.abs().clamp(0, 1)[:, None]
     fg = torch.where(f[:, None, :] > 0, cols[:, 0, :, None], cols[:, 1, :, None])
     return bg * (1 - a) + fg * a
-
-
-def views(sheets, n, h, w, seed, device):
-    params = draw_params(n, len(sheets), seed)
-    return render_params(sheets, params, h, w, device)
-
-
-def render_params(sheets, params, h, w, device):
-    """Render an explicit parameter batch through the continuous definition."""
-    n = params.shape[0]
-    key = (int(h), int(w), str(device))
-    xy = _PIXEL_GRIDS.get(key)
-    if xy is None:
-        yy, xx = torch.meshgrid(
-            torch.linspace(-1.0, 1.0, h, device=device),
-            torch.linspace(-1.0, 1.0, w, device=device),
-            indexing="ij",
-        )
-        xy = torch.stack([xx, yy], -1).reshape(1, -1, 2)
-        _PIXEL_GRIDS[key] = xy
-    xy = xy.expand(n, -1, -1)
-    vals = sample_at(sheets, params, xy, device)
-    return vals.reshape(n, 3, h, w), params.to(device=device)
-
-
-def phased_views(sheets, n, h, w, seed, device, phases):
-    """Repeated latent views at stratified in-plane and texture phases.
-
-    Random quaternions already cover SO(3). This construction keeps each
-    quaternion and the rest of its latent geometry fixed while rotating the
-    sampled plane, so every small batch deliberately sees multiple directional
-    phases of the same difficult boundary.
-    """
-    phases = int(phases)
-    if phases <= 0 or n % phases:
-        raise ValueError("the view count must be divisible by a positive phase count")
-    base = draw_params(n // phases, len(sheets), seed)
-    params = base[:, None, :].expand(-1, phases, -1).clone()
-    offsets = (
-        torch.arange(phases, dtype=params.dtype)
-        * (2.0 * torch.pi / phases)
-    )
-    params[:, :, 6] += offsets[None, :]
-    # Sweep the background in the opposite direction with a half-bin offset.
-    # Unlike a fixed integer permutation, this remains non-degenerate when the
-    # requested phase count shares factors with that integer (notably 3).
-    background_offsets = -offsets + torch.pi / phases
-    params[:, :, 24] += background_offsets[None, :]
-    return render_params(
-        sheets,
-        params.reshape(n, -1),
-        h,
-        w,
-        device,
-    )
-
-
-def encode_views(sheets, params, h, w, levels, device):
-    """params -> named coefficient bricks through THE serializer (global CDF 9/7,
-    level-Morton walk): budget prefixes are resolution truncations, ancestry is t>>2.
-    All tensor ops, no data-dependent shapes."""
-    yy, xx = torch.meshgrid(torch.linspace(-1.0, 1.0, h, device=device),
-                            torch.linspace(-1.0, 1.0, w, device=device), indexing="ij")
-    xy = torch.stack([xx, yy], -1).reshape(1, -1, 2).expand(params.shape[0], -1, -1)
-    imgs = sample_at(sheets, params, xy, device).reshape(params.shape[0], 3, h, w)
-    return serializer.useful_serializer(imgs, levels), imgs
-
-
-def fields(sheets, n, h, w, levels, seed, device, with_params=False):
-    params = draw_params(n, len(sheets), seed)
-    coef, imgs = encode_views(sheets, params, h, w, levels, device)
-    per = coef.shape[1]
-    ords = torch.arange(per, device=device)
-    out = [types.SimpleNamespace(bricks=coef[i], ordinals=ords) for i in range(n)]
-    return (out, imgs, params) if with_params else out

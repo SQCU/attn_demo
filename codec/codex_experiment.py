@@ -2,7 +2,6 @@ from typing import NamedTuple
 
 import torch
 
-import serializer
 from src.dnn.modules import (
     HouseholderTilePlan,
     IntercodeVAux,
@@ -16,21 +15,15 @@ from src.dnn.modules import (
 
 from .decoder_codex_i import Decoder as DecoderI
 from .decoder_codex_i_scan import Decoder as DecoderIScan
-from .decoder_codex_ii import Decoder as DecoderII
-from .decoder_codex_ii_householder import Decoder as DecoderIIHouseholder
-from .decoder_codex_ii_morton import Decoder as DecoderIIMorton
 from .decoder_codex_iii import Decoder as DecoderIII
 from .decoder_iv import DecoderIV
 from .encoder_codex_i import Encoder as EncoderI
 from .encoder_codex_i_scan import Encoder as EncoderIScan
-from .encoder_codex_ii import (
+from .token_quantizer import (
     FactorizedTokenQuantizer,
-    Encoder as EncoderII,
     SparseEncoding,
     token_quantizer_from_spec,
 )
-from .encoder_codex_ii_householder import Encoder as EncoderIIHouseholder
-from .encoder_codex_ii_morton import Encoder as EncoderIIMorton
 from .encoder_codex_iii import (
     Encoder as EncoderIII,
     validate_morton_ordinals,
@@ -94,46 +87,6 @@ class CodexIVEncoding(NamedTuple):
     @property
     def active_components(self) -> torch.Tensor:
         return self.support_count
-
-
-def raw_bricks(images: torch.Tensor, cells: int) -> torch.Tensor:
-    """Morton serialization without a fixed image transform."""
-    channels, height, width = (int(size) for size in images.shape[-3:])
-    lead = images.shape[:-3]
-    order, _ = serializer.plane_walk(height, width, images.device)
-    sequence = images.reshape(*lead, channels, height * width)[..., order]
-    bricks = -(-(height * width) // cells)
-    pad = bricks * cells - height * width
-    if pad:
-        sequence = torch.cat(
-            (sequence, sequence.new_zeros(*lead, channels, pad)),
-            dim=-1,
-        )
-    return sequence.reshape(
-        *lead,
-        channels,
-        bricks,
-        cells,
-    ).movedim(-2, -3).reshape(*lead, bricks, channels * cells)
-
-
-def raw_image(
-    bricks: torch.Tensor,
-    shape: tuple[int, int, int],
-) -> torch.Tensor:
-    """Exact inverse of raw_bricks up to floating-point copies."""
-    channels, height, width = shape
-    lead = bricks.shape[:-2]
-    count = int(bricks.shape[-2])
-    cells = int(bricks.shape[-1]) // channels
-    _, inverse = serializer.plane_walk(height, width, bricks.device)
-    sequence = bricks.reshape(
-        *lead,
-        count,
-        channels,
-        cells,
-    ).movedim(-3, -2).reshape(*lead, channels, count * cells)
-    return sequence[..., inverse].reshape(*lead, channels, height, width)
 
 
 def calibrated_amplitudes(
@@ -350,232 +303,6 @@ class CodexIScanCodec(torch.nn.Module):
         return CodecResult(
             encoding=encoding,
             reconstruction=self.decode_groups(encoding.passthrough, ordinals),
-        )
-
-
-class CodexIICodec(torch.nn.Module):
-    """Rate-matched wrapper around global reversible lifting."""
-
-    def __init__(self, spec, k: int, amplitudes: torch.Tensor):
-        super().__init__()
-        self.analysis = EncoderII(
-            spec,
-            k,
-            amplitudes,
-            trainable_amplitudes=True,
-            causal_updates=False,
-        )
-        self.synthesis = DecoderII(self.analysis)
-
-    @property
-    def quantizer(self) -> FactorizedTokenQuantizer:
-        return self.analysis.quantizer
-
-    def encode(
-        self,
-        bricks: torch.Tensor,
-        ordinals: torch.Tensor,
-        *,
-        budget: int,
-    ) -> SparseEncoding:
-        return self.analysis(bricks, ordinals, budget=budget)
-
-    def decode_groups(
-        self,
-        groups: torch.Tensor,
-        ordinals: torch.Tensor,
-    ) -> torch.Tensor:
-        return self.synthesis.from_groups(groups, ordinals)
-
-    def decode_ids(
-        self,
-        ids: torch.Tensor,
-        ordinals: torch.Tensor,
-    ) -> torch.Tensor:
-        return self.synthesis(ids, ordinals)
-
-    def forward(
-        self,
-        bricks: torch.Tensor,
-        ordinals: torch.Tensor,
-        *,
-        budget: int,
-    ) -> CodecResult:
-        encoding = self.encode(bricks, ordinals, budget=budget)
-        return CodecResult(
-            encoding=encoding,
-            reconstruction=self.decode_groups(encoding.passthrough, ordinals),
-        )
-
-
-class CodexIIHouseholderCodec(torch.nn.Module):
-    """Rate-matched Codex II control with a data-initialized orthogonal basis."""
-
-    def __init__(
-        self,
-        spec,
-        k: int,
-        amplitudes: torch.Tensor,
-        *,
-        basis_vectors: torch.Tensor | None = None,
-        basis_scales: torch.Tensor | None = None,
-    ):
-        super().__init__()
-        del k
-        self.analysis = EncoderIIHouseholder(
-            spec,
-            amplitudes,
-            basis_vectors=basis_vectors,
-            basis_scales=basis_scales,
-            trainable_amplitudes=True,
-        )
-        self.synthesis = DecoderIIHouseholder(self.analysis)
-
-    @property
-    def quantizer(self) -> FactorizedTokenQuantizer:
-        return self.analysis.quantizer
-
-    def encode(
-        self,
-        bricks: torch.Tensor,
-        ordinals: torch.Tensor,
-        *,
-        budget: int,
-    ) -> SparseEncoding:
-        return self.analysis(bricks, ordinals, budget=budget)
-
-    def decode_groups(
-        self,
-        groups: torch.Tensor,
-        ordinals: torch.Tensor,
-    ) -> torch.Tensor:
-        return self.synthesis.from_groups(groups, ordinals)
-
-    def decode_ids(
-        self,
-        ids: torch.Tensor,
-        ordinals: torch.Tensor,
-    ) -> torch.Tensor:
-        return self.synthesis(ids, ordinals)
-
-    def forward(
-        self,
-        bricks: torch.Tensor,
-        ordinals: torch.Tensor,
-        *,
-        budget: int,
-    ) -> CodecResult:
-        encoding = self.encode(bricks, ordinals, budget=budget)
-        return CodecResult(
-            encoding=encoding,
-            reconstruction=self.decode_groups(
-                encoding.passthrough,
-                ordinals,
-            ),
-        )
-
-
-class CodexIIMortonCodec(torch.nn.Module):
-    """Learned ordered global basis with tied Morton-addressed synthesis."""
-
-    def __init__(self, spec, k: int, amplitudes: torch.Tensor):
-        super().__init__()
-        del k
-        self.analysis = EncoderIIMorton(
-            spec,
-            amplitudes,
-            trainable_amplitudes=True,
-        )
-        self.synthesis = DecoderIIMorton(self.analysis, spec)
-
-    @property
-    def quantizer(self) -> FactorizedTokenQuantizer:
-        return self.analysis.quantizer
-
-    def encode(
-        self,
-        bricks: torch.Tensor,
-        ordinals: torch.Tensor,
-        *,
-        budget: int,
-    ) -> SparseEncoding:
-        return self.analysis(bricks, ordinals, budget=budget)
-
-    def decode_groups(
-        self,
-        groups: torch.Tensor,
-        ordinals: torch.Tensor,
-    ) -> torch.Tensor:
-        if groups.ndim == 4:
-            return self.synthesis.from_slices(groups, ordinals)
-        return self.synthesis.from_groups(groups, ordinals)
-
-    def decode_prefixes(
-        self,
-        groups: torch.Tensor,
-        ordinals: torch.Tensor,
-        budgets: tuple[int, ...],
-    ) -> torch.Tensor:
-        if groups.ndim == 4:
-            return self.synthesis.prefixes_from_slices(
-                groups,
-                ordinals,
-                budgets,
-            )
-        return self.synthesis.prefixes_from_groups(groups, ordinals, budgets)
-
-    def decode_ids(
-        self,
-        ids: torch.Tensor,
-        ordinals: torch.Tensor,
-    ) -> torch.Tensor:
-        return self.synthesis(ids, ordinals)
-
-    def geometry_losses(self) -> dict[str, torch.Tensor]:
-        return self.analysis.geometry_losses()
-
-    def learning_losses(
-        self,
-        bricks: torch.Tensor,
-        ordinals: torch.Tensor,
-    ) -> dict[str, torch.Tensor]:
-        losses = self.analysis.learning_losses(bricks, ordinals)
-        losses.update(self.synthesis.learning_losses())
-        return losses
-
-    def active_parameter_flops(self, sequence: int | None = None) -> int:
-        count = self.analysis.tokens if sequence is None else int(sequence)
-        return self.synthesis.active_parameter_flops(count)
-
-    def training_active_parameter_flops(
-        self,
-        prefixes: int,
-        sequence: int | None = None,
-    ) -> int:
-        count = self.analysis.tokens if sequence is None else int(sequence)
-        return self.synthesis.training_active_parameter_flops(
-            count,
-            prefixes,
-        )
-
-    def forward(
-        self,
-        bricks: torch.Tensor,
-        ordinals: torch.Tensor,
-        *,
-        budget: int,
-    ) -> CodecResult:
-        encoding = self.encode(bricks, ordinals, budget=budget)
-        return CodecResult(
-            encoding=encoding,
-            reconstruction=self.decode_groups(
-                (
-                    encoding.passthrough_slices
-                    if encoding.passthrough_slices is not None
-                    else encoding.passthrough
-                ),
-                ordinals,
-            ),
         )
 
 

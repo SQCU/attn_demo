@@ -14,3 +14,14 @@ documentation. Without that citation, the test must not exist.
 
 This rule applies equally to primary agents, subagents, generated files,
 restored historical files, fixtures, snapshots, and renamed checks.
+
+## Codec data defines training
+
+Every executable trainer was removed while the codec data contract was
+rewritten. `src.data.open_source()` now resolves an imported coefficient
+producer, and `CoefficientBatch` is the only admitted in-process codec data
+document. Future training work must start from that interface; it must not
+restore an RGB-first loader or materialize a raster-shaped torch image.
+
+Display conversion is terminal-only through `src.data.export`, which streams
+inverse lifting scanlines into CPU arrays or encoded image files.

@@ -78,6 +78,8 @@
 # T is whatever the config's training_seqlen is; the probe is built from that and from
 # the head's depth. no other shape is assumed anywhere in this file.
 
+import json
+
 import torch
 
 import mtp_instrumentation as mi
@@ -97,11 +99,16 @@ def _strip_compile_prefix(sd):
 def build_model(config_file, ckpt, device):
     """(hyperparameters, model_config, model, checkpoint step). representation-agnostic:
     it reads a config and a state dict and nothing about what the tokens are."""
-    from loader import load_config
-    args = load_config(["--config_file", config_file])
-    cfg = dict(args.model_config)
-    # loader injects this before construction; LossBundle.total() reads it off the model.
-    cfg["z_loss_coefficient"] = args.z_loss_coefficient if args.use_z_loss else 0.0
+    with open(config_file) as handle:
+        settings = json.load(handle)
+    cfg = dict(settings.get("model_config", settings))
+    if "sequence_length" in settings:
+        cfg["training_seqlen"] = int(settings["sequence_length"])
+    cfg["z_loss_coefficient"] = (
+        float(settings.get("z_loss_coefficient", 0.0))
+        if settings.get("use_z_loss", False)
+        else 0.0
+    )
     model = pgptlformer.PGPT_Lformer(cfg)
     if ckpt:
         blob = torch.load(ckpt, map_location="cpu", weights_only=False)
@@ -121,7 +128,7 @@ def build_model(config_file, ckpt, device):
         # measurement is the floor any claimed slope has to clear. note that a zero-init
         # unembed makes every record identical and the analysis reports DEGENERATE rather
         # than a verdict -- which is the correct reading of an untrained arm.
-    return args, cfg, model.to(device).eval(), step
+    return settings, cfg, model.to(device).eval(), step
 
 
 def build_probe(model, cfg, device, out_path, n_bins=None, labelings=None,

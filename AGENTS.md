@@ -70,3 +70,15 @@ pytest; the unconditional pytest prohibition above still applies.
 Before delegating work, tell every subagent about this embargo. Before any
 commit, inspect the tree for unauthorized tests. Delegation, generated code,
 and inherited branches do not bypass the rule.
+
+## Coefficient data authority
+
+The codec data type is `src.data.CoefficientBatch`. Codec source configuration
+resolves one imported producer through `src.data.open_source`; that producer is
+the sole definition of data preparation for a future training system.
+
+Do not restore an executable trainer around an alternate loader, sampled RGB
+tensor, or raster-first preprocessing path. A future user-authorized trainer
+must consume coefficient documents from this interface. Dense display samples
+exist only after the explicit `src.data.export` terminal boundary, as CPU NumPy
+arrays or encoded files, and may not feed back into a codec.

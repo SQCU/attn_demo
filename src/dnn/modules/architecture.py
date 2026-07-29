@@ -49,7 +49,6 @@ APPROVED_RUNTIME_EXPORTS = frozenset(
         "SparseAttentionAux",
         "SparseFFNAux",
         "StreamingHouseholder",
-        "TiedCoordinateBasis",
         "TopKRouting",
         "UpdateOutput",
         "VariableSupportRouter",

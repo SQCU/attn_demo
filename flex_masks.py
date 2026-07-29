@@ -34,16 +34,14 @@
 # SHAPE
 # =================================================================================
 # every function here is O(n_q_blocks * n_kv_blocks) plus, where a padding mask is
-# involved, one O(B * KV) pass over it. no tensor of Q*KV shape is ever allocated:
-# lint_mask_traffic.py enforces that mechanically, both statically (an AST pass over
-# every mask-building module) and dynamically (a TorchFunctionMode allocation auditor).
+# involved, one O(B * KV) pass over it. no tensor of Q*KV shape is ever allocated;
+# mask-building code must preserve this bound directly.
 #
 # masks here are built with H=1 and broadcast across heads. every pattern in this module
 # is a function of (batch, query position, key position) only; if you need a genuinely
 # head-dependent mask, pass n_heads explicitly and pay for it deliberately.
 #
-# lint_mask_traffic.py enforces the ban mechanically, both statically (an AST pass over
-# every mask-building module) and dynamically (a TorchFunctionMode allocation auditor).
+# The mask builders below operate on block occupancy rather than dense token pairs.
 
 import dataclasses
 import inspect

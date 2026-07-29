@@ -1,6 +1,6 @@
 import torch
 
-import serializer
+from src.data.morton import plane_order
 
 
 def glyph(n=15):
@@ -109,11 +109,11 @@ def unpack(plane, bands, levels):
 
 
 def serialize(plane):
-    """THE shared walk (serializer.plane_walk), imposed identically on this basis and on
+    """THE shared walk (src.data.morton.plane_order), imposed identically on this basis and on
     CDF 9/7: level-major prefixes, ancestry at t>>2, sibling strides -- the permutation's
     properties, none of them owed to the atom's quality."""
     h, w = plane.shape[-2:]
-    order, _ = serializer.plane_walk(h, w, plane.device)
+    order, _ = plane_order(h, w, plane.device)
     return plane.reshape(*plane.shape[:-2], -1)[..., order], order
 
 

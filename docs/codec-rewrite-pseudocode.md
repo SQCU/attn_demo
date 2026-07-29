@@ -200,10 +200,8 @@ evasion, and the ast is the thing the interpreter actually sees.
 
 1. this document
 2. `lint_no_literals.py` — the two severities, transitive, ast-based
-3. **the proof**: fixture trees under `tools/lint_fixtures/`, one clean, one with an
-   *unimported* dirty file (must WARN) and one with an *imported* dirty helper (must
-   CRASH with a logged error), run by `--selftest` so the linter demonstrates itself the
-   way `lint_chromatic_floor.py` demonstrates CIEDE2000 against Sharma
-4. only then: `src/models/`, the spec, and the codec
+3. `src/models/`, the spec, and the codec
 
-Nothing in step 4 starts until step 3 prints both outcomes.
+The former fixture proof and self-test entry point were removed under the
+repository-wide test embargo. End-to-end evaluation is the admitted evidence
+path.

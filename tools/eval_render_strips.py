@@ -11,16 +11,15 @@ import sys
 
 import numpy as np
 from PIL import Image
-import torch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from codec.eval_figures import write_evidence_png                        # noqa: E402
+from codec.export_metrics import strict_export_statistics                # noqa: E402
 from codec.sdf_svg_metrics import (                                     # noqa: E402
     analyze_image_geometry,
     write_contour_svg,
 )
-from codec.strict_image_eval import StrictImageAccumulator               # noqa: E402
 
 
 def _infer_panels(path: Path) -> int:
@@ -80,7 +79,6 @@ def main() -> int:
         help="zero-based panel to evaluate; -1 selects the final reconstruction",
     )
     parser.add_argument("--out", required=True)
-    parser.add_argument("--device", default="cpu")
     parser.add_argument("--renders", type=int, default=8)
     parser.add_argument("--histogram-bins", type=int, default=64)
     parser.add_argument("--geometry-views", type=int, default=64)
@@ -118,19 +116,14 @@ def main() -> int:
     geometry_views = min(args.geometry_views, views)
     if geometry_views < 2:
         raise ValueError("strict geometry evaluation needs at least two views")
-    device = torch.device(args.device)
-    target_tensor = torch.from_numpy(targets).to(device)
-    reconstruction_tensor = torch.from_numpy(reconstructions).to(device)
-    evaluator = StrictImageAccumulator(
-        rates=1,
-        expected_views=views,
+    strict = strict_export_statistics(
+        targets,
+        reconstructions[None],
         histogram_bins=args.histogram_bins,
         geometry_views=geometry_views,
         geometry_side=args.geometry_side,
         geometry_workers=args.geometry_workers,
     )
-    evaluator.add(target_tensor, reconstruction_tensor.unsqueeze(0))
-    strict = evaluator.finalize()
 
     output = Path(args.out)
     output.mkdir(parents=True, exist_ok=True)

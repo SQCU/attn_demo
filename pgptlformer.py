@@ -1,10 +1,6 @@
 # Import necessary, revised, libraries
 import torch
 import torch.nn as nn
-import torch.optim as optim
-
-#dubious 
-from torch.utils.data import DataLoader, TensorDataset
 
 #hehe
 import math

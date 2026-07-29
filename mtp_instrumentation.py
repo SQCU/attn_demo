@@ -267,18 +267,8 @@ def dequantize_optimizer_moment(state, which):
 # deferred scalar logging (one async transfer, consumed one step late)
 # ---------------------------------------------------------------------------------
 
-# DeferredScalarLog USED TO LIVE HERE. it does not any more.
-#
-# the trunk grew its own implementation of the same idea, with the same name, at the same
-# time -- `loader.DeferredScalarLog`. two implementations of one mechanism is how they
-# drift: this one had the cuda Event that makes the deferred read correct, the trunk's had
-# the better home and the call sites. they are reconciled into ONE, in loader.py, carrying
-# this one's semantics (event-synchronized read, named keys, drain()). import it from
-# there:
-#
-#     from loader import DeferredScalarLog
-#
-# loader.py is importable without a gpu, so that costs a test nothing.
+# Deferred scalar logging left with the deleted executable trainer. Array
+# telemetry that remains part of evaluation lives in telemetry_log.py.
 
 
 # ---------------------------------------------------------------------------------
@@ -2328,18 +2318,11 @@ _TAU_LOG_CLS = None
 
 
 def _tau_array_log(spec, device, out_path, probe):
-    """loader.DeferredArrayLog's transfer discipline, with the label-axis metadata the
-    field is meaningless without written into the same npz.
-
-    the subclass is built on first use rather than at import: DeferredArrayLog lives in
-    loader.py, loader.py imports torch and numpy at module scope, and this module is
-    imported BY loader.py -- resolving the base eagerly would make the import order of
-    the two files load-bearing. loader.py is importable without a gpu, so the lazy import
-    costs a test nothing (see the DeferredScalarLog note above)."""
+    """Device-deferred array logging plus the tau label-axis metadata."""
     global _TAU_LOG_CLS
     if _TAU_LOG_CLS is None:
         import numpy as np
-        from loader import DeferredArrayLog
+        from telemetry_log import DeferredArrayLog
 
         class _TauArrayLog(DeferredArrayLog):
             def __init__(self, spec, device, out_path, probe):

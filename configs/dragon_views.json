@@ -1,4 +1,5 @@
 {
+  "data": {"source": "src.data.sources.dragon:prepare", "channels": 3},
   "codebook": {"entries": 512, "dim": 64, "seed": 20260727, "stages": 4, "tokens": 32},
   "width": {"model": 256, "heads": 8, "head": 32, "ff": 1024, "chunk": 192, "brick": 192},
   "depth": {"encoder": 4, "decoder": 4},
