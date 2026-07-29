@@ -93,13 +93,16 @@ class CodexIVTrainingAdapter(CodecTrainingAdapter):
     def architecture_protocol(self, spec) -> dict:
         return {
             "kind": "exact_reversible_sparse_coupling",
-            "version": 5,
+            "version": 6,
             "normalization": {
                 "kind": (
-                    "rms_postnorm_with_bounded_source_relative_"
+                    "rms_prenorm_sparse_branches_with_bounded_source_relative_"
                     "coupling_update"
                 ),
                 "eps": float(spec.norm.eps),
+                "residual_topology": (
+                    "unnormalized_identity_stream_preconditioned_branches"
+                ),
                 "coupling_update_reduction": (
                     "per_sample_causal_prefix_sequence_and_feature"
                 ),
