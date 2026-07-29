@@ -79,7 +79,11 @@ Vector-rate boundary:
   retracts their active runtime realization to an orthonormal frame, and uses
   one shared row-orthogonal channel lift for analysis and exact-adjoint
   synthesis. Runtime rectangle coordinates are caller-owned activations;
-  parameter shapes never depend on image height, width, or aspect ratio.
+  parameter shapes never depend on image height, width, or aspect ratio. Its
+  ordered QR is evaluated only for the requested token prefix. Coefficient
+  scales may retain the historical training EMA or freeze after calibration;
+  the frozen mode keeps analysis/synthesis algebra identical while preventing
+  near-unused axes from acquiring an unbounded inverse normalization gain.
 - `VectorPack` performs only a feature-axis reshape.
 - `VectorPrefix` selects the externally requested prefix.
 - `PrefixZeroUnpack` restores an omitted suffix with exact zeros.
