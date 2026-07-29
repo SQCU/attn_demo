@@ -3,7 +3,7 @@ name = "attn-toy"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 dependencies = [
     "bitsandbytes>=0.45.1",
     "encodec>=0.1.1",
