@@ -167,4 +167,103 @@ The only exact zeros imposed architecturally are therefore on the decoder’s le
 \]
 
 No sparse input document, skip grammar, Morton-tree operator algebra, or handwritten support semantics is needed.
+
+## NVFP4 Fourier-address capacity
+
+Let the complete embedding width be `embdim = D` and reserve `d` coordinates
+for the Morton-address Fourier features:
+
+\[
+e_i =
+\left[
+\operatorname{FourierFeatures}_d(i,L)
+\,;\,
+\operatorname{Linear}_{D-d}(x_i)
+\right].
+\]
+
+This is a split of an already allocated hidden vector, not an increase in its
+width. The positional subspace costs `d` coordinates and leaves `D - d`
+coordinates for the learned coefficient projection. A 32-coordinate split is
+3.125% of a 1024-wide embedding and 6.25% of a 512-wide embedding. A
+48-coordinate split is respectively 4.6875% and 9.375%. The first transformer
+projection can learn any desired mixing between the two subspaces, or learn to
+ignore the Fourier columns.
+
+NVFP4 is not bare E2M1 storage. Each group of 16 E2M1 values shares one FP8
+E4M3 scale, and the complete tensor has an additional shared FP32 scale. The
+NVFP4 representation is:
+
+\[
+x=x_{\mathrm{E2M1}}s_{\mathrm{block}}s_{\mathrm{global}}.
+\]
+
+Consequently a `d`-coordinate Fourier subspace occupies, before the amortized
+global scale:
+
+\[
+B_{\mathrm{stored}}
+=
+4d+8\left\lceil\frac d{16}\right\rceil
+\quad\text{bits}.
+\]
+
+The 32- and 48-coordinate choices are especially convenient because they are
+exactly two and three complete NVFP4 microscale blocks. The Fourier coordinates
+can occupy contiguous blocks and never share a block scale with coefficient
+content. Their standalone materialized footprints are only 18 and 27 bytes per
+position. In a fixed-width split embedding even those bytes are not incremental
+activation width: they replace the same number of coefficient-feature
+coordinates.
+
+The E2M1 positive magnitudes are:
+
+\[
+0,\;0.5,\;1,\;1.5,\;2,\;3,\;4,\;6.
+\]
+
+A fixed-scale sine/cosine pair traversing the unit circle reaches roughly 56
+distinct quantized phase pairs, or about 5.8 optimistic phase bits. The design
+does not need to operate near that collision boundary. Budgeting only 16
+well-separated phase sectors gives four robust address bits per sine/cosine
+pair. With `d / 2` pairs this gives the conservative design capacity:
+
+\[
+B_{\mathrm{address}}\approx
+4\frac d2=2d
+\quad\text{Morton-ordinal bits}.
+\]
+
+For \(N\) coefficient bricks and an approximately square coefficient field
+with \(c\) coefficient cells per brick:
+
+\[
+N_{\max}\approx2^{2d},
+\qquad
+S_{\max}\approx\sqrt{cN_{\max}}=\sqrt c\,2^d.
+\]
+
+| Fourier dimensions | NVFP4 blocks | Materialized bytes | Conservative ordinal bits | Approximate square side |
+|---:|---:|---:|---:|---:|
+| 32 | 2 | 18 | 64 | \(2^{32}\sqrt c\) |
+| 48 | 3 | 27 | 96 | \(2^{48}\sqrt c\) |
+
+Both choices therefore provide an effectively unusably large Morton indexing
+capacity: execution, memory, and the number of coefficient blocks become
+impossible constraints enormously earlier than address exhaustion does. The
+extra positional width is a modest and deliberate purchase of route separation
+and quantization margin, not an attempt to approach the theoretical capacity
+limit.
+
+Dimension alone does not repair a bad frequency schedule. The frequency bank
+must give supported Morton ordinals separated phase signatures, with high
+frequencies supplying local resolution and lower frequencies disambiguating
+wraps. NVFP4 block scaling then preserves the useful phase geometry across each
+16-coordinate group; its scale metadata supplies dynamic range and numerical
+fidelity rather than independent address payload.
+
+The format details are documented by NVIDIA:
+
+- [NVFP4 data format and hierarchical block scaling](https://docs.nvidia.com/deeplearning/transformer-engine-releases/release-2.16/user-guide/features/low_precision_training/nvfp4/nvfp4.html)
+- [E2M1 representable magnitudes](https://developer.nvidia.com/blog/creating-the-nvidia-nemotron-3-ultra-nvfp4-checkpoint-with-nvidia-model-optimizer/)
 """
