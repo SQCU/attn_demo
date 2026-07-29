@@ -21,6 +21,7 @@ def packed_document_mean(
             device=counts.device,
         ),
         counts,
+        output_size=block_values.shape[0],
     )
     document_sums = block_values.new_zeros(counts.shape[0]).scatter_add_(
         0,
