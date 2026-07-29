@@ -90,17 +90,20 @@ class TiedCoordinateBasis(torch.nn.Module):
         self,
         layout,
         *,
+        budget: int,
         dtype: torch.dtype,
         device,
     ) -> torch.Tensor:
+        if budget <= 0 or budget > self.tokens:
+            raise ValueError(f"budget must be between 1 and {self.tokens}")
         coordinates = layout.coordinates.to(device=device, dtype=dtype)
         features = self.coordinate_embedding(coordinates)
         raw = torch.einsum(
             "thm,nm->thn",
-            self.spatial_queries.to(features.dtype),
+            self.spatial_queries[:budget].to(features.dtype),
             features,
-        ).reshape(self.spatial_functions, layout.samples)
-        if layout.samples >= self.spatial_functions:
+        ).reshape(budget * self.heads, layout.samples)
+        if layout.samples >= budget * self.heads:
             basis = torch.linalg.qr(
                 raw.transpose(0, 1).float(),
                 mode="reduced",
@@ -114,7 +117,7 @@ class TiedCoordinateBasis(torch.nn.Module):
                 keepdim=True,
             ).clamp_min(self.eps)
         return basis.to(dtype).reshape(
-            self.tokens,
+            budget,
             self.heads,
             layout.samples,
         )
@@ -135,9 +138,10 @@ class TiedCoordinateBasis(torch.nn.Module):
             raise ValueError(f"budget must be between 1 and {self.tokens}")
         spatial = self.spatial_basis(
             layout,
+            budget=budget,
             dtype=field.dtype,
             device=field.device,
-        )[:budget]
+        )
         coefficients = torch.einsum(
             "thn,bnc->bthc",
             spatial,
@@ -220,9 +224,10 @@ class TiedCoordinateBasis(torch.nn.Module):
         )
         spatial = self.spatial_basis(
             layout,
+            budget=budget,
             dtype=vectors.dtype,
             device=vectors.device,
-        )[:budget]
+        )
         return 0.5 + torch.einsum(
             "thn,bthc->bnc",
             spatial,
