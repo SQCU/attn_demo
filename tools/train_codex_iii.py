@@ -630,7 +630,6 @@ class CodecTrainingAdapter:
 
     scheme = ""
     field_scheme = ""
-    requires_calibration = True
     amplitude_initialization = "calibrated_encoder_vector_quantiles"
     microbatch_kind = "configured_constant_full_rate_safe_batch"
 
@@ -683,9 +682,6 @@ class CodecTrainingAdapter:
 
     def sparse_pursuit_loss(self, model, encoding, spec) -> torch.Tensor:
         return self.commitment_residual(encoding).new_zeros(())
-
-    def validate_task_objective(self, experiment) -> None:
-        del experiment
 
     def intercode_protocol(self, experiment) -> dict:
         return {}
@@ -1028,15 +1024,11 @@ def main(adapter: CodecTrainingAdapter | None = None):
         name: float(getattr(experiment, attribute))
         for name, attribute in RECOVERY_WEIGHT_NAMES.items()
     }
-    uses_structural_objective = any(
-        value != 0.0 for value in recovery_weights.values()
-    )
     commitment_weight = float(experiment.commitment_weight)
     codebook_weight = float(experiment.codebook_weight)
     sparse_pursuit_weight = float(
         getattr(experiment, "sparse_pursuit_weight", 0.0)
     )
-    adapter.validate_task_objective(experiment)
     if min(
         commitment_weight,
         codebook_weight,
@@ -1135,42 +1127,33 @@ def main(adapter: CodecTrainingAdapter | None = None):
 
     torch.manual_seed(args.seed)
     sheets = dragonviews.sheet_pool(6, 500 + args.seed, device)
-    if adapter.requires_calibration:
-        calibration_images, _ = dragonviews.views(
-            sheets,
-            int(experiment.calibration_views),
-            int(experiment.side),
-            int(experiment.side),
-            700 + args.seed,
-            device,
-        )
-        calibration = image_to_bricks(
-            adapter.field_scheme,
-            calibration_images,
-            spec,
-        )
-    else:
-        calibration_images = None
-        calibration = torch.empty(
-            0,
-            dtype=torch.get_default_dtype(),
-            device=device,
-        )
+    calibration_images, _ = dragonviews.views(
+        sheets,
+        int(experiment.calibration_views),
+        int(experiment.side),
+        int(experiment.side),
+        700 + args.seed,
+        device,
+    )
+    calibration = image_to_bricks(
+        adapter.field_scheme,
+        calibration_images,
+        spec,
+    )
     amplitudes = adapter.initial_amplitudes(calibration, spec)
     torch.manual_seed(args.seed)
     model = adapter.build_model(spec, amplitudes).to(device)
-    if adapter.requires_calibration:
-        calibration_ordinals = field_names(
-            adapter.field_scheme,
-            calibration_images,
-            calibration,
-        )
-        adapter.calibrate_model(
-            model,
-            calibration,
-            calibration_ordinals,
-            spec,
-        )
+    calibration_ordinals = field_names(
+        adapter.field_scheme,
+        calibration_images,
+        calibration,
+    )
+    adapter.calibrate_model(
+        model,
+        calibration,
+        calibration_ordinals,
+        spec,
+    )
     del calibration, calibration_images
 
     resolved_compile_mode = args.compile_mode
@@ -1193,7 +1176,6 @@ def main(adapter: CodecTrainingAdapter | None = None):
     optimizer = torch.optim.AdamW(
         trainable_parameters,
         lr=learning_rate,
-        weight_decay=0.0,
         fused=device.type == "cuda",
     )
     training_model = (
@@ -1266,16 +1248,6 @@ def main(adapter: CodecTrainingAdapter | None = None):
             "upper_tail_probability": tail_probability,
         },
         "learning_rate": learning_rate,
-        "optimizer": {
-            "kind": "adamw",
-            "betas": [0.9, 0.999],
-            "epsilon": 1e-8,
-            "weight_decay": 0.0,
-            "gradient_claim": (
-                "positive_diagonal_preconditioning_of_exponential_"
-                "averages_of_sampled_task_gradients"
-            ),
-        },
         "bf16": args.bf16,
         "tf32": resolved_tf32 if device.type == "cuda" else False,
         "compile_mode": resolved_compile_mode,
@@ -1299,16 +1271,10 @@ def main(adapter: CodecTrainingAdapter | None = None):
         "definition_points": 0,
         "definition_weight": 0.0,
         "recovery_weights": recovery_weights,
-        "task_objective": (
-            "mean_squared_field_reconstruction"
-            if not uses_structural_objective
-            else "mean_squared_field_reconstruction_plus_declared_recovery_terms"
-        ),
         "commitment_weight": commitment_weight,
         "codebook_weight": codebook_weight,
         "sparse_pursuit_weight": sparse_pursuit_weight,
         "amplitude_initialization": adapter.amplitude_initialization,
-        "corpus_calibration": bool(adapter.requires_calibration),
         **adapter.field_protocol(),
         "intercode": adapter.intercode_protocol(experiment),
         "token_vocabulary": adapter.token_protocol(model),
@@ -1641,22 +1607,14 @@ def main(adapter: CodecTrainingAdapter | None = None):
                     reconstruction - images
                 ).square().mean()
                 recovery = recovery_losses(
-                    (
-                        reconstruction
-                        if uses_structural_objective
-                        else reconstruction.detach()
-                    ).unsqueeze(0),
+                    reconstruction.unsqueeze(0),
                     images,
                     eps=spec.norm.eps,
                 )
-                structural_loss = (
-                    weighted_recovery_loss(
-                        recovery,
-                        recovery_weights,
-                    ).mean()
-                    if uses_structural_objective
-                    else reconstruction_loss.new_zeros(())
-                )
+                structural_loss = weighted_recovery_loss(
+                    recovery,
+                    recovery_weights,
+                ).mean()
                 commitment_residual = adapter.commitment_residual(
                     result.encoding
                 )
@@ -1668,27 +1626,21 @@ def main(adapter: CodecTrainingAdapter | None = None):
                 )
                 code_vectors = adapter.code_vectors(result.encoding)
                 commitment_loss = (
-                    commitment_residual
-                    if commitment_weight
-                    else commitment_residual.detach()
-                ).float().square().mean()
-                codebook_loss = (
-                    codebook_residual
-                    if codebook_weight
-                    else codebook_residual.detach()
-                ).float().square().mean()
+                    commitment_residual.float().square().mean()
+                )
+                codebook_loss = codebook_residual.float().square().mean()
                 sparse_pursuit_loss = adapter.sparse_pursuit_loss(
                     model,
                     result.encoding,
                     spec,
                 )
-                loss = reconstruction_loss + structural_loss
-                if commitment_weight:
-                    loss = loss + commitment_weight * commitment_loss
-                if codebook_weight:
-                    loss = loss + codebook_weight * codebook_loss
-                if sparse_pursuit_weight:
-                    loss = loss + sparse_pursuit_weight * sparse_pursuit_loss
+                loss = (
+                    reconstruction_loss
+                    + structural_loss
+                    + commitment_weight * commitment_loss
+                    + codebook_weight * codebook_loss
+                    + sparse_pursuit_weight * sparse_pursuit_loss
+                )
                 scaled_loss = loss / accumulations
             scaled_loss.backward()
             if micro_step == 0:

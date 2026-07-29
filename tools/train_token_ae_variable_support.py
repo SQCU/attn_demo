@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import os
 import sys
 
@@ -10,10 +9,12 @@ import torch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from codec.codex_experiment import calibrated_amplitudes
 from codec.token_autoencoder import TokenAutoencoderCodec
 from tools.train_codex_iii import (
     CodecTrainingAdapter,
     main as shared_training_main,
+    set_quantizer_amplitudes_,
 )
 
 
@@ -22,10 +23,7 @@ class TiedVariableSupportTrainingAdapter(CodecTrainingAdapter):
 
     scheme = "token_ae"
     field_scheme = "token_ae"
-    requires_calibration = False
-    amplitude_initialization = (
-        "analytic_mean_measure_field_bound_uniform_slot_partition"
-    )
+    amplitude_initialization = "tied_encoder_vector_quantiles"
     microbatch_kind = "measured_constant_full_rate_safe_batch"
 
     def initial_amplitudes(
@@ -33,45 +31,16 @@ class TiedVariableSupportTrainingAdapter(CodecTrainingAdapter):
         calibration: torch.Tensor,
         spec,
     ) -> torch.Tensor:
-        levels = int(spec.codebook.entries) // int(spec.codebook.dim)
-        if levels < 2 or levels % 2:
-            raise ValueError(
-                "analytic sparse-VQ initialization needs an even amplitude count"
-            )
-        packed = (
-            int(spec.experiment.field_basis_heads)
-            * int(spec.experiment.channels)
+        return calibrated_amplitudes(
+            calibration - 0.5,
+            entries=int(spec.codebook.entries),
+            dimension=int(spec.codebook.dim),
         )
-        coefficient_radius = 0.5 * math.sqrt(packed)
-        maximum = float(spec.codebook.maximum_amplitude)
-        if not math.isclose(
-            maximum,
-            coefficient_radius,
-            rel_tol=0.0,
-            abs_tol=1e-12,
-        ):
-            raise ValueError(
-                "token-AE maximum_amplitude must equal the Cauchy field bound "
-                "0.5*sqrt(field_basis_heads*channels)"
-            )
-        positive_count = levels // 2
-        per_slot_radius = coefficient_radius / int(
-            spec.codebook.max_components
-        )
-        positive = (
-            torch.arange(
-                1,
-                positive_count + 1,
-                device=calibration.device,
-                dtype=torch.get_default_dtype(),
-            )
-            * (per_slot_radius / positive_count)
-        )
-        return torch.cat((-positive.flip(0), positive))
 
     def build_model(self, spec, amplitudes: torch.Tensor):
         return TokenAutoencoderCodec(spec, amplitudes)
 
+    @torch.no_grad()
     def calibrate_model(
         self,
         model,
@@ -79,31 +48,29 @@ class TiedVariableSupportTrainingAdapter(CodecTrainingAdapter):
         layout,
         spec,
     ) -> None:
-        del model, calibration, layout, spec
-
-    def validate_task_objective(self, experiment) -> None:
-        auxiliary = {
-            "centered_weight": experiment.centered_weight,
-            "coarse_weight": experiment.coarse_weight,
-            "chroma_weight": experiment.chroma_weight,
-            "chroma_covariance_weight": (
-                experiment.chroma_covariance_weight
-            ),
-            "gradient_weight": experiment.gradient_weight,
-            "sparse_pursuit_weight": experiment.sparse_pursuit_weight,
-            "commitment_weight": experiment.commitment_weight,
-            "codebook_weight": experiment.codebook_weight,
-        }
-        active = {
-            name: float(value)
-            for name, value in auxiliary.items()
-            if float(value) != 0.0
-        }
-        if active:
-            raise ValueError(
-                "the task-gradient token AE admits only reconstruction loss; "
-                f"remove auxiliary objective weights {active}"
+        budget = int(spec.experiment.train_token_max)
+        model.eval()
+        model.analysis.basis.set_calibration_scales(
+            calibration,
+            layout,
+            budget=budget,
+        )
+        batch = int(spec.experiment.calibration_batch)
+        vectors = []
+        for start in range(0, calibration.shape[0], batch):
+            vectors.append(
+                model.analysis.vectors(
+                    calibration[start : start + batch],
+                    layout,
+                    budget=budget,
+                )
             )
+        amplitudes = calibrated_amplitudes(
+            torch.cat(vectors),
+            entries=int(spec.codebook.entries),
+            dimension=int(spec.codebook.dim),
+        )
+        set_quantizer_amplitudes_(model, amplitudes)
 
     def active_components(self, encoding) -> torch.Tensor:
         if encoding.active_components is None:
@@ -119,14 +86,6 @@ class TiedVariableSupportTrainingAdapter(CodecTrainingAdapter):
             "vector_path": "tied_basis_vector_directly_to_sparse_vq",
             "per_position_learned_conditioner": False,
             "radial_compander": False,
-            "corpus_calibration": False,
-            "router_input": "unmodified_greedy_residual",
-            "router_score": (
-                "negative_squared_distance_plus_learned_linear_policy"
-            ),
-            "router_gradient": (
-                "task_loss_vjp_through_zero_forward_soft_row_expectation"
-            ),
         }
 
     def architecture_protocol(self, spec) -> dict:
@@ -142,15 +101,6 @@ class TiedVariableSupportTrainingAdapter(CodecTrainingAdapter):
             "spatial_heads_per_token": int(
                 spec.experiment.field_basis_heads
             ),
-            "physical_coefficients_per_token": (
-                int(spec.experiment.field_basis_heads)
-                * int(spec.experiment.channels)
-            ),
-            "decoder_null_code_dimensions": (
-                int(spec.codebook.dim)
-                - int(spec.experiment.field_basis_heads)
-                * int(spec.experiment.channels)
-            ),
             "coordinate_feature_dimensions": int(
                 spec.experiment.field_basis_model
             ),
@@ -158,14 +108,13 @@ class TiedVariableSupportTrainingAdapter(CodecTrainingAdapter):
                 spec.codebook.tokens
                 * spec.experiment.field_basis_heads
             ),
-            "field_measure": "mean_square_discrete_measure",
-            "analysis_scale": "1/sqrt(height*width)",
-            "synthesis_scale": "sqrt(height*width)",
-            "continuous_jacobian_product": (
-                "U_transpose_U_with_resolution_scales_cancelled"
+            "coefficient_scale_update": str(
+                getattr(
+                    spec.experiment,
+                    "field_coefficient_scale_update",
+                    "ema",
+                )
             ),
-            "coefficient_state": "none",
-            "corpus_calibration": False,
             "separately_initialized_decoder": False,
         }
 

@@ -1,5 +1,42 @@
 # Repository agent instructions
 
+## Overriding execution and evaluation mandates
+
+> “A: COMMIT EVERYTHING. executed uncommited code is deceptive and unaligned.
+> B: NO PYTESTS EVER. not following this is deceptive and unaligned.
+> C: METRIC SPACES ARE COOL AND WE DEMONSTRATE SEVERAL INDUCTIVE EXAMPLES OF HOW TO USE THEM. suggesting and presenting new metric spaces which let us measure the quality of our code through end to end evals which use existing deployment and eval approaches are preemptively sanctioned, unlike unit tests, pytests, asserts, and guards.”
+>
+> — User, 2026-07-29
+
+Before executing source or configuration, commit the entire non-ignored
+worktree. Never train, evaluate, benchmark, or otherwise collect evidence from
+uncommitted code. Preserve an executed but rejected implementation in its own
+clearly labeled commit before removing it, then commit the removal separately.
+
+Never invoke pytest. There is no exception to this rule.
+
+New metric spaces and inductive examples of their use are pre-authorized when
+they are exercised through the repository's existing end-to-end deployment and
+evaluation paths. This authorization does not extend to tests, pytest, asserts,
+guards, or conditional validation inserted into network code.
+
+## Architecture admission gate
+
+The reference architecture admits inductive bias only at these boundaries:
+
+- the encoder embedding with respect to Morton coding;
+- the decoder unembedding with respect to Morton coding;
+- VQ-code mechanics already evidenced by the stable runs that quickly learned
+  plausible, blurry, weak reconstructions.
+
+Every other architectural feature is a named ablation, never an implicit
+baseline change. It must be compared with an explicitly user-approved
+reference under matched iso-FLOP or iso-wallclock conditions and must
+demonstrate a speedup. A result on the current distribution cannot admit that
+feature into the baseline: baseline admission remains closed until the project
+has completed three test series on three data distributions of increasing
+complexity and passed all three user acceptance gates.
+
 ## Test embargo
 
 > “also delete every single test in the repository and update your agentfiles and memoryfiles and so on to articulate that you do not get to add any test to the repository without a specific block quoted user originated citation giving that one test permission to exist.”
@@ -26,6 +63,9 @@ For each individually authorized test:
 If the required citation does not exist, do not write the test. Validation may
 use non-persistent commands or existing evaluation/benchmark programs, but it
 must not leave behind an unauthorized test or test fixture.
+
+Even an individually authorized non-pytest test does not authorize invoking
+pytest; the unconditional pytest prohibition above still applies.
 
 Before delegating work, tell every subagent about this embargo. Before any
 commit, inspect the tree for unauthorized tests. Delegation, generated code,
