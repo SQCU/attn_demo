@@ -7,7 +7,7 @@ Every codec data source is a Python import reference:
   "data": {
     "source": "src.data.sources.dragon:prepare",
     "config": {
-      "mesh_pool_size": 64,
+      "mesh_pool_size": 6,
       "mesh_seed": 20260729,
       "crinkle_resolution": 1024,
       "channels": 3,
