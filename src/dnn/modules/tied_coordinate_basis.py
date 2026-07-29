@@ -69,6 +69,17 @@ class TiedCoordinateBasis(torch.nn.Module):
                 0.05,
             )
         )
+        self.scale_update = str(
+            getattr(
+                spec.experiment,
+                "field_coefficient_scale_update",
+                "ema",
+            )
+        )
+        if self.scale_update not in ("ema", "frozen"):
+            raise ValueError(
+                "field coefficient scale update must be 'ema' or 'frozen'"
+            )
         if not 0.0 < self.scale_momentum <= 1.0:
             raise ValueError("field coefficient scale momentum must lie in (0, 1]")
         self.eps = float(spec.norm.eps)
@@ -183,7 +194,7 @@ class TiedCoordinateBasis(torch.nn.Module):
         budget: int,
     ) -> torch.Tensor:
         physical = self.physical_analysis(field, layout, budget=budget)
-        if self.training:
+        if self.training and self.scale_update == "ema":
             with torch.no_grad():
                 target = physical.float().pow(2).mean(dim=0).sqrt().clamp_min(
                     self.eps

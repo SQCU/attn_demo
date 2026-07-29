@@ -101,6 +101,20 @@ class TiedVariableSupportTrainingAdapter(CodecTrainingAdapter):
             "spatial_heads_per_token": int(
                 spec.experiment.field_basis_heads
             ),
+            "coordinate_feature_dimensions": int(
+                spec.experiment.field_basis_model
+            ),
+            "maximum_spatial_rows": int(
+                spec.codebook.tokens
+                * spec.experiment.field_basis_heads
+            ),
+            "coefficient_scale_update": str(
+                getattr(
+                    spec.experiment,
+                    "field_coefficient_scale_update",
+                    "ema",
+                )
+            ),
             "separately_initialized_decoder": False,
         }
 
