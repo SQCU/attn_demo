@@ -43,17 +43,19 @@ Sparse learned compute:
 
 Conditioning, vocabulary, and one-token vector quantization:
 
-- `LearnedRadialRMSConditioner` supplies learned invertible radial/RMS
-  conditioning without one shared physical unit scale.
-- `FactorizedSparseVocabulary` names one factorized sparse vector with one
-  ordinary integer ID; `FactorizedSliceReadout` reads its private learned
-  slices in parallel.
-- `VariableSupportTokenizer` learns residual selections and their variable
-  support. `FactorizedTokenization` is its tensor record.
-- `IntercodeVCore` is the high-level conditioner/vocabulary/tokenizer/readout
-  composition. `IntercodeVContext`, `IntercodeVAux`, and
-  `IntercodeVEncoding` are its explicit context, auxiliary, and encoding
-  records.
+- `IntercodeIV`, `IntercodeIVContext`, and `PackedDeltaReadout` are the
+  established paired radial/RMS map and private-slice readout, moved here
+  unchanged from the prior codec source.
+- `CodexIIIVocabulary`, `CodexIIITokenizer`, and
+  `CodexIIITokenization` are the established zero-inclusive factorized row
+  vocabulary and categorical STE, also moved here rather than rewritten.
+- `IntercodeVCore` composes those exact operators. `IntercodeVContext`,
+  `IntercodeVAux`, and `IntercodeVEncoding` expose their context,
+  already-computed routing statistics, and encoding record.
+- The compatibility names `LearnedRadialRMSConditioner`,
+  `FactorizedSparseVocabulary`, `FactorizedSliceReadout`,
+  `VariableSupportTokenizer`, and `FactorizedTokenization` alias those
+  canonical implementations; they do not name alternate numerical paths.
 
 Vector-rate boundary:
 

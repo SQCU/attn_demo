@@ -172,10 +172,12 @@ class RoutedSparseSequenceUpdate(torch.nn.Module):
         hidden = self.feed_forward_postnorm(
             hidden + feed_forward_update
         )
-        return UpdateOutput(
-            self.output_projection(hidden),
-            losses,
-        )
+        # Autocast may issue the learned projection GEMM in BF16 while the
+        # reversible coupling state remains FP32.  The additive update must
+        # re-enter that state in exactly its dtype so forward and inverse apply
+        # the same rounded quantity and the coupling contract stays explicit.
+        update = self.output_projection(hidden).to(dtype=values.dtype)
+        return UpdateOutput(update, losses)
 
     def forward(self, values: torch.Tensor) -> torch.Tensor:
         return self._forward(

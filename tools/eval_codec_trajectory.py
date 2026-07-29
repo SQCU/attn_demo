@@ -145,14 +145,24 @@ def main() -> int:
     parser.add_argument("--width", type=int, default=0)
     parser.add_argument("--renders", type=int, default=2)
     parser.add_argument("--defpoints", type=int, default=4096)
+    parser.add_argument("--seed", type=int, default=900)
+    parser.add_argument("--sheet-pool-size", type=int, default=6)
+    parser.add_argument("--histogram-bins", type=int, default=64)
     parser.add_argument("--geometry-views", type=int, default=64)
     parser.add_argument("--geometry-side", type=int, default=64)
+    parser.add_argument("--geometry-directions", type=int, default=16)
     parser.add_argument(
         "--geometry-workers",
         type=int,
         default=min(8, os.cpu_count() or 1),
     )
     args = parser.parse_args()
+    if args.geometry_directions < 2:
+        raise ValueError("--geometry-directions must be at least two")
+    if args.sheet_pool_size < 1:
+        raise ValueError("--sheet-pool-size must be positive")
+    if args.histogram_bins < 2:
+        raise ValueError("--histogram-bins must be at least two")
     if args.renders < 1:
         raise ValueError(
             "trajectory evaluation requires rendered colour/SDF/SVG "
@@ -179,6 +189,11 @@ def main() -> int:
             map_location="cpu",
             weights_only=True,
         )
+        if metadata.get("scheme") != args.scheme:
+            raise ValueError(
+                f"checkpoint {checkpoint_path} uses scheme "
+                f"{metadata.get('scheme')!r}, expected {args.scheme!r}"
+            )
         step = int(metadata["steps"])
         checkpoint_output = output / f"checkpoint_{order:02d}_step{step:08d}"
         command = [
@@ -204,10 +219,18 @@ def main() -> int:
             str(args.renders),
             "--defpoints",
             str(args.defpoints),
+            "--seed",
+            str(args.seed),
+            "--sheet-pool-size",
+            str(args.sheet_pool_size),
+            "--histogram-bins",
+            str(args.histogram_bins),
             "--geometry-views",
             str(args.geometry_views),
             "--geometry-side",
             str(args.geometry_side),
+            "--geometry-directions",
+            str(args.geometry_directions),
             "--geometry-workers",
             str(args.geometry_workers),
         ]
@@ -231,6 +254,7 @@ def main() -> int:
             for value in report["image_statistics_by_budget"]
         )
         metrics = report["image_statistics_by_budget"][str(budget)]
+        full_rate = report["tokens"]["rate_by_budget"][str(budget)]
         record = {
             "checkpoint": str(checkpoint_path),
             "report": str(report_path),
@@ -238,6 +262,7 @@ def main() -> int:
             "images_seen": int(report["images_seen"]),
             "training_seconds": float(report["training_seconds"]),
             "full_budget": budget,
+            "full_rate": full_rate,
             "metrics": {
                 name: metrics[name]
                 for name in (
@@ -272,7 +297,8 @@ def main() -> int:
                 (
                     f"step {record['steps']}\n"
                     f"{record['training_seconds']:.1f}s\n"
-                    f"{budget} tokens"
+                    f"{budget} tokens / "
+                    f"{full_rate['nominal_bytes_per_image']:.2f} B"
                 ),
                 checkpoint_output / evidence["evidence_png"],
             )

@@ -23,6 +23,11 @@ from .intercode import (
     VariableSupportTokenizer,
 )
 from .normalization import RMSPostNorm
+from .packed_radial import (
+    IntercodeIV,
+    IntercodeIVContext,
+    PackedDeltaReadout,
+)
 from .reversible import (
     AdditiveCouplingBlock,
     ReversibleCouplingOutput,
@@ -43,6 +48,11 @@ from .sparse_attention import (
     SparseAttentionAux,
 )
 from .sparse_ffn import LearnedSparseExpertFFN, SparseFFNAux
+from .sparse_vq import (
+    CodexIIITokenization,
+    CodexIIITokenizer,
+    CodexIIIVocabulary,
+)
 from .sparse_update import RoutedSparseSequenceUpdate
 from .vector_codec import (
     ReversibleVectorAnalysis,
@@ -64,11 +74,16 @@ __all__ = [
     "COMPOSITION_ONLY_CODEC_BASENAMES",
     "CompositionOnlyPolicy",
     "CompositionViolation",
+    "CodexIIITokenization",
+    "CodexIIITokenizer",
+    "CodexIIIVocabulary",
     "FORBIDDEN_ARCHITECTURE_FRAGMENTS",
     "FactorizedSliceReadout",
     "FactorizedSparseVocabulary",
     "FactorizedTokenization",
     "IntercodeVAux",
+    "IntercodeIV",
+    "IntercodeIVContext",
     "IntercodeVContext",
     "IntercodeVCore",
     "IntercodeVEncoding",
@@ -78,6 +93,7 @@ __all__ = [
     "LearnedTopKRouter",
     "LearnedVariableSupportRouter",
     "PrefixZeroUnpack",
+    "PackedDeltaReadout",
     "RMSPostNorm",
     "ReversibleCouplingOutput",
     "ReversibleCouplingStack",

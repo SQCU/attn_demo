@@ -47,11 +47,39 @@ RECOVERY_WEIGHT_ARGUMENTS = {
     "gradient_nmse": "gradient_weight",
 }
 
+_ORDINAL_CACHE_LIMIT = 64
+_ORDINAL_CACHE = {}
+
+
+def cached_field_ordinals(length, device):
+    """Reuse Morton rank tensors without synchronizing validation each step."""
+    key = (int(length), str(torch.device(device)))
+    ordinals = _ORDINAL_CACHE.get(key)
+    if ordinals is not None:
+        # Refresh insertion order so the bounded dictionary behaves as LRU.
+        del _ORDINAL_CACHE[key]
+        _ORDINAL_CACHE[key] = ordinals
+        return ordinals
+    if len(_ORDINAL_CACHE) >= _ORDINAL_CACHE_LIMIT:
+        del _ORDINAL_CACHE[next(iter(_ORDINAL_CACHE))]
+    # Validation calls this cache from inference mode, while the same immutable
+    # index is reused later by an autograd-enabled training step. Construct the
+    # cached tensor outside inference mode so index_select may save it for
+    # backward; its values and device placement are unchanged.
+    with torch.inference_mode(False):
+        ordinals = torch.arange(
+            key[0],
+            dtype=torch.int64,
+            device=device,
+        )
+    _ORDINAL_CACHE[key] = ordinals
+    return ordinals
+
 
 def image_to_bricks(scheme, images, spec):
     if scheme == "token_ae":
         return raster_to_field(images)[0]
-    if scheme in ("codex_i", "codex_i_scan", "codex_iii"):
+    if scheme in ("codex_i", "codex_i_scan", "codex_iii", "codex_iv"):
         return serializer.useful_serializer(images, spec.field.levels)
     cells = spec.width.brick // images.shape[-3]
     return raw_bricks(images, cells)
@@ -68,7 +96,7 @@ def bricks_to_image(scheme, bricks, shape, spec):
             dtype=bricks.dtype,
         )
         return field_to_raster(bricks, layout)
-    if scheme in ("codex_i", "codex_i_scan", "codex_iii"):
+    if scheme in ("codex_i", "codex_i_scan", "codex_iii", "codex_iv"):
         return serializer.useful_deserializer(bricks, shape, spec.field.levels)
     return raw_image(bricks, shape)
 
@@ -82,7 +110,7 @@ def field_names(scheme, images, bricks):
             device=images.device,
             dtype=images.dtype,
         )
-    return torch.arange(bricks.shape[1], device=bricks.device)
+    return cached_field_ordinals(bricks.shape[1], bricks.device)
 
 
 def training_shape(side, minimum_aspect, maximum_aspect, step):

@@ -15,10 +15,15 @@ from pathlib import Path
 APPROVED_RUNTIME_EXPORTS = frozenset(
     {
         "AdditiveCouplingBlock",
+        "CodexIIITokenization",
+        "CodexIIITokenizer",
+        "CodexIIIVocabulary",
         "FactorizedSliceReadout",
         "FactorizedSparseVocabulary",
         "FactorizedTokenization",
         "IntercodeVAux",
+        "IntercodeIV",
+        "IntercodeIVContext",
         "IntercodeVContext",
         "IntercodeVCore",
         "IntercodeVEncoding",
@@ -27,6 +32,7 @@ APPROVED_RUNTIME_EXPORTS = frozenset(
         "LearnedSparseExpertFFN",
         "LearnedTopKRouter",
         "LearnedVariableSupportRouter",
+        "PackedDeltaReadout",
         "PrefixZeroUnpack",
         "RMSPostNorm",
         "ReversibleCouplingOutput",

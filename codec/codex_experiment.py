@@ -3,6 +3,14 @@ from typing import NamedTuple
 import torch
 
 import serializer
+from src.dnn.modules import (
+    IntercodeVAux,
+    IntercodeVContext,
+    LearnedRoutedSparseAttention,
+    LearnedSparseExpertFFN,
+    ReversibleCouplingStack,
+    RoutedSparseSequenceUpdate,
+)
 
 from .decoder_codex_i import Decoder as DecoderI
 from .decoder_codex_i_scan import Decoder as DecoderIScan
@@ -10,6 +18,7 @@ from .decoder_codex_ii import Decoder as DecoderII
 from .decoder_codex_ii_householder import Decoder as DecoderIIHouseholder
 from .decoder_codex_ii_morton import Decoder as DecoderIIMorton
 from .decoder_codex_iii import Decoder as DecoderIII
+from .decoder_iv import DecoderIV
 from .encoder_codex_i import Encoder as EncoderI
 from .encoder_codex_i_scan import Encoder as EncoderIScan
 from .encoder_codex_ii import (
@@ -24,7 +33,9 @@ from .encoder_codex_iii import (
     Encoder as EncoderIII,
     validate_morton_ordinals,
 )
+from .encoder_iv import EncoderIV
 from .intercode_iv import IntercodeIV, IntercodeIVContext
+from .intercode_v import IntercodeV
 from .vocab_codex_iii import CodexIIITokenizer, CodexIIIVocabulary
 
 
@@ -53,6 +64,34 @@ class CodexIIIEncoding(NamedTuple):
     # One same-graph QR/scaling context shared by encode, decode, and optional
     # sparse-pursuit loss.  It is runtime state, never serialized side data.
     intercode_context: IntercodeIVContext
+
+
+class CodexIVEncoding(NamedTuple):
+    """One scalar token per selected reversible field vector."""
+
+    ids: torch.Tensor
+    quantized: torch.Tensor
+    passthrough: torch.Tensor
+    quantized_slices: torch.Tensor
+    passthrough_slices: torch.Tensor
+    commitment_residual: torch.Tensor
+    codebook_residual: torch.Tensor
+    coefficients: torch.Tensor
+    total_groups: int
+    analysis_vectors: torch.Tensor
+    code_vectors: torch.Tensor
+    support_count: torch.Tensor
+    active_mask: torch.Tensor
+    intercode_context: IntercodeVContext
+    intercode_aux: IntercodeVAux
+
+    @property
+    def residual(self) -> torch.Tensor:
+        return self.commitment_residual
+
+    @property
+    def active_components(self) -> torch.Tensor:
+        return self.support_count
 
 
 def raw_bricks(images: torch.Tensor, cells: int) -> torch.Tensor:
@@ -842,3 +881,386 @@ class CodexIIICodec(torch.nn.Module):
                 intercode_context=encoding.intercode_context,
             ),
         )
+
+
+def _codex_iv_sparse_update(spec, input_width: int):
+    """Assemble one fully configured, modality-free coupling updater."""
+    attention_spec = spec.sparse_attention
+    feed_forward_spec = spec.sparse_ffn
+    reversible_spec = spec.reversible
+    if not bool(attention_spec.causal):
+        raise ValueError(
+            "Codec IV sparse attention is strictly causal; "
+            "sparse_attention.causal must be true"
+        )
+    attention = LearnedRoutedSparseAttention(
+        model=int(spec.width.model),
+        heads=int(spec.width.heads),
+        head_width=int(spec.width.head),
+        block_size=int(attention_spec.block_size),
+        routes=int(attention_spec.routes),
+        selected_routes=int(attention_spec.selected_routes),
+        source_capacity=int(attention_spec.source_capacity),
+        eps=float(spec.norm.eps),
+        router_temperature=float(attention_spec.router_temperature),
+        support_temperature=float(attention_spec.support_temperature),
+        router_bias=bool(attention_spec.router_bias),
+    )
+    feed_forward = LearnedSparseExpertFFN(
+        model=int(spec.width.model),
+        experts=int(feed_forward_spec.experts),
+        rank=int(feed_forward_spec.rank),
+        top_k=int(feed_forward_spec.top_k),
+        capacity=(
+            None
+            if feed_forward_spec.capacity is None
+            else int(feed_forward_spec.capacity)
+        ),
+        capacity_factor=float(feed_forward_spec.capacity_factor),
+        router_bias=bool(feed_forward_spec.router_bias),
+    )
+    return RoutedSparseSequenceUpdate(
+        int(input_width),
+        int(spec.width.model),
+        attention,
+        feed_forward,
+        norm_eps=float(spec.norm.eps),
+        projection_bias=bool(reversible_spec.projection_bias),
+        input_initialization_std=float(
+            reversible_spec.input_initialization_std
+        ),
+        output_initialization_std=float(
+            reversible_spec.output_initialization_std
+        ),
+    )
+
+
+class CodexIVCodec(torch.nn.Module):
+    """Assembled reversible field codec with one scalar token per vector.
+
+    Morton order is supplied by the caller and remains the only coefficient
+    ordering bias.  Analysis and synthesis share one reversible parameter
+    object; token-only decode recomputes learned conditioning scales from
+    model parameters and never consumes encoder-derived side data.
+    """
+
+    def __init__(
+        self,
+        spec,
+        amplitudes: torch.Tensor,
+    ):
+        super().__init__()
+        self.spec = spec
+        self.tokens = int(spec.codebook.tokens)
+        self.feature = int(spec.width.brick)
+        self.dimension = int(spec.codebook.dim)
+        self.slots = int(spec.codebook.max_components)
+        if self.feature % 2:
+            raise ValueError(
+                "Codec IV reversible coupling requires an even brick width"
+            )
+        if self.feature % self.dimension:
+            raise ValueError(
+                "Codec IV codebook.dim must divide the coefficient brick width"
+            )
+
+        half_width = self.feature // 2
+        update_pairs = [
+            (
+                _codex_iv_sparse_update(spec, half_width),
+                _codex_iv_sparse_update(spec, half_width),
+            )
+            for _ in range(int(spec.reversible.blocks))
+        ]
+        transform = ReversibleCouplingStack(
+            update_pairs,
+            split_dim=-1,
+        )
+        self.analysis = EncoderIV(
+            transform,
+            field_width=self.feature,
+            vector_width=self.dimension,
+        )
+        synthesis = DecoderIV(self.analysis)
+        # Synthesis is a stateless view over analysis.transform. Registering
+        # that same object through a second module path would emit duplicate
+        # analysis.* and synthesis.* keys in every checkpoint. The only
+        # parameter-bearing object remains registered once under analysis;
+        # device/mode changes reach it there and synthesis sees the same object.
+        object.__setattr__(self, "synthesis", synthesis)
+        self.intercode = IntercodeV(
+            self.dimension,
+            self.slots,
+            amplitudes,
+            positions=self.tokens,
+            maximum_amplitude=float(spec.codebook.maximum_amplitude),
+            temperature=float(spec.experiment.tokenizer_temperature),
+            router_strength=float(
+                spec.experiment.tokenizer_router_strength
+            ),
+            radius_knee=float(spec.experiment.intercode_radius_knee),
+            companding_scale=float(
+                spec.experiment.intercode_companding_scale
+            ),
+            output_radius=float(spec.experiment.intercode_output_radius),
+            maximum_decoded_radius=float(
+                spec.experiment.intercode_maximum_decoded_radius
+            ),
+            eps=float(spec.norm.eps),
+        )
+
+    @property
+    def quantizer(self) -> IntercodeV:
+        """Compatibility name for token/vocabulary statistics and calibration."""
+        return self.intercode
+
+    @property
+    def bits_per_token(self) -> float:
+        return self.intercode.bits_per_token
+
+    @staticmethod
+    def _validate_shared_morton_ordinals(
+        ordinals: torch.Tensor,
+        sequence: int,
+    ) -> None:
+        if ordinals.ndim != 1 or ordinals.numel() != sequence:
+            raise ValueError(
+                "one Morton coefficient rank is required per coefficient brick"
+            )
+        if torch.is_floating_point(ordinals) or ordinals.dtype == torch.bool:
+            raise TypeError("Morton coefficient ranks must use an integer dtype")
+        validate_morton_ordinals(ordinals, [0], [sequence])
+
+    def total_codes(self, coefficient_count: int) -> int:
+        if coefficient_count <= 0:
+            raise ValueError("coefficient count must be positive")
+        return coefficient_count * self.analysis.vectors_per_position
+
+    def _capacity(
+        self,
+        coefficients: torch.Tensor,
+        ordinals: torch.Tensor,
+    ) -> tuple[int, int]:
+        if coefficients.ndim != 3:
+            raise ValueError(
+                "Codec IV coefficients must have shape "
+                "[batch, Morton rank, brick]"
+            )
+        sequence = int(coefficients.shape[1])
+        if coefficients.shape[2] != self.feature:
+            raise ValueError("coefficient brick width does not match Codec IV")
+        self._validate_shared_morton_ordinals(ordinals, sequence)
+        total = self.total_codes(sequence)
+        return total, min(self.tokens, total)
+
+    def encoder_vectors(
+        self,
+        coefficients: torch.Tensor,
+        ordinals: torch.Tensor,
+        *,
+        code_count: int | None = None,
+    ) -> torch.Tensor:
+        """Return continuous conditioner/VQ targets for calibration."""
+        _, capacity = self._capacity(coefficients, ordinals)
+        selected = capacity if code_count is None else int(code_count)
+        if selected <= 0 or selected > capacity:
+            raise ValueError(
+                f"requested encoder code count must lie in [1, {capacity}]"
+            )
+        vectors = self.analysis(coefficients, selected)
+        context = self.intercode.conditioner.context(vectors)
+        return self.intercode.continuous_encode(
+            vectors,
+            context=context,
+        )
+
+    def encode(
+        self,
+        coefficients: torch.Tensor,
+        ordinals: torch.Tensor,
+        *,
+        budget: int,
+    ) -> CodexIVEncoding:
+        total_groups, capacity = self._capacity(coefficients, ordinals)
+        if budget <= 0 or budget > capacity:
+            raise ValueError(
+                f"Codec IV budget must lie in [1, {capacity}]"
+            )
+        analysis_vectors = self.analysis(
+            coefficients,
+            int(budget),
+        )
+        tokenization = self.intercode.encode(analysis_vectors)
+        # The commitment residual is defined in the conditioned code space.
+        # Recovering its input from the already-produced hard vector avoids a
+        # second RMS/companding pass over the full encoder activation.
+        code_vectors = (
+            tokenization.commitment_residual
+            + tokenization.hard_vector.detach()
+        )
+        return CodexIVEncoding(
+            ids=tokenization.ids,
+            quantized=tokenization.hard_vector,
+            passthrough=tokenization.ste_vector,
+            quantized_slices=tokenization.hard_slices,
+            passthrough_slices=tokenization.ste_slices,
+            commitment_residual=tokenization.commitment_residual,
+            codebook_residual=tokenization.codebook_residual,
+            coefficients=coefficients,
+            total_groups=total_groups,
+            analysis_vectors=analysis_vectors,
+            code_vectors=code_vectors,
+            support_count=tokenization.support_count,
+            active_mask=tokenization.active_mask,
+            intercode_context=tokenization.context,
+            intercode_aux=tokenization.aux,
+        )
+
+    def _validate_decoder_prefix(
+        self,
+        count: int,
+        ordinals: torch.Tensor,
+    ) -> int:
+        sequence = int(ordinals.numel())
+        self._validate_shared_morton_ordinals(ordinals, sequence)
+        capacity = min(self.tokens, self.total_codes(sequence))
+        if count <= 0 or count > capacity:
+            raise ValueError(
+                f"Codec IV decoder prefix must lie in [1, {capacity}]"
+            )
+        return sequence
+
+    def _decode_code_vectors(
+        self,
+        groups: torch.Tensor,
+        *,
+        intercode_context: IntercodeVContext | None = None,
+    ) -> torch.Tensor:
+        if (
+            groups.ndim == 4
+            and groups.shape[-2:] == (self.slots, self.dimension)
+        ):
+            return self.intercode.decode_slices(
+                groups,
+                project=True,
+                context=intercode_context,
+            )
+        if groups.ndim != 3 or groups.shape[-1] != self.dimension:
+            raise ValueError(
+                "Codec IV decoder input must have shape "
+                "[batch, tokens, dimension] or "
+                "[batch, tokens, slots, dimension]"
+            )
+        return self.intercode.continuous_decode(
+            groups,
+            project=True,
+            context=intercode_context,
+        )
+
+    def decode_groups(
+        self,
+        groups: torch.Tensor,
+        ordinals: torch.Tensor,
+        *,
+        intercode_context: IntercodeVContext | None = None,
+    ) -> torch.Tensor:
+        self._validate_decoder_prefix(int(groups.shape[1]), ordinals)
+        vectors = self._decode_code_vectors(
+            groups,
+            intercode_context=intercode_context,
+        )
+        return self.synthesis(vectors, int(ordinals.numel()))
+
+    def decode_prefixes(
+        self,
+        groups: torch.Tensor,
+        ordinals: torch.Tensor,
+        budgets: tuple[int, ...],
+        *,
+        intercode_context: IntercodeVContext | None = None,
+    ) -> torch.Tensor:
+        self._validate_decoder_prefix(int(groups.shape[1]), ordinals)
+        vectors = self._decode_code_vectors(
+            groups,
+            intercode_context=intercode_context,
+        )
+        return self.synthesis.prefixes(
+            vectors,
+            int(ordinals.numel()),
+            budgets,
+        )
+
+    def decode_ids(
+        self,
+        ids: torch.Tensor,
+        ordinals: torch.Tensor,
+    ) -> torch.Tensor:
+        if ids.ndim != 2:
+            raise ValueError(
+                "Codec IV token IDs must have shape [batch, tokens]"
+            )
+        self._validate_decoder_prefix(int(ids.shape[1]), ordinals)
+        # No IntercodeVContext is accepted here: token IDs and shared learned
+        # parameters are the entire decoder input.
+        vectors = self.intercode.decode_ids(
+            ids,
+            project=True,
+            context=None,
+        )
+        return self.synthesis(vectors, int(ordinals.numel()))
+
+    def continuous_round_trip(
+        self,
+        coefficients: torch.Tensor,
+        ordinals: torch.Tensor,
+    ) -> torch.Tensor:
+        total, _ = self._capacity(coefficients, ordinals)
+        if total > self.tokens:
+            raise ValueError(
+                "exact continuous round trip exceeds configured vector capacity"
+            )
+        vectors = self.analysis.all_vectors(coefficients)
+        vectors = self.intercode.continuous_round_trip(vectors)
+        return self.synthesis.from_full_vectors(
+            vectors,
+            int(ordinals.numel()),
+        )
+
+    def token_statistics(
+        self,
+        ids: torch.Tensor,
+    ) -> dict[str, int | float | torch.Tensor]:
+        return {
+            "vocabulary_size": self.intercode.vocabulary_size,
+            "bits_per_token": self.intercode.bits_per_token,
+            "components": self.intercode.vocabulary.row_components(ids),
+            "active_components": (
+                self.intercode.vocabulary.active_components(ids)
+            ),
+        }
+
+    def forward(
+        self,
+        coefficients: torch.Tensor,
+        ordinals: torch.Tensor,
+        *,
+        budget: int,
+    ) -> CodecResult:
+        encoding = self.encode(
+            coefficients,
+            ordinals,
+            budget=budget,
+        )
+        reconstruction = self.decode_groups(
+            encoding.passthrough_slices,
+            ordinals,
+            intercode_context=encoding.intercode_context,
+        )
+        return CodecResult(
+            encoding=encoding,
+            reconstruction=reconstruction,
+        )
+
+
+# Compatibility spelling retained for existing experiment/evaluation imports.
+CodecIVCodec = CodexIVCodec

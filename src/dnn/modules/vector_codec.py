@@ -126,3 +126,60 @@ class ReversibleVectorSynthesis(torch.nn.Module):
                 "continuous exact synthesis requires the complete vector stream"
             )
         return self.forward(vectors, output_positions)
+
+    def prefixes(
+        self,
+        vectors: torch.Tensor,
+        output_positions: int,
+        budgets: tuple[int, ...],
+    ) -> torch.Tensor:
+        """Decode several vector prefixes in one enlarged inverse batch.
+
+        The returned leading axis follows ``budgets``.  Every prefix is formed
+        by masking the supplied continuous vector stream and letting
+        :class:`PrefixZeroUnpack` fill its remaining field suffix.  No
+        encoder-derived state is required.
+        """
+        if isinstance(output_positions, torch.Tensor):
+            raise TypeError(
+                "output position count must be a host-static integer"
+            )
+        if not budgets:
+            raise ValueError("at least one vector decode budget is required")
+        selected = tuple(int(budget) for budget in budgets)
+        if tuple(sorted(set(selected))) != selected:
+            raise ValueError(
+                "vector decode budgets must be unique and increasing"
+            )
+        supplied = vectors.shape[-2]
+        if any(budget <= 0 or budget > supplied for budget in selected):
+            raise ValueError(
+                "a vector decode budget lies outside the supplied prefix"
+            )
+
+        positions = torch.arange(
+            supplied,
+            dtype=torch.int64,
+            device=vectors.device,
+        )
+        budget_values = torch.tensor(
+            selected,
+            dtype=positions.dtype,
+            device=positions.device,
+        )
+        prefix_mask = (
+            positions.unsqueeze(0)
+            < budget_values.unsqueeze(1)
+        )
+        leading = (1,) * (vectors.ndim - 2)
+        masked = (
+            vectors.unsqueeze(0)
+            * prefix_mask.reshape(
+                len(selected),
+                *leading,
+                supplied,
+                1,
+            ).to(vectors.dtype)
+        )
+        coordinates = self.unpack(masked, int(output_positions))
+        return self.transform.inverse(coordinates)

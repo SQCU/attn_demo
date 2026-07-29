@@ -90,6 +90,7 @@
     "critical_batch_min_signal_reliability": 0.1,
     "critical_batch_max_target_change_factor": 2.0,
     "gradient_clip_norm": 1.0,
+    "learning_rate": 0.0006,
     "compile_mode": "none",
     "tf32": true,
     "train_log_every_updates": 8,

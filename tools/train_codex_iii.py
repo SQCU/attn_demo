@@ -487,9 +487,219 @@ def calibrate_code_vocabulary(
     # Calibration shapes need not retain mask objects for the training run.
 
 
+def _semantic_attribute(value, *names):
+    for name in names:
+        if hasattr(value, name):
+            return getattr(value, name)
+    joined = ", ".join(names)
+    raise AttributeError(
+        f"{type(value).__name__} exposes none of the semantic fields: {joined}"
+    )
+
+
+def _tensor_value(value) -> torch.Tensor:
+    resolved = value() if callable(value) else value
+    if not isinstance(resolved, torch.Tensor):
+        raise TypeError("codec semantic value must resolve to a tensor")
+    return resolved
+
+
+def quantizer_amplitudes(model) -> torch.Tensor:
+    quantizer = model.quantizer
+    if hasattr(quantizer, "amplitudes"):
+        return _tensor_value(quantizer.amplitudes)
+    return _tensor_value(quantizer.vocabulary.amplitudes)
+
+
+@torch.no_grad()
+def set_quantizer_amplitudes_(
+    model,
+    amplitudes: torch.Tensor,
+) -> None:
+    quantizer = model.quantizer
+    if hasattr(quantizer, "set_amplitudes_"):
+        quantizer.set_amplitudes_(amplitudes)
+        return
+    vocabulary = quantizer.vocabulary
+    if hasattr(vocabulary, "set_amplitudes_"):
+        vocabulary.set_amplitudes_(amplitudes)
+        return
+    if not (
+        hasattr(vocabulary, "amplitude_parameters")
+        and hasattr(vocabulary, "maximum_amplitude")
+    ):
+        raise AttributeError(
+            "quantizer vocabulary has no amplitude calibration interface"
+        )
+    levels = amplitudes.to(vocabulary.amplitude_parameters)
+    maximum = vocabulary.maximum_amplitude.to(levels)
+    if levels.shape != vocabulary.amplitude_parameters.shape:
+        raise ValueError("calibrated amplitude alphabet shape changed")
+    if torch.any(levels.abs() >= maximum):
+        raise ValueError(
+            "calibrated amplitudes must lie within maximum_amplitude"
+        )
+    normalized = (levels / maximum).clamp(-1.0 + 1e-6, 1.0 - 1e-6)
+    vocabulary.amplitude_parameters.copy_(torch.atanh(normalized))
+
+
+def vocabulary_attribute(model, *names):
+    quantizer = model.quantizer
+    for owner in (quantizer, quantizer.vocabulary):
+        for name in names:
+            if hasattr(owner, name):
+                return getattr(owner, name)
+    joined = ", ".join(names)
+    raise AttributeError(f"quantizer vocabulary exposes none of: {joined}")
+
+
+class CodecTrainingAdapter:
+    """Semantic boundary between one codec assembly and the shared trainer."""
+
+    scheme = ""
+    field_scheme = ""
+    amplitude_initialization = "calibrated_encoder_vector_quantiles"
+    microbatch_kind = "configured_constant_full_rate_safe_batch"
+
+    def build_model(self, spec, amplitudes: torch.Tensor):
+        raise NotImplementedError
+
+    def calibrate_model(
+        self,
+        model,
+        calibration: torch.Tensor,
+        ordinals: torch.Tensor,
+        spec,
+    ) -> None:
+        raise NotImplementedError
+
+    def commitment_residual(self, encoding) -> torch.Tensor:
+        return _semantic_attribute(
+            encoding,
+            "commitment_residual",
+            "residual",
+        )
+
+    def codebook_residual(self, encoding) -> torch.Tensor:
+        return _semantic_attribute(encoding, "codebook_residual")
+
+    def active_components(self, encoding) -> torch.Tensor:
+        return _semantic_attribute(
+            encoding,
+            "active_components",
+            "support_count",
+        )
+
+    def code_vectors(self, encoding) -> torch.Tensor:
+        if hasattr(encoding, "code_vectors"):
+            return encoding.code_vectors
+        residual = self.commitment_residual(encoding)
+        hard = _semantic_attribute(
+            encoding,
+            "hard_vector",
+            "quantized",
+        )
+        return residual + hard.detach()
+
+    def sparse_pursuit_loss(self, model, encoding, spec) -> torch.Tensor:
+        return self.commitment_residual(encoding).new_zeros(())
+
+    def intercode_protocol(self, experiment) -> dict:
+        return {}
+
+    def architecture_protocol(self, spec) -> dict:
+        return {}
+
+    def token_protocol(self, model) -> dict:
+        vocabulary = model.quantizer.vocabulary
+        maximum_components = int(
+            vocabulary_attribute(model, "max_components", "slots")
+        )
+        return {
+            "rows": int(
+                vocabulary_attribute(
+                    model,
+                    "vocabulary_size",
+                )
+            ),
+            "bits_per_token": float(model.quantizer.bits_per_token),
+            "bytes_per_token": float(model.quantizer.bits_per_token) / 8.0,
+            "stream_rank": 2,
+            "embedding_factorization": (
+                "variable_support_sparse_E_equals_C_B"
+            ),
+            "components_per_embedding_row": maximum_components,
+            "component_entries": int(
+                vocabulary_attribute(
+                    model,
+                    "component_entries",
+                    "row_radix",
+                )
+            ),
+            "support_policy": "learned_variable_support_with_exact_zero",
+            "maximum_active_components": maximum_components,
+            "per_input_scale": False,
+            "vocabulary_class": type(vocabulary).__name__,
+        }
+
+
+class CodexIIITrainingAdapter(CodecTrainingAdapter):
+    scheme = "codex_iii"
+    field_scheme = "codex_iii"
+    amplitude_initialization = "initial_encoder_code_vector_quantiles"
+    microbatch_kind = "measured_constant_full_rate_safe_batch"
+
+    def build_model(self, spec, amplitudes: torch.Tensor):
+        return CodexIIICodec(spec, 2, amplitudes)
+
+    def calibrate_model(
+        self,
+        model,
+        calibration: torch.Tensor,
+        ordinals: torch.Tensor,
+        spec,
+    ) -> None:
+        calibrate_code_vocabulary(
+            model,
+            calibration,
+            ordinals,
+            spec,
+        )
+
+    def sparse_pursuit_loss(self, model, encoding, spec) -> torch.Tensor:
+        return model.intercode.sparse_pursuit_loss(
+            encoding.analysis_vectors,
+            active=int(spec.codebook.max_components),
+            context=encoding.intercode_context,
+        )
+
+    def intercode_protocol(self, experiment) -> dict:
+        return {
+            "kind": "paired_bounded_radial_log_sqrt",
+            "magnitude_preserving": True,
+            "zero_exact": True,
+            "per_input_scale": False,
+            "axis_units": "calibrated_learned_per_token_per_axis_rms",
+            "packed_row_readout": (
+                "parallel_delta_slices_identity_initialized"
+            ),
+            "radius_knee_initial": float(
+                experiment.intercode_radius_knee
+            ),
+            "companding_scale_initial": float(
+                experiment.intercode_companding_scale
+            ),
+            "output_radius": float(experiment.intercode_output_radius),
+            "maximum_decoded_radius": float(
+                experiment.intercode_maximum_decoded_radius
+            ),
+        }
+
+
 def checkpoint_payload(
     model,
     *,
+    adapter,
     args,
     protocol,
     steps,
@@ -503,14 +713,14 @@ def checkpoint_payload(
     failure,
 ):
     return {
-        "scheme": "codex_iii",
+        "scheme": adapter.scheme,
         "config": args.config,
         "model": model.state_dict(),
         "steps": steps,
         "images_seen": images_seen,
         "seconds": seconds,
         "parameters": parameters,
-        "amplitudes": model.quantizer.amplitudes.detach().cpu(),
+        "amplitudes": quantizer_amplitudes(model).detach().cpu(),
         "best_full_mse": best_full_mse,
         "best_full_objective": best_full_objective,
         "critical_batch_state": critical_states,
@@ -520,15 +730,28 @@ def checkpoint_payload(
     }
 
 
-def main():
-    parser = argparse.ArgumentParser()
+def main(adapter: CodecTrainingAdapter | None = None):
+    adapter = CodexIIITrainingAdapter() if adapter is None else adapter
+    if not adapter.scheme or not adapter.field_scheme:
+        raise ValueError("codec training adapter requires scheme names")
+    parser = argparse.ArgumentParser(
+        description=(
+            f"Train {adapter.scheme} on the procedural variable-rate "
+            "Morton-coefficient curriculum"
+        )
+    )
     parser.add_argument("--config", required=True)
     parser.add_argument("--out", required=True)
     parser.add_argument("--ckpt", required=True)
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--minutes", type=float, required=True)
     parser.add_argument("--steps", type=int, default=0)
-    parser.add_argument("--lr", type=float, default=6e-4)
+    parser.add_argument(
+        "--lr",
+        type=float,
+        default=0.0,
+        help="zero uses experiment.learning_rate",
+    )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--bf16", action="store_true")
     parser.add_argument(
@@ -672,6 +895,12 @@ def main():
     device = torch.device(args.device)
     spec = load(args.config)
     experiment = spec.experiment
+    learning_rate = configured_positive(
+        args.lr,
+        experiment.learning_rate,
+        name="learning rate",
+        integer=False,
+    )
     resolved_tf32 = bool(experiment.tf32) if args.tf32 is None else args.tf32
     if device.type == "cuda":
         torch.backends.cuda.matmul.allow_tf32 = resolved_tf32
@@ -697,7 +926,16 @@ def main():
     }
     commitment_weight = float(experiment.commitment_weight)
     codebook_weight = float(experiment.codebook_weight)
-    sparse_pursuit_weight = float(experiment.sparse_pursuit_weight)
+    sparse_pursuit_weight = float(
+        getattr(experiment, "sparse_pursuit_weight", 0.0)
+    )
+    if min(
+        commitment_weight,
+        codebook_weight,
+        sparse_pursuit_weight,
+        *recovery_weights.values(),
+    ) < 0.0:
+        raise ValueError("training objective weights must be nonnegative")
     microbatch = configured_positive(
         args.microbatch_size,
         experiment.microbatch_size,
@@ -797,16 +1035,20 @@ def main():
         700 + args.seed,
         device,
     )
-    calibration = image_to_bricks("codex_iii", calibration_images, spec)
+    calibration = image_to_bricks(
+        adapter.field_scheme,
+        calibration_images,
+        spec,
+    )
     amplitudes = initial_amplitudes(calibration, spec)
     torch.manual_seed(args.seed)
-    model = CodexIIICodec(spec, 2, amplitudes).to(device)
+    model = adapter.build_model(spec, amplitudes).to(device)
     calibration_ordinals = field_names(
-        "codex_iii",
+        adapter.field_scheme,
         calibration_images,
         calibration,
     )
-    calibrate_code_vocabulary(
+    adapter.calibrate_model(
         model,
         calibration,
         calibration_ordinals,
@@ -818,10 +1060,17 @@ def main():
     if resolved_compile_mode == "auto":
         resolved_compile_mode = str(experiment.compile_mode)
 
-    parameter_count = sum(parameter.numel() for parameter in model.parameters())
+    trainable_parameters = tuple(
+        parameter
+        for parameter in model.parameters()
+        if parameter.requires_grad
+    )
+    parameter_count = sum(
+        parameter.numel() for parameter in trainable_parameters
+    )
     optimizer = torch.optim.AdamW(
-        model.parameters(),
-        lr=args.lr,
+        trainable_parameters,
+        lr=learning_rate,
         fused=device.type == "cuda",
     )
     training_model = (
@@ -848,7 +1097,7 @@ def main():
         maximum_target_change_factor=maximum_target_change_factor,
     )
     sketch = GradientCoordinateSketch(
-        model.parameters(),
+        trainable_parameters,
         coordinates=critical_batch_config.sketch_coordinates,
         seed=critical_batch_config.sketch_seed,
     )
@@ -876,7 +1125,7 @@ def main():
         "seed": args.seed,
         "batch": {
             "kind": "buffered_online_gradient_noise_scale",
-            "microbatch_kind": "measured_constant_full_rate_safe_batch",
+            "microbatch_kind": adapter.microbatch_kind,
             "microbatch_size": microbatch,
             "measured_probe": namespace_tree(experiment.microbatch_probe),
             "reason": (
@@ -893,13 +1142,13 @@ def main():
             "kind": "log_uniform_plus_upper_tail",
             "upper_tail_probability": tail_probability,
         },
-        "learning_rate": args.lr,
+        "learning_rate": learning_rate,
         "bf16": args.bf16,
         "tf32": resolved_tf32 if device.type == "cuda" else False,
         "compile_mode": resolved_compile_mode,
         "compile_dynamic_shapes": resolved_compile_mode != "none",
         "compile_scope": (
-            "reversible_transform_forward_and_inverse"
+            "reversible_transform_forward_forward_with_aux_and_inverse"
             if resolved_compile_mode != "none"
             else "none"
         ),
@@ -907,6 +1156,7 @@ def main():
             "disabled_to_avoid_python_token_budget_recompilation"
         ),
         "device": str(device),
+        "codec_architecture": adapter.architecture_protocol(spec),
         "all_budgets": False,
         "monotonic_weight": 0.0,
         "monotonic_margin": 0.0,
@@ -919,7 +1169,7 @@ def main():
         "commitment_weight": commitment_weight,
         "codebook_weight": codebook_weight,
         "sparse_pursuit_weight": sparse_pursuit_weight,
-        "amplitude_initialization": "initial_encoder_code_vector_quantiles",
+        "amplitude_initialization": adapter.amplitude_initialization,
         "coefficient_serialization": (
             "cdf_9_7_packed_plane_morton_rank_coarse_to_fine"
         ),
@@ -927,44 +1177,8 @@ def main():
             "cdf_9_7_packed_plane_morton_rank_coarse_to_fine"
         ),
         "code_order_semantics": None,
-        "intercode": {
-            "kind": "paired_bounded_radial_log_sqrt",
-            "magnitude_preserving": True,
-            "zero_exact": True,
-            "per_input_scale": False,
-            "axis_units": (
-                "calibrated_learned_per_token_per_axis_rms"
-            ),
-            "packed_row_readout": (
-                "parallel_delta_slices_identity_initialized"
-            ),
-            "radius_knee_initial": float(
-                experiment.intercode_radius_knee
-            ),
-            "companding_scale_initial": float(
-                experiment.intercode_companding_scale
-            ),
-            "output_radius": float(experiment.intercode_output_radius),
-            "maximum_decoded_radius": float(
-                experiment.intercode_maximum_decoded_radius
-            ),
-        },
-        "token_vocabulary": {
-            "rows": model.quantizer.vocabulary_size,
-            "bits_per_token": bits_per_token,
-            "bytes_per_token": bytes_per_token,
-            "stream_rank": 2,
-            "embedding_factorization": "variable_support_sparse_E_equals_C_B",
-            "components_per_embedding_row": (
-                model.quantizer.components_per_token
-            ),
-            "component_entries": model.quantizer.component_entries,
-            "support_policy": "learned_variable_support_with_exact_zero",
-            "maximum_active_components": (
-                model.quantizer.vocabulary.max_components
-            ),
-            "per_input_scale": False,
-        },
+        "intercode": adapter.intercode_protocol(experiment),
+        "token_vocabulary": adapter.token_protocol(model),
         "jpeg_rate_exchange": {
             "measurement_views": 256,
             "measurement_seed": 900,
@@ -1073,7 +1287,7 @@ def main():
     with torch.no_grad():
         initial = evaluate(
             model,
-            "codex_iii",
+            adapter.scheme,
             validation_images,
             spec,
             budgets,
@@ -1110,6 +1324,7 @@ def main():
     }
     initial_checkpoint = checkpoint_payload(
         model,
+        adapter=adapter,
         args=args,
         protocol=protocol,
         steps=0,
@@ -1165,7 +1380,7 @@ def main():
             args.lr_final_ratio
             + (1.0 - args.lr_final_ratio) * cosine
         )
-        optimizer.param_groups[0]["lr"] = args.lr * lr_factor
+        optimizer.param_groups[0]["lr"] = learning_rate * lr_factor
 
         budget = sample_token_budget(
             update,
@@ -1215,12 +1430,12 @@ def main():
         step_timer.mark("rendered")
         if args.batch_preprocess == "effective":
             effective_coefficients = image_to_bricks(
-                "codex_iii",
+                adapter.field_scheme,
                 effective_images,
                 spec,
             )
             effective_ordinals = field_names(
-                "codex_iii",
+                adapter.field_scheme,
                 effective_images,
                 effective_coefficients,
             )
@@ -1241,9 +1456,13 @@ def main():
                 image_start : image_start + microbatch
             ]
             if effective_coefficients is None:
-                coefficients = image_to_bricks("codex_iii", images, spec)
+                coefficients = image_to_bricks(
+                    adapter.field_scheme,
+                    images,
+                    spec,
+                )
                 ordinals = field_names(
-                    "codex_iii",
+                    adapter.field_scheme,
                     images,
                     coefficients,
                 )
@@ -1263,7 +1482,7 @@ def main():
                     budget=budget,
                 )
                 reconstruction = bricks_to_image(
-                    "codex_iii",
+                    adapter.field_scheme,
                     result.reconstruction,
                     tuple(int(size) for size in images.shape[-3:]),
                     spec,
@@ -1280,16 +1499,24 @@ def main():
                     recovery,
                     recovery_weights,
                 ).mean()
+                commitment_residual = adapter.commitment_residual(
+                    result.encoding
+                )
+                codebook_residual = adapter.codebook_residual(
+                    result.encoding
+                )
+                active_components = adapter.active_components(
+                    result.encoding
+                )
+                code_vectors = adapter.code_vectors(result.encoding)
                 commitment_loss = (
-                    result.encoding.residual.float().square().mean()
+                    commitment_residual.float().square().mean()
                 )
-                codebook_loss = (
-                    result.encoding.codebook_residual.float().square().mean()
-                )
-                sparse_pursuit_loss = model.intercode.sparse_pursuit_loss(
-                    result.encoding.analysis_vectors,
-                    active=int(spec.codebook.max_components),
-                    context=result.encoding.intercode_context,
+                codebook_loss = codebook_residual.float().square().mean()
+                sparse_pursuit_loss = adapter.sparse_pursuit_loss(
+                    model,
+                    result.encoding,
+                    spec,
                 )
                 loss = (
                     reconstruction_loss
@@ -1313,10 +1540,10 @@ def main():
                         commitment_loss.detach(),
                         codebook_loss.detach(),
                         sparse_pursuit_loss.detach(),
-                        result.encoding.active_components.detach().float().mean(),
+                        active_components.detach().float().mean(),
                         (
-                            result.encoding.residual.detach().norm()
-                            / result.encoding.code_vectors.detach()
+                            commitment_residual.detach().norm()
+                            / code_vectors.detach()
                             .norm()
                             .clamp_min(spec.norm.eps)
                         ),
@@ -1332,7 +1559,7 @@ def main():
                 "critical-batch measurement requires two microbatches"
             )
         gradient_norm = torch.nn.utils.clip_grad_norm_(
-            model.parameters(),
+            trainable_parameters,
             gradient_clip_norm,
         )
         gradient_statistics = gradient_pair_statistics(
@@ -1545,7 +1772,7 @@ def main():
             with torch.no_grad():
                 validation = evaluate(
                     model,
-                    "codex_iii",
+                    adapter.scheme,
                     validation_images,
                     spec,
                     budgets,
@@ -1565,6 +1792,7 @@ def main():
                 torch.save(
                     checkpoint_payload(
                         model,
+                        adapter=adapter,
                         args=args,
                         protocol=protocol,
                         steps=update,
@@ -1602,7 +1830,6 @@ def main():
             if flush_log:
                 last_log_flush = elapsed
             last_train_log = update
-        crossed_snapshot = None
         while (
             next_snapshot < args.trajectory_snapshots - 1
             and elapsed
@@ -1610,12 +1837,10 @@ def main():
             * next_snapshot
             / (args.trajectory_snapshots - 1)
         ):
-            crossed_snapshot = next_snapshot
-            next_snapshot += 1
-        if crossed_snapshot is not None:
             torch.save(
                 checkpoint_payload(
                     model,
+                    adapter=adapter,
                     args=args,
                     protocol=protocol,
                     steps=update,
@@ -1630,10 +1855,11 @@ def main():
                 ),
                 trajectory_directory
                 / (
-                    f"snapshot_{crossed_snapshot:02d}_"
+                    f"snapshot_{next_snapshot:02d}_"
                     f"step{update:08d}.pt"
                 ),
             )
+            next_snapshot += 1
         interval_timers = []
         interval_updates = 0
         interval_microbatches = 0
@@ -1701,7 +1927,7 @@ def main():
     with torch.no_grad():
         final = evaluate(
             model,
-            "codex_iii",
+            adapter.scheme,
             validation_images,
             spec,
             budgets,
@@ -1717,6 +1943,7 @@ def main():
         torch.save(
             checkpoint_payload(
                 model,
+                adapter=adapter,
                 args=args,
                 protocol=protocol,
                 steps=update,
@@ -1733,6 +1960,7 @@ def main():
         )
     final_checkpoint = checkpoint_payload(
         model,
+        adapter=adapter,
         args=args,
         protocol=protocol,
         steps=update,
@@ -1746,6 +1974,21 @@ def main():
         failure=failure,
     )
     torch.save(final_checkpoint, args.ckpt)
+    while next_snapshot < args.trajectory_snapshots - 1:
+        catchup_checkpoint = dict(final_checkpoint)
+        catchup_checkpoint["trajectory_requested_fraction"] = (
+            next_snapshot / (args.trajectory_snapshots - 1)
+        )
+        catchup_checkpoint["trajectory_catchup_at_final"] = True
+        torch.save(
+            catchup_checkpoint,
+            trajectory_directory
+            / (
+                f"snapshot_{next_snapshot:02d}_"
+                f"step{update:08d}.pt"
+            ),
+        )
+        next_snapshot += 1
     torch.save(
         final_checkpoint,
         trajectory_directory
@@ -1780,7 +2023,7 @@ def main():
     print(
         json.dumps(
             {
-                "scheme": "codex_iii",
+                "scheme": adapter.scheme,
                 "steps": update,
                 "images_seen": images_seen,
                 "seconds": round(elapsed, 3),

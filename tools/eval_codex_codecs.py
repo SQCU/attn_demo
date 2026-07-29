@@ -1,4 +1,5 @@
 import argparse
+import inspect
 import json
 import math
 import os
@@ -17,6 +18,7 @@ from codec.codex_experiment import (                                     # noqa:
     CodexIIHouseholderCodec,
     CodexIIMortonCodec,
     CodexIIICodec,
+    CodecIVCodec,
     raw_bricks,
     raw_image,
 )
@@ -46,7 +48,7 @@ def entropy_bits(counts):
 def image_to_bricks(scheme, images, spec):
     if scheme == "token_ae":
         return raster_to_field(images)[0]
-    if scheme in ("codex_i", "codex_i_scan", "codex_iii"):
+    if scheme in ("codex_i", "codex_i_scan", "codex_iii", "codex_iv"):
         return serializer.useful_serializer(images, spec.field.levels)
     cells = spec.width.brick // images.shape[-3]
     return raw_bricks(images, cells)
@@ -63,7 +65,7 @@ def bricks_to_image(scheme, bricks, shape, spec):
             dtype=bricks.dtype,
         )
         return field_to_raster(bricks, layout)
-    if scheme in ("codex_i", "codex_i_scan", "codex_iii"):
+    if scheme in ("codex_i", "codex_i_scan", "codex_iii", "codex_iv"):
         return serializer.useful_deserializer(bricks, shape, spec.field.levels)
     return raw_image(bricks, shape)
 
@@ -93,7 +95,99 @@ def build_model(scheme, spec, amplitudes):
         return CodexIIMortonCodec(spec, 3, amplitudes)
     if scheme == "codex_iii":
         return CodexIIICodec(spec, 2, amplitudes)
+    if scheme == "codex_iv":
+        return CodecIVCodec(spec, amplitudes)
     return CodexIICodec(spec, 3, amplitudes)
+
+
+def _encoding_groups(encoding):
+    """Prefer the decoder's private parallel slices over a collapsed vector."""
+    for name in (
+        "quantized_slices",
+        "hard_slices",
+        "quantized",
+        "hard_vector",
+    ):
+        value = getattr(encoding, name, None)
+        if value is not None:
+            return value
+    raise TypeError("codec encoding exposes no decoder group representation")
+
+
+def _encoding_context(encoding):
+    for name in ("context", "intercode_context"):
+        value = getattr(encoding, name, None)
+        if value is not None:
+            return value
+    return None
+
+
+def _context_keyword(method, encoding):
+    """Pass same-graph normalization state under the codec's public name."""
+    context = _encoding_context(encoding)
+    if context is None:
+        return {}
+    parameters = inspect.signature(method).parameters
+    if "context" in parameters:
+        return {"context": context}
+    if "intercode_context" in parameters:
+        return {"intercode_context": context}
+    return {}
+
+
+def decode_prefixes(model, encoding, ordinals, budgets):
+    method = getattr(model, "decode_prefixes", None)
+    if method is None:
+        return None
+    return method(
+        _encoding_groups(encoding),
+        ordinals,
+        budgets,
+        **_context_keyword(method, encoding),
+    )
+
+
+def decode_ids(model, encoding, ordinals, budget):
+    method = model.decode_ids
+    return method(
+        encoding.ids[:, :budget],
+        ordinals,
+        **_context_keyword(method, encoding),
+    )
+
+
+def token_stream_statistics(
+    ids,
+    *,
+    tokens_per_image,
+    nominal_bits_per_token,
+    pixels_per_image,
+):
+    _, counts = torch.unique(ids.reshape(-1), return_counts=True)
+    counts = counts.float()
+    empirical_bits = entropy_bits(counts)
+    nominal_bits = float(tokens_per_image) * nominal_bits_per_token
+    empirical_image_bits = float(tokens_per_image) * empirical_bits
+    return {
+        "tokens_per_image": int(tokens_per_image),
+        "nominal_bits_per_token": round(nominal_bits_per_token, 6),
+        "nominal_bits_per_image": round(nominal_bits, 6),
+        "nominal_bytes_per_image": round(nominal_bits / 8.0, 6),
+        "byte_aligned_bytes_per_image": math.ceil(nominal_bits / 8.0),
+        "nominal_bits_per_pixel": round(
+            nominal_bits / pixels_per_image,
+            8,
+        ),
+        "empirical_unigram_bits_per_token": round(empirical_bits, 6),
+        "empirical_unigram_bits_per_image": round(
+            empirical_image_bits,
+            6,
+        ),
+        "empirical_unigram_bytes_per_image": round(
+            empirical_image_bits / 8.0,
+            6,
+        ),
+    }
 
 
 def main():
@@ -109,6 +203,7 @@ def main():
             "codex_ii_householder",
             "codex_ii_morton",
             "codex_iii",
+            "codex_iv",
             "token_ae",
         ),
         required=True,
@@ -121,6 +216,7 @@ def main():
     parser.add_argument("--renders", type=int, default=8)
     parser.add_argument("--defpoints", type=int, default=4096)
     parser.add_argument("--seed", type=int, default=900)
+    parser.add_argument("--sheet-pool-size", type=int, default=6)
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--out", required=True)
     # Retained for compatibility with existing launch scripts.  The strict
@@ -156,6 +252,12 @@ def main():
         help="CPU workers used after batched accelerator evaluation completes",
     )
     parser.add_argument(
+        "--geometry-directions",
+        type=int,
+        default=16,
+        help="projection directions used by strict SDF/SVG transport metrics",
+    )
+    parser.add_argument(
         "--identity-coefficient-refiner",
         action="store_true",
         help=(
@@ -168,8 +270,10 @@ def main():
     width = args.width or args.side
     if height <= 0 or width <= 0:
         raise ValueError("evaluation height and width must be positive")
-    if args.views % args.batch:
-        raise ValueError("--views must be divisible by --batch")
+    if args.views <= 0 or args.batch <= 0:
+        raise ValueError("--views and --batch must be positive")
+    if args.sheet_pool_size <= 0:
+        raise ValueError("--sheet-pool-size must be positive")
     if args.histogram_bins < 2:
         raise ValueError("--histogram-bins must be at least two")
     if args.views < 2:
@@ -180,6 +284,8 @@ def main():
         raise ValueError("--geometry-side must be at least 16")
     if args.geometry_workers < 0:
         raise ValueError("--geometry-workers cannot be negative")
+    if args.geometry_directions < 2:
+        raise ValueError("--geometry-directions must be at least two")
     if args.renders < 1:
         raise ValueError(
             "strict codec evaluation requires at least one rendered "
@@ -209,8 +315,16 @@ def main():
     if budget_values is None:
         budget_values = spec.experiment.train_budgets
     budgets = tuple(int(value) for value in budget_values)
+    if not budgets:
+        raise ValueError("evaluation needs at least one token budget")
+    if any(value <= 0 for value in budgets):
+        raise ValueError("evaluation token budgets must be positive")
+    if tuple(sorted(set(budgets))) != budgets:
+        raise ValueError(
+            "evaluation token budgets must be unique and strictly increasing"
+        )
     torch.manual_seed(0)
-    sheets = dragonviews.sheet_pool(6, args.seed, device)
+    sheets = dragonviews.sheet_pool(args.sheet_pool_size, args.seed, device)
     ids_all = []
     raster_floor_error = []
     definition_error = {budget: [] for budget in budgets}
@@ -222,15 +336,16 @@ def main():
         geometry_views=args.geometry_views,
         geometry_side=args.geometry_side,
         geometry_workers=args.geometry_workers,
-        geometry_directions=16,
+        geometry_directions=args.geometry_directions,
     )
     render_tensor = None
 
     with torch.no_grad():
         for lo in range(0, args.views, args.batch):
+            batch = min(args.batch, args.views - lo)
             images, parameters = dragonviews.views(
                 sheets,
-                args.batch,
+                batch,
                 height,
                 width,
                 args.seed * 1000 + lo,
@@ -241,47 +356,35 @@ def main():
             encoding = model.encode(bricks, ordinals, budget=max(budgets))
             ids_all.append(encoding.ids.detach())
             budget_reconstructions = {}
-            decoded_prefixes = (
-                model.decode_prefixes(
-                    (
-                        encoding.quantized_slices
-                        if getattr(
-                            encoding,
-                            "quantized_slices",
-                            None,
-                        )
-                        is not None
-                        else encoding.quantized
-                    ),
-                    ordinals,
-                    budgets,
-                )
-                if hasattr(model, "decode_prefixes")
-                else None
+            decoded_prefix_batches = decode_prefixes(
+                model,
+                encoding,
+                ordinals,
+                budgets,
             )
 
             generator = torch.Generator().manual_seed(args.seed + lo)
             xy = (
-                torch.rand(args.batch, args.defpoints, 2, generator=generator) * 2
+                torch.rand(batch, args.defpoints, 2, generator=generator) * 2
                 - 1
             ).to(device)
             truth = dragonviews.sample_at(sheets, parameters, xy, device)
-            grid = xy.reshape(args.batch, 1, args.defpoints, 2)
+            grid = xy.reshape(batch, 1, args.defpoints, 2)
             raster_at = torch.nn.functional.grid_sample(
                 images,
                 grid,
                 mode="bilinear",
                 align_corners=True,
-            ).reshape(args.batch, 3, args.defpoints)
+            ).reshape(batch, 3, args.defpoints)
             raster_floor_error.append(
                 (raster_at - truth).pow(2).mean(dim=(1, 2)).detach()
             )
 
             for budget_index, budget in enumerate(budgets):
                 decoded = (
-                    decoded_prefixes[budget_index]
-                    if decoded_prefixes is not None
-                    else model.decode_ids(encoding.ids[:, :budget], ordinals)
+                    decoded_prefix_batches[budget_index]
+                    if decoded_prefix_batches is not None
+                    else decode_ids(model, encoding, ordinals, budget)
                 )
                 reconstruction = bricks_to_image(
                     args.scheme,
@@ -301,7 +404,7 @@ def main():
                     grid,
                     mode="bilinear",
                     align_corners=True,
-                ).reshape(args.batch, 3, args.defpoints)
+                ).reshape(batch, 3, args.defpoints)
                 definition_error[budget].append(
                     (reconstruction_at - truth)
                     .pow(2)
@@ -323,7 +426,7 @@ def main():
             # One full-resolution transfer supplies every raster and evidence
             # figure for the first batch; no per-view synchronization.
             if lo == 0 and args.renders > 0:
-                render_count = min(args.renders, args.batch)
+                render_count = min(args.renders, batch)
                 render_tensor = (
                     torch.stack(
                         [images[:render_count]]
@@ -410,12 +513,34 @@ def main():
                             ],
                             6,
                         ),
+                        "sdf_svg_contour_transport": round(
+                            geometry.statistics[
+                                "sdf_svg_contour_transport"
+                            ],
+                            6,
+                        ),
+                        "sdf_svg_volume_transport": round(
+                            geometry.statistics[
+                                "sdf_svg_volume_transport"
+                            ],
+                            6,
+                        ),
+                        "sdf_svg_sdf_l1": round(
+                            geometry.statistics["sdf_svg_sdf_l1"],
+                            6,
+                        ),
                     }
                 )
 
     ids = torch.cat(ids_all)
     _, token_counts = torch.unique(ids.reshape(-1), return_counts=True)
     token_counts = token_counts.float()
+    quantizer = model.quantizer
+    vocabulary = quantizer.vocabulary
+    bits_per_token = float(quantizer.bits_per_token)
+    vocabulary_size = int(
+        getattr(quantizer, "vocabulary_size", vocabulary.vocabulary_size)
+    )
     token_report = {
         "unigram_bits": round(entropy_bits(token_counts), 3),
         "types": int(token_counts.numel()),
@@ -429,23 +554,52 @@ def main():
             ),
             3,
         ),
-        "vocabulary_size": model.quantizer.vocabulary_size,
-        "log2_vocab": round(model.quantizer.bits_per_token, 3),
+        "vocabulary_size": vocabulary_size,
+        "log2_vocab": round(bits_per_token, 3),
+        "bits_per_token": round(bits_per_token, 6),
         "stream_shape": list(ids.shape),
+        "rate_by_budget": {
+            str(budget): token_stream_statistics(
+                ids[:, :budget],
+                tokens_per_image=budget,
+                nominal_bits_per_token=bits_per_token,
+                pixels_per_image=height * width,
+            )
+            for budget in budgets
+        },
     }
     # Component usage is an implementation diagnostic for E=CB, never a
     # second token stream.
-    component_ids = model.quantizer.vocabulary.row_components(ids)
+    component_ids = vocabulary.row_components(ids)
     component_report = {}
-    for component in range(model.quantizer.components_per_token):
+    component_count = getattr(quantizer, "components_per_token", None)
+    if component_count is None:
+        component_count = getattr(vocabulary, "slots", None)
+    if component_count is None:
+        component_count = vocabulary.components
+    component_entries = getattr(quantizer, "component_entries", None)
+    if component_entries is None:
+        component_entries = vocabulary.row_radix
+    component_count = int(component_count)
+    component_entries = int(component_entries)
+    for component in range(component_count):
         counts = torch.bincount(
             component_ids[..., component].reshape(-1),
-            minlength=model.quantizer.component_entries,
+            minlength=component_entries,
         ).float()
-        component_report[f"factor{component}"] = {
+        component_statistics = {
             "unigram_bits": round(entropy_bits(counts), 3),
             "types": int((counts > 0).sum()),
+            "coordinate_zero_mass": round(
+                float(counts[0] / counts.sum().clamp_min(1)),
+                6,
+            ),
         }
+        if hasattr(vocabulary, "active_components"):
+            component_statistics["inactive_mass"] = (
+                component_statistics["coordinate_zero_mass"]
+            )
+        component_report[f"factor{component}"] = component_statistics
     token_report["embedding_factor_diagnostics"] = component_report
 
     image_statistics_by_budget = {
@@ -538,7 +692,11 @@ def main():
         },
         "views": args.views,
         "evaluation_shape": [height, width],
-        "renders": min(args.renders, args.batch),
+        "renders": (
+            int(render_tensor.shape[1])
+            if render_tensor is not None
+            else 0
+        ),
         "tokens": token_report,
         "strict_image_evaluation": {
             **strict_results["configuration"],
