@@ -1,6 +1,7 @@
 """Typed storage for packed coarse-to-fine Morton coefficient documents."""
 
 from dataclasses import dataclass
+import math
 
 import torch
 
@@ -46,6 +47,35 @@ class CoefficientDocument:
 
 
 @dataclass(frozen=True)
+class CoefficientGeometry:
+    """Public framing required to decode packed coefficient documents.
+
+    The geometry contains no sampled field values and no source parameters.
+    It is therefore the complete non-token input admitted at the decoder
+    boundary.
+    """
+
+    document_offsets: torch.Tensor
+    layouts: tuple[CoefficientLayout, ...]
+    layout_coordinates: torch.Tensor
+
+    @property
+    def document_count(self) -> int:
+        return len(self.layouts)
+
+    @property
+    def brick_count(self) -> int:
+        return sum(layout.brick_count for layout in self.layouts)
+
+    def materialize(self, bricks: torch.Tensor) -> "CoefficientBatch":
+        return CoefficientBatch(
+            bricks=bricks,
+            geometry=self,
+            source_parameters=(None,) * self.document_count,
+        )
+
+
+@dataclass(frozen=True)
 class CoefficientBatch:
     """A heterogeneous training pack with no padded document axis.
 
@@ -60,13 +90,24 @@ class CoefficientBatch:
     """
 
     bricks: torch.Tensor
-    document_offsets: torch.Tensor
-    layouts: tuple[CoefficientLayout, ...]
+    geometry: CoefficientGeometry
     source_parameters: tuple[object, ...]
 
     @property
     def document_count(self) -> int:
-        return len(self.layouts)
+        return self.geometry.document_count
+
+    @property
+    def document_offsets(self) -> torch.Tensor:
+        return self.geometry.document_offsets
+
+    @property
+    def layouts(self) -> tuple[CoefficientLayout, ...]:
+        return self.geometry.layouts
+
+    @property
+    def layout_coordinates(self) -> torch.Tensor:
+        return self.geometry.layout_coordinates
 
     def document(self, index: int) -> CoefficientDocument:
         start = sum(layout.brick_count for layout in self.layouts[:index])
@@ -92,14 +133,32 @@ def pack_documents(
     offsets = [0]
     for document in documents:
         offsets.append(offsets[-1] + document.layout.brick_count)
+    device = documents[0].bricks.device
+    layouts = tuple(document.layout for document in documents)
     return CoefficientBatch(
         bricks=torch.cat(tuple(document.bricks for document in documents)),
-        document_offsets=torch.tensor(
-            offsets,
-            dtype=torch.int64,
-            device=documents[0].bricks.device,
+        geometry=CoefficientGeometry(
+            document_offsets=torch.tensor(
+                offsets,
+                dtype=torch.int64,
+                device=device,
+            ),
+            layouts=layouts,
+            layout_coordinates=torch.tensor(
+                tuple(
+                    (
+                        math.log2(layout.height),
+                        math.log2(layout.width),
+                        math.log2(layout.channels),
+                        float(layout.levels),
+                        math.log2(layout.cells_per_brick),
+                    )
+                    for layout in layouts
+                ),
+                dtype=torch.float32,
+                device=device,
+            ),
         ),
-        layouts=tuple(document.layout for document in documents),
         source_parameters=tuple(
             document.source_parameters for document in documents
         ),

@@ -12,6 +12,7 @@ files.
 from .coefficients import (
     CoefficientBatch,
     CoefficientDocument,
+    CoefficientGeometry,
     CoefficientLayout,
     pack_documents,
     pack_subbands,
@@ -23,16 +24,20 @@ from .source import (
     open_source,
     prepare_batch,
 )
+from .tokens import PackedTokenSchedule, prefix_token_schedule
 
 __all__ = [
     "CoefficientBatch",
     "CoefficientDocument",
+    "CoefficientGeometry",
     "CoefficientLayout",
     "CoefficientProducer",
+    "PackedTokenSchedule",
     "open_source",
     "pack_documents",
     "pack_subbands",
     "plane_order",
+    "prefix_token_schedule",
     "prepare_batch",
     "unpack_subbands",
 ]
