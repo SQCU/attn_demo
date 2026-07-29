@@ -8,7 +8,7 @@ from torch import nn
 from de_fault_transformer.model import TransformerModel
 from de_fault_transformer.sparse_cross import (
     SparseCrossWriteLayer,
-    SparseCrossWriteLayerOutput,
+    SparseCrossWriteOutput,
 )
 
 from src.data import CoefficientBatch, CoefficientGeometry
@@ -24,7 +24,7 @@ class MPSAEDecoderOutput(NamedTuple):
 
     coefficients: CoefficientBatch
     token_states: torch.Tensor
-    sparse_writes: SparseCrossWriteLayerOutput
+    sparse_writes: SparseCrossWriteOutput
 
 
 class MPSAEDecoder(nn.Module):
