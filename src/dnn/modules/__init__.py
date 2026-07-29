@@ -55,6 +55,10 @@ from .sparse_vq import (
     CodexIIIVocabulary,
 )
 from .sparse_update import RoutedSparseSequenceUpdate
+from .straight_through import (
+    HardIdentityQuantization,
+    hard_identity_quantization,
+)
 from .vector_codec import (
     ReversibleVectorAnalysis,
     ReversibleVectorSynthesis,
@@ -82,6 +86,7 @@ __all__ = [
     "FactorizedSliceReadout",
     "FactorizedSparseVocabulary",
     "FactorizedTokenization",
+    "HardIdentityQuantization",
     "IntercodeVAux",
     "IntercodeIV",
     "IntercodeIVContext",
@@ -118,6 +123,7 @@ __all__ = [
     "assert_composition_only",
     "assert_composition_only_codec_tree",
     "composition_only_violations",
+    "hard_identity_quantization",
     "topk_straight_through",
     "variable_topk_straight_through",
 ]

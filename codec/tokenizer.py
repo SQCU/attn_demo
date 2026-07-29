@@ -2,6 +2,8 @@ from typing import NamedTuple
 
 import torch
 
+from src.dnn.modules import hard_identity_quantization
+
 from .token_vocabulary import (
     LookupFreeBinaryVocabulary,
     LookupFreeScalarVocabulary,
@@ -133,25 +135,10 @@ class FactorizedNearestTokenizer(torch.nn.Module):
             scores = self._scores(residual, table, metric)
             index = scores.argmax(dim=-1)
             hard = torch.nn.functional.embedding(index, table)
-            if self.training and torch.is_grad_enabled():
-                probabilities = torch.nn.functional.softmax(
-                    scores / self.straight_through_temperature,
-                    dim=-1,
-                )
-                soft = torch.einsum(
-                    "...k,kd->...d",
-                    probabilities,
-                    table,
-                )
-                # Hard codebook row in the forward pass, categorical
-                # probability geometry in the backward pass.
-                selected = hard + soft - soft.detach()
-            else:
-                selected = hard
             coordinates.append(index)
-            slices.append(selected)
-            quantized = quantized + selected
-            residual = residual - selected
+            slices.append(hard)
+            quantized = quantized + hard
+            residual = residual - hard
         return (
             torch.stack(coordinates, dim=-1),
             quantized,
@@ -224,39 +211,31 @@ class FactorizedNearestTokenizer(torch.nn.Module):
             )
         weights = self._metric(vectors, metric)
         if self.training and torch.is_grad_enabled():
-            coordinates, quantized, passthrough_slices = self._greedy(
+            coordinates, quantized, hard_slices = self._greedy(
                 vectors,
                 weights,
             )
         elif self.beam_width == 1:
-            coordinates, quantized, passthrough_slices = self._greedy(
+            coordinates, quantized, hard_slices = self._greedy(
                 vectors,
                 weights,
             )
         else:
             coordinates, quantized = self._beam(vectors, weights)
-            passthrough_slices = None
+            hard_slices = None
 
         token_ids = self.vocabulary.row_ids(coordinates)
-        hard_slices = self.vocabulary.embedding_slices(token_ids)
-        hard_quantized = hard_slices.sum(dim=-2)
-        if passthrough_slices is None:
-            passthrough_slices = hard_slices
-        # ``quantized`` is numerically the same hard row, but its derivative is
-        # the soft categorical routing derivative. The two explicitly oriented
-        # residuals retain the canonical VQ codebook/commitment updates without
-        # leaking the wrong stop-gradient orientation through the router.
-        passthrough = quantized
-        commitment = vectors - hard_quantized.detach()
-        codebook = vectors.detach() - hard_quantized
+        if hard_slices is None:
+            hard_slices = self.vocabulary.embedding_slices(token_ids)
+        bridge = hard_identity_quantization(vectors, hard_slices)
         return Tokenization(
             ids=token_ids,
-            quantized=hard_quantized,
-            passthrough=passthrough,
-            commitment_residual=commitment,
-            codebook_residual=codebook,
+            quantized=bridge.hard_vector,
+            passthrough=bridge.passthrough_vector,
+            commitment_residual=bridge.paired_residual,
+            codebook_residual=bridge.codebook_residual,
             quantized_slices=hard_slices,
-            passthrough_slices=passthrough_slices,
+            passthrough_slices=bridge.passthrough_slices,
         )
 
 

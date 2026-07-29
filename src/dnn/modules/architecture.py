@@ -21,6 +21,7 @@ APPROVED_RUNTIME_EXPORTS = frozenset(
         "FactorizedSliceReadout",
         "FactorizedSparseVocabulary",
         "FactorizedTokenization",
+        "HardIdentityQuantization",
         "IntercodeVAux",
         "IntercodeIV",
         "IntercodeIVContext",
@@ -53,6 +54,7 @@ APPROVED_RUNTIME_EXPORTS = frozenset(
         "VectorAnalysisOutput",
         "VectorPack",
         "VectorPrefix",
+        "hard_identity_quantization",
         "topk_straight_through",
         "variable_topk_straight_through",
     }

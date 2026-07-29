@@ -43,6 +43,10 @@ Sparse learned compute:
 
 Conditioning, vocabulary, and one-token vector quantization:
 
+- `hard_identity_quantization` and `HardIdentityQuantization` preserve the
+  successful hard-row VQ estimator: the forward value is the selected row,
+  the encoder-vector derivative is exactly identity, and private row slices
+  sum to the same estimator without becoming public tokens.
 - `IdentityGatedOrthogonalFrames` supplies shared, exactly identity-initialized
   learned coordinate changes without introducing a scale/shear gauge.
 - `IntercodeIV`, `IntercodeIVContext`, and `PackedDeltaReadout` are the
