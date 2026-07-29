@@ -16,7 +16,6 @@ import wavelets
 def analyze_scanlines(
     sample_scanline: Callable[[torch.Tensor], torch.Tensor],
     *,
-    batch: int,
     channels: int,
     height: int,
     width: int,
@@ -37,7 +36,7 @@ def analyze_scanlines(
         dtype=dtype,
     ):
         xy = torch.stack((x, torch.full_like(x, y)), dim=-1)
-        values = sample_scanline(xy).reshape(batch, channels, width)
+        values = sample_scanline(xy).reshape(channels, width)
         low, high = wavelets.dwt1(values)
         low_rows.append(low)
         high_rows.append(high)

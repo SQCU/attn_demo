@@ -1,82 +1,165 @@
 """Coefficient-native source for the continuous dragon-view field."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+import math
 
 import torch
 
 import dragonviews
 from src.data.cdf97 import analyze_scanlines
 from src.data.coefficients import (
-    CoefficientBatch,
+    CoefficientDocument,
     CoefficientLayout,
     pack_subbands,
 )
-from src.data.source import CoefficientRequest
 
 
 @dataclass(frozen=True)
 class DragonSource:
     sheets: dragonviews.DragonSheetPool
+    channels: int
+    levels: int
+    cells_per_brick: int
+    sampling_seed: int
+    minimum_coefficients: int
+    maximum_coefficients: int
+    minimum_aspect_ratio: float
+    maximum_aspect_ratio: float
+    dimension_quantum: int
+    device: torch.device
 
 
 def open_source(
     *,
+    config: object,
     device: torch.device,
-    seed: int,
-    pool_size: int,
 ) -> DragonSource:
+    geometry = _config_value(config, "geometry")
     return DragonSource(
-        sheets=dragonviews.sheet_pool(pool_size, seed, device),
+        sheets=dragonviews.sheet_pool(
+            int(_config_value(config, "mesh_pool_size")),
+            int(_config_value(config, "mesh_seed")),
+            device,
+            crinkle_res=int(_config_value(config, "crinkle_resolution")),
+        ),
+        channels=int(_config_value(config, "channels")),
+        levels=int(_config_value(config, "levels")),
+        cells_per_brick=int(_config_value(config, "cells_per_brick")),
+        sampling_seed=int(_config_value(config, "sampling_seed")),
+        minimum_coefficients=int(
+            _config_value(geometry, "minimum_coefficients")
+        ),
+        maximum_coefficients=int(
+            _config_value(geometry, "maximum_coefficients")
+        ),
+        minimum_aspect_ratio=float(
+            _config_value(geometry, "minimum_aspect_ratio")
+        ),
+        maximum_aspect_ratio=float(
+            _config_value(geometry, "maximum_aspect_ratio")
+        ),
+        dimension_quantum=int(
+            _config_value(geometry, "dimension_quantum")
+        ),
+        device=device,
     )
 
 
 def prepare(
     source: DragonSource,
-    request: CoefficientRequest,
-) -> CoefficientBatch:
-    """Sample the analytic definition directly into Morton coefficients."""
+    sample_key: object,
+) -> CoefficientDocument:
+    """Map one independent sample identity to one shaped coefficient document."""
 
-    parameters = dragonviews.draw_phased_params(
-        request.batch,
+    sample_index = int(sample_key)
+    shape_generator = torch.Generator().manual_seed(
+        _stream_seed(source.sampling_seed, sample_index, 0)
+    )
+    area_draw, aspect_draw = torch.rand(2, generator=shape_generator).tolist()
+    log_area = (
+        math.log(source.minimum_coefficients)
+        + area_draw
+        * math.log(
+            source.maximum_coefficients / source.minimum_coefficients
+        )
+    )
+    log_aspect = (
+        math.log(source.minimum_aspect_ratio)
+        + aspect_draw
+        * math.log(
+            source.maximum_aspect_ratio / source.minimum_aspect_ratio
+        )
+    )
+    area = math.exp(log_area)
+    aspect = math.exp(log_aspect)
+    height = _quantize_dimension(
+        math.sqrt(area / aspect),
+        source.dimension_quantum,
+    )
+    width = _quantize_dimension(
+        math.sqrt(area * aspect),
+        source.dimension_quantum,
+    )
+    view_seed = _stream_seed(source.sampling_seed, sample_index, 1)
+    parameters = dragonviews.draw_params(
+        1,
         len(source.sheets),
-        request.seed,
-        request.phases,
-    ).to(request.device, non_blocking=request.device.type == "cuda")
+        view_seed,
+    ).to(source.device, non_blocking=source.device.type == "cuda")
+    layout = CoefficientLayout(
+        height=height,
+        width=width,
+        channels=source.channels,
+        levels=source.levels,
+        cells_per_brick=source.cells_per_brick,
+    )
 
     def sample_scanline(xy: torch.Tensor) -> torch.Tensor:
-        points = xy.unsqueeze(0).expand(request.batch, -1, -1)
+        points = dragonviews.project_view_plane(
+            xy,
+            height=height,
+            width=width,
+        ).unsqueeze(0)
         return dragonviews.sample_at(
             source.sheets,
             parameters,
             points,
-            request.device,
-        )
+            source.device,
+        )[0]
 
-    layout = CoefficientLayout(
-        height=request.height,
-        width=request.width,
-        channels=request.channels,
-        levels=request.levels,
-        cells_per_brick=request.cells_per_brick,
-    )
     bands = analyze_scanlines(
         sample_scanline,
-        batch=request.batch,
-        channels=request.channels,
-        height=request.height,
-        width=request.width,
-        levels=request.levels,
-        device=request.device,
+        channels=source.channels,
+        height=height,
+        width=width,
+        levels=source.levels,
+        device=source.device,
     )
     bricks = pack_subbands(bands, layout)
-    ordinals = torch.arange(
-        layout.brick_count,
-        dtype=torch.int64,
-        device=request.device,
-    )
-    return CoefficientBatch(
+    return CoefficientDocument(
         bricks=bricks,
-        ordinals=ordinals,
         layout=layout,
-        source_parameters=parameters,
+        source_parameters=parameters[0],
     )
+
+
+def _quantize_dimension(value: float, quantum: int) -> int:
+    return max(quantum, int(round(value / quantum)) * quantum)
+
+
+def _stream_seed(base: int, sample_index: int, stream: int) -> int:
+    value = (
+        int(base)
+        + 0x9E3779B97F4A7C15 * (int(sample_index) + 1)
+        + 0xD1B54A32D192ED03 * (int(stream) + 1)
+    )
+    value = (value ^ (value >> 30)) * 0xBF58476D1CE4E5B9
+    value = (value ^ (value >> 27)) * 0x94D049BB133111EB
+    return (value ^ (value >> 31)) & ((1 << 63) - 1)
+
+
+def _config_value(config: object, name: str) -> object:
+    if isinstance(config, Mapping):
+        return config[name]
+    return getattr(config, name)

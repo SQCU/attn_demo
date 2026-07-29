@@ -82,3 +82,30 @@ tensor, or raster-first preprocessing path. A future user-authorized trainer
 must consume coefficient documents from this interface. Dense display samples
 exist only after the explicit `src.data.export` terminal boundary, as CPU NumPy
 arrays or encoded files, and may not feed back into a codec.
+
+## Ragged training and source-owned sampling
+
+> “we are not allowed to construct batches of stacked same-shape tensors. this
+> is prohibited as it is a really stupid data ordering bias with very stupid
+> and very bad effects in gradient descent. fix the coupling of arbitrary
+> features of data ('how many coefficients are in a task') to the composition
+> of a training batch”
+>
+> — User, 2026-07-29
+
+Coefficient training packs concatenate independently sampled documents and use
+offsets plus one layout per document. Never stack a same-shape document batch,
+shape-bucket examples, or pad documents to a common coefficient count.
+
+> “i can say tomorrow that all data has to be sampled according to their bouba
+> dimension and kiki dimension and this should work through config chagnes and
+> local changes to the dataset modules involved in sampling data and *nothing
+> else*.”
+>
+> — User, 2026-07-29
+
+The shared source boundary may pass an opaque configuration mapping and sample
+identities, but it may not enumerate source sampling dimensions. Geometry,
+augmentation, quality, noise, and future source-specific axes are interpreted
+only by the selected dataset module. Adding one must not require editing shared
+data, model, trainer, or batching interfaces.

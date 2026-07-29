@@ -14,23 +14,27 @@ imported continuous source
   -> vertical and recursive lifting in coefficient buffers
   -> packed Mallat coefficient plane
   -> coarse-to-fine Morton rank
-  -> coefficient bricks + ordinals + public layout
+  -> independently shaped coefficient document
+  -> ragged packed brick stream + document offsets + public layouts
   -> encoder
   -> categorical token IDs
   -> decoder
   -> coefficient bricks'
 ```
 
-`src.data.open_source()` resolves the configured `module:function`.
-The function accepts a `CoefficientRequest` and returns a
-`CoefficientBatch`. This is the only data-preparation interface admitted by
-the codec configurations.
+`src.data.open_source()` resolves the configured `module:function`, passes an
+opaque source-owned configuration mapping, and returns a callable from sample
+identity to `CoefficientDocument`. `src.data.prepare_batch()` calls that
+producer for independently selected sample identities and packs the results
+into `CoefficientBatch`. This is the only data-preparation interface admitted
+by the codec configurations.
 
-`CoefficientBatch.bricks` has shape `[document, Morton rank, brick feature]`.
-Neither spatial axis is a raster axis: spatial identity is carried by the
-Morton rank and `CoefficientLayout`. The source's continuous definition is
-sampled one scanline at a time and each scanline becomes lifting coefficients
-before it is retained.
+`CoefficientBatch.bricks` has shape `[total Morton bricks, brick feature]`.
+`document_offsets` identifies each unrelated document span and `layouts`
+carries one public layout per span. There is no rectangular document axis,
+padding to a common length, or shape bucket. Local Morton rank is the position
+within a span. The source's continuous definition is sampled one scanline at a
+time and each scanline becomes lifting coefficients before it is retained.
 
 `src.data.export` is the one terminal display boundary. It streams inverse
 lifting scanlines into CPU NumPy arrays or directly encoded PNG bytes. No

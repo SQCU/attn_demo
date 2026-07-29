@@ -1,7 +1,22 @@
 {
   "data": {
     "source": "src.data.sources.dragon:prepare",
-    "channels": 3
+    "config": {
+      "mesh_pool_size": 64,
+      "mesh_seed": 20260729,
+      "crinkle_resolution": 1024,
+      "channels": 3,
+      "levels": 4,
+      "cells_per_brick": 64,
+      "sampling_seed": 20260729,
+      "geometry": {
+        "minimum_coefficients": 4096,
+        "maximum_coefficients": 65536,
+        "minimum_aspect_ratio": 0.25,
+        "maximum_aspect_ratio": 4.0,
+        "dimension_quantum": 8
+      }
+    }
   },
   "codebook": {
     "kind": "codex_iii",
@@ -43,10 +58,6 @@
     "block": 128,
     "ctx_len": 65536
   },
-  "field": {
-    "levels": 4,
-    "bricks": 0
-  },
   "experiment": {
     "eval_budgets": [7, 27, 108, 727],
     "train_token_min": 1,
@@ -61,16 +72,11 @@
     "calibration_batch": 4,
     "validation_views": 8,
     "validation_interval_seconds": 60.0,
-    "side": 128,
-    "channels": 3,
-    "aspect_ratio_min": 0.25,
-    "aspect_ratio_max": 4.0,
     "tokenizer_straight_through_temperature": 0.4,
     "tokenizer_router_strength": 0.5,
     "microbatch_size": 24,
     "microbatch_probe": {
       "device_class": "24_GiB_WS1",
-      "side": 128,
       "token_budget": 727,
       "measurements_images_per_second": {
         "4": 54,

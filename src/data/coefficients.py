@@ -1,4 +1,4 @@
-"""Typed storage for coarse-to-fine Morton coefficient documents."""
+"""Typed storage for packed coarse-to-fine Morton coefficient documents."""
 
 from dataclasses import dataclass
 
@@ -37,21 +37,73 @@ class CoefficientLayout:
 
 
 @dataclass(frozen=True)
-class CoefficientBatch:
-    """A batch of model-ready coefficient documents and their public names."""
+class CoefficientDocument:
+    """One model-ready coefficient document."""
 
     bricks: torch.Tensor
-    ordinals: torch.Tensor
     layout: CoefficientLayout
-    source_parameters: torch.Tensor
+    source_parameters: object
+
+
+@dataclass(frozen=True)
+class CoefficientBatch:
+    """A heterogeneous training pack with no padded document axis.
+
+    ``bricks`` is the concatenation of complete Morton coefficient documents.
+    ``document_offsets`` names their half-open spans exactly as ``cu_seqlens``
+    does for packed attention.  Resolution and aspect ratio therefore change
+    only an individual span's length; they never determine which documents may
+    share an optimization batch.
+
+    Local Morton rank is ``brick_index - document_offsets[document]``.  It is
+    deliberately not stored as a second per-brick tensor.
+    """
+
+    bricks: torch.Tensor
+    document_offsets: torch.Tensor
+    layouts: tuple[CoefficientLayout, ...]
+    source_parameters: tuple[object, ...]
+
+    @property
+    def document_count(self) -> int:
+        return len(self.layouts)
+
+    def document(self, index: int) -> CoefficientDocument:
+        start = sum(layout.brick_count for layout in self.layouts[:index])
+        layout = self.layouts[index]
+        stop = start + layout.brick_count
+        return CoefficientDocument(
+            bricks=self.bricks[start:stop],
+            layout=layout,
+            source_parameters=self.source_parameters[index],
+        )
 
     def slice(self, start: int, stop: int) -> "CoefficientBatch":
-        return CoefficientBatch(
-            bricks=self.bricks[start:stop],
-            ordinals=self.ordinals,
-            layout=self.layout,
-            source_parameters=self.source_parameters[start:stop],
+        return pack_documents(
+            tuple(self.document(index) for index in range(start, stop))
         )
+
+
+def pack_documents(
+    documents: tuple[CoefficientDocument, ...],
+) -> CoefficientBatch:
+    """Concatenate unrelated document lengths into one packed training unit."""
+
+    offsets = [0]
+    for document in documents:
+        offsets.append(offsets[-1] + document.layout.brick_count)
+    return CoefficientBatch(
+        bricks=torch.cat(tuple(document.bricks for document in documents)),
+        document_offsets=torch.tensor(
+            offsets,
+            dtype=torch.int64,
+            device=documents[0].bricks.device,
+        ),
+        layouts=tuple(document.layout for document in documents),
+        source_parameters=tuple(
+            document.source_parameters for document in documents
+        ),
+    )
 
 
 def pack_subbands(

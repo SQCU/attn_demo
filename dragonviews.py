@@ -214,6 +214,25 @@ PARAM_NAMES = (["sheet"] + [f"quat{i}" for i in range(4)] + ["off", "theta", "sx
                + ["gphase", "gfx", "gfy"])
 
 
+def project_view_plane(xy, *, height, width):
+    """Map a rectangular sample lattice onto an undistorted 3-D view plane.
+
+    The view plane keeps constant area while its extents follow the requested
+    aspect ratio.  Consequently adjacent samples have the same physical pitch
+    on both axes: a landscape document sees farther horizontally and less
+    vertically, while a portrait document does the converse.  The underlying
+    dragon view is cropped by a different camera gate, never stretched to fit
+    a raster rectangle.
+    """
+    aspect = width / height
+    scale = torch.tensor(
+        [aspect ** 0.5, aspect ** -0.5],
+        dtype=xy.dtype,
+        device=xy.device,
+    )
+    return xy * scale
+
+
 def sample_at(sheets, params, xy, device):
     """THE DEFINITION: view values at arbitrary continuous points. params [n,28],
     xy [n,K,2] in [-1,1]^2 -> [n,3,K]. Coefficient sources project this function

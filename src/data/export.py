@@ -13,7 +13,11 @@ import numpy as np
 from PIL import Image
 import torch
 
-from src.data.coefficients import CoefficientLayout, unpack_subbands
+from src.data.coefficients import (
+    CoefficientBatch,
+    CoefficientLayout,
+    unpack_subbands,
+)
 import wavelets
 
 
@@ -34,9 +38,14 @@ def coefficient_scanlines(
     bricks: torch.Tensor,
     layout: CoefficientLayout,
 ) -> Iterator[torch.Tensor]:
-    """Yield synthesized ``[batch, channel, width]`` scanlines."""
+    """Yield synthesized ``[channel, width]`` scanlines for one document."""
 
     bands = unpack_subbands(bricks, layout)
+    if not bands.details:
+        for row in range(layout.height):
+            yield bands.approx[..., row, :]
+        return
+
     shapes = _level_shapes(layout.height, layout.width, layout.levels)
     current = bands.approx
     for index, (lh, hl, hh) in enumerate(bands.details[:-1]):
@@ -76,44 +85,62 @@ def export_array(
     bricks: torch.Tensor,
     layout: CoefficientLayout,
 ) -> np.ndarray:
-    """Return CPU ``[batch,channel,height,width]`` display samples."""
+    """Return one terminal CPU ``[channel,height,width]`` display array."""
 
-    batch = bricks.shape[0]
     output = np.empty(
-        (batch, layout.channels, layout.height, layout.width),
+        (layout.channels, layout.height, layout.width),
         dtype=np.float32,
     )
     for row, values in enumerate(coefficient_scanlines(bricks, layout)):
-        output[:, :, row] = values.float().detach().cpu().numpy()
+        output[:, row] = values.float().detach().cpu().numpy()
     return output
 
 
 def encode_png(
     bricks: torch.Tensor,
     layout: CoefficientLayout,
-) -> list[bytes]:
-    """Encode each coefficient document as one PNG byte string."""
+) -> bytes:
+    """Encode one coefficient document as a PNG byte string."""
 
-    encoded = []
-    for values in export_array(bricks, layout):
-        pixels = np.round(
-            np.clip(np.moveaxis(values, 0, -1), 0.0, 1.0) * 255.0
-        ).astype(np.uint8)
-        buffer = BytesIO()
-        Image.fromarray(pixels).save(buffer, format="PNG")
-        encoded.append(buffer.getvalue())
-    return encoded
+    values = export_array(bricks, layout)
+    pixels = np.round(
+        np.clip(np.moveaxis(values, 0, -1), 0.0, 1.0) * 255.0
+    ).astype(np.uint8)
+    buffer = BytesIO()
+    Image.fromarray(pixels).save(buffer, format="PNG")
+    return buffer.getvalue()
 
 
 def write_png(
     bricks: torch.Tensor,
     layout: CoefficientLayout,
+    destination: str | Path,
+) -> None:
+    """Transcode one coefficient document into a terminal PNG file."""
+
+    Path(destination).write_bytes(encode_png(bricks, layout))
+
+
+def encode_png_documents(documents: CoefficientBatch) -> tuple[bytes, ...]:
+    """Encode a heterogeneous packed collection without rectangular stacking."""
+
+    return tuple(
+        encode_png(document.bricks, document.layout)
+        for document in (
+            documents.document(index)
+            for index in range(documents.document_count)
+        )
+    )
+
+
+def write_png_documents(
+    documents: CoefficientBatch,
     destinations: Sequence[str | Path],
 ) -> None:
-    """Transcode coefficient documents into terminal PNG files."""
+    """Write terminal displays for a heterogeneous coefficient collection."""
 
     for destination, payload in zip(
         destinations,
-        encode_png(bricks, layout),
+        encode_png_documents(documents),
     ):
         Path(destination).write_bytes(payload)

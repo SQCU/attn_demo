@@ -19,9 +19,31 @@ restored historical files, fixtures, snapshots, and renamed checks.
 
 Every executable trainer was removed while the codec data contract was
 rewritten. `src.data.open_source()` now resolves an imported coefficient
-producer, and `CoefficientBatch` is the only admitted in-process codec data
-document. Future training work must start from that interface; it must not
-restore an RGB-first loader or materialize a raster-shaped torch image.
+producer. That producer emits independently shaped `CoefficientDocument`
+objects and `prepare_batch()` forms the only admitted training representation:
+a packed `CoefficientBatch`. Future training work must start from that
+interface; it must not restore an RGB-first loader or materialize a
+raster-shaped torch image.
 
 Display conversion is terminal-only through `src.data.export`, which streams
 inverse lifting scanlines into CPU arrays or encoded image files.
+
+## Training packs are ragged coefficient streams
+
+> “we are not allowed to construct batches of stacked same-shape tensors. this
+> is prohibited as it is a really stupid data ordering bias with very stupid
+> and very bad effects in gradient descent. fix the coupling of arbitrary
+> features of data ('how many coefficients are in a task') to the composition
+> of a training batch”
+>
+> — User, 2026-07-29
+
+`CoefficientBatch.bricks` is one concatenated stream. Document offsets and
+per-document layouts delimit independently sampled shapes. Never restore a
+rectangular document axis, shape buckets, common-length padding, or
+same-resolution microbatches.
+
+The central source loader treats source configuration as opaque. Sampling
+dimensions belong to the selected dataset module. Adding a source-specific
+axis must require only configuration and changes to that source module, never a
+new field in a shared request type.

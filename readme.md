@@ -6,8 +6,9 @@ codecs.
 ## Current codec boundary
 
 The codec stack does not accept RGB tensors or sampled image grids. A
-configured import in `data.source` prepares a `src.data.CoefficientBatch`
-directly from a continuous source:
+configured import in `data.source` prepares independent coefficient documents
+from a continuous source, then concatenates arbitrary document lengths into a
+packed `src.data.CoefficientBatch`:
 
 ```text
 continuous field
@@ -19,8 +20,9 @@ continuous field
   -> coarse-to-fine Morton coefficient bricks'
 ```
 
-The in-process data type is the coefficient document. Raster-shaped torch
-tensors are not part of the data interface. Display output is a terminal
+The in-process data type is the packed coefficient document stream. It has no
+rectangular document axis and does not shape-bucket examples. Raster-shaped
+torch tensors are not part of the data interface. Display output is a terminal
 transcode through `src.data.export`, which yields CPU arrays or encoded PNG
 bytes.
 

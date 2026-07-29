@@ -184,13 +184,15 @@ lowering:
 - `gather_sparse_cross`
 - `scatter_sparse_cross`
 
-`SparseCrossIndexer` receives decoder source states
-`(batch, token_count, model_dim)`, destination feature vectors
-`(batch, coefficient_block_count, address_dim)`, and an explicit legality mask
-`(batch, token_count, coefficient_block_count)`. It uses learned source,
-destination, and head-gating projections to form inexpensive low-dimensional
-DSA-style cross scores. It then produces either a hard top-\(k\) support or a
-hard top-\(p\) support bounded by a configured route capacity.
+`SparseCrossIndexer` receives packed decoder source states
+`(total_tokens, model_dim)`, packed destination feature vectors
+`(total_coefficient_blocks, address_dim)`, and the source/destination document
+offsets. It evaluates cross scores independently inside each corresponding
+pair of document spans. It never constructs a padded batch axis or admits an
+edge between different documents. Learned source, destination, and head-gating
+projections form inexpensive low-dimensional DSA-style cross scores inside
+each span. The indexer then produces either a hard top-\(k\) support or a hard
+top-\(p\) support bounded by a configured route capacity.
 
 The route gate is exactly one for a selected edge and exactly zero for an
 unselected edge in the forward pass. Its backward derivative is taken through
@@ -238,17 +240,18 @@ from de_fault_transformer.sparse_cross import (
 The codec does not redefine a query projection, destination projection, head
 gate, route STE, selected-value network, gather, or scatter. Its local
 responsibilities are limited to constructing the public Morton-address features
-\(r_j\), constructing the batch padding/validity mask, invoking the imported
-layer, and interpreting the returned destination rows as coefficient blocks.
+\(r_j\), passing the packed source and destination document offsets, invoking
+the imported layer, and interpreting the returned destination rows as
+coefficient blocks.
 
 The two masks in this decoder have different types and must not be conflated:
 
 1. The decoder causal attention mask has shape over token positions and ensures
    \(g_t\) depends only on \(a_{\leq t}\).
-2. The sparse-cross legality mask has shape over token positions and output
-   coefficient addresses. It excludes only nonexistent or padded addresses for
-   the current aspect ratio and resolution. Every valid output address is legal
-   for every token.
+2. The sparse-cross document segmentation pairs each token span only with its
+   own output-coefficient span. There are no nonexistent or padded addresses.
+   Every destination present in that document span is legal for every token in
+   the corresponding token span.
 
 There is no notion of a “future coefficient address.” Once a causally valid
 decoder hidden state exists, it may route a write to any valid Morton-addressed
@@ -276,12 +279,13 @@ SparseCrossWriteLayerConfig(
 )
 ```
 
-For arbitrary shapes, a batch may pad its destination-address table to a common
-coefficient-block extent and mark only the padding invalid. The address features
-remain functions of Morton ordinal and public layout \(L\); no per-resolution
-table or per-position parameter is introduced. A top-\(k\) route capacity is an
-explicit work budget. In top-\(p\) mode it is only the maximum storage/kernel
-capacity for the learned variable-size support.
+For arbitrary shapes, unrelated documents are concatenated into packed source
+and destination streams. Offsets identify their spans; no common
+coefficient-block extent exists. Address features remain functions of local
+Morton ordinal and public layout \(L\); no per-resolution table or per-position
+parameter is introduced. A top-\(k\) route capacity is an explicit work budget.
+In top-\(p\) mode it is only the maximum storage/kernel capacity for the learned
+variable-size support.
 
 ## NVFP4 Fourier-address capacity
 

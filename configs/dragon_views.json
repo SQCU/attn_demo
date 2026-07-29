@@ -1,5 +1,23 @@
 {
-  "data": {"source": "src.data.sources.dragon:prepare", "channels": 3},
+  "data": {
+    "source": "src.data.sources.dragon:prepare",
+    "config": {
+      "mesh_pool_size": 64,
+      "mesh_seed": 20260729,
+      "crinkle_resolution": 1024,
+      "channels": 3,
+      "levels": 4,
+      "cells_per_brick": 64,
+      "sampling_seed": 20260729,
+      "geometry": {
+        "minimum_coefficients": 4096,
+        "maximum_coefficients": 65536,
+        "minimum_aspect_ratio": 0.25,
+        "maximum_aspect_ratio": 4.0,
+        "dimension_quantum": 8
+      }
+    }
+  },
   "codebook": {"entries": 512, "dim": 64, "seed": 20260727, "stages": 4, "tokens": 32},
   "width": {"model": 256, "heads": 8, "head": 32, "ff": 1024, "chunk": 192, "brick": 192},
   "depth": {"encoder": 4, "decoder": 4},
@@ -8,6 +26,5 @@
   "norm": {"eps": 1e-06},
   "init": {"std": 0.125},
   "k": {"ignore": -100},
-  "mask": {"block": 128, "ctx_len": 65536},
-  "field": {"levels": 4, "bricks": 256}
+  "mask": {"block": 128, "ctx_len": 65536}
 }
