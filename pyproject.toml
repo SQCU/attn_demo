@@ -31,19 +31,10 @@ dependencies = [
 
 [project.optional-dependencies]
 cuda = [
-    #"flash-attn==2.7.2.post1; sys_platform == 'linux' or sys_platform == 'win32'",
-    "nvidia-cublas-cu12==12.4.5.8; sys_platform == 'linux' or sys_platform == 'win32'",
-    "nvidia-cuda-nvcc-cu12==12.4.131; sys_platform == 'linux' or sys_platform == 'win32'",
-    "nvidia-cuda-nvrtc-cu12==12.4.127; sys_platform == 'linux' or sys_platform == 'win32'",
-    "nvidia-cuda-runtime-cu12==12.4.127; sys_platform == 'linux' or sys_platform == 'win32'",
-    "nvidia-cudnn-cu12==9.1.0.70; sys_platform == 'linux' or sys_platform == 'win32'",
-    "nvidia-cufft-cu12==11.2.1.3; sys_platform == 'linux' or sys_platform == 'win32'",
-    "triton; sys_platform == 'linux'",
-    # the win32 triton pin that used to live here was a cp310-only wheel URL from the
-    # WSL era. requires-python is >=3.10, so any resolution targeting win32 + py3.11/3.12
-    # failed outright -- which meant `uv lock` could not be run AT ALL, and adding any
-    # dependency (matplotlib, for the figures) was blocked by a pin unrelated to it.
-    # removed rather than marker-guarded: nothing is developed on win32 any more.
+    # Torch 2.13's CUDA wheel owns the 13.0 runtime libraries. DCA additionally
+    # compiles its checked-in kernels with nvcc, so extend that same toolkit
+    # selection with its compiler instead of installing a second CUDA generation.
+    "cuda-toolkit[nvcc]==13.0.3; sys_platform == 'linux' or sys_platform == 'win32'",
 ]
 
 # plotting is not needed to train or sample. `uv sync --extra viz` if you want figures.
@@ -54,13 +45,16 @@ viz = [
 ]
 
 [[tool.uv.index]]
-name = "pytorch-cu124"
-url = "https://download.pytorch.org/whl/cu124"
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
 explicit = true
 
 [tool.uv.sources]
 torch = [
-  { index = "pytorch-cu124", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
+  { index = "pytorch-cu130", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
+]
+torchvision = [
+  { index = "pytorch-cu130", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
 ]
 de-fault-transformer = { path = "../de-fault-transformer", editable = true }
 
