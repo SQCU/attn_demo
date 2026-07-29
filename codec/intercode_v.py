@@ -19,6 +19,3 @@ class IntercodeV(IntercodeVCore):
 
     def set_amplitudes_(self, amplitudes):
         self.vocabulary.set_amplitudes_(amplitudes)
-
-    def initialize_rms_(self, vectors):
-        self.conditioner.set_axis_scales_(vectors)

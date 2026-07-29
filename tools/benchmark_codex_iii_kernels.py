@@ -215,7 +215,6 @@ def main() -> None:
     ).to(device)
     intercode = IntercodeIV(
         args.dimension,
-        maximum_tokens=args.tokens,
         components=args.components,
     ).to(device)
 

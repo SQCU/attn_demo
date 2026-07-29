@@ -25,9 +25,7 @@ class CodexIVTrainingAdapter(CodecTrainingAdapter):
 
     scheme = "codex_iv"
     field_scheme = "codex_iv"
-    amplitude_initialization = (
-        "conditioned_reversible_vector_quantiles_after_rms_initialization"
-    )
+    amplitude_initialization = "conditioned_reversible_vector_quantiles"
 
     def build_model(self, spec, amplitudes: torch.Tensor):
         return CodecIVCodec(spec, amplitudes)
@@ -48,7 +46,6 @@ class CodexIVTrainingAdapter(CodecTrainingAdapter):
             coefficients = calibration[start : start + batch]
             raw_vectors.append(model.analysis(coefficients, budget))
         raw_vectors = torch.cat(raw_vectors)
-        model.quantizer.conditioner.set_axis_scales_(raw_vectors)
 
         conditioned_vectors = []
         for start in range(0, raw_vectors.shape[0], batch):
@@ -70,7 +67,6 @@ class CodexIVTrainingAdapter(CodecTrainingAdapter):
             "analytic_inverse": True,
             "zero_exact": True,
             "token_only_decode_side_information": False,
-            "axis_units": "calibrated_learned_per_token_per_axis_rms",
             "packed_row_readout": "learned_parallel_private_slices",
             "radius_knee_initial": float(
                 experiment.intercode_radius_knee

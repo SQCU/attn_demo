@@ -98,8 +98,8 @@ coupling stack. It is not a proposed final codec. It is the exact control for
 asking whether Intercode V and its loss learn smoothly before any sparse
 backbone parameters are introduced.
 
-Intercode V then applies learned per-position/per-axis RMS units and an
-invertible bounded radial compander. Its residual tokenizer learns both which
+Intercode V then applies an invertible bounded radial compander. Its residual
+tokenizer learns both which
 atom to select and whether each private slot is active. Every slot includes an
 exact zero; support may vary from zero to the configured slot count. The
 selected private delta slices are consumed in parallel by learned readout

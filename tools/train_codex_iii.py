@@ -540,19 +540,6 @@ def calibrate_code_vocabulary(
     spec,
 ) -> None:
     batch = int(spec.experiment.calibration_batch)
-    raw_vectors = []
-    model.eval()
-    with torch.no_grad():
-        for start in range(0, calibration.shape[0], batch):
-            raw_vectors.append(
-                model.analysis(
-                    calibration[start : start + batch],
-                    ordinals,
-                    code_count=int(spec.experiment.train_token_max),
-                )
-            )
-    model.intercode.set_axis_scales_(torch.cat(raw_vectors))
-
     code_vectors = []
     with torch.no_grad():
         for start in range(0, calibration.shape[0], batch):

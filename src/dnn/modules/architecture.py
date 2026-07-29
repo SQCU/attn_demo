@@ -31,7 +31,6 @@ APPROVED_RUNTIME_EXPORTS = frozenset(
         "IntercodeVCore",
         "IntercodeVEncoding",
         "IdentityGatedOrthogonalFrames",
-        "LearnedRadialRMSConditioner",
         "LearnedRoutedSparseAttention",
         "LearnedSparseExpertFFN",
         "LearnedTopKRouter",

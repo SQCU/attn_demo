@@ -61,7 +61,7 @@ Conditioning, vocabulary, and one-token vector quantization:
 - `IdentityGatedOrthogonalFrames` supplies shared, exactly identity-initialized
   learned coordinate changes without introducing a scale/shear gauge.
 - `IntercodeIV`, `IntercodeIVContext`, and `PackedDeltaReadout` are the
-  established paired radial/RMS map and private-slice readout, moved here
+  established paired radial map and private-slice readout, moved here
   unchanged from the prior codec source.
 - `CodexIIIVocabulary`, `CodexIIITokenizer`, and
   `CodexIIITokenization` are the established zero-inclusive factorized row
@@ -69,8 +69,7 @@ Conditioning, vocabulary, and one-token vector quantization:
 - `IntercodeVCore` composes those exact operators. `IntercodeVContext`,
   `IntercodeVAux`, and `IntercodeVEncoding` expose their context,
   already-computed routing statistics, and encoding record.
-- The compatibility names `LearnedRadialRMSConditioner`,
-  `FactorizedSparseVocabulary`, `FactorizedSliceReadout`,
+- The compatibility names `FactorizedSparseVocabulary`, `FactorizedSliceReadout`,
   `VariableSupportTokenizer`, and `FactorizedTokenization` alias those
   canonical implementations; they do not name alternate numerical paths.
 

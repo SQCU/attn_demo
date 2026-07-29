@@ -75,7 +75,6 @@ class IntercodeVCore(torch.nn.Module):
         slots: int,
         amplitudes: torch.Tensor,
         *,
-        positions: int | None = None,
         maximum_amplitude: float | None = None,
         temperature: float = 0.4,
         router_strength: float = 0.5,
@@ -86,10 +85,8 @@ class IntercodeVCore(torch.nn.Module):
         eps: float = 1e-6,
     ) -> None:
         super().__init__()
-        maximum_tokens = 0 if positions is None else int(positions)
         self.conditioner = IntercodeIV(
             int(dimension),
-            maximum_tokens=maximum_tokens,
             components=int(slots),
             radius_knee=float(radius_knee),
             companding_scale=float(companding_scale),
@@ -220,7 +217,6 @@ class IntercodeVCore(torch.nn.Module):
 
 
 # Stable public names retained without maintaining duplicate implementations.
-LearnedRadialRMSConditioner = IntercodeIV
 FactorizedSparseVocabulary = CodexIIIVocabulary
 FactorizedSliceReadout = PackedDeltaReadout
 FactorizedTokenization = CodexIIITokenization
@@ -236,7 +232,6 @@ __all__ = (
     "IntercodeVContext",
     "IntercodeVCore",
     "IntercodeVEncoding",
-    "LearnedRadialRMSConditioner",
     "SparseTokenBottleneck",
     "VariableSupportTokenizer",
 )

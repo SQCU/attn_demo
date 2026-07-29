@@ -596,7 +596,6 @@ class CodexIIICodec(torch.nn.Module):
         self.analysis = EncoderIII(spec, k)
         self.intercode = IntercodeIV(
             int(spec.codebook.dim),
-            maximum_tokens=int(spec.codebook.tokens),
             components=int(spec.codebook.max_components),
             radius_knee=float(
                 getattr(spec.experiment, "intercode_radius_knee", 1.0)
@@ -1032,7 +1031,6 @@ class CodexIVCodec(torch.nn.Module):
             self.dimension,
             self.slots,
             amplitudes,
-            positions=self.tokens,
             maximum_amplitude=float(spec.codebook.maximum_amplitude),
             temperature=float(spec.experiment.tokenizer_temperature),
             router_strength=float(

@@ -18,7 +18,6 @@ from .intercode import (
     IntercodeVContext,
     IntercodeVCore,
     IntercodeVEncoding,
-    LearnedRadialRMSConditioner,
     SparseTokenBottleneck,
     VariableSupportTokenizer,
 )
@@ -102,7 +101,6 @@ __all__ = [
     "IntercodeVCore",
     "IntercodeVEncoding",
     "IdentityGatedOrthogonalFrames",
-    "LearnedRadialRMSConditioner",
     "LearnedRoutedSparseAttention",
     "LearnedSparseExpertFFN",
     "LearnedTopKRouter",
