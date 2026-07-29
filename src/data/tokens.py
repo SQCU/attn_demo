@@ -30,7 +30,7 @@ class PackedTokenPrefixes:
 
 def prefix_token_schedule(
     geometry: CoefficientGeometry,
-    token_counts: torch.Tensor,
+    token_counts: tuple[int, ...],
 ) -> PackedTokenSchedule:
     """Place a caller-selected number of opportunities across every prefix.
 
@@ -40,7 +40,8 @@ def prefix_token_schedule(
     a padded axis.
     """
 
-    counts = token_counts.to(
+    counts = torch.tensor(
+        token_counts,
         device=geometry.document_offsets.device,
         dtype=torch.int64,
     )
@@ -57,6 +58,7 @@ def prefix_token_schedule(
             device=counts.device,
         ),
         counts,
+        output_size=sum(token_counts),
     )
     local_tokens = (
         torch.arange(
@@ -88,7 +90,7 @@ def pack_token_prefixes(
     token_offsets: torch.Tensor,
     coefficients: CoefficientBatch,
     source_documents: tuple[int, ...],
-    prefix_counts: torch.Tensor,
+    prefix_counts: tuple[int, ...],
 ) -> PackedTokenPrefixes:
     """Pack arbitrary per-document token prefixes for one decoder invocation."""
 
@@ -98,7 +100,11 @@ def pack_token_prefixes(
         dtype=torch.int64,
         device=device,
     )
-    counts = prefix_counts.to(device=device, dtype=torch.int64)
+    counts = torch.tensor(
+        prefix_counts,
+        dtype=torch.int64,
+        device=device,
+    )
     packed_token_offsets = torch.cat(
         (
             counts.new_zeros(1),
@@ -112,6 +118,7 @@ def pack_token_prefixes(
             device=device,
         ),
         counts,
+        output_size=sum(prefix_counts),
     )
     local_token_indices = (
         torch.arange(
@@ -126,10 +133,15 @@ def pack_token_prefixes(
         + local_token_indices
     )
 
-    coefficient_counts = (
-        coefficients.document_offsets[1:]
-        - coefficients.document_offsets[:-1]
-    )[source_ids]
+    coefficient_count_values = tuple(
+        coefficients.layouts[index].brick_count
+        for index in source_documents
+    )
+    coefficient_counts = torch.tensor(
+        coefficient_count_values,
+        dtype=torch.int64,
+        device=device,
+    )
     packed_coefficient_offsets = torch.cat(
         (
             coefficient_counts.new_zeros(1),
@@ -143,6 +155,7 @@ def pack_token_prefixes(
             device=device,
         ),
         coefficient_counts,
+        output_size=sum(coefficient_count_values),
     )
     local_coefficient_indices = (
         torch.arange(

@@ -174,7 +174,7 @@ class MPSAECodec(nn.Module):
         encoding: MPSAEEncoding,
         coefficients: CoefficientBatch,
         source_documents: tuple[int, ...],
-        prefix_counts: torch.Tensor,
+        prefix_counts: tuple[int, ...],
     ) -> tuple[MPSAEDecoderOutput, CoefficientBatch]:
         """Decode heterogeneous training prefixes in one packed sparse pass."""
 
