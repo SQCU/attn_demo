@@ -30,6 +30,7 @@ figures/codec_train/**
 figures/training_evidence/**
 figures/dragon_views_codex*/**
 figures/dragon_views_intercode*/**
+figures/dragon_views_token_ae*/**
 figures/dragon_volume/**
 figures/pages_real/**
 figures/pages_shaped/**
