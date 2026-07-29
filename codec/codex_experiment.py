@@ -935,6 +935,9 @@ def _codex_iv_sparse_update(spec, input_width: int):
         gate_initialization=float(
             reversible_spec.gate_initialization
         ),
+        maximum_update_fraction=float(
+            reversible_spec.maximum_update_fraction
+        ),
     )
 
 

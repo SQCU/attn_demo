@@ -123,13 +123,16 @@ def _validate_codex_iv(cfg):
             "the reversible gate controls identity"
         )
     gate_initialization = reversible["gate_initialization"]
+    maximum_update_fraction = reversible["maximum_update_fraction"]
     if (
         not math.isfinite(gate_initialization)
-        or abs(gate_initialization) >= 1.0
+        or not math.isfinite(maximum_update_fraction)
+        or not 0.0 < maximum_update_fraction < 1.0
+        or abs(gate_initialization) >= maximum_update_fraction
     ):
         raise ValueError(
-            "codex_iv reversible.gate_initialization must have "
-            "finite magnitude below one"
+            "codex_iv reversible gate initialization must have finite "
+            "magnitude below maximum_update_fraction in (0, 1)"
         )
 
     attention = cfg["sparse_attention"]

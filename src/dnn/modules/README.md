@@ -17,8 +17,9 @@ Normalization:
 
 - `RMSPostNorm` applies affine RMS normalization along the final vector
   dimension at an explicitly chosen pre- or post-update boundary.
-- `CausalSourceRelativeRMSGate` removes an update network's global scale gauge
-  and conditions its coupling contribution in causal source-prefix RMS units,
+- `CausalSourceRelativeRMSGate` removes an update network's global scale gauge,
+  caps every update position in causal source-prefix RMS units, and keeps its
+  learned scalar strength inside an explicit near-identity trust region
   without consulting future coefficients.
 
 Learned support and route geometry:
@@ -42,9 +43,10 @@ Sparse learned compute:
   capacity-shaped batched matrix multiplies without materializing token-wise
   expert weights. `SparseFFNAux` exposes routing losses and diagnostics.
 - `RoutedSparseSequenceUpdate` composes RMS-preconditioned sparse attention,
-  a pre-normalized sparse expert FFN, residual updates, and one bounded
-  source-relative output gate. It does not unit-normalize the coefficient
-  residual stream.
+  sparse expert compute, completed-residual post-normalization, and one
+  bounded source-relative output gate. Hidden post-normalization controls
+  routed compute; the source-relative gate separately controls coefficient
+  geometry.
 
 Conditioning, vocabulary, and one-token vector quantization:
 

@@ -65,12 +65,24 @@ class CausalSourceRelativeRMSGate(torch.nn.Module):
     magnitude.  This operator instead gives the update an explicit relative
     scale:
 
-    ``tanh(gate) * update_i * prefix_rms(source)_i / prefix_rms(update)_i``.
+    ``gate * update_i * prefix_rms(source)_i / update_scale_i``
+
+    where ``update_scale_i`` is the larger of the raw update's prefix RMS and
+    current-position RMS.  Consequently every output position has RMS no
+    greater than ``abs(gate) * prefix_rms(source)_i``; a late raw-update spike
+    cannot acquire a square-root-of-prefix amplification.
 
     The quotient removes the update network's otherwise unconstrained global
     scale gauge.  The scalar gate retains isotropic coefficient units and can
     initialize an additive coupling at exact identity (zero) or at a
-    source-relative near-identity (small nonzero).
+    source-relative near-identity (small nonzero).  The learned effective gate
+    itself is constrained to a configured trust region:
+
+    ``gate = maximum_update_fraction * tanh(gate_coordinate)``.
+
+    This separates residual-branch conditioning from output-projection scale
+    and prevents a scalar Adam update from turning a near-identity coupling
+    into a large shear in a few steps.
 
     Prefix moments are the causal analogue of the successful reference's
     whole-sequence RMS quotient.  The last position is numerically the same
@@ -84,6 +96,7 @@ class CausalSourceRelativeRMSGate(torch.nn.Module):
         self,
         *,
         gate_initialization: float,
+        maximum_update_fraction: float,
         eps: float = 1e-6,
     ) -> None:
         super().__init__()
@@ -93,10 +106,27 @@ class CausalSourceRelativeRMSGate(torch.nn.Module):
             )
         if not math.isfinite(eps) or eps <= 0.0:
             raise ValueError("source-relative RMS epsilon must be positive")
-        self.gate = torch.nn.Parameter(
-            torch.tensor(float(gate_initialization))
+        if (
+            not math.isfinite(maximum_update_fraction)
+            or maximum_update_fraction <= 0.0
+            or maximum_update_fraction >= 1.0
+        ):
+            raise ValueError(
+                "maximum update fraction must be finite and lie in (0, 1)"
+            )
+        if abs(gate_initialization) >= maximum_update_fraction:
+            raise ValueError(
+                "gate initialization magnitude must be below its maximum "
+                "update fraction"
+            )
+        coordinate_initialization = math.atanh(
+            gate_initialization / maximum_update_fraction
+        )
+        self.gate_coordinate = torch.nn.Parameter(
+            torch.tensor(float(coordinate_initialization))
         )
         self.gate_initialization = float(gate_initialization)
+        self.maximum_update_fraction = float(maximum_update_fraction)
         self.eps = float(eps)
 
     def _prefix_rms(self, values: torch.Tensor) -> torch.Tensor:
@@ -124,6 +154,24 @@ class CausalSourceRelativeRMSGate(torch.nn.Module):
             .sqrt()
         )
 
+    def _position_rms(self, values: torch.Tensor) -> torch.Tensor:
+        moment_dtype = (
+            torch.float64
+            if values.dtype == torch.float64
+            else torch.float32
+        )
+        working = values.to(dtype=moment_dtype)
+        return (
+            working.square()
+            .mean(dim=-1, keepdim=True)
+            .add(self.eps * self.eps)
+            .sqrt()
+        )
+
+    def effective_gate(self) -> torch.Tensor:
+        working = self.gate_coordinate.float()
+        return self.maximum_update_fraction * torch.tanh(working)
+
     def forward(
         self,
         source: torch.Tensor,
@@ -148,11 +196,16 @@ class CausalSourceRelativeRMSGate(torch.nn.Module):
                 "source-relative RMS gate requires matching source/update dtypes"
             )
         source_rms = self._prefix_rms(source)
-        update_rms = self._prefix_rms(update)
+        update_prefix_rms = self._prefix_rms(update)
+        update_position_rms = self._position_rms(update)
+        update_scale = torch.maximum(
+            update_prefix_rms,
+            update_position_rms,
+        )
         scale = (
-            torch.tanh(self.gate.to(dtype=source_rms.dtype))
+            self.effective_gate().to(dtype=source_rms.dtype)
             * source_rms
-            / update_rms
+            / update_scale
         )
         return (
             update.to(dtype=scale.dtype) * scale
@@ -161,5 +214,6 @@ class CausalSourceRelativeRMSGate(torch.nn.Module):
     def extra_repr(self) -> str:
         return (
             f"gate_initialization={self.gate_initialization:g}, "
+            f"maximum_update_fraction={self.maximum_update_fraction:g}, "
             f"eps={self.eps:g}, reduction=causal_prefix_sequence_and_feature"
         )

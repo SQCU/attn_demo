@@ -3,8 +3,8 @@
 The update is an ordinary Torch composition:
 
     input projection
-    -> RMS-preconditioned routed sparse attention -> residual
-    -> RMS pre-norm -> routed sparse expert FFN   -> residual
+    -> routed sparse dot-product attention -> residual -> RMS post-norm
+    -> routed sparse expert FFN            -> residual -> RMS post-norm
     -> output projection -> bounded source-relative RMS gate
 
 It contains no field-layout or serialization features.  Used inside an
@@ -47,11 +47,10 @@ def _named_scalar_losses(
 class RoutedSparseSequenceUpdate(torch.nn.Module):
     """Project, mix with learned sparse modules, and project back.
 
-    Attention already applies RMS pre-normalization to its QKV and routing
-    inputs.  The FFN receives the corresponding explicit RMS pre-normalized
-    residual state.  Neither residual stream is post-normalized: doing so
-    would erase the magnitude of small coefficient fields before the coupling
-    update is formed.
+    Attention applies RMS pre-normalization to its QKV and routing inputs.  A
+    completed-residual RMS post-normalization after attention and after the
+    FFN keeps the routed hidden computation in controlled units.  These
+    internal normalizers do not define the coefficient update magnitude.
 
     The projected update is instead normalized once, relative to the source
     field, and multiplied by a bounded scalar gate.  A zero gate is literal
@@ -72,6 +71,7 @@ class RoutedSparseSequenceUpdate(torch.nn.Module):
         input_initialization_std: float,
         output_initialization_std: float,
         gate_initialization: float,
+        maximum_update_fraction: float,
     ) -> None:
         super().__init__()
         if input_width <= 0 or model_width <= 0:
@@ -109,8 +109,12 @@ class RoutedSparseSequenceUpdate(torch.nn.Module):
             bias=projection_bias,
         )
         self.attention = attention
+        self.attention_postnorm = RMSPostNorm(
+            int(model_width),
+            eps=float(norm_eps),
+        )
         self.feed_forward = feed_forward
-        self.feed_forward_input_norm = RMSPostNorm(
+        self.feed_forward_postnorm = RMSPostNorm(
             int(model_width),
             eps=float(norm_eps),
         )
@@ -121,6 +125,7 @@ class RoutedSparseSequenceUpdate(torch.nn.Module):
         )
         self.relative_output = CausalSourceRelativeRMSGate(
             gate_initialization=float(gate_initialization),
+            maximum_update_fraction=float(maximum_update_fraction),
             eps=float(norm_eps),
         )
         self.input_width = int(input_width)
@@ -172,19 +177,20 @@ class RoutedSparseSequenceUpdate(torch.nn.Module):
             )
         else:
             attention_update = self.attention(hidden)
-        hidden = hidden + attention_update
-        feed_forward_input = self.feed_forward_input_norm(hidden)
+        hidden = self.attention_postnorm(hidden + attention_update)
 
         if collect_auxiliary_losses:
             feed_forward_update, feed_forward_aux = (
-                self.feed_forward.forward_with_aux(feed_forward_input)
+                self.feed_forward.forward_with_aux(hidden)
             )
             losses.update(
                 _named_scalar_losses("feed_forward", feed_forward_aux)
             )
         else:
-            feed_forward_update = self.feed_forward(feed_forward_input)
-        hidden = hidden + feed_forward_update
+            feed_forward_update = self.feed_forward(hidden)
+        hidden = self.feed_forward_postnorm(
+            hidden + feed_forward_update
+        )
         raw_update = self.output_projection(hidden).to(
             dtype=values.dtype
         )
