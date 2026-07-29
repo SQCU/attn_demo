@@ -414,6 +414,7 @@ def throughput_rates(
     optimizer_updates: int,
     microbatches: int,
     examples: int,
+    applied_examples: int,
     active_tokens: int,
     active_components: float,
 ) -> dict[str, float]:
@@ -422,16 +423,29 @@ def throughput_rates(
     One encoder or decoder NFE is one full-network forward invocation for one
     microbatch. Backward work is included in ``seconds`` but is not counted as
     another NFE. An active token is one non-padding VQ position presented for
-    one example.
+    one example. Attempted examples measure input bandwidth; applied examples
+    count only complete effective batches whose finite gradients reached the
+    optimizer.
     """
     if seconds <= 0.0:
         raise ValueError("throughput interval must be positive")
-    if min(optimizer_updates, microbatches, examples, active_tokens) < 0:
+    if min(
+        optimizer_updates,
+        microbatches,
+        examples,
+        applied_examples,
+        active_tokens,
+    ) < 0:
         raise ValueError("throughput counts cannot be negative")
+    if applied_examples > examples:
+        raise ValueError("applied examples cannot exceed attempted examples")
     return {
         "optimizer_updates_per_second": optimizer_updates / seconds,
         "microbatches_per_second": microbatches / seconds,
         "training_examples_per_second": examples / seconds,
+        "finite_update_training_examples_per_second": (
+            applied_examples / seconds
+        ),
         "encoder_nfes_per_second": microbatches / seconds,
         "decoder_nfes_per_second": microbatches / seconds,
         "encoder_decoder_nfes_per_second": 2.0 * microbatches / seconds,
@@ -1293,6 +1307,10 @@ def main(adapter: CodecTrainingAdapter | None = None):
                 "one device-finite effective batch applied by fused AdamW; "
                 "attempted and applied counts are recorded separately"
             ),
+            "finite_update_training_example": (
+                "one image in an effective batch whose finite gradient was "
+                "accepted by fused AdamW"
+            ),
             "microbatch": (
                 "one encoder forward, one decoder forward, and backward"
             ),
@@ -1409,6 +1427,7 @@ def main(adapter: CodecTrainingAdapter | None = None):
         "optimizer_updates": 0,
         "microbatches": 0,
         "examples": 0,
+        "applied_examples": 0,
         "active_tokens": 0,
         "active_components": 0.0,
     }
@@ -1781,6 +1800,8 @@ def main(adapter: CodecTrainingAdapter | None = None):
         throughput_state["optimizer_updates"] += finite_updates
         throughput_state["microbatches"] += interval_microbatches
         throughput_state["examples"] += interval_examples
+        interval_applied_examples = finite_updates * effective_batch
+        throughput_state["applied_examples"] += interval_applied_examples
         throughput_state["active_tokens"] += interval_active_tokens
         throughput_state["active_components"] += interval_summary[
             "active_components"
@@ -1790,6 +1811,7 @@ def main(adapter: CodecTrainingAdapter | None = None):
             optimizer_updates=finite_updates,
             microbatches=interval_microbatches,
             examples=interval_examples,
+            applied_examples=interval_applied_examples,
             active_tokens=interval_active_tokens,
             active_components=interval_summary["active_components"],
         )
@@ -1798,6 +1820,7 @@ def main(adapter: CodecTrainingAdapter | None = None):
             optimizer_updates=throughput_state["optimizer_updates"],
             microbatches=throughput_state["microbatches"],
             examples=throughput_state["examples"],
+            applied_examples=throughput_state["applied_examples"],
             active_tokens=throughput_state["active_tokens"],
             active_components=throughput_state["active_components"],
         )
@@ -1807,6 +1830,7 @@ def main(adapter: CodecTrainingAdapter | None = None):
             optimizer_updates=throughput_state["optimizer_updates"],
             microbatches=throughput_state["microbatches"],
             examples=throughput_state["examples"],
+            applied_examples=throughput_state["applied_examples"],
             active_tokens=throughput_state["active_tokens"],
             active_components=throughput_state["active_components"],
         )
@@ -2010,6 +2034,9 @@ def main(adapter: CodecTrainingAdapter | None = None):
         throughput_state["optimizer_updates"] += finite_updates
         throughput_state["microbatches"] += interval_microbatches
         throughput_state["examples"] += interval_examples
+        throughput_state["applied_examples"] += (
+            finite_updates * effective_batch
+        )
         throughput_state["active_tokens"] += interval_active_tokens
         throughput_state["active_components"] += pending_summary[
             "active_components"
@@ -2025,6 +2052,7 @@ def main(adapter: CodecTrainingAdapter | None = None):
             optimizer_updates=throughput_state["optimizer_updates"],
             microbatches=throughput_state["microbatches"],
             examples=throughput_state["examples"],
+            applied_examples=throughput_state["applied_examples"],
             active_tokens=throughput_state["active_tokens"],
             active_components=throughput_state["active_components"],
         )
@@ -2036,6 +2064,9 @@ def main(adapter: CodecTrainingAdapter | None = None):
                     optimizer_updates=throughput_state["optimizer_updates"],
                     microbatches=throughput_state["microbatches"],
                     examples=throughput_state["examples"],
+                    applied_examples=throughput_state[
+                        "applied_examples"
+                    ],
                     active_tokens=throughput_state["active_tokens"],
                     active_components=throughput_state["active_components"],
                 ).items()

@@ -33,6 +33,15 @@ STRICT_METRICS = {
     "sdf_svg_volume_transport": "lower",
 }
 
+TRAINING_LOSS_METRICS = (
+    "loss",
+    "structural_loss",
+    "reconstruction_loss",
+    "commitment_loss",
+    "codebook_loss",
+    "relative_quantization_error",
+)
+
 COARSE_RECOVERY_METRICS = (
     "color_histogram_conditioning",
     "color_histogram_recovery_fraction",
@@ -148,11 +157,21 @@ def _resolve_report(
             f"{trajectory_path}: checkpoint has no complete strict eval report"
         )
     raw_path = Path(value).expanduser()
-    candidates = (
-        [raw_path]
-        if raw_path.is_absolute()
-        else [trajectory_path.parent / raw_path, raw_path]
-    )
+    if raw_path.is_absolute():
+        candidates = [raw_path]
+        parts = raw_path.parts
+        if "trajectory" in parts:
+            marker = len(parts) - 1 - tuple(reversed(parts)).index(
+                "trajectory"
+            )
+            candidates.append(
+                trajectory_path.parent.joinpath(*parts[marker + 1 :])
+            )
+        candidates.append(
+            trajectory_path.parent / raw_path.parent.name / raw_path.name
+        )
+    else:
+        candidates = [trajectory_path.parent / raw_path, raw_path]
     for candidate in candidates:
         if candidate.is_file():
             resolved = candidate.resolve()
@@ -325,8 +344,16 @@ def _dynamics(
     values: list[float],
     orientation: str,
 ) -> dict[str, Any]:
-    if len(times) != len(values) or len(times) < 3:
-        raise ValueError("learning dynamics need at least three observations")
+    if len(times) != len(values):
+        raise ValueError("learning-dynamics times and values must align")
+    unique = {}
+    for seconds, value in zip(times, values):
+        unique[float(seconds)] = float(value)
+    points = sorted(unique.items())
+    if len(points) < 2:
+        raise ValueError("learning dynamics need at least two wallclock points")
+    times = [point[0] for point in points]
+    values = [point[1] for point in points]
     sign = 1.0 if orientation == "higher" else -1.0
     interval_slopes: list[float | None] = []
     for left in range(len(times) - 1):
@@ -357,6 +384,7 @@ def _dynamics(
     return {
         "orientation": orientation,
         "observations": len(values),
+        "curvature_available": len(values) >= 3,
         "net_oriented_improvement": _rounded(
             sign * (values[-1] - values[0])
         ),
@@ -365,15 +393,368 @@ def _dynamics(
             if total_duration > 0.0
             else None
         ),
+        "mean_oriented_improvement_per_minute": _rounded(
+            60.0 * sign * (values[-1] - values[0]) / total_duration
+            if total_duration > 0.0
+            else None
+        ),
         "latest_oriented_improvement_per_second": _rounded(
             valid_slopes[-1] if valid_slopes else None
+        ),
+        "latest_oriented_improvement_per_minute": _rounded(
+            60.0 * valid_slopes[-1] if valid_slopes else None
         ),
         "interval_oriented_improvement_per_second": [
             _rounded(value) for value in interval_slopes
         ],
+        "interval_oriented_improvement_per_minute": [
+            _rounded(None if value is None else 60.0 * value)
+            for value in interval_slopes
+        ],
         "curvature_per_second2": [
             _rounded(value, 12) for value in curvature
         ],
+        "curvature_per_minute2": [
+            _rounded(None if value is None else 3600.0 * value, 9)
+            for value in curvature
+        ],
+    }
+
+
+def _coefficient_of_variation(values: list[float]) -> float | None:
+    if not values:
+        return None
+    mean = sum(values) / len(values)
+    if mean == 0.0:
+        return None
+    variance = sum((value - mean) ** 2 for value in values) / len(values)
+    return math.sqrt(variance) / abs(mean)
+
+
+def _jpeg_equivalent_rate(
+    examples_per_second: float,
+    mean_bytes_per_image: float,
+) -> dict[str, float]:
+    bytes_per_minute = examples_per_second * 60.0 * mean_bytes_per_image
+    return {
+        "bytes_per_minute": _rounded(bytes_per_minute, 3),
+        "decimal_mb_per_minute": _rounded(bytes_per_minute / 1_000_000.0),
+        "mib_per_minute": _rounded(bytes_per_minute / 2**20),
+    }
+
+
+def _training_metric_dynamics(
+    rows: list[Mapping[str, Any]],
+    metric: str,
+) -> dict[str, Any]:
+    points = []
+    for row in rows:
+        seconds = _number(row.get("seconds"))
+        value = _number(row.get(metric))
+        if seconds is not None and value is not None:
+            points.append((seconds, value))
+    points.sort()
+    # One synchronized interval should own one timestamp. Retain the last row
+    # if a legacy stream accidentally repeated it.
+    unique = {}
+    for seconds, value in points:
+        unique[seconds] = value
+    points = sorted(unique.items())
+    if len(points) < 3:
+        return {
+            "orientation": "lower",
+            "observations": len(points),
+            "available": False,
+            "reason": "at least three finite wallclock observations are required",
+        }
+    times = [point[0] for point in points]
+    values = [point[1] for point in points]
+    result = _dynamics(times, values, "lower")
+    result["available"] = True
+    return result
+
+
+def analyze_training_log(
+    training_log: str | Path,
+) -> dict[str, Any]:
+    """Measure optimizer stability and JPEG-equivalent input per wallclock."""
+
+    path = Path(training_log).expanduser().resolve()
+    records = [
+        json.loads(line)
+        for line in path.read_text().splitlines()
+        if line.strip()
+    ]
+    if not records:
+        raise ValueError(f"{path}: empty training telemetry")
+    initial = next(
+        (record for record in records if record.get("phase") == "initial"),
+        None,
+    )
+    final = next(
+        (
+            record
+            for record in reversed(records)
+            if record.get("phase") == "final"
+        ),
+        None,
+    )
+    train_rows = [
+        record for record in records if record.get("phase") == "train"
+    ]
+    if initial is None or final is None or not train_rows:
+        raise ValueError(
+            f"{path}: training log needs initial, train, and final records"
+        )
+
+    exchange = initial.get("jpeg_rate_exchange")
+    if not isinstance(exchange, Mapping):
+        exchange = final.get("jpeg_rate_exchange")
+    if not isinstance(exchange, Mapping):
+        raise ValueError(f"{path}: missing measured JPEG exchange rates")
+    jpeg_bytes = {}
+    for label, key in (
+        ("jpeg_q2", "jpeg_q2_mean_bytes"),
+        ("jpeg_q80", "jpeg_q80_mean_bytes"),
+    ):
+        value = _number(exchange.get(key))
+        if value is None or value <= 0.0:
+            raise ValueError(f"{path}: invalid {key}")
+        jpeg_bytes[label] = value
+
+    state = final.get("throughput_state")
+    if not isinstance(state, Mapping):
+        raise ValueError(f"{path}: missing final throughput_state")
+    active_seconds = _number(state.get("active_train_seconds"))
+    attempted_examples = _number(state.get("examples"))
+    attempted_updates = _number(state.get("optimizer_attempts"))
+    finite_updates = _number(state.get("optimizer_updates"))
+    if (
+        active_seconds is None
+        or active_seconds <= 0.0
+        or attempted_examples is None
+        or attempted_updates is None
+        or finite_updates is None
+    ):
+        raise ValueError(f"{path}: incomplete final throughput counters")
+
+    applied_examples = _number(state.get("applied_examples"))
+    applied_examples_source = "throughput_state.applied_examples"
+    if applied_examples is None:
+        # Backward-compatible exact reconstruction for logs whose synchronized
+        # rows all used one effective batch within each interval.
+        applied_examples = sum(
+            int(row.get("interval_finite_updates", 0))
+            * int(row.get("effective_batch", 0))
+            for row in train_rows
+        )
+        applied_examples_source = (
+            "sum(interval_finite_updates * interval_effective_batch)"
+        )
+    raw_examples_per_second = attempted_examples / active_seconds
+    applied_examples_per_second = applied_examples / active_seconds
+
+    interval_points = []
+    cumulative_attempts = 0
+    cumulative_finite = 0
+    cumulative_clipped = 0
+    for row in train_rows:
+        seconds = _number(row.get("seconds"))
+        raw_rate = _number(row.get("training_examples_per_second"))
+        attempts = int(row.get("interval_updates", 0))
+        finite = int(row.get("interval_finite_updates", 0))
+        clipped = int(row.get("interval_clipped_updates", 0))
+        finite_rate = _number(
+            row.get("finite_update_training_examples_per_second")
+        )
+        if finite_rate is None and raw_rate is not None and attempts > 0:
+            finite_rate = raw_rate * finite / attempts
+        cumulative_attempts += attempts
+        cumulative_finite += finite
+        cumulative_clipped += clipped
+        interval_points.append(
+            {
+                "wallclock_seconds": _rounded(seconds),
+                "wallclock_minutes": _rounded(
+                    None if seconds is None else seconds / 60.0
+                ),
+                "step": int(row.get("step", 0)),
+                "effective_batch": int(row.get("effective_batch", 0)),
+                "attempted_updates": attempts,
+                "finite_updates": finite,
+                "clipped_updates": clipped,
+                "cumulative_finite_update_fraction": _rounded(
+                    cumulative_finite / cumulative_attempts
+                    if cumulative_attempts
+                    else None
+                ),
+                "cumulative_clipped_update_fraction": _rounded(
+                    cumulative_clipped / cumulative_attempts
+                    if cumulative_attempts
+                    else None
+                ),
+                "training_examples_per_second": _rounded(raw_rate),
+                "finite_update_training_examples_per_second": _rounded(
+                    finite_rate
+                ),
+                "jpeg_equivalent_input": {
+                    label: {
+                        "raw": (
+                            None
+                            if raw_rate is None
+                            else _jpeg_equivalent_rate(raw_rate, mean_bytes)
+                        ),
+                        "finite_update": (
+                            None
+                            if finite_rate is None
+                            else _jpeg_equivalent_rate(
+                                finite_rate,
+                                mean_bytes,
+                            )
+                        ),
+                    }
+                    for label, mean_bytes in jpeg_bytes.items()
+                },
+                "losses": {
+                    name: _rounded(_number(row.get(name)))
+                    for name in TRAINING_LOSS_METRICS
+                },
+                "gradient_norm_mean": _rounded(
+                    _number(row.get("gradient_norm_mean"))
+                ),
+                "gradient_norm_max": _rounded(
+                    _number(row.get("gradient_norm_max"))
+                ),
+                "interval_update_health": row.get(
+                    "interval_update_health",
+                    [],
+                ),
+            }
+        )
+
+    clipped_updates = sum(
+        int(row.get("interval_clipped_updates", 0))
+        for row in train_rows
+    )
+    raw_interval_rates = [
+        value
+        for value in (
+            _number(row.get("training_examples_per_second"))
+            for row in train_rows
+        )
+        if value is not None
+    ]
+    losses = [
+        value
+        for value in (_number(row.get("loss")) for row in train_rows)
+        if value is not None
+    ]
+    critical_reports = final.get("critical_batch_by_rate_bin")
+    identifiable_bins = 0
+    total_bins = 0
+    if isinstance(critical_reports, list):
+        total_bins = len(critical_reports)
+        identifiable_bins = sum(
+            bool(report.get("identifiable"))
+            for report in critical_reports
+            if isinstance(report, Mapping)
+        )
+
+    return {
+        "source": str(path),
+        "seed": int(final.get("seed", initial.get("seed", 0))),
+        "parameters": int(initial.get("parameters", 0)),
+        "configured_learning_rate": _rounded(
+            _number(initial.get("learning_rate"))
+        ),
+        "bf16": bool(initial.get("bf16")),
+        "training_minutes": _rounded(
+            _number(final.get("seconds")) / 60.0
+            if _number(final.get("seconds")) is not None
+            else None
+        ),
+        "active_training_minutes": _rounded(active_seconds / 60.0),
+        "steps": int(final.get("step", 0)),
+        "images_seen": int(final.get("images_seen", attempted_examples)),
+        "failure": final.get("failure"),
+        "jpeg_exchange": {
+            "measurement_views": exchange.get("measurement_views"),
+            "jpeg_encoder": exchange.get("jpeg_encoder"),
+            "mean_bytes_per_image": {
+                label: _rounded(value)
+                for label, value in jpeg_bytes.items()
+            },
+        },
+        "jpeg_equivalent_input_per_minute": {
+            label: {
+                "raw_attempted": _jpeg_equivalent_rate(
+                    raw_examples_per_second,
+                    mean_bytes,
+                ),
+                "finite_update": _jpeg_equivalent_rate(
+                    applied_examples_per_second,
+                    mean_bytes,
+                ),
+            }
+            for label, mean_bytes in jpeg_bytes.items()
+        },
+        "training_velocity": {
+            "attempted_images_per_second": _rounded(
+                raw_examples_per_second
+            ),
+            "finite_update_images_per_second": _rounded(
+                applied_examples_per_second
+            ),
+            "attempted_images_per_minute": _rounded(
+                raw_examples_per_second * 60.0
+            ),
+            "finite_update_images_per_minute": _rounded(
+                applied_examples_per_second * 60.0
+            ),
+            "finite_optimizer_updates_per_minute": _rounded(
+                finite_updates * 60.0 / active_seconds
+            ),
+        },
+        "stability": {
+            "attempted_updates": int(attempted_updates),
+            "finite_updates": int(finite_updates),
+            "finite_update_fraction": _rounded(
+                finite_updates / attempted_updates
+                if attempted_updates
+                else None
+            ),
+            "attempted_examples": int(attempted_examples),
+            "applied_examples": int(applied_examples),
+            "applied_examples_source": applied_examples_source,
+            "clipped_updates_observed_in_train_rows": clipped_updates,
+            "clipped_update_fraction_observed_in_train_rows": _rounded(
+                clipped_updates / attempted_updates
+                if attempted_updates
+                else None
+            ),
+            "nonfinite_gradient_intervals": sum(
+                row.get("gradient_norm_max") is None
+                for row in interval_points
+            ),
+            "throughput_coefficient_of_variation": _rounded(
+                _coefficient_of_variation(raw_interval_rates)
+            ),
+            "training_loss_coefficient_of_variation": _rounded(
+                _coefficient_of_variation(losses)
+            ),
+            "critical_batch_identifiable_rate_bins": identifiable_bins,
+            "critical_batch_total_rate_bins": total_bins,
+            "gradient_failure_reports": [
+                row["gradient_failure_report"]
+                for row in train_rows
+                if isinstance(row.get("gradient_failure_report"), Mapping)
+            ],
+        },
+        "loss_descent": {
+            name: _training_metric_dynamics(train_rows, name)
+            for name in TRAINING_LOSS_METRICS
+        },
+        "intervals": interval_points,
     }
 
 
@@ -581,8 +962,8 @@ def analyze_trajectory(
     if not comparable_budgets:
         raise ValueError(f"{path}: checkpoints share no evaluation token budget")
     times = [float(checkpoint["wallclock_seconds"]) for checkpoint in checkpoints]
-    if len(set(times)) < 3:
-        raise ValueError(f"{path}: need >=3 distinct wallclock observations")
+    if len(set(times)) < 2:
+        raise ValueError(f"{path}: need >=2 distinct wallclock observations")
 
     dynamics = {}
     for budget in comparable_budgets:
@@ -665,11 +1046,18 @@ def build_analysis(
     trajectory_paths: list[str | Path],
     *,
     labels: list[str] | None = None,
+    training_logs: list[str | Path] | None = None,
 ) -> dict[str, Any]:
     if not trajectory_paths:
         raise ValueError("at least one trajectory is required")
     if labels is not None and len(labels) != len(trajectory_paths):
         raise ValueError("--label count must match --trajectory count")
+    if training_logs is not None and len(training_logs) != len(
+        trajectory_paths
+    ):
+        raise ValueError(
+            "--training-log count must match --trajectory count"
+        )
     trajectories = [
         analyze_trajectory(
             path,
@@ -677,6 +1065,16 @@ def build_analysis(
         )
         for index, path in enumerate(trajectory_paths)
     ]
+    if training_logs is not None:
+        for index, trajectory in enumerate(trajectories):
+            training = analyze_training_log(training_logs[index])
+            trajectory["training_wallclock"] = training
+            final_checkpoint = trajectory["checkpoints"][-1]
+            if training["steps"] != final_checkpoint["steps"]:
+                raise ValueError(
+                    "training log and strict trajectory final steps differ: "
+                    f"{training['steps']} != {final_checkpoint['steps']}"
+                )
     return {
         "version": 1,
         "purpose": (
@@ -693,6 +1091,8 @@ def build_analysis(
             "final_rate_frontier_svg": "final_rate_frontier.svg",
             "performance_trajectory_png": "performance_trajectory.png",
             "performance_trajectory_svg": "performance_trajectory.svg",
+            "training_wallclock_png": "training_wallclock.png",
+            "training_wallclock_svg": "training_wallclock.svg",
         },
     }
 
@@ -1018,6 +1418,170 @@ def _plot_performance(destination: Path, trajectories: list[dict]) -> None:
     plt.close(figure)
 
 
+def _plot_training_wallclock(
+    destination: Path,
+    trajectories: list[dict],
+) -> None:
+    plt = _matplotlib()
+    figure, axes = plt.subplots(
+        2,
+        2,
+        figsize=(14, 10),
+        constrained_layout=True,
+    )
+    batch_axis = axes[1, 1].twinx()
+    plotted = False
+    for trajectory in trajectories:
+        training = trajectory.get("training_wallclock")
+        if not isinstance(training, Mapping):
+            continue
+        intervals = training.get("intervals", [])
+        if not intervals:
+            continue
+        plotted = True
+        label = trajectory["label"]
+        times = [row["wallclock_minutes"] for row in intervals]
+
+        for metric, metric_label, style in (
+            ("loss", "total", "-"),
+            ("structural_loss", "structural", "--"),
+            ("reconstruction_loss", "pixel reconstruction", ":"),
+        ):
+            points = [
+                (time, row["losses"].get(metric))
+                for time, row in zip(times, intervals)
+                if time is not None and row["losses"].get(metric) is not None
+            ]
+            if points:
+                axes[0, 0].plot(
+                    [point[0] for point in points],
+                    [point[1] for point in points],
+                    linestyle=style,
+                    linewidth=1.7,
+                    label=f"{label} · {metric_label}",
+                )
+
+        for jpeg_label, color in (
+            ("jpeg_q2", "tab:blue"),
+            ("jpeg_q80", "tab:orange"),
+        ):
+            for rate_kind, style in (
+                ("raw", "-"),
+                ("finite_update", "--"),
+            ):
+                points = []
+                for time, row in zip(times, intervals):
+                    rate = row["jpeg_equivalent_input"][jpeg_label][rate_kind]
+                    if time is not None and rate is not None:
+                        points.append((time, rate["mib_per_minute"]))
+                if points:
+                    axes[0, 1].plot(
+                        [point[0] for point in points],
+                        [point[1] for point in points],
+                        color=color,
+                        linestyle=style,
+                        linewidth=1.7,
+                        label=(
+                            f"{label} · {jpeg_label.replace('_', ' ').upper()} "
+                            f"· {'raw' if rate_kind == 'raw' else 'finite'}"
+                        ),
+                    )
+
+        for key, metric_label, style in (
+            (
+                "cumulative_finite_update_fraction",
+                "finite updates",
+                "-",
+            ),
+            (
+                "cumulative_clipped_update_fraction",
+                "clipped updates",
+                "--",
+            ),
+        ):
+            points = [
+                (time, row.get(key))
+                for time, row in zip(times, intervals)
+                if time is not None and row.get(key) is not None
+            ]
+            if points:
+                axes[1, 0].plot(
+                    [point[0] for point in points],
+                    [point[1] for point in points],
+                    linestyle=style,
+                    linewidth=1.7,
+                    label=f"{label} · {metric_label}",
+                )
+
+        for key, metric_label, style in (
+            ("training_examples_per_second", "attempted images/s", "-"),
+            (
+                "finite_update_training_examples_per_second",
+                "finite-update images/s",
+                "--",
+            ),
+        ):
+            points = [
+                (time, row.get(key))
+                for time, row in zip(times, intervals)
+                if time is not None and row.get(key) is not None
+            ]
+            if points:
+                axes[1, 1].plot(
+                    [point[0] for point in points],
+                    [point[1] for point in points],
+                    linestyle=style,
+                    linewidth=1.7,
+                    label=f"{label} · {metric_label}",
+                )
+        batch_axis.step(
+            times,
+            [row["effective_batch"] for row in intervals],
+            where="post",
+            linestyle=":",
+            alpha=0.65,
+            label=f"{label} · effective batch",
+        )
+
+    if not plotted:
+        for axis in axes.flat:
+            axis.text(
+                0.5,
+                0.5,
+                "no paired training log",
+                ha="center",
+                va="center",
+                transform=axis.transAxes,
+            )
+    axes[0, 0].set_title("training objective descent")
+    axes[0, 0].set_ylabel("loss (strict eval is plotted separately)")
+    axes[0, 1].set_title("JPEG-bytes-worth of images presented")
+    axes[0, 1].set_ylabel("MiB per training minute")
+    axes[0, 1].set_yscale("log")
+    axes[1, 0].set_title("optimizer stability")
+    axes[1, 0].set_ylabel("cumulative fraction")
+    axes[1, 0].set_ylim(-0.03, 1.03)
+    axes[1, 1].set_title("training velocity and batch schedule")
+    axes[1, 1].set_ylabel("images per second")
+    batch_axis.set_ylabel("effective batch")
+    for axis in axes.flat:
+        axis.set_xlabel("training wallclock minutes")
+        axis.grid(alpha=0.25)
+        handles, _ = axis.get_legend_handles_labels()
+        if handles:
+            axis.legend(fontsize=6)
+    batch_handles, _ = batch_axis.get_legend_handles_labels()
+    if batch_handles:
+        batch_axis.legend(fontsize=6, loc="lower right")
+    figure.suptitle(
+        "Codec optimizer velocity, stability, and input-bandwidth exchange",
+        fontsize=14,
+    )
+    figure.savefig(destination.with_suffix(".png"), dpi=160)
+    figure.savefig(destination.with_suffix(".svg"))
+    plt.close(figure)
+
+
 def write_analysis(output: str | Path, analysis: dict[str, Any]) -> None:
     destination = Path(output)
     destination.mkdir(parents=True, exist_ok=True)
@@ -1028,6 +1592,10 @@ def write_analysis(output: str | Path, analysis: dict[str, Any]) -> None:
     _plot_recovery(destination / "recovery_trajectory", trajectories)
     _plot_rate_frontier(destination / "final_rate_frontier", trajectories)
     _plot_performance(destination / "performance_trajectory", trajectories)
+    _plot_training_wallclock(
+        destination / "training_wallclock",
+        trajectories,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1043,10 +1611,22 @@ def main(argv: list[str] | None = None) -> int:
         action="append",
         help="optional label; repeat once per trajectory",
     )
+    parser.add_argument(
+        "--training-log",
+        action="append",
+        help=(
+            "paired trainer JSONL; repeat once per trajectory to add loss, "
+            "stability, and JPEG-equivalent input rates"
+        ),
+    )
     parser.add_argument("--out", required=True)
     args = parser.parse_args(argv)
 
-    analysis = build_analysis(args.trajectory, labels=args.label)
+    analysis = build_analysis(
+        args.trajectory,
+        labels=args.label,
+        training_logs=args.training_log,
+    )
     write_analysis(args.out, analysis)
     print(json.dumps(analysis, indent=1))
     return 0
