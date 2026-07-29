@@ -29,6 +29,8 @@ import math
 
 import torch
 
+from .straight_through import hard_identity_quantization
+
 
 class CodexIIITokenization(NamedTuple):
     ids: torch.Tensor
@@ -420,9 +422,7 @@ class CodexIIITokenizer(torch.nn.Module):
             device=vectors.device,
         )
         residual = vectors
-        routed_sum = torch.zeros_like(vectors)
         coordinates = []
-        routed_slices = []
         hard_slices = []
         route_entropy = []
         selected_route_probability = []
@@ -475,18 +475,11 @@ class CodexIIITokenizer(torch.nn.Module):
                     scores / self.temperature,
                     dim=-1,
                 )
-                soft = torch.einsum(
-                    "...k,kd->...d",
-                    probabilities,
-                    table,
-                )
-                selected = hard + soft - soft.detach()
             else:
                 probabilities = torch.nn.functional.one_hot(
                     index,
                     num_classes=table.shape[0],
                 ).to(scores.dtype)
-                selected = hard
             zero_probability = probabilities[..., 0]
             live_probability = 1.0 - zero_probability
             support_probability = torch.stack(
@@ -502,7 +495,6 @@ class CodexIIITokenizer(torch.nn.Module):
             )
             coordinates.append(index)
             hard_slices.append(hard)
-            routed_slices.append(selected)
             route_entropy.append(
                 -(
                     probabilities
@@ -525,8 +517,7 @@ class CodexIIITokenizer(torch.nn.Module):
             )
             support_logits.append(support_logit)
             support_probabilities.append(support_probability)
-            routed_sum = routed_sum + selected
-            residual = residual - selected
+            residual = residual - hard
 
         coordinates = torch.stack(coordinates, dim=-1)
         token_ids = self.vocabulary.row_ids(coordinates)
@@ -536,17 +527,20 @@ class CodexIIITokenizer(torch.nn.Module):
         # also keeps the one-token public contract: token_ids remains the only
         # externally serialized value.
         hard_slices = torch.stack(hard_slices, dim=-2)
-        routed_slices = torch.stack(routed_slices, dim=-2)
-        hard_quantized = hard_slices.sum(dim=-2)
+        bridge = hard_identity_quantization(vectors, hard_slices)
         return CodexIIITokenization(
             ids=token_ids,
-            quantized=hard_quantized,
-            passthrough=routed_sum,
-            commitment_residual=vectors - hard_quantized.detach(),
-            codebook_residual=vectors.detach() - hard_quantized,
+            quantized=bridge.hard_vector,
+            passthrough=bridge.passthrough_vector,
+            commitment_residual=(
+                vectors - bridge.hard_vector.detach()
+            ),
+            codebook_residual=(
+                vectors.detach() - bridge.hard_vector
+            ),
             active_components=coordinates.ne(0).sum(dim=-1),
             quantized_slices=hard_slices,
-            passthrough_slices=routed_slices,
+            passthrough_slices=bridge.passthrough_slices,
             route_entropy=torch.stack(route_entropy, dim=-1),
             selected_route_probability=torch.stack(
                 selected_route_probability,
