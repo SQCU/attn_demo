@@ -75,6 +75,11 @@ Conditioning, vocabulary, and one-token vector quantization:
 
 Vector-rate boundary:
 
+- `TiedCoordinateBasis` generates resolution-independent learned spatial rows,
+  retracts their active runtime realization to an orthonormal frame, and uses
+  one shared row-orthogonal channel lift for analysis and exact-adjoint
+  synthesis. Runtime rectangle coordinates are caller-owned activations;
+  parameter shapes never depend on image height, width, or aspect ratio.
 - `VectorPack` performs only a feature-axis reshape.
 - `VectorPrefix` selects the externally requested prefix.
 - `PrefixZeroUnpack` restores an omitted suffix with exact zeros.

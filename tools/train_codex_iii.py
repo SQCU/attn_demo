@@ -633,6 +633,13 @@ class CodecTrainingAdapter:
     amplitude_initialization = "calibrated_encoder_vector_quantiles"
     microbatch_kind = "configured_constant_full_rate_safe_batch"
 
+    def initial_amplitudes(
+        self,
+        calibration: torch.Tensor,
+        spec,
+    ) -> torch.Tensor:
+        return initial_amplitudes(calibration, spec)
+
     def build_model(self, spec, amplitudes: torch.Tensor):
         raise NotImplementedError
 
@@ -681,6 +688,17 @@ class CodecTrainingAdapter:
 
     def architecture_protocol(self, spec) -> dict:
         return {}
+
+    def field_protocol(self) -> dict:
+        return {
+            "coefficient_serialization": (
+                "cdf_9_7_packed_plane_morton_rank_coarse_to_fine"
+            ),
+            "decoder_coefficient_order": (
+                "cdf_9_7_packed_plane_morton_rank_coarse_to_fine"
+            ),
+            "code_order_semantics": None,
+        }
 
     def token_protocol(self, model) -> dict:
         vocabulary = model.quantizer.vocabulary
@@ -1122,7 +1140,7 @@ def main(adapter: CodecTrainingAdapter | None = None):
         calibration_images,
         spec,
     )
-    amplitudes = initial_amplitudes(calibration, spec)
+    amplitudes = adapter.initial_amplitudes(calibration, spec)
     torch.manual_seed(args.seed)
     model = adapter.build_model(spec, amplitudes).to(device)
     calibration_ordinals = field_names(
@@ -1257,13 +1275,7 @@ def main(adapter: CodecTrainingAdapter | None = None):
         "codebook_weight": codebook_weight,
         "sparse_pursuit_weight": sparse_pursuit_weight,
         "amplitude_initialization": adapter.amplitude_initialization,
-        "coefficient_serialization": (
-            "cdf_9_7_packed_plane_morton_rank_coarse_to_fine"
-        ),
-        "decoder_coefficient_order": (
-            "cdf_9_7_packed_plane_morton_rank_coarse_to_fine"
-        ),
-        "code_order_semantics": None,
+        **adapter.field_protocol(),
         "intercode": adapter.intercode_protocol(experiment),
         "token_vocabulary": adapter.token_protocol(model),
         "jpeg_rate_exchange": {
@@ -1364,7 +1376,10 @@ def main(adapter: CodecTrainingAdapter | None = None):
         },
         "trajectory_checkpoints": {
             "count": args.trajectory_snapshots,
-            "schedule": "uniform_training_wallclock_including_initial_and_final",
+            "schedule": (
+                "uniform_progress_toward_first_active_stopping_condition_"
+                "including_initial_and_final"
+            ),
             "directory": args.ckpt + ".trajectory",
         },
         "training_evidence": training_evidence_protocol(
@@ -1971,12 +1986,18 @@ def main(adapter: CodecTrainingAdapter | None = None):
             if flush_log:
                 last_log_flush = elapsed
             last_train_log = update
+        stopping_progress = max(
+            elapsed / duration,
+            (
+                update / args.steps
+                if args.steps > 0
+                else 0.0
+            ),
+        )
         while (
             next_snapshot < args.trajectory_snapshots - 1
-            and elapsed
-            >= duration
-            * next_snapshot
-            / (args.trajectory_snapshots - 1)
+            and stopping_progress
+            >= next_snapshot / (args.trajectory_snapshots - 1)
         ):
             torch.save(
                 checkpoint_payload(

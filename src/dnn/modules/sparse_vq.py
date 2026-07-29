@@ -429,6 +429,7 @@ class CodexIIITokenizer(torch.nn.Module):
         mean_route_probabilities = []
         support_logits = []
         support_probabilities = []
+        routed_slices = []
 
         for slot in range(self.components_per_token):
             table = tables[slot]
@@ -471,15 +472,38 @@ class CodexIIITokenizer(torch.nn.Module):
             index = scores.argmax(dim=-1)
             hard = torch.nn.functional.embedding(index, table)
             if self.training and torch.is_grad_enabled():
+                # Preserve the hard identity estimator for encoder vectors
+                # while giving the learned route policy its own reconstruction
+                # VJP. Detaching the residual-distance geometry and atom table
+                # prevents this surrogate from changing the identity encoder
+                # derivative or double-training the vocabulary.
+                router_policy = torch.einsum(
+                    "...d,dk->...k",
+                    normalized.detach(),
+                    router_weight[slot],
+                )
+                router_policy = router_policy + router_bias[slot]
+                router_scores = (
+                    distance_score.detach()
+                    + self.router_strength * torch.tanh(router_policy)
+                )
                 probabilities = torch.nn.functional.softmax(
-                    scores / self.temperature,
+                    router_scores / self.temperature,
                     dim=-1,
+                )
+                routed_slices.append(
+                    torch.einsum(
+                        "...k,kd->...d",
+                        probabilities,
+                        table.detach(),
+                    )
                 )
             else:
                 probabilities = torch.nn.functional.one_hot(
                     index,
                     num_classes=table.shape[0],
                 ).to(scores.dtype)
+                routed_slices.append(hard.detach())
             zero_probability = probabilities[..., 0]
             live_probability = 1.0 - zero_probability
             support_probability = torch.stack(
@@ -528,10 +552,15 @@ class CodexIIITokenizer(torch.nn.Module):
         # externally serialized value.
         hard_slices = torch.stack(hard_slices, dim=-2)
         bridge = hard_identity_quantization(vectors, hard_slices)
+        routed_slices = torch.stack(routed_slices, dim=-2)
+        router_correction = routed_slices - routed_slices.detach()
         return CodexIIITokenization(
             ids=token_ids,
             quantized=bridge.hard_vector,
-            passthrough=bridge.passthrough_vector,
+            passthrough=(
+                bridge.passthrough_vector
+                + router_correction.sum(dim=-2)
+            ),
             commitment_residual=(
                 vectors - bridge.hard_vector.detach()
             ),
@@ -540,7 +569,9 @@ class CodexIIITokenizer(torch.nn.Module):
             ),
             active_components=coordinates.ne(0).sum(dim=-1),
             quantized_slices=hard_slices,
-            passthrough_slices=bridge.passthrough_slices,
+            passthrough_slices=(
+                bridge.passthrough_slices + router_correction
+            ),
             route_entropy=torch.stack(route_entropy, dim=-1),
             selected_route_probability=torch.stack(
                 selected_route_probability,

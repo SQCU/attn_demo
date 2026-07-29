@@ -1,8 +1,9 @@
 import torch
 
+from src.dnn.modules import TiedCoordinateBasis
+
 from .encoder_codex_ii import SparseEncoding, token_quantizer_from_spec
 from .rectangular_field import RectangularField
-from .tied_field_basis import TiedCoordinateBasis
 
 
 class Encoder(torch.nn.Module):
@@ -50,6 +51,14 @@ class Encoder(torch.nn.Module):
             codebook_residual=tokenization.codebook_residual,
             coefficients=vectors,
             total_groups=self.tokens,
-            quantized_slices=tokenization.quantized_slices,
-            passthrough_slices=tokenization.passthrough_slices,
+            # The tied synthesis consumes the single summed embedding vector.
+            # Private vocabulary slices are an implementation factorization,
+            # not a second decoder interface or public token axis.
+            quantized_slices=None,
+            passthrough_slices=None,
+            active_components=getattr(
+                tokenization,
+                "active_components",
+                None,
+            ),
         )

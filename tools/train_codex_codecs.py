@@ -753,6 +753,11 @@ def main():
             calibration,
         )
         with torch.no_grad():
+            model.analysis.basis.set_calibration_scales(
+                calibration,
+                calibration_layout,
+                budget=max(budgets),
+            )
             learned_coefficients = model.analysis.vectors(
                 calibration,
                 calibration_layout,
@@ -763,9 +768,18 @@ def main():
                 entries=spec.codebook.entries,
                 dimension=spec.codebook.dim,
             )
-            model.quantizer.amplitudes.copy_(amplitudes)
+            if hasattr(model.quantizer, "set_amplitudes_"):
+                model.quantizer.set_amplitudes_(amplitudes)
+            else:
+                model.quantizer.amplitudes.copy_(amplitudes)
         protocol["amplitude_initialization"] = (
             "initial_encoder_vector_quantiles"
+        )
+        protocol["coefficient_normalization"] = (
+            "paired_running_token_coordinate_rms"
+        )
+        protocol["coefficient_scale_momentum"] = float(
+            model.analysis.basis.scale_momentum
         )
         del learned_coefficients
     elif args.scheme == "token_ae":
@@ -1379,7 +1393,7 @@ def main():
                 row["encoder_code_vector_rms"] = float(
                     encoding.code_vectors.detach().pow(2).mean().sqrt()
                 )
-            if hasattr(encoding, "active_components"):
+            if getattr(encoding, "active_components", None) is not None:
                 row["active_components_mean"] = float(
                     encoding.active_components.detach().float().mean()
                 )

@@ -2,6 +2,8 @@ from typing import NamedTuple
 
 import torch
 
+from src.dnn.modules import CodexIIITokenizer, CodexIIIVocabulary
+
 from .linear_attention import LinearAttentionLayer
 from .query import OrdinalQuery
 from .token_vocabulary import SparseFactorizedVocabulary
@@ -26,6 +28,7 @@ class SparseEncoding(NamedTuple):
     total_groups: int
     quantized_slices: torch.Tensor | None
     passthrough_slices: torch.Tensor | None
+    active_components: torch.Tensor | None = None
 
 
 class _AttentionUpdate(torch.nn.Module):
@@ -283,6 +286,36 @@ def token_quantizer_from_spec(
                 )
             ),
             routing_epsilon=float(spec.norm.eps),
+        )
+    if kind == "codex_iii":
+        vocabulary = CodexIIIVocabulary(
+            dimension=int(spec.codebook.dim),
+            max_components=int(spec.codebook.max_components),
+            amplitudes=amplitudes,
+            trainable_amplitudes=trainable_amplitudes,
+            maximum_amplitude=float(spec.codebook.maximum_amplitude),
+        )
+        return CodexIIITokenizer(
+            vocabulary,
+            temperature=float(
+                getattr(
+                    spec.experiment,
+                    "tokenizer_temperature",
+                    getattr(
+                        spec.experiment,
+                        "tokenizer_straight_through_temperature",
+                        0.4,
+                    ),
+                )
+            ),
+            router_strength=float(
+                getattr(
+                    spec.experiment,
+                    "tokenizer_router_strength",
+                    0.5,
+                )
+            ),
+            eps=float(spec.norm.eps),
         )
     if kind != "sparse_additive":
         raise ValueError(f"unknown token vocabulary kind {kind!r}")

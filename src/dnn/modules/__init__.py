@@ -58,6 +58,7 @@ from .straight_through import (
     HardIdentityQuantization,
     hard_identity_quantization,
 )
+from .tied_coordinate_basis import TiedCoordinateBasis
 from .streaming_householder import (
     HouseholderMatrixTile,
     HouseholderTilePlan,
@@ -120,6 +121,7 @@ __all__ = [
     "SparseFFNAux",
     "SparseTokenBottleneck",
     "StreamingHouseholder",
+    "TiedCoordinateBasis",
     "TopKRouting",
     "UpdateOutput",
     "VariableSupportRouter",
