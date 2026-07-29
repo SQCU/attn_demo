@@ -74,9 +74,13 @@ class PackedMortonFourierEmbedding(nn.Module):
             )
             - sequence_offsets[:-1][document_ids]
         )
-        layout_phase = F.linear(
-            layout_coordinates[document_ids].float(),
+        document_layout_phase = F.linear(
+            layout_coordinates.float(),
             self.layout_phase.weight.float(),
+        )
+        layout_phase = document_layout_phase.index_select(
+            0,
+            document_ids,
         )
         phase = (
             local_ordinals[:, None].float()
