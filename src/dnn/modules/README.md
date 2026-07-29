@@ -69,6 +69,18 @@ Morton prefix streaming:
   projects their causal prefix states, and RMS-normalizes each complete VQ
   vector. `MPSAEEncoder` composes that readout with an imported packed causal
   `TransformerModel`; it defines no attention or FFN internally.
+- `MPSAEIntercode` applies the accepted factorized one-ID vocabulary directly
+  to those normalized vectors. It retains the established hard identity STE
+  and does not install Intercode IV's radial field conditioner.
+- `MPSAEDecoder` embeds vocabulary rows, applies an imported packed causal
+  `TransformerModel`, then invokes DFT's packed `SparseCrossWriteLayer`.
+  Coefficient values are evaluated only for the returned CSR edges and
+  scatter-added into the complete packed Morton destination stream.
+- `MPSAECodec` owns the complete composition. Its training path feeds the
+  hard-forward identity-STE row to the decoder, while `decode_ids` performs
+  vocabulary lookup from integer IDs and public `CoefficientGeometry` only.
+  These two paths have the same forward token vectors and the latter is the
+  deployment/evaluation bitstream boundary.
 - `MPSAEConfig`, `MPSAEVocabularyConfig`, and `MPSAERoutingConfig` describe
   capacity only. Source sampling, token-budget sampling, and evaluation policy
   remain outside the network configuration.

@@ -36,8 +36,14 @@ APPROVED_RUNTIME_EXPORTS = frozenset(
         "LearnedTopKRouter",
         "LearnedVariableSupportRouter",
         "MPSAEConfig",
+        "MPSAECodec",
+        "MPSAEDecoder",
+        "MPSAEDecoderOutput",
+        "MPSAEEncoding",
         "MPSAEEncoder",
         "MPSAEEncoderOutput",
+        "MPSAEIntercode",
+        "MPSAETrainingOutput",
         "MPSAERoutingConfig",
         "MPSAEVocabularyConfig",
         "MortonFourierConfig",
@@ -75,9 +81,13 @@ APPROVED_RUNTIME_EXPORTS = frozenset(
 
 COMPOSITION_ONLY_CODEC_BASENAMES = frozenset(
     {
+        "decoder_mpsae.py",
         "encoder_iv.py",
+        "encoder_mpsae.py",
+        "intercode_mpsae.py",
         "intercode_v.py",
         "decoder_iv.py",
+        "mpsae.py",
     }
 )
 

@@ -1,0 +1,84 @@
+"""Causal packed token decoder and learned sparse coefficient unembedding."""
+
+from typing import NamedTuple
+
+import torch
+from torch import nn
+
+from de_fault_transformer.model import TransformerModel
+from de_fault_transformer.sparse_cross import (
+    SparseCrossWriteLayer,
+    SparseCrossWriteLayerOutput,
+)
+
+from src.data import CoefficientBatch, CoefficientGeometry
+
+from .morton_embedding import (
+    PackedMortonFourierEmbedding,
+    PackedSplitEmbedding,
+)
+
+
+class MPSAEDecoderOutput(NamedTuple):
+    """Complete Morton coefficient documents and their routed write relation."""
+
+    coefficients: CoefficientBatch
+    token_states: torch.Tensor
+    sparse_writes: SparseCrossWriteLayerOutput
+
+
+class MPSAEDecoder(nn.Module):
+    """Categorical-row embedding, causal backbone, and sparse unembedding."""
+
+    def __init__(
+        self,
+        token_embedding: PackedSplitEmbedding,
+        backbone: TransformerModel,
+        coefficient_addresses: PackedMortonFourierEmbedding,
+        coefficient_write: SparseCrossWriteLayer,
+    ) -> None:
+        super().__init__()
+        self.token_embedding = token_embedding
+        self.backbone = backbone
+        self.coefficient_addresses = coefficient_addresses
+        self.coefficient_write = coefficient_write
+
+    def forward(
+        self,
+        token_vectors: torch.Tensor,
+        token_offsets: torch.Tensor,
+        geometry: CoefficientGeometry,
+    ) -> MPSAEDecoderOutput:
+        embedded = self.token_embedding(
+            token_vectors,
+            token_offsets,
+            geometry.layout_coordinates,
+        )
+        token_states = self.backbone.forward_packed(
+            embedded,
+            token_offsets,
+            causal=True,
+        )
+        destination_features = self.coefficient_addresses(
+            geometry.document_offsets,
+            geometry.layout_coordinates,
+        )
+        sparse_writes = self.coefficient_write(
+            token_states,
+            token_offsets,
+            destination_features,
+            geometry.document_offsets,
+        )
+        return MPSAEDecoderOutput(
+            coefficients=geometry.materialize(
+                sparse_writes.destination_writes
+            ),
+            token_states=token_states,
+            sparse_writes=sparse_writes,
+        )
+
+
+__all__ = [
+    "MPSAEDecoder",
+    "MPSAEDecoderOutput",
+]
