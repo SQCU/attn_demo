@@ -23,6 +23,7 @@ dependencies = [
     "soundfile>=0.13.1",
     "tiktoken>=0.8.0",
     "torch==2.13.0",
+    "torchvision==0.28.0",
     "de-fault-transformer",
     "tqdm>=4.67.1",
     "redis",
