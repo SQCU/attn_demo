@@ -20,7 +20,11 @@ Normalization:
 - `CausalSourceRelativeRMSGate` removes an update network's global scale gauge,
   caps every update position in causal source-prefix RMS units, and keeps its
   learned scalar strength inside an explicit near-identity trust region
-  without consulting future coefficients.
+  without consulting future coefficients. Its denominator is floored by the
+  source scale, so a near-zero raw direction is never amplified into an
+  ill-conditioned normalized update. Its zero-preserving soft source RMS
+  prevents the numerical epsilon from inventing a branch scale for an exactly
+  zero coefficient prefix.
 
 Learned support and route geometry:
 

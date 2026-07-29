@@ -93,7 +93,7 @@ class CodexIVTrainingAdapter(CodecTrainingAdapter):
     def architecture_protocol(self, spec) -> dict:
         return {
             "kind": "exact_reversible_sparse_coupling",
-            "version": 3,
+            "version": 5,
             "normalization": {
                 "kind": (
                     "rms_postnorm_with_bounded_source_relative_"
@@ -104,7 +104,11 @@ class CodexIVTrainingAdapter(CodecTrainingAdapter):
                     "per_sample_causal_prefix_sequence_and_feature"
                 ),
                 "coupling_update_denominator": (
-                    "max_causal_prefix_rms_and_current_position_rms"
+                    "max_causal_prefix_rms_current_position_rms_"
+                    "and_source_prefix_rms"
+                ),
+                "source_scale": (
+                    "zero_preserving_power_over_regularized_rms"
                 ),
             },
             "reversible": {

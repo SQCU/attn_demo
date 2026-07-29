@@ -65,12 +65,27 @@ class CausalSourceRelativeRMSGate(torch.nn.Module):
     magnitude.  This operator instead gives the update an explicit relative
     scale:
 
-    ``gate * update_i * prefix_rms(source)_i / update_scale_i``
+    ``gate * update_i * source_scale_i / update_scale_i``
 
-    where ``update_scale_i`` is the larger of the raw update's prefix RMS and
-    current-position RMS.  Consequently every output position has RMS no
-    greater than ``abs(gate) * prefix_rms(source)_i``; a late raw-update spike
-    cannot acquire a square-root-of-prefix amplification.
+    where ``update_scale_i`` is the largest of the regularized raw-update
+    prefix RMS, its current-position RMS, and the regularized source-prefix
+    RMS.  ``source_scale`` is the zero-preserving soft RMS
+
+    ``source_power / sqrt(source_power + eps**2)``.
+
+    It approaches ordinary RMS away from the numerical floor, is exactly zero
+    for an exactly zero source, and has a finite zero derivative there.
+    Consequently every output position has RMS no greater than
+    ``abs(gate) * prefix_rms(source)_i``; a late raw-update spike cannot acquire
+    a square-root-of-prefix amplification.
+
+    The source floor is also a Jacobian condition.  A nearly zero raw update
+    is not magnified to a nonzero source radius, where its direction would be
+    undefined and tangential gradients would scale as the reciprocal of its
+    tiny norm.  Nor does the RMS epsilon invent a nonzero scale for an exactly
+    zero source.  A weak update instead receives at most the effective gate's
+    local gain and must learn a meaningful magnitude before using the full
+    normalized branch budget.
 
     The quotient removes the update network's otherwise unconstrained global
     scale gauge.  The scalar gate retains isotropic coefficient units and can
@@ -85,11 +100,11 @@ class CausalSourceRelativeRMSGate(torch.nn.Module):
     into a large shear in a few steps.
 
     Prefix moments are the causal analogue of the successful reference's
-    whole-sequence RMS quotient.  The last position is numerically the same
-    sequence-and-feature RMS statistic, while every earlier position uses only
-    itself and preceding positions.  This preserves strict serialization
-    causality and still lets a nonempty prefix drive learned completion into a
-    zero-filled suffix.
+    whole-sequence RMS quotient.  Away from the numerical floor, the last
+    position approaches the same sequence-and-feature RMS statistic, while
+    every earlier position uses only itself and preceding positions.  This
+    preserves strict serialization causality and still lets a nonempty prefix
+    drive learned completion into a zero-filled suffix.
     """
 
     def __init__(
@@ -129,7 +144,7 @@ class CausalSourceRelativeRMSGate(torch.nn.Module):
         self.maximum_update_fraction = float(maximum_update_fraction)
         self.eps = float(eps)
 
-    def _prefix_rms(self, values: torch.Tensor) -> torch.Tensor:
+    def _prefix_power(self, values: torch.Tensor) -> torch.Tensor:
         moment_dtype = (
             torch.float64
             if values.dtype == torch.float64
@@ -147,26 +162,23 @@ class CausalSourceRelativeRMSGate(torch.nn.Module):
             dtype=moment_dtype,
             device=values.device,
         ).reshape((1,) * (values.ndim - 2) + (sequence, 1))
-        return (
-            per_position_square.cumsum(dim=-2)
-            .div(counts)
-            .add(self.eps * self.eps)
-            .sqrt()
-        )
+        return per_position_square.cumsum(dim=-2).div(counts)
 
-    def _position_rms(self, values: torch.Tensor) -> torch.Tensor:
+    def _position_power(self, values: torch.Tensor) -> torch.Tensor:
         moment_dtype = (
             torch.float64
             if values.dtype == torch.float64
             else torch.float32
         )
         working = values.to(dtype=moment_dtype)
-        return (
-            working.square()
-            .mean(dim=-1, keepdim=True)
-            .add(self.eps * self.eps)
-            .sqrt()
-        )
+        return working.square().mean(dim=-1, keepdim=True)
+
+    def _regularized_rms(self, power: torch.Tensor) -> torch.Tensor:
+        return power.add(self.eps * self.eps).sqrt()
+
+    def _signal_rms(self, power: torch.Tensor) -> torch.Tensor:
+        """A zero-preserving RMS with a finite Jacobian at zero."""
+        return power / self._regularized_rms(power)
 
     def effective_gate(self) -> torch.Tensor:
         working = self.gate_coordinate.float()
@@ -195,16 +207,25 @@ class CausalSourceRelativeRMSGate(torch.nn.Module):
             raise TypeError(
                 "source-relative RMS gate requires matching source/update dtypes"
             )
-        source_rms = self._prefix_rms(source)
-        update_prefix_rms = self._prefix_rms(update)
-        update_position_rms = self._position_rms(update)
+        source_power = self._prefix_power(source)
+        source_rms = self._regularized_rms(source_power)
+        source_scale = self._signal_rms(source_power)
+        update_prefix_rms = self._regularized_rms(
+            self._prefix_power(update)
+        )
+        update_position_rms = self._regularized_rms(
+            self._position_power(update)
+        )
         update_scale = torch.maximum(
-            update_prefix_rms,
-            update_position_rms,
+            torch.maximum(
+                update_prefix_rms,
+                update_position_rms,
+            ),
+            source_rms,
         )
         scale = (
-            self.effective_gate().to(dtype=source_rms.dtype)
-            * source_rms
+            self.effective_gate().to(dtype=source_scale.dtype)
+            * source_scale
             / update_scale
         )
         return (
