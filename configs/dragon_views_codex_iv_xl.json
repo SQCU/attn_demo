@@ -24,7 +24,8 @@
     "blocks": 4,
     "projection_bias": false,
     "input_initialization_std": 0.02,
-    "output_initialization_std": 0.01
+    "output_initialization_std": 0.02,
+    "gate_initialization": 0.01
   },
   "sparse_attention": {
     "block_size": 8,

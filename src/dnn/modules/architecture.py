@@ -37,6 +37,7 @@ APPROVED_RUNTIME_EXPORTS = frozenset(
         "PackedDeltaReadout",
         "PrefixZeroUnpack",
         "RMSPostNorm",
+        "CausalSourceRelativeRMSGate",
         "ReversibleCouplingOutput",
         "ReversibleCouplingStack",
         "ReversibleModule",

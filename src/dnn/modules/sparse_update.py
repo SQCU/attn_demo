@@ -3,13 +3,14 @@
 The update is an ordinary Torch composition:
 
     input projection
-    -> routed sparse dot-product attention -> residual -> RMS post-norm
-    -> routed sparse expert FFN            -> residual -> RMS post-norm
-    -> output projection
+    -> RMS-preconditioned routed sparse attention -> residual
+    -> RMS pre-norm -> routed sparse expert FFN   -> residual
+    -> output projection -> bounded source-relative RMS gate
 
 It contains no field-layout or serialization features.  Used inside an
 additive coupling, the same update is evaluated by analysis and synthesis, so
-its complexity does not weaken the exact algebraic inverse.
+its complexity does not weaken the exact algebraic inverse.  The final gate
+also keeps that inverse near identity in the physical units of its source.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from typing import Any
 
 import torch
 
-from .normalization import RMSPostNorm
+from .normalization import CausalSourceRelativeRMSGate, RMSPostNorm
 from .reversible import UpdateOutput
 from .sparse_attention import LearnedRoutedSparseAttention
 from .sparse_ffn import LearnedSparseExpertFFN
@@ -46,11 +47,17 @@ def _named_scalar_losses(
 class RoutedSparseSequenceUpdate(torch.nn.Module):
     """Project, mix with learned sparse modules, and project back.
 
-    Projection initialization scales are explicit because they control how
-    closely the initial reversible coordinates follow the supplied field
-    order.  A zero output scale is a literal identity coupling at step zero;
-    a small nonzero scale preserves gradients into every learned sparse
-    module while remaining near that identity.
+    Attention already applies RMS pre-normalization to its QKV and routing
+    inputs.  The FFN receives the corresponding explicit RMS pre-normalized
+    residual state.  Neither residual stream is post-normalized: doing so
+    would erase the magnitude of small coefficient fields before the coupling
+    update is formed.
+
+    The projected update is instead normalized once, relative to the source
+    field, and multiplied by a bounded scalar gate.  A zero gate is literal
+    identity; a small nonzero gate preserves gradients into every sparse
+    module while making "small" mean a fraction of source RMS rather than an
+    absolute activation scale.
     """
 
     def __init__(
@@ -64,6 +71,7 @@ class RoutedSparseSequenceUpdate(torch.nn.Module):
         projection_bias: bool,
         input_initialization_std: float,
         output_initialization_std: float,
+        gate_initialization: float,
     ) -> None:
         super().__init__()
         if input_width <= 0 or model_width <= 0:
@@ -85,9 +93,15 @@ class RoutedSparseSequenceUpdate(torch.nn.Module):
         for name, value in (
             ("input_initialization_std", input_initialization_std),
             ("output_initialization_std", output_initialization_std),
+            ("gate_initialization", gate_initialization),
         ):
-            if not math.isfinite(value) or value < 0.0:
-                raise ValueError(f"{name} must be finite and nonnegative")
+            if not math.isfinite(value):
+                raise ValueError(f"{name} must be finite")
+        if input_initialization_std <= 0.0 or output_initialization_std <= 0.0:
+            raise ValueError(
+                "sparse update projection initialization scales "
+                "must be positive"
+            )
 
         self.input_projection = torch.nn.Linear(
             int(input_width),
@@ -95,12 +109,8 @@ class RoutedSparseSequenceUpdate(torch.nn.Module):
             bias=projection_bias,
         )
         self.attention = attention
-        self.attention_postnorm = RMSPostNorm(
-            int(model_width),
-            eps=float(norm_eps),
-        )
         self.feed_forward = feed_forward
-        self.feed_forward_postnorm = RMSPostNorm(
+        self.feed_forward_input_norm = RMSPostNorm(
             int(model_width),
             eps=float(norm_eps),
         )
@@ -108,6 +118,10 @@ class RoutedSparseSequenceUpdate(torch.nn.Module):
             int(model_width),
             int(input_width),
             bias=projection_bias,
+        )
+        self.relative_output = CausalSourceRelativeRMSGate(
+            gate_initialization=float(gate_initialization),
+            eps=float(norm_eps),
         )
         self.input_width = int(input_width)
         self.model_width = int(model_width)
@@ -158,25 +172,23 @@ class RoutedSparseSequenceUpdate(torch.nn.Module):
             )
         else:
             attention_update = self.attention(hidden)
-        hidden = self.attention_postnorm(hidden + attention_update)
+        hidden = hidden + attention_update
+        feed_forward_input = self.feed_forward_input_norm(hidden)
 
         if collect_auxiliary_losses:
             feed_forward_update, feed_forward_aux = (
-                self.feed_forward.forward_with_aux(hidden)
+                self.feed_forward.forward_with_aux(feed_forward_input)
             )
             losses.update(
                 _named_scalar_losses("feed_forward", feed_forward_aux)
             )
         else:
-            feed_forward_update = self.feed_forward(hidden)
-        hidden = self.feed_forward_postnorm(
-            hidden + feed_forward_update
+            feed_forward_update = self.feed_forward(feed_forward_input)
+        hidden = hidden + feed_forward_update
+        raw_update = self.output_projection(hidden).to(
+            dtype=values.dtype
         )
-        # Autocast may issue the learned projection GEMM in BF16 while the
-        # reversible coupling state remains FP32.  The additive update must
-        # re-enter that state in exactly its dtype so forward and inverse apply
-        # the same rounded quantity and the coupling contract stays explicit.
-        update = self.output_projection(hidden).to(dtype=values.dtype)
+        update = self.relative_output(values, raw_update)
         return UpdateOutput(update, losses)
 
     def forward(self, values: torch.Tensor) -> torch.Tensor:

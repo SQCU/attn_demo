@@ -23,7 +23,7 @@ from .intercode import (
     VariableSupportTokenizer,
 )
 from .identity_lift import IdentityGatedOrthogonalFrames
-from .normalization import RMSPostNorm
+from .normalization import CausalSourceRelativeRMSGate, RMSPostNorm
 from .packed_radial import (
     IntercodeIV,
     IntercodeIVContext,
@@ -102,6 +102,7 @@ __all__ = [
     "PrefixZeroUnpack",
     "PackedDeltaReadout",
     "RMSPostNorm",
+    "CausalSourceRelativeRMSGate",
     "ReversibleCouplingOutput",
     "ReversibleCouplingStack",
     "ReversibleModule",

@@ -93,9 +93,16 @@ class CodexIVTrainingAdapter(CodecTrainingAdapter):
     def architecture_protocol(self, spec) -> dict:
         return {
             "kind": "exact_reversible_sparse_coupling",
+            "version": 2,
             "normalization": {
-                "kind": "rms_postnorm",
+                "kind": (
+                    "rms_prenorm_with_bounded_source_relative_"
+                    "coupling_update"
+                ),
                 "eps": float(spec.norm.eps),
+                "coupling_update_reduction": (
+                    "per_sample_causal_prefix_sequence_and_feature"
+                ),
             },
             "reversible": {
                 "blocks": int(spec.reversible.blocks),
@@ -108,6 +115,10 @@ class CodexIVTrainingAdapter(CodecTrainingAdapter):
                 "output_initialization_std": float(
                     spec.reversible.output_initialization_std
                 ),
+                "gate_initialization": float(
+                    spec.reversible.gate_initialization
+                ),
+                "gate_parameterization": "tanh_scalar_per_update",
             },
             "sparse_attention": {
                 "block_size": int(spec.sparse_attention.block_size),

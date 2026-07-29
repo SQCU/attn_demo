@@ -109,13 +109,28 @@ def _validate_codex_iv(cfg):
     reversible = cfg["reversible"]
     if reversible["blocks"] < 1:
         raise ValueError("codex_iv reversible.blocks must be positive")
-    if not isinstance(reversible["projection_bias"], bool):
-        raise ValueError("codex_iv reversible.projection_bias must be boolean")
+    if reversible["projection_bias"] is not False:
+        raise ValueError(
+            "codex_iv reversible projections must be bias-free so zero "
+            "coefficients remain a fixed point"
+        )
     if (
-        reversible["input_initialization_std"] < 0.0
-        or reversible["output_initialization_std"] < 0.0
+        reversible["input_initialization_std"] <= 0.0
+        or reversible["output_initialization_std"] <= 0.0
     ):
-        raise ValueError("codex_iv projection initialization scales cannot be negative")
+        raise ValueError(
+            "codex_iv projection initialization scales must be positive; "
+            "the reversible gate controls identity"
+        )
+    gate_initialization = reversible["gate_initialization"]
+    if (
+        not math.isfinite(gate_initialization)
+        or abs(gate_initialization) >= 1.0
+    ):
+        raise ValueError(
+            "codex_iv reversible.gate_initialization must have "
+            "finite magnitude below one"
+        )
 
     attention = cfg["sparse_attention"]
     for name in ("block_size", "routes", "selected_routes", "source_capacity"):

@@ -15,7 +15,11 @@ serialization. Vector prefixes preserve the caller's order.
 
 Normalization:
 
-- `RMSPostNorm` applies affine RMS normalization after a completed update.
+- `RMSPostNorm` applies affine RMS normalization along the final vector
+  dimension at an explicitly chosen pre- or post-update boundary.
+- `CausalSourceRelativeRMSGate` removes an update network's global scale gauge
+  and conditions its coupling contribution in causal source-prefix RMS units,
+  without consulting future coefficients.
 
 Learned support and route geometry:
 
@@ -37,9 +41,10 @@ Sparse learned compute:
 - `LearnedSparseExpertFFN` executes selected low-rank experts through
   capacity-shaped batched matrix multiplies without materializing token-wise
   expert weights. `SparseFFNAux` exposes routing losses and diagnostics.
-- `RoutedSparseSequenceUpdate` composes projections, sparse attention, sparse
-  expert compute, residual updates, and post-normalization into one generic
-  updater suitable for an additive coupling.
+- `RoutedSparseSequenceUpdate` composes RMS-preconditioned sparse attention,
+  a pre-normalized sparse expert FFN, residual updates, and one bounded
+  source-relative output gate. It does not unit-normalize the coefficient
+  residual stream.
 
 Conditioning, vocabulary, and one-token vector quantization:
 

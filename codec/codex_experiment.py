@@ -932,6 +932,9 @@ def _codex_iv_sparse_update(spec, input_width: int):
         output_initialization_std=float(
             reversible_spec.output_initialization_std
         ),
+        gate_initialization=float(
+            reversible_spec.gate_initialization
+        ),
     )
 
 
