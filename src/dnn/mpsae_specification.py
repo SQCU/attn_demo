@@ -1,4 +1,4 @@
-"""
+r"""
 You’re right: making the encoder consume a sparse coefficient document moved the sparsity to the wrong side of the model. The first-pass MPSAE must process the complete coefficient-block sequence—including zero-valued blocks—in its existing Morton order. It performs no thresholding, zero elision, subtree skipping, or support precomputation.
 
 The corrected flow is:
