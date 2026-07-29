@@ -161,3 +161,8 @@ that looks like completed training telemetry.
 Published telemetry is immutable at the entry point: `--out` must name a fresh
 path, so an older completed run cannot be silently relabelled by a failed
 replacement attempt.
+
+The archived `tools/diloco_dragon_views.py` uses a different raw distributed
+checkpoint format and is refused before distributed initialization. It cannot
+emit new codec telemetry until it is ported through the same strict rendered-
+trajectory transaction.

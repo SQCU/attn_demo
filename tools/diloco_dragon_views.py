@@ -9,12 +9,6 @@ import torch.distributed as dist
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import dragonviews                                                       # noqa: E402
-from codec.codec import Codec                                            # noqa: E402
-from codec.spec import load                                              # noqa: E402
-from codec.train import RECON, step                                      # noqa: E402
-from de_fault_transformer.telemetry import Telemetry                     # noqa: E402
-
 def flat_params(model):
     return torch.cat([p.detach().reshape(-1).cpu() for p in model.parameters()])
 
@@ -37,6 +31,21 @@ def flat_grads(model):
 
 
 def main():
+    raise RuntimeError(
+        "tools/diloco_dragon_views.py is an archived pre-contract codec "
+        "trainer and is deliberately unable to emit new training statistics. "
+        "Port its raw distributed checkpoints through the transactional "
+        "strict-evidence coordinator before re-enabling it; use "
+        "tools/train_codex_codecs.py, tools/train_codex_iii.py, or "
+        "tools/train_codex_iv.py for evidence-bound training now."
+    )
+
+    import dragonviews
+    from codec.codec import Codec
+    from codec.spec import load
+    from codec.train import RECON, step
+    from de_fault_transformer.telemetry import Telemetry
+
     ap = argparse.ArgumentParser()
     ap.add_argument("--rank", type=int, required=True)
     ap.add_argument("--world", type=int, default=4)
