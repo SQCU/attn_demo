@@ -144,16 +144,6 @@ class CodexIIIVocabulary(torch.nn.Module):
         self.component_entries = int(row_radix)
         self.vocabulary_size = int(vocabulary_size)
         self.bits_per_token = math.log2(vocabulary_size)
-        # Evaluation repeatedly reads the same trainable factorization without
-        # updating it.  Keep only that graph-free table hot; training always
-        # rebuilds the table so no autograd graph can leak between steps.
-        self._inference_component_table_cache = None
-
-    def train(self, mode: bool = True):
-        if mode:
-            self._inference_component_table_cache = None
-        return super().train(mode)
-
     def amplitudes(self) -> torch.Tensor:
         """The finite shared alphabet, bounded independently of input precision."""
         maximum = self.maximum_amplitude.to(self.amplitude_parameters.dtype)
@@ -186,22 +176,6 @@ class CodexIIIVocabulary(torch.nn.Module):
 
     def component_tables(self) -> torch.Tensor:
         """[s, 1 + d*|A|, d], with an exact zero row in every sparse slot."""
-        cache_key = None
-        if not self.training and not torch.is_grad_enabled():
-            cache_key = (
-                self.frames.data_ptr(),
-                self.frames._version,
-                self.frames.dtype,
-                self.frames.device,
-                self.amplitude_parameters.data_ptr(),
-                self.amplitude_parameters._version,
-                self.amplitude_parameters.dtype,
-                self.maximum_amplitude._version,
-            )
-            cached = self._inference_component_table_cache
-            if cached is not None and cached[0] == cache_key:
-                return cached[1]
-
         frames = self.slot_frames()
         atoms = (
             frames[:, :, None, :]
@@ -211,16 +185,13 @@ class CodexIIIVocabulary(torch.nn.Module):
             self.atom_entries,
             self.dimension,
         )
-        tables = torch.cat(
+        return torch.cat(
             (
                 atoms.new_zeros(self.max_components, 1, self.dimension),
                 atoms,
             ),
             dim=1,
         )
-        if cache_key is not None:
-            self._inference_component_table_cache = (cache_key, tables)
-        return tables
 
     def _checked_ids(self, token_ids: torch.Tensor) -> torch.Tensor:
         if torch.is_floating_point(token_ids) or token_ids.dtype == torch.bool:
@@ -457,17 +428,13 @@ class CodexIIITokenizer(torch.nn.Module):
                         squared_tables[slot],
                     )
                 )
-            normalized = residual / residual.float().pow(2).mean(
-                dim=-1,
-                keepdim=True,
-            ).add(self.eps).sqrt().to(residual.dtype)
             policy = torch.einsum(
                 "...d,dk->...k",
-                normalized,
+                residual,
                 router_weight[slot],
             )
             policy = policy + router_bias[slot]
-            scores = distance_score + self.router_strength * torch.tanh(policy)
+            scores = distance_score + self.router_strength * policy
 
             index = scores.argmax(dim=-1)
             hard = torch.nn.functional.embedding(index, table)
@@ -479,13 +446,13 @@ class CodexIIITokenizer(torch.nn.Module):
                 # derivative or double-training the vocabulary.
                 router_policy = torch.einsum(
                     "...d,dk->...k",
-                    normalized.detach(),
+                    residual.detach(),
                     router_weight[slot],
                 )
                 router_policy = router_policy + router_bias[slot]
                 router_scores = (
                     distance_score.detach()
-                    + self.router_strength * torch.tanh(router_policy)
+                    + self.router_strength * router_policy
                 )
                 probabilities = torch.nn.functional.softmax(
                     router_scores / self.temperature,

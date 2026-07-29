@@ -58,30 +58,6 @@ class TiedCoordinateBasis(torch.nn.Module):
             mode="reduced",
         ).Q.transpose(0, 1)
         self.channel_frame = torch.nn.Parameter(channel_frame.contiguous())
-        self.register_buffer(
-            "log_scales",
-            torch.zeros(self.tokens, self.dimension),
-        )
-        self.scale_momentum = float(
-            getattr(
-                spec.experiment,
-                "field_coefficient_scale_momentum",
-                0.05,
-            )
-        )
-        self.scale_update = str(
-            getattr(
-                spec.experiment,
-                "field_coefficient_scale_update",
-                "ema",
-            )
-        )
-        if self.scale_update not in ("ema", "frozen"):
-            raise ValueError(
-                "field coefficient scale update must be 'ema' or 'frozen'"
-            )
-        if not 0.0 < self.scale_momentum <= 1.0:
-            raise ValueError("field coefficient scale momentum must lie in (0, 1]")
         self.eps = float(spec.norm.eps)
 
     @property
@@ -93,9 +69,6 @@ class TiedCoordinateBasis(torch.nn.Module):
             self.channel_frame.transpose(0, 1).float(),
             mode="reduced",
         ).Q.transpose(0, 1).to(self.channel_frame.dtype)
-
-    def coefficient_scales(self) -> torch.Tensor:
-        return self.log_scales.clamp(-12.0, 12.0).exp()
 
     def spatial_basis(
         self,
@@ -168,24 +141,6 @@ class TiedCoordinateBasis(torch.nn.Module):
             self.channel_basis(),
         )
 
-    def set_calibration_scales(
-        self,
-        field: torch.Tensor,
-        layout,
-        *,
-        budget: int,
-    ) -> None:
-        with torch.no_grad():
-            physical = self.physical_analysis(
-                field,
-                layout,
-                budget=budget,
-            )
-            target = physical.float().pow(2).mean(dim=0).sqrt().clamp_min(
-                self.eps
-            )
-            self.log_scales[:budget].copy_(target.log())
-
     def analysis(
         self,
         field: torch.Tensor,
@@ -193,17 +148,7 @@ class TiedCoordinateBasis(torch.nn.Module):
         *,
         budget: int,
     ) -> torch.Tensor:
-        physical = self.physical_analysis(field, layout, budget=budget)
-        if self.training and self.scale_update == "ema":
-            with torch.no_grad():
-                target = physical.float().pow(2).mean(dim=0).sqrt().clamp_min(
-                    self.eps
-                )
-                self.log_scales[:budget].lerp_(
-                    target.log(),
-                    self.scale_momentum,
-                )
-        return physical / self.coefficient_scales()[:budget]
+        return self.physical_analysis(field, layout, budget=budget)
 
     def synthesis(
         self,
@@ -220,12 +165,9 @@ class TiedCoordinateBasis(torch.nn.Module):
                 "basis synthesis requires [batch, token prefix, dimension]"
             )
         budget = vectors.shape[1]
-        physical_vectors = (
-            vectors * self.coefficient_scales()[:budget]
-        )
         coefficients = torch.einsum(
             "btd,pd->btp",
-            physical_vectors,
+            vectors,
             self.channel_basis(),
         ).reshape(
             vectors.shape[0],
