@@ -85,6 +85,15 @@ Exact reversible geometry:
 
 - `ReversibleModule` is the shared-parameter forward/inverse contract.
 - `UpdateOutput` is the canonical updater-plus-scalar-loss record.
+- `StreamingHouseholder` represents an arbitrary-width orthogonal operator
+  only by its learned reflector directions. `HouseholderTilePlan` makes the
+  operand-row, coordinate, and reflector-panel workspace limits explicit.
+  Forward, inverse, left-multiply, and right-multiply stream those tiles
+  through compact WY products and never construct the dense operator.
+  `matrix_tile` and `iter_matrix_tiles` materialize bounded pieces only for
+  consumers that genuinely require matrix entries. Adjacent directions made
+  by `paired_identity_reflectors` initialize the complete transform at
+  algebraic identity while remaining independently learnable.
 - `AdditiveCouplingBlock` implements one exact two-update additive coupling.
 - `ReversibleCouplingStack` accepts two already-constructed updater modules
   per block and composes their exact inverses in reverse order.

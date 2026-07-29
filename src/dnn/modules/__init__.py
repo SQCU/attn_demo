@@ -59,6 +59,12 @@ from .straight_through import (
     HardIdentityQuantization,
     hard_identity_quantization,
 )
+from .streaming_householder import (
+    HouseholderMatrixTile,
+    HouseholderTilePlan,
+    StreamingHouseholder,
+    paired_identity_reflectors,
+)
 from .vector_codec import (
     ReversibleVectorAnalysis,
     ReversibleVectorSynthesis,
@@ -87,6 +93,8 @@ __all__ = [
     "FactorizedSparseVocabulary",
     "FactorizedTokenization",
     "HardIdentityQuantization",
+    "HouseholderMatrixTile",
+    "HouseholderTilePlan",
     "IntercodeVAux",
     "IntercodeIV",
     "IntercodeIVContext",
@@ -113,6 +121,7 @@ __all__ = [
     "SparseAttentionAux",
     "SparseFFNAux",
     "SparseTokenBottleneck",
+    "StreamingHouseholder",
     "TopKRouting",
     "UpdateOutput",
     "VariableSupportRouter",
@@ -125,6 +134,7 @@ __all__ = [
     "assert_composition_only_codec_tree",
     "composition_only_violations",
     "hard_identity_quantization",
+    "paired_identity_reflectors",
     "topk_straight_through",
     "variable_topk_straight_through",
 ]
