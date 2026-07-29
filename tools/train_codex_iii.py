@@ -267,6 +267,8 @@ def summarize_metric_rows(
     active_components = (
         rows[:, active_index].double() * token_weights
     ).sum()
+    attempted_examples = int(weights.sum())
+    applied_examples = int(weights.masked_select(finite).sum())
     return {
         "metric_means": dict(
             zip(TRAIN_METRIC_NAMES, metric_values.tolist())
@@ -275,6 +277,8 @@ def summarize_metric_rows(
         "gradient_norm_max": float(gradient_norms.max()),
         "finite_updates": int(finite.sum()),
         "clipped_updates": int(clipped.sum()),
+        "attempted_examples": attempted_examples,
+        "applied_examples": applied_examples,
         "active_components": float(active_components),
         "update_health": [
             {
@@ -1800,7 +1804,12 @@ def main(adapter: CodecTrainingAdapter | None = None):
         throughput_state["optimizer_updates"] += finite_updates
         throughput_state["microbatches"] += interval_microbatches
         throughput_state["examples"] += interval_examples
-        interval_applied_examples = finite_updates * effective_batch
+        if interval_summary["attempted_examples"] != interval_examples:
+            raise RuntimeError(
+                "device metric rows and attempted-example telemetry "
+                "lost alignment"
+            )
+        interval_applied_examples = interval_summary["applied_examples"]
         throughput_state["applied_examples"] += interval_applied_examples
         throughput_state["active_tokens"] += interval_active_tokens
         throughput_state["active_components"] += interval_summary[
@@ -2034,9 +2043,14 @@ def main(adapter: CodecTrainingAdapter | None = None):
         throughput_state["optimizer_updates"] += finite_updates
         throughput_state["microbatches"] += interval_microbatches
         throughput_state["examples"] += interval_examples
-        throughput_state["applied_examples"] += (
-            finite_updates * effective_batch
-        )
+        if pending_summary["attempted_examples"] != interval_examples:
+            raise RuntimeError(
+                "pending device metric rows and attempted-example telemetry "
+                "lost alignment"
+            )
+        throughput_state["applied_examples"] += pending_summary[
+            "applied_examples"
+        ]
         throughput_state["active_tokens"] += interval_active_tokens
         throughput_state["active_components"] += pending_summary[
             "active_components"
