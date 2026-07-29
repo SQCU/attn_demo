@@ -117,6 +117,11 @@ class CodexIIIVocabulary(torch.nn.Module):
             torch.tensor(strides, dtype=torch.int64),
             persistent=False,
         )
+        self.register_buffer(
+            "_component_offsets",
+            torch.arange(max_components, dtype=torch.int64) * row_radix,
+            persistent=False,
+        )
 
         self.dimension = int(dimension)
         self.max_components = int(max_components)
@@ -127,6 +132,15 @@ class CodexIIIVocabulary(torch.nn.Module):
         self.component_entries = int(row_radix)
         self.vocabulary_size = int(vocabulary_size)
         self.bits_per_token = math.log2(vocabulary_size)
+        # Evaluation repeatedly reads the same trainable factorization without
+        # updating it.  Keep only that graph-free table hot; training always
+        # rebuilds the table so no autograd graph can leak between steps.
+        self._inference_component_table_cache = None
+
+    def train(self, mode: bool = True):
+        if mode:
+            self._inference_component_table_cache = None
+        return super().train(mode)
 
     def amplitudes(self) -> torch.Tensor:
         """The finite shared alphabet, bounded independently of input precision."""
@@ -160,6 +174,22 @@ class CodexIIIVocabulary(torch.nn.Module):
 
     def component_tables(self) -> torch.Tensor:
         """[s, 1 + d*|A|, d], with an exact zero row in every sparse slot."""
+        cache_key = None
+        if not self.training and not torch.is_grad_enabled():
+            cache_key = (
+                self.frames.data_ptr(),
+                self.frames._version,
+                self.frames.dtype,
+                self.frames.device,
+                self.amplitude_parameters.data_ptr(),
+                self.amplitude_parameters._version,
+                self.amplitude_parameters.dtype,
+                self.maximum_amplitude._version,
+            )
+            cached = self._inference_component_table_cache
+            if cached is not None and cached[0] == cache_key:
+                return cached[1]
+
         frames = self.slot_frames()
         atoms = (
             frames[:, :, None, :]
@@ -169,13 +199,16 @@ class CodexIIIVocabulary(torch.nn.Module):
             self.atom_entries,
             self.dimension,
         )
-        return torch.cat(
+        tables = torch.cat(
             (
                 atoms.new_zeros(self.max_components, 1, self.dimension),
                 atoms,
             ),
             dim=1,
         )
+        if cache_key is not None:
+            self._inference_component_table_cache = (cache_key, tables)
+        return tables
 
     def _checked_ids(self, token_ids: torch.Tensor) -> torch.Tensor:
         if torch.is_floating_point(token_ids) or token_ids.dtype == torch.bool:
@@ -215,15 +248,17 @@ class CodexIIIVocabulary(torch.nn.Module):
         """One scalar ID -> its private [sparse stage, vector] row slices."""
         coordinates = self.row_components(token_ids)
         tables = self.component_tables()
-        slices = []
-        for slot in range(self.max_components):
-            slices.append(
-                torch.nn.functional.embedding(
-                    coordinates[..., slot],
-                    tables[slot],
-                )
-            )
-        return torch.stack(slices, dim=-2)
+        # Offset every private slot into a flattened table and perform one
+        # gather.  This is algebraically the same set of independent slot
+        # embeddings without one Python dispatch and kernel launch per slot.
+        flat_coordinates = (
+            coordinates
+            + self._component_offsets.to(device=coordinates.device)
+        )
+        return torch.nn.functional.embedding(
+            flat_coordinates,
+            tables.flatten(0, 1),
+        )
 
     def embedding(self, token_ids: torch.Tensor) -> torch.Tensor:
         """The legacy summed readout of one scalar categorical row."""
@@ -353,29 +388,59 @@ class CodexIIITokenizer(torch.nn.Module):
             raise ValueError(
                 "Codex III encoder vectors must end in the embedding dimension"
             )
-        weights = self._metric(vectors, metric)
         tables = self.vocabulary.component_tables()
+        if metric is None:
+            # Unit metric is the overwhelmingly common path.  Its candidate
+            # norm is shared by every vector, so do not allocate a dense
+            # ones-like metric or re-read table.square() once per token.
+            squared_metric = None
+            squared_tables = None
+            table_norms = tables.square().sum(dim=-1)
+        else:
+            weights = self._metric(vectors, metric)
+            squared_metric = weights.square()
+            squared_tables = tables.square()
+            table_norms = None
+        router_weight = self.router_weight.to(
+            dtype=vectors.dtype,
+            device=vectors.device,
+        )
+        router_bias = self.router_bias.to(
+            dtype=vectors.dtype,
+            device=vectors.device,
+        )
         residual = vectors
         routed_sum = torch.zeros_like(vectors)
         coordinates = []
         routed_slices = []
+        hard_slices = []
 
         for slot in range(self.components_per_token):
             table = tables[slot]
-            squared_metric = weights.square()
-            distance_score = (
-                2.0
-                * torch.einsum(
-                    "...d,kd->...k",
-                    residual * squared_metric,
-                    table,
+            if squared_metric is None:
+                distance_score = (
+                    2.0
+                    * torch.einsum(
+                        "...d,kd->...k",
+                        residual,
+                        table,
+                    )
+                    - table_norms[slot]
                 )
-                - torch.einsum(
-                    "...d,kd->...k",
-                    squared_metric,
-                    table.square(),
+            else:
+                distance_score = (
+                    2.0
+                    * torch.einsum(
+                        "...d,kd->...k",
+                        residual * squared_metric,
+                        table,
+                    )
+                    - torch.einsum(
+                        "...d,kd->...k",
+                        squared_metric,
+                        squared_tables[slot],
+                    )
                 )
-            )
             normalized = residual / residual.float().pow(2).mean(
                 dim=-1,
                 keepdim=True,
@@ -383,9 +448,9 @@ class CodexIIITokenizer(torch.nn.Module):
             policy = torch.einsum(
                 "...d,dk->...k",
                 normalized,
-                self.router_weight[slot].to(normalized.dtype),
+                router_weight[slot],
             )
-            policy = policy + self.router_bias[slot].to(policy.dtype)
+            policy = policy + router_bias[slot]
             scores = distance_score + self.router_strength * torch.tanh(policy)
 
             index = scores.argmax(dim=-1)
@@ -404,13 +469,20 @@ class CodexIIITokenizer(torch.nn.Module):
             else:
                 selected = hard
             coordinates.append(index)
+            hard_slices.append(hard)
             routed_slices.append(selected)
             routed_sum = routed_sum + selected
             residual = residual - selected
 
         coordinates = torch.stack(coordinates, dim=-1)
         token_ids = self.vocabulary.row_ids(coordinates)
-        hard_slices = self.vocabulary.embedding_slices(token_ids)
+        # The old path encoded the coordinates as an ID, decoded them again,
+        # rebuilt the QR-derived tables, and repeated the same gathers.  These
+        # are the identical hard rows already selected above.  Reusing them
+        # also keeps the one-token public contract: token_ids remains the only
+        # externally serialized value.
+        hard_slices = torch.stack(hard_slices, dim=-2)
+        routed_slices = torch.stack(routed_slices, dim=-2)
         hard_quantized = hard_slices.sum(dim=-2)
         return CodexIIITokenization(
             ids=token_ids,
@@ -420,5 +492,5 @@ class CodexIIITokenizer(torch.nn.Module):
             codebook_residual=vectors.detach() - hard_quantized,
             active_components=coordinates.ne(0).sum(dim=-1),
             quantized_slices=hard_slices,
-            passthrough_slices=torch.stack(routed_slices, dim=-2),
+            passthrough_slices=routed_slices,
         )

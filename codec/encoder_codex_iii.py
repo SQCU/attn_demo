@@ -12,9 +12,77 @@ analysis/synthesis is exact for every parameter value—not merely after a loss
 manages to make two unrelated networks agree.
 """
 
+from collections import OrderedDict
+import weakref
+
 import torch
 
 from .codex_iii_lifting import ReversibleCoefficientTransform
+
+
+_MORTON_VALIDATION_CACHE_LIMIT = 256
+_MORTON_VALIDATION_CACHE = OrderedDict()
+
+
+def _morton_validation_signature(
+    ordinals: torch.Tensor,
+    starts: list[int],
+    lengths: list[int],
+) -> tuple | None:
+    # Fake tensors used during compilation have no meaningful data pointer,
+    # and inference tensors intentionally omit mutation version counters.
+    # They take the graph-safe assertion path below instead of entering an
+    # identity cache whose invalidation could not be proved.
+    if torch.compiler.is_compiling() or ordinals.is_meta:
+        return None
+    try:
+        version = ordinals._version
+    except RuntimeError:
+        return None
+    return (
+        version,
+        ordinals.data_ptr(),
+        ordinals.storage_offset(),
+        tuple(ordinals.shape),
+        ordinals.dtype,
+        ordinals.device,
+        tuple(int(value) for value in starts),
+        tuple(int(value) for value in lengths),
+    )
+
+
+def _morton_validation_is_cached(
+    ordinals: torch.Tensor,
+    signature: tuple,
+) -> bool:
+    tensor_id = id(ordinals)
+    cached = _MORTON_VALIDATION_CACHE.get(tensor_id)
+    if (
+        cached is None
+        or cached[0]() is not ordinals
+        or cached[1] != signature
+    ):
+        return False
+    _MORTON_VALIDATION_CACHE.move_to_end(tensor_id)
+    return True
+
+
+def _cache_morton_validation(
+    ordinals: torch.Tensor,
+    signature: tuple,
+) -> None:
+    tensor_id = id(ordinals)
+
+    def remove(reference, *, key=tensor_id):
+        cached = _MORTON_VALIDATION_CACHE.get(key)
+        if cached is not None and cached[0] is reference:
+            _MORTON_VALIDATION_CACHE.pop(key, None)
+
+    reference = weakref.ref(ordinals, remove)
+    _MORTON_VALIDATION_CACHE[tensor_id] = (reference, signature)
+    _MORTON_VALIDATION_CACHE.move_to_end(tensor_id)
+    while len(_MORTON_VALIDATION_CACHE) > _MORTON_VALIDATION_CACHE_LIMIT:
+        _MORTON_VALIDATION_CACHE.popitem(last=False)
 
 
 def validate_morton_ordinals(
@@ -29,6 +97,13 @@ def validate_morton_ordinals(
         raise TypeError("Morton coefficient ranks must use an integer dtype")
     if len(starts) != len(lengths):
         raise ValueError("coefficient starts and lengths must have equal size")
+    signature = _morton_validation_signature(ordinals, starts, lengths)
+    if (
+        signature is not None
+        and _morton_validation_is_cached(ordinals, signature)
+    ):
+        return
+    compiling = torch.compiler.is_compiling()
     for start, length in zip(starts, lengths):
         actual = ordinals[start : start + length]
         expected = torch.arange(
@@ -36,11 +111,24 @@ def validate_morton_ordinals(
             dtype=actual.dtype,
             device=actual.device,
         )
-        if actual.shape != expected.shape or not torch.equal(actual, expected):
+        if actual.shape != expected.shape:
             raise ValueError(
                 "each coefficient document must be supplied in increasing "
                 "Morton-walk rank order"
             )
+        if compiling:
+            torch._assert_async(
+                torch.all(actual == expected),
+                "each coefficient document must be supplied in increasing "
+                "Morton-walk rank order",
+            )
+        elif not torch.equal(actual, expected):
+            raise ValueError(
+                "each coefficient document must be supplied in increasing "
+                "Morton-walk rank order"
+            )
+    if signature is not None:
+        _cache_morton_validation(ordinals, signature)
 
 
 class Encoder(torch.nn.Module):

@@ -16,6 +16,13 @@ from codec.codex_experiment import (                                     # noqa:
     CodexIIICodec,
     calibrated_amplitudes,
 )
+from codec.critical_batch import (                                       # noqa: E402
+    CriticalBatchConfig,
+    DeviceObservationBuffer,
+    GradientCoordinateSketch,
+    OnlineCriticalBatchEstimator,
+    gradient_pair_statistics,
+)
 from codec.image_losses import recovery_losses                           # noqa: E402
 from codec.spec import load                                              # noqa: E402
 from tools.train_codex_codecs import (                                   # noqa: E402
@@ -25,7 +32,6 @@ from tools.train_codex_codecs import (                                   # noqa:
     image_to_bricks,
     training_shape,
     weighted_recovery_loss,
-    write_json_line,
 )
 
 
@@ -36,6 +42,257 @@ RECOVERY_WEIGHT_NAMES = {
     "chroma_covariance_nmse": "chroma_covariance_weight",
     "gradient_nmse": "gradient_weight",
 }
+
+TRAIN_METRIC_NAMES = (
+    "loss",
+    "reconstruction_loss",
+    "structural_loss",
+    "commitment_loss",
+    "codebook_loss",
+    "sparse_pursuit_loss",
+    "active_components",
+    "relative_quantization_error",
+    *RECOVERY_WEIGHT_NAMES,
+)
+
+
+def write_json_line(handle, row, *, flush: bool = False) -> None:
+    """Write compact telemetry without forcing one filesystem flush per update."""
+    handle.write(json.dumps(row, separators=(",", ":")) + "\n")
+    if flush:
+        handle.flush()
+
+
+def configured_positive(
+    override,
+    configured,
+    *,
+    name: str,
+    integer: bool = True,
+):
+    """Resolve zero-as-config CLI overrides with one validation rule."""
+    value = configured if override == 0 else override
+    value = int(value) if integer else float(value)
+    if value <= 0:
+        raise ValueError(f"{name} must be positive")
+    return value
+
+
+def namespace_tree(value):
+    """Convert the spec loader's nested namespaces into JSON-safe values."""
+    if hasattr(value, "__dict__"):
+        return {
+            key: namespace_tree(item)
+            for key, item in vars(value).items()
+        }
+    if isinstance(value, list):
+        return [namespace_tree(item) for item in value]
+    return value
+
+
+def compile_reversible_transform(model, *, mode: str):
+    """Compile the budget-independent learned transform in both directions.
+
+    Compiling the whole codec would guard on the Python token budget and
+    recompile across a range containing hundreds of values. The reversible
+    transform owns the learned encoder/decoder FLOPs but is independent of that
+    budget, so this narrower boundary keeps one dynamic-shape compilation while
+    leaving rate routing eager.
+    """
+    transform = model.analysis.transform
+    transform.forward = torch.compile(
+        transform.forward,
+        dynamic=True,
+        mode=mode,
+        fullgraph=False,
+    )
+    transform.inverse = torch.compile(
+        transform.inverse,
+        dynamic=True,
+        mode=mode,
+        fullgraph=False,
+    )
+    return model
+
+
+class AcceleratorStepTimer:
+    """Reusable phase timer with CUDA events and a synchronous CPU fallback."""
+
+    _MARKS = (
+        "start",
+        "rendered",
+        "serialized",
+        "trained",
+        "diagnostics",
+        "optimized",
+    )
+    _INTERVALS = (
+        ("render_seconds", "start", "rendered"),
+        (
+            "coefficient_serialization_seconds",
+            "rendered",
+            "serialized",
+        ),
+        ("forward_backward_seconds", "serialized", "trained"),
+        ("diagnostic_barrier_seconds", "trained", "diagnostics"),
+        ("optimizer_seconds", "diagnostics", "optimized"),
+    )
+
+    def __init__(self, device: torch.device):
+        self.device = device
+        self.events = (
+            {
+                name: torch.cuda.Event(enable_timing=True)
+                for name in self._MARKS
+            }
+            if device.type == "cuda"
+            else None
+        )
+        self.cpu_marks = {}
+
+    def mark(self, name: str) -> None:
+        if name not in self._MARKS:
+            raise ValueError(f"unknown timing mark {name!r}")
+        if self.events is not None:
+            self.events[name].record()
+        else:
+            self.cpu_marks[name] = time.perf_counter()
+
+    def durations(self) -> dict[str, float]:
+        if self.events is not None:
+            intervals = {
+                label: self.events[start].elapsed_time(self.events[end])
+                / 1000.0
+                for label, start, end in self._INTERVALS
+            }
+        else:
+            intervals = {
+                label: self.cpu_marks[end] - self.cpu_marks[start]
+                for label, start, end in self._INTERVALS
+            }
+        intervals["accelerator_timeline_seconds"] = sum(intervals.values())
+        return intervals
+
+
+class DeviceMetricBuffer:
+    """Buffer compact train telemetry for one periodic device transfer."""
+
+    def __init__(self, update_interval: int):
+        if update_interval <= 0:
+            raise ValueError("metric update interval must be positive")
+        self.update_interval = update_interval
+        self.rows = []
+        self.example_weights = []
+        self.active_token_weights = []
+
+    def __len__(self) -> int:
+        return len(self.rows)
+
+    @property
+    def ready(self) -> bool:
+        return len(self.rows) >= self.update_interval
+
+    def append(
+        self,
+        row: torch.Tensor,
+        *,
+        examples: int,
+        active_tokens: int,
+    ) -> None:
+        if row.ndim != 1:
+            raise ValueError("one flat metric row is required per update")
+        if examples <= 0:
+            raise ValueError("metric row example count must be positive")
+        if active_tokens <= 0:
+            raise ValueError("metric row active-token count must be positive")
+        self.rows.append(row.detach())
+        self.example_weights.append(examples)
+        self.active_token_weights.append(active_tokens)
+
+    def drain(
+        self,
+        *,
+        force: bool = False,
+    ) -> tuple[torch.Tensor, list[int], list[int]] | None:
+        if not self.rows or (not force and not self.ready):
+            return None
+        rows = torch.stack(self.rows).cpu()
+        weights = self.example_weights
+        token_weights = self.active_token_weights
+        self.rows = []
+        self.example_weights = []
+        self.active_token_weights = []
+        return rows, weights, token_weights
+
+
+def summarize_metric_rows(
+    rows: torch.Tensor,
+    example_weights: list[int],
+    active_token_weights: list[int],
+) -> dict:
+    """Reduce one synchronized telemetry interval on the host."""
+    expected_width = len(TRAIN_METRIC_NAMES) + 3
+    if rows.ndim != 2 or rows.shape[1] != expected_width:
+        raise ValueError(
+            f"metric rows must have shape [updates, {expected_width}]"
+        )
+    if (
+        len(example_weights) != rows.shape[0]
+        or len(active_token_weights) != rows.shape[0]
+    ):
+        raise ValueError("metric row weights must match the update count")
+    weights = torch.tensor(example_weights, dtype=torch.float64)
+    token_weights = torch.tensor(
+        active_token_weights,
+        dtype=torch.float64,
+    )
+    metric_values = (
+        rows[:, : len(TRAIN_METRIC_NAMES)].double()
+        .mul(weights.unsqueeze(1))
+        .sum(dim=0)
+        .div(weights.sum())
+    )
+    gradient_norms = rows[:, len(TRAIN_METRIC_NAMES)].double()
+    finite = rows[:, len(TRAIN_METRIC_NAMES) + 1].bool()
+    clipped = rows[:, len(TRAIN_METRIC_NAMES) + 2].bool()
+    active_index = TRAIN_METRIC_NAMES.index("active_components")
+    active_components = (
+        rows[:, active_index].double() * token_weights
+    ).sum()
+    return {
+        "metric_means": dict(
+            zip(TRAIN_METRIC_NAMES, metric_values.tolist())
+        ),
+        "gradient_norm_mean": float(gradient_norms.mean()),
+        "gradient_norm_max": float(gradient_norms.max()),
+        "finite_updates": int(finite.sum()),
+        "clipped_updates": int(clipped.sum()),
+        "active_components": float(active_components),
+    }
+
+
+def safe_optimizer_step(
+    optimizer,
+    finite_update: torch.Tensor,
+    *,
+    device: torch.device,
+) -> bool | None:
+    """Apply or device-skip one step without synchronizing CUDA.
+
+    The CUDA optimizer is constructed with ``fused=True``; its kernel consumes
+    ``found_inf`` directly. CPU execution is synchronous and returns whether
+    the step was applied.
+    """
+    if finite_update.ndim != 0 or finite_update.dtype != torch.bool:
+        raise ValueError("finite-update predicate must be one boolean scalar")
+    if device.type == "cuda":
+        optimizer.found_inf = (~finite_update).float()
+        optimizer.step()
+        return None
+    finite = bool(finite_update)
+    if finite:
+        optimizer.step()
+    return finite
 
 
 def evaluation_budgets(experiment) -> tuple[int, ...]:
@@ -84,104 +341,92 @@ def rate_bin(
     return min(bins - 1, max(0, int(position * bins)))
 
 
-def microbatch_for_budget(
-    budget: int,
+def throughput_rates(
     *,
-    token_capacity: int,
-    minimum: int,
-    maximum: int,
-) -> int:
-    return min(
-        maximum,
-        max(minimum, token_capacity // max(1, budget)),
-    )
+    seconds: float,
+    optimizer_updates: int,
+    microbatches: int,
+    examples: int,
+    active_tokens: int,
+    active_components: float,
+) -> dict[str, float]:
+    """Rates for a measured interval.
+
+    One encoder or decoder NFE is one full-network forward invocation for one
+    microbatch. Backward work is included in ``seconds`` but is not counted as
+    another NFE. An active token is one non-padding VQ position presented for
+    one example.
+    """
+    if seconds <= 0.0:
+        raise ValueError("throughput interval must be positive")
+    if min(optimizer_updates, microbatches, examples, active_tokens) < 0:
+        raise ValueError("throughput counts cannot be negative")
+    return {
+        "optimizer_updates_per_second": optimizer_updates / seconds,
+        "microbatches_per_second": microbatches / seconds,
+        "training_examples_per_second": examples / seconds,
+        "encoder_nfes_per_second": microbatches / seconds,
+        "decoder_nfes_per_second": microbatches / seconds,
+        "encoder_decoder_nfes_per_second": 2.0 * microbatches / seconds,
+        "active_tokens_per_second": active_tokens / seconds,
+        "active_components_per_second": active_components / seconds,
+    }
 
 
-class GradientSketch:
-    """Uniform deterministic coordinate sketch of the accumulated gradient."""
-
-    def __init__(self, parameters, coordinates: int):
-        self.parameters = [
-            parameter
-            for parameter in parameters
-            if parameter.requires_grad
-        ]
-        total = sum(parameter.numel() for parameter in self.parameters)
-        if total <= 0 or coordinates <= 0:
-            raise ValueError("gradient sketch needs parameters and coordinates")
-        self.stride = max(1, math.ceil(total / coordinates))
-        self.selections = []
-        global_position = 0
-        for parameter in self.parameters:
-            first = (-global_position) % self.stride
-            count = (
-                0
-                if first >= parameter.numel()
-                else 1 + (parameter.numel() - 1 - first) // self.stride
-            )
-            self.selections.append((parameter, first, count))
-            global_position += parameter.numel()
-        self.coordinates = sum(count for _, _, count in self.selections)
-
-    def read(self) -> torch.Tensor:
-        pieces = []
-        for parameter, first, count in self.selections:
-            if not count:
-                continue
-            if parameter.grad is None:
-                pieces.append(
-                    parameter.new_zeros(count, dtype=torch.float32)
-                )
-            else:
-                pieces.append(
-                    parameter.grad.reshape(-1)[first :: self.stride].float()
-                )
-        return torch.cat(pieces).detach()
-
-
-def update_critical_batch(
-    state: dict,
-    first_gradient: torch.Tensor,
-    accumulated_two_gradients: torch.Tensor,
+def render_training_batch(
+    sheets,
     *,
     microbatch: int,
-    ema: float,
-    target_ratio: float,
-    minimum_effective_batch: int,
-    maximum_effective_batch: int,
-) -> dict:
-    second_gradient = accumulated_two_gradients - first_gradient
-    signal_observation = float(
-        torch.dot(first_gradient, second_gradient).clamp_min(1e-20)
-    )
-    noise_observation = float(
-        (first_gradient - second_gradient).square().sum().mul(0.5)
-    ) * microbatch
-    if state["signal"] is None:
-        signal = signal_observation
-        noise = noise_observation
+    accumulations: int,
+    height: int,
+    width: int,
+    seed: int,
+    update: int,
+    device: torch.device,
+    parameter_stream: str = "effective",
+) -> torch.Tensor:
+    """Render one effective batch from a reproducible parameter stream.
+
+    ``effective`` draws all parameters in one call. ``legacy-microbatch``
+    retains each former per-microbatch seed and concatenates those parameter
+    rows. Both make one vectorized renderer call before the training loop
+    slices the image batch.
+    """
+    if microbatch <= 0 or accumulations <= 0:
+        raise ValueError("microbatch and accumulations must be positive")
+    base_seed = seed * 10_000_000 + update * 10_000
+    if parameter_stream == "effective":
+        parameters = dragonviews.draw_params(
+            microbatch * accumulations,
+            len(sheets),
+            base_seed,
+        )
+    elif parameter_stream == "legacy-microbatch":
+        parameters = torch.cat(
+            [
+                dragonviews.draw_params(
+                    microbatch,
+                    len(sheets),
+                    base_seed + micro_step * 100,
+                )
+                for micro_step in range(accumulations)
+            ],
+            dim=0,
+        )
     else:
-        signal = (1.0 - ema) * state["signal"] + ema * signal_observation
-        noise = (1.0 - ema) * state["noise"] + ema * noise_observation
-    critical = noise / max(signal, 1e-20)
-    proposed = max(
-        minimum_effective_batch,
-        target_ratio * critical,
+        raise ValueError(f"unknown parameter stream {parameter_stream!r}")
+    if device.type == "cuda":
+        # One tiny contiguous H2D transfer replaces the renderer's repeated
+        # per-field transfers. The default stream orders its consumption.
+        parameters = parameters.to(device, non_blocking=True)
+    images, _ = dragonviews.render_params(
+        sheets,
+        parameters,
+        height,
+        width,
+        device,
     )
-    proposed = 2 ** int(round(math.log2(max(1.0, proposed))))
-    proposed = min(maximum_effective_batch, max(minimum_effective_batch, proposed))
-    previous = int(state["target"])
-    target = min(previous * 2, max(max(1, previous // 2), proposed))
-    state.update(
-        {
-            "signal": signal,
-            "noise": noise,
-            "critical_batch": critical,
-            "target": int(target),
-            "observations": int(state["observations"]) + 1,
-        }
-    )
-    return state
+    return images
 
 
 def initial_amplitudes(
@@ -254,6 +499,7 @@ def checkpoint_payload(
     best_full_mse,
     best_full_objective,
     critical_states,
+    throughput_state,
     failure,
 ):
     return {
@@ -268,6 +514,7 @@ def checkpoint_payload(
         "best_full_mse": best_full_mse,
         "best_full_objective": best_full_objective,
         "critical_batch_state": critical_states,
+        "throughput_state": dict(throughput_state),
         "failure": failure,
         **protocol,
     }
@@ -284,6 +531,114 @@ def main():
     parser.add_argument("--lr", type=float, default=6e-4)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--bf16", action="store_true")
+    parser.add_argument(
+        "--compile-mode",
+        choices=("auto", "none", "default", "reduce-overhead", "max-autotune"),
+        default="auto",
+        help="auto uses experiment.compile_mode",
+    )
+    parser.add_argument(
+        "--tf32",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="override the experiment TensorFloat-32 CUDA policy",
+    )
+    parser.add_argument(
+        "--microbatch-size",
+        type=int,
+        default=0,
+        help="zero uses the measured safe experiment.microbatch_size",
+    )
+    parser.add_argument(
+        "--effective-batch-max",
+        type=int,
+        default=0,
+        help="zero uses experiment.effective_batch_max",
+    )
+    parser.add_argument(
+        "--effective-batch-min",
+        type=int,
+        default=0,
+        help="zero uses experiment.effective_batch_min",
+    )
+    parser.add_argument(
+        "--critical-batch-device-update-interval",
+        type=int,
+        default=0,
+        help="zero uses the experiment policy",
+    )
+    parser.add_argument(
+        "--critical-batch-min-effective-observations",
+        type=float,
+        default=0.0,
+        help="zero uses the experiment policy",
+    )
+    parser.add_argument(
+        "--critical-batch-min-signal-reliability",
+        type=float,
+        default=-1.0,
+        help="negative uses the experiment policy",
+    )
+    parser.add_argument(
+        "--critical-batch-max-target-change-factor",
+        type=float,
+        default=0.0,
+        help="zero uses the experiment policy",
+    )
+    parser.add_argument(
+        "--gradient-sketch-seed",
+        type=int,
+        default=-1,
+        help="negative uses experiment.gradient_noise_sketch_seed",
+    )
+    parser.add_argument(
+        "--gradient-clip-norm",
+        type=float,
+        default=0.0,
+        help="zero uses experiment.gradient_clip_norm",
+    )
+    parser.add_argument(
+        "--batch-preprocess",
+        choices=("effective", "microbatch"),
+        default="effective",
+        help=(
+            "serialize the full effective batch once for bandwidth, or use "
+            "lower-memory per-microbatch serialization"
+        ),
+    )
+    parser.add_argument(
+        "--parameter-stream",
+        choices=("effective", "legacy-microbatch"),
+        default="effective",
+        help=(
+            "draw one reproducible effective-batch parameter stream, or retain "
+            "the older independently seeded microbatch streams"
+        ),
+    )
+    parser.add_argument(
+        "--validation-interval-seconds",
+        type=float,
+        default=0.0,
+        help="zero uses experiment.validation_interval_seconds",
+    )
+    parser.add_argument(
+        "--log-every",
+        type=int,
+        default=0,
+        help="zero uses experiment.train_log_every_updates",
+    )
+    parser.add_argument(
+        "--log-flush-seconds",
+        type=float,
+        default=0.0,
+        help="zero uses experiment.log_flush_seconds",
+    )
+    parser.add_argument(
+        "--target-images-per-second",
+        type=float,
+        default=1000.0,
+        help="telemetry target; it does not alter optimization",
+    )
     parser.add_argument("--lr-decay-start-ratio", type=float, default=0.5)
     parser.add_argument("--lr-final-ratio", type=float, default=0.1)
     parser.add_argument(
@@ -306,11 +661,23 @@ def main():
         raise ValueError("final LR ratio must lie in (0, 1]")
     if args.trajectory_snapshots < 3:
         raise ValueError("trajectory evaluation requires at least three snapshots")
+    if args.log_every < 0:
+        raise ValueError("--log-every cannot be negative")
+    if args.log_flush_seconds < 0.0:
+        raise ValueError("--log-flush-seconds cannot be negative")
+    if args.target_images_per_second <= 0.0:
+        raise ValueError("--target-images-per-second must be positive")
 
     setup_start = time.perf_counter()
     device = torch.device(args.device)
     spec = load(args.config)
     experiment = spec.experiment
+    resolved_tf32 = bool(experiment.tf32) if args.tf32 is None else args.tf32
+    if device.type == "cuda":
+        torch.backends.cuda.matmul.allow_tf32 = resolved_tf32
+        torch.set_float32_matmul_precision(
+            "high" if resolved_tf32 else "highest"
+        )
     budgets = evaluation_budgets(experiment)
     train_minimum = int(experiment.train_token_min)
     train_maximum = int(experiment.train_token_max)
@@ -331,6 +698,94 @@ def main():
     commitment_weight = float(experiment.commitment_weight)
     codebook_weight = float(experiment.codebook_weight)
     sparse_pursuit_weight = float(experiment.sparse_pursuit_weight)
+    microbatch = configured_positive(
+        args.microbatch_size,
+        experiment.microbatch_size,
+        name="measured microbatch size",
+    )
+    maximum_effective_batch = configured_positive(
+        args.effective_batch_max,
+        experiment.effective_batch_max,
+        name="maximum effective batch",
+    )
+    minimum_effective_batch = configured_positive(
+        args.effective_batch_min,
+        experiment.effective_batch_min,
+        name="minimum effective batch",
+    )
+    validation_interval = configured_positive(
+        args.validation_interval_seconds,
+        experiment.validation_interval_seconds,
+        name="validation interval",
+        integer=False,
+    )
+    train_log_every = configured_positive(
+        args.log_every,
+        experiment.train_log_every_updates,
+        name="train log update interval",
+    )
+    log_flush_seconds = configured_positive(
+        args.log_flush_seconds,
+        experiment.log_flush_seconds,
+        name="log flush interval",
+        integer=False,
+    )
+    if minimum_effective_batch < 2 * microbatch:
+        raise ValueError(
+            "minimum effective batch must admit two measured microbatches"
+        )
+    if maximum_effective_batch < minimum_effective_batch:
+        raise ValueError(
+            "maximum effective batch cannot be below its minimum"
+        )
+    initial_effective_batch = min(
+        maximum_effective_batch,
+        max(
+            minimum_effective_batch,
+            configured_positive(
+                0,
+                experiment.effective_batch_initial,
+                name="initial effective batch",
+            ),
+        ),
+    )
+    critical_batch_device_interval = configured_positive(
+        args.critical_batch_device_update_interval,
+        experiment.critical_batch_device_update_interval,
+        name="critical-batch device update interval",
+    )
+    minimum_effective_observations = configured_positive(
+        args.critical_batch_min_effective_observations,
+        experiment.critical_batch_min_effective_observations,
+        name="minimum effective critical-batch observations",
+        integer=False,
+    )
+    minimum_signal_reliability = (
+        float(experiment.critical_batch_min_signal_reliability)
+        if args.critical_batch_min_signal_reliability < 0.0
+        else args.critical_batch_min_signal_reliability
+    )
+    maximum_target_change_factor = configured_positive(
+        args.critical_batch_max_target_change_factor,
+        experiment.critical_batch_max_target_change_factor,
+        name="maximum critical-batch target change factor",
+        integer=False,
+    )
+    gradient_sketch_seed = (
+        int(experiment.gradient_noise_sketch_seed)
+        if args.gradient_sketch_seed < 0
+        else args.gradient_sketch_seed
+    )
+    gradient_clip_norm = configured_positive(
+        args.gradient_clip_norm,
+        experiment.gradient_clip_norm,
+        name="gradient clip norm",
+        integer=False,
+    )
+    gradient_noise_ema = float(experiment.gradient_noise_ema)
+    critical_batch_target_ratio = float(
+        experiment.critical_batch_target_ratio
+    )
 
     torch.manual_seed(args.seed)
     sheets = dragonviews.sheet_pool(6, 500 + args.seed, device)
@@ -359,17 +814,50 @@ def main():
     )
     del calibration, calibration_images
 
+    resolved_compile_mode = args.compile_mode
+    if resolved_compile_mode == "auto":
+        resolved_compile_mode = str(experiment.compile_mode)
+
     parameter_count = sum(parameter.numel() for parameter in model.parameters())
     optimizer = torch.optim.AdamW(
         model.parameters(),
         lr=args.lr,
         fused=device.type == "cuda",
     )
+    training_model = (
+        compile_reversible_transform(model, mode=resolved_compile_mode)
+        if resolved_compile_mode != "none"
+        else model
+    )
     if device.type == "cuda":
         torch.cuda.reset_peak_memory_stats(device)
-    sketch = GradientSketch(
+    critical_batch_config = CriticalBatchConfig(
+        rate_bins=int(experiment.gradient_noise_rate_bins),
+        sketch_coordinates=int(
+            experiment.gradient_noise_sketch_coordinates
+        ),
+        sketch_seed=gradient_sketch_seed,
+        device_update_interval=critical_batch_device_interval,
+        ema_new_weight=gradient_noise_ema,
+        minimum_effective_observations=minimum_effective_observations,
+        minimum_signal_reliability=minimum_signal_reliability,
+        target_ratio=critical_batch_target_ratio,
+        initial_effective_batch=initial_effective_batch,
+        minimum_effective_batch=minimum_effective_batch,
+        maximum_effective_batch=maximum_effective_batch,
+        maximum_target_change_factor=maximum_target_change_factor,
+    )
+    sketch = GradientCoordinateSketch(
         model.parameters(),
-        int(experiment.gradient_noise_sketch_coordinates),
+        coordinates=critical_batch_config.sketch_coordinates,
+        seed=critical_batch_config.sketch_seed,
+    )
+    critical_batch_estimator = OnlineCriticalBatchEstimator(
+        critical_batch_config
+    )
+    critical_batch_buffer = DeviceObservationBuffer(critical_batch_config)
+    metric_buffer = DeviceMetricBuffer(
+        critical_batch_config.device_update_interval
     )
     validation_images, validation_parameters = dragonviews.views(
         sheets,
@@ -387,8 +875,14 @@ def main():
     protocol = {
         "seed": args.seed,
         "batch": {
-            "kind": "online_gradient_noise_scale",
-            "microbatch_kind": "inverse_token_activation_budget",
+            "kind": "buffered_online_gradient_noise_scale",
+            "microbatch_kind": "measured_constant_full_rate_safe_batch",
+            "microbatch_size": microbatch,
+            "measured_probe": namespace_tree(experiment.microbatch_probe),
+            "reason": (
+                "learned encoder/decoder cost is largely rate-independent; "
+                "the former inverse-token heuristic underfilled the GPU"
+            ),
         },
         "side": int(experiment.side),
         "aspect_ratio_range": [minimum_aspect, maximum_aspect],
@@ -401,6 +895,17 @@ def main():
         },
         "learning_rate": args.lr,
         "bf16": args.bf16,
+        "tf32": resolved_tf32 if device.type == "cuda" else False,
+        "compile_mode": resolved_compile_mode,
+        "compile_dynamic_shapes": resolved_compile_mode != "none",
+        "compile_scope": (
+            "reversible_transform_forward_and_inverse"
+            if resolved_compile_mode != "none"
+            else "none"
+        ),
+        "full_codec_compile": (
+            "disabled_to_avoid_python_token_budget_recompilation"
+        ),
         "device": str(device),
         "all_budgets": False,
         "monotonic_weight": 0.0,
@@ -470,25 +975,87 @@ def main():
             "jpeg_q80_tokens": math.ceil(jpeg_q80_bytes / bytes_per_token),
         },
         "batch_schedule": {
-            "microbatch_token_capacity": int(
-                experiment.microbatch_token_capacity
-            ),
-            "microbatch_range": [
-                int(experiment.microbatch_min),
-                int(experiment.microbatch_max),
-            ],
-            "effective_batch_initial": int(
-                experiment.effective_batch_initial
-            ),
-            "effective_batch_max": int(experiment.effective_batch_max),
-            "critical_batch_target_ratio": float(
-                experiment.critical_batch_target_ratio
-            ),
-            "gradient_noise_ema": float(experiment.gradient_noise_ema),
-            "gradient_noise_rate_bins": int(
-                experiment.gradient_noise_rate_bins
-            ),
+            "microbatch": microbatch,
+            "effective_batch_min": minimum_effective_batch,
+            "effective_batch_initial": initial_effective_batch,
+            "effective_batch_max": maximum_effective_batch,
+            "gradient_clip_norm": gradient_clip_norm,
+            "critical_batch": dict(vars(critical_batch_config)),
             "gradient_noise_sketch_coordinates": sketch.coordinates,
+            "gradient_noise_sketch_total_coordinates": (
+                sketch.total_coordinates
+            ),
+            "gradient_noise_sketch_sum_estimator_multiplier": (
+                sketch.sum_estimator_multiplier
+            ),
+        },
+        "throughput_telemetry": {
+            "timing_scope": (
+                "data_generation_plus_forward_backward_plus_optimizer"
+            ),
+            "optimizer_update": (
+                "one device-finite effective batch applied by fused AdamW; "
+                "attempted and applied counts are recorded separately"
+            ),
+            "microbatch": (
+                "one encoder forward, one decoder forward, and backward"
+            ),
+            "encoder_nfe": (
+                "one full encoder-network forward invocation per microbatch"
+            ),
+            "decoder_nfe": (
+                "one full decoder-network forward invocation per microbatch"
+            ),
+            "backward_nfe_counted": False,
+            "active_token": (
+                "one non-padding VQ token position for one training example"
+            ),
+            "active_component": (
+                "one routed nonzero vocabulary component within an active token"
+            ),
+            "instantaneous_denominator": (
+                "one synchronized device-observation interval"
+            ),
+            "active_cumulative_denominator": (
+                "sum of synchronized training intervals"
+            ),
+            "wallclock_cumulative_denominator": (
+                "whole training wallclock including eval and checkpoint I/O"
+            ),
+            "device_synchronization": (
+                "critical-batch statistics and all scalar telemetry remain "
+                "device-resident and drain every configured update interval; "
+                "fused AdamW skips nonfinite updates using a device predicate"
+            ),
+            "data_batch_generation": (
+                (
+                    "one deterministic effective-batch parameter draw and "
+                    "one effective-batch renderer call"
+                )
+                if args.parameter_stream == "effective"
+                else (
+                    "deterministic legacy microbatch parameter draws "
+                    "concatenated before one effective-batch renderer call"
+                )
+            ),
+            "parameter_stream": args.parameter_stream,
+            "coefficient_preprocessing_batch": args.batch_preprocess,
+            "train_jsonl_every_updates": train_log_every,
+            "jsonl_flush_interval_seconds": log_flush_seconds,
+            "validation_interval_seconds": validation_interval,
+            "target_training_images_per_second": (
+                args.target_images_per_second
+            ),
+            "cuda_graphs": (
+                "delegated_to_torch_compile_for_repeated_shapes; a monolithic "
+                "graph is invalid because aspect, budget, microbatch, and "
+                "critical-batch accumulation count are dynamic"
+            ),
+            "double_buffer_prefetch": (
+                "not used: the next effective batch depends on the current "
+                "rate-bin gradient-noise observation, and rendering it on the "
+                "training accelerator would contend with the current update"
+            ),
         },
         "trajectory_checkpoints": {
             "count": args.trajectory_snapshots,
@@ -525,21 +1092,21 @@ def main():
             **protocol,
             **initial,
         },
+        flush=True,
     )
 
     full_budget = budgets[-1]
     best_full_mse = initial[f"val_mse_{full_budget}"]
     best_full_objective = initial[f"val_objective_{full_budget}"]
-    rate_bins = int(experiment.gradient_noise_rate_bins)
-    critical_states = {
-        str(index): {
-            "signal": None,
-            "noise": None,
-            "critical_batch": None,
-            "target": int(experiment.effective_batch_initial),
-            "observations": 0,
-        }
-        for index in range(rate_bins)
+    rate_bins = critical_batch_config.rate_bins
+    throughput_state = {
+        "active_train_seconds": 0.0,
+        "optimizer_attempts": 0,
+        "optimizer_updates": 0,
+        "microbatches": 0,
+        "examples": 0,
+        "active_tokens": 0,
+        "active_components": 0.0,
     }
     initial_checkpoint = checkpoint_payload(
         model,
@@ -551,7 +1118,8 @@ def main():
         parameters=parameter_count,
         best_full_mse=best_full_mse,
         best_full_objective=best_full_objective,
-        critical_states=critical_states,
+        critical_states=critical_batch_estimator.state_dict(),
+        throughput_state=throughput_state,
         failure=None,
     )
     torch.save(initial_checkpoint, args.ckpt + ".best")
@@ -561,7 +1129,9 @@ def main():
     )
 
     duration = args.minutes * 60.0
-    validation_interval = float(experiment.validation_interval_seconds)
+    log_flush_interval = min(log_flush_seconds, validation_interval)
+    last_log_flush = 0.0
+    last_train_log = 0
     next_validation = validation_interval
     train_start = time.perf_counter()
     update = 0
@@ -569,6 +1139,13 @@ def main():
     failure = None
     next_snapshot = 1
     model.train()
+    training_model.train()
+    interval_timers = []
+    interval_start = train_start
+    interval_updates = 0
+    interval_microbatches = 0
+    interval_examples = 0
+    interval_active_tokens = 0
 
     while time.perf_counter() - train_start < duration:
         if args.steps and update >= args.steps:
@@ -603,18 +1180,15 @@ def main():
             maximum=train_maximum,
             bins=rate_bins,
         )
-        microbatch = microbatch_for_budget(
-            budget,
-            token_capacity=int(experiment.microbatch_token_capacity),
-            minimum=int(experiment.microbatch_min),
-            maximum=int(experiment.microbatch_max),
-        )
-        state = critical_states[str(bin_index)]
+        critical_report = critical_batch_estimator.report(bin_index)
         requested_effective_batch = max(
-            int(state["target"]),
+            critical_report.target_effective_batch,
             2 * microbatch,
         )
-        accumulations = math.ceil(requested_effective_batch / microbatch)
+        accumulations = min(
+            maximum_effective_batch // microbatch,
+            math.ceil(requested_effective_batch / microbatch),
+        )
         effective_batch = accumulations * microbatch
         height, width = training_shape(
             int(experiment.side),
@@ -623,36 +1197,71 @@ def main():
             update,
         )
 
+        step_timer = AcceleratorStepTimer(device)
+        interval_timers.append(step_timer)
+        step_timer.mark("start")
         optimizer.zero_grad(set_to_none=True)
+        effective_images = render_training_batch(
+            sheets,
+            microbatch=microbatch,
+            accumulations=accumulations,
+            height=height,
+            width=width,
+            seed=args.seed,
+            update=update,
+            device=device,
+            parameter_stream=args.parameter_stream,
+        )
+        step_timer.mark("rendered")
+        if args.batch_preprocess == "effective":
+            effective_coefficients = image_to_bricks(
+                "codex_iii",
+                effective_images,
+                spec,
+            )
+            effective_ordinals = field_names(
+                "codex_iii",
+                effective_images,
+                effective_coefficients,
+            )
+        else:
+            effective_coefficients = None
+            effective_ordinals = None
+        step_timer.mark("serialized")
         first_gradient = None
         accumulated_two_gradients = None
-        micro_records = []
+        metric_totals = torch.zeros(
+            len(TRAIN_METRIC_NAMES),
+            dtype=torch.float32,
+            device=device,
+        )
         for micro_step in range(accumulations):
-            view_seed = (
-                args.seed * 10_000_000
-                + update * 10_000
-                + micro_step * 100
-            )
-            images, _ = dragonviews.views(
-                sheets,
-                microbatch,
-                height,
-                width,
-                view_seed,
-                device,
-            )
-            coefficients = image_to_bricks("codex_iii", images, spec)
-            ordinals = field_names(
-                "codex_iii",
-                images,
-                coefficients,
-            )
+            image_start = micro_step * microbatch
+            images = effective_images[
+                image_start : image_start + microbatch
+            ]
+            if effective_coefficients is None:
+                coefficients = image_to_bricks("codex_iii", images, spec)
+                ordinals = field_names(
+                    "codex_iii",
+                    images,
+                    coefficients,
+                )
+            else:
+                coefficients = effective_coefficients[
+                    image_start : image_start + microbatch
+                ]
+                ordinals = effective_ordinals
             with torch.autocast(
                 device_type=device.type,
                 dtype=torch.bfloat16,
                 enabled=args.bf16 and device.type == "cuda",
             ):
-                result = model(coefficients, ordinals, budget=budget)
+                result = training_model(
+                    coefficients,
+                    ordinals,
+                    budget=budget,
+                )
                 reconstruction = bricks_to_image(
                     "codex_iii",
                     result.reconstruction,
@@ -680,6 +1289,7 @@ def main():
                 sparse_pursuit_loss = model.intercode.sparse_pursuit_loss(
                     result.encoding.analysis_vectors,
                     active=int(spec.codebook.max_components),
+                    context=result.encoding.intercode_context,
                 )
                 loss = (
                     reconstruction_loss
@@ -689,71 +1299,176 @@ def main():
                     + sparse_pursuit_weight * sparse_pursuit_loss
                 )
                 scaled_loss = loss / accumulations
-            if not bool(torch.isfinite(scaled_loss)):
-                failure = "nonfinite_loss"
-                break
             scaled_loss.backward()
             if micro_step == 0:
                 first_gradient = sketch.read()
             elif micro_step == 1:
                 accumulated_two_gradients = sketch.read()
-            micro_records.append(
-                {
-                    "loss": loss.detach(),
-                    "reconstruction_loss": reconstruction_loss.detach(),
-                    "structural_loss": structural_loss.detach(),
-                    "commitment_loss": commitment_loss.detach(),
-                    "codebook_loss": codebook_loss.detach(),
-                    "sparse_pursuit_loss": sparse_pursuit_loss.detach(),
-                    "active_components": (
-                        result.encoding.active_components.detach().float().mean()
-                    ),
-                    "relative_quantization_error": (
-                        result.encoding.residual.detach().norm()
-                        / result.encoding.code_vectors.detach().norm().clamp_min(
-                            spec.norm.eps
-                        )
-                    ),
-                    **{
-                        name: values.detach().mean()
-                        for name, values in recovery.items()
-                    },
-                }
+            metric_totals.add_(
+                torch.stack(
+                    (
+                        loss.detach(),
+                        reconstruction_loss.detach(),
+                        structural_loss.detach(),
+                        commitment_loss.detach(),
+                        codebook_loss.detach(),
+                        sparse_pursuit_loss.detach(),
+                        result.encoding.active_components.detach().float().mean(),
+                        (
+                            result.encoding.residual.detach().norm()
+                            / result.encoding.code_vectors.detach()
+                            .norm()
+                            .clamp_min(spec.norm.eps)
+                        ),
+                        *(
+                            recovery[name].detach().mean()
+                            for name in RECOVERY_WEIGHT_NAMES
+                        ),
+                    )
+                ).float()
             )
-        if failure is not None:
-            optimizer.zero_grad(set_to_none=True)
-            break
-
+        if first_gradient is None or accumulated_two_gradients is None:
+            raise RuntimeError(
+                "critical-batch measurement requires two microbatches"
+            )
         gradient_norm = torch.nn.utils.clip_grad_norm_(
             model.parameters(),
-            1.0,
+            gradient_clip_norm,
         )
-        if not bool(torch.isfinite(gradient_norm)):
-            failure = "nonfinite_gradient"
-            optimizer.zero_grad(set_to_none=True)
-            break
-        optimizer.step()
-        update += 1
-        images_seen += effective_batch
-
-        state = update_critical_batch(
-            state,
+        gradient_statistics = gradient_pair_statistics(
             first_gradient,
             accumulated_two_gradients,
-            microbatch=microbatch,
-            ema=float(experiment.gradient_noise_ema),
-            target_ratio=float(experiment.critical_batch_target_ratio),
-            minimum_effective_batch=2 * microbatch,
-            maximum_effective_batch=int(experiment.effective_batch_max),
+            microbatch_examples=microbatch,
+            gradient_multiplier=(
+                accumulations * sketch.sum_estimator_multiplier
+            ),
         )
-        critical_states[str(bin_index)] = state
-        elapsed = time.perf_counter() - train_start
-        metric_means = {
-            name: float(
-                torch.stack([record[name] for record in micro_records]).mean()
+        device_metrics = metric_totals.div(accumulations)
+        finite_update = torch.isfinite(
+            torch.cat(
+                (
+                    device_metrics,
+                    gradient_norm.detach().float().reshape(1),
+                )
             )
-            for name in micro_records[0]
-        }
+        ).all()
+        clipped_update = gradient_norm.detach() > gradient_clip_norm
+        critical_batch_buffer.append(
+            gradient_statistics,
+            rate_bins=bin_index,
+            clipped=clipped_update,
+        )
+        active_tokens = effective_batch * budget
+        metric_buffer.append(
+            torch.cat(
+                (
+                    device_metrics,
+                    gradient_norm.detach().float().reshape(1),
+                    finite_update.float().reshape(1),
+                    clipped_update.float().reshape(1),
+                )
+            ),
+            examples=effective_batch,
+            active_tokens=active_tokens,
+        )
+        step_timer.mark("trained")
+        del effective_images, effective_coefficients
+        step_timer.mark("diagnostics")
+        safe_optimizer_step(
+            optimizer,
+            finite_update,
+            device=device,
+        )
+        step_timer.mark("optimized")
+        update += 1
+        images_seen += effective_batch
+        interval_updates += 1
+        interval_microbatches += accumulations
+        interval_examples += effective_batch
+        interval_active_tokens += active_tokens
+
+        # No unconditional synchronize: both compact device buffers drain at
+        # the configured cadence. The first copy waits for all queued updates;
+        # the second is then a tiny already-ready transfer.
+        if not metric_buffer.ready:
+            continue
+        drain_start = time.perf_counter()
+        metric_payload = metric_buffer.drain()
+        critical_observations = critical_batch_buffer.drain()
+        drain_end = time.perf_counter()
+        if metric_payload is None:
+            raise RuntimeError("ready metric buffer failed to drain")
+        metric_rows, example_weights, active_token_weights = metric_payload
+        interval_summary = summarize_metric_rows(
+            metric_rows,
+            example_weights,
+            active_token_weights,
+        )
+        critical_batch_estimator.update_many(critical_observations)
+        critical_report = critical_batch_estimator.report(bin_index)
+        interval_seconds = drain_end - interval_start
+        phase_seconds = {}
+        for timer in interval_timers:
+            for name, value in timer.durations().items():
+                phase_seconds[name] = phase_seconds.get(name, 0.0) + value
+        phase_seconds["periodic_device_drain_wall_seconds"] = (
+            drain_end - drain_start
+        )
+        phase_seconds["unattributed_host_seconds"] = max(
+            0.0,
+            interval_seconds
+            - phase_seconds["accelerator_timeline_seconds"],
+        )
+        bottleneck_phase, bottleneck_seconds = max(
+            (
+                (name, value)
+                for name, value in phase_seconds.items()
+                if name
+                not in (
+                    "accelerator_timeline_seconds",
+                    "periodic_device_drain_wall_seconds",
+                )
+            ),
+            key=lambda item: item[1],
+        )
+        metric_means = interval_summary["metric_means"]
+        finite_updates = interval_summary["finite_updates"]
+        if finite_updates != interval_updates:
+            failure = "nonfinite_training_update"
+        throughput_state["active_train_seconds"] += interval_seconds
+        throughput_state["optimizer_attempts"] += interval_updates
+        throughput_state["optimizer_updates"] += finite_updates
+        throughput_state["microbatches"] += interval_microbatches
+        throughput_state["examples"] += interval_examples
+        throughput_state["active_tokens"] += interval_active_tokens
+        throughput_state["active_components"] += interval_summary[
+            "active_components"
+        ]
+        instantaneous_rates = throughput_rates(
+            seconds=interval_seconds,
+            optimizer_updates=finite_updates,
+            microbatches=interval_microbatches,
+            examples=interval_examples,
+            active_tokens=interval_active_tokens,
+            active_components=interval_summary["active_components"],
+        )
+        active_cumulative_rates = throughput_rates(
+            seconds=throughput_state["active_train_seconds"],
+            optimizer_updates=throughput_state["optimizer_updates"],
+            microbatches=throughput_state["microbatches"],
+            examples=throughput_state["examples"],
+            active_tokens=throughput_state["active_tokens"],
+            active_components=throughput_state["active_components"],
+        )
+        elapsed = time.perf_counter() - train_start
+        wallclock_cumulative_rates = throughput_rates(
+            seconds=max(elapsed, spec.norm.eps),
+            optimizer_updates=throughput_state["optimizer_updates"],
+            microbatches=throughput_state["microbatches"],
+            examples=throughput_state["examples"],
+            active_tokens=throughput_state["active_tokens"],
+            active_components=throughput_state["active_components"],
+        )
         row = {
             "phase": "train",
             "step": update,
@@ -763,6 +1478,37 @@ def main():
                 images_seen / max(elapsed, spec.norm.eps),
                 4,
             ),
+            "synchronized_interval_seconds": round(interval_seconds, 6),
+            "interval_updates": interval_updates,
+            "interval_finite_updates": finite_updates,
+            "interval_clipped_updates": interval_summary["clipped_updates"],
+            **{
+                name: round(value, 6)
+                for name, value in phase_seconds.items()
+            },
+            **{
+                name: round(value, 6)
+                for name, value in instantaneous_rates.items()
+            },
+            "target_images_per_second": args.target_images_per_second,
+            "target_images_per_second_fraction": round(
+                instantaneous_rates["training_examples_per_second"]
+                / args.target_images_per_second,
+                6,
+            ),
+            "bottleneck_phase": bottleneck_phase,
+            "bottleneck_fraction": round(
+                bottleneck_seconds / max(interval_seconds, spec.norm.eps),
+                6,
+            ),
+            **{
+                f"active_cumulative_{name}": round(value, 6)
+                for name, value in active_cumulative_rates.items()
+            },
+            **{
+                f"wallclock_cumulative_{name}": round(value, 6)
+                for name, value in wallclock_cumulative_rates.items()
+            },
             "budget": budget,
             "nominal_bytes": round(budget * bytes_per_token, 3),
             "shape": [height, width],
@@ -770,11 +1516,17 @@ def main():
             "microbatch": microbatch,
             "gradient_accumulations": accumulations,
             "effective_batch": effective_batch,
-            "next_effective_batch_target": state["target"],
-            "critical_batch_estimate": round(state["critical_batch"], 4),
-            "gradient_noise_signal_ema": state["signal"],
-            "gradient_noise_trace_ema": state["noise"],
-            "gradient_norm": float(gradient_norm),
+            "requested_effective_batch": requested_effective_batch,
+            "next_effective_batch_target": (
+                critical_report.target_effective_batch
+            ),
+            "critical_batch": critical_report.as_dict(),
+            "critical_batch_by_rate_bin": [
+                critical_batch_estimator.report(index).as_dict()
+                for index in range(rate_bins)
+            ],
+            "gradient_norm_mean": interval_summary["gradient_norm_mean"],
+            "gradient_norm_max": interval_summary["gradient_norm_max"],
             "learning_rate": optimizer.param_groups[0]["lr"],
             "peak_memory_gib": (
                 round(
@@ -787,7 +1539,8 @@ def main():
             **metric_means,
         }
 
-        if elapsed >= next_validation:
+        validated = elapsed >= next_validation
+        if validated:
             model.eval()
             with torch.no_grad():
                 validation = evaluate(
@@ -820,7 +1573,10 @@ def main():
                         parameters=parameter_count,
                         best_full_mse=best_full_mse,
                         best_full_objective=best_full_objective,
-                        critical_states=critical_states,
+                        critical_states=(
+                            critical_batch_estimator.state_dict()
+                        ),
+                        throughput_state=throughput_state,
                         failure=None,
                     ),
                     args.ckpt + ".best",
@@ -828,7 +1584,24 @@ def main():
                 row["best_checkpoint"] = True
             while next_validation <= elapsed:
                 next_validation += validation_interval
-        write_json_line(log, row)
+        should_log = (
+            update - last_train_log >= train_log_every
+            or validated
+            or failure is not None
+        )
+        if should_log:
+            flush_log = (
+                validated
+                or elapsed - last_log_flush >= log_flush_interval
+            )
+            write_json_line(
+                log,
+                row,
+                flush=flush_log,
+            )
+            if flush_log:
+                last_log_flush = elapsed
+            last_train_log = update
         crossed_snapshot = None
         while (
             next_snapshot < args.trajectory_snapshots - 1
@@ -851,7 +1624,8 @@ def main():
                     parameters=parameter_count,
                     best_full_mse=best_full_mse,
                     best_full_objective=best_full_objective,
-                    critical_states=critical_states,
+                    critical_states=critical_batch_estimator.state_dict(),
+                    throughput_state=throughput_state,
                     failure=None,
                 ),
                 trajectory_directory
@@ -860,8 +1634,69 @@ def main():
                     f"step{update:08d}.pt"
                 ),
             )
+        interval_timers = []
+        interval_updates = 0
+        interval_microbatches = 0
+        interval_examples = 0
+        interval_active_tokens = 0
+        interval_start = time.perf_counter()
+        if failure is not None:
+            break
+
+    if len(metric_buffer):
+        metric_payload = metric_buffer.drain(force=True)
+        critical_observations = critical_batch_buffer.drain(force=True)
+        if metric_payload is None:
+            raise RuntimeError("pending metric buffer failed to drain")
+        metric_rows, example_weights, active_token_weights = metric_payload
+        pending_summary = summarize_metric_rows(
+            metric_rows,
+            example_weights,
+            active_token_weights,
+        )
+        critical_batch_estimator.update_many(critical_observations)
+        pending_seconds = time.perf_counter() - interval_start
+        finite_updates = pending_summary["finite_updates"]
+        throughput_state["active_train_seconds"] += pending_seconds
+        throughput_state["optimizer_attempts"] += interval_updates
+        throughput_state["optimizer_updates"] += finite_updates
+        throughput_state["microbatches"] += interval_microbatches
+        throughput_state["examples"] += interval_examples
+        throughput_state["active_tokens"] += interval_active_tokens
+        throughput_state["active_components"] += pending_summary[
+            "active_components"
+        ]
+        if finite_updates != interval_updates:
+            failure = failure or "nonfinite_training_update"
 
     elapsed = time.perf_counter() - train_start
+    final_throughput = {}
+    if throughput_state["optimizer_updates"]:
+        final_throughput = throughput_rates(
+            seconds=throughput_state["active_train_seconds"],
+            optimizer_updates=throughput_state["optimizer_updates"],
+            microbatches=throughput_state["microbatches"],
+            examples=throughput_state["examples"],
+            active_tokens=throughput_state["active_tokens"],
+            active_components=throughput_state["active_components"],
+        )
+        final_throughput.update(
+            {
+                f"wallclock_cumulative_{name}": value
+                for name, value in throughput_rates(
+                    seconds=max(elapsed, spec.norm.eps),
+                    optimizer_updates=throughput_state["optimizer_updates"],
+                    microbatches=throughput_state["microbatches"],
+                    examples=throughput_state["examples"],
+                    active_tokens=throughput_state["active_tokens"],
+                    active_components=throughput_state["active_components"],
+                ).items()
+            }
+        )
+        final_throughput["target_images_per_second_fraction"] = (
+            final_throughput["training_examples_per_second"]
+            / args.target_images_per_second
+        )
     model.eval()
     with torch.no_grad():
         final = evaluate(
@@ -890,7 +1725,8 @@ def main():
                 parameters=parameter_count,
                 best_full_mse=best_full_mse,
                 best_full_objective=best_full_objective,
-                critical_states=critical_states,
+                critical_states=critical_batch_estimator.state_dict(),
+                throughput_state=throughput_state,
                 failure=failure,
             ),
             args.ckpt + ".best",
@@ -905,7 +1741,8 @@ def main():
         parameters=parameter_count,
         best_full_mse=best_full_mse,
         best_full_objective=best_full_objective,
-        critical_states=critical_states,
+        critical_states=critical_batch_estimator.state_dict(),
+        throughput_state=throughput_state,
         failure=failure,
     )
     torch.save(final_checkpoint, args.ckpt)
@@ -925,9 +1762,19 @@ def main():
             "seconds": round(elapsed, 4),
             "images_seen": images_seen,
             "failure": failure,
+            "throughput_state": throughput_state,
+            "critical_batch_by_rate_bin": [
+                critical_batch_estimator.report(index).as_dict()
+                for index in range(rate_bins)
+            ],
+            **{
+                name: round(value, 6)
+                for name, value in final_throughput.items()
+            },
             **protocol,
             **final,
         },
+        flush=True,
     )
     log.close()
     print(
@@ -937,17 +1784,22 @@ def main():
                 "steps": update,
                 "images_seen": images_seen,
                 "seconds": round(elapsed, 3),
-            "parameters": parameter_count,
-            "failure": failure,
-            "peak_memory_gib": (
-                round(
-                    torch.cuda.max_memory_allocated(device) / 2**30,
-                    4,
-                )
-                if device.type == "cuda"
-                else None
-            ),
-            **{
+                "parameters": parameter_count,
+                "failure": failure,
+                "throughput_state": throughput_state,
+                "peak_memory_gib": (
+                    round(
+                        torch.cuda.max_memory_allocated(device) / 2**30,
+                        4,
+                    )
+                    if device.type == "cuda"
+                    else None
+                ),
+                **{
+                    key: round(value, 6)
+                    for key, value in final_throughput.items()
+                },
+                **{
                     key: round(value, 6)
                     for key, value in final.items()
                 },

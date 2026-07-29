@@ -1,0 +1,124 @@
+# DNN architectural source of truth
+
+This package owns the reusable learned algebra for the post-III codec family.
+Codec files may compose these modules and give the composition a generation
+name. They may not quietly recreate parameters, projections, routing,
+coupling equations, or modality-specific feature kernels.
+
+The package does not decide what a coordinate means. The caller supplies an
+already ordered field/coefficient sequence. In particular, a codec may supply
+its earned coarse-to-fine Morton coefficient order; none of these modules
+invent scale labels, image patches, square layouts, or a hidden second
+serialization. Vector prefixes preserve the caller's order.
+
+## Endorsed runtime vocabulary
+
+Normalization:
+
+- `RMSPostNorm` applies affine RMS normalization after a completed update.
+
+Learned support and route geometry:
+
+- `TopKRouting`, `topk_straight_through`, and `LearnedTopKRouter` provide a
+  fixed-support hard forward route with a dense straight-through gradient.
+- `VariableSupportRouting`, `variable_topk_straight_through`, and
+  `LearnedVariableSupportRouter` learn both route identities and a support
+  count from zero through a configured ceiling.
+- `RouterOutput` and `VariableSupportRouter` are the concise public aliases
+  for `VariableSupportRouting` and `LearnedVariableSupportRouter`.
+
+Sparse learned compute:
+
+- `LearnedRoutedSparseAttention` is the actual content-routed sparse
+  dot-product attention/indexer. It never creates an `N x N` score matrix;
+  fixed route and source capacities make score storage linear in sequence
+  length. It is strictly block-causal and exposes no bidirectional mode.
+  `SparseAttentionAux` exposes its routing losses and diagnostics.
+- `LearnedSparseExpertFFN` executes selected low-rank experts through
+  capacity-shaped batched matrix multiplies without materializing token-wise
+  expert weights. `SparseFFNAux` exposes routing losses and diagnostics.
+- `RoutedSparseSequenceUpdate` composes projections, sparse attention, sparse
+  expert compute, residual updates, and post-normalization into one generic
+  updater suitable for an additive coupling.
+
+Conditioning, vocabulary, and one-token vector quantization:
+
+- `LearnedRadialRMSConditioner` supplies learned invertible radial/RMS
+  conditioning without one shared physical unit scale.
+- `FactorizedSparseVocabulary` names one factorized sparse vector with one
+  ordinary integer ID; `FactorizedSliceReadout` reads its private learned
+  slices in parallel.
+- `VariableSupportTokenizer` learns residual selections and their variable
+  support. `FactorizedTokenization` is its tensor record.
+- `IntercodeVCore` is the high-level conditioner/vocabulary/tokenizer/readout
+  composition. `IntercodeVContext`, `IntercodeVAux`, and
+  `IntercodeVEncoding` are its explicit context, auxiliary, and encoding
+  records.
+
+Vector-rate boundary:
+
+- `VectorPack` performs only a feature-axis reshape.
+- `VectorPrefix` selects the externally requested prefix.
+- `PrefixZeroUnpack` restores an omitted suffix with exact zeros.
+- `VectorAnalysisOutput` is the prefix-plus-auxiliary-loss record.
+
+Exact reversible geometry:
+
+- `ReversibleModule` is the shared-parameter forward/inverse contract.
+- `UpdateOutput` is the canonical updater-plus-scalar-loss record.
+- `AdditiveCouplingBlock` implements one exact two-update additive coupling.
+- `ReversibleCouplingStack` accepts two already-constructed updater modules
+  per block and composes their exact inverses in reverse order.
+- `ReversibleCouplingOutput` carries values and namespaced scalar auxiliary
+  losses.
+- `ReversibleVectorAnalysis` applies the reversible map and packs a vector
+  prefix. `ReversibleVectorSynthesis` shares that exact transform, zero-fills
+  a missing suffix, and applies its algebraic inverse.
+
+`SparseTokenBottleneck` remains a compatibility alias for `IntercodeVCore`;
+new codec compositions use the canonical name.
+
+## Algebra and loss contract
+
+For a split vector `(a, b)`, an `AdditiveCouplingBlock` computes
+`b' = b + f(a)` and `a' = a + g(b')`. Its inverse subtracts `g` and `f` in
+reverse order. Consequently analysis and synthesis are algebraic inverses at
+step zero and after every optimizer step. There is no separately initialized
+decoder that must learn to approximate an inverse.
+
+Updaters that implement `forward_with_aux` can return `UpdateOutput` or the
+conventional `(tensor, auxiliary-record)` pair. Coupling stacks collect scalar
+`*_loss` fields and namespace them by block and update side. The stack applies
+no hidden coefficients; the training objective owns all loss weighting.
+
+Truncation and quantization can still be lossy. The exact-inverse claim applies
+to the continuous reversible coordinate map, so degradation has an explicit
+location instead of being mixed with decoder drift.
+
+## Explicit exclusions
+
+This package does not endorse:
+
+- convolution, image patches, pixel shuffles, grids, or square-image logic;
+- dense full attention or the old kernel/linear-attention substitutes;
+- a fixed wavelet, frequency basis, Morton transform, or codec-specific
+  coefficient featurizer hidden inside a generic module;
+- separately parameterized encoder/decoder transforms where an exact shared
+  inverse is available;
+- direct parameter construction or coupling algebra inside codec generation
+  wrappers.
+
+## Enforcement
+
+`APPROVED_RUNTIME_EXPORTS` is the executable allowlist and must be kept in sync
+with the public package exports during review. `assert_composition_only`
+parses a source file with Python's AST: it requires public-boundary imports,
+rejects unapproved constructors and architectural kernels, and rejects direct
+tensor/scalar algebra in thin codec wrappers.
+
+`assert_composition_only_codec_tree` enforces the standing targets
+`encoder_iv.py`, `intercode_v.py`, and `decoder_iv.py` as soon as they exist.
+New endorsed runtime primitives require a generic definition, documentation
+here, and an explicit allowlist update. Repository tests are prohibited unless
+the one-test citation process in `AGENTS.md` and `TEST_AUTHORIZATIONS.md` has
+been satisfied.

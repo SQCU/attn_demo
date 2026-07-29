@@ -24,7 +24,7 @@ from .encoder_codex_iii import (
     Encoder as EncoderIII,
     validate_morton_ordinals,
 )
-from .intercode_iv import IntercodeIV
+from .intercode_iv import IntercodeIV, IntercodeIVContext
 from .vocab_codex_iii import CodexIIITokenizer, CodexIIIVocabulary
 
 
@@ -50,6 +50,9 @@ class CodexIIIEncoding(NamedTuple):
     # token/stage axis to ``ids``.
     quantized_slices: torch.Tensor
     passthrough_slices: torch.Tensor
+    # One same-graph QR/scaling context shared by encode, decode, and optional
+    # sparse-pursuit loss.  It is runtime state, never serialized side data.
+    intercode_context: IntercodeIVContext
 
 
 def raw_bricks(images: torch.Tensor, cells: int) -> torch.Tensor:
@@ -616,16 +619,7 @@ class CodexIIICodec(torch.nn.Module):
             )
         if torch.is_floating_point(ordinals) or ordinals.dtype == torch.bool:
             raise TypeError("Morton coefficient ranks must use an integer dtype")
-        expected = torch.arange(
-            sequence,
-            dtype=ordinals.dtype,
-            device=ordinals.device,
-        )
-        if not torch.equal(ordinals, expected):
-            raise ValueError(
-                "physical coefficients must be supplied in increasing "
-                "Morton-walk rank order"
-            )
+        validate_morton_ordinals(ordinals, [0], [sequence])
 
     def encoder_vectors(
         self,
@@ -678,7 +672,11 @@ class CodexIIICodec(torch.nn.Module):
             ordinals,
             code_count=budget,
         )
-        vectors = self.intercode.encode(analysis_vectors)
+        intercode_context = self.intercode.context(analysis_vectors)
+        vectors = self.intercode.encode(
+            analysis_vectors,
+            context=intercode_context,
+        )
         tokenization = self.quantizer(vectors)
         return CodexIIIEncoding(
             ids=tokenization.ids,
@@ -693,12 +691,15 @@ class CodexIIICodec(torch.nn.Module):
             active_components=tokenization.active_components,
             quantized_slices=tokenization.quantized_slices,
             passthrough_slices=tokenization.passthrough_slices,
+            intercode_context=intercode_context,
         )
 
     def _decode_vectors(
         self,
         vectors: torch.Tensor,
         ordinals: torch.Tensor,
+        *,
+        intercode_context: IntercodeIVContext | None = None,
     ) -> torch.Tensor:
         if vectors.ndim != 3:
             raise ValueError(
@@ -711,7 +712,10 @@ class CodexIIICodec(torch.nn.Module):
             raise ValueError("decoder code count exceeds the configured budget")
         self._validate_shared_morton_ordinals(ordinals, ordinals.numel())
         return self.synthesis(
-            self.intercode.decode(vectors),
+            self.intercode.decode(
+                vectors,
+                context=intercode_context,
+            ),
             ordinals,
         )
 
@@ -719,6 +723,8 @@ class CodexIIICodec(torch.nn.Module):
         self,
         slices: torch.Tensor,
         ordinals: torch.Tensor,
+        *,
+        intercode_context: IntercodeIVContext | None = None,
     ) -> torch.Tensor:
         if slices.ndim != 4:
             raise ValueError(
@@ -734,7 +740,10 @@ class CodexIIICodec(torch.nn.Module):
             raise ValueError("packed-row code count exceeds the configured budget")
         self._validate_shared_morton_ordinals(ordinals, ordinals.numel())
         return self.synthesis(
-            self.intercode.decode_slices(slices),
+            self.intercode.decode_slices(
+                slices,
+                context=intercode_context,
+            ),
             ordinals,
         )
 
@@ -742,25 +751,43 @@ class CodexIIICodec(torch.nn.Module):
         self,
         groups: torch.Tensor,
         ordinals: torch.Tensor,
+        *,
+        intercode_context: IntercodeIVContext | None = None,
     ) -> torch.Tensor:
         if groups.ndim == 4:
-            return self._decode_slices(groups, ordinals)
-        return self._decode_vectors(groups, ordinals)
+            return self._decode_slices(
+                groups,
+                ordinals,
+                intercode_context=intercode_context,
+            )
+        return self._decode_vectors(
+            groups,
+            ordinals,
+            intercode_context=intercode_context,
+        )
 
     def decode_prefixes(
         self,
         groups: torch.Tensor,
         ordinals: torch.Tensor,
         budgets: tuple[int, ...],
+        *,
+        intercode_context: IntercodeIVContext | None = None,
     ) -> torch.Tensor:
         if not budgets:
             raise ValueError("at least one Codex III decode budget is required")
         if any(budget <= 0 or budget > groups.shape[1] for budget in budgets):
             raise ValueError("a decode budget lies outside the supplied code prefix")
         decoded = (
-            self.intercode.decode_slices(groups)
+            self.intercode.decode_slices(
+                groups,
+                context=intercode_context,
+            )
             if groups.ndim == 4
-            else self.intercode.decode(groups)
+            else self.intercode.decode(
+                groups,
+                context=intercode_context,
+            )
         )
         estimates = self.synthesis.prefixes(
             decoded,
@@ -776,10 +803,15 @@ class CodexIIICodec(torch.nn.Module):
     ) -> torch.Tensor:
         """Exact unquantized analysis/synthesis diagnostic."""
         vectors = self.analysis.all_vectors(coefficients, ordinals)
+        intercode_context = self.intercode.context(vectors)
         return self.synthesis.from_full_vectors(
             self.intercode.decode(
-                self.intercode.encode(vectors),
+                self.intercode.encode(
+                    vectors,
+                    context=intercode_context,
+                ),
                 project=False,
+                context=intercode_context,
             ),
             ordinals,
         )
@@ -807,5 +839,6 @@ class CodexIIICodec(torch.nn.Module):
             reconstruction=self.decode_groups(
                 encoding.passthrough_slices,
                 ordinals,
+                intercode_context=encoding.intercode_context,
             ),
         )

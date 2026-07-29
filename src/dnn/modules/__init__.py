@@ -1,0 +1,105 @@
+"""Public source of truth for reusable learned DNN algebra."""
+
+from .architecture import (
+    APPROVED_RUNTIME_EXPORTS,
+    COMPOSITION_ONLY_CODEC_BASENAMES,
+    FORBIDDEN_ARCHITECTURE_FRAGMENTS,
+    CompositionOnlyPolicy,
+    CompositionViolation,
+    assert_composition_only,
+    assert_composition_only_codec_tree,
+    composition_only_violations,
+)
+from .intercode import (
+    FactorizedSliceReadout,
+    FactorizedSparseVocabulary,
+    FactorizedTokenization,
+    IntercodeVAux,
+    IntercodeVContext,
+    IntercodeVCore,
+    IntercodeVEncoding,
+    LearnedRadialRMSConditioner,
+    SparseTokenBottleneck,
+    VariableSupportTokenizer,
+)
+from .normalization import RMSPostNorm
+from .reversible import (
+    AdditiveCouplingBlock,
+    ReversibleCouplingOutput,
+    ReversibleCouplingStack,
+    ReversibleModule,
+    UpdateOutput,
+)
+from .routing import (
+    LearnedTopKRouter,
+    LearnedVariableSupportRouter,
+    TopKRouting,
+    VariableSupportRouting,
+    topk_straight_through,
+    variable_topk_straight_through,
+)
+from .sparse_attention import (
+    LearnedRoutedSparseAttention,
+    SparseAttentionAux,
+)
+from .sparse_ffn import LearnedSparseExpertFFN, SparseFFNAux
+from .sparse_update import RoutedSparseSequenceUpdate
+from .vector_codec import (
+    ReversibleVectorAnalysis,
+    ReversibleVectorSynthesis,
+    VectorAnalysisOutput,
+)
+from .vector_io import PrefixZeroUnpack, VectorPack, VectorPrefix
+
+
+# These concise names describe the semantic boundary used by new codec
+# compositions. The implementation names remain public for direct inspection.
+RouterOutput = VariableSupportRouting
+VariableSupportRouter = LearnedVariableSupportRouter
+
+
+__all__ = [
+    "APPROVED_RUNTIME_EXPORTS",
+    "AdditiveCouplingBlock",
+    "COMPOSITION_ONLY_CODEC_BASENAMES",
+    "CompositionOnlyPolicy",
+    "CompositionViolation",
+    "FORBIDDEN_ARCHITECTURE_FRAGMENTS",
+    "FactorizedSliceReadout",
+    "FactorizedSparseVocabulary",
+    "FactorizedTokenization",
+    "IntercodeVAux",
+    "IntercodeVContext",
+    "IntercodeVCore",
+    "IntercodeVEncoding",
+    "LearnedRadialRMSConditioner",
+    "LearnedRoutedSparseAttention",
+    "LearnedSparseExpertFFN",
+    "LearnedTopKRouter",
+    "LearnedVariableSupportRouter",
+    "PrefixZeroUnpack",
+    "RMSPostNorm",
+    "ReversibleCouplingOutput",
+    "ReversibleCouplingStack",
+    "ReversibleModule",
+    "ReversibleVectorAnalysis",
+    "ReversibleVectorSynthesis",
+    "RouterOutput",
+    "RoutedSparseSequenceUpdate",
+    "SparseAttentionAux",
+    "SparseFFNAux",
+    "SparseTokenBottleneck",
+    "TopKRouting",
+    "UpdateOutput",
+    "VariableSupportRouter",
+    "VariableSupportRouting",
+    "VariableSupportTokenizer",
+    "VectorAnalysisOutput",
+    "VectorPack",
+    "VectorPrefix",
+    "assert_composition_only",
+    "assert_composition_only_codec_tree",
+    "composition_only_violations",
+    "topk_straight_through",
+    "variable_topk_straight_through",
+]

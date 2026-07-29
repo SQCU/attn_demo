@@ -15,6 +15,16 @@ The strict evaluator never reports raster error alone: every result is paired
 with rendered colour-histogram conditioning and SDF-to-SVG contour/volume
 transport evidence.
 
+## repository test policy
+
+The repository contains no tests. A future individual test may exist only
+after the user explicitly authorizes that exact test and its verbatim
+block-quoted authorization is recorded as required by
+[`AGENTS.md`](AGENTS.md) and
+[`TEST_AUTHORIZATIONS.md`](TEST_AUTHORIZATIONS.md). Implementation,
+verification, benchmarking, evaluation, and commit requests do not imply test
+authorization.
+
 ## forenote:
 this is the fourth major patch or so!
 we went from 'something like a nanogpt' to 'something a lot weirder than a nanogpt' to 'what's the best way to sample from raw audio streams to train a model to play drum and bass on a thirty minute deadline?'. 
@@ -26,7 +36,7 @@ instead, code before report. such is the way of the world.
 
 3: also there's unusual training features, like options for online capture of rollouts of text (not single tokens for 'tokenwise eval loss') during generative pretraining of boring old generative text models. this is very similar to what you'd expect from a real training environment like primeintellect verifiers. however, this is a pedagogical / research training environment, so this code path exists mostly to do statistics supporting like, 'scaling' studies or hyperparameter sweeps on neural networks nobody has ever trained or sampled from before. it probably wouldn't be that hard to extend this for RL!
 
-a closing remark: these models have been tested, and actually work! they have also been tested and found to be compilable. compiling makes the models run good. you can train more model per second, (or serve more batches of user inputs per second) if you compile your models good. get in touch (you can find this account's handle on the search engines) if you are interested in hosting such models but do not instantly figure out your integrations from pure gnosis and skimming provided code.
+a closing remark: these models have been run, and actually work! they have also been compiled successfully. compiling makes the models run good. you can train more model per second, (or serve more batches of user inputs per second) if you compile your models good. get in touch (you can find this account's handle on the search engines) if you are interested in hosting such models but do not instantly figure out your integrations from pure gnosis and skimming provided code.
 
 ## Getting Started
 

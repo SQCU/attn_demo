@@ -3,7 +3,11 @@ import types
 import torch
 
 import serializer
+import dragonsdf
 from dragonsdf import DragonSheet
+
+
+_PIXEL_GRIDS = {}
 
 
 def sheet_to(sheet, device):
@@ -23,6 +27,7 @@ def _grid_crinkle(sheet, res, device):
                             torch.linspace(0, 1, res, device=device), indexing="ij")
     grid = sheet.crinkle(torch.stack([uu.reshape(-1), vv.reshape(-1)], dim=1))
     grid = grid.reshape(1, 1, res, res)
+    sheet.crinkle_grid = grid
 
     def fast(uv):
         q = uv * 2.0 - 1.0
@@ -34,16 +39,131 @@ def _grid_crinkle(sheet, res, device):
     return sheet
 
 
+class DragonSheetPool(list):
+    """A sheet family with one shared dragon field and batched scalar geometry.
+
+    ``turns`` and ``amp`` are the only sheet-varying quantities used by the
+    renderer.  The dragon crinkle grid and icosahedron planes are identical for
+    every member, so evaluating every point through every sheet was six copies
+    of the same bandwidth-heavy field lookup followed by a gather.
+    """
+
+    def __init__(self, sheets):
+        super().__init__(sheets)
+        if not sheets:
+            raise ValueError("a DragonSheetPool cannot be empty")
+        reference = sheets[0]
+        self.crinkle = reference.crinkle
+        self.planes = reference.planes
+        self.turns = torch.tensor(
+            [float(sheet.turns) for sheet in sheets],
+            dtype=torch.float32,
+            device=self.planes.device,
+        )
+        self.amplitudes = torch.tensor(
+            [float(sheet.amp) for sheet in sheets],
+            dtype=torch.float32,
+            device=self.planes.device,
+        )
+        self.windings = int(torch.ceil(self.turns).max().item()) + 1
+
+    def texture_selected(
+        self,
+        points: torch.Tensor,
+        sheet_indices: torch.Tensor,
+    ) -> torch.Tensor:
+        """Evaluate only the selected sheet for each ``[batch, point]`` row."""
+        if points.ndim != 3 or points.shape[-1] != 3:
+            raise ValueError("selected sheet points must have shape [batch, point, 3]")
+        if sheet_indices.shape != (points.shape[0],):
+            raise ValueError("one selected sheet index is required per batch row")
+
+        indices = sheet_indices.to(device=points.device, dtype=torch.long)
+        turns = self.turns.to(device=points.device, dtype=points.dtype)[indices]
+        amplitudes = self.amplitudes.to(
+            device=points.device,
+            dtype=points.dtype,
+        )[indices]
+        rho = points[..., :2].norm(dim=-1)
+        theta = torch.atan2(points[..., 1], points[..., 0]) % (
+            2.0 * torch.pi
+        )
+        v = (
+            points[..., 2] / dragonsdf.HEIGHT + 0.5
+        ).clamp(0.0, 1.0)
+        best = torch.full_like(rho, float("inf"))
+
+        # This loop has a fixed pool-derived trip count and no device-dependent
+        # branch.  The previous DragonSheet.sdf path called live.any() once per
+        # winding and per sheet, synchronizing the host dozens of times.
+        for winding in range(self.windings):
+            u = (
+                theta + 2.0 * torch.pi * winding
+            ) / (
+                turns[:, None] * 2.0 * torch.pi
+            )
+            live = (u >= 0.0) & (u <= 1.0)
+            uv = torch.stack((u.clamp(0.0, 1.0), v), dim=-1)
+            crinkle = self.crinkle(uv.reshape(-1, 2)).reshape_as(u)
+            radius = (
+                dragonsdf.R0
+                + (dragonsdf.R1 - dragonsdf.R0) * u.clamp(0.0, 1.0)
+                + amplitudes[:, None] * crinkle
+            )
+            candidate = torch.where(
+                live,
+                rho - radius,
+                torch.full_like(rho, float("inf")),
+            )
+            best = torch.where(
+                candidate.abs() < best.abs(),
+                candidate,
+                best,
+            )
+        signed_distance = torch.where(
+            torch.isfinite(best),
+            best,
+            rho - dragonsdf.R1,
+        )
+        cover = (
+            (dragonsdf.BAND - signed_distance.abs()) / dragonsdf.SOFT
+        ).clamp(0.0, 1.0)
+        inside = (
+            points.reshape(-1, 3)
+            @ self.planes.to(
+                device=points.device,
+                dtype=points.dtype,
+            ).T
+            <= dragonsdf.INRADIUS
+        ).all(dim=-1).reshape_as(signed_distance)
+        return (
+            torch.sign(signed_distance)
+            * cover
+            * inside.to(points.dtype)
+        )
+
+
 def sheet_pool(n, seed, device, crinkle_res=1024):
     """n DragonSheets with drawn (turns, amp), built once per worker, crinkle gridded."""
     g = torch.Generator().manual_seed(seed)
     out = []
-    for _ in range(n):
+    shared_crinkle = None
+    shared_grid = None
+    for index in range(n):
         turns = 1.6 + 1.6 * float(torch.rand((), generator=g))
         amp = 0.05 + 0.09 * float(torch.rand((), generator=g))
         sheet = sheet_to(DragonSheet(turns=turns, amp=amp), device)
-        out.append(_grid_crinkle(sheet, crinkle_res, device))
-    return out
+        if index == 0:
+            sheet = _grid_crinkle(sheet, crinkle_res, device)
+            shared_crinkle = sheet.crinkle
+            shared_grid = sheet.crinkle_grid
+        else:
+            # DragonSheet.crinkle depends only on the common dragon polyline,
+            # not on the sampled turns or amplitude.  Share its exact table.
+            sheet.crinkle = shared_crinkle
+            sheet.crinkle_grid = shared_grid
+        out.append(sheet)
+    return DragonSheetPool(out)
 
 
 def _rotation(q):
@@ -85,6 +205,7 @@ def sample_at(sheets, params, xy, device):
     xy [n,K,2] in [-1,1]^2 -> [n,3,K]. views() renders the pixel grid through this same
     function, so raster and eval share one implementation. PBR/translucency lever
     deliberately absent (volume renderer retired with highdim; a slice has no shading)."""
+    params = params.to(device=device)
     n, K = xy.shape[0], xy.shape[1]
     si = params[:, 0].long()
     quat, off = params[:, 1:5], params[:, 5]
@@ -101,13 +222,18 @@ def sample_at(sheets, params, xy, device):
     p3 = torch.cat([plane, torch.zeros(n, K, 1, device=device)], -1)
     p3 = p3 @ rot.transpose(-1, -2) + (off.to(device)[:, None, None] * rot[:, None, :, 2])
 
-    # STATIC over the pool: evaluate all points under every sheet and gather by the
-    # drawn index. 6x the pointwise arithmetic (which is nearly free) for a shape that
-    # never depends on the draw -- the data-dependent group loop was what kept the
-    # generator out of the compiled graph.
-    flat = p3.reshape(-1, 3)
-    all_f = torch.stack([sh.texture(flat) for sh in sheets]).reshape(len(sheets), n, K)
-    f = all_f.gather(0, si.to(device)[None, :, None].expand(1, n, K))[0]
+    if isinstance(sheets, DragonSheetPool):
+        f = sheets.texture_selected(p3, si)
+    else:
+        # Generic fallback for callers supplying heterogeneous sheet objects.
+        flat = p3.reshape(-1, 3)
+        all_f = torch.stack(
+            [sheet.texture(flat) for sheet in sheets]
+        ).reshape(len(sheets), n, K)
+        f = all_f.gather(
+            0,
+            si.to(device)[None, :, None].expand(1, n, K),
+        )[0]
 
     u = 0.5 + 0.5 * torch.sin(gph[:, None] + xy[..., 0] * gfx[:, None]
                               + xy[..., 1] * gfy[:, None])
@@ -125,11 +251,19 @@ def views(sheets, n, h, w, seed, device):
 def render_params(sheets, params, h, w, device):
     """Render an explicit parameter batch through the continuous definition."""
     n = params.shape[0]
-    yy, xx = torch.meshgrid(torch.linspace(-1.0, 1.0, h, device=device),
-                            torch.linspace(-1.0, 1.0, w, device=device), indexing="ij")
-    xy = torch.stack([xx, yy], -1).reshape(1, -1, 2).expand(n, -1, -1)
+    key = (int(h), int(w), str(device))
+    xy = _PIXEL_GRIDS.get(key)
+    if xy is None:
+        yy, xx = torch.meshgrid(
+            torch.linspace(-1.0, 1.0, h, device=device),
+            torch.linspace(-1.0, 1.0, w, device=device),
+            indexing="ij",
+        )
+        xy = torch.stack([xx, yy], -1).reshape(1, -1, 2)
+        _PIXEL_GRIDS[key] = xy
+    xy = xy.expand(n, -1, -1)
     vals = sample_at(sheets, params, xy, device)
-    return vals.reshape(n, 3, h, w), params
+    return vals.reshape(n, 3, h, w), params.to(device=device)
 
 
 def phased_views(sheets, n, h, w, seed, device, phases):

@@ -20,8 +20,20 @@ or singular magnitude; the unquantized diagnostic still uses the exact map.
 """
 
 import math
+from typing import NamedTuple
 
 import torch
+
+
+class IntercodeIVContext(NamedTuple):
+    """One autograd-local analysis frame shared by an AE forward pass."""
+
+    owner: int
+    count: int
+    frames: torch.Tensor
+    scales: torch.Tensor
+    frame_version: int
+    scale_version: int
 
 
 def _softplus_inverse(value: float) -> float:
@@ -164,6 +176,18 @@ class IntercodeIV(torch.nn.Module):
         self.components = int(components)
         self.maximum_decoded_radius = float(maximum_decoded_radius)
         self.eps = float(eps)
+        # Full-rate evaluation calls the same trainable analysis frame from
+        # encode and decode without changing parameters.  Cache only detached
+        # evaluation results; grad-enabled calls always rebuild QR so graphs
+        # are never retained or shared across optimization steps.
+        self._inference_axis_frame_cache = None
+        self._inference_axis_scale_cache = None
+
+    def train(self, mode: bool = True):
+        if mode:
+            self._inference_axis_frame_cache = None
+            self._inference_axis_scale_cache = None
+        return super().train(mode)
 
     def _load_from_state_dict(
         self,
@@ -215,31 +239,57 @@ class IntercodeIV(torch.nn.Module):
         if count < 0:
             raise ValueError("Intercode IV token count cannot be negative")
         available = min(count, self.maximum_tokens)
-        pieces = []
-        if available:
-            pieces.append(
-                self.axis_log_scales[:available]
-                .clamp(-12.0, 12.0)
-                .exp()
-                .to(dtype=dtype, device=device)
-            )
-        if count > available:
-            pieces.append(
-                torch.ones(
-                    count - available,
-                    self.dimension,
-                    dtype=dtype,
-                    device=device,
-                )
-            )
-        if not pieces:
+        if not count:
             return torch.empty(
                 0,
                 self.dimension,
                 dtype=dtype,
                 device=device,
             )
-        return torch.cat(pieces, dim=0)
+
+        cache_key = None
+        if not self.training and not torch.is_grad_enabled():
+            cache_key = (
+                count,
+                dtype,
+                device,
+                self.axis_log_scales.data_ptr(),
+                self.axis_log_scales._version,
+            )
+            cached = self._inference_axis_scale_cache
+            if cached is not None and cached[0] == cache_key:
+                return cached[1]
+
+        if available:
+            scales = (
+                self.axis_log_scales[:available]
+                .clamp(-12.0, 12.0)
+                .exp()
+                .to(dtype=dtype, device=device)
+            )
+            if count > available:
+                scales = torch.cat(
+                    (
+                        scales,
+                        torch.ones(
+                            count - available,
+                            self.dimension,
+                            dtype=dtype,
+                            device=device,
+                        ),
+                    ),
+                    dim=0,
+                )
+        else:
+            scales = torch.ones(
+                count,
+                self.dimension,
+                dtype=dtype,
+                device=device,
+            )
+        if cache_key is not None:
+            self._inference_axis_scale_cache = (cache_key, scales)
+        return scales
 
     def axis_frames(
         self,
@@ -252,23 +302,7 @@ class IntercodeIV(torch.nn.Module):
         if count < 0:
             raise ValueError("Intercode IV token count cannot be negative")
         available = min(count, self.maximum_tokens)
-        pieces = []
-        if available:
-            parameters = self.axis_frame_parameters[:available]
-            frames = torch.linalg.qr(
-                parameters.transpose(-1, -2).float(),
-                mode="reduced",
-            ).Q.transpose(-1, -2)
-            pieces.append(frames.to(dtype=dtype, device=device))
-        if count > available:
-            pieces.append(
-                torch.eye(
-                    self.dimension,
-                    dtype=dtype,
-                    device=device,
-                ).expand(count - available, -1, -1)
-            )
-        if not pieces:
+        if not count:
             return torch.empty(
                 0,
                 self.dimension,
@@ -276,26 +310,149 @@ class IntercodeIV(torch.nn.Module):
                 dtype=dtype,
                 device=device,
             )
-        return torch.cat(pieces, dim=0)
 
-    def _rotate_axes(self, vectors: torch.Tensor) -> torch.Tensor:
+        cache_key = None
+        if not self.training and not torch.is_grad_enabled():
+            cache_key = (
+                count,
+                dtype,
+                device,
+                self.axis_frame_parameters.data_ptr(),
+                self.axis_frame_parameters._version,
+            )
+            cached = self._inference_axis_frame_cache
+            if cached is not None and cached[0] == cache_key:
+                return cached[1]
+
+        if available:
+            parameters = self.axis_frame_parameters[:available]
+            frames = torch.linalg.qr(
+                parameters.transpose(-1, -2).float(),
+                mode="reduced",
+            ).Q.transpose(-1, -2)
+            frames = frames.to(dtype=dtype, device=device)
+            if count > available:
+                frames = torch.cat(
+                    (
+                        frames,
+                        torch.eye(
+                            self.dimension,
+                            dtype=dtype,
+                            device=device,
+                        ).expand(count - available, -1, -1),
+                    ),
+                    dim=0,
+                )
+        else:
+            frames = torch.eye(
+                self.dimension,
+                dtype=dtype,
+                device=device,
+            ).expand(count, -1, -1)
+        if cache_key is not None:
+            self._inference_axis_frame_cache = (cache_key, frames)
+        return frames
+
+    def context(
+        self,
+        vectors: torch.Tensor,
+    ) -> IntercodeIVContext:
+        """Construct one same-graph frame for encode/decode/loss reuse.
+
+        The context is intentionally explicit and versioned.  It may be
+        threaded through branches of one forward graph, but it cannot silently
+        retain an autograd graph across an optimizer update.
+        """
+        if vectors.ndim != 3 or vectors.shape[-1] != self.dimension:
+            raise ValueError(
+                "Intercode IV context requires [batch, tokens, dimension]"
+            )
+        count = int(vectors.shape[1])
+        return IntercodeIVContext(
+            owner=id(self),
+            count=count,
+            # QR already works in fp32 in axis_frames.  Keep that canonical
+            # result and cast from the same graph at each consuming branch.
+            frames=self.axis_frames(
+                count,
+                dtype=torch.float32,
+                device=vectors.device,
+            ),
+            # exp is evaluated in the parameter's native dtype before each
+            # historical call cast it to its input dtype.
+            scales=self.axis_scales(
+                count,
+                dtype=self.axis_log_scales.dtype,
+                device=vectors.device,
+            ),
+            frame_version=self.axis_frame_parameters._version,
+            scale_version=self.axis_log_scales._version,
+        )
+
+    def _validate_context(
+        self,
+        context: IntercodeIVContext,
+        vectors: torch.Tensor,
+    ) -> None:
+        if context.owner != id(self):
+            raise ValueError("Intercode IV context belongs to another module")
+        if vectors.ndim != 3 or context.count != int(vectors.shape[1]):
+            raise ValueError("Intercode IV context token count does not match")
+        if (
+            context.frames.device != vectors.device
+            or context.scales.device != vectors.device
+        ):
+            raise ValueError("Intercode IV context device does not match")
+        if (
+            context.frame_version != self.axis_frame_parameters._version
+            or context.scale_version != self.axis_log_scales._version
+        ):
+            raise ValueError(
+                "Intercode IV context cannot cross a parameter update"
+            )
+
+    def _rotate_axes(
+        self,
+        vectors: torch.Tensor,
+        *,
+        context: IntercodeIVContext | None = None,
+    ) -> torch.Tensor:
         if vectors.ndim != 3 or not self.maximum_tokens:
             return vectors
-        frames = self.axis_frames(
-            int(vectors.shape[1]),
-            dtype=vectors.dtype,
-            device=vectors.device,
-        )
+        if context is None:
+            frames = self.axis_frames(
+                int(vectors.shape[1]),
+                dtype=vectors.dtype,
+                device=vectors.device,
+            )
+        else:
+            self._validate_context(context, vectors)
+            frames = context.frames.to(
+                dtype=vectors.dtype,
+                device=vectors.device,
+            )
         return torch.einsum("btr,tdr->btd", vectors, frames)
 
-    def _unrotate_axes(self, vectors: torch.Tensor) -> torch.Tensor:
+    def _unrotate_axes(
+        self,
+        vectors: torch.Tensor,
+        *,
+        context: IntercodeIVContext | None = None,
+    ) -> torch.Tensor:
         if vectors.ndim != 3 or not self.maximum_tokens:
             return vectors
-        frames = self.axis_frames(
-            int(vectors.shape[1]),
-            dtype=vectors.dtype,
-            device=vectors.device,
-        )
+        if context is None:
+            frames = self.axis_frames(
+                int(vectors.shape[1]),
+                dtype=vectors.dtype,
+                device=vectors.device,
+            )
+        else:
+            self._validate_context(context, vectors)
+            frames = context.frames.to(
+                dtype=vectors.dtype,
+                device=vectors.device,
+            )
         return torch.einsum("btd,tdr->btr", vectors, frames)
 
     def set_axis_scales_(self, vectors: torch.Tensor) -> None:
@@ -323,32 +480,60 @@ class IntercodeIV(torch.nn.Module):
                 targets.log().to(self.axis_log_scales.dtype)
             )
 
-    def _normalize_axes(self, vectors: torch.Tensor) -> torch.Tensor:
+    def _normalize_axes(
+        self,
+        vectors: torch.Tensor,
+        *,
+        context: IntercodeIVContext | None = None,
+    ) -> torch.Tensor:
         if vectors.ndim != 3 or not self.maximum_tokens:
             return vectors
-        rotated = self._rotate_axes(vectors)
-        scales = self.axis_scales(
-            int(vectors.shape[1]),
-            dtype=vectors.dtype,
-            device=vectors.device,
-        )
+        rotated = self._rotate_axes(vectors, context=context)
+        if context is None:
+            scales = self.axis_scales(
+                int(vectors.shape[1]),
+                dtype=vectors.dtype,
+                device=vectors.device,
+            )
+        else:
+            self._validate_context(context, vectors)
+            scales = context.scales.to(
+                dtype=vectors.dtype,
+                device=vectors.device,
+            )
         return rotated / scales.unsqueeze(0)
 
-    def _restore_axes(self, vectors: torch.Tensor) -> torch.Tensor:
+    def _restore_axes(
+        self,
+        vectors: torch.Tensor,
+        *,
+        context: IntercodeIVContext | None = None,
+    ) -> torch.Tensor:
         if vectors.ndim != 3 or not self.maximum_tokens:
             return vectors
-        scales = self.axis_scales(
-            int(vectors.shape[1]),
-            dtype=vectors.dtype,
-            device=vectors.device,
+        if context is None:
+            scales = self.axis_scales(
+                int(vectors.shape[1]),
+                dtype=vectors.dtype,
+                device=vectors.device,
+            )
+        else:
+            self._validate_context(context, vectors)
+            scales = context.scales.to(
+                dtype=vectors.dtype,
+                device=vectors.device,
+            )
+        return self._unrotate_axes(
+            vectors * scales.unsqueeze(0),
+            context=context,
         )
-        return self._unrotate_axes(vectors * scales.unsqueeze(0))
 
     def sparse_pursuit_loss(
         self,
         vectors: torch.Tensor,
         *,
         active: int,
+        context: IntercodeIVContext | None = None,
     ) -> torch.Tensor:
         """Teach each learned frame to expose its energy in few coordinates."""
         if vectors.ndim != 3 or vectors.shape[-1] != self.dimension:
@@ -357,7 +542,10 @@ class IntercodeIV(torch.nn.Module):
             )
         if active <= 0 or active > self.dimension:
             raise ValueError("sparse pursuit support must fit the vector width")
-        rotated = self._rotate_axes(vectors.float())
+        rotated = self._rotate_axes(
+            vectors.float(),
+            context=context,
+        )
         indices = rotated.abs().topk(active, dim=-1).indices
         selected = rotated.gather(-1, indices)
         sparse = torch.zeros_like(rotated).scatter(-1, indices, selected)
@@ -394,9 +582,14 @@ class IntercodeIV(torch.nn.Module):
         direction = working / radius
         return direction, radius
 
-    def encode(self, vectors: torch.Tensor) -> torch.Tensor:
+    def encode(
+        self,
+        vectors: torch.Tensor,
+        *,
+        context: IntercodeIVContext | None = None,
+    ) -> torch.Tensor:
         """Map finite vectors into Cartesian coordinates in paired unit disks."""
-        normalized = self._normalize_axes(vectors)
+        normalized = self._normalize_axes(vectors, context=context)
         pairs = self._pairs(normalized)
         direction, radius = self._direction_radius(pairs)
         knee = self.radius_knee().to(dtype=radius.dtype, device=radius.device)
@@ -440,6 +633,7 @@ class IntercodeIV(torch.nn.Module):
         vectors: torch.Tensor,
         *,
         project: bool = True,
+        context: IntercodeIVContext | None = None,
     ) -> torch.Tensor:
         """Invert bounded radial coordinates back into decoder-vector units."""
         bounded = self.project(vectors) if project else vectors
@@ -470,13 +664,14 @@ class IntercodeIV(torch.nn.Module):
         )
         decoded = direction * radius
         normalized = decoded.reshape_as(vectors).to(vectors.dtype)
-        return self._restore_axes(normalized)
+        return self._restore_axes(normalized, context=context)
 
     def decode_slices(
         self,
         slices: torch.Tensor,
         *,
         project: bool = True,
+        context: IntercodeIVContext | None = None,
     ) -> torch.Tensor:
         """Read private delta slices in parallel, then restore decoder units.
 
@@ -502,7 +697,11 @@ class IntercodeIV(torch.nn.Module):
             slices,
             readouts,
         )
-        return self.decode(parallel.sum(dim=-2), project=project)
+        return self.decode(
+            parallel.sum(dim=-2),
+            project=project,
+            context=context,
+        )
 
     forward = encode
 

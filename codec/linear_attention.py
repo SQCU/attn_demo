@@ -79,20 +79,53 @@ class LinearAttentionLayer(torch.nn.Module):
         denominator = (query * key_state).sum(dim=-1, keepdim=True)
         return numerator / denominator.clamp_min(self.eps)
 
+    def _attend_global(
+        self,
+        query: torch.Tensor,
+        key_state: torch.Tensor,
+        value_state: torch.Tensor,
+    ) -> torch.Tensor:
+        """Apply one global KᵀV state without a sequence-broadcasted D² view."""
+        numerator = torch.matmul(
+            query,
+            value_state.squeeze(2),
+        )
+        denominator = (query * key_state).sum(dim=-1, keepdim=True)
+        return numerator / denominator.clamp_min(self.eps)
+
     def forward(self, hidden: torch.Tensor) -> torch.Tensor:
         query, key, value = self._project(hidden)
-        products = key.unsqueeze(-1) * value.unsqueeze(-2)
         if self.causal:
             # The only sequence operation is a scan of fixed-size summaries.
+            products = key.unsqueeze(-1) * value.unsqueeze(-2)
             key_state = key.cumsum(dim=2)
             value_state = products.cumsum(dim=2)
+            attended = self._attend(query, key_state, value_state)
         else:
-            # Global reversible lifting uses one fixed-size summary for all names.
+            # Global reversible lifting uses one fixed-size summary for all
+            # names.  This is exactly sum_t k_t outer-product v_t, but the
+            # literal outer product materialized
+            #
+            #   [batch, heads, sequence, head, head]
+            #
+            # before reducing it.  K^T V is the same contraction as one GEMM
+            # and never creates that sequence-sized D² tensor.
             key_state = key.sum(dim=2, keepdim=True)
-            value_state = products.sum(dim=2, keepdim=True)
+            value_state = torch.matmul(
+                key.transpose(-2, -1),
+                value,
+            ).unsqueeze(2)
+            # Calling the causal helper here would broadcast the singleton
+            # state over sequence as a 5-D matmul.  Its backward then
+            # materializes [B,H,N,D,D], undoing the entire K^T V contraction.
+            attended = self._attend_global(
+                query,
+                key_state,
+                value_state,
+            )
         return self._finish(
             hidden,
-            self._attend(query, key_state, value_state),
+            attended,
         )
 
     def step(
