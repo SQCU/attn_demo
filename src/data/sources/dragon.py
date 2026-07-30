@@ -27,6 +27,7 @@ class DragonSource:
     minimum_aspect_ratio: float
     maximum_aspect_ratio: float
     dimension_quantum: int
+    maximum_sampling_points_per_call: int
     device: torch.device
 
 
@@ -61,6 +62,9 @@ def open_source(
         ),
         dimension_quantum=int(
             _config_value(geometry, "dimension_quantum")
+        ),
+        maximum_sampling_points_per_call=int(
+            _config_value(config, "maximum_sampling_points_per_call")
         ),
         device=device,
     )
@@ -135,6 +139,9 @@ def prepare(
         width=width,
         levels=source.levels,
         device=source.device,
+        maximum_points_per_call=(
+            source.maximum_sampling_points_per_call
+        ),
     )
     bricks = pack_subbands(bands, layout)
     return CoefficientDocument(

@@ -7,6 +7,7 @@
       "mesh_pool_size": 6,
       "mesh_seed": 20260729,
       "crinkle_resolution": 256,
+      "maximum_sampling_points_per_call": 1048576,
       "channels": 3,
       "levels": 3,
       "cells_per_brick": 16,
