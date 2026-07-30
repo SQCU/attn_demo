@@ -830,7 +830,6 @@ def train(
             rank=rank,
             world_size=world_size,
             device=device,
-            checkpoint_role="initial",
         )
     )
     runtime = configuration["runtime"]
@@ -982,6 +981,7 @@ def train(
             rank=rank,
             world_size=world_size,
             device=device,
+            checkpoint_role="initial",
         )
         if world_size > 1:
             distributed.destroy_process_group()
