@@ -84,23 +84,13 @@ class MPSAEEncoder(nn.Module):
         coefficients: EncoderCoefficientStream,
         schedule: PackedTokenSchedule,
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        embedded, positions = self.embedding.forward_with_positions(
-            coefficients.bricks,
-            coefficients.document_offsets,
-            coefficients.layout_coordinates,
-        )
-        coefficient_states = self.backbone.forward_packed(
-            embedded,
-            coefficients.document_offsets,
-            positions,
-            causal=True,
-        )
-        return (
-            coefficient_states,
-            self.readout(
-                coefficient_states,
-                schedule.encoder_readout_indices,
+        return self._capacity_states_and_latents(
+            EncoderCoefficientExecution(
+                bricks=coefficients.bricks,
+                document_offsets=coefficients.document_offsets,
+                layout_coordinates=coefficients.layout_coordinates,
             ),
+            schedule,
         )
 
     def _capacity_states_and_latents(
