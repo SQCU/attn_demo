@@ -25,7 +25,9 @@ from codec.mpsae_configuration import mpsae_config_from_mapping  # noqa: E402
 from src.data import (  # noqa: E402
     CoefficientBatch,
     open_source,
+    pack_encoder_morton_prefixes,
     prepare_batch,
+    prefix_token_schedule,
     token_coefficient_pair_count,
 )
 from src.data.export import export_array, write_png  # noqa: E402
@@ -159,8 +161,6 @@ def render(
         geometry=references.geometry,
         source_parameters=references.source_parameters,
     )
-    token_count = int(configuration["rate"]["tokens_per_document"])
-    token_counts = (token_count,) * references.document_count
     codec = Codec(
         mpsae_config_from_mapping(
             model_config,
@@ -169,10 +169,12 @@ def render(
         device=device,
         dtype=dtype,
     ).eval()
-    encoder_stream, schedule = codec.prepare_encoder_stream(
+    encoder_stream = pack_encoder_morton_prefixes(
         model_inputs,
-        token_counts,
+        codec.config.encoder_context_maximum_blocks,
     )
+    token_counts = encoder_stream.explored_block_counts
+    schedule = prefix_token_schedule(encoder_stream, token_counts)
 
     with torch.no_grad():
         encoding = codec.encode_stream(encoder_stream, schedule)
@@ -217,7 +219,7 @@ def render(
             f"{reference.layout.width}×{reference.layout.height}  "
             f"{encoder_stream.explored_block_counts[index]}/"
             f"{reference.layout.brick_count} coefficient blocks explored  "
-            f"{token_count} tokens"
+            f"{token_counts[index]} tokens"
         )
         rows.append((reference_image, reconstruction_image, label))
         start = int(token_offsets[index].item())
@@ -233,7 +235,7 @@ def render(
                 "explored_coefficient_blocks": (
                     encoder_stream.explored_block_counts[index]
                 ),
-                "tokens": token_count,
+                "tokens": token_counts[index],
                 "token_ids": token_ids[start:stop].cpu().tolist(),
             }
         )

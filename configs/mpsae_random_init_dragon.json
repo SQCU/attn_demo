@@ -21,9 +21,6 @@
       }
     }
   },
-  "rate": {
-    "tokens_per_document": 27
-  },
   "model": {
     "seed": 170127,
     "dtype": "float16",

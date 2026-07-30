@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -172,9 +173,6 @@ def evaluate_checkpoint(
     data_configuration = codec_configuration["data"]
     model_configuration = codec_configuration["model"]
     sample_keys = tuple(evaluation_configuration["sample_keys"])
-    token_budgets = tuple(
-        int(value) for value in evaluation_configuration["token_budgets"]
-    )
     rounding_digits = int(evaluation_configuration["rounding_digits"])
     device = torch.device(device_name)
     source = open_source(
@@ -194,6 +192,18 @@ def evaluate_checkpoint(
         envelope,
         coefficient_dim=references.layouts[0].brick_width,
         device=device,
+    )
+    bits_per_token = float(codec.intercode.bits_per_token)
+    token_budgets = tuple(
+        int(value)
+        for value in evaluation_configuration[
+            "literal_token_budgets"
+        ]
+    ) + tuple(
+        math.ceil(float(payload_bytes) * 8.0 / bits_per_token)
+        for payload_bytes in evaluation_configuration[
+            "reference_payload_bytes"
+        ].values()
     )
 
     targets = tuple(
@@ -329,7 +339,6 @@ def evaluate_checkpoint(
                 }
             )
 
-    bits_per_token = float(codec.intercode.bits_per_token)
     vocabulary_size = int(codec.intercode.vocabulary_size)
     token_statistics = {
         str(budget): _token_statistics(

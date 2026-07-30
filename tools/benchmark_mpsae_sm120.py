@@ -33,7 +33,9 @@ from src.data import (  # noqa: E402
     CoefficientGeometry,
     EncoderCoefficientStream,
     open_source,
+    pack_encoder_morton_prefixes,
     prepare_batch,
+    prefix_token_schedule,
     token_coefficient_pair_count,
 )
 from src.data.export import encode_jpeg  # noqa: E402
@@ -343,14 +345,12 @@ def benchmark(
         device=device,
         dtype=dtype,
     ).eval()
-    tokens_per_document = int(
-        codec_config["rate"]["tokens_per_document"]
-    )
-    token_counts = (tokens_per_document,) * documents
-    encoder_stream, schedule = codec.prepare_encoder_stream(
+    encoder_stream = pack_encoder_morton_prefixes(
         coefficients,
-        token_counts,
+        codec.config.encoder_context_maximum_blocks,
     )
+    token_counts = encoder_stream.explored_block_counts
+    schedule = prefix_token_schedule(encoder_stream, token_counts)
     decoder_pair_count = token_coefficient_pair_count(
         coefficients.geometry,
         token_counts,
@@ -439,15 +439,9 @@ def benchmark(
     explored_coefficient_blocks = encoder_stream.bricks.shape[0]
     token_count = token_ids.numel()
     fixed_bits_per_token = math.ceil(codec.intercode.bits_per_token)
-    token_payload_bytes = (
-        documents
-        * (
-            (
-                tokens_per_document * fixed_bits_per_token
-                + 7
-            )
-            // 8
-        )
+    token_payload_bytes = sum(
+        (count * fixed_bits_per_token + 7) // 8
+        for count in token_counts
     )
     result = {
         "name": benchmark_config["name"],
@@ -519,7 +513,7 @@ def benchmark(
             explored_coefficient_blocks / declared_coefficient_blocks
         ),
         "tokens": token_count,
-        "tokens_per_document": tokens_per_document,
+        "tokens_per_document": list(token_counts),
         "vocabulary_size": codec.intercode.vocabulary_size,
         "information_bits_per_token": codec.intercode.bits_per_token,
         "fixed_width_bits_per_token": fixed_bits_per_token,

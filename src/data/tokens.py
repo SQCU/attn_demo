@@ -97,32 +97,36 @@ def prefix_token_schedule(
 def prefix_token_capacity_schedule(
     coefficients: EncoderCoefficientStream | EncoderCoefficientExecution,
     token_counts: torch.Tensor,
-    token_capacity: int,
+    execution_capacity: int,
 ) -> PackedTokenSchedule:
-    """Place variable semantic prefixes in fixed masked execution lanes."""
+    """Place gapless token documents in one fixed masked execution buffer."""
 
     document_count = coefficients.document_offsets.shape[0] - 1
-    token_offsets = torch.arange(
-        document_count + 1,
-        dtype=torch.int32,
-        device=coefficients.document_offsets.device,
-    ) * token_capacity
-    document_ids = torch.repeat_interleave(
-        torch.arange(
-            document_count,
-            dtype=torch.int64,
-            device=token_counts.device,
-        ),
-        token_capacity,
-        output_size=document_count * token_capacity,
-    )
-    local_slots = torch.arange(
-        document_ids.shape[0],
+    token_offsets = torch.cat(
+        (
+            token_counts.new_zeros(1),
+            token_counts.cumsum(0),
+        )
+    ).to(torch.int32)
+    physical_slots = torch.arange(
+        execution_capacity,
         dtype=torch.int64,
         device=token_counts.device,
-    ).remainder(token_capacity)
+    )
+    token_valid = physical_slots < token_offsets[-1]
+    document_ids = torch.searchsorted(
+        token_offsets[1:].to(torch.int64),
+        physical_slots,
+        right=True,
+    ).clamp(max=document_count - 1)
+    local_slots = (
+        physical_slots
+        - token_offsets[:-1].to(torch.int64).index_select(
+            0,
+            document_ids,
+        )
+    )
     document_counts = token_counts.index_select(0, document_ids)
-    token_valid = local_slots < document_counts
     scheduled_slots = torch.minimum(
         local_slots,
         document_counts.to(torch.int64) - 1,

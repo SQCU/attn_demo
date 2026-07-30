@@ -20,9 +20,6 @@
       }
     }
   },
-  "rate": {
-    "tokens_per_document": 27
-  },
   "model": {
     "seed": 170127,
     "dtype": "bfloat16",
@@ -109,7 +106,7 @@
       "num_kv_heads": 2,
       "head_dim": 64,
       "window_size": 64,
-      "context_length": 64,
+      "context_length": 8192,
       "normalization": "rmsnorm",
       "normalization_eps": 1e-06,
       "activation_checkpointing": "none",

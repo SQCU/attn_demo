@@ -160,11 +160,10 @@ class EncoderCoefficientExecution:
     bricks: torch.Tensor
     document_offsets: torch.Tensor
     layout_coordinates: torch.Tensor
-    explored_block_counts: tuple[int, ...]
 
     @property
     def document_count(self) -> int:
-        return len(self.explored_block_counts)
+        return self.document_offsets.shape[0] - 1
 
 
 @dataclass(frozen=True)
@@ -397,8 +396,36 @@ def encoder_coefficient_execution(
         bricks=torch.cat((stream.bricks, suffix)),
         document_offsets=stream.document_offsets,
         layout_coordinates=stream.layout_coordinates,
-        explored_block_counts=stream.explored_block_counts,
     )
+
+
+def encoder_coefficient_training(
+    coefficients: CoefficientBatch,
+    maximum_blocks: int,
+    execution_capacity: int,
+) -> tuple[CoefficientBatch, EncoderCoefficientExecution]:
+    """Use one Morton prefix as both encoder input and decoder ground truth."""
+
+    stream = pack_encoder_morton_prefixes(coefficients, maximum_blocks)
+    target = CoefficientBatch(
+        bricks=stream.bricks,
+        geometry=CoefficientGeometry(
+            document_offsets=stream.document_offsets,
+            layouts=coefficients.layouts,
+            layout_coordinates=stream.layout_coordinates,
+        ),
+        source_parameters=coefficients.source_parameters,
+    )
+    suffix = stream.bricks.new_zeros(
+        execution_capacity - stream.bricks.shape[0],
+        stream.bricks.shape[1],
+    )
+    execution = EncoderCoefficientExecution(
+        bricks=torch.cat((stream.bricks, suffix)),
+        document_offsets=stream.document_offsets,
+        layout_coordinates=stream.layout_coordinates,
+    )
+    return target, execution
 
 
 def coefficient_execution_capacity(

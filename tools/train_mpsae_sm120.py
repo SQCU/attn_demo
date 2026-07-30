@@ -47,7 +47,7 @@ from src.data import (  # noqa: E402
     CoefficientExecutionCapacity,
     EncoderCoefficientExecution,
     coefficient_execution_capacity,
-    encoder_coefficient_execution,
+    encoder_coefficient_training,
     open_source,
     prepare_batch,
 )
@@ -187,23 +187,24 @@ def _fixed_execution_inputs(
     token_counts: torch.Tensor,
     *,
     encoder_context_maximum_blocks: int,
-    per_document_brick_capacity: int,
 ) -> tuple[
+    CoefficientBatch,
     EncoderCoefficientExecution,
     torch.Tensor,
     CoefficientExecutionCapacity,
 ]:
-    stream = encoder_coefficient_execution(
+    target, stream = encoder_coefficient_training(
         coefficients,
         encoder_context_maximum_blocks,
         coefficients.document_count * encoder_context_maximum_blocks,
     )
     return (
+        target,
         stream,
         token_counts,
         coefficient_execution_capacity(
-            coefficients,
-            per_document_brick_capacity,
+            target,
+            encoder_context_maximum_blocks,
         ),
     )
 
@@ -218,7 +219,6 @@ class _CoefficientDoubleBuffer:
         dtype: torch.dtype,
         device: torch.device,
         encoder_context_maximum_blocks: int,
-        per_document_brick_capacity: int,
     ) -> None:
         self.source = source
         self.dtype = dtype
@@ -226,7 +226,6 @@ class _CoefficientDoubleBuffer:
         self.encoder_context_maximum_blocks = (
             encoder_context_maximum_blocks
         )
-        self.per_document_brick_capacity = per_document_brick_capacity
         self.stream = torch.cuda.Stream(device=device)
         self.executor = ThreadPoolExecutor(
             max_workers=1,
@@ -264,18 +263,18 @@ class _CoefficientDoubleBuffer:
         finished = torch.cuda.Event(enable_timing=True)
         with torch.cuda.stream(self.stream):
             started.record()
-            coefficients = _model_batch(
+            complete_coefficients = _model_batch(
                 prepare_batch(self.source, sample_keys),
                 self.dtype,
             )
-            stream = encoder_coefficient_execution(
-                coefficients,
+            coefficients, stream = encoder_coefficient_training(
+                complete_coefficients,
                 self.encoder_context_maximum_blocks,
                 len(sample_keys) * self.encoder_context_maximum_blocks,
             )
             capacity = coefficient_execution_capacity(
                 coefficients,
-                self.per_document_brick_capacity,
+                self.encoder_context_maximum_blocks,
             )
             finished.record()
         return (coefficients, stream, capacity), started, finished
@@ -330,37 +329,54 @@ def _sample_keys(
 def _token_budget(
     configuration: dict[str, Any],
     *,
+    maximum_tokens_per_document: int,
     step: int,
     microbatch_index: int,
     rank: int,
     documents: int,
     device: torch.device,
 ) -> torch.Tensor:
-    training = configuration["training"]
-    budgets = torch.tensor(
-        training["token_budgets"],
-        dtype=torch.int32,
-    )
-    weights = torch.tensor(
-        training["token_budget_weights"],
-        dtype=torch.float64,
-    )
+    rate = configuration["training"]["token_rate_sampling"]
+    minimum_tokens = int(rate["minimum_tokens_per_document"])
     generator = torch.Generator(device="cpu")
     generator.manual_seed(
-        int(training["token_budget_seed"])
+        int(rate["seed"])
         + step * 1_000_003
         + microbatch_index * 10_007
         + rank * 101
     )
-    return budgets.index_select(
-        0,
-        torch.multinomial(
-            weights,
-            documents,
-            replacement=True,
-            generator=generator,
-        ),
-    ).to(device=device)
+    unit_draws = torch.rand(
+        documents,
+        dtype=torch.float64,
+        generator=generator,
+    )
+    log_minimum = math.log(minimum_tokens)
+    log_upper_edge = math.log(maximum_tokens_per_document + 1)
+    return torch.floor(
+        torch.exp(
+            log_minimum
+            + unit_draws * (log_upper_edge - log_minimum)
+        )
+    ).clamp(
+        min=minimum_tokens,
+        max=maximum_tokens_per_document,
+    ).to(
+        dtype=torch.int32,
+        device=device,
+    )
+
+
+def _maximum_tokens_per_document(
+    configuration: dict[str, Any],
+    *,
+    bits_per_token: float,
+) -> int:
+    rate = configuration["training"]["token_rate_sampling"]
+    return math.ceil(
+        float(rate["maximum_payload_bytes_per_document"])
+        * 8.0
+        / bits_per_token
+    )
 
 
 def _critical_batch_configuration(
@@ -616,7 +632,7 @@ def _training_state(
         "optimizer_updates": 0,
         "active_training_seconds": 0.0,
         "training_seconds": 0.0,
-        "last_token_budget": None,
+        "last_token_rate": None,
         "last_effective_global_batch": None,
         "world_size": world_size,
     }
@@ -773,14 +789,18 @@ def train(
     if checkpoint is not None:
         codec.load_state_dict(checkpoint["model_state"], strict=True)
 
-    token_capacity = int(training["token_execution_capacity"])
-    per_document_brick_capacity = int(
-        training["coefficient_brick_capacity_per_document"]
+    maximum_tokens_per_document = _maximum_tokens_per_document(
+        configuration,
+        bits_per_token=float(codec.intercode.bits_per_token),
+    )
+    token_capacity = (
+        physical_microbatch * maximum_tokens_per_document
+    )
+    per_document_brick_capacity = (
+        codec.config.encoder_context_maximum_blocks
     )
     pair_capacity = (
-        physical_microbatch
-        * token_capacity
-        * per_document_brick_capacity
+        token_capacity * per_document_brick_capacity
     )
     training_program = MPSAETrainingProgram(
         codec,
@@ -892,6 +912,7 @@ def train(
     compilation_started = time.perf_counter()
     compilation_token_counts = _token_budget(
         configuration,
+        maximum_tokens_per_document=maximum_tokens_per_document,
         step=int(state["steps"]),
         microbatch_index=0,
         rank=rank,
@@ -904,15 +925,13 @@ def train(
         encoder_context_maximum_blocks=(
             codec.config.encoder_context_maximum_blocks
         ),
-        per_document_brick_capacity=per_document_brick_capacity,
     )
     compilation_output = compiled_model(
-        construction_batch,
         *compilation_inputs,
     )
     compilation_loss = _coefficient_l2(
         compilation_output.decoding.coefficients,
-        construction_batch,
+        compilation_inputs[0],
         configuration,
     )
     compilation_loss.backward()
@@ -948,9 +967,9 @@ def train(
     carried_active_seconds = float(state["active_training_seconds"])
     carried_training_seconds = float(state["training_seconds"])
     cached_execution = (
-        construction_batch,
         compilation_inputs[0],
-        compilation_inputs[2],
+        compilation_inputs[1],
+        compilation_inputs[3],
     )
     coefficient_buffer = _CoefficientDoubleBuffer(
         source,
@@ -959,7 +978,6 @@ def train(
         encoder_context_maximum_blocks=(
             codec.config.encoder_context_maximum_blocks
         ),
-        per_document_brick_capacity=per_document_brick_capacity,
     )
     next_checkpoint_seconds = (
         math.floor(carried_training_seconds / checkpoint_interval) + 1
@@ -990,8 +1008,12 @@ def train(
         )
         relative_quantization_total = torch.zeros_like(loss_total)
         active_components_total = torch.zeros_like(loss_total)
-        token_budget_counts = torch.zeros(
-            len(training["token_budgets"]),
+        token_rate_summary = torch.tensor(
+            (
+                0,
+                maximum_tokens_per_document,
+                0,
+            ),
             dtype=torch.int64,
             device=device,
         )
@@ -1024,18 +1046,24 @@ def train(
             coefficient_buffer.submit(next_keys)
             token_counts = _token_budget(
                 configuration,
+                maximum_tokens_per_document=(
+                    maximum_tokens_per_document
+                ),
                 step=step,
                 microbatch_index=microbatch_index,
                 rank=rank,
                 documents=coefficients.document_count,
                 device=device,
             )
-            for budget_index, budget in enumerate(
-                training["token_budgets"]
-            ):
-                token_budget_counts[budget_index] += (
-                    token_counts == int(budget)
-                ).sum()
+            token_rate_summary[0] += token_counts.to(torch.int64).sum()
+            token_rate_summary[1] = torch.minimum(
+                token_rate_summary[1],
+                token_counts.min().to(torch.int64),
+            )
+            token_rate_summary[2] = torch.maximum(
+                token_rate_summary[2],
+                token_counts.max().to(torch.int64),
+            )
             synchronize = microbatch_index == accumulations - 1
             synchronization = (
                 distributed_model.no_sync()
@@ -1163,12 +1191,24 @@ def train(
         )
         if world_size > 1:
             distributed.all_reduce(
-                token_budget_counts,
+                token_rate_summary[0],
                 op=distributed.ReduceOp.SUM,
             )
-        state["last_token_budget"] = {
-            str(budget): int(token_budget_counts[index].item())
-            for index, budget in enumerate(training["token_budgets"])
+            distributed.all_reduce(
+                token_rate_summary[1],
+                op=distributed.ReduceOp.MIN,
+            )
+            distributed.all_reduce(
+                token_rate_summary[2],
+                op=distributed.ReduceOp.MAX,
+            )
+        state["last_token_rate"] = {
+            "minimum": int(token_rate_summary[1].item()),
+            "maximum": int(token_rate_summary[2].item()),
+            "mean": (
+                int(token_rate_summary[0].item())
+                / effective_global_batch
+            ),
         }
         state["last_effective_global_batch"] = effective_global_batch
 
@@ -1226,7 +1266,7 @@ def train(
                     ),
                     "gradient_norm": float(gradient_norm.item()),
                     "finite_update": bool(finite_update.item()),
-                    "token_budget_counts": state["last_token_budget"],
+                    "token_rate": state["last_token_rate"],
                     "rate_bin": rate_bin,
                     "physical_microbatch_per_rank": physical_microbatch,
                     "gradient_accumulations": accumulations,

@@ -110,15 +110,23 @@ class MPSAEDecoder(nn.Module):
     ) -> MPSAEDecoderOutput:
         """Decode construction-sized token lanes with masked sparse writes."""
 
-        embedded, positions = self.token_embedding.forward_with_positions(
-            token_vectors,
-            token_offsets,
-            geometry.layout_coordinates,
+        embedded, positions, _ = (
+            self.token_embedding.forward_execution_capacity(
+                token_vectors,
+                token_offsets,
+                geometry.layout_coordinates,
+            )
         )
-        token_states = self.backbone.forward_packed(
+        embedded = torch.where(
+            token_valid[:, None],
+            embedded,
+            torch.zeros_like(embedded),
+        )
+        token_states = self.backbone.forward_packed_capacity(
             embedded,
             token_offsets,
             positions,
+            token_valid,
             causal=True,
         )
         destination_features = self.coefficient_addresses(

@@ -37,15 +37,16 @@
   },
   "training": {
     "maximum_training_seconds": 600.0,
-    "physical_microbatch_per_rank": 16,
-    "token_execution_capacity": 27,
-    "coefficient_brick_capacity_per_document": 2800,
+    "physical_microbatch_per_rank": 2,
     "minimum_accumulation_steps": 1,
     "maximum_accumulation_steps": 64,
     "sample_key_start": 3000000,
-    "token_budgets": [7, 17, 27],
-    "token_budget_weights": [1.0, 1.0, 1.0],
-    "token_budget_seed": 77031
+    "token_rate_sampling": {
+      "minimum_tokens_per_document": 1,
+      "maximum_payload_bytes_per_document": 21672.0,
+      "upper_payload_reference": "measured_pillow_jpeg_quality_80",
+      "seed": 77031
+    }
   },
   "loss": {
     "name": "coefficient_l2",
@@ -110,7 +111,11 @@
       4000006,
       4000007
     ],
-    "token_budgets": [7, 17, 27],
+    "literal_token_budgets": [7, 17, 27],
+    "reference_payload_bytes": {
+      "measured_pillow_jpeg_quality_2": 5493.0,
+      "measured_pillow_jpeg_quality_80": 21672.0
+    },
     "histogram_bins": 64,
     "image_metric_epsilon": 1e-8,
     "geometry_views": 8,
