@@ -25,6 +25,16 @@ def transformer_config_from_mapping(
     ffn = config["ffn"]
     layer_count = int(config["num_layers"])
     indexer_full_layers = config.get("indexer_full_layers")
+    sm120_options = {}
+    for name, cast in (
+        ("sm120_weight_gradient_policy", str),
+        ("sm120_weight_gradient_row_tiles_per_split", int),
+        ("sm120_weight_gradient_max_splits", int),
+        ("sm120_weight_gradient_workspace_bytes", int),
+        ("sm120_static_fp8_weight_shadows", bool),
+    ):
+        if name in ffn:
+            sm120_options[name] = cast(ffn[name])
     return TransformerConfig(
         hidden_dim=int(config["hidden_dim"]),
         num_layers=layer_count,
@@ -61,6 +71,7 @@ def transformer_config_from_mapping(
                 if ffn.get("portable_expert_precision") is None
                 else str(ffn["portable_expert_precision"])
             ),
+            **sm120_options,
         ),
         attention=[
             LayerAttentionConfig(

@@ -96,7 +96,12 @@
         "router_compute_dtype": "fp32",
         "execution_mode": "portable-simple",
         "portable_expert_kernel": "sm120_scaled_fp8",
-        "portable_expert_precision": "scaled_fp8_e4m3"
+        "portable_expert_precision": "scaled_fp8_e4m3",
+        "sm120_weight_gradient_policy": "auto",
+        "sm120_weight_gradient_row_tiles_per_split": 32,
+        "sm120_weight_gradient_max_splits": 16,
+        "sm120_weight_gradient_workspace_bytes": 67108864,
+        "sm120_static_fp8_weight_shadows": false
       }
     },
     "decoder_backbone": {
@@ -138,7 +143,12 @@
         "router_compute_dtype": "fp32",
         "execution_mode": "portable-simple",
         "portable_expert_kernel": "sm120_scaled_fp8",
-        "portable_expert_precision": "scaled_fp8_e4m3"
+        "portable_expert_precision": "scaled_fp8_e4m3",
+        "sm120_weight_gradient_policy": "auto",
+        "sm120_weight_gradient_row_tiles_per_split": 32,
+        "sm120_weight_gradient_max_splits": 16,
+        "sm120_weight_gradient_workspace_bytes": 67108864,
+        "sm120_static_fp8_weight_shadows": false
       }
     }
   }
