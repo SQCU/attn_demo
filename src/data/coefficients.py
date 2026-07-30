@@ -140,7 +140,7 @@ def pack_documents(
         geometry=CoefficientGeometry(
             document_offsets=torch.tensor(
                 offsets,
-                dtype=torch.int64,
+                dtype=torch.int32,
                 device=device,
             ),
             layouts=layouts,

@@ -43,12 +43,12 @@ def prefix_token_schedule(
     counts = torch.tensor(
         token_counts,
         device=geometry.document_offsets.device,
-        dtype=torch.int64,
+        dtype=torch.int32,
     )
     token_offsets = torch.cat(
         (
             counts.new_zeros(1),
-            counts.cumsum(dim=0),
+            counts.cumsum(dim=0, dtype=torch.int32),
         )
     )
     document_ids = torch.repeat_interleave(
@@ -102,13 +102,13 @@ def pack_token_prefixes(
     )
     counts = torch.tensor(
         prefix_counts,
-        dtype=torch.int64,
+        dtype=torch.int32,
         device=device,
     )
     packed_token_offsets = torch.cat(
         (
             counts.new_zeros(1),
-            counts.cumsum(dim=0),
+            counts.cumsum(dim=0, dtype=torch.int32),
         )
     )
     reconstruction_ids = torch.repeat_interleave(
@@ -139,13 +139,13 @@ def pack_token_prefixes(
     )
     coefficient_counts = torch.tensor(
         coefficient_count_values,
-        dtype=torch.int64,
+        dtype=torch.int32,
         device=device,
     )
     packed_coefficient_offsets = torch.cat(
         (
             coefficient_counts.new_zeros(1),
-            coefficient_counts.cumsum(dim=0),
+            coefficient_counts.cumsum(dim=0, dtype=torch.int32),
         )
     )
     target_document_ids = torch.repeat_interleave(

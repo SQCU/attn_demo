@@ -49,7 +49,7 @@ class MPSAEDecoder(nn.Module):
         token_offsets: torch.Tensor,
         geometry: CoefficientGeometry,
     ) -> tuple[torch.Tensor, SparseCrossWriteOutput]:
-        embedded = self.token_embedding(
+        embedded, positions = self.token_embedding.forward_with_positions(
             token_vectors,
             token_offsets,
             geometry.layout_coordinates,
@@ -57,6 +57,7 @@ class MPSAEDecoder(nn.Module):
         token_states = self.backbone.forward_packed(
             embedded,
             token_offsets,
+            positions,
             causal=True,
         )
         destination_features = self.coefficient_addresses(

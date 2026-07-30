@@ -77,7 +77,7 @@ class MPSAEEncoder(nn.Module):
         coefficients: CoefficientBatch,
         schedule: PackedTokenSchedule,
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        embedded = self.embedding(
+        embedded, positions = self.embedding.forward_with_positions(
             coefficients.bricks,
             coefficients.document_offsets,
             coefficients.layout_coordinates,
@@ -85,6 +85,7 @@ class MPSAEEncoder(nn.Module):
         coefficient_states = self.backbone.forward_packed(
             embedded,
             coefficients.document_offsets,
+            positions,
             causal=True,
         )
         return (

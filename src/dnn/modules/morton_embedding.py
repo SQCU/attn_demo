@@ -50,12 +50,12 @@ class PackedMortonFourierEmbedding(nn.Module):
         )
         self.dimension = config.dimension
 
-    def forward(
+    def forward_with_positions(
         self,
         sequence_offsets: torch.Tensor,
         layout_coordinates: torch.Tensor,
         output_size: int,
-    ) -> torch.Tensor:
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         counts = sequence_offsets[1:] - sequence_offsets[:-1]
         document_ids = torch.repeat_interleave(
             torch.arange(
@@ -95,7 +95,23 @@ class PackedMortonFourierEmbedding(nn.Module):
             ),
             dim=-1,
         ).flatten(-2)
-        return features.to(dtype=self.layout_phase.weight.dtype)
+        return (
+            features.to(dtype=self.layout_phase.weight.dtype),
+            local_ordinals,
+        )
+
+    def forward(
+        self,
+        sequence_offsets: torch.Tensor,
+        layout_coordinates: torch.Tensor,
+        output_size: int,
+    ) -> torch.Tensor:
+        features, _ = self.forward_with_positions(
+            sequence_offsets,
+            layout_coordinates,
+            output_size,
+        )
+        return features
 
 
 class PackedSplitEmbedding(nn.Module):
@@ -121,23 +137,40 @@ class PackedSplitEmbedding(nn.Module):
             dtype=dtype,
         )
 
+    def forward_with_positions(
+        self,
+        values: torch.Tensor,
+        sequence_offsets: torch.Tensor,
+        layout_coordinates: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        addresses, positions = self.addresses.forward_with_positions(
+            sequence_offsets,
+            layout_coordinates,
+            values.shape[0],
+        )
+        return (
+            torch.cat(
+                (
+                    addresses,
+                    self.content(values),
+                ),
+                dim=-1,
+            ),
+            positions,
+        )
+
     def forward(
         self,
         values: torch.Tensor,
         sequence_offsets: torch.Tensor,
         layout_coordinates: torch.Tensor,
     ) -> torch.Tensor:
-        return torch.cat(
-            (
-                self.addresses(
-                    sequence_offsets,
-                    layout_coordinates,
-                    values.shape[0],
-                ),
-                self.content(values),
-            ),
-            dim=-1,
+        embedded, _ = self.forward_with_positions(
+            values,
+            sequence_offsets,
+            layout_coordinates,
         )
+        return embedded
 
 
 __all__ = [
