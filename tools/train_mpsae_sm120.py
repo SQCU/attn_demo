@@ -45,11 +45,9 @@ from src.data import (  # noqa: E402
     CoefficientBatch,
     CoefficientExecutionCapacity,
     EncoderCoefficientStream,
-    PackedTokenSchedule,
     coefficient_execution_capacity,
     open_source,
     pack_encoder_morton_prefixes,
-    prefix_token_capacity_schedule,
     prepare_batch,
 )
 from src.dnn.modules import (  # noqa: E402
@@ -188,11 +186,10 @@ def _fixed_execution_inputs(
     token_counts: torch.Tensor,
     *,
     encoder_context_maximum_blocks: int,
-    token_capacity: int,
     per_document_brick_capacity: int,
 ) -> tuple[
     EncoderCoefficientStream,
-    PackedTokenSchedule,
+    torch.Tensor,
     CoefficientExecutionCapacity,
 ]:
     stream = pack_encoder_morton_prefixes(
@@ -201,11 +198,7 @@ def _fixed_execution_inputs(
     )
     return (
         stream,
-        prefix_token_capacity_schedule(
-            stream,
-            token_counts,
-            token_capacity,
-        ),
+        token_counts,
         coefficient_execution_capacity(
             coefficients,
             per_document_brick_capacity,
@@ -733,6 +726,7 @@ def train(
     )
     training_program = MPSAETrainingProgram(
         codec,
+        token_capacity=token_capacity,
         pair_capacity=pair_capacity,
     )
     compiled_codec = _compile_model(training_program, configuration)
@@ -850,7 +844,6 @@ def train(
         encoder_context_maximum_blocks=(
             codec.config.encoder_context_maximum_blocks
         ),
-        token_capacity=token_capacity,
         per_document_brick_capacity=per_document_brick_capacity,
     )
     compilation_output = compiled_model(
@@ -991,7 +984,6 @@ def train(
                     encoder_context_maximum_blocks=(
                         codec.config.encoder_context_maximum_blocks
                     ),
-                    token_capacity=token_capacity,
                     per_document_brick_capacity=(
                         per_document_brick_capacity
                     ),

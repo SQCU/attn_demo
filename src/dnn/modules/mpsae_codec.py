@@ -434,19 +434,26 @@ class MPSAETrainingProgram(nn.Module):
         self,
         codec: MPSAECodec,
         *,
+        token_capacity: int,
         pair_capacity: int,
     ) -> None:
         super().__init__()
         self.codec = codec
+        self.token_capacity = token_capacity
         self.pair_capacity = pair_capacity
 
     def forward(
         self,
         coefficients: CoefficientBatch,
         stream: EncoderCoefficientStream,
-        schedule: PackedTokenSchedule,
+        token_counts: torch.Tensor,
         coefficient_capacity: CoefficientExecutionCapacity,
     ) -> MPSAETrainingOutput:
+        schedule = prefix_token_capacity_schedule(
+            stream,
+            token_counts,
+            self.token_capacity,
+        )
         return self.codec.forward_prepared_capacity(
             coefficients,
             stream,
