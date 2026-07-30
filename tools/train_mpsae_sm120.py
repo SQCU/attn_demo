@@ -41,7 +41,17 @@ from codec.critical_batch import (  # noqa: E402
 )
 from codec.mpsae import Codec  # noqa: E402
 from codec.mpsae_configuration import mpsae_config_from_mapping  # noqa: E402
-from src.data import CoefficientBatch, open_source, prepare_batch  # noqa: E402
+from src.data import (  # noqa: E402
+    CoefficientBatch,
+    CoefficientExecutionCapacity,
+    EncoderCoefficientStream,
+    PackedTokenSchedule,
+    coefficient_execution_capacity,
+    open_source,
+    pack_encoder_morton_prefixes,
+    prefix_token_capacity_schedule,
+    prepare_batch,
+)
 from src.dnn.modules import (  # noqa: E402
     MPSAETrainingProgram,
     multi_rate_reconstruction_loss,
@@ -170,6 +180,36 @@ def _model_batch(
         bricks=coefficients.bricks.to(dtype=dtype),
         geometry=coefficients.geometry,
         source_parameters=coefficients.source_parameters,
+    )
+
+
+def _fixed_execution_inputs(
+    coefficients: CoefficientBatch,
+    token_counts: torch.Tensor,
+    *,
+    encoder_context_maximum_blocks: int,
+    token_capacity: int,
+    per_document_brick_capacity: int,
+) -> tuple[
+    EncoderCoefficientStream,
+    PackedTokenSchedule,
+    CoefficientExecutionCapacity,
+]:
+    stream = pack_encoder_morton_prefixes(
+        coefficients,
+        encoder_context_maximum_blocks,
+    )
+    return (
+        stream,
+        prefix_token_capacity_schedule(
+            stream,
+            token_counts,
+            token_capacity,
+        ),
+        coefficient_execution_capacity(
+            coefficients,
+            per_document_brick_capacity,
+        ),
     )
 
 
@@ -693,9 +733,7 @@ def train(
     )
     training_program = MPSAETrainingProgram(
         codec,
-        token_capacity=token_capacity,
         pair_capacity=pair_capacity,
-        per_document_brick_capacity=per_document_brick_capacity,
     )
     compiled_codec = _compile_model(training_program, configuration)
     ddp_settings = configuration["distributed"]
@@ -806,9 +844,18 @@ def train(
         documents=construction_batch.document_count,
         device=device,
     )
-    compilation_output = compiled_model(
+    compilation_inputs = _fixed_execution_inputs(
         construction_batch,
         compilation_token_counts,
+        encoder_context_maximum_blocks=(
+            codec.config.encoder_context_maximum_blocks
+        ),
+        token_capacity=token_capacity,
+        per_document_brick_capacity=per_document_brick_capacity,
+    )
+    compilation_output = compiled_model(
+        construction_batch,
+        *compilation_inputs,
     )
     compilation_loss = _coefficient_l2(
         compilation_output.decoding.coefficients,
@@ -938,7 +985,21 @@ def train(
             model_finished = torch.cuda.Event(enable_timing=True)
             model_started.record()
             with synchronization:
-                output = compiled_model(coefficients, token_counts)
+                execution_inputs = _fixed_execution_inputs(
+                    coefficients,
+                    token_counts,
+                    encoder_context_maximum_blocks=(
+                        codec.config.encoder_context_maximum_blocks
+                    ),
+                    token_capacity=token_capacity,
+                    per_document_brick_capacity=(
+                        per_document_brick_capacity
+                    ),
+                )
+                output = compiled_model(
+                    coefficients,
+                    *execution_inputs,
+                )
                 reconstruction_loss = _coefficient_l2(
                     output.decoding.coefficients,
                     coefficients,

@@ -13,6 +13,7 @@ from de_fault_transformer.sparse_cross import (
 
 from src.data import (
     CoefficientBatch,
+    CoefficientExecutionCapacity,
     CoefficientGeometry,
     EncoderCoefficientStream,
     PackedTokenPrefixes,
@@ -400,6 +401,31 @@ class MPSAECodec(nn.Module):
             decoding=decoding,
         )
 
+    def forward_prepared_capacity(
+        self,
+        coefficients: CoefficientBatch,
+        stream: EncoderCoefficientStream,
+        schedule: PackedTokenSchedule,
+        coefficient_capacity: CoefficientExecutionCapacity,
+        *,
+        pair_capacity: int,
+    ) -> MPSAETrainingOutput:
+        """Consume fixed execution framing whose storage outlives the call."""
+
+        encoding = self.encode_stream(stream, schedule)
+        decoding = self.decoder.forward_capacity(
+            encoding.tokens.passthrough,
+            encoding.encoder.token_offsets,
+            encoding.encoder.token_valid,
+            coefficients.geometry,
+            coefficient_capacity,
+            pair_capacity=pair_capacity,
+        )
+        return MPSAETrainingOutput(
+            encoding=encoding,
+            decoding=decoding,
+        )
+
 
 class MPSAETrainingProgram(nn.Module):
     """Construction-sized masked execution wrapper around one codec."""
@@ -408,29 +434,25 @@ class MPSAETrainingProgram(nn.Module):
         self,
         codec: MPSAECodec,
         *,
-        token_capacity: int,
         pair_capacity: int,
-        per_document_brick_capacity: int,
     ) -> None:
         super().__init__()
         self.codec = codec
-        self.token_capacity = token_capacity
         self.pair_capacity = pair_capacity
-        self.per_document_brick_capacity = per_document_brick_capacity
 
     def forward(
         self,
         coefficients: CoefficientBatch,
-        token_counts: torch.Tensor,
+        stream: EncoderCoefficientStream,
+        schedule: PackedTokenSchedule,
+        coefficient_capacity: CoefficientExecutionCapacity,
     ) -> MPSAETrainingOutput:
-        return self.codec.forward_capacity(
+        return self.codec.forward_prepared_capacity(
             coefficients,
-            token_counts,
-            token_capacity=self.token_capacity,
+            stream,
+            schedule,
+            coefficient_capacity,
             pair_capacity=self.pair_capacity,
-            per_document_brick_capacity=(
-                self.per_document_brick_capacity
-            ),
         )
 
 
