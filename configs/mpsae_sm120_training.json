@@ -37,7 +37,7 @@
   },
   "training": {
     "maximum_training_seconds": 600.0,
-    "physical_microbatch_per_rank": 8,
+    "physical_microbatch_per_rank": 16,
     "minimum_accumulation_steps": 1,
     "maximum_accumulation_steps": 64,
     "sample_key_start": 3000000,
@@ -76,7 +76,7 @@
     "minimum_signal_reliability": 0.1,
     "target_ratio": 1.0,
     "initial_effective_batch": 128,
-    "minimum_effective_batch": 32,
+    "minimum_effective_batch": 64,
     "maximum_effective_batch": 1024,
     "maximum_target_change_factor": 2.0
   },
