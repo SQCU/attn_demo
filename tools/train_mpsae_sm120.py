@@ -42,6 +42,7 @@ from codec.critical_batch import (  # noqa: E402
     OnlineCriticalBatchEstimator,
     gradient_pair_statistics,
 )
+from codec.diloco import DiLoCoIsland  # noqa: E402
 from codec.mpsae import Codec  # noqa: E402
 from codec.mpsae_configuration import mpsae_config_from_mapping  # noqa: E402
 from src.data import (  # noqa: E402
@@ -80,6 +81,16 @@ def _read_configuration(path: Path) -> tuple[dict[str, Any], dict[str, Any]]:
     resolved = dict(training)
     resolved["codec"] = codec
     return resolved, codec
+
+
+def _read_deployment(
+    path: Path | None,
+    island_name: str | None,
+) -> dict[str, object] | None:
+    if path is None:
+        return None
+    plan = json.loads(path.read_text())
+    return dict(plan["islands"][island_name])
 
 
 def _configuration_digest(configuration: dict[str, Any]) -> str:
@@ -319,13 +330,20 @@ def _sample_keys(
     physical_microbatch: int,
     rank: int,
     world_size: int,
+    island_id: int = 0,
+    island_count: int = 1,
 ) -> tuple[int, ...]:
-    first = (
-        sample_key_start
-        + images_seen
-        + (microbatch_index * world_size + rank) * physical_microbatch
+    local_first = (
+        images_seen
+        + (microbatch_index * world_size + rank)
+        * physical_microbatch
     )
-    return tuple(range(first, first + physical_microbatch))
+    return tuple(
+        sample_key_start
+        + (local_first + lane) * island_count
+        + island_id
+        for lane in range(physical_microbatch)
+    )
 
 
 def _sample_token_counts(
@@ -565,6 +583,7 @@ def _save_checkpoint(
     rank: int,
     world_size: int,
     device: torch.device,
+    diloco: DiLoCoIsland | None = None,
 ) -> None:
     rng_states = _collect_rng_states(
         _rng_state(device),
@@ -580,6 +599,9 @@ def _save_checkpoint(
             "training_state": dict(training_state),
             "configuration": configuration,
             "rng_state": rng_states,
+            "diloco_state": (
+                None if diloco is None else diloco.state_dict()
+            ),
         }
         temporary = path.with_name(
             f"{path.name}.pending-{os.getpid()}"
@@ -755,36 +777,38 @@ def _gradient_norm_and_finiteness(
     return energy.sqrt(), finite
 
 
-def _compile_model(
-    model: torch.nn.Module,
-    configuration: dict[str, Any],
-) -> torch.nn.Module:
-    values = configuration["compiler"]
-    torch._dynamo.config.optimize_ddp = str(values["optimize_ddp"])
-    return torch.compile(
-        model,
-        backend=str(values["backend"]),
-        fullgraph=bool(values["fullgraph"]),
-        dynamic=bool(values["dynamic"]),
-        options={
-            str(name): option
-            for name, option in values["options"].items()
-        },
-    )
-
-
 def train(
     configuration_path: Path,
     *,
     prepare_initial_checkpoint: bool,
     resume_override: Path | None,
+    deployment_path: Path | None,
+    island_name: str | None,
 ) -> Path:
     configuration, codec_configuration = _read_configuration(
         configuration_path
     )
+    deployment = _read_deployment(deployment_path, island_name)
     rank, world_size, local_rank, device = _distributed_context(
         configuration
     )
+    diloco_configuration = configuration.get("diloco")
+    diloco_enabled = (
+        diloco_configuration is not None
+        and bool(diloco_configuration["enabled"])
+        and not prepare_initial_checkpoint
+    )
+    island_id = (
+        int(deployment["island_id"])
+        if diloco_enabled
+        else 0
+    )
+    island_count = (
+        int(deployment["island_count"])
+        if diloco_enabled
+        else 1
+    )
+    data_rank = island_id * world_size + rank
     initial_evaluation = (
         None
         if prepare_initial_checkpoint
@@ -800,8 +824,8 @@ def train(
     torch.set_float32_matmul_precision(
         str(runtime["float32_matmul_precision"])
     )
-    random.seed(int(runtime["python_seed"]) + rank)
-    np.random.seed(int(runtime["numpy_seed"]) + rank)
+    random.seed(int(runtime["python_seed"]) + data_rank)
+    np.random.seed(int(runtime["numpy_seed"]) + data_rank)
     torch.manual_seed(int(runtime["torch_seed"]))
     torch.cuda.manual_seed(int(runtime["cuda_seed"]))
 
@@ -843,6 +867,8 @@ def train(
         physical_microbatch=physical_microbatch,
         rank=rank,
         world_size=world_size,
+        island_id=island_id,
+        island_count=island_count,
     )
     construction_batch = prepare_batch(source, construction_keys)
     model_dtype = DTYPES[str(codec_configuration["model"]["dtype"])]
@@ -899,10 +925,6 @@ def train(
         if world_size > 1
         else training_program
     )
-    compiled_model = _compile_model(
-        distributed_model,
-        configuration,
-    )
     optimizer = _optimizer(codec, configuration)
     if checkpoint is not None:
         optimizer.load_state_dict(checkpoint["optimizer_state"])
@@ -921,7 +943,7 @@ def train(
         coordinates=critical_configuration.sketch_coordinates,
         seed=critical_configuration.sketch_seed,
     )
-    compiled_model.train()
+    distributed_model.train()
 
     if checkpoint is not None:
         _restore_rng_state(
@@ -951,6 +973,25 @@ def train(
             distributed.destroy_process_group()
         return initial_path
 
+    diloco = (
+        DiLoCoIsland(
+            codec,
+            rank=rank,
+            world_size=world_size,
+            device=device,
+            configuration=diloco_configuration,
+            deployment=deployment,
+        )
+        if diloco_enabled
+        else None
+    )
+    if (
+        diloco is not None
+        and checkpoint is not None
+        and checkpoint.get("diloco_state") is not None
+    ):
+        diloco.load_state_dict(checkpoint["diloco_state"])
+
     telemetry_path = _resolve(configuration["telemetry"]["path"])
     telemetry_path.parent.mkdir(parents=True, exist_ok=True)
     telemetry_mode = (
@@ -976,25 +1017,27 @@ def train(
                     parameter.numel() for parameter in codec.parameters()
                 ),
                 "world_size": world_size,
+                "island_id": island_id,
+                "island_count": island_count,
                 "physical_microbatch_per_rank": physical_microbatch,
                 "training_state": state,
             },
         )
 
-    compilation_rng_state = _rng_state(device)
-    compilation_started = time.perf_counter()
-    compilation_token_counts = _sample_token_counts(
+    warmup_rng_state = _rng_state(device)
+    warmup_started = time.perf_counter()
+    warmup_token_counts = _sample_token_counts(
         configuration,
         maximum_tokens_per_document=maximum_tokens_per_document,
         step=int(state["steps"]),
         microbatch_index=0,
-        rank=rank,
+        rank=data_rank,
         documents=construction_batch.document_count,
         device=device,
     )
-    compilation_inputs = _fixed_execution_inputs(
+    warmup_inputs = _fixed_execution_inputs(
         construction_batch,
-        compilation_token_counts,
+        warmup_token_counts,
         encoder_context_maximum_blocks=(
             codec.config.encoder_context_maximum_blocks
         ),
@@ -1009,30 +1052,32 @@ def train(
             else distributed_model.no_sync()
         )
         with synchronization:
-            compilation_output = compiled_model(
-                *compilation_inputs,
+            warmup_output = distributed_model(
+                *warmup_inputs,
             )
-            compilation_loss = _coefficient_l2(
-                compilation_output.decoding.coefficients,
-                compilation_inputs[0],
+            warmup_loss = _coefficient_l2(
+                warmup_output.decoding.coefficients,
+                warmup_inputs[0],
                 configuration,
             )
-            compilation_loss.backward()
+            warmup_loss.backward()
         optimizer.zero_grad(set_to_none=True)
-        del compilation_output, compilation_loss
+        del warmup_output, warmup_loss
     torch.cuda.synchronize(device)
-    compilation_seconds = time.perf_counter() - compilation_started
+    warmup_seconds = time.perf_counter() - warmup_started
     _restore_rng_state(
-        compilation_rng_state,
+        warmup_rng_state,
         rank=rank,
         device=device,
     )
+    if diloco is not None:
+        diloco.start()
     if telemetry is not None:
         _write_json_line(
             telemetry,
             {
-                "phase": "compiled_training_program",
-                "seconds": compilation_seconds,
+                "phase": "kernel_warmup",
+                "seconds": warmup_seconds,
                 "documents": construction_batch.document_count,
             },
         )
@@ -1050,9 +1095,9 @@ def train(
     carried_active_seconds = float(state["active_training_seconds"])
     carried_training_seconds = float(state["training_seconds"])
     cached_execution = (
-        compilation_inputs[0],
-        compilation_inputs[1],
-        compilation_inputs[3],
+        warmup_inputs[0],
+        warmup_inputs[1],
+        warmup_inputs[3],
     )
     cached_keys = construction_keys
     progress_pattern = configuration["telemetry"].get(
@@ -1139,6 +1184,8 @@ def train(
                 physical_microbatch=physical_microbatch,
                 rank=rank,
                 world_size=world_size,
+                island_id=island_id,
+                island_count=island_count,
             )
             coefficient_buffer.submit(next_keys)
             token_counts = _sample_token_counts(
@@ -1148,7 +1195,7 @@ def train(
                 ),
                 step=step,
                 microbatch_index=microbatch_index,
-                rank=rank,
+                rank=data_rank,
                 documents=coefficients.document_count,
                 device=device,
             )
@@ -1171,7 +1218,7 @@ def train(
             model_finished = torch.cuda.Event(enable_timing=True)
             model_started.record()
             with synchronization:
-                output = compiled_model(
+                output = distributed_model(
                     coefficients,
                     stream,
                     token_counts,
@@ -1319,6 +1366,14 @@ def train(
             ),
         }
         state["last_effective_global_batch"] = effective_global_batch
+        outer_update = (
+            diloco.maybe_exchange(
+                step_end=int(state["steps"]),
+                example_end=int(state["images_seen"]),
+            )
+            if diloco is not None
+            else None
+        )
 
         (
             mean_loss,
@@ -1396,12 +1451,19 @@ def train(
                         effective_global_batch / step_seconds
                     ),
                     "critical_batch": current_report.as_dict(),
+                    "diloco": (
+                        None if diloco is None else diloco.telemetry()
+                    ),
+                    "outer_update": outer_update,
                     "training_state": state,
                     "initial_strict_evaluation": initial_evaluation,
                 },
             )
 
-        if float(state["training_seconds"]) >= next_checkpoint_seconds:
+        if (
+            float(state["training_seconds"]) >= next_checkpoint_seconds
+            and (diloco is None or not diloco.snapshot_live)
+        ):
             _save_checkpoint(
                 path=_checkpoint_path(
                     configuration,
@@ -1416,6 +1478,7 @@ def train(
                 rank=rank,
                 world_size=world_size,
                 device=device,
+                diloco=diloco,
             )
             next_checkpoint_seconds += checkpoint_interval
 
@@ -1423,6 +1486,14 @@ def train(
     if progress is not None:
         progress.close()
     estimator.update_many(observation_buffer.drain(force=True))
+    final_outer_updates = (
+        diloco.finish(
+            step_end=int(state["steps"]),
+            example_end=int(state["images_seen"]),
+        )
+        if diloco is not None
+        else ()
+    )
     final_path = _checkpoint_path(
         configuration,
         kind="final",
@@ -1438,6 +1509,7 @@ def train(
         rank=rank,
         world_size=world_size,
         device=device,
+        diloco=diloco,
     )
     if telemetry is not None:
         _write_json_line(
@@ -1451,6 +1523,10 @@ def train(
                     estimator.report(0).as_dict()
                 ],
                 "initial_strict_evaluation": initial_evaluation,
+                "diloco": (
+                    None if diloco is None else diloco.telemetry()
+                ),
+                "final_outer_updates": final_outer_updates,
                 "final_checkpoint": str(final_path),
                 "expected_final_strict_evaluation": str(
                     _resolve(
@@ -1482,6 +1558,8 @@ def main() -> None:
         action="store_true",
     )
     parser.add_argument("--resume", type=Path)
+    parser.add_argument("--diloco-deployment", type=Path)
+    parser.add_argument("--island")
     arguments = parser.parse_args()
     print(
         train(
@@ -1490,6 +1568,8 @@ def main() -> None:
                 arguments.prepare_initial_checkpoint
             ),
             resume_override=arguments.resume,
+            deployment_path=arguments.diloco_deployment,
+            island_name=arguments.island,
         )
     )
 
