@@ -53,8 +53,8 @@ runs/**/eval.final.json
 runs/mpsae_bandwidth/**
 # TorchInductor's machine-local compiled programs are regenerated from the
 # committed source and accelerator target.
-runs/**/torchinductor_cache/**
-runs/torchinductor_cache/**
+runs/**/torchinductor_cache*/**
+runs/torchinductor_cache*/**
 
 # oops i packaged the peek log. never again.
 peek_log.txt
