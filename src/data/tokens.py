@@ -132,7 +132,7 @@ def prefix_token_capacity_schedule(
     )
     local_coefficients = (
         (scheduled_slots + 1) * coefficient_counts[document_ids] - 1
-    ) // document_counts[document_ids]
+    ) // document_counts
     encoder_readout_indices = (
         coefficients.document_offsets[:-1][document_ids]
         + local_coefficients
