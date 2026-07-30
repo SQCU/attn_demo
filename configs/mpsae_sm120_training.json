@@ -39,7 +39,7 @@
     "maximum_training_seconds": 600.0,
     "physical_microbatch_per_rank": 16,
     "token_execution_capacity": 27,
-    "coefficient_brick_capacity_per_document": 16384,
+    "coefficient_brick_capacity_per_document": 16992,
     "minimum_accumulation_steps": 1,
     "maximum_accumulation_steps": 64,
     "sample_key_start": 3000000,
