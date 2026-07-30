@@ -442,6 +442,16 @@ def benchmark(
         "fixed_width_bits_per_token": fixed_bits_per_token,
         "fixed_width_token_payload_bytes": token_payload_bytes,
         "jpeg_exchange": jpeg_exchange,
+        "timed_boundaries": {
+            "coefficient_input_residency": "device resident",
+            "encode": "packed coefficient documents to categorical IDs",
+            "token_id_validation": "once before the timed decoder region",
+            "decode": (
+                "prevalidated categorical IDs plus public geometry to "
+                "packed coefficient documents"
+            ),
+            "jpeg_measurement": "offline terminal export only",
+        },
         "strict_decoder_inputs": [
             "categorical_token_ids",
             "packed_token_offsets",
