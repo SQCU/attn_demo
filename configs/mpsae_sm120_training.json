@@ -1,6 +1,7 @@
 {
   "name": "mpsae_sm120_coefficient_native_pretraining",
   "codec_configuration": "configs/mpsae_sm120_10x.json",
+  "data_configuration": "configs/dragon_262144_coefficients.json",
   "runtime": {
     "python_seed": 170127,
     "numpy_seed": 170128,
@@ -34,7 +35,7 @@
     }
   },
   "training": {
-    "max_optimizer_steps": 6,
+    "max_optimizer_steps": 8,
     "physical_microbatch_per_rank": 8,
     "minimum_accumulation_steps": 3,
     "maximum_accumulation_steps": 64,
@@ -60,14 +61,14 @@
     "beta1": 0.9,
     "beta2": 0.95,
     "epsilon": 1e-8,
-    "weight_decay": 0.01,
+    "weight_decay": 0.0,
     "fused": true,
     "schedule": "constant"
   },
   "critical_batch": {
     "sketch_coordinates": 65536,
     "sketch_seed": 88041,
-    "device_update_interval": 8,
+    "device_update_interval": 4,
     "ema_new_weight": 0.25,
     "minimum_effective_observations": 3.0,
     "minimum_signal_reliability": 0.1,
