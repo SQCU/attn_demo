@@ -95,7 +95,8 @@
         "normalize_top_k": true,
         "router_compute_dtype": "fp32",
         "execution_mode": "portable-simple",
-        "portable_expert_kernel": "torch-grouped-mm"
+        "portable_expert_kernel": "sm120_scaled_fp8",
+        "portable_expert_precision": "scaled_fp8_e4m3"
       }
     },
     "decoder_backbone": {
@@ -136,7 +137,8 @@
         "normalize_top_k": true,
         "router_compute_dtype": "fp32",
         "execution_mode": "portable-simple",
-        "portable_expert_kernel": "torch-grouped-mm"
+        "portable_expert_kernel": "sm120_scaled_fp8",
+        "portable_expert_precision": "scaled_fp8_e4m3"
       }
     }
   }

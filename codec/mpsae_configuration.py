@@ -56,6 +56,11 @@ def transformer_config_from_mapping(
                 if ffn.get("portable_expert_kernel") is None
                 else str(ffn["portable_expert_kernel"])
             ),
+            portable_expert_precision=(
+                None
+                if ffn.get("portable_expert_precision") is None
+                else str(ffn["portable_expert_precision"])
+            ),
         ),
         attention=[
             LayerAttentionConfig(
