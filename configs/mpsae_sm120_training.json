@@ -29,7 +29,8 @@
     "dynamic": true,
     "optimize_ddp": "ddp_optimizer",
     "options": {
-      "max_autotune": true,
+      "max_autotune": false,
+      "max_autotune_gemm": true,
       "max_autotune_gemm_backends": "TRITON",
       "coordinate_descent_tuning": true,
       "triton.cudagraphs": false
