@@ -149,12 +149,28 @@ distances.
 
 ## Current evaluation boundary
 
-The RGB-first checkpoint and trajectory evaluators were removed with the
-RGB-backed codec stack. A replacement evaluator must begin with an imported
-`CoefficientBatch`, run codec encode/decode entirely in coefficient space,
-and call `src.data.export` only after decoding is complete. Exported CPU arrays
-may feed the distributional and geometry metrics described above; they may
-not be converted back into a training input or decoder side channel.
+The trained MPSAE evaluator consumes the `mpsae_training_v1` checkpoint
+envelope, reconstructs the codec and source from its embedded configuration,
+and strictly loads `model_state`:
+
+```sh
+python tools/eval_mpsae_checkpoint.py \
+  --checkpoint runs/mpsae_sm120_training/<checkpoint>.pt \
+  --device cuda
+```
+
+Sample identities, token budgets, metric resolution, geometry thresholds,
+worker count, evidence count, and output location all come from the
+checkpoint's `configuration.evaluation` mapping. The evaluator begins with an
+imported heterogeneous `CoefficientBatch`, runs encode/decode entirely in
+coefficient space, and gives the decoder only categorical IDs, packed token
+offsets, and public coefficient geometry.
+
+Each document is exported to its native-shape CPU NumPy array only after
+decoding. The ragged metric path keeps these arrays separate while aggregating
+colour and SDF/SVG statistics. Metric-only geometry downsampling and
+wrong-image-null alignment happen after this terminal export; no resized,
+padded, or raster-shaped value re-enters the codec.
 
 The retained render-strip evaluator is only for terminal exported evidence:
 

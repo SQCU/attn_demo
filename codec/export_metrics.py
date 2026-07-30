@@ -7,12 +7,14 @@ cannot be imported as a tensor-valued codec featurizer.
 from __future__ import annotations
 
 import os
+from collections.abc import Sequence
 
 import numpy as np
 from PIL import Image
 
 from codec.sdf_svg_metrics import (
     evaluate_geometry_batch,
+    evaluate_geometry_ragged,
     mean_geometry_statistics,
 )
 
@@ -423,5 +425,322 @@ def strict_export_statistics(
             "geometry_views": take,
             "geometry_shape": list(geometry_targets.shape[-2:]),
             "geometry_transport_directions": geometry_directions,
+        },
+    }
+
+
+def _mean_image_statistics(
+    reconstructions: Sequence[np.ndarray],
+    targets: Sequence[np.ndarray],
+    *,
+    eps: float,
+) -> dict[str, float]:
+    rows = [
+        _image_statistics(
+            np.asarray(reconstruction, dtype=np.float32)[None],
+            np.asarray(target, dtype=np.float32)[None],
+            eps=eps,
+        )
+        for reconstruction, target in zip(reconstructions, targets)
+    ]
+    return {
+        name: float(np.mean([row[name] for row in rows]))
+        for name in rows[0]
+    }
+
+
+def _ragged_histograms(
+    values: Sequence[np.ndarray],
+    bins: int,
+) -> np.ndarray:
+    return np.concatenate(
+        tuple(
+            _histograms(np.asarray(value, dtype=np.float32)[None], bins)
+            for value in values
+        ),
+        axis=0,
+    )
+
+
+def _resize_single(
+    values: np.ndarray,
+    height: int,
+    width: int,
+) -> np.ndarray:
+    return _resize(
+        np.asarray(values, dtype=np.float32)[None],
+        height,
+        width,
+    )[0]
+
+
+def strict_export_statistics_ragged(
+    targets: Sequence[np.ndarray],
+    reconstructions: Sequence[Sequence[np.ndarray]],
+    *,
+    histogram_bins: int,
+    geometry_views: int,
+    geometry_side: int,
+    geometry_workers: int,
+    geometry_directions: int,
+    geometry_level_fractions: tuple[float, ...],
+    geometry_eps: float,
+    eps: float,
+    rounding_digits: int,
+) -> dict:
+    """Evaluate native-shape terminal CPU exports without stacking images."""
+
+    target_images = tuple(
+        np.asarray(target, dtype=np.float32) for target in targets
+    )
+    reconstruction_rates = tuple(
+        tuple(
+            np.asarray(reconstruction, dtype=np.float32)
+            for reconstruction in rate
+        )
+        for rate in reconstructions
+    )
+    rates = len(reconstruction_rates)
+    views = len(target_images)
+
+    target_histograms = _ragged_histograms(
+        target_images,
+        histogram_bins,
+    )
+    statistics = []
+    conditioning_controls = []
+    for rate in range(rates):
+        row = _mean_image_statistics(
+            reconstruction_rates[rate],
+            target_images,
+            eps=eps,
+        )
+        reconstruction_histograms = _ragged_histograms(
+            reconstruction_rates[rate],
+            histogram_bins,
+        )
+        paired = float(
+            _histogram_w1(reconstruction_histograms, target_histograms).mean()
+        )
+        shift = max(1, views // 2)
+        mismatched = float(
+            _histogram_w1(
+                reconstruction_histograms,
+                np.roll(target_histograms, shift=shift, axis=0),
+            ).mean()
+        )
+        reconstruction_spread = reconstruction_histograms.reshape(
+            views,
+            -1,
+        ).var(axis=0).mean()
+        target_spread = target_histograms.reshape(views, -1).var(axis=0).mean()
+        row.update(
+            {
+                "color_histogram_conditioning": (
+                    mismatched - paired
+                ) / max(mismatched, eps),
+                "color_histogram_conditioning_cka": _linear_cka(
+                    reconstruction_histograms.reshape(views, -1),
+                    target_histograms.reshape(views, -1),
+                    eps,
+                ),
+                "color_histogram_spread_log_error": float(
+                    abs(
+                        np.log(
+                            max(reconstruction_spread, eps)
+                            / max(target_spread, eps)
+                        )
+                    )
+                ),
+            }
+        )
+        statistics.append(row)
+        conditioning_controls.append(
+            {
+                "color_histogram_binned_w1": paired,
+                "color_histogram_mismatched_w1": mismatched,
+            }
+        )
+
+    channel_means = tuple(
+        np.broadcast_to(
+            target.mean(axis=(-2, -1), keepdims=True),
+            target.shape,
+        )
+        for target in target_images
+    )
+    thumbnails = tuple(
+        _thumbnail(target[None])[0] for target in target_images
+    )
+    nulls = {
+        "per_image_channel_mean": _mean_image_statistics(
+            channel_means,
+            target_images,
+            eps=eps,
+        ),
+        "oracle_8x8_thumbnail": _mean_image_statistics(
+            thumbnails,
+            target_images,
+            eps=eps,
+        ),
+    }
+
+    take = min(int(geometry_views), views)
+    geometry_targets = []
+    geometry_reconstructions = [[] for _ in range(rates)]
+    for view in range(take):
+        target = target_images[view]
+        height, width = target.shape[-2:]
+        longest = max(height, width)
+        if longest > geometry_side:
+            scale = geometry_side / longest
+            height = max(1, round(height * scale))
+            width = max(1, round(width * scale))
+            target = _resize_single(target, height, width)
+        geometry_targets.append(target)
+        for rate in range(rates):
+            reconstruction = reconstruction_rates[rate][view]
+            if reconstruction.shape[-2:] != (height, width):
+                reconstruction = _resize_single(
+                    reconstruction,
+                    height,
+                    width,
+                )
+            geometry_reconstructions[rate].append(reconstruction)
+
+    geometry_targets = tuple(geometry_targets)
+    geometry_reconstructions_tuple = tuple(
+        tuple(rate) for rate in geometry_reconstructions
+    )
+    geometry_values = evaluate_geometry_ragged(
+        geometry_reconstructions_tuple,
+        geometry_targets,
+        level_fractions=geometry_level_fractions,
+        directions=geometry_directions,
+        workers=geometry_workers,
+        eps=geometry_eps,
+    )
+    geometry_rows = mean_geometry_statistics(geometry_values)
+
+    shift = max(1, take // 2)
+    wrong_images = []
+    for view, target in enumerate(geometry_targets):
+        wrong = geometry_targets[(view + shift) % take]
+        if wrong.shape[-2:] != target.shape[-2:]:
+            wrong = _resize_single(
+                wrong,
+                target.shape[-2],
+                target.shape[-1],
+            )
+        wrong_images.append(wrong)
+    geometry_channel_means = tuple(
+        np.broadcast_to(
+            target.mean(axis=(-2, -1), keepdims=True),
+            target.shape,
+        )
+        for target in geometry_targets
+    )
+    geometry_thumbnails = tuple(
+        _thumbnail(target[None])[0] for target in geometry_targets
+    )
+    geometry_null_names = (
+        "wrong_image",
+        "per_image_channel_mean",
+        "black",
+        "oracle_8x8_thumbnail",
+    )
+    geometry_null_values = evaluate_geometry_ragged(
+        (
+            tuple(wrong_images),
+            geometry_channel_means,
+            tuple(np.zeros_like(target) for target in geometry_targets),
+            geometry_thumbnails,
+        ),
+        geometry_targets,
+        level_fractions=geometry_level_fractions,
+        directions=geometry_directions,
+        workers=geometry_workers,
+        eps=geometry_eps,
+    )
+    geometry_null_rows = {
+        name: row
+        for name, row in zip(
+            geometry_null_names,
+            mean_geometry_statistics(geometry_null_values),
+        )
+    }
+
+    channel_mean_histogram = nulls["per_image_channel_mean"][
+        "color_histogram_w1"
+    ]
+    wrong_geometry = geometry_null_rows["wrong_image"]
+    recovery_names = {
+        "sdf_svg_transport_distance": "sdf_svg_recovery_fraction",
+        "sdf_svg_contour_transport": (
+            "sdf_svg_contour_recovery_fraction"
+        ),
+        "sdf_svg_volume_transport": "sdf_svg_volume_recovery_fraction",
+    }
+    for rate, row in enumerate(statistics):
+        row.update(
+            {
+                name: value
+                for name, value in geometry_rows[rate].items()
+                if name != "sdf_svg_slice_count"
+            }
+        )
+        row["color_histogram_recovery_fraction"] = (
+            1.0 - row["color_histogram_w1"]
+            / max(channel_mean_histogram, eps)
+        )
+        for metric, name in recovery_names.items():
+            row[name] = 1.0 - row[metric] / max(
+                wrong_geometry[metric],
+                eps,
+            )
+
+    def rounded(values: dict[str, float]) -> dict[str, float]:
+        return {
+            name: round(float(value), rounding_digits)
+            for name, value in sorted(values.items())
+            if name != "sdf_svg_slice_count"
+        }
+
+    return {
+        "statistics_by_rate": [rounded(row) for row in statistics],
+        "histogram_conditioning_controls_by_rate": [
+            rounded(row) for row in conditioning_controls
+        ],
+        "image_statistic_nulls": {
+            name: rounded(row)
+            for name, row in nulls.items()
+        },
+        "geometry_nulls": {
+            name: rounded(row)
+            for name, row in geometry_null_rows.items()
+        },
+        "configuration": {
+            "version": 3,
+            "input_type": "terminal_cpu_numpy_export_ragged",
+            "colour_views": views,
+            "native_shapes": [
+                list(target.shape[-2:]) for target in target_images
+            ],
+            "histogram_bins": histogram_bins,
+            "image_metric_epsilon": eps,
+            "geometry_views": take,
+            "geometry_side": geometry_side,
+            "geometry_shapes": [
+                list(target.shape[-2:]) for target in geometry_targets
+            ],
+            "geometry_transport_directions": geometry_directions,
+            "geometry_level_fractions": list(
+                geometry_level_fractions
+            ),
+            "geometry_epsilon": geometry_eps,
+            "rounding_digits": rounding_digits,
+            "ragged_wrong_image_alignment": (
+                "terminal_box_resize_to_paired_target_shape"
+            ),
         },
     }

@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 import math
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, Sequence
 
 import numpy as np
 from scipy.ndimage import distance_transform_edt
@@ -439,6 +439,62 @@ def evaluate_geometry_batch(
             targets[image],
             level_fractions=level_fractions,
             directions=directions,
+        )
+        return rate, image, result.statistics
+
+    indices = [(rate, image) for rate in range(rates) for image in range(images)]
+    if workers > 1:
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            results = list(executor.map(evaluate, indices))
+    else:
+        results = [evaluate(index) for index in indices]
+
+    names = sorted(LOWER_IS_BETTER)
+    values = {
+        name: np.zeros((rates, images), dtype=np.float64)
+        for name in names
+    }
+    slice_counts = np.zeros((rates, images), dtype=np.float64)
+    for rate, image, statistics in results:
+        for name in names:
+            values[name][rate, image] = statistics[name]
+        slice_counts[rate, image] = statistics["sdf_svg_slice_count"]
+    values["sdf_svg_slice_count"] = slice_counts
+    return values
+
+
+def evaluate_geometry_ragged(
+    reconstructions: Sequence[Sequence[np.ndarray]],
+    targets: Sequence[np.ndarray],
+    *,
+    level_fractions: tuple[float, ...],
+    directions: int,
+    workers: int,
+    eps: float,
+) -> dict[str, np.ndarray]:
+    """Evaluate native-shape terminal exports without rectangular stacking."""
+
+    target_images = tuple(
+        np.asarray(target, dtype=np.float32) for target in targets
+    )
+    reconstruction_rates = tuple(
+        tuple(
+            np.asarray(reconstruction, dtype=np.float32)
+            for reconstruction in rate
+        )
+        for rate in reconstructions
+    )
+    rates = len(reconstruction_rates)
+    images = len(target_images)
+
+    def evaluate(index: tuple[int, int]) -> tuple[int, int, dict[str, float]]:
+        rate, image = index
+        result = analyze_image_geometry(
+            reconstruction_rates[rate][image],
+            target_images[image],
+            level_fractions=level_fractions,
+            directions=directions,
+            eps=eps,
         )
         return rate, image, result.statistics
 
