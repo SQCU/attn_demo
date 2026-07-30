@@ -292,7 +292,7 @@ def evaluate_checkpoint(
             )
             reconstructions_by_budget[budget] = tuple(
                 export_array(
-                    decoding.coefficients.document(view).bricks,
+                    decoding.document(view).bricks,
                     references.layouts[view],
                 )
                 for view in range(references.document_count)
