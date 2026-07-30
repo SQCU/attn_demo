@@ -583,6 +583,7 @@ def _save_checkpoint(
     rank: int,
     world_size: int,
     device: torch.device,
+    checkpoint_role: str,
     diloco: DiLoCoIsland | None = None,
 ) -> None:
     rng_states = _collect_rng_states(
@@ -590,9 +591,14 @@ def _save_checkpoint(
         world_size=world_size,
     )
     if rank == 0:
+        resume_capable = (
+            diloco is None or not diloco.snapshot_live
+        )
         path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "format": "mpsae_training_v1",
+            "checkpoint_role": checkpoint_role,
+            "resume_capable": resume_capable,
             "model_state": codec.state_dict(),
             "optimizer_state": optimizer.state_dict(),
             "critical_batch_state": estimator.state_dict(),
@@ -600,7 +606,9 @@ def _save_checkpoint(
             "configuration": configuration,
             "rng_state": rng_states,
             "diloco_state": (
-                None if diloco is None else diloco.state_dict()
+                diloco.state_dict()
+                if diloco is not None and resume_capable
+                else None
             ),
         }
         temporary = path.with_name(
@@ -629,6 +637,11 @@ def _load_checkpoint(
         ):
             raise RuntimeError(
                 "checkpoint and requested training configuration differ: "
+                f"{path}"
+            )
+        if not bool(payload.get("resume_capable", True)):
+            raise RuntimeError(
+                "evaluation-only checkpoint cannot resume training: "
                 f"{path}"
             )
     return _broadcast_rank_zero_object(
@@ -817,6 +830,7 @@ def train(
             rank=rank,
             world_size=world_size,
             device=device,
+            checkpoint_role="initial",
         )
     )
     runtime = configuration["runtime"]
@@ -1460,16 +1474,14 @@ def train(
                 },
             )
 
-        if (
-            float(state["training_seconds"]) >= next_checkpoint_seconds
-            and (diloco is None or not diloco.snapshot_live)
-        ):
+        if float(state["training_seconds"]) >= next_checkpoint_seconds:
+            periodic_path = _checkpoint_path(
+                configuration,
+                kind="periodic",
+                step=int(state["steps"]),
+            )
             _save_checkpoint(
-                path=_checkpoint_path(
-                    configuration,
-                    kind="periodic",
-                    step=int(state["steps"]),
-                ),
+                path=periodic_path,
                 codec=codec,
                 optimizer=optimizer,
                 estimator=estimator,
@@ -1478,8 +1490,23 @@ def train(
                 rank=rank,
                 world_size=world_size,
                 device=device,
+                checkpoint_role="periodic_evaluation",
                 diloco=diloco,
             )
+            if telemetry is not None:
+                _write_json_line(
+                    telemetry,
+                    {
+                        "phase": "evaluation_checkpoint",
+                        "step": int(state["steps"]),
+                        "seconds": float(state["training_seconds"]),
+                        "checkpoint": str(periodic_path),
+                        "resume_capable": (
+                            diloco is None
+                            or not diloco.snapshot_live
+                        ),
+                    },
+                )
             next_checkpoint_seconds += checkpoint_interval
 
     coefficient_buffer.close()
@@ -1509,6 +1536,7 @@ def train(
         rank=rank,
         world_size=world_size,
         device=device,
+        checkpoint_role="final",
         diloco=diloco,
     )
     if telemetry is not None:
