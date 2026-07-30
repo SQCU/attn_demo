@@ -19,8 +19,10 @@ import json
 import math
 import os
 from pathlib import Path
+from queue import Empty, SimpleQueue
 import random
 import sys
+import threading
 import time
 from typing import Any
 
@@ -643,6 +645,76 @@ def _write_json_line(handle, record: dict[str, object]) -> None:
     handle.flush()
 
 
+class _CudaMicrobatchProgress:
+    """Publish completed stream events without synchronizing the trainer."""
+
+    def __init__(
+        self,
+        path: Path,
+        *,
+        rank: int,
+        device: torch.device,
+    ) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._handle = path.open("w", encoding="utf-8")
+        self._rank = rank
+        self._device = device
+        self._queue: SimpleQueue[
+            tuple[torch.cuda.Event, dict[str, object]] | None
+        ] = SimpleQueue()
+        self._thread = threading.Thread(
+            target=self._consume,
+            name=f"cuda-progress-rank-{rank}",
+            daemon=True,
+        )
+        self._thread.start()
+
+    def submit(
+        self,
+        event: torch.cuda.Event,
+        record: dict[str, object],
+    ) -> None:
+        _write_json_line(
+            self._handle,
+            {
+                **record,
+                "phase": "submitted",
+                "rank": self._rank,
+            },
+        )
+        self._queue.put((event, record))
+
+    def _consume(self) -> None:
+        pending: tuple[torch.cuda.Event, dict[str, object]] | None = None
+        with torch.cuda.device(self._device):
+            while True:
+                if pending is None:
+                    try:
+                        pending = self._queue.get(timeout=0.05)
+                    except Empty:
+                        continue
+                    if pending is None:
+                        return
+                event, record = pending
+                if event.query():
+                    _write_json_line(
+                        self._handle,
+                        {
+                            **record,
+                            "phase": "completed",
+                            "rank": self._rank,
+                        },
+                    )
+                    pending = None
+                else:
+                    time.sleep(0.005)
+
+    def close(self) -> None:
+        self._queue.put(None)
+        self._thread.join()
+        self._handle.close()
+
+
 def _global_mean(value: torch.Tensor, world_size: int) -> torch.Tensor:
     result = value.detach().clone()
     if world_size > 1:
@@ -927,19 +999,29 @@ def train(
             codec.config.encoder_context_maximum_blocks
         ),
     )
-    compilation_output = compiled_model(
-        *compilation_inputs,
-    )
-    compilation_loss = _coefficient_l2(
-        compilation_output.decoding.coefficients,
-        compilation_inputs[0],
-        configuration,
-    )
-    compilation_loss.backward()
+    for synchronize_gradients in (
+        True,
+        False,
+    ):
+        synchronization = (
+            nullcontext()
+            if synchronize_gradients or world_size == 1
+            else distributed_model.no_sync()
+        )
+        with synchronization:
+            compilation_output = compiled_model(
+                *compilation_inputs,
+            )
+            compilation_loss = _coefficient_l2(
+                compilation_output.decoding.coefficients,
+                compilation_inputs[0],
+                configuration,
+            )
+            compilation_loss.backward()
+        optimizer.zero_grad(set_to_none=True)
+        del compilation_output, compilation_loss
     torch.cuda.synchronize(device)
     compilation_seconds = time.perf_counter() - compilation_started
-    optimizer.zero_grad(set_to_none=True)
-    del compilation_output, compilation_loss
     _restore_rng_state(
         compilation_rng_state,
         rank=rank,
@@ -971,6 +1053,19 @@ def train(
         compilation_inputs[0],
         compilation_inputs[1],
         compilation_inputs[3],
+    )
+    cached_keys = construction_keys
+    progress_pattern = configuration["telemetry"].get(
+        "cuda_progress_path_pattern"
+    )
+    progress = (
+        _CudaMicrobatchProgress(
+            _resolve(str(progress_pattern).format(rank=rank)),
+            rank=rank,
+            device=device,
+        )
+        if progress_pattern is not None
+        else None
     )
     coefficient_buffer = _CoefficientDoubleBuffer(
         source,
@@ -1028,6 +1123,7 @@ def train(
 
         for microbatch_index in range(accumulations):
             coefficients, stream, coefficient_capacity = cached_execution
+            executing_keys = cached_keys
             if microbatch_index + 1 < accumulations:
                 next_images_seen = int(state["images_seen"])
                 next_microbatch_index = microbatch_index + 1
@@ -1089,9 +1185,20 @@ def train(
                 (reconstruction_loss / accumulations).backward()
             model_finished.record()
             model_timings.append((model_started, model_finished))
+            if progress is not None:
+                progress.submit(
+                    model_finished,
+                    {
+                        "step": step,
+                        "microbatch": microbatch_index,
+                        "sample_keys": list(executing_keys),
+                        "synchronize_gradients": synchronize,
+                    },
+                )
             cached_execution, coefficient_timing = (
                 coefficient_buffer.receive()
             )
+            cached_keys = next_keys
             coefficient_timings.append(coefficient_timing)
 
             loss_total = loss_total + reconstruction_loss.detach().float()
@@ -1313,6 +1420,8 @@ def train(
             next_checkpoint_seconds += checkpoint_interval
 
     coefficient_buffer.close()
+    if progress is not None:
+        progress.close()
     estimator.update_many(observation_buffer.drain(force=True))
     final_path = _checkpoint_path(
         configuration,

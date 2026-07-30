@@ -90,13 +90,14 @@
     "initial_filename": "initial.pt",
     "step_filename_pattern": "step_{step:08d}.pt",
     "final_filename": "final.pt",
-    "save_every_training_seconds": 120.0
+    "save_every_training_seconds": 30.0
   },
   "telemetry": {
     "path": "runs/mpsae_sm120_training/training.jsonl",
     "fresh_mode": "w",
     "resume_mode": "a",
-    "log_every_optimizer_steps": 1
+    "log_every_optimizer_steps": 1,
+    "cuda_progress_path_pattern": "runs/mpsae_sm120_training/cuda_progress_rank_{rank}.jsonl"
   },
   "evaluation": {
     "output_directory": "figures/training_evidence/mpsae_sm120_training",
