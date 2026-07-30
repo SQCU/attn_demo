@@ -24,7 +24,7 @@
   },
   "model": {
     "seed": 170127,
-    "dtype": "float16",
+    "dtype": "bfloat16",
     "code_dim": 64,
     "encoder_context_maximum_blocks": 2624,
     "projection_bias": false,
