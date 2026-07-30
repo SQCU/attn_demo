@@ -10,6 +10,7 @@ from argparse import ArgumentParser
 from collections.abc import Callable
 import hashlib
 import json
+import math
 from pathlib import Path
 import platform
 import statistics
@@ -320,8 +321,7 @@ def benchmark(
     def encode_program(
         coefficient_documents: CoefficientBatch,
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        encoded = codec.encode(coefficient_documents, schedule)
-        return encoded.tokens.ids, encoded.encoder.token_offsets
+        return codec.encode_ids(coefficient_documents, schedule)
 
     compiled_encode = torch.compile(
         encode_program,
@@ -345,16 +345,17 @@ def benchmark(
         device=device,
     )
     token_ids, token_offsets = encode_measurement.output
+    validated_token_ids = codec.validate_token_ids(token_ids)
 
     def decode_program(
         ids: torch.Tensor,
         offsets: torch.Tensor,
     ) -> torch.Tensor:
-        return codec.decode_ids(
+        return codec.decode_coefficients_from_validated_ids(
             ids,
             offsets,
             coefficients.geometry,
-        ).coefficients.bricks
+        )
 
     compiled_decode = torch.compile(
         decode_program,
@@ -364,7 +365,7 @@ def benchmark(
         dynamic=bool(compiler_config["dynamic"]),
     )
     decode_measurement = _measure_compiled(
-        lambda: compiled_decode(token_ids, token_offsets),
+        lambda: compiled_decode(validated_token_ids, token_offsets),
         warmup_iterations=int(
             measurement_config["warmup_iterations"]
         ),
@@ -381,15 +382,16 @@ def benchmark(
 
     coefficient_blocks = coefficients.bricks.shape[0]
     token_count = token_ids.numel()
-    fixed_bits_per_token = int(
-        codec.intercode.bits_per_token.__ceil__()
-    )
+    fixed_bits_per_token = math.ceil(codec.intercode.bits_per_token)
     token_payload_bytes = (
         documents
         * (
-            tokens_per_document * fixed_bits_per_token + 7
+            (
+                tokens_per_document * fixed_bits_per_token
+                + 7
+            )
+            // 8
         )
-        // 8
     )
     result = {
         "name": benchmark_config["name"],
