@@ -17,8 +17,10 @@ from src.data import (
     EncoderCoefficientStream,
     PackedTokenPrefixes,
     PackedTokenSchedule,
+    coefficient_execution_capacity,
     pack_encoder_morton_prefixes,
     pack_token_prefixes,
+    prefix_token_capacity_schedule,
     prefix_token_schedule,
     token_coefficient_pair_count,
 )
@@ -361,9 +363,80 @@ class MPSAECodec(nn.Module):
             decoding=decoding,
         )
 
+    def forward_capacity(
+        self,
+        coefficients: CoefficientBatch,
+        token_counts: torch.Tensor,
+        *,
+        token_capacity: int,
+        pair_capacity: int,
+        per_document_brick_capacity: int,
+    ) -> MPSAETrainingOutput:
+        """Train variable token rates in one fixed masked execution lattice."""
+
+        stream = pack_encoder_morton_prefixes(
+            coefficients,
+            self.config.encoder_context_maximum_blocks,
+        )
+        schedule = prefix_token_capacity_schedule(
+            stream,
+            token_counts,
+            token_capacity,
+        )
+        encoding = self.encode_stream(stream, schedule)
+        decoding = self.decoder.forward_capacity(
+            encoding.tokens.passthrough,
+            encoding.encoder.token_offsets,
+            encoding.encoder.token_valid,
+            coefficients.geometry,
+            coefficient_execution_capacity(
+                coefficients,
+                per_document_brick_capacity,
+            ),
+            pair_capacity=pair_capacity,
+        )
+        return MPSAETrainingOutput(
+            encoding=encoding,
+            decoding=decoding,
+        )
+
+
+class MPSAETrainingProgram(nn.Module):
+    """Construction-sized masked execution wrapper around one codec."""
+
+    def __init__(
+        self,
+        codec: MPSAECodec,
+        *,
+        token_capacity: int,
+        pair_capacity: int,
+        per_document_brick_capacity: int,
+    ) -> None:
+        super().__init__()
+        self.codec = codec
+        self.token_capacity = token_capacity
+        self.pair_capacity = pair_capacity
+        self.per_document_brick_capacity = per_document_brick_capacity
+
+    def forward(
+        self,
+        coefficients: CoefficientBatch,
+        token_counts: torch.Tensor,
+    ) -> MPSAETrainingOutput:
+        return self.codec.forward_capacity(
+            coefficients,
+            token_counts,
+            token_capacity=self.token_capacity,
+            pair_capacity=self.pair_capacity,
+            per_document_brick_capacity=(
+                self.per_document_brick_capacity
+            ),
+        )
+
 
 __all__ = [
     "MPSAECodec",
     "MPSAEEncoding",
     "MPSAETrainingOutput",
+    "MPSAETrainingProgram",
 ]

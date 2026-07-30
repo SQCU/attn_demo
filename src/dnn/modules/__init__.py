@@ -44,6 +44,7 @@ from .mpsae_codec import (
     MPSAECodec,
     MPSAEEncoding,
     MPSAETrainingOutput,
+    MPSAETrainingProgram,
 )
 from .mpsae_loss import (
     multi_rate_reconstruction_loss,
@@ -140,6 +141,7 @@ __all__ = [
     "MPSAEEncoderOutput",
     "MPSAEIntercode",
     "MPSAETrainingOutput",
+    "MPSAETrainingProgram",
     "MPSAERoutingConfig",
     "MPSAEVocabularyConfig",
     "MortonFourierConfig",

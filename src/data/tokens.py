@@ -17,6 +17,7 @@ class PackedTokenSchedule:
 
     token_offsets: torch.Tensor
     encoder_readout_indices: torch.Tensor
+    token_valid: torch.Tensor
 
 
 @dataclass(frozen=True)
@@ -84,6 +85,62 @@ def prefix_token_schedule(
     return PackedTokenSchedule(
         token_offsets=token_offsets,
         encoder_readout_indices=encoder_readout_indices,
+        token_valid=torch.ones(
+            document_ids.shape[0],
+            dtype=torch.bool,
+            device=document_ids.device,
+        ),
+    )
+
+
+def prefix_token_capacity_schedule(
+    coefficients: EncoderCoefficientStream,
+    token_counts: torch.Tensor,
+    token_capacity: int,
+) -> PackedTokenSchedule:
+    """Place variable semantic prefixes in fixed masked execution lanes."""
+
+    document_count = coefficients.document_offsets.shape[0] - 1
+    token_offsets = torch.arange(
+        document_count + 1,
+        dtype=torch.int32,
+        device=coefficients.document_offsets.device,
+    ) * token_capacity
+    document_ids = torch.repeat_interleave(
+        torch.arange(
+            document_count,
+            dtype=torch.int64,
+            device=token_counts.device,
+        ),
+        token_capacity,
+        output_size=document_count * token_capacity,
+    )
+    local_slots = torch.arange(
+        document_ids.shape[0],
+        dtype=torch.int64,
+        device=token_counts.device,
+    ).remainder(token_capacity)
+    document_counts = token_counts.index_select(0, document_ids)
+    token_valid = local_slots < document_counts
+    scheduled_slots = torch.minimum(
+        local_slots,
+        document_counts.to(torch.int64) - 1,
+    )
+    coefficient_counts = (
+        coefficients.document_offsets[1:]
+        - coefficients.document_offsets[:-1]
+    )
+    local_coefficients = (
+        (scheduled_slots + 1) * coefficient_counts[document_ids] - 1
+    ) // document_counts[document_ids]
+    encoder_readout_indices = (
+        coefficients.document_offsets[:-1][document_ids]
+        + local_coefficients
+    )
+    return PackedTokenSchedule(
+        token_offsets=token_offsets,
+        encoder_readout_indices=encoder_readout_indices,
+        token_valid=token_valid,
     )
 
 

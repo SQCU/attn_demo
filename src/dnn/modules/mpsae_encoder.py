@@ -19,6 +19,7 @@ class MPSAEEncoderOutput(NamedTuple):
     coefficient_states: torch.Tensor
     code_latents: torch.Tensor
     token_offsets: torch.Tensor
+    token_valid: torch.Tensor
 
 
 class CausalTokenLatentReadout(nn.Module):
@@ -121,6 +122,7 @@ class MPSAEEncoder(nn.Module):
             coefficient_states=coefficient_states,
             code_latents=code_latents,
             token_offsets=schedule.token_offsets,
+            token_valid=schedule.token_valid,
         )
 
 

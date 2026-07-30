@@ -12,11 +12,13 @@ files.
 from .coefficients import (
     CoefficientBatch,
     CoefficientDocument,
+    CoefficientExecutionCapacity,
     CoefficientGeometry,
     CoefficientLayout,
     EncoderCoefficientStream,
     pack_encoder_morton_prefixes,
     pack_documents,
+    coefficient_execution_capacity,
     pack_subbands,
     unpack_subbands,
 )
@@ -31,12 +33,14 @@ from .tokens import (
     PackedTokenSchedule,
     pack_token_prefixes,
     prefix_token_schedule,
+    prefix_token_capacity_schedule,
     token_coefficient_pair_count,
 )
 
 __all__ = [
     "CoefficientBatch",
     "CoefficientDocument",
+    "CoefficientExecutionCapacity",
     "CoefficientGeometry",
     "CoefficientLayout",
     "CoefficientProducer",
@@ -46,10 +50,12 @@ __all__ = [
     "open_source",
     "pack_encoder_morton_prefixes",
     "pack_documents",
+    "coefficient_execution_capacity",
     "pack_subbands",
     "pack_token_prefixes",
     "plane_order",
     "prefix_token_schedule",
+    "prefix_token_capacity_schedule",
     "prepare_batch",
     "token_coefficient_pair_count",
     "unpack_subbands",

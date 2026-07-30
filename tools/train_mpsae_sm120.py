@@ -42,7 +42,10 @@ from codec.critical_batch import (  # noqa: E402
 from codec.mpsae import Codec  # noqa: E402
 from codec.mpsae_configuration import mpsae_config_from_mapping  # noqa: E402
 from src.data import CoefficientBatch, open_source, prepare_batch  # noqa: E402
-from src.dnn.modules import multi_rate_reconstruction_loss  # noqa: E402
+from src.dnn.modules import (  # noqa: E402
+    MPSAETrainingProgram,
+    multi_rate_reconstruction_loss,
+)
 
 
 DTYPES = {
@@ -240,9 +243,13 @@ def _token_budget(
     microbatch_index: int,
     rank: int,
     documents: int,
-) -> tuple[int, ...]:
+    device: torch.device,
+) -> torch.Tensor:
     training = configuration["training"]
-    budgets = tuple(int(value) for value in training["token_budgets"])
+    budgets = torch.tensor(
+        training["token_budgets"],
+        dtype=torch.int32,
+    )
     weights = torch.tensor(
         training["token_budget_weights"],
         dtype=torch.float64,
@@ -254,13 +261,15 @@ def _token_budget(
         + microbatch_index * 10_007
         + rank * 101
     )
-    indices = torch.multinomial(
-        weights,
-        documents,
-        replacement=True,
-        generator=generator,
-    ).tolist()
-    return tuple(budgets[int(index)] for index in indices)
+    return budgets.index_select(
+        0,
+        torch.multinomial(
+            weights,
+            documents,
+            replacement=True,
+            generator=generator,
+        ),
+    ).to(device=device)
 
 
 def _critical_batch_configuration(
@@ -673,7 +682,22 @@ def train(
     if checkpoint is not None:
         codec.load_state_dict(checkpoint["model_state"], strict=True)
 
-    compiled_codec = _compile_model(codec, configuration)
+    token_capacity = int(training["token_execution_capacity"])
+    per_document_brick_capacity = int(
+        training["coefficient_brick_capacity_per_document"]
+    )
+    pair_capacity = (
+        physical_microbatch
+        * token_capacity
+        * per_document_brick_capacity
+    )
+    training_program = MPSAETrainingProgram(
+        codec,
+        token_capacity=token_capacity,
+        pair_capacity=pair_capacity,
+        per_document_brick_capacity=per_document_brick_capacity,
+    )
+    compiled_codec = _compile_model(training_program, configuration)
     ddp_settings = configuration["distributed"]
     distributed_model = (
         DistributedDataParallel(
@@ -780,6 +804,7 @@ def train(
         microbatch_index=0,
         rank=rank,
         documents=construction_batch.document_count,
+        device=device,
     )
     compilation_output = compiled_model(
         construction_batch,
@@ -895,13 +920,14 @@ def train(
                 microbatch_index=microbatch_index,
                 rank=rank,
                 documents=coefficients.document_count,
+                device=device,
             )
             for budget_index, budget in enumerate(
                 training["token_budgets"]
             ):
-                token_budget_counts[budget_index] += sum(
-                    value == int(budget) for value in token_counts
-                )
+                token_budget_counts[budget_index] += (
+                    token_counts == int(budget)
+                ).sum()
             synchronize = microbatch_index == accumulations - 1
             synchronization = (
                 distributed_model.no_sync()
@@ -952,12 +978,12 @@ def train(
                             ]
                         )
                     )
-                ).mean()
+                )[output.encoding.encoder.token_valid].mean()
             )
             active_components_total = (
                 active_components_total
                 + output.encoding.tokens.active_components.detach()
-                .float()
+                .float()[output.encoding.encoder.token_valid]
                 .mean()
             )
             if microbatch_index == 0:

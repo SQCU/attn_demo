@@ -11,7 +11,11 @@ from de_fault_transformer.sparse_cross import (
     SparseCrossWriteOutput,
 )
 
-from src.data import CoefficientBatch, CoefficientGeometry
+from src.data import (
+    CoefficientBatch,
+    CoefficientExecutionCapacity,
+    CoefficientGeometry,
+)
 
 from .morton_embedding import (
     PackedMortonFourierEmbedding,
@@ -93,6 +97,54 @@ class MPSAEDecoder(nn.Module):
             pair_count=pair_count,
         )
         return sparse_writes.destination_writes
+
+    def forward_capacity(
+        self,
+        token_vectors: torch.Tensor,
+        token_offsets: torch.Tensor,
+        token_valid: torch.Tensor,
+        geometry: CoefficientGeometry,
+        coefficient_capacity: CoefficientExecutionCapacity,
+        *,
+        pair_capacity: int,
+    ) -> MPSAEDecoderOutput:
+        """Decode construction-sized token lanes with masked sparse writes."""
+
+        embedded, positions = self.token_embedding.forward_with_positions(
+            token_vectors,
+            token_offsets,
+            geometry.layout_coordinates,
+        )
+        token_states = self.backbone.forward_packed(
+            embedded,
+            token_offsets,
+            positions,
+            causal=True,
+        )
+        destination_features = self.coefficient_addresses(
+            coefficient_capacity.document_offsets,
+            geometry.layout_coordinates,
+            coefficient_capacity.brick_capacity,
+        )
+        sparse_writes = self.coefficient_write.forward_capacity(
+            token_states,
+            token_offsets,
+            token_valid,
+            destination_features,
+            coefficient_capacity.document_offsets,
+            coefficient_capacity.document_counts,
+            pair_capacity=pair_capacity,
+        )
+        return MPSAEDecoderOutput(
+            coefficients=geometry.materialize(
+                sparse_writes.destination_writes.index_select(
+                    0,
+                    coefficient_capacity.packed_indices,
+                )
+            ),
+            token_states=token_states,
+            sparse_writes=sparse_writes,
+        )
 
     def forward(
         self,

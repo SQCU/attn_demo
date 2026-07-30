@@ -145,6 +145,16 @@ class EncoderCoefficientStream:
         return len(self.explored_block_counts)
 
 
+@dataclass(frozen=True)
+class CoefficientExecutionCapacity:
+    """Fixed decoder workspace framing with a ragged packed readback map."""
+
+    document_offsets: torch.Tensor
+    document_counts: torch.Tensor
+    packed_indices: torch.Tensor
+    brick_capacity: int
+
+
 def pack_documents(
     documents: tuple[CoefficientDocument, ...],
 ) -> CoefficientBatch:
@@ -218,6 +228,51 @@ def pack_encoder_morton_prefixes(
         ),
         layout_coordinates=coefficients.layout_coordinates,
         explored_block_counts=tuple(explored_counts),
+    )
+
+
+def coefficient_execution_capacity(
+    coefficients: CoefficientBatch,
+    per_document_brick_capacity: int,
+) -> CoefficientExecutionCapacity:
+    """Map ragged coefficient rows into fixed per-document kernel storage."""
+
+    document_count = coefficients.document_offsets.shape[0] - 1
+    document_counts = (
+        coefficients.document_offsets[1:]
+        - coefficients.document_offsets[:-1]
+    )
+    capacity_offsets = torch.arange(
+        document_count + 1,
+        dtype=torch.int32,
+        device=coefficients.bricks.device,
+    ) * per_document_brick_capacity
+    packed_document_ids = torch.repeat_interleave(
+        torch.arange(
+            document_count,
+            dtype=torch.int64,
+            device=coefficients.bricks.device,
+        ),
+        document_counts,
+        output_size=coefficients.bricks.shape[0],
+    )
+    packed_positions = (
+        torch.arange(
+            coefficients.bricks.shape[0],
+            dtype=torch.int64,
+            device=coefficients.bricks.device,
+        )
+        - coefficients.document_offsets[:-1][packed_document_ids]
+    )
+    packed_indices = (
+        packed_document_ids * per_document_brick_capacity
+        + packed_positions
+    )
+    return CoefficientExecutionCapacity(
+        document_offsets=capacity_offsets,
+        document_counts=document_counts,
+        packed_indices=packed_indices,
+        brick_capacity=document_count * per_document_brick_capacity,
     )
 
 
