@@ -508,6 +508,7 @@ def _compile_model(
     configuration: dict[str, Any],
 ) -> torch.nn.Module:
     values = configuration["compiler"]
+    torch._dynamo.config.optimize_ddp = str(values["optimize_ddp"])
     return torch.compile(
         model,
         backend=str(values["backend"]),

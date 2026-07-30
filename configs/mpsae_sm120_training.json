@@ -27,6 +27,7 @@
     "backend": "inductor",
     "fullgraph": false,
     "dynamic": true,
+    "optimize_ddp": "no_optimization",
     "options": {
       "max_autotune": true,
       "max_autotune_gemm_backends": "TRITON",
