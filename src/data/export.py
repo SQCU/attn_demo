@@ -111,6 +111,30 @@ def encode_png(
     return buffer.getvalue()
 
 
+def encode_jpeg(
+    bricks: torch.Tensor,
+    layout: CoefficientLayout,
+    *,
+    quality: int,
+    subsampling: int,
+) -> bytes:
+    """Encode one terminal coefficient document as a measured JPEG payload."""
+
+    values = export_array(bricks, layout)
+    pixels = np.round(
+        np.clip(np.moveaxis(values, 0, -1), 0.0, 1.0) * 255.0
+    ).astype(np.uint8)
+    buffer = BytesIO()
+    Image.fromarray(pixels).save(
+        buffer,
+        format="JPEG",
+        quality=quality,
+        subsampling=subsampling,
+        optimize=False,
+    )
+    return buffer.getvalue()
+
+
 def write_png(
     bricks: torch.Tensor,
     layout: CoefficientLayout,

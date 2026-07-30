@@ -21,120 +21,19 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from codec.mpsae import Codec  # noqa: E402
-from de_fault_transformer.config import (  # noqa: E402
-    FFNConfig,
-    LayerAttentionConfig,
-    TransformerConfig,
-)
+from codec.mpsae_configuration import mpsae_config_from_mapping  # noqa: E402
 from src.data import (  # noqa: E402
     open_source,
     prefix_token_schedule,
     prepare_batch,
 )
 from src.data.export import export_array, write_png  # noqa: E402
-from src.dnn.modules import (  # noqa: E402
-    MPSAEConfig,
-    MPSAERoutingConfig,
-    MPSAEVocabularyConfig,
-    MortonFourierConfig,
-)
 
 
 DTYPES = {
     "float32": torch.float32,
     "bfloat16": torch.bfloat16,
 }
-
-
-def _backbone(config: dict[str, object]) -> TransformerConfig:
-    attention = config["attention"]
-    ffn = config["ffn"]
-    layer_count = int(config["num_layers"])
-    return TransformerConfig(
-        hidden_dim=int(config["hidden_dim"]),
-        num_layers=layer_count,
-        num_heads=int(config["num_heads"]),
-        num_kv_heads=int(config["num_kv_heads"]),
-        head_dim=int(config["head_dim"]),
-        window_size=int(config["window_size"]),
-        ctx_len=int(config["context_length"]),
-        ffn=FFNConfig(
-            hidden_dim=int(config["hidden_dim"]),
-            ffn_dim=int(ffn["intermediate_dim"]),
-            activation=str(ffn["activation"]),
-            num_experts=int(ffn["num_experts"]),
-            top_k=int(ffn["top_k"]),
-        ),
-        attention=[
-            LayerAttentionConfig(
-                flex=bool(attention["flex"]),
-                linear=bool(attention["linear"]),
-                gated=bool(attention["gated"]),
-            )
-            for _ in range(layer_count)
-        ],
-        norm_type=str(config["normalization"]),
-        norm_eps=float(config["normalization_eps"]),
-        gated_attention=bool(attention["gated"]),
-        use_output_proj=False,
-        activation_checkpointing=str(
-            config["activation_checkpointing"]
-        ),
-        attention_backend=str(config["attention_backend"]),
-        rope_kind=str(config["rope_kind"]),
-    )
-
-
-def _model_config(
-    config: dict[str, object],
-    coefficient_dim: int,
-) -> MPSAEConfig:
-    coefficient_address = config["coefficient_address"]
-    token_address = config["token_address"]
-    vocabulary = config["vocabulary"]
-    routing = config["routing"]
-    return MPSAEConfig(
-        coefficient_dim=coefficient_dim,
-        code_dim=int(config["code_dim"]),
-        coefficient_address=MortonFourierConfig(
-            dimension=int(coefficient_address["dimension"]),
-            layout_dimensions=int(
-                coefficient_address["layout_dimensions"]
-            ),
-            radix=float(coefficient_address["radix"]),
-        ),
-        token_address=MortonFourierConfig(
-            dimension=int(token_address["dimension"]),
-            layout_dimensions=int(token_address["layout_dimensions"]),
-            radix=float(token_address["radix"]),
-        ),
-        encoder_backbone=_backbone(config["encoder_backbone"]),
-        decoder_backbone=_backbone(config["decoder_backbone"]),
-        vocabulary=MPSAEVocabularyConfig(
-            max_components=int(vocabulary["max_components"]),
-            amplitudes=tuple(
-                float(value) for value in vocabulary["amplitudes"]
-            ),
-            maximum_amplitude=float(
-                vocabulary["maximum_amplitude"]
-            ),
-            temperature=float(vocabulary["temperature"]),
-            router_strength=float(vocabulary["router_strength"]),
-            eps=float(vocabulary["eps"]),
-        ),
-        routing=MPSAERoutingConfig(
-            index_heads=int(routing["index_heads"]),
-            index_head_dim=int(routing["index_head_dim"]),
-            route_capacity=int(routing["route_capacity"]),
-            write_hidden_dim=int(routing["write_hidden_dim"]),
-            selection_mode=str(routing["selection_mode"]),
-            top_p=float(routing["top_p"]),
-            temperature=float(routing["temperature"]),
-            bias=bool(routing["bias"]),
-        ),
-        projection_bias=bool(config["projection_bias"]),
-        vq_normalization_eps=float(config["vq_normalization_eps"]),
-    )
 
 
 def _display_image(values: np.ndarray) -> Image.Image:
@@ -259,7 +158,7 @@ def render(
         (token_count,) * references.document_count,
     )
     codec = Codec(
-        _model_config(
+        mpsae_config_from_mapping(
             model_config,
             references.layouts[0].brick_width,
         ),

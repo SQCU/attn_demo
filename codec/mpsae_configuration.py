@@ -1,0 +1,157 @@
+"""Configuration mapping for the composition-only MPSAE codec."""
+
+from collections.abc import Mapping
+
+from de_fault_transformer.config import (
+    FFNConfig,
+    LayerAttentionConfig,
+    TransformerConfig,
+)
+
+from src.dnn.modules import (
+    MPSAEConfig,
+    MPSAERoutingConfig,
+    MPSAEVocabularyConfig,
+    MortonFourierConfig,
+)
+
+
+def transformer_config_from_mapping(
+    config: Mapping[str, object],
+) -> TransformerConfig:
+    """Construct one explicitly configured packed causal DFT backbone."""
+
+    attention = config["attention"]
+    ffn = config["ffn"]
+    layer_count = int(config["num_layers"])
+    indexer_full_layers = config.get("indexer_full_layers")
+    return TransformerConfig(
+        hidden_dim=int(config["hidden_dim"]),
+        num_layers=layer_count,
+        num_heads=int(config["num_heads"]),
+        num_kv_heads=int(config["num_kv_heads"]),
+        head_dim=int(config["head_dim"]),
+        window_size=int(config["window_size"]),
+        ctx_len=int(config["context_length"]),
+        ffn=FFNConfig(
+            hidden_dim=int(config["hidden_dim"]),
+            ffn_dim=int(ffn["intermediate_dim"]),
+            activation=str(ffn["activation"]),
+            num_experts=int(ffn["num_experts"]),
+            top_k=int(ffn["top_k"]),
+            moe_intermediate_size=int(
+                ffn.get("moe_intermediate_size", 0)
+            ),
+            num_shared_experts=int(ffn.get("num_shared_experts", 0)),
+            scoring_func=str(ffn.get("scoring_func", "sigmoid")),
+            norm_topk_prob=bool(ffn.get("normalize_top_k", True)),
+            router_compute_dtype=str(
+                ffn.get("router_compute_dtype", "fp32")
+            ),
+            model_execution_mode=str(
+                ffn.get("execution_mode", "native")
+            ),
+        ),
+        attention=[
+            LayerAttentionConfig(
+                flex=bool(attention["flex"]),
+                linear=bool(attention["linear"]),
+                gated=bool(attention["gated"]),
+                window_size=int(config["window_size"]),
+                use_qk_norm=bool(attention.get("use_qk_norm", False)),
+                use_v_norm=bool(attention.get("use_v_norm", False)),
+                rope_kind=str(config["rope_kind"]),
+            )
+            for _ in range(layer_count)
+        ],
+        norm_type=str(config["normalization"]),
+        norm_eps=float(config["normalization_eps"]),
+        gated_attention=bool(attention["gated"]),
+        use_output_proj=False,
+        activation_checkpointing=str(
+            config["activation_checkpointing"]
+        ),
+        attention_backend=str(config["attention_backend"]),
+        rope_kind=str(config["rope_kind"]),
+        use_qk_norm=bool(attention.get("use_qk_norm", False)),
+        use_v_norm=bool(attention.get("use_v_norm", False)),
+        index_topk=int(attention.get("index_topk", 0)),
+        index_topk_freq=int(attention.get("index_topk_frequency", 0)),
+        index_skip_topk_offset=int(
+            attention.get("index_skip_topk_offset", 0)
+        ),
+        index_n_heads=int(attention.get("index_heads", 0)),
+        index_head_dim=int(attention.get("index_head_dim", 0)),
+        indexer_full_layers=(
+            None
+            if indexer_full_layers is None
+            else frozenset(int(index) for index in indexer_full_layers)
+        ),
+        first_k_dense_replace=int(
+            ffn.get("first_dense_layers", 0)
+        ),
+    )
+
+
+def mpsae_config_from_mapping(
+    config: Mapping[str, object],
+    coefficient_dim: int,
+) -> MPSAEConfig:
+    """Construct MPSAE capacity while deriving only its source vector width."""
+
+    coefficient_address = config["coefficient_address"]
+    token_address = config["token_address"]
+    vocabulary = config["vocabulary"]
+    routing = config["routing"]
+    return MPSAEConfig(
+        coefficient_dim=coefficient_dim,
+        code_dim=int(config["code_dim"]),
+        coefficient_address=MortonFourierConfig(
+            dimension=int(coefficient_address["dimension"]),
+            layout_dimensions=int(
+                coefficient_address["layout_dimensions"]
+            ),
+            radix=float(coefficient_address["radix"]),
+        ),
+        token_address=MortonFourierConfig(
+            dimension=int(token_address["dimension"]),
+            layout_dimensions=int(token_address["layout_dimensions"]),
+            radix=float(token_address["radix"]),
+        ),
+        encoder_backbone=transformer_config_from_mapping(
+            config["encoder_backbone"]
+        ),
+        decoder_backbone=transformer_config_from_mapping(
+            config["decoder_backbone"]
+        ),
+        vocabulary=MPSAEVocabularyConfig(
+            max_components=int(vocabulary["max_components"]),
+            amplitudes=tuple(
+                float(value) for value in vocabulary["amplitudes"]
+            ),
+            maximum_amplitude=float(
+                vocabulary["maximum_amplitude"]
+            ),
+            temperature=float(vocabulary["temperature"]),
+            router_strength=float(vocabulary["router_strength"]),
+            eps=float(vocabulary["eps"]),
+        ),
+        routing=MPSAERoutingConfig(
+            index_heads=int(routing["index_heads"]),
+            index_head_dim=int(routing["index_head_dim"]),
+            route_capacity=int(routing["route_capacity"]),
+            write_hidden_dim=int(routing["write_hidden_dim"]),
+            selection_mode=str(routing["selection_mode"]),
+            top_p=float(routing["top_p"]),
+            temperature=float(routing["temperature"]),
+            bias=bool(routing["bias"]),
+        ),
+        projection_bias=bool(config["projection_bias"]),
+        vq_normalization_eps=float(config["vq_normalization_eps"]),
+    )
+
+
+__all__ = [
+    "mpsae_config_from_mapping",
+    "transformer_config_from_mapping",
+]

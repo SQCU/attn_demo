@@ -73,13 +73,27 @@
       "attention": {
         "flex": true,
         "linear": false,
-        "gated": false
+        "gated": false,
+        "use_qk_norm": false,
+        "use_v_norm": false,
+        "index_topk": 0,
+        "index_topk_frequency": 0,
+        "index_skip_topk_offset": 0,
+        "index_heads": 0,
+        "index_head_dim": 0
       },
       "ffn": {
         "intermediate_dim": 512,
         "activation": "swiglu",
         "num_experts": 1,
-        "top_k": 1
+        "top_k": 1,
+        "moe_intermediate_size": 0,
+        "num_shared_experts": 0,
+        "first_dense_layers": 0,
+        "scoring_func": "sigmoid",
+        "normalize_top_k": true,
+        "router_compute_dtype": "fp32",
+        "execution_mode": "native"
       }
     },
     "decoder_backbone": {
@@ -98,13 +112,27 @@
       "attention": {
         "flex": true,
         "linear": false,
-        "gated": false
+        "gated": false,
+        "use_qk_norm": false,
+        "use_v_norm": false,
+        "index_topk": 0,
+        "index_topk_frequency": 0,
+        "index_skip_topk_offset": 0,
+        "index_heads": 0,
+        "index_head_dim": 0
       },
       "ffn": {
         "intermediate_dim": 512,
         "activation": "swiglu",
         "num_experts": 1,
-        "top_k": 1
+        "top_k": 1,
+        "moe_intermediate_size": 0,
+        "num_shared_experts": 0,
+        "first_dense_layers": 0,
+        "scoring_func": "sigmoid",
+        "normalize_top_k": true,
+        "router_compute_dtype": "fp32",
+        "execution_mode": "native"
       }
     }
   },
