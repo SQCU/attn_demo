@@ -262,7 +262,6 @@ def benchmark(
     *,
     device_name: str,
     documents: int,
-    compiler_mode: str,
     sample_key_offset: int,
     output_override: Path | None,
 ) -> Path:
@@ -272,6 +271,11 @@ def benchmark(
     model_config = codec_config["model"]
     measurement_config = benchmark_config["measurement"]
     compiler_config = benchmark_config["compiler"]
+    compiler_profile = str(compiler_config["profile"])
+    compiler_options = {
+        str(name): value
+        for name, value in compiler_config["options"].items()
+    }
     runtime_config = benchmark_config["runtime"]
     sampling_config = benchmark_config["sampling"]
 
@@ -333,7 +337,7 @@ def benchmark(
     compiled_encode = torch.compile(
         encode_program,
         backend=str(compiler_config["backend"]),
-        mode=compiler_mode,
+        options=compiler_options,
         fullgraph=bool(compiler_config["fullgraph"]),
         dynamic=bool(compiler_config["dynamic"]),
     )
@@ -370,7 +374,7 @@ def benchmark(
     compiled_decode = torch.compile(
         decode_program,
         backend=str(compiler_config["backend"]),
-        mode=compiler_mode,
+        options=compiler_options,
         fullgraph=bool(compiler_config["fullgraph"]),
         dynamic=bool(compiler_config["dynamic"]),
     )
@@ -423,10 +427,11 @@ def benchmark(
         "torch_version": torch.__version__,
         "cuda_version": torch.version.cuda,
         "compiler": {
+            "profile": compiler_profile,
             "backend": compiler_config["backend"],
-            "mode": compiler_mode,
             "fullgraph": compiler_config["fullgraph"],
             "dynamic": compiler_config["dynamic"],
+            "options": compiler_options,
             "cuda_graph_step_markers": compiler_config[
                 "cuda_graph_step_markers"
             ],
@@ -501,7 +506,7 @@ def benchmark(
             / str(benchmark_config["output_directory"])
             / (
                 f"{platform.node()}_{device.index}_"
-                f"{compiler_mode}_{documents}.json"
+                f"{compiler_profile}_{documents}.json"
             )
         )
     )
@@ -519,7 +524,6 @@ def main() -> None:
     )
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--documents", type=int, required=True)
-    parser.add_argument("--compiler-mode", required=True)
     parser.add_argument("--sample-key-offset", type=int, default=0)
     parser.add_argument("--output", type=Path)
     arguments = parser.parse_args()
@@ -528,7 +532,6 @@ def main() -> None:
             arguments.config,
             device_name=arguments.device,
             documents=arguments.documents,
-            compiler_mode=arguments.compiler_mode,
             sample_key_offset=arguments.sample_key_offset,
             output_override=arguments.output,
         )

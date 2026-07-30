@@ -12,10 +12,16 @@
     "optimize": false
   },
   "compiler": {
+    "profile": "inductor-triton-cudagraphs",
     "backend": "inductor",
     "fullgraph": true,
     "dynamic": false,
-    "modes": ["reduce-overhead", "max-autotune"],
+    "options": {
+      "max_autotune": true,
+      "max_autotune_gemm_backends": "TRITON",
+      "coordinate_descent_tuning": true,
+      "triton.cudagraphs": true
+    },
     "cuda_graph_step_markers": true
   },
   "measurement": {
