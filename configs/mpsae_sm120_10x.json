@@ -93,7 +93,8 @@
         "scoring_func": "sigmoid",
         "normalize_top_k": true,
         "router_compute_dtype": "bf16",
-        "execution_mode": "native"
+        "execution_mode": "portable-simple",
+        "portable_expert_kernel": "torch-grouped-mm"
       }
     },
     "decoder_backbone": {
@@ -133,7 +134,8 @@
         "scoring_func": "sigmoid",
         "normalize_top_k": true,
         "router_compute_dtype": "bf16",
-        "execution_mode": "native"
+        "execution_mode": "portable-simple",
+        "portable_expert_kernel": "torch-grouped-mm"
       }
     }
   }

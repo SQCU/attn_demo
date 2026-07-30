@@ -51,6 +51,11 @@ def transformer_config_from_mapping(
             model_execution_mode=str(
                 ffn.get("execution_mode", "native")
             ),
+            portable_expert_kernel=(
+                None
+                if ffn.get("portable_expert_kernel") is None
+                else str(ffn["portable_expert_kernel"])
+            ),
         ),
         attention=[
             LayerAttentionConfig(
