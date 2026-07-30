@@ -326,7 +326,7 @@ def _sample_keys(
     return tuple(range(first, first + physical_microbatch))
 
 
-def _token_budget(
+def _sample_token_counts(
     configuration: dict[str, Any],
     *,
     maximum_tokens_per_document: int,
@@ -910,7 +910,7 @@ def train(
 
     compilation_rng_state = _rng_state(device)
     compilation_started = time.perf_counter()
-    compilation_token_counts = _token_budget(
+    compilation_token_counts = _sample_token_counts(
         configuration,
         maximum_tokens_per_document=maximum_tokens_per_document,
         step=int(state["steps"]),
@@ -1044,7 +1044,7 @@ def train(
                 world_size=world_size,
             )
             coefficient_buffer.submit(next_keys)
-            token_counts = _token_budget(
+            token_counts = _sample_token_counts(
                 configuration,
                 maximum_tokens_per_document=(
                     maximum_tokens_per_document
