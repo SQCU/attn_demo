@@ -355,7 +355,9 @@ def benchmark(
         ),
         device=device,
     )
-    token_ids, token_offsets = encode_measurement.output
+    captured_token_ids, captured_token_offsets = encode_measurement.output
+    token_ids = captured_token_ids.clone()
+    token_offsets = captured_token_offsets.clone()
     validated_token_ids = codec.validate_token_ids(token_ids)
 
     def decode_program(
@@ -465,6 +467,9 @@ def benchmark(
         "timed_boundaries": {
             "coefficient_input_residency": "device resident",
             "encode": "packed coefficient documents to categorical IDs",
+            "bitstream_materialization": (
+                "one owned token-ID and framing copy between timed regions"
+            ),
             "token_id_validation": "once before the timed decoder region",
             "decode": (
                 "prevalidated categorical IDs plus public geometry to "
