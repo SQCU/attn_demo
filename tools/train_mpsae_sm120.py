@@ -1,0 +1,904 @@
+"""Coefficient-native distributed pretraining for the SM120 MPSAE.
+
+The trainer owns optimization mechanics, not image preparation or codec
+architecture.  Every training sample enters through ``src.data.open_source``
+and ``prepare_batch`` as one independently shaped coefficient document.
+Documents are concatenated only by the packed ``CoefficientBatch`` boundary.
+
+An initial checkpoint may be prepared without publishing telemetry so the
+external strict evaluator can render it.  Normal training refuses to open its
+JSONL stream until the configured initial strict-evaluation report exists.
+"""
+
+from argparse import ArgumentParser
+from contextlib import nullcontext
+from datetime import timedelta
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import random
+import sys
+import time
+from typing import Any
+
+import numpy as np
+import torch
+import torch.distributed as distributed
+from torch.nn.parallel import DistributedDataParallel
+
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from codec.critical_batch import (  # noqa: E402
+    CriticalBatchConfig,
+    DeviceObservationBuffer,
+    GradientCoordinateSketch,
+    OnlineCriticalBatchEstimator,
+    gradient_pair_statistics,
+)
+from codec.mpsae import Codec  # noqa: E402
+from codec.mpsae_configuration import mpsae_config_from_mapping  # noqa: E402
+from src.data import CoefficientBatch, open_source, prepare_batch  # noqa: E402
+from src.dnn.modules import multi_rate_reconstruction_loss  # noqa: E402
+
+
+DTYPES = {
+    "float32": torch.float32,
+    "float16": torch.float16,
+    "bfloat16": torch.bfloat16,
+}
+
+
+def _resolve(path: str | Path) -> Path:
+    value = Path(path)
+    return value if value.is_absolute() else ROOT / value
+
+
+def _read_configuration(path: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+    training = json.loads(path.read_text())
+    codec_path = _resolve(training["codec_configuration"])
+    codec = json.loads(codec_path.read_text())
+    resolved = dict(training)
+    resolved["codec"] = codec
+    return resolved, codec
+
+
+def _configuration_digest(configuration: dict[str, Any]) -> str:
+    payload = json.dumps(
+        configuration,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode()
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _initial_evaluation_reference(
+    configuration: dict[str, Any],
+) -> dict[str, str]:
+    evaluation = configuration["evaluation"]
+    output = _resolve(evaluation["output_directory"])
+    report = output / str(evaluation["initial_report"])
+    payload = report.read_bytes()
+    if not payload:
+        raise RuntimeError(f"initial strict-evaluation report is empty: {report}")
+    return {
+        "path": str(report),
+        "sha256": hashlib.sha256(payload).hexdigest(),
+    }
+
+
+def _distributed_context(
+    configuration: dict[str, Any],
+) -> tuple[int, int, int, torch.device]:
+    settings = configuration["distributed"]
+    rank = int(
+        os.environ.get("RANK", settings["single_process_rank"])
+    )
+    world_size = int(
+        os.environ.get(
+            "WORLD_SIZE",
+            settings["single_process_world_size"],
+        )
+    )
+    local_rank = int(
+        os.environ.get(
+            "LOCAL_RANK",
+            settings["single_process_local_rank"],
+        )
+    )
+    device = torch.device(str(settings["device_type"]), local_rank)
+    torch.cuda.set_device(device)
+    if world_size > 1:
+        distributed.init_process_group(
+            backend=str(settings["backend"]),
+            timeout=timedelta(
+                seconds=float(settings["timeout_seconds"])
+            ),
+            rank=rank,
+            world_size=world_size,
+        )
+    return rank, world_size, local_rank, device
+
+
+def _barrier(world_size: int) -> None:
+    if world_size > 1:
+        distributed.barrier()
+
+
+def _model_batch(
+    coefficients: CoefficientBatch,
+    dtype: torch.dtype,
+) -> CoefficientBatch:
+    return CoefficientBatch(
+        bricks=coefficients.bricks.to(dtype=dtype),
+        geometry=coefficients.geometry,
+        source_parameters=coefficients.source_parameters,
+    )
+
+
+def _sample_keys(
+    *,
+    sample_key_start: int,
+    images_seen: int,
+    microbatch_index: int,
+    physical_microbatch: int,
+    rank: int,
+    world_size: int,
+) -> tuple[int, ...]:
+    first = (
+        sample_key_start
+        + images_seen
+        + (microbatch_index * world_size + rank) * physical_microbatch
+    )
+    return tuple(range(first, first + physical_microbatch))
+
+
+def _token_budget(
+    configuration: dict[str, Any],
+    step: int,
+) -> tuple[int, int]:
+    training = configuration["training"]
+    budgets = tuple(int(value) for value in training["token_budgets"])
+    weights = torch.tensor(
+        training["token_budget_weights"],
+        dtype=torch.float64,
+    )
+    generator = torch.Generator(device="cpu")
+    generator.manual_seed(int(training["token_budget_seed"]) + step)
+    index = int(torch.multinomial(weights, 1, generator=generator).item())
+    return index, budgets[index]
+
+
+def _critical_batch_configuration(
+    configuration: dict[str, Any],
+) -> CriticalBatchConfig:
+    values = configuration["critical_batch"]
+    return CriticalBatchConfig(
+        rate_bins=len(configuration["training"]["token_budgets"]),
+        sketch_coordinates=int(values["sketch_coordinates"]),
+        sketch_seed=int(values["sketch_seed"]),
+        device_update_interval=int(values["device_update_interval"]),
+        ema_new_weight=float(values["ema_new_weight"]),
+        minimum_effective_observations=float(
+            values["minimum_effective_observations"]
+        ),
+        minimum_signal_reliability=float(
+            values["minimum_signal_reliability"]
+        ),
+        target_ratio=float(values["target_ratio"]),
+        initial_effective_batch=int(values["initial_effective_batch"]),
+        minimum_effective_batch=int(values["minimum_effective_batch"]),
+        maximum_effective_batch=int(values["maximum_effective_batch"]),
+        maximum_target_change_factor=float(
+            values["maximum_target_change_factor"]
+        ),
+    )
+
+
+def _accumulation_steps(
+    configuration: dict[str, Any],
+    *,
+    requested_global_batch: int,
+    physical_microbatch: int,
+    world_size: int,
+) -> int:
+    training = configuration["training"]
+    proposed = math.ceil(
+        requested_global_batch / (physical_microbatch * world_size)
+    )
+    return min(
+        int(training["maximum_accumulation_steps"]),
+        max(int(training["minimum_accumulation_steps"]), proposed),
+    )
+
+
+def _coefficient_l2(
+    reconstruction: CoefficientBatch,
+    target: CoefficientBatch,
+    configuration: dict[str, Any],
+) -> torch.Tensor:
+    loss = configuration["loss"]
+    accumulation_dtype = DTYPES[str(loss["accumulation_dtype"])]
+
+    def block_l2(
+        predicted: torch.Tensor,
+        expected: torch.Tensor,
+    ) -> torch.Tensor:
+        difference = (
+            predicted.to(dtype=accumulation_dtype)
+            - expected.to(dtype=accumulation_dtype)
+        )
+        return difference.square()
+
+    return float(loss["coefficient_l2_weight"]) * (
+        multi_rate_reconstruction_loss(
+            reconstruction,
+            target,
+            block_l2,
+        )
+    )
+
+
+def _optimizer(
+    model: torch.nn.Module,
+    configuration: dict[str, Any],
+) -> torch.optim.Optimizer:
+    values = configuration["optimizer"]
+    return torch.optim.AdamW(
+        model.parameters(),
+        lr=float(values["learning_rate"]),
+        betas=(
+            float(values["beta1"]),
+            float(values["beta2"]),
+        ),
+        eps=float(values["epsilon"]),
+        weight_decay=float(values["weight_decay"]),
+        fused=bool(values["fused"]),
+    )
+
+
+def _rng_state(device: torch.device) -> dict[str, object]:
+    return {
+        "python": random.getstate(),
+        "numpy": np.random.get_state(),
+        "torch_cpu": torch.get_rng_state(),
+        "torch_cuda": torch.cuda.get_rng_state(device),
+    }
+
+
+def _restore_rng_state(
+    states: object,
+    *,
+    rank: int,
+    device: torch.device,
+) -> None:
+    selected = states[rank] if isinstance(states, (tuple, list)) else states
+    random.setstate(selected["python"])
+    np.random.set_state(selected["numpy"])
+    torch.set_rng_state(selected["torch_cpu"])
+    torch.cuda.set_rng_state(selected["torch_cuda"], device)
+
+
+def _collect_rng_states(
+    local_state: dict[str, object],
+    *,
+    world_size: int,
+) -> tuple[object, ...]:
+    if world_size == 1:
+        return (local_state,)
+    gathered: list[object] = [None for _ in range(world_size)]
+    distributed.all_gather_object(gathered, local_state)
+    return tuple(gathered)
+
+
+def _checkpoint_path(
+    configuration: dict[str, Any],
+    *,
+    kind: str,
+    step: int,
+) -> Path:
+    settings = configuration["checkpoint"]
+    directory = _resolve(settings["directory"])
+    if kind == "periodic":
+        filename = str(settings["step_filename_pattern"]).format(step=step)
+    else:
+        filename = str(settings[f"{kind}_filename"])
+    return directory / filename
+
+
+def _save_checkpoint(
+    *,
+    path: Path,
+    codec: Codec,
+    optimizer: torch.optim.Optimizer,
+    estimator: OnlineCriticalBatchEstimator,
+    training_state: dict[str, object],
+    configuration: dict[str, Any],
+    rank: int,
+    world_size: int,
+    device: torch.device,
+) -> None:
+    rng_states = _collect_rng_states(
+        _rng_state(device),
+        world_size=world_size,
+    )
+    if rank == 0:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "format": "mpsae_training_v1",
+            "model_state": codec.state_dict(),
+            "optimizer_state": optimizer.state_dict(),
+            "critical_batch_state": estimator.state_dict(),
+            "training_state": dict(training_state),
+            "configuration": configuration,
+            "rng_state": rng_states,
+        }
+        temporary = path.with_name(
+            f"{path.name}.pending-{os.getpid()}"
+        )
+        torch.save(payload, temporary)
+        os.replace(temporary, path)
+    _barrier(world_size)
+
+
+def _load_checkpoint(path: Path) -> dict[str, Any] | None:
+    if not path.is_file():
+        return None
+    payload = torch.load(path, map_location="cpu", weights_only=False)
+    if payload.get("format") != "mpsae_training_v1":
+        raise RuntimeError(f"unsupported MPSAE checkpoint: {path}")
+    return payload
+
+
+def _training_state(
+    *,
+    checkpoint: dict[str, Any] | None,
+    world_size: int,
+) -> dict[str, object]:
+    if checkpoint is not None:
+        state = dict(checkpoint["training_state"])
+        state["world_size"] = world_size
+        return state
+    return {
+        "steps": 0,
+        "images_seen": 0,
+        "microbatches": 0,
+        "optimizer_attempts": 0,
+        "optimizer_updates": 0,
+        "active_training_seconds": 0.0,
+        "training_seconds": 0.0,
+        "last_token_budget": None,
+        "last_effective_global_batch": None,
+        "world_size": world_size,
+    }
+
+
+def _write_json_line(handle, record: dict[str, object]) -> None:
+    handle.write(json.dumps(record, sort_keys=True) + "\n")
+    handle.flush()
+
+
+def _global_mean(value: torch.Tensor, world_size: int) -> torch.Tensor:
+    result = value.detach().clone()
+    if world_size > 1:
+        distributed.all_reduce(
+            result,
+            op=distributed.ReduceOp.SUM,
+        )
+        result.div_(world_size)
+    return result
+
+
+def _gather_pair_statistics(
+    statistics: torch.Tensor,
+    *,
+    world_size: int,
+) -> torch.Tensor:
+    if world_size == 1:
+        return statistics.reshape(1, -1)
+    rows = [torch.empty_like(statistics) for _ in range(world_size)]
+    distributed.all_gather(rows, statistics)
+    return torch.stack(rows)
+
+
+def _gradient_norm_and_finiteness(
+    model: torch.nn.Module,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    device = next(model.parameters()).device
+    energy = torch.zeros((), dtype=torch.float32, device=device)
+    finite = torch.ones((), dtype=torch.bool, device=device)
+    for parameter in model.parameters():
+        if parameter.grad is not None:
+            gradient = parameter.grad.detach().float()
+            energy = energy + gradient.square().sum()
+            finite = finite & torch.isfinite(gradient).all()
+    return energy.sqrt(), finite
+
+
+def _compile_model(
+    model: torch.nn.Module,
+    configuration: dict[str, Any],
+) -> torch.nn.Module:
+    values = configuration["compiler"]
+    return torch.compile(
+        model,
+        backend=str(values["backend"]),
+        fullgraph=bool(values["fullgraph"]),
+        dynamic=bool(values["dynamic"]),
+        options={
+            str(name): option
+            for name, option in values["options"].items()
+        },
+    )
+
+
+def train(
+    configuration_path: Path,
+    *,
+    prepare_initial_checkpoint: bool,
+) -> Path:
+    configuration, codec_configuration = _read_configuration(
+        configuration_path
+    )
+    initial_evaluation = (
+        None
+        if prepare_initial_checkpoint
+        else _initial_evaluation_reference(configuration)
+    )
+    rank, world_size, local_rank, device = _distributed_context(
+        configuration
+    )
+    runtime = configuration["runtime"]
+    torch.backends.cuda.matmul.allow_tf32 = bool(runtime["allow_tf32"])
+    torch.set_float32_matmul_precision(
+        str(runtime["float32_matmul_precision"])
+    )
+    random.seed(int(runtime["python_seed"]) + rank)
+    np.random.seed(int(runtime["numpy_seed"]) + rank)
+    torch.manual_seed(int(runtime["torch_seed"]))
+    torch.cuda.manual_seed(int(runtime["cuda_seed"]))
+
+    training = configuration["training"]
+    checkpoint_settings = configuration["checkpoint"]
+    resume_path = _resolve(checkpoint_settings["resume_path"])
+    checkpoint = _load_checkpoint(resume_path)
+    state = _training_state(
+        checkpoint=checkpoint,
+        world_size=world_size,
+    )
+    physical_microbatch = int(training["physical_microbatch_per_rank"])
+    sample_key_start = int(training["sample_key_start"])
+
+    data_configuration = codec_configuration["data"]
+    source = open_source(
+        str(data_configuration["source"]),
+        config=data_configuration["config"],
+        device=device,
+    )
+    construction_keys = _sample_keys(
+        sample_key_start=sample_key_start,
+        images_seen=int(state["images_seen"]),
+        microbatch_index=0,
+        physical_microbatch=physical_microbatch,
+        rank=rank,
+        world_size=world_size,
+    )
+    construction_batch = prepare_batch(source, construction_keys)
+    model_dtype = DTYPES[str(codec_configuration["model"]["dtype"])]
+    construction_batch = _model_batch(construction_batch, model_dtype)
+
+    torch.manual_seed(int(codec_configuration["model"]["seed"]))
+    torch.cuda.manual_seed(int(codec_configuration["model"]["seed"]))
+    codec = Codec(
+        mpsae_config_from_mapping(
+            codec_configuration["model"],
+            construction_batch.layouts[0].brick_width,
+        ),
+        device=device,
+        dtype=model_dtype,
+    )
+    if checkpoint is not None:
+        codec.load_state_dict(checkpoint["model_state"], strict=True)
+
+    ddp_settings = configuration["distributed"]
+    distributed_model = (
+        DistributedDataParallel(
+            codec,
+            device_ids=[local_rank],
+            output_device=local_rank,
+            broadcast_buffers=bool(ddp_settings["broadcast_buffers"]),
+            find_unused_parameters=bool(
+                ddp_settings["find_unused_parameters"]
+            ),
+            gradient_as_bucket_view=bool(
+                ddp_settings["gradient_as_bucket_view"]
+            ),
+            static_graph=bool(ddp_settings["static_graph"]),
+            bucket_cap_mb=float(ddp_settings["bucket_cap_mb"]),
+        )
+        if world_size > 1
+        else codec
+    )
+    optimizer = _optimizer(codec, configuration)
+    if checkpoint is not None:
+        optimizer.load_state_dict(checkpoint["optimizer_state"])
+
+    critical_configuration = _critical_batch_configuration(configuration)
+    estimator = (
+        OnlineCriticalBatchEstimator.from_state_dict(
+            checkpoint["critical_batch_state"]
+        )
+        if checkpoint is not None
+        else OnlineCriticalBatchEstimator(critical_configuration)
+    )
+    observation_buffer = DeviceObservationBuffer(critical_configuration)
+    sketch = GradientCoordinateSketch(
+        codec.parameters(),
+        coordinates=critical_configuration.sketch_coordinates,
+        seed=critical_configuration.sketch_seed,
+    )
+    compiled_model = _compile_model(distributed_model, configuration)
+    compiled_model.train()
+
+    if checkpoint is not None:
+        _restore_rng_state(
+            checkpoint["rng_state"],
+            rank=rank,
+            device=device,
+        )
+
+    initial_path = _checkpoint_path(
+        configuration,
+        kind="initial",
+        step=int(state["steps"]),
+    )
+    if prepare_initial_checkpoint:
+        _save_checkpoint(
+            path=initial_path,
+            codec=codec,
+            optimizer=optimizer,
+            estimator=estimator,
+            training_state=state,
+            configuration=configuration,
+            rank=rank,
+            world_size=world_size,
+            device=device,
+        )
+        if world_size > 1:
+            distributed.destroy_process_group()
+        return initial_path
+
+    telemetry_path = _resolve(configuration["telemetry"]["path"])
+    telemetry_path.parent.mkdir(parents=True, exist_ok=True)
+    telemetry_mode = (
+        str(configuration["telemetry"]["resume_mode"])
+        if checkpoint is not None
+        else str(configuration["telemetry"]["fresh_mode"])
+    )
+    telemetry = (
+        telemetry_path.open(telemetry_mode, encoding="utf-8")
+        if rank == 0
+        else None
+    )
+    configuration_hash = _configuration_digest(configuration)
+    if telemetry is not None:
+        _write_json_line(
+            telemetry,
+            {
+                "phase": "initial",
+                "configuration": str(configuration_path),
+                "configuration_sha256": configuration_hash,
+                "initial_strict_evaluation": initial_evaluation,
+                "parameters": sum(
+                    parameter.numel() for parameter in codec.parameters()
+                ),
+                "world_size": world_size,
+                "physical_microbatch_per_rank": physical_microbatch,
+                "training_state": state,
+            },
+        )
+
+    maximum_steps = int(training["max_optimizer_steps"])
+    checkpoint_interval = int(
+        checkpoint_settings["save_every_optimizer_steps"]
+    )
+    telemetry_interval = int(
+        configuration["telemetry"]["log_every_optimizer_steps"]
+    )
+    run_started = time.perf_counter()
+    carried_active_seconds = float(state["active_training_seconds"])
+    carried_training_seconds = float(state["training_seconds"])
+    cached_batch: CoefficientBatch | None = construction_batch
+
+    while int(state["steps"]) < maximum_steps:
+        step = int(state["steps"])
+        rate_bin, token_budget = _token_budget(configuration, step)
+        critical_report = estimator.report(rate_bin)
+        accumulations = _accumulation_steps(
+            configuration,
+            requested_global_batch=(
+                critical_report.target_effective_batch
+            ),
+            physical_microbatch=physical_microbatch,
+            world_size=world_size,
+        )
+        effective_global_batch = (
+            physical_microbatch * world_size * accumulations
+        )
+        optimizer.zero_grad(set_to_none=True)
+        first_gradient: torch.Tensor | None = None
+        pair_statistics: torch.Tensor | None = None
+        loss_total = torch.zeros(
+            (),
+            dtype=torch.float32,
+            device=device,
+        )
+        relative_quantization_total = torch.zeros_like(loss_total)
+        active_components_total = torch.zeros_like(loss_total)
+        step_started = time.perf_counter()
+
+        for microbatch_index in range(accumulations):
+            if microbatch_index == 0 and cached_batch is not None:
+                coefficients = cached_batch
+                cached_batch = None
+            else:
+                keys = _sample_keys(
+                    sample_key_start=sample_key_start,
+                    images_seen=int(state["images_seen"]),
+                    microbatch_index=microbatch_index,
+                    physical_microbatch=physical_microbatch,
+                    rank=rank,
+                    world_size=world_size,
+                )
+                coefficients = _model_batch(
+                    prepare_batch(source, keys),
+                    model_dtype,
+                )
+            token_counts = (token_budget,) * coefficients.document_count
+            synchronize = microbatch_index == accumulations - 1
+            synchronization = (
+                distributed_model.no_sync()
+                if world_size > 1 and not synchronize
+                else nullcontext()
+            )
+            with synchronization:
+                output = compiled_model(coefficients, token_counts)
+                reconstruction_loss = _coefficient_l2(
+                    output.decoding.coefficients,
+                    coefficients,
+                    configuration,
+                )
+                (reconstruction_loss / accumulations).backward()
+
+            loss_total = loss_total + reconstruction_loss.detach().float()
+            latent_energy = (
+                output.encoding.encoder.code_latents.detach()
+                .float()
+                .square()
+                .sum(dim=-1)
+                .sqrt()
+            )
+            residual_energy = (
+                output.encoding.tokens.final_residual.detach()
+                .float()
+                .square()
+                .sum(dim=-1)
+                .sqrt()
+            )
+            relative_quantization_total = (
+                relative_quantization_total
+                + (
+                    residual_energy
+                    / latent_energy.clamp_min(
+                        float(
+                            configuration["loss"][
+                                "diagnostic_denominator_epsilon"
+                            ]
+                        )
+                    )
+                ).mean()
+            )
+            active_components_total = (
+                active_components_total
+                + output.encoding.tokens.active_components.detach()
+                .float()
+                .mean()
+            )
+            if microbatch_index == 0:
+                first_gradient = sketch.read()
+            elif microbatch_index == 1:
+                pair_statistics = gradient_pair_statistics(
+                    first_gradient,
+                    sketch.read(),
+                    microbatch_examples=physical_microbatch,
+                    gradient_multiplier=(
+                        accumulations * sketch.sum_estimator_multiplier
+                    ),
+                )
+
+        gradient_norm, finite_update = _gradient_norm_and_finiteness(codec)
+        if world_size > 1:
+            distributed.all_reduce(
+                finite_update,
+                op=distributed.ReduceOp.MIN,
+            )
+        state["optimizer_attempts"] = int(
+            state["optimizer_attempts"]
+        ) + 1
+        if bool(finite_update.item()):
+            optimizer.step()
+            state["optimizer_updates"] = int(
+                state["optimizer_updates"]
+            ) + 1
+        optimizer.zero_grad(set_to_none=True)
+
+        gathered_statistics = _gather_pair_statistics(
+            pair_statistics,
+            world_size=world_size,
+        )
+        observation_buffer.append(
+            gathered_statistics,
+            rate_bins=[rate_bin] * world_size,
+            clipped=False,
+        )
+        estimator.update_many(observation_buffer.drain())
+
+        state["steps"] = step + 1
+        state["images_seen"] = (
+            int(state["images_seen"]) + effective_global_batch
+        )
+        state["microbatches"] = (
+            int(state["microbatches"]) + accumulations * world_size
+        )
+        state["last_token_budget"] = token_budget
+        state["last_effective_global_batch"] = effective_global_batch
+        elapsed = time.perf_counter() - run_started
+        state["active_training_seconds"] = (
+            carried_active_seconds + elapsed
+        )
+        state["training_seconds"] = carried_training_seconds + elapsed
+
+        mean_loss = _global_mean(
+            loss_total / accumulations,
+            world_size,
+        )
+        mean_quantization = _global_mean(
+            relative_quantization_total / accumulations,
+            world_size,
+        )
+        mean_active_components = _global_mean(
+            active_components_total / accumulations,
+            world_size,
+        )
+        step_seconds = time.perf_counter() - step_started
+        if (
+            telemetry is not None
+            and int(state["steps"]) % telemetry_interval == 0
+        ):
+            current_report = estimator.report(rate_bin)
+            _write_json_line(
+                telemetry,
+                {
+                    "phase": "train",
+                    "step": int(state["steps"]),
+                    "seconds": float(state["training_seconds"]),
+                    "loss": float(mean_loss.item()),
+                    "reconstruction_loss": float(mean_loss.item()),
+                    "relative_quantization_error": float(
+                        mean_quantization.item()
+                    ),
+                    "mean_active_components": float(
+                        mean_active_components.item()
+                    ),
+                    "gradient_norm": float(gradient_norm.item()),
+                    "finite_update": bool(finite_update.item()),
+                    "token_budget": token_budget,
+                    "rate_bin": rate_bin,
+                    "physical_microbatch_per_rank": physical_microbatch,
+                    "gradient_accumulations": accumulations,
+                    "effective_global_batch": effective_global_batch,
+                    "step_seconds": step_seconds,
+                    "training_examples_per_second": (
+                        effective_global_batch / step_seconds
+                    ),
+                    "critical_batch": current_report.as_dict(),
+                    "training_state": state,
+                    "initial_strict_evaluation": initial_evaluation,
+                },
+            )
+
+        if int(state["steps"]) % checkpoint_interval == 0:
+            _save_checkpoint(
+                path=_checkpoint_path(
+                    configuration,
+                    kind="periodic",
+                    step=int(state["steps"]),
+                ),
+                codec=codec,
+                optimizer=optimizer,
+                estimator=estimator,
+                training_state=state,
+                configuration=configuration,
+                rank=rank,
+                world_size=world_size,
+                device=device,
+            )
+
+    estimator.update_many(observation_buffer.drain(force=True))
+    final_path = _checkpoint_path(
+        configuration,
+        kind="final",
+        step=int(state["steps"]),
+    )
+    _save_checkpoint(
+        path=final_path,
+        codec=codec,
+        optimizer=optimizer,
+        estimator=estimator,
+        training_state=state,
+        configuration=configuration,
+        rank=rank,
+        world_size=world_size,
+        device=device,
+    )
+    if telemetry is not None:
+        _write_json_line(
+            telemetry,
+            {
+                "phase": "final",
+                "step": int(state["steps"]),
+                "seconds": float(state["training_seconds"]),
+                "training_state": state,
+                "critical_batch_by_rate_bin": [
+                    estimator.report(index).as_dict()
+                    for index in range(
+                        len(training["token_budgets"])
+                    )
+                ],
+                "initial_strict_evaluation": initial_evaluation,
+                "final_checkpoint": str(final_path),
+                "expected_final_strict_evaluation": str(
+                    _resolve(
+                        configuration["evaluation"][
+                            "output_directory"
+                        ]
+                    )
+                    / str(
+                        configuration["evaluation"]["final_report"]
+                    )
+                ),
+            },
+        )
+        telemetry.close()
+    if world_size > 1:
+        distributed.destroy_process_group()
+    return final_path
+
+
+def main() -> None:
+    parser = ArgumentParser()
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=ROOT / "configs/mpsae_sm120_training.json",
+    )
+    parser.add_argument(
+        "--prepare-initial-checkpoint",
+        action="store_true",
+    )
+    arguments = parser.parse_args()
+    print(
+        train(
+            arguments.config,
+            prepare_initial_checkpoint=(
+                arguments.prepare_initial_checkpoint
+            ),
+        )
+    )
+
+
+if __name__ == "__main__":
+    main()
