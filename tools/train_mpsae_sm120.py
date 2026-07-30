@@ -170,6 +170,52 @@ def _model_batch(
     )
 
 
+class _CoefficientDoubleBuffer:
+    """Prepare the next coefficient pack on a dedicated CUDA stream."""
+
+    def __init__(
+        self,
+        source: object,
+        *,
+        dtype: torch.dtype,
+        device: torch.device,
+    ) -> None:
+        self.source = source
+        self.dtype = dtype
+        self.device = device
+        self.stream = torch.cuda.Stream(device=device)
+        self.batch: CoefficientBatch | None = None
+        self.started: torch.cuda.Event | None = None
+        self.finished: torch.cuda.Event | None = None
+
+    def submit(self, sample_keys: tuple[int, ...]) -> None:
+        started = torch.cuda.Event(enable_timing=True)
+        finished = torch.cuda.Event(enable_timing=True)
+        with torch.cuda.stream(self.stream):
+            started.record()
+            self.batch = _model_batch(
+                prepare_batch(self.source, sample_keys),
+                self.dtype,
+            )
+            finished.record()
+        self.started = started
+        self.finished = finished
+
+    def receive(
+        self,
+    ) -> tuple[
+        CoefficientBatch,
+        tuple[torch.cuda.Event, torch.cuda.Event],
+    ]:
+        torch.cuda.current_stream(self.device).wait_event(self.finished)
+        batch = self.batch
+        timing = (self.started, self.finished)
+        self.batch = None
+        self.started = None
+        self.finished = None
+        return batch, timing
+
+
 def _sample_keys(
     *,
     sample_key_start: int,
@@ -303,6 +349,24 @@ def _optimizer(
         weight_decay=float(values["weight_decay"]),
         fused=bool(values["fused"]),
     )
+
+
+def _set_learning_rate(
+    optimizer: torch.optim.Optimizer,
+    configuration: dict[str, Any],
+    *,
+    applied_examples: int,
+) -> float:
+    values = configuration["optimizer"]
+    base = float(values["learning_rate"])
+    warmup_examples = float(values["warmup_examples"])
+    learning_rate = base * min(
+        1.0,
+        float(applied_examples) / warmup_examples,
+    )
+    for parameter_group in optimizer.param_groups:
+        parameter_group["lr"] = learning_rate
+    return learning_rate
 
 
 def _rng_state(device: torch.device) -> dict[str, object]:
@@ -708,9 +772,49 @@ def train(
             },
         )
 
-    maximum_steps = int(training["max_optimizer_steps"])
-    checkpoint_interval = int(
-        checkpoint_settings["save_every_optimizer_steps"]
+    compilation_rng_state = _rng_state(device)
+    compilation_started = time.perf_counter()
+    compilation_token_counts = _token_budget(
+        configuration,
+        step=int(state["steps"]),
+        microbatch_index=0,
+        rank=rank,
+        documents=construction_batch.document_count,
+    )
+    compilation_output = compiled_model(
+        construction_batch,
+        compilation_token_counts,
+    )
+    compilation_loss = _coefficient_l2(
+        compilation_output.decoding.coefficients,
+        construction_batch,
+        configuration,
+    )
+    compilation_loss.backward()
+    torch.cuda.synchronize(device)
+    compilation_seconds = time.perf_counter() - compilation_started
+    optimizer.zero_grad(set_to_none=True)
+    del compilation_output, compilation_loss
+    _restore_rng_state(
+        compilation_rng_state,
+        rank=rank,
+        device=device,
+    )
+    if telemetry is not None:
+        _write_json_line(
+            telemetry,
+            {
+                "phase": "compiled_training_program",
+                "seconds": compilation_seconds,
+                "documents": construction_batch.document_count,
+            },
+        )
+
+    maximum_training_seconds = float(
+        training["maximum_training_seconds"]
+    )
+    checkpoint_interval = float(
+        checkpoint_settings["save_every_training_seconds"]
     )
     telemetry_interval = int(
         configuration["telemetry"]["log_every_optimizer_steps"]
@@ -719,8 +823,16 @@ def train(
     carried_active_seconds = float(state["active_training_seconds"])
     carried_training_seconds = float(state["training_seconds"])
     cached_batch: CoefficientBatch | None = construction_batch
+    coefficient_buffer = _CoefficientDoubleBuffer(
+        source,
+        dtype=model_dtype,
+        device=device,
+    )
+    next_checkpoint_seconds = (
+        math.floor(carried_training_seconds / checkpoint_interval) + 1
+    ) * checkpoint_interval
 
-    while int(state["steps"]) < maximum_steps:
+    while float(state["training_seconds"]) < maximum_training_seconds:
         step = int(state["steps"])
         rate_bin = 0
         critical_report = estimator.report(rate_bin)
@@ -751,24 +863,32 @@ def train(
             device=device,
         )
         step_started = time.perf_counter()
+        coefficient_timings: list[
+            tuple[torch.cuda.Event, torch.cuda.Event]
+        ] = []
+        model_timings: list[
+            tuple[torch.cuda.Event, torch.cuda.Event]
+        ] = []
 
         for microbatch_index in range(accumulations):
-            if microbatch_index == 0 and cached_batch is not None:
-                coefficients = cached_batch
-                cached_batch = None
+            coefficients = cached_batch
+            if microbatch_index + 1 < accumulations:
+                next_images_seen = int(state["images_seen"])
+                next_microbatch_index = microbatch_index + 1
             else:
-                keys = _sample_keys(
-                    sample_key_start=sample_key_start,
-                    images_seen=int(state["images_seen"]),
-                    microbatch_index=microbatch_index,
-                    physical_microbatch=physical_microbatch,
-                    rank=rank,
-                    world_size=world_size,
+                next_images_seen = (
+                    int(state["images_seen"]) + effective_global_batch
                 )
-                coefficients = _model_batch(
-                    prepare_batch(source, keys),
-                    model_dtype,
-                )
+                next_microbatch_index = 0
+            next_keys = _sample_keys(
+                sample_key_start=sample_key_start,
+                images_seen=next_images_seen,
+                microbatch_index=next_microbatch_index,
+                physical_microbatch=physical_microbatch,
+                rank=rank,
+                world_size=world_size,
+            )
+            coefficient_buffer.submit(next_keys)
             token_counts = _token_budget(
                 configuration,
                 step=step,
@@ -788,6 +908,9 @@ def train(
                 if world_size > 1 and not synchronize
                 else nullcontext()
             )
+            model_started = torch.cuda.Event(enable_timing=True)
+            model_finished = torch.cuda.Event(enable_timing=True)
+            model_started.record()
             with synchronization:
                 output = compiled_model(coefficients, token_counts)
                 reconstruction_loss = _coefficient_l2(
@@ -796,6 +919,12 @@ def train(
                     configuration,
                 )
                 (reconstruction_loss / accumulations).backward()
+            model_finished.record()
+            model_timings.append((model_started, model_finished))
+            cached_batch, coefficient_timing = (
+                coefficient_buffer.receive()
+            )
+            coefficient_timings.append(coefficient_timing)
 
             loss_total = loss_total + reconstruction_loss.detach().float()
             latent_energy = (
@@ -857,6 +986,16 @@ def train(
                 finite_update,
                 op=distributed.ReduceOp.MIN,
             )
+        learning_rate = _set_learning_rate(
+            optimizer,
+            configuration,
+            applied_examples=(
+                int(state["images_seen"]) + effective_global_batch
+            ),
+        )
+        optimizer_started = torch.cuda.Event(enable_timing=True)
+        optimizer_finished = torch.cuda.Event(enable_timing=True)
+        optimizer_started.record()
         state["optimizer_attempts"] = int(
             state["optimizer_attempts"]
         ) + 1
@@ -866,6 +1005,7 @@ def train(
                 state["optimizer_updates"]
             ) + 1
         optimizer.zero_grad(set_to_none=True)
+        optimizer_finished.record()
 
         observation_buffer.append(
             pair_statistics,
@@ -891,11 +1031,6 @@ def train(
             for index, budget in enumerate(training["token_budgets"])
         }
         state["last_effective_global_batch"] = effective_global_batch
-        elapsed = time.perf_counter() - run_started
-        state["active_training_seconds"] = (
-            carried_active_seconds + elapsed
-        )
-        state["training_seconds"] = carried_training_seconds + elapsed
 
         mean_loss = _global_mean(
             loss_total / accumulations,
@@ -911,6 +1046,22 @@ def train(
         )
         torch.cuda.synchronize(device)
         step_seconds = time.perf_counter() - step_started
+        elapsed = time.perf_counter() - run_started
+        state["active_training_seconds"] = (
+            carried_active_seconds + elapsed
+        )
+        state["training_seconds"] = carried_training_seconds + elapsed
+        coefficient_device_seconds = sum(
+            started.elapsed_time(finished)
+            for started, finished in coefficient_timings
+        ) / 1000.0
+        model_device_seconds = sum(
+            started.elapsed_time(finished)
+            for started, finished in model_timings
+        ) / 1000.0
+        optimizer_device_seconds = (
+            optimizer_started.elapsed_time(optimizer_finished) / 1000.0
+        )
         if (
             telemetry is not None
             and int(state["steps"]) % telemetry_interval == 0
@@ -937,7 +1088,19 @@ def train(
                     "physical_microbatch_per_rank": physical_microbatch,
                     "gradient_accumulations": accumulations,
                     "effective_global_batch": effective_global_batch,
+                    "learning_rate": learning_rate,
                     "step_seconds": step_seconds,
+                    "device_stage_seconds": {
+                        "coefficient_double_buffer": (
+                            coefficient_device_seconds
+                        ),
+                        "model_forward_backward_and_reduction": (
+                            model_device_seconds
+                        ),
+                        "optimizer_and_zero_grad": (
+                            optimizer_device_seconds
+                        ),
+                    },
                     "training_examples_per_second": (
                         effective_global_batch / step_seconds
                     ),
@@ -947,7 +1110,7 @@ def train(
                 },
             )
 
-        if int(state["steps"]) % checkpoint_interval == 0:
+        if float(state["training_seconds"]) >= next_checkpoint_seconds:
             _save_checkpoint(
                 path=_checkpoint_path(
                     configuration,
@@ -963,6 +1126,7 @@ def train(
                 world_size=world_size,
                 device=device,
             )
+            next_checkpoint_seconds += checkpoint_interval
 
     estimator.update_many(observation_buffer.drain(force=True))
     final_path = _checkpoint_path(
