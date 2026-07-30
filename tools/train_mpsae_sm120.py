@@ -266,8 +266,19 @@ class _CoefficientDoubleBuffer:
         ],
         tuple[torch.cuda.Event, torch.cuda.Event],
     ]:
-        torch.cuda.current_stream(self.device).wait_event(self.finished)
+        consumer_stream = torch.cuda.current_stream(self.device)
+        consumer_stream.wait_event(self.finished)
         execution = self.execution
+        coefficients, stream, capacity = execution
+        coefficients.bricks.record_stream(consumer_stream)
+        coefficients.document_offsets.record_stream(consumer_stream)
+        coefficients.layout_coordinates.record_stream(consumer_stream)
+        stream.bricks.record_stream(consumer_stream)
+        stream.document_offsets.record_stream(consumer_stream)
+        stream.layout_coordinates.record_stream(consumer_stream)
+        capacity.document_offsets.record_stream(consumer_stream)
+        capacity.document_counts.record_stream(consumer_stream)
+        capacity.packed_indices.record_stream(consumer_stream)
         timing = (self.started, self.finished)
         self.execution = None
         self.started = None
