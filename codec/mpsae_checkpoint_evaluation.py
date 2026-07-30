@@ -215,21 +215,79 @@ def evaluate_checkpoint(
     )
     reconstructions_by_budget: dict[int, tuple[np.ndarray, ...]] = {}
     token_ids_by_budget: dict[int, torch.Tensor] = {}
+    compiler_configuration = training_configuration["compiler"]
+    compiler_options = {
+        str(name): value
+        for name, value in compiler_configuration["options"].items()
+    }
+    frozen_vq_factors = codec.prepare_frozen_serving_factors()
     with torch.inference_mode():
         for budget in token_budgets:
             token_counts = (budget,) * references.document_count
-            token_ids, token_offsets = codec.encode_ids(
+            encoder_stream, schedule = codec.prepare_encoder_stream(
                 model_inputs,
                 token_counts,
             )
-            decoding = codec.decode_ids(
-                token_ids,
-                token_offsets,
+
+            def encode_program(
+                coefficient_documents,
+                component_tables,
+                component_norms,
+            ):
+                return codec.encode_stream_ids_with_frozen_factors(
+                    coefficient_documents,
+                    schedule,
+                    (component_tables, component_norms),
+                )
+
+            compiled_encode = torch.compile(
+                encode_program,
+                backend=str(compiler_configuration["backend"]),
+                options=compiler_options,
+                fullgraph=bool(compiler_configuration["fullgraph"]),
+                dynamic=bool(compiler_configuration["dynamic"]),
+            )
+            token_ids, token_offsets = compiled_encode(
+                encoder_stream,
+                *frozen_vq_factors,
+            )
+            validated_token_ids = codec.validate_token_ids(token_ids)
+            pair_count = token_coefficient_pair_count(
                 references.geometry,
-                pair_count=token_coefficient_pair_count(
-                    references.geometry,
-                    token_counts,
-                ),
+                token_counts,
+            )
+
+            def decode_program(
+                ids,
+                offsets,
+                component_tables,
+                component_norms,
+            ):
+                return (
+                    codec
+                    .decode_coefficients_from_validated_ids_with_frozen_factors(
+                        ids,
+                        offsets,
+                        references.geometry,
+                        (component_tables, component_norms),
+                        pair_count=pair_count,
+                    )
+                )
+
+            compiled_decode = torch.compile(
+                decode_program,
+                backend=str(compiler_configuration["backend"]),
+                options=compiler_options,
+                fullgraph=bool(compiler_configuration["fullgraph"]),
+                dynamic=bool(compiler_configuration["dynamic"]),
+            )
+            reconstruction_bricks = compiled_decode(
+                validated_token_ids,
+                token_offsets,
+                *frozen_vq_factors,
+            )
+            decoding = references.geometry.materialize(
+                reconstruction_bricks
             )
             reconstructions_by_budget[budget] = tuple(
                 export_array(
