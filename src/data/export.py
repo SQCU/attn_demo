@@ -117,6 +117,7 @@ def encode_jpeg(
     *,
     quality: int,
     subsampling: int,
+    optimize: bool,
 ) -> bytes:
     """Encode one terminal coefficient document as a measured JPEG payload."""
 
@@ -130,7 +131,7 @@ def encode_jpeg(
         format="JPEG",
         quality=quality,
         subsampling=subsampling,
-        optimize=False,
+        optimize=optimize,
     )
     return buffer.getvalue()
 

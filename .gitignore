@@ -50,6 +50,7 @@ runs/**/*.log
 runs/**/*.outer
 runs/**/eval.best.json
 runs/**/eval.final.json
+runs/mpsae_bandwidth/**
 
 # oops i packaged the peek log. never again.
 peek_log.txt
