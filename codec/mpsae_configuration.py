@@ -113,6 +113,9 @@ def mpsae_config_from_mapping(
     return MPSAEConfig(
         coefficient_dim=coefficient_dim,
         code_dim=int(config["code_dim"]),
+        encoder_context_maximum_blocks=int(
+            config["encoder_context_maximum_blocks"]
+        ),
         coefficient_address=MortonFourierConfig(
             dimension=int(coefficient_address["dimension"]),
             layout_dimensions=int(

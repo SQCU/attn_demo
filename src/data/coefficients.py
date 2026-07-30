@@ -125,6 +125,26 @@ class CoefficientBatch:
         )
 
 
+@dataclass(frozen=True)
+class EncoderCoefficientStream:
+    """Causal Morton prefixes explored by the encoder.
+
+    ``document_offsets`` delimit only prefix rows presented to the encoder.
+    Complete decoder geometry remains outside this type. Increasing a field's
+    declared resolution therefore changes only shared layout coordinates after
+    the configured context maximum has been reached.
+    """
+
+    bricks: torch.Tensor
+    document_offsets: torch.Tensor
+    layout_coordinates: torch.Tensor
+    explored_block_counts: tuple[int, ...]
+
+    @property
+    def document_count(self) -> int:
+        return len(self.explored_block_counts)
+
+
 def pack_documents(
     documents: tuple[CoefficientDocument, ...],
 ) -> CoefficientBatch:
@@ -162,6 +182,42 @@ def pack_documents(
         source_parameters=tuple(
             document.source_parameters for document in documents
         ),
+    )
+
+
+def pack_encoder_morton_prefixes(
+    coefficients: CoefficientBatch,
+    maximum_blocks: int,
+) -> EncoderCoefficientStream:
+    """Pack at most ``maximum_blocks`` leading Morton blocks per document.
+
+    Selection is value-blind and strictly prefix-causal. No suffix block is
+    embedded, routed, padded, or materialized in the encoder stream.
+    """
+
+    prefixes = []
+    explored_counts = []
+    stream_offsets = [0]
+    source_offset = 0
+    for layout in coefficients.layouts:
+        explored_count = min(maximum_blocks, layout.brick_count)
+        prefixes.append(
+            coefficients.bricks[
+                source_offset : source_offset + explored_count
+            ]
+        )
+        explored_counts.append(explored_count)
+        stream_offsets.append(stream_offsets[-1] + explored_count)
+        source_offset += layout.brick_count
+    return EncoderCoefficientStream(
+        bricks=torch.cat(tuple(prefixes)),
+        document_offsets=torch.tensor(
+            stream_offsets,
+            dtype=torch.int32,
+            device=coefficients.bricks.device,
+        ),
+        layout_coordinates=coefficients.layout_coordinates,
+        explored_block_counts=tuple(explored_counts),
     )
 
 

@@ -1,5 +1,5 @@
 {
-  "name": "mpsae_sm120_10x_swa_dsa_sparse_ffn",
+  "name": "mpsae_sm120_stream_v1_swa_dsa_sparse_ffn",
   "data": {
     "source": "src.data.sources.dragon:prepare",
     "config": {
@@ -26,6 +26,7 @@
     "seed": 170127,
     "dtype": "bfloat16",
     "code_dim": 64,
+    "encoder_context_maximum_blocks": 2624,
     "projection_bias": false,
     "vq_normalization_eps": 1e-06,
     "coefficient_address": {

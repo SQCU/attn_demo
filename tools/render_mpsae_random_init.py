@@ -24,8 +24,8 @@ from codec.mpsae import Codec  # noqa: E402
 from codec.mpsae_configuration import mpsae_config_from_mapping  # noqa: E402
 from src.data import (  # noqa: E402
     open_source,
-    prefix_token_schedule,
     prepare_batch,
+    token_coefficient_pair_count,
 )
 from src.data.export import export_array, write_png  # noqa: E402
 
@@ -153,10 +153,7 @@ def render(
     sample_keys = tuple(data_config["sample_keys"])
     references = prepare_batch(source, sample_keys)
     token_count = int(configuration["rate"]["tokens_per_document"])
-    schedule = prefix_token_schedule(
-        references.geometry,
-        (token_count,) * references.document_count,
-    )
+    token_counts = (token_count,) * references.document_count
     codec = Codec(
         mpsae_config_from_mapping(
             model_config,
@@ -165,16 +162,23 @@ def render(
         device=device,
         dtype=dtype,
     ).eval()
+    encoder_stream, schedule = codec.prepare_encoder_stream(
+        references,
+        token_counts,
+    )
 
     with torch.no_grad():
-        encoding = codec.encode(references, schedule)
+        encoding = codec.encode_stream(encoder_stream, schedule)
         token_ids = encoding.tokens.ids.detach().clone()
         token_offsets = encoding.encoder.token_offsets.detach().clone()
         decoding = codec.decode_ids(
             token_ids,
             token_offsets,
             references.geometry,
-            pair_count=schedule.sparse_cross_pair_count,
+            pair_count=token_coefficient_pair_count(
+                references.geometry,
+                token_counts,
+            ),
         )
 
     rows = []
@@ -204,7 +208,8 @@ def render(
         label = (
             f"sample {sample_key}  "
             f"{reference.layout.width}×{reference.layout.height}  "
-            f"{reference.layout.brick_count} coefficient blocks  "
+            f"{encoder_stream.explored_block_counts[index]}/"
+            f"{reference.layout.brick_count} coefficient blocks explored  "
             f"{token_count} tokens"
         )
         rows.append((reference_image, reconstruction_image, label))
@@ -215,7 +220,12 @@ def render(
                 "sample_key": sample_key,
                 "width": reference.layout.width,
                 "height": reference.layout.height,
-                "coefficient_blocks": reference.layout.brick_count,
+                "declared_coefficient_blocks": (
+                    reference.layout.brick_count
+                ),
+                "explored_coefficient_blocks": (
+                    encoder_stream.explored_block_counts[index]
+                ),
                 "tokens": token_count,
                 "token_ids": token_ids[start:stop].cpu().tolist(),
             }
@@ -231,6 +241,11 @@ def render(
         "model_seed": int(model_config["seed"]),
         "device": str(device),
         "dtype": str(dtype),
+        "encoder_context_maximum_blocks": (
+            codec.config.encoder_context_maximum_blocks
+        ),
+        "declared_coefficient_blocks": references.bricks.shape[0],
+        "explored_coefficient_blocks": encoder_stream.bricks.shape[0],
         "decoder_boundary": [
             "categorical_token_ids",
             "packed_token_offsets",

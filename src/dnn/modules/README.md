@@ -65,6 +65,10 @@ Morton prefix streaming:
 - `PackedSplitEmbedding` concatenates those address rows with one shared
   learned projection of a complete coefficient block or categorical
   vocabulary row.
+- `EncoderCoefficientStream` is one flat concatenation of independently
+  truncated document prefixes. For document \(i\), its row count is
+  `min(encoder_context_maximum_blocks, declared_blocks_i)`; no document axis,
+  padding, or common explored length exists.
 - `CausalTokenLatentReadout` gathers the public monotone token opportunities,
   projects their causal prefix states, and RMS-normalizes each complete VQ
   vector. `MPSAEEncoder` composes that readout with an imported packed causal
@@ -86,8 +90,9 @@ Morton prefix streaming:
   metric-neutral `multi_rate_reconstruction_loss` accepts a caller-selected
   per-block metric and balances its reduction over the resulting packed
   reconstruction documents.
-- `MPSAEConfig`, `MPSAEVocabularyConfig`, and `MPSAERoutingConfig` describe
-  capacity only. Source sampling, token-budget sampling, and evaluation policy
+- `MPSAEConfig` owns capacity and the maximum explored encoder context.
+  `MPSAEVocabularyConfig` and `MPSAERoutingConfig` own their respective
+  capacities. Source sampling, token-budget sampling, and evaluation policy
   remain outside the network configuration.
 
 Conditioning, vocabulary, and one-token vector quantization:

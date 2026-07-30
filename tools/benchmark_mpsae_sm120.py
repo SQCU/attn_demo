@@ -1,9 +1,10 @@
 """Compiled-only SM120 throughput benchmark for strict MPSAE serving.
 
 Coefficient preparation and terminal JPEG exchange measurements happen before
-the timed region.  Encoding measures coefficient documents to categorical
-IDs.  Decoding measures categorical IDs plus public geometry to coefficient
-documents.  No raster value enters either compiled program.
+the timed region. Encoding measures configuration-truncated absolute Morton
+prefixes to categorical IDs. Decoding measures categorical IDs plus complete
+public geometry to coefficient documents. No raster value enters either
+compiled program.
 """
 
 from argparse import ArgumentParser
@@ -30,9 +31,10 @@ from codec.mpsae_configuration import mpsae_config_from_mapping  # noqa: E402
 from src.data import (  # noqa: E402
     CoefficientBatch,
     CoefficientGeometry,
+    EncoderCoefficientStream,
     open_source,
-    prefix_token_schedule,
     prepare_batch,
+    token_coefficient_pair_count,
 )
 from src.data.export import encode_jpeg  # noqa: E402
 
@@ -317,13 +319,6 @@ def benchmark(
         benchmark_config["jpeg_exchange"],
     )
     coefficients = _model_batch(references, dtype)
-    tokens_per_document = int(
-        codec_config["rate"]["tokens_per_document"]
-    )
-    schedule = prefix_token_schedule(
-        coefficients.geometry,
-        (tokens_per_document,) * documents,
-    )
     codec = Codec(
         mpsae_config_from_mapping(
             model_config,
@@ -332,14 +327,26 @@ def benchmark(
         device=device,
         dtype=dtype,
     ).eval()
+    tokens_per_document = int(
+        codec_config["rate"]["tokens_per_document"]
+    )
+    token_counts = (tokens_per_document,) * documents
+    encoder_stream, schedule = codec.prepare_encoder_stream(
+        coefficients,
+        token_counts,
+    )
+    decoder_pair_count = token_coefficient_pair_count(
+        coefficients.geometry,
+        token_counts,
+    )
     frozen_vq_factors = codec.prepare_frozen_serving_factors()
 
     def encode_program(
-        coefficient_documents: CoefficientBatch,
+        coefficient_documents: EncoderCoefficientStream,
         component_tables: torch.Tensor,
         component_norms: torch.Tensor,
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        return codec.encode_ids_with_frozen_factors(
+        return codec.encode_stream_ids_with_frozen_factors(
             coefficient_documents,
             schedule,
             (component_tables, component_norms),
@@ -353,7 +360,7 @@ def benchmark(
         dynamic=bool(compiler_config["dynamic"]),
     )
     encode_measurement = _measure_compiled(
-        lambda: compiled_encode(coefficients, *frozen_vq_factors),
+        lambda: compiled_encode(encoder_stream, *frozen_vq_factors),
         warmup_iterations=int(
             measurement_config["warmup_iterations"]
         ),
@@ -382,7 +389,7 @@ def benchmark(
             offsets,
             coefficients.geometry,
             (component_tables, component_norms),
-            pair_count=schedule.sparse_cross_pair_count,
+            pair_count=decoder_pair_count,
         )
 
     compiled_decode = torch.compile(
@@ -412,7 +419,8 @@ def benchmark(
     )
     reconstructed_bricks = decode_measurement.output
 
-    coefficient_blocks = coefficients.bricks.shape[0]
+    declared_coefficient_blocks = coefficients.bricks.shape[0]
+    explored_coefficient_blocks = encoder_stream.bricks.shape[0]
     token_count = token_ids.numel()
     fixed_bits_per_token = math.ceil(codec.intercode.bits_per_token)
     token_payload_bytes = (
@@ -469,11 +477,21 @@ def benchmark(
             {
                 "height": layout.height,
                 "width": layout.width,
-                "coefficient_blocks": layout.brick_count,
+                "declared_coefficient_blocks": layout.brick_count,
+                "explored_coefficient_blocks": (
+                    encoder_stream.explored_block_counts[index]
+                ),
             }
-            for layout in coefficients.layouts
+            for index, layout in enumerate(coefficients.layouts)
         ],
-        "coefficient_blocks": coefficient_blocks,
+        "declared_coefficient_blocks": declared_coefficient_blocks,
+        "explored_coefficient_blocks": explored_coefficient_blocks,
+        "encoder_context_maximum_blocks": (
+            codec.config.encoder_context_maximum_blocks
+        ),
+        "explored_fraction": (
+            explored_coefficient_blocks / declared_coefficient_blocks
+        ),
         "tokens": token_count,
         "tokens_per_document": tokens_per_document,
         "vocabulary_size": codec.intercode.vocabulary_size,
@@ -483,7 +501,9 @@ def benchmark(
         "jpeg_exchange": jpeg_exchange,
         "timed_boundaries": {
             "coefficient_input_residency": "device resident",
-            "encode": "packed coefficient documents to categorical IDs",
+            "encode": (
+                "packed absolute Morton prefixes to categorical IDs"
+            ),
             "bitstream_materialization": (
                 "one owned token-ID and framing copy between timed regions"
             ),
@@ -503,7 +523,7 @@ def benchmark(
         "encode": _rate_report(
             encode_measurement.report,
             documents=documents,
-            coefficient_blocks=coefficient_blocks,
+            coefficient_blocks=explored_coefficient_blocks,
             tokens=token_count,
             jpeg_exchange=jpeg_exchange,
             token_payload_bytes=token_payload_bytes,
@@ -511,7 +531,7 @@ def benchmark(
         "decode": _rate_report(
             decode_measurement.report,
             documents=documents,
-            coefficient_blocks=coefficient_blocks,
+            coefficient_blocks=declared_coefficient_blocks,
             tokens=token_count,
             jpeg_exchange=jpeg_exchange,
             token_payload_bytes=token_payload_bytes,
@@ -530,7 +550,9 @@ def benchmark(
             / str(benchmark_config["output_directory"])
             / (
                 f"{platform.node()}_{device.index}_"
-                f"{compiler_profile}_{data_profile}_{documents}.json"
+                f"{compiler_profile}_{data_profile}_"
+                f"prefix{codec.config.encoder_context_maximum_blocks}_"
+                f"{documents}.json"
             )
         )
     )

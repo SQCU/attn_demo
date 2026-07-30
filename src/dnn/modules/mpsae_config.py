@@ -42,17 +42,20 @@ class MPSAERoutingConfig:
 
 @dataclass(frozen=True, slots=True)
 class MPSAEConfig:
-    """Complete capacity description without source or rate sampling policy.
+    """Complete capacity and causal encoder exploration description.
 
     The supplied Transformer configurations own attention and FFN capacity.
     MPSAE configurations use causal packed execution, RMS-normalized code
     latents, and the Transformer hidden state before any standalone language
     model output head.  Accordingly the supplied backbones select RMSNorm and
-    ``use_output_proj=False``.
+    ``use_output_proj=False``. ``encoder_context_maximum_blocks`` is the
+    maximum number of leading Morton coefficient blocks explored per document,
+    independent of the complete coefficient geometry declared to the decoder.
     """
 
     coefficient_dim: int
     code_dim: int
+    encoder_context_maximum_blocks: int
     coefficient_address: MortonFourierConfig
     token_address: MortonFourierConfig
     encoder_backbone: TransformerConfig

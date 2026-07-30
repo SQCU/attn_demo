@@ -14,9 +14,13 @@ from de_fault_transformer.sparse_cross import (
 from src.data import (
     CoefficientBatch,
     CoefficientGeometry,
+    EncoderCoefficientStream,
     PackedTokenPrefixes,
     PackedTokenSchedule,
+    pack_encoder_morton_prefixes,
     pack_token_prefixes,
+    prefix_token_schedule,
+    token_coefficient_pair_count,
 )
 
 from .morton_embedding import (
@@ -144,9 +148,22 @@ class MPSAECodec(nn.Module):
         )
         self.config = config
 
-    def encode(
+    def prepare_encoder_stream(
         self,
         coefficients: CoefficientBatch,
+        token_counts: tuple[int, ...],
+    ) -> tuple[EncoderCoefficientStream, PackedTokenSchedule]:
+        """Apply the configured value-blind Morton context depth."""
+
+        stream = pack_encoder_morton_prefixes(
+            coefficients,
+            self.config.encoder_context_maximum_blocks,
+        )
+        return stream, prefix_token_schedule(stream, token_counts)
+
+    def encode_stream(
+        self,
+        coefficients: EncoderCoefficientStream,
         schedule: PackedTokenSchedule,
     ) -> MPSAEEncoding:
         encoder = self.encoder(coefficients, schedule)
@@ -155,18 +172,44 @@ class MPSAECodec(nn.Module):
             tokens=self.intercode(encoder.code_latents),
         )
 
-    def encode_ids(
+    def encode(
         self,
         coefficients: CoefficientBatch,
+        token_counts: tuple[int, ...],
+    ) -> MPSAEEncoding:
+        """Encode only the configured causal prefix of complete documents."""
+
+        stream, schedule = self.prepare_encoder_stream(
+            coefficients,
+            token_counts,
+        )
+        return self.encode_stream(stream, schedule)
+
+    def encode_stream_ids(
+        self,
+        coefficients: EncoderCoefficientStream,
         schedule: PackedTokenSchedule,
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        """Encode to only categorical IDs and their packed document offsets."""
+        """Encode a prepared prefix stream to categorical IDs."""
 
         code_latents = self.encoder.code_latents(coefficients, schedule)
         return (
             self.intercode.quantize_validated_latents_to_ids(code_latents),
             schedule.token_offsets,
         )
+
+    def encode_ids(
+        self,
+        coefficients: CoefficientBatch,
+        token_counts: tuple[int, ...],
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Encode to only categorical IDs and their packed document offsets."""
+
+        stream, schedule = self.prepare_encoder_stream(
+            coefficients,
+            token_counts,
+        )
+        return self.encode_stream_ids(stream, schedule)
 
     def prepare_frozen_serving_factors(
         self,
@@ -175,9 +218,9 @@ class MPSAECodec(nn.Module):
 
         return self.intercode.prepare_frozen_serving_factors()
 
-    def encode_ids_with_frozen_factors(
+    def encode_stream_ids_with_frozen_factors(
         self,
-        coefficients: CoefficientBatch,
+        coefficients: EncoderCoefficientStream,
         schedule: PackedTokenSchedule,
         factors: tuple[torch.Tensor, torch.Tensor],
     ) -> tuple[torch.Tensor, torch.Tensor]:
@@ -289,7 +332,7 @@ class MPSAECodec(nn.Module):
                 prefixes.values,
                 prefixes.token_offsets,
                 prefixes.geometry,
-                pair_count=prefixes.sparse_cross_pair_count,
+                pair_count=prefixes.decoder_sparse_cross_pair_count,
             ),
             prefixes.targets,
         )
@@ -297,14 +340,21 @@ class MPSAECodec(nn.Module):
     def forward(
         self,
         coefficients: CoefficientBatch,
-        schedule: PackedTokenSchedule,
+        token_counts: tuple[int, ...],
     ) -> MPSAETrainingOutput:
-        encoding = self.encode(coefficients, schedule)
+        stream, schedule = self.prepare_encoder_stream(
+            coefficients,
+            token_counts,
+        )
+        encoding = self.encode_stream(stream, schedule)
         decoding = self.decoder(
             encoding.tokens.passthrough,
             encoding.encoder.token_offsets,
             coefficients.geometry,
-            pair_count=schedule.sparse_cross_pair_count,
+            pair_count=token_coefficient_pair_count(
+                coefficients.geometry,
+                token_counts,
+            ),
         )
         return MPSAETrainingOutput(
             encoding=encoding,

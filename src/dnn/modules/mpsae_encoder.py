@@ -7,7 +7,7 @@ from torch import nn
 
 from de_fault_transformer.model import TransformerModel
 
-from src.data import CoefficientBatch, PackedTokenSchedule
+from src.data import EncoderCoefficientStream, PackedTokenSchedule
 
 from .morton_embedding import PackedSplitEmbedding
 from .normalization import RMSPostNorm
@@ -51,15 +51,17 @@ class CausalTokenLatentReadout(nn.Module):
     def forward(
         self,
         coefficient_states: torch.Tensor,
-        coefficient_indices: torch.Tensor,
+        encoder_readout_indices: torch.Tensor,
     ) -> torch.Tensor:
         return self.normalization(
-            self.projection(coefficient_states[coefficient_indices])
+            self.projection(
+                coefficient_states[encoder_readout_indices]
+            )
         )
 
 
 class MPSAEEncoder(nn.Module):
-    """Complete-coefficient embedding, causal backbone, and latent readout."""
+    """Explored-prefix embedding, causal backbone, and latent readout."""
 
     def __init__(
         self,
@@ -74,7 +76,7 @@ class MPSAEEncoder(nn.Module):
 
     def _states_and_latents(
         self,
-        coefficients: CoefficientBatch,
+        coefficients: EncoderCoefficientStream,
         schedule: PackedTokenSchedule,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         embedded, positions = self.embedding.forward_with_positions(
@@ -92,13 +94,13 @@ class MPSAEEncoder(nn.Module):
             coefficient_states,
             self.readout(
                 coefficient_states,
-                schedule.coefficient_indices,
+                schedule.encoder_readout_indices,
             ),
         )
 
     def code_latents(
         self,
-        coefficients: CoefficientBatch,
+        coefficients: EncoderCoefficientStream,
         schedule: PackedTokenSchedule,
     ) -> torch.Tensor:
         """Return only normalized token latents for inference quantization."""
@@ -108,7 +110,7 @@ class MPSAEEncoder(nn.Module):
 
     def forward(
         self,
-        coefficients: CoefficientBatch,
+        coefficients: EncoderCoefficientStream,
         schedule: PackedTokenSchedule,
     ) -> MPSAEEncoderOutput:
         coefficient_states, code_latents = self._states_and_latents(

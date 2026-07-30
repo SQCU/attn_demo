@@ -1,12 +1,19 @@
 r"""
-You’re right: making the encoder consume a sparse coefficient document moved the sparsity to the wrong side of the model. The first-pass MPSAE must process the complete coefficient-block sequence—including zero-valued blocks—in its existing Morton order. It performs no thresholding, zero elision, subtree skipping, or support precomputation.
+The first-pass MPSAE uses brutalist causal streaming compression. Its
+`encoder_context_maximum_blocks` configuration owns an encoder context maximum
+\(M\) independently of the complete coefficient geometry \(N\). The encoder
+processes the first
+\(\min(M,N)\) coefficient blocks—including zero-valued blocks—without
+thresholding, energy routing, subtree selection, or pre-embedding winnowing.
+No suffix block is embedded or passed through the encoder backbone. A learned
+input-support router is explicitly deferred beyond V1.
 
-The corrected flow is:
+The V1 flow is:
 
 \[
-(x_0,\ldots,x_{N-1},L)
+(x_0,\ldots,x_{\min(M,N)-1},L)
 \rightarrow
-(h_0,\ldots,h_{N-1})
+(h_0,\ldots,h_{\min(M,N)-1})
 \rightarrow
 (z_0,\ldots,z_{B-1})
 \rightarrow
@@ -17,7 +24,10 @@ The corrected flow is:
 (x'_0,\ldots,x'_{N-1})
 \]
 
-Here \(x_i\) and \(x'_i\) are complete Morton-ordered coefficient blocks, \(a_t\) is one actual categorical token ID, and \(L\) is public layout metadata.
+Here \(x_i\) is an explored Morton-prefix block, \(x'_i\) belongs to the
+complete reconstructed coefficient geometry, \(a_t\) is one actual categorical
+token ID, and \(L\) is public layout metadata. Increasing \(N\) alone does not
+increase encoder work after \(M\) has been reached.
 
 ## Minimum MPSAE functions
 
@@ -27,13 +37,19 @@ Here \(x_i\) and \(x'_i\) are complete Morton-ordered coefficient blocks, \(a_t\
 
    Apply one shared learned projection to the entire generic coefficient block. Add only the positional/layout information needed to identify its place in the existing Morton serialization.
 
-   Every valid block is embedded, including exact-zero blocks. There are no color-specific heads, subband-specific networks, learned per-position parameters, magnitude thresholds, or input support masks.
+   Every block inside the configured prefix is embedded, including exact-zero
+   blocks. Blocks after the prefix are not materialized for the encoder. There
+   are no color-specific heads, subband-specific networks, learned per-position
+   parameters, magnitude thresholds, or input support masks.
 
 2. **[Attention mask] Encoder causal mask**
 
    `encoder_mask(query=i, key=j) -> allowed iff j <= i`
 
-   Every encoder position may read its complete prefix and nothing after it. If encoder attention is sparse, a learned top-\(k\) or top-\(p\) indexer chooses among the causally allowed keys. The causal mask is applied before routing, so a router can never select a future coefficient.
+   Every explored encoder position may read its complete explored prefix and
+   nothing after it. If encoder attention is sparse, a learned top-\(k\) or
+   top-\(p\) indexer chooses among the causally allowed keys. The causal mask is
+   applied before routing, so a router can never select a future coefficient.
 
    No handwritten windows, Morton-tree neighborhoods, bidirectional attention, or zero-dependent skipping are introduced.
 
@@ -49,7 +65,10 @@ Here \(x_i\) and \(x'_i\) are complete Morton-ordered coefficient blocks, \(a_t\
 
    `project_token_latent(h_{p(t)}) -> z_t`
 
-   At each public token opportunity, project the current encoder prefix state into one VQ latent. The opportunity schedule is monotone in the input prefix and does not inspect coefficient values or skip zero blocks.
+   At each public token opportunity, project the current encoder prefix state
+   into one VQ latent. Opportunities are distributed monotonically across the
+   explored prefix, not the unmaterialized suffix, and do not inspect
+   coefficient values or skip zero blocks within that prefix.
 
    A token emitted after a zero coefficient is not “about that zero.” Its hidden state summarizes the entire available prefix, so the token may spend its categorical bandwidth on any useful fact already known to the encoder.
 
@@ -156,7 +175,11 @@ Here \(x_i\) and \(x'_i\) are complete Morton-ordered coefficient blocks, \(a_t\
 
     This remains separate from input sparsity. There is no KL-to-Gaussian objective, variational sampling, EMA codebook machinery, or collapse-recovery routine in the minimum design.
 
-The only exact zeros imposed architecturally are therefore on the decoder’s learned token-to-output edges. The encoder still reads every coefficient block. Causality constrains what information a token may know; it does not constrain which output coefficient addresses that token may update. This gives us the simple, accelerator-compatible sparse relation we actually want:
+The encoder truncation is a value-blind rate/configuration choice rather than a
+learned support decision. Within the explored prefix it reads every block.
+Causality constrains what information a token may know; it does not constrain
+which output coefficient addresses that token may update. This gives us the
+simple, accelerator-compatible sparse relation we actually want:
 
 \[
 \text{token hidden states}
@@ -166,7 +189,8 @@ The only exact zeros imposed architecturally are therefore on the decoder’s le
 \text{coefficient updates}.
 \]
 
-No sparse input document, skip grammar, Morton-tree operator algebra, or handwritten support semantics is needed.
+No input router, skip grammar, Morton-tree operator algebra, or value-dependent
+support semantics is present in V1.
 
 ## External module ownership
 
@@ -393,14 +417,18 @@ The first-pass functions above are split at their actual algebraic boundaries:
 - `src.data.CoefficientGeometry` is the bitstream-public document framing. It
   contains layouts, packed offsets, and layout coordinates but no coefficient
   values or source parameters.
+- `src.data.EncoderCoefficientStream` separates the explored prefix offsets
+  from complete public geometry. `src.data.pack_encoder_morton_prefixes`
+  applies the configuration-owned value-blind context depth.
 - `src.data.prefix_token_schedule` maps caller-owned token counts to monotone
-  coefficient-prefix states. `src.data.pack_token_prefixes` forms heterogeneous
-  multi-rate decoder work without padding or a same-shape batch axis.
+  states inside the explored prefix. `src.data.pack_token_prefixes` forms
+  heterogeneous multi-rate decoder work without padding or a same-shape batch
+  axis.
 - `src.dnn.modules.PackedMortonFourierEmbedding` and
   `PackedSplitEmbedding` implement the admitted encoder-embedding and
   decoder-unembedding address bias.
-- `src.dnn.modules.MPSAEEncoder` owns complete-block embedding, imported packed
-  causal Transformer execution, and RMS-normalized latent readout.
+- `src.dnn.modules.MPSAEEncoder` owns explored-prefix embedding, imported
+  packed causal Transformer execution, and RMS-normalized latent readout.
 - `src.dnn.modules.MPSAEIntercode` applies the established factorized
   one-ID-to-one-vector vocabulary and hard identity STE directly, without the
   Intercode IV radial conditioner or an installed VQ auxiliary loss.

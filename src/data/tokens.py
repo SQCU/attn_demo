@@ -7,6 +7,7 @@ import torch
 from .coefficients import (
     CoefficientBatch,
     CoefficientGeometry,
+    EncoderCoefficientStream,
 )
 
 
@@ -15,8 +16,7 @@ class PackedTokenSchedule:
     """Token spans and their causally available coefficient-prefix states."""
 
     token_offsets: torch.Tensor
-    coefficient_indices: torch.Tensor
-    sparse_cross_pair_count: int
+    encoder_readout_indices: torch.Tensor
 
 
 @dataclass(frozen=True)
@@ -25,13 +25,13 @@ class PackedTokenPrefixes:
 
     values: torch.Tensor
     token_offsets: torch.Tensor
-    sparse_cross_pair_count: int
+    decoder_sparse_cross_pair_count: int
     geometry: CoefficientGeometry
     targets: CoefficientBatch
 
 
 def prefix_token_schedule(
-    geometry: CoefficientGeometry,
+    coefficients: EncoderCoefficientStream,
     token_counts: tuple[int, ...],
 ) -> PackedTokenSchedule:
     """Place a caller-selected number of opportunities across every prefix.
@@ -44,7 +44,7 @@ def prefix_token_schedule(
 
     counts = torch.tensor(
         token_counts,
-        device=geometry.document_offsets.device,
+        device=coefficients.document_offsets.device,
         dtype=torch.int32,
     )
     token_offsets = torch.cat(
@@ -71,23 +71,31 @@ def prefix_token_schedule(
         - token_offsets[:-1][document_ids]
     )
     coefficient_counts = (
-        geometry.document_offsets[1:]
-        - geometry.document_offsets[:-1]
+        coefficients.document_offsets[1:]
+        - coefficients.document_offsets[:-1]
     )
     local_coefficients = (
         (local_tokens + 1) * coefficient_counts[document_ids] - 1
     ) // counts[document_ids]
-    coefficient_indices = (
-        geometry.document_offsets[:-1][document_ids]
+    encoder_readout_indices = (
+        coefficients.document_offsets[:-1][document_ids]
         + local_coefficients
     )
     return PackedTokenSchedule(
         token_offsets=token_offsets,
-        coefficient_indices=coefficient_indices,
-        sparse_cross_pair_count=sum(
-            token_counts[index] * geometry.layouts[index].brick_count
-            for index in range(len(token_counts))
-        ),
+        encoder_readout_indices=encoder_readout_indices,
+    )
+
+
+def token_coefficient_pair_count(
+    geometry: CoefficientGeometry,
+    token_counts: tuple[int, ...],
+) -> int:
+    """Return the packed decoder relation size from public framing."""
+
+    return sum(
+        token_counts[index] * geometry.layouts[index].brick_count
+        for index in range(len(token_counts))
     )
 
 
@@ -197,7 +205,7 @@ def pack_token_prefixes(
     return PackedTokenPrefixes(
         values=values[token_indices],
         token_offsets=packed_token_offsets,
-        sparse_cross_pair_count=sum(
+        decoder_sparse_cross_pair_count=sum(
             prefix_counts[index] * layouts[index].brick_count
             for index in range(len(prefix_counts))
         ),
