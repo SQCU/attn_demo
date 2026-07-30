@@ -55,7 +55,7 @@ def prefix_token_schedule(
     )
     document_ids = torch.repeat_interleave(
         torch.arange(
-            geometry.document_count,
+            coefficients.document_count,
             dtype=torch.int64,
             device=counts.device,
         ),
