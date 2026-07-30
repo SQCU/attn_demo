@@ -434,57 +434,19 @@ class MPSAETrainingProgram(nn.Module):
         self,
         codec: MPSAECodec,
         *,
-        document_capacity: int,
-        token_capacity: int,
         pair_capacity: int,
     ) -> None:
         super().__init__()
         self.codec = codec
         self.pair_capacity = pair_capacity
-        token_rows = document_capacity * token_capacity
-        self.register_buffer(
-            "token_offsets",
-            torch.arange(
-                document_capacity + 1,
-                dtype=torch.int32,
-                device=next(codec.parameters()).device,
-            )
-            * token_capacity,
-        )
-        self.register_buffer(
-            "encoder_readout_indices",
-            torch.zeros(
-                token_rows,
-                dtype=torch.int64,
-                device=next(codec.parameters()).device,
-            ),
-        )
-        self.register_buffer(
-            "token_valid",
-            torch.zeros(
-                token_rows,
-                dtype=torch.bool,
-                device=next(codec.parameters()).device,
-            ),
-        )
-
-    def load_schedule(self, schedule: PackedTokenSchedule) -> None:
-        self.encoder_readout_indices.copy_(
-            schedule.encoder_readout_indices
-        )
-        self.token_valid.copy_(schedule.token_valid)
 
     def forward(
         self,
         coefficients: CoefficientBatch,
         stream: EncoderCoefficientStream,
+        schedule: PackedTokenSchedule,
         coefficient_capacity: CoefficientExecutionCapacity,
     ) -> MPSAETrainingOutput:
-        schedule = PackedTokenSchedule(
-            token_offsets=self.token_offsets,
-            encoder_readout_indices=self.encoder_readout_indices,
-            token_valid=self.token_valid,
-        )
         return self.codec.forward_prepared_capacity(
             coefficients,
             stream,

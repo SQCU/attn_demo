@@ -733,8 +733,6 @@ def train(
     )
     training_program = MPSAETrainingProgram(
         codec,
-        document_capacity=physical_microbatch,
-        token_capacity=token_capacity,
         pair_capacity=pair_capacity,
     )
     compiled_codec = _compile_model(training_program, configuration)
@@ -855,14 +853,9 @@ def train(
         token_capacity=token_capacity,
         per_document_brick_capacity=per_document_brick_capacity,
     )
-    compilation_stream, compilation_schedule, compilation_capacity = (
-        compilation_inputs
-    )
-    training_program.load_schedule(compilation_schedule)
     compilation_output = compiled_model(
         construction_batch,
-        compilation_stream,
-        compilation_capacity,
+        *compilation_inputs,
     )
     compilation_loss = _coefficient_l2(
         compilation_output.decoding.coefficients,
@@ -1003,12 +996,9 @@ def train(
                         per_document_brick_capacity
                     ),
                 )
-                stream, schedule, coefficient_capacity = execution_inputs
-                training_program.load_schedule(schedule)
                 output = compiled_model(
                     coefficients,
-                    stream,
-                    coefficient_capacity,
+                    *execution_inputs,
                 )
                 reconstruction_loss = _coefficient_l2(
                     output.decoding.coefficients,
