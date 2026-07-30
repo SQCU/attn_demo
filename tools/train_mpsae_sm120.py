@@ -207,7 +207,7 @@ def _fixed_execution_inputs(
 
 
 class _CoefficientDoubleBuffer:
-    """Prepare the next coefficient pack on a dedicated CUDA stream."""
+    """Prepare the next complete compiled-call coefficient pack off-stream."""
 
     def __init__(
         self,
@@ -215,12 +215,22 @@ class _CoefficientDoubleBuffer:
         *,
         dtype: torch.dtype,
         device: torch.device,
+        encoder_context_maximum_blocks: int,
+        per_document_brick_capacity: int,
     ) -> None:
         self.source = source
         self.dtype = dtype
         self.device = device
+        self.encoder_context_maximum_blocks = (
+            encoder_context_maximum_blocks
+        )
+        self.per_document_brick_capacity = per_document_brick_capacity
         self.stream = torch.cuda.Stream(device=device)
-        self.batch: CoefficientBatch | None = None
+        self.execution: tuple[
+            CoefficientBatch,
+            EncoderCoefficientStream,
+            CoefficientExecutionCapacity,
+        ] | None = None
         self.started: torch.cuda.Event | None = None
         self.finished: torch.cuda.Event | None = None
 
@@ -229,10 +239,19 @@ class _CoefficientDoubleBuffer:
         finished = torch.cuda.Event(enable_timing=True)
         with torch.cuda.stream(self.stream):
             started.record()
-            self.batch = _model_batch(
+            coefficients = _model_batch(
                 prepare_batch(self.source, sample_keys),
                 self.dtype,
             )
+            stream = pack_encoder_morton_prefixes(
+                coefficients,
+                self.encoder_context_maximum_blocks,
+            )
+            capacity = coefficient_execution_capacity(
+                coefficients,
+                self.per_document_brick_capacity,
+            )
+            self.execution = (coefficients, stream, capacity)
             finished.record()
         self.started = started
         self.finished = finished
@@ -240,16 +259,20 @@ class _CoefficientDoubleBuffer:
     def receive(
         self,
     ) -> tuple[
-        CoefficientBatch,
+        tuple[
+            CoefficientBatch,
+            EncoderCoefficientStream,
+            CoefficientExecutionCapacity,
+        ],
         tuple[torch.cuda.Event, torch.cuda.Event],
     ]:
         torch.cuda.current_stream(self.device).wait_event(self.finished)
-        batch = self.batch
+        execution = self.execution
         timing = (self.started, self.finished)
-        self.batch = None
+        self.execution = None
         self.started = None
         self.finished = None
-        return batch, timing
+        return execution, timing
 
 
 def _sample_keys(
@@ -887,11 +910,19 @@ def train(
     run_started = time.perf_counter()
     carried_active_seconds = float(state["active_training_seconds"])
     carried_training_seconds = float(state["training_seconds"])
-    cached_batch: CoefficientBatch | None = construction_batch
+    cached_execution = (
+        construction_batch,
+        compilation_inputs[0],
+        compilation_inputs[2],
+    )
     coefficient_buffer = _CoefficientDoubleBuffer(
         source,
         dtype=model_dtype,
         device=device,
+        encoder_context_maximum_blocks=(
+            codec.config.encoder_context_maximum_blocks
+        ),
+        per_document_brick_capacity=per_document_brick_capacity,
     )
     next_checkpoint_seconds = (
         math.floor(carried_training_seconds / checkpoint_interval) + 1
@@ -936,7 +967,7 @@ def train(
         ] = []
 
         for microbatch_index in range(accumulations):
-            coefficients = cached_batch
+            coefficients, stream, coefficient_capacity = cached_execution
             if microbatch_index + 1 < accumulations:
                 next_images_seen = int(state["images_seen"])
                 next_microbatch_index = microbatch_index + 1
@@ -978,19 +1009,11 @@ def train(
             model_finished = torch.cuda.Event(enable_timing=True)
             model_started.record()
             with synchronization:
-                execution_inputs = _fixed_execution_inputs(
-                    coefficients,
-                    token_counts,
-                    encoder_context_maximum_blocks=(
-                        codec.config.encoder_context_maximum_blocks
-                    ),
-                    per_document_brick_capacity=(
-                        per_document_brick_capacity
-                    ),
-                )
                 output = compiled_model(
                     coefficients,
-                    *execution_inputs,
+                    stream,
+                    token_counts,
+                    coefficient_capacity,
                 )
                 reconstruction_loss = _coefficient_l2(
                     output.decoding.coefficients,
@@ -1000,7 +1023,7 @@ def train(
                 (reconstruction_loss / accumulations).backward()
             model_finished.record()
             model_timings.append((model_started, model_finished))
-            cached_batch, coefficient_timing = (
+            cached_execution, coefficient_timing = (
                 coefficient_buffer.receive()
             )
             coefficient_timings.append(coefficient_timing)
