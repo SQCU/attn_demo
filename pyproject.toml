@@ -58,7 +58,7 @@ torch = [
 torchvision = [
   { index = "pytorch-cu130", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
 ]
-de-fault-transformer = { git = "https://github.com/Dash-Crystal/de-fault-transformer.git", rev = "bd3ef0678b20b692d4abb8f171fea6c3ef5a9166" }
+de-fault-transformer = { git = "https://github.com/Dash-Crystal/de-fault-transformer.git", rev = "2a120b2740b51a7b8c3731026090722bb73099fe" }
 
 #[tool.uv]
 #no-build-isolation-package = ['flash-attn']
