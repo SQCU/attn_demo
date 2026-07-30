@@ -1170,18 +1170,21 @@ def train(
         }
         state["last_effective_global_batch"] = effective_global_batch
 
-        mean_loss = _global_mean(
-            loss_total / accumulations,
+        (
+            mean_loss,
+            mean_quantization,
+            mean_active_components,
+        ) = _global_mean(
+            torch.stack(
+                (
+                    loss_total,
+                    relative_quantization_total,
+                    active_components_total,
+                )
+            )
+            / accumulations,
             world_size,
-        )
-        mean_quantization = _global_mean(
-            relative_quantization_total / accumulations,
-            world_size,
-        )
-        mean_active_components = _global_mean(
-            active_components_total / accumulations,
-            world_size,
-        )
+        ).unbind()
         torch.cuda.synchronize(device)
         step_seconds = time.perf_counter() - step_started
         elapsed = time.perf_counter() - run_started
