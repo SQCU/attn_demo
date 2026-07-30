@@ -283,6 +283,21 @@ def benchmark(
         else data_path.stem
     )
     model_config = codec_config["model"]
+    encoder_ffn = model_config["encoder_backbone"]["ffn"]
+    decoder_ffn = model_config["decoder_backbone"]["ffn"]
+    encoder_expert_profile = (
+        f"{encoder_ffn['portable_expert_kernel']}-"
+        f"{encoder_ffn['portable_expert_precision']}"
+    )
+    decoder_expert_profile = (
+        f"{decoder_ffn['portable_expert_kernel']}-"
+        f"{decoder_ffn['portable_expert_precision']}"
+    )
+    expert_profile = (
+        encoder_expert_profile
+        if encoder_expert_profile == decoder_expert_profile
+        else f"enc-{encoder_expert_profile}_dec-{decoder_expert_profile}"
+    )
     measurement_config = benchmark_config["measurement"]
     compiler_config = benchmark_config["compiler"]
     compiler_profile = str(compiler_config["profile"])
@@ -469,6 +484,16 @@ def benchmark(
         "benchmark_configuration": str(benchmark_path),
         "model_seed": model_config["seed"],
         "dtype": str(dtype),
+        "expert_arithmetic": {
+            "encoder": {
+                "kernel": encoder_ffn["portable_expert_kernel"],
+                "precision": encoder_ffn["portable_expert_precision"],
+            },
+            "decoder": {
+                "kernel": decoder_ffn["portable_expert_kernel"],
+                "precision": decoder_ffn["portable_expert_precision"],
+            },
+        },
         "parameters": sum(
             parameter.numel() for parameter in codec.parameters()
         ),
@@ -552,6 +577,7 @@ def benchmark(
             / (
                 f"{platform.node()}_{device.index}_"
                 f"{compiler_profile}_{data_profile}_"
+                f"{expert_profile}_"
                 f"prefix{codec.config.encoder_context_maximum_blocks}_"
                 f"{documents}.json"
             )
