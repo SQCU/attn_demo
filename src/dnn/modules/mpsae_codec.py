@@ -168,6 +168,29 @@ class MPSAECodec(nn.Module):
             schedule.token_offsets,
         )
 
+    def prepare_frozen_serving_factors(
+        self,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Prepare exact VQ operands outside compiled serving programs."""
+
+        return self.intercode.prepare_frozen_serving_factors()
+
+    def encode_ids_with_frozen_factors(
+        self,
+        coefficients: CoefficientBatch,
+        schedule: PackedTokenSchedule,
+        factors: tuple[torch.Tensor, torch.Tensor],
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Encode IDs using only caller-prepared VQ factor tensors."""
+
+        code_latents = self.encoder.code_latents(coefficients, schedule)
+        token_ids = (
+            self.intercode.quantize_validated_latents_to_ids_with_frozen_factors(
+                code_latents, factors
+            )
+        )
+        return token_ids, schedule.token_offsets
+
     def validate_token_ids(self, token_ids: torch.Tensor) -> torch.Tensor:
         """Validate categorical ingress outside a compiled decoder body."""
 
@@ -183,6 +206,24 @@ class MPSAECodec(nn.Module):
 
         return self.decoder.coefficient_tensor(
             self.intercode.lookup_validated_ids(token_ids),
+            token_offsets,
+            geometry,
+        )
+
+    def decode_coefficients_from_validated_ids_with_frozen_factors(
+        self,
+        token_ids: torch.Tensor,
+        token_offsets: torch.Tensor,
+        geometry: CoefficientGeometry,
+        factors: tuple[torch.Tensor, torch.Tensor],
+    ) -> torch.Tensor:
+        """Decode validated IDs using only frozen VQ factor tensors."""
+
+        return self.decoder.coefficient_tensor(
+            self.intercode.lookup_validated_ids_with_frozen_factors(
+                token_ids,
+                factors,
+            ),
             token_offsets,
             geometry,
         )

@@ -71,6 +71,25 @@ class MPSAEIntercode(nn.Module):
             code_latents
         )
 
+    def prepare_frozen_serving_factors(
+        self,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Prepare exact graph operands after serving weights are final."""
+
+        return self.vocabulary.prepare_frozen_serving_factors()
+
+    def quantize_validated_latents_to_ids_with_frozen_factors(
+        self,
+        code_latents: torch.Tensor,
+        factors: tuple[torch.Tensor, torch.Tensor],
+    ) -> torch.Tensor:
+        """Select IDs without entering the eager factor cache."""
+
+        return self.tokenizer.inference_ids_from_validated_vectors_and_factors(
+            code_latents,
+            factors,
+        )
+
     def validate_ids(self, token_ids: torch.Tensor) -> torch.Tensor:
         """Validate one external categorical stream before serving lookup."""
 
@@ -83,6 +102,18 @@ class MPSAEIntercode(nn.Module):
         """Lookup a stream that already passed categorical ingress validation."""
 
         return self.vocabulary.embedding_from_validated_ids(token_ids)
+
+    def lookup_validated_ids_with_frozen_factors(
+        self,
+        token_ids: torch.Tensor,
+        factors: tuple[torch.Tensor, torch.Tensor],
+    ) -> torch.Tensor:
+        """Lookup validated IDs without entering the eager factor cache."""
+
+        return self.vocabulary.embedding_from_validated_ids_and_frozen_factors(
+            token_ids,
+            factors,
+        )
 
     def forward(
         self,

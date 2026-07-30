@@ -245,6 +245,15 @@ class CodexIIIVocabulary(torch.nn.Module):
             self._inference_component_norm_cache = (cache_key, norms)
         return tables, norms
 
+    def prepare_frozen_serving_factors(
+        self,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Freeze exact component tables and norms before graph capture."""
+
+        with torch.no_grad():
+            tables, norms = self.component_tables_and_norms()
+        return tables.detach(), norms.detach()
+
     def _checked_ids(self, token_ids: torch.Tensor) -> torch.Tensor:
         if torch.is_floating_point(token_ids) or token_ids.dtype == torch.bool:
             raise TypeError("Codex III token IDs must have an integer dtype")
@@ -313,8 +322,19 @@ class CodexIIIVocabulary(torch.nn.Module):
     ) -> torch.Tensor:
         """Gather private slices after one external token-stream validation."""
 
+        return self.embedding_slices_from_validated_ids_and_tables(
+            token_ids,
+            self.component_tables(),
+        )
+
+    def embedding_slices_from_validated_ids_and_tables(
+        self,
+        token_ids: torch.Tensor,
+        tables: torch.Tensor,
+    ) -> torch.Tensor:
+        """Gather validated rows from caller-prepared component tables."""
+
         coordinates = self.row_components_from_validated_ids(token_ids)
-        tables = self.component_tables()
         # Offset every private slot into a flattened table and perform one
         # gather.  This is algebraically the same set of independent slot
         # embeddings without one Python dispatch and kernel launch per slot.
@@ -338,6 +358,18 @@ class CodexIIIVocabulary(torch.nn.Module):
         """Read validated categorical rows without another host-visible check."""
 
         return self.embedding_slices_from_validated_ids(token_ids).sum(dim=-2)
+
+    def embedding_from_validated_ids_and_frozen_factors(
+        self,
+        token_ids: torch.Tensor,
+        factors: tuple[torch.Tensor, torch.Tensor],
+    ) -> torch.Tensor:
+        """Read validated rows using only explicit frozen tensor operands."""
+
+        return self.embedding_slices_from_validated_ids_and_tables(
+            token_ids,
+            factors[0],
+        ).sum(dim=-2)
 
     synthesis = embedding
 
@@ -447,6 +479,19 @@ class CodexIIITokenizer(torch.nn.Module):
         """Select only categorical IDs, omitting every training diagnostic."""
 
         tables, table_norms = self.vocabulary.component_tables_and_norms()
+        return self.inference_ids_from_validated_vectors_and_factors(
+            vectors,
+            (tables, table_norms),
+        )
+
+    def inference_ids_from_validated_vectors_and_factors(
+        self,
+        vectors: torch.Tensor,
+        factors: tuple[torch.Tensor, torch.Tensor],
+    ) -> torch.Tensor:
+        """Select IDs from explicit frozen tables without cache decisions."""
+
+        tables, table_norms = factors
         router_weight = self.router_weight.to(
             dtype=vectors.dtype,
             device=vectors.device,

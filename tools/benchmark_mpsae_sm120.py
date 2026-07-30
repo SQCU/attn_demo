@@ -317,11 +317,18 @@ def benchmark(
         device=device,
         dtype=dtype,
     ).eval()
+    frozen_vq_factors = codec.prepare_frozen_serving_factors()
 
     def encode_program(
         coefficient_documents: CoefficientBatch,
+        component_tables: torch.Tensor,
+        component_norms: torch.Tensor,
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        return codec.encode_ids(coefficient_documents, schedule)
+        return codec.encode_ids_with_frozen_factors(
+            coefficient_documents,
+            schedule,
+            (component_tables, component_norms),
+        )
 
     compiled_encode = torch.compile(
         encode_program,
@@ -331,7 +338,7 @@ def benchmark(
         dynamic=bool(compiler_config["dynamic"]),
     )
     encode_measurement = _measure_compiled(
-        lambda: compiled_encode(coefficients),
+        lambda: compiled_encode(coefficients, *frozen_vq_factors),
         warmup_iterations=int(
             measurement_config["warmup_iterations"]
         ),
@@ -350,11 +357,14 @@ def benchmark(
     def decode_program(
         ids: torch.Tensor,
         offsets: torch.Tensor,
+        component_tables: torch.Tensor,
+        component_norms: torch.Tensor,
     ) -> torch.Tensor:
-        return codec.decode_coefficients_from_validated_ids(
+        return codec.decode_coefficients_from_validated_ids_with_frozen_factors(
             ids,
             offsets,
             coefficients.geometry,
+            (component_tables, component_norms),
         )
 
     compiled_decode = torch.compile(
@@ -365,7 +375,11 @@ def benchmark(
         dynamic=bool(compiler_config["dynamic"]),
     )
     decode_measurement = _measure_compiled(
-        lambda: compiled_decode(validated_token_ids, token_offsets),
+        lambda: compiled_decode(
+            validated_token_ids,
+            token_offsets,
+            *frozen_vq_factors,
+        ),
         warmup_iterations=int(
             measurement_config["warmup_iterations"]
         ),
