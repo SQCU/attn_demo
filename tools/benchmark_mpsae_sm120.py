@@ -260,6 +260,7 @@ def _rate_report(
 def benchmark(
     benchmark_path: Path,
     *,
+    data_path: Path | None,
     device_name: str,
     documents: int,
     sample_key_offset: int,
@@ -268,6 +269,16 @@ def benchmark(
     benchmark_config = json.loads(benchmark_path.read_text())
     codec_path = ROOT / str(benchmark_config["codec_configuration"])
     codec_config = json.loads(codec_path.read_text())
+    data_config = (
+        codec_config["data"]
+        if data_path is None
+        else json.loads(data_path.read_text())
+    )
+    data_profile = (
+        "codec-default"
+        if data_path is None
+        else data_path.stem
+    )
     model_config = codec_config["model"]
     measurement_config = benchmark_config["measurement"]
     compiler_config = benchmark_config["compiler"]
@@ -290,8 +301,8 @@ def benchmark(
     torch.manual_seed(int(model_config["seed"]))
 
     source = open_source(
-        str(codec_config["data"]["source"]),
-        config=codec_config["data"]["config"],
+        str(data_config["source"]),
+        config=data_config["config"],
         device=device,
     )
     sample_key_start = (
@@ -440,6 +451,12 @@ def benchmark(
             ],
         },
         "codec_configuration": str(codec_path),
+        "data_configuration": (
+            str(codec_path)
+            if data_path is None
+            else str(data_path)
+        ),
+        "data_profile": data_profile,
         "benchmark_configuration": str(benchmark_path),
         "model_seed": model_config["seed"],
         "dtype": str(dtype),
@@ -513,7 +530,7 @@ def benchmark(
             / str(benchmark_config["output_directory"])
             / (
                 f"{platform.node()}_{device.index}_"
-                f"{compiler_profile}_{documents}.json"
+                f"{compiler_profile}_{data_profile}_{documents}.json"
             )
         )
     )
@@ -529,6 +546,7 @@ def main() -> None:
         type=Path,
         default=ROOT / "configs/mpsae_sm120_bandwidth.json",
     )
+    parser.add_argument("--data-configuration", type=Path)
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--documents", type=int, required=True)
     parser.add_argument("--sample-key-offset", type=int, default=0)
@@ -537,6 +555,7 @@ def main() -> None:
     print(
         benchmark(
             arguments.config,
+            data_path=arguments.data_configuration,
             device_name=arguments.device,
             documents=arguments.documents,
             sample_key_offset=arguments.sample_key_offset,
