@@ -1007,11 +1007,12 @@ def train(
         optimizer.zero_grad(set_to_none=True)
         optimizer_finished.record()
 
-        observation_buffer.append(
-            pair_statistics,
-            rate_bins=rate_bin,
-            clipped=False,
-        )
+        if pair_statistics is not None:
+            observation_buffer.append(
+                pair_statistics,
+                rate_bins=rate_bin,
+                clipped=False,
+            )
         estimator.update_many(observation_buffer.drain())
 
         state["steps"] = step + 1
