@@ -15,6 +15,7 @@ from src.data import (
     CoefficientBatch,
     CoefficientExecutionCapacity,
     CoefficientGeometry,
+    EncoderCoefficientExecution,
     EncoderCoefficientStream,
     PackedTokenPrefixes,
     PackedTokenSchedule,
@@ -170,6 +171,22 @@ class MPSAECodec(nn.Module):
         schedule: PackedTokenSchedule,
     ) -> MPSAEEncoding:
         encoder = self.encoder(coefficients, schedule)
+        return MPSAEEncoding(
+            encoder=encoder,
+            tokens=self.intercode(encoder.code_latents),
+        )
+
+    def encode_execution_capacity(
+        self,
+        coefficients: EncoderCoefficientExecution,
+        schedule: PackedTokenSchedule,
+    ) -> MPSAEEncoding:
+        """Encode fixed storage whose semantics live in packed mask geometry."""
+
+        encoder = self.encoder.forward_execution_capacity(
+            coefficients,
+            schedule,
+        )
         return MPSAEEncoding(
             encoder=encoder,
             tokens=self.intercode(encoder.code_latents),
@@ -404,7 +421,7 @@ class MPSAECodec(nn.Module):
     def forward_prepared_capacity(
         self,
         coefficients: CoefficientBatch,
-        stream: EncoderCoefficientStream,
+        stream: EncoderCoefficientExecution,
         schedule: PackedTokenSchedule,
         coefficient_capacity: CoefficientExecutionCapacity,
         *,
@@ -412,7 +429,7 @@ class MPSAECodec(nn.Module):
     ) -> MPSAETrainingOutput:
         """Consume fixed execution framing whose storage outlives the call."""
 
-        encoding = self.encode_stream(stream, schedule)
+        encoding = self.encode_execution_capacity(stream, schedule)
         decoding = self.decoder.forward_capacity(
             encoding.tokens.passthrough,
             encoding.encoder.token_offsets,
@@ -445,7 +462,7 @@ class MPSAETrainingProgram(nn.Module):
     def forward(
         self,
         coefficients: CoefficientBatch,
-        stream: EncoderCoefficientStream,
+        stream: EncoderCoefficientExecution,
         token_counts: torch.Tensor,
         coefficient_capacity: CoefficientExecutionCapacity,
     ) -> MPSAETrainingOutput:

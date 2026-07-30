@@ -7,6 +7,7 @@ import torch
 from .coefficients import (
     CoefficientBatch,
     CoefficientGeometry,
+    EncoderCoefficientExecution,
     EncoderCoefficientStream,
 )
 
@@ -94,7 +95,7 @@ def prefix_token_schedule(
 
 
 def prefix_token_capacity_schedule(
-    coefficients: EncoderCoefficientStream,
+    coefficients: EncoderCoefficientStream | EncoderCoefficientExecution,
     token_counts: torch.Tensor,
     token_capacity: int,
 ) -> PackedTokenSchedule:

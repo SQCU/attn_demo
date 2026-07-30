@@ -45,10 +45,10 @@ from codec.mpsae_configuration import mpsae_config_from_mapping  # noqa: E402
 from src.data import (  # noqa: E402
     CoefficientBatch,
     CoefficientExecutionCapacity,
-    EncoderCoefficientStream,
+    EncoderCoefficientExecution,
     coefficient_execution_capacity,
+    encoder_coefficient_execution,
     open_source,
-    pack_encoder_morton_prefixes,
     prepare_batch,
 )
 from src.dnn.modules import (  # noqa: E402
@@ -189,13 +189,14 @@ def _fixed_execution_inputs(
     encoder_context_maximum_blocks: int,
     per_document_brick_capacity: int,
 ) -> tuple[
-    EncoderCoefficientStream,
+    EncoderCoefficientExecution,
     torch.Tensor,
     CoefficientExecutionCapacity,
 ]:
-    stream = pack_encoder_morton_prefixes(
+    stream = encoder_coefficient_execution(
         coefficients,
         encoder_context_maximum_blocks,
+        coefficients.document_count * encoder_context_maximum_blocks,
     )
     return (
         stream,
@@ -235,7 +236,7 @@ class _CoefficientDoubleBuffer:
             tuple[
                 tuple[
                     CoefficientBatch,
-                    EncoderCoefficientStream,
+                    EncoderCoefficientExecution,
                     CoefficientExecutionCapacity,
                 ],
                 torch.cuda.Event,
@@ -252,7 +253,7 @@ class _CoefficientDoubleBuffer:
     ) -> tuple[
         tuple[
             CoefficientBatch,
-            EncoderCoefficientStream,
+            EncoderCoefficientExecution,
             CoefficientExecutionCapacity,
         ],
         torch.cuda.Event,
@@ -267,9 +268,10 @@ class _CoefficientDoubleBuffer:
                 prepare_batch(self.source, sample_keys),
                 self.dtype,
             )
-            stream = pack_encoder_morton_prefixes(
+            stream = encoder_coefficient_execution(
                 coefficients,
                 self.encoder_context_maximum_blocks,
+                len(sample_keys) * self.encoder_context_maximum_blocks,
             )
             capacity = coefficient_execution_capacity(
                 coefficients,
@@ -283,7 +285,7 @@ class _CoefficientDoubleBuffer:
     ) -> tuple[
         tuple[
             CoefficientBatch,
-            EncoderCoefficientStream,
+            EncoderCoefficientExecution,
             CoefficientExecutionCapacity,
         ],
         tuple[torch.cuda.Event, torch.cuda.Event],

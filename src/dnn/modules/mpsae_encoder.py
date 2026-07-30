@@ -7,7 +7,11 @@ from torch import nn
 
 from de_fault_transformer.model import TransformerModel
 
-from src.data import EncoderCoefficientStream, PackedTokenSchedule
+from src.data import (
+    EncoderCoefficientExecution,
+    EncoderCoefficientStream,
+    PackedTokenSchedule,
+)
 
 from .morton_embedding import PackedSplitEmbedding
 from .normalization import RMSPostNorm
@@ -99,6 +103,33 @@ class MPSAEEncoder(nn.Module):
             ),
         )
 
+    def _capacity_states_and_latents(
+        self,
+        coefficients: EncoderCoefficientExecution,
+        schedule: PackedTokenSchedule,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        embedded, positions, valid = (
+            self.embedding.forward_execution_capacity(
+                coefficients.bricks,
+                coefficients.document_offsets,
+                coefficients.layout_coordinates,
+            )
+        )
+        coefficient_states = self.backbone.forward_packed_capacity(
+            embedded,
+            coefficients.document_offsets,
+            positions,
+            valid,
+            causal=True,
+        )
+        return (
+            coefficient_states,
+            self.readout(
+                coefficient_states,
+                schedule.encoder_readout_indices,
+            ),
+        )
+
     def code_latents(
         self,
         coefficients: EncoderCoefficientStream,
@@ -117,6 +148,26 @@ class MPSAEEncoder(nn.Module):
         coefficient_states, code_latents = self._states_and_latents(
             coefficients,
             schedule,
+        )
+        return MPSAEEncoderOutput(
+            coefficient_states=coefficient_states,
+            code_latents=code_latents,
+            token_offsets=schedule.token_offsets,
+            token_valid=schedule.token_valid,
+        )
+
+    def forward_execution_capacity(
+        self,
+        coefficients: EncoderCoefficientExecution,
+        schedule: PackedTokenSchedule,
+    ) -> MPSAEEncoderOutput:
+        """Encode fixed storage with semantics defined by its packed mask."""
+
+        coefficient_states, code_latents = (
+            self._capacity_states_and_latents(
+                coefficients,
+                schedule,
+            )
         )
         return MPSAEEncoderOutput(
             coefficient_states=coefficient_states,

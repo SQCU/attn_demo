@@ -147,6 +147,27 @@ class EncoderCoefficientStream:
 
 
 @dataclass(frozen=True)
+class EncoderCoefficientExecution:
+    """Fixed flat storage for one packed ragged encoder context.
+
+    Live Morton-prefix rows remain gaplessly concatenated at the beginning of
+    ``bricks``. ``document_offsets`` delimit those live rows exactly. The
+    remaining global suffix is zero execution storage and belongs to no
+    document; document membership and legality are defined only by attention
+    mask geometry derived from the offsets.
+    """
+
+    bricks: torch.Tensor
+    document_offsets: torch.Tensor
+    layout_coordinates: torch.Tensor
+    explored_block_counts: tuple[int, ...]
+
+    @property
+    def document_count(self) -> int:
+        return len(self.explored_block_counts)
+
+
+@dataclass(frozen=True)
 class CoefficientExecutionCapacity:
     """Fixed decoder workspace framing with a ragged packed readback map."""
 
@@ -357,6 +378,26 @@ def pack_encoder_morton_prefixes(
         ),
         layout_coordinates=coefficients.layout_coordinates,
         explored_block_counts=tuple(explored_counts),
+    )
+
+
+def encoder_coefficient_execution(
+    coefficients: CoefficientBatch,
+    maximum_blocks: int,
+    execution_capacity: int,
+) -> EncoderCoefficientExecution:
+    """Place one gapless ragged Morton prefix in fixed global storage."""
+
+    stream = pack_encoder_morton_prefixes(coefficients, maximum_blocks)
+    suffix = stream.bricks.new_zeros(
+        execution_capacity - stream.bricks.shape[0],
+        stream.bricks.shape[1],
+    )
+    return EncoderCoefficientExecution(
+        bricks=torch.cat((stream.bricks, suffix)),
+        document_offsets=stream.document_offsets,
+        layout_coordinates=stream.layout_coordinates,
+        explored_block_counts=stream.explored_block_counts,
     )
 
 

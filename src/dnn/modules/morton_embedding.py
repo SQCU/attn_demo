@@ -113,6 +113,63 @@ class PackedMortonFourierEmbedding(nn.Module):
         )
         return features
 
+    def forward_execution_capacity(
+        self,
+        sequence_offsets: torch.Tensor,
+        layout_coordinates: torch.Tensor,
+        output_size: int,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Embed a gapless packed prefix followed by an inactive flat suffix."""
+
+        ordinals = torch.arange(
+            output_size,
+            dtype=torch.int64,
+            device=sequence_offsets.device,
+        )
+        live = ordinals < sequence_offsets[-1]
+        document_ids = torch.searchsorted(
+            sequence_offsets[1:].to(torch.int64),
+            ordinals,
+            right=True,
+        ).clamp(max=layout_coordinates.shape[0] - 1)
+        local_ordinals = (
+            ordinals
+            - sequence_offsets[:-1].to(torch.int64).index_select(
+                0,
+                document_ids,
+            )
+        )
+        document_layout_phase = F.linear(
+            layout_coordinates.float(),
+            self.layout_phase.weight.float(),
+        )
+        layout_phase = document_layout_phase.index_select(
+            0,
+            document_ids,
+        )
+        phase = (
+            local_ordinals[:, None].float()
+            * self.inverse_periods.float()[None, :]
+            + layout_phase
+        )
+        angles = math.tau * phase
+        features = torch.stack(
+            (
+                torch.sin(angles),
+                torch.cos(angles),
+            ),
+            dim=-1,
+        ).flatten(-2)
+        return (
+            torch.where(
+                live[:, None],
+                features,
+                torch.zeros_like(features),
+            ).to(dtype=self.layout_phase.weight.dtype),
+            local_ordinals,
+            live,
+        )
+
 
 class PackedSplitEmbedding(nn.Module):
     """Concatenate shared learned content with packed sequence coordinates."""
@@ -171,6 +228,38 @@ class PackedSplitEmbedding(nn.Module):
             layout_coordinates,
         )
         return embedded
+
+    def forward_execution_capacity(
+        self,
+        values: torch.Tensor,
+        sequence_offsets: torch.Tensor,
+        layout_coordinates: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Embed fixed storage while leaving its inactive suffix exactly zero."""
+
+        addresses, positions, valid = (
+            self.addresses.forward_execution_capacity(
+                sequence_offsets,
+                layout_coordinates,
+                values.shape[0],
+            )
+        )
+        embedded = torch.cat(
+            (
+                addresses,
+                self.content(values),
+            ),
+            dim=-1,
+        )
+        return (
+            torch.where(
+                valid[:, None],
+                embedded,
+                torch.zeros_like(embedded),
+            ),
+            positions,
+            valid,
+        )
 
 
 __all__ = [
