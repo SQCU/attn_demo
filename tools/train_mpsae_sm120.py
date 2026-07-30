@@ -1000,8 +1000,8 @@ def train(
         ),
     )
     for synchronize_gradients in (
-        True,
         False,
+        True,
     ):
         synchronization = (
             nullcontext()
