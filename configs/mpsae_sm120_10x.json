@@ -56,7 +56,9 @@
       "selection_mode": "top_k",
       "top_p": 0.9,
       "temperature": 1.0,
-      "bias": false
+      "bias": false,
+      "tile_launch_policy": "persistent_grid",
+      "tile_program_capacity": 2048
     },
     "encoder_backbone": {
       "hidden_dim": 256,

@@ -160,6 +160,14 @@ def mpsae_config_from_mapping(
             top_p=float(routing["top_p"]),
             temperature=float(routing["temperature"]),
             bias=bool(routing["bias"]),
+            tile_launch_policy=str(
+                routing.get("tile_launch_policy", "capacity_grid")
+            ),
+            tile_program_capacity=(
+                None
+                if routing.get("tile_program_capacity") is None
+                else int(routing["tile_program_capacity"])
+            ),
         ),
         projection_bias=bool(config["projection_bias"]),
         vq_normalization_eps=float(config["vq_normalization_eps"]),

@@ -140,6 +140,10 @@ class MPSAECodec(nn.Module):
                 top_p=config.routing.top_p,
                 temperature=config.routing.temperature,
                 bias=config.routing.bias,
+                tile_launch_policy=config.routing.tile_launch_policy,
+                tile_program_capacity=(
+                    config.routing.tile_program_capacity
+                ),
             ),
             device=device,
             dtype=dtype,

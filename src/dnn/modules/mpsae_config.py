@@ -38,6 +38,8 @@ class MPSAERoutingConfig:
     top_p: float
     temperature: float
     bias: bool
+    tile_launch_policy: str
+    tile_program_capacity: int | None
 
 
 @dataclass(frozen=True, slots=True)
