@@ -44,7 +44,7 @@
     "token_rate_sampling": {
       "minimum_tokens_per_document": 1,
       "maximum_payload_bytes_per_document": 21672.0,
-      "upper_payload_reference": "measured_pillow_jpeg_quality_80",
+      "upper_payload_reference": "pillow_jpeg_quality_80_sample_10000",
       "seed": 77031
     }
   },
@@ -113,8 +113,8 @@
     ],
     "literal_token_budgets": [7, 17, 27],
     "reference_payload_bytes": {
-      "measured_pillow_jpeg_quality_2": 5493.0,
-      "measured_pillow_jpeg_quality_80": 21672.0
+      "pillow_jpeg_quality_2_sample_10000": 5493.0,
+      "pillow_jpeg_quality_80_sample_10000": 21672.0
     },
     "histogram_bins": 64,
     "image_metric_epsilon": 1e-8,
