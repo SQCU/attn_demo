@@ -68,6 +68,7 @@
       "normalization_eps": 1e-06,
       "activation_checkpointing": "none",
       "attention_backend": "flex",
+      "attention_type": "gqa",
       "rope_kind": "standard",
       "attention": {
         "flex": true,
@@ -107,6 +108,7 @@
       "normalization_eps": 1e-06,
       "activation_checkpointing": "none",
       "attention_backend": "flex",
+      "attention_type": "gqa",
       "rope_kind": "standard",
       "attention": {
         "flex": true,

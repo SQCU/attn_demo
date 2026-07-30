@@ -61,6 +61,7 @@ def transformer_config_from_mapping(
                 use_qk_norm=bool(attention.get("use_qk_norm", False)),
                 use_v_norm=bool(attention.get("use_v_norm", False)),
                 rope_kind=str(config["rope_kind"]),
+                attention_type=str(config["attention_type"]),
             )
             for _ in range(layer_count)
         ],
@@ -72,6 +73,7 @@ def transformer_config_from_mapping(
             config["activation_checkpointing"]
         ),
         attention_backend=str(config["attention_backend"]),
+        attention_type=str(config["attention_type"]),
         rope_kind=str(config["rope_kind"]),
         use_qk_norm=bool(attention.get("use_qk_norm", False)),
         use_v_norm=bool(attention.get("use_v_norm", False)),
