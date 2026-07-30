@@ -92,6 +92,7 @@ def strict_load_codec(
         dtype=dtype,
     )
     codec.load_state_dict(envelope["model_state"], strict=True)
+    codec.prepare_compiled_execution_()
     return codec.eval(), codec_configuration, configuration_source
 
 

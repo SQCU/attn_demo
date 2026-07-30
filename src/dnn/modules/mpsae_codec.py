@@ -156,6 +156,13 @@ class MPSAECodec(nn.Module):
         )
         self.config = config
 
+    def prepare_compiled_execution_(self) -> "MPSAECodec":
+        """Materialize configured transformer operands before graph capture."""
+
+        self.encoder.backbone.prepare_compiled_execution_()
+        self.decoder.backbone.prepare_compiled_execution_()
+        return self
+
     def prepare_encoder_stream(
         self,
         coefficients: CoefficientBatch,

@@ -788,6 +788,7 @@ def train(
     )
     if checkpoint is not None:
         codec.load_state_dict(checkpoint["model_state"], strict=True)
+    codec.prepare_compiled_execution_()
 
     maximum_tokens_per_document = _maximum_tokens_per_document(
         configuration,
