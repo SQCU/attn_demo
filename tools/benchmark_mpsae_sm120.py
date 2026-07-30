@@ -369,6 +369,7 @@ def benchmark(
             offsets,
             coefficients.geometry,
             (component_tables, component_norms),
+            pair_count=schedule.sparse_cross_pair_count,
         )
 
     compiled_decode = torch.compile(
@@ -475,6 +476,7 @@ def benchmark(
             "categorical_token_ids",
             "packed_token_offsets",
             "public_coefficient_geometry",
+            "framing_derived_sparse_cross_pair_count",
         ],
         "encode": _rate_report(
             encode_measurement.report,

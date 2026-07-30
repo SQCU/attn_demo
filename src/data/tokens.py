@@ -16,6 +16,7 @@ class PackedTokenSchedule:
 
     token_offsets: torch.Tensor
     coefficient_indices: torch.Tensor
+    sparse_cross_pair_count: int
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,7 @@ class PackedTokenPrefixes:
 
     values: torch.Tensor
     token_offsets: torch.Tensor
+    sparse_cross_pair_count: int
     geometry: CoefficientGeometry
     targets: CoefficientBatch
 
@@ -82,6 +84,10 @@ def prefix_token_schedule(
     return PackedTokenSchedule(
         token_offsets=token_offsets,
         coefficient_indices=coefficient_indices,
+        sparse_cross_pair_count=sum(
+            token_counts[index] * geometry.layouts[index].brick_count
+            for index in range(len(token_counts))
+        ),
     )
 
 
@@ -191,6 +197,10 @@ def pack_token_prefixes(
     return PackedTokenPrefixes(
         values=values[token_indices],
         token_offsets=packed_token_offsets,
+        sparse_cross_pair_count=sum(
+            prefix_counts[index] * layouts[index].brick_count
+            for index in range(len(prefix_counts))
+        ),
         geometry=geometry,
         targets=targets,
     )

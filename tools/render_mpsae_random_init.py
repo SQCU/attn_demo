@@ -174,6 +174,7 @@ def render(
             token_ids,
             token_offsets,
             references.geometry,
+            pair_count=schedule.sparse_cross_pair_count,
         )
 
     rows = []

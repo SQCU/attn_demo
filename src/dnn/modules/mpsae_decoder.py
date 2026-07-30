@@ -48,6 +48,8 @@ class MPSAEDecoder(nn.Module):
         token_vectors: torch.Tensor,
         token_offsets: torch.Tensor,
         geometry: CoefficientGeometry,
+        *,
+        pair_count: int,
     ) -> tuple[torch.Tensor, SparseCrossWriteOutput]:
         embedded, positions = self.token_embedding.forward_with_positions(
             token_vectors,
@@ -70,6 +72,7 @@ class MPSAEDecoder(nn.Module):
             token_offsets,
             destination_features,
             geometry.document_offsets,
+            pair_count=pair_count,
         )
         return token_states, sparse_writes
 
@@ -78,6 +81,8 @@ class MPSAEDecoder(nn.Module):
         token_vectors: torch.Tensor,
         token_offsets: torch.Tensor,
         geometry: CoefficientGeometry,
+        *,
+        pair_count: int,
     ) -> torch.Tensor:
         """Return only packed reconstructed coefficient bricks for serving."""
 
@@ -85,6 +90,7 @@ class MPSAEDecoder(nn.Module):
             token_vectors,
             token_offsets,
             geometry,
+            pair_count=pair_count,
         )
         return sparse_writes.destination_writes
 
@@ -93,11 +99,14 @@ class MPSAEDecoder(nn.Module):
         token_vectors: torch.Tensor,
         token_offsets: torch.Tensor,
         geometry: CoefficientGeometry,
+        *,
+        pair_count: int,
     ) -> MPSAEDecoderOutput:
         token_states, sparse_writes = self._token_states_and_sparse_writes(
             token_vectors,
             token_offsets,
             geometry,
+            pair_count=pair_count,
         )
         return MPSAEDecoderOutput(
             coefficients=geometry.materialize(

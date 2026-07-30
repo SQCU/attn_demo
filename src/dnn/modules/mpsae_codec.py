@@ -201,6 +201,8 @@ class MPSAECodec(nn.Module):
         token_ids: torch.Tensor,
         token_offsets: torch.Tensor,
         geometry: CoefficientGeometry,
+        *,
+        pair_count: int,
     ) -> torch.Tensor:
         """Decode validated IDs to only packed coefficient bricks."""
 
@@ -208,6 +210,7 @@ class MPSAECodec(nn.Module):
             self.intercode.lookup_validated_ids(token_ids),
             token_offsets,
             geometry,
+            pair_count=pair_count,
         )
 
     def decode_coefficients_from_validated_ids_with_frozen_factors(
@@ -216,6 +219,8 @@ class MPSAECodec(nn.Module):
         token_offsets: torch.Tensor,
         geometry: CoefficientGeometry,
         factors: tuple[torch.Tensor, torch.Tensor],
+        *,
+        pair_count: int,
     ) -> torch.Tensor:
         """Decode validated IDs using only frozen VQ factor tensors."""
 
@@ -226,6 +231,7 @@ class MPSAECodec(nn.Module):
             ),
             token_offsets,
             geometry,
+            pair_count=pair_count,
         )
 
     def decode_coefficients_from_ids(
@@ -233,6 +239,8 @@ class MPSAECodec(nn.Module):
         token_ids: torch.Tensor,
         token_offsets: torch.Tensor,
         geometry: CoefficientGeometry,
+        *,
+        pair_count: int,
     ) -> torch.Tensor:
         """Validate categorical ingress, then decode only coefficients."""
 
@@ -240,6 +248,7 @@ class MPSAECodec(nn.Module):
             self.validate_token_ids(token_ids),
             token_offsets,
             geometry,
+            pair_count=pair_count,
         )
 
     def decode_ids(
@@ -247,6 +256,8 @@ class MPSAECodec(nn.Module):
         token_ids: torch.Tensor,
         token_offsets: torch.Tensor,
         geometry: CoefficientGeometry,
+        *,
+        pair_count: int,
     ) -> MPSAEDecoderOutput:
         """Decode strictly from categorical IDs and public document framing."""
 
@@ -254,6 +265,7 @@ class MPSAECodec(nn.Module):
             self.intercode.lookup(token_ids),
             token_offsets,
             geometry,
+            pair_count=pair_count,
         )
 
     def decode_prefixes(
@@ -277,6 +289,7 @@ class MPSAECodec(nn.Module):
                 prefixes.values,
                 prefixes.token_offsets,
                 prefixes.geometry,
+                pair_count=prefixes.sparse_cross_pair_count,
             ),
             prefixes.targets,
         )
@@ -291,6 +304,7 @@ class MPSAECodec(nn.Module):
             encoding.tokens.passthrough,
             encoding.encoder.token_offsets,
             coefficients.geometry,
+            pair_count=schedule.sparse_cross_pair_count,
         )
         return MPSAETrainingOutput(
             encoding=encoding,
