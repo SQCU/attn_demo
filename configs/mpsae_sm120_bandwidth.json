@@ -1,0 +1,31 @@
+{
+  "name": "mpsae_sm120_compiled_bandwidth",
+  "codec_configuration": "configs/mpsae_sm120_10x.json",
+  "sampling": {
+    "sample_key_start": 10000,
+    "maximum_documents": 64
+  },
+  "pack_document_counts": [8, 16, 32, 64],
+  "jpeg_exchange": {
+    "qualities": [2, 80],
+    "subsampling": 2,
+    "optimize": false
+  },
+  "compiler": {
+    "backend": "inductor",
+    "fullgraph": true,
+    "dynamic": false,
+    "modes": ["reduce-overhead", "max-autotune"],
+    "cuda_graph_step_markers": true
+  },
+  "measurement": {
+    "warmup_iterations": 5,
+    "timed_iterations": 20,
+    "samples": 7
+  },
+  "runtime": {
+    "allow_tf32": true,
+    "float32_matmul_precision": "high"
+  },
+  "output_directory": "runs/mpsae_bandwidth"
+}
