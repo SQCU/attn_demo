@@ -148,10 +148,12 @@ class CodexIIIVocabulary(torch.nn.Module):
         # updating it.  Keep only that graph-free table hot; training always
         # rebuilds the table so no autograd graph can leak between steps.
         self._inference_component_table_cache = None
+        self._inference_component_norm_cache = None
 
     def train(self, mode: bool = True):
         if mode:
             self._inference_component_table_cache = None
+            self._inference_component_norm_cache = None
         return super().train(mode)
 
     def amplitudes(self) -> torch.Tensor:
@@ -184,20 +186,23 @@ class CodexIIIVocabulary(torch.nn.Module):
             mode="reduced",
         ).Q.transpose(-1, -2).to(self.frames.dtype)
 
+    def _inference_cache_key(self) -> tuple[object, ...]:
+        return (
+            self.frames.data_ptr(),
+            self.frames._version,
+            self.frames.dtype,
+            self.frames.device,
+            self.amplitude_parameters.data_ptr(),
+            self.amplitude_parameters._version,
+            self.amplitude_parameters.dtype,
+            self.maximum_amplitude._version,
+        )
+
     def component_tables(self) -> torch.Tensor:
         """[s, 1 + d*|A|, d], with an exact zero row in every sparse slot."""
         cache_key = None
         if not self.training and not torch.is_grad_enabled():
-            cache_key = (
-                self.frames.data_ptr(),
-                self.frames._version,
-                self.frames.dtype,
-                self.frames.device,
-                self.amplitude_parameters.data_ptr(),
-                self.amplitude_parameters._version,
-                self.amplitude_parameters.dtype,
-                self.maximum_amplitude._version,
-            )
+            cache_key = self._inference_cache_key()
             cached = self._inference_component_table_cache
             if cached is not None and cached[0] == cache_key:
                 return cached[1]
@@ -222,6 +227,24 @@ class CodexIIIVocabulary(torch.nn.Module):
             self._inference_component_table_cache = (cache_key, tables)
         return tables
 
+    def component_tables_and_norms(
+        self,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Return component rows and their unit-metric squared norms."""
+
+        tables = self.component_tables()
+        cache_key = None
+        if not self.training and not torch.is_grad_enabled():
+            cache_key = self._inference_cache_key()
+            cached = self._inference_component_norm_cache
+            if cached is not None and cached[0] == cache_key:
+                return tables, cached[1]
+
+        norms = tables.square().sum(dim=-1)
+        if cache_key is not None:
+            self._inference_component_norm_cache = (cache_key, norms)
+        return tables, norms
+
     def _checked_ids(self, token_ids: torch.Tensor) -> torch.Tensor:
         if torch.is_floating_point(token_ids) or token_ids.dtype == torch.bool:
             raise TypeError("Codex III token IDs must have an integer dtype")
@@ -230,11 +253,35 @@ class CodexIIIVocabulary(torch.nn.Module):
             raise ValueError("a token ID lies outside the Codex III vocabulary")
         return ids
 
+    def validate_ids(self, token_ids: torch.Tensor) -> torch.Tensor:
+        """Validate an external categorical stream before hot-path lookup."""
+
+        return self._checked_ids(token_ids)
+
+    def row_components_from_validated_ids(
+        self,
+        token_ids: torch.Tensor,
+    ) -> torch.Tensor:
+        """Decode already-validated int64 row names without a host sync."""
+
+        strides = self._row_strides.to(token_ids.device)
+        return (token_ids[..., None] // strides) % self.row_radix
+
     def row_components(self, token_ids: torch.Tensor) -> torch.Tensor:
         """Private E=CB row coordinates; zero means an inactive sparse slot."""
-        ids = self._checked_ids(token_ids)
-        strides = self._row_strides.to(ids.device)
-        return (ids[..., None] // strides) % self.row_radix
+        return self.row_components_from_validated_ids(
+            self._checked_ids(token_ids)
+        )
+
+    def row_ids_from_validated_components(
+        self,
+        components: torch.Tensor,
+    ) -> torch.Tensor:
+        """Pack internally selected component rows into categorical IDs."""
+
+        return (
+            components * self._row_strides.to(components.device)
+        ).sum(dim=-1)
 
     def row_ids(self, components: torch.Tensor) -> torch.Tensor:
         """Name one codebook row with one scalar categorical token."""
@@ -249,16 +296,24 @@ class CodexIIIVocabulary(torch.nn.Module):
             coordinates >= self.row_radix
         ):
             raise ValueError("a Codex III row coordinate is outside its slot table")
-        return (
-            coordinates * self._row_strides.to(coordinates.device)
-        ).sum(dim=-1)
+        return self.row_ids_from_validated_components(coordinates)
 
     def active_components(self, token_ids: torch.Tensor) -> torch.Tensor:
         return self.row_components(token_ids).ne(0).sum(dim=-1)
 
     def embedding_slices(self, token_ids: torch.Tensor) -> torch.Tensor:
         """One scalar ID -> its private [sparse stage, vector] row slices."""
-        coordinates = self.row_components(token_ids)
+        return self.embedding_slices_from_validated_ids(
+            self._checked_ids(token_ids)
+        )
+
+    def embedding_slices_from_validated_ids(
+        self,
+        token_ids: torch.Tensor,
+    ) -> torch.Tensor:
+        """Gather private slices after one external token-stream validation."""
+
+        coordinates = self.row_components_from_validated_ids(token_ids)
         tables = self.component_tables()
         # Offset every private slot into a flattened table and perform one
         # gather.  This is algebraically the same set of independent slot
@@ -275,6 +330,14 @@ class CodexIIIVocabulary(torch.nn.Module):
     def embedding(self, token_ids: torch.Tensor) -> torch.Tensor:
         """The legacy summed readout of one scalar categorical row."""
         return self.embedding_slices(token_ids).sum(dim=-2)
+
+    def embedding_from_validated_ids(
+        self,
+        token_ids: torch.Tensor,
+    ) -> torch.Tensor:
+        """Read validated categorical rows without another host-visible check."""
+
+        return self.embedding_slices_from_validated_ids(token_ids).sum(dim=-2)
 
     synthesis = embedding
 
@@ -368,6 +431,71 @@ class CodexIIITokenizer(torch.nn.Module):
     def set_amplitudes_(self, amplitudes: torch.Tensor) -> None:
         self.vocabulary.set_amplitudes_(amplitudes)
 
+    def validate_vectors(self, vectors: torch.Tensor) -> torch.Tensor:
+        """Validate external encoder vectors before inference selection."""
+
+        if vectors.ndim < 2 or vectors.shape[-1] != self.dimension:
+            raise ValueError(
+                "Codex III encoder vectors must end in the embedding dimension"
+            )
+        return vectors
+
+    def inference_ids_from_validated_vectors(
+        self,
+        vectors: torch.Tensor,
+    ) -> torch.Tensor:
+        """Select only categorical IDs, omitting every training diagnostic."""
+
+        tables, table_norms = self.vocabulary.component_tables_and_norms()
+        router_weight = self.router_weight.to(
+            dtype=vectors.dtype,
+            device=vectors.device,
+        )
+        router_bias = self.router_bias.to(
+            dtype=vectors.dtype,
+            device=vectors.device,
+        )
+        residual = vectors
+        coordinates = []
+
+        for slot in range(self.components_per_token):
+            table = tables[slot]
+            distance_score = (
+                2.0
+                * torch.einsum(
+                    "...d,kd->...k",
+                    residual,
+                    table,
+                )
+                - table_norms[slot]
+            )
+            normalized = residual / residual.float().pow(2).mean(
+                dim=-1,
+                keepdim=True,
+            ).add(self.eps).sqrt().to(residual.dtype)
+            policy = torch.einsum(
+                "...d,dk->...k",
+                normalized,
+                router_weight[slot],
+            )
+            policy = policy + router_bias[slot]
+            scores = distance_score + self.router_strength * torch.tanh(policy)
+            index = scores.argmax(dim=-1)
+            hard = torch.nn.functional.embedding(index, table)
+            coordinates.append(index)
+            residual = residual - hard
+
+        return self.vocabulary.row_ids_from_validated_components(
+            torch.stack(coordinates, dim=-1)
+        )
+
+    def inference_ids(self, vectors: torch.Tensor) -> torch.Tensor:
+        """Validate once, then run the tensor-only categorical selector."""
+
+        return self.inference_ids_from_validated_vectors(
+            self.validate_vectors(vectors)
+        )
+
     @staticmethod
     def _metric(
         vectors: torch.Tensor,
@@ -396,19 +524,18 @@ class CodexIIITokenizer(torch.nn.Module):
         *,
         metric: torch.Tensor | None = None,
     ) -> CodexIIITokenization:
-        if vectors.ndim < 2 or vectors.shape[-1] != self.dimension:
-            raise ValueError(
-                "Codex III encoder vectors must end in the embedding dimension"
-            )
-        tables = self.vocabulary.component_tables()
+        vectors = self.validate_vectors(vectors)
         if metric is None:
             # Unit metric is the overwhelmingly common path.  Its candidate
             # norm is shared by every vector, so do not allocate a dense
             # ones-like metric or re-read table.square() once per token.
+            tables, table_norms = (
+                self.vocabulary.component_tables_and_norms()
+            )
             squared_metric = None
             squared_tables = None
-            table_norms = tables.square().sum(dim=-1)
         else:
+            tables = self.vocabulary.component_tables()
             weights = self._metric(vectors, metric)
             squared_metric = weights.square()
             squared_tables = tables.square()

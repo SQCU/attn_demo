@@ -155,6 +155,52 @@ class MPSAECodec(nn.Module):
             tokens=self.intercode(encoder.code_latents),
         )
 
+    def encode_ids(
+        self,
+        coefficients: CoefficientBatch,
+        schedule: PackedTokenSchedule,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Encode to only categorical IDs and their packed document offsets."""
+
+        code_latents = self.encoder.code_latents(coefficients, schedule)
+        return (
+            self.intercode.quantize_validated_latents_to_ids(code_latents),
+            schedule.token_offsets,
+        )
+
+    def validate_token_ids(self, token_ids: torch.Tensor) -> torch.Tensor:
+        """Validate categorical ingress outside a compiled decoder body."""
+
+        return self.intercode.validate_ids(token_ids)
+
+    def decode_coefficients_from_validated_ids(
+        self,
+        token_ids: torch.Tensor,
+        token_offsets: torch.Tensor,
+        geometry: CoefficientGeometry,
+    ) -> torch.Tensor:
+        """Decode validated IDs to only packed coefficient bricks."""
+
+        return self.decoder.coefficient_tensor(
+            self.intercode.lookup_validated_ids(token_ids),
+            token_offsets,
+            geometry,
+        )
+
+    def decode_coefficients_from_ids(
+        self,
+        token_ids: torch.Tensor,
+        token_offsets: torch.Tensor,
+        geometry: CoefficientGeometry,
+    ) -> torch.Tensor:
+        """Validate categorical ingress, then decode only coefficients."""
+
+        return self.decode_coefficients_from_validated_ids(
+            self.validate_token_ids(token_ids),
+            token_offsets,
+            geometry,
+        )
+
     def decode_ids(
         self,
         token_ids: torch.Tensor,

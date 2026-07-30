@@ -56,8 +56,33 @@ class MPSAEIntercode(nn.Module):
     def quantize(self, code_latents: torch.Tensor) -> CodexIIITokenization:
         return self.tokenizer(code_latents)
 
+    def quantize_ids(self, code_latents: torch.Tensor) -> torch.Tensor:
+        """Return only categorical IDs from externally supplied code latents."""
+
+        return self.tokenizer.inference_ids(code_latents)
+
+    def quantize_validated_latents_to_ids(
+        self,
+        code_latents: torch.Tensor,
+    ) -> torch.Tensor:
+        """Select IDs from construction-owned encoder latents."""
+
+        return self.tokenizer.inference_ids_from_validated_vectors(
+            code_latents
+        )
+
+    def validate_ids(self, token_ids: torch.Tensor) -> torch.Tensor:
+        """Validate one external categorical stream before serving lookup."""
+
+        return self.vocabulary.validate_ids(token_ids)
+
     def lookup(self, token_ids: torch.Tensor) -> torch.Tensor:
         return self.vocabulary.embedding(token_ids)
+
+    def lookup_validated_ids(self, token_ids: torch.Tensor) -> torch.Tensor:
+        """Lookup a stream that already passed categorical ingress validation."""
+
+        return self.vocabulary.embedding_from_validated_ids(token_ids)
 
     def forward(
         self,

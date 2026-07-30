@@ -72,11 +72,11 @@ class MPSAEEncoder(nn.Module):
         self.backbone = backbone
         self.readout = readout
 
-    def forward(
+    def _states_and_latents(
         self,
         coefficients: CoefficientBatch,
         schedule: PackedTokenSchedule,
-    ) -> MPSAEEncoderOutput:
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         embedded = self.embedding(
             coefficients.bricks,
             coefficients.document_offsets,
@@ -87,12 +87,36 @@ class MPSAEEncoder(nn.Module):
             coefficients.document_offsets,
             causal=True,
         )
-        return MPSAEEncoderOutput(
-            coefficient_states=coefficient_states,
-            code_latents=self.readout(
+        return (
+            coefficient_states,
+            self.readout(
                 coefficient_states,
                 schedule.coefficient_indices,
             ),
+        )
+
+    def code_latents(
+        self,
+        coefficients: CoefficientBatch,
+        schedule: PackedTokenSchedule,
+    ) -> torch.Tensor:
+        """Return only normalized token latents for inference quantization."""
+
+        _, latents = self._states_and_latents(coefficients, schedule)
+        return latents
+
+    def forward(
+        self,
+        coefficients: CoefficientBatch,
+        schedule: PackedTokenSchedule,
+    ) -> MPSAEEncoderOutput:
+        coefficient_states, code_latents = self._states_and_latents(
+            coefficients,
+            schedule,
+        )
+        return MPSAEEncoderOutput(
+            coefficient_states=coefficient_states,
+            code_latents=code_latents,
             token_offsets=schedule.token_offsets,
         )
 
