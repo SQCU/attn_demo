@@ -27,7 +27,7 @@
     "backend": "inductor",
     "fullgraph": false,
     "dynamic": true,
-    "optimize_ddp": "ddp_optimizer",
+    "optimize_ddp": "no_optimization",
     "options": {
       "max_autotune": false,
       "max_autotune_gemm": true,
