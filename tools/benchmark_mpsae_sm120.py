@@ -40,6 +40,7 @@ from src.data.export import encode_jpeg  # noqa: E402
 
 
 DTYPES = {
+    "float16": torch.float16,
     "bfloat16": torch.bfloat16,
     "float32": torch.float32,
 }

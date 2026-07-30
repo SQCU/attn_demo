@@ -23,6 +23,7 @@ sys.path.insert(0, str(ROOT))
 from codec.mpsae import Codec  # noqa: E402
 from codec.mpsae_configuration import mpsae_config_from_mapping  # noqa: E402
 from src.data import (  # noqa: E402
+    CoefficientBatch,
     open_source,
     prepare_batch,
     token_coefficient_pair_count,
@@ -32,6 +33,7 @@ from src.data.export import export_array, write_png  # noqa: E402
 
 DTYPES = {
     "float32": torch.float32,
+    "float16": torch.float16,
     "bfloat16": torch.bfloat16,
 }
 
@@ -152,6 +154,11 @@ def render(
     )
     sample_keys = tuple(data_config["sample_keys"])
     references = prepare_batch(source, sample_keys)
+    model_inputs = CoefficientBatch(
+        bricks=references.bricks.to(dtype=dtype),
+        geometry=references.geometry,
+        source_parameters=references.source_parameters,
+    )
     token_count = int(configuration["rate"]["tokens_per_document"])
     token_counts = (token_count,) * references.document_count
     codec = Codec(
@@ -163,7 +170,7 @@ def render(
         dtype=dtype,
     ).eval()
     encoder_stream, schedule = codec.prepare_encoder_stream(
-        references,
+        model_inputs,
         token_counts,
     )
 

@@ -24,7 +24,7 @@
   },
   "model": {
     "seed": 170127,
-    "dtype": "bfloat16",
+    "dtype": "float16",
     "code_dim": 64,
     "encoder_context_maximum_blocks": 2624,
     "projection_bias": false,
@@ -93,7 +93,7 @@
         "first_dense_layers": 0,
         "scoring_func": "sigmoid",
         "normalize_top_k": true,
-        "router_compute_dtype": "bf16",
+        "router_compute_dtype": "fp32",
         "execution_mode": "portable-simple",
         "portable_expert_kernel": "torch-grouped-mm"
       }
@@ -134,7 +134,7 @@
         "first_dense_layers": 0,
         "scoring_func": "sigmoid",
         "normalize_top_k": true,
-        "router_compute_dtype": "bf16",
+        "router_compute_dtype": "fp32",
         "execution_mode": "portable-simple",
         "portable_expert_kernel": "torch-grouped-mm"
       }
