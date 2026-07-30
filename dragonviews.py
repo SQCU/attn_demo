@@ -136,6 +136,76 @@ class DragonSheetPool(list):
             * inside.to(points.dtype)
         )
 
+    def texture_selected_packed(
+        self,
+        points: torch.Tensor,
+        sheet_indices: torch.Tensor,
+    ) -> torch.Tensor:
+        """Evaluate selected sheets over one flat ragged point stream."""
+
+        indices = sheet_indices.to(device=points.device, dtype=torch.long)
+        turns = self.turns.to(
+            device=points.device,
+            dtype=points.dtype,
+        ).index_select(0, indices)
+        amplitudes = self.amplitudes.to(
+            device=points.device,
+            dtype=points.dtype,
+        ).index_select(0, indices)
+        rho = points[:, :2].norm(dim=-1)
+        theta = torch.atan2(points[:, 1], points[:, 0]) % (
+            2.0 * torch.pi
+        )
+        v = (
+            points[:, 2] / dragonsdf.HEIGHT + 0.5
+        ).clamp(0.0, 1.0)
+        best = torch.full_like(rho, float("inf"))
+        for winding in range(self.windings):
+            u = (
+                theta + 2.0 * torch.pi * winding
+            ) / (
+                turns * 2.0 * torch.pi
+            )
+            live = (u >= 0.0) & (u <= 1.0)
+            uv = torch.stack((u.clamp(0.0, 1.0), v), dim=-1)
+            crinkle = self.crinkle(uv)
+            radius = (
+                dragonsdf.R0
+                + (dragonsdf.R1 - dragonsdf.R0) * u.clamp(0.0, 1.0)
+                + amplitudes * crinkle
+            )
+            candidate = torch.where(
+                live,
+                rho - radius,
+                torch.full_like(rho, float("inf")),
+            )
+            best = torch.where(
+                candidate.abs() < best.abs(),
+                candidate,
+                best,
+            )
+        signed_distance = torch.where(
+            torch.isfinite(best),
+            best,
+            rho - dragonsdf.R1,
+        )
+        cover = (
+            (dragonsdf.BAND - signed_distance.abs()) / dragonsdf.SOFT
+        ).clamp(0.0, 1.0)
+        inside = (
+            points
+            @ self.planes.to(
+                device=points.device,
+                dtype=points.dtype,
+            ).T
+            <= dragonsdf.INRADIUS
+        ).all(dim=-1)
+        return (
+            torch.sign(signed_distance)
+            * cover
+            * inside.to(points.dtype)
+        )
+
 
 def sheet_pool(n, seed, device, crinkle_res=1024):
     """n DragonSheets with drawn (turns, amp), built once per worker, crinkle gridded."""
@@ -274,3 +344,81 @@ def sample_at(sheets, params, xy, device):
     a = f.abs().clamp(0, 1)[:, None]
     fg = torch.where(f[:, None, :] > 0, cols[:, 0, :, None], cols[:, 1, :, None])
     return bg * (1 - a) + fg * a
+
+
+def sample_at_packed(sheets, params, xy, document_ids, device):
+    """Evaluate a flat point stream addressed by ragged document IDs."""
+
+    params = params.to(device=device)
+    document_ids = document_ids.to(device=device, dtype=torch.long)
+    si = params[:, 0].long()
+    quat, off = params[:, 1:5], params[:, 5]
+    th = params[:, 6]
+    sc = params[:, 7:9]
+    sh = params[:, 9]
+    tr = params[:, 10:12]
+    cols = params[:, 12:24].reshape(params.shape[0], 4, 3)
+    gph = params[:, 24]
+    gfx = params[:, 25]
+    gfy = params[:, 26]
+    rot = _rotation(quat)
+    a2 = torch.stack(
+        [
+            torch.stack(
+                [
+                    torch.cos(th) * sc[:, 0],
+                    -torch.sin(th) * sc[:, 0] + sh,
+                ],
+                -1,
+            ),
+            torch.stack(
+                [
+                    torch.sin(th) * sc[:, 1],
+                    torch.cos(th) * sc[:, 1],
+                ],
+                -1,
+            ),
+        ],
+        -2,
+    )
+    selected_a2 = a2.index_select(0, document_ids)
+    plane = torch.bmm(
+        xy.unsqueeze(1),
+        selected_a2.transpose(-1, -2),
+    ).squeeze(1) + tr.index_select(0, document_ids)
+    selected_rotation = rot.index_select(0, document_ids)
+    points = torch.cat(
+        (
+            plane,
+            plane.new_zeros(plane.shape[0], 1),
+        ),
+        dim=-1,
+    )
+    points = torch.bmm(
+        points.unsqueeze(1),
+        selected_rotation.transpose(-1, -2),
+    ).squeeze(1)
+    points = points + (
+        off.index_select(0, document_ids)[:, None]
+        * selected_rotation[:, :, 2]
+    )
+    selected_sheets = si.index_select(0, document_ids)
+    field = sheets.texture_selected_packed(points, selected_sheets)
+    selected_xy_phase = (
+        gph.index_select(0, document_ids)
+        + xy[:, 0] * gfx.index_select(0, document_ids)
+        + xy[:, 1] * gfy.index_select(0, document_ids)
+    )
+    blend = 0.5 + 0.5 * torch.sin(selected_xy_phase)
+    selected_colors = cols.index_select(0, document_ids)
+    background = (
+        selected_colors[:, 2] * (1.0 - blend[:, None])
+        + selected_colors[:, 3] * blend[:, None]
+    )
+    alpha = field.abs().clamp(0.0, 1.0)[:, None]
+    foreground = torch.where(
+        field[:, None] > 0.0,
+        selected_colors[:, 0],
+        selected_colors[:, 1],
+    )
+    return background * (1.0 - alpha) + foreground * alpha

@@ -11,6 +11,7 @@ JSONL stream until the configured initial strict-evaluation report exists.
 """
 
 from argparse import ArgumentParser
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import nullcontext
 from datetime import timedelta
 import hashlib
@@ -207,7 +208,7 @@ def _fixed_execution_inputs(
 
 
 class _CoefficientDoubleBuffer:
-    """Prepare the next complete compiled-call coefficient pack off-stream."""
+    """Prepare the next complete call on a host worker and CUDA stream."""
 
     def __init__(
         self,
@@ -226,15 +227,38 @@ class _CoefficientDoubleBuffer:
         )
         self.per_document_brick_capacity = per_document_brick_capacity
         self.stream = torch.cuda.Stream(device=device)
-        self.execution: tuple[
+        self.executor = ThreadPoolExecutor(
+            max_workers=1,
+            thread_name_prefix="coefficient-prefetch",
+        )
+        self.future: Future[
+            tuple[
+                tuple[
+                    CoefficientBatch,
+                    EncoderCoefficientStream,
+                    CoefficientExecutionCapacity,
+                ],
+                torch.cuda.Event,
+                torch.cuda.Event,
+            ]
+        ] | None = None
+
+    def submit(self, sample_keys: tuple[int, ...]) -> None:
+        self.future = self.executor.submit(self._prepare, sample_keys)
+
+    def _prepare(
+        self,
+        sample_keys: tuple[int, ...],
+    ) -> tuple[
+        tuple[
             CoefficientBatch,
             EncoderCoefficientStream,
             CoefficientExecutionCapacity,
-        ] | None = None
-        self.started: torch.cuda.Event | None = None
-        self.finished: torch.cuda.Event | None = None
-
-    def submit(self, sample_keys: tuple[int, ...]) -> None:
+        ],
+        torch.cuda.Event,
+        torch.cuda.Event,
+    ]:
+        torch.cuda.set_device(self.device)
         started = torch.cuda.Event(enable_timing=True)
         finished = torch.cuda.Event(enable_timing=True)
         with torch.cuda.stream(self.stream):
@@ -251,10 +275,8 @@ class _CoefficientDoubleBuffer:
                 coefficients,
                 self.per_document_brick_capacity,
             )
-            self.execution = (coefficients, stream, capacity)
             finished.record()
-        self.started = started
-        self.finished = finished
+        return (coefficients, stream, capacity), started, finished
 
     def receive(
         self,
@@ -266,9 +288,9 @@ class _CoefficientDoubleBuffer:
         ],
         tuple[torch.cuda.Event, torch.cuda.Event],
     ]:
+        execution, started, finished = self.future.result()
         consumer_stream = torch.cuda.current_stream(self.device)
-        consumer_stream.wait_event(self.finished)
-        execution = self.execution
+        consumer_stream.wait_event(finished)
         coefficients, stream, capacity = execution
         coefficients.bricks.record_stream(consumer_stream)
         coefficients.document_offsets.record_stream(consumer_stream)
@@ -279,11 +301,11 @@ class _CoefficientDoubleBuffer:
         capacity.document_offsets.record_stream(consumer_stream)
         capacity.document_counts.record_stream(consumer_stream)
         capacity.packed_indices.record_stream(consumer_stream)
-        timing = (self.started, self.finished)
-        self.execution = None
-        self.started = None
-        self.finished = None
-        return execution, timing
+        self.future = None
+        return execution, (started, finished)
+
+    def close(self) -> None:
+        self.executor.shutdown(wait=True)
 
 
 def _sample_keys(
@@ -1242,6 +1264,7 @@ def train(
             )
             next_checkpoint_seconds += checkpoint_interval
 
+    coefficient_buffer.close()
     estimator.update_many(observation_buffer.drain(force=True))
     final_path = _checkpoint_path(
         configuration,

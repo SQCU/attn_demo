@@ -1,12 +1,12 @@
 """Coefficient-native data boundary.
 
 Training and evaluation import one source function through ``open_source``.
-That function returns independently shaped :class:`CoefficientDocument`
-objects. ``prepare_batch`` concatenates them into a packed
-:class:`CoefficientBatch` without shape grouping or padding. No raster tensor
-is a data-library type. Dense display samples exist only after crossing the
-explicit ``src.data.export`` boundary, where they are CPU arrays or encoded
-files.
+That source receives unrelated sample identities together and returns one
+packed :class:`CoefficientBatch` without shape grouping or padding. Sampling
+and basis projection operate on flat ragged spans rather than issuing one
+accelerator program per document. No raster tensor is a data-library type.
+Dense display samples exist only after crossing the explicit
+``src.data.export`` boundary, where they are CPU arrays or encoded files.
 """
 
 from .coefficients import (

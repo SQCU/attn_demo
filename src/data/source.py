@@ -6,13 +6,9 @@ from functools import partial
 
 import torch
 
-from src.data.coefficients import (
-    CoefficientBatch,
-    CoefficientDocument,
-    pack_documents,
-)
+from src.data.coefficients import CoefficientBatch
 
-CoefficientProducer = Callable[[object], CoefficientDocument]
+CoefficientProducer = Callable[[tuple[object, ...]], CoefficientBatch]
 
 
 def open_source(
@@ -37,6 +33,6 @@ def prepare_batch(
     source: CoefficientProducer,
     sample_keys: Iterable[object],
 ) -> CoefficientBatch:
-    """Pack independently selected samples without inspecting source semantics."""
+    """Request one coefficient-native ragged batch from its owning source."""
 
-    return pack_documents(tuple(source(sample_key) for sample_key in sample_keys))
+    return source(tuple(sample_keys))

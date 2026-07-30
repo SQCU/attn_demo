@@ -7,11 +7,12 @@ import math
 import torch
 
 import dragonviews
-from src.data.cdf97 import analyze_scanlines
+from src.data.cdf97 import analyze_packed_scanlines
 from src.data.coefficients import (
-    CoefficientDocument,
+    CoefficientBatch,
     CoefficientLayout,
-    pack_subbands,
+    pack_bricks,
+    pack_packed_subbands,
 )
 
 
@@ -72,11 +73,66 @@ def open_source(
 
 def prepare(
     source: DragonSource,
-    sample_key: object,
-) -> CoefficientDocument:
-    """Map one independent sample identity to one shaped coefficient document."""
+    sample_keys: tuple[object, ...],
+) -> CoefficientBatch:
+    """Map independent identities to one packed heterogeneous coefficient batch."""
 
-    sample_index = int(sample_key)
+    sample_indices = tuple(int(sample_key) for sample_key in sample_keys)
+    layouts = tuple(
+        _draw_layout(source, sample_index)
+        for sample_index in sample_indices
+    )
+    parameters = torch.cat(
+        tuple(
+            dragonviews.draw_params(
+                1,
+                len(source.sheets),
+                _stream_seed(source.sampling_seed, sample_index, 1),
+            )
+            for sample_index in sample_indices
+        )
+    ).to(
+        source.device,
+        non_blocking=source.device.type == "cuda",
+    )
+    shapes = tuple(
+        (layout.height, layout.width)
+        for layout in layouts
+    )
+
+    def sample_points(
+        xy: torch.Tensor,
+        document_ids: torch.Tensor,
+    ) -> torch.Tensor:
+        return dragonviews.sample_at_packed(
+            source.sheets,
+            parameters,
+            xy,
+            document_ids,
+            source.device,
+        )
+
+    bands = analyze_packed_scanlines(
+        sample_points,
+        shapes=shapes,
+        levels=source.levels,
+        device=source.device,
+        maximum_points_per_call=(
+            source.maximum_sampling_points_per_call
+        ),
+    )
+    bricks = pack_packed_subbands(bands, layouts)
+    return pack_bricks(
+        bricks,
+        layouts,
+        tuple(parameters[index] for index in range(parameters.shape[0])),
+    )
+
+
+def _draw_layout(
+    source: DragonSource,
+    sample_index: int,
+) -> CoefficientLayout:
     shape_generator = torch.Generator().manual_seed(
         _stream_seed(source.sampling_seed, sample_index, 0)
     )
@@ -105,49 +161,12 @@ def prepare(
         math.sqrt(area * aspect),
         source.dimension_quantum,
     )
-    view_seed = _stream_seed(source.sampling_seed, sample_index, 1)
-    parameters = dragonviews.draw_params(
-        1,
-        len(source.sheets),
-        view_seed,
-    ).to(source.device, non_blocking=source.device.type == "cuda")
-    layout = CoefficientLayout(
+    return CoefficientLayout(
         height=height,
         width=width,
         channels=source.channels,
         levels=source.levels,
         cells_per_brick=source.cells_per_brick,
-    )
-
-    def sample_scanline(xy: torch.Tensor) -> torch.Tensor:
-        points = dragonviews.project_view_plane(
-            xy,
-            height=height,
-            width=width,
-        ).unsqueeze(0)
-        return dragonviews.sample_at(
-            source.sheets,
-            parameters,
-            points,
-            source.device,
-        )[0]
-
-    bands = analyze_scanlines(
-        sample_scanline,
-        channels=source.channels,
-        height=height,
-        width=width,
-        levels=source.levels,
-        device=source.device,
-        maximum_points_per_call=(
-            source.maximum_sampling_points_per_call
-        ),
-    )
-    bricks = pack_subbands(bands, layout)
-    return CoefficientDocument(
-        bricks=bricks,
-        layout=layout,
-        source_parameters=parameters[0],
     )
 
 

@@ -5,6 +5,7 @@ import math
 
 import torch
 
+from src.data.cdf97 import PackedSubbands
 from src.data.morton import plane_order
 import wavelets
 
@@ -192,6 +193,134 @@ def pack_documents(
         source_parameters=tuple(
             document.source_parameters for document in documents
         ),
+    )
+
+
+def pack_bricks(
+    bricks: torch.Tensor,
+    layouts: tuple[CoefficientLayout, ...],
+    source_parameters: tuple[object, ...],
+) -> CoefficientBatch:
+    """Frame an already packed heterogeneous coefficient sequence."""
+
+    offsets = [0]
+    for layout in layouts:
+        offsets.append(offsets[-1] + layout.brick_count)
+    return CoefficientBatch(
+        bricks=bricks,
+        geometry=CoefficientGeometry(
+            document_offsets=torch.tensor(
+                offsets,
+                dtype=torch.int32,
+                device=bricks.device,
+            ),
+            layouts=layouts,
+            layout_coordinates=torch.tensor(
+                tuple(
+                    (
+                        math.log2(layout.height),
+                        math.log2(layout.width),
+                        math.log2(layout.channels),
+                        float(layout.levels),
+                        math.log2(layout.cells_per_brick),
+                    )
+                    for layout in layouts
+                ),
+                dtype=torch.float32,
+                device=bricks.device,
+            ),
+        ),
+        source_parameters=source_parameters,
+    )
+
+
+def _slice_plane_positions(
+    width: int,
+    rows: slice,
+    columns: slice,
+) -> torch.Tensor:
+    row_count = rows.stop - rows.start
+    column_count = columns.stop - columns.start
+    row_indices = torch.arange(
+        rows.start,
+        rows.stop,
+        dtype=torch.int64,
+    ).repeat_interleave(column_count)
+    column_indices = torch.arange(
+        columns.start,
+        columns.stop,
+        dtype=torch.int64,
+    ).repeat(row_count)
+    return row_indices * width + column_indices
+
+
+def pack_packed_subbands(
+    bands: PackedSubbands,
+    layouts: tuple[CoefficientLayout, ...],
+) -> torch.Tensor:
+    """Place packed ragged subbands directly into Morton coefficient bricks."""
+
+    sources = [bands.approx.values]
+    sources.extend(
+        plane.values
+        for detail in bands.details
+        for plane in detail
+    )
+    destinations = []
+    padded_offsets = [0]
+    for layout in layouts:
+        padded_offsets.append(
+            padded_offsets[-1]
+            + layout.brick_count * layout.cells_per_brick
+        )
+    band_names: tuple[object, ...] = (
+        "approx",
+        *(
+            (name, level)
+            for level in range(bands.levels)
+            for name in ("lh", "hl", "hh")
+        ),
+    )
+    for band_name in band_names:
+        for document, layout in enumerate(layouts):
+            slices = wavelets.band_slices(
+                layout.height,
+                layout.width,
+                layout.levels,
+            )[band_name]
+            plane_positions = _slice_plane_positions(
+                layout.width,
+                slices[0],
+                slices[1],
+            )
+            _, inverse = plane_order(
+                layout.height,
+                layout.width,
+                "cpu",
+            )
+            destinations.append(
+                padded_offsets[document]
+                + inverse.index_select(0, plane_positions)
+            )
+    destination_indices = torch.cat(tuple(destinations)).to(
+        device=bands.approx.values.device,
+        non_blocking=bands.approx.values.device.type == "cuda",
+    )
+    packed_points = bands.approx.values.new_zeros(
+        padded_offsets[-1],
+        bands.approx.values.shape[-1],
+    )
+    packed_points.index_copy_(
+        0,
+        destination_indices,
+        torch.cat(tuple(sources)),
+    )
+    cells_per_brick = layouts[0].cells_per_brick
+    channels = layouts[0].channels
+    return (
+        packed_points.reshape(-1, cells_per_brick, channels)
+        .transpose(1, 2)
+        .reshape(-1, cells_per_brick * channels)
     )
 
 
