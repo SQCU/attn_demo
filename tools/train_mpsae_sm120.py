@@ -785,11 +785,10 @@ def train(
         token_capacity=token_capacity,
         pair_capacity=pair_capacity,
     )
-    compiled_codec = _compile_model(training_program, configuration)
     ddp_settings = configuration["distributed"]
     distributed_model = (
         DistributedDataParallel(
-            compiled_codec,
+            training_program,
             device_ids=[local_rank],
             output_device=local_rank,
             broadcast_buffers=bool(ddp_settings["broadcast_buffers"]),
@@ -803,7 +802,11 @@ def train(
             bucket_cap_mb=float(ddp_settings["bucket_cap_mb"]),
         )
         if world_size > 1
-        else compiled_codec
+        else training_program
+    )
+    compiled_model = _compile_model(
+        distributed_model,
+        configuration,
     )
     optimizer = _optimizer(codec, configuration)
     if checkpoint is not None:
@@ -823,7 +826,6 @@ def train(
         coordinates=critical_configuration.sketch_coordinates,
         seed=critical_configuration.sketch_seed,
     )
-    compiled_model = distributed_model
     compiled_model.train()
 
     if checkpoint is not None:

@@ -20,14 +20,14 @@
     "broadcast_buffers": false,
     "find_unused_parameters": false,
     "gradient_as_bucket_view": true,
-    "static_graph": false,
-    "bucket_cap_mb": 64.0
+    "static_graph": true,
+    "bucket_cap_mb": 16.0
   },
   "compiler": {
     "backend": "inductor",
     "fullgraph": false,
     "dynamic": true,
-    "optimize_ddp": "no_optimization",
+    "optimize_ddp": "ddp_optimizer",
     "options": {
       "max_autotune": true,
       "max_autotune_gemm_backends": "TRITON",
