@@ -24,6 +24,7 @@ dependencies = [
     "tiktoken>=0.8.0",
     "torch==2.13.0",
     "torchvision==0.28.0",
+    "dc-attention",
     "de-fault-transformer",
     "tqdm>=4.67.1",
     "redis",
@@ -58,7 +59,8 @@ torch = [
 torchvision = [
   { index = "pytorch-cu130", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
 ]
-de-fault-transformer = { git = "https://github.com/Dash-Crystal/de-fault-transformer.git", rev = "cc929c99f9356a4b13e70ee379135cd12cd6e4d8" }
+dc-attention = { git = "https://github.com/Dash-Crystal/dc-attention.git", rev = "6b4b64b39aeae41e4ababce4944c3be36ec25a5e" }
+de-fault-transformer = { git = "https://github.com/Dash-Crystal/de-fault-transformer.git", rev = "e9dd0153cd5e069dc30ae272c591b60b902ba71a" }
 
 #[tool.uv]
 #no-build-isolation-package = ['flash-attn']
