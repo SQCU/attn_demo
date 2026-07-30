@@ -216,7 +216,10 @@ def evaluate_checkpoint(
     )
     reconstructions_by_budget: dict[int, tuple[np.ndarray, ...]] = {}
     token_ids_by_budget: dict[int, torch.Tensor] = {}
-    compiler_configuration = training_configuration["compiler"]
+    compiler_configuration = evaluation_configuration.get(
+        "compiler",
+        training_configuration.get("compiler"),
+    )
     compiler_options = {
         str(name): value
         for name, value in compiler_configuration["options"].items()

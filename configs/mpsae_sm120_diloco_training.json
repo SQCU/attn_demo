@@ -100,6 +100,18 @@
     "output_directory": "figures/training_evidence/mpsae_sm120_diloco",
     "initial_report": "initial/eval.json",
     "final_report": "final/eval.json",
+    "compiler": {
+      "backend": "inductor",
+      "fullgraph": false,
+      "dynamic": true,
+      "options": {
+        "max_autotune": false,
+        "max_autotune_gemm": true,
+        "max_autotune_gemm_backends": "TRITON",
+        "coordinate_descent_tuning": true,
+        "triton.cudagraphs": false
+      }
+    },
     "sample_keys": [
       4000000,
       4000001,
