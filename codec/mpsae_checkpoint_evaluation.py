@@ -17,6 +17,7 @@ from de_fault_transformer.routed_interaction_schedule import (
 )
 
 from codec.mpsae import Codec
+from codec.coefficient_evaluation import coefficient_reconstruction_report
 from codec.mpsae_configuration import mpsae_config_from_mapping
 from codec.terminal_codec_evaluation import (
     evaluate_terminal_reconstructions,
@@ -29,6 +30,7 @@ from src.data import (
     open_source,
     pack_coefficient_morton_prefixes,
     pack_encoder_morton_prefixes,
+    pack_documents,
     prepare_batch,
     prefix_token_schedule,
 )
@@ -212,6 +214,7 @@ def evaluate_checkpoint(
         for view in range(references.document_count)
     )
     reconstructions_by_budget: dict[int, tuple[np.ndarray, ...]] = {}
+    coefficient_reconstructions_by_budget = {}
     token_ids_by_budget: dict[int, torch.Tensor] = {}
     frozen_vq_factors = codec.prepare_frozen_serving_factors()
     training_state = envelope["training_state"]
@@ -275,6 +278,7 @@ def evaluate_checkpoint(
     with torch.inference_mode():
         for budget in token_budgets:
             budget_reconstructions = []
+            budget_coefficient_documents = []
             budget_token_ids = []
             for view in range(references.document_count):
                 model_document = model_targets.slice(view, view + 1)
@@ -317,6 +321,7 @@ def evaluate_checkpoint(
                 decoding = prepared_decode.geometry.materialize(
                     reconstruction_bricks
                 )
+                budget_coefficient_documents.append(decoding.document(0))
                 budget_reconstructions.append(
                     export_array(
                         decoding.document(0).bricks,
@@ -329,6 +334,9 @@ def evaluate_checkpoint(
             )
             token_ids_by_budget[budget] = torch.cat(
                 tuple(budget_token_ids)
+            )
+            coefficient_reconstructions_by_budget[budget] = pack_documents(
+                tuple(budget_coefficient_documents)
             )
 
     output = _evaluation_output(evaluation_configuration, path)
@@ -403,6 +411,14 @@ def evaluate_checkpoint(
             }
         },
         "tokens_by_budget": token_statistics,
+        "coefficient_reconstruction_by_budget": {
+            str(budget): coefficient_reconstruction_report(
+                coefficient_reconstructions_by_budget[budget],
+                model_targets,
+                training_configuration["loss"],
+            )
+            for budget in token_budgets
+        },
         "image_statistics_by_budget": terminal["statistics_by_rate"],
         "color_histogram_conditioning_controls_by_budget": terminal[
             "histogram_conditioning_controls_by_rate"

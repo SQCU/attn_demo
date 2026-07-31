@@ -6,12 +6,14 @@ from pathlib import Path
 
 import torch
 
+from codec.coefficient_evaluation import coefficient_reconstruction_report
 from codec.logsnrcat_ablation import build_logsnrcat_ablation
 from codec.terminal_codec_evaluation import evaluate_terminal_reconstructions
 from src.data import (
     FRAME_HEADER_DIGIT_BITS,
     FRAME_HEADER_TOKEN_COUNT,
     open_source,
+    pack_documents,
     prepare_batch,
     prepare_morton_prefix_autoencoding,
     select_coefficient_target_prefix,
@@ -74,6 +76,7 @@ def evaluate_checkpoint(
 
     levels = int(model.config.residual_levels)
     reconstructions_by_level = [[] for _ in range(levels)]
+    coefficient_documents_by_level = [[] for _ in range(levels)]
     payload_bytes_by_level = [[] for _ in range(levels)]
     targets = []
     with torch.inference_mode():
@@ -98,6 +101,9 @@ def evaluate_checkpoint(
                 reconstruction = select_coefficient_target_prefix(
                     reconstruction,
                     reference,
+                )
+                coefficient_documents_by_level[level].append(
+                    reconstruction.document(0)
                 )
                 reconstructions_by_level[level].append(
                     export_array(
@@ -125,6 +131,10 @@ def evaluate_checkpoint(
         mean_bytes[level]: tuple(reconstructions_by_level[level])
         for level in range(levels)
     }
+    coefficient_reconstructions_by_level = tuple(
+        pack_documents(tuple(documents))
+        for documents in coefficient_documents_by_level
+    )
     output = (
         _resolve(evaluation["output_directory"])
         / path.stem
@@ -175,6 +185,14 @@ def evaluate_checkpoint(
             }
             for level in range(levels)
         ],
+        "coefficient_reconstruction_by_payload_bytes": {
+            str(mean_bytes[level]): coefficient_reconstruction_report(
+                coefficient_reconstructions_by_level[level],
+                references,
+                configuration["loss"],
+            )
+            for level in range(levels)
+        },
         "image_statistics_by_payload_bytes": terminal[
             "statistics_by_rate"
         ],
