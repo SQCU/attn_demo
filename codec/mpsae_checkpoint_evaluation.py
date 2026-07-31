@@ -230,14 +230,6 @@ def evaluate_checkpoint(
     )
     reconstructions_by_budget: dict[int, tuple[np.ndarray, ...]] = {}
     token_ids_by_budget: dict[int, torch.Tensor] = {}
-    compiler_configuration = evaluation_configuration.get(
-        "compiler",
-        training_configuration.get("compiler"),
-    )
-    compiler_options = {
-        str(name): value
-        for name, value in compiler_configuration["options"].items()
-    }
     frozen_vq_factors = codec.prepare_frozen_serving_factors()
     training_state = envelope["training_state"]
     relaxation = training_configuration["training"][
@@ -297,20 +289,6 @@ def evaluate_checkpoint(
             )
         )
 
-    compiled_encode = torch.compile(
-        encode_program,
-        backend=str(compiler_configuration["backend"]),
-        options=compiler_options,
-        fullgraph=bool(compiler_configuration["fullgraph"]),
-        dynamic=bool(compiler_configuration["dynamic"]),
-    )
-    compiled_decode = torch.compile(
-        decode_program,
-        backend=str(compiler_configuration["backend"]),
-        options=compiler_options,
-        fullgraph=bool(compiler_configuration["fullgraph"]),
-        dynamic=bool(compiler_configuration["dynamic"]),
-    )
     with torch.inference_mode():
         for budget in token_budgets:
             budget_reconstructions = []
@@ -325,7 +303,7 @@ def evaluate_checkpoint(
                     encoder_stream,
                     (budget,),
                 )
-                token_ids, token_offsets = compiled_encode(
+                token_ids, token_offsets = encode_program(
                     encoder_stream,
                     schedule,
                     *frozen_vq_factors,
@@ -344,7 +322,7 @@ def evaluate_checkpoint(
                 validated_token_ids = codec.validate_token_ids(
                     prepared_decode.content_token_ids
                 )
-                reconstruction_bricks = compiled_decode(
+                reconstruction_bricks = decode_program(
                     validated_token_ids,
                     token_offsets,
                     prepared_decode.header_token_ids,

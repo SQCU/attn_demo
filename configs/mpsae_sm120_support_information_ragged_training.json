@@ -21,17 +21,6 @@
     "cuda_progress_path_pattern": "runs/mpsae_sm120_support_information_ragged/cuda_progress_rank_{rank}.jsonl"
   },
   "evaluation": {
-    "output_directory": "figures/training_evidence/mpsae_sm120_support_information_ragged",
-    "compiler": {
-      "backend": "inductor",
-      "fullgraph": false,
-      "dynamic": true,
-      "options": {
-        "max_autotune": false,
-        "max_autotune_gemm": false,
-        "coordinate_descent_tuning": false,
-        "triton.cudagraphs": false
-      }
-    }
+    "output_directory": "figures/training_evidence/mpsae_sm120_support_information_ragged"
   }
 }
