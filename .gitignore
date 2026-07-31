@@ -52,6 +52,7 @@ runs/**/launcher.pid
 runs/**/eval.best.json
 runs/**/eval.final.json
 runs/mpsae_bandwidth/**
+runs/remote_experiments/**
 # TorchInductor's machine-local compiled programs are regenerated from the
 # committed source and accelerator target.
 runs/**/torchinductor_cache*/**

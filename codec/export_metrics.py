@@ -12,6 +12,10 @@ from collections.abc import Sequence
 import numpy as np
 from PIL import Image
 
+from codec.covariance_metrics import (
+    reconstruction_covariance,
+    spatial_covariance,
+)
 from codec.sdf_svg_metrics import (
     evaluate_geometry_batch,
     evaluate_geometry_ragged,
@@ -31,6 +35,9 @@ HIGHER_IS_BETTER = {
     "sdf_svg_recovery_fraction",
     "sdf_svg_contour_recovery_fraction",
     "sdf_svg_volume_recovery_fraction",
+    "reconstruction_covariance_distance_monochrome",
+    "reconstruction_covariance_distance_unit_gaussian",
+    "absolute_error_covariance_distance_unit_gaussian",
 }
 
 
@@ -449,6 +456,55 @@ def _mean_image_statistics(
     }
 
 
+def _mean_covariance_statistics(
+    reconstructions: Sequence[np.ndarray],
+    targets: Sequence[np.ndarray],
+    *,
+    lag_radius: int,
+    eps: float,
+) -> dict[str, float]:
+    rows = [
+        reconstruction_covariance(
+            reconstruction,
+            target,
+            lag_radius=lag_radius,
+            eps=eps,
+        ).statistics()
+        for reconstruction, target in zip(reconstructions, targets)
+    ]
+    return {
+        name: float(np.mean([row[name] for row in rows]))
+        for name in rows[0]
+    }
+
+
+def _mean_target_covariance(
+    targets: Sequence[np.ndarray],
+    *,
+    lag_radius: int,
+    eps: float,
+) -> dict[str, float]:
+    rows = [
+        spatial_covariance(
+            target,
+            lag_radius=lag_radius,
+            eps=eps,
+        )
+        for target in targets
+    ]
+    return {
+        "target_covariance_distance_monochrome": float(
+            np.mean([row.distance_monochrome for row in rows])
+        ),
+        "target_covariance_distance_unit_gaussian": float(
+            np.mean([row.distance_unit_gaussian for row in rows])
+        ),
+        "target_spatial_variance": float(
+            np.mean([row.spatial_variance for row in rows])
+        ),
+    }
+
+
 def _ragged_histograms(
     values: Sequence[np.ndarray],
     bins: int,
@@ -485,6 +541,8 @@ def strict_export_statistics_ragged(
     geometry_directions: int,
     geometry_level_fractions: tuple[float, ...],
     geometry_eps: float,
+    covariance_views: int,
+    covariance_lag_radius: int,
     eps: float,
     rounding_digits: int,
 ) -> dict:
@@ -514,6 +572,15 @@ def strict_export_statistics_ragged(
             reconstruction_rates[rate],
             target_images,
             eps=eps,
+        )
+        covariance_take = min(int(covariance_views), views)
+        row.update(
+            _mean_covariance_statistics(
+                reconstruction_rates[rate][:covariance_take],
+                target_images[:covariance_take],
+                lag_radius=covariance_lag_radius,
+                eps=eps,
+            )
         )
         reconstruction_histograms = _ragged_histograms(
             reconstruction_rates[rate],
@@ -584,6 +651,11 @@ def strict_export_statistics_ragged(
             eps=eps,
         ),
     }
+    covariance_reference = _mean_target_covariance(
+        target_images[:covariance_take],
+        lag_radius=covariance_lag_radius,
+        eps=eps,
+    )
 
     take = min(int(geometry_views), views)
     geometry_targets = []
@@ -719,8 +791,9 @@ def strict_export_statistics_ragged(
             name: rounded(row)
             for name, row in geometry_null_rows.items()
         },
+        "covariance_reference": rounded(covariance_reference),
         "configuration": {
-            "version": 3,
+            "version": 4,
             "input_type": "terminal_cpu_numpy_export_ragged",
             "colour_views": views,
             "native_shapes": [
@@ -738,6 +811,14 @@ def strict_export_statistics_ragged(
                 geometry_level_fractions
             ),
             "geometry_epsilon": geometry_eps,
+            "covariance_views": covariance_take,
+            "covariance_lag_radius": covariance_lag_radius,
+            "covariance_nulls": {
+                "monochrome": "zero centered spatial covariance",
+                "unit_gaussian": (
+                    "unit impulse variance-normalized lag covariance"
+                ),
+            },
             "rounding_digits": rounding_digits,
             "ragged_wrong_image_alignment": (
                 "terminal_box_resize_to_paired_target_shape"

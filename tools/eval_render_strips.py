@@ -14,6 +14,7 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from codec.covariance_metrics import reconstruction_covariance             # noqa: E402
 from codec.eval_figures import write_evidence_png                        # noqa: E402
 from codec.export_metrics import strict_export_statistics                # noqa: E402
 from codec.sdf_svg_metrics import (                                     # noqa: E402
@@ -142,6 +143,12 @@ def main() -> int:
                 )
             ).mean()
         )
+        covariance = reconstruction_covariance(
+            reconstructions[index],
+            targets[index],
+            lag_radius=16,
+            eps=1e-8,
+        )
         evidence_name = f"view{index:02d}_evidence.png"
         svg_name = f"view{index:02d}_sdf_contours.svg"
         write_evidence_png(
@@ -149,6 +156,7 @@ def main() -> int:
             target=targets[index],
             reconstruction=reconstructions[index],
             geometry=geometry,
+            covariance=covariance,
             color_histogram_w1=histogram_w1,
             budget=args.reconstruction_panel,
             checkpoint_step=-1,

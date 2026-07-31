@@ -11,6 +11,7 @@ from typing import Any
 import numpy as np
 import torch
 
+from codec.covariance_metrics import reconstruction_covariance
 from codec.eval_figures import write_evidence_png
 from codec.export_metrics import strict_export_statistics_ragged
 from codec.mpsae import Codec
@@ -322,6 +323,12 @@ def evaluate_checkpoint(
             ]
         ),
         geometry_eps=float(evaluation_configuration["geometry_epsilon"]),
+        covariance_views=int(
+            evaluation_configuration["covariance_views"]
+        ),
+        covariance_lag_radius=int(
+            evaluation_configuration["covariance_lag_radius"]
+        ),
         eps=float(evaluation_configuration["image_metric_epsilon"]),
         rounding_digits=rounding_digits,
     )
@@ -359,6 +366,16 @@ def evaluate_checkpoint(
                 reconstruction,
                 target,
             )
+            covariance = reconstruction_covariance(
+                reconstruction,
+                target,
+                lag_radius=int(
+                    evaluation_configuration["covariance_lag_radius"]
+                ),
+                eps=float(
+                    evaluation_configuration["image_metric_epsilon"]
+                ),
+            )
             stem = f"view_{view}_tokens_{budget}"
             evidence_name = f"{stem}_evidence.png"
             svg_name = f"{stem}_sdf_contours.svg"
@@ -367,6 +384,7 @@ def evaluate_checkpoint(
                 target=target,
                 reconstruction=reconstruction,
                 geometry=geometry,
+                covariance=covariance,
                 color_histogram_w1=histogram_w1,
                 budget=budget,
                 checkpoint_step=checkpoint_step,
@@ -398,6 +416,10 @@ def evaluate_checkpoint(
                         ],
                         rounding_digits,
                     ),
+                    **{
+                        name: _rounded(value, rounding_digits)
+                        for name, value in covariance.statistics().items()
+                    },
                 }
             )
 
@@ -461,6 +483,7 @@ def evaluate_checkpoint(
             for rate, budget in enumerate(token_budgets)
         },
         "image_statistic_nulls": strict["image_statistic_nulls"],
+        "covariance_reference": strict["covariance_reference"],
         "strict_image_evaluation": {
             **strict["configuration"],
             "geometry_nulls": strict["geometry_nulls"],

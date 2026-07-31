@@ -8,6 +8,7 @@ from typing import Iterable
 import numpy as np
 from PIL import Image, ImageDraw
 
+from codec.covariance_metrics import ReconstructionCovariance
 from codec.sdf_svg_metrics import ImageGeometry
 
 
@@ -131,9 +132,27 @@ def _sdf_panel(sdf: np.ndarray, side: int, label: str) -> Image.Image:
     return tile
 
 
+def _covariance_panel(
+    covariance: np.ndarray,
+    side: int,
+    label: str,
+) -> Image.Image:
+    values = np.asarray(covariance, dtype=np.float32)
+    magnitude = np.clip(np.abs(values), 0.0, 1.0)
+    positive = values >= 0.0
+    pixels = np.empty((*values.shape, 3), dtype=np.float32)
+    pixels[..., 0] = 0.08 + np.where(positive, 0.92 * magnitude, 0.0)
+    pixels[..., 1] = 0.08 + 0.16 * (1.0 - magnitude)
+    pixels[..., 2] = 0.08 + np.where(positive, 0.0, 0.92 * magnitude)
+    tile, _ = _letterbox(pixels, side)
+    _label(tile, label)
+    return tile
+
+
 def _contour_panel(
     target: np.ndarray,
     geometry: ImageGeometry,
+    covariance: ReconstructionCovariance,
     side: int,
 ) -> Image.Image:
     tile, placement = _letterbox(target, side)
@@ -197,6 +216,24 @@ def write_evidence_png(
             "reconstruction signed distance",
         ),
         _contour_panel(target, geometry, side),
+        _covariance_panel(
+            covariance.reconstruction.normalized_covariance,
+            side,
+            (
+                "recon covariance "
+                f"d0={covariance.reconstruction.distance_monochrome:.4f} "
+                f"dN={covariance.reconstruction.distance_unit_gaussian:.4f}"
+            ),
+        ),
+        _covariance_panel(
+            covariance.absolute_error.normalized_covariance,
+            side,
+            (
+                "|error| covariance "
+                f"d0={covariance.absolute_error.distance_monochrome:.4f} "
+                f"dN={covariance.absolute_error.distance_unit_gaussian:.4f}"
+            ),
+        ),
     )
     header_height = 30
     canvas = Image.new(

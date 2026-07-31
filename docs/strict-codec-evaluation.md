@@ -15,6 +15,31 @@ This contract rejects a black output, an unconditional corpus-colour output,
 and a grey or chromatic smear even when a pointwise average makes one of those
 outputs look superficially competitive.
 
+## Spatial covariance nulls
+
+The evaluator measures the centered spatial lag covariance of both the
+reconstruction and `abs(target - reconstruction)`. It compares each field with
+two analytically defined null families:
+
+- every spatially constant monochrome/channel-colour field has exactly zero
+  centered covariance;
+- a unit white-Gaussian field has a unit impulse covariance: one at zero lag
+  and zero at every nonzero lag.
+
+`*_covariance_distance_monochrome` is the RMS norm of the unnormalized lag
+covariance. A reconstruction approaching zero on this metric is losing all
+spatial variation. `*_covariance_distance_unit_gaussian` first divides by the
+zero-lag variance, then takes Frobenius distance from the unit impulse. A field
+approaching zero on that metric is becoming white-noise-like rather than
+acquiring structured covariance. Keeping amplitude and covariance shape
+separate prevents a small-amplitude noise field from masquerading as either
+useful structure or a constant field.
+
+Each evidence PNG plots the normalized reconstruction covariance and absolute
+error covariance as signed heatmaps. The report also records the target
+distribution's corresponding distances, so checkpoint trajectories can be
+interpreted relative to the actual held-out fields without a vision model.
+
 ## Token and rate contract
 
 The rate axis counts public categorical IDs, not implementation-private
