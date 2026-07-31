@@ -177,6 +177,7 @@ def conditional_color_support_statistics(
         )["color_support_kl"]
         conditioning = (mismatched - paired["color_support_kl"]) / max(
             mismatched,
+            paired["color_support_kl"],
             eps,
         )
         joint_margin = min(
@@ -198,7 +199,11 @@ def conditional_color_support_statistics(
             "mismatched_color_support_kl": mean_mismatched,
             "color_support_input_conditioning": (
                 mean_mismatched - output["color_support_kl"]
-            ) / max(mean_mismatched, eps),
+            ) / max(
+                mean_mismatched,
+                output["color_support_kl"],
+                eps,
+            ),
             "conditional_color_support_gate_margin": float(
                 np.mean(document_margins)
             ),
