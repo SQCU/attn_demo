@@ -808,7 +808,7 @@ def _model_tensors(
             ]
             for model in report["context_models"]
         ],
-        dtype=torch.float64,
+        dtype=torch.float32,
         device=device,
     )
     conditional = torch.tensor(
@@ -819,7 +819,7 @@ def _model_tensors(
             ]
             for model in report["context_models"]
         ],
-        dtype=torch.float64,
+        dtype=torch.float32,
         device=device,
     )
     return unigram, conditional
@@ -879,7 +879,7 @@ def _score(
             )
             epsilon_unigram_bits = torch.zeros(
                 epsilon_count,
-                dtype=torch.float64,
+                dtype=torch.float32,
                 device=device,
             )
             epsilon_conditional_bits = torch.zeros_like(
@@ -896,7 +896,7 @@ def _score(
             epsilon_depth_bits = torch.zeros(
                 epsilon_count,
                 tree_depth,
-                dtype=torch.float64,
+                dtype=torch.float32,
                 device=device,
             )
             epsilon_depth_events = torch.zeros(
@@ -955,10 +955,10 @@ def _score(
             )
             valid_count = leaf_valid.sum()
             epsilon_live_fraction = (
-                live_count.to(torch.float64).div(valid_count)
+                live_count.to(torch.float32).div(valid_count)
             )
             epsilon_transition_fraction = (
-                epsilon_transition_count.to(torch.float64)
+                epsilon_transition_count.to(torch.float32)
                 .div(epsilon_events)
             )
             records.append(
