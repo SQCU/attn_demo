@@ -80,24 +80,17 @@ class CausalTokenLatentReadout(nn.Module):
             ),
             dim=-1,
         )
-        opportunities, _, valid = (
-            self.opportunity_addresses.forward_execution_capacity(
-                token_offsets,
-                opportunity_layout,
-                encoder_readout_indices.shape[0],
-                ordinal_offset=FRAME_HEADER_TOKEN_COUNT,
-            )
+        opportunities = self.opportunity_addresses(
+            token_offsets,
+            opportunity_layout,
+            encoder_readout_indices.shape[0],
+            ordinal_offset=FRAME_HEADER_TOKEN_COUNT,
         )
-        latents = self.normalization(
+        return self.normalization(
             self.projection(
                 coefficient_states[encoder_readout_indices]
             )
             + self.opportunity_projection(opportunities)
-        )
-        return torch.where(
-            valid[:, None],
-            latents,
-            torch.zeros_like(latents),
         )
 
 
