@@ -352,7 +352,7 @@ class MPSAECodec(nn.Module):
         """Decode heterogeneous training prefixes in one packed sparse pass."""
 
         prefixes: PackedTokenPrefixes = pack_token_prefixes(
-            encoding.tokens.passthrough,
+            self.intercode.read_tokenization(encoding.tokens),
             encoding.encoder.token_offsets,
             coefficients,
             source_documents,
@@ -379,7 +379,7 @@ class MPSAECodec(nn.Module):
         )
         encoding = self.encode_stream(stream, schedule)
         decoding = self.decoder(
-            encoding.tokens.passthrough,
+            self.intercode.read_tokenization(encoding.tokens),
             encoding.encoder.token_offsets,
             coefficients.geometry,
             pair_count=token_coefficient_pair_count(
@@ -414,7 +414,7 @@ class MPSAECodec(nn.Module):
         )
         encoding = self.encode_stream(stream, schedule)
         decoding = self.decoder.forward_capacity(
-            encoding.tokens.passthrough,
+            self.intercode.read_tokenization(encoding.tokens),
             encoding.encoder.token_offsets,
             encoding.encoder.token_valid,
             coefficients.geometry,
@@ -442,7 +442,7 @@ class MPSAECodec(nn.Module):
 
         encoding = self.encode_execution_capacity(stream, schedule)
         decoding = self.decoder.forward_capacity(
-            encoding.tokens.passthrough,
+            self.intercode.read_tokenization(encoding.tokens),
             encoding.encoder.token_offsets,
             encoding.encoder.token_valid,
             coefficients.geometry,

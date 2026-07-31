@@ -39,7 +39,43 @@ class MPSAEIntercode(nn.Module):
             router_strength=config.router_strength,
             eps=config.eps,
         )
+        self.slice_readouts = nn.Parameter(
+            torch.eye(
+                code_dim,
+                device=device,
+                dtype=dtype,
+            ).expand(
+                config.max_components,
+                -1,
+                -1,
+            ).clone()
+        )
         self.to(device=device, dtype=dtype)
+
+    def _load_from_state_dict(
+        self,
+        state_dict,
+        prefix,
+        local_metadata,
+        strict,
+        missing_keys,
+        unexpected_keys,
+        error_msgs,
+    ):
+        """Lift legacy summed-readout checkpoints into the identity subcase."""
+
+        readouts = prefix + "slice_readouts"
+        if readouts not in state_dict:
+            state_dict[readouts] = self.slice_readouts.detach().clone()
+        super()._load_from_state_dict(
+            state_dict,
+            prefix,
+            local_metadata,
+            strict,
+            missing_keys,
+            unexpected_keys,
+            error_msgs,
+        )
 
     @property
     def vocabulary(self) -> CodexIIIVocabulary:
@@ -95,13 +131,49 @@ class MPSAEIntercode(nn.Module):
 
         return self.vocabulary.validate_ids(token_ids)
 
+    def read_private_slices(self, slices: torch.Tensor) -> torch.Tensor:
+        r"""Apply the decoder's independent readout to every private VQ slice.
+
+        One public categorical token retains its private factorization through
+        the decoder embedding boundary:
+
+            t
+            -> (q_{t,1}, q_{t,2}, q_{t,3}, q_{t,4})
+            -> sum_s R_s q_{t,s}
+            -> decoder
+
+        The q slices are not additional public tokens. Summing them before the
+        learned R_s maps would erase their slot identity and reduce the
+        factorized vocabulary to the legacy shared-readout subcase.
+        """
+
+        return torch.einsum(
+            "...sd,sde->...se",
+            slices,
+            self.slice_readouts,
+        ).sum(dim=-2)
+
+    def read_tokenization(
+        self,
+        tokenization: CodexIIITokenization,
+    ) -> torch.Tensor:
+        """Read the differentiable hard slices selected during encoding."""
+
+        return self.read_private_slices(
+            tokenization.passthrough_slices
+        )
+
     def lookup(self, token_ids: torch.Tensor) -> torch.Tensor:
-        return self.vocabulary.embedding(token_ids)
+        return self.read_private_slices(
+            self.vocabulary.embedding_slices(token_ids)
+        )
 
     def lookup_validated_ids(self, token_ids: torch.Tensor) -> torch.Tensor:
         """Lookup a stream that already passed categorical ingress validation."""
 
-        return self.vocabulary.embedding_from_validated_ids(token_ids)
+        return self.read_private_slices(
+            self.vocabulary.embedding_slices_from_validated_ids(token_ids)
+        )
 
     def lookup_validated_ids_with_frozen_factors(
         self,
@@ -110,9 +182,11 @@ class MPSAEIntercode(nn.Module):
     ) -> torch.Tensor:
         """Lookup validated IDs without entering the eager factor cache."""
 
-        return self.vocabulary.embedding_from_validated_ids_and_frozen_factors(
-            token_ids,
-            factors,
+        return self.read_private_slices(
+            self.vocabulary.embedding_slices_from_validated_ids_and_tables(
+                token_ids,
+                factors[0],
+            )
         )
 
     def forward(
