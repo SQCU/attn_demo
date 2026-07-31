@@ -82,6 +82,25 @@ def _resolve(path: str | Path) -> Path:
     return value if value.is_absolute() else ROOT / value
 
 
+def _compile_codec_training_scopes(
+    codec: Codec,
+    compiler: dict[str, Any],
+) -> None:
+    compile_arguments = {
+        "backend": str(compiler["backend"]),
+        "options": dict(compiler["options"]),
+        "fullgraph": bool(compiler["fullgraph"]),
+        "dynamic": bool(compiler["dynamic"]),
+    }
+    for backbone in (
+        codec.encoder.backbone,
+        codec.decoder.backbone,
+    ):
+        for block in backbone.blocks:
+            block.compile(**compile_arguments)
+    codec.decoder.coefficient_write.compile(**compile_arguments)
+
+
 def _routed_interaction_scheduler(
     training: dict[str, Any],
 ) -> RoutedInteractionScheduler:
@@ -1011,13 +1030,7 @@ def train(
         prefix_denominator=prefix_denominator,
     )
     compiler = configuration["compiler"]
-    training_program = torch.compile(
-        training_program,
-        backend=str(compiler["backend"]),
-        options=dict(compiler["options"]),
-        fullgraph=bool(compiler["fullgraph"]),
-        dynamic=bool(compiler["dynamic"]),
-    )
+    _compile_codec_training_scopes(codec, compiler)
     ddp_settings = configuration["distributed"]
     distributed_model = (
         DistributedDataParallel(
