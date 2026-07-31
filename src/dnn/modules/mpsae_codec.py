@@ -1,5 +1,6 @@
 """End-to-end composition of the MPSAE encoder, vocabulary, and decoder."""
 
+import math
 from typing import NamedTuple
 
 import torch
@@ -268,6 +269,7 @@ class MPSAECodec(nn.Module):
             maximum_blocks=(
                 self.config.encoder_context_maximum_blocks
             ),
+            context_fraction=self.config.encoder_context_fraction,
         )
 
     def coefficient_stream_geometry(
@@ -282,7 +284,13 @@ class MPSAECodec(nn.Module):
             document_block_counts=tuple(
                 min(
                     self.config.encoder_context_maximum_blocks,
-                    count,
+                    max(
+                        1,
+                        math.ceil(
+                            count
+                            * self.config.encoder_context_fraction
+                        ),
+                    ),
                 )
                 for count in geometry.document_block_counts
             ),
@@ -305,6 +313,7 @@ class MPSAECodec(nn.Module):
         stream = pack_encoder_morton_prefixes(
             coefficients,
             self.config.encoder_context_maximum_blocks,
+            self.config.encoder_context_fraction,
         )
         return stream, prefix_token_schedule(stream, token_counts)
 
@@ -638,11 +647,13 @@ class MPSAECodec(nn.Module):
         targets = pack_coefficient_morton_prefixes(
             coefficients,
             self.config.encoder_context_maximum_blocks,
+            self.config.encoder_context_fraction,
         )
-        stream, schedule = self.prepare_encoder_stream(
+        stream = pack_encoder_morton_prefixes(
             targets,
-            token_counts,
+            self.config.encoder_context_maximum_blocks,
         )
+        schedule = prefix_token_schedule(stream, token_counts)
         encoding = self.encode_stream(
             stream,
             schedule,
@@ -695,6 +706,7 @@ class MPSAECodec(nn.Module):
         targets = pack_coefficient_morton_prefixes(
             coefficients,
             self.config.encoder_context_maximum_blocks,
+            self.config.encoder_context_fraction,
         )
         stream = pack_encoder_morton_prefixes(
             targets,

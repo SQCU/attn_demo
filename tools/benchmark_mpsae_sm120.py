@@ -349,6 +349,7 @@ def benchmark(
     encoder_stream = pack_encoder_morton_prefixes(
         coefficients,
         codec.config.encoder_context_maximum_blocks,
+        codec.config.encoder_context_fraction,
     )
     token_counts = encoder_stream.explored_block_counts
     schedule = prefix_token_schedule(encoder_stream, token_counts)

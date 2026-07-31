@@ -70,15 +70,17 @@ class MPSAEConfig:
     MPSAE configurations use causal packed execution, RMS-normalized code
     latents, and the Transformer hidden state before any standalone language
     model output head.  Accordingly the supplied backbones select RMSNorm and
-    ``use_output_proj=False``. ``encoder_context_maximum_blocks`` is the
-    maximum number of leading Morton coefficient blocks in both the encoder
-    input and reconstruction target. The original field layout remains in the
-    public frame so a terminal exporter can synthesize the omitted suffix as
-    exact zero.
+    ``use_output_proj=False``. ``encoder_context_fraction`` selects a
+    per-document fraction of the available leading Morton coefficient blocks
+    and ``encoder_context_maximum_blocks`` bounds that count. The same ragged
+    prefix is both encoder input and reconstruction target. The original field
+    layout remains in the public frame so a terminal exporter can synthesize
+    the omitted suffix as exact zero.
     """
 
     coefficient_dim: int
     encoder_context_maximum_blocks: int
+    encoder_context_fraction: float
     frame: MPSAEFrameConfig
     coefficient_address: MortonFourierConfig
     token_address: MortonFourierConfig

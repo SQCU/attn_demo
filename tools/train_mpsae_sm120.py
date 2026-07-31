@@ -257,6 +257,7 @@ def _fixed_execution_inputs(
     token_counts: torch.Tensor,
     *,
     encoder_context_maximum_blocks: int,
+    encoder_context_fraction: float,
 ) -> tuple[
     CoefficientBatch,
     EncoderCoefficientExecution,
@@ -267,6 +268,7 @@ def _fixed_execution_inputs(
         coefficients,
         encoder_context_maximum_blocks,
         coefficients.document_count * encoder_context_maximum_blocks,
+        encoder_context_fraction,
     )
     return (
         target,
@@ -289,6 +291,7 @@ class _CoefficientDoubleBuffer:
         dtype: torch.dtype,
         device: torch.device,
         encoder_context_maximum_blocks: int,
+        encoder_context_fraction: float,
     ) -> None:
         self.source = source
         self.dtype = dtype
@@ -296,6 +299,7 @@ class _CoefficientDoubleBuffer:
         self.encoder_context_maximum_blocks = (
             encoder_context_maximum_blocks
         )
+        self.encoder_context_fraction = encoder_context_fraction
         self.stream = torch.cuda.Stream(device=device)
         self.executor = ThreadPoolExecutor(
             max_workers=1,
@@ -341,6 +345,7 @@ class _CoefficientDoubleBuffer:
                 complete_coefficients,
                 self.encoder_context_maximum_blocks,
                 len(sample_keys) * self.encoder_context_maximum_blocks,
+                self.encoder_context_fraction,
             )
             capacity = coefficient_execution_capacity(
                 coefficients,
@@ -1159,6 +1164,7 @@ def train(
         encoder_context_maximum_blocks=(
             codec.config.encoder_context_maximum_blocks
         ),
+        encoder_context_fraction=codec.config.encoder_context_fraction,
     )
     for synchronize_gradients in (
         False,
@@ -1241,6 +1247,7 @@ def train(
         encoder_context_maximum_blocks=(
             codec.config.encoder_context_maximum_blocks
         ),
+        encoder_context_fraction=codec.config.encoder_context_fraction,
     )
     next_checkpoint_seconds = (
         math.floor(carried_training_seconds / checkpoint_interval) + 1

@@ -1,6 +1,7 @@
 r"""
 The first-pass MPSAE uses brutalist causal streaming compression. Its
-`encoder_context_maximum_blocks` configuration owns the streamed coefficient
+`encoder_context_fraction` selects a value-blind fraction of each document and
+`encoder_context_maximum_blocks` bounds the streamed coefficient
 document maximum \(M\) independently of the original field geometry \(N\).
 The encoder and reconstruction target both contain the first
 \(\min(M,N)\) coefficient blocks—including zero-valued blocks—without

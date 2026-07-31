@@ -217,6 +217,7 @@ def evaluate_checkpoint(
     reconstruction_targets = pack_coefficient_morton_prefixes(
         references,
         codec.config.encoder_context_maximum_blocks,
+        codec.config.encoder_context_fraction,
     )
     targets = tuple(
         export_array(

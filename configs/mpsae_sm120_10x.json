@@ -24,6 +24,7 @@
     "seed": 170127,
     "dtype": "bfloat16",
     "encoder_context_maximum_blocks": 2624,
+    "encoder_context_fraction": 1.0,
     "frame": {
       "maximum_width": 16384,
       "maximum_height": 16384,

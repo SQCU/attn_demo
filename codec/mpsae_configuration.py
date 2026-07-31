@@ -135,6 +135,9 @@ def mpsae_config_from_mapping(
         encoder_context_maximum_blocks=int(
             config["encoder_context_maximum_blocks"]
         ),
+        encoder_context_fraction=float(
+            config.get("encoder_context_fraction", 1.0)
+        ),
         frame=MPSAEFrameConfig(
             maximum_width=int(frame["maximum_width"]),
             maximum_height=int(frame["maximum_height"]),

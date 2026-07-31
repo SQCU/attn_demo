@@ -76,7 +76,8 @@ Morton prefix streaming:
   vocabulary row.
 - `EncoderCoefficientStream` is one flat concatenation of independently
   truncated document prefixes. For document \(i\), its row count is
-  `min(encoder_context_maximum_blocks, declared_blocks_i)`; no document axis,
+  `min(encoder_context_maximum_blocks,
+  ceil(encoder_context_fraction * declared_blocks_i))`; no document axis,
   padding, or common explored length exists.
 - `CausalTokenLatentReadout` gathers the public monotone token opportunities,
   projects their causal prefix states, and RMS-normalizes each complete VQ

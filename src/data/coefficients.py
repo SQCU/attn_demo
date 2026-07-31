@@ -365,8 +365,9 @@ def pack_packed_subbands(
 def pack_encoder_morton_prefixes(
     coefficients: CoefficientBatch,
     maximum_blocks: int,
+    context_fraction: float = 1.0,
 ) -> EncoderCoefficientStream:
-    """Pack at most ``maximum_blocks`` leading Morton blocks per document.
+    """Pack a bounded fraction of leading Morton blocks per document.
 
     Selection is value-blind and strictly prefix-causal. No suffix block is
     embedded, routed, padded, or materialized in the encoder stream.
@@ -380,7 +381,10 @@ def pack_encoder_morton_prefixes(
         available_count = coefficients.geometry.document_block_counts[
             document
         ]
-        explored_count = min(maximum_blocks, available_count)
+        explored_count = min(
+            maximum_blocks,
+            max(1, math.ceil(available_count * context_fraction)),
+        )
         prefixes.append(
             coefficients.bricks[
                 source_offset : source_offset + explored_count
@@ -404,10 +408,15 @@ def pack_encoder_morton_prefixes(
 def pack_coefficient_morton_prefixes(
     coefficients: CoefficientBatch,
     maximum_blocks: int,
+    context_fraction: float = 1.0,
 ) -> CoefficientBatch:
     """Type the value-blind streamed Morton prefixes as reconstruction truth."""
 
-    stream = pack_encoder_morton_prefixes(coefficients, maximum_blocks)
+    stream = pack_encoder_morton_prefixes(
+        coefficients,
+        maximum_blocks,
+        context_fraction,
+    )
     return CoefficientBatch(
         bricks=stream.bricks,
         geometry=coefficient_geometry(
@@ -423,10 +432,15 @@ def encoder_coefficient_execution(
     coefficients: CoefficientBatch,
     maximum_blocks: int,
     execution_capacity: int,
+    context_fraction: float = 1.0,
 ) -> EncoderCoefficientExecution:
     """Place one gapless ragged Morton prefix in fixed global storage."""
 
-    stream = pack_encoder_morton_prefixes(coefficients, maximum_blocks)
+    stream = pack_encoder_morton_prefixes(
+        coefficients,
+        maximum_blocks,
+        context_fraction,
+    )
     suffix = stream.bricks.new_zeros(
         execution_capacity - stream.bricks.shape[0],
         stream.bricks.shape[1],
@@ -442,10 +456,15 @@ def encoder_coefficient_training(
     coefficients: CoefficientBatch,
     maximum_blocks: int,
     execution_capacity: int,
+    context_fraction: float = 1.0,
 ) -> tuple[CoefficientBatch, EncoderCoefficientExecution]:
     """Use the same streamed Morton document as input and reconstruction truth."""
 
-    target = pack_coefficient_morton_prefixes(coefficients, maximum_blocks)
+    target = pack_coefficient_morton_prefixes(
+        coefficients,
+        maximum_blocks,
+        context_fraction,
+    )
     stream = pack_encoder_morton_prefixes(target, maximum_blocks)
     suffix = stream.bricks.new_zeros(
         execution_capacity - stream.bricks.shape[0],
