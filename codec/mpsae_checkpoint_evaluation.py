@@ -25,7 +25,8 @@ from codec.export_metrics import (
 from codec.mpsae import Codec
 from codec.mpsae_configuration import mpsae_config_from_mapping
 from codec.sdf_svg_metrics import (
-    analyze_image_geometry,
+    analyze_prepared_image_geometry,
+    prepare_target_geometry,
     write_contour_svg,
 )
 from src.data import (
@@ -398,34 +399,46 @@ def evaluate_checkpoint(
     )
     evidence_side = int(evaluation_configuration["evidence_side"])
     geometry_side = int(evaluation_configuration["geometry_side"])
+    prepared_evidence_geometry = []
+    for target in targets[:evidence_views]:
+        geometry_target = target
+        longest = max(target.shape[-2:])
+        if longest > geometry_side:
+            scale = geometry_side / longest
+            geometry_height = max(1, round(target.shape[-2] * scale))
+            geometry_width = max(1, round(target.shape[-1] * scale))
+            geometry_target = resize_terminal_image(
+                target,
+                geometry_height,
+                geometry_width,
+            )
+        prepared_evidence_geometry.append(
+            prepare_target_geometry(
+                geometry_target,
+                level_fractions=level_fractions,
+                eps=geometry_epsilon,
+            )
+        )
     for budget in token_budgets:
         reconstructions = reconstructions_by_budget[budget]
         for view in range(evidence_views):
             target = targets[view]
             reconstruction = reconstructions[view]
-            geometry_target = target
             geometry_reconstruction = reconstruction
             longest = max(target.shape[-2:])
             if longest > geometry_side:
                 scale = geometry_side / longest
                 geometry_height = max(1, round(target.shape[-2] * scale))
                 geometry_width = max(1, round(target.shape[-1] * scale))
-                geometry_target = resize_terminal_image(
-                    target,
-                    geometry_height,
-                    geometry_width,
-                )
                 geometry_reconstruction = resize_terminal_image(
                     reconstruction,
                     geometry_height,
                     geometry_width,
                 )
-            geometry = analyze_image_geometry(
+            geometry = analyze_prepared_image_geometry(
                 geometry_reconstruction,
-                geometry_target,
-                level_fractions=level_fractions,
+                prepared_evidence_geometry[view],
                 directions=directions,
-                eps=geometry_epsilon,
             )
             histogram_w1 = _exact_marginal_w1(
                 reconstruction,

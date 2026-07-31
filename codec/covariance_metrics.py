@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.fft import irfft2, next_fast_len, rfft2
 
 
 @dataclass(frozen=True)
@@ -63,16 +64,25 @@ def spatial_covariance(
     failure directions.
     """
 
-    values = np.asarray(field, dtype=np.float64)
+    values = np.asarray(field, dtype=np.float32)
     height, width = values.shape[-2:]
     radius = min(int(lag_radius), height - 1, width - 1)
     centered = values - values.mean(axis=(-2, -1), keepdims=True)
-    transform_shape = (2 * height - 1, 2 * width - 1)
-    spectrum = np.fft.rfft2(centered, s=transform_shape, axes=(-2, -1))
-    correlation = np.fft.irfft2(
+    transform_shape = (
+        next_fast_len(2 * height - 1),
+        next_fast_len(2 * width - 1),
+    )
+    spectrum = rfft2(
+        centered,
+        s=transform_shape,
+        axes=(-2, -1),
+        workers=-1,
+    )
+    correlation = irfft2(
         spectrum * np.conjugate(spectrum),
         s=transform_shape,
         axes=(-2, -1),
+        workers=-1,
     )
     lags = np.arange(-radius, radius + 1)
     row_indices = np.where(lags >= 0, lags, transform_shape[0] + lags)

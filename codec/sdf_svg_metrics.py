@@ -84,6 +84,27 @@ class ImageGeometry:
         return max(self.slices, key=score)
 
 
+@dataclass(frozen=True)
+class TargetGeometrySlice:
+    """One reusable target scalar iso-surface."""
+
+    name: str
+    threshold: float
+    mask: np.ndarray
+    sdf: np.ndarray
+    segments: np.ndarray
+
+
+@dataclass(frozen=True)
+class TargetImageGeometry:
+    """Target-only geometry shared by every reconstruction rate."""
+
+    image: np.ndarray
+    border: np.ndarray
+    fields: dict[str, np.ndarray]
+    slices: tuple[TargetGeometrySlice, ...]
+
+
 def _as_hwc(image: np.ndarray) -> np.ndarray:
     values = np.asarray(image, dtype=np.float32)
     if values.ndim != 3:
@@ -332,67 +353,95 @@ def _slice_statistics(
     }
 
 
-def analyze_image_geometry(
-    reconstruction: np.ndarray,
+def prepare_target_geometry(
     target: np.ndarray,
     *,
     level_fractions: tuple[float, ...] = (0.25, 0.5, 0.75),
-    directions: int = 16,
     eps: float = 1e-6,
-) -> ImageGeometry:
-    """Evaluate one reconstruction and retain its vectorized diagnostic data."""
+) -> TargetImageGeometry:
+    """Prepare target geometry once for every reconstruction rate."""
+
     if not level_fractions or any(
         not 0.0 < fraction < 1.0 for fraction in level_fractions
     ):
         raise ValueError("SDF level fractions must lie strictly between zero and one")
-    reconstruction = _as_hwc(reconstruction)
     target = _as_hwc(target)
-    if reconstruction.shape != target.shape:
-        raise ValueError("reconstruction and target shapes must match")
-    height, width = target.shape[:2]
     border = _border_colour(target)
     target_fields = _scalar_fields(target, target_border=border)
-    reconstruction_fields = _scalar_fields(
-        reconstruction,
-        target_border=border,
-    )
-
     slices = []
     for field_name, target_field in target_fields.items():
         for level_index, threshold in enumerate(
             _thresholds(target_field, level_fractions, eps=eps)
         ):
-            reconstruction_field = reconstruction_fields[field_name]
             target_mask = target_field >= threshold
-            reconstruction_mask = reconstruction_field >= threshold
             target_sdf = signed_distance(target_mask)
-            reconstruction_sdf = signed_distance(reconstruction_mask)
             target_segments = marching_squares_segments(target_sdf)
-            reconstruction_segments = marching_squares_segments(
-                reconstruction_sdf
-            )
-            statistics = _slice_statistics(
-                target_mask,
-                reconstruction_mask,
-                target_sdf,
-                reconstruction_sdf,
-                target_segments,
-                reconstruction_segments,
-                directions=directions,
-            )
             slices.append(
-                GeometrySlice(
+                TargetGeometrySlice(
                     name=f"{field_name}_level{level_index}",
                     threshold=threshold,
-                    target_mask=target_mask,
-                    reconstruction_mask=reconstruction_mask,
-                    target_sdf=target_sdf,
-                    reconstruction_sdf=reconstruction_sdf,
-                    target_segments=target_segments,
-                    reconstruction_segments=reconstruction_segments,
-                    statistics=statistics,
+                    mask=target_mask,
+                    sdf=target_sdf,
+                    segments=target_segments,
                 )
             )
+
+    return TargetImageGeometry(
+        image=target,
+        border=border,
+        fields=target_fields,
+        slices=tuple(slices),
+    )
+
+
+def analyze_prepared_image_geometry(
+    reconstruction: np.ndarray,
+    target: TargetImageGeometry,
+    *,
+    directions: int = 16,
+) -> ImageGeometry:
+    """Evaluate one reconstruction against reusable target geometry."""
+
+    reconstruction = _as_hwc(reconstruction)
+    if reconstruction.shape != target.image.shape:
+        raise ValueError("reconstruction and target shapes must match")
+    height, width = target.image.shape[:2]
+    reconstruction_fields = _scalar_fields(
+        reconstruction,
+        target_border=target.border,
+    )
+    slices = []
+    for target_slice in target.slices:
+        field_name = target_slice.name.rsplit("_level", 1)[0]
+        reconstruction_mask = (
+            reconstruction_fields[field_name] >= target_slice.threshold
+        )
+        reconstruction_sdf = signed_distance(reconstruction_mask)
+        reconstruction_segments = marching_squares_segments(
+            reconstruction_sdf
+        )
+        statistics = _slice_statistics(
+            target_slice.mask,
+            reconstruction_mask,
+            target_slice.sdf,
+            reconstruction_sdf,
+            target_slice.segments,
+            reconstruction_segments,
+            directions=directions,
+        )
+        slices.append(
+            GeometrySlice(
+                name=target_slice.name,
+                threshold=target_slice.threshold,
+                target_mask=target_slice.mask,
+                reconstruction_mask=reconstruction_mask,
+                target_sdf=target_slice.sdf,
+                reconstruction_sdf=reconstruction_sdf,
+                target_segments=target_slice.segments,
+                reconstruction_segments=reconstruction_segments,
+                statistics=statistics,
+            )
+        )
 
     means = {
         name: float(np.mean([item.statistics[name] for item in slices]))
@@ -404,6 +453,27 @@ def analyze_image_geometry(
         width=width,
         slices=slices,
         statistics=means,
+    )
+
+
+def analyze_image_geometry(
+    reconstruction: np.ndarray,
+    target: np.ndarray,
+    *,
+    level_fractions: tuple[float, ...] = (0.25, 0.5, 0.75),
+    directions: int = 16,
+    eps: float = 1e-6,
+) -> ImageGeometry:
+    """Evaluate one reconstruction and retain its vectorized diagnostic data."""
+
+    return analyze_prepared_image_geometry(
+        reconstruction,
+        prepare_target_geometry(
+            target,
+            level_fractions=level_fractions,
+            eps=eps,
+        ),
+        directions=directions,
     )
 
 
@@ -486,15 +556,21 @@ def evaluate_geometry_ragged(
     )
     rates = len(reconstruction_rates)
     images = len(target_images)
+    prepared_targets = tuple(
+        prepare_target_geometry(
+            target,
+            level_fractions=level_fractions,
+            eps=eps,
+        )
+        for target in target_images
+    )
 
     def evaluate(index: tuple[int, int]) -> tuple[int, int, dict[str, float]]:
         rate, image = index
-        result = analyze_image_geometry(
+        result = analyze_prepared_image_geometry(
             reconstruction_rates[rate][image],
-            target_images[image],
-            level_fractions=level_fractions,
+            prepared_targets[image],
             directions=directions,
-            eps=eps,
         )
         return rate, image, result.statistics
 
