@@ -29,6 +29,7 @@ from .finite_scalar import (
 from .logsnrcat_ablation import (
     LogSNRCatAblationConfig,
     LogSNRCatAblationOutput,
+    LogSNRCatBitstream,
     LogSNRCatBinaryFSQ,
     LogSNRCatMortonCausalAutoencoder,
     LogSNRCatNeighborHead,
@@ -170,6 +171,7 @@ __all__ = [
     "LearnedVariableSupportRouter",
     "LogSNRCatAblationConfig",
     "LogSNRCatAblationOutput",
+    "LogSNRCatBitstream",
     "LogSNRCatBinaryFSQ",
     "LogSNRCatMortonCausalAutoencoder",
     "LogSNRCatNeighborHead",

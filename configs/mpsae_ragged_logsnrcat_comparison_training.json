@@ -1,0 +1,26 @@
+{
+  "extends": "configs/mpsae_sm120_support_information_ragged_training.json",
+  "name": "mpsae_ragged_logsnrcat_comparison",
+  "training": {
+    "maximum_training_seconds": 600.0,
+    "physical_microbatch_per_rank": 1,
+    "minimum_accumulation_steps": 1,
+    "maximum_accumulation_steps": 16
+  },
+  "critical_batch": {
+    "initial_effective_batch": 8,
+    "minimum_effective_batch": 4,
+    "maximum_effective_batch": 64
+  },
+  "checkpoint": {
+    "directory": "runs/mpsae_ragged_logsnrcat_comparison",
+    "resume_path": "runs/mpsae_ragged_logsnrcat_comparison/initial.pt"
+  },
+  "telemetry": {
+    "path": "runs/mpsae_ragged_logsnrcat_comparison/training.jsonl",
+    "cuda_progress_path_pattern": "runs/mpsae_ragged_logsnrcat_comparison/cuda_progress_rank_{rank}.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/mpsae_ragged_logsnrcat_comparison"
+  }
+}

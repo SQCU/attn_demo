@@ -16,21 +16,15 @@ from de_fault_transformer.routed_interaction_schedule import (
     RoutedInteractionScheduler,
 )
 
-from codec.covariance_metrics import reconstruction_covariance
-from codec.eval_figures import write_evidence_png
-from codec.export_metrics import (
-    resize_terminal_image,
-    strict_export_statistics_ragged,
-)
 from codec.mpsae import Codec
 from codec.mpsae_configuration import mpsae_config_from_mapping
-from codec.sdf_svg_metrics import (
-    analyze_prepared_image_geometry,
-    prepare_target_geometry,
-    write_contour_svg,
+from codec.terminal_codec_evaluation import (
+    evaluate_terminal_reconstructions,
 )
 from src.data import (
     CoefficientBatch,
+    FRAME_HEADER_DIGIT_BITS,
+    FRAME_HEADER_TOKEN_COUNT,
     frame_coefficient_content_tokens,
     open_source,
     pack_coefficient_morton_prefixes,
@@ -107,21 +101,6 @@ def strict_load_codec(
     codec.load_state_dict(envelope["model_state"], strict=True)
     codec.prepare_compiled_execution_()
     return codec.eval(), codec_configuration, configuration_source
-
-
-def _exact_marginal_w1(
-    reconstruction: np.ndarray,
-    target: np.ndarray,
-) -> float:
-    reconstruction_values = np.sort(
-        reconstruction.reshape(reconstruction.shape[0], -1),
-        axis=-1,
-    )
-    target_values = np.sort(
-        target.reshape(target.shape[0], -1),
-        axis=-1,
-    )
-    return float(np.abs(reconstruction_values - target_values).mean())
 
 
 def _rounded(value: float, digits: int) -> float:
@@ -352,174 +331,45 @@ def evaluate_checkpoint(
                 tuple(budget_token_ids)
             )
 
-    reconstruction_rates = tuple(
-        reconstructions_by_budget[budget] for budget in token_budgets
-    )
-    strict = strict_export_statistics_ragged(
-        targets,
-        reconstruction_rates,
-        histogram_bins=int(evaluation_configuration["histogram_bins"]),
-        geometry_views=int(evaluation_configuration["geometry_views"]),
-        geometry_side=int(evaluation_configuration["geometry_side"]),
-        geometry_workers=int(evaluation_configuration["geometry_workers"]),
-        geometry_directions=int(
-            evaluation_configuration["geometry_directions"]
-        ),
-        geometry_level_fractions=tuple(
-            float(value)
-            for value in evaluation_configuration[
-                "geometry_level_fractions"
-            ]
-        ),
-        geometry_eps=float(evaluation_configuration["geometry_epsilon"]),
-        covariance_views=int(
-            evaluation_configuration["covariance_views"]
-        ),
-        covariance_lag_radius=int(
-            evaluation_configuration["covariance_lag_radius"]
-        ),
-        eps=float(evaluation_configuration["image_metric_epsilon"]),
-        rounding_digits=rounding_digits,
-    )
-
     output = _evaluation_output(evaluation_configuration, path)
     checkpoint_step = int(training_state["steps"])
-    evidence = []
-    evidence_views = min(
-        int(evaluation_configuration["evidence_views"]),
-        references.document_count,
+    terminal = evaluate_terminal_reconstructions(
+        targets=targets,
+        reconstructions_by_rate=reconstructions_by_budget,
+        sample_keys=sample_keys,
+        evaluation_configuration=evaluation_configuration,
+        output=output,
+        checkpoint_name=path.name,
+        checkpoint_step=checkpoint_step,
+        rate_unit="tokens",
     )
-    level_fractions = tuple(
-        float(value)
-        for value in evaluation_configuration["geometry_level_fractions"]
-    )
-    directions = int(evaluation_configuration["geometry_directions"])
-    geometry_epsilon = float(
-        evaluation_configuration["geometry_epsilon"]
-    )
-    evidence_side = int(evaluation_configuration["evidence_side"])
-    geometry_side = int(evaluation_configuration["geometry_side"])
-    prepared_evidence_geometry = []
-    for target in targets[:evidence_views]:
-        geometry_target = target
-        longest = max(target.shape[-2:])
-        if longest > geometry_side:
-            scale = geometry_side / longest
-            geometry_height = max(1, round(target.shape[-2] * scale))
-            geometry_width = max(1, round(target.shape[-1] * scale))
-            geometry_target = resize_terminal_image(
-                target,
-                geometry_height,
-                geometry_width,
-            )
-        prepared_evidence_geometry.append(
-            prepare_target_geometry(
-                geometry_target,
-                level_fractions=level_fractions,
-                eps=geometry_epsilon,
-            )
-        )
-    for budget in token_budgets:
-        reconstructions = reconstructions_by_budget[budget]
-        for view in range(evidence_views):
-            target = targets[view]
-            reconstruction = reconstructions[view]
-            geometry_reconstruction = reconstruction
-            longest = max(target.shape[-2:])
-            if longest > geometry_side:
-                scale = geometry_side / longest
-                geometry_height = max(1, round(target.shape[-2] * scale))
-                geometry_width = max(1, round(target.shape[-1] * scale))
-                geometry_reconstruction = resize_terminal_image(
-                    reconstruction,
-                    geometry_height,
-                    geometry_width,
-                )
-            geometry = analyze_prepared_image_geometry(
-                geometry_reconstruction,
-                prepared_evidence_geometry[view],
-                directions=directions,
-            )
-            histogram_w1 = _exact_marginal_w1(
-                reconstruction,
-                target,
-            )
-            covariance = reconstruction_covariance(
-                reconstruction,
-                target,
-                lag_radius=int(
-                    evaluation_configuration["covariance_lag_radius"]
-                ),
-                eps=float(
-                    evaluation_configuration["image_metric_epsilon"]
-                ),
-            )
-            stem = f"view_{view}_tokens_{budget}"
-            evidence_name = f"{stem}_evidence.png"
-            svg_name = f"{stem}_sdf_contours.svg"
-            write_evidence_png(
-                output / evidence_name,
-                target=target,
-                reconstruction=reconstruction,
-                geometry=geometry,
-                covariance=covariance,
-                color_histogram_w1=histogram_w1,
-                budget=budget,
-                checkpoint_step=checkpoint_step,
-                side=evidence_side,
-            )
-            write_contour_svg(
-                output / svg_name,
-                geometry,
-                title=(
-                    f"checkpoint {path.name}, sample {sample_keys[view]}, "
-                    f"{budget} tokens"
-                ),
-            )
-            evidence.append(
-                {
-                    "view": view,
-                    "sample_key": sample_keys[view],
-                    "budget": budget,
-                    "shape": list(target.shape[-2:]),
-                    "evidence_png": evidence_name,
-                    "contours_svg": svg_name,
-                    "color_histogram_w1": _rounded(
-                        histogram_w1,
-                        rounding_digits,
-                    ),
-                    "sdf_svg_transport_distance": _rounded(
-                        geometry.statistics[
-                            "sdf_svg_transport_distance"
-                        ],
-                        rounding_digits,
-                    ),
-                    **{
-                        name: _rounded(value, rounding_digits)
-                        for name, value in covariance.statistics().items()
-                    },
-                }
-            )
 
     vocabulary_size = int(codec.intercode.vocabulary_size)
     token_statistics = {
-        str(budget): _token_statistics(
-            token_ids_by_budget[budget],
-            vocabulary_size=vocabulary_size,
-            bits_per_token=bits_per_token,
-            top_k=int(evaluation_configuration["token_top_k"]),
-            rounding_digits=rounding_digits,
-        )
+        str(budget): {
+            **_token_statistics(
+                token_ids_by_budget[budget],
+                vocabulary_size=vocabulary_size,
+                bits_per_token=bits_per_token,
+                top_k=int(evaluation_configuration["token_top_k"]),
+                rounding_digits=rounding_digits,
+            ),
+            "frame_header_bits_per_document": (
+                FRAME_HEADER_TOKEN_COUNT * FRAME_HEADER_DIGIT_BITS
+            ),
+            "framed_payload_bytes_per_document": _rounded(
+                (
+                    budget * bits_per_token
+                    + FRAME_HEADER_TOKEN_COUNT * FRAME_HEADER_DIGIT_BITS
+                )
+                / 8.0,
+                rounding_digits,
+            ),
+        }
         for budget in token_budgets
     }
-    native_shapes = [
-        list(target.shape[-2:]) for target in targets
-    ]
-    evaluation_shape = (
-        native_shapes[0]
-        if all(shape == native_shapes[0] for shape in native_shapes)
-        else None
-    )
+    native_shapes = terminal["native_shapes"]
+    evaluation_shape = terminal["evaluation_shape"]
     report = {
         "format": REPORT_FORMAT,
         "checkpoint": str(path),
@@ -553,23 +403,15 @@ def evaluate_checkpoint(
             }
         },
         "tokens_by_budget": token_statistics,
-        "image_statistics_by_budget": {
-            str(budget): strict["statistics_by_rate"][rate]
-            for rate, budget in enumerate(token_budgets)
-        },
-        "color_histogram_conditioning_controls_by_budget": {
-            str(budget): strict[
-                "histogram_conditioning_controls_by_rate"
-            ][rate]
-            for rate, budget in enumerate(token_budgets)
-        },
-        "image_statistic_nulls": strict["image_statistic_nulls"],
-        "covariance_reference": strict["covariance_reference"],
-        "strict_image_evaluation": {
-            **strict["configuration"],
-            "geometry_nulls": strict["geometry_nulls"],
-            "evidence": evidence,
-        },
+        "image_statistics_by_budget": terminal["statistics_by_rate"],
+        "color_histogram_conditioning_controls_by_budget": terminal[
+            "histogram_conditioning_controls_by_rate"
+        ],
+        "image_statistic_nulls": terminal["image_statistic_nulls"],
+        "covariance_reference": terminal["covariance_reference"],
+        "strict_image_evaluation": terminal[
+            "strict_image_evaluation"
+        ],
         "documents": [
             {
                 "view": view,

@@ -45,6 +45,7 @@ from torch import nn
 from src.data import (
     CoefficientBatch,
     CoefficientLayout,
+    coefficient_geometry,
     plane_order,
 )
 
@@ -64,6 +65,14 @@ class LogSNRCatAblationOutput(NamedTuple):
     level_reconstructions: tuple[CoefficientBatch, ...]
     codes: tuple[torch.Tensor, ...]
     sparse_masks: tuple[torch.Tensor, ...]
+
+
+class LogSNRCatBitstream(NamedTuple):
+    """Public binary center codes plus coefficient-document framing."""
+
+    level_codes: tuple[torch.Tensor, ...]
+    document_offsets: torch.Tensor
+    layouts: tuple[CoefficientLayout, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -383,13 +392,20 @@ class LogSNRCatSubspaceSparsity(nn.Module):
         self.active_dimensions = active_dimensions
         self.frequency_dimensions = frequency_dimensions
 
+    def active_indices(self, level: int) -> torch.Tensor:
+        """Return the learned public binary coordinates for one level."""
+
+        return self.dimension_logits[level].topk(
+            self.active_dimensions
+        ).indices
+
     def forward(
         self,
         codes: torch.Tensor,
         level: int,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         logits = self.dimension_logits[level]
-        indices = logits.topk(self.active_dimensions).indices
+        indices = self.active_indices(level)
         hard_mask = logits.new_zeros(logits.shape)
         hard_mask.scatter_(0, indices, 1.0)
         soft_weights = torch.sigmoid(logits)
@@ -690,6 +706,121 @@ class _LogSNRCatPatchAutoencoder(nn.Module):
             layouts=framing.layouts,
         )
 
+    def _expand_public_codes(
+        self,
+        values: torch.Tensor,
+        level: int,
+    ) -> torch.Tensor:
+        codes = values.new_zeros(
+            values.shape[0],
+            self.config.code_dim,
+            dtype=self.frequency_embedding.weight.dtype,
+        )
+        signed = values.to(dtype=codes.dtype) * 2.0 - 1.0
+        indices = self.sparsity.active_indices(level)
+        return codes.index_copy(1, indices, signed)
+
+    def encode_bitstream(
+        self,
+        coefficients: CoefficientBatch,
+    ) -> LogSNRCatBitstream:
+        """Encode exact binary values consumed at the decoder boundary."""
+
+        target = coefficient_patches(
+            coefficients,
+            self.config.patch_side,
+            morton_center=self.morton_center,
+        )
+        reconstruction_values = torch.zeros_like(target.values)
+        level_codes = []
+        scale = target.values.new_tensor(self.config.residual_scale)
+        for level in range(self.config.residual_levels):
+            residual_values = (
+                target.values
+                if level == 0
+                else (target.values - reconstruction_values) * scale
+            )
+            residual = PackedPatchField(
+                values=residual_values,
+                document_offsets=target.document_offsets,
+                layouts=target.layouts,
+            )
+            full_codes, _ = self.encode_level(residual, level)
+            indices = self.sparsity.active_indices(level)
+            public_codes = (
+                full_codes.index_select(1, indices) > 0
+            ).to(torch.uint8)
+            decoded = self.decode_level(
+                self._expand_public_codes(public_codes, level),
+                target,
+            )
+            reconstruction_values = reconstruction_values + (
+                decoded.values
+                if level == 0
+                else decoded.values / scale
+            )
+            level_codes.append(public_codes)
+        return LogSNRCatBitstream(
+            level_codes=tuple(level_codes),
+            document_offsets=target.document_offsets,
+            layouts=target.layouts,
+        )
+
+    def decode_bitstream(
+        self,
+        bitstream: LogSNRCatBitstream,
+    ) -> tuple[CoefficientBatch, ...]:
+        """Decode every residual prefix without access to source coefficients."""
+
+        framing = PackedPatchField(
+            values=bitstream.level_codes[0].new_empty(
+                bitstream.level_codes[0].shape[0],
+                0,
+            ),
+            document_offsets=bitstream.document_offsets,
+            layouts=bitstream.layouts,
+        )
+        reconstruction_values = self.frequency_embedding.weight.new_zeros(
+            bitstream.level_codes[0].shape[0],
+            self.config.patch_dim,
+        )
+        level_reconstructions = []
+        scale = reconstruction_values.new_tensor(self.config.residual_scale)
+        geometry = CoefficientBatch(
+            bricks=reconstruction_values.new_empty(
+                sum(layout.brick_count for layout in bitstream.layouts),
+                bitstream.layouts[0].brick_width,
+            ),
+            geometry=coefficient_geometry(
+                bitstream.layouts,
+                device=reconstruction_values.device,
+            ),
+            source_parameters=(None,) * len(bitstream.layouts),
+        )
+        for level, public_codes in enumerate(bitstream.level_codes):
+            decoded = self.decode_level(
+                self._expand_public_codes(public_codes, level),
+                framing,
+            )
+            reconstruction_values = reconstruction_values + (
+                decoded.values
+                if level == 0
+                else decoded.values / scale
+            )
+            level_reconstructions.append(
+                patches_to_coefficients(
+                    PackedPatchField(
+                        values=reconstruction_values,
+                        document_offsets=bitstream.document_offsets,
+                        layouts=bitstream.layouts,
+                    ),
+                    geometry,
+                    self.config.patch_side,
+                    morton_center=self.morton_center,
+                )
+            )
+        return tuple(level_reconstructions)
+
     def forward(
         self,
         coefficients: CoefficientBatch,
@@ -792,6 +923,7 @@ class LogSNRCatMortonCausalAutoencoder(_LogSNRCatPatchAutoencoder):
 __all__ = [
     "LogSNRCatAblationConfig",
     "LogSNRCatAblationOutput",
+    "LogSNRCatBitstream",
     "LogSNRCatBinaryFSQ",
     "LogSNRCatMortonCausalAutoencoder",
     "LogSNRCatNeighborHead",
