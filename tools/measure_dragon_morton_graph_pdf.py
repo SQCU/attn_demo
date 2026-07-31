@@ -16,8 +16,12 @@ sys.path.insert(0, str(ROOT))
 from codec.morton_successor_graph import (  # noqa: E402
     brick_maximum_magnitude,
     epsilon_transition_statistics,
+    predict_successor_graph,
     rectangular_successor_magnitude_graph,
     successor_codes,
+)
+from codec.morton_graph_visualization import (  # noqa: E402
+    write_successor_prediction_panels,
 )
 from src.data import open_source, prepare_batch  # noqa: E402
 from src.data.export import write_png  # noqa: E402
@@ -1501,6 +1505,285 @@ def _analyze(
     return manifest_path
 
 
+def _overlay_metrics(
+    prediction: object,
+    depth: int,
+) -> dict[str, float]:
+    probability = prediction.probability[depth]
+    observed = prediction.observed[depth]
+    finite = probability.isfinite()
+    modeled_probability = probability[finite]
+    modeled_observed = observed[finite].to(probability.dtype)
+    difference = modeled_observed - modeled_probability
+    return {
+        "observed_live_fraction": float(
+            modeled_observed.mean().item()
+        ),
+        "predicted_live_fraction": float(
+            modeled_probability.mean().item()
+        ),
+        "mean_absolute_mismatch": float(
+            difference.abs().mean().item()
+        ),
+        "root_mean_square_mismatch": float(
+            difference.square().mean().sqrt().item()
+        ),
+        "underprediction": float(
+            difference.clamp_min(0).mean().item()
+        ),
+        "overprediction": float(
+            difference.clamp_max(0).abs().mean().item()
+        ),
+        "modeled_edges": int(finite.sum().item()),
+    }
+
+
+def _write_prediction_viewer(
+    assets: dict[str, object],
+    epsilon_values: list[float],
+    depths: tuple[int, ...],
+    destination: Path,
+) -> Path:
+    sample_keys = tuple(assets)
+    sample_options = "".join(
+        f'<option value="{sample_key}">sample {sample_key}</option>'
+        for sample_key in sample_keys
+    )
+    epsilon_options = "".join(
+        f'<option value="{index}">ε={epsilon_values[index]:g} × RMS</option>'
+        for index in sorted(
+            {
+                int(index)
+                for sample in assets.values()
+                for index in sample["epsilon"]
+            }
+        )
+    )
+    depth_options = "".join(
+        f'<option value="{depth}">depth {depth}</option>'
+        for depth in depths
+    )
+    serialized = json.dumps(
+        assets,
+        separators=(",", ":"),
+    ).replace("</", "<\\/")
+    first_sample = sample_keys[0]
+    first_epsilon = next(iter(assets[first_sample]["epsilon"]))
+    first_depth = next(
+        iter(assets[first_sample]["epsilon"][first_epsilon])
+    )
+    first = assets[first_sample]["epsilon"][first_epsilon][
+        first_depth
+    ]
+    document = f"""<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Input-specific Morton quadtree prediction</title><style>
+:root{{color-scheme:dark;font-family:ui-monospace,SFMono-Regular,monospace}}
+body{{margin:0;background:#090b10;color:#e8edf5}}
+main{{max-width:1900px;margin:auto;padding:28px}}
+p{{max-width:1300px;color:#aeb8c7}}
+.controls{{position:sticky;top:0;z-index:4;background:#090b10ee;
+padding:12px 0;display:flex;gap:18px;align-items:center;flex-wrap:wrap}}
+select,input{{background:#161d28;color:#e8edf5;border:1px solid #40506a;
+border-radius:6px;padding:8px}}
+.panels{{display:grid;grid-template-columns:repeat(4,minmax(260px,1fr));gap:12px}}
+figure{{margin:0;background:#121722;border:1px solid #293241;border-radius:10px;
+overflow:hidden}}figure img{{width:100%;height:430px;object-fit:contain;
+background:#0c0e13;image-rendering:auto}}
+figcaption{{padding:10px 12px;color:#b9c5d6}}
+.overlay{{position:relative;height:430px;background:#0c0e13}}
+.overlay img{{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}}
+.metrics{{margin-top:14px;background:#121722;border:1px solid #293241;
+border-radius:10px;padding:14px;white-space:pre-wrap}}
+.legend{{display:flex;gap:22px;font-size:12px;color:#b9c5d6;margin:12px 0}}
+.swatch{{display:inline-block;width:12px;height:12px;margin-right:5px}}
+@media(max-width:1200px){{.panels{{grid-template-columns:repeat(2,1fr)}}}}
+@media(max-width:700px){{.panels{{grid-template-columns:1fr}}}}
+</style></head><body><main>
+<h1>Input-specific Morton quadtree prediction and mismatch</h1>
+<p>The source SDF reconstruction is shown beside the coefficient-quadtree
+support graph. Graph coordinates are wavelet-coefficient table coordinates,
+not raster-pixel coordinates. Prediction is the child-live marginal induced
+by P(mask<sub>t</sub> | mask<sub>t−1</sub>, depth, ε). Signed mismatch is
+observed minus predicted: magenta marks underprediction of live support and
+blue marks overprediction.</p>
+<div class="controls">
+<label>input <select id="sample">{sample_options}</select></label>
+<label>epsilon <select id="epsilon">{epsilon_options}</select></label>
+<label>tree section <select id="depth">{depth_options}</select></label>
+<label>mismatch opacity <input id="opacity" type="range" min="0" max="1"
+step="0.01" value="0.8"></label>
+</div>
+<div class="legend">
+<span><i class="swatch" style="background:#4be1aa"></i>observed live</span>
+<span><i class="swatch" style="background:#62d7ff"></i>predicted live</span>
+<span><i class="swatch" style="background:#ff5a96"></i>missed live support</span>
+<span><i class="swatch" style="background:#508cff"></i>false live prediction</span>
+</div>
+<div class="panels">
+<figure><img id="source" src="{assets[first_sample]["source"]}">
+<figcaption>terminal SDF coefficient reconstruction</figcaption></figure>
+<figure><img id="observed" src="{first["observed"]}">
+<figcaption>observed live successor nodes</figcaption></figure>
+<figure><img id="probability" src="{first["probability"]}">
+<figcaption>predicted live probability</figcaption></figure>
+<figure><div class="overlay"><img id="overlayProbability"
+src="{first["probability"]}"><img id="error" src="{first["signed_error"]}"
+style="opacity:.8"></div><figcaption>prediction + signed mismatch overlay</figcaption></figure>
+</div>
+<div class="metrics" id="metrics"></div>
+<script>
+const assets={serialized};
+const sample=document.querySelector("#sample");
+const epsilon=document.querySelector("#epsilon");
+const depth=document.querySelector("#depth");
+const error=document.querySelector("#error");
+const update=()=>{{
+  const item=assets[sample.value].epsilon[epsilon.value][depth.value];
+  document.querySelector("#source").src=assets[sample.value].source;
+  document.querySelector("#observed").src=item.observed;
+  document.querySelector("#probability").src=item.probability;
+  document.querySelector("#overlayProbability").src=item.probability;
+  error.src=item.signed_error;
+  document.querySelector("#metrics").textContent=
+    JSON.stringify(item.metrics,null,2);
+}};
+sample.addEventListener("change",update);
+epsilon.addEventListener("change",update);
+depth.addEventListener("change",update);
+document.querySelector("#opacity").addEventListener("input",
+  event=>error.style.opacity=event.target.value);
+update();
+</script></main></body></html>"""
+    destination.write_text(document)
+    return destination
+
+
+def _overlay(
+    configuration_path: Path,
+    report_path: Path,
+    *,
+    sample_keys: tuple[int, ...],
+    epsilon_indices: tuple[int, ...],
+    depths: tuple[int, ...],
+    device_name: str,
+    display_side: int,
+    output_directory: Path,
+) -> Path:
+    configuration = _configuration(configuration_path)
+    report = json.loads(
+        report_path.expanduser().resolve().read_text()
+    )
+    device = torch.device(device_name)
+    source = open_source(
+        str(configuration["source"]),
+        config=configuration["source_config"],
+        device=device,
+    )
+    epsilon_values = [
+        float(value) for value in report["epsilon_values"]
+    ]
+    unigram_probability, conditional_probability = _model_tensors(
+        report,
+        device,
+    )
+    tree_depth = int(report["tree_depth"])
+    output_directory = output_directory.expanduser().resolve()
+    assets_directory = output_directory / "assets"
+    assets_directory.mkdir(parents=True, exist_ok=True)
+    assets = {}
+    with torch.no_grad():
+        for sample_key in sample_keys:
+            document = prepare_batch(source, (sample_key,)).document(0)
+            source_name = f"sample_{sample_key}_source.png"
+            write_png(
+                document.bricks,
+                document.layout,
+                assets_directory / source_name,
+            )
+            magnitude_graph = _document_magnitude_graph(
+                document,
+                tree_depth,
+            )
+            epsilon_assets = {}
+            for epsilon_index in epsilon_indices:
+                epsilon = torch.tensor(
+                    epsilon_values[epsilon_index],
+                    dtype=torch.float32,
+                    device=device,
+                )
+                prediction = predict_successor_graph(
+                    magnitude_graph,
+                    epsilon,
+                    unigram_probability[epsilon_index],
+                    conditional_probability[epsilon_index],
+                )
+                depth_assets = {}
+                for depth in depths:
+                    stem = (
+                        f"sample_{sample_key}_epsilon_"
+                        f"{epsilon_index:02d}_depth_{depth:02d}"
+                    )
+                    panels = write_successor_prediction_panels(
+                        prediction,
+                        depth,
+                        assets_directory,
+                        stem,
+                        display_side=display_side,
+                    )
+                    depth_assets[str(depth)] = {
+                        name: f"assets/{filename}"
+                        for name, filename in panels.items()
+                    }
+                    depth_assets[str(depth)]["metrics"] = (
+                        _overlay_metrics(prediction, depth)
+                    )
+                epsilon_assets[str(epsilon_index)] = depth_assets
+            assets[str(sample_key)] = {
+                "source": f"assets/{source_name}",
+                "epsilon": epsilon_assets,
+            }
+            print(
+                json.dumps(
+                    {
+                        "sample_key": sample_key,
+                        "completed": len(assets),
+                        "assigned": len(sample_keys),
+                    }
+                ),
+                flush=True,
+            )
+    viewer_path = _write_prediction_viewer(
+        assets,
+        epsilon_values,
+        depths,
+        output_directory / "index.html",
+    )
+    report_output = {
+        "format": "input_specific_morton_successor_prediction_v1",
+        "model_report": str(report_path.expanduser().resolve()),
+        "sample_keys": list(sample_keys),
+        "epsilon_indices": list(epsilon_indices),
+        "epsilon_values": [
+            epsilon_values[index] for index in epsilon_indices
+        ],
+        "depths": list(depths),
+        "coordinate_system": (
+            "2-D wavelet coefficient-table quadtree; not raster pixels"
+        ),
+        "prediction": (
+            "marginal successor liveness induced by "
+            "P(current_mask | previous_mask, depth, epsilon)"
+        ),
+        "signed_mismatch": "observed liveness minus predicted probability",
+        "assets": assets,
+        "viewer": str(viewer_path),
+    }
+    output_path = output_directory / "overlay_report.json"
+    output_path.write_text(json.dumps(report_output, indent=2))
+    return output_path
+
+
 def main() -> None:
     parser = ArgumentParser()
     subparsers = parser.add_subparsers(dest="operation", required=True)
@@ -1531,6 +1814,38 @@ def main() -> None:
     )
     analyze.add_argument("--output-directory", type=Path, required=True)
     analyze.add_argument("--device", required=True)
+    overlay = subparsers.add_parser("overlay")
+    overlay.add_argument("--config", type=Path, required=True)
+    overlay.add_argument("--report", type=Path, required=True)
+    overlay.add_argument(
+        "--sample-keys",
+        type=int,
+        nargs="+",
+        required=True,
+    )
+    overlay.add_argument(
+        "--epsilon-indices",
+        type=int,
+        nargs="+",
+        required=True,
+    )
+    overlay.add_argument(
+        "--depths",
+        type=int,
+        nargs="+",
+        required=True,
+    )
+    overlay.add_argument("--device", required=True)
+    overlay.add_argument(
+        "--display-side",
+        type=int,
+        required=True,
+    )
+    overlay.add_argument(
+        "--output-directory",
+        type=Path,
+        required=True,
+    )
     arguments = parser.parse_args()
     if arguments.operation == "measure":
         result = _measure(
@@ -1554,13 +1869,24 @@ def main() -> None:
             world_size=arguments.world_size,
             output=arguments.output,
         )
-    else:
+    elif arguments.operation == "analyze":
         result = _analyze(
             arguments.config,
             arguments.report,
             tuple(arguments.score_shards),
             output_directory=arguments.output_directory,
             device_name=arguments.device,
+        )
+    else:
+        result = _overlay(
+            arguments.config,
+            arguments.report,
+            sample_keys=tuple(arguments.sample_keys),
+            epsilon_indices=tuple(arguments.epsilon_indices),
+            depths=tuple(arguments.depths),
+            device_name=arguments.device,
+            display_side=arguments.display_side,
+            output_directory=arguments.output_directory,
         )
     print(result)
 

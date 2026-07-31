@@ -30,6 +30,16 @@ class MortonSuccessorMagnitudeGraph:
     valid: tuple[torch.Tensor, ...]
 
 
+@dataclass(frozen=True)
+class MortonSuccessorPrediction:
+    """Observed and predicted liveness on identical quadtree edges."""
+
+    observed: tuple[torch.Tensor, ...]
+    probability: tuple[torch.Tensor, ...]
+    signed_error: tuple[torch.Tensor, ...]
+    valid: tuple[torch.Tensor, ...]
+
+
 def literal_nonzero_bricks(bricks: torch.Tensor) -> torch.Tensor:
     """One exact support bit per coefficient brick."""
 
@@ -307,15 +317,104 @@ def epsilon_transition_statistics(
     return unigrams, transitions
 
 
+def predict_successor_graph(
+    graph: MortonSuccessorMagnitudeGraph,
+    epsilon: torch.Tensor,
+    unigram_probability: torch.Tensor,
+    conditional_probability: torch.Tensor,
+) -> MortonSuccessorPrediction:
+    """Predict every modeled edge from its preceding Morton mask."""
+
+    mask_values = torch.arange(
+        16,
+        dtype=torch.int64,
+        device=graph.magnitude[0].device,
+    )
+    mask_bits = (
+        (mask_values[:, None] >> torch.arange(
+            4,
+            dtype=torch.int64,
+            device=graph.magnitude[0].device,
+        )[None, :])
+        & 1
+    ).to(unigram_probability.dtype)
+    observed_sections = []
+    probability_sections = []
+    error_sections = []
+    for depth, (magnitude, valid) in enumerate(
+        zip(graph.magnitude, graph.valid)
+    ):
+        observed = magnitude > epsilon
+        codes = successor_codes(observed)
+        complete_positions = torch.nonzero(
+            valid.all(dim=-1),
+            as_tuple=False,
+        ).flatten()
+        probability = torch.full(
+            observed.shape,
+            torch.nan,
+            dtype=unigram_probability.dtype,
+            device=observed.device,
+        )
+        if complete_positions.numel():
+            probability[complete_positions[:1]] = (
+                unigram_probability[depth] @ mask_bits
+            )
+        if complete_positions.numel() > 1:
+            previous_codes = codes[
+                complete_positions[:-1]
+            ]
+            probability[complete_positions[1:]] = (
+                conditional_probability[
+                    depth,
+                    previous_codes,
+                ]
+                @ mask_bits
+            )
+        observed_sections.append(observed)
+        probability_sections.append(probability)
+        error_sections.append(
+            observed.to(probability.dtype) - probability
+        )
+    return MortonSuccessorPrediction(
+        observed=tuple(observed_sections),
+        probability=tuple(probability_sections),
+        signed_error=tuple(error_sections),
+        valid=graph.valid,
+    )
+
+
+def spatial_successor_section(
+    section: torch.Tensor,
+    depth: int,
+) -> torch.Tensor:
+    """Restore one flattened successor section to its 2-D quadtree grid."""
+
+    side = 1 << (depth + 1)
+    row_major_codes = _full_morton_codes(
+        side,
+        side,
+        tree_depth=depth + 1,
+        device=section.device,
+    )
+    return section.reshape(-1).index_select(
+        0,
+        row_major_codes,
+    ).reshape(side, side)
+
+
 __all__ = [
     "MortonSuccessorGraph",
     "MortonSuccessorMagnitudeGraph",
+    "MortonSuccessorPrediction",
     "brick_maximum_magnitude",
     "epsilon_transition_statistics",
     "literal_nonzero_bricks",
+    "predict_successor_graph",
     "rectangular_successor_graph",
     "rectangular_successor_magnitude_graph",
     "successor_codes",
+    "spatial_successor_section",
     "threshold_graph",
     "transition_statistics",
 ]
