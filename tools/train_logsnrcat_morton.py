@@ -31,6 +31,7 @@ from src.data import (  # noqa: E402
     pack_documents,
     prepare_batch,
     prepare_morton_prefix_autoencoding,
+    select_coefficient_target_prefix,
 )
 from src.dnn.modules import coefficient_reconstruction_losses  # noqa: E402
 
@@ -178,10 +179,17 @@ def _prefix_losses(output, target, configuration: dict):
         int(level) - 1
         for level in configuration["training"]["reconstruction_levels"]
     )
-    reconstruction_documents = tuple(
-        output.level_reconstructions[level].document(document)
-        for document in range(target.document_count)
+    selected_reconstructions = tuple(
+        select_coefficient_target_prefix(
+            output.level_reconstructions[level],
+            target,
+        )
         for level in levels
+    )
+    reconstruction_documents = tuple(
+        selected_reconstructions[level_index].document(document)
+        for document in range(target.document_count)
+        for level_index in range(len(levels))
     )
     target_documents = tuple(
         target.document(document)

@@ -57,7 +57,10 @@ from .source import (
     prepare_batch,
 )
 from .token_rate import LogUniformTokenRate
-from .codec_tasks import prepare_morton_prefix_autoencoding
+from .codec_tasks import (
+    prepare_morton_prefix_autoencoding,
+    select_coefficient_target_prefix,
+)
 from .tokens import (
     PackedTokenPrefixCapacity,
     PackedTokenPrefixes,
@@ -120,6 +123,7 @@ __all__ = [
     "prepare_encoder_input",
     "prepare_framed_token_input",
     "prepare_morton_prefix_autoencoding",
+    "select_coefficient_target_prefix",
     "token_coefficient_pair_count",
     "unpack_subbands",
     "unframe_content_tokens",

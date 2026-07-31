@@ -14,6 +14,7 @@ from src.data import (
     open_source,
     prepare_batch,
     prepare_morton_prefix_autoencoding,
+    select_coefficient_target_prefix,
 )
 from src.data.export import export_array
 
@@ -94,6 +95,10 @@ def evaluate_checkpoint(
             )
             patch_count = bitstream.level_codes[0].shape[0]
             for level, reconstruction in enumerate(level_reconstructions):
+                reconstruction = select_coefficient_target_prefix(
+                    reconstruction,
+                    reference,
+                )
                 reconstructions_by_level[level].append(
                     export_array(
                         reconstruction.document(0).bricks,

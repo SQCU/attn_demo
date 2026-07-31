@@ -52,4 +52,27 @@ def prepare_morton_prefix_autoencoding(
     return pack_documents(tuple(documents)), target
 
 
-__all__ = ["prepare_morton_prefix_autoencoding"]
+def select_coefficient_target_prefix(
+    coefficients: CoefficientBatch,
+    target: CoefficientBatch,
+) -> CoefficientBatch:
+    """Project full-geometry decoder output onto target packed spans."""
+
+    documents = []
+    for index, layout in enumerate(coefficients.layouts):
+        source = coefficients.document(index)
+        count = target.geometry.document_block_counts[index]
+        documents.append(
+            CoefficientDocument(
+                bricks=source.bricks[:count],
+                layout=layout,
+                source_parameters=source.source_parameters,
+            )
+        )
+    return pack_documents(tuple(documents))
+
+
+__all__ = [
+    "prepare_morton_prefix_autoencoding",
+    "select_coefficient_target_prefix",
+]
