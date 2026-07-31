@@ -24,7 +24,6 @@ class PackedTokenSchedule:
 
     token_offsets: torch.Tensor
     encoder_readout_indices: torch.Tensor
-    token_valid: torch.Tensor
 
 
 @dataclass(frozen=True)
@@ -44,7 +43,6 @@ class PackedTokenPrefixCapacity:
 
     values: torch.Tensor
     token_offsets: torch.Tensor
-    token_valid: torch.Tensor
     header_token_ids: torch.Tensor
     declared_content_counts: torch.Tensor
     targets: CoefficientBatch
@@ -196,7 +194,6 @@ def pack_token_fraction_prefixes_capacity(
     return PackedTokenPrefixCapacity(
         values=packed_values,
         token_offsets=prefix_offsets,
-        token_valid=output_valid,
         header_token_ids=coefficient_frame_header_tokens(
             frame_header_codec,
             flat_prefix_counts,
@@ -294,11 +291,6 @@ def prefix_token_schedule(
     return PackedTokenSchedule(
         token_offsets=token_offsets,
         encoder_readout_indices=encoder_readout_indices,
-        token_valid=torch.ones(
-            document_ids.shape[0],
-            dtype=torch.bool,
-            device=document_ids.device,
-        ),
     )
 
 
@@ -321,7 +313,6 @@ def prefix_token_capacity_schedule(
         dtype=torch.int64,
         device=token_counts.device,
     )
-    token_valid = physical_slots < token_offsets[-1]
     document_ids = torch.searchsorted(
         token_offsets[1:].to(torch.int64),
         physical_slots,
@@ -353,7 +344,6 @@ def prefix_token_capacity_schedule(
     return PackedTokenSchedule(
         token_offsets=token_offsets,
         encoder_readout_indices=encoder_readout_indices,
-        token_valid=token_valid,
     )
 
 

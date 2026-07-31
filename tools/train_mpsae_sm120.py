@@ -1465,7 +1465,9 @@ def train(
                             ]
                         )
                     )
-                )[output.encoding.encoder.token_valid].mean()
+                )[
+                    output.encoding.encoder.token_execution.active_lanes
+                ].mean()
             )
             finite_scalar_factors_total = (
                 finite_scalar_factors_total

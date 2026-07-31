@@ -8,11 +8,10 @@ from torch import nn
 from de_fault_transformer.model import TransformerModel
 
 from src.data import (
-    EncoderCoefficientExecution,
-    EncoderCoefficientStream,
-    PackedTokenSchedule,
+    EmbeddingRows,
+    PackedAttentionExecution,
+    PreparedEncoderInput,
 )
-from src.data.frame_header import FRAME_HEADER_TOKEN_COUNT
 
 from .morton_embedding import (
     PackedMortonFourierEmbedding,
@@ -27,7 +26,7 @@ class MPSAEEncoderOutput(NamedTuple):
     coefficient_states: torch.Tensor
     code_latents: torch.Tensor
     token_offsets: torch.Tensor
-    token_valid: torch.Tensor
+    token_execution: PackedAttentionExecution
 
 
 class CausalTokenLatentReadout(nn.Module):
@@ -70,27 +69,15 @@ class CausalTokenLatentReadout(nn.Module):
         self,
         coefficient_states: torch.Tensor,
         encoder_readout_indices: torch.Tensor,
-        token_offsets: torch.Tensor,
-        layout_coordinates: torch.Tensor,
+        opportunity_rows: EmbeddingRows,
     ) -> torch.Tensor:
-        opportunity_layout = torch.cat(
-            (
-                layout_coordinates,
-                token_offsets.diff().to(torch.float32).log2()[:, None],
-            ),
-            dim=-1,
-        )
-        opportunities = self.opportunity_addresses(
-            token_offsets,
-            opportunity_layout,
-            encoder_readout_indices.shape[0],
-            ordinal_offset=FRAME_HEADER_TOKEN_COUNT,
-        )
         return self.normalization(
             self.projection(
                 coefficient_states[encoder_readout_indices]
             )
-            + self.opportunity_projection(opportunities)
+            + self.opportunity_projection(
+                self.opportunity_addresses(opportunity_rows)
+            )
         )
 
 
@@ -110,38 +97,18 @@ class MPSAEEncoder(nn.Module):
 
     def _states_and_latents(
         self,
-        coefficients: EncoderCoefficientStream,
-        schedule: PackedTokenSchedule,
+        prepared: PreparedEncoderInput,
         routed_interaction_fraction=None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        return self._capacity_states_and_latents(
-            EncoderCoefficientExecution(
-                bricks=coefficients.bricks,
-                document_offsets=coefficients.document_offsets,
-                layout_coordinates=coefficients.layout_coordinates,
-            ),
-            schedule,
-            routed_interaction_fraction,
-        )
-
-    def _capacity_states_and_latents(
-        self,
-        coefficients: EncoderCoefficientExecution,
-        schedule: PackedTokenSchedule,
-        routed_interaction_fraction=None,
-    ) -> tuple[torch.Tensor, torch.Tensor]:
-        embedded, positions, valid = (
-            self.embedding.forward_execution_capacity(
-                coefficients.bricks,
-                coefficients.document_offsets,
-                coefficients.layout_coordinates,
-            )
+        embedded = self.embedding(
+            prepared.coefficient_values,
+            prepared.coefficient_rows,
         )
         coefficient_states = self.backbone.forward_packed_capacity(
             embedded,
-            coefficients.document_offsets,
-            positions,
-            valid,
+            prepared.coefficient_attention.document_offsets,
+            prepared.coefficient_attention.positions,
+            prepared.coefficient_attention.active_lanes,
             causal=True,
             routed_interaction_fraction=routed_interaction_fraction,
         )
@@ -149,65 +116,38 @@ class MPSAEEncoder(nn.Module):
             coefficient_states,
             self.readout(
                 coefficient_states,
-                schedule.encoder_readout_indices,
-                schedule.token_offsets,
-                coefficients.layout_coordinates,
+                prepared.readout_indices,
+                prepared.opportunity_rows,
             ),
         )
 
     def code_latents(
         self,
-        coefficients: EncoderCoefficientStream,
-        schedule: PackedTokenSchedule,
+        prepared: PreparedEncoderInput,
         routed_interaction_fraction=None,
     ) -> torch.Tensor:
         """Return only normalized token latents for inference quantization."""
 
         _, latents = self._states_and_latents(
-            coefficients,
-            schedule,
+            prepared,
             routed_interaction_fraction,
         )
         return latents
 
     def forward(
         self,
-        coefficients: EncoderCoefficientStream,
-        schedule: PackedTokenSchedule,
+        prepared: PreparedEncoderInput,
         routed_interaction_fraction=None,
     ) -> MPSAEEncoderOutput:
         coefficient_states, code_latents = self._states_and_latents(
-            coefficients,
-            schedule,
+            prepared,
             routed_interaction_fraction,
         )
         return MPSAEEncoderOutput(
             coefficient_states=coefficient_states,
             code_latents=code_latents,
-            token_offsets=schedule.token_offsets,
-            token_valid=schedule.token_valid,
-        )
-
-    def forward_execution_capacity(
-        self,
-        coefficients: EncoderCoefficientExecution,
-        schedule: PackedTokenSchedule,
-        routed_interaction_fraction=None,
-    ) -> MPSAEEncoderOutput:
-        """Encode fixed storage with semantics defined by its packed mask."""
-
-        coefficient_states, code_latents = (
-            self._capacity_states_and_latents(
-                coefficients,
-                schedule,
-                routed_interaction_fraction,
-            )
-        )
-        return MPSAEEncoderOutput(
-            coefficient_states=coefficient_states,
-            code_latents=code_latents,
-            token_offsets=schedule.token_offsets,
-            token_valid=schedule.token_valid,
+            token_offsets=prepared.token_offsets,
+            token_execution=prepared.token_execution,
         )
 
 
