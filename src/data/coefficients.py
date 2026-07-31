@@ -6,7 +6,7 @@ import math
 import torch
 
 from src.data.cdf97 import PackedSubbands
-from src.data.morton import plane_order
+from src.data.morton import plane_inverse, plane_order
 import wavelets
 
 
@@ -263,6 +263,7 @@ def _slice_plane_positions(
     width: int,
     rows: slice,
     columns: slice,
+    device: torch.device,
 ) -> torch.Tensor:
     row_count = rows.stop - rows.start
     column_count = columns.stop - columns.start
@@ -270,11 +271,13 @@ def _slice_plane_positions(
         rows.start,
         rows.stop,
         dtype=torch.int64,
+        device=device,
     ).repeat_interleave(column_count)
     column_indices = torch.arange(
         columns.start,
         columns.stop,
         dtype=torch.int64,
+        device=device,
     ).repeat(row_count)
     return row_indices * width + column_indices
 
@@ -290,6 +293,15 @@ def pack_packed_subbands(
         plane.values
         for detail in bands.details
         for plane in detail
+    )
+    device = bands.approx.values.device
+    inverse_orders = tuple(
+        plane_inverse(
+            layout.height,
+            layout.width,
+            device,
+        )
+        for layout in layouts
     )
     destinations = []
     padded_offsets = [0]
@@ -317,20 +329,16 @@ def pack_packed_subbands(
                 layout.width,
                 slices[0],
                 slices[1],
-            )
-            _, inverse = plane_order(
-                layout.height,
-                layout.width,
-                "cpu",
+                device,
             )
             destinations.append(
                 padded_offsets[document]
-                + inverse.index_select(0, plane_positions)
+                + inverse_orders[document].index_select(
+                    0,
+                    plane_positions,
+                )
             )
-    destination_indices = torch.cat(tuple(destinations)).to(
-        device=bands.approx.values.device,
-        non_blocking=bands.approx.values.device.type == "cuda",
-    )
+    destination_indices = torch.cat(tuple(destinations))
     packed_points = bands.approx.values.new_zeros(
         padded_offsets[-1],
         bands.approx.values.shape[-1],
