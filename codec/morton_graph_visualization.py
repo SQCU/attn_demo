@@ -27,6 +27,18 @@ def _valid_array(
     )
 
 
+def _crop_to_valid(
+    pixels: np.ndarray,
+    valid: np.ndarray,
+) -> np.ndarray:
+    rows = np.flatnonzero(valid.any(axis=1))
+    columns = np.flatnonzero(valid.any(axis=0))
+    return pixels[
+        rows[0] : rows[-1] + 1,
+        columns[0] : columns[-1] + 1,
+    ]
+
+
 def _observed_pixels(
     prediction: MortonSuccessorPrediction,
     depth: int,
@@ -45,7 +57,7 @@ def _observed_pixels(
     pixels[:] = (12, 14, 19)
     pixels[observed] = (75, 225, 170)
     pixels[~valid] = (48, 44, 56)
-    return pixels
+    return _crop_to_valid(pixels, valid)
 
 
 def _probability_pixels(
@@ -68,8 +80,9 @@ def _probability_pixels(
     pixels[..., 0] = np.round(12 + 86 * values).astype(np.uint8)
     pixels[..., 1] = np.round(14 + 201 * values).astype(np.uint8)
     pixels[..., 2] = np.round(19 + 236 * values).astype(np.uint8)
+    valid = _valid_array(prediction, depth)
     pixels[~finite] = (48, 44, 56)
-    return pixels
+    return _crop_to_valid(pixels, valid)
 
 
 def _error_pixels(
@@ -103,8 +116,9 @@ def _error_pixels(
     pixels[..., 3] = np.round(
         32 + 223 * np.abs(values)
     ).clip(0, 255).astype(np.uint8)
+    valid = _valid_array(prediction, depth)
     pixels[~finite] = (48, 44, 56, 255)
-    return pixels
+    return _crop_to_valid(pixels, valid)
 
 
 def _write_pixels(
@@ -118,12 +132,33 @@ def _write_pixels(
         pixels,
         mode="RGBA" if pixels.shape[-1] == 4 else "RGB",
     )
-    image = image.resize(
-        (display_side, display_side),
+    scale = min(
+        display_side / image.width,
+        display_side / image.height,
+    )
+    resized = image.resize(
+        (
+            max(1, round(image.width * scale)),
+            max(1, round(image.height * scale)),
+        ),
         resample=(
             Image.Resampling.BILINEAR
             if continuous
             else Image.Resampling.NEAREST
+        ),
+    )
+    image = Image.new(
+        resized.mode,
+        (display_side, display_side),
+        (12, 14, 19, 255)
+        if resized.mode == "RGBA"
+        else (12, 14, 19),
+    )
+    image.paste(
+        resized,
+        (
+            (display_side - resized.width) // 2,
+            (display_side - resized.height) // 2,
         ),
     )
     image.save(destination, format="PNG")
