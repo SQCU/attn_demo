@@ -31,6 +31,14 @@ def _reports(directory: Path) -> list[dict[str, Any]]:
     )
 
 
+def _training_records(run: Path) -> list[dict[str, Any]]:
+    return [
+        json.loads(line)
+        for line in (run / "training.jsonl").read_text().splitlines()
+        if line.strip()
+    ]
+
+
 def _metric(report: dict[str, Any], rate: str, name: str) -> float:
     if name == "coefficient":
         return float(
@@ -212,8 +220,62 @@ def _render_figure(
     return path
 
 
+def _training_figure(
+    records: list[dict[str, Any]],
+    output: Path,
+) -> Path:
+    figure, axes = plt.subplots(1, 2, figsize=(13, 5))
+    for granularity in (1, 4, 16):
+        lloyd = [
+            record
+            for record in records
+            if record["phase"] == "lloyd"
+            and int(record["granularity"]) == granularity
+        ]
+        axes[0].plot(
+            [float(record["seconds"]) for record in lloyd],
+            [
+                float(record["mean_coordinate_distortion"])
+                for record in lloyd
+            ],
+            linewidth=1.7,
+            label=f"{granularity} brick/token",
+        )
+    bpe = [record for record in records if record["phase"] == "bpe"]
+    labels = [f"{record['granularity']} brick" for record in bpe]
+    positions = list(range(len(bpe)))
+    axes[1].bar(
+        [position - 0.18 for position in positions],
+        [int(record["base_tokens"]) for record in bpe],
+        width=0.36,
+        label="base IDs",
+    )
+    axes[1].bar(
+        [position + 0.18 for position in positions],
+        [int(record["fused_tokens"]) for record in bpe],
+        width=0.36,
+        label="BPE IDs",
+    )
+    axes[1].set_xticks(positions, labels)
+    axes[1].set_yscale("log")
+    axes[0].set_title("Lloyd coefficient-patch loss / wall clock")
+    axes[0].set_xlabel("active training seconds")
+    axes[0].set_ylabel("mean squared error / coefficient")
+    axes[1].set_title("Literal adjacent-pair fusion")
+    axes[1].set_ylabel("training-corpus token count")
+    for axis in axes:
+        axis.grid(alpha=0.25)
+        axis.legend()
+    figure.tight_layout()
+    path = output / "morton_bpe_training_loss_and_fusion.png"
+    figure.savefig(path, dpi=180)
+    plt.close(figure)
+    return path
+
+
 def main() -> None:
     parser = ArgumentParser()
+    parser.add_argument("--bpe-run", type=Path, required=True)
     parser.add_argument("--bpe-evaluations", type=Path, required=True)
     parser.add_argument("--logsnrcat-evaluations", type=Path, required=True)
     parser.add_argument("--output-directory", type=Path, required=True)
@@ -223,6 +285,7 @@ def main() -> None:
     logsnrcat_reports = _reports(arguments.logsnrcat_evaluations)
     output = arguments.output_directory
     output.mkdir(parents=True, exist_ok=True)
+    training_records = _training_records(arguments.bpe_run)
     metric_figure = _comparison_figure(
         bpe_reports,
         logsnrcat_reports,
@@ -234,6 +297,7 @@ def main() -> None:
         bpe_reports[-1],
         output,
     )
+    training_figure = _training_figure(training_records, output)
     final = {
         "format": "morton_bpe_logsnrcat_comparison_v1",
         "bpe_final_report": bpe_reports[-1]["_path"],
@@ -259,6 +323,8 @@ def main() -> None:
         ],
         "metric_figure": str(metric_figure),
         "render_figure": str(render_figure),
+        "training_figure": str(training_figure),
+        "bpe_training_records": training_records,
     }
     path = output / "comparison.json"
     path.write_text(json.dumps(final, indent=2) + "\n")
