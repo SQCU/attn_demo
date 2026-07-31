@@ -61,8 +61,7 @@ from src.data import (  # noqa: E402
 )
 from src.dnn.modules import (  # noqa: E402
     MPSAETrainingProgram,
-    multi_rate_reconstruction_loss,
-    multi_rate_reconstruction_losses,
+    coefficient_reconstruction_losses,
 )
 
 
@@ -221,7 +220,6 @@ def _fixed_execution_inputs(
     token_counts: torch.Tensor,
     *,
     encoder_context_maximum_blocks: int,
-    decoder_output_maximum_blocks: int,
 ) -> tuple[
     CoefficientBatch,
     EncoderCoefficientExecution,
@@ -239,7 +237,7 @@ def _fixed_execution_inputs(
         token_counts,
         coefficient_execution_capacity(
             target,
-            decoder_output_maximum_blocks,
+            encoder_context_maximum_blocks,
         ),
     )
 
@@ -254,16 +252,12 @@ class _CoefficientDoubleBuffer:
         dtype: torch.dtype,
         device: torch.device,
         encoder_context_maximum_blocks: int,
-        decoder_output_maximum_blocks: int,
     ) -> None:
         self.source = source
         self.dtype = dtype
         self.device = device
         self.encoder_context_maximum_blocks = (
             encoder_context_maximum_blocks
-        )
-        self.decoder_output_maximum_blocks = (
-            decoder_output_maximum_blocks
         )
         self.stream = torch.cuda.Stream(device=device)
         self.executor = ThreadPoolExecutor(
@@ -313,7 +307,7 @@ class _CoefficientDoubleBuffer:
             )
             capacity = coefficient_execution_capacity(
                 coefficients,
-                self.decoder_output_maximum_blocks,
+                self.encoder_context_maximum_blocks,
             )
             finished.record()
         return (coefficients, stream, capacity), started, finished
@@ -468,62 +462,38 @@ def _accumulation_steps(
     )
 
 
-def _coefficient_l2(
-    reconstruction: CoefficientBatch,
-    target: CoefficientBatch,
-    configuration: dict[str, Any],
-) -> torch.Tensor:
-    loss = configuration["loss"]
-    accumulation_dtype = DTYPES[str(loss["accumulation_dtype"])]
-
-    def block_l2(
-        predicted: torch.Tensor,
-        expected: torch.Tensor,
-    ) -> torch.Tensor:
-        difference = (
-            predicted.to(dtype=accumulation_dtype)
-            - expected.to(dtype=accumulation_dtype)
-        )
-        return difference.square()
-
-    return float(loss["coefficient_l2_weight"]) * (
-        multi_rate_reconstruction_loss(
-            reconstruction,
-            target,
-            block_l2,
-        )
-    )
-
-
-def _coefficient_l2_by_prefix(
+def _coefficient_reconstruction_by_prefix(
     reconstruction: CoefficientBatch,
     target: CoefficientBatch,
     configuration: dict[str, Any],
     rates: int,
 ) -> torch.Tensor:
-    """Return one reconstruction loss for every configured nested prefix."""
+    """Return the configured coefficient-native metric bundle by token rate."""
 
     loss = configuration["loss"]
     accumulation_dtype = DTYPES[str(loss["accumulation_dtype"])]
-
-    def block_l2(
-        predicted: torch.Tensor,
-        expected: torch.Tensor,
-    ) -> torch.Tensor:
-        difference = (
-            predicted.to(dtype=accumulation_dtype)
-            - expected.to(dtype=accumulation_dtype)
-        )
-        return difference.square()
-
-    return float(loss["coefficient_l2_weight"]) * (
-        multi_rate_reconstruction_losses(
-            reconstruction,
-            target,
-            block_l2,
-            rates,
-        )
+    reconstruction = CoefficientBatch(
+        bricks=reconstruction.bricks.to(dtype=accumulation_dtype),
+        geometry=reconstruction.geometry,
+        source_parameters=reconstruction.source_parameters,
     )
+    target = CoefficientBatch(
+        bricks=target.bricks.to(dtype=accumulation_dtype),
+        geometry=target.geometry,
+        source_parameters=target.source_parameters,
+    )
+    return coefficient_reconstruction_losses(
+        reconstruction,
+        target,
+        rates=rates,
+        charbonnier_weight=float(loss["charbonnier_weight"]),
+        charbonnier_epsilon=float(loss["charbonnier_epsilon"]),
+        document_mean_weight=float(loss["document_mean_weight"]),
+        document_rms_weight=float(loss["document_rms_weight"]),
+        document_covariance_weight=float(
+            loss["document_covariance_weight"]
+        ),
+    ).total
 
 
 def _optimizer(
@@ -967,7 +937,7 @@ def train(
         physical_microbatch * maximum_tokens_per_document
     )
     per_document_brick_capacity = (
-        codec.config.decoder_output_maximum_blocks
+        codec.config.encoder_context_maximum_blocks
     )
     prefix_objective = training["prefix_objective"]
     prefix_numerators = tuple(
@@ -1133,9 +1103,6 @@ def train(
         encoder_context_maximum_blocks=(
             codec.config.encoder_context_maximum_blocks
         ),
-        decoder_output_maximum_blocks=(
-            codec.config.decoder_output_maximum_blocks
-        ),
     )
     for synchronize_gradients in (
         False,
@@ -1151,7 +1118,7 @@ def train(
                 *warmup_inputs,
                 routed_interaction_fraction,
             )
-            warmup_loss = _coefficient_l2_by_prefix(
+            warmup_loss = _coefficient_reconstruction_by_prefix(
                 warmup_output.decoding.coefficients,
                 warmup_output.targets,
                 configuration,
@@ -1216,9 +1183,6 @@ def train(
         encoder_context_maximum_blocks=(
             codec.config.encoder_context_maximum_blocks
         ),
-        decoder_output_maximum_blocks=(
-            codec.config.decoder_output_maximum_blocks
-        ),
     )
     next_checkpoint_seconds = (
         math.floor(carried_training_seconds / checkpoint_interval) + 1
@@ -1262,7 +1226,7 @@ def train(
             device=device,
         )
         relative_quantization_total = torch.zeros_like(loss_total)
-        active_components_total = torch.zeros_like(loss_total)
+        finite_scalar_factors_total = torch.zeros_like(loss_total)
         token_rate_summary = torch.tensor(
             (
                 0,
@@ -1339,7 +1303,7 @@ def train(
                     coefficient_capacity,
                     routed_interaction_fraction,
                 )
-                prefix_losses = _coefficient_l2_by_prefix(
+                prefix_losses = _coefficient_reconstruction_by_prefix(
                     output.decoding.coefficients,
                     output.targets,
                     configuration,
@@ -1378,7 +1342,7 @@ def train(
                 .sqrt()
             )
             residual_energy = (
-                output.encoding.tokens.final_residual.detach()
+                output.encoding.tokens.commitment_residual.detach()
                 .float()
                 .square()
                 .sum(dim=-1)
@@ -1397,11 +1361,9 @@ def train(
                     )
                 )[output.encoding.encoder.token_valid].mean()
             )
-            active_components_total = (
-                active_components_total
-                + output.encoding.tokens.active_components.detach()
-                .float()[output.encoding.encoder.token_valid]
-                .mean()
+            finite_scalar_factors_total = (
+                finite_scalar_factors_total
+                + float(codec.config.finite_scalar.factors)
             )
             if microbatch_index == 0:
                 first_gradient = _global_gradient_sketch(
@@ -1499,13 +1461,13 @@ def train(
         (
             mean_loss,
             mean_quantization,
-            mean_active_components,
+            finite_scalar_factors,
         ) = _global_mean(
             torch.stack(
                 (
                     loss_total,
                     relative_quantization_total,
-                    active_components_total,
+                    finite_scalar_factors_total,
                 )
             )
             / accumulations,
@@ -1557,8 +1519,8 @@ def train(
                     "relative_quantization_error": float(
                         mean_quantization.item()
                     ),
-                    "mean_active_components": float(
-                        mean_active_components.item()
+                    "finite_scalar_factors": float(
+                        finite_scalar_factors.item()
                     ),
                     "gradient_norm": float(gradient_norm.item()),
                     "finite_update": bool(finite_update.item()),

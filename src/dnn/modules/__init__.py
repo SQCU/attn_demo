@@ -22,6 +22,10 @@ from .intercode import (
     VariableSupportTokenizer,
 )
 from .identity_lift import IdentityGatedOrthogonalFrames
+from .finite_scalar import (
+    FiniteScalarTokenization,
+    TiedOrthogonalFiniteScalarQuantizer,
+)
 from .logsnrcat_ablation import (
     LogSNRCatAblationConfig,
     LogSNRCatAblationOutput,
@@ -45,9 +49,9 @@ from .morton_embedding import (
 )
 from .mpsae_config import (
     MPSAEConfig,
+    MPSAEFiniteScalarConfig,
     MPSAEFrameConfig,
     MPSAERoutingConfig,
-    MPSAEVocabularyConfig,
     MortonFourierConfig,
 )
 from .mpsae_encoder import (
@@ -65,6 +69,8 @@ from .mpsae_codec import (
     MPSAETrainingProgram,
 )
 from .mpsae_loss import (
+    PackedReconstructionLosses,
+    coefficient_reconstruction_losses,
     multi_rate_reconstruction_losses,
     multi_rate_reconstruction_loss,
     packed_document_mean,
@@ -137,6 +143,7 @@ __all__ = [
     "FactorizedSliceReadout",
     "FactorizedSparseVocabulary",
     "FactorizedTokenization",
+    "FiniteScalarTokenization",
     "HardIdentityQuantization",
     "HouseholderMatrixTile",
     "HouseholderTilePlan",
@@ -159,6 +166,7 @@ __all__ = [
     "LogSNRCatPatchAutoencoder",
     "LogSNRCatSubspaceSparsity",
     "MPSAEConfig",
+    "MPSAEFiniteScalarConfig",
     "MPSAEFrameConfig",
     "MPSAECodec",
     "MPSAEDecoder",
@@ -171,9 +179,9 @@ __all__ = [
     "MPSAETrainingOutput",
     "MPSAETrainingProgram",
     "MPSAERoutingConfig",
-    "MPSAEVocabularyConfig",
     "MortonFourierConfig",
     "PackedMortonFourierEmbedding",
+    "PackedReconstructionLosses",
     "PackedFramedEmbeddingOutput",
     "PackedFramedTokenEmbedding",
     "PackedPatchField",
@@ -194,6 +202,7 @@ __all__ = [
     "SparseTokenBottleneck",
     "StreamingHouseholder",
     "TopKRouting",
+    "TiedOrthogonalFiniteScalarQuantizer",
     "UpdateOutput",
     "VariableSupportRouter",
     "VariableSupportRouting",
@@ -206,6 +215,7 @@ __all__ = [
     "assert_composition_only_codec_tree",
     "composition_only_violations",
     "coefficient_patches",
+    "coefficient_reconstruction_losses",
     "hard_identity_quantization",
     "logsnrcat_haar_analysis",
     "logsnrcat_haar_synthesis",

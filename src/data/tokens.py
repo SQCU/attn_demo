@@ -24,7 +24,7 @@ class PackedTokenSchedule:
 
 @dataclass(frozen=True)
 class PackedTokenPrefixes:
-    """Selected token prefixes paired with complete packed reconstruction targets."""
+    """Selected token prefixes paired with streamed reconstruction targets."""
 
     values: torch.Tensor
     token_offsets: torch.Tensor
@@ -170,6 +170,11 @@ def pack_token_fraction_prefixes_capacity(
         geometry=coefficient_geometry(
             repeated_layouts,
             device=values.device,
+            document_block_counts=tuple(
+                count
+                for count in coefficients.geometry.document_block_counts
+                for _ in prefix_numerators
+            ),
         ),
         source_parameters=tuple(
             parameter
@@ -317,7 +322,7 @@ def token_coefficient_pair_count(
     """Return the packed decoder relation size from public framing."""
 
     return sum(
-        token_counts[index] * geometry.layouts[index].brick_count
+        token_counts[index] * geometry.document_block_counts[index]
         for index in range(len(token_counts))
     )
 
@@ -371,7 +376,7 @@ def pack_token_prefixes(
     )
 
     coefficient_count_values = tuple(
-        coefficients.layouts[index].brick_count
+        coefficients.geometry.document_block_counts[index]
         for index in source_documents
     )
     coefficient_counts = torch.tensor(
@@ -414,6 +419,7 @@ def pack_token_prefixes(
     )
     geometry = CoefficientGeometry(
         document_offsets=packed_coefficient_offsets,
+        document_block_counts=coefficient_count_values,
         layouts=layouts,
         layout_coordinates=coefficients.layout_coordinates[source_ids],
     )
@@ -429,7 +435,7 @@ def pack_token_prefixes(
         values=values[token_indices],
         token_offsets=packed_token_offsets,
         decoder_sparse_cross_pair_count=sum(
-            prefix_counts[index] * layouts[index].brick_count
+            prefix_counts[index] * coefficient_count_values[index]
             for index in range(len(prefix_counts))
         ),
         geometry=geometry,

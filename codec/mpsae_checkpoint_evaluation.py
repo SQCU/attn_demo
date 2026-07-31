@@ -29,6 +29,7 @@ from src.data import (
     CoefficientBatch,
     frame_content_tokens,
     open_source,
+    pack_coefficient_morton_prefixes,
     prepare_batch,
 )
 from src.data.export import export_array
@@ -213,9 +214,13 @@ def evaluate_checkpoint(
         ].values()
     )
 
+    reconstruction_targets = pack_coefficient_morton_prefixes(
+        references,
+        codec.config.encoder_context_maximum_blocks,
+    )
     targets = tuple(
         export_array(
-            references.document(view).bricks,
+            reconstruction_targets.document(view).bricks,
             references.layouts[view],
         )
         for view in range(references.document_count)
@@ -261,14 +266,14 @@ def evaluate_checkpoint(
 
             def encode_program(
                 coefficient_documents,
-                component_tables,
-                component_norms,
+                orthogonal_basis,
+                factor_levels,
                 interaction_fraction,
             ):
                 return codec.encode_stream_ids_with_frozen_factors(
                     coefficient_documents,
                     schedule,
-                    (component_tables, component_norms),
+                    (orthogonal_basis, factor_levels),
                     interaction_fraction,
                 )
 
@@ -308,8 +313,8 @@ def evaluate_checkpoint(
             def decode_program(
                 ids,
                 offsets,
-                component_tables,
-                component_norms,
+                orthogonal_basis,
+                factor_levels,
                 interaction_fraction,
             ):
                 return (
@@ -319,7 +324,7 @@ def evaluate_checkpoint(
                         offsets,
                         prepared_decode.header_token_ids,
                         prepared_decode.geometry,
-                        (component_tables, component_norms),
+                        (orthogonal_basis, factor_levels),
                         pair_count=prepared_decode.pair_count,
                         routed_interaction_fraction=(
                             interaction_fraction
@@ -340,7 +345,7 @@ def evaluate_checkpoint(
                 *frozen_vq_factors,
                 routed_interaction_fraction,
             )
-            decoding = references.geometry.materialize(
+            decoding = prepared_decode.geometry.materialize(
                 reconstruction_bricks
             )
             reconstructions_by_budget[budget] = tuple(

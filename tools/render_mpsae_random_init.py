@@ -27,6 +27,7 @@ from src.data import (  # noqa: E402
     CoefficientBatch,
     frame_content_tokens,
     open_source,
+    pack_coefficient_morton_prefixes,
     pack_encoder_morton_prefixes,
     prepare_batch,
     prefix_token_schedule,
@@ -236,10 +237,14 @@ def render(
             prepared_decode.header_token_ids,
         )
 
+    reconstruction_targets = pack_coefficient_morton_prefixes(
+        references,
+        codec.config.encoder_context_maximum_blocks,
+    )
     rows = []
     document_records = []
     for index, sample_key in enumerate(sample_keys):
-        reference = references.document(index)
+        reference = reconstruction_targets.document(index)
         reconstruction = decoding.coefficients.document(index)
         reference_path = output / f"sample_{index:02d}_reference.png"
         reconstruction_path = (
@@ -288,7 +293,6 @@ def render(
 
     montage_path = output / str(render_config["montage_filename"])
     _write_montage(rows, render_config, montage_path)
-    support = encoding.tokens.active_components.float()
     route_support = decoding.sparse_writes.selection.support_size.float()
     manifest = {
         "name": configuration["name"],
@@ -311,7 +315,7 @@ def render(
         ),
         "vocabulary_size": codec.intercode.vocabulary_size,
         "bits_per_token": codec.intercode.bits_per_token,
-        "mean_active_vq_components": float(support.mean().cpu()),
+        "finite_scalar_factors": codec.config.finite_scalar.factors,
         "mean_sparse_write_support": float(route_support.mean().cpu()),
         "routed_interaction_fraction": float(
             routed_interaction_fraction.cpu()

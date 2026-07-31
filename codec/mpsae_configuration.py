@@ -10,9 +10,9 @@ from de_fault_transformer.config import (
 
 from src.dnn.modules import (
     MPSAEConfig,
+    MPSAEFiniteScalarConfig,
     MPSAEFrameConfig,
     MPSAERoutingConfig,
-    MPSAEVocabularyConfig,
     MortonFourierConfig,
 )
 
@@ -125,17 +125,13 @@ def mpsae_config_from_mapping(
 
     coefficient_address = config["coefficient_address"]
     token_address = config["token_address"]
-    vocabulary = config["vocabulary"]
+    finite_scalar = config["finite_scalar"]
     routing = config["routing"]
     frame = config["frame"]
     return MPSAEConfig(
         coefficient_dim=coefficient_dim,
-        code_dim=int(config["code_dim"]),
         encoder_context_maximum_blocks=int(
             config["encoder_context_maximum_blocks"]
-        ),
-        decoder_output_maximum_blocks=int(
-            config["decoder_output_maximum_blocks"]
         ),
         frame=MPSAEFrameConfig(
             maximum_width=int(frame["maximum_width"]),
@@ -162,17 +158,10 @@ def mpsae_config_from_mapping(
         decoder_backbone=transformer_config_from_mapping(
             config["decoder_backbone"]
         ),
-        vocabulary=MPSAEVocabularyConfig(
-            max_components=int(vocabulary["max_components"]),
-            amplitudes=tuple(
-                float(value) for value in vocabulary["amplitudes"]
-            ),
-            maximum_amplitude=float(
-                vocabulary["maximum_amplitude"]
-            ),
-            temperature=float(vocabulary["temperature"]),
-            router_strength=float(vocabulary["router_strength"]),
-            eps=float(vocabulary["eps"]),
+        finite_scalar=MPSAEFiniteScalarConfig(
+            factors=int(finite_scalar["factors"]),
+            levels=int(finite_scalar["levels"]),
+            initial_scale=float(finite_scalar["initial_scale"]),
         ),
         routing=MPSAERoutingConfig(
             index_heads=int(routing["index_heads"]),

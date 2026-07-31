@@ -1,8 +1,8 @@
 r"""
 The first-pass MPSAE uses brutalist causal streaming compression. Its
-`encoder_context_maximum_blocks` configuration owns an encoder context maximum
-\(M\) independently of the complete coefficient geometry \(N\). The encoder
-processes the first
+`encoder_context_maximum_blocks` configuration owns the streamed coefficient
+document maximum \(M\) independently of the original field geometry \(N\).
+The encoder and reconstruction target both contain the first
 \(\min(M,N)\) coefficient blocks—including zero-valued blocks—without
 thresholding, energy routing, subtree selection, or pre-embedding winnowing.
 No suffix block is embedded or passed through the encoder backbone. A learned
@@ -21,7 +21,7 @@ The V1 flow is:
 \rightarrow
 (g_0,\ldots,g_{B-1})
 \rightarrow
-(x'_0,\ldots,x'_{N-1})
+(x'_0,\ldots,x'_{\min(M,N)-1})
 \]
 
 Here \(x_i\) is an explored Morton-prefix block, \(x'_i\) belongs to the
@@ -86,7 +86,7 @@ increase encoder work after \(M\) has been reached.
 
    One latent vector selects one learned vocabulary row and produces exactly one categorical token ID. The decoder receives the row selected by that ID.
 
-   Training retains the previously accepted identity STE behavior. It must not substitute a soft categorical-routing derivative. There are no tuples disguised as tokens, mixed-radix IDs, continuous side channels, or transmitted routing metadata. A factorized vocabulary implementation is acceptable only if it remains algebraically one ID mapping to one vector.
+   Training retains the previously accepted identity STE behavior. It must not substitute a soft categorical-routing derivative. There are no tuples disguised as tokens, continuous side channels, or transmitted routing metadata. Private arithmetic may factor one categorical row index into Cartesian scalar coordinates only when it remains algebraically one ID mapping to one vector.
 
 7. **[Embedding method] Decoder token embedding**
 
@@ -147,7 +147,7 @@ increase encoder work after \(M\) has been reached.
 
     `score/index -> select -> gather -> compute selected values -> scatter-add`
 
-    It must not compute values densely and mask them afterward. Unselected token-to-block edges contribute exact zero. The final decoder result is nevertheless the complete coefficient-block sequence \(x'_0,\ldots,x'_{N-1}\), returned in the same Morton order as the input.
+    It must not compute values densely and mask them afterward. Unselected token-to-block edges contribute exact zero. The final decoder result is the streamed coefficient-block sequence \(x'_0,\ldots,x'_{\min(M,N)-1}\), returned in the same Morton order as the input. A terminal exporter interprets the unstreamed suffix of the declared field as exact zero.
 
     The support \(S_t\) is reconstructed by the decoder from \(g_t\), so it costs no side-channel bits.
 
@@ -155,7 +155,7 @@ increase encoder work after \(M\) has been reached.
 
     `reconstruction_loss(target_coefficients, decoded_prefixes)`
 
-    Sample token budgets during training and reconstruct the complete target coefficient document from each selected token prefix. Every target block participates, including zero-valued blocks.
+    Sample token budgets during training and reconstruct the entire streamed target coefficient document from each selected token prefix. Every streamed target block participates, including zero-valued blocks; no loss is assigned to coefficients the encoder was not given.
 
     This teaches early tokens to spend their limited bandwidth on the most consequential recoverable structure without assigning them handwritten coarse/fine or skip semantics. The routing receives its supervision through end-to-end reconstruction—not target-derived support labels.
 
@@ -429,19 +429,21 @@ The first-pass functions above are split at their actual algebraic boundaries:
   decoder-unembedding address bias.
 - `src.dnn.modules.MPSAEEncoder` owns explored-prefix embedding, imported
   packed causal Transformer execution, and RMS-normalized latent readout.
-- `src.dnn.modules.MPSAEIntercode` applies the established factorized
-  one-ID-to-one-vector vocabulary and hard identity STE directly, without the
-  Intercode IV radial conditioner or an installed VQ auxiliary loss.
+- `src.dnn.modules.MPSAEIntercode` applies a tied 17-factor, four-level
+  orthogonal FSQ vocabulary. One public 34-bit categorical ID names one
+  Cartesian row; the scalar digits remain private implementation arithmetic.
+  The encoder analysis and decoder lookup use the same square orthogonal
+  frame, and the hard row retains the exact identity encoder derivative.
 - `src.dnn.modules.MPSAEDecoder` owns categorical-row embedding, imported packed
   causal Transformer execution, and the imported packed CSR sparse write.
 - `src.dnn.modules.MPSAECodec.decode_ids` is the strict categorical-ID plus
   public-geometry decoder boundary. Its training `forward` has the identical
   hard token-vector forward value and only adds the accepted encoder-gradient
   estimator.
-- `src.dnn.modules.multi_rate_reconstruction_loss` performs only a
-  metric-neutral packed document reduction. The caller selects the actual
-  coefficient metric; the codec does not silently install MSE, a variational
-  objective, commitment weighting, or corpus calibration.
+- `src.dnn.modules.coefficient_reconstruction_losses` measures robust
+  coefficient error together with per-document mean, RMS, and covariance
+  recovery. The trainer does not install a variational objective, commitment
+  weighting, EMA state, or corpus calibration.
 - `codec/encoder_mpsae.py`, `codec/intercode_mpsae.py`,
   `codec/decoder_mpsae.py`, and `codec/mpsae.py` are stable composition-only
   checkpoint/import names.

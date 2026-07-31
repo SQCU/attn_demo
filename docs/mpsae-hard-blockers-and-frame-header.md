@@ -10,15 +10,17 @@ and repair it at its owning interface.
 The blocker descriptions below record the pre-repair implementation. The
 corresponding MPSAE source now resolves all seven reviewed requirements:
 
-1. The public token remains one categorical ID while
-   `MPSAEIntercode.read_private_slices` retains every ordered VQ slice through
-   its slot-specific readout before the final linear sum.
+1. The former four-atom/private-slice construction is removed.
+   `MPSAEIntercode` now uses one tied square orthogonal frame with 17
+   four-level scalar factors. One 34-bit public ID names the complete
+   Cartesian row; its digits are private implementation arithmetic.
 2. Encoder output and decoder input use the exact four-symbol frame. Header
    IDs occupy a separate 2048-row embedding, precede every content stream, and
    reconstruct \(B,W,H\) before the compiled decoder tensor transaction.
-3. Encoder truncation changes only `EncoderCoefficientExecution`; decoder
-   targets retain their complete bricks, offsets, layouts, and independently
-   configured execution capacity.
+3. Encoder truncation defines the reconstruction document. Encoder input,
+   decoder target, offsets, and execution capacity now describe the same
+   leading Morton coefficient stream. The original field layout remains
+   public only so terminal export can synthesize the omitted suffix as zero.
 4. Encoder readout and decoder content embedding share one opportunity gauge
    over \(\psi(t,B,L)\). Repeated coefficient readout indices can therefore
    emit distinct code latents without accessing future coefficients.
@@ -29,9 +31,9 @@ corresponding MPSAE source now resolves all seven reviewed requirements:
    an \(E\times H\) activation. The implementation is pinned to DCA
    `41ab783c` and DFT `4aad3124`.
 6. Training encodes one declared maximum-\(B\) stream and reconstructs the
-   configured nested prefixes under that unchanged header. Complete targets
-   are repeated document-major, the optimization averages their losses, and
-   telemetry reports every configured prefix loss separately.
+   configured nested prefixes under that unchanged header. Streamed targets
+   are repeated document-major, and optimization combines robust coefficient
+   error with document mean, RMS, and covariance recovery.
 7. Encoder embedding and decoder unembedding receive the exact same
    `PackedMortonFourierEmbedding` instance for coefficient addresses. The
    token-opportunity address module is likewise shared across token production
@@ -336,4 +338,4 @@ not an explanation for the codec's algebraic failure.
 
 Every repair above should preserve the categorical bitstream-only decoder
 boundary, causal masks, coefficient-only data authority, packed ragged document
-typing, Morton serialization, and the accepted four-private-slice VQ algebra.
+typing, Morton serialization, and the tied one-ID FSQ algebra.

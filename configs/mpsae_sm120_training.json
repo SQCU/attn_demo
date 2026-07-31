@@ -61,14 +61,14 @@
     }
   },
   "loss": {
-    "name": "coefficient_l2",
-    "coefficient_l2_weight": 1.0,
+    "name": "coefficient_metric_bundle",
+    "charbonnier_weight": 1.0,
+    "charbonnier_epsilon": 0.001,
+    "document_mean_weight": 0.25,
+    "document_rms_weight": 0.25,
+    "document_covariance_weight": 0.25,
     "accumulation_dtype": "float32",
     "diagnostic_denominator_epsilon": 1e-12,
-    "auxiliary_vq_weight": 0.0,
-    "commitment_weight": 0.0,
-    "variational_weight": 0.0,
-    "ema_codebook_weight": 0.0,
     "gradient_clip_norm": 0.0
   },
   "optimizer": {

@@ -82,25 +82,27 @@ Morton prefix streaming:
   projects their causal prefix states, and RMS-normalizes each complete VQ
   vector. `MPSAEEncoder` composes that readout with an imported packed causal
   `TransformerModel`; it defines no attention or FFN internally.
-- `MPSAEIntercode` applies the accepted factorized one-ID vocabulary directly
-  to those normalized vectors. It retains the established hard identity STE
-  and does not install Intercode IV's radial field conditioner.
+- `MPSAEIntercode` applies a tied square orthogonal FSQ frame directly to those
+  normalized vectors. Seventeen four-level scalar factors name one implicit
+  34-bit Cartesian row with one public ID. The factor digits are private
+  arithmetic, analysis and synthesis share the same frame, and the training
+  estimator has the established exact identity derivative.
 - `MPSAEDecoder` embeds vocabulary rows, applies an imported packed causal
   `TransformerModel`, then invokes DFT's packed `SparseCrossWriteLayer`.
   Coefficient values are evaluated only for the returned CSR edges and
-  scatter-added into the complete packed Morton destination stream.
+  scatter-added into the same streamed Morton destination document presented
+  to the encoder.
 - `MPSAECodec` owns the complete composition. Its training path feeds the
   hard-forward identity-STE row to the decoder, while `decode_ids` performs
   vocabulary lookup from integer IDs and public `CoefficientGeometry` only.
   These two paths have the same forward token vectors and the latter is the
   deployment/evaluation bitstream boundary.
 - `pack_token_prefixes` forms arbitrary heterogeneous rate examples by
-  concatenating selected token prefixes and complete targets. The
-  metric-neutral `multi_rate_reconstruction_loss` accepts a caller-selected
-  per-block metric and balances its reduction over the resulting packed
-  reconstruction documents.
-- `MPSAEConfig` owns capacity and the maximum explored encoder context.
-  `MPSAEVocabularyConfig` and `MPSAERoutingConfig` own their respective
+  concatenating selected token prefixes and streamed targets.
+  `coefficient_reconstruction_losses` jointly measures robust coefficient
+  error plus per-document mean, RMS, and covariance recovery.
+- `MPSAEConfig` owns capacity and the maximum streamed coefficient context.
+  `MPSAEFiniteScalarConfig` and `MPSAERoutingConfig` own their respective
   capacities. Source sampling, token-budget sampling, and evaluation policy
   remain outside the network configuration.
 

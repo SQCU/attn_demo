@@ -15,15 +15,12 @@ class MortonFourierConfig:
 
 
 @dataclass(frozen=True, slots=True)
-class MPSAEVocabularyConfig:
-    """One categorical, factorized sparse vocabulary."""
+class MPSAEFiniteScalarConfig:
+    """One Cartesian FSQ row named by one public categorical token."""
 
-    max_components: int
-    amplitudes: tuple[float, ...]
-    maximum_amplitude: float
-    temperature: float
-    router_strength: float
-    eps: float
+    factors: int
+    levels: int
+    initial_scale: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,29 +61,35 @@ class MPSAEConfig:
     latents, and the Transformer hidden state before any standalone language
     model output head.  Accordingly the supplied backbones select RMSNorm and
     ``use_output_proj=False``. ``encoder_context_maximum_blocks`` is the
-    maximum number of leading Morton coefficient blocks explored per document,
-    independent of the complete coefficient geometry declared to the decoder.
+    maximum number of leading Morton coefficient blocks in both the encoder
+    input and reconstruction target. The original field layout remains in the
+    public frame so a terminal exporter can synthesize the omitted suffix as
+    exact zero.
     """
 
     coefficient_dim: int
-    code_dim: int
     encoder_context_maximum_blocks: int
-    decoder_output_maximum_blocks: int
     frame: MPSAEFrameConfig
     coefficient_address: MortonFourierConfig
     token_address: MortonFourierConfig
     encoder_backbone: TransformerConfig
     decoder_backbone: TransformerConfig
-    vocabulary: MPSAEVocabularyConfig
+    finite_scalar: MPSAEFiniteScalarConfig
     routing: MPSAERoutingConfig
     projection_bias: bool
     vq_normalization_eps: float
 
+    @property
+    def code_dim(self) -> int:
+        """The tied square FSQ frame fixes latent width to factor count."""
+
+        return self.finite_scalar.factors
+
 
 __all__ = [
     "MPSAEConfig",
+    "MPSAEFiniteScalarConfig",
     "MPSAEFrameConfig",
     "MPSAERoutingConfig",
-    "MPSAEVocabularyConfig",
     "MortonFourierConfig",
 ]

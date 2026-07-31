@@ -40,6 +40,15 @@ def coefficient_scanlines(
 ) -> Iterator[torch.Tensor]:
     """Yield synthesized ``[channel, width]`` scanlines for one document."""
 
+    missing = layout.brick_count - bricks.shape[-2]
+    if missing > 0:
+        bricks = torch.cat(
+            (
+                bricks,
+                bricks.new_zeros(missing, layout.brick_width),
+            ),
+            dim=-2,
+        )
     bands = unpack_subbands(bricks, layout)
     if not bands.details:
         for row in range(layout.height):

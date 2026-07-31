@@ -136,6 +136,7 @@ def _measure_compiled(
 def _cpu_geometry(geometry: CoefficientGeometry) -> CoefficientGeometry:
     return CoefficientGeometry(
         document_offsets=geometry.document_offsets.cpu(),
+        document_block_counts=geometry.document_block_counts,
         layouts=geometry.layouts,
         layout_coordinates=geometry.layout_coordinates.cpu(),
     )
@@ -351,21 +352,24 @@ def benchmark(
     )
     token_counts = encoder_stream.explored_block_counts
     schedule = prefix_token_schedule(encoder_stream, token_counts)
+    output_geometry = codec.coefficient_stream_geometry(
+        coefficients.geometry
+    )
     decoder_pair_count = token_coefficient_pair_count(
-        coefficients.geometry,
+        output_geometry,
         token_counts,
     )
     frozen_vq_factors = codec.prepare_frozen_serving_factors()
 
     def encode_program(
         coefficient_documents: EncoderCoefficientStream,
-        component_tables: torch.Tensor,
-        component_norms: torch.Tensor,
+        orthogonal_basis: torch.Tensor,
+        factor_levels: torch.Tensor,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         return codec.encode_stream_ids_with_frozen_factors(
             coefficient_documents,
             schedule,
-            (component_tables, component_norms),
+            (orthogonal_basis, factor_levels),
         )
 
     compiled_encode = torch.compile(
@@ -405,15 +409,15 @@ def benchmark(
     def decode_program(
         ids: torch.Tensor,
         offsets: torch.Tensor,
-        component_tables: torch.Tensor,
-        component_norms: torch.Tensor,
+        orthogonal_basis: torch.Tensor,
+        factor_levels: torch.Tensor,
     ) -> torch.Tensor:
         return codec.decode_coefficients_from_validated_ids_with_frozen_factors(
             ids,
             offsets,
             header_token_ids,
-            coefficients.geometry,
-            (component_tables, component_norms),
+            output_geometry,
+            (orthogonal_basis, factor_levels),
             pair_count=decoder_pair_count,
         )
 

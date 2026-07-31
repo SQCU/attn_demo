@@ -23,6 +23,7 @@ from src.data import (
     coefficient_execution_capacity,
     coefficient_geometry,
     frame_content_tokens,
+    pack_coefficient_morton_prefixes,
     pack_encoder_morton_prefixes,
     pack_token_fraction_prefixes_capacity,
     pack_token_prefixes,
@@ -46,14 +47,14 @@ from .mpsae_encoder import (
     MPSAEEncoderOutput,
 )
 from .mpsae_intercode import MPSAEIntercode
-from .sparse_vq import CodexIIITokenization
+from .finite_scalar import FiniteScalarTokenization
 
 
 class MPSAEEncoding(NamedTuple):
     """Continuous causal states and the categorical public token stream."""
 
     encoder: MPSAEEncoderOutput
-    tokens: CodexIIITokenization
+    tokens: FiniteScalarTokenization
     header_token_ids: torch.Tensor
 
 
@@ -125,8 +126,7 @@ class MPSAECodec(nn.Module):
         )
 
         self.intercode = MPSAEIntercode(
-            config.code_dim,
-            config.vocabulary,
+            config.finite_scalar,
             device=device,
             dtype=dtype,
         )
@@ -211,6 +211,31 @@ class MPSAECodec(nn.Module):
         return coefficient_geometry(
             layouts,
             device=header_token_ids.device,
+            document_block_counts=tuple(
+                min(
+                    self.config.encoder_context_maximum_blocks,
+                    layout.brick_count,
+                )
+                for layout in layouts
+            ),
+        )
+
+    def coefficient_stream_geometry(
+        self,
+        geometry: CoefficientGeometry,
+    ) -> CoefficientGeometry:
+        """Derive the coefficient document promised by this codec frame."""
+
+        return coefficient_geometry(
+            geometry.layouts,
+            device=geometry.document_offsets.device,
+            document_block_counts=tuple(
+                min(
+                    self.config.encoder_context_maximum_blocks,
+                    count,
+                )
+                for count in geometry.document_block_counts
+            ),
         )
 
     def prepare_compiled_execution_(self) -> "MPSAECodec":
@@ -570,8 +595,12 @@ class MPSAECodec(nn.Module):
         token_counts: tuple[int, ...],
         routed_interaction_fraction=None,
     ) -> MPSAETrainingOutput:
-        stream, schedule = self.prepare_encoder_stream(
+        targets = pack_coefficient_morton_prefixes(
             coefficients,
+            self.config.encoder_context_maximum_blocks,
+        )
+        stream, schedule = self.prepare_encoder_stream(
+            targets,
             token_counts,
         )
         encoding = self.encode_stream(
@@ -583,7 +612,7 @@ class MPSAECodec(nn.Module):
                     dtype=torch.int64,
                     device=coefficients.bricks.device,
                 ),
-                coefficients.geometry,
+                targets.geometry,
             ),
             routed_interaction_fraction,
         )
@@ -592,9 +621,9 @@ class MPSAECodec(nn.Module):
             encoding.encoder.token_offsets,
             encoding.header_token_ids,
             encoding.encoder.token_offsets.diff(),
-            coefficients.geometry,
+            targets.geometry,
             pair_count=token_coefficient_pair_count(
-                coefficients.geometry,
+                targets.geometry,
                 token_counts,
             ),
             routed_interaction_fraction=routed_interaction_fraction,
@@ -602,7 +631,7 @@ class MPSAECodec(nn.Module):
         return MPSAETrainingOutput(
             encoding=encoding,
             decoding=decoding,
-            targets=coefficients,
+            targets=targets,
         )
 
     def forward_capacity(
@@ -617,8 +646,12 @@ class MPSAECodec(nn.Module):
     ) -> MPSAETrainingOutput:
         """Train variable token rates in one fixed masked execution lattice."""
 
-        stream = pack_encoder_morton_prefixes(
+        targets = pack_coefficient_morton_prefixes(
             coefficients,
+            self.config.encoder_context_maximum_blocks,
+        )
+        stream = pack_encoder_morton_prefixes(
+            targets,
             self.config.encoder_context_maximum_blocks,
         )
         schedule = prefix_token_capacity_schedule(
@@ -631,7 +664,7 @@ class MPSAECodec(nn.Module):
             schedule,
             self._header_token_ids(
                 token_counts,
-                coefficients.geometry,
+                targets.geometry,
             ),
             routed_interaction_fraction,
         )
@@ -641,9 +674,9 @@ class MPSAECodec(nn.Module):
             encoding.encoder.token_valid,
             encoding.header_token_ids,
             encoding.encoder.token_offsets.diff(),
-            coefficients.geometry,
+            targets.geometry,
             coefficient_execution_capacity(
-                coefficients,
+                targets,
                 per_document_brick_capacity,
             ),
             pair_capacity=pair_capacity,
@@ -652,7 +685,7 @@ class MPSAECodec(nn.Module):
         return MPSAETrainingOutput(
             encoding=encoding,
             decoding=decoding,
-            targets=coefficients,
+            targets=targets,
         )
 
     def forward_prepared_capacity(
@@ -695,7 +728,7 @@ class MPSAECodec(nn.Module):
             prefixes.targets.geometry,
             coefficient_execution_capacity(
                 prefixes.targets,
-                self.config.decoder_output_maximum_blocks,
+                self.config.encoder_context_maximum_blocks,
             ),
             pair_capacity=pair_capacity,
             routed_interaction_fraction=routed_interaction_fraction,

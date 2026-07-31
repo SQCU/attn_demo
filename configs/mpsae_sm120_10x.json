@@ -23,9 +23,7 @@
   "model": {
     "seed": 170127,
     "dtype": "bfloat16",
-    "code_dim": 64,
     "encoder_context_maximum_blocks": 2624,
-    "decoder_output_maximum_blocks": 16384,
     "frame": {
       "maximum_width": 16384,
       "maximum_height": 16384,
@@ -45,13 +43,10 @@
       "layout_dimensions": 6,
       "radix": 16.0
     },
-    "vocabulary": {
-      "max_components": 4,
-      "amplitudes": [-4.0, -2.0, -1.0, 1.0, 2.0, 4.0],
-      "maximum_amplitude": 8.0,
-      "temperature": 0.25,
-      "router_strength": 0.25,
-      "eps": 1e-06
+    "finite_scalar": {
+      "factors": 17,
+      "levels": 4,
+      "initial_scale": 1.0
     },
     "routing": {
       "index_heads": 4,

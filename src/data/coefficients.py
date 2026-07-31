@@ -57,6 +57,7 @@ class CoefficientGeometry:
     """
 
     document_offsets: torch.Tensor
+    document_block_counts: tuple[int, ...]
     layouts: tuple[CoefficientLayout, ...]
     layout_coordinates: torch.Tensor
 
@@ -66,7 +67,7 @@ class CoefficientGeometry:
 
     @property
     def brick_count(self) -> int:
-        return sum(layout.brick_count for layout in self.layouts)
+        return sum(self.document_block_counts)
 
     def materialize(self, bricks: torch.Tensor) -> "CoefficientBatch":
         return CoefficientBatch(
@@ -80,13 +81,16 @@ class CoefficientGeometry:
 class CoefficientBatch:
     """A heterogeneous training pack with no padded document axis.
 
-    ``bricks`` is the concatenation of complete Morton coefficient documents.
+    ``bricks`` is the concatenation of full or prefix Morton coefficient
+    documents.
     ``document_offsets`` names their half-open spans exactly as ``cu_seqlens``
     does for packed attention.  Resolution and aspect ratio therefore change
     only an individual span's length; they never determine which documents may
     share an optimization batch.
 
-    Local Morton rank is ``brick_index - document_offsets[document]``.  It is
+    ``layouts`` declares the original field while ``document_block_counts``
+    declares how much of its Morton stream is present. Local Morton rank is
+    ``brick_index - document_offsets[document]``. It is
     deliberately not stored as a second per-brick tensor.
     """
 
@@ -111,9 +115,9 @@ class CoefficientBatch:
         return self.geometry.layout_coordinates
 
     def document(self, index: int) -> CoefficientDocument:
-        start = sum(layout.brick_count for layout in self.layouts[:index])
+        start = sum(self.geometry.document_block_counts[:index])
         layout = self.layouts[index]
-        stop = start + layout.brick_count
+        stop = start + self.geometry.document_block_counts[index]
         return CoefficientDocument(
             bricks=self.bricks[start:stop],
             layout=layout,
@@ -180,18 +184,25 @@ def coefficient_geometry(
     layouts: tuple[CoefficientLayout, ...],
     *,
     device: torch.device | str,
+    document_block_counts: tuple[int, ...] | None = None,
 ) -> CoefficientGeometry:
-    """Build public packed geometry from independently shaped layouts."""
+    """Build public geometry for full or Morton-prefix documents."""
 
+    counts = (
+        tuple(layout.brick_count for layout in layouts)
+        if document_block_counts is None
+        else document_block_counts
+    )
     offsets = [0]
-    for layout in layouts:
-        offsets.append(offsets[-1] + layout.brick_count)
+    for count in counts:
+        offsets.append(offsets[-1] + count)
     return CoefficientGeometry(
         document_offsets=torch.tensor(
             offsets,
             dtype=torch.int32,
             device=device,
         ),
+        document_block_counts=counts,
         layouts=layouts,
         layout_coordinates=torch.tensor(
             tuple(
@@ -215,14 +226,16 @@ def pack_documents(
 ) -> CoefficientBatch:
     """Concatenate unrelated document lengths into one packed training unit."""
 
-    offsets = [0]
-    for document in documents:
-        offsets.append(offsets[-1] + document.layout.brick_count)
     device = documents[0].bricks.device
     layouts = tuple(document.layout for document in documents)
+    counts = tuple(document.bricks.shape[0] for document in documents)
     return CoefficientBatch(
         bricks=torch.cat(tuple(document.bricks for document in documents)),
-        geometry=coefficient_geometry(layouts, device=device),
+        geometry=coefficient_geometry(
+            layouts,
+            device=device,
+            document_block_counts=counts,
+        ),
         source_parameters=tuple(
             document.source_parameters for document in documents
         ),
@@ -350,8 +363,11 @@ def pack_encoder_morton_prefixes(
     explored_counts = []
     stream_offsets = [0]
     source_offset = 0
-    for layout in coefficients.layouts:
-        explored_count = min(maximum_blocks, layout.brick_count)
+    for document in range(coefficients.document_count):
+        available_count = coefficients.geometry.document_block_counts[
+            document
+        ]
+        explored_count = min(maximum_blocks, available_count)
         prefixes.append(
             coefficients.bricks[
                 source_offset : source_offset + explored_count
@@ -359,7 +375,7 @@ def pack_encoder_morton_prefixes(
         )
         explored_counts.append(explored_count)
         stream_offsets.append(stream_offsets[-1] + explored_count)
-        source_offset += layout.brick_count
+        source_offset += available_count
     return EncoderCoefficientStream(
         bricks=torch.cat(tuple(prefixes)),
         document_offsets=torch.tensor(
@@ -369,6 +385,24 @@ def pack_encoder_morton_prefixes(
         ),
         layout_coordinates=coefficients.layout_coordinates,
         explored_block_counts=tuple(explored_counts),
+    )
+
+
+def pack_coefficient_morton_prefixes(
+    coefficients: CoefficientBatch,
+    maximum_blocks: int,
+) -> CoefficientBatch:
+    """Type the value-blind streamed Morton prefixes as reconstruction truth."""
+
+    stream = pack_encoder_morton_prefixes(coefficients, maximum_blocks)
+    return CoefficientBatch(
+        bricks=stream.bricks,
+        geometry=coefficient_geometry(
+            coefficients.layouts,
+            device=coefficients.bricks.device,
+            document_block_counts=stream.explored_block_counts,
+        ),
+        source_parameters=coefficients.source_parameters,
     )
 
 
@@ -396,9 +430,10 @@ def encoder_coefficient_training(
     maximum_blocks: int,
     execution_capacity: int,
 ) -> tuple[CoefficientBatch, EncoderCoefficientExecution]:
-    """Keep complete decoder truth while bounding only encoder exploration."""
+    """Use the same streamed Morton document as input and reconstruction truth."""
 
-    stream = pack_encoder_morton_prefixes(coefficients, maximum_blocks)
+    target = pack_coefficient_morton_prefixes(coefficients, maximum_blocks)
+    stream = pack_encoder_morton_prefixes(target, maximum_blocks)
     suffix = stream.bricks.new_zeros(
         execution_capacity - stream.bricks.shape[0],
         stream.bricks.shape[1],
@@ -408,7 +443,7 @@ def encoder_coefficient_training(
         document_offsets=stream.document_offsets,
         layout_coordinates=stream.layout_coordinates,
     )
-    return coefficients, execution
+    return target, execution
 
 
 def coefficient_execution_capacity(
