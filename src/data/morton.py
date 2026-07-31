@@ -88,8 +88,71 @@ def plane_inverse(
     return ranks
 
 
-_compiled_plane_inverse = torch.compile(
-    plane_inverse,
+def _fixed_domain_plane_inverse(
+    height: int,
+    width: int,
+    device: torch.device | str | None = None,
+) -> torch.Tensor:
+    """Rectangular ranks over the complete signed-int64 2-D Morton domain."""
+
+    point_count = height * width
+    plane_indices = torch.arange(
+        point_count,
+        dtype=torch.int64,
+        device=device,
+    )
+    rows = torch.div(
+        plane_indices,
+        width,
+        rounding_mode="floor",
+    )
+    columns = plane_indices.remainder(width)
+    ranks = torch.zeros_like(plane_indices)
+    bits_per_axis = (torch.iinfo(torch.int64).bits - 1) // 2
+    for bit in reversed(range(bits_per_axis)):
+        half = 1 << bit
+        parent_shift = bit + 1
+        row_base = (rows >> parent_shift) << parent_shift
+        column_base = (columns >> parent_shift) << parent_shift
+        upper_rows = _bounded_extent(height, row_base, half)
+        lower_rows = _bounded_extent(
+            height,
+            row_base + half,
+            half,
+        )
+        left_columns = _bounded_extent(
+            width,
+            column_base,
+            half,
+        )
+        right_columns = _bounded_extent(
+            width,
+            column_base + half,
+            half,
+        )
+        child = (((rows >> bit) & 1) << 1) | (
+            (columns >> bit) & 1
+        )
+        ranks = ranks + (
+            upper_rows
+            * left_columns
+            * (child > 0).to(torch.int64)
+        )
+        ranks = ranks + (
+            upper_rows
+            * right_columns
+            * (child > 1).to(torch.int64)
+        )
+        ranks = ranks + (
+            lower_rows
+            * left_columns
+            * (child > 2).to(torch.int64)
+        )
+    return ranks
+
+
+_compiled_fixed_domain_plane_inverse = torch.compile(
+    _fixed_domain_plane_inverse,
     dynamic=True,
     fullgraph=True,
 )
@@ -120,7 +183,7 @@ def complete_4x4_tile_inverse(
 ) -> torch.Tensor:
     """Map row-major 4x4 tiles to their Morton rank."""
 
-    return _compiled_plane_inverse(
+    return _compiled_fixed_domain_plane_inverse(
         height // 4,
         width // 4,
         device,
