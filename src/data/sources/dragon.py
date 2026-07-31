@@ -100,26 +100,34 @@ def open_source(
         ).to(dtype)
         height_value = torch.scalar_tensor(
             height,
-            dtype=dtype,
+            dtype=torch.float32,
             device=device,
         )
         width_value = torch.scalar_tensor(
             width,
-            dtype=dtype,
+            dtype=torch.float32,
             device=device,
         )
+        width_denominator = (width_value - 1.0).to(dtype)
+        height_denominator = (height_value - 1.0).to(dtype)
+        horizontal_scale = (
+            width_value / height_value
+        ).sqrt().to(dtype)
+        vertical_scale = (
+            height_value / width_value
+        ).sqrt().to(dtype)
         xy = torch.stack(
             (
                 (
                     -1.0
-                    + 2.0 * columns / (width_value - 1.0)
+                    + 2.0 * columns / width_denominator
                 )
-                * (width_value / height_value).sqrt(),
+                * horizontal_scale,
                 (
                     -1.0
-                    + 2.0 * rows / (height_value - 1.0)
+                    + 2.0 * rows / height_denominator
                 )
-                * (height_value / width_value).sqrt(),
+                * vertical_scale,
             ),
             dim=-1,
         )
