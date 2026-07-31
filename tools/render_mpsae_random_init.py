@@ -191,12 +191,6 @@ def render(
         fullgraph=bool(compiler_config["fullgraph"]),
         dynamic=bool(compiler_config["dynamic"]),
     )
-    compiled_decode = torch.compile(
-        codec.decode_ids,
-        backend=str(compiler_config["backend"]),
-        fullgraph=bool(compiler_config["fullgraph"]),
-        dynamic=bool(compiler_config["dynamic"]),
-    )
     with torch.no_grad():
         encoding = compiled_encode(model_inputs)
         framed = frame_content_tokens(
@@ -206,9 +200,30 @@ def render(
         )
         token_ids = framed.token_ids.detach().clone()
         token_offsets = framed.document_offsets.detach().clone()
-        decoding = compiled_decode(
+        prepared_decode = codec.prepare_framed_decode(
             token_ids,
             token_offsets,
+        )
+
+        def decode_program(content_ids, content_offsets, header_ids):
+            return codec.decoder(
+                codec.intercode.lookup(content_ids),
+                content_offsets,
+                header_ids,
+                prepared_decode.geometry,
+                pair_count=prepared_decode.pair_count,
+            )
+
+        compiled_decode = torch.compile(
+            decode_program,
+            backend=str(compiler_config["backend"]),
+            fullgraph=bool(compiler_config["fullgraph"]),
+            dynamic=bool(compiler_config["dynamic"]),
+        )
+        decoding = compiled_decode(
+            prepared_decode.content_token_ids,
+            prepared_decode.content_token_offsets,
+            prepared_decode.header_token_ids,
         )
 
     rows = []

@@ -65,6 +65,16 @@ class MPSAETrainingOutput(NamedTuple):
     targets: CoefficientBatch
 
 
+class MPSAEFramedDecode(NamedTuple):
+    """Parsed public frame ready for one decoder tensor transaction."""
+
+    header_token_ids: torch.Tensor
+    content_token_ids: torch.Tensor
+    content_token_offsets: torch.Tensor
+    geometry: CoefficientGeometry
+    pair_count: int
+
+
 class MPSAECodec(nn.Module):
     """Construct the approved MPSAE data flow entirely from shared modules."""
 
@@ -440,6 +450,22 @@ class MPSAECodec(nn.Module):
     ) -> MPSAEDecoderOutput:
         """Decode strictly from one self-describing categorical bitstream."""
 
+        prepared = self.prepare_framed_decode(
+            framed_token_ids,
+            framed_token_offsets,
+        )
+        return self.decode_prepared_framed_ids(
+            prepared,
+            routed_interaction_fraction,
+        )
+
+    def prepare_framed_decode(
+        self,
+        framed_token_ids: torch.Tensor,
+        framed_token_offsets: torch.Tensor,
+    ) -> MPSAEFramedDecode:
+        """Parse exact metadata outside the compiled decoder transaction."""
+
         stream = unframe_content_tokens(
             framed_token_ids,
             framed_token_offsets,
@@ -451,15 +477,30 @@ class MPSAECodec(nn.Module):
             int(value)
             for value in stream.content_document_offsets.diff()
         )
-        return self.decoder(
-            self.intercode.lookup(stream.content_token_ids),
-            stream.content_document_offsets,
-            stream.header_token_ids,
-            geometry,
+        return MPSAEFramedDecode(
+            header_token_ids=stream.header_token_ids,
+            content_token_ids=stream.content_token_ids,
+            content_token_offsets=stream.content_document_offsets,
+            geometry=geometry,
             pair_count=token_coefficient_pair_count(
                 geometry,
                 token_counts,
             ),
+        )
+
+    def decode_prepared_framed_ids(
+        self,
+        prepared: MPSAEFramedDecode,
+        routed_interaction_fraction=None,
+    ) -> MPSAEDecoderOutput:
+        """Run the tensor decoder after exact public frame parsing."""
+
+        return self.decoder(
+            self.intercode.lookup(prepared.content_token_ids),
+            prepared.content_token_offsets,
+            prepared.header_token_ids,
+            prepared.geometry,
+            pair_count=prepared.pair_count,
             routed_interaction_fraction=routed_interaction_fraction,
         )
 
@@ -687,6 +728,7 @@ class MPSAETrainingProgram(nn.Module):
 __all__ = [
     "MPSAECodec",
     "MPSAEEncoding",
+    "MPSAEFramedDecode",
     "MPSAETrainingOutput",
     "MPSAETrainingProgram",
 ]

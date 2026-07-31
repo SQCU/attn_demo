@@ -60,6 +60,7 @@ from .mpsae_decoder import MPSAEDecoder, MPSAEDecoderOutput
 from .mpsae_codec import (
     MPSAECodec,
     MPSAEEncoding,
+    MPSAEFramedDecode,
     MPSAETrainingOutput,
     MPSAETrainingProgram,
 )
@@ -162,6 +163,7 @@ __all__ = [
     "MPSAEDecoder",
     "MPSAEDecoderOutput",
     "MPSAEEncoding",
+    "MPSAEFramedDecode",
     "MPSAEEncoder",
     "MPSAEEncoderOutput",
     "MPSAEIntercode",
