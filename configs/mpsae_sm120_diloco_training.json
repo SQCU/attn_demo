@@ -146,7 +146,6 @@
     "covariance_lag_radius": 16,
     "evidence_views": 8,
     "evidence_side": 256,
-    "routed_interaction_fraction": 0.25,
     "token_top_k": 10,
     "rounding_digits": 6
   }

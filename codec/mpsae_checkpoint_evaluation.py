@@ -11,6 +11,11 @@ from typing import Any
 import numpy as np
 import torch
 
+from de_fault_transformer.routed_interaction_schedule import (
+    RoutedInteractionScheduleConfig,
+    RoutedInteractionScheduler,
+)
+
 from codec.covariance_metrics import reconstruction_covariance
 from codec.eval_figures import write_evidence_png
 from codec.export_metrics import strict_export_statistics_ragged
@@ -226,11 +231,22 @@ def evaluate_checkpoint(
         for name, value in compiler_configuration["options"].items()
     }
     frozen_vq_factors = codec.prepare_frozen_serving_factors()
+    training_state = envelope["training_state"]
+    relaxation = training_configuration["training"][
+        "routed_interaction_relaxation"
+    ]
+    interaction_scheduler = RoutedInteractionScheduler(
+        RoutedInteractionScheduleConfig(
+            initial_fraction=float(relaxation["initial_fraction"]),
+            final_fraction=float(relaxation["final_fraction"]),
+            anneal_examples=int(relaxation["anneal_examples"]),
+            jitter_fraction=float(relaxation["jitter_fraction"]),
+            seed=int(relaxation["seed"]),
+        )
+    )
     routed_interaction_fraction = torch.tensor(
-        float(
-            evaluation_configuration[
-                "routed_interaction_fraction"
-            ]
+        interaction_scheduler.annealed_fraction(
+            examples_seen=int(training_state["images_seen"])
         ),
         dtype=torch.float32,
         device=device,
@@ -351,7 +367,6 @@ def evaluate_checkpoint(
     )
 
     output = _evaluation_output(evaluation_configuration, path)
-    training_state = envelope["training_state"]
     checkpoint_step = int(training_state["steps"])
     evidence = []
     evidence_views = min(
@@ -475,7 +490,7 @@ def evaluate_checkpoint(
         "evaluation_shapes": native_shapes,
         "sample_keys": list(sample_keys),
         "token_budgets": list(token_budgets),
-        "routed_interaction_fraction": float(
+        "matched_routed_interaction_fraction": float(
             routed_interaction_fraction.item()
         ),
         "training_protocol": {
