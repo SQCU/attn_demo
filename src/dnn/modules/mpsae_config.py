@@ -41,6 +41,7 @@ class MPSAERoutingConfig:
     bias: bool
     tile_launch_policy: str
     tile_program_capacity: int | None
+    streamed_write_edge_chunk_size: int | None
 
 
 @dataclass(frozen=True, slots=True)

@@ -163,6 +163,9 @@ class MPSAECodec(nn.Module):
                 tile_program_capacity=(
                     config.routing.tile_program_capacity
                 ),
+                streamed_write_edge_chunk_size=(
+                    config.routing.streamed_write_edge_chunk_size
+                ),
             ),
             device=device,
             dtype=dtype,

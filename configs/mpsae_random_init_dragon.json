@@ -65,7 +65,8 @@
       "temperature": 1.0,
       "bias": false,
       "tile_launch_policy": "capacity_grid",
-      "tile_program_capacity": null
+      "tile_program_capacity": null,
+      "streamed_write_edge_chunk_size": 4096
     },
     "encoder_backbone": {
       "hidden_dim": 256,

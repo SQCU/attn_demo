@@ -194,6 +194,15 @@ def mpsae_config_from_mapping(
                 if routing.get("tile_program_capacity") is None
                 else int(routing["tile_program_capacity"])
             ),
+            streamed_write_edge_chunk_size=(
+                None
+                if routing.get(
+                    "streamed_write_edge_chunk_size"
+                ) is None
+                else int(
+                    routing["streamed_write_edge_chunk_size"]
+                )
+            ),
         ),
         projection_bias=bool(config["projection_bias"]),
         vq_normalization_eps=float(config["vq_normalization_eps"]),
