@@ -7,7 +7,10 @@ import math
 import torch
 
 import dragonviews
-from src.data.cdf97 import analyze_packed_scanlines
+from src.data.cdf97 import (
+    analyze_packed_scanlines,
+    analyze_single_scanlines,
+)
 from src.data.coefficients import (
     CoefficientBatch,
     CoefficientLayout,
@@ -33,6 +36,10 @@ class DragonSource:
     dtype: torch.dtype
     sample_points: Callable[
         [torch.Tensor, torch.Tensor, torch.Tensor],
+        torch.Tensor,
+    ]
+    sample_lattice: Callable[
+        [torch.Tensor, int, int, int, int],
         torch.Tensor,
     ]
 
@@ -72,6 +79,61 @@ def open_source(
             device,
         )
 
+    def sample_lattice(
+        parameters: torch.Tensor,
+        height: int,
+        width: int,
+        start: int,
+        stop: int,
+    ) -> torch.Tensor:
+        ordinals = torch.arange(
+            start,
+            stop,
+            dtype=torch.int64,
+            device=device,
+        )
+        columns = ordinals.remainder(width).to(dtype)
+        rows = torch.div(
+            ordinals,
+            width,
+            rounding_mode="floor",
+        ).to(dtype)
+        height_value = torch.scalar_tensor(
+            height,
+            dtype=dtype,
+            device=device,
+        )
+        width_value = torch.scalar_tensor(
+            width,
+            dtype=dtype,
+            device=device,
+        )
+        xy = torch.stack(
+            (
+                (
+                    -1.0
+                    + 2.0 * columns / (width_value - 1.0)
+                )
+                * (width_value / height_value).sqrt(),
+                (
+                    -1.0
+                    + 2.0 * rows / (height_value - 1.0)
+                )
+                * (height_value / width_value).sqrt(),
+            ),
+            dim=-1,
+        )
+        return (
+            dragonviews.sample_at(
+                sheets,
+                parameters,
+                xy.unsqueeze(0),
+                device,
+            )[0]
+            .transpose(0, 1)
+            .contiguous()
+        )
+
     return DragonSource(
         sheets=sheets,
         channels=int(_config_value(config, "channels")),
@@ -100,6 +162,11 @@ def open_source(
         dtype=dtype,
         sample_points=torch.compile(
             sample_points,
+            dynamic=True,
+            fullgraph=True,
+        ),
+        sample_lattice=torch.compile(
+            sample_lattice,
             dynamic=True,
             fullgraph=True,
         ),
@@ -146,15 +213,32 @@ def prepare(
             document_ids,
         )
 
-    bands = analyze_packed_scanlines(
-        sample_points,
-        shapes=shapes,
-        levels=source.levels,
-        device=source.device,
-        maximum_points_per_call=(
-            source.maximum_sampling_points_per_call
-        ),
-        dtype=source.dtype,
+    bands = (
+        analyze_single_scanlines(
+            lambda start, stop: source.sample_lattice(
+                parameters,
+                shapes[0][0],
+                shapes[0][1],
+                start,
+                stop,
+            ),
+            shape=shapes[0],
+            levels=source.levels,
+            maximum_points_per_call=(
+                source.maximum_sampling_points_per_call
+            ),
+        )
+        if len(shapes) == 1
+        else analyze_packed_scanlines(
+            sample_points,
+            shapes=shapes,
+            levels=source.levels,
+            device=source.device,
+            maximum_points_per_call=(
+                source.maximum_sampling_points_per_call
+            ),
+            dtype=source.dtype,
+        )
     )
     bricks = pack_packed_subbands(bands, layouts)
     return pack_bricks(

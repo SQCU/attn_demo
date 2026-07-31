@@ -138,14 +138,24 @@ class DragonSheetPool(list):
         cover = (
             (dragonsdf.BAND - signed_distance.abs()) / dragonsdf.SOFT
         ).clamp(0.0, 1.0)
-        inside = (
-            points.reshape(-1, 3)
-            @ self.planes.to(
-                device=points.device,
-                dtype=points.dtype,
-            ).T
-            <= dragonsdf.INRADIUS
-        ).all(dim=-1).reshape_as(signed_distance)
+        planes = self.planes.to(
+            device=points.device,
+            dtype=points.dtype,
+        )
+        inside = torch.ones(
+            signed_distance.shape,
+            dtype=torch.bool,
+            device=points.device,
+        )
+        for plane in planes.unbind(0):
+            inside = inside & (
+                (
+                    points[..., 0] * plane[0]
+                    + points[..., 1] * plane[1]
+                    + points[..., 2] * plane[2]
+                )
+                <= dragonsdf.INRADIUS
+            )
         return (
             torch.sign(signed_distance)
             * cover
@@ -353,9 +363,21 @@ def sample_at(sheets, params, xy, device):
     a2 = torch.stack([
         torch.stack([torch.cos(th) * sc[:, 0], -torch.sin(th) * sc[:, 0] + sh], -1),
         torch.stack([torch.sin(th) * sc[:, 1], torch.cos(th) * sc[:, 1]], -1)], -2).to(device)
-    plane = xy @ a2.transpose(-1, -2) + tr.to(device)[:, None, :]
-    p3 = torch.cat([plane, torch.zeros(n, K, 1, device=device)], -1)
-    p3 = p3 @ rot.transpose(-1, -2) + (off.to(device)[:, None, None] * rot[:, None, :, 2])
+    plane_x = (
+        xy[..., 0] * a2[:, None, 0, 0]
+        + xy[..., 1] * a2[:, None, 0, 1]
+        + tr[:, None, 0]
+    )
+    plane_y = (
+        xy[..., 0] * a2[:, None, 1, 0]
+        + xy[..., 1] * a2[:, None, 1, 1]
+        + tr[:, None, 1]
+    )
+    p3 = (
+        plane_x[..., None] * rot[:, None, :, 0]
+        + plane_y[..., None] * rot[:, None, :, 1]
+        + off[:, None, None] * rot[:, None, :, 2]
+    )
 
     if isinstance(sheets, DragonSheetPool):
         f = sheets.texture_selected(p3, si)

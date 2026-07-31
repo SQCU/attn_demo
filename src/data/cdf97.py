@@ -241,3 +241,37 @@ def analyze_packed_scanlines(
         approx=current,
         details=tuple(details),
     )
+
+
+def analyze_single_scanlines(
+    sample_lattice: Callable[[int, int], torch.Tensor],
+    *,
+    shape: tuple[int, int],
+    levels: int,
+    maximum_points_per_call: int,
+) -> PackedSubbands:
+    """Project one flat lattice without materializing coordinates or owners."""
+
+    point_count = shape[0] * shape[1]
+    sampled_spans = tuple(
+        sample_lattice(
+            start,
+            min(point_count, start + maximum_points_per_call),
+        )
+        for start in range(0, point_count, maximum_points_per_call)
+    )
+    current = PackedPlane(
+        _concatenate_documents(sampled_spans),
+        (shape,),
+    )
+    details = []
+    for _ in range(levels):
+        current, lh, hl, hh = _dwt2_packed(current)
+        details.append((lh, hl, hh))
+    details.reverse()
+    return PackedSubbands(
+        levels=levels,
+        shapes=(shape,),
+        approx=current,
+        details=tuple(details),
+    )
