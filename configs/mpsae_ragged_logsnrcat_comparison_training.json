@@ -1,6 +1,9 @@
 {
   "extends": "configs/mpsae_sm120_support_information_ragged_training.json",
   "name": "mpsae_ragged_logsnrcat_comparison",
+  "compiler": {
+    "dynamic": false
+  },
   "training": {
     "maximum_training_seconds": 600.0,
     "physical_microbatch_per_rank": 1,
