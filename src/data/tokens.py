@@ -105,10 +105,11 @@ def pack_token_fraction_prefixes_capacity(
         .index_select(0, source_documents)
         + local_positions
     ).clamp(max=values.shape[0] - 1)
+    gathered_values = values.index_select(0, source_positions)
     packed_values = torch.where(
         output_valid[:, None],
-        values.index_select(0, source_positions),
-        torch.zeros_like(values),
+        gathered_values,
+        torch.zeros_like(gathered_values),
     )
 
     repeated_source_documents = torch.arange(
