@@ -22,6 +22,20 @@ from .intercode import (
     VariableSupportTokenizer,
 )
 from .identity_lift import IdentityGatedOrthogonalFrames
+from .logsnrcat_ablation import (
+    LogSNRCatAblationConfig,
+    LogSNRCatAblationOutput,
+    LogSNRCatBinaryFSQ,
+    LogSNRCatMortonCausalAutoencoder,
+    LogSNRCatNeighborHead,
+    LogSNRCatPatchAutoencoder,
+    LogSNRCatSubspaceSparsity,
+    PackedPatchField,
+    coefficient_patches,
+    logsnrcat_haar_analysis,
+    logsnrcat_haar_synthesis,
+    patches_to_coefficients,
+)
 from .normalization import CausalSourceRelativeRMSGate, RMSPostNorm
 from .morton_embedding import (
     PackedMortonFourierEmbedding,
@@ -132,6 +146,13 @@ __all__ = [
     "LearnedSparseExpertFFN",
     "LearnedTopKRouter",
     "LearnedVariableSupportRouter",
+    "LogSNRCatAblationConfig",
+    "LogSNRCatAblationOutput",
+    "LogSNRCatBinaryFSQ",
+    "LogSNRCatMortonCausalAutoencoder",
+    "LogSNRCatNeighborHead",
+    "LogSNRCatPatchAutoencoder",
+    "LogSNRCatSubspaceSparsity",
     "MPSAEConfig",
     "MPSAECodec",
     "MPSAEDecoder",
@@ -146,6 +167,7 @@ __all__ = [
     "MPSAEVocabularyConfig",
     "MortonFourierConfig",
     "PackedMortonFourierEmbedding",
+    "PackedPatchField",
     "PackedSplitEmbedding",
     "PrefixZeroUnpack",
     "PackedDeltaReadout",
@@ -174,10 +196,14 @@ __all__ = [
     "assert_composition_only",
     "assert_composition_only_codec_tree",
     "composition_only_violations",
+    "coefficient_patches",
     "hard_identity_quantization",
+    "logsnrcat_haar_analysis",
+    "logsnrcat_haar_synthesis",
     "multi_rate_reconstruction_loss",
     "packed_document_mean",
     "paired_identity_reflectors",
+    "patches_to_coefficients",
     "topk_straight_through",
     "variable_topk_straight_through",
 ]
