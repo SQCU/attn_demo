@@ -12,6 +12,8 @@ tencache/**
 *.pt
 *.pt.best
 *.npy
+# rsync's atomic partial names while recovering checkpoints from workers.
+runs/**/*.pt.*
 
 # Regenerable local corpora and intermediate shard-construction work.
 data/work/**
