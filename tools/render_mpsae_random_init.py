@@ -2,9 +2,10 @@
 
 This is an end-to-end evaluation entrypoint, not a model definition.  The
 decoder is called through its strict public boundary: one scalar categorical
-ID per token, packed token offsets, and public coefficient geometry.  Encoder
-states, continuous quantized rows, source parameters, and reference
-coefficients are not decoder inputs.
+ID per token and packed framed-token offsets.  The four leading IDs declare
+the content budget and coefficient geometry. Encoder states, continuous
+quantized rows, source parameters, reference coefficients, and an external
+geometry oracle are not decoder inputs.
 """
 
 from argparse import ArgumentParser
@@ -24,11 +25,11 @@ from codec.mpsae import Codec  # noqa: E402
 from codec.mpsae_configuration import mpsae_config_from_mapping  # noqa: E402
 from src.data import (  # noqa: E402
     CoefficientBatch,
+    frame_content_tokens,
     open_source,
     pack_encoder_morton_prefixes,
     prepare_batch,
     prefix_token_schedule,
-    token_coefficient_pair_count,
 )
 from src.data.export import export_array, write_png  # noqa: E402
 
@@ -177,10 +178,17 @@ def render(
     schedule = prefix_token_schedule(encoder_stream, token_counts)
 
     with torch.no_grad():
-        token_ids, token_offsets = codec.encode_ids(
+        encoding = codec.encode(
             model_inputs,
             token_counts,
         )
+        framed = frame_content_tokens(
+            encoding.header_token_ids,
+            encoding.tokens.ids,
+            encoding.encoder.token_offsets,
+        )
+        token_ids = framed.token_ids.detach().clone()
+        token_offsets = framed.document_offsets.detach().clone()
         decoding = codec.decode_ids(
             token_ids,
             token_offsets,
@@ -252,9 +260,8 @@ def render(
         "declared_coefficient_blocks": references.bricks.shape[0],
         "explored_coefficient_blocks": encoder_stream.bricks.shape[0],
         "decoder_boundary": [
-            "categorical_token_ids",
-            "packed_token_offsets",
-            "public_coefficient_geometry",
+            "self_describing_categorical_token_ids",
+            "packed_framed_token_offsets",
         ],
         "document_count": references.document_count,
         "parameter_count": sum(
