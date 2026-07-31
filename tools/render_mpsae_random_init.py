@@ -141,6 +141,11 @@ def render(
     model_config = configuration["model"]
     compiler_config = configuration["compiler"]
     render_config = configuration["render"]
+    routed_interaction_fraction = torch.tensor(
+        float(render_config["routed_interaction_fraction"]),
+        dtype=torch.float32,
+        device=device_name,
+    )
     output = (
         output_override
         if output_override is not None
@@ -183,6 +188,7 @@ def render(
         return codec.encode(
             coefficient_documents,
             token_counts,
+            routed_interaction_fraction,
         )
 
     compiled_encode = torch.compile(
@@ -213,6 +219,9 @@ def render(
                 prepared_decode.declared_content_counts,
                 prepared_decode.geometry,
                 pair_count=prepared_decode.pair_count,
+                routed_interaction_fraction=(
+                    routed_interaction_fraction
+                ),
             )
 
         compiled_decode = torch.compile(
@@ -304,6 +313,9 @@ def render(
         "bits_per_token": codec.intercode.bits_per_token,
         "mean_active_vq_components": float(support.mean().cpu()),
         "mean_sparse_write_support": float(route_support.mean().cpu()),
+        "routed_interaction_fraction": float(
+            routed_interaction_fraction.cpu()
+        ),
         "documents": document_records,
         "montage": montage_path.name,
     }
