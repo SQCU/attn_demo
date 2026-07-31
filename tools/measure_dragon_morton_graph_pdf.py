@@ -14,11 +14,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from codec.morton_successor_graph import (  # noqa: E402
-    literal_nonzero_bricks,
-    rectangular_successor_graph,
-    transition_statistics,
+    brick_maximum_magnitude,
+    epsilon_transition_statistics,
+    rectangular_successor_magnitude_graph,
+    successor_codes,
 )
 from src.data import open_source, prepare_batch  # noqa: E402
+from src.data.export import write_png  # noqa: E402
 
 
 def _configuration(path: Path) -> dict[str, object]:
@@ -52,16 +54,34 @@ def _tree_depth(configuration: dict[str, object]) -> int:
 def _empty_sections(
     tree_depth: int,
     *,
+    leading_shape: tuple[int, ...] = (),
+    dtype: torch.dtype = torch.int64,
     device: torch.device,
 ) -> tuple[torch.Tensor, ...]:
     return tuple(
         torch.zeros(
+            *leading_shape,
             4**depth,
             4,
-            dtype=torch.int64,
+            dtype=dtype,
             device=device,
         )
         for depth in range(tree_depth)
+    )
+
+
+def _document_magnitude_graph(
+    document: object,
+    tree_depth: int,
+) -> object:
+    document_rms = document.bricks.float().square().mean().sqrt()
+    return rectangular_successor_magnitude_graph(
+        brick_maximum_magnitude(
+            document.bricks.float()
+        ).div(document_rms),
+        coefficient_height=document.layout.height,
+        coefficient_width=document.layout.width,
+        tree_depth=tree_depth,
     )
 
 
@@ -87,16 +107,29 @@ def _measure(
         config=configuration["source_config"],
         device=device,
     )
+    epsilon_values = torch.tensor(
+        configuration["epsilon_values"],
+        dtype=torch.float32,
+        device=device,
+    )
+    epsilon_count = int(epsilon_values.numel())
     tree_depth = _tree_depth(configuration)
-    nonzero_counts = _empty_sections(tree_depth, device=device)
+    nonzero_counts = _empty_sections(
+        tree_depth,
+        leading_shape=(epsilon_count,),
+        dtype=torch.int32,
+        device=device,
+    )
     valid_counts = _empty_sections(tree_depth, device=device)
     train_unigrams = torch.zeros(
+        epsilon_count,
         tree_depth,
         16,
         dtype=torch.int64,
         device=device,
     )
     train_transitions = torch.zeros(
+        epsilon_count,
         tree_depth,
         16,
         16,
@@ -108,18 +141,26 @@ def _measure(
     with torch.no_grad():
         for completed, sample_key in enumerate(sample_keys, start=1):
             document = prepare_batch(source, (sample_key,)).document(0)
-            graph = rectangular_successor_graph(
-                literal_nonzero_bricks(document.bricks),
-                coefficient_height=document.layout.height,
-                coefficient_width=document.layout.width,
-                tree_depth=tree_depth,
+            magnitude_graph = _document_magnitude_graph(
+                document,
+                tree_depth,
             )
-            for depth, (nonzero, valid) in enumerate(
-                zip(graph.nonzero, graph.valid)
+            for depth, (magnitude, valid) in enumerate(
+                zip(
+                    magnitude_graph.magnitude,
+                    magnitude_graph.valid,
+                )
             ):
-                nonzero_counts[depth].add_(nonzero)
+                nonzero_counts[depth].add_(
+                    magnitude.unsqueeze(0).gt(
+                        epsilon_values[:, None, None]
+                    )
+                )
                 valid_counts[depth].add_(valid)
-            unigrams, transitions = transition_statistics(graph)
+            unigrams, transitions = epsilon_transition_statistics(
+                magnitude_graph,
+                epsilon_values,
+            )
             if int(sample_key) % 5:
                 train_unigrams.add_(unigrams)
                 train_transitions.add_(transitions)
@@ -139,7 +180,7 @@ def _measure(
                     flush=True,
                 )
     result = {
-        "format": "dragon_morton_successor_graph_shard_v1",
+        "format": "dragon_morton_successor_graph_epsilon_shard_v2",
         "configuration": str(
             configuration_path.expanduser().resolve()
         ),
@@ -147,6 +188,7 @@ def _measure(
         "world_size": world_size,
         "sample_count": len(sample_keys),
         "tree_depth": tree_depth,
+        "epsilon_values": epsilon_values.cpu(),
         "nonzero_counts": tuple(
             values.cpu() for values in nonzero_counts
         ),
@@ -361,6 +403,7 @@ def _binned_probability(
 
 def _write_section_svg(
     depth: int,
+    epsilon: float,
     nonzero: np.ndarray,
     valid: np.ndarray,
     destination: Path,
@@ -377,6 +420,7 @@ def _write_section_svg(
         '<rect width="100%" height="100%" fill="#0c0e13"/>',
         '<style>text{font-family:ui-monospace,monospace;fill:#e8edf5}</style>',
         f'<text x="20" y="28" font-size="18">section d={depth}; '
+        f'ε={epsilon:g} × document RMS; '
         f'{nonzero.shape[0]:,} parents × 4 ordered successors</text>',
     ]
     for child in range(4):
@@ -400,7 +444,7 @@ def _write_section_svg(
             )
     lines.append(
         '<text x="180" y="242" font-size="11">'
-        'parent Morton ordinal →; dark=zero probability, cyan=nonzero probability'
+        'parent Morton ordinal →; dark=dead probability, cyan=live probability'
         "</text>"
     )
     lines.append("</svg>")
@@ -409,7 +453,8 @@ def _write_section_svg(
 
 def _write_summary_svg(
     graph_sections: list[dict[str, object]],
-    context: dict[str, object],
+    context_models: list[dict[str, object]],
+    epsilon_values: list[float],
     destination: Path,
 ) -> None:
     width = 1260
@@ -422,15 +467,32 @@ def _write_summary_svg(
         '<style>text{font-family:ui-monospace,monospace;fill:#e8edf5}'
         '.panel{fill:#141922}</style>',
         '<text x="44" y="45" font-size="25">Dragon Morton successor '
-        "nonzero PDF</text>",
+        "survival field</text>",
         '<rect class="panel" x="45" y="75" width="1170" height="300" rx="8"/>',
-        '<text x="70" y="110" font-size="17">elementwise graph PDF, '
-        "summarized by successor slot</text>",
+        '<text x="70" y="110" font-size="17">P(subtree maximum &gt; ε), '
+        "summarized across successor slots</text>",
     ]
     plot_left, plot_top, plot_width, plot_height = 90, 135, 1080, 200
-    for child in range(4):
+    selected_epsilon_indices = sorted(
+        {
+            0,
+            len(epsilon_values) // 4,
+            len(epsilon_values) // 2,
+            3 * len(epsilon_values) // 4,
+            len(epsilon_values) - 1,
+        }
+    )
+    palette = ("#62d7ff", "#8ce68b", "#ffcc66", "#ff7894", "#c9a7ff")
+    for color_index, epsilon_index in enumerate(selected_epsilon_indices):
         values = [
-            float(section["successor_probability"][child])
+            float(
+                np.nanmean(
+                    np.asarray(
+                        section["successor_probability"][epsilon_index],
+                        dtype=np.float64,
+                    )
+                )
+            )
             for section in graph_sections
         ]
         maximum = max(1, len(values) - 1)
@@ -441,32 +503,34 @@ def _write_summary_svg(
         )
         lines.append(
             f'<polyline points="{points}" fill="none" '
-            f'stroke="{colors[child]}" stroke-width="3"/>'
+            f'stroke="{palette[color_index]}" stroke-width="3"/>'
         )
         lines.append(
-            f'<text x="{100 + child * 250}" y="360" '
-            f'font-size="13">successor {child}</text>'
+            f'<text x="{80 + color_index * 225}" y="360" '
+            f'font-size="13">ε={epsilon_values[epsilon_index]:g}</text>'
         )
     lines.extend(
         (
             '<rect class="panel" x="45" y="405" width="1170" '
             'height="300" rx="8"/>',
-            '<text x="70" y="440" font-size="17">held-out successor-code '
-            "likelihood by section</text>",
+            '<text x="70" y="440" font-size="17">held-out previous-code '
+            "model across ε</text>",
         )
     )
-    sections = context["sections"]
     values_by_model = (
         (
-            "unigram P(m|d)",
-            [float(row["unigram_bits_per_code"]) for row in sections],
+            "unigram P(m|d,ε)",
+            [
+                float(row["unigram_bits_per_code"])
+                for row in context_models
+            ],
             "#ffcc66",
         ),
         (
-            "context P(m|previous,d)",
+            "context P(m|previous,d,ε)",
             [
                 float(row["previous_code_bits_per_code"])
-                for row in sections
+                for row in context_models
             ],
             "#62d7ff",
         ),
@@ -483,7 +547,7 @@ def _write_summary_svg(
         maximum = max(1, len(values) - 1)
         points = " ".join(
             f"{90 + index * 1080 / maximum:.2f},"
-            f"{475 + value / maximum_bits * 170:.2f}"
+            f"{475 + (1.0 - value / maximum_bits) * 170:.2f}"
             for index, value in enumerate(values)
         )
         lines.append(
@@ -494,9 +558,8 @@ def _write_summary_svg(
         (
             '<text x="90" y="685" font-size="13">yellow: unigram; '
             "cyan: previous-code conditional</text>",
-            f'<text x="700" y="685" font-size="13">overall gain: '
-            f'{float(context["context_gain_bits_per_code"]):.6f} '
-            "bits/code</text>",
+            '<text x="700" y="685" font-size="13">horizontal axis: '
+            "increasing ε → increasing sparsity</text>",
             "</svg>",
         )
     )
@@ -504,12 +567,17 @@ def _write_summary_svg(
 
 
 def _write_viewer(
-    section_assets: list[str],
+    section_assets: list[list[str]],
+    epsilon_values: list[float],
     output_directory: Path,
 ) -> Path:
     options = "".join(
         f'<option value="{depth}">section {depth}</option>'
         for depth in range(len(section_assets))
+    )
+    epsilon_options = "".join(
+        f'<option value="{index}">ε={value:g} × RMS</option>'
+        for index, value in enumerate(epsilon_values)
     )
     assets = json.dumps(section_assets).replace("</", "<\\/")
     document = f"""<!doctype html>
@@ -521,14 +589,22 @@ main{{max-width:1320px;margin:auto;padding:28px}}
 select{{background:#161d28;color:#e8edf5;padding:8px}}
 img{{width:100%;margin-top:20px;background:#0c0e13}}
 </style></head><body><main>
-<h1>Graph-shaped Morton successor nonzero PDF</h1>
+<h1>Graph-shaped Morton successor ε-survival field</h1>
 <p>The horizontal axis is parent Morton ordinal. The four rows are the ordered
 successor slots. Every pixel is an elementwise probability from the same graph
-coordinate; no parent or successor identity is collapsed.</p>
+coordinate; no parent or successor identity is collapsed. Increasing ε follows
+one coherent survival process because all views threshold the same measured
+subtree maximum.</p>
+<label>epsilon <select id="epsilon">{epsilon_options}</select></label>
 <label>k-tree section <select id="section">{options}</select></label>
-<img id="graph" src="{section_assets[0]}">
-<script>const assets={assets};const picker=document.querySelector("#section");
-picker.addEventListener("change",()=>document.querySelector("#graph").src=assets[picker.value]);
+<img id="graph" src="{section_assets[0][0]}">
+<script>const assets={assets};
+const section=document.querySelector("#section");
+const epsilon=document.querySelector("#epsilon");
+const update=()=>document.querySelector("#graph").src=
+  assets[section.value][epsilon.value];
+section.addEventListener("change",update);
+epsilon.addEventListener("change",update);
 </script></main></body></html>"""
     destination = output_directory / "index.html"
     destination.write_text(document)
@@ -549,13 +625,21 @@ def _merge(
         for path in shard_paths
     ]
     tree_depth = int(shards[0]["tree_depth"])
+    epsilon_values = [
+        float(value)
+        for value in shards[0]["epsilon_values"].tolist()
+    ]
+    epsilon_count = len(epsilon_values)
     nonzero_counts = tuple(
         sum(
             (
-                shard["nonzero_counts"][depth]
+                shard["nonzero_counts"][depth].to(torch.int64)
                 for shard in shards
             ),
-            torch.zeros_like(shards[0]["nonzero_counts"][depth]),
+            torch.zeros_like(
+                shards[0]["nonzero_counts"][depth],
+                dtype=torch.int64,
+            ),
         )
         for depth in range(tree_depth)
     )
@@ -609,6 +693,10 @@ def _merge(
         )
         np.savez_compressed(
             sections_directory / f"section_{depth:02d}.npz",
+            epsilon_values=np.asarray(
+                epsilon_values,
+                dtype=np.float32,
+            ),
             nonzero_count=nonzero_array,
             valid_count=valid_array,
             probability=probability,
@@ -617,9 +705,13 @@ def _merge(
         nonzero_by_child = nonzero_array.sum(axis=0)
         successor_probability = np.divide(
             nonzero_by_child,
-            valid_by_child,
-            out=np.full(4, np.nan, dtype=np.float64),
-            where=valid_by_child != 0,
+            valid_by_child[None, :],
+            out=np.full(
+                (epsilon_count, 4),
+                np.nan,
+                dtype=np.float64,
+            ),
+            where=valid_by_child[None, :] != 0,
         )
         graph_sections.append(
             {
@@ -633,43 +725,63 @@ def _merge(
                 "data": f"sections/section_{depth:02d}.npz",
             }
         )
-        asset_name = f"section_{depth:02d}.svg"
-        _write_section_svg(
-            depth,
-            nonzero_array,
-            valid_array,
-            viewer_directory / asset_name,
+        depth_assets = []
+        for epsilon_index, epsilon in enumerate(epsilon_values):
+            asset_name = (
+                f"section_{depth:02d}_epsilon_"
+                f"{epsilon_index:02d}.svg"
+            )
+            _write_section_svg(
+                depth,
+                epsilon,
+                nonzero_array[epsilon_index],
+                valid_array,
+                viewer_directory / asset_name,
+            )
+            depth_assets.append(asset_name)
+        section_assets.append(depth_assets)
+    context_models = []
+    for epsilon_index, epsilon in enumerate(epsilon_values):
+        context = _context_report(
+            train_unigrams[epsilon_index],
+            train_transitions[epsilon_index],
+            eval_unigrams[epsilon_index],
+            eval_transitions[epsilon_index],
+            alpha=0.5,
         )
-        section_assets.append(asset_name)
-    context = _context_report(
-        train_unigrams,
-        train_transitions,
-        eval_unigrams,
-        eval_transitions,
-        alpha=0.5,
-    )
+        context["epsilon"] = epsilon
+        context_models.append(context)
     report = {
-        "format": "dragon_morton_successor_graph_pdf_v1",
+        "format": "dragon_morton_successor_graph_epsilon_pdf_v2",
         "sample_count": sum(
             int(shard["sample_count"]) for shard in shards
         ),
+        "epsilon_values": epsilon_values,
+        "epsilon_units": "document coefficient RMS",
         "definition": (
             "section[d][parent_morton_ordinal][successor_slot] is the "
             "probability that the complete successor subtree contains at "
-            "least one coefficient exactly unequal to zero"
+            "least one coefficient whose absolute value exceeds epsilon "
+            "times that document's coefficient RMS"
         ),
         "tree_depth": tree_depth,
         "sections": graph_sections,
-        "context_model": context,
+        "context_models": context_models,
     }
     report_path = output_directory / "graph_pdf_report.json"
     report_path.write_text(json.dumps(report, indent=2))
-    context_path = output_directory / "context_model.json"
-    context_path.write_text(json.dumps(context, indent=2))
+    context_path = output_directory / "context_models.json"
+    context_path.write_text(json.dumps(context_models, indent=2))
     summary_path = output_directory / "graph_pdf.svg"
-    _write_summary_svg(graph_sections, context, summary_path)
+    _write_summary_svg(
+        graph_sections,
+        context_models,
+        epsilon_values,
+        summary_path,
+    )
     viewer_path = _write_viewer(
         section_assets,
+        epsilon_values,
         viewer_directory,
     )
     manifest = {
@@ -680,6 +792,645 @@ def _merge(
         "sample_count": report["sample_count"],
     }
     manifest_path = output_directory / "manifest.json"
+    manifest_path.write_text(json.dumps(manifest, indent=2))
+    return manifest_path
+
+
+def _model_tensors(
+    report: dict[str, object],
+    device: torch.device,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    unigram = torch.tensor(
+        [
+            [
+                section["unigram_probability"]
+                for section in model["sections"]
+            ]
+            for model in report["context_models"]
+        ],
+        dtype=torch.float64,
+        device=device,
+    )
+    conditional = torch.tensor(
+        [
+            [
+                section["previous_code_probability"]
+                for section in model["sections"]
+            ]
+            for model in report["context_models"]
+        ],
+        dtype=torch.float64,
+        device=device,
+    )
+    return unigram, conditional
+
+
+def _score(
+    configuration_path: Path,
+    report_path: Path,
+    *,
+    device_name: str,
+    rank: int,
+    world_size: int,
+    output: Path,
+) -> Path:
+    configuration = _configuration(configuration_path)
+    report = json.loads(
+        report_path.expanduser().resolve().read_text()
+    )
+    sampling = configuration["sampling"]
+    sample_start = int(sampling["sample_key_start"])
+    sample_count = int(sampling["sample_count"])
+    heldout_keys = tuple(
+        sample_start + index
+        for index in range(sample_count)
+        if (sample_start + index) % 5 == 0
+    )
+    sample_keys = heldout_keys[rank::world_size]
+    device = torch.device(device_name)
+    source = open_source(
+        str(configuration["source"]),
+        config=configuration["source_config"],
+        device=device,
+    )
+    epsilon_values = torch.tensor(
+        report["epsilon_values"],
+        dtype=torch.float32,
+        device=device,
+    )
+    unigram_probability, conditional_probability = _model_tensors(
+        report,
+        device,
+    )
+    tree_depth = int(report["tree_depth"])
+    records = []
+    with torch.no_grad():
+        for completed, sample_key in enumerate(sample_keys, start=1):
+            document = prepare_batch(source, (sample_key,)).document(0)
+            magnitude_graph = _document_magnitude_graph(
+                document,
+                tree_depth,
+            )
+            epsilon_count = int(epsilon_values.numel())
+            epsilon_indices = torch.arange(
+                epsilon_count,
+                dtype=torch.int64,
+                device=device,
+            )
+            epsilon_unigram_bits = torch.zeros(
+                epsilon_count,
+                dtype=torch.float64,
+                device=device,
+            )
+            epsilon_conditional_bits = torch.zeros_like(
+                epsilon_unigram_bits
+            )
+            epsilon_events = torch.zeros(
+                epsilon_count,
+                dtype=torch.int64,
+                device=device,
+            )
+            epsilon_transition_count = torch.zeros_like(
+                epsilon_events
+            )
+            epsilon_depth_bits = torch.zeros(
+                epsilon_count,
+                tree_depth,
+                dtype=torch.float64,
+                device=device,
+            )
+            epsilon_depth_events = torch.zeros(
+                epsilon_count,
+                tree_depth,
+                dtype=torch.int64,
+                device=device,
+            )
+            leaf_magnitude = magnitude_graph.magnitude[-1]
+            leaf_valid = magnitude_graph.valid[-1]
+            for depth, (magnitude, valid) in enumerate(
+                zip(
+                    magnitude_graph.magnitude,
+                    magnitude_graph.valid,
+                )
+            ):
+                codes = successor_codes(
+                    magnitude.unsqueeze(0).gt(
+                        epsilon_values[:, None, None]
+                    )
+                )
+                complete_codes = codes[:, valid.all(dim=-1)]
+                previous = complete_codes[:, :-1]
+                current = complete_codes[:, 1:]
+                section_events = int(current.shape[1])
+                section_unigram_bits = -unigram_probability[
+                    epsilon_indices[:, None],
+                    depth,
+                    current,
+                ].log2().sum(dim=-1)
+                section_conditional_bits = -conditional_probability[
+                    epsilon_indices[:, None],
+                    depth,
+                    previous,
+                    current,
+                ].log2().sum(dim=-1)
+                epsilon_unigram_bits.add_(
+                    section_unigram_bits
+                )
+                epsilon_conditional_bits.add_(
+                    section_conditional_bits
+                )
+                epsilon_events.add_(section_events)
+                epsilon_transition_count.add_(
+                    previous.ne(current).sum(dim=-1)
+                )
+                epsilon_depth_bits[:, depth] = (
+                    section_conditional_bits
+                )
+                epsilon_depth_events[:, depth] = section_events
+            live_count = (
+                leaf_magnitude[None, :, :]
+                .gt(epsilon_values[:, None, None])
+                .logical_and(leaf_valid[None, :, :])
+                .sum(dim=(1, 2))
+            )
+            valid_count = leaf_valid.sum()
+            epsilon_live_fraction = (
+                live_count.to(torch.float64).div(valid_count)
+            )
+            epsilon_transition_fraction = (
+                epsilon_transition_count.to(torch.float64)
+                .div(epsilon_events)
+            )
+            records.append(
+                {
+                    "sample_key": int(sample_key),
+                    "height": int(document.layout.height),
+                    "width": int(document.layout.width),
+                    "coefficient_count": int(
+                        document.layout.coefficient_count
+                    ),
+                    "source_parameters": (
+                        document.source_parameters.detach()
+                        .float()
+                        .cpu()
+                        .tolist()
+                    ),
+                    "unigram_bits": (
+                        epsilon_unigram_bits.cpu().tolist()
+                    ),
+                    "conditional_bits": (
+                        epsilon_conditional_bits.cpu().tolist()
+                    ),
+                    "events": epsilon_events.cpu().tolist(),
+                    "live_fraction": (
+                        epsilon_live_fraction.cpu().tolist()
+                    ),
+                    "transition_fraction": (
+                        epsilon_transition_fraction.cpu().tolist()
+                    ),
+                    "depth_conditional_bits": (
+                        epsilon_depth_bits.cpu().tolist()
+                    ),
+                    "depth_events": (
+                        epsilon_depth_events.cpu().tolist()
+                    ),
+                }
+            )
+            if completed % 16 == 0 or completed == len(sample_keys):
+                print(
+                    json.dumps(
+                        {
+                            "rank": rank,
+                            "completed": completed,
+                            "assigned": len(sample_keys),
+                            "last_sample_key": sample_key,
+                        }
+                    ),
+                    flush=True,
+                )
+    result = {
+        "format": "dragon_morton_successor_perplexity_shard_v2",
+        "configuration": str(
+            configuration_path.expanduser().resolve()
+        ),
+        "report": str(report_path.expanduser().resolve()),
+        "rank": rank,
+        "world_size": world_size,
+        "sample_count": len(records),
+        "epsilon_values": [
+            float(value) for value in epsilon_values.cpu().tolist()
+        ],
+        "records": records,
+    }
+    output = output.expanduser().resolve()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    temporary = output.with_suffix(f"{output.suffix}.pending")
+    temporary.write_text(json.dumps(result, separators=(",", ":")))
+    temporary.replace(output)
+    return output
+
+
+def _standard_scores(values: np.ndarray) -> np.ndarray:
+    return (
+        values - values.mean(axis=0, keepdims=True)
+    ) / np.maximum(
+        values.std(axis=0, keepdims=True),
+        1e-12,
+    )
+
+
+def _correlation(left: np.ndarray, right: np.ndarray) -> float:
+    left_centered = left - left.mean()
+    right_centered = right - right.mean()
+    denominator = math.sqrt(
+        float(np.square(left_centered).sum())
+        * float(np.square(right_centered).sum())
+    )
+    return (
+        float(
+            (left_centered * right_centered).sum()
+            / denominator
+        )
+        if denominator
+        else 0.0
+    )
+
+
+def _threshold_path_indices(
+    mean_live_fraction: np.ndarray,
+    targets: tuple[float, ...],
+) -> list[tuple[float, int]]:
+    selected = []
+    for target in targets:
+        candidates = np.flatnonzero(
+            mean_live_fraction <= target
+        )
+        index = (
+            int(candidates[0])
+            if candidates.size
+            else len(mean_live_fraction) - 1
+        )
+        if not selected or selected[-1][1] != index:
+            selected.append((target, index))
+    return selected
+
+
+def _semantic_label(
+    feature_names: tuple[str, ...],
+    feature_scores: np.ndarray,
+) -> str:
+    index = int(np.abs(feature_scores).argmax())
+    direction = "high" if feature_scores[index] >= 0 else "low"
+    return f"{direction}_{feature_names[index]}"
+
+
+def _write_outlier_viewer(
+    records: list[dict[str, object]],
+    selected_indices: list[int],
+    configuration: dict[str, object],
+    epsilon_values: np.ndarray,
+    path_indices: list[tuple[float, int]],
+    *,
+    output_directory: Path,
+    device_name: str,
+) -> Path:
+    viewer = output_directory / "outlier_viewer"
+    assets = viewer / "assets"
+    assets.mkdir(parents=True, exist_ok=True)
+    source = open_source(
+        str(configuration["source"]),
+        config=configuration["source_config"],
+        device=torch.device(device_name),
+    )
+    path_colors = (
+        "#62d7ff",
+        "#8ce68b",
+        "#ffcc66",
+        "#ff7894",
+        "#c9a7ff",
+        "#f29e5b",
+        "#7ee8d1",
+    )
+    cards = []
+    arc_offsets = (34, 14, 2, 14, 34, 54, 70)
+    with torch.no_grad():
+        for card_index, record_index in enumerate(selected_indices):
+            record = records[record_index]
+            sample_key = int(record["sample_key"])
+            document = prepare_batch(source, (sample_key,)).document(0)
+            original_name = (
+                f"outlier_{card_index:02d}_{sample_key}_original.png"
+            )
+            write_png(
+                document.bricks,
+                document.layout,
+                assets / original_name,
+            )
+            document_rms = (
+                document.bricks.float().square().mean().sqrt()
+            )
+            path_items = []
+            for path_position, (target, epsilon_index) in enumerate(
+                path_indices
+            ):
+                epsilon = float(epsilon_values[epsilon_index])
+                threshold = document_rms * epsilon
+                retained = document.bricks * document.bricks.abs().gt(
+                    threshold
+                )
+                image_name = (
+                    f"outlier_{card_index:02d}_{sample_key}_"
+                    f"epsilon_{epsilon_index:02d}.png"
+                )
+                write_png(
+                    retained,
+                    document.layout,
+                    assets / image_name,
+                )
+                color = path_colors[
+                    path_position % len(path_colors)
+                ]
+                offset = arc_offsets[
+                    min(path_position, len(arc_offsets) - 1)
+                ]
+                live = float(
+                    record["live_fraction"][epsilon_index]
+                )
+                path_items.append(
+                    '<figure style="'
+                    f'--path-color:{color};--arc-offset:{offset}px">'
+                    f'<img src="assets/{image_name}">'
+                    f"<figcaption>target p≤{target:g}<br>"
+                    f"ε={epsilon:g}; live={live:.4f}</figcaption>"
+                    "</figure>"
+                )
+            cards.append(
+                '<article><header>'
+                f'<b>sample {sample_key}</b> · '
+                f'{record["width"]}×{record["height"]} · '
+                f'{record["semantic_label"]} · '
+                f'max z={float(record["maximum_surprisal_z"]):.3f}'
+                '</header><div class="diptych">'
+                f'<figure class="reference"><img src="assets/{original_name}">'
+                "<figcaption>unthresholded coefficient field</figcaption>"
+                '</figure><div class="path">'
+                f'{"".join(path_items)}</div></div></article>'
+            )
+    document = f"""<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Morton ε-perplexity outliers</title><style>
+:root{{color-scheme:dark;font-family:ui-monospace,SFMono-Regular,monospace}}
+body{{margin:0;background:#090b10;color:#e8edf5}}
+main{{max-width:1800px;margin:auto;padding:28px}}
+p{{max-width:1200px;color:#aeb8c7}}
+article{{background:#121722;border:1px solid #293241;border-radius:12px;
+margin:28px 0;overflow:hidden}}
+header{{padding:14px 18px;border-bottom:1px solid #293241}}
+.diptych{{display:grid;grid-template-columns:300px 1fr;min-height:390px}}
+figure{{margin:0}}img{{width:100%;height:270px;object-fit:contain;background:#0c0e13}}
+figcaption{{font-size:11px;color:#b9c5d6;padding:7px}}
+.reference{{border-right:1px solid #293241;padding:18px}}
+.path{{display:flex;gap:10px;align-items:flex-start;padding:18px;overflow-x:auto}}
+.path figure{{min-width:190px;transform:translateY(var(--arc-offset));
+border-top:4px solid var(--path-color);background:#0c0e13}}
+.path figure img{{height:220px}}
+@media(max-width:900px){{.diptych{{grid-template-columns:1fr}}}}
+</style></head><body><main>
+<h1>Held-out Morton support-perplexity outliers</h1>
+<p>Left: the unthresholded coefficient-field export. Right: one coherent
+ε-survival path, color-coded from dense to sparse. Each ε is the first fitted
+threshold reaching the displayed corpus mean top-p live-block target. High
+perplexity means the ordered successor-mask transitions were surprising under
+the fitted dragon model at that ε; it is not a perceptual quality score.</p>
+{''.join(cards)}
+</main></body></html>"""
+    destination = viewer / "index.html"
+    destination.write_text(document)
+    return destination
+
+
+def _analyze(
+    configuration_path: Path,
+    report_path: Path,
+    score_paths: tuple[Path, ...],
+    *,
+    output_directory: Path,
+    device_name: str,
+) -> Path:
+    configuration = _configuration(configuration_path)
+    report = json.loads(
+        report_path.expanduser().resolve().read_text()
+    )
+    shards = [
+        json.loads(path.expanduser().resolve().read_text())
+        for path in score_paths
+    ]
+    records = sorted(
+        (
+            record
+            for shard in shards
+            for record in shard["records"]
+        ),
+        key=lambda record: int(record["sample_key"]),
+    )
+    epsilon_values = np.asarray(
+        report["epsilon_values"],
+        dtype=np.float64,
+    )
+    conditional_bits = np.asarray(
+        [record["conditional_bits"] for record in records],
+        dtype=np.float64,
+    )
+    unigram_bits = np.asarray(
+        [record["unigram_bits"] for record in records],
+        dtype=np.float64,
+    )
+    events = np.asarray(
+        [record["events"] for record in records],
+        dtype=np.float64,
+    )
+    bits_per_code = conditional_bits / np.maximum(events, 1.0)
+    unigram_bits_per_code = unigram_bits / np.maximum(events, 1.0)
+    perplexity = np.exp2(bits_per_code)
+    live_fraction = np.asarray(
+        [record["live_fraction"] for record in records],
+        dtype=np.float64,
+    )
+    transition_fraction = np.asarray(
+        [record["transition_fraction"] for record in records],
+        dtype=np.float64,
+    )
+    area = np.asarray(
+        [record["coefficient_count"] for record in records],
+        dtype=np.float64,
+    )
+    aspect = np.asarray(
+        [
+            float(record["width"]) / float(record["height"])
+            for record in records
+        ],
+        dtype=np.float64,
+    )
+    surprisal_z = _standard_scores(bits_per_code)
+    maximum_surprisal_z = surprisal_z.max(axis=1)
+    feature_names = (
+        "live_support",
+        "morton_fragmentation",
+        "document_area",
+        "aspect_extremity",
+    )
+    feature_matrix = np.column_stack(
+        (
+            live_fraction.mean(axis=1),
+            transition_fraction.mean(axis=1),
+            np.log(area),
+            np.abs(np.log(aspect)),
+        )
+    )
+    feature_z = _standard_scores(feature_matrix)
+    selected_count = int(
+        configuration["viewer"]["perplexity_outlier_count"]
+    )
+    selected_indices = np.argsort(maximum_surprisal_z)[
+        -selected_count:
+    ][::-1].tolist()
+    for index, record in enumerate(records):
+        record["maximum_surprisal_z"] = float(
+            maximum_surprisal_z[index]
+        )
+        record["semantic_label"] = _semantic_label(
+            feature_names,
+            feature_z[index],
+        )
+    mean_live_fraction = live_fraction.mean(axis=0)
+    targets = tuple(
+        float(value)
+        for value in configuration["viewer"]["top_p_live_fractions"]
+    )
+    path_indices = _threshold_path_indices(
+        mean_live_fraction,
+        targets,
+    )
+    epsilon_rows = []
+    for epsilon_index, epsilon in enumerate(epsilon_values):
+        score = bits_per_code[:, epsilon_index]
+        epsilon_rows.append(
+            {
+                "epsilon": float(epsilon),
+                "mean_live_fraction": float(
+                    mean_live_fraction[epsilon_index]
+                ),
+                "mean_bits_per_code": float(score.mean()),
+                "median_bits_per_code": float(
+                    np.median(score)
+                ),
+                "q95_bits_per_code": float(
+                    np.quantile(score, 0.95)
+                ),
+                "q99_bits_per_code": float(
+                    np.quantile(score, 0.99)
+                ),
+                "mean_perplexity": float(
+                    perplexity[:, epsilon_index].mean()
+                ),
+                "unigram_mean_bits_per_code": float(
+                    unigram_bits_per_code[:, epsilon_index].mean()
+                ),
+                "correlation_with_live_fraction": _correlation(
+                    score,
+                    live_fraction[:, epsilon_index],
+                ),
+                "correlation_with_transition_fraction": _correlation(
+                    score,
+                    transition_fraction[:, epsilon_index],
+                ),
+                "correlation_with_log_area": _correlation(
+                    score,
+                    np.log(area),
+                ),
+                "correlation_with_aspect_extremity": _correlation(
+                    score,
+                    np.abs(np.log(aspect)),
+                ),
+            }
+        )
+    outliers = []
+    for index in selected_indices:
+        record = records[index]
+        peak_epsilon_index = int(surprisal_z[index].argmax())
+        outliers.append(
+            {
+                "sample_key": int(record["sample_key"]),
+                "width": int(record["width"]),
+                "height": int(record["height"]),
+                "semantic_label": record["semantic_label"],
+                "maximum_surprisal_z": float(
+                    maximum_surprisal_z[index]
+                ),
+                "peak_epsilon": float(
+                    epsilon_values[peak_epsilon_index]
+                ),
+                "peak_bits_per_code": float(
+                    bits_per_code[index, peak_epsilon_index]
+                ),
+                "peak_perplexity": float(
+                    perplexity[index, peak_epsilon_index]
+                ),
+                "peak_live_fraction": float(
+                    live_fraction[index, peak_epsilon_index]
+                ),
+                "peak_transition_fraction": float(
+                    transition_fraction[index, peak_epsilon_index]
+                ),
+            }
+        )
+    output_directory = output_directory.expanduser().resolve()
+    output_directory.mkdir(parents=True, exist_ok=True)
+    viewer_path = _write_outlier_viewer(
+        records,
+        selected_indices,
+        configuration,
+        epsilon_values,
+        path_indices,
+        output_directory=output_directory,
+        device_name=device_name,
+    )
+    analysis = {
+        "format": "dragon_morton_successor_perplexity_analysis_v2",
+        "fit_document_count": int(
+            report["sample_count"] * 4 // 5
+        ),
+        "heldout_document_count": len(records),
+        "semantic_scope": (
+            "perplexity is the held-out geometric mean inverse "
+            "probability of ordered four-bit successor-presence codes "
+            "under P(mask_t | mask_t-1, depth, epsilon)"
+        ),
+        "epsilon_units": report["epsilon_units"],
+        "epsilon_statistics": epsilon_rows,
+        "top_p_epsilon_path": [
+            {
+                "target_live_fraction": target,
+                "epsilon": float(epsilon_values[index]),
+                "achieved_mean_live_fraction": float(
+                    mean_live_fraction[index]
+                ),
+            }
+            for target, index in path_indices
+        ],
+        "outliers": outliers,
+        "viewer": str(viewer_path),
+    }
+    analysis_path = output_directory / "perplexity_analysis.json"
+    analysis_path.write_text(json.dumps(analysis, indent=2))
+    manifest = {
+        "graph_report": str(report_path.expanduser().resolve()),
+        "perplexity_analysis": str(analysis_path),
+        "outlier_viewer": str(viewer_path),
+        "fit_document_count": analysis["fit_document_count"],
+        "heldout_document_count": len(records),
+    }
+    manifest_path = output_directory / "perplexity_manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2))
     return manifest_path
 
@@ -696,6 +1447,24 @@ def main() -> None:
     merge = subparsers.add_parser("merge")
     merge.add_argument("--shards", type=Path, nargs="+", required=True)
     merge.add_argument("--output-directory", type=Path, required=True)
+    score = subparsers.add_parser("score")
+    score.add_argument("--config", type=Path, required=True)
+    score.add_argument("--report", type=Path, required=True)
+    score.add_argument("--device", required=True)
+    score.add_argument("--rank", type=int, required=True)
+    score.add_argument("--world-size", type=int, required=True)
+    score.add_argument("--output", type=Path, required=True)
+    analyze = subparsers.add_parser("analyze")
+    analyze.add_argument("--config", type=Path, required=True)
+    analyze.add_argument("--report", type=Path, required=True)
+    analyze.add_argument(
+        "--score-shards",
+        type=Path,
+        nargs="+",
+        required=True,
+    )
+    analyze.add_argument("--output-directory", type=Path, required=True)
+    analyze.add_argument("--device", required=True)
     arguments = parser.parse_args()
     if arguments.operation == "measure":
         result = _measure(
@@ -705,10 +1474,27 @@ def main() -> None:
             world_size=arguments.world_size,
             output=arguments.output,
         )
-    else:
+    elif arguments.operation == "merge":
         result = _merge(
             tuple(arguments.shards),
             output_directory=arguments.output_directory,
+        )
+    elif arguments.operation == "score":
+        result = _score(
+            arguments.config,
+            arguments.report,
+            device_name=arguments.device,
+            rank=arguments.rank,
+            world_size=arguments.world_size,
+            output=arguments.output,
+        )
+    else:
+        result = _analyze(
+            arguments.config,
+            arguments.report,
+            tuple(arguments.score_shards),
+            output_directory=arguments.output_directory,
+            device_name=arguments.device,
         )
     print(result)
 

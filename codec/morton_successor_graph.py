@@ -22,10 +22,24 @@ class MortonSuccessorGraph:
     valid: tuple[torch.Tensor, ...]
 
 
+@dataclass(frozen=True)
+class MortonSuccessorMagnitudeGraph:
+    """Maximum absolute coefficient below every ordered successor edge."""
+
+    magnitude: tuple[torch.Tensor, ...]
+    valid: tuple[torch.Tensor, ...]
+
+
 def literal_nonzero_bricks(bricks: torch.Tensor) -> torch.Tensor:
     """One exact support bit per coefficient brick."""
 
     return bricks.ne(0).any(dim=-1)
+
+
+def brick_maximum_magnitude(bricks: torch.Tensor) -> torch.Tensor:
+    """One threshold-sufficient magnitude per coefficient brick."""
+
+    return bricks.abs().amax(dim=-1)
 
 
 def _full_morton_codes(
@@ -102,6 +116,74 @@ def rectangular_successor_graph(
     )
 
 
+def rectangular_successor_magnitude_graph(
+    serialized_leaf_magnitude: torch.Tensor,
+    *,
+    coefficient_height: int,
+    coefficient_width: int,
+    tree_depth: int,
+) -> MortonSuccessorMagnitudeGraph:
+    """Lift leaf magnitudes into threshold-sufficient subtree maxima."""
+
+    capacity = 4**tree_depth
+    magnitude = torch.zeros(
+        capacity,
+        dtype=serialized_leaf_magnitude.dtype,
+        device=serialized_leaf_magnitude.device,
+    )
+    valid = torch.zeros(
+        capacity,
+        dtype=torch.bool,
+        device=serialized_leaf_magnitude.device,
+    )
+    tile_height = coefficient_height // 4
+    tile_width = coefficient_width // 4
+    row_major_to_serialized = complete_4x4_tile_inverse(
+        coefficient_height,
+        coefficient_width,
+        serialized_leaf_magnitude.device,
+    )
+    full_codes = _full_morton_codes(
+        tile_height,
+        tile_width,
+        tree_depth=tree_depth,
+        device=serialized_leaf_magnitude.device,
+    )
+    magnitude[full_codes] = serialized_leaf_magnitude.index_select(
+        0,
+        row_major_to_serialized,
+    )
+    valid[full_codes] = True
+    magnitude_sections = []
+    valid_sections = []
+    for _ in range(tree_depth):
+        successor_magnitude = magnitude.view(-1, 4)
+        successor_valid = valid.view(-1, 4)
+        magnitude_sections.append(successor_magnitude)
+        valid_sections.append(successor_valid)
+        magnitude = successor_magnitude.amax(dim=-1)
+        valid = successor_valid.any(dim=-1)
+    return MortonSuccessorMagnitudeGraph(
+        magnitude=tuple(reversed(magnitude_sections)),
+        valid=tuple(reversed(valid_sections)),
+    )
+
+
+def threshold_graph(
+    graph: MortonSuccessorMagnitudeGraph,
+    epsilon: torch.Tensor,
+) -> MortonSuccessorGraph:
+    """Evaluate the same graph at one passed absolute epsilon."""
+
+    return MortonSuccessorGraph(
+        nonzero=tuple(
+            magnitude > epsilon
+            for magnitude in graph.magnitude
+        ),
+        valid=graph.valid,
+    )
+
+
 def successor_codes(section: torch.Tensor) -> torch.Tensor:
     """Ordered successor-presence rows as four-bit categorical codes."""
 
@@ -161,10 +243,82 @@ def transition_statistics(
     return unigrams, transitions
 
 
+def epsilon_transition_statistics(
+    graph: MortonSuccessorMagnitudeGraph,
+    epsilon_values: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Vectorize successor-code counts over one epsilon field."""
+
+    epsilon_count = int(epsilon_values.numel())
+    depth = len(graph.magnitude)
+    unigrams = torch.zeros(
+        epsilon_count,
+        depth,
+        16,
+        dtype=torch.int64,
+        device=graph.magnitude[0].device,
+    )
+    transitions = torch.zeros(
+        epsilon_count,
+        depth,
+        16,
+        16,
+        dtype=torch.int64,
+        device=graph.magnitude[0].device,
+    )
+    weights = torch.tensor(
+        (1, 2, 4, 8),
+        dtype=torch.int64,
+        device=graph.magnitude[0].device,
+    )
+    epsilon_offsets = torch.arange(
+        epsilon_count,
+        dtype=torch.int64,
+        device=graph.magnitude[0].device,
+    )
+    for section_index, (magnitude, valid) in enumerate(
+        zip(graph.magnitude, graph.valid)
+    ):
+        codes = (
+            magnitude.unsqueeze(0)
+            .gt(epsilon_values[:, None, None])
+            .to(torch.int64)
+            .mul(weights[None, None, :])
+            .sum(dim=-1)
+        )
+        complete_codes = codes[:, valid.all(dim=-1)]
+        previous = complete_codes[:, :-1]
+        current = complete_codes[:, 1:]
+        unigram_indices = (
+            epsilon_offsets[:, None] * 16 + current
+        )
+        unigrams[:, section_index].view(-1).scatter_add_(
+            0,
+            unigram_indices.reshape(-1),
+            torch.ones_like(current).reshape(-1),
+        )
+        transition_indices = (
+            epsilon_offsets[:, None] * 256
+            + previous * 16
+            + current
+        )
+        transitions[:, section_index].view(-1).scatter_add_(
+            0,
+            transition_indices.reshape(-1),
+            torch.ones_like(current).reshape(-1),
+        )
+    return unigrams, transitions
+
+
 __all__ = [
     "MortonSuccessorGraph",
+    "MortonSuccessorMagnitudeGraph",
+    "brick_maximum_magnitude",
+    "epsilon_transition_statistics",
     "literal_nonzero_bricks",
     "rectangular_successor_graph",
+    "rectangular_successor_magnitude_graph",
     "successor_codes",
+    "threshold_graph",
     "transition_statistics",
 ]
