@@ -6,11 +6,7 @@ import math
 import torch
 
 from src.data.cdf97 import PackedSubbands
-from src.data.morton import (
-    complete_4x4_cell_ranks,
-    complete_4x4_tile_inverse,
-    plane_order,
-)
+from src.data.morton import complete_4x4_tile_inverse, plane_order
 import wavelets
 
 
@@ -263,34 +259,11 @@ def pack_bricks(
     )
 
 
-def _slice_plane_positions(
-    width: int,
-    rows: slice,
-    columns: slice,
-    device: torch.device,
-) -> torch.Tensor:
-    row_count = rows.stop - rows.start
-    column_count = columns.stop - columns.start
-    row_indices = torch.arange(
-        rows.start,
-        rows.stop,
-        dtype=torch.int64,
-        device=device,
-    ).repeat_interleave(column_count)
-    column_indices = torch.arange(
-        columns.start,
-        columns.stop,
-        dtype=torch.int64,
-        device=device,
-    ).repeat(row_count)
-    return row_indices * width + column_indices
-
-
 def pack_packed_subbands(
     bands: PackedSubbands,
     layouts: tuple[CoefficientLayout, ...],
 ) -> torch.Tensor:
-    """Place packed ragged subbands directly into Morton coefficient bricks."""
+    """Assemble flat Mallat planes and permute only complete Morton tiles."""
 
     sources = [bands.approx.values]
     sources.extend(
@@ -299,21 +272,6 @@ def pack_packed_subbands(
         for plane in detail
     )
     device = bands.approx.values.device
-    tile_inverses = tuple(
-        complete_4x4_tile_inverse(
-            layout.height,
-            layout.width,
-            device,
-        )
-        for layout in layouts
-    )
-    destinations = []
-    padded_offsets = [0]
-    for layout in layouts:
-        padded_offsets.append(
-            padded_offsets[-1]
-            + layout.brick_count * layout.cells_per_brick
-        )
     band_names: tuple[object, ...] = (
         "approx",
         *(
@@ -322,44 +280,100 @@ def pack_packed_subbands(
             for name in ("lh", "hl", "hh")
         ),
     )
-    for band_name in band_names:
-        for document, layout in enumerate(layouts):
+    source_offsets = [0 for _ in sources]
+    packed_documents = []
+    for document, layout in enumerate(layouts):
+        plane = bands.approx.values.new_empty(
+            layout.coefficient_count,
+            layout.channels,
+        )
+        for band, band_name in enumerate(band_names):
             slices = wavelets.band_slices(
                 layout.height,
                 layout.width,
                 layout.levels,
             )[band_name]
-            plane_positions = _slice_plane_positions(
-                layout.width,
-                slices[0],
-                slices[1],
-                device,
+            row_count = slices[0].stop - slices[0].start
+            column_count = slices[1].stop - slices[1].start
+            count = row_count * column_count
+            source = sources[band][
+                source_offsets[band] : source_offsets[band] + count
+            ]
+            source_offsets[band] += count
+            destination = torch.as_strided(
+                plane,
+                size=(row_count, column_count, layout.channels),
+                stride=(
+                    layout.width * layout.channels,
+                    layout.channels,
+                    1,
+                ),
+                storage_offset=(
+                    (
+                        slices[0].start * layout.width
+                        + slices[1].start
+                    )
+                    * layout.channels
+                ),
             )
-            destinations.append(
-                padded_offsets[document]
-                + complete_4x4_cell_ranks(
-                    plane_positions,
-                    layout.width,
-                    tile_inverses[document],
+            destination.copy_(
+                source.view(
+                    row_count,
+                    column_count,
+                    layout.channels,
                 )
             )
-    destination_indices = torch.cat(tuple(destinations))
-    packed_points = bands.approx.values.new_zeros(
-        padded_offsets[-1],
-        bands.approx.values.shape[-1],
-    )
-    packed_points.index_copy_(
-        0,
-        destination_indices,
-        torch.cat(tuple(sources)),
-    )
-    cells_per_brick = layouts[0].cells_per_brick
-    channels = layouts[0].channels
-    return (
-        packed_points.reshape(-1, cells_per_brick, channels)
-        .transpose(1, 2)
-        .reshape(-1, cells_per_brick * channels)
-    )
+
+        tile_height = layout.height // 4
+        tile_width = layout.width // 4
+        row_major_tiles = (
+            plane.view(
+                tile_height,
+                4,
+                tile_width,
+                4,
+                layout.channels,
+            )
+            .permute(0, 2, 1, 3, 4)
+            .reshape(-1, 16, layout.channels)
+        )
+        local_plane_indices = torch.arange(
+            16,
+            dtype=torch.int64,
+            device=device,
+        )
+        local_rows = torch.div(
+            local_plane_indices,
+            4,
+            rounding_mode="floor",
+        )
+        local_columns = local_plane_indices.remainder(4)
+        local_ranks = (
+            ((local_rows & 2) << 2)
+            | ((local_columns & 2) << 1)
+            | ((local_rows & 1) << 1)
+            | (local_columns & 1)
+        )
+        local_order = torch.empty_like(local_ranks)
+        local_order.scatter_(0, local_ranks, local_plane_indices)
+        row_major_tiles = row_major_tiles.index_select(1, local_order)
+        morton_tiles = torch.empty_like(row_major_tiles)
+        morton_tiles.index_copy_(
+            0,
+            complete_4x4_tile_inverse(
+                layout.height,
+                layout.width,
+                device,
+            ),
+            row_major_tiles,
+        )
+        packed_documents.append(
+            morton_tiles.transpose(1, 2).reshape(
+                -1,
+                layout.cells_per_brick * layout.channels,
+            )
+        )
+    return torch.cat(tuple(packed_documents))
 
 
 def pack_encoder_morton_prefixes(

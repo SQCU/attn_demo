@@ -124,26 +124,32 @@ def _packed_coordinates(
     dtype: torch.dtype,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     counts = tuple(height * width for height, width in shapes)
-    counts_tensor = torch.tensor(counts, dtype=torch.int64)
-    offsets_host = torch.cat(
+    counts_tensor = torch.tensor(
+        counts,
+        dtype=torch.int64,
+        device=device,
+    )
+    offsets = torch.cat(
         (counts_tensor.new_zeros(1), counts_tensor.cumsum(0))
     )
-    document_ids = _to_device(
-        torch.repeat_interleave(
-            torch.arange(len(shapes), dtype=torch.int64),
-            counts_tensor,
-            output_size=sum(counts),
+    document_ids = torch.repeat_interleave(
+        torch.arange(
+            len(shapes),
+            dtype=torch.int64,
+            device=device,
         ),
-        device,
+        counts_tensor,
+        output_size=sum(counts),
     )
-    offsets = _to_device(offsets_host, device)
-    heights = _to_device(
-        torch.tensor(tuple(height for height, _ in shapes), dtype=dtype),
-        device,
+    heights = torch.tensor(
+        tuple(height for height, _ in shapes),
+        dtype=dtype,
+        device=device,
     )
-    widths = _to_device(
-        torch.tensor(tuple(width for _, width in shapes), dtype=dtype),
-        device,
+    widths = torch.tensor(
+        tuple(width for _, width in shapes),
+        dtype=dtype,
+        device=device,
     )
     local = (
         torch.arange(sum(counts), device=device, dtype=torch.int64)
