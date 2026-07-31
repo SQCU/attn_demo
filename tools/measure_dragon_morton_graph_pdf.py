@@ -1272,22 +1272,30 @@ def _analyze(
         dtype=np.float64,
     )
     surprisal_z = _standard_scores(bits_per_code)
-    maximum_surprisal_z = surprisal_z.max(axis=1)
+    modeled_epsilon_indices = np.flatnonzero(
+        epsilon_values > 0.0
+    )
+    maximum_surprisal_z = surprisal_z[
+        :,
+        modeled_epsilon_indices,
+    ].max(axis=1)
+    peak_epsilon_indices = modeled_epsilon_indices[
+        surprisal_z[:, modeled_epsilon_indices].argmax(axis=1)
+    ]
     feature_names = (
         "live_support",
         "morton_fragmentation",
         "document_area",
         "aspect_extremity",
     )
-    feature_matrix = np.column_stack(
-        (
-            live_fraction.mean(axis=1),
-            transition_fraction.mean(axis=1),
-            np.log(area),
-            np.abs(np.log(aspect)),
-        )
+    live_fraction_z = _standard_scores(live_fraction)
+    transition_fraction_z = _standard_scores(
+        transition_fraction
     )
-    feature_z = _standard_scores(feature_matrix)
+    area_z = _standard_scores(np.log(area)[:, None])[:, 0]
+    aspect_z = _standard_scores(
+        np.abs(np.log(aspect))[:, None]
+    )[:, 0]
     selected_count = int(
         configuration["viewer"]["perplexity_outlier_count"]
     )
@@ -1295,12 +1303,23 @@ def _analyze(
         -selected_count:
     ][::-1].tolist()
     for index, record in enumerate(records):
+        peak_epsilon_index = int(peak_epsilon_indices[index])
         record["maximum_surprisal_z"] = float(
             maximum_surprisal_z[index]
         )
         record["semantic_label"] = _semantic_label(
             feature_names,
-            feature_z[index],
+            np.asarray(
+                (
+                    live_fraction_z[index, peak_epsilon_index],
+                    transition_fraction_z[
+                        index,
+                        peak_epsilon_index,
+                    ],
+                    area_z[index],
+                    aspect_z[index],
+                )
+            ),
         )
     mean_live_fraction = live_fraction.mean(axis=0)
     targets = tuple(
@@ -1357,7 +1376,7 @@ def _analyze(
     outliers = []
     for index in selected_indices:
         record = records[index]
-        peak_epsilon_index = int(surprisal_z[index].argmax())
+        peak_epsilon_index = int(peak_epsilon_indices[index])
         outliers.append(
             {
                 "sample_key": int(record["sample_key"]),
@@ -1382,6 +1401,52 @@ def _analyze(
                 "peak_transition_fraction": float(
                     transition_fraction[index, peak_epsilon_index]
                 ),
+            }
+        )
+    outliers_by_epsilon = []
+    per_epsilon_count = min(12, len(records))
+    for epsilon_index, epsilon in enumerate(epsilon_values):
+        ranked = np.argsort(surprisal_z[:, epsilon_index])[
+            -per_epsilon_count:
+        ][::-1]
+        epsilon_outliers = []
+        for index in ranked:
+            feature_scores = np.asarray(
+                (
+                    live_fraction_z[index, epsilon_index],
+                    transition_fraction_z[index, epsilon_index],
+                    area_z[index],
+                    aspect_z[index],
+                )
+            )
+            epsilon_outliers.append(
+                {
+                    "sample_key": int(records[index]["sample_key"]),
+                    "surprisal_z": float(
+                        surprisal_z[index, epsilon_index]
+                    ),
+                    "bits_per_code": float(
+                        bits_per_code[index, epsilon_index]
+                    ),
+                    "perplexity": float(
+                        perplexity[index, epsilon_index]
+                    ),
+                    "live_fraction": float(
+                        live_fraction[index, epsilon_index]
+                    ),
+                    "transition_fraction": float(
+                        transition_fraction[index, epsilon_index]
+                    ),
+                    "semantic_label": _semantic_label(
+                        feature_names,
+                        feature_scores,
+                    ),
+                }
+            )
+        outliers_by_epsilon.append(
+            {
+                "epsilon": float(epsilon),
+                "outliers": epsilon_outliers,
             }
         )
     output_directory = output_directory.expanduser().resolve()
@@ -1419,6 +1484,7 @@ def _analyze(
             for target, index in path_indices
         ],
         "outliers": outliers,
+        "outliers_by_epsilon": outliers_by_epsilon,
         "viewer": str(viewer_path),
     }
     analysis_path = output_directory / "perplexity_analysis.json"
