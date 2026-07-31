@@ -28,6 +28,7 @@ class MPSAEDecoderOutput(NamedTuple):
 
     coefficients: CoefficientBatch
     token_states: torch.Tensor
+    coefficient_states: torch.Tensor
     coefficient_writes: PackedAttentionWriteOutput
 
 
@@ -56,7 +57,11 @@ class MPSAEDecoder(nn.Module):
         geometry: CoefficientGeometry,
         output_fraction: torch.Tensor,
         routed_interaction_fraction=None,
-    ) -> tuple[torch.Tensor, PackedAttentionWriteOutput]:
+    ) -> tuple[
+        torch.Tensor,
+        torch.Tensor,
+        PackedAttentionWriteOutput,
+    ]:
         framed = self.token_embedding.forward_execution_capacity(
             token_vectors,
             token_offsets,
@@ -88,7 +93,7 @@ class MPSAEDecoder(nn.Module):
             geometry.document_offsets,
             output_fraction,
         )
-        return token_states, coefficient_writes
+        return token_states, destination_features, coefficient_writes
 
     def coefficient_tensor(
         self,
@@ -102,7 +107,7 @@ class MPSAEDecoder(nn.Module):
     ) -> torch.Tensor:
         """Return only packed reconstructed coefficient bricks for serving."""
 
-        _, coefficient_writes = (
+        _, _, coefficient_writes = (
             self._token_states_and_coefficient_writes(
                 token_vectors,
                 token_offsets,
@@ -175,6 +180,19 @@ class MPSAEDecoder(nn.Module):
                 )
             ),
             token_states=token_states,
+            coefficient_states=torch.cat(
+                (
+                    coefficient_writes.attention_output.index_select(
+                        0,
+                        coefficient_capacity.packed_indices,
+                    ),
+                    destination_features.index_select(
+                        0,
+                        coefficient_capacity.packed_indices,
+                    ),
+                ),
+                dim=-1,
+            ),
             coefficient_writes=coefficient_writes,
         )
 
@@ -188,7 +206,7 @@ class MPSAEDecoder(nn.Module):
         output_fraction: torch.Tensor,
         routed_interaction_fraction=None,
     ) -> MPSAEDecoderOutput:
-        token_states, coefficient_writes = (
+        token_states, destination_features, coefficient_writes = (
             self._token_states_and_coefficient_writes(
                 token_vectors,
                 token_offsets,
@@ -204,6 +222,13 @@ class MPSAEDecoder(nn.Module):
                 coefficient_writes.destination_writes
             ),
             token_states=token_states,
+            coefficient_states=torch.cat(
+                (
+                    coefficient_writes.attention_output,
+                    destination_features,
+                ),
+                dim=-1,
+            ),
             coefficient_writes=coefficient_writes,
         )
 

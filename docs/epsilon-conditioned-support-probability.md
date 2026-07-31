@@ -398,3 +398,110 @@ measurement and as a candidate auxiliary objective. Its strongest
 non-tautological use is the rate-conditioned information gap between a causal
 coefficient-prefix predictor and a token-prefix decoder, together with direct
 measurement of the sparse effects produced by individual tokens.
+
+## Implemented named auxiliary
+
+`mpsae_sm120_support_information_training.json` admits the objective as a
+named experiment without changing the V1 baseline. The implementation uses
+the coefficient bricks as the leaf section of the measured Morton successor
+graph. For document RMS \(s_X\), brick \(i\), and configured relative threshold
+\(\epsilon_j\), its target is
+
+\[
+y_{ij}
+=
+\mathbf 1
+\left[
+\frac{\max_k |x_{ik}|}{s_X}
+>
+\epsilon_j
+\right].
+\]
+
+All interior successor-edge labels are deterministic OR-lifts of these leaf
+labels. Training the packed leaf field therefore covers the complete graph
+support without constructing another padded tree buffer. It is a Bernoulli
+leaf factorization rather than the richer 16-way sibling-mask law discussed
+above; sibling correlations remain measurable and are not falsely claimed by
+this first auxiliary.
+
+Each head predicts a logistic distribution for log normalized magnitude:
+
+\[
+\ell_{ij}
+=
+\rho_i
+\left(
+\mu_i-\log\epsilon_j
+\right),
+\qquad
+\rho_i>0.
+\]
+
+One location and one positive precision generate every epsilon logit, so live
+probability is nonincreasing in epsilon by construction. Both heads also
+observe
+
+\[
+\left[
+\log_2(B+1),
+\log_2(N+1)
+\right],
+\]
+
+where \(B\) is the public content-token count and \(N\) is the coefficient
+brick count. This makes every reported entropy and gap explicitly
+rate-conditioned.
+
+The encoder head reads the existing causal coefficient state at each Morton
+leaf. The decoder head reads the token-conditioned attention result together
+with that leaf's existing Morton Fourier address. Neither head introduces an
+image raster, color-channel interpretation, per-position parameter, or
+additional attention mechanism.
+
+For each token-prefix rate the trainer computes:
+
+\[
+\mathcal L_E
+=
+\operatorname{BCE}(y,\ell_E),
+\qquad
+\mathcal L_D
+=
+\operatorname{BCE}(y,\ell_D),
+\]
+
+and the information projection
+
+\[
+\mathcal L_{\mathrm{gap}}
+=
+D_{\mathrm{KL}}
+\left(
+\operatorname{Bern}(\sigma(\operatorname{sg}(\ell_E)))
+\;\|\;
+\operatorname{Bern}(\sigma(\ell_D))
+\right).
+\]
+
+The stop-gradient is essential: the decoder is pressured to preserve support
+information available to the encoder, but the encoder cannot close the gap by
+becoming less informative. In expectation over samples sharing the same token
+representation, minimizing this proper projection sends the decoder toward
+the conditional mean of the encoder law. Telemetry separately reports encoder
+NLL, decoder NLL, projection KL, and
+
+\[
+\mathcal L_D-\operatorname{sg}(\mathcal L_E)
+\]
+
+as the empirical conditional-information gap at every configured prefix
+rate. The weighted training auxiliary is
+
+\[
+\lambda_E\mathcal L_E
++
+\lambda_D\mathcal L_D
++
+\lambda_G\mathcal L_{\mathrm{gap}}.
+\]

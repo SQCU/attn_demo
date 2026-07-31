@@ -4,8 +4,11 @@ from collections.abc import Callable
 from typing import NamedTuple
 
 import torch
+import torch.nn.functional as F
 
 from src.data import CoefficientBatch
+
+from .mpsae_support import MPSAESupportPredictions
 
 
 class PackedReconstructionLosses(NamedTuple):
@@ -16,6 +19,16 @@ class PackedReconstructionLosses(NamedTuple):
     document_mean: torch.Tensor
     document_rms: torch.Tensor
     document_covariance: torch.Tensor
+
+
+class PackedSupportInformationLosses(NamedTuple):
+    """Rate-conditioned support likelihood and retained-information gap."""
+
+    total: torch.Tensor
+    encoder_nll: torch.Tensor
+    decoder_nll: torch.Tensor
+    information_projection: torch.Tensor
+    excess_nll: torch.Tensor
 
 
 def packed_document_means(
@@ -222,9 +235,108 @@ def coefficient_reconstruction_losses(
     )
 
 
+def epsilon_support_information_losses(
+    predictions: MPSAESupportPredictions,
+    target: CoefficientBatch,
+    *,
+    rates: int,
+    encoder_nll_weight: float,
+    decoder_nll_weight: float,
+    information_gap_weight: float,
+    normalization_epsilon: float,
+) -> PackedSupportInformationLosses:
+    """Train both sides of the rate-conditioned Morton support field.
+
+    A coefficient brick is a leaf in the measured Morton successor graph.
+    Its document-RMS-normalized maximum magnitude determines leaf liveness at
+    every epsilon. Interior successor liveness is the deterministic OR-lift of
+    these leaves, so this packed leaf factorization covers the complete graph
+    without materializing a second tree-shaped training buffer.
+
+    The encoder head observes the causal coefficient state while the decoder
+    head observes the token-conditioned destination state. Their target NLLs
+    measure the two conditional entropies. The stop-gradient Bernoulli KL is
+    the information projection from the better-informed encoder law into the
+    decoder law; it cannot reduce the gap by making the encoder less informed.
+    """
+
+    expected = target.bricks.float()
+    offsets = target.document_offsets
+    _, expected_square_mean = _packed_scalar_moments(
+        expected,
+        offsets,
+    )
+    document_rms = torch.sqrt(
+        expected_square_mean + normalization_epsilon**2
+    )
+    row_rms = document_rms.repeat_interleave(offsets.diff())
+    normalized_magnitude = (
+        expected.abs().amax(dim=-1) / row_rms
+    )
+    target_live = (
+        normalized_magnitude[:, None].log()
+        > predictions.encoder.log_epsilon[None, :]
+    )
+
+    encoder_logits = predictions.encoder.logits.float()
+    decoder_logits = predictions.decoder.logits.float()
+    target_probability = target_live.to(encoder_logits.dtype)
+    encoder_row_nll = F.binary_cross_entropy_with_logits(
+        encoder_logits,
+        target_probability,
+        reduction="none",
+    ).mean(dim=-1)
+    decoder_row_nll = F.binary_cross_entropy_with_logits(
+        decoder_logits,
+        target_probability,
+        reduction="none",
+    ).mean(dim=-1)
+
+    teacher_logits = encoder_logits.detach()
+    teacher_probability = teacher_logits.sigmoid()
+    projection_row = (
+        teacher_probability
+        * (
+            F.logsigmoid(teacher_logits)
+            - F.logsigmoid(decoder_logits)
+        )
+        + (1.0 - teacher_probability)
+        * (
+            F.logsigmoid(-teacher_logits)
+            - F.logsigmoid(-decoder_logits)
+        )
+    ).mean(dim=-1)
+
+    def by_rate(row_values: torch.Tensor) -> torch.Tensor:
+        document_values = packed_document_means(
+            row_values,
+            offsets,
+        )
+        return document_values.reshape(-1, rates).mean(dim=0)
+
+    encoder_nll = by_rate(encoder_row_nll)
+    decoder_nll = by_rate(decoder_row_nll)
+    information_projection = by_rate(projection_row)
+    excess_nll = decoder_nll - encoder_nll.detach()
+    total = (
+        encoder_nll_weight * encoder_nll
+        + decoder_nll_weight * decoder_nll
+        + information_gap_weight * information_projection
+    )
+    return PackedSupportInformationLosses(
+        total=total,
+        encoder_nll=encoder_nll,
+        decoder_nll=decoder_nll,
+        information_projection=information_projection,
+        excess_nll=excess_nll,
+    )
+
+
 __all__ = [
     "PackedReconstructionLosses",
+    "PackedSupportInformationLosses",
     "coefficient_reconstruction_losses",
+    "epsilon_support_information_losses",
     "multi_rate_reconstruction_loss",
     "multi_rate_reconstruction_losses",
     "packed_document_mean",

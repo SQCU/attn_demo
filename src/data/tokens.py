@@ -47,6 +47,7 @@ class PackedTokenPrefixCapacity:
     header_token_ids: torch.Tensor
     declared_content_counts: torch.Tensor
     targets: CoefficientBatch
+    source_coefficient_indices: torch.Tensor
 
 
 def pack_token_fraction_prefixes_capacity(
@@ -202,6 +203,7 @@ def pack_token_fraction_prefixes_capacity(
         ),
         declared_content_counts=flat_prefix_counts,
         targets=targets,
+        source_coefficient_indices=coefficient_sources,
     )
 
 

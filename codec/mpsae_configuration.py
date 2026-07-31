@@ -13,6 +13,7 @@ from src.dnn.modules import (
     MPSAEFiniteScalarConfig,
     MPSAEFrameConfig,
     MPSAEOutputAttentionConfig,
+    MPSAESupportHeadConfig,
     MortonFourierConfig,
 )
 
@@ -127,6 +128,7 @@ def mpsae_config_from_mapping(
     token_address = config["token_address"]
     finite_scalar = config["finite_scalar"]
     output_attention = config["output_attention"]
+    support_head = config.get("support_head")
     frame = config["frame"]
     return MPSAEConfig(
         coefficient_dim=coefficient_dim,
@@ -170,6 +172,21 @@ def mpsae_config_from_mapping(
                 output_attention["gate_temperature"]
             ),
             bias=bool(output_attention["bias"]),
+        ),
+        support_head=(
+            None
+            if support_head is None
+            else MPSAESupportHeadConfig(
+                hidden_dim=int(support_head["hidden_dim"]),
+                epsilon_values=tuple(
+                    float(value)
+                    for value in support_head["epsilon_values"]
+                ),
+                minimum_precision=float(
+                    support_head["minimum_precision"]
+                ),
+                bias=bool(support_head["bias"]),
+            )
         ),
         projection_bias=bool(config["projection_bias"]),
         vq_normalization_eps=float(config["vq_normalization_eps"]),

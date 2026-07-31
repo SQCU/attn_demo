@@ -47,6 +47,10 @@ from .mpsae_encoder import (
     MPSAEEncoderOutput,
 )
 from .mpsae_intercode import MPSAEIntercode
+from .mpsae_support import (
+    EpsilonConditionalSupportHead,
+    MPSAESupportPredictions,
+)
 from .finite_scalar import FiniteScalarTokenization
 
 
@@ -64,6 +68,7 @@ class MPSAETrainingOutput(NamedTuple):
     encoding: MPSAEEncoding
     decoding: MPSAEDecoderOutput
     targets: CoefficientBatch
+    support: MPSAESupportPredictions | None
 
 
 class MPSAEFramedDecode(NamedTuple):
@@ -163,11 +168,67 @@ class MPSAECodec(nn.Module):
             coefficient_addresses,
             coefficient_write,
         )
+        support = config.support_head
+        self.encoder_support_head = (
+            None
+            if support is None
+            else EpsilonConditionalSupportHead(
+                config.encoder_backbone.hidden_dim,
+                support.hidden_dim,
+                support.epsilon_values,
+                minimum_precision=support.minimum_precision,
+                bias=support.bias,
+                device=device,
+                dtype=dtype,
+            )
+        )
+        self.decoder_support_head = (
+            None
+            if support is None
+            else EpsilonConditionalSupportHead(
+                (
+                    config.output_attention.num_heads
+                    * config.output_attention.head_dim
+                    + config.coefficient_address.dimension
+                ),
+                support.hidden_dim,
+                support.epsilon_values,
+                minimum_precision=support.minimum_precision,
+                bias=support.bias,
+                device=device,
+                dtype=dtype,
+            )
+        )
         self.frame_header_codec = OrderedFrameHeaderCodec(
             maximum_width=config.frame.maximum_width,
             maximum_height=config.frame.maximum_height,
         )
         self.config = config
+
+    def _support_predictions(
+        self,
+        encoder_states: torch.Tensor,
+        decoder_states: torch.Tensor,
+        document_offsets: torch.Tensor,
+        content_token_counts: torch.Tensor,
+    ) -> MPSAESupportPredictions | None:
+        if (
+            self.encoder_support_head is None
+            or self.decoder_support_head is None
+        ):
+            return None
+        return MPSAESupportPredictions(
+            encoder=self.encoder_support_head(
+                encoder_states,
+                document_offsets,
+                content_token_counts,
+            ),
+            decoder=self.decoder_support_head(
+                decoder_states,
+                document_offsets,
+                content_token_counts,
+            ),
+        )
 
     def frame_header_tokens(
         self,
@@ -608,6 +669,12 @@ class MPSAECodec(nn.Module):
             encoding=encoding,
             decoding=decoding,
             targets=targets,
+            support=self._support_predictions(
+                encoding.encoder.coefficient_states,
+                decoding.coefficient_states,
+                targets.document_offsets,
+                encoding.encoder.token_offsets.diff(),
+            ),
         )
 
     def forward_capacity(
@@ -664,6 +731,14 @@ class MPSAECodec(nn.Module):
             encoding=encoding,
             decoding=decoding,
             targets=targets,
+            support=self._support_predictions(
+                encoding.encoder.coefficient_states[
+                    : targets.bricks.shape[0]
+                ],
+                decoding.coefficient_states,
+                targets.document_offsets,
+                encoding.encoder.token_offsets.diff(),
+            ),
         )
 
     def forward_prepared_capacity(
@@ -717,6 +792,15 @@ class MPSAECodec(nn.Module):
             encoding=encoding,
             decoding=decoding,
             targets=prefixes.targets,
+            support=self._support_predictions(
+                encoding.encoder.coefficient_states.index_select(
+                    0,
+                    prefixes.source_coefficient_indices,
+                ),
+                decoding.coefficient_states,
+                prefixes.targets.document_offsets,
+                prefixes.declared_content_counts,
+            ),
         )
 
 

@@ -61,9 +61,12 @@ from src.data import (  # noqa: E402
     prepare_batch,
 )
 from src.dnn.modules import (  # noqa: E402
+    MPSAETrainingOutput,
     MPSAETrainingProgram,
     PackedReconstructionLosses,
+    PackedSupportInformationLosses,
     coefficient_reconstruction_losses,
+    epsilon_support_information_losses,
 )
 
 
@@ -94,10 +97,42 @@ def _routed_interaction_scheduler(
     )
 
 
+def _merge_configuration(
+    inherited: dict[str, Any],
+    revision: dict[str, Any],
+) -> dict[str, Any]:
+    merged = dict(inherited)
+    for key, value in revision.items():
+        previous = merged.get(key)
+        merged[key] = (
+            _merge_configuration(previous, value)
+            if isinstance(previous, dict) and isinstance(value, dict)
+            else value
+        )
+    return merged
+
+
+def _training_configuration(path: Path) -> dict[str, Any]:
+    revision = json.loads(path.read_text())
+    parent = revision.pop("extends", None)
+    return (
+        revision
+        if parent is None
+        else _merge_configuration(
+            _training_configuration(_resolve(parent)),
+            revision,
+        )
+    )
+
+
 def _read_configuration(path: Path) -> tuple[dict[str, Any], dict[str, Any]]:
-    training = json.loads(path.read_text())
+    training = _training_configuration(path)
     codec_path = _resolve(training["codec_configuration"])
     codec = json.loads(codec_path.read_text())
+    codec["model"] = _merge_configuration(
+        codec["model"],
+        training.get("codec_model", {}),
+    )
     data_path = _resolve(training["data_configuration"])
     codec["data"] = json.loads(data_path.read_text())
     resolved = dict(training)
@@ -443,6 +478,62 @@ def _coefficient_reconstruction_by_prefix(
             loss["document_covariance_weight"]
         ),
     )
+
+
+def _support_information_by_prefix(
+    output: MPSAETrainingOutput,
+    configuration: dict[str, Any],
+    rates: int,
+) -> PackedSupportInformationLosses | None:
+    """Return the named two-sided support objective at every token rate."""
+
+    values = configuration["loss"].get("epsilon_support")
+    predictions = output.support
+    if values is None or predictions is None:
+        return None
+    return epsilon_support_information_losses(
+        predictions,
+        output.targets,
+        rates=rates,
+        encoder_nll_weight=float(values["encoder_nll_weight"]),
+        decoder_nll_weight=float(values["decoder_nll_weight"]),
+        information_gap_weight=float(
+            values["information_gap_weight"]
+        ),
+        normalization_epsilon=float(
+            values["normalization_epsilon"]
+        ),
+    )
+
+
+def _training_objective_by_prefix(
+    output: MPSAETrainingOutput,
+    configuration: dict[str, Any],
+    rates: int,
+) -> tuple[
+    PackedReconstructionLosses,
+    PackedSupportInformationLosses | None,
+    torch.Tensor,
+]:
+    """Compose reconstruction and optional information-gap auxiliaries."""
+
+    reconstruction = _coefficient_reconstruction_by_prefix(
+        output.decoding.coefficients,
+        output.targets,
+        configuration,
+        rates,
+    )
+    support = _support_information_by_prefix(
+        output,
+        configuration,
+        rates,
+    )
+    total = (
+        reconstruction.total
+        if support is None
+        else reconstruction.total + support.total
+    )
+    return reconstruction, support, total
 
 
 def _optimizer(
@@ -1077,12 +1168,14 @@ def train(
                 *warmup_inputs,
                 routed_interaction_fraction,
             )
-            warmup_loss = _coefficient_reconstruction_by_prefix(
-                warmup_output.decoding.coefficients,
-                warmup_output.targets,
-                configuration,
-                len(prefix_numerators),
-            ).total.mean()
+            _, _, warmup_prefix_loss = (
+                _training_objective_by_prefix(
+                    warmup_output,
+                    configuration,
+                    len(prefix_numerators),
+                )
+            )
+            warmup_loss = warmup_prefix_loss.mean()
             warmup_loss.backward()
         optimizer.zero_grad(set_to_none=True)
         del warmup_output, warmup_loss
@@ -1179,6 +1272,7 @@ def train(
             dtype=torch.float32,
             device=device,
         )
+        reconstruction_total = torch.zeros_like(loss_total)
         prefix_loss_total = torch.zeros(
             len(prefix_numerators),
             dtype=torch.float32,
@@ -1186,6 +1280,12 @@ def train(
         )
         prefix_component_totals = torch.zeros(
             4,
+            len(prefix_numerators),
+            dtype=torch.float32,
+            device=device,
+        )
+        prefix_support_totals = torch.zeros(
+            5,
             len(prefix_numerators),
             dtype=torch.float32,
             device=device,
@@ -1265,17 +1365,17 @@ def train(
                     coefficient_capacity,
                     routed_interaction_fraction,
                 )
-                reconstruction_losses = (
-                    _coefficient_reconstruction_by_prefix(
-                        output.decoding.coefficients,
-                        output.targets,
-                        configuration,
-                        len(prefix_numerators),
-                    )
+                (
+                    reconstruction_losses,
+                    support_losses,
+                    prefix_losses,
+                ) = _training_objective_by_prefix(
+                    output,
+                    configuration,
+                    len(prefix_numerators),
                 )
-                prefix_losses = reconstruction_losses.total
-                reconstruction_loss = prefix_losses.mean()
-                (reconstruction_loss / accumulations).backward()
+                total_loss = prefix_losses.mean()
+                (total_loss / accumulations).backward()
             model_finished.record()
             model_timings.append((model_started, model_finished))
             if progress is not None:
@@ -1294,7 +1394,11 @@ def train(
             cached_keys = next_keys
             coefficient_timings.append(coefficient_timing)
 
-            loss_total = loss_total + reconstruction_loss.detach().float()
+            loss_total = loss_total + total_loss.detach().float()
+            reconstruction_total = (
+                reconstruction_total
+                + reconstruction_losses.total.mean().detach().float()
+            )
             prefix_loss_total = (
                 prefix_loss_total
                 + prefix_losses.detach().float()
@@ -1310,6 +1414,19 @@ def train(
                     )
                 ).detach().float()
             )
+            if support_losses is not None:
+                prefix_support_totals = (
+                    prefix_support_totals
+                    + torch.stack(
+                        (
+                            support_losses.total,
+                            support_losses.encoder_nll,
+                            support_losses.decoder_nll,
+                            support_losses.information_projection,
+                            support_losses.excess_nll,
+                        )
+                    ).detach().float()
+                )
             latent_energy = (
                 output.encoding.encoder.code_latents.detach()
                 .float()
@@ -1436,12 +1553,14 @@ def train(
 
         (
             mean_loss,
+            mean_reconstruction,
             mean_quantization,
             finite_scalar_factors,
         ) = _global_mean(
             torch.stack(
                 (
                     loss_total,
+                    reconstruction_total,
                     relative_quantization_total,
                     finite_scalar_factors_total,
                 )
@@ -1455,6 +1574,10 @@ def train(
         )
         mean_prefix_components = _global_mean(
             prefix_component_totals / accumulations,
+            world_size,
+        )
+        mean_prefix_support = _global_mean(
+            prefix_support_totals / accumulations,
             world_size,
         )
         torch.cuda.synchronize(device)
@@ -1487,7 +1610,9 @@ def train(
                     "step": int(state["steps"]),
                     "seconds": float(state["training_seconds"]),
                     "loss": float(mean_loss.item()),
-                    "reconstruction_loss": float(mean_loss.item()),
+                    "reconstruction_loss": float(
+                        mean_reconstruction.item()
+                    ),
                     "prefix_reconstruction_loss": {
                         f"{numerator}/{prefix_denominator}": float(
                             mean_prefix_losses[index].item()
@@ -1514,6 +1639,28 @@ def train(
                                 "document_mean",
                                 "document_rms",
                                 "document_covariance",
+                            )
+                        )
+                    },
+                    "prefix_epsilon_support": {
+                        name: {
+                            f"{numerator}/{prefix_denominator}": float(
+                                mean_prefix_support[
+                                    component,
+                                    index,
+                                ].item()
+                            )
+                            for index, numerator in enumerate(
+                                prefix_numerators
+                            )
+                        }
+                        for component, name in enumerate(
+                            (
+                                "weighted_auxiliary",
+                                "encoder_nll",
+                                "decoder_nll",
+                                "information_projection",
+                                "excess_nll",
                             )
                         )
                     },

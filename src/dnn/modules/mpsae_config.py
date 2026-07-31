@@ -45,6 +45,16 @@ class MPSAEFrameConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class MPSAESupportHeadConfig:
+    """Monotone epsilon-survival auxiliary-head capacity."""
+
+    hidden_dim: int
+    epsilon_values: tuple[float, ...]
+    minimum_precision: float
+    bias: bool
+
+
+@dataclass(frozen=True, slots=True)
 class MPSAEConfig:
     """Complete capacity and causal encoder exploration description.
 
@@ -68,6 +78,7 @@ class MPSAEConfig:
     decoder_backbone: TransformerConfig
     finite_scalar: MPSAEFiniteScalarConfig
     output_attention: MPSAEOutputAttentionConfig
+    support_head: MPSAESupportHeadConfig | None
     projection_bias: bool
     vq_normalization_eps: float
 
@@ -83,5 +94,6 @@ __all__ = [
     "MPSAEFiniteScalarConfig",
     "MPSAEFrameConfig",
     "MPSAEOutputAttentionConfig",
+    "MPSAESupportHeadConfig",
     "MortonFourierConfig",
 ]

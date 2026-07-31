@@ -52,6 +52,7 @@ from .mpsae_config import (
     MPSAEFiniteScalarConfig,
     MPSAEFrameConfig,
     MPSAEOutputAttentionConfig,
+    MPSAESupportHeadConfig,
     MortonFourierConfig,
 )
 from .mpsae_encoder import (
@@ -68,9 +69,16 @@ from .mpsae_codec import (
     MPSAETrainingOutput,
     MPSAETrainingProgram,
 )
+from .mpsae_support import (
+    EpsilonConditionalSupportHead,
+    EpsilonSupportPrediction,
+    MPSAESupportPredictions,
+)
 from .mpsae_loss import (
     PackedReconstructionLosses,
+    PackedSupportInformationLosses,
     coefficient_reconstruction_losses,
+    epsilon_support_information_losses,
     multi_rate_reconstruction_losses,
     multi_rate_reconstruction_loss,
     packed_document_mean,
@@ -144,6 +152,8 @@ __all__ = [
     "FactorizedSparseVocabulary",
     "FactorizedTokenization",
     "FiniteScalarTokenization",
+    "EpsilonConditionalSupportHead",
+    "EpsilonSupportPrediction",
     "HardIdentityQuantization",
     "HouseholderMatrixTile",
     "HouseholderTilePlan",
@@ -179,9 +189,12 @@ __all__ = [
     "MPSAETrainingOutput",
     "MPSAETrainingProgram",
     "MPSAEOutputAttentionConfig",
+    "MPSAESupportHeadConfig",
+    "MPSAESupportPredictions",
     "MortonFourierConfig",
     "PackedMortonFourierEmbedding",
     "PackedReconstructionLosses",
+    "PackedSupportInformationLosses",
     "PackedFramedEmbeddingOutput",
     "PackedFramedTokenEmbedding",
     "PackedPatchField",
@@ -216,6 +229,7 @@ __all__ = [
     "composition_only_violations",
     "coefficient_patches",
     "coefficient_reconstruction_losses",
+    "epsilon_support_information_losses",
     "hard_identity_quantization",
     "logsnrcat_haar_analysis",
     "logsnrcat_haar_synthesis",
