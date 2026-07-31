@@ -65,6 +65,7 @@ from .mpsae_codec import (
     MPSAETrainingProgram,
 )
 from .mpsae_loss import (
+    multi_rate_reconstruction_losses,
     multi_rate_reconstruction_loss,
     packed_document_mean,
 )
@@ -209,6 +210,7 @@ __all__ = [
     "logsnrcat_haar_analysis",
     "logsnrcat_haar_synthesis",
     "multi_rate_reconstruction_loss",
+    "multi_rate_reconstruction_losses",
     "packed_document_mean",
     "paired_identity_reflectors",
     "patches_to_coefficients",

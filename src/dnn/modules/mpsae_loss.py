@@ -7,11 +7,11 @@ import torch
 from src.data import CoefficientBatch
 
 
-def packed_document_mean(
+def packed_document_means(
     block_values: torch.Tensor,
     document_offsets: torch.Tensor,
 ) -> torch.Tensor:
-    """Average all block values within documents, then average documents."""
+    """Average all block values within each independently packed document."""
 
     counts = document_offsets[1:] - document_offsets[:-1]
     document_ids = torch.repeat_interleave(
@@ -31,6 +31,18 @@ def packed_document_mean(
     return (
         document_sums
         / counts.to(dtype=block_values.dtype)
+    )
+
+
+def packed_document_mean(
+    block_values: torch.Tensor,
+    document_offsets: torch.Tensor,
+) -> torch.Tensor:
+    """Average document means without weighting by document length."""
+
+    return packed_document_means(
+        block_values,
+        document_offsets,
     ).mean()
 
 
@@ -55,7 +67,31 @@ def multi_rate_reconstruction_loss(
     )
 
 
+def multi_rate_reconstruction_losses(
+    reconstruction: CoefficientBatch,
+    target: CoefficientBatch,
+    block_metric: Callable[[torch.Tensor, torch.Tensor], torch.Tensor],
+    rates: int,
+) -> torch.Tensor:
+    """Return one named-rate loss from document-major prefix replicas."""
+
+    metric_values = block_metric(
+        reconstruction.bricks,
+        target.bricks,
+    )
+    block_values = metric_values.reshape(
+        metric_values.shape[0],
+        -1,
+    ).mean(dim=-1)
+    return packed_document_means(
+        block_values,
+        target.document_offsets,
+    ).reshape(-1, rates).mean(dim=0)
+
+
 __all__ = [
     "multi_rate_reconstruction_loss",
+    "multi_rate_reconstruction_losses",
     "packed_document_mean",
+    "packed_document_means",
 ]

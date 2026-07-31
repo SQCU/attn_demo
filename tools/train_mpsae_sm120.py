@@ -62,6 +62,7 @@ from src.data import (  # noqa: E402
 from src.dnn.modules import (  # noqa: E402
     MPSAETrainingProgram,
     multi_rate_reconstruction_loss,
+    multi_rate_reconstruction_losses,
 )
 
 
@@ -490,6 +491,37 @@ def _coefficient_l2(
             reconstruction,
             target,
             block_l2,
+        )
+    )
+
+
+def _coefficient_l2_by_prefix(
+    reconstruction: CoefficientBatch,
+    target: CoefficientBatch,
+    configuration: dict[str, Any],
+    rates: int,
+) -> torch.Tensor:
+    """Return one reconstruction loss for every configured nested prefix."""
+
+    loss = configuration["loss"]
+    accumulation_dtype = DTYPES[str(loss["accumulation_dtype"])]
+
+    def block_l2(
+        predicted: torch.Tensor,
+        expected: torch.Tensor,
+    ) -> torch.Tensor:
+        difference = (
+            predicted.to(dtype=accumulation_dtype)
+            - expected.to(dtype=accumulation_dtype)
+        )
+        return difference.square()
+
+    return float(loss["coefficient_l2_weight"]) * (
+        multi_rate_reconstruction_losses(
+            reconstruction,
+            target,
+            block_l2,
+            rates,
         )
     )
 
@@ -1119,11 +1151,12 @@ def train(
                 *warmup_inputs,
                 routed_interaction_fraction,
             )
-            warmup_loss = _coefficient_l2(
+            warmup_loss = _coefficient_l2_by_prefix(
                 warmup_output.decoding.coefficients,
                 warmup_output.targets,
                 configuration,
-            )
+                len(prefix_numerators),
+            ).mean()
             warmup_loss.backward()
         optimizer.zero_grad(set_to_none=True)
         del warmup_output, warmup_loss
@@ -1223,6 +1256,11 @@ def train(
             dtype=torch.float32,
             device=device,
         )
+        prefix_loss_total = torch.zeros(
+            len(prefix_numerators),
+            dtype=torch.float32,
+            device=device,
+        )
         relative_quantization_total = torch.zeros_like(loss_total)
         active_components_total = torch.zeros_like(loss_total)
         token_rate_summary = torch.tensor(
@@ -1301,11 +1339,13 @@ def train(
                     coefficient_capacity,
                     routed_interaction_fraction,
                 )
-                reconstruction_loss = _coefficient_l2(
+                prefix_losses = _coefficient_l2_by_prefix(
                     output.decoding.coefficients,
                     output.targets,
                     configuration,
+                    len(prefix_numerators),
                 )
+                reconstruction_loss = prefix_losses.mean()
                 (reconstruction_loss / accumulations).backward()
             model_finished.record()
             model_timings.append((model_started, model_finished))
@@ -1326,6 +1366,10 @@ def train(
             coefficient_timings.append(coefficient_timing)
 
             loss_total = loss_total + reconstruction_loss.detach().float()
+            prefix_loss_total = (
+                prefix_loss_total
+                + prefix_losses.detach().float()
+            )
             latent_energy = (
                 output.encoding.encoder.code_latents.detach()
                 .float()
@@ -1467,6 +1511,10 @@ def train(
             / accumulations,
             world_size,
         ).unbind()
+        mean_prefix_losses = _global_mean(
+            prefix_loss_total / accumulations,
+            world_size,
+        )
         torch.cuda.synchronize(device)
         step_seconds = time.perf_counter() - step_started
         elapsed = time.perf_counter() - run_started
@@ -1498,6 +1546,14 @@ def train(
                     "seconds": float(state["training_seconds"]),
                     "loss": float(mean_loss.item()),
                     "reconstruction_loss": float(mean_loss.item()),
+                    "prefix_reconstruction_loss": {
+                        f"{numerator}/{prefix_denominator}": float(
+                            mean_prefix_losses[index].item()
+                        )
+                        for index, numerator in enumerate(
+                            prefix_numerators
+                        )
+                    },
                     "relative_quantization_error": float(
                         mean_quantization.item()
                     ),
