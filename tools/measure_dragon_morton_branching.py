@@ -316,6 +316,8 @@ def _polyline(
 def _write_summary_svg(
     aggregate: dict[str, object],
     destination: Path,
+    *,
+    primary_policy: str,
 ) -> None:
     selected_policies = tuple(aggregate["policies"])[:]
     colors = (
@@ -383,9 +385,7 @@ def _write_summary_svg(
             f'fill="{color}">{html.escape(policy)}</text>'
         )
 
-    primary = selected_policies[
-        min(5, len(selected_policies) - 1)
-    ]
+    primary = primary_policy
     branches = aggregate["policies"][primary]["branches"]
     branch_left, branch_top = 695, 135
     branch_width, branch_height = 500, 235
@@ -547,6 +547,7 @@ def _write_viewer(
 ) -> Path:
     viewer_config = configuration["viewer"]
     policy = str(viewer_config["primary_policy"])
+    policy_names = tuple(records[0]["policies"])
     exemplars = _distinct_exemplars(
         records,
         policy,
@@ -562,6 +563,7 @@ def _write_viewer(
     )
     relative_rms, retained_energy = _policy_values(configuration)
     cards = []
+    policy_data = {}
     with torch.no_grad():
         for index, record in enumerate(exemplars):
             sample_key = int(record["sample_key"])
@@ -574,26 +576,53 @@ def _write_viewer(
                 include_node_rows=True,
             )
             image_name = f"exemplar_{index:02d}_{sample_key}.png"
-            tree_name = f"exemplar_{index:02d}_{sample_key}_tree.svg"
             write_png(
                 document.bricks,
                 document.layout,
                 assets / image_name,
             )
-            _write_tree_svg(
-                signatures[policy],
-                assets / tree_name,
-                depth_limit=int(viewer_config["tree_depth_limit"]),
-            )
-            caption = _exemplar_caption(record, policy)
+            sample_policy_data = {}
+            for policy_name in policy_names:
+                tree_name = (
+                    f"exemplar_{index:02d}_{sample_key}_"
+                    f"{policy_name}_tree.svg"
+                )
+                _write_tree_svg(
+                    signatures[policy_name],
+                    assets / tree_name,
+                    depth_limit=int(
+                        viewer_config["tree_depth_limit"]
+                    ),
+                )
+                sample_policy_data[policy_name] = {
+                    "tree": f"assets/{tree_name}",
+                    "caption": _exemplar_caption(
+                        record,
+                        policy_name,
+                    ),
+                }
+            policy_data[str(sample_key)] = sample_policy_data
+            caption = sample_policy_data[policy]["caption"]
             cards.append(
-                '<article class="card">'
-                f'<header><b>sample {sample_key}</b><span>{html.escape(caption)}</span></header>'
+                f'<article class="card" data-sample="{sample_key}">'
+                f'<header><b>sample {sample_key}</b>'
+                f'<span class="caption">{html.escape(caption)}</span></header>'
                 '<div class="diptych">'
                 f'<img src="assets/{image_name}" alt="dragon coefficient-field export">'
-                f'<img src="assets/{tree_name}" alt="Morton branching occupancy">'
+                f'<img class="tree" src="{sample_policy_data[policy]["tree"]}" '
+                'alt="Morton branching occupancy">'
                 "</div></article>"
             )
+    policy_options = "".join(
+        f'<option value="{html.escape(policy_name)}"'
+        f'{" selected" if policy_name == policy else ""}>'
+        f'{html.escape(policy_name)}</option>'
+        for policy_name in policy_names
+    )
+    serialized_policy_data = json.dumps(
+        policy_data,
+        separators=(",", ":"),
+    ).replace("</", "<\\/")
     document = f"""<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>Dragon Morton branching viewer</title>
@@ -602,6 +631,8 @@ def _write_viewer(
 body{{margin:0;background:#090b10;color:#e8edf5}}
 main{{max-width:1500px;margin:auto;padding:28px}}
 h1{{font-size:24px;margin:0 0 8px}}p{{color:#aeb8c7;max-width:1050px}}
+.controls{{position:sticky;top:0;z-index:2;background:#090b10e8;padding:12px 0}}
+select{{background:#161d28;color:#e8edf5;border:1px solid #40506a;border-radius:6px;padding:8px}}
 .card{{background:#121722;border:1px solid #293241;border-radius:12px;margin:24px 0;overflow:hidden}}
 header{{display:flex;gap:24px;align-items:baseline;padding:14px 18px;border-bottom:1px solid #293241}}
 header span{{font-size:12px;color:#b9c5d6}}
@@ -610,11 +641,23 @@ header span{{font-size:12px;color:#b9c5d6}}
 @media(max-width:900px){{.diptych{{grid-template-columns:1fr}}header{{display:block}}}}
 </style></head><body><main>
 <h1>Dragon Morton graph-shape exemplars</h1>
-<p>Policy <b>{html.escape(policy)}</b>. Each diptych places the terminal coefficient-field
+<p>Each diptych places the terminal coefficient-field
 export beside the support occupancy of its Morton prefix tree. Exemplars are selected by
 farthest-point sampling over resolution, aspect ratio, active-leaf fraction,
 majority-zero depth count, last branching depth, and serialization fragmentation.</p>
+<div class="controls"><label>Support law <select id="policy">{policy_options}</select></label></div>
 {''.join(cards)}
+<script>
+const policyData={serialized_policy_data};
+document.querySelector("#policy").addEventListener("change", event=>{{
+  const policy=event.target.value;
+  document.querySelectorAll(".card").forEach(card=>{{
+    const values=policyData[card.dataset.sample][policy];
+    card.querySelector(".tree").src=values.tree;
+    card.querySelector(".caption").textContent=values.caption;
+  }});
+}});
+</script>
 </main></body></html>"""
     path = viewer / "index.html"
     path.write_text(document)
@@ -658,6 +701,9 @@ def _merge(
     _write_summary_svg(
         aggregate,
         output_directory / "branching_pdf.svg",
+        primary_policy=str(
+            configuration["viewer"]["primary_policy"]
+        ),
     )
     viewer_path = _write_viewer(
         records,
