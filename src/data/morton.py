@@ -88,6 +88,13 @@ def plane_inverse(
     return ranks
 
 
+_compiled_plane_inverse = torch.compile(
+    plane_inverse,
+    dynamic=True,
+    fullgraph=True,
+)
+
+
 def plane_order(
     height: int,
     width: int,
@@ -113,7 +120,7 @@ def complete_4x4_tile_inverse(
 ) -> torch.Tensor:
     """Map row-major 4x4 tiles to their Morton rank."""
 
-    return plane_inverse(
+    return _compiled_plane_inverse(
         height // 4,
         width // 4,
         device,

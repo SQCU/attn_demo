@@ -208,14 +208,24 @@ class DragonSheetPool(list):
         cover = (
             (dragonsdf.BAND - signed_distance.abs()) / dragonsdf.SOFT
         ).clamp(0.0, 1.0)
-        inside = (
-            points
-            @ self.planes.to(
-                device=points.device,
-                dtype=points.dtype,
-            ).T
-            <= dragonsdf.INRADIUS
-        ).all(dim=-1)
+        planes = self.planes.to(
+            device=points.device,
+            dtype=points.dtype,
+        )
+        inside = torch.ones(
+            points.shape[0],
+            dtype=torch.bool,
+            device=points.device,
+        )
+        for plane in planes.unbind(0):
+            inside = inside & (
+                (
+                    points[:, 0] * plane[0]
+                    + points[:, 1] * plane[1]
+                    + points[:, 2] * plane[2]
+                )
+                <= dragonsdf.INRADIUS
+            )
         return (
             torch.sign(signed_distance)
             * cover
