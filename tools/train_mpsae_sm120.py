@@ -98,7 +98,6 @@ def _compile_codec_training_scopes(
     ):
         for block in backbone.blocks:
             block.compile(**compile_arguments)
-    codec.decoder.coefficient_write.compile(**compile_arguments)
 
 
 def _routed_interaction_scheduler(
