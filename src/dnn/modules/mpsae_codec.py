@@ -71,6 +71,7 @@ class MPSAEFramedDecode(NamedTuple):
     header_token_ids: torch.Tensor
     content_token_ids: torch.Tensor
     content_token_offsets: torch.Tensor
+    declared_content_counts: torch.Tensor
     geometry: CoefficientGeometry
     pair_count: int
 
@@ -391,6 +392,9 @@ class MPSAECodec(nn.Module):
             self.intercode.lookup_validated_ids(token_ids),
             token_offsets,
             header_token_ids,
+            self.frame_header_codec.decode(
+                header_token_ids
+            ).content_token_budget,
             geometry,
             pair_count=pair_count,
             routed_interaction_fraction=routed_interaction_fraction,
@@ -416,6 +420,9 @@ class MPSAECodec(nn.Module):
             ),
             token_offsets,
             header_token_ids,
+            self.frame_header_codec.decode(
+                header_token_ids
+            ).content_token_budget,
             geometry,
             pair_count=pair_count,
             routed_interaction_fraction=routed_interaction_fraction,
@@ -481,6 +488,11 @@ class MPSAECodec(nn.Module):
             header_token_ids=stream.header_token_ids,
             content_token_ids=stream.content_token_ids,
             content_token_offsets=stream.content_document_offsets,
+            declared_content_counts=(
+                self.frame_header_codec.decode(
+                    stream.header_token_ids
+                ).content_token_budget
+            ),
             geometry=geometry,
             pair_count=token_coefficient_pair_count(
                 geometry,
@@ -499,6 +511,7 @@ class MPSAECodec(nn.Module):
             self.intercode.lookup(prepared.content_token_ids),
             prepared.content_token_offsets,
             prepared.header_token_ids,
+            prepared.declared_content_counts,
             prepared.geometry,
             pair_count=prepared.pair_count,
             routed_interaction_fraction=routed_interaction_fraction,
@@ -526,6 +539,13 @@ class MPSAECodec(nn.Module):
                 prefixes.values,
                 prefixes.token_offsets,
                 encoding.header_token_ids[
+                    torch.tensor(
+                        source_documents,
+                        dtype=torch.int64,
+                        device=encoding.header_token_ids.device,
+                    )
+                ],
+                encoding.encoder.token_offsets.diff()[
                     torch.tensor(
                         source_documents,
                         dtype=torch.int64,
@@ -568,6 +588,7 @@ class MPSAECodec(nn.Module):
             self.intercode.read_tokenization(encoding.tokens),
             encoding.encoder.token_offsets,
             encoding.header_token_ids,
+            encoding.encoder.token_offsets.diff(),
             coefficients.geometry,
             pair_count=token_coefficient_pair_count(
                 coefficients.geometry,
@@ -616,6 +637,7 @@ class MPSAECodec(nn.Module):
             encoding.encoder.token_offsets,
             encoding.encoder.token_valid,
             encoding.header_token_ids,
+            encoding.encoder.token_offsets.diff(),
             coefficients.geometry,
             coefficient_execution_capacity(
                 coefficients,
@@ -666,6 +688,7 @@ class MPSAECodec(nn.Module):
             prefixes.token_offsets,
             prefixes.token_valid,
             prefixes.header_token_ids,
+            prefixes.declared_content_counts,
             prefixes.targets.geometry,
             coefficient_execution_capacity(
                 prefixes.targets,

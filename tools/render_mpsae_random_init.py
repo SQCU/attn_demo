@@ -210,6 +210,7 @@ def render(
                 codec.intercode.lookup(content_ids),
                 content_offsets,
                 header_ids,
+                prepared_decode.declared_content_counts,
                 prepared_decode.geometry,
                 pair_count=prepared_decode.pair_count,
             )

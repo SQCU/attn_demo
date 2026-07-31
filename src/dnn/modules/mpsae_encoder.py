@@ -73,9 +73,16 @@ class CausalTokenLatentReadout(nn.Module):
         token_offsets: torch.Tensor,
         layout_coordinates: torch.Tensor,
     ) -> torch.Tensor:
+        opportunity_layout = torch.cat(
+            (
+                layout_coordinates,
+                token_offsets.diff().to(torch.float32).log2()[:, None],
+            ),
+            dim=-1,
+        )
         opportunities = self.opportunity_addresses(
             token_offsets,
-            layout_coordinates,
+            opportunity_layout,
             encoder_readout_indices.shape[0],
             ordinal_offset=FRAME_HEADER_TOKEN_COUNT,
         )

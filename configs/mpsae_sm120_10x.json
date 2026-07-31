@@ -42,7 +42,7 @@
     },
     "token_address": {
       "dimension": 32,
-      "layout_dimensions": 5,
+      "layout_dimensions": 6,
       "radix": 16.0
     },
     "vocabulary": {

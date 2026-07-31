@@ -52,6 +52,7 @@ class MPSAEDecoder(nn.Module):
         token_vectors: torch.Tensor,
         token_offsets: torch.Tensor,
         header_token_ids: torch.Tensor,
+        declared_content_counts: torch.Tensor,
         geometry: CoefficientGeometry,
         *,
         pair_count: int,
@@ -62,6 +63,7 @@ class MPSAEDecoder(nn.Module):
                 token_vectors,
                 token_offsets,
                 header_token_ids,
+                declared_content_counts,
                 geometry.layout_coordinates,
             )
         )
@@ -97,6 +99,7 @@ class MPSAEDecoder(nn.Module):
         token_vectors: torch.Tensor,
         token_offsets: torch.Tensor,
         header_token_ids: torch.Tensor,
+        declared_content_counts: torch.Tensor,
         geometry: CoefficientGeometry,
         *,
         pair_count: int,
@@ -108,6 +111,7 @@ class MPSAEDecoder(nn.Module):
             token_vectors,
             token_offsets,
             header_token_ids,
+            declared_content_counts,
             geometry,
             pair_count=pair_count,
             routed_interaction_fraction=routed_interaction_fraction,
@@ -120,6 +124,7 @@ class MPSAEDecoder(nn.Module):
         token_offsets: torch.Tensor,
         token_valid: torch.Tensor,
         header_token_ids: torch.Tensor,
+        declared_content_counts: torch.Tensor,
         geometry: CoefficientGeometry,
         coefficient_capacity: CoefficientExecutionCapacity,
         *,
@@ -133,6 +138,7 @@ class MPSAEDecoder(nn.Module):
                 token_vectors,
                 token_offsets,
                 header_token_ids,
+                declared_content_counts,
                 geometry.layout_coordinates,
             )
         )
@@ -184,6 +190,7 @@ class MPSAEDecoder(nn.Module):
         token_vectors: torch.Tensor,
         token_offsets: torch.Tensor,
         header_token_ids: torch.Tensor,
+        declared_content_counts: torch.Tensor,
         geometry: CoefficientGeometry,
         *,
         pair_count: int,
@@ -193,6 +200,7 @@ class MPSAEDecoder(nn.Module):
             token_vectors,
             token_offsets,
             header_token_ids,
+            declared_content_counts,
             geometry,
             pair_count=pair_count,
             routed_interaction_fraction=routed_interaction_fraction,

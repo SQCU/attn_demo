@@ -382,6 +382,7 @@ class PackedFramedTokenEmbedding(nn.Module):
         content_values: torch.Tensor,
         content_offsets: torch.Tensor,
         header_token_ids: torch.Tensor,
+        declared_content_counts: torch.Tensor,
         layout_coordinates: torch.Tensor,
     ) -> PackedFramedEmbeddingOutput:
         """Frame live ragged documents inside one construction-sized suffix."""
@@ -421,10 +422,17 @@ class PackedFramedTokenEmbedding(nn.Module):
             header_rows,
             content_rows,
         )
+        opportunity_layout = torch.cat(
+            (
+                layout_coordinates,
+                declared_content_counts.to(torch.float32).log2()[:, None],
+            ),
+            dim=-1,
+        )
         addresses, positions, address_valid = (
             self.addresses.forward_execution_capacity(
                 framed_offsets,
-                layout_coordinates,
+                opportunity_layout,
                 output_size,
             )
         )
@@ -446,6 +454,7 @@ class PackedFramedTokenEmbedding(nn.Module):
         content_values: torch.Tensor,
         content_offsets: torch.Tensor,
         header_token_ids: torch.Tensor,
+        declared_content_counts: torch.Tensor,
         layout_coordinates: torch.Tensor,
     ) -> PackedFramedEmbeddingOutput:
         """Frame a gapless packed content stream without an inactive suffix."""
@@ -454,6 +463,7 @@ class PackedFramedTokenEmbedding(nn.Module):
             content_values,
             content_offsets,
             header_token_ids,
+            declared_content_counts,
             layout_coordinates,
         )
 

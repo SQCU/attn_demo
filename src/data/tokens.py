@@ -41,6 +41,7 @@ class PackedTokenPrefixCapacity:
     token_offsets: torch.Tensor
     token_valid: torch.Tensor
     header_token_ids: torch.Tensor
+    declared_content_counts: torch.Tensor
     targets: CoefficientBatch
 
 
@@ -181,6 +182,10 @@ def pack_token_fraction_prefixes_capacity(
         token_offsets=prefix_offsets,
         token_valid=output_valid,
         header_token_ids=header_token_ids.repeat_interleave(
+            rates,
+            dim=0,
+        ),
+        declared_content_counts=source_counts.repeat_interleave(
             rates,
             dim=0,
         ),
