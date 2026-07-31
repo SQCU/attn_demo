@@ -176,6 +176,40 @@ class CoefficientExecutionCapacity:
     brick_capacity: int
 
 
+def coefficient_geometry(
+    layouts: tuple[CoefficientLayout, ...],
+    *,
+    device: torch.device | str,
+) -> CoefficientGeometry:
+    """Build public packed geometry from independently shaped layouts."""
+
+    offsets = [0]
+    for layout in layouts:
+        offsets.append(offsets[-1] + layout.brick_count)
+    return CoefficientGeometry(
+        document_offsets=torch.tensor(
+            offsets,
+            dtype=torch.int32,
+            device=device,
+        ),
+        layouts=layouts,
+        layout_coordinates=torch.tensor(
+            tuple(
+                (
+                    math.log2(layout.height),
+                    math.log2(layout.width),
+                    math.log2(layout.channels),
+                    float(layout.levels),
+                    math.log2(layout.cells_per_brick),
+                )
+                for layout in layouts
+            ),
+            dtype=torch.float32,
+            device=device,
+        ),
+    )
+
+
 def pack_documents(
     documents: tuple[CoefficientDocument, ...],
 ) -> CoefficientBatch:
@@ -188,28 +222,7 @@ def pack_documents(
     layouts = tuple(document.layout for document in documents)
     return CoefficientBatch(
         bricks=torch.cat(tuple(document.bricks for document in documents)),
-        geometry=CoefficientGeometry(
-            document_offsets=torch.tensor(
-                offsets,
-                dtype=torch.int32,
-                device=device,
-            ),
-            layouts=layouts,
-            layout_coordinates=torch.tensor(
-                tuple(
-                    (
-                        math.log2(layout.height),
-                        math.log2(layout.width),
-                        math.log2(layout.channels),
-                        float(layout.levels),
-                        math.log2(layout.cells_per_brick),
-                    )
-                    for layout in layouts
-                ),
-                dtype=torch.float32,
-                device=device,
-            ),
-        ),
+        geometry=coefficient_geometry(layouts, device=device),
         source_parameters=tuple(
             document.source_parameters for document in documents
         ),
@@ -228,28 +241,7 @@ def pack_bricks(
         offsets.append(offsets[-1] + layout.brick_count)
     return CoefficientBatch(
         bricks=bricks,
-        geometry=CoefficientGeometry(
-            document_offsets=torch.tensor(
-                offsets,
-                dtype=torch.int32,
-                device=bricks.device,
-            ),
-            layouts=layouts,
-            layout_coordinates=torch.tensor(
-                tuple(
-                    (
-                        math.log2(layout.height),
-                        math.log2(layout.width),
-                        math.log2(layout.channels),
-                        float(layout.levels),
-                        math.log2(layout.cells_per_brick),
-                    )
-                    for layout in layouts
-                ),
-                dtype=torch.float32,
-                device=bricks.device,
-            ),
-        ),
+        geometry=coefficient_geometry(layouts, device=bricks.device),
         source_parameters=source_parameters,
     )
 
@@ -404,18 +396,9 @@ def encoder_coefficient_training(
     maximum_blocks: int,
     execution_capacity: int,
 ) -> tuple[CoefficientBatch, EncoderCoefficientExecution]:
-    """Use one Morton prefix as both encoder input and decoder ground truth."""
+    """Keep complete decoder truth while bounding only encoder exploration."""
 
     stream = pack_encoder_morton_prefixes(coefficients, maximum_blocks)
-    target = CoefficientBatch(
-        bricks=stream.bricks,
-        geometry=CoefficientGeometry(
-            document_offsets=stream.document_offsets,
-            layouts=coefficients.layouts,
-            layout_coordinates=stream.layout_coordinates,
-        ),
-        source_parameters=coefficients.source_parameters,
-    )
     suffix = stream.bricks.new_zeros(
         execution_capacity - stream.bricks.shape[0],
         stream.bricks.shape[1],
@@ -425,7 +408,7 @@ def encoder_coefficient_training(
         document_offsets=stream.document_offsets,
         layout_coordinates=stream.layout_coordinates,
     )
-    return target, execution
+    return coefficients, execution
 
 
 def coefficient_execution_capacity(

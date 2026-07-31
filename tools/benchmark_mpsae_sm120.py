@@ -393,6 +393,14 @@ def benchmark(
     token_ids = captured_token_ids.clone()
     token_offsets = captured_token_offsets.clone()
     validated_token_ids = codec.validate_token_ids(token_ids)
+    header_token_ids = codec._header_token_ids(
+        torch.tensor(
+            token_counts,
+            dtype=torch.int64,
+            device=device,
+        ),
+        coefficients.geometry,
+    )
 
     def decode_program(
         ids: torch.Tensor,
@@ -403,6 +411,7 @@ def benchmark(
         return codec.decode_coefficients_from_validated_ids_with_frozen_factors(
             ids,
             offsets,
+            header_token_ids,
             coefficients.geometry,
             (component_tables, component_norms),
             pair_count=decoder_pair_count,

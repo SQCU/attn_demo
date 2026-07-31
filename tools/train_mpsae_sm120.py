@@ -220,6 +220,7 @@ def _fixed_execution_inputs(
     token_counts: torch.Tensor,
     *,
     encoder_context_maximum_blocks: int,
+    decoder_output_maximum_blocks: int,
 ) -> tuple[
     CoefficientBatch,
     EncoderCoefficientExecution,
@@ -237,7 +238,7 @@ def _fixed_execution_inputs(
         token_counts,
         coefficient_execution_capacity(
             target,
-            encoder_context_maximum_blocks,
+            decoder_output_maximum_blocks,
         ),
     )
 
@@ -252,12 +253,16 @@ class _CoefficientDoubleBuffer:
         dtype: torch.dtype,
         device: torch.device,
         encoder_context_maximum_blocks: int,
+        decoder_output_maximum_blocks: int,
     ) -> None:
         self.source = source
         self.dtype = dtype
         self.device = device
         self.encoder_context_maximum_blocks = (
             encoder_context_maximum_blocks
+        )
+        self.decoder_output_maximum_blocks = (
+            decoder_output_maximum_blocks
         )
         self.stream = torch.cuda.Stream(device=device)
         self.executor = ThreadPoolExecutor(
@@ -307,7 +312,7 @@ class _CoefficientDoubleBuffer:
             )
             capacity = coefficient_execution_capacity(
                 coefficients,
-                self.encoder_context_maximum_blocks,
+                self.decoder_output_maximum_blocks,
             )
             finished.record()
         return (coefficients, stream, capacity), started, finished
@@ -930,15 +935,24 @@ def train(
         physical_microbatch * maximum_tokens_per_document
     )
     per_document_brick_capacity = (
-        codec.config.encoder_context_maximum_blocks
+        codec.config.decoder_output_maximum_blocks
     )
+    prefix_objective = training["prefix_objective"]
+    prefix_numerators = tuple(
+        int(value) for value in prefix_objective["numerators"]
+    )
+    prefix_denominator = int(prefix_objective["denominator"])
     pair_capacity = (
-        token_capacity * per_document_brick_capacity
+        token_capacity
+        * len(prefix_numerators)
+        * per_document_brick_capacity
     )
     training_program = MPSAETrainingProgram(
         codec,
         token_capacity=token_capacity,
         pair_capacity=pair_capacity,
+        prefix_numerators=prefix_numerators,
+        prefix_denominator=prefix_denominator,
     )
     ddp_settings = configuration["distributed"]
     distributed_model = (
@@ -1087,6 +1101,9 @@ def train(
         encoder_context_maximum_blocks=(
             codec.config.encoder_context_maximum_blocks
         ),
+        decoder_output_maximum_blocks=(
+            codec.config.decoder_output_maximum_blocks
+        ),
     )
     for synchronize_gradients in (
         False,
@@ -1104,7 +1121,7 @@ def train(
             )
             warmup_loss = _coefficient_l2(
                 warmup_output.decoding.coefficients,
-                warmup_inputs[0],
+                warmup_output.targets,
                 configuration,
             )
             warmup_loss.backward()
@@ -1165,6 +1182,9 @@ def train(
         device=device,
         encoder_context_maximum_blocks=(
             codec.config.encoder_context_maximum_blocks
+        ),
+        decoder_output_maximum_blocks=(
+            codec.config.decoder_output_maximum_blocks
         ),
     )
     next_checkpoint_seconds = (
@@ -1283,7 +1303,7 @@ def train(
                 )
                 reconstruction_loss = _coefficient_l2(
                     output.decoding.coefficients,
-                    coefficients,
+                    output.targets,
                     configuration,
                 )
                 (reconstruction_loss / accumulations).backward()

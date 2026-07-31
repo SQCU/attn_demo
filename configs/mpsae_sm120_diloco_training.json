@@ -39,6 +39,10 @@
     "minimum_accumulation_steps": 1,
     "maximum_accumulation_steps": 64,
     "sample_key_start": 3000000,
+    "prefix_objective": {
+      "numerators": [1, 2, 4],
+      "denominator": 4
+    },
     "routed_interaction_relaxation": {
       "initial_fraction": 1.0,
       "final_fraction": 0.5,

@@ -26,6 +26,14 @@
     "dtype": "float16",
     "code_dim": 64,
     "encoder_context_maximum_blocks": 128,
+    "decoder_output_maximum_blocks": 256,
+    "frame": {
+      "maximum_width": 16384,
+      "maximum_height": 16384,
+      "channels": 3,
+      "levels": 3,
+      "cells_per_brick": 16
+    },
     "projection_bias": false,
     "vq_normalization_eps": 1e-06,
     "coefficient_address": {
@@ -50,6 +58,7 @@
       "index_heads": 4,
       "index_head_dim": 16,
       "route_capacity": 16,
+      "maximum_relaxed_support": 256,
       "write_hidden_dim": 256,
       "selection_mode": "top_p",
       "top_p": 0.9,

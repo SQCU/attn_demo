@@ -1,10 +1,16 @@
 """Shared Morton/layout embeddings over packed sequence spans."""
 
 import math
+from typing import NamedTuple
 
 import torch
 import torch.nn.functional as F
 from torch import nn
+
+from src.data.frame_header import (
+    FRAME_HEADER_TOKEN_COUNT,
+    FRAME_HEADER_VOCABULARY_SIZE,
+)
 
 from .mpsae_config import MortonFourierConfig
 
@@ -55,6 +61,8 @@ class PackedMortonFourierEmbedding(nn.Module):
         sequence_offsets: torch.Tensor,
         layout_coordinates: torch.Tensor,
         output_size: int,
+        *,
+        ordinal_offset: int = 0,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         counts = sequence_offsets[1:] - sequence_offsets[:-1]
         document_ids = torch.repeat_interleave(
@@ -73,7 +81,7 @@ class PackedMortonFourierEmbedding(nn.Module):
                 device=counts.device,
             )
             - sequence_offsets[:-1][document_ids]
-        )
+        ) + ordinal_offset
         document_layout_phase = F.linear(
             layout_coordinates.float(),
             self.layout_phase.weight.float(),
@@ -105,11 +113,14 @@ class PackedMortonFourierEmbedding(nn.Module):
         sequence_offsets: torch.Tensor,
         layout_coordinates: torch.Tensor,
         output_size: int,
+        *,
+        ordinal_offset: int = 0,
     ) -> torch.Tensor:
         features, _ = self.forward_with_positions(
             sequence_offsets,
             layout_coordinates,
             output_size,
+            ordinal_offset=ordinal_offset,
         )
         return features
 
@@ -118,6 +129,8 @@ class PackedMortonFourierEmbedding(nn.Module):
         sequence_offsets: torch.Tensor,
         layout_coordinates: torch.Tensor,
         output_size: int,
+        *,
+        ordinal_offset: int = 0,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Embed a gapless packed prefix followed by an inactive flat suffix."""
 
@@ -138,7 +151,7 @@ class PackedMortonFourierEmbedding(nn.Module):
                 0,
                 document_ids,
             )
-        )
+        ) + ordinal_offset
         document_layout_phase = F.linear(
             layout_coordinates.float(),
             self.layout_phase.weight.float(),
@@ -262,7 +275,192 @@ class PackedSplitEmbedding(nn.Module):
         )
 
 
+class PackedFramedEmbeddingOutput(NamedTuple):
+    """One causal framed sequence plus its content-state gather map."""
+
+    values: torch.Tensor
+    positions: torch.Tensor
+    valid: torch.Tensor
+    framed_offsets: torch.Tensor
+    content_state_indices: torch.Tensor
+
+
+class PackedFramedTokenEmbedding(nn.Module):
+    """Embed exact frame headers and learned content rows in one sequence."""
+
+    def __init__(
+        self,
+        content_dim: int,
+        model_dim: int,
+        addresses: PackedMortonFourierEmbedding,
+        *,
+        bias: bool,
+        device: torch.device | str | None = None,
+        dtype: torch.dtype | None = None,
+    ) -> None:
+        super().__init__()
+        content_width = model_dim - addresses.dimension
+        self.addresses = addresses
+        self.header = nn.Embedding(
+            FRAME_HEADER_VOCABULARY_SIZE,
+            content_width,
+            device=device,
+            dtype=dtype,
+        )
+        self.content = nn.Linear(
+            content_dim,
+            content_width,
+            bias=bias,
+            device=device,
+            dtype=dtype,
+        )
+
+    def _framing(
+        self,
+        content_offsets: torch.Tensor,
+        output_size: int,
+    ) -> tuple[
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+    ]:
+        content_counts = content_offsets[1:] - content_offsets[:-1]
+        framed_counts = content_counts + FRAME_HEADER_TOKEN_COUNT
+        framed_offsets = torch.cat(
+            (
+                framed_counts.new_zeros(1),
+                framed_counts.cumsum(0),
+            )
+        )
+        framed_positions = torch.arange(
+            output_size,
+            dtype=torch.int64,
+            device=content_offsets.device,
+        )
+        framed_valid = framed_positions < framed_offsets[-1]
+        framed_documents = torch.searchsorted(
+            framed_offsets[1:].to(torch.int64),
+            framed_positions,
+            right=True,
+        ).clamp(max=content_counts.shape[0] - 1)
+        framed_local = (
+            framed_positions
+            - framed_offsets[:-1].to(torch.int64).index_select(
+                0,
+                framed_documents,
+            )
+        )
+        content_positions = torch.arange(
+            output_size - FRAME_HEADER_TOKEN_COUNT * content_counts.shape[0],
+            dtype=torch.int64,
+            device=content_offsets.device,
+        )
+        content_valid = content_positions < content_offsets[-1]
+        content_documents = torch.searchsorted(
+            content_offsets[1:].to(torch.int64),
+            content_positions,
+            right=True,
+        ).clamp(max=content_counts.shape[0] - 1)
+        content_state_indices = torch.where(
+            content_valid,
+            content_positions
+            + FRAME_HEADER_TOKEN_COUNT * (content_documents + 1),
+            torch.zeros_like(content_positions),
+        )
+        return (
+            framed_offsets,
+            framed_positions,
+            framed_documents,
+            framed_local,
+            content_state_indices,
+        )
+
+    def forward_execution_capacity(
+        self,
+        content_values: torch.Tensor,
+        content_offsets: torch.Tensor,
+        header_token_ids: torch.Tensor,
+        layout_coordinates: torch.Tensor,
+    ) -> PackedFramedEmbeddingOutput:
+        """Frame live ragged documents inside one construction-sized suffix."""
+
+        output_size = (
+            content_values.shape[0]
+            + FRAME_HEADER_TOKEN_COUNT * header_token_ids.shape[0]
+        )
+        (
+            framed_offsets,
+            framed_positions,
+            framed_documents,
+            framed_local,
+            content_state_indices,
+        ) = self._framing(content_offsets, output_size)
+        framed_valid = framed_positions < framed_offsets[-1]
+        header_rows = self.header(
+            header_token_ids[
+                framed_documents,
+                framed_local.clamp(
+                    min=0,
+                    max=FRAME_HEADER_TOKEN_COUNT - 1,
+                ),
+            ]
+        )
+        content_indices = (
+            content_offsets[:-1]
+            .to(torch.int64)
+            .index_select(0, framed_documents)
+            + (framed_local - FRAME_HEADER_TOKEN_COUNT).clamp(min=0)
+        ).clamp(max=content_values.shape[0] - 1)
+        content_rows = self.content(
+            content_values.index_select(0, content_indices)
+        )
+        payload = torch.where(
+            (framed_local < FRAME_HEADER_TOKEN_COUNT)[:, None],
+            header_rows,
+            content_rows,
+        )
+        addresses, positions, address_valid = (
+            self.addresses.forward_execution_capacity(
+                framed_offsets,
+                layout_coordinates,
+                output_size,
+            )
+        )
+        values = torch.cat((addresses, payload), dim=-1)
+        return PackedFramedEmbeddingOutput(
+            values=torch.where(
+                framed_valid[:, None],
+                values,
+                torch.zeros_like(values),
+            ),
+            positions=positions,
+            valid=framed_valid & address_valid,
+            framed_offsets=framed_offsets,
+            content_state_indices=content_state_indices,
+        )
+
+    def forward(
+        self,
+        content_values: torch.Tensor,
+        content_offsets: torch.Tensor,
+        header_token_ids: torch.Tensor,
+        layout_coordinates: torch.Tensor,
+    ) -> PackedFramedEmbeddingOutput:
+        """Frame a gapless packed content stream without an inactive suffix."""
+
+        return self.forward_execution_capacity(
+            content_values,
+            content_offsets,
+            header_token_ids,
+            layout_coordinates,
+        )
+
+
 __all__ = [
+    "PackedFramedEmbeddingOutput",
+    "PackedFramedTokenEmbedding",
     "PackedMortonFourierEmbedding",
     "PackedSplitEmbedding",
 ]

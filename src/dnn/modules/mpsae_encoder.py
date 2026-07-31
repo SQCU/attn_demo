@@ -12,8 +12,12 @@ from src.data import (
     EncoderCoefficientStream,
     PackedTokenSchedule,
 )
+from src.data.frame_header import FRAME_HEADER_TOKEN_COUNT
 
-from .morton_embedding import PackedSplitEmbedding
+from .morton_embedding import (
+    PackedMortonFourierEmbedding,
+    PackedSplitEmbedding,
+)
 from .normalization import RMSPostNorm
 
 
@@ -33,6 +37,7 @@ class CausalTokenLatentReadout(nn.Module):
         self,
         model_dim: int,
         code_dim: int,
+        opportunity_addresses: PackedMortonFourierEmbedding,
         *,
         bias: bool,
         eps: float,
@@ -47,6 +52,14 @@ class CausalTokenLatentReadout(nn.Module):
             device=device,
             dtype=dtype,
         )
+        self.opportunity_addresses = opportunity_addresses
+        self.opportunity_projection = nn.Linear(
+            opportunity_addresses.dimension,
+            code_dim,
+            bias=False,
+            device=device,
+            dtype=dtype,
+        )
         self.normalization = RMSPostNorm(
             code_dim,
             eps=eps,
@@ -57,11 +70,20 @@ class CausalTokenLatentReadout(nn.Module):
         self,
         coefficient_states: torch.Tensor,
         encoder_readout_indices: torch.Tensor,
+        token_offsets: torch.Tensor,
+        layout_coordinates: torch.Tensor,
     ) -> torch.Tensor:
+        opportunities = self.opportunity_addresses(
+            token_offsets,
+            layout_coordinates,
+            encoder_readout_indices.shape[0],
+            ordinal_offset=FRAME_HEADER_TOKEN_COUNT,
+        )
         return self.normalization(
             self.projection(
                 coefficient_states[encoder_readout_indices]
             )
+            + self.opportunity_projection(opportunities)
         )
 
 
@@ -121,6 +143,8 @@ class MPSAEEncoder(nn.Module):
             self.readout(
                 coefficient_states,
                 schedule.encoder_readout_indices,
+                schedule.token_offsets,
+                coefficients.layout_coordinates,
             ),
         )
 

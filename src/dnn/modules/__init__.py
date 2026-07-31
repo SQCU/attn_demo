@@ -38,11 +38,14 @@ from .logsnrcat_ablation import (
 )
 from .normalization import CausalSourceRelativeRMSGate, RMSPostNorm
 from .morton_embedding import (
+    PackedFramedEmbeddingOutput,
+    PackedFramedTokenEmbedding,
     PackedMortonFourierEmbedding,
     PackedSplitEmbedding,
 )
 from .mpsae_config import (
     MPSAEConfig,
+    MPSAEFrameConfig,
     MPSAERoutingConfig,
     MPSAEVocabularyConfig,
     MortonFourierConfig,
@@ -154,6 +157,7 @@ __all__ = [
     "LogSNRCatPatchAutoencoder",
     "LogSNRCatSubspaceSparsity",
     "MPSAEConfig",
+    "MPSAEFrameConfig",
     "MPSAECodec",
     "MPSAEDecoder",
     "MPSAEDecoderOutput",
@@ -167,6 +171,8 @@ __all__ = [
     "MPSAEVocabularyConfig",
     "MortonFourierConfig",
     "PackedMortonFourierEmbedding",
+    "PackedFramedEmbeddingOutput",
+    "PackedFramedTokenEmbedding",
     "PackedPatchField",
     "PackedSplitEmbedding",
     "PrefixZeroUnpack",

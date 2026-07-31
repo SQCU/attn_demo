@@ -18,8 +18,8 @@ from src.data import (
 )
 
 from .morton_embedding import (
+    PackedFramedTokenEmbedding,
     PackedMortonFourierEmbedding,
-    PackedSplitEmbedding,
 )
 
 
@@ -36,7 +36,7 @@ class MPSAEDecoder(nn.Module):
 
     def __init__(
         self,
-        token_embedding: PackedSplitEmbedding,
+        token_embedding: PackedFramedTokenEmbedding,
         backbone: TransformerModel,
         coefficient_addresses: PackedMortonFourierEmbedding,
         coefficient_write: SparseCrossWriteLayer,
@@ -51,25 +51,31 @@ class MPSAEDecoder(nn.Module):
         self,
         token_vectors: torch.Tensor,
         token_offsets: torch.Tensor,
+        header_token_ids: torch.Tensor,
         geometry: CoefficientGeometry,
         *,
         pair_count: int,
         routed_interaction_fraction=None,
     ) -> tuple[torch.Tensor, SparseCrossWriteOutput]:
-        embedded, positions, token_valid = (
+        framed = (
             self.token_embedding.forward_execution_capacity(
                 token_vectors,
                 token_offsets,
+                header_token_ids,
                 geometry.layout_coordinates,
             )
         )
-        token_states = self.backbone.forward_packed_capacity(
-            embedded,
-            token_offsets,
-            positions,
-            token_valid,
+        framed_states = self.backbone.forward_packed_capacity(
+            framed.values,
+            framed.framed_offsets,
+            framed.positions,
+            framed.valid,
             causal=True,
             routed_interaction_fraction=routed_interaction_fraction,
+        )
+        token_states = framed_states.index_select(
+            0,
+            framed.content_state_indices,
         )
         destination_features = self.coefficient_addresses(
             geometry.document_offsets,
@@ -82,6 +88,7 @@ class MPSAEDecoder(nn.Module):
             destination_features,
             geometry.document_offsets,
             pair_count=pair_count,
+            routed_position_fraction=routed_interaction_fraction,
         )
         return token_states, sparse_writes
 
@@ -89,6 +96,7 @@ class MPSAEDecoder(nn.Module):
         self,
         token_vectors: torch.Tensor,
         token_offsets: torch.Tensor,
+        header_token_ids: torch.Tensor,
         geometry: CoefficientGeometry,
         *,
         pair_count: int,
@@ -99,6 +107,7 @@ class MPSAEDecoder(nn.Module):
         _, sparse_writes = self._token_states_and_sparse_writes(
             token_vectors,
             token_offsets,
+            header_token_ids,
             geometry,
             pair_count=pair_count,
             routed_interaction_fraction=routed_interaction_fraction,
@@ -110,6 +119,7 @@ class MPSAEDecoder(nn.Module):
         token_vectors: torch.Tensor,
         token_offsets: torch.Tensor,
         token_valid: torch.Tensor,
+        header_token_ids: torch.Tensor,
         geometry: CoefficientGeometry,
         coefficient_capacity: CoefficientExecutionCapacity,
         *,
@@ -118,25 +128,30 @@ class MPSAEDecoder(nn.Module):
     ) -> MPSAEDecoderOutput:
         """Decode construction-sized token lanes with masked sparse writes."""
 
-        embedded, positions, _ = (
+        framed = (
             self.token_embedding.forward_execution_capacity(
                 token_vectors,
                 token_offsets,
+                header_token_ids,
                 geometry.layout_coordinates,
             )
         )
-        embedded = torch.where(
-            token_valid[:, None],
-            embedded,
-            torch.zeros_like(embedded),
-        )
-        token_states = self.backbone.forward_packed_capacity(
-            embedded,
-            token_offsets,
-            positions,
-            token_valid,
+        framed_states = self.backbone.forward_packed_capacity(
+            framed.values,
+            framed.framed_offsets,
+            framed.positions,
+            framed.valid,
             causal=True,
             routed_interaction_fraction=routed_interaction_fraction,
+        )
+        token_states = framed_states.index_select(
+            0,
+            framed.content_state_indices,
+        )
+        token_states = torch.where(
+            token_valid[:, None],
+            token_states,
+            torch.zeros_like(token_states),
         )
         destination_features = self.coefficient_addresses(
             coefficient_capacity.document_offsets,
@@ -151,6 +166,7 @@ class MPSAEDecoder(nn.Module):
             coefficient_capacity.document_offsets,
             coefficient_capacity.document_counts,
             pair_capacity=pair_capacity,
+            routed_position_fraction=routed_interaction_fraction,
         )
         return MPSAEDecoderOutput(
             coefficients=geometry.materialize(
@@ -167,6 +183,7 @@ class MPSAEDecoder(nn.Module):
         self,
         token_vectors: torch.Tensor,
         token_offsets: torch.Tensor,
+        header_token_ids: torch.Tensor,
         geometry: CoefficientGeometry,
         *,
         pair_count: int,
@@ -175,6 +192,7 @@ class MPSAEDecoder(nn.Module):
         token_states, sparse_writes = self._token_states_and_sparse_writes(
             token_vectors,
             token_offsets,
+            header_token_ids,
             geometry,
             pair_count=pair_count,
             routed_interaction_fraction=routed_interaction_fraction,

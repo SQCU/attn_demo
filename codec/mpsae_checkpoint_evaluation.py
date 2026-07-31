@@ -285,6 +285,14 @@ def evaluate_checkpoint(
                 routed_interaction_fraction,
             )
             validated_token_ids = codec.validate_token_ids(token_ids)
+            header_token_ids = codec._header_token_ids(
+                torch.tensor(
+                    token_counts,
+                    dtype=torch.int64,
+                    device=device,
+                ),
+                references.geometry,
+            )
             pair_count = token_coefficient_pair_count(
                 references.geometry,
                 token_counts,
@@ -302,6 +310,7 @@ def evaluate_checkpoint(
                     .decode_coefficients_from_validated_ids_with_frozen_factors(
                         ids,
                         offsets,
+                        header_token_ids,
                         references.geometry,
                         (component_tables, component_norms),
                         pair_count=pair_count,

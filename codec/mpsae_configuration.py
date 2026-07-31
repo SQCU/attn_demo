@@ -10,6 +10,7 @@ from de_fault_transformer.config import (
 
 from src.dnn.modules import (
     MPSAEConfig,
+    MPSAEFrameConfig,
     MPSAERoutingConfig,
     MPSAEVocabularyConfig,
     MortonFourierConfig,
@@ -126,11 +127,22 @@ def mpsae_config_from_mapping(
     token_address = config["token_address"]
     vocabulary = config["vocabulary"]
     routing = config["routing"]
+    frame = config["frame"]
     return MPSAEConfig(
         coefficient_dim=coefficient_dim,
         code_dim=int(config["code_dim"]),
         encoder_context_maximum_blocks=int(
             config["encoder_context_maximum_blocks"]
+        ),
+        decoder_output_maximum_blocks=int(
+            config["decoder_output_maximum_blocks"]
+        ),
+        frame=MPSAEFrameConfig(
+            maximum_width=int(frame["maximum_width"]),
+            maximum_height=int(frame["maximum_height"]),
+            channels=int(frame["channels"]),
+            levels=int(frame["levels"]),
+            cells_per_brick=int(frame["cells_per_brick"]),
         ),
         coefficient_address=MortonFourierConfig(
             dimension=int(coefficient_address["dimension"]),
@@ -166,6 +178,9 @@ def mpsae_config_from_mapping(
             index_heads=int(routing["index_heads"]),
             index_head_dim=int(routing["index_head_dim"]),
             route_capacity=int(routing["route_capacity"]),
+            maximum_relaxed_support=int(
+                routing["maximum_relaxed_support"]
+            ),
             write_hidden_dim=int(routing["write_hidden_dim"]),
             selection_mode=str(routing["selection_mode"]),
             top_p=float(routing["top_p"]),

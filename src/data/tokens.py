@@ -9,6 +9,7 @@ from .coefficients import (
     CoefficientGeometry,
     EncoderCoefficientExecution,
     EncoderCoefficientStream,
+    coefficient_geometry,
 )
 
 
@@ -30,6 +31,160 @@ class PackedTokenPrefixes:
     decoder_sparse_cross_pair_count: int
     geometry: CoefficientGeometry
     targets: CoefficientBatch
+
+
+@dataclass(frozen=True)
+class PackedTokenPrefixCapacity:
+    """Construction-sized replicas of several prefixes of each token stream."""
+
+    values: torch.Tensor
+    token_offsets: torch.Tensor
+    token_valid: torch.Tensor
+    header_token_ids: torch.Tensor
+    targets: CoefficientBatch
+
+
+def pack_token_fraction_prefixes_capacity(
+    values: torch.Tensor,
+    token_offsets: torch.Tensor,
+    header_token_ids: torch.Tensor,
+    coefficients: CoefficientBatch,
+    prefix_numerators: tuple[int, ...],
+    prefix_denominator: int,
+) -> PackedTokenPrefixCapacity:
+    """Replicate nested prefixes while retaining each frame's declared budget."""
+
+    rates = len(prefix_numerators)
+    numerators = torch.tensor(
+        prefix_numerators,
+        dtype=token_offsets.dtype,
+        device=token_offsets.device,
+    )
+    source_counts = token_offsets.diff()
+    prefix_counts = torch.div(
+        source_counts[:, None] * numerators[None, :]
+        + prefix_denominator
+        - 1,
+        prefix_denominator,
+        rounding_mode="floor",
+    ).clamp(min=1)
+    flat_prefix_counts = prefix_counts.flatten()
+    prefix_offsets = torch.cat(
+        (
+            flat_prefix_counts.new_zeros(1),
+            flat_prefix_counts.cumsum(0),
+        )
+    )
+    output_capacity = values.shape[0] * rates
+    output_positions = torch.arange(
+        output_capacity,
+        dtype=torch.int64,
+        device=values.device,
+    )
+    output_valid = output_positions < prefix_offsets[-1]
+    reconstruction_ids = torch.searchsorted(
+        prefix_offsets[1:].to(torch.int64),
+        output_positions,
+        right=True,
+    ).clamp(max=flat_prefix_counts.shape[0] - 1)
+    source_documents = torch.div(
+        reconstruction_ids,
+        rates,
+        rounding_mode="floor",
+    )
+    local_positions = (
+        output_positions
+        - prefix_offsets[:-1].to(torch.int64).index_select(
+            0,
+            reconstruction_ids,
+        )
+    )
+    source_positions = (
+        token_offsets[:-1]
+        .to(torch.int64)
+        .index_select(0, source_documents)
+        + local_positions
+    ).clamp(max=values.shape[0] - 1)
+    packed_values = torch.where(
+        output_valid[:, None],
+        values.index_select(0, source_positions),
+        torch.zeros_like(values),
+    )
+
+    repeated_source_documents = torch.arange(
+        coefficients.document_count,
+        dtype=torch.int64,
+        device=values.device,
+    ).repeat_interleave(rates)
+    coefficient_counts = coefficients.document_offsets.diff().index_select(
+        0,
+        repeated_source_documents,
+    )
+    target_offsets = torch.cat(
+        (
+            coefficient_counts.new_zeros(1),
+            coefficient_counts.cumsum(0),
+        )
+    )
+    target_positions = torch.arange(
+        target_offsets[-1],
+        dtype=torch.int64,
+        device=values.device,
+    )
+    target_documents = torch.searchsorted(
+        target_offsets[1:].to(torch.int64),
+        target_positions,
+        right=True,
+    )
+    local_coefficients = (
+        target_positions
+        - target_offsets[:-1].to(torch.int64).index_select(
+            0,
+            target_documents,
+        )
+    )
+    coefficient_sources = (
+        coefficients.document_offsets[:-1]
+        .to(torch.int64)
+        .index_select(
+            0,
+            repeated_source_documents.index_select(
+                0,
+                target_documents,
+            ),
+        )
+        + local_coefficients
+    )
+    repeated_layouts = tuple(
+        layout
+        for layout in coefficients.layouts
+        for _ in prefix_numerators
+    )
+    targets = CoefficientBatch(
+        bricks=coefficients.bricks.index_select(
+            0,
+            coefficient_sources,
+        ),
+        geometry=coefficient_geometry(
+            repeated_layouts,
+            device=values.device,
+        ),
+        source_parameters=tuple(
+            parameter
+            for parameter in coefficients.source_parameters
+            for _ in prefix_numerators
+        ),
+    )
+    return PackedTokenPrefixCapacity(
+        values=packed_values,
+        token_offsets=prefix_offsets,
+        token_valid=output_valid,
+        header_token_ids=header_token_ids.repeat_interleave(
+            rates,
+            dim=0,
+        ),
+        targets=targets,
+    )
 
 
 def prefix_token_schedule(

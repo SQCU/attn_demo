@@ -33,6 +33,7 @@ class MPSAERoutingConfig:
     index_heads: int
     index_head_dim: int
     route_capacity: int
+    maximum_relaxed_support: int
     write_hidden_dim: int
     selection_mode: str
     top_p: float
@@ -40,6 +41,17 @@ class MPSAERoutingConfig:
     bias: bool
     tile_launch_policy: str
     tile_program_capacity: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class MPSAEFrameConfig:
+    """Exact public frame domain and coefficient-layout constants."""
+
+    maximum_width: int
+    maximum_height: int
+    channels: int
+    levels: int
+    cells_per_brick: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,6 +70,8 @@ class MPSAEConfig:
     coefficient_dim: int
     code_dim: int
     encoder_context_maximum_blocks: int
+    decoder_output_maximum_blocks: int
+    frame: MPSAEFrameConfig
     coefficient_address: MortonFourierConfig
     token_address: MortonFourierConfig
     encoder_backbone: TransformerConfig
@@ -70,6 +84,7 @@ class MPSAEConfig:
 
 __all__ = [
     "MPSAEConfig",
+    "MPSAEFrameConfig",
     "MPSAERoutingConfig",
     "MPSAEVocabularyConfig",
     "MortonFourierConfig",

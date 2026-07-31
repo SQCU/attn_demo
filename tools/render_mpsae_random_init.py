@@ -177,17 +177,13 @@ def render(
     schedule = prefix_token_schedule(encoder_stream, token_counts)
 
     with torch.no_grad():
-        encoding = codec.encode_stream(encoder_stream, schedule)
-        token_ids = encoding.tokens.ids.detach().clone()
-        token_offsets = encoding.encoder.token_offsets.detach().clone()
+        token_ids, token_offsets = codec.encode_ids(
+            model_inputs,
+            token_counts,
+        )
         decoding = codec.decode_ids(
             token_ids,
             token_offsets,
-            references.geometry,
-            pair_count=token_coefficient_pair_count(
-                references.geometry,
-                token_counts,
-            ),
         )
 
     rows = []
