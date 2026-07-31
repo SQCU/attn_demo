@@ -30,6 +30,7 @@ class DragonSource:
     dimension_quantum: int
     maximum_sampling_points_per_call: int
     device: torch.device
+    dtype: torch.dtype
     sample_points: Callable[
         [torch.Tensor, torch.Tensor, torch.Tensor],
         torch.Tensor,
@@ -42,11 +43,20 @@ def open_source(
     device: torch.device,
 ) -> DragonSource:
     geometry = _config_value(config, "geometry")
+    dtype = getattr(
+        torch,
+        str(
+            config.get("dtype", "float32")
+            if isinstance(config, Mapping)
+            else getattr(config, "dtype", "float32")
+        ),
+    )
     sheets = dragonviews.sheet_pool(
         int(_config_value(config, "mesh_pool_size")),
         int(_config_value(config, "mesh_seed")),
         device,
         crinkle_res=int(_config_value(config, "crinkle_resolution")),
+        dtype=dtype,
     )
 
     def sample_points(
@@ -87,6 +97,7 @@ def open_source(
             _config_value(config, "maximum_sampling_points_per_call")
         ),
         device=device,
+        dtype=dtype,
         sample_points=torch.compile(
             sample_points,
             dynamic=True,
@@ -116,7 +127,8 @@ def prepare(
             for sample_index in sample_indices
         )
     ).to(
-        source.device,
+        device=source.device,
+        dtype=source.dtype,
         non_blocking=source.device.type == "cuda",
     )
     shapes = tuple(
@@ -142,6 +154,7 @@ def prepare(
         maximum_points_per_call=(
             source.maximum_sampling_points_per_call
         ),
+        dtype=source.dtype,
     )
     bricks = pack_packed_subbands(bands, layouts)
     return pack_bricks(

@@ -11,7 +11,7 @@ def sheet_to(sheet, device):
     return sheet
 
 
-def _grid_crinkle(sheet, res, device):
+def _grid_crinkle(sheet, res, device, dtype):
     """crinkle is a fixed function of (u, v) on [0,1]^2 per sheet. Exact evaluation builds
     a [points, 2^order, 3] segment-distance tensor per call -- measured at ~2.4 GB of
     traffic per chunk per winding, the whole generator cost. Precompute it ONCE on a
@@ -20,7 +20,7 @@ def _grid_crinkle(sheet, res, device):
     uu, vv = torch.meshgrid(torch.linspace(0, 1, res, device=device),
                             torch.linspace(0, 1, res, device=device), indexing="ij")
     grid = sheet.crinkle(torch.stack([uu.reshape(-1), vv.reshape(-1)], dim=1))
-    grid = grid.reshape(res, res)
+    grid = grid.reshape(res, res).to(dtype=dtype)
     sheet.crinkle_grid = grid
 
     def fast(uv):
@@ -233,7 +233,13 @@ class DragonSheetPool(list):
         )
 
 
-def sheet_pool(n, seed, device, crinkle_res=1024):
+def sheet_pool(
+    n,
+    seed,
+    device,
+    crinkle_res=1024,
+    dtype=torch.float32,
+):
     """n DragonSheets with drawn (turns, amp), built once per worker, crinkle gridded."""
     g = torch.Generator().manual_seed(seed)
     out = []
@@ -244,7 +250,7 @@ def sheet_pool(n, seed, device, crinkle_res=1024):
         amp = 0.05 + 0.09 * float(torch.rand((), generator=g))
         sheet = sheet_to(DragonSheet(turns=turns, amp=amp), device)
         if index == 0:
-            sheet = _grid_crinkle(sheet, crinkle_res, device)
+            sheet = _grid_crinkle(sheet, crinkle_res, device, dtype)
             shared_crinkle = sheet.crinkle
             shared_grid = sheet.crinkle_grid
         else:
