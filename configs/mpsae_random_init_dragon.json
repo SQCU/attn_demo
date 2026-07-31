@@ -148,6 +148,11 @@
       }
     }
   },
+  "compiler": {
+    "backend": "inductor",
+    "fullgraph": false,
+    "dynamic": true
+  },
   "render": {
     "output_directory": "figures/dragon_views_codex_mpsae_random_init",
     "montage_filename": "random_init_bitstream.png",

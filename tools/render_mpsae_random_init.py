@@ -139,6 +139,7 @@ def render(
     configuration = json.loads(configuration_path.read_text())
     data_config = configuration["data"]
     model_config = configuration["model"]
+    compiler_config = configuration["compiler"]
     render_config = configuration["render"]
     output = (
         output_override
@@ -170,6 +171,7 @@ def render(
         device=device,
         dtype=dtype,
     ).eval()
+    codec.prepare_compiled_execution_()
     encoder_stream = pack_encoder_morton_prefixes(
         model_inputs,
         codec.config.encoder_context_maximum_blocks,
@@ -177,11 +179,26 @@ def render(
     token_counts = encoder_stream.explored_block_counts
     schedule = prefix_token_schedule(encoder_stream, token_counts)
 
-    with torch.no_grad():
-        encoding = codec.encode(
-            model_inputs,
+    def encode_program(coefficient_documents):
+        return codec.encode(
+            coefficient_documents,
             token_counts,
         )
+
+    compiled_encode = torch.compile(
+        encode_program,
+        backend=str(compiler_config["backend"]),
+        fullgraph=bool(compiler_config["fullgraph"]),
+        dynamic=bool(compiler_config["dynamic"]),
+    )
+    compiled_decode = torch.compile(
+        codec.decode_ids,
+        backend=str(compiler_config["backend"]),
+        fullgraph=bool(compiler_config["fullgraph"]),
+        dynamic=bool(compiler_config["dynamic"]),
+    )
+    with torch.no_grad():
+        encoding = compiled_encode(model_inputs)
         framed = frame_content_tokens(
             encoding.header_token_ids,
             encoding.tokens.ids,
@@ -189,7 +206,7 @@ def render(
         )
         token_ids = framed.token_ids.detach().clone()
         token_offsets = framed.document_offsets.detach().clone()
-        decoding = codec.decode_ids(
+        decoding = compiled_decode(
             token_ids,
             token_offsets,
         )
