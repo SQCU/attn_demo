@@ -54,6 +54,7 @@ from src.data import (  # noqa: E402
     CoefficientBatch,
     CoefficientExecutionCapacity,
     EncoderCoefficientExecution,
+    LogUniformTokenRate,
     coefficient_execution_capacity,
     encoder_coefficient_training,
     open_source,
@@ -61,6 +62,7 @@ from src.data import (  # noqa: E402
 )
 from src.dnn.modules import (  # noqa: E402
     MPSAETrainingProgram,
+    PackedReconstructionLosses,
     coefficient_reconstruction_losses,
 )
 
@@ -366,59 +368,6 @@ def _sample_keys(
     )
 
 
-def _sample_token_counts(
-    configuration: dict[str, Any],
-    *,
-    maximum_tokens_per_document: int,
-    step: int,
-    microbatch_index: int,
-    rank: int,
-    documents: int,
-    device: torch.device,
-) -> torch.Tensor:
-    rate = configuration["training"]["token_rate_sampling"]
-    minimum_tokens = int(rate["minimum_tokens_per_document"])
-    generator = torch.Generator(device="cpu")
-    generator.manual_seed(
-        int(rate["seed"])
-        + step * 1_000_003
-        + microbatch_index * 10_007
-        + rank * 101
-    )
-    unit_draws = torch.rand(
-        documents,
-        dtype=torch.float64,
-        generator=generator,
-    )
-    log_minimum = math.log(minimum_tokens)
-    log_upper_edge = math.log(maximum_tokens_per_document + 1)
-    return torch.floor(
-        torch.exp(
-            log_minimum
-            + unit_draws * (log_upper_edge - log_minimum)
-        )
-    ).clamp(
-        min=minimum_tokens,
-        max=maximum_tokens_per_document,
-    ).to(
-        dtype=torch.int32,
-        device=device,
-    )
-
-
-def _maximum_tokens_per_document(
-    configuration: dict[str, Any],
-    *,
-    bits_per_token: float,
-) -> int:
-    rate = configuration["training"]["token_rate_sampling"]
-    return math.ceil(
-        float(rate["maximum_payload_bytes_per_document"])
-        * 8.0
-        / bits_per_token
-    )
-
-
 def _critical_batch_configuration(
     configuration: dict[str, Any],
 ) -> CriticalBatchConfig:
@@ -467,7 +416,7 @@ def _coefficient_reconstruction_by_prefix(
     target: CoefficientBatch,
     configuration: dict[str, Any],
     rates: int,
-) -> torch.Tensor:
+) -> PackedReconstructionLosses:
     """Return the configured coefficient-native metric bundle by token rate."""
 
     loss = configuration["loss"]
@@ -493,7 +442,7 @@ def _coefficient_reconstruction_by_prefix(
         document_covariance_weight=float(
             loss["document_covariance_weight"]
         ),
-    ).total
+    )
 
 
 def _optimizer(
@@ -929,9 +878,18 @@ def train(
         codec.load_state_dict(checkpoint["model_state"], strict=True)
     codec.prepare_compiled_execution_()
 
-    maximum_tokens_per_document = _maximum_tokens_per_document(
-        configuration,
-        bits_per_token=float(codec.intercode.bits_per_token),
+    token_rate_values = training["token_rate_sampling"]
+    token_rate = LogUniformTokenRate(
+        minimum_tokens_per_document=int(
+            token_rate_values["minimum_tokens_per_document"]
+        ),
+        maximum_payload_bytes_per_document=float(
+            token_rate_values["maximum_payload_bytes_per_document"]
+        ),
+        seed=int(token_rate_values["seed"]),
+    )
+    maximum_tokens_per_document = token_rate.maximum_tokens(
+        float(codec.intercode.bits_per_token)
     )
     token_capacity = (
         physical_microbatch * maximum_tokens_per_document
@@ -944,17 +902,19 @@ def train(
         int(value) for value in prefix_objective["numerators"]
     )
     prefix_denominator = int(prefix_objective["denominator"])
-    pair_capacity = (
-        token_capacity
-        * len(prefix_numerators)
-        * per_document_brick_capacity
-    )
     training_program = MPSAETrainingProgram(
         codec,
         token_capacity=token_capacity,
-        pair_capacity=pair_capacity,
         prefix_numerators=prefix_numerators,
         prefix_denominator=prefix_denominator,
+    )
+    compiler = configuration["compiler"]
+    training_program = torch.compile(
+        training_program,
+        backend=str(compiler["backend"]),
+        options=dict(compiler["options"]),
+        fullgraph=bool(compiler["fullgraph"]),
+        dynamic=bool(compiler["dynamic"]),
     )
     ddp_settings = configuration["distributed"]
     distributed_model = (
@@ -1088,12 +1048,11 @@ def train(
 
     warmup_rng_state = _rng_state(device)
     warmup_started = time.perf_counter()
-    warmup_token_counts = _sample_token_counts(
-        configuration,
-        maximum_tokens_per_document=maximum_tokens_per_document,
-        step=int(state["steps"]),
+    warmup_token_counts = token_rate.sample(
+        maximum_tokens_per_document,
+        optimizer_step=int(state["steps"]),
         microbatch_index=0,
-        rank=data_rank,
+        data_rank=data_rank,
         documents=construction_batch.document_count,
         device=device,
     )
@@ -1123,7 +1082,7 @@ def train(
                 warmup_output.targets,
                 configuration,
                 len(prefix_numerators),
-            ).mean()
+            ).total.mean()
             warmup_loss.backward()
         optimizer.zero_grad(set_to_none=True)
         del warmup_output, warmup_loss
@@ -1225,6 +1184,12 @@ def train(
             dtype=torch.float32,
             device=device,
         )
+        prefix_component_totals = torch.zeros(
+            4,
+            len(prefix_numerators),
+            dtype=torch.float32,
+            device=device,
+        )
         relative_quantization_total = torch.zeros_like(loss_total)
         finite_scalar_factors_total = torch.zeros_like(loss_total)
         token_rate_summary = torch.tensor(
@@ -1266,14 +1231,11 @@ def train(
                 island_count=island_count,
             )
             coefficient_buffer.submit(next_keys)
-            token_counts = _sample_token_counts(
-                configuration,
-                maximum_tokens_per_document=(
-                    maximum_tokens_per_document
-                ),
-                step=step,
+            token_counts = token_rate.sample(
+                maximum_tokens_per_document,
+                optimizer_step=step,
                 microbatch_index=microbatch_index,
-                rank=data_rank,
+                data_rank=data_rank,
                 documents=coefficients.document_count,
                 device=device,
             )
@@ -1303,12 +1265,15 @@ def train(
                     coefficient_capacity,
                     routed_interaction_fraction,
                 )
-                prefix_losses = _coefficient_reconstruction_by_prefix(
-                    output.decoding.coefficients,
-                    output.targets,
-                    configuration,
-                    len(prefix_numerators),
+                reconstruction_losses = (
+                    _coefficient_reconstruction_by_prefix(
+                        output.decoding.coefficients,
+                        output.targets,
+                        configuration,
+                        len(prefix_numerators),
+                    )
                 )
+                prefix_losses = reconstruction_losses.total
                 reconstruction_loss = prefix_losses.mean()
                 (reconstruction_loss / accumulations).backward()
             model_finished.record()
@@ -1333,6 +1298,17 @@ def train(
             prefix_loss_total = (
                 prefix_loss_total
                 + prefix_losses.detach().float()
+            )
+            prefix_component_totals = (
+                prefix_component_totals
+                + torch.stack(
+                    (
+                        reconstruction_losses.charbonnier,
+                        reconstruction_losses.document_mean,
+                        reconstruction_losses.document_rms,
+                        reconstruction_losses.document_covariance,
+                    )
+                ).detach().float()
             )
             latent_energy = (
                 output.encoding.encoder.code_latents.detach()
@@ -1477,6 +1453,10 @@ def train(
             prefix_loss_total / accumulations,
             world_size,
         )
+        mean_prefix_components = _global_mean(
+            prefix_component_totals / accumulations,
+            world_size,
+        )
         torch.cuda.synchronize(device)
         step_seconds = time.perf_counter() - step_started
         elapsed = time.perf_counter() - run_started
@@ -1514,6 +1494,27 @@ def train(
                         )
                         for index, numerator in enumerate(
                             prefix_numerators
+                        )
+                    },
+                    "prefix_reconstruction_components": {
+                        name: {
+                            f"{numerator}/{prefix_denominator}": float(
+                                mean_prefix_components[
+                                    component,
+                                    index,
+                                ].item()
+                            )
+                            for index, numerator in enumerate(
+                                prefix_numerators
+                            )
+                        }
+                        for component, name in enumerate(
+                            (
+                                "charbonnier",
+                                "document_mean",
+                                "document_rms",
+                                "document_covariance",
+                            )
                         )
                     },
                     "relative_quantization_error": float(

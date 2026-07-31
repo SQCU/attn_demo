@@ -25,7 +25,7 @@ from codec.mpsae import Codec  # noqa: E402
 from codec.mpsae_configuration import mpsae_config_from_mapping  # noqa: E402
 from src.data import (  # noqa: E402
     CoefficientBatch,
-    frame_content_tokens,
+    frame_coefficient_content_tokens,
     open_source,
     pack_coefficient_morton_prefixes,
     pack_encoder_morton_prefixes,
@@ -200,10 +200,11 @@ def render(
     )
     with torch.no_grad():
         encoding = compiled_encode(model_inputs)
-        framed = frame_content_tokens(
-            encoding.header_token_ids,
+        framed = frame_coefficient_content_tokens(
+            codec.frame_header_codec,
             encoding.tokens.ids,
             encoding.encoder.token_offsets,
+            model_inputs.geometry,
         )
         token_ids = framed.token_ids.detach().clone()
         token_offsets = framed.document_offsets.detach().clone()
@@ -219,7 +220,10 @@ def render(
                 header_ids,
                 prepared_decode.declared_content_counts,
                 prepared_decode.geometry,
-                pair_count=prepared_decode.pair_count,
+                codec._output_fraction(
+                    routed_interaction_fraction,
+                    content_ids,
+                ),
                 routed_interaction_fraction=(
                     routed_interaction_fraction
                 ),
@@ -293,7 +297,9 @@ def render(
 
     montage_path = output / str(render_config["montage_filename"])
     _write_montage(rows, render_config, montage_path)
-    route_support = decoding.sparse_writes.selection.support_size.float()
+    route_support = (
+        decoding.coefficient_writes.output_gate.support_size.float()
+    )
     manifest = {
         "name": configuration["name"],
         "configuration": str(configuration_path),

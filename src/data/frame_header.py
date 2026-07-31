@@ -19,7 +19,11 @@ from typing import NamedTuple
 
 import torch
 
-from .coefficients import CoefficientLayout
+from .coefficients import (
+    CoefficientGeometry,
+    CoefficientLayout,
+    coefficient_geometry,
+)
 
 
 FRAME_HEADER_TOKEN_COUNT = 4
@@ -171,6 +175,38 @@ class OrderedFrameHeaderCodec:
         )
 
 
+def coefficient_geometry_from_frame_headers(
+    frame_header_codec: OrderedFrameHeaderCodec,
+    header_token_ids: torch.Tensor,
+    *,
+    channels: int,
+    levels: int,
+    cells_per_brick: int,
+    maximum_blocks: int,
+) -> CoefficientGeometry:
+    """Parse public frame headers into a streamed coefficient geometry."""
+
+    values = frame_header_codec.decode(header_token_ids)
+    layouts = tuple(
+        CoefficientLayout(
+            height=int(values.absolute_height[index]),
+            width=int(values.absolute_width[index]),
+            channels=channels,
+            levels=levels,
+            cells_per_brick=cells_per_brick,
+        )
+        for index in range(header_token_ids.shape[0])
+    )
+    return coefficient_geometry(
+        layouts,
+        device=header_token_ids.device,
+        document_block_counts=tuple(
+            min(maximum_blocks, layout.brick_count)
+            for layout in layouts
+        ),
+    )
+
+
 def frame_content_tokens(
     header_token_ids: torch.Tensor,
     content_token_ids: torch.Tensor,
@@ -294,6 +330,7 @@ __all__ = [
     "FramedTokenStream",
     "OrderedFrameHeaderCodec",
     "UnframedTokenStream",
+    "coefficient_geometry_from_frame_headers",
     "frame_content_tokens",
     "unframe_content_tokens",
 ]

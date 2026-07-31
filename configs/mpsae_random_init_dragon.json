@@ -49,19 +49,11 @@
       "levels": 4,
       "initial_scale": 1.0
     },
-    "routing": {
-      "index_heads": 4,
-      "index_head_dim": 16,
-      "route_capacity": 16,
-      "maximum_relaxed_support": 256,
-      "write_hidden_dim": 256,
-      "selection_mode": "top_p",
-      "top_p": 0.9,
-      "temperature": 1.0,
-      "bias": false,
-      "tile_launch_policy": "capacity_grid",
-      "tile_program_capacity": null,
-      "streamed_write_edge_chunk_size": 4096
+    "output_attention": {
+      "num_heads": 4,
+      "head_dim": 64,
+      "gate_temperature": 1.0,
+      "bias": false
     },
     "encoder_backbone": {
       "hidden_dim": 256,

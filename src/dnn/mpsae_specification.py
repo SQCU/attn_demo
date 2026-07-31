@@ -199,83 +199,62 @@ direction is:
 
 `MPSAE codec -> de-fault-transformer -> dc-attention`.
 
-`dc-attention.sparse_cross` owns the generic indexing algebra and sparse tensor
-lowering:
+`dc-attention` owns packed cross-document mask construction, online attention
+reduction, and the strict output gate:
 
-- `SparseCrossIndexerConfig`
-- `SparseCrossIndexer`
-- `SparseCrossSelection`
-- `gather_sparse_cross`
-- `scatter_sparse_cross`
+- `PackedCrossDocumentMask`
+- `build_packed_cross_capacity_block_mask`
+- `packed_cross_attention`
+- `packed_fractional_output_gate`
 
-`SparseCrossIndexer` receives packed decoder source states
-`(total_tokens, model_dim)`, packed destination feature vectors
-`(total_coefficient_blocks, address_dim)`, and the source/destination document
-offsets. It evaluates cross scores independently inside each corresponding
-pair of document spans. It never constructs a padded batch axis or admits an
-edge between different documents. Learned source, destination, and head-gating
-projections form inexpensive low-dimensional DSA-style cross scores inside
-each span. The indexer then produces either a hard top-\(k\) support or a hard
-top-\(p\) support bounded by a configured route capacity.
+One Morton coefficient block is one destination query. Content-token states are
+keys and values. The accessibility relation is the mask function
+`query_document == key_document`; it is not a materialized
+token-by-coefficient matrix. FlexAttention streams legal score tiles through an
+online softmax reduction and returns one attended vector per coefficient block.
+At a 100% interaction fraction this is ordinary document-local cross-attention,
+without constructing top-\(k\) tables for an algebraically dense relation.
 
-The route gate is exactly one for a selected edge and exactly zero for an
-unselected edge in the forward pass. Its backward derivative is taken through
-the selected softmax probability. Thus reconstruction gradients train the
-indexer without probability-attenuating the magnitude of a selected coefficient
-write. This routing STE is independent of, and does not replace, the accepted
-identity STE at the categorical VQ boundary.
+The learned strict sparsity policy is applied after attention. It assigns one
+scalar logit to each output coefficient block, retains the configured fraction
+within each packed document, and multiplies the completed output row by an
+exact-zero-or-one forward gate. Its dense sigmoid STE supplies prioritization
+gradient to selected and unselected rows. At fraction one every valid output row
+passes unchanged, so the mechanism is algorithmically identical to ungated
+attention followed by the output projection.
 
-Only the low-dimensional index score table is dense. Destination features are
-gathered after support selection, coefficient deltas are computed only for those
-selected rows, and the selected deltas are scatter-added. The DCA primitive has
-no Morton knowledge, image semantics, causal policy, per-position parameters, or
-learned state outside its shared projections.
+`de_fault_transformer.attention_write` owns the model-facing composition:
 
-`de_fault_transformer.sparse_cross` owns the model-facing learned composition:
+- `PackedAttentionWriteConfig`
+- `PackedAttentionWriteLayer`
+- `PackedAttentionWriteOutput`
 
-- `SparseCrossWriteLayerConfig`
-- `SparseCrossWriteLayer`
-- `SparseCrossWriteOutput`
-
-For each selected pair of decoder state \(g_t\) and address feature \(r_j\), the
-layer computes:
-
-\[
-\Delta_{t,j}
-=
-W_o\operatorname{SiLU}(W_g g_t + W_r r_j).
-\]
-
-The source, destination, and output maps are ordinary shared learned linear
-projections. They are shared over every token, coefficient address, resolution,
-and aspect ratio. The layer returns both selected per-edge writes and the
-complete scatter-added destination table, along with route diagnostics such as
-support cardinality, selected probability mass, and route entropy.
+It performs destination-query cross-attention, concatenates the attended state
+with the shared Morton address feature, projects one coefficient-block vector,
+then applies the learned output gate. All projections are shared across token
+ordinals, coefficient ordinals, resolutions, and aspect ratios.
 
 The codec imports this layer directly:
 
 ```
-from de_fault_transformer.sparse_cross import (
-    SparseCrossWriteLayer,
-    SparseCrossWriteLayerConfig,
+from de_fault_transformer.attention_write import (
+    PackedAttentionWriteConfig,
+    PackedAttentionWriteLayer,
 )
 ```
 
-The codec does not redefine a query projection, destination projection, head
-gate, route STE, selected-value network, gather, or scatter. Its local
-responsibilities are limited to constructing the public Morton-address features
-\(r_j\), passing the packed source and destination document offsets, invoking
-the imported layer, and interpreting the returned destination rows as
-coefficient blocks.
+The codec does not redefine attention, a mask implementation, the output gate,
+or their projections. Its local responsibilities are constructing public
+Morton-address features, passing packed source and destination framing, invoking
+the imported layer, and interpreting returned rows as coefficient blocks.
 
 The two masks in this decoder have different types and must not be conflated:
 
 1. The decoder causal attention mask has shape over token positions and ensures
    \(g_t\) depends only on \(a_{\leq t}\).
-2. The sparse-cross document segmentation pairs each token span only with its
-   own output-coefficient span. There are no nonexistent or padded addresses.
-   Every destination present in that document span is legal for every token in
-   the corresponding token span.
+2. The cross-attention `mask_mod` lets each destination read only the content
+   token span of its own document. Execution-buffer surplus belongs to no
+   document and is therefore inaccessible.
 
 There is no notion of a “future coefficient address.” Once a causally valid
 decoder hidden state exists, it may route a write to any valid Morton-addressed
@@ -288,17 +267,13 @@ The model-facing configuration names every capacity rather than embedding codec
 constants in the network:
 
 ```
-SparseCrossWriteLayerConfig(
+PackedAttentionWriteConfig(
     source_dim=model_dim,
     destination_dim=morton_address_dim,
-    index_heads=index_heads,
-    index_head_dim=index_head_dim,
-    route_capacity=maximum_routes_per_token,
-    write_hidden_dim=write_hidden_dim,
+    num_heads=attention_heads,
+    head_dim=attention_head_dim,
     output_dim=coefficient_block_dim,
-    selection_mode=selection_mode,
-    top_p=top_p,
-    temperature=route_temperature,
+    gate_temperature=gate_temperature,
     bias=use_projection_bias,
 )
 ```
@@ -307,9 +282,9 @@ For arbitrary shapes, unrelated documents are concatenated into packed source
 and destination streams. Offsets identify their spans; no common
 coefficient-block extent exists. Address features remain functions of local
 Morton ordinal and public layout \(L\); no per-resolution table or per-position
-parameter is introduced. A top-\(k\) route capacity is an explicit work budget.
-In top-\(p\) mode it is only the maximum storage/kernel capacity for the learned
-variable-size support.
+parameter is introduced. Strict sparsity is a learned post-attention output
+policy, so it never allocates records proportional to token count times
+coefficient-block count.
 
 ## NVFP4 Fourier-address capacity
 
@@ -435,7 +410,8 @@ The first-pass functions above are split at their actual algebraic boundaries:
   The encoder analysis and decoder lookup use the same square orthogonal
   frame, and the hard row retains the exact identity encoder derivative.
 - `src.dnn.modules.MPSAEDecoder` owns categorical-row embedding, imported packed
-  causal Transformer execution, and the imported packed CSR sparse write.
+  causal Transformer execution, and imported mask-defined cross-attention plus
+  learned output gating.
 - `src.dnn.modules.MPSAECodec.decode_ids` is the strict categorical-ID plus
   public-geometry decoder boundary. Its training `forward` has the identical
   hard token-vector forward value and only adds the accepted encoder-gradient

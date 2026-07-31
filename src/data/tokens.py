@@ -11,6 +11,11 @@ from .coefficients import (
     EncoderCoefficientStream,
     coefficient_geometry,
 )
+from .frame_header import (
+    FramedTokenStream,
+    OrderedFrameHeaderCodec,
+    frame_content_tokens,
+)
 
 
 @dataclass(frozen=True)
@@ -28,7 +33,6 @@ class PackedTokenPrefixes:
 
     values: torch.Tensor
     token_offsets: torch.Tensor
-    decoder_sparse_cross_pair_count: int
     geometry: CoefficientGeometry
     targets: CoefficientBatch
 
@@ -48,12 +52,17 @@ class PackedTokenPrefixCapacity:
 def pack_token_fraction_prefixes_capacity(
     values: torch.Tensor,
     token_offsets: torch.Tensor,
-    header_token_ids: torch.Tensor,
+    frame_header_codec: OrderedFrameHeaderCodec,
     coefficients: CoefficientBatch,
     prefix_numerators: tuple[int, ...],
     prefix_denominator: int,
 ) -> PackedTokenPrefixCapacity:
-    """Replicate nested prefixes while retaining each frame's declared budget."""
+    """Construct nested, self-describing framed reconstruction tasks.
+
+    Every rate is a distinct public document. Its header declares the actual
+    prefix length consumed by the decoder, so training and literal bitstream
+    evaluation apply the same conditioning.
+    """
 
     rates = len(prefix_numerators)
     numerators = torch.tensor(
@@ -186,15 +195,45 @@ def pack_token_fraction_prefixes_capacity(
         values=packed_values,
         token_offsets=prefix_offsets,
         token_valid=output_valid,
-        header_token_ids=header_token_ids.repeat_interleave(
-            rates,
-            dim=0,
+        header_token_ids=coefficient_frame_header_tokens(
+            frame_header_codec,
+            flat_prefix_counts,
+            targets.geometry,
         ),
-        declared_content_counts=source_counts.repeat_interleave(
-            rates,
-            dim=0,
-        ),
+        declared_content_counts=flat_prefix_counts,
         targets=targets,
+    )
+
+
+def coefficient_frame_header_tokens(
+    frame_header_codec: OrderedFrameHeaderCodec,
+    content_counts: torch.Tensor,
+    geometry: CoefficientGeometry,
+) -> torch.Tensor:
+    """Encode authoritative public headers for coefficient documents."""
+
+    return frame_header_codec.encode_layouts(
+        content_counts,
+        geometry.layouts,
+    )
+
+
+def frame_coefficient_content_tokens(
+    frame_header_codec: OrderedFrameHeaderCodec,
+    content_token_ids: torch.Tensor,
+    content_token_offsets: torch.Tensor,
+    geometry: CoefficientGeometry,
+) -> FramedTokenStream:
+    """Frame packed content IDs using their coefficient-document geometry."""
+
+    return frame_content_tokens(
+        coefficient_frame_header_tokens(
+            frame_header_codec,
+            content_token_offsets.diff(),
+            geometry,
+        ),
+        content_token_ids,
+        content_token_offsets,
     )
 
 
@@ -315,18 +354,6 @@ def prefix_token_capacity_schedule(
     )
 
 
-def token_coefficient_pair_count(
-    geometry: CoefficientGeometry,
-    token_counts: tuple[int, ...],
-) -> int:
-    """Return the packed decoder relation size from public framing."""
-
-    return sum(
-        token_counts[index] * geometry.document_block_counts[index]
-        for index in range(len(token_counts))
-    )
-
-
 def pack_token_prefixes(
     values: torch.Tensor,
     token_offsets: torch.Tensor,
@@ -434,10 +461,6 @@ def pack_token_prefixes(
     return PackedTokenPrefixes(
         values=values[token_indices],
         token_offsets=packed_token_offsets,
-        decoder_sparse_cross_pair_count=sum(
-            prefix_counts[index] * coefficient_count_values[index]
-            for index in range(len(prefix_counts))
-        ),
         geometry=geometry,
         targets=targets,
     )

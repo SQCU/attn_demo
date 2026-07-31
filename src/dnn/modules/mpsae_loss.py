@@ -100,10 +100,12 @@ def multi_rate_reconstruction_losses(
     ).reshape(-1, rates).mean(dim=0)
 
 
-def _packed_feature_means(
+def _packed_scalar_moments(
     values: torch.Tensor,
     document_offsets: torch.Tensor,
 ) -> tuple[torch.Tensor, torch.Tensor]:
+    """Return grouping-invariant scalar first and second moments."""
+
     counts = document_offsets.diff()
     document_ids = torch.repeat_interleave(
         torch.arange(
@@ -114,11 +116,18 @@ def _packed_feature_means(
         counts,
         output_size=values.shape[0],
     )
-    sums = values.new_zeros(
-        counts.shape[0],
-        values.shape[-1],
-    ).index_add_(0, document_ids, values)
-    return sums / counts[:, None].to(values.dtype), document_ids
+    scalar_counts = counts.to(values.dtype) * values.shape[-1]
+    sums = values.new_zeros(counts.shape[0]).index_add_(
+        0,
+        document_ids,
+        values.sum(dim=-1),
+    )
+    square_sums = values.new_zeros(counts.shape[0]).index_add_(
+        0,
+        document_ids,
+        values.square().sum(dim=-1),
+    )
+    return sums / scalar_counts, square_sums / scalar_counts
 
 
 def coefficient_reconstruction_losses(
@@ -150,69 +159,46 @@ def coefficient_reconstruction_losses(
         )
         - charbonnier_epsilon
     ).mean(dim=-1)
-    charbonnier = packed_document_means(
-        charbonnier_blocks,
-        offsets,
-    )
-
-    predicted_mean, document_ids = _packed_feature_means(
+    predicted_mean, predicted_square_mean = _packed_scalar_moments(
         predicted,
         offsets,
     )
-    expected_mean, _ = _packed_feature_means(expected, offsets)
+    expected_mean, expected_square_mean = _packed_scalar_moments(
+        expected,
+        offsets,
+    )
+    expected_rms_square = expected_square_mean + charbonnier_epsilon**2
+    expected_rms = torch.sqrt(expected_rms_square)
     document_mean = (
         predicted_mean - expected_mean
-    ).square().mean(dim=-1)
+    ).square() / expected_rms_square
 
-    predicted_square_mean, _ = _packed_feature_means(
-        predicted.square(),
-        offsets,
-    )
-    expected_square_mean, _ = _packed_feature_means(
-        expected.square(),
-        offsets,
+    predicted_rms = torch.sqrt(
+        predicted_square_mean + charbonnier_epsilon**2
     )
     document_rms = (
-        torch.sqrt(predicted_square_mean + charbonnier_epsilon**2)
-        - torch.sqrt(expected_square_mean + charbonnier_epsilon**2)
-    ).square().mean(dim=-1)
+        predicted_rms - expected_rms
+    ).square() / expected_rms_square
 
-    predicted_centered = (
-        predicted - predicted_mean.index_select(0, document_ids)
-    )
-    expected_centered = (
-        expected - expected_mean.index_select(0, document_ids)
-    )
-    feature_dim = predicted.shape[-1]
-    document_count = predicted_mean.shape[0]
-    predicted_products = (
-        predicted_centered[:, :, None]
-        * predicted_centered[:, None, :]
-    ).reshape(predicted.shape[0], -1)
-    expected_products = (
-        expected_centered[:, :, None]
-        * expected_centered[:, None, :]
-    ).reshape(expected.shape[0], -1)
-    counts = offsets.diff().to(predicted.dtype)
-    predicted_covariance = predicted.new_zeros(
-        document_count,
-        feature_dim * feature_dim,
-    ).index_add_(
-        0,
-        document_ids,
-        predicted_products,
-    ) / counts[:, None]
-    expected_covariance = expected.new_zeros(
-        document_count,
-        feature_dim * feature_dim,
-    ).index_add_(
-        0,
-        document_ids,
-        expected_products,
-    ) / counts[:, None]
+    predicted_covariance = (
+        predicted_square_mean - predicted_mean.square()
+    ).clamp_min(0)
+    expected_covariance = (
+        expected_square_mean - expected_mean.square()
+    ).clamp_min(0)
     document_covariance = (
         predicted_covariance - expected_covariance
-    ).square().mean(dim=-1)
+    ).square() / (
+        expected_covariance.square() + charbonnier_epsilon**2
+    )
+
+    target_document_rms = expected_rms.repeat_interleave(
+        offsets.diff()
+    )
+    charbonnier = packed_document_means(
+        charbonnier_blocks / target_document_rms,
+        offsets,
+    )
 
     def by_rate(values: torch.Tensor) -> torch.Tensor:
         return values.reshape(-1, rates).mean(dim=0)

@@ -27,7 +27,7 @@ from codec.sdf_svg_metrics import (
 )
 from src.data import (
     CoefficientBatch,
-    frame_content_tokens,
+    frame_coefficient_content_tokens,
     open_source,
     pack_coefficient_morton_prefixes,
     prepare_batch,
@@ -289,18 +289,11 @@ def evaluate_checkpoint(
                 *frozen_vq_factors,
                 routed_interaction_fraction,
             )
-            header_token_ids = codec._header_token_ids(
-                torch.tensor(
-                    token_counts,
-                    dtype=torch.int64,
-                    device=device,
-                ),
-                references.geometry,
-            )
-            framed = frame_content_tokens(
-                header_token_ids,
+            framed = frame_coefficient_content_tokens(
+                codec.frame_header_codec,
                 token_ids,
                 token_offsets,
+                references.geometry,
             )
             prepared_decode = codec.prepare_framed_decode(
                 framed.token_ids,
@@ -325,7 +318,6 @@ def evaluate_checkpoint(
                         prepared_decode.header_token_ids,
                         prepared_decode.geometry,
                         (orthogonal_basis, factor_levels),
-                        pair_count=prepared_decode.pair_count,
                         routed_interaction_fraction=(
                             interaction_fraction
                         ),

@@ -37,6 +37,7 @@ from .frame_header import (
     FramedTokenStream,
     OrderedFrameHeaderCodec,
     UnframedTokenStream,
+    coefficient_geometry_from_frame_headers,
     frame_content_tokens,
     unframe_content_tokens,
 )
@@ -45,15 +46,17 @@ from .source import (
     open_source,
     prepare_batch,
 )
+from .token_rate import LogUniformTokenRate
 from .tokens import (
     PackedTokenPrefixCapacity,
     PackedTokenPrefixes,
     PackedTokenSchedule,
+    coefficient_frame_header_tokens,
+    frame_coefficient_content_tokens,
     pack_token_fraction_prefixes_capacity,
     pack_token_prefixes,
     prefix_token_schedule,
     prefix_token_capacity_schedule,
-    token_coefficient_pair_count,
 )
 
 __all__ = [
@@ -71,6 +74,7 @@ __all__ = [
     "FRAME_HEADER_WORD_BITS",
     "FrameHeaderValues",
     "FramedTokenStream",
+    "LogUniformTokenRate",
     "OrderedFrameHeaderCodec",
     "UnframedTokenStream",
     "PackedTokenSchedule",
@@ -81,10 +85,13 @@ __all__ = [
     "pack_coefficient_morton_prefixes",
     "pack_documents",
     "coefficient_execution_capacity",
+    "coefficient_frame_header_tokens",
     "coefficient_geometry",
+    "coefficient_geometry_from_frame_headers",
     "encoder_coefficient_execution",
     "encoder_coefficient_training",
     "frame_content_tokens",
+    "frame_coefficient_content_tokens",
     "pack_subbands",
     "pack_token_fraction_prefixes_capacity",
     "pack_token_prefixes",
@@ -92,7 +99,6 @@ __all__ = [
     "prefix_token_schedule",
     "prefix_token_capacity_schedule",
     "prepare_batch",
-    "token_coefficient_pair_count",
     "unpack_subbands",
     "unframe_content_tokens",
 ]

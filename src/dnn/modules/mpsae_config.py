@@ -24,21 +24,13 @@ class MPSAEFiniteScalarConfig:
 
 
 @dataclass(frozen=True, slots=True)
-class MPSAERoutingConfig:
-    """Learned token-to-coefficient sparse-write capacity."""
+class MPSAEOutputAttentionConfig:
+    """Destination-query attention and learned output-support policy."""
 
-    index_heads: int
-    index_head_dim: int
-    route_capacity: int
-    maximum_relaxed_support: int
-    write_hidden_dim: int
-    selection_mode: str
-    top_p: float
-    temperature: float
+    num_heads: int
+    head_dim: int
+    gate_temperature: float
     bias: bool
-    tile_launch_policy: str
-    tile_program_capacity: int | None
-    streamed_write_edge_chunk_size: int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,7 +67,7 @@ class MPSAEConfig:
     encoder_backbone: TransformerConfig
     decoder_backbone: TransformerConfig
     finite_scalar: MPSAEFiniteScalarConfig
-    routing: MPSAERoutingConfig
+    output_attention: MPSAEOutputAttentionConfig
     projection_bias: bool
     vq_normalization_eps: float
 
@@ -90,6 +82,6 @@ __all__ = [
     "MPSAEConfig",
     "MPSAEFiniteScalarConfig",
     "MPSAEFrameConfig",
-    "MPSAERoutingConfig",
+    "MPSAEOutputAttentionConfig",
     "MortonFourierConfig",
 ]
