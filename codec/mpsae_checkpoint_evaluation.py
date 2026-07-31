@@ -18,7 +18,10 @@ from de_fault_transformer.routed_interaction_schedule import (
 
 from codec.covariance_metrics import reconstruction_covariance
 from codec.eval_figures import write_evidence_png
-from codec.export_metrics import strict_export_statistics_ragged
+from codec.export_metrics import (
+    resize_terminal_image,
+    strict_export_statistics_ragged,
+)
 from codec.mpsae import Codec
 from codec.mpsae_configuration import mpsae_config_from_mapping
 from codec.sdf_svg_metrics import (
@@ -394,14 +397,32 @@ def evaluate_checkpoint(
         evaluation_configuration["geometry_epsilon"]
     )
     evidence_side = int(evaluation_configuration["evidence_side"])
+    geometry_side = int(evaluation_configuration["geometry_side"])
     for budget in token_budgets:
         reconstructions = reconstructions_by_budget[budget]
         for view in range(evidence_views):
             target = targets[view]
             reconstruction = reconstructions[view]
+            geometry_target = target
+            geometry_reconstruction = reconstruction
+            longest = max(target.shape[-2:])
+            if longest > geometry_side:
+                scale = geometry_side / longest
+                geometry_height = max(1, round(target.shape[-2] * scale))
+                geometry_width = max(1, round(target.shape[-1] * scale))
+                geometry_target = resize_terminal_image(
+                    target,
+                    geometry_height,
+                    geometry_width,
+                )
+                geometry_reconstruction = resize_terminal_image(
+                    reconstruction,
+                    geometry_height,
+                    geometry_width,
+                )
             geometry = analyze_image_geometry(
-                reconstruction,
-                target,
+                geometry_reconstruction,
+                geometry_target,
                 level_fractions=level_fractions,
                 directions=directions,
                 eps=geometry_epsilon,

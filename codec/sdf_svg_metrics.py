@@ -520,9 +520,10 @@ def evaluate_geometry_ragged(
 
 
 def _segments_path(segments: np.ndarray) -> str:
+    coordinates = np.rint(segments).astype(np.int32, copy=False)
     return " ".join(
-        f"M {first[0]:.4f} {first[1]:.4f} L {second[0]:.4f} {second[1]:.4f}"
-        for first, second in segments
+        f"M{first[0]} {first[1]}L{second[0]} {second[1]}"
+        for first, second in coordinates
     )
 
 
@@ -532,7 +533,7 @@ def write_contour_svg(
     *,
     title: str = "SDF-derived SVG contours",
 ) -> None:
-    """Write actual vector contours: target cyan, reconstruction magenta."""
+    """Write the representative vector contour used by the evidence panel."""
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
     width = geometry.width
@@ -553,24 +554,21 @@ def write_contour_svg(
         ),
         f'<g transform="translate(0 20)">',
     ]
-    for item in geometry.slices:
-        if len(item.target_segments):
-            rows.append(
-                '<path d="'
-                + _segments_path(item.target_segments)
-                + '" fill="none" stroke="#55ffff" stroke-width="0.7" '
-                'stroke-opacity="0.34"/>'
-            )
+    item = geometry.representative_slice()
+    if len(item.target_segments):
+        rows.append(
+            '<path d="'
+            + _segments_path(item.target_segments)
+            + '" fill="none" stroke="#55ffff" stroke-width="0.7"/>'
+        )
     rows.append("</g>")
     rows.append(f'<g transform="translate({width} 20)">')
-    for item in geometry.slices:
-        if len(item.reconstruction_segments):
-            rows.append(
-                '<path d="'
-                + _segments_path(item.reconstruction_segments)
-                + '" fill="none" stroke="#ff55ff" stroke-width="0.7" '
-                'stroke-opacity="0.34"/>'
-            )
+    if len(item.reconstruction_segments):
+        rows.append(
+            '<path d="'
+            + _segments_path(item.reconstruction_segments)
+            + '" fill="none" stroke="#ff55ff" stroke-width="0.7"/>'
+        )
     rows.extend(("</g>", "</svg>"))
     destination.write_text("\n".join(rows) + "\n")
 

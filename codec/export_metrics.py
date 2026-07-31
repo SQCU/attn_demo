@@ -530,6 +530,16 @@ def _resize_single(
     )[0]
 
 
+def resize_terminal_image(
+    values: np.ndarray,
+    height: int,
+    width: int,
+) -> np.ndarray:
+    """Box-filter one terminal CPU image to configured metric geometry."""
+
+    return _resize_single(values, height, width)
+
+
 def strict_export_statistics_ragged(
     targets: Sequence[np.ndarray],
     reconstructions: Sequence[Sequence[np.ndarray]],

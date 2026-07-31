@@ -157,6 +157,14 @@ wrong-image reconstruction as the null:
 The evaluator also records black, per-image channel-mean, and oracle 8x8
 thumbnail geometry nulls.
 
+This is a contour-and-volume diagnostic, not a reference image-to-SVG
+autoencoder and not a sufficient description of semantic reconstruction. In
+particular, a reconstruction can preserve a locally correct colour mean and
+context-conditioned spatial covariance while disagreeing with the four chosen
+scalar iso-surface families. The rendered image, colour-histogram evidence,
+and spatial covariance evidence therefore remain coequal; the SVG score may
+not overrule them.
+
 ## Evidence artifacts
 
 Every evaluated render contains six panels:
@@ -168,9 +176,11 @@ Every evaluated render contains six panels:
 5. reconstruction signed-distance field; and
 6. target/reconstruction vector contours in cyan/magenta.
 
-The adjacent `.svg` file contains the actual vector paths. The evidence header
-includes the token budget or source configuration and both headline
-distances.
+The adjacent `.svg` file contains the actual vector paths for the same
+representative scalar slice displayed in the evidence panel. Numeric geometry
+statistics continue to aggregate every configured field and threshold. The
+evidence header includes the token budget or source configuration and both
+headline distances.
 
 ## Current evaluation boundary
 
