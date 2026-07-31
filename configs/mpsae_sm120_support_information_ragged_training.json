@@ -1,7 +1,7 @@
 {
   "extends": "configs/mpsae_sm120_support_information_training.json",
   "name": "mpsae_sm120_rate_conditioned_support_information_ragged",
-  "data_configuration": "configs/dragon_ragged_262144_4194304_coefficients.json",
+  "data_configuration": "configs/dragon_ragged_262144_589824_coefficients.json",
   "codec_model": {
     "encoder_context_fraction": 0.05,
     "routing": {
