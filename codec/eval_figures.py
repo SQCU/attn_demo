@@ -189,6 +189,7 @@ def write_evidence_png(
     target: np.ndarray,
     reconstruction: np.ndarray,
     geometry: ImageGeometry,
+    covariance: ReconstructionCovariance,
     color_histogram_w1: float,
     budget: int,
     checkpoint_step: int,
@@ -215,7 +216,7 @@ def write_evidence_png(
             side,
             "reconstruction signed distance",
         ),
-        _contour_panel(target, geometry, side),
+        _contour_panel(target, geometry, covariance, side),
         _covariance_panel(
             covariance.reconstruction.normalized_covariance,
             side,
