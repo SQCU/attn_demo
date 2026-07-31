@@ -702,7 +702,7 @@ def _merge(
             probability=probability,
         )
         valid_by_child = valid_array.sum(axis=0)
-        nonzero_by_child = nonzero_array.sum(axis=0)
+        nonzero_by_child = nonzero_array.sum(axis=1)
         successor_probability = np.divide(
             nonzero_by_child,
             valid_by_child[None, :],
