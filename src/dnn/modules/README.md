@@ -16,6 +16,15 @@ The one admitted specialization is the explicitly named MPSAE boundary:
 an already Morton-serialized coefficient document. It does not perform a
 transform, infer support, skip input rows, or reinterpret coefficient content.
 
+The explicitly named logsnrcat pair is an ablation, not an admitted MPSAE
+baseline feature. `LogSNRCatPatchAutoencoder` ports the upstream fractional
+frequency/amplitude patch code over coefficient-plane patches.
+`LogSNRCatMortonCausalAutoencoder` shares the same parameters and data flow but
+Morton-orders the center codes and applies causal center attention. Its decoder
+returns center states to ordinary plane-patch order for the same 3x3 neighbor
+head and amplitude/frequency synthesis maps, so the comparison changes only
+center serialization and causality.
+
 ## Endorsed runtime vocabulary
 
 Normalization:

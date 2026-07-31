@@ -55,6 +55,12 @@ header embedding, combined with the ordered header-slot coordinate, may expose
 the header to the DNN. The bitstream meaning itself remains exact and does not
 depend on that learned embedding.
 
+The executable serialization is
+`src.data.OrderedFrameHeaderCodec`. `src.data.frame_content_tokens` prepends
+the four IDs to every packed content document, and
+`src.data.unframe_content_tokens` recovers the same ordered header and packed
+content spans without deriving metadata from a padded tensor extent.
+
 The header is included in both training and deployment streams. Rate
 accounting reports both quantities explicitly:
 
