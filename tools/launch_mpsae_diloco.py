@@ -1,4 +1,8 @@
-"""Launch one explicitly configured local MPSAE DiLoCo island."""
+"""Launch one explicitly configured MPSAE DiLoCo worker island.
+
+Controller-side experiments use ``run_mpsae_diloco_experiment.py`` so learned
+checkpoints and rendered evidence survive disposal of this worker.
+"""
 
 from argparse import ArgumentParser
 import json
