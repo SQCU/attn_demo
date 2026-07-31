@@ -5,6 +5,43 @@ hard blockers without authorizing another architecture, trainer, test, assert,
 guard, or experimental run. The intended reader can take one blocker at a time
 and repair it at its owning interface.
 
+## Resolution status
+
+The blocker descriptions below record the pre-repair implementation. The
+corresponding MPSAE source now resolves all seven reviewed requirements:
+
+1. The public token remains one categorical ID while
+   `MPSAEIntercode.read_private_slices` retains every ordered VQ slice through
+   its slot-specific readout before the final linear sum.
+2. Encoder output and decoder input use the exact four-symbol frame. Header
+   IDs occupy a separate 2048-row embedding, precede every content stream, and
+   reconstruct \(B,W,H\) before the compiled decoder tensor transaction.
+3. Encoder truncation changes only `EncoderCoefficientExecution`; decoder
+   targets retain their complete bricks, offsets, layouts, and independently
+   configured execution capacity.
+4. Encoder readout and decoder content embedding share one opportunity gauge
+   over \(\psi(t,B,L)\). Repeated coefficient readout indices can therefore
+   emit distinct code latents without accessing future coefficients.
+5. The routed interaction fraction reaches both Transformer interactions and
+   the token-to-coefficient writer. DCA activates
+   \(\lceil pN_{\mathrm{legal}}\rceil\) learned destinations, and DFT
+   checkpoint-streams write edges so full legal support does not materialize
+   an \(E\times H\) activation. The implementation is pinned to DCA
+   `41ab783c` and DFT `4aad3124`.
+6. Training encodes one declared maximum-\(B\) stream and reconstructs the
+   configured nested prefixes under that unchanged header. Complete targets
+   are repeated document-major, the optimization averages their losses, and
+   telemetry reports every configured prefix loss separately.
+7. Encoder embedding and decoder unembedding receive the exact same
+   `PackedMortonFourierEmbedding` instance for coefficient addresses. The
+   token-opportunity address module is likewise shared across token production
+   and consumption.
+
+The strict random-initialization deployment path exercises only
+self-describing framed IDs and offsets at the decoder boundary. Its generated
+SM120 evidence lives under the gitignored
+`figures/dragon_views_mpsae_framed_contract_sm120/` directory.
+
 ## The ordered four-token frame header
 
 Every encoded image document begins with exactly four header token IDs followed
