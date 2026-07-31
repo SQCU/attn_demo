@@ -42,6 +42,13 @@
     "minimum_accumulation_steps": 1,
     "maximum_accumulation_steps": 64,
     "sample_key_start": 3000000,
+    "routed_interaction_relaxation": {
+      "initial_fraction": 1.0,
+      "final_fraction": 0.5,
+      "anneal_examples": 32768,
+      "jitter_fraction": 0.05,
+      "seed": 43051
+    },
     "token_rate_sampling": {
       "minimum_tokens_per_document": 1,
       "maximum_payload_bytes_per_document": 21672.0,
@@ -130,6 +137,7 @@
     "covariance_lag_radius": 16,
     "evidence_views": 8,
     "evidence_side": 256,
+    "routed_interaction_fraction": 0.25,
     "token_top_k": 10,
     "rounding_digits": 6
   }

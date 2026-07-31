@@ -31,6 +31,11 @@ import torch
 import torch.distributed as distributed
 from torch.nn.parallel import DistributedDataParallel
 
+from de_fault_transformer.routed_interaction_schedule import (
+    RoutedInteractionScheduleConfig,
+    RoutedInteractionScheduler,
+)
+
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -70,6 +75,21 @@ DTYPES = {
 def _resolve(path: str | Path) -> Path:
     value = Path(path)
     return value if value.is_absolute() else ROOT / value
+
+
+def _routed_interaction_scheduler(
+    training: dict[str, Any],
+) -> RoutedInteractionScheduler:
+    values = training["routed_interaction_relaxation"]
+    return RoutedInteractionScheduler(
+        RoutedInteractionScheduleConfig(
+            initial_fraction=float(values["initial_fraction"]),
+            final_fraction=float(values["final_fraction"]),
+            anneal_examples=int(values["anneal_examples"]),
+            jitter_fraction=float(values["jitter_fraction"]),
+            seed=int(values["seed"]),
+        )
+    )
 
 
 def _read_configuration(path: Path) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -843,6 +863,7 @@ def train(
     torch.cuda.manual_seed(int(runtime["cuda_seed"]))
 
     training = configuration["training"]
+    routed_interaction_scheduler = _routed_interaction_scheduler(training)
     checkpoint_settings = configuration["checkpoint"]
     resume_path = (
         _resolve(checkpoint_settings["resume_path"])
@@ -957,6 +978,17 @@ def train(
         seed=critical_configuration.sketch_seed,
     )
     distributed_model.train()
+    routed_interaction_value = (
+        routed_interaction_scheduler.training_fraction(
+            examples_seen=int(state["images_seen"]),
+            optimizer_step=int(state["steps"]),
+        )
+    )
+    routed_interaction_fraction = torch.tensor(
+        routed_interaction_value,
+        dtype=torch.float32,
+        device=device,
+    )
 
     if checkpoint is not None:
         _restore_rng_state(
@@ -1068,6 +1100,7 @@ def train(
         with synchronization:
             warmup_output = distributed_model(
                 *warmup_inputs,
+                routed_interaction_fraction,
             )
             warmup_loss = _coefficient_l2(
                 warmup_output.decoding.coefficients,
@@ -1140,6 +1173,15 @@ def train(
 
     while float(state["training_seconds"]) < maximum_training_seconds:
         step = int(state["steps"])
+        routed_interaction_value = (
+            routed_interaction_scheduler.training_fraction(
+                examples_seen=int(state["images_seen"]),
+                optimizer_step=step,
+            )
+        )
+        routed_interaction_fraction.fill_(
+            routed_interaction_value
+        )
         rate_bin = 0
         critical_report = estimator.report(rate_bin)
         accumulations = _accumulation_steps(
@@ -1237,6 +1279,7 @@ def train(
                     stream,
                     token_counts,
                     coefficient_capacity,
+                    routed_interaction_fraction,
                 )
                 reconstruction_loss = _coefficient_l2(
                     output.decoding.coefficients,
@@ -1449,6 +1492,9 @@ def train(
                     "gradient_accumulations": accumulations,
                     "effective_global_batch": effective_global_batch,
                     "learning_rate": learning_rate,
+                    "routed_interaction_fraction": (
+                        routed_interaction_value
+                    ),
                     "step_seconds": step_seconds,
                     "device_stage_seconds": {
                         "coefficient_double_buffer": (

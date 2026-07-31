@@ -83,6 +83,7 @@ class MPSAEEncoder(nn.Module):
         self,
         coefficients: EncoderCoefficientStream,
         schedule: PackedTokenSchedule,
+        routed_interaction_fraction=None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         return self._capacity_states_and_latents(
             EncoderCoefficientExecution(
@@ -91,12 +92,14 @@ class MPSAEEncoder(nn.Module):
                 layout_coordinates=coefficients.layout_coordinates,
             ),
             schedule,
+            routed_interaction_fraction,
         )
 
     def _capacity_states_and_latents(
         self,
         coefficients: EncoderCoefficientExecution,
         schedule: PackedTokenSchedule,
+        routed_interaction_fraction=None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         embedded, positions, valid = (
             self.embedding.forward_execution_capacity(
@@ -111,6 +114,7 @@ class MPSAEEncoder(nn.Module):
             positions,
             valid,
             causal=True,
+            routed_interaction_fraction=routed_interaction_fraction,
         )
         return (
             coefficient_states,
@@ -124,20 +128,27 @@ class MPSAEEncoder(nn.Module):
         self,
         coefficients: EncoderCoefficientStream,
         schedule: PackedTokenSchedule,
+        routed_interaction_fraction=None,
     ) -> torch.Tensor:
         """Return only normalized token latents for inference quantization."""
 
-        _, latents = self._states_and_latents(coefficients, schedule)
+        _, latents = self._states_and_latents(
+            coefficients,
+            schedule,
+            routed_interaction_fraction,
+        )
         return latents
 
     def forward(
         self,
         coefficients: EncoderCoefficientStream,
         schedule: PackedTokenSchedule,
+        routed_interaction_fraction=None,
     ) -> MPSAEEncoderOutput:
         coefficient_states, code_latents = self._states_and_latents(
             coefficients,
             schedule,
+            routed_interaction_fraction,
         )
         return MPSAEEncoderOutput(
             coefficient_states=coefficient_states,
@@ -150,6 +161,7 @@ class MPSAEEncoder(nn.Module):
         self,
         coefficients: EncoderCoefficientExecution,
         schedule: PackedTokenSchedule,
+        routed_interaction_fraction=None,
     ) -> MPSAEEncoderOutput:
         """Encode fixed storage with semantics defined by its packed mask."""
 
@@ -157,6 +169,7 @@ class MPSAEEncoder(nn.Module):
             self._capacity_states_and_latents(
                 coefficients,
                 schedule,
+                routed_interaction_fraction,
             )
         )
         return MPSAEEncoderOutput(

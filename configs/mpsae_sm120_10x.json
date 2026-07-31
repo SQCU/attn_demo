@@ -77,7 +77,7 @@
         "gated": false,
         "use_qk_norm": true,
         "use_v_norm": true,
-        "index_topk": 64,
+        "index_topk": 256,
         "index_topk_frequency": 4,
         "index_skip_topk_offset": 0,
         "index_heads": 4,
@@ -124,11 +124,11 @@
         "gated": false,
         "use_qk_norm": true,
         "use_v_norm": true,
-        "index_topk": 0,
-        "index_topk_frequency": 0,
+        "index_topk": 64,
+        "index_topk_frequency": 4,
         "index_skip_topk_offset": 0,
-        "index_heads": 0,
-        "index_head_dim": 0
+        "index_heads": 4,
+        "index_head_dim": 64
       },
       "ffn": {
         "intermediate_dim": 512,

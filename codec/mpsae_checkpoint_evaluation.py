@@ -226,6 +226,15 @@ def evaluate_checkpoint(
         for name, value in compiler_configuration["options"].items()
     }
     frozen_vq_factors = codec.prepare_frozen_serving_factors()
+    routed_interaction_fraction = torch.tensor(
+        float(
+            evaluation_configuration[
+                "routed_interaction_fraction"
+            ]
+        ),
+        dtype=torch.float32,
+        device=device,
+    )
     with torch.inference_mode():
         for budget in token_budgets:
             token_counts = (budget,) * references.document_count
@@ -238,11 +247,13 @@ def evaluate_checkpoint(
                 coefficient_documents,
                 component_tables,
                 component_norms,
+                interaction_fraction,
             ):
                 return codec.encode_stream_ids_with_frozen_factors(
                     coefficient_documents,
                     schedule,
                     (component_tables, component_norms),
+                    interaction_fraction,
                 )
 
             compiled_encode = torch.compile(
@@ -255,6 +266,7 @@ def evaluate_checkpoint(
             token_ids, token_offsets = compiled_encode(
                 encoder_stream,
                 *frozen_vq_factors,
+                routed_interaction_fraction,
             )
             validated_token_ids = codec.validate_token_ids(token_ids)
             pair_count = token_coefficient_pair_count(
@@ -267,6 +279,7 @@ def evaluate_checkpoint(
                 offsets,
                 component_tables,
                 component_norms,
+                interaction_fraction,
             ):
                 return (
                     codec
@@ -276,6 +289,9 @@ def evaluate_checkpoint(
                         references.geometry,
                         (component_tables, component_norms),
                         pair_count=pair_count,
+                        routed_interaction_fraction=(
+                            interaction_fraction
+                        ),
                     )
                 )
 
@@ -290,6 +306,7 @@ def evaluate_checkpoint(
                 validated_token_ids,
                 token_offsets,
                 *frozen_vq_factors,
+                routed_interaction_fraction,
             )
             decoding = references.geometry.materialize(
                 reconstruction_bricks
@@ -458,6 +475,9 @@ def evaluate_checkpoint(
         "evaluation_shapes": native_shapes,
         "sample_keys": list(sample_keys),
         "token_budgets": list(token_budgets),
+        "routed_interaction_fraction": float(
+            routed_interaction_fraction.item()
+        ),
         "training_protocol": {
             "token_vocabulary": {
                 "rows": vocabulary_size,

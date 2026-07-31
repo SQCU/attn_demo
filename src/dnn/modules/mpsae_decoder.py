@@ -54,6 +54,7 @@ class MPSAEDecoder(nn.Module):
         geometry: CoefficientGeometry,
         *,
         pair_count: int,
+        routed_interaction_fraction=None,
     ) -> tuple[torch.Tensor, SparseCrossWriteOutput]:
         embedded, positions, token_valid = (
             self.token_embedding.forward_execution_capacity(
@@ -68,6 +69,7 @@ class MPSAEDecoder(nn.Module):
             positions,
             token_valid,
             causal=True,
+            routed_interaction_fraction=routed_interaction_fraction,
         )
         destination_features = self.coefficient_addresses(
             geometry.document_offsets,
@@ -90,6 +92,7 @@ class MPSAEDecoder(nn.Module):
         geometry: CoefficientGeometry,
         *,
         pair_count: int,
+        routed_interaction_fraction=None,
     ) -> torch.Tensor:
         """Return only packed reconstructed coefficient bricks for serving."""
 
@@ -98,6 +101,7 @@ class MPSAEDecoder(nn.Module):
             token_offsets,
             geometry,
             pair_count=pair_count,
+            routed_interaction_fraction=routed_interaction_fraction,
         )
         return sparse_writes.destination_writes
 
@@ -110,6 +114,7 @@ class MPSAEDecoder(nn.Module):
         coefficient_capacity: CoefficientExecutionCapacity,
         *,
         pair_capacity: int,
+        routed_interaction_fraction=None,
     ) -> MPSAEDecoderOutput:
         """Decode construction-sized token lanes with masked sparse writes."""
 
@@ -131,6 +136,7 @@ class MPSAEDecoder(nn.Module):
             positions,
             token_valid,
             causal=True,
+            routed_interaction_fraction=routed_interaction_fraction,
         )
         destination_features = self.coefficient_addresses(
             coefficient_capacity.document_offsets,
@@ -164,12 +170,14 @@ class MPSAEDecoder(nn.Module):
         geometry: CoefficientGeometry,
         *,
         pair_count: int,
+        routed_interaction_fraction=None,
     ) -> MPSAEDecoderOutput:
         token_states, sparse_writes = self._token_states_and_sparse_writes(
             token_vectors,
             token_offsets,
             geometry,
             pair_count=pair_count,
+            routed_interaction_fraction=routed_interaction_fraction,
         )
         return MPSAEDecoderOutput(
             coefficients=geometry.materialize(

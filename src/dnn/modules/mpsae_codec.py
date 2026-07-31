@@ -180,8 +180,13 @@ class MPSAECodec(nn.Module):
         self,
         coefficients: EncoderCoefficientStream,
         schedule: PackedTokenSchedule,
+        routed_interaction_fraction=None,
     ) -> MPSAEEncoding:
-        encoder = self.encoder(coefficients, schedule)
+        encoder = self.encoder(
+            coefficients,
+            schedule,
+            routed_interaction_fraction,
+        )
         return MPSAEEncoding(
             encoder=encoder,
             tokens=self.intercode(encoder.code_latents),
@@ -191,12 +196,14 @@ class MPSAECodec(nn.Module):
         self,
         coefficients: EncoderCoefficientExecution,
         schedule: PackedTokenSchedule,
+        routed_interaction_fraction=None,
     ) -> MPSAEEncoding:
         """Encode fixed storage whose semantics live in packed mask geometry."""
 
         encoder = self.encoder.forward_execution_capacity(
             coefficients,
             schedule,
+            routed_interaction_fraction,
         )
         return MPSAEEncoding(
             encoder=encoder,
@@ -207,6 +214,7 @@ class MPSAECodec(nn.Module):
         self,
         coefficients: CoefficientBatch,
         token_counts: tuple[int, ...],
+        routed_interaction_fraction=None,
     ) -> MPSAEEncoding:
         """Encode only the configured causal prefix of complete documents."""
 
@@ -214,16 +222,25 @@ class MPSAECodec(nn.Module):
             coefficients,
             token_counts,
         )
-        return self.encode_stream(stream, schedule)
+        return self.encode_stream(
+            stream,
+            schedule,
+            routed_interaction_fraction,
+        )
 
     def encode_stream_ids(
         self,
         coefficients: EncoderCoefficientStream,
         schedule: PackedTokenSchedule,
+        routed_interaction_fraction=None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Encode a prepared prefix stream to categorical IDs."""
 
-        code_latents = self.encoder.code_latents(coefficients, schedule)
+        code_latents = self.encoder.code_latents(
+            coefficients,
+            schedule,
+            routed_interaction_fraction,
+        )
         return (
             self.intercode.quantize_validated_latents_to_ids(code_latents),
             schedule.token_offsets,
@@ -233,6 +250,7 @@ class MPSAECodec(nn.Module):
         self,
         coefficients: CoefficientBatch,
         token_counts: tuple[int, ...],
+        routed_interaction_fraction=None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Encode to only categorical IDs and their packed document offsets."""
 
@@ -240,7 +258,11 @@ class MPSAECodec(nn.Module):
             coefficients,
             token_counts,
         )
-        return self.encode_stream_ids(stream, schedule)
+        return self.encode_stream_ids(
+            stream,
+            schedule,
+            routed_interaction_fraction,
+        )
 
     def prepare_frozen_serving_factors(
         self,
@@ -254,10 +276,15 @@ class MPSAECodec(nn.Module):
         coefficients: EncoderCoefficientStream,
         schedule: PackedTokenSchedule,
         factors: tuple[torch.Tensor, torch.Tensor],
+        routed_interaction_fraction=None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Encode IDs using only caller-prepared VQ factor tensors."""
 
-        code_latents = self.encoder.code_latents(coefficients, schedule)
+        code_latents = self.encoder.code_latents(
+            coefficients,
+            schedule,
+            routed_interaction_fraction,
+        )
         token_ids = (
             self.intercode.quantize_validated_latents_to_ids_with_frozen_factors(
                 code_latents, factors
@@ -277,6 +304,7 @@ class MPSAECodec(nn.Module):
         geometry: CoefficientGeometry,
         *,
         pair_count: int,
+        routed_interaction_fraction=None,
     ) -> torch.Tensor:
         """Decode validated IDs to only packed coefficient bricks."""
 
@@ -285,6 +313,7 @@ class MPSAECodec(nn.Module):
             token_offsets,
             geometry,
             pair_count=pair_count,
+            routed_interaction_fraction=routed_interaction_fraction,
         )
 
     def decode_coefficients_from_validated_ids_with_frozen_factors(
@@ -295,6 +324,7 @@ class MPSAECodec(nn.Module):
         factors: tuple[torch.Tensor, torch.Tensor],
         *,
         pair_count: int,
+        routed_interaction_fraction=None,
     ) -> torch.Tensor:
         """Decode validated IDs using only frozen VQ factor tensors."""
 
@@ -306,6 +336,7 @@ class MPSAECodec(nn.Module):
             token_offsets,
             geometry,
             pair_count=pair_count,
+            routed_interaction_fraction=routed_interaction_fraction,
         )
 
     def decode_coefficients_from_ids(
@@ -315,6 +346,7 @@ class MPSAECodec(nn.Module):
         geometry: CoefficientGeometry,
         *,
         pair_count: int,
+        routed_interaction_fraction=None,
     ) -> torch.Tensor:
         """Validate categorical ingress, then decode only coefficients."""
 
@@ -323,6 +355,7 @@ class MPSAECodec(nn.Module):
             token_offsets,
             geometry,
             pair_count=pair_count,
+            routed_interaction_fraction=routed_interaction_fraction,
         )
 
     def decode_ids(
@@ -332,6 +365,7 @@ class MPSAECodec(nn.Module):
         geometry: CoefficientGeometry,
         *,
         pair_count: int,
+        routed_interaction_fraction=None,
     ) -> MPSAEDecoderOutput:
         """Decode strictly from categorical IDs and public document framing."""
 
@@ -340,6 +374,7 @@ class MPSAECodec(nn.Module):
             token_offsets,
             geometry,
             pair_count=pair_count,
+            routed_interaction_fraction=routed_interaction_fraction,
         )
 
     def decode_prefixes(
@@ -348,6 +383,7 @@ class MPSAECodec(nn.Module):
         coefficients: CoefficientBatch,
         source_documents: tuple[int, ...],
         prefix_counts: tuple[int, ...],
+        routed_interaction_fraction=None,
     ) -> tuple[MPSAEDecoderOutput, CoefficientBatch]:
         """Decode heterogeneous training prefixes in one packed sparse pass."""
 
@@ -364,6 +400,9 @@ class MPSAECodec(nn.Module):
                 prefixes.token_offsets,
                 prefixes.geometry,
                 pair_count=prefixes.decoder_sparse_cross_pair_count,
+                routed_interaction_fraction=(
+                    routed_interaction_fraction
+                ),
             ),
             prefixes.targets,
         )
@@ -372,12 +411,17 @@ class MPSAECodec(nn.Module):
         self,
         coefficients: CoefficientBatch,
         token_counts: tuple[int, ...],
+        routed_interaction_fraction=None,
     ) -> MPSAETrainingOutput:
         stream, schedule = self.prepare_encoder_stream(
             coefficients,
             token_counts,
         )
-        encoding = self.encode_stream(stream, schedule)
+        encoding = self.encode_stream(
+            stream,
+            schedule,
+            routed_interaction_fraction,
+        )
         decoding = self.decoder(
             self.intercode.read_tokenization(encoding.tokens),
             encoding.encoder.token_offsets,
@@ -386,6 +430,7 @@ class MPSAECodec(nn.Module):
                 coefficients.geometry,
                 token_counts,
             ),
+            routed_interaction_fraction=routed_interaction_fraction,
         )
         return MPSAETrainingOutput(
             encoding=encoding,
@@ -400,6 +445,7 @@ class MPSAECodec(nn.Module):
         token_capacity: int,
         pair_capacity: int,
         per_document_brick_capacity: int,
+        routed_interaction_fraction=None,
     ) -> MPSAETrainingOutput:
         """Train variable token rates in one fixed masked execution lattice."""
 
@@ -412,7 +458,11 @@ class MPSAECodec(nn.Module):
             token_counts,
             token_capacity,
         )
-        encoding = self.encode_stream(stream, schedule)
+        encoding = self.encode_stream(
+            stream,
+            schedule,
+            routed_interaction_fraction,
+        )
         decoding = self.decoder.forward_capacity(
             self.intercode.read_tokenization(encoding.tokens),
             encoding.encoder.token_offsets,
@@ -423,6 +473,7 @@ class MPSAECodec(nn.Module):
                 per_document_brick_capacity,
             ),
             pair_capacity=pair_capacity,
+            routed_interaction_fraction=routed_interaction_fraction,
         )
         return MPSAETrainingOutput(
             encoding=encoding,
@@ -437,10 +488,15 @@ class MPSAECodec(nn.Module):
         coefficient_capacity: CoefficientExecutionCapacity,
         *,
         pair_capacity: int,
+        routed_interaction_fraction=None,
     ) -> MPSAETrainingOutput:
         """Consume fixed execution framing whose storage outlives the call."""
 
-        encoding = self.encode_execution_capacity(stream, schedule)
+        encoding = self.encode_execution_capacity(
+            stream,
+            schedule,
+            routed_interaction_fraction,
+        )
         decoding = self.decoder.forward_capacity(
             self.intercode.read_tokenization(encoding.tokens),
             encoding.encoder.token_offsets,
@@ -448,6 +504,7 @@ class MPSAECodec(nn.Module):
             coefficients.geometry,
             coefficient_capacity,
             pair_capacity=pair_capacity,
+            routed_interaction_fraction=routed_interaction_fraction,
         )
         return MPSAETrainingOutput(
             encoding=encoding,
@@ -476,6 +533,7 @@ class MPSAETrainingProgram(nn.Module):
         stream: EncoderCoefficientExecution,
         token_counts: torch.Tensor,
         coefficient_capacity: CoefficientExecutionCapacity,
+        routed_interaction_fraction: torch.Tensor,
     ) -> MPSAETrainingOutput:
         schedule = prefix_token_capacity_schedule(
             stream,
@@ -488,6 +546,7 @@ class MPSAETrainingProgram(nn.Module):
             schedule,
             coefficient_capacity,
             pair_capacity=self.pair_capacity,
+            routed_interaction_fraction=routed_interaction_fraction,
         )
 
 
