@@ -93,6 +93,7 @@
     "sample_keys": [4000000, 4000001, 4000002, 4000003, 4000004, 4000005, 4000006, 4000007],
     "histogram_bins": 64,
     "image_metric_epsilon": 1e-8,
+    "color_support_acceptance_margin": 0.01,
     "geometry_views": 8,
     "geometry_side": 128,
     "geometry_workers": 8,

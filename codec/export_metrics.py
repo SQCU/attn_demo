@@ -12,6 +12,7 @@ from collections.abc import Sequence
 import numpy as np
 from PIL import Image
 
+from codec.collapse_metrics import conditional_color_support_statistics
 from codec.covariance_metrics import (
     reconstruction_covariance,
     spatial_covariance,
@@ -555,6 +556,7 @@ def strict_export_statistics_ragged(
     covariance_lag_radius: int,
     eps: float,
     rounding_digits: int,
+    color_support_acceptance_margin: float = 0.01,
 ) -> dict:
     """Evaluate native-shape terminal CPU exports without stacking images."""
 
@@ -582,6 +584,15 @@ def strict_export_statistics_ragged(
             reconstruction_rates[rate],
             target_images,
             eps=eps,
+        )
+        row.update(
+            conditional_color_support_statistics(
+                reconstruction_rates[rate],
+                target_images,
+                bins=histogram_bins,
+                eps=eps,
+                acceptance_margin=color_support_acceptance_margin,
+            )
         )
         covariance_take = min(int(covariance_views), views)
         row.update(
@@ -810,6 +821,15 @@ def strict_export_statistics_ragged(
                 list(target.shape[-2:]) for target in target_images
             ],
             "histogram_bins": histogram_bins,
+            "color_support_space": (
+                "luminance plus joint red-minus-green/blue-minus-green"
+            ),
+            "color_support_divergence": (
+                "target-to-reconstruction occupied-bin KL"
+            ),
+            "color_support_acceptance_margin": (
+                color_support_acceptance_margin
+            ),
             "image_metric_epsilon": eps,
             "geometry_views": take,
             "geometry_side": geometry_side,

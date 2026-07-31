@@ -76,6 +76,11 @@ def evaluate_terminal_reconstructions(
         ),
         eps=float(evaluation_configuration["image_metric_epsilon"]),
         rounding_digits=rounding_digits,
+        color_support_acceptance_margin=float(
+            evaluation_configuration[
+                "color_support_acceptance_margin"
+            ]
+        ),
     )
 
     evidence_views = min(
@@ -162,6 +167,11 @@ def evaluate_terminal_reconstructions(
                 geometry=geometry,
                 covariance=covariance,
                 color_histogram_w1=histogram_w1,
+                conditional_color_support_gate_margin=(
+                    strict["statistics_by_rate"][rates.index(rate)][
+                        "conditional_color_support_gate_margin"
+                    ]
+                ),
                 budget=rate,
                 checkpoint_step=checkpoint_step,
                 context=(

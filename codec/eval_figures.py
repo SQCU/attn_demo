@@ -193,6 +193,7 @@ def write_evidence_png(
     color_histogram_w1: float,
     budget: int,
     checkpoint_step: int,
+    conditional_color_support_gate_margin: float | None = None,
     context: str | None = None,
     side: int = 256,
 ) -> None:
@@ -255,7 +256,13 @@ def write_evidence_png(
         (
             f"{identity}  "
             f"hist-W1={color_histogram_w1:.5f}  "
-            "SDF/SVG transport="
+            + (
+                "support-gate="
+                f"{conditional_color_support_gate_margin:+.5f}  "
+                if conditional_color_support_gate_margin is not None
+                else ""
+            )
+            + "SDF/SVG transport="
             f"{geometry.statistics['sdf_svg_transport_distance']:.5f}"
         ),
         fill=(245, 245, 245),

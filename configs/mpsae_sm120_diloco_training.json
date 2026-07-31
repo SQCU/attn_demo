@@ -140,6 +140,7 @@
     },
     "histogram_bins": 64,
     "image_metric_epsilon": 1e-8,
+    "color_support_acceptance_margin": 0.01,
     "geometry_views": 8,
     "geometry_side": 128,
     "geometry_workers": 8,
