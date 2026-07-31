@@ -1,0 +1,50 @@
+{
+  "name": "dragon_morton_branching_512_to_4096_equivalent",
+  "source": "src.data.sources.dragon:prepare",
+  "source_config": {
+    "mesh_pool_size": 12,
+    "mesh_seed": 20260729,
+    "crinkle_resolution": 1024,
+    "maximum_sampling_points_per_call": 1048576,
+    "channels": 3,
+    "levels": 4,
+    "cells_per_brick": 16,
+    "sampling_seed": 20260730,
+    "geometry": {
+      "minimum_coefficients": 262144,
+      "maximum_coefficients": 16777216,
+      "minimum_aspect_ratio": 0.25,
+      "maximum_aspect_ratio": 4.0,
+      "dimension_quantum": 16
+    }
+  },
+  "sampling": {
+    "sample_key_start": 6000000,
+    "sample_count": 1024,
+    "documents_per_source_call": 1
+  },
+  "support_policies": {
+    "relative_rms": [
+      0.0,
+      0.0001,
+      0.0003,
+      0.001,
+      0.003,
+      0.01,
+      0.03,
+      0.1
+    ],
+    "retained_energy": [
+      0.9,
+      0.99,
+      0.999,
+      0.9999
+    ]
+  },
+  "viewer": {
+    "exemplars_per_policy": 12,
+    "display_side": 384,
+    "tree_depth_limit": 8,
+    "primary_policy": "relative_rms_0.01"
+  }
+}

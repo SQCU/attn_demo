@@ -7,7 +7,7 @@
     "maximum_sampling_points_per_call": 1048576,
     "channels": 3,
     "levels": 4,
-    "cells_per_brick": 1024,
+    "cells_per_brick": 16,
     "sampling_seed": 20260730,
     "geometry": {
       "minimum_coefficients": 262144,
