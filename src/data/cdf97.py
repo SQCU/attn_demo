@@ -12,6 +12,7 @@ from dataclasses import dataclass
 import torch
 
 import wavelets
+from src.data.cdf97_cpu import analyze_four_levels
 
 
 @dataclass(frozen=True)
@@ -260,8 +261,37 @@ def analyze_single_scanlines(
         )
         for start in range(0, point_count, maximum_points_per_call)
     )
+    sampled = _concatenate_documents(sampled_spans)
+    if sampled.device.type == "cpu" and levels == 4:
+        approx_values, detail_values = analyze_four_levels(
+            sampled,
+            shape[0],
+            shape[1],
+        )
+        detail_shapes = []
+        height, width = shape
+        for _ in range(levels):
+            height //= 2
+            width //= 2
+            detail_shapes.append((height, width))
+        detail_shapes.reverse()
+        return PackedSubbands(
+            levels=levels,
+            shapes=(shape,),
+            approx=PackedPlane(
+                approx_values,
+                (detail_shapes[0],),
+            ),
+            details=tuple(
+                tuple(
+                    PackedPlane(values, (detail_shapes[level],))
+                    for values in detail
+                )
+                for level, detail in enumerate(detail_values)
+            ),
+        )
     current = PackedPlane(
-        _concatenate_documents(sampled_spans),
+        sampled,
         (shape,),
     )
     details = []
