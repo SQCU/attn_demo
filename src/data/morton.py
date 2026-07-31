@@ -104,3 +104,68 @@ def plane_order(
     order = torch.empty_like(inverse)
     order.scatter_(0, inverse, plane_indices)
     return order, inverse
+
+
+def complete_4x4_tile_inverse(
+    height: int,
+    width: int,
+    device: torch.device | str | None = None,
+) -> torch.Tensor:
+    """Map row-major 4x4 tiles to their Morton rank."""
+
+    return plane_inverse(
+        height // 4,
+        width // 4,
+        device,
+    )
+
+
+def complete_4x4_cell_ranks(
+    plane_indices: torch.Tensor,
+    width: int,
+    tile_inverse: torch.Tensor,
+) -> torch.Tensor:
+    """Map plane indices through complete 4x4 Morton suffixes.
+
+    Quantum-four rectangular dimensions make every two-bit spatial suffix a
+    complete 4x4 tile. Its 16 cells are contiguous in the global Morton walk,
+    so the exact cell rank is ``tile_rank * 16 + interleave(y_low, x_low)``.
+    """
+
+    rows = torch.div(
+        plane_indices,
+        width,
+        rounding_mode="floor",
+    )
+    columns = plane_indices.remainder(width)
+    tile_width = width // 4
+    tile_indices = (rows >> 2) * tile_width + (columns >> 2)
+    local_ranks = (
+        ((rows & 2) << 2)
+        | ((columns & 2) << 1)
+        | ((rows & 1) << 1)
+        | (columns & 1)
+    )
+    return (
+        tile_inverse.index_select(0, tile_indices) * 16
+        + local_ranks
+    )
+
+
+def complete_4x4_plane_inverse(
+    height: int,
+    width: int,
+    device: torch.device | str | None = None,
+) -> torch.Tensor:
+    """Construct the exact cell inverse through a 16x smaller tile rank."""
+
+    plane_indices = torch.arange(
+        height * width,
+        dtype=torch.int64,
+        device=device,
+    )
+    return complete_4x4_cell_ranks(
+        plane_indices,
+        width,
+        complete_4x4_tile_inverse(height, width, device),
+    )

@@ -25,7 +25,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import mortcoder  # noqa: E402
-from src.data.morton import plane_inverse, plane_order  # noqa: E402
+from src.data.morton import (  # noqa: E402
+    complete_4x4_plane_inverse,
+    plane_inverse,
+    plane_order,
+)
 
 
 def _legacy_plane_order(
@@ -109,6 +113,15 @@ def main() -> None:
             arguments.iterations,
             device,
         )
+        tiled_inverse_seconds = _median_seconds(
+            lambda: complete_4x4_plane_inverse(
+                height,
+                width,
+                device,
+            ),
+            arguments.iterations,
+            device,
+        )
         order_seconds = _median_seconds(
             lambda: plane_order(height, width, device),
             arguments.iterations,
@@ -125,13 +138,26 @@ def main() -> None:
                 "inverse_equal": bool(
                     torch.equal(legacy_inverse, direct_inverse)
                 ),
+                "tiled_inverse_equal": bool(
+                    torch.equal(
+                        legacy_inverse,
+                        complete_4x4_plane_inverse(
+                            height,
+                            width,
+                            device,
+                        ),
+                    )
+                ),
                 "legacy_order_milliseconds": legacy_seconds * 1000.0,
                 "direct_inverse_milliseconds": (
                     inverse_seconds * 1000.0
                 ),
+                "tiled_inverse_milliseconds": (
+                    tiled_inverse_seconds * 1000.0
+                ),
                 "direct_order_milliseconds": order_seconds * 1000.0,
                 "active_pack_inverse_speedup": (
-                    legacy_seconds / inverse_seconds
+                    legacy_seconds / tiled_inverse_seconds
                 ),
                 "full_order_speedup": legacy_seconds / order_seconds,
             }

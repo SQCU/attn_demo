@@ -6,7 +6,11 @@ import math
 import torch
 
 from src.data.cdf97 import PackedSubbands
-from src.data.morton import plane_inverse, plane_order
+from src.data.morton import (
+    complete_4x4_cell_ranks,
+    complete_4x4_tile_inverse,
+    plane_order,
+)
 import wavelets
 
 
@@ -295,8 +299,8 @@ def pack_packed_subbands(
         for plane in detail
     )
     device = bands.approx.values.device
-    inverse_orders = tuple(
-        plane_inverse(
+    tile_inverses = tuple(
+        complete_4x4_tile_inverse(
             layout.height,
             layout.width,
             device,
@@ -333,9 +337,10 @@ def pack_packed_subbands(
             )
             destinations.append(
                 padded_offsets[document]
-                + inverse_orders[document].index_select(
-                    0,
+                + complete_4x4_cell_ranks(
                     plane_positions,
+                    layout.width,
+                    tile_inverses[document],
                 )
             )
     destination_indices = torch.cat(tuple(destinations))
