@@ -271,11 +271,6 @@ def epsilon_transition_statistics(
         dtype=torch.int64,
         device=graph.magnitude[0].device,
     )
-    epsilon_offsets = torch.arange(
-        epsilon_count,
-        dtype=torch.int64,
-        device=graph.magnitude[0].device,
-    )
     for section_index, (magnitude, valid) in enumerate(
         zip(graph.magnitude, graph.valid)
     ):
@@ -289,23 +284,25 @@ def epsilon_transition_statistics(
         complete_codes = codes[:, valid.all(dim=-1)]
         previous = complete_codes[:, :-1]
         current = complete_codes[:, 1:]
-        unigram_indices = (
-            epsilon_offsets[:, None] * 16 + current
+        unigrams[:, section_index].scatter_add_(
+            1,
+            current,
+            torch.ones_like(current),
         )
-        unigrams[:, section_index].view(-1).scatter_add_(
-            0,
-            unigram_indices.reshape(-1),
-            torch.ones_like(current).reshape(-1),
+        transition_indices = previous * 16 + current
+        section_transitions = torch.zeros(
+            epsilon_count,
+            256,
+            dtype=torch.int64,
+            device=graph.magnitude[0].device,
         )
-        transition_indices = (
-            epsilon_offsets[:, None] * 256
-            + previous * 16
-            + current
+        section_transitions.scatter_add_(
+            1,
+            transition_indices,
+            torch.ones_like(transition_indices),
         )
-        transitions[:, section_index].view(-1).scatter_add_(
-            0,
-            transition_indices.reshape(-1),
-            torch.ones_like(current).reshape(-1),
+        transitions[:, section_index] = (
+            section_transitions.view(epsilon_count, 16, 16)
         )
     return unigrams, transitions
 
