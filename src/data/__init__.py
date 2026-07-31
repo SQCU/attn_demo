@@ -26,6 +26,14 @@ from .coefficients import (
     unpack_subbands,
 )
 from .morton import plane_order
+from .frame_header import (
+    FRAME_HEADER_DIGIT_BITS,
+    FRAME_HEADER_TOKEN_COUNT,
+    FRAME_HEADER_VOCABULARY_SIZE,
+    FRAME_HEADER_WORD_BITS,
+    FrameHeaderValues,
+    OrderedFrameHeaderCodec,
+)
 from .source import (
     CoefficientProducer,
     open_source,
@@ -49,6 +57,12 @@ __all__ = [
     "CoefficientProducer",
     "EncoderCoefficientExecution",
     "EncoderCoefficientStream",
+    "FRAME_HEADER_DIGIT_BITS",
+    "FRAME_HEADER_TOKEN_COUNT",
+    "FRAME_HEADER_VOCABULARY_SIZE",
+    "FRAME_HEADER_WORD_BITS",
+    "FrameHeaderValues",
+    "OrderedFrameHeaderCodec",
     "PackedTokenSchedule",
     "PackedTokenPrefixes",
     "open_source",
