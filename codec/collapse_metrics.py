@@ -194,18 +194,26 @@ def conditional_color_support_statistics(
         for name in names
     }
     mean_mismatched = float(np.mean(mismatched_kl))
+    aggregate_conditioning = (
+        mean_mismatched - output["color_support_kl"]
+    ) / max(
+        mean_mismatched,
+        output["color_support_kl"],
+        eps,
+    )
     output.update(
         {
             "mismatched_color_support_kl": mean_mismatched,
-            "color_support_input_conditioning": (
-                mean_mismatched - output["color_support_kl"]
-            ) / max(
-                mean_mismatched,
-                output["color_support_kl"],
-                eps,
+            "color_support_input_conditioning": aggregate_conditioning,
+            "mean_document_color_support_gate_margin": float(
+                np.mean(document_margins)
             ),
             "conditional_color_support_gate_margin": float(
-                np.mean(document_margins)
+                min(
+                    output["color_support_recovery_from_black"],
+                    aggregate_conditioning,
+                )
+                - acceptance_margin
             ),
             "allblack_or_unconditional_collapse_fraction": float(
                 np.mean(np.asarray(document_margins) <= 0.0)

@@ -17,6 +17,7 @@ STATISTIC_MAP_NAMES = (
     "image_statistics_by_token_bytes",
     "image_statistics_by_tokens",
     "image_statistics_by_bytes",
+    "image_statistics_by_budget",
 )
 
 
