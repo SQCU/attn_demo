@@ -392,6 +392,9 @@ def train(
         state["latest_distortion"] = float(distortion.item())
         state["base_token_count"] = sum(map(len, sequences))
         state["fused_token_count"] = sum(map(len, fused))
+        training_state["steps"] = int(training_state["steps"]) + len(
+            merges.left
+        )
         training_state["training_seconds"] = (
             carried_seconds + time.perf_counter() - run_started
         )
@@ -415,6 +418,25 @@ def train(
             + "\n"
         )
         telemetry.flush()
+        if float(training_state["training_seconds"]) >= next_checkpoint:
+            _save(
+                _checkpoint_path(
+                    configuration,
+                    "periodic",
+                    int(training_state["steps"]),
+                ),
+                configuration=configuration,
+                states=states,
+                training_state=training_state,
+                role="periodic_evaluation",
+            )
+            next_checkpoint = (
+                int(
+                    float(training_state["training_seconds"])
+                    // checkpoint_interval
+                )
+                + 1
+            ) * checkpoint_interval
 
     telemetry.close()
     final = _checkpoint_path(
