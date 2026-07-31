@@ -85,6 +85,41 @@ _compiled_dwt2_sequence_tile = torch.compile(
 )
 
 
+def _wavedec_sequence_tile(
+    values: torch.Tensor,
+    height: int,
+    width: int,
+    levels: int,
+) -> tuple[
+    torch.Tensor,
+    tuple[
+        tuple[torch.Tensor, torch.Tensor, torch.Tensor],
+        ...,
+    ],
+]:
+    details = []
+    current = values
+    current_height = height
+    current_width = width
+    for _ in range(levels):
+        current, lh, hl, hh = _dwt2_sequence_tile(
+            current,
+            current_height,
+            current_width,
+        )
+        details.append((lh, hl, hh))
+        current_height = (current_height + 1) // 2
+        current_width = (current_width + 1) // 2
+    return current, tuple(details)
+
+
+_compiled_wavedec_sequence_tile = torch.compile(
+    _wavedec_sequence_tile,
+    dynamic=True,
+    fullgraph=True,
+)
+
+
 def _concatenate_documents(
     values: tuple[torch.Tensor, ...],
 ) -> torch.Tensor:
@@ -260,18 +295,46 @@ def analyze_single_scanlines(
         )
         for start in range(0, point_count, maximum_points_per_call)
     )
-    current = PackedPlane(
-        _concatenate_documents(sampled_spans),
-        (shape,),
+    sampled = _concatenate_documents(sampled_spans)
+    approx_values, detail_values = _compiled_wavedec_sequence_tile(
+        sampled,
+        shape[0],
+        shape[1],
+        levels,
     )
-    details = []
+    detail_shapes = []
+    current_height, current_width = shape
     for _ in range(levels):
-        current, lh, hl, hh = _dwt2_packed(current)
-        details.append((lh, hl, hh))
-    details.reverse()
+        low_height = (current_height + 1) // 2
+        high_height = current_height // 2
+        low_width = (current_width + 1) // 2
+        high_width = current_width // 2
+        detail_shapes.append(
+            (
+                (low_height, high_width),
+                (high_height, low_width),
+                (high_height, high_width),
+            )
+        )
+        current_height, current_width = low_height, low_width
     return PackedSubbands(
         levels=levels,
         shapes=(shape,),
-        approx=current,
-        details=tuple(details),
+        approx=PackedPlane(
+            approx_values,
+            ((current_height, current_width),),
+        ),
+        details=tuple(
+            tuple(
+                PackedPlane(values, (band_shape,))
+                for values, band_shape in zip(
+                    detail,
+                    shapes,
+                )
+            )
+            for detail, shapes in zip(
+                reversed(detail_values),
+                reversed(detail_shapes),
+            )
+        ),
     )
