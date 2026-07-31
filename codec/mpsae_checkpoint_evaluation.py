@@ -30,7 +30,9 @@ from src.data import (
     frame_coefficient_content_tokens,
     open_source,
     pack_coefficient_morton_prefixes,
+    pack_encoder_morton_prefixes,
     prepare_batch,
+    prefix_token_schedule,
 )
 from src.data.export import export_array
 
@@ -189,13 +191,6 @@ def evaluate_checkpoint(
         device=device,
     )
     references = prepare_batch(source, sample_keys)
-    model_inputs = CoefficientBatch(
-        bricks=references.bricks.to(
-            dtype=DTYPES[str(model_configuration["dtype"])]
-        ),
-        geometry=references.geometry,
-        source_parameters=references.source_parameters,
-    )
     codec, codec_configuration, configuration_source = strict_load_codec(
         envelope,
         coefficient_dim=references.layouts[0].brick_width,
@@ -218,6 +213,13 @@ def evaluate_checkpoint(
         references,
         codec.config.encoder_context_maximum_blocks,
         codec.config.encoder_context_fraction,
+    )
+    model_targets = CoefficientBatch(
+        bricks=reconstruction_targets.bricks.to(
+            dtype=DTYPES[str(model_configuration["dtype"])]
+        ),
+        geometry=reconstruction_targets.geometry,
+        source_parameters=reconstruction_targets.source_parameters,
     )
     targets = tuple(
         export_array(
@@ -257,36 +259,75 @@ def evaluate_checkpoint(
         dtype=torch.float32,
         device=device,
     )
+
+    def encode_program(
+        coefficient_documents,
+        token_schedule,
+        orthogonal_basis,
+        factor_levels,
+        interaction_fraction,
+    ):
+        return codec.encode_stream_ids_with_frozen_factors(
+            coefficient_documents,
+            token_schedule,
+            (orthogonal_basis, factor_levels),
+            interaction_fraction,
+        )
+
+    output_geometry = codec.coefficient_stream_geometry(
+        references.geometry
+    )
+
+    def decode_program(
+        ids,
+        offsets,
+        header_ids,
+        pair_count,
+        orthogonal_basis,
+        factor_levels,
+        interaction_fraction,
+    ):
+        return (
+            codec
+            .decode_coefficients_from_validated_ids_with_frozen_factors(
+                ids,
+                offsets,
+                header_ids,
+                output_geometry,
+                (orthogonal_basis, factor_levels),
+                sparse_pair_count=pair_count,
+                routed_interaction_fraction=interaction_fraction,
+            )
+        )
+
+    compiled_encode = torch.compile(
+        encode_program,
+        backend=str(compiler_configuration["backend"]),
+        options=compiler_options,
+        fullgraph=bool(compiler_configuration["fullgraph"]),
+        dynamic=bool(compiler_configuration["dynamic"]),
+    )
+    compiled_decode = torch.compile(
+        decode_program,
+        backend=str(compiler_configuration["backend"]),
+        options=compiler_options,
+        fullgraph=bool(compiler_configuration["fullgraph"]),
+        dynamic=bool(compiler_configuration["dynamic"]),
+    )
     with torch.inference_mode():
+        encoder_stream = pack_encoder_morton_prefixes(
+            model_targets,
+            codec.config.encoder_context_maximum_blocks,
+        )
         for budget in token_budgets:
             token_counts = (budget,) * references.document_count
-            encoder_stream, schedule = codec.prepare_encoder_stream(
-                model_inputs,
+            schedule = prefix_token_schedule(
+                encoder_stream,
                 token_counts,
-            )
-
-            def encode_program(
-                coefficient_documents,
-                orthogonal_basis,
-                factor_levels,
-                interaction_fraction,
-            ):
-                return codec.encode_stream_ids_with_frozen_factors(
-                    coefficient_documents,
-                    schedule,
-                    (orthogonal_basis, factor_levels),
-                    interaction_fraction,
-                )
-
-            compiled_encode = torch.compile(
-                encode_program,
-                backend=str(compiler_configuration["backend"]),
-                options=compiler_options,
-                fullgraph=bool(compiler_configuration["fullgraph"]),
-                dynamic=bool(compiler_configuration["dynamic"]),
             )
             token_ids, token_offsets = compiled_encode(
                 encoder_stream,
+                schedule,
                 *frozen_vq_factors,
                 routed_interaction_fraction,
             )
@@ -303,45 +344,15 @@ def evaluate_checkpoint(
             validated_token_ids = codec.validate_token_ids(
                 prepared_decode.content_token_ids
             )
-
-            def decode_program(
-                ids,
-                offsets,
-                orthogonal_basis,
-                factor_levels,
-                interaction_fraction,
-            ):
-                return (
-                    codec
-                    .decode_coefficients_from_validated_ids_with_frozen_factors(
-                        ids,
-                        offsets,
-                        prepared_decode.header_token_ids,
-                        prepared_decode.geometry,
-                        (orthogonal_basis, factor_levels),
-                        sparse_pair_count=(
-                            prepared_decode.sparse_pair_count
-                        ),
-                        routed_interaction_fraction=(
-                            interaction_fraction
-                        ),
-                    )
-                )
-
-            compiled_decode = torch.compile(
-                decode_program,
-                backend=str(compiler_configuration["backend"]),
-                options=compiler_options,
-                fullgraph=bool(compiler_configuration["fullgraph"]),
-                dynamic=bool(compiler_configuration["dynamic"]),
-            )
             reconstruction_bricks = compiled_decode(
                 validated_token_ids,
                 token_offsets,
+                prepared_decode.header_token_ids,
+                prepared_decode.sparse_pair_count,
                 *frozen_vq_factors,
                 routed_interaction_fraction,
             )
-            decoding = prepared_decode.geometry.materialize(
+            decoding = output_geometry.materialize(
                 reconstruction_bricks
             )
             reconstructions_by_budget[budget] = tuple(
