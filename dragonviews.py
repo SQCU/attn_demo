@@ -20,14 +20,30 @@ def _grid_crinkle(sheet, res, device):
     uu, vv = torch.meshgrid(torch.linspace(0, 1, res, device=device),
                             torch.linspace(0, 1, res, device=device), indexing="ij")
     grid = sheet.crinkle(torch.stack([uu.reshape(-1), vv.reshape(-1)], dim=1))
-    grid = grid.reshape(1, 1, res, res)
+    grid = grid.reshape(res, res)
     sheet.crinkle_grid = grid
 
     def fast(uv):
-        q = uv * 2.0 - 1.0
-        pts = torch.stack([q[:, 1], q[:, 0]], dim=1).reshape(1, 1, -1, 2)
-        return torch.nn.functional.grid_sample(
-            grid, pts, mode="bilinear", align_corners=True).reshape(-1)
+        positions = uv * (res - 1)
+        lower = positions.to(torch.int64)
+        upper = (lower + 1).clamp_max(res - 1)
+        fractions = positions - lower
+        row0, column0 = lower.unbind(-1)
+        row1, column1 = upper.unbind(-1)
+        row_fraction, column_fraction = fractions.unbind(-1)
+        flat = grid.view(-1)
+        top = (
+            flat[row0 * res + column0] * (1.0 - column_fraction)
+            + flat[row0 * res + column1] * column_fraction
+        )
+        bottom = (
+            flat[row1 * res + column0] * (1.0 - column_fraction)
+            + flat[row1 * res + column1] * column_fraction
+        )
+        return (
+            top * (1.0 - row_fraction)
+            + bottom * row_fraction
+        )
 
     sheet.crinkle = fast
     return sheet
