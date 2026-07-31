@@ -326,38 +326,20 @@ def pack_packed_subbands(
 
         tile_height = layout.height // 4
         tile_width = layout.width // 4
-        row_major_tiles = (
+        morton_local_tiles = (
             plane.view(
                 tile_height,
-                4,
+                2,
+                2,
                 tile_width,
-                4,
+                2,
+                2,
                 layout.channels,
             )
-            .permute(0, 2, 1, 3, 4)
+            .permute(0, 3, 1, 4, 2, 5, 6)
             .reshape(-1, 16, layout.channels)
         )
-        local_plane_indices = torch.arange(
-            16,
-            dtype=torch.int64,
-            device=device,
-        )
-        local_rows = torch.div(
-            local_plane_indices,
-            4,
-            rounding_mode="floor",
-        )
-        local_columns = local_plane_indices.remainder(4)
-        local_ranks = (
-            ((local_rows & 2) << 2)
-            | ((local_columns & 2) << 1)
-            | ((local_rows & 1) << 1)
-            | (local_columns & 1)
-        )
-        local_order = torch.empty_like(local_ranks)
-        local_order.scatter_(0, local_ranks, local_plane_indices)
-        row_major_tiles = row_major_tiles.index_select(1, local_order)
-        morton_tiles = torch.empty_like(row_major_tiles)
+        morton_tiles = torch.empty_like(morton_local_tiles)
         morton_tiles.index_copy_(
             0,
             complete_4x4_tile_inverse(
@@ -365,7 +347,7 @@ def pack_packed_subbands(
                 layout.width,
                 device,
             ),
-            row_major_tiles,
+            morton_local_tiles,
         )
         packed_documents.append(
             morton_tiles.transpose(1, 2).reshape(
@@ -373,7 +355,11 @@ def pack_packed_subbands(
                 layout.cells_per_brick * layout.channels,
             )
         )
-    return torch.cat(tuple(packed_documents))
+    return (
+        packed_documents[0]
+        if len(packed_documents) == 1
+        else torch.cat(tuple(packed_documents))
+    )
 
 
 def pack_encoder_morton_prefixes(

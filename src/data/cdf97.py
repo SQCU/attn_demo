@@ -78,6 +78,19 @@ def _dwt2_sequence_tile(
     )
 
 
+_compiled_dwt2_sequence_tile = torch.compile(
+    _dwt2_sequence_tile,
+    dynamic=True,
+    fullgraph=True,
+)
+
+
+def _concatenate_documents(
+    values: tuple[torch.Tensor, ...],
+) -> torch.Tensor:
+    return values[0] if len(values) == 1 else torch.cat(values)
+
+
 def _dwt2_packed(
     plane: PackedPlane,
 ) -> tuple[PackedPlane, PackedPlane, PackedPlane, PackedPlane]:
@@ -88,7 +101,7 @@ def _dwt2_packed(
     for height, width in plane.shapes:
         count = height * width
         document_values.append(
-            _dwt2_sequence_tile(
+            _compiled_dwt2_sequence_tile(
                 plane.values[offset : offset + count],
                 height,
                 width,
@@ -108,7 +121,7 @@ def _dwt2_packed(
     )
     return tuple(
         PackedPlane(
-            torch.cat(
+            _concatenate_documents(
                 tuple(values[band] for values in document_values)
             ),
             band_shapes[band],
@@ -205,7 +218,10 @@ def analyze_packed_scanlines(
                 document_ids[start:stop],
             )
         )
-    current = PackedPlane(torch.cat(tuple(sampled_spans)), shapes)
+    current = PackedPlane(
+        _concatenate_documents(tuple(sampled_spans)),
+        shapes,
+    )
     details = []
     for _ in range(levels):
         current, lh, hl, hh = _dwt2_packed(current)
