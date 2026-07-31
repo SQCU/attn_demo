@@ -454,7 +454,7 @@ brick count. This makes every reported entropy and gap explicitly
 rate-conditioned.
 
 The encoder head reads the existing causal coefficient state at each Morton
-leaf. The decoder head reads the token-conditioned attention result together
+leaf. The decoder head reads the scatter-added sparse token write together
 with that leaf's existing Morton Fourier address. Neither head introduces an
 image raster, color-channel interpretation, per-position parameter, or
 additional attention mechanism.

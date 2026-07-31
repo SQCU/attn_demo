@@ -220,10 +220,7 @@ def render(
                 header_ids,
                 prepared_decode.declared_content_counts,
                 prepared_decode.geometry,
-                codec._output_fraction(
-                    routed_interaction_fraction,
-                    content_ids,
-                ),
+                pair_count=prepared_decode.sparse_pair_count,
                 routed_interaction_fraction=(
                     routed_interaction_fraction
                 ),
@@ -298,7 +295,7 @@ def render(
     montage_path = output / str(render_config["montage_filename"])
     _write_montage(rows, render_config, montage_path)
     route_support = (
-        decoding.coefficient_writes.output_gate.support_size.float()
+        decoding.sparse_writes.selection.edge_offsets.diff().float()
     )
     manifest = {
         "name": configuration["name"],

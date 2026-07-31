@@ -88,10 +88,9 @@ Morton prefix streaming:
   arithmetic, analysis and synthesis share the same frame, and the training
   estimator has the established exact identity derivative.
 - `MPSAEDecoder` embeds vocabulary rows, applies an imported packed causal
-  `TransformerModel`, then invokes DFT's `PackedAttentionWriteLayer`.
-  Morton blocks are destination queries, document legality is a DCA
-  `mask_mod`, attention is reduced online, and a learned scalar output gate
-  supplies strict sparse coefficient writes without pair tables.
+  `TransformerModel`, then invokes DFT's `SparseCrossWriteLayer`. Tokens select
+  sparse Morton-addressed coefficient destinations and scatter-add learned
+  deltas; no coefficient-query cross-attention is present.
 - `MPSAECodec` owns the complete composition. Its training path feeds the
   hard-forward identity-STE row to the decoder, while `decode_ids` performs
   vocabulary lookup from integer IDs and public `CoefficientGeometry` only.
@@ -102,7 +101,7 @@ Morton prefix streaming:
   `coefficient_reconstruction_losses` jointly measures robust coefficient
   error plus per-document mean, RMS, and covariance recovery.
 - `MPSAEConfig` owns capacity and the maximum streamed coefficient context.
-  `MPSAEFiniteScalarConfig` and `MPSAEOutputAttentionConfig` own their respective
+  `MPSAEFiniteScalarConfig` and `MPSAERoutingConfig` own their respective
   capacities. Source sampling, token-budget sampling, and evaluation policy
   remain outside the network configuration.
 

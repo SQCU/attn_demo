@@ -12,7 +12,7 @@ from src.dnn.modules import (
     MPSAEConfig,
     MPSAEFiniteScalarConfig,
     MPSAEFrameConfig,
-    MPSAEOutputAttentionConfig,
+    MPSAERoutingConfig,
     MPSAESupportHeadConfig,
     MortonFourierConfig,
 )
@@ -127,7 +127,7 @@ def mpsae_config_from_mapping(
     coefficient_address = config["coefficient_address"]
     token_address = config["token_address"]
     finite_scalar = config["finite_scalar"]
-    output_attention = config["output_attention"]
+    routing = config["routing"]
     support_head = config.get("support_head")
     frame = config["frame"]
     return MPSAEConfig(
@@ -165,13 +165,32 @@ def mpsae_config_from_mapping(
             levels=int(finite_scalar["levels"]),
             initial_scale=float(finite_scalar["initial_scale"]),
         ),
-        output_attention=MPSAEOutputAttentionConfig(
-            num_heads=int(output_attention["num_heads"]),
-            head_dim=int(output_attention["head_dim"]),
-            gate_temperature=float(
-                output_attention["gate_temperature"]
+        routing=MPSAERoutingConfig(
+            index_heads=int(routing["index_heads"]),
+            index_head_dim=int(routing["index_head_dim"]),
+            route_capacity=int(routing["route_capacity"]),
+            maximum_relaxed_support=int(
+                routing["maximum_relaxed_support"]
             ),
-            bias=bool(output_attention["bias"]),
+            write_hidden_dim=int(routing["write_hidden_dim"]),
+            selection_mode=str(routing["selection_mode"]),
+            top_p=float(routing["top_p"]),
+            temperature=float(routing["temperature"]),
+            bias=bool(routing["bias"]),
+            tile_launch_policy=str(
+                routing.get("tile_launch_policy", "capacity_grid")
+            ),
+            tile_program_capacity=(
+                None
+                if routing.get("tile_program_capacity") is None
+                else int(routing["tile_program_capacity"])
+            ),
+            streamed_write_edge_chunk_size=(
+                None
+                if routing.get("streamed_write_edge_chunk_size")
+                is None
+                else int(routing["streamed_write_edge_chunk_size"])
+            ),
         ),
         support_head=(
             None

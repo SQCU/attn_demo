@@ -993,9 +993,15 @@ def train(
         int(value) for value in prefix_objective["numerators"]
     )
     prefix_denominator = int(prefix_objective["denominator"])
+    sparse_pair_capacity = (
+        token_capacity
+        * len(prefix_numerators)
+        * per_document_brick_capacity
+    )
     training_program = MPSAETrainingProgram(
         codec,
         token_capacity=token_capacity,
+        sparse_pair_capacity=sparse_pair_capacity,
         prefix_numerators=prefix_numerators,
         prefix_denominator=prefix_denominator,
     )

@@ -57,6 +57,7 @@ from .tokens import (
     pack_token_prefixes,
     prefix_token_schedule,
     prefix_token_capacity_schedule,
+    token_coefficient_pair_count,
 )
 
 __all__ = [
@@ -99,6 +100,7 @@ __all__ = [
     "prefix_token_schedule",
     "prefix_token_capacity_schedule",
     "prepare_batch",
+    "token_coefficient_pair_count",
     "unpack_subbands",
     "unframe_content_tokens",
 ]

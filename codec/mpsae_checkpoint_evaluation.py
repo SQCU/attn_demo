@@ -318,6 +318,9 @@ def evaluate_checkpoint(
                         prepared_decode.header_token_ids,
                         prepared_decode.geometry,
                         (orthogonal_basis, factor_levels),
+                        sparse_pair_count=(
+                            prepared_decode.sparse_pair_count
+                        ),
                         routed_interaction_fraction=(
                             interaction_fraction
                         ),

@@ -51,7 +51,7 @@ from .mpsae_config import (
     MPSAEConfig,
     MPSAEFiniteScalarConfig,
     MPSAEFrameConfig,
-    MPSAEOutputAttentionConfig,
+    MPSAERoutingConfig,
     MPSAESupportHeadConfig,
     MortonFourierConfig,
 )
@@ -188,7 +188,7 @@ __all__ = [
     "MPSAEIntercode",
     "MPSAETrainingOutput",
     "MPSAETrainingProgram",
-    "MPSAEOutputAttentionConfig",
+    "MPSAERoutingConfig",
     "MPSAESupportHeadConfig",
     "MPSAESupportPredictions",
     "MortonFourierConfig",
