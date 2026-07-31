@@ -382,25 +382,23 @@ def sample_at_packed(sheets, params, xy, document_ids, device):
         -2,
     )
     selected_a2 = a2.index_select(0, document_ids)
-    plane = torch.bmm(
-        xy.unsqueeze(1),
-        selected_a2.transpose(-1, -2),
-    ).squeeze(1) + tr.index_select(0, document_ids)
-    selected_rotation = rot.index_select(0, document_ids)
-    points = torch.cat(
-        (
-            plane,
-            plane.new_zeros(plane.shape[0], 1),
-        ),
-        dim=-1,
+    selected_translation = tr.index_select(0, document_ids)
+    plane_x = (
+        xy[:, 0] * selected_a2[:, 0, 0]
+        + xy[:, 1] * selected_a2[:, 0, 1]
+        + selected_translation[:, 0]
     )
-    points = torch.bmm(
-        points.unsqueeze(1),
-        selected_rotation.transpose(-1, -2),
-    ).squeeze(1)
-    points = points + (
-        off.index_select(0, document_ids)[:, None]
-        * selected_rotation[:, :, 2]
+    plane_y = (
+        xy[:, 0] * selected_a2[:, 1, 0]
+        + xy[:, 1] * selected_a2[:, 1, 1]
+        + selected_translation[:, 1]
+    )
+    selected_rotation = rot.index_select(0, document_ids)
+    selected_offset = off.index_select(0, document_ids)
+    points = (
+        plane_x[:, None] * selected_rotation[:, :, 0]
+        + plane_y[:, None] * selected_rotation[:, :, 1]
+        + selected_offset[:, None] * selected_rotation[:, :, 2]
     )
     selected_sheets = si.index_select(0, document_ids)
     field = sheets.texture_selected_packed(points, selected_sheets)

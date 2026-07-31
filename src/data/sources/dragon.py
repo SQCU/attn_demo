@@ -1,6 +1,6 @@
 """Coefficient-native source for the continuous dragon-view field."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 import math
 
@@ -30,6 +30,10 @@ class DragonSource:
     dimension_quantum: int
     maximum_sampling_points_per_call: int
     device: torch.device
+    sample_points: Callable[
+        [torch.Tensor, torch.Tensor, torch.Tensor],
+        torch.Tensor,
+    ]
 
 
 def open_source(
@@ -38,13 +42,28 @@ def open_source(
     device: torch.device,
 ) -> DragonSource:
     geometry = _config_value(config, "geometry")
-    return DragonSource(
-        sheets=dragonviews.sheet_pool(
-            int(_config_value(config, "mesh_pool_size")),
-            int(_config_value(config, "mesh_seed")),
+    sheets = dragonviews.sheet_pool(
+        int(_config_value(config, "mesh_pool_size")),
+        int(_config_value(config, "mesh_seed")),
+        device,
+        crinkle_res=int(_config_value(config, "crinkle_resolution")),
+    )
+
+    def sample_points(
+        parameters: torch.Tensor,
+        xy: torch.Tensor,
+        document_ids: torch.Tensor,
+    ) -> torch.Tensor:
+        return dragonviews.sample_at_packed(
+            sheets,
+            parameters,
+            xy,
+            document_ids,
             device,
-            crinkle_res=int(_config_value(config, "crinkle_resolution")),
-        ),
+        )
+
+    return DragonSource(
+        sheets=sheets,
         channels=int(_config_value(config, "channels")),
         levels=int(_config_value(config, "levels")),
         cells_per_brick=int(_config_value(config, "cells_per_brick")),
@@ -68,6 +87,11 @@ def open_source(
             _config_value(config, "maximum_sampling_points_per_call")
         ),
         device=device,
+        sample_points=torch.compile(
+            sample_points,
+            dynamic=True,
+            fullgraph=True,
+        ),
     )
 
 
@@ -104,12 +128,10 @@ def prepare(
         xy: torch.Tensor,
         document_ids: torch.Tensor,
     ) -> torch.Tensor:
-        return dragonviews.sample_at_packed(
-            source.sheets,
+        return source.sample_points(
             parameters,
             xy,
             document_ids,
-            source.device,
         )
 
     bands = analyze_packed_scanlines(
