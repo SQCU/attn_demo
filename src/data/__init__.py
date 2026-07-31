@@ -32,7 +32,11 @@ from .frame_header import (
     FRAME_HEADER_VOCABULARY_SIZE,
     FRAME_HEADER_WORD_BITS,
     FrameHeaderValues,
+    FramedTokenStream,
     OrderedFrameHeaderCodec,
+    UnframedTokenStream,
+    frame_content_tokens,
+    unframe_content_tokens,
 )
 from .source import (
     CoefficientProducer,
@@ -62,7 +66,9 @@ __all__ = [
     "FRAME_HEADER_VOCABULARY_SIZE",
     "FRAME_HEADER_WORD_BITS",
     "FrameHeaderValues",
+    "FramedTokenStream",
     "OrderedFrameHeaderCodec",
+    "UnframedTokenStream",
     "PackedTokenSchedule",
     "PackedTokenPrefixes",
     "open_source",
@@ -71,6 +77,7 @@ __all__ = [
     "coefficient_execution_capacity",
     "encoder_coefficient_execution",
     "encoder_coefficient_training",
+    "frame_content_tokens",
     "pack_subbands",
     "pack_token_prefixes",
     "plane_order",
@@ -79,4 +86,5 @@ __all__ = [
     "prepare_batch",
     "token_coefficient_pair_count",
     "unpack_subbands",
+    "unframe_content_tokens",
 ]

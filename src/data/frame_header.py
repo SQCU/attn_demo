@@ -45,6 +45,21 @@ class FrameHeaderValues(NamedTuple):
         )
 
 
+class FramedTokenStream(NamedTuple):
+    """Packed token documents whose first four rows are ordered headers."""
+
+    token_ids: torch.Tensor
+    document_offsets: torch.Tensor
+
+
+class UnframedTokenStream(NamedTuple):
+    """Separated ordered headers and packed learned content-token documents."""
+
+    header_token_ids: torch.Tensor
+    content_token_ids: torch.Tensor
+    content_document_offsets: torch.Tensor
+
+
 @dataclass(frozen=True, slots=True)
 class OrderedFrameHeaderCodec:
     """Configured bijection between frame metadata and four header symbols.
@@ -156,11 +171,129 @@ class OrderedFrameHeaderCodec:
         )
 
 
+def frame_content_tokens(
+    header_token_ids: torch.Tensor,
+    content_token_ids: torch.Tensor,
+    content_document_offsets: torch.Tensor,
+) -> FramedTokenStream:
+    """Prepend four ordered header IDs to every packed content document."""
+
+    content_counts = (
+        content_document_offsets[1:] - content_document_offsets[:-1]
+    )
+    framed_counts = content_counts + FRAME_HEADER_TOKEN_COUNT
+    framed_offsets = torch.cat(
+        (
+            framed_counts.new_zeros(1),
+            framed_counts.cumsum(0),
+        )
+    )
+    positions = torch.arange(
+        framed_offsets[-1],
+        dtype=torch.int64,
+        device=content_token_ids.device,
+    )
+    document_ids = torch.searchsorted(
+        framed_offsets[1:].to(torch.int64),
+        positions,
+        right=True,
+    )
+    local_positions = (
+        positions
+        - framed_offsets[:-1].to(torch.int64).index_select(
+            0,
+            document_ids,
+        )
+    )
+    header_positions = local_positions.clamp(
+        max=FRAME_HEADER_TOKEN_COUNT - 1
+    )
+    content_positions = (
+        content_document_offsets[:-1]
+        .to(torch.int64)
+        .index_select(0, document_ids)
+        + (local_positions - FRAME_HEADER_TOKEN_COUNT).clamp(min=0)
+    ).clamp(max=content_token_ids.shape[0] - 1)
+    return FramedTokenStream(
+        token_ids=torch.where(
+            local_positions < FRAME_HEADER_TOKEN_COUNT,
+            header_token_ids[
+                document_ids,
+                header_positions,
+            ],
+            content_token_ids.index_select(0, content_positions),
+        ),
+        document_offsets=framed_offsets,
+    )
+
+
+def unframe_content_tokens(
+    framed_token_ids: torch.Tensor,
+    framed_document_offsets: torch.Tensor,
+) -> UnframedTokenStream:
+    """Separate four ordered header IDs from every packed token document."""
+
+    framed_counts = (
+        framed_document_offsets[1:] - framed_document_offsets[:-1]
+    )
+    content_counts = framed_counts - FRAME_HEADER_TOKEN_COUNT
+    content_offsets = torch.cat(
+        (
+            content_counts.new_zeros(1),
+            content_counts.cumsum(0),
+        )
+    )
+    content_positions = torch.arange(
+        content_offsets[-1],
+        dtype=torch.int64,
+        device=framed_token_ids.device,
+    )
+    document_ids = torch.searchsorted(
+        content_offsets[1:].to(torch.int64),
+        content_positions,
+        right=True,
+    )
+    local_positions = (
+        content_positions
+        - content_offsets[:-1].to(torch.int64).index_select(
+            0,
+            document_ids,
+        )
+    )
+    source_positions = (
+        framed_document_offsets[:-1]
+        .to(torch.int64)
+        .index_select(0, document_ids)
+        + FRAME_HEADER_TOKEN_COUNT
+        + local_positions
+    )
+    header_positions = (
+        framed_document_offsets[:-1].to(torch.int64)[:, None]
+        + torch.arange(
+            FRAME_HEADER_TOKEN_COUNT,
+            dtype=torch.int64,
+            device=framed_token_ids.device,
+        )[None, :]
+    )
+    return UnframedTokenStream(
+        header_token_ids=framed_token_ids[header_positions],
+        content_token_ids=framed_token_ids.index_select(
+            0,
+            source_positions,
+        ),
+        content_document_offsets=content_offsets,
+    )
+
+
 __all__ = [
     "FRAME_HEADER_DIGIT_BITS",
     "FRAME_HEADER_TOKEN_COUNT",
     "FRAME_HEADER_VOCABULARY_SIZE",
     "FRAME_HEADER_WORD_BITS",
     "FrameHeaderValues",
+    "FramedTokenStream",
     "OrderedFrameHeaderCodec",
+    "UnframedTokenStream",
+    "frame_content_tokens",
+    "unframe_content_tokens",
 ]
