@@ -2,7 +2,11 @@
   "extends": "configs/mpsae_sm120_support_information_ragged_training.json",
   "name": "mpsae_ragged_logsnrcat_comparison",
   "compiler": {
-    "dynamic": false
+    "dynamic": false,
+    "options": {
+      "max_autotune_gemm": false,
+      "coordinate_descent_tuning": false
+    }
   },
   "training": {
     "maximum_training_seconds": 600.0,
