@@ -77,9 +77,10 @@ def evaluate_terminal_reconstructions(
         eps=float(evaluation_configuration["image_metric_epsilon"]),
         rounding_digits=rounding_digits,
         color_support_acceptance_margin=float(
-            evaluation_configuration[
-                "color_support_acceptance_margin"
-            ]
+            evaluation_configuration.get(
+                "color_support_acceptance_margin",
+                0.01,
+            )
         ),
     )
 
