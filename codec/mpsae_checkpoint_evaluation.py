@@ -274,14 +274,11 @@ def evaluate_checkpoint(
             interaction_fraction,
         )
 
-    output_geometry = codec.coefficient_stream_geometry(
-        references.geometry
-    )
-
     def decode_program(
         ids,
         offsets,
         header_ids,
+        coefficient_geometry,
         pair_count,
         orthogonal_basis,
         factor_levels,
@@ -293,7 +290,7 @@ def evaluate_checkpoint(
                 ids,
                 offsets,
                 header_ids,
-                output_geometry,
+                coefficient_geometry,
                 (orthogonal_basis, factor_levels),
                 sparse_pair_count=pair_count,
                 routed_interaction_fraction=interaction_fraction,
@@ -315,54 +312,63 @@ def evaluate_checkpoint(
         dynamic=bool(compiler_configuration["dynamic"]),
     )
     with torch.inference_mode():
-        encoder_stream = pack_encoder_morton_prefixes(
-            model_targets,
-            codec.config.encoder_context_maximum_blocks,
-        )
         for budget in token_budgets:
-            token_counts = (budget,) * references.document_count
-            schedule = prefix_token_schedule(
-                encoder_stream,
-                token_counts,
-            )
-            token_ids, token_offsets = compiled_encode(
-                encoder_stream,
-                schedule,
-                *frozen_vq_factors,
-                routed_interaction_fraction,
-            )
-            framed = frame_coefficient_content_tokens(
-                codec.frame_header_codec,
-                token_ids,
-                token_offsets,
-                references.geometry,
-            )
-            prepared_decode = codec.prepare_framed_decode(
-                framed.token_ids,
-                framed.document_offsets,
-            )
-            validated_token_ids = codec.validate_token_ids(
-                prepared_decode.content_token_ids
-            )
-            reconstruction_bricks = compiled_decode(
-                validated_token_ids,
-                token_offsets,
-                prepared_decode.header_token_ids,
-                prepared_decode.sparse_pair_count,
-                *frozen_vq_factors,
-                routed_interaction_fraction,
-            )
-            decoding = output_geometry.materialize(
-                reconstruction_bricks
-            )
-            reconstructions_by_budget[budget] = tuple(
-                export_array(
-                    decoding.document(view).bricks,
-                    references.layouts[view],
+            budget_reconstructions = []
+            budget_token_ids = []
+            for view in range(references.document_count):
+                model_document = model_targets.slice(view, view + 1)
+                encoder_stream = pack_encoder_morton_prefixes(
+                    model_document,
+                    codec.config.encoder_context_maximum_blocks,
                 )
-                for view in range(references.document_count)
+                schedule = prefix_token_schedule(
+                    encoder_stream,
+                    (budget,),
+                )
+                token_ids, token_offsets = compiled_encode(
+                    encoder_stream,
+                    schedule,
+                    *frozen_vq_factors,
+                    routed_interaction_fraction,
+                )
+                framed = frame_coefficient_content_tokens(
+                    codec.frame_header_codec,
+                    token_ids,
+                    token_offsets,
+                    model_document.geometry,
+                )
+                prepared_decode = codec.prepare_framed_decode(
+                    framed.token_ids,
+                    framed.document_offsets,
+                )
+                validated_token_ids = codec.validate_token_ids(
+                    prepared_decode.content_token_ids
+                )
+                reconstruction_bricks = compiled_decode(
+                    validated_token_ids,
+                    token_offsets,
+                    prepared_decode.header_token_ids,
+                    prepared_decode.geometry,
+                    prepared_decode.sparse_pair_count,
+                    *frozen_vq_factors,
+                    routed_interaction_fraction,
+                )
+                decoding = prepared_decode.geometry.materialize(
+                    reconstruction_bricks
+                )
+                budget_reconstructions.append(
+                    export_array(
+                        decoding.document(0).bricks,
+                        references.layouts[view],
+                    )
+                )
+                budget_token_ids.append(token_ids.detach().cpu())
+            reconstructions_by_budget[budget] = tuple(
+                budget_reconstructions
             )
-            token_ids_by_budget[budget] = token_ids.detach().cpu()
+            token_ids_by_budget[budget] = torch.cat(
+                tuple(budget_token_ids)
+            )
 
     reconstruction_rates = tuple(
         reconstructions_by_budget[budget] for budget in token_budgets
