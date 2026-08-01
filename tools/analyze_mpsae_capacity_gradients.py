@@ -95,6 +95,10 @@ def main() -> None:
     parser.add_argument("--device", required=True)
     parser.add_argument("--microbatch-start", type=int, default=0)
     parser.add_argument("--microbatches", type=int, default=32)
+    parser.add_argument(
+        "--reset-gradients-each-microbatch",
+        action="store_true",
+    )
     parser.add_argument("--output", type=Path, required=True)
     arguments = parser.parse_args()
 
@@ -237,6 +241,8 @@ def main() -> None:
                 "parameters": parameter_records,
             }
             break
+        if arguments.reset_gradients_each_microbatch:
+            codec.zero_grad(set_to_none=True)
 
     output_directory = arguments.output.expanduser().resolve()
     output_directory.mkdir(parents=True, exist_ok=True)
@@ -244,6 +250,9 @@ def main() -> None:
         "format": "mpsae_capacity_gradient_finiteness_v1",
         "checkpoint": str(checkpoint),
         "microbatch_start": arguments.microbatch_start,
+        "reset_gradients_each_microbatch": (
+            arguments.reset_gradients_each_microbatch
+        ),
         "microbatches_requested": arguments.microbatches,
         "microbatches_executed": len(microbatch_records),
         "microbatches": microbatch_records,
