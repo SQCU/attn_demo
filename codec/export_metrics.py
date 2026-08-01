@@ -231,6 +231,7 @@ def strict_export_statistics(
     geometry_workers: int | None = None,
     geometry_directions: int = 16,
     eps: float = 1e-8,
+    color_support_acceptance_margin: float = 0.01,
 ) -> dict:
     """Evaluate exported ``targets[B,3,H,W]`` and ``recon[R,B,3,H,W]``."""
 
@@ -243,6 +244,15 @@ def strict_export_statistics(
     conditioning_controls = []
     for rate in range(rates):
         row = _image_statistics(reconstructions[rate], targets, eps=eps)
+        row.update(
+            conditional_color_support_statistics(
+                reconstructions[rate],
+                targets,
+                bins=histogram_bins,
+                eps=eps,
+                acceptance_margin=color_support_acceptance_margin,
+            )
+        )
         reconstruction_histograms = _histograms(
             reconstructions[rate],
             histogram_bins,
@@ -426,10 +436,19 @@ def strict_export_statistics(
             for name, row in geometry_null_rows.items()
         },
         "configuration": {
-            "version": 2,
+            "version": 3,
             "input_type": "terminal_cpu_numpy_export",
             "colour_views": views,
             "histogram_bins": histogram_bins,
+            "color_support_space": (
+                "luminance plus joint red-minus-green/blue-minus-green"
+            ),
+            "color_support_divergence": (
+                "target-to-reconstruction occupied-bin KL"
+            ),
+            "color_support_acceptance_margin": (
+                color_support_acceptance_margin
+            ),
             "geometry_views": take,
             "geometry_shape": list(geometry_targets.shape[-2:]),
             "geometry_transport_directions": geometry_directions,
