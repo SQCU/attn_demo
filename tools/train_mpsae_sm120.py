@@ -641,16 +641,33 @@ def _rng_state(device: torch.device) -> dict[str, object]:
 
 
 def _restore_rng_state(
+    state: object,
+    *,
+    device: torch.device,
+) -> None:
+    random.setstate(state["python"])
+    np.random.set_state(state["numpy"])
+    torch.set_rng_state(state["torch_cpu"])
+    torch.cuda.set_rng_state(state["torch_cuda"], device)
+
+
+def _restore_checkpoint_rng_state(
     states: object,
     *,
     rank: int,
     device: torch.device,
+    runtime: dict[str, object],
 ) -> None:
-    selected = states[rank] if isinstance(states, (tuple, list)) else states
-    random.setstate(selected["python"])
-    np.random.set_state(selected["numpy"])
-    torch.set_rng_state(selected["torch_cpu"])
-    torch.cuda.set_rng_state(selected["torch_cuda"], device)
+    if isinstance(states, (tuple, list)) and rank < len(states):
+        _restore_rng_state(states[rank], device=device)
+        return
+    if not isinstance(states, (tuple, list)):
+        _restore_rng_state(states, device=device)
+        return
+    random.seed(int(runtime["python_seed"]) + rank)
+    np.random.seed(int(runtime["numpy_seed"]) + rank)
+    torch.manual_seed(int(runtime["torch_seed"]) + rank)
+    torch.cuda.manual_seed(int(runtime["cuda_seed"]) + rank)
 
 
 def _collect_rng_states(
@@ -1104,10 +1121,11 @@ def train(
     )
     distributed_model.train()
     if checkpoint is not None:
-        _restore_rng_state(
+        _restore_checkpoint_rng_state(
             checkpoint["rng_state"],
             rank=rank,
             device=device,
+            runtime=runtime,
         )
 
     initial_path = _checkpoint_path(
@@ -1229,7 +1247,6 @@ def train(
     warmup_seconds = time.perf_counter() - warmup_started
     _restore_rng_state(
         warmup_rng_state,
-        rank=rank,
         device=device,
     )
     if diloco is not None:
