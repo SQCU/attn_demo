@@ -223,7 +223,10 @@ def mpsae_config_from_mapping(
                 index_head_dim=int(routing["index_head_dim"]),
                 route_capacity=int(routing["route_capacity"]),
                 maximum_relaxed_support=int(
-                    routing["maximum_relaxed_support"]
+                    routing.get(
+                        "maximum_relaxed_support",
+                        config["encoder_context_maximum_blocks"],
+                    )
                 ),
                 write_hidden_dim=int(routing["write_hidden_dim"]),
                 selection_mode=str(routing["selection_mode"]),
