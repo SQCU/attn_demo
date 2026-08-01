@@ -100,7 +100,7 @@ class MPSAECodec(nn.Module):
         dtype: torch.dtype,
     ) -> None:
         super().__init__()
-        coefficient_addresses = PackedMortonFourierEmbedding(
+        encoder_coefficient_addresses = PackedMortonFourierEmbedding(
             config.coefficient_address,
             device=device,
             dtype=dtype,
@@ -108,7 +108,7 @@ class MPSAECodec(nn.Module):
         encoder_embedding = PackedSplitEmbedding(
             config.coefficient_dim,
             config.encoder_backbone.hidden_dim,
-            coefficient_addresses,
+            encoder_coefficient_addresses,
             bias=config.projection_bias,
             device=device,
             dtype=dtype,
@@ -117,7 +117,7 @@ class MPSAECodec(nn.Module):
             config.encoder_backbone,
             device=device,
         ).to(dtype=dtype)
-        token_addresses = PackedMortonFourierEmbedding(
+        encoder_token_addresses = PackedMortonFourierEmbedding(
             config.token_address,
             device=device,
             dtype=dtype,
@@ -125,7 +125,7 @@ class MPSAECodec(nn.Module):
         encoder_readout = CausalTokenLatentReadout(
             config.encoder_backbone.hidden_dim,
             config.code_dim,
-            token_addresses,
+            encoder_token_addresses,
             bias=config.projection_bias,
             eps=config.vq_normalization_eps,
             device=device,
@@ -143,10 +143,15 @@ class MPSAECodec(nn.Module):
             dtype=dtype,
         )
 
+        decoder_token_addresses = PackedMortonFourierEmbedding(
+            config.token_address,
+            device=device,
+            dtype=dtype,
+        )
         token_embedding = PackedFramedTokenEmbedding(
             config.code_dim,
             config.decoder_backbone.hidden_dim,
-            token_addresses,
+            decoder_token_addresses,
             bias=config.projection_bias,
             device=device,
             dtype=dtype,
@@ -197,10 +202,15 @@ class MPSAECodec(nn.Module):
                 dtype=dtype,
             )
         )
+        decoder_coefficient_addresses = PackedMortonFourierEmbedding(
+            config.coefficient_address,
+            device=device,
+            dtype=dtype,
+        )
         self.decoder = MPSAEDecoder(
             token_embedding,
             decoder_backbone,
-            coefficient_addresses,
+            decoder_coefficient_addresses,
             coefficient_write,
         )
         support = config.support_head

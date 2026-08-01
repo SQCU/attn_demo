@@ -4,7 +4,6 @@ import math
 from typing import NamedTuple
 
 import torch
-import torch.nn.functional as F
 from torch import nn
 
 from src.data.frame_header import (
@@ -20,12 +19,14 @@ from .mpsae_config import MortonFourierConfig
 
 
 class PackedMortonFourierEmbedding(nn.Module):
-    """Fourier features of local Morton rank and public document layout.
+    """Deterministic Fourier coordinates for Morton rank and public layout.
 
-    Every sine/cosine pair receives the local ordinal at a successive
-    radix-sized period.  A shared learned projection contributes public layout
-    phase.  There are no position tables or parameters indexed by a document,
-    resolution, aspect ratio, coefficient value, or source identity.
+    Local ordinal pairs and layout-coordinate pairs occupy disjoint subspaces.
+    Layout metadata therefore cannot rotate every Morton row through one
+    learned document-wide phase, and reconstruction gradients cannot collapse
+    thousands of local errors into a tiny shared phase matrix.  The public
+    radix fixes both laws: ordinal pair ``h`` has period ``radix ** (h + 1)``;
+    each already-logarithmic layout coordinate occupies one cycle per radix.
     """
 
     def __init__(
@@ -37,18 +38,13 @@ class PackedMortonFourierEmbedding(nn.Module):
     ) -> None:
         super().__init__()
         pair_count = config.dimension // 2
-        self.layout_phase = nn.Linear(
-            config.layout_dimensions,
-            pair_count,
-            bias=False,
-            device=device,
-            dtype=dtype,
-        )
+        layout_pair_count = config.layout_dimensions
+        ordinal_pair_count = pair_count - layout_pair_count
         inverse_periods = torch.exp(
             -math.log(config.radix)
             * torch.arange(
                 1,
-                pair_count + 1,
+                ordinal_pair_count + 1,
                 dtype=torch.float32,
                 device=device,
             )
@@ -58,29 +54,44 @@ class PackedMortonFourierEmbedding(nn.Module):
             inverse_periods,
             persistent=False,
         )
+        self.register_buffer(
+            "output_dtype",
+            torch.empty(0, device=device, dtype=dtype),
+            persistent=False,
+        )
+        self.layout_pair_count = layout_pair_count
+        self.layout_inverse_period = 1.0 / config.radix
         self.dimension = config.dimension
 
     def forward(self, rows: EmbeddingRows) -> torch.Tensor:
         """Embed data-prepared public ordinals and per-row layout features."""
 
-        document_layout_phase = F.linear(
-            rows.layout_features.float(),
-            self.layout_phase.weight.float(),
-        )
-        phase = (
+        ordinal_angles = math.tau * (
             rows.local_ordinals[:, None].float()
             * self.inverse_periods.float()[None, :]
-            + document_layout_phase
         )
-        angles = math.tau * phase
-        features = torch.stack(
+        layout_angles = math.tau * (
+            rows.layout_features[:, :self.layout_pair_count].float()
+            * self.layout_inverse_period
+        )
+        ordinal_features = torch.stack(
             (
-                torch.sin(angles),
-                torch.cos(angles),
+                torch.sin(ordinal_angles),
+                torch.cos(ordinal_angles),
             ),
             dim=-1,
         ).flatten(-2)
-        return features.to(dtype=self.layout_phase.weight.dtype)
+        layout_features = torch.stack(
+            (
+                torch.sin(layout_angles),
+                torch.cos(layout_angles),
+            ),
+            dim=-1,
+        ).flatten(-2)
+        return torch.cat(
+            (ordinal_features, layout_features),
+            dim=-1,
+        ).to(dtype=self.output_dtype.dtype)
 
 
 class PackedSplitEmbedding(nn.Module):

@@ -43,6 +43,7 @@ from codec.critical_batch import (  # noqa: E402
     gradient_pair_statistics,
 )
 from codec.diloco import DiLoCoIsland  # noqa: E402
+from codec.master_adamw import FP32MasterAdamW  # noqa: E402
 from codec.mpsae import Codec  # noqa: E402
 from codec.mpsae_configuration import mpsae_config_from_mapping  # noqa: E402
 from src.data import (  # noqa: E402
@@ -549,9 +550,14 @@ def _training_objective_by_prefix(
 def _optimizer(
     model: torch.nn.Module,
     configuration: dict[str, Any],
-) -> torch.optim.Optimizer:
+) -> torch.optim.Optimizer | FP32MasterAdamW:
     values = configuration["optimizer"]
-    return torch.optim.AdamW(
+    optimizer_type = (
+        FP32MasterAdamW
+        if str(values.get("parameter_state", "native")) == "fp32_master"
+        else torch.optim.AdamW
+    )
+    return optimizer_type(
         model.parameters(),
         lr=float(values["learning_rate"]),
         betas=(
