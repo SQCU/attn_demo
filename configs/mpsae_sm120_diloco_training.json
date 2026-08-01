@@ -41,8 +41,8 @@
     "maximum_accumulation_steps": 64,
     "sample_key_start": 3000000,
     "prefix_objective": {
-      "numerators": [1, 2, 4],
-      "denominator": 4
+      "numerators": [1],
+      "denominator": 1
     },
     "routed_interaction_relaxation": {
       "initial_fraction": 1.0,
@@ -118,9 +118,8 @@
       "dynamic": true,
       "options": {
         "max_autotune": false,
-        "max_autotune_gemm": true,
-        "max_autotune_gemm_backends": "TRITON",
-        "coordinate_descent_tuning": true,
+        "max_autotune_gemm": false,
+        "coordinate_descent_tuning": false,
         "triton.cudagraphs": false
       }
     },

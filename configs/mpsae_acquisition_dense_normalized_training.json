@@ -10,8 +10,8 @@
     "minimum_accumulation_steps": 1,
     "maximum_accumulation_steps": 16,
     "prefix_objective": {
-      "numerators": [1, 2, 4],
-      "denominator": 4
+      "numerators": [1],
+      "denominator": 1
     },
     "token_rate_sampling": {
       "minimum_tokens_per_document": 4,
