@@ -49,28 +49,28 @@ class PackedAllTokenPrefixes:
     source_coefficient_indices: torch.Tensor
 
 
-def pack_all_token_prefixes_capacity(
+def pack_token_prefix_range_capacity(
     values: torch.Tensor,
     token_offsets: torch.Tensor,
     header_token_ids: torch.Tensor,
     coefficients: CoefficientBatch,
-    prefixes_per_document: int,
+    prefix_start: int,
+    prefixes_per_call: int,
 ) -> PackedAllTokenPrefixes:
-    """Replicate every causal token prefix under one unchanged frame.
+    """Replicate a contiguous causal-prefix range under one unchanged frame.
 
-    A source document with ``K`` content tokens becomes ``K`` decoder
-    documents. Replica ``b`` contains content tokens ``1..b`` while retaining
-    the source document's four header tokens, including its declared complete
-    budget ``K``. Every replica is paired with the same coefficient target so
-    the loss measures the reconstruction curve after every token.
+    Replica ``b`` contains content tokens ``1..b`` while retaining the source
+    document's four header tokens, including its declared complete budget.
+    Contiguous ranges let callers stream an exact dense prefix loss without
+    materializing a prefix-by-coefficient attention lattice.
     """
 
     device = values.device
     source_document_count = coefficients.document_count
     source_counts = token_offsets.diff()
     causal_counts = torch.arange(
-        1,
-        prefixes_per_document + 1,
+        prefix_start + 1,
+        prefix_start + prefixes_per_call + 1,
         dtype=token_offsets.dtype,
         device=device,
     ).expand(source_document_count, -1)
@@ -87,8 +87,8 @@ def pack_all_token_prefixes_capacity(
     )
     output_capacity = (
         source_document_count
-        * prefixes_per_document
-        * (prefixes_per_document + 1)
+        * prefixes_per_call
+        * (2 * prefix_start + prefixes_per_call + 1)
         // 2
     )
     output_positions = torch.arange(
@@ -104,7 +104,7 @@ def pack_all_token_prefixes_capacity(
     ).clamp(max=flat_counts.shape[0] - 1)
     source_documents = torch.div(
         replica_ids,
-        prefixes_per_document,
+        prefixes_per_call,
         rounding_mode="floor",
     )
     local_positions = (
@@ -130,7 +130,7 @@ def pack_all_token_prefixes_capacity(
         source_document_count,
         dtype=torch.int64,
         device=device,
-    ).repeat_interleave(prefixes_per_document)
+    ).repeat_interleave(prefixes_per_call)
     coefficient_counts = coefficients.document_offsets.diff().index_select(
         0,
         repeated_source_documents,
@@ -172,12 +172,12 @@ def pack_all_token_prefixes_capacity(
     repeated_layouts = tuple(
         layout
         for layout in coefficients.layouts
-        for _ in range(prefixes_per_document)
+        for _ in range(prefixes_per_call)
     )
     repeated_block_counts = tuple(
         count
         for count in coefficients.geometry.document_block_counts
-        for _ in range(prefixes_per_document)
+        for _ in range(prefixes_per_call)
     )
     targets = CoefficientBatch(
         bricks=coefficients.bricks.index_select(
@@ -192,22 +192,41 @@ def pack_all_token_prefixes_capacity(
         source_parameters=tuple(
             parameter
             for parameter in coefficients.source_parameters
-            for _ in range(prefixes_per_document)
+            for _ in range(prefixes_per_call)
         ),
     )
     return PackedAllTokenPrefixes(
         values=packed_values,
         token_offsets=packed_offsets,
         header_token_ids=header_token_ids.repeat_interleave(
-            prefixes_per_document,
+            prefixes_per_call,
             dim=0,
         ),
         declared_content_counts=source_counts.repeat_interleave(
-            prefixes_per_document,
+            prefixes_per_call,
         ),
         available_content_counts=flat_counts,
         targets=targets,
         source_coefficient_indices=source_coefficient_indices,
+    )
+
+
+def pack_all_token_prefixes_capacity(
+    values: torch.Tensor,
+    token_offsets: torch.Tensor,
+    header_token_ids: torch.Tensor,
+    coefficients: CoefficientBatch,
+    prefixes_per_document: int,
+) -> PackedAllTokenPrefixes:
+    """Replicate every causal token prefix under one unchanged frame."""
+
+    return pack_token_prefix_range_capacity(
+        values,
+        token_offsets,
+        header_token_ids,
+        coefficients,
+        0,
+        prefixes_per_document,
     )
 
 

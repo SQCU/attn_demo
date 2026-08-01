@@ -20,7 +20,7 @@ from src.data import (
     coefficient_geometry,
     coefficient_geometry_from_frame_headers,
     frame_coefficient_content_tokens,
-    pack_all_token_prefixes_capacity,
+    pack_token_prefix_range_capacity,
     pack_coefficient_morton_prefixes,
     pack_encoder_morton_prefixes,
     pack_token_prefixes,
@@ -780,7 +780,31 @@ class MPSAECodec(nn.Module):
     ) -> MPSAETrainingOutput:
         """Decode and score every causal prefix of each encoded document."""
 
-        encoding = self.encode_execution_capacity(
+        encoding = self.encode_prepared_training(
+            coefficients,
+            stream,
+            schedule,
+            routed_interaction_fraction,
+        )
+        return self.decode_prepared_prefix_range(
+            encoding,
+            coefficients,
+            coefficient_capacity,
+            0,
+            prefixes_per_document,
+            routed_interaction_fraction,
+        )
+
+    def encode_prepared_training(
+        self,
+        coefficients: CoefficientBatch,
+        stream: EncoderCoefficientExecution,
+        schedule: PackedTokenSchedule,
+        routed_interaction_fraction=None,
+    ) -> MPSAEEncoding:
+        """Encode one complete stream shared by every reconstruction prefix."""
+
+        return self.encode_execution_capacity(
             stream,
             schedule,
             self.frame_header_tokens(
@@ -790,16 +814,29 @@ class MPSAECodec(nn.Module):
             routed_interaction_fraction,
             self.capture_encoder_indexer_distillation,
         )
-        prefixes = pack_all_token_prefixes_capacity(
+
+    def decode_prepared_prefix_range(
+        self,
+        encoding: MPSAEEncoding,
+        coefficients: CoefficientBatch,
+        coefficient_capacity: CoefficientExecutionCapacity,
+        prefix_start: int,
+        prefixes_per_call: int,
+        routed_interaction_fraction=None,
+    ) -> MPSAETrainingOutput:
+        """Decode one contiguous slice of the exact causal-prefix curve."""
+
+        prefixes = pack_token_prefix_range_capacity(
             self.intercode.read_tokenization(encoding.tokens),
             encoding.encoder.token_offsets,
             encoding.header_token_ids,
             coefficients,
-            prefixes_per_document,
+            prefix_start,
+            prefixes_per_call,
         )
         prefix_coefficient_capacity = coefficient_execution_capacity(
             prefixes.targets,
-            coefficient_capacity.brick_capacity * prefixes_per_document,
+            coefficient_capacity.brick_capacity * prefixes_per_call,
         )
         decoding = self.decoder.forward_capacity(
             prepare_decoder_input(
@@ -853,6 +890,57 @@ class MPSAETrainingProgram(nn.Module):
         self.token_capacity = token_capacity
         self.content_tokens_per_document = content_tokens_per_document
 
+    def _schedule(
+        self,
+        stream: EncoderCoefficientExecution,
+    ) -> PackedTokenSchedule:
+        token_counts = torch.full(
+            (stream.document_offsets.shape[0] - 1,),
+            self.content_tokens_per_document,
+            dtype=stream.document_offsets.dtype,
+            device=stream.document_offsets.device,
+        )
+        return prefix_token_capacity_schedule(
+            stream,
+            token_counts,
+            self.token_capacity,
+        )
+
+    def encode(
+        self,
+        coefficients: CoefficientBatch,
+        stream: EncoderCoefficientExecution,
+        routed_interaction_fraction: torch.Tensor | None,
+    ) -> MPSAEEncoding:
+        """Encode once for all causal reconstruction prefixes."""
+
+        return self.codec.encode_prepared_training(
+            coefficients,
+            stream,
+            self._schedule(stream),
+            routed_interaction_fraction,
+        )
+
+    def decode_prefix_range(
+        self,
+        encoding: MPSAEEncoding,
+        coefficients: CoefficientBatch,
+        coefficient_capacity: CoefficientExecutionCapacity,
+        prefix_start: int,
+        prefixes_per_call: int,
+        routed_interaction_fraction: torch.Tensor | None,
+    ) -> MPSAETrainingOutput:
+        """Decode one fixed-capacity slice of the dense prefix objective."""
+
+        return self.codec.decode_prepared_prefix_range(
+            encoding,
+            coefficients,
+            coefficient_capacity,
+            prefix_start,
+            prefixes_per_call,
+            routed_interaction_fraction,
+        )
+
     def forward(
         self,
         coefficients: CoefficientBatch,
@@ -860,24 +948,18 @@ class MPSAETrainingProgram(nn.Module):
         coefficient_capacity: CoefficientExecutionCapacity,
         routed_interaction_fraction: torch.Tensor | None,
     ) -> MPSAETrainingOutput:
-        token_counts = torch.full(
-            (stream.document_offsets.shape[0] - 1,),
-            self.content_tokens_per_document,
-            dtype=stream.document_offsets.dtype,
-            device=stream.document_offsets.device,
-        )
-        schedule = prefix_token_capacity_schedule(
-            stream,
-            token_counts,
-            self.token_capacity,
-        )
-        return self.codec.forward_prepared_capacity(
+        encoding = self.encode(
             coefficients,
             stream,
-            schedule,
+            routed_interaction_fraction,
+        )
+        return self.decode_prefix_range(
+            encoding,
+            coefficients,
             coefficient_capacity,
+            0,
             self.content_tokens_per_document,
-            routed_interaction_fraction=routed_interaction_fraction,
+            routed_interaction_fraction,
         )
 
 

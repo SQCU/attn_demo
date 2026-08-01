@@ -561,13 +561,12 @@ def _training_objective_by_prefix(
             0.0,
         )
     )
-    total = (
+    prefix_total = (
         reconstruction.total
         if support is None
         else reconstruction.total + support.total
     )
-    total = total + indexer_loss
-    return reconstruction, support, indexer_loss, total
+    return reconstruction, support, indexer_loss, prefix_total
 
 
 def _optimizer(
@@ -1074,6 +1073,9 @@ def train(
     content_tokens_per_document = int(
         training["content_tokens_per_document"]
     )
+    prefixes_per_decoder_call = int(
+        training["prefixes_per_decoder_call"]
+    )
     token_capacity = (
         physical_microbatch * content_tokens_per_document
     )
@@ -1226,22 +1228,54 @@ def train(
         False,
         True,
     ):
-        warmup_output = training_program(*warmup_inputs, warmup_fraction)
-        _, _, _, warmup_prefix_loss = (
-            _training_objective_by_prefix(
-                warmup_output,
-                configuration,
-                content_tokens_per_document,
-            )
+        warmup_encoding = training_program.encode(
+            warmup_inputs[0],
+            warmup_inputs[1],
+            warmup_fraction,
         )
-        warmup_loss = warmup_prefix_loss.mean()
-        warmup_loss.backward()
+        for prefix_start in range(
+            0,
+            content_tokens_per_document,
+            prefixes_per_decoder_call,
+        ):
+            prefix_count = min(
+                prefixes_per_decoder_call,
+                content_tokens_per_document - prefix_start,
+            )
+            warmup_output = training_program.decode_prefix_range(
+                warmup_encoding,
+                warmup_inputs[0],
+                warmup_inputs[2],
+                prefix_start,
+                prefix_count,
+                warmup_fraction,
+            )
+            _, _, warmup_indexer, warmup_prefix_loss = (
+                _training_objective_by_prefix(
+                    warmup_output,
+                    configuration,
+                    prefix_count,
+                )
+            )
+            warmup_loss = (
+                warmup_prefix_loss.sum()
+                / content_tokens_per_document
+                + warmup_indexer
+                * prefix_count
+                / content_tokens_per_document
+            )
+            warmup_loss.backward(
+                retain_graph=(
+                    prefix_start + prefix_count
+                    < content_tokens_per_document
+                )
+            )
         gradient_synchronizer.accumulate()
         if synchronize_gradients:
             gradient_synchronizer.synchronize()
         gradient_synchronizer.zero()
         optimizer.zero_grad(set_to_none=True)
-        del warmup_output, warmup_loss
+        del warmup_encoding, warmup_output, warmup_loss
     torch.cuda.synchronize(device)
     warmup_seconds = time.perf_counter() - warmup_started
     _restore_rng_state(
@@ -1403,24 +1437,92 @@ def train(
                     device=device,
                 )
             )
-            output = training_program(
+            encoding = training_program.encode(
                 coefficients,
                 stream,
-                coefficient_capacity,
                 routed_fraction,
             )
-            (
-                reconstruction_losses,
-                support_losses,
-                indexer_distillation_loss,
-                prefix_losses,
-            ) = _training_objective_by_prefix(
-                output,
-                configuration,
+            microbatch_loss = loss_total.new_zeros(())
+            microbatch_reconstruction = loss_total.new_zeros(())
+            microbatch_indexer = loss_total.new_zeros(())
+            for prefix_start in range(
+                0,
                 content_tokens_per_document,
-            )
-            total_loss = prefix_losses.mean()
-            (total_loss / accumulations).backward()
+                prefixes_per_decoder_call,
+            ):
+                prefix_count = min(
+                    prefixes_per_decoder_call,
+                    content_tokens_per_document - prefix_start,
+                )
+                output = training_program.decode_prefix_range(
+                    encoding,
+                    coefficients,
+                    coefficient_capacity,
+                    prefix_start,
+                    prefix_count,
+                    routed_fraction,
+                )
+                (
+                    reconstruction_losses,
+                    support_losses,
+                    indexer_distillation_loss,
+                    prefix_losses,
+                ) = _training_objective_by_prefix(
+                    output,
+                    configuration,
+                    prefix_count,
+                )
+                prefix_stop = prefix_start + prefix_count
+                chunk_weight = (
+                    prefix_count / content_tokens_per_document
+                )
+                chunk_loss = (
+                    prefix_losses.sum()
+                    / content_tokens_per_document
+                    + indexer_distillation_loss * chunk_weight
+                )
+                (chunk_loss / accumulations).backward(
+                    retain_graph=(
+                        prefix_stop < content_tokens_per_document
+                    )
+                )
+                microbatch_loss = microbatch_loss + chunk_loss.detach()
+                microbatch_reconstruction = (
+                    microbatch_reconstruction
+                    + reconstruction_losses.total.sum().detach()
+                    / content_tokens_per_document
+                )
+                microbatch_indexer = (
+                    microbatch_indexer
+                    + indexer_distillation_loss.detach() * chunk_weight
+                )
+                prefix_loss_total[prefix_start:prefix_stop] += (
+                    prefix_losses.detach().float()
+                )
+                prefix_component_totals[
+                    :, prefix_start:prefix_stop
+                ] += torch.stack(
+                    (
+                        reconstruction_losses.charbonnier,
+                        reconstruction_losses.document_mean,
+                        reconstruction_losses.document_rms,
+                        reconstruction_losses.document_covariance,
+                    )
+                ).detach().float()
+                if support_losses is not None:
+                    prefix_support_totals[
+                        :, prefix_start:prefix_stop
+                    ] += torch.stack(
+                        (
+                            support_losses.total,
+                            support_losses.encoder_nll,
+                            support_losses.decoder_nll,
+                            support_losses.information_projection,
+                            support_losses.excess_nll,
+                        )
+                    ).detach().float()
+                del output, reconstruction_losses, support_losses
+                del indexer_distillation_loss, prefix_losses, chunk_loss
             gradient_synchronizer.accumulate()
             if synchronize:
                 gradient_synchronizer.synchronize()
@@ -1442,52 +1544,24 @@ def train(
             cached_keys = next_keys
             coefficient_timings.append(coefficient_timing)
 
-            loss_total = loss_total + total_loss.detach().float()
+            loss_total = loss_total + microbatch_loss.float()
             reconstruction_total = (
                 reconstruction_total
-                + reconstruction_losses.total.mean().detach().float()
+                + microbatch_reconstruction.float()
             )
             indexer_distillation_total = (
                 indexer_distillation_total
-                + indexer_distillation_loss.detach().float()
+                + microbatch_indexer.float()
             )
-            prefix_loss_total = (
-                prefix_loss_total
-                + prefix_losses.detach().float()
-            )
-            prefix_component_totals = (
-                prefix_component_totals
-                + torch.stack(
-                    (
-                        reconstruction_losses.charbonnier,
-                        reconstruction_losses.document_mean,
-                        reconstruction_losses.document_rms,
-                        reconstruction_losses.document_covariance,
-                    )
-                ).detach().float()
-            )
-            if support_losses is not None:
-                prefix_support_totals = (
-                    prefix_support_totals
-                    + torch.stack(
-                        (
-                            support_losses.total,
-                            support_losses.encoder_nll,
-                            support_losses.decoder_nll,
-                            support_losses.information_projection,
-                            support_losses.excess_nll,
-                        )
-                    ).detach().float()
-                )
             latent_energy = (
-                output.encoding.encoder.code_latents.detach()
+                encoding.encoder.code_latents.detach()
                 .float()
                 .square()
                 .sum(dim=-1)
                 .sqrt()
             )
             residual_energy = (
-                output.encoding.tokens.commitment_residual.detach()
+                encoding.tokens.commitment_residual.detach()
                 .float()
                 .square()
                 .sum(dim=-1)
@@ -1505,7 +1579,7 @@ def train(
                         )
                     )
                 )[
-                    output.encoding.encoder.token_execution.active_lanes
+                    encoding.encoder.token_execution.active_lanes
                 ].mean()
             )
             finite_scalar_factors_total = (
@@ -1516,6 +1590,7 @@ def train(
                 routed_fraction_total = (
                     routed_fraction_total + routed_fraction.detach()
                 )
+            del encoding
             if microbatch_index == 0:
                 first_gradient = _global_gradient_sketch(
                     sketch.read(gradient_synchronizer.gradients()),
