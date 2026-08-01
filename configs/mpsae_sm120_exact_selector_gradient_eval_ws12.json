@@ -1,0 +1,57 @@
+{
+  "training_configuration": "configs/mpsae_sm120_exact_selector_gradient_eval_training.json",
+  "remote_project_directory": "/home/user/attn_demo",
+  "artifact_collection": {
+    "interval_seconds": 15,
+    "paths": [
+      {
+        "remote": "runs/mpsae_sm120_exact_selector_gradient_eval",
+        "controller": "runs/remote_experiments/mpsae_sm120_exact_selector_gradient_eval/{island}",
+        "phases": ["initialization", "training", "final"],
+        "include": [
+          "initial.pt",
+          "latest_evaluation.pt",
+          "final.pt",
+          "step_*.pt",
+          "training.jsonl",
+          "cuda_progress_rank_*.jsonl"
+        ]
+      },
+      {
+        "remote": "figures/training_evidence/mpsae_sm120_exact_selector_gradient_eval",
+        "controller": "figures/training_evidence/mpsae_sm120_exact_selector_gradient_eval/{island}",
+        "phases": ["initial_evaluation", "evaluation", "final"]
+      }
+    ]
+  },
+  "post_training_evaluation": {
+    "enabled": true,
+    "device": "cuda:0",
+    "checkpoint_directory": "runs/mpsae_sm120_exact_selector_gradient_eval",
+    "manifest": "figures/training_evidence/mpsae_sm120_exact_selector_gradient_eval/series.json"
+  },
+  "islands": {
+    "ws-1": {
+      "host": "ws-1",
+      "island_id": 0,
+      "island_count": 2,
+      "local_processes": 2,
+      "local_rendezvous_address": "127.0.0.1",
+      "local_rendezvous_port": 29641,
+      "role": "listen",
+      "address": "10.77.12.1",
+      "port": 47401
+    },
+    "ws-2": {
+      "host": "ws-2",
+      "island_id": 1,
+      "island_count": 2,
+      "local_processes": 2,
+      "local_rendezvous_address": "127.0.0.1",
+      "local_rendezvous_port": 29641,
+      "role": "connect",
+      "address": "10.77.12.1",
+      "port": 47401
+    }
+  }
+}

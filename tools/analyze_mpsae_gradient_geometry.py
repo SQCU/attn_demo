@@ -26,8 +26,15 @@ from codec.mpsae_checkpoint_evaluation import (  # noqa: E402
     load_checkpoint_envelope,
     strict_load_codec,
 )
-from src.data import CoefficientBatch, open_source, prepare_batch  # noqa: E402
+from src.data import (  # noqa: E402
+    CoefficientBatch,
+    coefficient_execution_capacity,
+    encoder_coefficient_training,
+    open_source,
+    prepare_batch,
+)
 from src.dnn.modules import (  # noqa: E402
+    MPSAETrainingProgram,
     coefficient_mse_reconstruction_losses,
     coefficient_reconstruction_losses,
     epsilon_support_information_losses,
@@ -310,6 +317,22 @@ def _support_loss(output, configuration: dict[str, object]) -> torch.Tensor:
     return losses.total.mean()
 
 
+def _indexer_loss(output, configuration: dict[str, object]) -> torch.Tensor:
+    statistics = (
+        output.encoding.encoder.indexer_distillation
+        + output.decoding.indexer_distillation
+    )
+    if not statistics:
+        return output.decoding.coefficients.bricks.new_zeros(())
+    return (
+        torch.stack(tuple(value.loss_sum for value in statistics)).sum()
+        / torch.stack(tuple(value.query_count for value in statistics))
+        .sum()
+        .clamp_min(1)
+        * float(configuration["loss"].get("indexer_distillation_weight", 0.0))
+    )
+
+
 def _model_document(batch: CoefficientBatch, dtype: torch.dtype) -> CoefficientBatch:
     return CoefficientBatch(
         bricks=batch.bricks.to(dtype=dtype),
@@ -345,6 +368,9 @@ def _checkpoint_geometry(
     )
     codec.train()
     model_dtype = DTYPES[str(codec_configuration["model"]["dtype"])]
+    maximum_blocks = codec.config.encoder_context_maximum_blocks
+    context_fraction = codec.config.encoder_context_fraction
+    program = MPSAETrainingProgram(codec, token_capacity=token_budget)
     plan = _sample_plan(codec, coordinates_per_tensor)
     checkpoint_key = checkpoint.stem
     view_records = []
@@ -361,16 +387,37 @@ def _checkpoint_geometry(
     )
 
     for view, sample_key in enumerate(sample_keys):
-        prepared = _model_document(
+        complete = _model_document(
             prepare_batch(source, (sample_key,)),
             model_dtype,
         )
-        codec.zero_grad(set_to_none=True)
-        reconstruction_output = codec(
-            prepared,
-            (token_budget,),
-            routed_fraction,
+        prepared, stream = encoder_coefficient_training(
+            complete,
+            maximum_blocks,
+            maximum_blocks,
+            context_fraction,
         )
+        capacity = coefficient_execution_capacity(
+            prepared,
+            maximum_blocks,
+        )
+        token_counts = torch.tensor(
+            (token_budget,),
+            dtype=torch.int64,
+            device=device,
+        )
+
+        def execute():
+            return program(
+                prepared,
+                stream,
+                token_counts,
+                capacity,
+                routed_fraction,
+            )
+
+        codec.zero_grad(set_to_none=True)
+        reconstruction_output = execute()
         reconstruction = _reconstruction_loss(
             reconstruction_output,
             configuration,
@@ -385,14 +432,18 @@ def _checkpoint_geometry(
             support = reconstruction.new_zeros(())
             support_vectors, support_tensors = _capture(codec, plan)
         else:
-            support_output = codec(
-                prepared,
-                (token_budget,),
-                routed_fraction,
-            )
+            support_output = execute()
             support = _support_loss(support_output, configuration)
             support.backward()
             support_vectors, support_tensors = _capture(codec, plan)
+        codec.zero_grad(set_to_none=True)
+        indexer_output = execute()
+        indexer = _indexer_loss(indexer_output, configuration)
+        if indexer.requires_grad:
+            indexer.backward()
+            indexer_vectors, indexer_tensors = _capture(codec, plan)
+        else:
+            indexer_vectors, indexer_tensors = _capture(codec, plan)
         codec.zero_grad(set_to_none=True)
 
         groups = sorted(reconstruction_vectors)
@@ -400,15 +451,24 @@ def _checkpoint_geometry(
         for group in groups:
             reconstruction_values = reconstruction_vectors[group]
             support_values = support_vectors[group]
-            total_values = reconstruction_values + support_values
+            indexer_values = indexer_vectors[group]
+            total_values = (
+                reconstruction_values + support_values + indexer_values
+            )
             view_vectors.setdefault(
                 group,
-                {"reconstruction": [], "epsilon_support": [], "total": []},
+                {
+                    "reconstruction": [],
+                    "epsilon_support": [],
+                    "indexer_distillation": [],
+                    "total": [],
+                },
             )
             view_vectors[group]["reconstruction"].append(
                 reconstruction_values
             )
             view_vectors[group]["epsilon_support"].append(support_values)
+            view_vectors[group]["indexer_distillation"].append(indexer_values)
             view_vectors[group]["total"].append(total_values)
             raw[f"{checkpoint_key}/view_{view:02d}/{group}/reconstruction"] = (
                 reconstruction_values
@@ -416,6 +476,9 @@ def _checkpoint_geometry(
             raw[f"{checkpoint_key}/view_{view:02d}/{group}/epsilon_support"] = (
                 support_values
             )
+            raw[
+                f"{checkpoint_key}/view_{view:02d}/{group}/indexer_distillation"
+            ] = indexer_values
             raw[f"{checkpoint_key}/view_{view:02d}/{group}/total"] = total_values
             reconstruction_norm = float(
                 np.linalg.norm(
@@ -437,9 +500,20 @@ def _checkpoint_geometry(
                     )
                 )
             )
+            indexer_norm = float(
+                np.linalg.norm(
+                    np.nan_to_num(
+                        indexer_values,
+                        nan=0.0,
+                        posinf=0.0,
+                        neginf=0.0,
+                    )
+                )
+            )
             group_records[group] = {
                 "reconstruction": _distribution(reconstruction_values),
                 "epsilon_support": _distribution(support_values),
+                "indexer_distillation": _distribution(indexer_values),
                 "total": _distribution(total_values),
                 "support_to_reconstruction_l2": (
                     support_norm / reconstruction_norm
@@ -450,10 +524,20 @@ def _checkpoint_geometry(
                     reconstruction_values,
                     support_values,
                 ),
+                "indexer_to_reconstruction_l2": (
+                    indexer_norm / reconstruction_norm
+                    if reconstruction_norm > 0
+                    else math.inf
+                ),
+                "reconstruction_indexer_cosine": _cosine(
+                    reconstruction_values,
+                    indexer_values,
+                ),
             }
         tensor_records[f"view_{view:02d}"] = {
             "reconstruction": reconstruction_tensors,
             "epsilon_support": support_tensors,
+            "indexer_distillation": indexer_tensors,
         }
         view_records.append(
             {
@@ -461,6 +545,7 @@ def _checkpoint_geometry(
                 "sample_key": sample_key,
                 "reconstruction_loss": float(reconstruction.detach().cpu()),
                 "epsilon_support_loss": float(support.detach().cpu()),
+                "indexer_distillation_loss": float(indexer.detach().cpu()),
                 "groups": group_records,
             }
         )
@@ -470,6 +555,7 @@ def _checkpoint_geometry(
         total_vectors = components["total"]
         reconstruction_vectors = components["reconstruction"]
         support_vectors = components["epsilon_support"]
+        indexer_vectors = components["indexer_distillation"]
         total_cosines = _pairwise_cosines(total_vectors)
         off_diagonal = [
             total_cosines[left][right]
@@ -490,6 +576,9 @@ def _checkpoint_geometry(
             "epsilon_support_view_cosine_matrix": _pairwise_cosines(
                 support_vectors
             ),
+            "indexer_distillation_view_cosine_matrix": _pairwise_cosines(
+                indexer_vectors
+            ),
             "mean_reconstruction_support_cosine": float(
                 np.mean(
                     [
@@ -497,6 +586,29 @@ def _checkpoint_geometry(
                         for reconstruction_values, support_values in zip(
                             reconstruction_vectors,
                             support_vectors,
+                        )
+                    ]
+                )
+            ),
+            "mean_reconstruction_indexer_cosine": float(
+                np.mean(
+                    [
+                        _cosine(reconstruction_values, indexer_values)
+                        for reconstruction_values, indexer_values in zip(
+                            reconstruction_vectors,
+                            indexer_vectors,
+                        )
+                    ]
+                )
+            ),
+            "mean_indexer_to_reconstruction_l2": float(
+                np.mean(
+                    [
+                        np.linalg.norm(indexer_values)
+                        / max(np.linalg.norm(reconstruction_values), 1e-30)
+                        for reconstruction_values, indexer_values in zip(
+                            reconstruction_vectors,
+                            indexer_vectors,
                         )
                     ]
                 )
@@ -553,6 +665,8 @@ def _render(report: dict[str, object], destination: Path) -> None:
     median_log = np.full((len(groups), len(checkpoints)), np.nan)
     cross_view = np.full_like(median_log, np.nan)
     objective_cosine = np.full_like(median_log, np.nan)
+    indexer_cosine = np.full_like(median_log, np.nan)
+    indexer_relative_scale = np.full_like(median_log, np.nan)
     zero_fraction = np.full_like(median_log, np.nan)
     cancellation_ratio = np.full_like(median_log, np.nan)
     effective_rank = np.full_like(median_log, np.nan)
@@ -568,6 +682,12 @@ def _render(report: dict[str, object], destination: Path) -> None:
             objective_cosine[row, column] = geometry[
                 "mean_reconstruction_support_cosine"
             ]
+            indexer_cosine[row, column] = geometry[
+                "mean_reconstruction_indexer_cosine"
+            ]
+            indexer_relative_scale[row, column] = math.log10(
+                max(geometry["mean_indexer_to_reconstruction_l2"], 1e-30)
+            )
             zero_fraction[row, column] = geometry[
                 "mean_total_zero_fraction"
             ]
@@ -580,8 +700,8 @@ def _render(report: dict[str, object], destination: Path) -> None:
 
     figure, axes = plt.subplots(
         2,
-        3,
-        figsize=(14, max(10, len(groups) * 0.58)),
+        4,
+        figsize=(18, max(10, len(groups) * 0.58)),
         constrained_layout=True,
     )
     panels = (
@@ -608,6 +728,20 @@ def _render(report: dict[str, object], destination: Path) -> None:
             -1.0,
             1.0,
         ),
+        (
+            indexer_cosine,
+            "reconstruction ↔ indexer cosine",
+            "coolwarm",
+            -1.0,
+            1.0,
+        ),
+        (
+            indexer_relative_scale,
+            "log10 indexer/reconstruction L2",
+            "viridis",
+            None,
+            None,
+        ),
         (zero_fraction, "exact-zero sampled mass", "magma_r", 0.0, 1.0),
     )
     for axis, (values, title, cmap, minimum, maximum) in zip(
@@ -626,7 +760,7 @@ def _render(report: dict[str, object], destination: Path) -> None:
         axis.set_yticks(range(len(groups)), groups, fontsize=7)
         figure.colorbar(image, ax=axis, fraction=0.035, pad=0.02)
     figure.suptitle(
-        "MPSAE unreduced gradient geometry — reconstruction and ε-support",
+        "MPSAE unreduced gradient geometry — reconstruction, ε-support, indexer",
         fontsize=14,
     )
     figure.savefig(destination, dpi=180)
