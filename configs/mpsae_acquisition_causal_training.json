@@ -9,16 +9,7 @@
     "physical_microbatch_per_rank": 1,
     "minimum_accumulation_steps": 1,
     "maximum_accumulation_steps": 16,
-    "prefix_objective": {
-      "numerators": [1],
-      "denominator": 1
-    },
-    "token_rate_sampling": {
-      "minimum_tokens_per_document": 4,
-      "maximum_payload_bytes_per_document": 544.0,
-      "upper_payload_reference": "route_free_acquisition_128_tokens",
-      "seed": 77031
-    }
+    "content_tokens_per_document": 128
   },
   "loss": {
     "name": "coefficient_cumulative_mse",

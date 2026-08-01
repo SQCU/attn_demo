@@ -20,7 +20,6 @@ from codec.routed_interaction_schedule import (  # noqa: E402
     routed_interaction_fraction,
 )
 from src.data import (  # noqa: E402
-    LogUniformTokenRate,
     open_source,
     prepare_batch,
 )
@@ -136,27 +135,16 @@ def main() -> None:
     codec.train()
     codec.prepare_compiled_execution_()
 
-    rate_values = training["token_rate_sampling"]
-    token_rate = LogUniformTokenRate(
-        minimum_tokens_per_document=int(
-            rate_values["minimum_tokens_per_document"]
-        ),
-        maximum_payload_bytes_per_document=float(
-            rate_values["maximum_payload_bytes_per_document"]
-        ),
-        seed=int(rate_values["seed"]),
-    )
-    maximum_tokens = token_rate.maximum_tokens(
-        float(codec.intercode.bits_per_token)
-    )
-    token_capacity = physical_microbatch * maximum_tokens
+    content_tokens = int(training["content_tokens_per_document"])
+    token_capacity = physical_microbatch * content_tokens
     program = MPSAETrainingProgram(
         codec,
         token_capacity=token_capacity,
+        content_tokens_per_document=content_tokens,
     )
     _compile_codec_training_scopes(codec, configuration["compiler"])
 
-    prefix_count = len(training["prefix_objective"]["numerators"])
+    prefix_count = content_tokens
     codec.zero_grad(set_to_none=True)
     microbatch_records = []
     first_nonfinite = None
@@ -175,18 +163,9 @@ def main() -> None:
             island_count=2,
         )
         complete = _model_batch(prepare_batch(source, keys), model_dtype)
-        token_counts = token_rate.sample(
-            maximum_tokens,
-            optimizer_step=0,
-            microbatch_index=microbatch_index,
-            data_rank=0,
-            documents=complete.document_count,
-            device=device,
-        )
-        coefficients, stream, token_counts, capacity = (
+        coefficients, stream, capacity = (
             _fixed_execution_inputs(
                 complete,
-                token_counts,
                 encoder_context_maximum_blocks=(
                     codec.config.encoder_context_maximum_blocks
                 ),
@@ -211,7 +190,6 @@ def main() -> None:
         output = program(
             coefficients,
             stream,
-            token_counts,
             capacity,
             fraction,
         )
@@ -225,7 +203,7 @@ def main() -> None:
         record = {
             "microbatch": microbatch_index,
             "sample_keys": list(keys),
-            "token_counts": token_counts.tolist(),
+            "token_count": content_tokens,
             "routed_interaction_fraction": fraction_value,
             "loss": float(losses.mean().detach().item()),
             "nonfinite_gradient_coordinates": nonfinite_total,

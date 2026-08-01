@@ -20,6 +20,7 @@ from src.data import (
     coefficient_geometry,
     coefficient_geometry_from_frame_headers,
     frame_coefficient_content_tokens,
+    pack_all_token_prefixes_capacity,
     pack_coefficient_morton_prefixes,
     pack_encoder_morton_prefixes,
     pack_token_prefixes,
@@ -774,9 +775,10 @@ class MPSAECodec(nn.Module):
         stream: EncoderCoefficientExecution,
         schedule: PackedTokenSchedule,
         coefficient_capacity: CoefficientExecutionCapacity,
+        prefixes_per_document: int,
         routed_interaction_fraction=None,
     ) -> MPSAETrainingOutput:
-        """Consume fixed execution framing whose storage outlives the call."""
+        """Decode and score every causal prefix of each encoded document."""
 
         encoding = self.encode_execution_capacity(
             stream,
@@ -788,23 +790,33 @@ class MPSAECodec(nn.Module):
             routed_interaction_fraction,
             self.capture_encoder_indexer_distillation,
         )
-        content_counts = encoding.encoder.token_offsets.diff()
+        prefixes = pack_all_token_prefixes_capacity(
+            self.intercode.read_tokenization(encoding.tokens),
+            encoding.encoder.token_offsets,
+            encoding.header_token_ids,
+            coefficients,
+            prefixes_per_document,
+        )
+        prefix_coefficient_capacity = coefficient_execution_capacity(
+            prefixes.targets,
+            coefficient_capacity.brick_capacity * prefixes_per_document,
+        )
         decoding = self.decoder.forward_capacity(
             prepare_decoder_input(
                 prepare_framed_token_input(
-                    self.intercode.read_tokenization(encoding.tokens),
-                    encoding.encoder.token_offsets,
-                    encoding.header_token_ids,
-                    content_counts,
-                    coefficients.layout_coordinates,
+                    prefixes.values,
+                    prefixes.token_offsets,
+                    prefixes.header_token_ids,
+                    prefixes.declared_content_counts,
+                    prefixes.targets.layout_coordinates,
                 ),
                 prepare_coefficient_destinations(
-                    coefficients.geometry,
-                    coefficient_capacity,
+                    prefixes.targets.geometry,
+                    prefix_coefficient_capacity,
                 ),
             ),
-            coefficients.geometry,
-            coefficient_capacity,
+            prefixes.targets.geometry,
+            prefix_coefficient_capacity,
             routed_interaction_fraction=routed_interaction_fraction,
             capture_indexer_distillation=(
                 self.capture_decoder_indexer_distillation
@@ -813,14 +825,15 @@ class MPSAECodec(nn.Module):
         return MPSAETrainingOutput(
             encoding=encoding,
             decoding=decoding,
-            targets=coefficients,
+            targets=prefixes.targets,
             support=self._support_predictions(
-                encoding.encoder.coefficient_states[
-                    : coefficients.bricks.shape[0]
-                ],
+                encoding.encoder.coefficient_states.index_select(
+                    0,
+                    prefixes.source_coefficient_indices,
+                ),
                 decoding.coefficient_states,
-                coefficients.document_offsets,
-                content_counts,
+                prefixes.targets.document_offsets,
+                prefixes.available_content_counts,
             ),
         )
 
@@ -833,19 +846,26 @@ class MPSAETrainingProgram(nn.Module):
         codec: MPSAECodec,
         *,
         token_capacity: int,
+        content_tokens_per_document: int,
     ) -> None:
         super().__init__()
         self.codec = codec
         self.token_capacity = token_capacity
+        self.content_tokens_per_document = content_tokens_per_document
 
     def forward(
         self,
         coefficients: CoefficientBatch,
         stream: EncoderCoefficientExecution,
-        token_counts: torch.Tensor,
         coefficient_capacity: CoefficientExecutionCapacity,
         routed_interaction_fraction: torch.Tensor | None,
     ) -> MPSAETrainingOutput:
+        token_counts = torch.full(
+            (stream.document_offsets.shape[0] - 1,),
+            self.content_tokens_per_document,
+            dtype=stream.document_offsets.dtype,
+            device=stream.document_offsets.device,
+        )
         schedule = prefix_token_capacity_schedule(
             stream,
             token_counts,
@@ -856,6 +876,7 @@ class MPSAETrainingProgram(nn.Module):
             stream,
             schedule,
             coefficient_capacity,
+            self.content_tokens_per_document,
             routed_interaction_fraction=routed_interaction_fraction,
         )
 

@@ -319,9 +319,11 @@ The first-pass functions above are split at their actual algebraic boundaries:
   from complete public geometry. `src.data.pack_encoder_morton_prefixes`
   applies the configuration-owned value-blind context depth.
 - `src.data.prefix_token_schedule` maps caller-owned token counts to monotone
-  states inside the explored prefix. `src.data.pack_token_prefixes` forms
-  heterogeneous multi-rate decoder work without padding or a same-shape batch
-  axis.
+  states inside the explored prefix.
+  `src.data.pack_all_token_prefixes_capacity` forms one decoder document for
+  every causal content-token prefix while retaining the unchanged complete-rate
+  frame header. The trainer applies reconstruction and support losses to every
+  such document; it has no terminal-only rate-sampling objective.
 - `src.dnn.modules.PackedMortonFourierEmbedding` and
   `PackedSplitEmbedding` implement the admitted encoder-embedding and
   decoder-unembedding address bias.

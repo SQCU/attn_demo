@@ -242,25 +242,23 @@ coordinate used symmetrically at content-token production and consumption.
 
 Owner: Morton embedding construction and codec module composition.
 
-## Hard blocker 5: the optimized task does not exercise multi-prefix recovery
+## Resolved blocker 5: exercise every causal reconstruction prefix
 
-The codec defines a multi-prefix decoding interface, but the trainer currently
-samples one budget independently for each document and optimizes one
-reconstruction. Consequently it does not directly train the marginal
-reconstruction supplied by each successive content token inside a declared
-frame.
+The authoritative trainer encodes one configured complete content-token stream
+and constructs one decoder document for every integer prefix of that stream.
+Every replica retains the unchanged four-token header declaring the complete
+budget, while its causal content span grows from one token through the complete
+stream. Reconstruction and support losses are reduced separately at every
+prefix before their curve mean is optimized.
 
-With the new header, rate-conditioned frames are causally valid. The training
-objective still needs to decide which of these two explicit tasks it means:
+The implementation therefore makes an explicit choice between these two tasks:
 
 1. independently encode and reconstruct one sampled declared budget; or
 2. encode one declared maximum budget and reconstruct several prefixes under
    that unchanged header.
 
-Task 2 directly pressures ordered marginal utility and is the one corresponding
-to progressively improving reconstruction over the content stream. If both are
-used, they must be named and weighted separately rather than inferred from
-tensor length.
+Task 2 is the only active training task. Random independently framed terminal
+budgets are not part of the objective.
 
 Owner: the future authoritative coefficient trainer and loss assembly.
 

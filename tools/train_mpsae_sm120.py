@@ -52,7 +52,6 @@ from src.data import (  # noqa: E402
     CoefficientBatch,
     CoefficientExecutionCapacity,
     EncoderCoefficientExecution,
-    LogUniformTokenRate,
     coefficient_execution_capacity,
     encoder_coefficient_training,
     open_source,
@@ -261,14 +260,12 @@ def _model_batch(
 
 def _fixed_execution_inputs(
     coefficients: CoefficientBatch,
-    token_counts: torch.Tensor,
     *,
     encoder_context_maximum_blocks: int,
     encoder_context_fraction: float,
 ) -> tuple[
     CoefficientBatch,
     EncoderCoefficientExecution,
-    torch.Tensor,
     CoefficientExecutionCapacity,
 ]:
     target, stream = encoder_coefficient_training(
@@ -280,7 +277,6 @@ def _fixed_execution_inputs(
     return (
         target,
         stream,
-        token_counts,
         coefficient_execution_capacity(
             target,
             target.document_count * encoder_context_maximum_blocks,
@@ -1075,33 +1071,19 @@ def train(
         codec.load_state_dict(checkpoint["model_state"], strict=True)
     codec.prepare_compiled_execution_()
 
-    token_rate_values = training["token_rate_sampling"]
-    token_rate = LogUniformTokenRate(
-        minimum_tokens_per_document=int(
-            token_rate_values["minimum_tokens_per_document"]
-        ),
-        maximum_payload_bytes_per_document=float(
-            token_rate_values["maximum_payload_bytes_per_document"]
-        ),
-        seed=int(token_rate_values["seed"]),
-    )
-    maximum_tokens_per_document = token_rate.maximum_tokens(
-        float(codec.intercode.bits_per_token)
+    content_tokens_per_document = int(
+        training["content_tokens_per_document"]
     )
     token_capacity = (
-        physical_microbatch * maximum_tokens_per_document
+        physical_microbatch * content_tokens_per_document
     )
     per_document_brick_capacity = (
         codec.config.encoder_context_maximum_blocks
     )
-    prefix_objective = training["prefix_objective"]
-    prefix_numerators = tuple(
-        int(value) for value in prefix_objective["numerators"]
-    )
-    prefix_denominator = int(prefix_objective["denominator"])
     training_program = MPSAETrainingProgram(
         codec,
         token_capacity=token_capacity,
+        content_tokens_per_document=content_tokens_per_document,
     )
     compiler = configuration["compiler"]
     _compile_codec_training_scopes(codec, compiler)
@@ -1219,17 +1201,8 @@ def train(
 
     warmup_rng_state = _rng_state(device)
     warmup_started = time.perf_counter()
-    warmup_token_counts = token_rate.sample(
-        maximum_tokens_per_document,
-        optimizer_step=int(state["steps"]),
-        microbatch_index=0,
-        data_rank=data_rank,
-        documents=construction_batch.document_count,
-        device=device,
-    )
     warmup_inputs = _fixed_execution_inputs(
         construction_batch,
-        warmup_token_counts,
         encoder_context_maximum_blocks=(
             codec.config.encoder_context_maximum_blocks
         ),
@@ -1258,7 +1231,7 @@ def train(
             _training_objective_by_prefix(
                 warmup_output,
                 configuration,
-                len(prefix_numerators),
+                content_tokens_per_document,
             )
         )
         warmup_loss = warmup_prefix_loss.mean()
@@ -1357,34 +1330,25 @@ def train(
         reconstruction_total = torch.zeros_like(loss_total)
         indexer_distillation_total = torch.zeros_like(loss_total)
         prefix_loss_total = torch.zeros(
-            len(prefix_numerators),
+            content_tokens_per_document,
             dtype=torch.float32,
             device=device,
         )
         prefix_component_totals = torch.zeros(
             4,
-            len(prefix_numerators),
+            content_tokens_per_document,
             dtype=torch.float32,
             device=device,
         )
         prefix_support_totals = torch.zeros(
             5,
-            len(prefix_numerators),
+            content_tokens_per_document,
             dtype=torch.float32,
             device=device,
         )
         relative_quantization_total = torch.zeros_like(loss_total)
         finite_scalar_factors_total = torch.zeros_like(loss_total)
         routed_fraction_total = torch.zeros_like(loss_total)
-        token_rate_summary = torch.tensor(
-            (
-                0,
-                maximum_tokens_per_document,
-                0,
-            ),
-            dtype=torch.int64,
-            device=device,
-        )
         step_started = time.perf_counter()
         coefficient_timings: list[
             tuple[torch.cuda.Event, torch.cuda.Event]
@@ -1415,23 +1379,6 @@ def train(
                 island_count=island_count,
             )
             coefficient_buffer.submit(next_keys)
-            token_counts = token_rate.sample(
-                maximum_tokens_per_document,
-                optimizer_step=step,
-                microbatch_index=microbatch_index,
-                data_rank=data_rank,
-                documents=coefficients.document_count,
-                device=device,
-            )
-            token_rate_summary[0] += token_counts.to(torch.int64).sum()
-            token_rate_summary[1] = torch.minimum(
-                token_rate_summary[1],
-                token_counts.min().to(torch.int64),
-            )
-            token_rate_summary[2] = torch.maximum(
-                token_rate_summary[2],
-                token_counts.max().to(torch.int64),
-            )
             synchronize = microbatch_index == accumulations - 1
             model_started = torch.cuda.Event(enable_timing=True)
             model_finished = torch.cuda.Event(enable_timing=True)
@@ -1459,7 +1406,6 @@ def train(
             output = training_program(
                 coefficients,
                 stream,
-                token_counts,
                 coefficient_capacity,
                 routed_fraction,
             )
@@ -1471,7 +1417,7 @@ def train(
             ) = _training_objective_by_prefix(
                 output,
                 configuration,
-                len(prefix_numerators),
+                content_tokens_per_document,
             )
             total_loss = prefix_losses.mean()
             (total_loss / accumulations).backward()
@@ -1640,25 +1586,12 @@ def train(
         state["microbatches"] = (
             int(state["microbatches"]) + accumulations * world_size
         )
-        if world_size > 1:
-            distributed.all_reduce(
-                token_rate_summary[0],
-                op=distributed.ReduceOp.SUM,
-            )
-            distributed.all_reduce(
-                token_rate_summary[1],
-                op=distributed.ReduceOp.MIN,
-            )
-            distributed.all_reduce(
-                token_rate_summary[2],
-                op=distributed.ReduceOp.MAX,
-            )
         state["last_token_rate"] = {
-            "minimum": int(token_rate_summary[1].item()),
-            "maximum": int(token_rate_summary[2].item()),
-            "mean": (
-                int(token_rate_summary[0].item())
-                / effective_global_batch
+            "minimum": 1,
+            "maximum": content_tokens_per_document,
+            "mean": (content_tokens_per_document + 1) / 2,
+            "reconstructions_per_document": (
+                content_tokens_per_document
             ),
         }
         state["last_effective_global_batch"] = effective_global_batch
@@ -1747,23 +1680,25 @@ def train(
                         else float(mean_routed_fraction.item())
                     ),
                     "prefix_reconstruction_loss": {
-                        f"{numerator}/{prefix_denominator}": float(
-                            mean_prefix_losses[index].item()
+                        str(prefix): float(
+                            mean_prefix_losses[prefix - 1].item()
                         )
-                        for index, numerator in enumerate(
-                            prefix_numerators
+                        for prefix in range(
+                            1,
+                            content_tokens_per_document + 1,
                         )
                     },
                     "prefix_reconstruction_components": {
                         name: {
-                            f"{numerator}/{prefix_denominator}": float(
+                            str(prefix): float(
                                 mean_prefix_components[
                                     component,
-                                    index,
+                                    prefix - 1,
                                 ].item()
                             )
-                            for index, numerator in enumerate(
-                                prefix_numerators
+                            for prefix in range(
+                                1,
+                                content_tokens_per_document + 1,
                             )
                         }
                         for component, name in enumerate(
@@ -1777,14 +1712,15 @@ def train(
                     },
                     "prefix_epsilon_support": {
                         name: {
-                            f"{numerator}/{prefix_denominator}": float(
+                            str(prefix): float(
                                 mean_prefix_support[
                                     component,
-                                    index,
+                                    prefix - 1,
                                 ].item()
                             )
-                            for index, numerator in enumerate(
-                                prefix_numerators
+                            for prefix in range(
+                                1,
+                                content_tokens_per_document + 1,
                             )
                         }
                         for component, name in enumerate(

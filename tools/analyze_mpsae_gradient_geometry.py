@@ -279,19 +279,20 @@ def _view_gradient_geometry(vectors: list[np.ndarray]) -> dict[str, float]:
 def _reconstruction_loss(
     output,
     configuration: dict[str, object],
+    rates: int,
 ) -> torch.Tensor:
     values = configuration["loss"]
     if str(values["name"]) == "coefficient_cumulative_mse":
         losses = coefficient_mse_reconstruction_losses(
             output.decoding.coefficients,
             output.targets,
-            rates=1,
+            rates=rates,
         )
     else:
         losses = coefficient_reconstruction_losses(
             output.decoding.coefficients,
             output.targets,
-            rates=1,
+            rates=rates,
             charbonnier_weight=float(values["charbonnier_weight"]),
             charbonnier_epsilon=float(values["charbonnier_epsilon"]),
             document_mean_weight=float(values["document_mean_weight"]),
@@ -303,12 +304,16 @@ def _reconstruction_loss(
     return losses.total.mean()
 
 
-def _support_loss(output, configuration: dict[str, object]) -> torch.Tensor:
+def _support_loss(
+    output,
+    configuration: dict[str, object],
+    rates: int,
+) -> torch.Tensor:
     values = configuration["loss"]["epsilon_support"]
     losses = epsilon_support_information_losses(
         output.support,
         output.targets,
-        rates=1,
+        rates=rates,
         encoder_nll_weight=float(values["encoder_nll_weight"]),
         decoder_nll_weight=float(values["decoder_nll_weight"]),
         information_gap_weight=float(values["information_gap_weight"]),
@@ -370,7 +375,11 @@ def _checkpoint_geometry(
     model_dtype = DTYPES[str(codec_configuration["model"]["dtype"])]
     maximum_blocks = codec.config.encoder_context_maximum_blocks
     context_fraction = codec.config.encoder_context_fraction
-    program = MPSAETrainingProgram(codec, token_capacity=token_budget)
+    program = MPSAETrainingProgram(
+        codec,
+        token_capacity=token_budget,
+        content_tokens_per_document=token_budget,
+    )
     plan = _sample_plan(codec, coordinates_per_tensor)
     checkpoint_key = checkpoint.stem
     view_records = []
@@ -401,17 +410,10 @@ def _checkpoint_geometry(
             prepared,
             maximum_blocks,
         )
-        token_counts = torch.tensor(
-            (token_budget,),
-            dtype=torch.int64,
-            device=device,
-        )
-
         def execute():
             return program(
                 prepared,
                 stream,
-                token_counts,
                 capacity,
                 routed_fraction,
             )
@@ -421,6 +423,7 @@ def _checkpoint_geometry(
         reconstruction = _reconstruction_loss(
             reconstruction_output,
             configuration,
+            token_budget,
         )
         reconstruction.backward()
         reconstruction_vectors, reconstruction_tensors = _capture(codec, plan)
@@ -433,7 +436,11 @@ def _checkpoint_geometry(
             support_vectors, support_tensors = _capture(codec, plan)
         else:
             support_output = execute()
-            support = _support_loss(support_output, configuration)
+            support = _support_loss(
+                support_output,
+                configuration,
+                token_budget,
+            )
             support.backward()
             support_vectors, support_tensors = _capture(codec, plan)
         codec.zero_grad(set_to_none=True)

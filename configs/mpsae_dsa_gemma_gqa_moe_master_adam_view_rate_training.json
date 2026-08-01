@@ -5,11 +5,7 @@
     "encoder_context_maximum_blocks": 832
   },
   "training": {
-    "physical_microbatch_per_rank": 4,
-    "prefix_objective": {
-      "numerators": [1],
-      "denominator": 1
-    }
+    "physical_microbatch_per_rank": 4
   },
   "checkpoint": {
     "directory": "runs/mpsae_dsa_gemma_gqa_moe_master_adam_view_rate",

@@ -35,9 +35,11 @@ demonstrated source-scale cosine OneCycle clock: maximum learning rate `3e-4`,
 divisor 25. The clock advances in optimizer updates rather than a remote
 example-count target that a ten-minute run cannot approach.
 
-The first control samples at most 128 content tokens and scores the nested
-7/17/27/64/128-token bitstreams. This bounds the deliberately dense acquisition
-calculation; it is not a claimed final bitrate ceiling. The strict checkpoint
+The first control emits 128 content tokens and scores every nested integer
+prefix from 1 through 128 under the unchanged complete-budget frame. The
+7/17/27/64/128-token points remain named reporting slices of that complete loss
+curve. This bounds the deliberately dense acquisition calculation; it is not a
+claimed final bitrate ceiling. The strict checkpoint
 evaluator reports exact-black recovery, paired-versus-mismatched conditioning,
 joint colour-collapse margin, histogram transport, spatial and chroma
 covariance, and SDF/SVG transport alongside the coefficient objectives.

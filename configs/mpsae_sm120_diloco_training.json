@@ -40,22 +40,13 @@
     "minimum_accumulation_steps": 1,
     "maximum_accumulation_steps": 64,
     "sample_key_start": 3000000,
-    "prefix_objective": {
-      "numerators": [1],
-      "denominator": 1
-    },
+    "content_tokens_per_document": 128,
     "routed_interaction_relaxation": {
       "initial_fraction": 1.0,
       "final_fraction": 0.5,
       "anneal_examples": 32768,
       "jitter_fraction": 0.05,
       "seed": 43051
-    },
-    "token_rate_sampling": {
-      "minimum_tokens_per_document": 1,
-      "maximum_payload_bytes_per_document": 21672.0,
-      "upper_payload_reference": "pillow_jpeg_quality_80_sample_10000",
-      "seed": 77031
     }
   },
   "loss": {
