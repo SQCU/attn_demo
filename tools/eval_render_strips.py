@@ -64,9 +64,67 @@ def _load_pairs(
     return np.stack(targets), np.stack(reconstructions)
 
 
+def _occupied_runs(values: np.ndarray, threshold: float) -> list[tuple[int, int]]:
+    indices = np.flatnonzero(values > threshold)
+    runs: list[list[int]] = []
+    for index in indices:
+        if not runs or index > runs[-1][-1] + 1:
+            runs.append([int(index)])
+        else:
+            runs[-1].append(int(index))
+    return [(run[0], run[-1] + 1) for run in runs]
+
+
+def _load_matplotlib_grid_pairs(
+    path: Path,
+    *,
+    columns: int,
+    target_column: int,
+    reconstruction_column: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Recover image panels from an upstream Matplotlib evaluation grid."""
+
+    pixels = np.asarray(Image.open(path).convert("RGB"), dtype=np.float32) / 255.0
+    occupancy = (
+        (pixels.max(axis=2) - pixels.min(axis=2) > 8.0 / 255.0)
+        | (pixels.mean(axis=2) < 230.0 / 255.0)
+    )
+    row_runs = _occupied_runs(occupancy.mean(axis=1), 0.15)
+    column_runs = _occupied_runs(occupancy.mean(axis=0), 0.15)
+    image_rows = sorted(row_runs, key=lambda run: run[1] - run[0], reverse=True)
+    image_columns = sorted(
+        column_runs,
+        key=lambda run: run[1] - run[0],
+        reverse=True,
+    )
+    panel_side = min(
+        min(run[1] - run[0] for run in image_rows[:2]),
+        min(run[1] - run[0] for run in image_columns[:columns]),
+    )
+    image_rows = sorted(
+        (run for run in image_rows if run[1] - run[0] >= panel_side),
+        key=lambda run: run[0],
+    )
+    image_columns = sorted(image_columns[:columns], key=lambda run: run[0])
+    targets = []
+    reconstructions = []
+    for row_start, row_end in image_rows:
+        target_start, target_end = image_columns[target_column]
+        recon_start, recon_end = image_columns[reconstruction_column]
+        target = pixels[row_start:row_end, target_start:target_end]
+        reconstruction = pixels[row_start:row_end, recon_start:recon_end]
+        targets.append(np.moveaxis(target, -1, 0))
+        reconstructions.append(np.moveaxis(reconstruction, -1, 0))
+    return np.stack(targets), np.stack(reconstructions)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--strip-glob", action="append", required=True)
+    parser.add_argument("--strip-glob", action="append", default=[])
+    parser.add_argument("--grid-file")
+    parser.add_argument("--grid-columns", type=int, default=5)
+    parser.add_argument("--grid-target-column", type=int, default=0)
+    parser.add_argument("--grid-reconstruction-column", type=int, default=1)
     parser.add_argument(
         "--panels",
         type=int,
@@ -103,17 +161,30 @@ def main() -> int:
             for value in glob.glob(pattern)
         }
     )
-    if len(paths) < 2:
-        raise ValueError("strict rendered evaluation needs at least two strips")
-    panels = args.panels or _infer_panels(paths[0])
-    if panels < 2:
-        raise ValueError("a render strip needs input and reconstruction panels")
-    targets, reconstructions = _load_pairs(
-        paths,
-        panels=panels,
-        reconstruction_panel=args.reconstruction_panel,
-    )
-    views = len(paths)
+    if args.grid_file:
+        grid_path = Path(args.grid_file).resolve()
+        targets, reconstructions = _load_matplotlib_grid_pairs(
+            grid_path,
+            columns=args.grid_columns,
+            target_column=args.grid_target_column,
+            reconstruction_column=args.grid_reconstruction_column,
+        )
+        paths = [grid_path]
+        panels = args.grid_columns
+        reconstruction_panel = args.grid_reconstruction_column
+    else:
+        if len(paths) < 2:
+            raise ValueError("strict rendered evaluation needs at least two strips")
+        panels = args.panels or _infer_panels(paths[0])
+        if panels < 2:
+            raise ValueError("a render strip needs input and reconstruction panels")
+        targets, reconstructions = _load_pairs(
+            paths,
+            panels=panels,
+            reconstruction_panel=args.reconstruction_panel,
+        )
+        reconstruction_panel = args.reconstruction_panel % panels
+    views = targets.shape[0]
     geometry_views = min(args.geometry_views, views)
     if geometry_views < 2:
         raise ValueError("strict geometry evaluation needs at least two views")
@@ -158,18 +229,18 @@ def main() -> int:
             geometry=geometry,
             covariance=covariance,
             color_histogram_w1=histogram_w1,
-            budget=args.reconstruction_panel,
+            budget=reconstruction_panel,
             checkpoint_step=-1,
             context=output.name,
         )
         write_contour_svg(
             output / svg_name,
             geometry,
-            title=f"{paths[index].name}, panel {args.reconstruction_panel}",
+            title=f"{paths[min(index, len(paths) - 1)].name}, panel {reconstruction_panel}",
         )
         evidence.append(
             {
-                "source_strip": str(paths[index]),
+                "source_strip": str(paths[min(index, len(paths) - 1)]),
                 "evidence_png": evidence_name,
                 "contours_svg": svg_name,
                 "color_histogram_w1": round(histogram_w1, 6),
@@ -183,7 +254,7 @@ def main() -> int:
     report = {
         "source_strips": [str(path) for path in paths],
         "panels": panels,
-        "reconstruction_panel": args.reconstruction_panel % panels,
+        "reconstruction_panel": reconstruction_panel,
         "strict_image_evaluation": {
             **strict["configuration"],
             "geometry_nulls": strict["geometry_nulls"],
