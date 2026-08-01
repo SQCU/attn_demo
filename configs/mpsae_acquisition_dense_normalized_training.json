@@ -1,0 +1,59 @@
+{
+  "extends": "configs/mpsae_sm120_support_information_training.json",
+  "name": "mpsae_acquisition_dense_normalized_support",
+  "codec_configuration": "configs/mpsae_acquisition_dense_normalized.json",
+  "data_configuration": "configs/dragon_ragged_262144_589824_coefficients.json",
+  "training": {
+    "routed_interaction_relaxation": null,
+    "maximum_training_seconds": 600.0,
+    "physical_microbatch_per_rank": 1,
+    "minimum_accumulation_steps": 1,
+    "maximum_accumulation_steps": 16,
+    "prefix_objective": {
+      "numerators": [1, 2, 4],
+      "denominator": 4
+    },
+    "token_rate_sampling": {
+      "minimum_tokens_per_document": 4,
+      "maximum_payload_bytes_per_document": 544.0,
+      "upper_payload_reference": "route_free_acquisition_128_tokens",
+      "seed": 77031
+    }
+  },
+  "loss": {
+    "name": "coefficient_cumulative_mse",
+    "epsilon_support": {
+      "encoder_nll_weight": 0.05,
+      "decoder_nll_weight": 0.05,
+      "information_gap_weight": 0.05,
+      "normalization_epsilon": 1e-08
+    }
+  },
+  "optimizer": {
+    "schedule": "source_onecycle",
+    "learning_rate": 0.0003,
+    "onecycle_total_updates": 1000,
+    "onecycle_pct_start": 0.1,
+    "onecycle_div_factor": 10.0,
+    "onecycle_final_div_factor": 25.0
+  },
+  "critical_batch": {
+    "initial_effective_batch": 8,
+    "minimum_effective_batch": 4,
+    "maximum_effective_batch": 64
+  },
+  "checkpoint": {
+    "directory": "runs/mpsae_acquisition_dense_normalized_support",
+    "resume_path": "runs/mpsae_acquisition_dense_normalized_support/initial.pt",
+    "save_every_training_seconds": 60.0
+  },
+  "telemetry": {
+    "path": "runs/mpsae_acquisition_dense_normalized_support/training.jsonl",
+    "cuda_progress_path_pattern": "runs/mpsae_acquisition_dense_normalized_support/cuda_progress_rank_{rank}.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/mpsae_acquisition_dense_normalized_support",
+    "literal_token_budgets": [7, 17, 27, 64, 128],
+    "reference_payload_bytes": {}
+  }
+}

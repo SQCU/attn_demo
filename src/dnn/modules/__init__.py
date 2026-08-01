@@ -52,6 +52,7 @@ from .morton_embedding import (
 )
 from .mpsae_config import (
     MPSAEConfig,
+    MPSAEDenseWriteConfig,
     MPSAEFiniteScalarConfig,
     MPSAEFrameConfig,
     MPSAERoutingConfig,
@@ -183,6 +184,7 @@ __all__ = [
     "LogSNRCatPatchAutoencoder",
     "LogSNRCatSubspaceSparsity",
     "MPSAEConfig",
+    "MPSAEDenseWriteConfig",
     "MPSAEFiniteScalarConfig",
     "MPSAEFrameConfig",
     "MPSAECodec",

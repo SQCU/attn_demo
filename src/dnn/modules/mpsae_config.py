@@ -42,6 +42,15 @@ class MPSAERoutingConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class MPSAEDenseWriteConfig:
+    """Route-free normalized token-to-coefficient write geometry."""
+
+    write_hidden_dim: int
+    edge_chunk_size: int
+    bias: bool
+
+
+@dataclass(frozen=True, slots=True)
 class MPSAEFrameConfig:
     """Exact public frame domain and coefficient-layout constants."""
 
@@ -87,7 +96,8 @@ class MPSAEConfig:
     encoder_backbone: TransformerConfig
     decoder_backbone: TransformerConfig
     finite_scalar: MPSAEFiniteScalarConfig
-    routing: MPSAERoutingConfig
+    routing: MPSAERoutingConfig | None
+    dense_write: MPSAEDenseWriteConfig | None
     support_head: MPSAESupportHeadConfig | None
     projection_bias: bool
     vq_normalization_eps: float
@@ -101,6 +111,7 @@ class MPSAEConfig:
 
 __all__ = [
     "MPSAEConfig",
+    "MPSAEDenseWriteConfig",
     "MPSAEFiniteScalarConfig",
     "MPSAEFrameConfig",
     "MPSAERoutingConfig",

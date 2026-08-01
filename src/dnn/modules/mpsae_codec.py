@@ -8,6 +8,8 @@ from torch import nn
 
 from de_fault_transformer.model import TransformerModel
 from de_fault_transformer.sparse_cross import (
+    DenseNormalizedCrossWriteLayer,
+    DenseNormalizedCrossWriteLayerConfig,
     SparseCrossWriteLayer,
     SparseCrossWriteLayerConfig,
 )
@@ -153,32 +155,47 @@ class MPSAECodec(nn.Module):
             config.decoder_backbone,
             device=device,
         ).to(dtype=dtype)
-        coefficient_write = SparseCrossWriteLayer(
-            SparseCrossWriteLayerConfig(
-                source_dim=config.decoder_backbone.hidden_dim,
-                destination_dim=config.coefficient_address.dimension,
-                index_heads=config.routing.index_heads,
-                index_head_dim=config.routing.index_head_dim,
-                route_capacity=config.routing.route_capacity,
-                maximum_relaxed_support=(
-                    config.routing.maximum_relaxed_support
+        coefficient_write = (
+            DenseNormalizedCrossWriteLayer(
+                DenseNormalizedCrossWriteLayerConfig(
+                    source_dim=config.decoder_backbone.hidden_dim,
+                    destination_dim=config.coefficient_address.dimension,
+                    write_hidden_dim=config.dense_write.write_hidden_dim,
+                    output_dim=config.coefficient_dim,
+                    edge_chunk_size=config.dense_write.edge_chunk_size,
+                    bias=config.dense_write.bias,
                 ),
-                write_hidden_dim=config.routing.write_hidden_dim,
-                output_dim=config.coefficient_dim,
-                selection_mode=config.routing.selection_mode,
-                top_p=config.routing.top_p,
-                temperature=config.routing.temperature,
-                bias=config.routing.bias,
-                tile_launch_policy=config.routing.tile_launch_policy,
-                tile_program_capacity=(
-                    config.routing.tile_program_capacity
+                device=device,
+                dtype=dtype,
+            )
+            if config.dense_write is not None
+            else SparseCrossWriteLayer(
+                SparseCrossWriteLayerConfig(
+                    source_dim=config.decoder_backbone.hidden_dim,
+                    destination_dim=config.coefficient_address.dimension,
+                    index_heads=config.routing.index_heads,
+                    index_head_dim=config.routing.index_head_dim,
+                    route_capacity=config.routing.route_capacity,
+                    maximum_relaxed_support=(
+                        config.routing.maximum_relaxed_support
+                    ),
+                    write_hidden_dim=config.routing.write_hidden_dim,
+                    output_dim=config.coefficient_dim,
+                    selection_mode=config.routing.selection_mode,
+                    top_p=config.routing.top_p,
+                    temperature=config.routing.temperature,
+                    bias=config.routing.bias,
+                    tile_launch_policy=config.routing.tile_launch_policy,
+                    tile_program_capacity=(
+                        config.routing.tile_program_capacity
+                    ),
+                    streamed_write_edge_chunk_size=(
+                        config.routing.streamed_write_edge_chunk_size
+                    ),
                 ),
-                streamed_write_edge_chunk_size=(
-                    config.routing.streamed_write_edge_chunk_size
-                ),
-            ),
-            device=device,
-            dtype=dtype,
+                device=device,
+                dtype=dtype,
+            )
         )
         self.decoder = MPSAEDecoder(
             token_embedding,
@@ -874,7 +891,6 @@ class MPSAETrainingProgram(nn.Module):
         stream: EncoderCoefficientExecution,
         token_counts: torch.Tensor,
         coefficient_capacity: CoefficientExecutionCapacity,
-        routed_interaction_fraction: torch.Tensor,
     ) -> MPSAETrainingOutput:
         schedule = prefix_token_capacity_schedule(
             stream,
@@ -889,7 +905,6 @@ class MPSAETrainingProgram(nn.Module):
             sparse_pair_capacity=self.sparse_pair_capacity,
             prefix_numerators=self.prefix_numerators,
             prefix_denominator=self.prefix_denominator,
-            routed_interaction_fraction=routed_interaction_fraction,
         )
 
 

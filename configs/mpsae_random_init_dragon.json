@@ -151,7 +151,6 @@
     "dynamic": false
   },
   "render": {
-    "routed_interaction_fraction": 1.0,
     "output_directory": "figures/dragon_views_codex_mpsae_random_init",
     "montage_filename": "random_init_bitstream.png",
     "manifest_filename": "random_init_bitstream.json",

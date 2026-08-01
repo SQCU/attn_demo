@@ -31,11 +31,6 @@ import torch
 import torch.distributed as distributed
 from torch.nn.parallel import DistributedDataParallel
 
-from de_fault_transformer.routed_interaction_schedule import (
-    RoutedInteractionScheduleConfig,
-    RoutedInteractionScheduler,
-)
-
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -65,6 +60,7 @@ from src.dnn.modules import (  # noqa: E402
     MPSAETrainingProgram,
     PackedReconstructionLosses,
     PackedSupportInformationLosses,
+    coefficient_mse_reconstruction_losses,
     coefficient_reconstruction_losses,
     epsilon_support_information_losses,
 )
@@ -98,21 +94,6 @@ def _compile_codec_training_scopes(
     ):
         for block in backbone.blocks:
             block.compile(**compile_arguments)
-
-
-def _routed_interaction_scheduler(
-    training: dict[str, Any],
-) -> RoutedInteractionScheduler:
-    values = training["routed_interaction_relaxation"]
-    return RoutedInteractionScheduler(
-        RoutedInteractionScheduleConfig(
-            initial_fraction=float(values["initial_fraction"]),
-            final_fraction=float(values["final_fraction"]),
-            anneal_examples=int(values["anneal_examples"]),
-            jitter_fraction=float(values["jitter_fraction"]),
-            seed=int(values["seed"]),
-        )
-    )
 
 
 def _merge_configuration(
@@ -489,6 +470,12 @@ def _coefficient_reconstruction_by_prefix(
         geometry=target.geometry,
         source_parameters=target.source_parameters,
     )
+    if str(loss["name"]) == "coefficient_cumulative_mse":
+        return coefficient_mse_reconstruction_losses(
+            reconstruction,
+            target,
+            rates=rates,
+        )
     return coefficient_reconstruction_losses(
         reconstruction,
         target,
@@ -582,14 +569,37 @@ def _set_learning_rate(
     configuration: dict[str, Any],
     *,
     applied_examples: int,
+    optimizer_updates: int,
 ) -> float:
     values = configuration["optimizer"]
     base = float(values["learning_rate"])
-    warmup_examples = float(values["warmup_examples"])
-    learning_rate = base * min(
-        1.0,
-        float(applied_examples) / warmup_examples,
-    )
+    if str(values["schedule"]) == "source_onecycle":
+        total = int(values["onecycle_total_updates"])
+        warmup = max(
+            1,
+            round(total * float(values["onecycle_pct_start"])),
+        )
+        initial = base / float(values["onecycle_div_factor"])
+        final = initial / float(values["onecycle_final_div_factor"])
+        if optimizer_updates < warmup:
+            progress = optimizer_updates / warmup
+            learning_rate = initial + 0.5 * (base - initial) * (
+                1.0 - math.cos(math.pi * progress)
+            )
+        else:
+            progress = min(
+                (optimizer_updates - warmup) / max(1, total - warmup),
+                1.0,
+            )
+            learning_rate = final + 0.5 * (base - final) * (
+                1.0 + math.cos(math.pi * progress)
+            )
+    else:
+        warmup_examples = float(values["warmup_examples"])
+        learning_rate = base * min(
+            1.0,
+            float(applied_examples) / warmup_examples,
+        )
     for parameter_group in optimizer.param_groups:
         parameter_group["lr"] = learning_rate
     return learning_rate
@@ -933,7 +943,6 @@ def train(
     torch.cuda.manual_seed(int(runtime["cuda_seed"]))
 
     training = configuration["training"]
-    routed_interaction_scheduler = _routed_interaction_scheduler(training)
     checkpoint_settings = configuration["checkpoint"]
     resume_path = (
         _resolve(checkpoint_settings["resume_path"])
@@ -1068,18 +1077,6 @@ def train(
         seed=critical_configuration.sketch_seed,
     )
     distributed_model.train()
-    routed_interaction_value = (
-        routed_interaction_scheduler.training_fraction(
-            examples_seen=int(state["images_seen"]),
-            optimizer_step=int(state["steps"]),
-        )
-    )
-    routed_interaction_fraction = torch.tensor(
-        routed_interaction_value,
-        dtype=torch.float32,
-        device=device,
-    )
-
     if checkpoint is not None:
         _restore_rng_state(
             checkpoint["rng_state"],
@@ -1190,7 +1187,6 @@ def train(
         with synchronization:
             warmup_output = distributed_model(
                 *warmup_inputs,
-                routed_interaction_fraction,
             )
             _, _, warmup_prefix_loss = (
                 _training_objective_by_prefix(
@@ -1267,15 +1263,6 @@ def train(
 
     while float(state["training_seconds"]) < maximum_training_seconds:
         step = int(state["steps"])
-        routed_interaction_value = (
-            routed_interaction_scheduler.training_fraction(
-                examples_seen=int(state["images_seen"]),
-                optimizer_step=step,
-            )
-        )
-        routed_interaction_fraction.fill_(
-            routed_interaction_value
-        )
         rate_bin = 0
         critical_report = estimator.report(rate_bin)
         accumulations = _accumulation_steps(
@@ -1388,7 +1375,6 @@ def train(
                     stream,
                     token_counts,
                     coefficient_capacity,
-                    routed_interaction_fraction,
                 )
                 (
                     reconstruction_losses,
@@ -1517,6 +1503,7 @@ def train(
             applied_examples=(
                 int(state["images_seen"]) + effective_global_batch
             ),
+            optimizer_updates=int(state["optimizer_updates"]),
         )
         optimizer_started = torch.cuda.Event(enable_timing=True)
         optimizer_finished = torch.cuda.Event(enable_timing=True)
@@ -1705,8 +1692,10 @@ def train(
                     "gradient_accumulations": accumulations,
                     "effective_global_batch": effective_global_batch,
                     "learning_rate": learning_rate,
-                    "routed_interaction_fraction": (
-                        routed_interaction_value
+                    "coefficient_write": (
+                        "dense_normalized"
+                        if codec.config.dense_write is not None
+                        else "routed_sparse"
                     ),
                     "step_seconds": step_seconds,
                     "device_stage_seconds": {

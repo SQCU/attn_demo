@@ -142,11 +142,6 @@ def render(
     model_config = configuration["model"]
     compiler_config = configuration["compiler"]
     render_config = configuration["render"]
-    routed_interaction_fraction = torch.tensor(
-        float(render_config["routed_interaction_fraction"]),
-        dtype=torch.float32,
-        device=device_name,
-    )
     output = (
         output_override
         if output_override is not None
@@ -190,7 +185,6 @@ def render(
         return codec.encode(
             coefficient_documents,
             token_counts,
-            routed_interaction_fraction,
         )
 
     compiled_encode = torch.compile(
@@ -222,9 +216,6 @@ def render(
                 prepared_decode.declared_content_counts,
                 prepared_decode.geometry,
                 pair_count=prepared_decode.sparse_pair_count,
-                routed_interaction_fraction=(
-                    routed_interaction_fraction
-                ),
             )
 
         compiled_decode = torch.compile(
@@ -296,8 +287,11 @@ def render(
 
     montage_path = output / str(render_config["montage_filename"])
     _write_montage(rows, render_config, montage_path)
+    selection = decoding.coefficient_writes.selection
     route_support = (
-        decoding.sparse_writes.selection.edge_offsets.diff().float()
+        None
+        if selection is None
+        else selection.edge_offsets.diff().float()
     )
     manifest = {
         "name": configuration["name"],
@@ -321,9 +315,15 @@ def render(
         "vocabulary_size": codec.intercode.vocabulary_size,
         "bits_per_token": codec.intercode.bits_per_token,
         "finite_scalar_factors": codec.config.finite_scalar.factors,
-        "mean_sparse_write_support": float(route_support.mean().cpu()),
-        "routed_interaction_fraction": float(
-            routed_interaction_fraction.cpu()
+        "mean_sparse_write_support": (
+            None
+            if route_support is None
+            else float(route_support.mean().cpu())
+        ),
+        "coefficient_write": (
+            "dense_normalized"
+            if codec.config.dense_write is not None
+            else "routed_sparse"
         ),
         "documents": document_records,
         "montage": montage_path.name,

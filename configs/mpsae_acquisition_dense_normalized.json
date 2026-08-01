@@ -1,0 +1,138 @@
+{
+  "name": "mpsae_acquisition_dense_normalized",
+  "data": {
+    "source": "src.data.sources.dragon:prepare",
+    "config": {}
+  },
+  "model": {
+    "seed": 170127,
+    "dtype": "bfloat16",
+    "encoder_context_maximum_blocks": 2624,
+    "encoder_context_fraction": 0.05,
+    "frame": {
+      "maximum_width": 16384,
+      "maximum_height": 16384,
+      "channels": 3,
+      "levels": 4,
+      "cells_per_brick": 16
+    },
+    "projection_bias": false,
+    "vq_normalization_eps": 1e-06,
+    "coefficient_address": {
+      "dimension": 32,
+      "layout_dimensions": 5,
+      "radix": 16.0
+    },
+    "token_address": {
+      "dimension": 32,
+      "layout_dimensions": 6,
+      "radix": 16.0
+    },
+    "finite_scalar": {
+      "factors": 17,
+      "levels": 4,
+      "initial_scale": 1.0
+    },
+    "dense_write": {
+      "write_hidden_dim": 256,
+      "edge_chunk_size": 131072,
+      "bias": false
+    },
+    "support_head": {
+      "hidden_dim": 128,
+      "epsilon_values": [
+        0.001,
+        0.003,
+        0.01,
+        0.03,
+        0.1,
+        0.3,
+        1.0,
+        3.0,
+        10.0
+      ],
+      "minimum_precision": 0.03125,
+      "bias": true
+    },
+    "encoder_backbone": {
+      "hidden_dim": 256,
+      "num_layers": 8,
+      "num_heads": 4,
+      "num_kv_heads": 4,
+      "head_dim": 64,
+      "window_size": 256,
+      "context_length": 4096,
+      "normalization": "rmsnorm",
+      "normalization_eps": 1e-06,
+      "activation_checkpointing": "none",
+      "attention_backend": "flex",
+      "attention_type": "gqa",
+      "rope_kind": "standard",
+      "attention": {
+        "flex": true,
+        "linear": false,
+        "gated": false,
+        "use_qk_norm": false,
+        "use_v_norm": false,
+        "index_topk": 0,
+        "index_topk_frequency": 0,
+        "index_skip_topk_offset": 0,
+        "index_heads": 0,
+        "index_head_dim": 0
+      },
+      "ffn": {
+        "intermediate_dim": 512,
+        "activation": "swiglu",
+        "num_experts": 1,
+        "top_k": 1,
+        "moe_intermediate_size": 0,
+        "num_shared_experts": 0,
+        "first_dense_layers": 0,
+        "scoring_func": "sigmoid",
+        "normalize_top_k": true,
+        "router_compute_dtype": "fp32",
+        "execution_mode": "native"
+      }
+    },
+    "decoder_backbone": {
+      "hidden_dim": 256,
+      "num_layers": 8,
+      "num_heads": 4,
+      "num_kv_heads": 4,
+      "head_dim": 64,
+      "window_size": 128,
+      "context_length": 512,
+      "normalization": "rmsnorm",
+      "normalization_eps": 1e-06,
+      "activation_checkpointing": "none",
+      "attention_backend": "flex",
+      "attention_type": "gqa",
+      "rope_kind": "standard",
+      "attention": {
+        "flex": true,
+        "linear": false,
+        "gated": false,
+        "use_qk_norm": false,
+        "use_v_norm": false,
+        "index_topk": 0,
+        "index_topk_frequency": 0,
+        "index_skip_topk_offset": 0,
+        "index_heads": 0,
+        "index_head_dim": 0
+      },
+      "ffn": {
+        "intermediate_dim": 512,
+        "activation": "swiglu",
+        "num_experts": 1,
+        "top_k": 1,
+        "moe_intermediate_size": 0,
+        "num_shared_experts": 0,
+        "first_dense_layers": 0,
+        "scoring_func": "sigmoid",
+        "normalize_top_k": true,
+        "router_compute_dtype": "fp32",
+        "execution_mode": "native"
+      }
+    }
+  }
+}

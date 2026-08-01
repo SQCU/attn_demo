@@ -7,8 +7,9 @@ from torch import nn
 
 from de_fault_transformer.model import TransformerModel
 from de_fault_transformer.sparse_cross import (
+    CrossWriteOutput,
+    DenseNormalizedCrossWriteLayer,
     SparseCrossWriteLayer,
-    SparseCrossWriteOutput,
 )
 
 from src.data import (
@@ -31,7 +32,7 @@ class MPSAEDecoderOutput(NamedTuple):
     coefficients: CoefficientBatch
     token_states: torch.Tensor
     coefficient_states: torch.Tensor
-    sparse_writes: SparseCrossWriteOutput
+    coefficient_writes: CrossWriteOutput
 
 
 class MPSAEDecoder(nn.Module):
@@ -42,7 +43,9 @@ class MPSAEDecoder(nn.Module):
         token_embedding: PackedFramedTokenEmbedding,
         backbone: TransformerModel,
         coefficient_addresses: PackedMortonFourierEmbedding,
-        coefficient_write: SparseCrossWriteLayer,
+        coefficient_write: (
+            SparseCrossWriteLayer | DenseNormalizedCrossWriteLayer
+        ),
     ) -> None:
         super().__init__()
         self.token_embedding = token_embedding
@@ -60,7 +63,7 @@ class MPSAEDecoder(nn.Module):
     ) -> tuple[
         torch.Tensor,
         torch.Tensor,
-        SparseCrossWriteOutput,
+        CrossWriteOutput,
     ]:
         framed = self.token_embedding(prepared_tokens)
         framed_states = self.backbone.forward_packed_capacity(
@@ -89,7 +92,6 @@ class MPSAEDecoder(nn.Module):
             destination_features,
             destinations.document_offsets,
             pair_count=pair_count,
-            routed_position_fraction=routed_interaction_fraction,
         )
         return token_states, destination_features, sparse_writes
 
@@ -154,7 +156,6 @@ class MPSAEDecoder(nn.Module):
             destinations.document_offsets,
             destinations.document_counts,
             pair_capacity=pair_capacity,
-            routed_position_fraction=routed_interaction_fraction,
         )
         return MPSAEDecoderOutput(
             coefficients=geometry.materialize(
@@ -177,7 +178,7 @@ class MPSAEDecoder(nn.Module):
                 ),
                 dim=-1,
             ),
-            sparse_writes=sparse_writes,
+            coefficient_writes=sparse_writes,
         )
 
     def forward(
@@ -209,7 +210,7 @@ class MPSAEDecoder(nn.Module):
                 ),
                 dim=-1,
             ),
-            sparse_writes=sparse_writes,
+            coefficient_writes=sparse_writes,
         )
 
 

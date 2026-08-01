@@ -92,6 +92,12 @@ Morton prefix streaming:
   `TransformerModel`, then invokes DFT's `SparseCrossWriteLayer`. Tokens select
   sparse Morton-addressed coefficient destinations and scatter-add learned
   deltas; no coefficient-query cross-attention is present.
+- `DenseNormalizedCrossWriteLayer` is the route-free acquisition control. It
+  evaluates the same learned token/address write over every legal pair in each
+  ragged document and averages per destination. It has no router, route logits,
+  top-k/top-p selection, DSA indexer, or sparse expert. The corresponding MPSAE
+  configuration retains the FSQ and epsilon-support objectives while isolating
+  reconstruction acquisition from routed sparsity.
 - `MPSAECodec` owns the complete composition. Its training path feeds the
   hard-forward identity-STE row to the decoder, while `decode_ids` performs
   vocabulary lookup from integer IDs and public `CoefficientGeometry` only.

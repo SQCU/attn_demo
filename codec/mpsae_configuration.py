@@ -10,6 +10,7 @@ from de_fault_transformer.config import (
 
 from src.dnn.modules import (
     MPSAEConfig,
+    MPSAEDenseWriteConfig,
     MPSAEFiniteScalarConfig,
     MPSAEFrameConfig,
     MPSAERoutingConfig,
@@ -127,8 +128,9 @@ def mpsae_config_from_mapping(
     coefficient_address = config["coefficient_address"]
     token_address = config["token_address"]
     finite_scalar = config["finite_scalar"]
-    routing = config["routing"]
+    routing = config.get("routing")
     support_head = config.get("support_head")
+    dense_write = config.get("dense_write")
     frame = config["frame"]
     return MPSAEConfig(
         coefficient_dim=coefficient_dim,
@@ -168,32 +170,45 @@ def mpsae_config_from_mapping(
             levels=int(finite_scalar["levels"]),
             initial_scale=float(finite_scalar["initial_scale"]),
         ),
-        routing=MPSAERoutingConfig(
-            index_heads=int(routing["index_heads"]),
-            index_head_dim=int(routing["index_head_dim"]),
-            route_capacity=int(routing["route_capacity"]),
-            maximum_relaxed_support=int(
-                routing["maximum_relaxed_support"]
-            ),
-            write_hidden_dim=int(routing["write_hidden_dim"]),
-            selection_mode=str(routing["selection_mode"]),
-            top_p=float(routing["top_p"]),
-            temperature=float(routing["temperature"]),
-            bias=bool(routing["bias"]),
-            tile_launch_policy=str(
-                routing.get("tile_launch_policy", "capacity_grid")
-            ),
-            tile_program_capacity=(
-                None
-                if routing.get("tile_program_capacity") is None
-                else int(routing["tile_program_capacity"])
-            ),
-            streamed_write_edge_chunk_size=(
-                None
-                if routing.get("streamed_write_edge_chunk_size")
-                is None
-                else int(routing["streamed_write_edge_chunk_size"])
-            ),
+        routing=(
+            None
+            if routing is None
+            else MPSAERoutingConfig(
+                index_heads=int(routing["index_heads"]),
+                index_head_dim=int(routing["index_head_dim"]),
+                route_capacity=int(routing["route_capacity"]),
+                maximum_relaxed_support=int(
+                    routing["maximum_relaxed_support"]
+                ),
+                write_hidden_dim=int(routing["write_hidden_dim"]),
+                selection_mode=str(routing["selection_mode"]),
+                top_p=float(routing["top_p"]),
+                temperature=float(routing["temperature"]),
+                bias=bool(routing["bias"]),
+                tile_launch_policy=str(
+                    routing.get("tile_launch_policy", "capacity_grid")
+                ),
+                tile_program_capacity=(
+                    None
+                    if routing.get("tile_program_capacity") is None
+                    else int(routing["tile_program_capacity"])
+                ),
+                streamed_write_edge_chunk_size=(
+                    None
+                    if routing.get("streamed_write_edge_chunk_size")
+                    is None
+                    else int(routing["streamed_write_edge_chunk_size"])
+                ),
+            )
+        ),
+        dense_write=(
+            None
+            if dense_write is None
+            else MPSAEDenseWriteConfig(
+                write_hidden_dim=int(dense_write["write_hidden_dim"]),
+                edge_chunk_size=int(dense_write["edge_chunk_size"]),
+                bias=bool(dense_write["bias"]),
+            )
         ),
         support_head=(
             None

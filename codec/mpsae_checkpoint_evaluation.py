@@ -11,11 +11,6 @@ from typing import Any
 import numpy as np
 import torch
 
-from de_fault_transformer.routed_interaction_schedule import (
-    RoutedInteractionScheduleConfig,
-    RoutedInteractionScheduler,
-)
-
 from codec.mpsae import Codec
 from codec.coefficient_evaluation import coefficient_reconstruction_report
 from codec.mpsae_configuration import mpsae_config_from_mapping
@@ -218,38 +213,17 @@ def evaluate_checkpoint(
     token_ids_by_budget: dict[int, torch.Tensor] = {}
     frozen_vq_factors = codec.prepare_frozen_serving_factors()
     training_state = envelope["training_state"]
-    relaxation = training_configuration["training"][
-        "routed_interaction_relaxation"
-    ]
-    interaction_scheduler = RoutedInteractionScheduler(
-        RoutedInteractionScheduleConfig(
-            initial_fraction=float(relaxation["initial_fraction"]),
-            final_fraction=float(relaxation["final_fraction"]),
-            anneal_examples=int(relaxation["anneal_examples"]),
-            jitter_fraction=float(relaxation["jitter_fraction"]),
-            seed=int(relaxation["seed"]),
-        )
-    )
-    routed_interaction_fraction = torch.tensor(
-        interaction_scheduler.annealed_fraction(
-            examples_seen=int(training_state["images_seen"])
-        ),
-        dtype=torch.float32,
-        device=device,
-    )
 
     def encode_program(
         coefficient_documents,
         token_schedule,
         orthogonal_basis,
         factor_levels,
-        interaction_fraction,
     ):
         return codec.encode_stream_ids_with_frozen_factors(
             coefficient_documents,
             token_schedule,
             (orthogonal_basis, factor_levels),
-            interaction_fraction,
         )
 
     def decode_program(
@@ -260,7 +234,6 @@ def evaluate_checkpoint(
         pair_count,
         orthogonal_basis,
         factor_levels,
-        interaction_fraction,
     ):
         return (
             codec
@@ -271,7 +244,6 @@ def evaluate_checkpoint(
                 coefficient_geometry,
                 (orthogonal_basis, factor_levels),
                 sparse_pair_count=pair_count,
-                routed_interaction_fraction=interaction_fraction,
             )
         )
 
@@ -294,7 +266,6 @@ def evaluate_checkpoint(
                     encoder_stream,
                     schedule,
                     *frozen_vq_factors,
-                    routed_interaction_fraction,
                 )
                 framed = frame_coefficient_content_tokens(
                     codec.frame_header_codec,
@@ -316,7 +287,6 @@ def evaluate_checkpoint(
                     prepared_decode.geometry,
                     prepared_decode.sparse_pair_count,
                     *frozen_vq_factors,
-                    routed_interaction_fraction,
                 )
                 decoding = prepared_decode.geometry.materialize(
                     reconstruction_bricks
@@ -394,8 +364,10 @@ def evaluate_checkpoint(
         "evaluation_shapes": native_shapes,
         "sample_keys": list(sample_keys),
         "token_budgets": list(token_budgets),
-        "matched_routed_interaction_fraction": float(
-            routed_interaction_fraction.item()
+        "coefficient_write": (
+            "dense_normalized"
+            if codec.config.dense_write is not None
+            else "routed_sparse"
         ),
         "training_protocol": {
             "token_vocabulary": {
