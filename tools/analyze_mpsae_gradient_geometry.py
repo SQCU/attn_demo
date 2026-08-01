@@ -269,12 +269,16 @@ def _checkpoint_geometry(
             model_dtype,
         )
         codec.zero_grad(set_to_none=True)
-        output = codec(prepared, (token_budget,))
-        reconstruction = _reconstruction_loss(output, configuration)
-        support = _support_loss(output, configuration)
-        reconstruction.backward(retain_graph=True)
+        reconstruction_output = codec(prepared, (token_budget,))
+        reconstruction = _reconstruction_loss(
+            reconstruction_output,
+            configuration,
+        )
+        reconstruction.backward()
         reconstruction_vectors, reconstruction_tensors = _capture(codec, plan)
         codec.zero_grad(set_to_none=True)
+        support_output = codec(prepared, (token_budget,))
+        support = _support_loss(support_output, configuration)
         support.backward()
         support_vectors, support_tensors = _capture(codec, plan)
         codec.zero_grad(set_to_none=True)
