@@ -788,6 +788,8 @@ class MPSAECodec(nn.Module):
         )
         return self.decode_prepared_prefix_range(
             encoding,
+            self.intercode.read_tokenization(encoding.tokens),
+            encoding.encoder.coefficient_states,
             coefficients,
             coefficient_capacity,
             0,
@@ -818,6 +820,8 @@ class MPSAECodec(nn.Module):
     def decode_prepared_prefix_range(
         self,
         encoding: MPSAEEncoding,
+        content_values: torch.Tensor,
+        encoder_coefficient_states: torch.Tensor,
         coefficients: CoefficientBatch,
         coefficient_capacity: CoefficientExecutionCapacity,
         prefix_start: int,
@@ -827,7 +831,7 @@ class MPSAECodec(nn.Module):
         """Decode one contiguous slice of the exact causal-prefix curve."""
 
         prefixes = pack_token_prefix_range_capacity(
-            self.intercode.read_tokenization(encoding.tokens),
+            content_values,
             encoding.encoder.token_offsets,
             encoding.header_token_ids,
             coefficients,
@@ -864,7 +868,7 @@ class MPSAECodec(nn.Module):
             decoding=decoding,
             targets=prefixes.targets,
             support=self._support_predictions(
-                encoding.encoder.coefficient_states.index_select(
+                encoder_coefficient_states.index_select(
                     0,
                     prefixes.source_coefficient_indices,
                 ),
@@ -924,6 +928,8 @@ class MPSAETrainingProgram(nn.Module):
     def decode_prefix_range(
         self,
         encoding: MPSAEEncoding,
+        content_values: torch.Tensor,
+        encoder_coefficient_states: torch.Tensor,
         coefficients: CoefficientBatch,
         coefficient_capacity: CoefficientExecutionCapacity,
         prefix_start: int,
@@ -934,6 +940,8 @@ class MPSAETrainingProgram(nn.Module):
 
         return self.codec.decode_prepared_prefix_range(
             encoding,
+            content_values,
+            encoder_coefficient_states,
             coefficients,
             coefficient_capacity,
             prefix_start,
@@ -955,6 +963,8 @@ class MPSAETrainingProgram(nn.Module):
         )
         return self.decode_prefix_range(
             encoding,
+            self.codec.intercode.read_tokenization(encoding.tokens),
+            encoding.encoder.coefficient_states,
             coefficients,
             coefficient_capacity,
             0,

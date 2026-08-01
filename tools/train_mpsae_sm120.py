@@ -524,6 +524,7 @@ def _training_objective_by_prefix(
     output: MPSAETrainingOutput,
     configuration: dict[str, Any],
     rates: int,
+    include_encoder_indexer: bool = True,
 ) -> tuple[
     PackedReconstructionLosses,
     PackedSupportInformationLosses | None,
@@ -543,10 +544,12 @@ def _training_objective_by_prefix(
         configuration,
         rates,
     )
-    indexer_statistics = (
-        output.encoding.encoder.indexer_distillation
-        + output.decoding.indexer_distillation
-    )
+    indexer_statistics = output.decoding.indexer_distillation
+    if include_encoder_indexer:
+        indexer_statistics = (
+            output.encoding.encoder.indexer_distillation
+            + indexer_statistics
+        )
     if indexer_statistics:
         indexer_loss = torch.stack(
             tuple(value.loss_sum for value in indexer_statistics)
@@ -567,6 +570,27 @@ def _training_objective_by_prefix(
         else reconstruction.total + support.total
     )
     return reconstruction, support, indexer_loss, prefix_total
+
+
+def _encoder_indexer_distillation_loss(
+    encoding,
+    configuration: dict[str, Any],
+) -> torch.Tensor:
+    statistics = encoding.encoder.indexer_distillation
+    if not statistics:
+        return encoding.encoder.code_latents.new_zeros(())
+    return (
+        torch.stack(tuple(value.loss_sum for value in statistics)).sum()
+        / torch.stack(tuple(value.query_count for value in statistics))
+        .sum()
+        .clamp_min(1)
+        * float(
+            configuration["loss"].get(
+                "indexer_distillation_weight",
+                0.0,
+            )
+        )
+    )
 
 
 def _optimizer(
@@ -1233,6 +1257,18 @@ def train(
             warmup_inputs[1],
             warmup_fraction,
         )
+        warmup_token_source = codec.intercode.read_tokenization(
+            warmup_encoding.tokens
+        )
+        warmup_token_leaf = (
+            warmup_token_source.detach().requires_grad_(True)
+        )
+        warmup_coefficient_source = (
+            warmup_encoding.encoder.coefficient_states
+        )
+        warmup_coefficient_leaf = (
+            warmup_coefficient_source.detach().requires_grad_(True)
+        )
         for prefix_start in range(
             0,
             content_tokens_per_document,
@@ -1244,6 +1280,8 @@ def train(
             )
             warmup_output = training_program.decode_prefix_range(
                 warmup_encoding,
+                warmup_token_leaf,
+                warmup_coefficient_leaf,
                 warmup_inputs[0],
                 warmup_inputs[2],
                 prefix_start,
@@ -1255,6 +1293,7 @@ def train(
                     warmup_output,
                     configuration,
                     prefix_count,
+                    include_encoder_indexer=False,
                 )
             )
             warmup_loss = (
@@ -1264,18 +1303,32 @@ def train(
                 * prefix_count
                 / content_tokens_per_document
             )
-            warmup_loss.backward(
-                retain_graph=(
-                    prefix_start + prefix_count
-                    < content_tokens_per_document
-                )
-            )
+            warmup_loss.backward()
+        warmup_encoder_indexer = _encoder_indexer_distillation_loss(
+            warmup_encoding,
+            configuration,
+        )
+        warmup_boundary_loss = (
+            (
+                warmup_token_source
+                * warmup_token_leaf.grad.detach()
+            ).sum()
+            + (
+                warmup_coefficient_source
+                * warmup_coefficient_leaf.grad.detach()
+            ).sum()
+            + warmup_encoder_indexer
+        )
+        warmup_boundary_loss.backward()
         gradient_synchronizer.accumulate()
         if synchronize_gradients:
             gradient_synchronizer.synchronize()
         gradient_synchronizer.zero()
         optimizer.zero_grad(set_to_none=True)
         del warmup_encoding, warmup_output, warmup_loss
+        del warmup_token_source, warmup_token_leaf
+        del warmup_coefficient_source, warmup_coefficient_leaf
+        del warmup_encoder_indexer, warmup_boundary_loss
     torch.cuda.synchronize(device)
     warmup_seconds = time.perf_counter() - warmup_started
     _restore_rng_state(
@@ -1442,6 +1495,14 @@ def train(
                 stream,
                 routed_fraction,
             )
+            token_source = codec.intercode.read_tokenization(
+                encoding.tokens
+            )
+            token_leaf = token_source.detach().requires_grad_(True)
+            coefficient_source = encoding.encoder.coefficient_states
+            coefficient_leaf = (
+                coefficient_source.detach().requires_grad_(True)
+            )
             microbatch_loss = loss_total.new_zeros(())
             microbatch_reconstruction = loss_total.new_zeros(())
             microbatch_indexer = loss_total.new_zeros(())
@@ -1456,6 +1517,8 @@ def train(
                 )
                 output = training_program.decode_prefix_range(
                     encoding,
+                    token_leaf,
+                    coefficient_leaf,
                     coefficients,
                     coefficient_capacity,
                     prefix_start,
@@ -1471,6 +1534,7 @@ def train(
                     output,
                     configuration,
                     prefix_count,
+                    include_encoder_indexer=False,
                 )
                 prefix_stop = prefix_start + prefix_count
                 chunk_weight = (
@@ -1481,11 +1545,7 @@ def train(
                     / content_tokens_per_document
                     + indexer_distillation_loss * chunk_weight
                 )
-                (chunk_loss / accumulations).backward(
-                    retain_graph=(
-                        prefix_stop < content_tokens_per_document
-                    )
-                )
+                (chunk_loss / accumulations).backward()
                 microbatch_loss = microbatch_loss + chunk_loss.detach()
                 microbatch_reconstruction = (
                     microbatch_reconstruction
@@ -1523,6 +1583,29 @@ def train(
                     ).detach().float()
                 del output, reconstruction_losses, support_losses
                 del indexer_distillation_loss, prefix_losses, chunk_loss
+            encoder_indexer_distillation_loss = (
+                _encoder_indexer_distillation_loss(
+                    encoding,
+                    configuration,
+                )
+            )
+            boundary_loss = (
+                (token_source * token_leaf.grad.detach()).sum()
+                + (
+                    coefficient_source
+                    * coefficient_leaf.grad.detach()
+                ).sum()
+                + encoder_indexer_distillation_loss / accumulations
+            )
+            boundary_loss.backward()
+            microbatch_loss = (
+                microbatch_loss
+                + encoder_indexer_distillation_loss.detach()
+            )
+            microbatch_indexer = (
+                microbatch_indexer
+                + encoder_indexer_distillation_loss.detach()
+            )
             gradient_synchronizer.accumulate()
             if synchronize:
                 gradient_synchronizer.synchronize()
@@ -1590,7 +1673,9 @@ def train(
                 routed_fraction_total = (
                     routed_fraction_total + routed_fraction.detach()
                 )
-            del encoding
+            del encoding, token_source, token_leaf
+            del coefficient_source, coefficient_leaf
+            del encoder_indexer_distillation_loss, boundary_loss
             if microbatch_index == 0:
                 first_gradient = _global_gradient_sketch(
                     sketch.read(gradient_synchronizer.gradients()),
