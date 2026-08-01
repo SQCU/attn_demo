@@ -1,0 +1,25 @@
+{
+  "extends": "configs/mpsae_dsa_gemma_gqa_moe_master_adam_training.json",
+  "name": "mpsae_dsa_gemma_gqa_moe_master_adam_view_rate",
+  "codec_model": {
+    "encoder_context_maximum_blocks": 832
+  },
+  "training": {
+    "physical_microbatch_per_rank": 4,
+    "prefix_objective": {
+      "numerators": [1],
+      "denominator": 1
+    }
+  },
+  "checkpoint": {
+    "directory": "runs/mpsae_dsa_gemma_gqa_moe_master_adam_view_rate",
+    "resume_path": "runs/mpsae_dsa_gemma_gqa_moe_master_adam_view_rate/initial.pt"
+  },
+  "telemetry": {
+    "path": "runs/mpsae_dsa_gemma_gqa_moe_master_adam_view_rate/training.jsonl",
+    "cuda_progress_path_pattern": "runs/mpsae_dsa_gemma_gqa_moe_master_adam_view_rate/cuda_progress_rank_{rank}.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/mpsae_dsa_gemma_gqa_moe_master_adam_view_rate"
+  }
+}

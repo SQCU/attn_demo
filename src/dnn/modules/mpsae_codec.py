@@ -29,7 +29,6 @@ from src.data import (
     frame_coefficient_content_tokens,
     pack_coefficient_morton_prefixes,
     pack_encoder_morton_prefixes,
-    pack_token_fraction_prefixes_capacity,
     pack_token_prefixes,
     prefix_token_capacity_schedule,
     prefix_token_schedule,
@@ -869,8 +868,6 @@ class MPSAECodec(nn.Module):
         coefficient_capacity: CoefficientExecutionCapacity,
         *,
         sparse_pair_capacity: int,
-        prefix_numerators: tuple[int, ...],
-        prefix_denominator: int,
         routed_interaction_fraction=None,
     ) -> MPSAETrainingOutput:
         """Consume fixed execution framing whose storage outlives the call."""
@@ -885,34 +882,23 @@ class MPSAECodec(nn.Module):
             routed_interaction_fraction,
             self.capture_encoder_indexer_distillation,
         )
-        prefixes = pack_token_fraction_prefixes_capacity(
-            self.intercode.read_tokenization(encoding.tokens),
-            encoding.encoder.token_offsets,
-            self.frame_header_codec,
-            coefficients,
-            prefix_numerators,
-            prefix_denominator,
-        )
-        prefix_coefficient_capacity = coefficient_execution_capacity(
-            prefixes.targets,
-            self.config.encoder_context_maximum_blocks,
-        )
+        content_counts = encoding.encoder.token_offsets.diff()
         decoding = self.decoder.forward_capacity(
             prepare_decoder_input(
                 prepare_framed_token_input(
-                    prefixes.values,
-                    prefixes.token_offsets,
-                    prefixes.header_token_ids,
-                    prefixes.declared_content_counts,
-                    prefixes.targets.layout_coordinates,
+                    self.intercode.read_tokenization(encoding.tokens),
+                    encoding.encoder.token_offsets,
+                    encoding.header_token_ids,
+                    content_counts,
+                    coefficients.layout_coordinates,
                 ),
                 prepare_coefficient_destinations(
-                    prefixes.targets.geometry,
-                    prefix_coefficient_capacity,
+                    coefficients.geometry,
+                    coefficient_capacity,
                 ),
             ),
-            prefixes.targets.geometry,
-            prefix_coefficient_capacity,
+            coefficients.geometry,
+            coefficient_capacity,
             pair_capacity=sparse_pair_capacity,
             routed_interaction_fraction=routed_interaction_fraction,
             capture_indexer_distillation=(
@@ -922,15 +908,14 @@ class MPSAECodec(nn.Module):
         return MPSAETrainingOutput(
             encoding=encoding,
             decoding=decoding,
-            targets=prefixes.targets,
+            targets=coefficients,
             support=self._support_predictions(
-                encoding.encoder.coefficient_states.index_select(
-                    0,
-                    prefixes.source_coefficient_indices,
-                ),
+                encoding.encoder.coefficient_states[
+                    : coefficients.bricks.shape[0]
+                ],
                 decoding.coefficient_states,
-                prefixes.targets.document_offsets,
-                prefixes.declared_content_counts,
+                coefficients.document_offsets,
+                content_counts,
             ),
         )
 
@@ -944,15 +929,11 @@ class MPSAETrainingProgram(nn.Module):
         *,
         token_capacity: int,
         sparse_pair_capacity: int,
-        prefix_numerators: tuple[int, ...],
-        prefix_denominator: int,
     ) -> None:
         super().__init__()
         self.codec = codec
         self.token_capacity = token_capacity
         self.sparse_pair_capacity = sparse_pair_capacity
-        self.prefix_numerators = prefix_numerators
-        self.prefix_denominator = prefix_denominator
 
     def forward(
         self,
@@ -972,8 +953,6 @@ class MPSAETrainingProgram(nn.Module):
             schedule,
             coefficient_capacity,
             sparse_pair_capacity=self.sparse_pair_capacity,
-            prefix_numerators=self.prefix_numerators,
-            prefix_denominator=self.prefix_denominator,
         )
 
 

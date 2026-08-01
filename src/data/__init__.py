@@ -66,12 +66,10 @@ from .codec_tasks import (
     select_coefficient_target_prefix,
 )
 from .tokens import (
-    PackedTokenPrefixCapacity,
     PackedTokenPrefixes,
     PackedTokenSchedule,
     coefficient_frame_header_tokens,
     frame_coefficient_content_tokens,
-    pack_token_fraction_prefixes_capacity,
     pack_token_prefixes,
     prefix_token_schedule,
     prefix_token_capacity_schedule,
@@ -99,7 +97,6 @@ __all__ = [
     "UnframedTokenStream",
     "PackedTokenSchedule",
     "PackedAttentionExecution",
-    "PackedTokenPrefixCapacity",
     "PackedTokenPrefixes",
     "PreparedCoefficientDestinations",
     "PreparedCausalDecoderSequence",
@@ -119,7 +116,6 @@ __all__ = [
     "frame_content_tokens",
     "frame_coefficient_content_tokens",
     "pack_subbands",
-    "pack_token_fraction_prefixes_capacity",
     "pack_token_prefixes",
     "plane_order",
     "prefix_token_schedule",
