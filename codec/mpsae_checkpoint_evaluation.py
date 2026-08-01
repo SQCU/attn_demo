@@ -14,6 +14,7 @@ import torch
 from codec.mpsae import Codec
 from codec.coefficient_evaluation import coefficient_reconstruction_report
 from codec.mpsae_configuration import mpsae_config_from_mapping
+from codec.routed_interaction_schedule import routed_interaction_fraction
 from codec.terminal_codec_evaluation import (
     evaluate_terminal_reconstructions,
 )
@@ -213,6 +214,22 @@ def evaluate_checkpoint(
     token_ids_by_budget: dict[int, torch.Tensor] = {}
     frozen_vq_factors = codec.prepare_frozen_serving_factors()
     training_state = envelope["training_state"]
+    evaluation_fraction_value = routed_interaction_fraction(
+        training_configuration["training"].get(
+            "routed_interaction_relaxation"
+        ),
+        examples_seen=int(training_state["images_seen"]),
+        jitter=False,
+    )
+    evaluation_fraction = (
+        None
+        if evaluation_fraction_value is None
+        else torch.tensor(
+            evaluation_fraction_value,
+            dtype=torch.float32,
+            device=device,
+        )
+    )
 
     def encode_program(
         coefficient_documents,
@@ -224,6 +241,7 @@ def evaluate_checkpoint(
             coefficient_documents,
             token_schedule,
             (orthogonal_basis, factor_levels),
+            evaluation_fraction,
         )
 
     def decode_program(
@@ -244,6 +262,7 @@ def evaluate_checkpoint(
                 coefficient_geometry,
                 (orthogonal_basis, factor_levels),
                 sparse_pair_count=pair_count,
+                routed_interaction_fraction=evaluation_fraction,
             )
         )
 
@@ -358,6 +377,7 @@ def evaluate_checkpoint(
         "steps": checkpoint_step,
         "images_seen": int(training_state["images_seen"]),
         "training_seconds": float(training_state["training_seconds"]),
+        "routed_interaction_fraction": evaluation_fraction_value,
         "training_state": training_state,
         "critical_batch_state": envelope["critical_batch_state"],
         "evaluation_shape": evaluation_shape,

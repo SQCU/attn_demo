@@ -941,6 +941,7 @@ class MPSAETrainingProgram(nn.Module):
         stream: EncoderCoefficientExecution,
         token_counts: torch.Tensor,
         coefficient_capacity: CoefficientExecutionCapacity,
+        routed_interaction_fraction: torch.Tensor | None,
     ) -> MPSAETrainingOutput:
         schedule = prefix_token_capacity_schedule(
             stream,
@@ -953,6 +954,7 @@ class MPSAETrainingProgram(nn.Module):
             schedule,
             coefficient_capacity,
             sparse_pair_capacity=self.sparse_pair_capacity,
+            routed_interaction_fraction=routed_interaction_fraction,
         )
 
 

@@ -45,6 +45,9 @@ from codec.distributed_gradients import FlatGradientSynchronizer  # noqa: E402
 from codec.master_adamw import FP32MasterAdamW  # noqa: E402
 from codec.mpsae import Codec  # noqa: E402
 from codec.mpsae_configuration import mpsae_config_from_mapping  # noqa: E402
+from codec.routed_interaction_schedule import (  # noqa: E402
+    routed_interaction_fraction,
+)
 from src.data import (  # noqa: E402
     CoefficientBatch,
     CoefficientExecutionCapacity,
@@ -1205,13 +1208,25 @@ def train(
         ),
         encoder_context_fraction=codec.config.encoder_context_fraction,
     )
+    warmup_fraction_value = routed_interaction_fraction(
+        training.get("routed_interaction_relaxation"),
+        examples_seen=int(state["images_seen"]),
+        jitter=False,
+    )
+    warmup_fraction = (
+        None
+        if warmup_fraction_value is None
+        else torch.tensor(
+            warmup_fraction_value,
+            dtype=torch.float32,
+            device=device,
+        )
+    )
     for synchronize_gradients in (
         False,
         True,
     ):
-        warmup_output = training_program(
-            *warmup_inputs,
-        )
+        warmup_output = training_program(*warmup_inputs, warmup_fraction)
         _, _, _, warmup_prefix_loss = (
             _training_objective_by_prefix(
                 warmup_output,
@@ -1330,6 +1345,7 @@ def train(
         )
         relative_quantization_total = torch.zeros_like(loss_total)
         finite_scalar_factors_total = torch.zeros_like(loss_total)
+        routed_fraction_total = torch.zeros_like(loss_total)
         token_rate_summary = torch.tensor(
             (
                 0,
@@ -1390,11 +1406,32 @@ def train(
             model_started = torch.cuda.Event(enable_timing=True)
             model_finished = torch.cuda.Event(enable_timing=True)
             model_started.record()
+            routed_fraction_value = routed_interaction_fraction(
+                training.get("routed_interaction_relaxation"),
+                examples_seen=(
+                    int(state["images_seen"])
+                    + microbatch_index
+                    * physical_microbatch
+                    * world_size
+                ),
+                microbatch_index=microbatch_index,
+                jitter=True,
+            )
+            routed_fraction = (
+                None
+                if routed_fraction_value is None
+                else torch.tensor(
+                    routed_fraction_value,
+                    dtype=torch.float32,
+                    device=device,
+                )
+            )
             output = training_program(
                 coefficients,
                 stream,
                 token_counts,
                 coefficient_capacity,
+                routed_fraction,
             )
             (
                 reconstruction_losses,
@@ -1498,6 +1535,10 @@ def train(
                 finite_scalar_factors_total
                 + float(codec.config.finite_scalar.factors)
             )
+            if routed_fraction is not None:
+                routed_fraction_total = (
+                    routed_fraction_total + routed_fraction.detach()
+                )
             if microbatch_index == 0:
                 first_gradient = _global_gradient_sketch(
                     sketch.read(),
@@ -1598,6 +1639,7 @@ def train(
             mean_quantization,
             finite_scalar_factors,
             mean_indexer_distillation,
+            mean_routed_fraction,
         ) = _global_mean(
             torch.stack(
                 (
@@ -1606,6 +1648,7 @@ def train(
                     relative_quantization_total,
                     finite_scalar_factors_total,
                     indexer_distillation_total,
+                    routed_fraction_total,
                 )
             )
             / accumulations,
@@ -1658,6 +1701,12 @@ def train(
                     ),
                     "indexer_distillation_loss": float(
                         mean_indexer_distillation.item()
+                    ),
+                    "mean_routed_interaction_fraction": (
+                        None
+                        if training.get("routed_interaction_relaxation")
+                        is None
+                        else float(mean_routed_fraction.item())
                     ),
                     "prefix_reconstruction_loss": {
                         f"{numerator}/{prefix_denominator}": float(
