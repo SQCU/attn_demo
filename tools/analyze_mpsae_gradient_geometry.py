@@ -119,12 +119,19 @@ def _capture(
             "coordinates": coordinate_count,
             "sample_coordinates": int(values.size),
             "has_gradient": has_gradient,
+            "finite_coordinates": int(np.isfinite(values).sum()),
+            "nan_coordinates": int(np.isnan(values).sum()),
+            "infinite_coordinates": int(np.isinf(values).sum()),
             "signed_quantiles": np.quantile(
-                values,
+                values[np.isfinite(values)]
+                if np.isfinite(values).any()
+                else np.zeros(1, dtype=np.float32),
                 SIGNED_QUANTILES,
             ).tolist(),
             "absolute_quantiles": np.quantile(
-                np.abs(values),
+                np.abs(values[np.isfinite(values)])
+                if np.isfinite(values).any()
+                else np.zeros(1, dtype=np.float32),
                 ABSOLUTE_QUANTILES,
             ).tolist(),
             "zero_fraction": float(np.mean(values == 0)),
@@ -139,6 +146,13 @@ def _capture(
 
 
 def _distribution(values: np.ndarray) -> dict[str, object]:
+    finite_mask = np.isfinite(values)
+    nan_coordinates = int(np.isnan(values).sum())
+    infinite_coordinates = int(np.isinf(values).sum())
+    finite_values = values[finite_mask]
+    if not finite_values.size:
+        finite_values = np.zeros(1, dtype=np.float32)
+    values = finite_values
     absolute = np.abs(values)
     nonzero = absolute[absolute > 0]
     log_values = (
@@ -160,7 +174,10 @@ def _distribution(values: np.ndarray) -> dict[str, object]:
     top_absolute = np.partition(absolute, tail_threshold)[tail_threshold:]
     absolute_mass = float(absolute.sum())
     return {
-        "sample_coordinates": int(values.size),
+        "sample_coordinates": int(finite_mask.size),
+        "finite_coordinates": int(finite_mask.sum()),
+        "nan_coordinates": nan_coordinates,
+        "infinite_coordinates": infinite_coordinates,
         "zero_fraction": float(np.mean(values == 0)),
         "positive_fraction": float(np.mean(values > 0)),
         "negative_fraction": float(np.mean(values < 0)),
@@ -188,6 +205,8 @@ def _distribution(values: np.ndarray) -> dict[str, object]:
 
 
 def _cosine(left: np.ndarray, right: np.ndarray) -> float:
+    left = np.nan_to_num(left, nan=0.0, posinf=0.0, neginf=0.0)
+    right = np.nan_to_num(right, nan=0.0, posinf=0.0, neginf=0.0)
     denominator = float(np.linalg.norm(left) * np.linalg.norm(right))
     return (
         float(np.dot(left, right) / denominator)
@@ -204,7 +223,12 @@ def _pairwise_cosines(vectors: list[np.ndarray]) -> list[list[float]]:
 
 
 def _view_gradient_geometry(vectors: list[np.ndarray]) -> dict[str, float]:
-    matrix = np.stack(vectors).astype(np.float32, copy=False)
+    matrix = np.nan_to_num(
+        np.stack(vectors).astype(np.float32, copy=False),
+        nan=0.0,
+        posinf=0.0,
+        neginf=0.0,
+    )
     row_norms = np.linalg.norm(matrix, axis=1)
     norm_sum = float(row_norms.sum())
     cancellation_ratio = (
@@ -300,6 +324,7 @@ def _checkpoint_geometry(
     device: torch.device,
     token_budget: int,
     coordinates_per_tensor: int,
+    routed_interaction_fraction: float | None,
     raw: dict[str, np.ndarray],
 ) -> dict[str, object]:
     envelope = load_checkpoint_envelope(checkpoint)
@@ -325,6 +350,15 @@ def _checkpoint_geometry(
     view_records = []
     view_vectors: dict[str, dict[str, list[np.ndarray]]] = {}
     tensor_records = {}
+    routed_fraction = (
+        None
+        if routed_interaction_fraction is None
+        else torch.tensor(
+            routed_interaction_fraction,
+            dtype=torch.float32,
+            device=device,
+        )
+    )
 
     for view, sample_key in enumerate(sample_keys):
         prepared = _model_document(
@@ -332,7 +366,11 @@ def _checkpoint_geometry(
             model_dtype,
         )
         codec.zero_grad(set_to_none=True)
-        reconstruction_output = codec(prepared, (token_budget,))
+        reconstruction_output = codec(
+            prepared,
+            (token_budget,),
+            routed_fraction,
+        )
         reconstruction = _reconstruction_loss(
             reconstruction_output,
             configuration,
@@ -340,10 +378,21 @@ def _checkpoint_geometry(
         reconstruction.backward()
         reconstruction_vectors, reconstruction_tensors = _capture(codec, plan)
         codec.zero_grad(set_to_none=True)
-        support_output = codec(prepared, (token_budget,))
-        support = _support_loss(support_output, configuration)
-        support.backward()
-        support_vectors, support_tensors = _capture(codec, plan)
+        if (
+            reconstruction_output.support is None
+            or configuration["loss"].get("epsilon_support") is None
+        ):
+            support = reconstruction.new_zeros(())
+            support_vectors, support_tensors = _capture(codec, plan)
+        else:
+            support_output = codec(
+                prepared,
+                (token_budget,),
+                routed_fraction,
+            )
+            support = _support_loss(support_output, configuration)
+            support.backward()
+            support_vectors, support_tensors = _capture(codec, plan)
         codec.zero_grad(set_to_none=True)
 
         groups = sorted(reconstruction_vectors)
@@ -368,8 +417,26 @@ def _checkpoint_geometry(
                 support_values
             )
             raw[f"{checkpoint_key}/view_{view:02d}/{group}/total"] = total_values
-            reconstruction_norm = float(np.linalg.norm(reconstruction_values))
-            support_norm = float(np.linalg.norm(support_values))
+            reconstruction_norm = float(
+                np.linalg.norm(
+                    np.nan_to_num(
+                        reconstruction_values,
+                        nan=0.0,
+                        posinf=0.0,
+                        neginf=0.0,
+                    )
+                )
+            )
+            support_norm = float(
+                np.linalg.norm(
+                    np.nan_to_num(
+                        support_values,
+                        nan=0.0,
+                        posinf=0.0,
+                        neginf=0.0,
+                    )
+                )
+            )
             group_records[group] = {
                 "reconstruction": _distribution(reconstruction_values),
                 "epsilon_support": _distribution(support_values),
@@ -460,6 +527,7 @@ def _checkpoint_geometry(
             envelope["training_state"]["training_seconds"]
         ),
         "token_budget": token_budget,
+        "routed_interaction_fraction": routed_interaction_fraction,
         "sample_keys": list(sample_keys),
         "signed_quantile_probabilities": SIGNED_QUANTILES.tolist(),
         "absolute_quantile_probabilities": ABSOLUTE_QUANTILES.tolist(),
@@ -571,6 +639,7 @@ def main() -> None:
     parser.add_argument("--device", required=True)
     parser.add_argument("--token-budget", type=int, default=27)
     parser.add_argument("--coordinates-per-tensor", type=int, default=256)
+    parser.add_argument("--routed-interaction-fraction", type=float)
     parser.add_argument("--output", type=Path, required=True)
     arguments = parser.parse_args()
     output = arguments.output.expanduser().resolve()
@@ -583,6 +652,9 @@ def main() -> None:
             device=device,
             token_budget=arguments.token_budget,
             coordinates_per_tensor=arguments.coordinates_per_tensor,
+            routed_interaction_fraction=(
+                arguments.routed_interaction_fraction
+            ),
             raw=raw,
         )
         for checkpoint in arguments.checkpoint
