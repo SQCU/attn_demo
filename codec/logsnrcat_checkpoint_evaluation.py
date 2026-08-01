@@ -31,6 +31,20 @@ DTYPES = {
 }
 
 
+def _checkpoint_active_dimensions(configuration: dict, updates: int) -> int:
+    training = configuration["training"]
+    ending = int(configuration["model"]["active_dimensions"])
+    starting = int(training.get("active_dimensions_start", ending))
+    anneal_steps = int(training.get("active_dimensions_anneal_steps", 0))
+    if starting <= ending or anneal_steps <= 0:
+        return ending
+    progress = min(updates / anneal_steps, 1.0)
+    return max(
+        round(starting * ((ending / starting) ** progress)),
+        ending,
+    )
+
+
 def _resolve(value: str | Path) -> Path:
     path = Path(value).expanduser()
     return path if path.is_absolute() else ROOT / path
@@ -73,6 +87,11 @@ def evaluate_checkpoint(
     )
     model.load_state_dict(envelope["model_state"], strict=True)
     model.prepare_compiled_execution_().eval()
+    training_state = envelope["training_state"]
+    active_dimensions = _checkpoint_active_dimensions(
+        configuration,
+        int(training_state["optimizer_updates"]),
+    )
 
     levels = int(model.config.residual_levels)
     reconstructions_by_level = [[] for _ in range(levels)]
@@ -88,7 +107,10 @@ def evaluate_checkpoint(
                 geometry=model_reference.geometry,
                 source_parameters=model_reference.source_parameters,
             )
-            bitstream = model.encode_bitstream(model_reference)
+            bitstream = model.encode_bitstream(
+                model_reference,
+                active_dimensions=active_dimensions,
+            )
             level_reconstructions = model.decode_bitstream(bitstream)
             targets.append(
                 export_array(
@@ -113,7 +135,7 @@ def evaluate_checkpoint(
                 )
                 content_bits = (
                     patch_count
-                    * model.config.active_dimensions
+                    * active_dimensions
                     * (level + 1)
                 )
                 framing_bits = (
@@ -140,7 +162,6 @@ def evaluate_checkpoint(
         / path.stem
     )
     output.mkdir(parents=True, exist_ok=True)
-    training_state = envelope["training_state"]
     terminal = evaluate_terminal_reconstructions(
         targets=tuple(targets),
         reconstructions_by_rate=reconstructions_by_rate,
@@ -177,7 +198,7 @@ def evaluate_checkpoint(
                 ),
                 "payload_bytes_by_document": payload_bytes_by_level[level],
                 "active_binary_dimensions_per_patch": (
-                    model.config.active_dimensions
+                    active_dimensions
                 ),
                 "frame_header_bits": (
                     FRAME_HEADER_TOKEN_COUNT * FRAME_HEADER_DIGIT_BITS

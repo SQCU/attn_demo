@@ -235,6 +235,30 @@ def coefficient_reconstruction_losses(
     )
 
 
+def coefficient_mse_reconstruction_losses(
+    reconstruction: CoefficientBatch,
+    target: CoefficientBatch,
+    *,
+    rates: int,
+) -> PackedReconstructionLosses:
+    """Apply the upstream cumulative reconstruction geometry to signed fields."""
+
+    mse = multi_rate_reconstruction_losses(
+        reconstruction,
+        target,
+        lambda predicted, expected: (predicted - expected).square(),
+        rates,
+    )
+    inactive = torch.zeros_like(mse)
+    return PackedReconstructionLosses(
+        total=mse,
+        charbonnier=mse,
+        document_mean=inactive,
+        document_rms=inactive,
+        document_covariance=inactive,
+    )
+
+
 def epsilon_support_information_losses(
     predictions: MPSAESupportPredictions,
     target: CoefficientBatch,
@@ -335,6 +359,7 @@ def epsilon_support_information_losses(
 __all__ = [
     "PackedReconstructionLosses",
     "PackedSupportInformationLosses",
+    "coefficient_mse_reconstruction_losses",
     "coefficient_reconstruction_losses",
     "epsilon_support_information_losses",
     "multi_rate_reconstruction_loss",

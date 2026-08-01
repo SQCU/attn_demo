@@ -1,5 +1,5 @@
 {
-  "name": "logsnrcat_morton_ragged_comparison",
+  "name": "logsnrcat_morton_source_equivalent",
   "model_configuration": "configs/logsnrcat_fractional_morton_causal_ablation.json",
   "model": {
     "seed": 170127,
@@ -43,10 +43,12 @@
     "physical_microbatch": 1,
     "maximum_accumulation_steps": 16,
     "sample_key_start": 3000000,
-    "reconstruction_levels": [1, 3, 7]
+    "reconstruction_levels": [1, 2, 3, 4, 5, 6, 7],
+    "active_dimensions_start": 32,
+    "active_dimensions_anneal_steps": 250
   },
   "loss": {
-    "name": "coefficient_metric_bundle",
+    "name": "coefficient_cumulative_mse",
     "charbonnier_weight": 1.0,
     "charbonnier_epsilon": 0.001,
     "document_mean_weight": 0.25,
@@ -62,8 +64,12 @@
     "epsilon": 1e-8,
     "weight_decay": 0.0,
     "fused": true,
-    "schedule": "linear_warmup_constant",
-    "warmup_examples": 16384
+    "schedule": "source_onecycle",
+    "warmup_examples": 16384,
+    "onecycle_total_updates": 1000,
+    "onecycle_pct_start": 0.1,
+    "onecycle_div_factor": 10.0,
+    "onecycle_final_div_factor": 25.0
   },
   "critical_batch": {
     "sketch_coordinates": 65536,
@@ -79,17 +85,17 @@
     "maximum_target_change_factor": 2.0
   },
   "checkpoint": {
-    "directory": "runs/logsnrcat_morton_ragged_comparison",
+    "directory": "runs/logsnrcat_morton_source_equivalent",
     "initial_filename": "initial.pt",
     "step_filename_pattern": "step_{step:08d}.pt",
     "final_filename": "final.pt",
     "save_every_training_seconds": 120.0
   },
   "telemetry": {
-    "path": "runs/logsnrcat_morton_ragged_comparison/training.jsonl"
+    "path": "runs/logsnrcat_morton_source_equivalent/training.jsonl"
   },
   "evaluation": {
-    "output_directory": "figures/training_evidence/logsnrcat_morton_ragged_comparison",
+    "output_directory": "figures/training_evidence/logsnrcat_morton_source_equivalent",
     "sample_keys": [4000000, 4000001, 4000002, 4000003, 4000004, 4000005, 4000006, 4000007],
     "histogram_bins": 64,
     "image_metric_epsilon": 1e-8,

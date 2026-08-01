@@ -33,7 +33,10 @@ from src.data import (  # noqa: E402
     prepare_morton_prefix_autoencoding,
     select_coefficient_target_prefix,
 )
-from src.dnn.modules import coefficient_reconstruction_losses  # noqa: E402
+from src.dnn.modules import (  # noqa: E402
+    coefficient_mse_reconstruction_losses,
+    coefficient_reconstruction_losses,
+)
 
 
 DTYPES = {
@@ -199,6 +202,12 @@ def _prefix_losses(output, target, configuration: dict):
     reconstruction = pack_documents(reconstruction_documents)
     repeated_target = pack_documents(target_documents)
     loss = configuration["loss"]
+    if str(loss["name"]) == "coefficient_cumulative_mse":
+        return coefficient_mse_reconstruction_losses(
+            reconstruction,
+            repeated_target,
+            rates=len(levels),
+        )
     return coefficient_reconstruction_losses(
         reconstruction,
         repeated_target,
@@ -211,6 +220,18 @@ def _prefix_losses(output, target, configuration: dict):
             loss["document_covariance_weight"]
         ),
     )
+
+
+def _active_dimensions(configuration: dict, optimizer_updates: int) -> int:
+    values = configuration["training"]
+    ending = int(configuration["model"]["active_dimensions"])
+    starting = int(values.get("active_dimensions_start", ending))
+    anneal_steps = int(values.get("active_dimensions_anneal_steps", 0))
+    if starting <= ending or anneal_steps <= 0:
+        return ending
+    progress = min(optimizer_updates / anneal_steps, 1.0)
+    active = starting * ((ending / starting) ** progress)
+    return max(round(active), ending)
 
 
 def _optimizer(model: torch.nn.Module, configuration: dict):
@@ -229,12 +250,33 @@ def _learning_rate(
     optimizer: torch.optim.Optimizer,
     configuration: dict,
     examples: int,
+    optimizer_updates: int,
 ) -> float:
     values = configuration["optimizer"]
-    result = float(values["learning_rate"]) * min(
-        1.0,
-        examples / float(values["warmup_examples"]),
-    )
+    maximum = float(values["learning_rate"])
+    if str(values["schedule"]) == "source_onecycle":
+        total = int(values["onecycle_total_updates"])
+        warmup = max(1, round(total * float(values["onecycle_pct_start"])))
+        initial = maximum / float(values["onecycle_div_factor"])
+        final = initial / float(values["onecycle_final_div_factor"])
+        if optimizer_updates < warmup:
+            progress = optimizer_updates / warmup
+            result = initial + 0.5 * (maximum - initial) * (
+                1.0 - math.cos(math.pi * progress)
+            )
+        else:
+            progress = min(
+                (optimizer_updates - warmup) / max(1, total - warmup),
+                1.0,
+            )
+            result = final + 0.5 * (maximum - final) * (
+                1.0 + math.cos(math.pi * progress)
+            )
+    else:
+        result = maximum * min(
+            1.0,
+            examples / float(values["warmup_examples"]),
+        )
     for group in optimizer.param_groups:
         group["lr"] = result
     return result
@@ -434,7 +476,13 @@ def train(
     first_target = _model_batch(first_target, dtype)
     warmup_started = time.perf_counter()
     for _ in range(2):
-        output = model(first_input)
+        output = model(
+            first_input,
+            active_dimensions=_active_dimensions(
+                configuration,
+                int(state["optimizer_updates"]),
+            ),
+        )
         loss = _prefix_losses(output, first_target, configuration)
         loss.total.mean().backward()
         optimizer.zero_grad(set_to_none=True)
@@ -511,7 +559,14 @@ def train(
             model_started = torch.cuda.Event(enable_timing=True)
             model_finished = torch.cuda.Event(enable_timing=True)
             model_started.record()
-            output = model(executing_input)
+            active_dimensions = _active_dimensions(
+                configuration,
+                int(state["optimizer_updates"]),
+            )
+            output = model(
+                executing_input,
+                active_dimensions=active_dimensions,
+            )
             losses = _prefix_losses(output, executing_target, configuration)
             (losses.total.mean() / accumulations).backward()
             model_finished.record()
@@ -557,6 +612,7 @@ def train(
             optimizer,
             configuration,
             int(state["images_seen"]) + effective_batch,
+            int(state["optimizer_updates"]),
         )
         if bool(finite.item()):
             optimizer.step()
@@ -620,6 +676,7 @@ def train(
                     "gradient_norm": float(gradient_norm.item()),
                     "finite_update": bool(finite.item()),
                     "learning_rate": learning_rate,
+                    "active_dimensions": active_dimensions,
                     "gradient_accumulations": accumulations,
                     "effective_global_batch": effective_batch,
                     "step_seconds": step_seconds,

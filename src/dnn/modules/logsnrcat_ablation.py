@@ -73,6 +73,7 @@ class LogSNRCatBitstream(NamedTuple):
     level_codes: tuple[torch.Tensor, ...]
     document_offsets: torch.Tensor
     layouts: tuple[CoefficientLayout, ...]
+    active_dimensions: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -392,20 +393,27 @@ class LogSNRCatSubspaceSparsity(nn.Module):
         self.active_dimensions = active_dimensions
         self.frequency_dimensions = frequency_dimensions
 
-    def active_indices(self, level: int) -> torch.Tensor:
+    def active_indices(
+        self,
+        level: int,
+        active_dimensions: int | None = None,
+    ) -> torch.Tensor:
         """Return the learned public binary coordinates for one level."""
 
         return self.dimension_logits[level].topk(
             self.active_dimensions
+            if active_dimensions is None
+            else active_dimensions
         ).indices
 
     def forward(
         self,
         codes: torch.Tensor,
         level: int,
+        active_dimensions: int | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         logits = self.dimension_logits[level]
-        indices = self.active_indices(level)
+        indices = self.active_indices(level, active_dimensions)
         hard_mask = logits.new_zeros(logits.shape)
         hard_mask.scatter_(0, indices, 1.0)
         soft_weights = torch.sigmoid(logits)
@@ -616,6 +624,25 @@ class _LogSNRCatPatchAutoencoder(nn.Module):
         self.decoder_backbone.prepare_compiled_execution_()
         return self
 
+    def _encoder_modules(self, level: int):
+        return (
+            self.amplitude_projection,
+            self.frequency_projection,
+            self.encoder_backbone,
+            self.frequency_code_projection,
+            self.amplitude_code_projection,
+        )
+
+    def _decoder_modules(self, level: int):
+        return (
+            self.frequency_embedding,
+            self.amplitude_embedding,
+            self.decoder_backbone,
+            self.neighbor_head,
+            self.frequency_head,
+            self.amplitude_head,
+        )
+
     def _backbone(
         self,
         backbone: TransformerModel,
@@ -638,7 +665,15 @@ class _LogSNRCatPatchAutoencoder(nn.Module):
         self,
         residual: PackedPatchField,
         level: int,
+        active_dimensions: int | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
+        (
+            amplitude_projection,
+            frequency_projection,
+            encoder_backbone,
+            frequency_code_projection,
+            amplitude_code_projection,
+        ) = self._encoder_modules(level)
         frequencies = logsnrcat_haar_analysis(
             residual.values,
             self.config.patch_side,
@@ -646,48 +681,57 @@ class _LogSNRCatPatchAutoencoder(nn.Module):
         )
         states = torch.cat(
             (
-                self.amplitude_projection(residual.values),
-                self.frequency_projection(frequencies),
+                amplitude_projection(residual.values),
+                frequency_projection(frequencies),
             ),
             dim=-1,
         )
         states = self._backbone(
-            self.encoder_backbone,
+            encoder_backbone,
             states,
             residual.document_offsets,
         )
         logits = torch.cat(
             (
-                self.frequency_code_projection(states),
-                self.amplitude_code_projection(states),
+                frequency_code_projection(states),
+                amplitude_code_projection(states),
             ),
             dim=-1,
         )
         binary_codes = self.quantizer(logits) * 2.0 - 1.0
-        return self.sparsity(binary_codes, level)
+        return self.sparsity(binary_codes, level, active_dimensions)
 
     def decode_level(
         self,
         codes: torch.Tensor,
         framing: PackedPatchField,
+        level: int,
     ) -> PackedPatchField:
+        (
+            frequency_embedding,
+            amplitude_embedding,
+            decoder_backbone,
+            neighbor_head,
+            frequency_head,
+            amplitude_head,
+        ) = self._decoder_modules(level)
         states = torch.cat(
             (
-                self.frequency_embedding(
+                frequency_embedding(
                     codes[..., : self.config.frequency_dimensions]
                 ),
-                self.amplitude_embedding(
+                amplitude_embedding(
                     codes[..., self.config.frequency_dimensions :]
                 ),
             ),
             dim=-1,
         )
         states = self._backbone(
-            self.decoder_backbone,
+            decoder_backbone,
             states,
             framing.document_offsets,
         )
-        states = self.neighbor_head(
+        states = neighbor_head(
             states,
             framing.document_offsets,
             framing.layouts,
@@ -695,11 +739,11 @@ class _LogSNRCatPatchAutoencoder(nn.Module):
             morton_center=self.morton_center,
         )
         frequency_patches = logsnrcat_haar_synthesis(
-            self.frequency_head(states),
+            frequency_head(states),
             self.config.patch_side,
             self.config.channels,
         )
-        amplitude_patches = self.amplitude_head(states)
+        amplitude_patches = amplitude_head(states)
         return PackedPatchField(
             values=frequency_patches + amplitude_patches,
             document_offsets=framing.document_offsets,
@@ -710,19 +754,22 @@ class _LogSNRCatPatchAutoencoder(nn.Module):
         self,
         values: torch.Tensor,
         level: int,
+        active_dimensions: int | None = None,
     ) -> torch.Tensor:
+        frequency_embedding = self._decoder_modules(level)[0]
         codes = values.new_zeros(
             values.shape[0],
             self.config.code_dim,
-            dtype=self.frequency_embedding.weight.dtype,
+            dtype=frequency_embedding.weight.dtype,
         )
         signed = values.to(dtype=codes.dtype) * 2.0 - 1.0
-        indices = self.sparsity.active_indices(level)
+        indices = self.sparsity.active_indices(level, active_dimensions)
         return codes.index_copy(1, indices, signed)
 
     def encode_bitstream(
         self,
         coefficients: CoefficientBatch,
+        active_dimensions: int | None = None,
     ) -> LogSNRCatBitstream:
         """Encode exact binary values consumed at the decoder boundary."""
 
@@ -745,14 +792,23 @@ class _LogSNRCatPatchAutoencoder(nn.Module):
                 document_offsets=target.document_offsets,
                 layouts=target.layouts,
             )
-            full_codes, _ = self.encode_level(residual, level)
-            indices = self.sparsity.active_indices(level)
+            full_codes, _ = self.encode_level(
+                residual,
+                level,
+                active_dimensions,
+            )
+            indices = self.sparsity.active_indices(level, active_dimensions)
             public_codes = (
                 full_codes.index_select(1, indices) > 0
             ).to(torch.uint8)
             decoded = self.decode_level(
-                self._expand_public_codes(public_codes, level),
+                self._expand_public_codes(
+                    public_codes,
+                    level,
+                    active_dimensions,
+                ),
                 target,
+                level,
             )
             reconstruction_values = reconstruction_values + (
                 decoded.values
@@ -764,6 +820,11 @@ class _LogSNRCatPatchAutoencoder(nn.Module):
             level_codes=tuple(level_codes),
             document_offsets=target.document_offsets,
             layouts=target.layouts,
+            active_dimensions=(
+                self.config.active_dimensions
+                if active_dimensions is None
+                else active_dimensions
+            ),
         )
 
     def decode_bitstream(
@@ -780,7 +841,7 @@ class _LogSNRCatPatchAutoencoder(nn.Module):
             document_offsets=bitstream.document_offsets,
             layouts=bitstream.layouts,
         )
-        reconstruction_values = self.frequency_embedding.weight.new_zeros(
+        reconstruction_values = self._decoder_modules(0)[0].weight.new_zeros(
             bitstream.level_codes[0].shape[0],
             self.config.patch_dim,
         )
@@ -799,8 +860,13 @@ class _LogSNRCatPatchAutoencoder(nn.Module):
         )
         for level, public_codes in enumerate(bitstream.level_codes):
             decoded = self.decode_level(
-                self._expand_public_codes(public_codes, level),
+                self._expand_public_codes(
+                    public_codes,
+                    level,
+                    bitstream.active_dimensions,
+                ),
                 framing,
+                level,
             )
             reconstruction_values = reconstruction_values + (
                 decoded.values
@@ -824,6 +890,7 @@ class _LogSNRCatPatchAutoencoder(nn.Module):
     def forward(
         self,
         coefficients: CoefficientBatch,
+        active_dimensions: int | None = None,
     ) -> LogSNRCatAblationOutput:
         target = coefficient_patches(
             coefficients,
@@ -848,8 +915,12 @@ class _LogSNRCatPatchAutoencoder(nn.Module):
                 document_offsets=target.document_offsets,
                 layouts=target.layouts,
             )
-            level_codes, level_mask = self.encode_level(residual, level)
-            decoded = self.decode_level(level_codes, target)
+            level_codes, level_mask = self.encode_level(
+                residual,
+                level,
+                active_dimensions,
+            )
+            decoded = self.decode_level(level_codes, target, level)
             decoded_values = (
                 decoded.values
                 if level == 0
@@ -879,6 +950,175 @@ class _LogSNRCatPatchAutoencoder(nn.Module):
             level_reconstructions=tuple(level_reconstructions),
             codes=tuple(codes),
             sparse_masks=tuple(masks),
+        )
+
+
+class _IndependentLogSNRCatPatchAutoencoder(_LogSNRCatPatchAutoencoder):
+    """Source control with an independently parameterized pair per level."""
+
+    def __init__(
+        self,
+        config: LogSNRCatAblationConfig,
+        *,
+        morton_center: bool,
+        causal_center: bool,
+        device: torch.device | str | None,
+        dtype: torch.dtype | None,
+    ) -> None:
+        nn.Module.__init__(self)
+        self.config = config
+        self.morton_center = morton_center
+        self.causal_center = causal_center
+        half_hidden = config.hidden_dim // 2
+        levels = range(config.residual_levels)
+        factory = {"device": device, "dtype": dtype}
+
+        self.amplitude_projections = nn.ModuleList(
+            nn.Linear(
+                config.patch_dim,
+                half_hidden,
+                bias=config.projection_bias,
+                **factory,
+            )
+            for _ in levels
+        )
+        self.frequency_projections = nn.ModuleList(
+            nn.Linear(
+                config.patch_dim,
+                config.hidden_dim - half_hidden,
+                bias=config.projection_bias,
+                **factory,
+            )
+            for _ in levels
+        )
+        self.encoder_backbones = nn.ModuleList(
+            TransformerModel(config.encoder_backbone, device=device).to(dtype=dtype)
+            for _ in levels
+        )
+        self.frequency_code_projections = nn.ModuleList(
+            nn.Linear(
+                config.hidden_dim,
+                config.frequency_dimensions,
+                bias=config.projection_bias,
+                **factory,
+            )
+            for _ in levels
+        )
+        self.amplitude_code_projections = nn.ModuleList(
+            nn.Linear(
+                config.hidden_dim,
+                config.amplitude_dimensions,
+                bias=config.projection_bias,
+                **factory,
+            )
+            for _ in levels
+        )
+        self.quantizer = LogSNRCatBinaryFSQ()
+        self.sparsity = LogSNRCatSubspaceSparsity(
+            config.residual_levels,
+            config.code_dim,
+            config.active_dimensions,
+            config.frequency_dimensions,
+            device=device,
+            dtype=dtype,
+        )
+        self.frequency_embeddings = nn.ModuleList(
+            nn.Linear(
+                config.frequency_dimensions,
+                half_hidden,
+                bias=config.projection_bias,
+                **factory,
+            )
+            for _ in levels
+        )
+        self.amplitude_embeddings = nn.ModuleList(
+            nn.Linear(
+                config.amplitude_dimensions,
+                config.hidden_dim - half_hidden,
+                bias=config.projection_bias,
+                **factory,
+            )
+            for _ in levels
+        )
+        self.decoder_backbones = nn.ModuleList(
+            TransformerModel(config.decoder_backbone, device=device).to(dtype=dtype)
+            for _ in levels
+        )
+        self.neighbor_heads = nn.ModuleList(
+            LogSNRCatNeighborHead(
+                config.hidden_dim,
+                device=device,
+                dtype=dtype,
+            )
+            for _ in levels
+        )
+        self.frequency_heads = nn.ModuleList(
+            nn.Linear(
+                config.hidden_dim,
+                config.patch_dim,
+                bias=config.projection_bias,
+                **factory,
+            )
+            for _ in levels
+        )
+        self.amplitude_heads = nn.ModuleList(
+            nn.Linear(
+                config.hidden_dim,
+                config.patch_dim,
+                bias=config.projection_bias,
+                **factory,
+            )
+            for _ in levels
+        )
+
+    def prepare_compiled_execution_(
+        self,
+    ) -> "_IndependentLogSNRCatPatchAutoencoder":
+        for backbone in self.encoder_backbones:
+            backbone.prepare_compiled_execution_()
+        for backbone in self.decoder_backbones:
+            backbone.prepare_compiled_execution_()
+        return self
+
+    def _encoder_modules(self, level: int):
+        return (
+            self.amplitude_projections[level],
+            self.frequency_projections[level],
+            self.encoder_backbones[level],
+            self.frequency_code_projections[level],
+            self.amplitude_code_projections[level],
+        )
+
+    def _decoder_modules(self, level: int):
+        return (
+            self.frequency_embeddings[level],
+            self.amplitude_embeddings[level],
+            self.decoder_backbones[level],
+            self.neighbor_heads[level],
+            self.frequency_heads[level],
+            self.amplitude_heads[level],
+        )
+
+    def _backbone(
+        self,
+        backbone: TransformerModel,
+        values: torch.Tensor,
+        offsets: torch.Tensor,
+    ) -> torch.Tensor:
+        return backbone.forward_packed_capacity(
+            values,
+            offsets,
+            torch.zeros(
+                values.shape[0],
+                dtype=torch.int64,
+                device=values.device,
+            ),
+            torch.ones(
+                values.shape[0],
+                dtype=torch.bool,
+                device=values.device,
+            ),
+            causal=self.causal_center,
         )
 
 
@@ -920,11 +1160,55 @@ class LogSNRCatMortonCausalAutoencoder(_LogSNRCatPatchAutoencoder):
         )
 
 
+class LogSNRCatIndependentPatchAutoencoder(
+    _IndependentLogSNRCatPatchAutoencoder
+):
+    """Plane-order source control with independent residual modules."""
+
+    def __init__(
+        self,
+        config: LogSNRCatAblationConfig,
+        *,
+        device: torch.device | str | None = None,
+        dtype: torch.dtype | None = None,
+    ) -> None:
+        super().__init__(
+            config,
+            morton_center=False,
+            causal_center=False,
+            device=device,
+            dtype=dtype,
+        )
+
+
+class LogSNRCatIndependentMortonCausalAutoencoder(
+    _IndependentLogSNRCatPatchAutoencoder
+):
+    """The same independent source control with Morton-causal center order."""
+
+    def __init__(
+        self,
+        config: LogSNRCatAblationConfig,
+        *,
+        device: torch.device | str | None = None,
+        dtype: torch.dtype | None = None,
+    ) -> None:
+        super().__init__(
+            config,
+            morton_center=True,
+            causal_center=True,
+            device=device,
+            dtype=dtype,
+        )
+
+
 __all__ = [
     "LogSNRCatAblationConfig",
     "LogSNRCatAblationOutput",
     "LogSNRCatBitstream",
     "LogSNRCatBinaryFSQ",
+    "LogSNRCatIndependentMortonCausalAutoencoder",
+    "LogSNRCatIndependentPatchAutoencoder",
     "LogSNRCatMortonCausalAutoencoder",
     "LogSNRCatNeighborHead",
     "LogSNRCatPatchAutoencoder",

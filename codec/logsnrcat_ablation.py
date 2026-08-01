@@ -6,6 +6,8 @@ import torch
 
 from src.dnn.modules import (
     LogSNRCatAblationConfig,
+    LogSNRCatIndependentMortonCausalAutoencoder,
+    LogSNRCatIndependentPatchAutoencoder,
     LogSNRCatMortonCausalAutoencoder,
     LogSNRCatPatchAutoencoder,
 )
@@ -52,6 +54,12 @@ def build_logsnrcat_ablation(
     builders = {
         "plane_noncausal": LogSNRCatPatchAutoencoder,
         "morton_causal": LogSNRCatMortonCausalAutoencoder,
+        "plane_noncausal_independent": (
+            LogSNRCatIndependentPatchAutoencoder
+        ),
+        "morton_causal_independent": (
+            LogSNRCatIndependentMortonCausalAutoencoder
+        ),
     }
     return builders[str(config["center_serialization"])](
         model_config,
