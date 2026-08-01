@@ -1,0 +1,72 @@
+{
+  "training_configuration": "configs/mpsae_sm120_all_prefix128_exact_selector_training.json",
+  "remote_project_directory": "/home/user/attn_demo",
+  "artifact_collection": {
+    "interval_seconds": 15,
+    "paths": [
+      {
+        "remote": "runs/mpsae_sm120_all_prefix128_exact_selector",
+        "controller": "runs/remote_experiments/mpsae_sm120_all_prefix128_exact_selector/{island}",
+        "phases": ["initial_evaluation"],
+        "islands": ["ws-1"],
+        "include": ["initial.pt"]
+      },
+      {
+        "remote": "runs/mpsae_sm120_all_prefix128_exact_selector",
+        "controller": "runs/remote_experiments/mpsae_sm120_all_prefix128_exact_selector/{island}",
+        "phases": ["training"],
+        "include": [
+          "latest_evaluation.pt",
+          "step_*.pt",
+          "training.jsonl",
+          "cuda_progress_rank_*.jsonl"
+        ]
+      },
+      {
+        "remote": "runs/mpsae_sm120_all_prefix128_exact_selector",
+        "controller": "runs/remote_experiments/mpsae_sm120_all_prefix128_exact_selector/{island}",
+        "phases": ["final"],
+        "include": [
+          "final.pt",
+          "training.jsonl",
+          "cuda_progress_rank_*.jsonl"
+        ]
+      },
+      {
+        "remote": "figures/training_evidence/mpsae_sm120_all_prefix128_exact_selector",
+        "controller": "figures/training_evidence/mpsae_sm120_all_prefix128_exact_selector/{island}",
+        "phases": ["initial_evaluation", "evaluation", "final"]
+      }
+    ]
+  },
+  "post_training_evaluation": {
+    "enabled": true,
+    "device": "cuda:0",
+    "checkpoint_directory": "runs/mpsae_sm120_all_prefix128_exact_selector",
+    "manifest": "figures/training_evidence/mpsae_sm120_all_prefix128_exact_selector/series.json"
+  },
+  "islands": {
+    "ws-1": {
+      "host": "ws-1",
+      "island_id": 0,
+      "island_count": 2,
+      "local_processes": 2,
+      "local_rendezvous_address": "127.0.0.1",
+      "local_rendezvous_port": 29661,
+      "role": "listen",
+      "address": "10.77.12.1",
+      "port": 47421
+    },
+    "ws-2": {
+      "host": "ws-2",
+      "island_id": 1,
+      "island_count": 2,
+      "local_processes": 2,
+      "local_rendezvous_address": "127.0.0.1",
+      "local_rendezvous_port": 29661,
+      "role": "connect",
+      "address": "10.77.12.1",
+      "port": 47421
+    }
+  }
+}
