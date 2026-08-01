@@ -225,7 +225,7 @@ def mpsae_config_from_mapping(
                 maximum_relaxed_support=int(
                     routing.get(
                         "maximum_relaxed_support",
-                        config["encoder_context_maximum_blocks"],
+                        routing["route_capacity"],
                     )
                 ),
                 write_hidden_dim=int(routing["write_hidden_dim"]),
