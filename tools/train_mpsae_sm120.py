@@ -12,7 +12,6 @@ JSONL stream until the configured initial strict-evaluation report exists.
 
 from argparse import ArgumentParser
 from concurrent.futures import Future, ThreadPoolExecutor
-from contextlib import nullcontext
 from datetime import timedelta
 import hashlib
 import json
@@ -29,7 +28,6 @@ from typing import Any
 import numpy as np
 import torch
 import torch.distributed as distributed
-from torch.nn.parallel import DistributedDataParallel
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,6 +41,7 @@ from codec.critical_batch import (  # noqa: E402
     gradient_pair_statistics,
 )
 from codec.diloco import DiLoCoIsland  # noqa: E402
+from codec.distributed_gradients import FlatGradientSynchronizer  # noqa: E402
 from codec.master_adamw import FP32MasterAdamW  # noqa: E402
 from codec.mpsae import Codec  # noqa: E402
 from codec.mpsae_configuration import mpsae_config_from_mapping  # noqa: E402
@@ -1087,24 +1086,9 @@ def train(
     )
     compiler = configuration["compiler"]
     _compile_codec_training_scopes(codec, compiler)
-    ddp_settings = configuration["distributed"]
-    distributed_model = (
-        DistributedDataParallel(
-            training_program,
-            device_ids=[local_rank],
-            output_device=local_rank,
-            broadcast_buffers=bool(ddp_settings["broadcast_buffers"]),
-            find_unused_parameters=bool(
-                ddp_settings["find_unused_parameters"]
-            ),
-            gradient_as_bucket_view=bool(
-                ddp_settings["gradient_as_bucket_view"]
-            ),
-            static_graph=bool(ddp_settings["static_graph"]),
-            bucket_cap_mb=float(ddp_settings["bucket_cap_mb"]),
-        )
-        if world_size > 1
-        else training_program
+    gradient_synchronizer = FlatGradientSynchronizer(
+        codec.parameters(),
+        world_size=world_size,
     )
     optimizer = _optimizer(codec, configuration)
     if checkpoint is not None:
@@ -1124,7 +1108,7 @@ def train(
         coordinates=critical_configuration.sketch_coordinates,
         seed=critical_configuration.sketch_seed,
     )
-    distributed_model.train()
+    training_program.train()
     if checkpoint is not None:
         _restore_checkpoint_rng_state(
             checkpoint["rng_state"],
@@ -1228,24 +1212,20 @@ def train(
         False,
         True,
     ):
-        synchronization = (
-            nullcontext()
-            if synchronize_gradients or world_size == 1
-            else distributed_model.no_sync()
+        warmup_output = training_program(
+            *warmup_inputs,
         )
-        with synchronization:
-            warmup_output = distributed_model(
-                *warmup_inputs,
+        _, _, _, warmup_prefix_loss = (
+            _training_objective_by_prefix(
+                warmup_output,
+                configuration,
+                len(prefix_numerators),
             )
-            _, _, _, warmup_prefix_loss = (
-                _training_objective_by_prefix(
-                    warmup_output,
-                    configuration,
-                    len(prefix_numerators),
-                )
-            )
-            warmup_loss = warmup_prefix_loss.mean()
-            warmup_loss.backward()
+        )
+        warmup_loss = warmup_prefix_loss.mean()
+        warmup_loss.backward()
+        if synchronize_gradients:
+            gradient_synchronizer.synchronize()
         optimizer.zero_grad(set_to_none=True)
         del warmup_output, warmup_loss
     torch.cuda.synchronize(device)
@@ -1410,33 +1390,29 @@ def train(
                 token_counts.max().to(torch.int64),
             )
             synchronize = microbatch_index == accumulations - 1
-            synchronization = (
-                distributed_model.no_sync()
-                if world_size > 1 and not synchronize
-                else nullcontext()
-            )
             model_started = torch.cuda.Event(enable_timing=True)
             model_finished = torch.cuda.Event(enable_timing=True)
             model_started.record()
-            with synchronization:
-                output = distributed_model(
-                    coefficients,
-                    stream,
-                    token_counts,
-                    coefficient_capacity,
-                )
-                (
-                    reconstruction_losses,
-                    support_losses,
-                    indexer_distillation_loss,
-                    prefix_losses,
-                ) = _training_objective_by_prefix(
-                    output,
-                    configuration,
-                    len(prefix_numerators),
-                )
-                total_loss = prefix_losses.mean()
-                (total_loss / accumulations).backward()
+            output = training_program(
+                coefficients,
+                stream,
+                token_counts,
+                coefficient_capacity,
+            )
+            (
+                reconstruction_losses,
+                support_losses,
+                indexer_distillation_loss,
+                prefix_losses,
+            ) = _training_objective_by_prefix(
+                output,
+                configuration,
+                len(prefix_numerators),
+            )
+            total_loss = prefix_losses.mean()
+            (total_loss / accumulations).backward()
+            if synchronize:
+                gradient_synchronizer.synchronize()
             model_finished.record()
             model_timings.append((model_started, model_finished))
             if progress is not None:
