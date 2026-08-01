@@ -112,7 +112,12 @@ def _sync_all(
                 island_name=island_name,
                 host=str(island["host"]),
                 remote_root=remote_root,
-                mappings=mappings,
+                mappings=[
+                    mapping
+                    for mapping in mappings
+                    if island_name
+                    in mapping.get("islands", tuple(islands))
+                ],
             )
             for island_name, island in islands.items()
         }
