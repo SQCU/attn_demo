@@ -964,20 +964,6 @@ def _global_gradient_sketch(
     return result.div_(world_size)
 
 
-def _gradient_norm_and_finiteness(
-    model: torch.nn.Module,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    device = next(model.parameters()).device
-    energy = torch.zeros((), dtype=torch.float32, device=device)
-    finite = torch.ones((), dtype=torch.bool, device=device)
-    for parameter in model.parameters():
-        if parameter.grad is not None:
-            gradient = parameter.grad.detach().float()
-            energy = energy + gradient.square().sum()
-            finite = finite & torch.isfinite(gradient).all()
-    return energy.sqrt(), finite
-
-
 def train(
     configuration_path: Path,
     *,
@@ -1122,6 +1108,14 @@ def train(
     gradient_synchronizer = FlatGradientSynchronizer(
         codec.parameters(),
         world_size=world_size,
+        reduction_dtype=DTYPES[
+            str(
+                configuration["optimizer"].get(
+                    "gradient_reduction_dtype",
+                    "float32",
+                )
+            )
+        ],
     )
     optimizer = _optimizer(codec, configuration)
     if checkpoint is not None:
@@ -1269,8 +1263,10 @@ def train(
         )
         warmup_loss = warmup_prefix_loss.mean()
         warmup_loss.backward()
+        gradient_synchronizer.accumulate()
         if synchronize_gradients:
             gradient_synchronizer.synchronize()
+        gradient_synchronizer.zero()
         optimizer.zero_grad(set_to_none=True)
         del warmup_output, warmup_loss
     torch.cuda.synchronize(device)
@@ -1350,6 +1346,7 @@ def train(
             physical_microbatch * world_size * accumulations
         )
         optimizer.zero_grad(set_to_none=True)
+        gradient_synchronizer.zero()
         first_gradient: torch.Tensor | None = None
         pair_statistics: torch.Tensor | None = None
         loss_total = torch.zeros(
@@ -1478,6 +1475,7 @@ def train(
             )
             total_loss = prefix_losses.mean()
             (total_loss / accumulations).backward()
+            gradient_synchronizer.accumulate()
             if synchronize:
                 gradient_synchronizer.synchronize()
             model_finished.record()
@@ -1574,14 +1572,14 @@ def train(
                 )
             if microbatch_index == 0:
                 first_gradient = _global_gradient_sketch(
-                    sketch.read(),
+                    sketch.read(gradient_synchronizer.gradients()),
                     world_size=world_size,
                 )
             elif microbatch_index == 1:
                 pair_statistics = gradient_pair_statistics(
                     first_gradient,
                     _global_gradient_sketch(
-                        sketch.read(),
+                        sketch.read(gradient_synchronizer.gradients()),
                         world_size=world_size,
                     ),
                     microbatch_examples=(
@@ -1592,7 +1590,9 @@ def train(
                     ),
                 )
 
-        gradient_norm, finite_update = _gradient_norm_and_finiteness(codec)
+        gradient_norm, finite_update = (
+            gradient_synchronizer.norm_and_finiteness()
+        )
         if world_size > 1:
             distributed.all_reduce(
                 finite_update,
@@ -1613,11 +1613,16 @@ def train(
             state["optimizer_attempts"]
         ) + 1
         if bool(finite_update.item()):
-            optimizer.step()
+            if isinstance(optimizer, FP32MasterAdamW):
+                optimizer.step(gradient_synchronizer.gradients())
+            else:
+                gradient_synchronizer.install_model_gradients()
+                optimizer.step()
             state["optimizer_updates"] = int(
                 state["optimizer_updates"]
             ) + 1
         optimizer.zero_grad(set_to_none=True)
+        gradient_synchronizer.zero()
         optimizer_finished.record()
 
         if pair_statistics is not None:

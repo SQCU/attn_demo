@@ -54,16 +54,25 @@ class FP32MasterAdamW:
         return self.optimizer.param_groups
 
     @torch.no_grad()
-    def step(self) -> None:
-        for model, master, gradient in zip(
+    def step(
+        self,
+        gradients: Iterable[torch.Tensor | None] | None = None,
+    ) -> None:
+        sources = (
+            tuple(model.grad for model in self.model_parameters)
+            if gradients is None
+            else tuple(gradients)
+        )
+        for model, master, gradient, source in zip(
             self.model_parameters,
             self.master_parameters,
             self.gradient_buffers,
+            sources,
         ):
-            if model.grad is None:
+            if source is None:
                 master.grad = None
             else:
-                gradient.copy_(model.grad)
+                gradient.copy_(source)
                 master.grad = gradient
         self.optimizer.step()
         for model, master in zip(

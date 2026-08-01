@@ -340,12 +340,24 @@ class GradientCoordinateSketch:
             self.total_coordinates / self.coordinates
         )
 
-    def read(self) -> torch.Tensor:
+    def read(
+        self,
+        gradients: Iterable[torch.Tensor | None] | None = None,
+    ) -> torch.Tensor:
+        sources = (
+            tuple(parameter.grad for parameter in self.parameters)
+            if gradients is None
+            else tuple(gradients)
+        )
         pieces = []
-        for parameter, indices in zip(self.parameters, self._selections):
+        for parameter, gradient, indices in zip(
+            self.parameters,
+            sources,
+            self._selections,
+        ):
             if indices.numel() == 0:
                 continue
-            if parameter.grad is None:
+            if gradient is None:
                 pieces.append(
                     parameter.new_zeros(
                         indices.numel(),
@@ -354,7 +366,7 @@ class GradientCoordinateSketch:
                 )
             else:
                 pieces.append(
-                    parameter.grad.detach().reshape(-1).index_select(
+                    gradient.detach().reshape(-1).index_select(
                         0,
                         indices,
                     ).float()
