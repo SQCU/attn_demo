@@ -1,4 +1,5 @@
 {
+  "extends": "configs/mpsae_sm120_training.json",
   "name": "mpsae_sm120_coefficient_native_async_diloco",
   "codec_configuration": "configs/mpsae_sm120_10x.json",
   "data_configuration": "configs/dragon_262144_coefficients.json",
