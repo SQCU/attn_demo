@@ -769,6 +769,37 @@ def _save_checkpoint(
     _barrier(world_size)
 
 
+def _save_evaluation_checkpoint(
+    *,
+    path: Path,
+    codec: Codec,
+    estimator: OnlineCriticalBatchEstimator,
+    training_state: dict[str, object],
+    configuration: dict[str, Any],
+    rank: int,
+    world_size: int,
+) -> None:
+    """Write the model envelope consumed by strict checkpoint evaluation."""
+
+    if rank == 0:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "format": "mpsae_training_v1",
+            "checkpoint_role": "periodic_evaluation",
+            "resume_capable": False,
+            "model_state": codec.state_dict(),
+            "critical_batch_state": estimator.state_dict(),
+            "training_state": dict(training_state),
+            "configuration": configuration,
+        }
+        temporary = path.with_name(
+            f"{path.name}.pending-{os.getpid()}"
+        )
+        torch.save(payload, temporary)
+        os.replace(temporary, path)
+    _barrier(world_size)
+
+
 def _load_checkpoint(
     path: Path,
     *,
@@ -1813,18 +1844,14 @@ def train(
                 kind="periodic",
                 step=int(state["steps"]),
             )
-            _save_checkpoint(
+            _save_evaluation_checkpoint(
                 path=periodic_path,
                 codec=codec,
-                optimizer=optimizer,
                 estimator=estimator,
                 training_state=state,
                 configuration=configuration,
                 rank=rank,
                 world_size=world_size,
-                device=device,
-                checkpoint_role="periodic_evaluation",
-                diloco=diloco,
             )
             if telemetry is not None:
                 _write_json_line(
@@ -1834,10 +1861,7 @@ def train(
                         "step": int(state["steps"]),
                         "seconds": float(state["training_seconds"]),
                         "checkpoint": str(periodic_path),
-                        "resume_capable": (
-                            diloco is None
-                            or not diloco.snapshot_live
-                        ),
+                        "resume_capable": False,
                     },
                 )
             next_checkpoint_seconds += checkpoint_interval
