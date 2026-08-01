@@ -79,6 +79,35 @@ class PreparedCoefficientDestinations:
     output_size: int
 
 
+@dataclass(frozen=True)
+class PreparedCausalDecoderSequence:
+    """Packed header, code, and coefficient-query decoder transaction.
+
+    Each document is serialized as its four public header rows, its available
+    categorical-code rows, and then its Morton-ordered coefficient-query rows.
+    The DNN consumes only these gather maps and ordinary packed causal-attention
+    geometry; document parsing and physical-capacity layout stay in the data
+    preparation layer.
+    """
+
+    attention: PackedAttentionExecution
+    token_source_indices: torch.Tensor
+    destination_source_indices: torch.Tensor
+    token_rows: torch.Tensor
+    content_state_indices: torch.Tensor
+    destination_state_indices: torch.Tensor
+    destination_active_lanes: torch.Tensor
+
+
+@dataclass(frozen=True)
+class PreparedDecoderInput:
+    """Complete prepared tensor input shared by decoder implementations."""
+
+    tokens: PreparedFramedTokenInput
+    destinations: PreparedCoefficientDestinations
+    causal_sequence: PreparedCausalDecoderSequence
+
+
 def _prepared_rows(
     document_offsets: torch.Tensor,
     layout_features: torch.Tensor,
@@ -263,13 +292,167 @@ def prepare_coefficient_destinations(
     )
 
 
+def prepare_causal_decoder_sequence(
+    tokens: PreparedFramedTokenInput,
+    destinations: PreparedCoefficientDestinations,
+) -> PreparedCausalDecoderSequence:
+    """Serialize prepared decoder operands for ordinary causal self-attention."""
+
+    token_document_offsets = tokens.attention.document_offsets
+    token_document_counts = token_document_offsets.diff()
+    destination_document_offsets = destinations.document_offsets
+    sequence_document_counts = (
+        token_document_counts + destinations.document_counts
+    )
+    sequence_document_offsets = torch.cat(
+        (
+            sequence_document_counts.new_zeros(1),
+            sequence_document_counts.cumsum(0),
+        )
+    )
+    sequence_capacity = (
+        tokens.attention.active_lanes.shape[0] + destinations.output_size
+    )
+    sequence_rows = torch.arange(
+        sequence_capacity,
+        dtype=torch.int64,
+        device=sequence_document_offsets.device,
+    )
+    sequence_active = sequence_rows < sequence_document_offsets[-1]
+    sequence_documents = torch.searchsorted(
+        sequence_document_offsets[1:].to(torch.int64),
+        sequence_rows,
+        right=True,
+    ).clamp(max=sequence_document_counts.shape[0] - 1)
+    sequence_local = (
+        sequence_rows
+        - sequence_document_offsets[:-1]
+        .to(torch.int64)
+        .index_select(0, sequence_documents)
+    )
+    aligned_token_counts = token_document_counts.to(torch.int64).index_select(
+        0,
+        sequence_documents,
+    )
+    token_rows = sequence_active & (sequence_local < aligned_token_counts)
+    token_source_indices = (
+        token_document_offsets[:-1]
+        .to(torch.int64)
+        .index_select(0, sequence_documents)
+        + sequence_local.clamp(max=aligned_token_counts - 1)
+    ).clamp(max=tokens.attention.active_lanes.shape[0] - 1)
+    destination_source_indices = (
+        destination_document_offsets[:-1]
+        .to(torch.int64)
+        .index_select(0, sequence_documents)
+        + (sequence_local - aligned_token_counts).clamp(min=0)
+    ).clamp(max=destinations.output_size - 1)
+
+    content_rows = torch.arange(
+        tokens.content_execution.active_lanes.shape[0],
+        dtype=torch.int64,
+        device=sequence_rows.device,
+    )
+    content_documents = torch.searchsorted(
+        tokens.content_offsets[1:].to(torch.int64),
+        content_rows,
+        right=True,
+    ).clamp(max=sequence_document_counts.shape[0] - 1)
+    content_local = (
+        content_rows
+        - tokens.content_offsets[:-1]
+        .to(torch.int64)
+        .index_select(0, content_documents)
+    )
+    content_state_indices = (
+        sequence_document_offsets[:-1]
+        .to(torch.int64)
+        .index_select(0, content_documents)
+        + FRAME_HEADER_TOKEN_COUNT
+        + content_local
+    )
+    content_state_indices = torch.where(
+        tokens.content_execution.active_lanes,
+        content_state_indices,
+        torch.zeros_like(content_state_indices),
+    )
+
+    destination_rows = torch.arange(
+        destinations.output_size,
+        dtype=torch.int64,
+        device=sequence_rows.device,
+    )
+    destination_documents = torch.searchsorted(
+        destination_document_offsets[1:].to(torch.int64),
+        destination_rows,
+        right=True,
+    ).clamp(max=sequence_document_counts.shape[0] - 1)
+    destination_local = (
+        destination_rows
+        - destination_document_offsets[:-1]
+        .to(torch.int64)
+        .index_select(0, destination_documents)
+    )
+    destination_active = destination_local < destinations.document_counts.to(
+        torch.int64
+    ).index_select(0, destination_documents)
+    destination_state_indices = (
+        sequence_document_offsets[:-1]
+        .to(torch.int64)
+        .index_select(0, destination_documents)
+        + token_document_counts.to(torch.int64).index_select(
+            0,
+            destination_documents,
+        )
+        + destination_local
+    )
+    destination_state_indices = torch.where(
+        destination_active,
+        destination_state_indices,
+        torch.zeros_like(destination_state_indices),
+    )
+    return PreparedCausalDecoderSequence(
+        attention=PackedAttentionExecution(
+            document_offsets=sequence_document_offsets,
+            positions=sequence_local,
+            active_lanes=sequence_active,
+        ),
+        token_source_indices=token_source_indices,
+        destination_source_indices=destination_source_indices,
+        token_rows=token_rows,
+        content_state_indices=content_state_indices,
+        destination_state_indices=destination_state_indices,
+        destination_active_lanes=destination_active,
+    )
+
+
+def prepare_decoder_input(
+    tokens: PreparedFramedTokenInput,
+    destinations: PreparedCoefficientDestinations,
+) -> PreparedDecoderInput:
+    """Bundle parsed operands with their ordinary causal serialization."""
+
+    return PreparedDecoderInput(
+        tokens=tokens,
+        destinations=destinations,
+        causal_sequence=prepare_causal_decoder_sequence(
+            tokens,
+            destinations,
+        ),
+    )
+
+
 __all__ = [
     "EmbeddingRows",
     "PackedAttentionExecution",
     "PreparedCoefficientDestinations",
+    "PreparedCausalDecoderSequence",
+    "PreparedDecoderInput",
     "PreparedEncoderInput",
     "PreparedFramedTokenInput",
     "prepare_coefficient_destinations",
+    "prepare_causal_decoder_sequence",
+    "prepare_decoder_input",
     "prepare_encoder_input",
     "prepare_framed_token_input",
 ]

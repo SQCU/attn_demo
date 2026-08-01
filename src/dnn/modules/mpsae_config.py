@@ -52,6 +52,13 @@ class MPSAEDenseWriteConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class MPSAECausalAttentionWriteConfig:
+    """Ordinary causal decoder attention followed by linear unembedding."""
+
+    bias: bool
+
+
+@dataclass(frozen=True, slots=True)
 class MPSAEFrameConfig:
     """Exact public frame domain and coefficient-layout constants."""
 
@@ -99,6 +106,7 @@ class MPSAEConfig:
     finite_scalar: MPSAEFiniteScalarConfig
     routing: MPSAERoutingConfig | None
     dense_write: MPSAEDenseWriteConfig | None
+    causal_attention_write: MPSAECausalAttentionWriteConfig | None
     support_head: MPSAESupportHeadConfig | None
     projection_bias: bool
     vq_normalization_eps: float
@@ -112,6 +120,7 @@ class MPSAEConfig:
 
 __all__ = [
     "MPSAEConfig",
+    "MPSAECausalAttentionWriteConfig",
     "MPSAEDenseWriteConfig",
     "MPSAEFiniteScalarConfig",
     "MPSAEFrameConfig",

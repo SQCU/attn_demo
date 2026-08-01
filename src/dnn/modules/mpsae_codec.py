@@ -34,6 +34,7 @@ from src.data import (
     prefix_token_capacity_schedule,
     prefix_token_schedule,
     prepare_coefficient_destinations,
+    prepare_decoder_input,
     prepare_encoder_input,
     prepare_framed_token_input,
     token_coefficient_pair_count,
@@ -47,7 +48,11 @@ from .morton_embedding import (
     PackedSplitEmbedding,
 )
 from .mpsae_config import MPSAEConfig
-from .mpsae_decoder import MPSAEDecoder, MPSAEDecoderOutput
+from .mpsae_decoder import (
+    MPSAECausalAttentionDecoder,
+    MPSAEDecoder,
+    MPSAEDecoderOutput,
+)
 from .mpsae_encoder import (
     CausalTokenLatentReadout,
     MPSAEEncoder,
@@ -161,7 +166,9 @@ class MPSAECodec(nn.Module):
             device=device,
         ).to(dtype=dtype)
         coefficient_write = (
-            DenseNormalizedCrossWriteLayer(
+            None
+            if config.causal_attention_write is not None
+            else DenseNormalizedCrossWriteLayer(
                 DenseNormalizedCrossWriteLayerConfig(
                     source_dim=config.decoder_backbone.hidden_dim,
                     destination_dim=config.coefficient_address.dimension,
@@ -208,11 +215,26 @@ class MPSAECodec(nn.Module):
             device=device,
             dtype=dtype,
         )
-        self.decoder = MPSAEDecoder(
-            token_embedding,
-            decoder_backbone,
-            decoder_coefficient_addresses,
-            coefficient_write,
+        self.decoder = (
+            MPSAECausalAttentionDecoder(
+                token_embedding,
+                decoder_backbone,
+                decoder_coefficient_addresses,
+                nn.Linear(
+                    config.decoder_backbone.hidden_dim,
+                    config.coefficient_dim,
+                    bias=config.causal_attention_write.bias,
+                    device=device,
+                    dtype=dtype,
+                ),
+            )
+            if config.causal_attention_write is not None
+            else MPSAEDecoder(
+                token_embedding,
+                decoder_backbone,
+                decoder_coefficient_addresses,
+                coefficient_write,
+            )
         )
         support = config.support_head
         self.encoder_support_head = (
@@ -500,14 +522,16 @@ class MPSAECodec(nn.Module):
             header_token_ids
         ).content_token_budget
         return self.decoder.coefficient_tensor(
-            prepare_framed_token_input(
-                self.intercode.lookup_validated_ids(token_ids),
-                token_offsets,
-                header_token_ids,
-                declared_content_counts,
-                geometry.layout_coordinates,
+            prepare_decoder_input(
+                prepare_framed_token_input(
+                    self.intercode.lookup_validated_ids(token_ids),
+                    token_offsets,
+                    header_token_ids,
+                    declared_content_counts,
+                    geometry.layout_coordinates,
+                ),
+                prepare_coefficient_destinations(geometry),
             ),
-            prepare_coefficient_destinations(geometry),
             pair_count=sparse_pair_count,
             routed_interaction_fraction=routed_interaction_fraction,
         )
@@ -529,17 +553,19 @@ class MPSAECodec(nn.Module):
             header_token_ids
         ).content_token_budget
         return self.decoder.coefficient_tensor(
-            prepare_framed_token_input(
-                self.intercode.lookup_validated_ids_with_frozen_factors(
-                    token_ids,
-                    factors,
+            prepare_decoder_input(
+                prepare_framed_token_input(
+                    self.intercode.lookup_validated_ids_with_frozen_factors(
+                        token_ids,
+                        factors,
+                    ),
+                    token_offsets,
+                    header_token_ids,
+                    declared_content_counts,
+                    geometry.layout_coordinates,
                 ),
-                token_offsets,
-                header_token_ids,
-                declared_content_counts,
-                geometry.layout_coordinates,
+                prepare_coefficient_destinations(geometry),
             ),
-            prepare_coefficient_destinations(geometry),
             pair_count=sparse_pair_count,
             routed_interaction_fraction=routed_interaction_fraction,
         )
@@ -624,14 +650,16 @@ class MPSAECodec(nn.Module):
         """Run the tensor decoder after exact public frame parsing."""
 
         return self.decoder(
-            prepare_framed_token_input(
-                self.intercode.lookup(prepared.content_token_ids),
-                prepared.content_token_offsets,
-                prepared.header_token_ids,
-                prepared.declared_content_counts,
-                prepared.geometry.layout_coordinates,
+            prepare_decoder_input(
+                prepare_framed_token_input(
+                    self.intercode.lookup(prepared.content_token_ids),
+                    prepared.content_token_offsets,
+                    prepared.header_token_ids,
+                    prepared.declared_content_counts,
+                    prepared.geometry.layout_coordinates,
+                ),
+                prepare_coefficient_destinations(prepared.geometry),
             ),
-            prepare_coefficient_destinations(prepared.geometry),
             prepared.geometry,
             pair_count=prepared.sparse_pair_count,
             routed_interaction_fraction=routed_interaction_fraction,
@@ -665,14 +693,16 @@ class MPSAECodec(nn.Module):
         )
         return (
             self.decoder(
-                prepare_framed_token_input(
-                    prefixes.values,
-                    prefixes.token_offsets,
-                    header_token_ids,
-                    prefix_count_tensor,
-                    prefixes.geometry.layout_coordinates,
+                prepare_decoder_input(
+                    prepare_framed_token_input(
+                        prefixes.values,
+                        prefixes.token_offsets,
+                        header_token_ids,
+                        prefix_count_tensor,
+                        prefixes.geometry.layout_coordinates,
+                    ),
+                    prepare_coefficient_destinations(prefixes.geometry),
                 ),
-                prepare_coefficient_destinations(prefixes.geometry),
                 prefixes.geometry,
                 pair_count=prefixes.decoder_sparse_pair_count,
                 routed_interaction_fraction=(
@@ -712,14 +742,16 @@ class MPSAECodec(nn.Module):
             routed_interaction_fraction,
         )
         decoding = self.decoder(
-            prepare_framed_token_input(
-                self.intercode.read_tokenization(encoding.tokens),
-                encoding.encoder.token_offsets,
-                encoding.header_token_ids,
-                encoding.encoder.token_offsets.diff(),
-                targets.layout_coordinates,
+            prepare_decoder_input(
+                prepare_framed_token_input(
+                    self.intercode.read_tokenization(encoding.tokens),
+                    encoding.encoder.token_offsets,
+                    encoding.header_token_ids,
+                    encoding.encoder.token_offsets.diff(),
+                    targets.layout_coordinates,
+                ),
+                prepare_coefficient_destinations(targets.geometry),
             ),
-            prepare_coefficient_destinations(targets.geometry),
             targets.geometry,
             pair_count=token_coefficient_pair_count(
                 targets.geometry,
@@ -779,16 +811,18 @@ class MPSAECodec(nn.Module):
             per_document_brick_capacity,
         )
         decoding = self.decoder.forward_capacity(
-            prepare_framed_token_input(
-                self.intercode.read_tokenization(encoding.tokens),
-                encoding.encoder.token_offsets,
-                encoding.header_token_ids,
-                encoding.encoder.token_offsets.diff(),
-                targets.layout_coordinates,
-            ),
-            prepare_coefficient_destinations(
-                targets.geometry,
-                coefficient_capacity,
+            prepare_decoder_input(
+                prepare_framed_token_input(
+                    self.intercode.read_tokenization(encoding.tokens),
+                    encoding.encoder.token_offsets,
+                    encoding.header_token_ids,
+                    encoding.encoder.token_offsets.diff(),
+                    targets.layout_coordinates,
+                ),
+                prepare_coefficient_destinations(
+                    targets.geometry,
+                    coefficient_capacity,
+                ),
             ),
             targets.geometry,
             coefficient_capacity,
@@ -845,16 +879,18 @@ class MPSAECodec(nn.Module):
             self.config.encoder_context_maximum_blocks,
         )
         decoding = self.decoder.forward_capacity(
-            prepare_framed_token_input(
-                prefixes.values,
-                prefixes.token_offsets,
-                prefixes.header_token_ids,
-                prefixes.declared_content_counts,
-                prefixes.targets.layout_coordinates,
-            ),
-            prepare_coefficient_destinations(
-                prefixes.targets.geometry,
-                prefix_coefficient_capacity,
+            prepare_decoder_input(
+                prepare_framed_token_input(
+                    prefixes.values,
+                    prefixes.token_offsets,
+                    prefixes.header_token_ids,
+                    prefixes.declared_content_counts,
+                    prefixes.targets.layout_coordinates,
+                ),
+                prepare_coefficient_destinations(
+                    prefixes.targets.geometry,
+                    prefix_coefficient_capacity,
+                ),
             ),
             prefixes.targets.geometry,
             prefix_coefficient_capacity,

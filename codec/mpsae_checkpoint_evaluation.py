@@ -365,9 +365,13 @@ def evaluate_checkpoint(
         "sample_keys": list(sample_keys),
         "token_budgets": list(token_budgets),
         "coefficient_write": (
-            "dense_normalized"
-            if codec.config.dense_write is not None
-            else "routed_sparse"
+            "causal_self_attention"
+            if codec.config.causal_attention_write is not None
+            else (
+                "dense_normalized"
+                if codec.config.dense_write is not None
+                else "routed_sparse"
+            )
         ),
         "training_protocol": {
             "token_vocabulary": {

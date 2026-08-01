@@ -10,6 +10,7 @@ from de_fault_transformer.config import (
 
 from src.dnn.modules import (
     MPSAEConfig,
+    MPSAECausalAttentionWriteConfig,
     MPSAEDenseWriteConfig,
     MPSAEFiniteScalarConfig,
     MPSAEFrameConfig,
@@ -131,6 +132,7 @@ def mpsae_config_from_mapping(
     routing = config.get("routing")
     support_head = config.get("support_head")
     dense_write = config.get("dense_write")
+    causal_attention_write = config.get("causal_attention_write")
     frame = config["frame"]
     return MPSAEConfig(
         coefficient_dim=coefficient_dim,
@@ -211,6 +213,13 @@ def mpsae_config_from_mapping(
                     dense_write.get("interaction", "additive_silu")
                 ),
                 bias=bool(dense_write["bias"]),
+            )
+        ),
+        causal_attention_write=(
+            None
+            if causal_attention_write is None
+            else MPSAECausalAttentionWriteConfig(
+                bias=bool(causal_attention_write["bias"]),
             )
         ),
         support_head=(
