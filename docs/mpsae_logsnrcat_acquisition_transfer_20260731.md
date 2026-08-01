@@ -16,32 +16,15 @@ coefficient blocks. Encoder and decoder epsilon-conditioned support heads remain
 active, including both target NLLs and the stopped-teacher information-projection
 loss.
 
-## Removed routing variables
+## Decoder acquisition path
 
-`mpsae_acquisition_dense_normalized` contains no learned sparse cross-indexer,
-DSA indexer, or routed MoE. Every source token interacts with every coefficient
-destination in the corresponding ragged document through the existing learned
-write function:
-
-\[
-v_{t,j}=W_o\operatorname{SiLU}(W_q q_t+W_r r_j).
-\]
-
-The destination output is the exact mean over live content tokens:
-
-\[
-\hat c_j(B)=\frac{1}{B}\sum_{t=1}^{B}v_{t,j}.
-\]
-
-This removes the former token-count-dependent output-energy explosion while
-preserving context conditioning and the meaning of a prefix. Ragged Cartesian
-pairs are streamed in bounded edge tiles; neither documents nor coefficient
-destinations acquire a rectangular batch axis.
-
-Sparse routing is deliberately absent from this acquisition control. It may be
-reintroduced only after the route-free codec has demonstrated nonregression in
-reconstruction, colour support, input conditioning, covariance, and SDF
-transport.
+The decoder serializes the four frame rows, categorical content rows, and
+Morton-addressed coefficient-query rows into one causal self-attention
+document. Each coefficient query is linearly unembedded from its decoder state.
+There is no cross-attention unit, token-to-coefficient writer, routed output
+support, scatter-add network, or dense Cartesian token/destination interaction.
+The only sparsity mechanisms are those configured inside the ordinary
+Transformer attention and FFN layers.
 
 ## Transferred training contract
 

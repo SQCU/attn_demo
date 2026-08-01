@@ -73,7 +73,6 @@ from .tokens import (
     pack_token_prefixes,
     prefix_token_schedule,
     prefix_token_capacity_schedule,
-    token_coefficient_pair_count,
 )
 
 __all__ = [
@@ -128,7 +127,6 @@ __all__ = [
     "prepare_framed_token_input",
     "prepare_morton_prefix_autoencoding",
     "select_coefficient_target_prefix",
-    "token_coefficient_pair_count",
     "unpack_subbands",
     "unframe_content_tokens",
 ]

@@ -32,7 +32,6 @@ class PackedTokenPrefixes:
 
     values: torch.Tensor
     token_offsets: torch.Tensor
-    decoder_sparse_pair_count: int
     geometry: CoefficientGeometry
     targets: CoefficientBatch
 
@@ -179,18 +178,6 @@ def prefix_token_capacity_schedule(
     )
 
 
-def token_coefficient_pair_count(
-    geometry: CoefficientGeometry,
-    token_counts: tuple[int, ...],
-) -> int:
-    """Return the packed token-to-coefficient routing relation size."""
-
-    return sum(
-        token_counts[index] * geometry.document_block_counts[index]
-        for index in range(len(token_counts))
-    )
-
-
 def pack_token_prefixes(
     values: torch.Tensor,
     token_offsets: torch.Tensor,
@@ -298,10 +285,6 @@ def pack_token_prefixes(
     return PackedTokenPrefixes(
         values=values[token_indices],
         token_offsets=packed_token_offsets,
-        decoder_sparse_pair_count=sum(
-            prefix_counts[index] * coefficient_count_values[index]
-            for index in range(len(prefix_counts))
-        ),
         geometry=geometry,
         targets=targets,
     )

@@ -13,11 +13,9 @@ class Decoder(torch.nn.Module):
     unembed  xhat^{(t)} = U g_t: the whole-field estimate AFTER token t. The causal
              mask makes every prefix state exist in one trunk pass, and ONE matmul
              reads every prefix's estimate -- the GPT shape: states @ U are the
-             logits of this model. The cross-attention read with an ordinal query
-             bank that stood here was an unauthorized mechanism (challenged when
-             proposed as cross attention + dense per-datum embeddings, retained
-             anyway); it forced per-budget masks, per-budget re-runs, and a
-             symbolic loop over reads that this matmul replaces outright.
+             logits of this model. A former alternate output graph forced
+             per-budget masks, per-budget re-runs, and a symbolic loop over reads;
+             this matmul replaces it outright.
              The decoder never sees x, and never sees names."""
 
     def __init__(self, spec):

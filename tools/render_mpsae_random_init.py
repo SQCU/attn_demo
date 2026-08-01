@@ -209,13 +209,11 @@ def render(
         )
 
         def decode_program(content_ids, content_offsets, header_ids):
-            return codec.decoder(
-                codec.intercode.lookup(content_ids),
+            return codec.decode_coefficients_from_validated_ids(
+                content_ids,
                 content_offsets,
                 header_ids,
-                prepared_decode.declared_content_counts,
                 prepared_decode.geometry,
-                pair_count=prepared_decode.sparse_pair_count,
             )
 
         compiled_decode = torch.compile(
@@ -224,10 +222,12 @@ def render(
             fullgraph=bool(compiler_config["fullgraph"]),
             dynamic=bool(compiler_config["dynamic"]),
         )
-        decoding = compiled_decode(
-            prepared_decode.content_token_ids,
-            prepared_decode.content_token_offsets,
-            prepared_decode.header_token_ids,
+        decoding = prepared_decode.geometry.materialize(
+            compiled_decode(
+                prepared_decode.content_token_ids,
+                prepared_decode.content_token_offsets,
+                prepared_decode.header_token_ids,
+            )
         )
 
     reconstruction_targets = pack_coefficient_morton_prefixes(
@@ -239,7 +239,7 @@ def render(
     document_records = []
     for index, sample_key in enumerate(sample_keys):
         reference = reconstruction_targets.document(index)
-        reconstruction = decoding.coefficients.document(index)
+        reconstruction = decoding.document(index)
         reference_path = output / f"sample_{index:02d}_reference.png"
         reconstruction_path = (
             output / f"sample_{index:02d}_random_init_decode.png"
@@ -287,12 +287,6 @@ def render(
 
     montage_path = output / str(render_config["montage_filename"])
     _write_montage(rows, render_config, montage_path)
-    selection = decoding.coefficient_writes.selection
-    route_support = (
-        None
-        if selection is None
-        else selection.edge_offsets.diff().float()
-    )
     manifest = {
         "name": configuration["name"],
         "configuration": str(configuration_path),
@@ -315,16 +309,7 @@ def render(
         "vocabulary_size": codec.intercode.vocabulary_size,
         "bits_per_token": codec.intercode.bits_per_token,
         "finite_scalar_factors": codec.config.finite_scalar.factors,
-        "mean_sparse_write_support": (
-            None
-            if route_support is None
-            else float(route_support.mean().cpu())
-        ),
-        "coefficient_write": (
-            "dense_normalized"
-            if codec.config.dense_write is not None
-            else "routed_sparse"
-        ),
+        "decoder_contract": "causal_self_attention",
         "documents": document_records,
         "montage": montage_path.name,
     }

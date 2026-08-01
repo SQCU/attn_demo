@@ -49,19 +49,6 @@
       "levels": 4,
       "initial_scale": 1.0
     },
-    "routing": {
-      "index_heads": 4,
-      "index_head_dim": 16,
-      "route_capacity": 16,
-      "write_hidden_dim": 256,
-      "selection_mode": "top_k",
-      "top_p": 0.9,
-      "temperature": 1.0,
-      "bias": false,
-      "tile_launch_policy": "persistent_grid",
-      "tile_program_capacity": 2048,
-      "streamed_write_edge_chunk_size": 262144
-    },
     "encoder_backbone": {
       "hidden_dim": 256,
       "num_layers": 8,

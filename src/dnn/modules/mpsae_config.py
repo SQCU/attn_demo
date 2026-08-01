@@ -24,41 +24,6 @@ class MPSAEFiniteScalarConfig:
 
 
 @dataclass(frozen=True, slots=True)
-class MPSAERoutingConfig:
-    """Learned token-to-coefficient sparse-write capacity."""
-
-    index_heads: int
-    index_head_dim: int
-    route_capacity: int
-    maximum_relaxed_support: int
-    write_hidden_dim: int
-    selection_mode: str
-    top_p: float
-    temperature: float
-    bias: bool
-    tile_launch_policy: str
-    tile_program_capacity: int | None
-    streamed_write_edge_chunk_size: int | None
-
-
-@dataclass(frozen=True, slots=True)
-class MPSAEDenseWriteConfig:
-    """Route-free normalized token-to-coefficient write geometry."""
-
-    write_hidden_dim: int
-    edge_chunk_size: int
-    interaction: str
-    bias: bool
-
-
-@dataclass(frozen=True, slots=True)
-class MPSAECausalAttentionWriteConfig:
-    """Ordinary causal decoder attention followed by linear unembedding."""
-
-    bias: bool
-
-
-@dataclass(frozen=True, slots=True)
 class MPSAEFrameConfig:
     """Exact public frame domain and coefficient-layout constants."""
 
@@ -104,9 +69,6 @@ class MPSAEConfig:
     encoder_backbone: TransformerConfig
     decoder_backbone: TransformerConfig
     finite_scalar: MPSAEFiniteScalarConfig
-    routing: MPSAERoutingConfig | None
-    dense_write: MPSAEDenseWriteConfig | None
-    causal_attention_write: MPSAECausalAttentionWriteConfig | None
     support_head: MPSAESupportHeadConfig | None
     projection_bias: bool
     vq_normalization_eps: float
@@ -120,11 +82,8 @@ class MPSAEConfig:
 
 __all__ = [
     "MPSAEConfig",
-    "MPSAECausalAttentionWriteConfig",
-    "MPSAEDenseWriteConfig",
     "MPSAEFiniteScalarConfig",
     "MPSAEFrameConfig",
-    "MPSAERoutingConfig",
     "MPSAESupportHeadConfig",
     "MortonFourierConfig",
 ]

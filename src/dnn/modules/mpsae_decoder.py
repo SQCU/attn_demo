@@ -1,4 +1,4 @@
-"""Causal packed token decoder and learned sparse coefficient unembedding."""
+"""Causal packed token decoder and linear coefficient unembedding."""
 
 from typing import NamedTuple
 
@@ -10,12 +10,6 @@ from de_fault_transformer.model import (
     TransformerModel,
     TransformerOutputRequest,
 )
-from de_fault_transformer.sparse_cross import (
-    CrossWriteOutput,
-    DenseNormalizedCrossWriteLayer,
-    SparseCrossWriteLayer,
-)
-
 from src.data import (
     CoefficientBatch,
     CoefficientExecutionCapacity,
@@ -30,244 +24,15 @@ from .morton_embedding import (
 
 
 class MPSAEDecoderOutput(NamedTuple):
-    """Coefficient documents and their routed token-write relation."""
+    """Coefficient documents and causal decoder states."""
 
     coefficients: CoefficientBatch
     token_states: torch.Tensor
     coefficient_states: torch.Tensor
-    coefficient_writes: CrossWriteOutput
     indexer_distillation: tuple
 
 
 class MPSAEDecoder(nn.Module):
-    """Categorical embedding, causal backbone, and sparse unembedding."""
-
-    def __init__(
-        self,
-        token_embedding: PackedFramedTokenEmbedding,
-        backbone: TransformerModel,
-        coefficient_addresses: PackedMortonFourierEmbedding,
-        coefficient_write: (
-            SparseCrossWriteLayer | DenseNormalizedCrossWriteLayer
-        ),
-    ) -> None:
-        super().__init__()
-        self.token_embedding = token_embedding
-        self.backbone = backbone
-        self.coefficient_addresses = coefficient_addresses
-        self.coefficient_write = coefficient_write
-
-    def _token_states_and_sparse_writes(
-        self,
-        prepared: PreparedDecoderInput,
-        *,
-        pair_count: int,
-        routed_interaction_fraction=None,
-        capture_indexer_distillation: bool = False,
-    ) -> tuple[
-        torch.Tensor,
-        torch.Tensor,
-        CrossWriteOutput,
-        tuple,
-    ]:
-        prepared_tokens = prepared.tokens
-        destinations = prepared.destinations
-        framed = self.token_embedding(prepared_tokens)
-        backbone_output = self.backbone.forward_packed_capacity(
-            framed.values,
-            framed.attention.document_offsets,
-            framed.attention.positions,
-            framed.attention.active_lanes,
-            causal=True,
-            routed_interaction_fraction=routed_interaction_fraction,
-            output_request=(
-                TransformerOutputRequest(
-                    capture_indexer_distillation=True,
-                )
-                if capture_indexer_distillation
-                else None
-            ),
-        )
-        framed_states = (
-            backbone_output.hidden
-            if capture_indexer_distillation
-            else backbone_output
-        )
-        token_states = framed_states.index_select(
-            0,
-            framed.content_state_indices,
-        )
-        token_states = torch.where(
-            framed.content_execution.active_lanes[:, None],
-            token_states,
-            torch.zeros_like(token_states),
-        )
-        destination_features = self.coefficient_addresses(
-            destinations.embedding_rows,
-        )
-        sparse_writes = self.coefficient_write(
-            token_states,
-            prepared_tokens.content_offsets,
-            destination_features,
-            destinations.document_offsets,
-            pair_count=pair_count,
-        )
-        return (
-            token_states,
-            destination_features,
-            sparse_writes,
-            (
-                backbone_output.indexer_distillation
-                if capture_indexer_distillation
-                else ()
-            ),
-        )
-
-    def coefficient_tensor(
-        self,
-        prepared: PreparedDecoderInput,
-        *,
-        pair_count: int,
-        routed_interaction_fraction=None,
-    ) -> torch.Tensor:
-        """Return only packed reconstructed coefficient bricks for serving."""
-
-        _, _, sparse_writes, _ = (
-            self._token_states_and_sparse_writes(
-                prepared,
-                pair_count=pair_count,
-                routed_interaction_fraction=routed_interaction_fraction,
-            )
-        )
-        return sparse_writes.destination_writes
-
-    def forward_capacity(
-        self,
-        prepared: PreparedDecoderInput,
-        geometry: CoefficientGeometry,
-        coefficient_capacity: CoefficientExecutionCapacity,
-        *,
-        pair_capacity: int,
-        routed_interaction_fraction=None,
-        capture_indexer_distillation: bool = False,
-    ) -> MPSAEDecoderOutput:
-        """Decode construction-sized token lanes through sparse writes."""
-
-        prepared_tokens = prepared.tokens
-        destinations = prepared.destinations
-        framed = self.token_embedding(prepared_tokens)
-        backbone_output = self.backbone.forward_packed_capacity(
-            framed.values,
-            framed.attention.document_offsets,
-            framed.attention.positions,
-            framed.attention.active_lanes,
-            causal=True,
-            routed_interaction_fraction=routed_interaction_fraction,
-            output_request=(
-                TransformerOutputRequest(
-                    capture_indexer_distillation=True,
-                )
-                if capture_indexer_distillation
-                else None
-            ),
-        )
-        framed_states = (
-            backbone_output.hidden
-            if capture_indexer_distillation
-            else backbone_output
-        )
-        token_states = framed_states.index_select(
-            0,
-            framed.content_state_indices,
-        )
-        token_states = torch.where(
-            framed.content_execution.active_lanes[:, None],
-            token_states,
-            torch.zeros_like(token_states),
-        )
-        destination_features = self.coefficient_addresses(
-            destinations.embedding_rows,
-        )
-        sparse_writes = self.coefficient_write.forward_capacity(
-            token_states,
-            prepared_tokens.content_offsets,
-            framed.content_execution.active_lanes,
-            destination_features,
-            destinations.document_offsets,
-            destinations.document_counts,
-            pair_capacity=pair_capacity,
-        )
-        return MPSAEDecoderOutput(
-            coefficients=geometry.materialize(
-                sparse_writes.destination_writes.index_select(
-                    0,
-                    coefficient_capacity.packed_indices,
-                )
-            ),
-            token_states=token_states,
-            coefficient_states=torch.cat(
-                (
-                    sparse_writes.destination_writes.index_select(
-                        0,
-                        coefficient_capacity.packed_indices,
-                    ),
-                    destination_features.index_select(
-                        0,
-                        coefficient_capacity.packed_indices,
-                    ),
-                ),
-                dim=-1,
-            ),
-            coefficient_writes=sparse_writes,
-            indexer_distillation=(
-                backbone_output.indexer_distillation
-                if capture_indexer_distillation
-                else ()
-            ),
-        )
-
-    def forward(
-        self,
-        prepared: PreparedDecoderInput,
-        geometry: CoefficientGeometry,
-        *,
-        pair_count: int,
-        routed_interaction_fraction=None,
-        capture_indexer_distillation: bool = False,
-    ) -> MPSAEDecoderOutput:
-        (
-            token_states,
-            destination_features,
-            sparse_writes,
-            indexer_distillation,
-        ) = (
-            self._token_states_and_sparse_writes(
-                prepared,
-                pair_count=pair_count,
-                routed_interaction_fraction=routed_interaction_fraction,
-                capture_indexer_distillation=(
-                    capture_indexer_distillation
-                ),
-            )
-        )
-        return MPSAEDecoderOutput(
-            coefficients=geometry.materialize(
-                sparse_writes.destination_writes
-            ),
-            token_states=token_states,
-            coefficient_states=torch.cat(
-                (
-                    sparse_writes.destination_writes,
-                    destination_features,
-                ),
-                dim=-1,
-            ),
-            coefficient_writes=sparse_writes,
-            indexer_distillation=indexer_distillation,
-        )
-
-
-class MPSAECausalAttentionDecoder(nn.Module):
     """Ordinary causal self-attention over codes and coefficient queries."""
 
     def __init__(
@@ -283,12 +48,12 @@ class MPSAECausalAttentionDecoder(nn.Module):
         self.coefficient_addresses = coefficient_addresses
         self.coefficient_output = coefficient_output
 
-    def _states_and_writes(
+    def _states_and_coefficients(
         self,
         prepared: PreparedDecoderInput,
         routed_interaction_fraction=None,
         capture_indexer_distillation: bool = False,
-    ) -> tuple[torch.Tensor, torch.Tensor, CrossWriteOutput, tuple]:
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, tuple]:
         framed = self.token_embedding(prepared.tokens)
         destination_features = self.coefficient_addresses(
             prepared.destinations.embedding_rows,
@@ -358,16 +123,16 @@ class MPSAECausalAttentionDecoder(nn.Module):
             destination_states,
             torch.zeros_like(destination_states),
         )
-        destination_writes = self.coefficient_output(destination_states)
-        destination_writes = torch.where(
+        coefficients = self.coefficient_output(destination_states)
+        coefficients = torch.where(
             sequence.destination_active_lanes[:, None],
-            destination_writes,
-            torch.zeros_like(destination_writes),
+            coefficients,
+            torch.zeros_like(coefficients),
         )
         return (
             token_states,
             destination_features,
-            CrossWriteOutput(None, None, destination_writes),
+            coefficients,
             (
                 backbone_output.indexer_distillation
                 if capture_indexer_distillation
@@ -378,24 +143,20 @@ class MPSAECausalAttentionDecoder(nn.Module):
     def coefficient_tensor(
         self,
         prepared: PreparedDecoderInput,
-        *,
-        pair_count: int,
         routed_interaction_fraction=None,
     ) -> torch.Tensor:
         """Return packed reconstructed coefficient bricks for serving."""
 
-        return self._states_and_writes(
+        return self._states_and_coefficients(
             prepared,
             routed_interaction_fraction,
-        )[2].destination_writes
+        )[2]
 
     def forward_capacity(
         self,
         prepared: PreparedDecoderInput,
         geometry: CoefficientGeometry,
         coefficient_capacity: CoefficientExecutionCapacity,
-        *,
-        pair_capacity: int,
         routed_interaction_fraction=None,
         capture_indexer_distillation: bool = False,
     ) -> MPSAEDecoderOutput:
@@ -404,23 +165,23 @@ class MPSAECausalAttentionDecoder(nn.Module):
         (
             token_states,
             destination_features,
-            writes,
+            coefficients,
             indexer_distillation,
-        ) = self._states_and_writes(
+        ) = self._states_and_coefficients(
             prepared,
             routed_interaction_fraction,
             capture_indexer_distillation,
         )
-        packed_writes = writes.destination_writes.index_select(
+        packed_coefficients = coefficients.index_select(
             0,
             coefficient_capacity.packed_indices,
         )
         return MPSAEDecoderOutput(
-            coefficients=geometry.materialize(packed_writes),
+            coefficients=geometry.materialize(packed_coefficients),
             token_states=token_states,
             coefficient_states=torch.cat(
                 (
-                    packed_writes,
+                    packed_coefficients,
                     destination_features.index_select(
                         0,
                         coefficient_capacity.packed_indices,
@@ -428,7 +189,6 @@ class MPSAECausalAttentionDecoder(nn.Module):
                 ),
                 dim=-1,
             ),
-            coefficient_writes=writes,
             indexer_distillation=indexer_distillation,
         )
 
@@ -436,35 +196,31 @@ class MPSAECausalAttentionDecoder(nn.Module):
         self,
         prepared: PreparedDecoderInput,
         geometry: CoefficientGeometry,
-        *,
-        pair_count: int,
         routed_interaction_fraction=None,
         capture_indexer_distillation: bool = False,
     ) -> MPSAEDecoderOutput:
         (
             token_states,
             destination_features,
-            writes,
+            coefficients,
             indexer_distillation,
-        ) = self._states_and_writes(
+        ) = self._states_and_coefficients(
             prepared,
             routed_interaction_fraction,
             capture_indexer_distillation,
         )
         return MPSAEDecoderOutput(
-            coefficients=geometry.materialize(writes.destination_writes),
+            coefficients=geometry.materialize(coefficients),
             token_states=token_states,
             coefficient_states=torch.cat(
-                (writes.destination_writes, destination_features),
+                (coefficients, destination_features),
                 dim=-1,
             ),
-            coefficient_writes=writes,
             indexer_distillation=indexer_distillation,
         )
 
 
 __all__ = [
     "MPSAEDecoder",
-    "MPSAECausalAttentionDecoder",
     "MPSAEDecoderOutput",
 ]

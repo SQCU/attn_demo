@@ -57,7 +57,7 @@ def _group_name(parameter_name: str) -> str:
         return ".".join(pieces[:4])
     if pieces[:2] == ["decoder", "backbone"] and len(pieces) > 3:
         return ".".join(pieces[:4])
-    if pieces[:2] == ["decoder", "coefficient_write"] and len(pieces) > 2:
+    if pieces[:2] == ["decoder", "coefficient_output"] and len(pieces) > 2:
         return ".".join(pieces[:3])
     if pieces[0] in ("encoder_support_head", "decoder_support_head"):
         return pieces[0]

@@ -1,5 +1,5 @@
 {
-  "extends": "configs/mpsae_deterministic_address_causal_attention_master_adam_training.json",
+  "extends": "configs/mpsae_deterministic_address_master_adam_training.json",
   "name": "mpsae_dsa_gemma_gqa_moe_master_adam",
   "compiler": {
     "dynamic": false

@@ -204,42 +204,18 @@ VQ vocabulary capacity.
 Owner: encoder token-latent readout and the shared token-opportunity embedding
 contract.
 
-## Hard blocker 3: output support is fixed, tiny, and outside the relaxation
+## Resolved blocker 3: the alternate output graph was deleted
 
-The current sparse output writer is configured for hard top-\(k\) routing with
-a fixed route capacity. Each content token can write to at most that many
-coefficient blocks. The recently added dense-to-sparse interaction schedule
-controls causal self-attention in the encoder and decoder backbones; it does not
-control token-to-output-block selection.
+The former token-to-coefficient writer imposed a second learned graph between
+the decoder residual stream and coefficient outputs. That graph was not
+entailed by Morton ordering, FSQ, or causal sequence modeling, and its hard
+support disconnected reconstruction gradients from most destinations.
 
-For \(N\) output blocks, \(B\) content tokens, and fixed support \(k\), the
-maximum touched fraction before route collisions is:
-
-\[
-\frac{\min(N,Bk)}{N}.
-\]
-
-At low rates, most target coefficients can therefore be exact-zero decoder
-outputs disconnected from all selected write-value computations. Averaging a
-loss over the complete target does not create a useful counterfactual write
-gradient for those omitted edges.
-
-The output selector needs the same conceptual dense-to-sparse curriculum:
-
-- begin with a configured high fraction of legal token-to-block interactions;
-- provide actual reconstruction-gradient-bearing writes across that relaxed
-  support;
-- anneal and jitter the fraction toward the intended sparse regime;
-- evaluate at explicitly reported routed fractions;
-- keep legal support document-local and preserve the complete Morton output
-  geometry.
-
-Changing only attention density does not satisfy this requirement. Merely
-placing a full softmax denominator behind a small hard top-\(k\) also does not
-tell every omitted destination what value the token could have written there.
-
-Owner: the DCA sparse selector and DFT sparse cross-write composition, exposed
-through MPSAE configuration rather than an inline codec DNN.
+MPSAE now has one output path: frame rows, categorical rows, and Morton
+coefficient-query rows share an ordinary causal self-attention document; one
+linear unembedding maps every live coefficient-query state to its coefficient
+block. No output-support curriculum, route capacity, pair-count buffer, or
+cross-write owner remains.
 
 ## Hard blocker 4: the coefficient coordinate gauges are independent
 

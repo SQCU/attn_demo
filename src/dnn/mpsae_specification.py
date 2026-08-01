@@ -178,109 +178,36 @@ increase encoder work after \(M\) has been reached.
 
 The encoder truncation is a value-blind rate/configuration choice rather than a
 learned support decision. Within the explored prefix it reads every block.
-Causality constrains what information a token may know; it does not constrain
-which output coefficient addresses that token may update. This gives us the
-simple, accelerator-compatible sparse relation we actually want:
+
+## Decoder execution contract
+
+Each decoder document is one causal sequence:
 
 \[
-\text{token hidden states}
-\;\xrightarrow{\text{learned top-}k/\text{top-}p}\;
-\text{selected coefficient blocks}
-\;\xrightarrow{\text{shared value network}}\;
-\text{coefficient updates}.
+[\text{four frame tokens},\ \text{categorical content tokens},\
+\text{Morton coefficient queries}].
 \]
 
-No input router, skip grammar, Morton-tree operator algebra, or value-dependent
-support semantics is present in V1.
+The coefficient queries contain only the admitted Morton/layout Fourier
+coordinates. Ordinary causal self-attention lets every query read the frame,
+the available categorical prefix, and earlier coefficient-query states. A
+single linear unembedding maps each resulting query state to one coefficient
+block. There is no cross-attention unit, token-to-destination writer, learned
+scatter, output router, pair-count lattice, or separately parameterized value
+network.
 
-## External module ownership
+DFT owns the causal Transformer blocks and DCA owns their configured attention
+kernels. DSA candidate selection, when configured inside those blocks, is an
+attention implementation and teacher-distillation mechanism; it does not
+inject an alternate coefficient-output graph. Sparse MoE likewise changes only
+the Transformer FFN execution. The codec defines no additional neural network
+between the decoder residual stream and its linear coefficient unembedding.
 
-The learned sparse output selector is not an inline codec network. Its dependency
-direction is:
-
-`MPSAE codec -> de-fault-transformer -> dc-attention`.
-
-`dc-attention.sparse_cross` owns the generic indexing algebra and sparse tensor
-lowering:
-
-- `SparseCrossIndexerConfig`
-- `SparseCrossIndexer`
-- `SparseCrossSelection`
-- `gather_sparse_cross`
-- `scatter_sparse_cross`
-
-`SparseCrossIndexer` receives packed decoder token states, packed destination
-feature vectors, and the source/destination document offsets. It selects a
-top-\(k\) or top-\(p\) support only within the corresponding document. The
-route gate is exactly one for selected edges and zero for unselected edges in
-the forward pass, with the selector gradient supplied by its STE.
-
-`de_fault_transformer.sparse_cross` owns the model-facing learned composition:
-
-- `SparseCrossWriteLayerConfig`
-- `SparseCrossWriteLayer`
-- `SparseCrossWriteOutput`
-
-For each selected token state \(g_t\) and Morton address \(r_j\), it computes
-
-\[
-\Delta_{t,j}
-=
-W_o\operatorname{SiLU}(W_g g_t + W_r r_j).
-\]
-
-Selected deltas are scatter-added into coefficient blocks. There is no
-destination-query attention, key/value reduction, or coefficient-query
-softmax.
-
-The codec imports this layer directly:
-
-```
-from de_fault_transformer.sparse_cross import (
-    SparseCrossWriteLayer,
-    SparseCrossWriteLayerConfig,
-)
-```
-
-The codec does not redefine the indexer, selected-value network, gather,
-scatter, or route STE. Its local responsibilities are constructing public
-Morton-address features, passing packed source and destination framing,
-invoking the imported layer, and interpreting its scatter-added destination
-rows as coefficient blocks. The only attention inside the decoder is causal
-self-attention over its framed token sequence.
-
-There is no notion of a “future coefficient address.” Once a causally valid
-decoder hidden state exists, it may route a write to any valid Morton-addressed
-coefficient block, including a disconnected block far from every address chosen
-by earlier tokens. The selected support is recomputed from the categorical token
-prefix and public layout metadata, so it is not serialized and consumes no
-side-channel bits.
-
-The model-facing configuration names every capacity rather than embedding codec
-constants in the network:
-
-```
-SparseCrossWriteLayerConfig(
-    source_dim=model_dim,
-    destination_dim=morton_address_dim,
-    index_heads=index_heads,
-    index_head_dim=index_head_dim,
-    route_capacity=maximum_routes_per_token,
-    write_hidden_dim=write_hidden_dim,
-    output_dim=coefficient_block_dim,
-    selection_mode=selection_mode,
-    top_p=top_p,
-    temperature=route_temperature,
-    bias=use_projection_bias,
-)
-```
-
-For arbitrary shapes, unrelated documents are concatenated into packed source
-and destination streams. Offsets identify their spans; no common
-coefficient-block extent exists. Address features remain functions of local
-Morton ordinal and public layout \(L\); no per-resolution table or per-position
-parameter is introduced. Route capacity is an explicit work budget; top-\(p\)
-may use a variable support within that configured execution capacity.
+For arbitrary shapes, unrelated documents are concatenated into packed causal
+streams. Offsets and attention-mask geometry identify their spans; no common
+coefficient extent or materialized document-by-token matrix exists. Address
+features remain functions of local Morton ordinal and public layout \(L\); no
+per-resolution table or per-position parameter is introduced.
 
 ## NVFP4 Fourier-address capacity
 
@@ -406,8 +333,8 @@ The first-pass functions above are split at their actual algebraic boundaries:
   The encoder analysis and decoder lookup use the same square orthogonal
   frame, and the hard row retains the exact identity encoder derivative.
 - `src.dnn.modules.MPSAEDecoder` owns categorical-row embedding, imported packed
-  causal Transformer execution, and the imported learned sparse coefficient
-  write.
+  causal Transformer execution over the framed tokens and Morton coefficient
+  queries, and one linear coefficient unembedding.
 - `src.dnn.modules.MPSAECodec.decode_ids` is the strict categorical-ID plus
   public-geometry decoder boundary. Its training `forward` has the identical
   hard token-vector forward value and only adds the accepted encoder-gradient

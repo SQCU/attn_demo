@@ -36,7 +36,6 @@ from src.data import (  # noqa: E402
     pack_encoder_morton_prefixes,
     prepare_batch,
     prefix_token_schedule,
-    token_coefficient_pair_count,
 )
 from src.data.export import encode_jpeg  # noqa: E402
 
@@ -356,10 +355,6 @@ def benchmark(
     output_geometry = codec.coefficient_stream_geometry(
         coefficients.geometry
     )
-    decoder_sparse_pair_count = token_coefficient_pair_count(
-        output_geometry,
-        token_counts,
-    )
     frozen_vq_factors = codec.prepare_frozen_serving_factors()
 
     def encode_program(
@@ -419,7 +414,6 @@ def benchmark(
             header_token_ids,
             output_geometry,
             (orthogonal_basis, factor_levels),
-            sparse_pair_count=decoder_sparse_pair_count,
         )
 
     compiled_decode = torch.compile(
@@ -552,7 +546,6 @@ def benchmark(
             "categorical_token_ids",
             "packed_token_offsets",
             "public_coefficient_geometry",
-            "framing_derived_sparse_pair_count",
         ],
         "encode": _rate_report(
             encode_measurement.report,

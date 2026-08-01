@@ -46,7 +46,6 @@ APPROVED_RUNTIME_EXPORTS = frozenset(
         "MPSAEEncoderOutput",
         "MPSAEIntercode",
         "MPSAETrainingOutput",
-        "MPSAERoutingConfig",
         "MortonFourierConfig",
         "PackedDeltaReadout",
         "PackedMortonFourierEmbedding",

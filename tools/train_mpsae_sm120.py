@@ -1113,14 +1113,9 @@ def train(
         int(value) for value in prefix_objective["numerators"]
     )
     prefix_denominator = int(prefix_objective["denominator"])
-    sparse_pair_capacity = (
-        token_capacity
-        * per_document_brick_capacity
-    )
     training_program = MPSAETrainingProgram(
         codec,
         token_capacity=token_capacity,
-        sparse_pair_capacity=sparse_pair_capacity,
     )
     compiler = configuration["compiler"]
     _compile_codec_training_scopes(codec, compiler)
@@ -1811,15 +1806,7 @@ def train(
                     "gradient_accumulations": accumulations,
                     "effective_global_batch": effective_global_batch,
                     "learning_rate": learning_rate,
-                    "coefficient_write": (
-                        "causal_self_attention"
-                        if codec.config.causal_attention_write is not None
-                        else (
-                            "dense_normalized"
-                            if codec.config.dense_write is not None
-                            else "routed_sparse"
-                        )
-                    ),
+                    "decoder_contract": "causal_self_attention",
                     "step_seconds": step_seconds,
                     "device_stage_seconds": {
                         "coefficient_double_buffer": (

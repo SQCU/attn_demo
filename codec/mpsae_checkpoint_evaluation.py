@@ -249,7 +249,6 @@ def evaluate_checkpoint(
         offsets,
         header_ids,
         coefficient_geometry,
-        pair_count,
         orthogonal_basis,
         factor_levels,
     ):
@@ -261,7 +260,6 @@ def evaluate_checkpoint(
                 header_ids,
                 coefficient_geometry,
                 (orthogonal_basis, factor_levels),
-                sparse_pair_count=pair_count,
                 routed_interaction_fraction=evaluation_fraction,
             )
         )
@@ -304,7 +302,6 @@ def evaluate_checkpoint(
                     token_offsets,
                     prepared_decode.header_token_ids,
                     prepared_decode.geometry,
-                    prepared_decode.sparse_pair_count,
                     *frozen_vq_factors,
                 )
                 decoding = prepared_decode.geometry.materialize(
@@ -384,15 +381,7 @@ def evaluate_checkpoint(
         "evaluation_shapes": native_shapes,
         "sample_keys": list(sample_keys),
         "token_budgets": list(token_budgets),
-        "coefficient_write": (
-            "causal_self_attention"
-            if codec.config.causal_attention_write is not None
-            else (
-                "dense_normalized"
-                if codec.config.dense_write is not None
-                else "routed_sparse"
-            )
-        ),
+        "decoder_contract": "causal_self_attention",
         "training_protocol": {
             "token_vocabulary": {
                 "rows": vocabulary_size,

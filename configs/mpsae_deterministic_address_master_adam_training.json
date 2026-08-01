@@ -1,5 +1,5 @@
 {
-  "extends": "configs/mpsae_acquisition_dense_normalized_training.json",
+  "extends": "configs/mpsae_acquisition_causal_training.json",
   "name": "mpsae_deterministic_address_master_adam",
   "optimizer": {
     "parameter_state": "fp32_master"

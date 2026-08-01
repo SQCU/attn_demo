@@ -150,13 +150,9 @@ def main() -> None:
         float(codec.intercode.bits_per_token)
     )
     token_capacity = physical_microbatch * maximum_tokens
-    sparse_pair_capacity = (
-        token_capacity * codec.config.encoder_context_maximum_blocks
-    )
     program = MPSAETrainingProgram(
         codec,
         token_capacity=token_capacity,
-        sparse_pair_capacity=sparse_pair_capacity,
     )
     _compile_codec_training_scopes(codec, configuration["compiler"])
 

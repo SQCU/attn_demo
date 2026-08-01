@@ -1,5 +1,5 @@
 {
-  "name": "mpsae_acquisition_dense_normalized",
+  "name": "mpsae_acquisition_causal_self_attention",
   "data": {
     "source": "src.data.sources.dragon:prepare",
     "config": {}
@@ -32,11 +32,6 @@
       "factors": 17,
       "levels": 4,
       "initial_scale": 1.0
-    },
-    "dense_write": {
-      "write_hidden_dim": 256,
-      "edge_chunk_size": 131072,
-      "bias": false
     },
     "support_head": {
       "hidden_dim": 128,

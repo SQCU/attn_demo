@@ -1,7 +1,7 @@
 {
   "extends": "configs/mpsae_sm120_support_information_training.json",
-  "name": "mpsae_acquisition_dense_normalized_support",
-  "codec_configuration": "configs/mpsae_acquisition_dense_normalized.json",
+  "name": "mpsae_acquisition_causal_self_attention_support",
+  "codec_configuration": "configs/mpsae_acquisition_causal.json",
   "data_configuration": "configs/dragon_ragged_262144_589824_coefficients.json",
   "training": {
     "routed_interaction_relaxation": null,
@@ -43,16 +43,16 @@
     "maximum_effective_batch": 64
   },
   "checkpoint": {
-    "directory": "runs/mpsae_acquisition_dense_normalized_support",
-    "resume_path": "runs/mpsae_acquisition_dense_normalized_support/initial.pt",
+    "directory": "runs/mpsae_acquisition_causal_support",
+    "resume_path": "runs/mpsae_acquisition_causal_support/initial.pt",
     "save_every_training_seconds": 60.0
   },
   "telemetry": {
-    "path": "runs/mpsae_acquisition_dense_normalized_support/training.jsonl",
-    "cuda_progress_path_pattern": "runs/mpsae_acquisition_dense_normalized_support/cuda_progress_rank_{rank}.jsonl"
+    "path": "runs/mpsae_acquisition_causal_support/training.jsonl",
+    "cuda_progress_path_pattern": "runs/mpsae_acquisition_causal_support/cuda_progress_rank_{rank}.jsonl"
   },
   "evaluation": {
-    "output_directory": "figures/training_evidence/mpsae_acquisition_dense_normalized_support",
+    "output_directory": "figures/training_evidence/mpsae_acquisition_causal_support",
     "literal_token_budgets": [7, 17, 27, 64, 128],
     "reference_payload_bytes": {}
   }

@@ -88,16 +88,10 @@ Morton prefix streaming:
   34-bit Cartesian row with one public ID. The factor digits are private
   arithmetic, analysis and synthesis share the same frame, and the training
   estimator has the established exact identity derivative.
-- `MPSAEDecoder` embeds vocabulary rows, applies an imported packed causal
-  `TransformerModel`, then invokes DFT's `SparseCrossWriteLayer`. Tokens select
-  sparse Morton-addressed coefficient destinations and scatter-add learned
-  deltas; no coefficient-query cross-attention is present.
-- `DenseNormalizedCrossWriteLayer` is the route-free acquisition control. It
-  evaluates the same learned token/address write over every legal pair in each
-  ragged document and averages per destination. It has no router, route logits,
-  top-k/top-p selection, DSA indexer, or sparse expert. The corresponding MPSAE
-  configuration retains the FSQ and epsilon-support objectives while isolating
-  reconstruction acquisition from routed sparsity.
+- `MPSAEDecoder` embeds the frame and vocabulary rows, appends Morton-addressed
+  coefficient queries, applies one imported packed causal `TransformerModel`,
+  and linearly unembeds each coefficient-query state. No cross-attention,
+  token-to-destination writer, output router, or scatter-add network exists.
 - `MPSAECodec` owns the complete composition. Its training path feeds the
   hard-forward identity-STE row to the decoder, while `decode_ids` performs
   vocabulary lookup from integer IDs and public `CoefficientGeometry` only.
@@ -108,9 +102,9 @@ Morton prefix streaming:
   `coefficient_reconstruction_losses` jointly measures robust coefficient
   error plus per-document mean, RMS, and covariance recovery.
 - `MPSAEConfig` owns capacity and the maximum streamed coefficient context.
-  `MPSAEFiniteScalarConfig` and `MPSAERoutingConfig` own their respective
-  capacities. Source sampling, token-budget sampling, and evaluation policy
-  remain outside the network configuration.
+  `MPSAEFiniteScalarConfig` owns the categorical latent capacity. Source
+  sampling, token-budget sampling, and evaluation policy remain outside the
+  network configuration.
 
 Conditioning, vocabulary, and one-token vector quantization:
 

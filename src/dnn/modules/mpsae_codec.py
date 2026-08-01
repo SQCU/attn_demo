@@ -7,13 +7,6 @@ import torch
 from torch import nn
 
 from de_fault_transformer.model import TransformerModel
-from de_fault_transformer.sparse_cross import (
-    DenseNormalizedCrossWriteLayer,
-    DenseNormalizedCrossWriteLayerConfig,
-    SparseCrossWriteLayer,
-    SparseCrossWriteLayerConfig,
-)
-
 from src.data import (
     CoefficientBatch,
     CoefficientExecutionCapacity,
@@ -36,7 +29,6 @@ from src.data import (
     prepare_decoder_input,
     prepare_encoder_input,
     prepare_framed_token_input,
-    token_coefficient_pair_count,
     unframe_content_tokens,
 )
 from src.data.frame_header import OrderedFrameHeaderCodec
@@ -47,11 +39,7 @@ from .morton_embedding import (
     PackedSplitEmbedding,
 )
 from .mpsae_config import MPSAEConfig
-from .mpsae_decoder import (
-    MPSAECausalAttentionDecoder,
-    MPSAEDecoder,
-    MPSAEDecoderOutput,
-)
+from .mpsae_decoder import MPSAEDecoder, MPSAEDecoderOutput
 from .mpsae_encoder import (
     CausalTokenLatentReadout,
     MPSAEEncoder,
@@ -90,7 +78,6 @@ class MPSAEFramedDecode(NamedTuple):
     content_token_offsets: torch.Tensor
     declared_content_counts: torch.Tensor
     geometry: CoefficientGeometry
-    sparse_pair_count: int
 
 
 class MPSAECodec(nn.Module):
@@ -164,76 +151,22 @@ class MPSAECodec(nn.Module):
             config.decoder_backbone,
             device=device,
         ).to(dtype=dtype)
-        coefficient_write = (
-            None
-            if config.causal_attention_write is not None
-            else DenseNormalizedCrossWriteLayer(
-                DenseNormalizedCrossWriteLayerConfig(
-                    source_dim=config.decoder_backbone.hidden_dim,
-                    destination_dim=config.coefficient_address.dimension,
-                    write_hidden_dim=config.dense_write.write_hidden_dim,
-                    output_dim=config.coefficient_dim,
-                    edge_chunk_size=config.dense_write.edge_chunk_size,
-                    interaction=config.dense_write.interaction,
-                    bias=config.dense_write.bias,
-                ),
-                device=device,
-                dtype=dtype,
-            )
-            if config.dense_write is not None
-            else SparseCrossWriteLayer(
-                SparseCrossWriteLayerConfig(
-                    source_dim=config.decoder_backbone.hidden_dim,
-                    destination_dim=config.coefficient_address.dimension,
-                    index_heads=config.routing.index_heads,
-                    index_head_dim=config.routing.index_head_dim,
-                    route_capacity=config.routing.route_capacity,
-                    maximum_relaxed_support=(
-                        config.routing.maximum_relaxed_support
-                    ),
-                    write_hidden_dim=config.routing.write_hidden_dim,
-                    output_dim=config.coefficient_dim,
-                    selection_mode=config.routing.selection_mode,
-                    top_p=config.routing.top_p,
-                    temperature=config.routing.temperature,
-                    bias=config.routing.bias,
-                    tile_launch_policy=config.routing.tile_launch_policy,
-                    tile_program_capacity=(
-                        config.routing.tile_program_capacity
-                    ),
-                    streamed_write_edge_chunk_size=(
-                        config.routing.streamed_write_edge_chunk_size
-                    ),
-                ),
-                device=device,
-                dtype=dtype,
-            )
-        )
         decoder_coefficient_addresses = PackedMortonFourierEmbedding(
             config.coefficient_address,
             device=device,
             dtype=dtype,
         )
-        self.decoder = (
-            MPSAECausalAttentionDecoder(
-                token_embedding,
-                decoder_backbone,
-                decoder_coefficient_addresses,
-                nn.Linear(
-                    config.decoder_backbone.hidden_dim,
-                    config.coefficient_dim,
-                    bias=config.causal_attention_write.bias,
-                    device=device,
-                    dtype=dtype,
-                ),
-            )
-            if config.causal_attention_write is not None
-            else MPSAEDecoder(
-                token_embedding,
-                decoder_backbone,
-                decoder_coefficient_addresses,
-                coefficient_write,
-            )
+        self.decoder = MPSAEDecoder(
+            token_embedding,
+            decoder_backbone,
+            decoder_coefficient_addresses,
+            nn.Linear(
+                config.decoder_backbone.hidden_dim,
+                config.coefficient_dim,
+                bias=config.projection_bias,
+                device=device,
+                dtype=dtype,
+            ),
         )
         support = config.support_head
         self.encoder_support_head = (
@@ -521,8 +454,6 @@ class MPSAECodec(nn.Module):
         token_offsets: torch.Tensor,
         header_token_ids: torch.Tensor,
         geometry: CoefficientGeometry,
-        *,
-        sparse_pair_count: int,
         routed_interaction_fraction=None,
     ) -> torch.Tensor:
         """Decode validated IDs to only packed coefficient bricks."""
@@ -541,7 +472,6 @@ class MPSAECodec(nn.Module):
                 ),
                 prepare_coefficient_destinations(geometry),
             ),
-            pair_count=sparse_pair_count,
             routed_interaction_fraction=routed_interaction_fraction,
         )
 
@@ -552,8 +482,6 @@ class MPSAECodec(nn.Module):
         header_token_ids: torch.Tensor,
         geometry: CoefficientGeometry,
         factors: tuple[torch.Tensor, torch.Tensor],
-        *,
-        sparse_pair_count: int,
         routed_interaction_fraction=None,
     ) -> torch.Tensor:
         """Decode validated IDs using only frozen VQ factor tensors."""
@@ -575,7 +503,6 @@ class MPSAECodec(nn.Module):
                 ),
                 prepare_coefficient_destinations(geometry),
             ),
-            pair_count=sparse_pair_count,
             routed_interaction_fraction=routed_interaction_fraction,
         )
 
@@ -585,8 +512,6 @@ class MPSAECodec(nn.Module):
         token_offsets: torch.Tensor,
         header_token_ids: torch.Tensor,
         geometry: CoefficientGeometry,
-        *,
-        sparse_pair_count: int,
         routed_interaction_fraction=None,
     ) -> torch.Tensor:
         """Validate categorical ingress, then decode only coefficients."""
@@ -596,7 +521,6 @@ class MPSAECodec(nn.Module):
             token_offsets,
             header_token_ids,
             geometry,
-            sparse_pair_count=sparse_pair_count,
             routed_interaction_fraction=routed_interaction_fraction,
         )
 
@@ -631,10 +555,6 @@ class MPSAECodec(nn.Module):
         geometry = self._geometry_from_header_tokens(
             stream.header_token_ids
         )
-        token_counts = tuple(
-            int(value)
-            for value in stream.content_document_offsets.diff()
-        )
         return MPSAEFramedDecode(
             header_token_ids=stream.header_token_ids,
             content_token_ids=stream.content_token_ids,
@@ -645,10 +565,6 @@ class MPSAECodec(nn.Module):
                 ).content_token_budget
             ),
             geometry=geometry,
-            sparse_pair_count=token_coefficient_pair_count(
-                geometry,
-                token_counts,
-            ),
         )
 
     def decode_prepared_framed_ids(
@@ -670,7 +586,6 @@ class MPSAECodec(nn.Module):
                 prepare_coefficient_destinations(prepared.geometry),
             ),
             prepared.geometry,
-            pair_count=prepared.sparse_pair_count,
             routed_interaction_fraction=routed_interaction_fraction,
         )
 
@@ -713,7 +628,6 @@ class MPSAECodec(nn.Module):
                     prepare_coefficient_destinations(prefixes.geometry),
                 ),
                 prefixes.geometry,
-                pair_count=prefixes.decoder_sparse_pair_count,
                 routed_interaction_fraction=(
                     routed_interaction_fraction
                 ),
@@ -763,10 +677,6 @@ class MPSAECodec(nn.Module):
                 prepare_coefficient_destinations(targets.geometry),
             ),
             targets.geometry,
-            pair_count=token_coefficient_pair_count(
-                targets.geometry,
-                token_counts,
-            ),
             routed_interaction_fraction=routed_interaction_fraction,
             capture_indexer_distillation=(
                 self.capture_decoder_indexer_distillation
@@ -790,7 +700,6 @@ class MPSAECodec(nn.Module):
         token_counts: torch.Tensor,
         *,
         token_capacity: int,
-        sparse_pair_capacity: int,
         per_document_brick_capacity: int,
         routed_interaction_fraction=None,
     ) -> MPSAETrainingOutput:
@@ -840,7 +749,6 @@ class MPSAECodec(nn.Module):
             ),
             targets.geometry,
             coefficient_capacity,
-            pair_capacity=sparse_pair_capacity,
             routed_interaction_fraction=routed_interaction_fraction,
             capture_indexer_distillation=(
                 self.capture_decoder_indexer_distillation
@@ -866,8 +774,6 @@ class MPSAECodec(nn.Module):
         stream: EncoderCoefficientExecution,
         schedule: PackedTokenSchedule,
         coefficient_capacity: CoefficientExecutionCapacity,
-        *,
-        sparse_pair_capacity: int,
         routed_interaction_fraction=None,
     ) -> MPSAETrainingOutput:
         """Consume fixed execution framing whose storage outlives the call."""
@@ -899,7 +805,6 @@ class MPSAECodec(nn.Module):
             ),
             coefficients.geometry,
             coefficient_capacity,
-            pair_capacity=sparse_pair_capacity,
             routed_interaction_fraction=routed_interaction_fraction,
             capture_indexer_distillation=(
                 self.capture_decoder_indexer_distillation
@@ -928,12 +833,10 @@ class MPSAETrainingProgram(nn.Module):
         codec: MPSAECodec,
         *,
         token_capacity: int,
-        sparse_pair_capacity: int,
     ) -> None:
         super().__init__()
         self.codec = codec
         self.token_capacity = token_capacity
-        self.sparse_pair_capacity = sparse_pair_capacity
 
     def forward(
         self,
@@ -953,7 +856,6 @@ class MPSAETrainingProgram(nn.Module):
             stream,
             schedule,
             coefficient_capacity,
-            sparse_pair_capacity=self.sparse_pair_capacity,
             routed_interaction_fraction=routed_interaction_fraction,
         )
 
