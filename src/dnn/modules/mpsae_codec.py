@@ -822,7 +822,7 @@ class MPSAECodec(nn.Module):
         )
         coefficient_capacity = coefficient_execution_capacity(
             targets,
-            per_document_brick_capacity,
+            targets.document_count * per_document_brick_capacity,
         )
         decoding = self.decoder.forward_capacity(
             prepare_decoder_input(

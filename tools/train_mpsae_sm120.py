@@ -280,7 +280,7 @@ def _fixed_execution_inputs(
         token_counts,
         coefficient_execution_capacity(
             target,
-            encoder_context_maximum_blocks,
+            target.document_count * encoder_context_maximum_blocks,
         ),
     )
 
@@ -353,7 +353,7 @@ class _CoefficientDoubleBuffer:
             )
             capacity = coefficient_execution_capacity(
                 coefficients,
-                self.encoder_context_maximum_blocks,
+                len(sample_keys) * self.encoder_context_maximum_blocks,
             )
             finished.record()
         return (coefficients, stream, capacity), started, finished

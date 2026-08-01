@@ -172,7 +172,7 @@ class EncoderCoefficientExecution:
 
 @dataclass(frozen=True)
 class CoefficientExecutionCapacity:
-    """Fixed decoder workspace framing with a ragged packed readback map."""
+    """One fixed decoder buffer with gapless live rows and a masked suffix."""
 
     document_offsets: torch.Tensor
     document_counts: torch.Tensor
@@ -480,46 +480,23 @@ def encoder_coefficient_training(
 
 def coefficient_execution_capacity(
     coefficients: CoefficientBatch,
-    per_document_brick_capacity: int,
+    execution_capacity: int,
 ) -> CoefficientExecutionCapacity:
-    """Map ragged coefficient rows into fixed per-document kernel storage."""
+    """Place gapless ragged coefficient rows in one fixed global buffer."""
 
-    document_count = coefficients.document_offsets.shape[0] - 1
     document_counts = (
         coefficients.document_offsets[1:]
         - coefficients.document_offsets[:-1]
     )
-    capacity_offsets = torch.arange(
-        document_count + 1,
-        dtype=torch.int32,
-        device=coefficients.bricks.device,
-    ) * per_document_brick_capacity
-    packed_document_ids = torch.repeat_interleave(
-        torch.arange(
-            document_count,
-            dtype=torch.int64,
-            device=coefficients.bricks.device,
-        ),
-        document_counts,
-        output_size=coefficients.bricks.shape[0],
-    )
-    packed_positions = (
-        torch.arange(
+    return CoefficientExecutionCapacity(
+        document_offsets=coefficients.document_offsets,
+        document_counts=document_counts,
+        packed_indices=torch.arange(
             coefficients.bricks.shape[0],
             dtype=torch.int64,
             device=coefficients.bricks.device,
-        )
-        - coefficients.document_offsets[:-1][packed_document_ids]
-    )
-    packed_indices = (
-        packed_document_ids * per_document_brick_capacity
-        + packed_positions
-    )
-    return CoefficientExecutionCapacity(
-        document_offsets=capacity_offsets,
-        document_counts=document_counts,
-        packed_indices=packed_indices,
-        brick_capacity=document_count * per_document_brick_capacity,
+        ),
+        brick_capacity=execution_capacity,
     )
 
 
