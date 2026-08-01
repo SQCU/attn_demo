@@ -22,6 +22,8 @@ STATISTIC_MAP_NAMES = (
 
 
 def _statistics(report: dict, rate: str) -> tuple[str, dict]:
+    if rate == "single" and "image_statistics" in report:
+        return "render grid", report["image_statistics"]
     for name in STATISTIC_MAP_NAMES:
         values = report.get(name)
         if values is not None and rate in values:
