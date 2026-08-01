@@ -93,6 +93,7 @@ def main() -> None:
     parser = ArgumentParser()
     parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--device", required=True)
+    parser.add_argument("--microbatch-start", type=int, default=0)
     parser.add_argument("--microbatches", type=int, default=32)
     parser.add_argument("--output", type=Path, required=True)
     arguments = parser.parse_args()
@@ -159,7 +160,10 @@ def main() -> None:
     codec.zero_grad(set_to_none=True)
     microbatch_records = []
     first_nonfinite = None
-    for microbatch_index in range(arguments.microbatches):
+    for microbatch_index in range(
+        arguments.microbatch_start,
+        arguments.microbatch_start + arguments.microbatches,
+    ):
         keys = _sample_keys(
             sample_key_start=sample_key_start,
             images_seen=0,
@@ -239,6 +243,7 @@ def main() -> None:
     report = {
         "format": "mpsae_capacity_gradient_finiteness_v1",
         "checkpoint": str(checkpoint),
+        "microbatch_start": arguments.microbatch_start,
         "microbatches_requested": arguments.microbatches,
         "microbatches_executed": len(microbatch_records),
         "microbatches": microbatch_records,
