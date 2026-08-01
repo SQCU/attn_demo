@@ -1699,9 +1699,13 @@ def train(
                     "effective_global_batch": effective_global_batch,
                     "learning_rate": learning_rate,
                     "coefficient_write": (
-                        "dense_normalized"
-                        if codec.config.dense_write is not None
-                        else "routed_sparse"
+                        "causal_self_attention"
+                        if codec.config.causal_attention_write is not None
+                        else (
+                            "dense_normalized"
+                            if codec.config.dense_write is not None
+                            else "routed_sparse"
+                        )
                     ),
                     "step_seconds": step_seconds,
                     "device_stage_seconds": {
