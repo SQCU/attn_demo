@@ -151,8 +151,13 @@ def _read_deployment(
 
 
 def _configuration_digest(configuration: dict[str, Any]) -> str:
+    training_identity = {
+        key: value
+        for key, value in configuration.items()
+        if key != "compiler"
+    }
     payload = json.dumps(
-        configuration,
+        training_identity,
         sort_keys=True,
         separators=(",", ":"),
     ).encode()
