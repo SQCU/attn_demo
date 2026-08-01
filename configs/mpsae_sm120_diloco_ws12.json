@@ -1,24 +1,24 @@
 {
-  "training_configuration": "configs/mpsae_sm120_diloco_training.json",
+  "training_configuration": "configs/mpsae_sm120_causal_diloco_training.json",
   "remote_project_directory": "/home/user/attn_demo",
   "artifact_collection": {
     "interval_seconds": 15,
     "paths": [
       {
-        "remote": "runs/mpsae_sm120_diloco",
-        "controller": "runs/remote_experiments/mpsae_sm120_diloco/{island}"
+        "remote": "runs/mpsae_sm120_causal_diloco",
+        "controller": "runs/remote_experiments/mpsae_sm120_causal_diloco/{island}"
       },
       {
-        "remote": "figures/training_evidence/mpsae_sm120_diloco",
-        "controller": "figures/training_evidence/mpsae_sm120_diloco/{island}"
+        "remote": "figures/training_evidence/mpsae_sm120_causal_diloco",
+        "controller": "figures/training_evidence/mpsae_sm120_causal_diloco/{island}"
       }
     ]
   },
   "post_training_evaluation": {
     "enabled": true,
     "device": "cuda:0",
-    "checkpoint_directory": "runs/mpsae_sm120_diloco",
-    "manifest": "figures/training_evidence/mpsae_sm120_diloco/series.json"
+    "checkpoint_directory": "runs/mpsae_sm120_causal_diloco",
+    "manifest": "figures/training_evidence/mpsae_sm120_causal_diloco/series.json"
   },
   "islands": {
     "ws-1": {
