@@ -176,3 +176,82 @@ The next implementation comparison has a strict dependency order:
 
 No implementation may be called a LogSNRCat reference again merely because it
 contains binary FSQ, Haar/amplitude paths and a neighbor head.
+
+## Corrected coefficient ports
+
+Commit `292ec97` replaces the defective control flow with two explicitly named
+coefficient-domain variations.  The exact upstream executable remains the
+reference; these ports deliberately retain the repository's coefficient data
+type and DFT/DCA execution.
+
+Their end-to-end data flow is now:
+
+1. The data library samples a heterogeneous dragon field, produces Mallat
+   coefficient bricks, selects the configured Morton prefix, and zero-fills the
+   unstreamed public geometry used for model framing.  The scored target is the
+   same selected prefix; no unseen suffix is demanded by the loss.
+2. `coefficient_patches` casts that coefficient field into 16-by-16 patch rows.
+   The plane control keeps plane patch order.  The Morton variation permutes
+   only these center rows into Morton order.
+3. Every residual level owns an independent encoder.  Raw signed coefficient
+   patches and their Haar analysis are projected in parallel, concatenated,
+   and transformed by that level's DFT backbone.
+4. Separate frequency and amplitude heads emit 128 FSQ logits.  Binary FSQ
+   maps them to signed codes.  Training begins with 32 active coordinates and
+   exponentially anneals toward 9 over 250 optimizer updates, matching the
+   source curriculum instead of installing the final hard support at step zero.
+5. Every residual level owns an independent decoder embedding, backbone,
+   neighbor SwiGLU and pair of output heads.  The frequency head is inverse-Haar
+   transformed and added to the direct amplitude head.
+6. The decoded contribution is added to the cumulative reconstruction; later
+   encoders receive a detached residual scaled by two.  This restores the
+   source program's independently learnable residual stages.
+7. Training applies cumulative MSE to all seven signed-coefficient prefix
+   reconstructions.  Pixel BCE is not applied to signed coefficients.  The
+   optimizer uses the source-scale `3e-4` OneCycle timebase starting at `3e-5`,
+   rather than warming for 16,384 examples at ineffective BF16 update sizes.
+8. The plane control uses noncausal attention.  The Morton variation differs at
+   the intended center serialization boundary and uses causal attention.  The
+   decoder boundary is exercised through public binary codes during every
+   checkpoint evaluation.
+
+### Ten-minute results
+
+Both variants began on the failed side of the strict collapse gate and crossed
+it during finite optimization.
+
+| measure | plane noncausal | Morton causal |
+|---|---:|---:|
+| wall-clock training | 600.01 s | 603.73 s |
+| optimizer updates | 213 | 173 |
+| images seen | 1,104 | 1,148 |
+| first-10 mean training loss | 5.781 | 5.780 |
+| last-10 mean training loss | 0.851 | 0.824 |
+| final active dimensions | 11 | 13 |
+| median steady observed images/s | 7.43 | 7.48 |
+| maximum observed images/s | 8.45 | 8.24 |
+
+At the final rate nearest 6,000 payload bytes:
+
+| held-out measure | plane, 4,671 B | Morton, 5,519 B |
+|---|---:|---:|
+| support KL ↓ | 6.861 | 5.519 |
+| recovery from exact black ↑ | +0.779 | +0.822 |
+| paired-input conditioning ↑ | +0.443 | +0.569 |
+| strict joint gate margin ↑ | +0.433 | +0.559 |
+| spatial correlation ↑ | +0.126 | +0.109 |
+| chroma spatial correlation ↑ | +0.099 | +0.097 |
+| color-histogram W1 ↓ | 0.109 | 0.093 |
+| SDF/SVG transport ↓ | 0.190 | 0.175 |
+
+At their complete seven-level streams, plane reaches spatial/chroma correlation
+`0.191/0.178`; Morton reaches `0.184/0.184`.  These results remain below the
+Morton block VQ+BPE control, but they are input-conditioned image codecs rather
+than allblack circuits.  The trajectory and literal render evidence are under:
+
+```
+figures/training_evidence/logsnrcat_plane_source_equivalent/
+figures/training_evidence/logsnrcat_morton_source_equivalent/
+figures/training_evidence/logsnrcat_source_equivalent_comparison/
+figures/training_evidence/logsnrcat_corrected_collapse_comparison/
+```
