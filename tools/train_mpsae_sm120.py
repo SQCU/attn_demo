@@ -1360,11 +1360,7 @@ def train(
     run_started = time.perf_counter()
     carried_active_seconds = float(state["active_training_seconds"])
     carried_training_seconds = float(state["training_seconds"])
-    cached_execution = (
-        warmup_inputs[0],
-        warmup_inputs[1],
-        warmup_inputs[3],
-    )
+    cached_execution = warmup_inputs
     cached_keys = construction_keys
     progress_pattern = configuration["telemetry"].get(
         "cuda_progress_path_pattern"
