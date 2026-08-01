@@ -268,6 +268,12 @@ class MPSAECodec(nn.Module):
             maximum_width=config.frame.maximum_width,
             maximum_height=config.frame.maximum_height,
         )
+        self.capture_encoder_indexer_distillation = (
+            config.encoder_backbone.index_topk > 0
+        )
+        self.capture_decoder_indexer_distillation = (
+            config.decoder_backbone.index_topk > 0
+        )
         self.config = config
 
     def _support_predictions(
@@ -376,10 +382,12 @@ class MPSAECodec(nn.Module):
         schedule: PackedTokenSchedule,
         header_token_ids: torch.Tensor,
         routed_interaction_fraction=None,
+        capture_indexer_distillation: bool = False,
     ) -> MPSAEEncoding:
         encoder = self.encoder(
             prepare_encoder_input(coefficients, schedule),
             routed_interaction_fraction,
+            capture_indexer_distillation,
         )
         return MPSAEEncoding(
             encoder=encoder,
@@ -393,12 +401,14 @@ class MPSAECodec(nn.Module):
         schedule: PackedTokenSchedule,
         header_token_ids: torch.Tensor,
         routed_interaction_fraction=None,
+        capture_indexer_distillation: bool = False,
     ) -> MPSAEEncoding:
         """Encode fixed storage whose semantics live in packed mask geometry."""
 
         encoder = self.encoder(
             prepare_encoder_input(coefficients, schedule),
             routed_interaction_fraction,
+            capture_indexer_distillation,
         )
         return MPSAEEncoding(
             encoder=encoder,
@@ -740,6 +750,7 @@ class MPSAECodec(nn.Module):
                 targets.geometry,
             ),
             routed_interaction_fraction,
+            self.capture_encoder_indexer_distillation,
         )
         decoding = self.decoder(
             prepare_decoder_input(
@@ -758,6 +769,9 @@ class MPSAECodec(nn.Module):
                 token_counts,
             ),
             routed_interaction_fraction=routed_interaction_fraction,
+            capture_indexer_distillation=(
+                self.capture_decoder_indexer_distillation
+            ),
         )
         return MPSAETrainingOutput(
             encoding=encoding,
@@ -805,6 +819,7 @@ class MPSAECodec(nn.Module):
                 targets.geometry,
             ),
             routed_interaction_fraction,
+            self.capture_encoder_indexer_distillation,
         )
         coefficient_capacity = coefficient_execution_capacity(
             targets,
@@ -828,6 +843,9 @@ class MPSAECodec(nn.Module):
             coefficient_capacity,
             pair_capacity=sparse_pair_capacity,
             routed_interaction_fraction=routed_interaction_fraction,
+            capture_indexer_distillation=(
+                self.capture_decoder_indexer_distillation
+            ),
         )
         return MPSAETrainingOutput(
             encoding=encoding,
@@ -865,6 +883,7 @@ class MPSAECodec(nn.Module):
                 coefficients.geometry,
             ),
             routed_interaction_fraction,
+            self.capture_encoder_indexer_distillation,
         )
         prefixes = pack_token_fraction_prefixes_capacity(
             self.intercode.read_tokenization(encoding.tokens),
@@ -896,6 +915,9 @@ class MPSAECodec(nn.Module):
             prefix_coefficient_capacity,
             pair_capacity=sparse_pair_capacity,
             routed_interaction_fraction=routed_interaction_fraction,
+            capture_indexer_distillation=(
+                self.capture_decoder_indexer_distillation
+            ),
         )
         return MPSAETrainingOutput(
             encoding=encoding,

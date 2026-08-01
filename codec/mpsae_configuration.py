@@ -28,6 +28,12 @@ def transformer_config_from_mapping(
     attention = config["attention"]
     ffn = config["ffn"]
     layer_count = int(config["num_layers"])
+    layer_attention = attention.get("layers")
+    attention_layers = (
+        tuple(attention for _ in range(layer_count))
+        if layer_attention is None
+        else tuple(layer_attention)
+    )
     indexer_full_layers = config.get("indexer_full_layers")
     sm120_options = {}
     for name, cast in (
@@ -79,16 +85,52 @@ def transformer_config_from_mapping(
         ),
         attention=[
             LayerAttentionConfig(
-                flex=bool(attention["flex"]),
-                linear=bool(attention["linear"]),
-                gated=bool(attention["gated"]),
-                window_size=int(config["window_size"]),
-                use_qk_norm=bool(attention.get("use_qk_norm", False)),
-                use_v_norm=bool(attention.get("use_v_norm", False)),
-                rope_kind=str(config["rope_kind"]),
-                attention_type=str(config["attention_type"]),
+                flex=bool(layer.get("flex", attention["flex"])),
+                linear=bool(layer.get("linear", attention["linear"])),
+                gated=bool(layer.get("gated", attention["gated"])),
+                head_dim=int(layer.get("head_dim", config["head_dim"])),
+                num_kv_heads=int(
+                    layer.get("num_kv_heads", config["num_kv_heads"])
+                ),
+                window_size=(
+                    int(config["context_length"])
+                    if layer.get("window_size") == "global"
+                    else int(
+                        layer.get("window_size", config["window_size"])
+                    )
+                ),
+                use_qk_norm=bool(
+                    layer.get(
+                        "use_qk_norm",
+                        attention.get("use_qk_norm", False),
+                    )
+                ),
+                use_v_norm=bool(
+                    layer.get(
+                        "use_v_norm",
+                        attention.get("use_v_norm", False),
+                    )
+                ),
+                rope_kind=str(
+                    layer.get("rope_kind", config["rope_kind"])
+                ),
+                rope_theta=float(
+                    layer.get(
+                        "rope_theta",
+                        config.get("rope_theta", 10000.0),
+                    )
+                ),
+                attention_type=str(
+                    layer.get(
+                        "attention_type",
+                        config["attention_type"],
+                    )
+                ),
+                attention_layer_variant=str(
+                    layer.get("variant", "configured")
+                ),
             )
-            for _ in range(layer_count)
+            for layer in attention_layers
         ],
         norm_type=str(config["normalization"]),
         norm_eps=float(config["normalization_eps"]),
@@ -100,6 +142,7 @@ def transformer_config_from_mapping(
         attention_backend=str(config["attention_backend"]),
         attention_type=str(config["attention_type"]),
         rope_kind=str(config["rope_kind"]),
+        rope_theta=float(config.get("rope_theta", 10000.0)),
         use_qk_norm=bool(attention.get("use_qk_norm", False)),
         use_v_norm=bool(attention.get("use_v_norm", False)),
         index_topk=int(attention.get("index_topk", 0)),

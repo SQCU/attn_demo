@@ -525,6 +525,7 @@ def _training_objective_by_prefix(
     PackedReconstructionLosses,
     PackedSupportInformationLosses | None,
     torch.Tensor,
+    torch.Tensor,
 ]:
     """Compose reconstruction and optional information-gap auxiliaries."""
 
@@ -539,12 +540,31 @@ def _training_objective_by_prefix(
         configuration,
         rates,
     )
+    indexer_statistics = (
+        output.encoding.encoder.indexer_distillation
+        + output.decoding.indexer_distillation
+    )
+    if indexer_statistics:
+        indexer_loss = torch.stack(
+            tuple(value.loss_sum for value in indexer_statistics)
+        ).sum() / torch.stack(
+            tuple(value.query_count for value in indexer_statistics)
+        ).sum().clamp_min(1)
+    else:
+        indexer_loss = reconstruction.total.new_zeros(())
+    indexer_loss = indexer_loss * float(
+        configuration["loss"].get(
+            "indexer_distillation_weight",
+            0.0,
+        )
+    )
     total = (
         reconstruction.total
         if support is None
         else reconstruction.total + support.total
     )
-    return reconstruction, support, total
+    total = total + indexer_loss
+    return reconstruction, support, indexer_loss, total
 
 
 def _optimizer(
@@ -1194,7 +1214,7 @@ def train(
             warmup_output = distributed_model(
                 *warmup_inputs,
             )
-            _, _, warmup_prefix_loss = (
+            _, _, _, warmup_prefix_loss = (
                 _training_objective_by_prefix(
                     warmup_output,
                     configuration,
@@ -1291,6 +1311,7 @@ def train(
             device=device,
         )
         reconstruction_total = torch.zeros_like(loss_total)
+        indexer_distillation_total = torch.zeros_like(loss_total)
         prefix_loss_total = torch.zeros(
             len(prefix_numerators),
             dtype=torch.float32,
@@ -1385,6 +1406,7 @@ def train(
                 (
                     reconstruction_losses,
                     support_losses,
+                    indexer_distillation_loss,
                     prefix_losses,
                 ) = _training_objective_by_prefix(
                     output,
@@ -1415,6 +1437,10 @@ def train(
             reconstruction_total = (
                 reconstruction_total
                 + reconstruction_losses.total.mean().detach().float()
+            )
+            indexer_distillation_total = (
+                indexer_distillation_total
+                + indexer_distillation_loss.detach().float()
             )
             prefix_loss_total = (
                 prefix_loss_total
@@ -1576,6 +1602,7 @@ def train(
             mean_reconstruction,
             mean_quantization,
             finite_scalar_factors,
+            mean_indexer_distillation,
         ) = _global_mean(
             torch.stack(
                 (
@@ -1583,6 +1610,7 @@ def train(
                     reconstruction_total,
                     relative_quantization_total,
                     finite_scalar_factors_total,
+                    indexer_distillation_total,
                 )
             )
             / accumulations,
@@ -1632,6 +1660,9 @@ def train(
                     "loss": float(mean_loss.item()),
                     "reconstruction_loss": float(
                         mean_reconstruction.item()
+                    ),
+                    "indexer_distillation_loss": float(
+                        mean_indexer_distillation.item()
                     ),
                     "prefix_reconstruction_loss": {
                         f"{numerator}/{prefix_denominator}": float(

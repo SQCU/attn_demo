@@ -6,7 +6,10 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from de_fault_transformer.model import TransformerModel
+from de_fault_transformer.model import (
+    TransformerModel,
+    TransformerOutputRequest,
+)
 from de_fault_transformer.sparse_cross import (
     CrossWriteOutput,
     DenseNormalizedCrossWriteLayer,
@@ -33,6 +36,7 @@ class MPSAEDecoderOutput(NamedTuple):
     token_states: torch.Tensor
     coefficient_states: torch.Tensor
     coefficient_writes: CrossWriteOutput
+    indexer_distillation: tuple
 
 
 class MPSAEDecoder(nn.Module):
@@ -59,21 +63,35 @@ class MPSAEDecoder(nn.Module):
         *,
         pair_count: int,
         routed_interaction_fraction=None,
+        capture_indexer_distillation: bool = False,
     ) -> tuple[
         torch.Tensor,
         torch.Tensor,
         CrossWriteOutput,
+        tuple,
     ]:
         prepared_tokens = prepared.tokens
         destinations = prepared.destinations
         framed = self.token_embedding(prepared_tokens)
-        framed_states = self.backbone.forward_packed_capacity(
+        backbone_output = self.backbone.forward_packed_capacity(
             framed.values,
             framed.attention.document_offsets,
             framed.attention.positions,
             framed.attention.active_lanes,
             causal=True,
             routed_interaction_fraction=routed_interaction_fraction,
+            output_request=(
+                TransformerOutputRequest(
+                    capture_indexer_distillation=True,
+                )
+                if capture_indexer_distillation
+                else None
+            ),
+        )
+        framed_states = (
+            backbone_output.hidden
+            if capture_indexer_distillation
+            else backbone_output
         )
         token_states = framed_states.index_select(
             0,
@@ -94,7 +112,16 @@ class MPSAEDecoder(nn.Module):
             destinations.document_offsets,
             pair_count=pair_count,
         )
-        return token_states, destination_features, sparse_writes
+        return (
+            token_states,
+            destination_features,
+            sparse_writes,
+            (
+                backbone_output.indexer_distillation
+                if capture_indexer_distillation
+                else ()
+            ),
+        )
 
     def coefficient_tensor(
         self,
@@ -105,7 +132,7 @@ class MPSAEDecoder(nn.Module):
     ) -> torch.Tensor:
         """Return only packed reconstructed coefficient bricks for serving."""
 
-        _, _, sparse_writes = (
+        _, _, sparse_writes, _ = (
             self._token_states_and_sparse_writes(
                 prepared,
                 pair_count=pair_count,
@@ -122,19 +149,32 @@ class MPSAEDecoder(nn.Module):
         *,
         pair_capacity: int,
         routed_interaction_fraction=None,
+        capture_indexer_distillation: bool = False,
     ) -> MPSAEDecoderOutput:
         """Decode construction-sized token lanes through sparse writes."""
 
         prepared_tokens = prepared.tokens
         destinations = prepared.destinations
         framed = self.token_embedding(prepared_tokens)
-        framed_states = self.backbone.forward_packed_capacity(
+        backbone_output = self.backbone.forward_packed_capacity(
             framed.values,
             framed.attention.document_offsets,
             framed.attention.positions,
             framed.attention.active_lanes,
             causal=True,
             routed_interaction_fraction=routed_interaction_fraction,
+            output_request=(
+                TransformerOutputRequest(
+                    capture_indexer_distillation=True,
+                )
+                if capture_indexer_distillation
+                else None
+            ),
+        )
+        framed_states = (
+            backbone_output.hidden
+            if capture_indexer_distillation
+            else backbone_output
         )
         token_states = framed_states.index_select(
             0,
@@ -179,6 +219,11 @@ class MPSAEDecoder(nn.Module):
                 dim=-1,
             ),
             coefficient_writes=sparse_writes,
+            indexer_distillation=(
+                backbone_output.indexer_distillation
+                if capture_indexer_distillation
+                else ()
+            ),
         )
 
     def forward(
@@ -188,12 +233,21 @@ class MPSAEDecoder(nn.Module):
         *,
         pair_count: int,
         routed_interaction_fraction=None,
+        capture_indexer_distillation: bool = False,
     ) -> MPSAEDecoderOutput:
-        token_states, destination_features, sparse_writes = (
+        (
+            token_states,
+            destination_features,
+            sparse_writes,
+            indexer_distillation,
+        ) = (
             self._token_states_and_sparse_writes(
                 prepared,
                 pair_count=pair_count,
                 routed_interaction_fraction=routed_interaction_fraction,
+                capture_indexer_distillation=(
+                    capture_indexer_distillation
+                ),
             )
         )
         return MPSAEDecoderOutput(
@@ -209,6 +263,7 @@ class MPSAEDecoder(nn.Module):
                 dim=-1,
             ),
             coefficient_writes=sparse_writes,
+            indexer_distillation=indexer_distillation,
         )
 
 
@@ -232,7 +287,8 @@ class MPSAECausalAttentionDecoder(nn.Module):
         self,
         prepared: PreparedDecoderInput,
         routed_interaction_fraction=None,
-    ) -> tuple[torch.Tensor, torch.Tensor, CrossWriteOutput]:
+        capture_indexer_distillation: bool = False,
+    ) -> tuple[torch.Tensor, torch.Tensor, CrossWriteOutput, tuple]:
         framed = self.token_embedding(prepared.tokens)
         destination_features = self.coefficient_addresses(
             prepared.destinations.embedding_rows,
@@ -264,13 +320,25 @@ class MPSAECausalAttentionDecoder(nn.Module):
             sequence_values,
             torch.zeros_like(sequence_values),
         )
-        sequence_states = self.backbone.forward_packed_capacity(
+        backbone_output = self.backbone.forward_packed_capacity(
             sequence_values,
             sequence.attention.document_offsets,
             sequence.attention.positions,
             sequence.attention.active_lanes,
             causal=True,
             routed_interaction_fraction=routed_interaction_fraction,
+            output_request=(
+                TransformerOutputRequest(
+                    capture_indexer_distillation=True,
+                )
+                if capture_indexer_distillation
+                else None
+            ),
+        )
+        sequence_states = (
+            backbone_output.hidden
+            if capture_indexer_distillation
+            else backbone_output
         )
         token_states = sequence_states.index_select(
             0,
@@ -300,6 +368,11 @@ class MPSAECausalAttentionDecoder(nn.Module):
             token_states,
             destination_features,
             CrossWriteOutput(None, None, destination_writes),
+            (
+                backbone_output.indexer_distillation
+                if capture_indexer_distillation
+                else ()
+            ),
         )
 
     def coefficient_tensor(
@@ -324,12 +397,19 @@ class MPSAECausalAttentionDecoder(nn.Module):
         *,
         pair_capacity: int,
         routed_interaction_fraction=None,
+        capture_indexer_distillation: bool = False,
     ) -> MPSAEDecoderOutput:
         """Decode fixed-capacity causal rows and gather live coefficient rows."""
 
-        token_states, destination_features, writes = self._states_and_writes(
+        (
+            token_states,
+            destination_features,
+            writes,
+            indexer_distillation,
+        ) = self._states_and_writes(
             prepared,
             routed_interaction_fraction,
+            capture_indexer_distillation,
         )
         packed_writes = writes.destination_writes.index_select(
             0,
@@ -349,6 +429,7 @@ class MPSAECausalAttentionDecoder(nn.Module):
                 dim=-1,
             ),
             coefficient_writes=writes,
+            indexer_distillation=indexer_distillation,
         )
 
     def forward(
@@ -358,10 +439,17 @@ class MPSAECausalAttentionDecoder(nn.Module):
         *,
         pair_count: int,
         routed_interaction_fraction=None,
+        capture_indexer_distillation: bool = False,
     ) -> MPSAEDecoderOutput:
-        token_states, destination_features, writes = self._states_and_writes(
+        (
+            token_states,
+            destination_features,
+            writes,
+            indexer_distillation,
+        ) = self._states_and_writes(
             prepared,
             routed_interaction_fraction,
+            capture_indexer_distillation,
         )
         return MPSAEDecoderOutput(
             coefficients=geometry.materialize(writes.destination_writes),
@@ -371,6 +459,7 @@ class MPSAECausalAttentionDecoder(nn.Module):
                 dim=-1,
             ),
             coefficient_writes=writes,
+            indexer_distillation=indexer_distillation,
         )
 
 

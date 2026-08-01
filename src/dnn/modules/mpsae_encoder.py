@@ -5,7 +5,10 @@ from typing import NamedTuple
 import torch
 from torch import nn
 
-from de_fault_transformer.model import TransformerModel
+from de_fault_transformer.model import (
+    TransformerModel,
+    TransformerOutputRequest,
+)
 
 from src.data import (
     EmbeddingRows,
@@ -27,6 +30,7 @@ class MPSAEEncoderOutput(NamedTuple):
     code_latents: torch.Tensor
     token_offsets: torch.Tensor
     token_execution: PackedAttentionExecution
+    indexer_distillation: tuple
 
 
 class CausalTokenLatentReadout(nn.Module):
@@ -99,18 +103,31 @@ class MPSAEEncoder(nn.Module):
         self,
         prepared: PreparedEncoderInput,
         routed_interaction_fraction=None,
-    ) -> tuple[torch.Tensor, torch.Tensor]:
+        capture_indexer_distillation: bool = False,
+    ) -> tuple[torch.Tensor, torch.Tensor, tuple]:
         embedded = self.embedding(
             prepared.coefficient_values,
             prepared.coefficient_rows,
         )
-        coefficient_states = self.backbone.forward_packed_capacity(
+        backbone_output = self.backbone.forward_packed_capacity(
             embedded,
             prepared.coefficient_attention.document_offsets,
             prepared.coefficient_attention.positions,
             prepared.coefficient_attention.active_lanes,
             causal=True,
             routed_interaction_fraction=routed_interaction_fraction,
+            output_request=(
+                TransformerOutputRequest(
+                    capture_indexer_distillation=True,
+                )
+                if capture_indexer_distillation
+                else None
+            ),
+        )
+        coefficient_states = (
+            backbone_output.hidden
+            if capture_indexer_distillation
+            else backbone_output
         )
         return (
             coefficient_states,
@@ -118,6 +135,11 @@ class MPSAEEncoder(nn.Module):
                 coefficient_states,
                 prepared.readout_indices,
                 prepared.opportunity_rows,
+            ),
+            (
+                backbone_output.indexer_distillation
+                if capture_indexer_distillation
+                else ()
             ),
         )
 
@@ -128,7 +150,7 @@ class MPSAEEncoder(nn.Module):
     ) -> torch.Tensor:
         """Return only normalized token latents for inference quantization."""
 
-        _, latents = self._states_and_latents(
+        _, latents, _ = self._states_and_latents(
             prepared,
             routed_interaction_fraction,
         )
@@ -138,16 +160,20 @@ class MPSAEEncoder(nn.Module):
         self,
         prepared: PreparedEncoderInput,
         routed_interaction_fraction=None,
+        capture_indexer_distillation: bool = False,
     ) -> MPSAEEncoderOutput:
-        coefficient_states, code_latents = self._states_and_latents(
+        coefficient_states, code_latents, indexer_distillation = (
+            self._states_and_latents(
             prepared,
             routed_interaction_fraction,
-        )
+            capture_indexer_distillation,
+        ))
         return MPSAEEncoderOutput(
             coefficient_states=coefficient_states,
             code_latents=code_latents,
             token_offsets=prepared.token_offsets,
             token_execution=prepared.token_execution,
+            indexer_distillation=indexer_distillation,
         )
 
 
