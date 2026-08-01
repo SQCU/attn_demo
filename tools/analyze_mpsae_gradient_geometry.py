@@ -147,6 +147,18 @@ def _distribution(values: np.ndarray) -> dict[str, object]:
         else np.empty(0, dtype=np.float32)
     )
     histogram, _ = np.histogram(log_values, bins=LOG_ABS_EDGES)
+    mean = float(np.mean(values))
+    standard_deviation = float(np.std(values))
+    centered = values - mean
+    standardized = (
+        centered / standard_deviation
+        if standard_deviation > 0
+        else np.zeros_like(centered)
+    )
+    tail_count = max(1, math.ceil(values.size * 0.01))
+    tail_threshold = values.size - tail_count
+    top_absolute = np.partition(absolute, tail_threshold)[tail_threshold:]
+    absolute_mass = float(absolute.sum())
     return {
         "sample_coordinates": int(values.size),
         "zero_fraction": float(np.mean(values == 0)),
@@ -162,6 +174,15 @@ def _distribution(values: np.ndarray) -> dict[str, object]:
         ).tolist(),
         "log10_absolute_histogram_edges": LOG_ABS_EDGES.tolist(),
         "log10_absolute_histogram_counts": histogram.tolist(),
+        "signed_mean": mean,
+        "standard_deviation": standard_deviation,
+        "skewness": float(np.mean(standardized**3)),
+        "excess_kurtosis": float(np.mean(standardized**4) - 3.0),
+        "top_one_percent_absolute_mass_fraction": (
+            float(top_absolute.sum()) / absolute_mass
+            if absolute_mass > 0
+            else 0.0
+        ),
         "sample_l2": float(np.linalg.norm(values)),
     }
 
@@ -180,6 +201,48 @@ def _pairwise_cosines(vectors: list[np.ndarray]) -> list[list[float]]:
         [_cosine(left, right) for right in vectors]
         for left in vectors
     ]
+
+
+def _view_gradient_geometry(vectors: list[np.ndarray]) -> dict[str, float]:
+    matrix = np.stack(vectors).astype(np.float32, copy=False)
+    row_norms = np.linalg.norm(matrix, axis=1)
+    norm_sum = float(row_norms.sum())
+    cancellation_ratio = (
+        float(np.linalg.norm(matrix.sum(axis=0))) / norm_sum
+        if norm_sum > 0
+        else 0.0
+    )
+    singular_values = np.linalg.svd(matrix, compute_uv=False)
+    spectrum = singular_values**2
+    spectrum_sum = float(spectrum.sum())
+    probabilities = (
+        spectrum / spectrum_sum
+        if spectrum_sum > 0
+        else np.zeros_like(spectrum)
+    )
+    nonzero_probabilities = probabilities[probabilities > 0]
+    effective_rank = (
+        float(
+            np.exp(
+                -np.sum(
+                    nonzero_probabilities
+                    * np.log(nonzero_probabilities)
+                )
+            )
+        )
+        if nonzero_probabilities.size
+        else 0.0
+    )
+    signs = np.sign(matrix)
+    sign_consensus = float(np.mean(np.abs(signs.mean(axis=0))))
+    return {
+        "batch_cancellation_ratio": cancellation_ratio,
+        "coordinate_sign_consensus": sign_consensus,
+        "view_gradient_effective_rank": effective_rank,
+        "leading_view_gradient_energy_fraction": (
+            float(probabilities[0]) if probabilities.size else 0.0
+        ),
+    }
 
 
 def _reconstruction_loss(
@@ -381,6 +444,13 @@ def _checkpoint_geometry(
             "mean_total_zero_fraction": float(
                 np.mean([np.mean(values == 0) for values in total_vectors])
             ),
+            "total_view_geometry": _view_gradient_geometry(total_vectors),
+            "reconstruction_view_geometry": _view_gradient_geometry(
+                reconstruction_vectors
+            ),
+            "epsilon_support_view_geometry": _view_gradient_geometry(
+                support_vectors
+            ),
         }
 
     return {
@@ -416,6 +486,8 @@ def _render(report: dict[str, object], destination: Path) -> None:
     cross_view = np.full_like(median_log, np.nan)
     objective_cosine = np.full_like(median_log, np.nan)
     zero_fraction = np.full_like(median_log, np.nan)
+    cancellation_ratio = np.full_like(median_log, np.nan)
+    effective_rank = np.full_like(median_log, np.nan)
     for column, checkpoint in enumerate(checkpoints):
         for row, group in enumerate(groups):
             geometry = checkpoint["group_geometry"][group]
@@ -431,15 +503,35 @@ def _render(report: dict[str, object], destination: Path) -> None:
             zero_fraction[row, column] = geometry[
                 "mean_total_zero_fraction"
             ]
+            cancellation_ratio[row, column] = geometry[
+                "total_view_geometry"
+            ]["batch_cancellation_ratio"]
+            effective_rank[row, column] = geometry[
+                "total_view_geometry"
+            ]["view_gradient_effective_rank"]
 
     figure, axes = plt.subplots(
-        1,
-        4,
-        figsize=(15, max(7, len(groups) * 0.34)),
+        2,
+        3,
+        figsize=(14, max(10, len(groups) * 0.58)),
         constrained_layout=True,
     )
     panels = (
         (median_log, "median log10 |raw grad|", "viridis", None, None),
+        (
+            cancellation_ratio,
+            "batch cancellation ratio",
+            "viridis",
+            0.0,
+            1.0,
+        ),
+        (
+            effective_rank,
+            "effective rank across 8 views",
+            "viridis",
+            1.0,
+            8.0,
+        ),
         (cross_view, "median cosine across views", "coolwarm", -1.0, 1.0),
         (
             objective_cosine,
@@ -450,7 +542,10 @@ def _render(report: dict[str, object], destination: Path) -> None:
         ),
         (zero_fraction, "exact-zero sampled mass", "magma_r", 0.0, 1.0),
     )
-    for axis, (values, title, cmap, minimum, maximum) in zip(axes, panels):
+    for axis, (values, title, cmap, minimum, maximum) in zip(
+        axes.reshape(-1),
+        panels,
+    ):
         image = axis.imshow(
             values,
             aspect="auto",
