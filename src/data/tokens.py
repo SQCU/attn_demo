@@ -54,6 +54,7 @@ def pack_token_prefix_range_capacity(
     token_offsets: torch.Tensor,
     header_token_ids: torch.Tensor,
     coefficients: CoefficientBatch,
+    content_token_capacity: int,
     prefix_start: int,
     prefixes_per_call: int,
 ) -> PackedAllTokenPrefixes:
@@ -88,7 +89,7 @@ def pack_token_prefix_range_capacity(
     output_capacity = (
         source_document_count
         * prefixes_per_call
-        * (2 * prefix_start + prefixes_per_call + 1)
+        * (2 * content_token_capacity - prefixes_per_call + 1)
         // 2
     )
     output_positions = torch.arange(
@@ -225,6 +226,7 @@ def pack_all_token_prefixes_capacity(
         token_offsets,
         header_token_ids,
         coefficients,
+        prefixes_per_document,
         0,
         prefixes_per_document,
     )

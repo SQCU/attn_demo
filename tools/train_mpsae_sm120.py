@@ -1302,6 +1302,7 @@ def train(
                 + warmup_indexer
                 * prefix_count
                 / content_tokens_per_document
+                + warmup_coefficient_leaf.reshape(-1)[0] * 0.0
             )
             warmup_loss.backward()
         warmup_encoder_indexer = _encoder_indexer_distillation_loss(
@@ -1544,6 +1545,7 @@ def train(
                     prefix_losses.sum()
                     / content_tokens_per_document
                     + indexer_distillation_loss * chunk_weight
+                    + coefficient_leaf.reshape(-1)[0] * 0.0
                 )
                 (chunk_loss / accumulations).backward()
                 microbatch_loss = microbatch_loss + chunk_loss.detach()
