@@ -207,6 +207,9 @@ def mpsae_config_from_mapping(
             else MPSAEDenseWriteConfig(
                 write_hidden_dim=int(dense_write["write_hidden_dim"]),
                 edge_chunk_size=int(dense_write["edge_chunk_size"]),
+                interaction=str(
+                    dense_write.get("interaction", "additive_silu")
+                ),
                 bias=bool(dense_write["bias"]),
             )
         ),

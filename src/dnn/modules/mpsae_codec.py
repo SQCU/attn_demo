@@ -168,6 +168,7 @@ class MPSAECodec(nn.Module):
                     write_hidden_dim=config.dense_write.write_hidden_dim,
                     output_dim=config.coefficient_dim,
                     edge_chunk_size=config.dense_write.edge_chunk_size,
+                    interaction=config.dense_write.interaction,
                     bias=config.dense_write.bias,
                 ),
                 device=device,

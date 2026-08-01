@@ -47,6 +47,7 @@ class MPSAEDenseWriteConfig:
 
     write_hidden_dim: int
     edge_chunk_size: int
+    interaction: str
     bias: bool
 
 
