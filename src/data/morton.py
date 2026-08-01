@@ -151,13 +151,6 @@ def _fixed_domain_plane_inverse(
     return ranks
 
 
-_compiled_fixed_domain_plane_inverse = torch.compile(
-    _fixed_domain_plane_inverse,
-    dynamic=True,
-    fullgraph=True,
-)
-
-
 def plane_order(
     height: int,
     width: int,
@@ -183,7 +176,7 @@ def complete_4x4_tile_inverse(
 ) -> torch.Tensor:
     """Map row-major 4x4 tiles to their Morton rank."""
 
-    return _compiled_fixed_domain_plane_inverse(
+    return _fixed_domain_plane_inverse(
         height // 4,
         width // 4,
         device,

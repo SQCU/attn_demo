@@ -78,13 +78,6 @@ def _dwt2_sequence_tile(
     )
 
 
-_compiled_dwt2_sequence_tile = torch.compile(
-    _dwt2_sequence_tile,
-    dynamic=True,
-    fullgraph=True,
-)
-
-
 def _concatenate_documents(
     values: tuple[torch.Tensor, ...],
 ) -> torch.Tensor:
@@ -101,7 +94,7 @@ def _dwt2_packed(
     for height, width in plane.shapes:
         count = height * width
         document_values.append(
-            _compiled_dwt2_sequence_tile(
+            _dwt2_sequence_tile(
                 plane.values[offset : offset + count],
                 height,
                 width,

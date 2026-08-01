@@ -168,16 +168,8 @@ def open_source(
         ),
         device=device,
         dtype=dtype,
-        sample_points=torch.compile(
-            sample_points,
-            dynamic=True,
-            fullgraph=True,
-        ),
-        sample_lattice=torch.compile(
-            sample_lattice,
-            dynamic=True,
-            fullgraph=True,
-        ),
+        sample_points=sample_points,
+        sample_lattice=sample_lattice,
     )
 
 
