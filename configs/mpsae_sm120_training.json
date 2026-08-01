@@ -99,6 +99,7 @@
     "resume_path": "runs/mpsae_sm120_training/initial.pt",
     "initial_filename": "initial.pt",
     "step_filename_pattern": "step_{step:08d}.pt",
+    "latest_evaluation_filename": "latest_evaluation.pt",
     "final_filename": "final.pt",
     "save_every_training_seconds": 30.0
   },

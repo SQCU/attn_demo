@@ -1,6 +1,7 @@
 """Run disposable DiLoCo workers while retaining evidence on the controller."""
 
 from argparse import ArgumentParser
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -49,7 +50,7 @@ def _sync_island(
     island_name: str,
     host: str,
     remote_root: str,
-    mappings: list[dict[str, str]],
+    mappings: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     results = []
     for mapping in mappings:
@@ -58,16 +59,26 @@ def _sync_island(
             mapping["controller"].format(island=island_name)
         )
         destination.mkdir(parents=True, exist_ok=True)
-        completed = subprocess.run(
-            [
-                "rsync",
-                "--archive",
-                "--partial",
-                "--delay-updates",
-                "--exclude=.*",
+        include_patterns = tuple(mapping.get("include", ()))
+        command = [
+            "rsync",
+            "--archive",
+            "--partial",
+            "--delay-updates",
+            "--exclude=.*",
+        ]
+        for pattern in include_patterns:
+            command.extend(("--include", str(pattern)))
+        if include_patterns:
+            command.extend(("--exclude", "*"))
+        command.extend(
+            (
                 f"{host}:{remote_path}/",
                 f"{destination}/",
-            ],
+            )
+        )
+        completed = subprocess.run(
+            command,
             capture_output=True,
             text=True,
         )
@@ -84,18 +95,31 @@ def _sync_island(
 
 def _sync_all(
     deployment: dict[str, Any],
+    *,
+    phase: str,
 ) -> dict[str, list[dict[str, Any]]]:
     remote_root = str(deployment["remote_project_directory"])
-    mappings = list(deployment["artifact_collection"]["paths"])
-    return {
-        island_name: _sync_island(
-            island_name=island_name,
-            host=str(island["host"]),
-            remote_root=remote_root,
-            mappings=mappings,
-        )
-        for island_name, island in deployment["islands"].items()
-    }
+    mappings = [
+        mapping
+        for mapping in deployment["artifact_collection"]["paths"]
+        if phase in mapping.get("phases", (phase,))
+    ]
+    islands = deployment["islands"]
+    with ThreadPoolExecutor(max_workers=len(islands)) as executor:
+        futures = {
+            island_name: executor.submit(
+                _sync_island,
+                island_name=island_name,
+                host=str(island["host"]),
+                remote_root=remote_root,
+                mappings=mappings,
+            )
+            for island_name, island in islands.items()
+        }
+        return {
+            island_name: future.result()
+            for island_name, future in futures.items()
+        }
 
 
 def _write_manifest(path: Path, manifest: dict[str, Any]) -> None:
@@ -115,7 +139,7 @@ def _wait_and_retain(
     )
     while any(process.poll() is None for process in processes.values()):
         started = time.monotonic()
-        sync = _sync_all(deployment)
+        sync = _sync_all(deployment, phase=phase)
         manifest["syncs"].append(
             {
                 "phase": phase,
@@ -127,7 +151,7 @@ def _wait_and_retain(
         remaining = interval - (time.monotonic() - started)
         if remaining > 0:
             time.sleep(remaining)
-    sync = _sync_all(deployment)
+    sync = _sync_all(deployment, phase=phase)
     manifest["syncs"].append(
         {
             "phase": f"{phase}_final",
@@ -355,7 +379,10 @@ def main() -> None:
                 manifest_path=manifest_path,
             )
     finally:
-        manifest["final_sync"] = _sync_all(deployment)
+        manifest["final_sync"] = _sync_all(
+            deployment,
+            phase="final",
+        )
         manifest["finished_at"] = datetime.now(timezone.utc).isoformat()
         _write_manifest(manifest_path, manifest)
         for stream in streams:

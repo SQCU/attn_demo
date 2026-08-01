@@ -772,6 +772,7 @@ def _save_checkpoint(
 def _save_evaluation_checkpoint(
     *,
     path: Path,
+    latest_path: Path,
     codec: Codec,
     estimator: OnlineCriticalBatchEstimator,
     training_state: dict[str, object],
@@ -797,6 +798,12 @@ def _save_evaluation_checkpoint(
         )
         torch.save(payload, temporary)
         os.replace(temporary, path)
+        latest_path.parent.mkdir(parents=True, exist_ok=True)
+        latest_temporary = latest_path.with_name(
+            f"{latest_path.name}.pending-{os.getpid()}"
+        )
+        os.link(path, latest_temporary)
+        os.replace(latest_temporary, latest_path)
     _barrier(world_size)
 
 
@@ -1846,6 +1853,11 @@ def train(
             )
             _save_evaluation_checkpoint(
                 path=periodic_path,
+                latest_path=_checkpoint_path(
+                    configuration,
+                    kind="latest_evaluation",
+                    step=int(state["steps"]),
+                ),
                 codec=codec,
                 estimator=estimator,
                 training_state=state,
