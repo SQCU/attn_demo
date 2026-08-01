@@ -66,23 +66,22 @@ def _rate(report: dict[str, Any], target: float) -> str:
 def _trajectory(
     reports: list[dict[str, Any]], target: float
 ) -> dict[str, Any]:
-    rate = _rate(reports[0], target)
-    usable = [
-        report
-        for report in reports
-        if rate in report["coefficient_reconstruction_by_payload_bytes"]
-    ]
+    selected = [(_rate(report, target), report) for report in reports]
     return {
-        "rate": rate,
-        "seconds": [float(report["training_seconds"]) for report in usable],
-        "steps": [int(report["steps"]) for report in usable],
+        "rate": selected[-1][0],
+        "rates": [rate for rate, _ in selected],
+        "seconds": [
+            float(report["training_seconds"])
+            for _, report in selected
+        ],
+        "steps": [int(report["steps"]) for _, report in selected],
         "coefficient_total": [
             float(
                 report["coefficient_reconstruction_by_payload_bytes"][rate][
                     "total"
                 ]
             )
-            for report in usable
+            for rate, report in selected
         ],
         "histogram_w1": [
             float(
@@ -90,7 +89,7 @@ def _trajectory(
                     "color_histogram_w1"
                 ]
             )
-            for report in usable
+            for rate, report in selected
         ],
         "sdf_transport": [
             float(
@@ -98,7 +97,7 @@ def _trajectory(
                     "sdf_svg_transport_distance"
                 ]
             )
-            for report in usable
+            for rate, report in selected
         ],
         "spatial_correlation": [
             float(
@@ -106,7 +105,7 @@ def _trajectory(
                     "spatial_correlation"
                 ]
             )
-            for report in usable
+            for rate, report in selected
         ],
         "reconstruction_variance": [
             float(
@@ -114,9 +113,9 @@ def _trajectory(
                     "reconstruction_spatial_variance"
                 ]
             )
-            for report in usable
+            for rate, report in selected
         ],
-        "reports": [report["_path"] for report in usable],
+        "reports": [report["_path"] for _, report in selected],
     }
 
 
@@ -258,7 +257,7 @@ def _trajectory_figure(
     axes[1, 3].set_ylabel("coefficient metric bundle")
     axes[1, 3].set_xscale("log")
     figure.suptitle(
-        "Matched LogSNRCat serialization comparison at identical framed bytes"
+        "LogSNRCat serialization comparison at nearest framed-byte rates"
     )
     figure.tight_layout()
     path = output / "serialization_trajectory_comparison.png"
@@ -270,14 +269,15 @@ def _trajectory_figure(
 def _evidence_figure(
     morton_directory: Path,
     plane_directory: Path,
-    rate: str,
+    morton_rate: str,
+    plane_rate: str,
     output: Path,
 ) -> Path:
     figure, axes = plt.subplots(2, 4, figsize=(20, 10))
-    for row, (directory, label) in enumerate(
+    for row, (directory, label, rate) in enumerate(
         (
-            (morton_directory, "Morton causal"),
-            (plane_directory, "Plane noncausal"),
+            (morton_directory, "Morton causal", morton_rate),
+            (plane_directory, "Plane noncausal", plane_rate),
         )
     ):
         for view, axis in enumerate(axes[row]):
@@ -290,7 +290,7 @@ def _evidence_figure(
             axis.set_title(f"{label}, view {view}")
             axis.axis("off")
     figure.suptitle(
-        f"Literal reference/reconstruction/error evidence at {rate} bytes"
+        "Literal reference/reconstruction/error evidence at nearest matched bytes"
     )
     figure.tight_layout()
     path = output / "serialization_render_comparison.png"
@@ -332,13 +332,18 @@ def main() -> None:
         arguments.morton_evaluations,
         arguments.plane_evaluations,
         morton["rate"],
+        plane["rate"],
         output,
     )
     comparison = {
-        "format": "logsnrcat_serialization_comparison_v1",
+        "format": "logsnrcat_serialization_comparison_v2",
         "treatment": "Morton patch order with causal center attention",
         "control": "plane patch order with noncausal center attention",
-        "shared_rate_bytes": float(morton["rate"]),
+        "target_rate_bytes": arguments.rate_match_bytes,
+        "final_rates": {
+            "morton_payload_bytes": float(morton["rate"]),
+            "plane_payload_bytes": float(plane["rate"]),
+        },
         "morton": morton,
         "plane": plane,
         "morton_training": morton_training,
