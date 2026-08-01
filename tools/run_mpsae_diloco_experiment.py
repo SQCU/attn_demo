@@ -183,6 +183,49 @@ def _evaluation_command(
     ]
 
 
+def _initial_evaluation_command(
+    settings: dict[str, Any],
+) -> list[str]:
+    return [
+        "uv",
+        "run",
+        "python",
+        "tools/eval_mpsae_checkpoint.py",
+        "--checkpoint",
+        str(Path(settings["checkpoint_directory"]) / "initial.pt"),
+        "--device",
+        str(settings["device"]),
+    ]
+
+
+def _completed_phase(
+    *,
+    phase: str,
+    processes: dict[str, subprocess.Popen[bytes]],
+    deployment: dict[str, Any],
+    manifest: dict[str, Any],
+    manifest_path: Path,
+) -> None:
+    returncodes = _wait_and_retain(
+        processes=processes,
+        deployment=deployment,
+        manifest=manifest,
+        manifest_path=manifest_path,
+        phase=phase,
+    )
+    manifest["phases"][phase] = returncodes
+    failed = {
+        island: returncode
+        for island, returncode in returncodes.items()
+        if returncode != 0
+    }
+    if failed:
+        raise subprocess.CalledProcessError(
+            next(iter(failed.values())),
+            f"remote {phase}: {failed}",
+        )
+
+
 def main() -> None:
     parser = ArgumentParser()
     parser.add_argument(
@@ -216,8 +259,57 @@ def main() -> None:
     }
 
     streams = []
-    training = {}
     try:
+        evaluation_settings = deployment["post_training_evaluation"]
+        if arguments.prepare_initial_checkpoint:
+            initialization = {}
+            for island_name, island in deployment["islands"].items():
+                process, stream = _start_remote(
+                    host=str(island["host"]),
+                    remote_root=remote_root,
+                    command=_training_command(
+                        deployment_relative=deployment_relative,
+                        island_name=island_name,
+                        resume=None,
+                        prepare_initial_checkpoint=True,
+                    ),
+                    log_path=manifest_path.parent
+                    / island_name
+                    / "initialization.log",
+                )
+                initialization[island_name] = process
+                streams.append(stream)
+            _completed_phase(
+                phase="initialization",
+                processes=initialization,
+                deployment=deployment,
+                manifest=manifest,
+                manifest_path=manifest_path,
+            )
+
+            initial_evaluation = {}
+            for island_name, island in deployment["islands"].items():
+                process, stream = _start_remote(
+                    host=str(island["host"]),
+                    remote_root=remote_root,
+                    command=_initial_evaluation_command(
+                        evaluation_settings
+                    ),
+                    log_path=manifest_path.parent
+                    / island_name
+                    / "initial_evaluation.log",
+                )
+                initial_evaluation[island_name] = process
+                streams.append(stream)
+            _completed_phase(
+                phase="initial_evaluation",
+                processes=initial_evaluation,
+                deployment=deployment,
+                manifest=manifest,
+                manifest_path=manifest_path,
+            )
+
+        training = {}
         for island_name, island in deployment["islands"].items():
             process, stream = _start_remote(
                 host=str(island["host"]),
@@ -226,9 +318,7 @@ def main() -> None:
                     deployment_relative=deployment_relative,
                     island_name=island_name,
                     resume=arguments.resume,
-                    prepare_initial_checkpoint=(
-                        arguments.prepare_initial_checkpoint
-                    ),
+                    prepare_initial_checkpoint=False,
                 ),
                 log_path=manifest_path.parent
                 / island_name
@@ -236,15 +326,14 @@ def main() -> None:
             )
             training[island_name] = process
             streams.append(stream)
-        manifest["phases"]["training"] = _wait_and_retain(
+        _completed_phase(
+            phase="training",
             processes=training,
             deployment=deployment,
             manifest=manifest,
             manifest_path=manifest_path,
-            phase="training",
         )
 
-        evaluation_settings = deployment["post_training_evaluation"]
         if bool(evaluation_settings["enabled"]):
             evaluation = {}
             for island_name, island in deployment["islands"].items():
@@ -258,12 +347,12 @@ def main() -> None:
                 )
                 evaluation[island_name] = process
                 streams.append(stream)
-            manifest["phases"]["evaluation"] = _wait_and_retain(
+            _completed_phase(
+                phase="evaluation",
                 processes=evaluation,
                 deployment=deployment,
                 manifest=manifest,
                 manifest_path=manifest_path,
-                phase="evaluation",
             )
     finally:
         manifest["final_sync"] = _sync_all(deployment)
