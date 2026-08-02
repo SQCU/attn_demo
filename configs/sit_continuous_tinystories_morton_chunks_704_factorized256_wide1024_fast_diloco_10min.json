@@ -1,0 +1,39 @@
+{
+  "experiment_configuration": "configs/sit_continuous_tinystories_morton_chunks_704_factorized256_wide1024_cycle210_lr34e4_nobias_10min.json",
+  "name": "sit_continuous_tinystories_morton_chunks_704_factorized256_wide1024_fast_diloco_10min",
+  "compiler": {
+    "enabled": true,
+    "backend": "inductor",
+    "fullgraph": false,
+    "dynamic": true,
+    "options": {
+      "max_autotune": false,
+      "max_autotune_gemm": false,
+      "coordinate_descent_tuning": false,
+      "triton.cudagraphs": false
+    }
+  },
+  "diloco": {
+    "enabled": true,
+    "outer_interval_optimizer_steps": 128,
+    "outer_learning_rate": 0.7,
+    "outer_momentum": 0.9,
+    "wire_dtype": "bfloat16",
+    "chunk_bytes": 8388608,
+    "socket_buffer_bytes": 16777216,
+    "timeout_seconds": 1800.0
+  },
+  "checkpoint": {
+    "directory": "runs/sit_continuous_tinystories_morton_chunks_704_factorized256_wide1024_fast_diloco_10min",
+    "save_every_training_seconds": 180.0
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_tinystories_morton_chunks_704_factorized256_wide1024_fast_diloco_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_tinystories_morton_chunks_704_factorized256_wide1024_fast_diloco_10min"
+  },
+  "text_rate_evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_tinystories_morton_chunks_704_factorized256_wide1024_fast_diloco_10min/text_rate"
+  }
+}

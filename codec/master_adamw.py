@@ -90,6 +90,16 @@ class FP32MasterAdamW:
             elif parameter.grad is not None:
                 parameter.grad.zero_()
 
+    @torch.no_grad()
+    def refresh_model_parameters_(self) -> None:
+        """Publish externally updated FP32 masters to model storage."""
+
+        for model, master in zip(
+            self.model_parameters,
+            self.master_parameters,
+        ):
+            model.copy_(master)
+
     def state_dict(self) -> dict[str, object]:
         return {
             "format": "fp32_master_adamw_v1",
