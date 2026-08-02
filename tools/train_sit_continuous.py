@@ -426,6 +426,7 @@ def train(
             checkpoint["critical_batch_state"]
         )
         state = dict(checkpoint["training_state"])
+        model.refresh_low_precision_training_state_()
     diloco_parameters = nn.ParameterList(optimizer.master_parameters)
     diloco = (
         DiLoCoIsland(
