@@ -137,56 +137,56 @@ class _CoefficientTypeMLP(nn.Module):
         super().__init__()
         factory = {"device": device, "dtype": dtype}
 
-        def make_mlp() -> nn.Sequential:
+        def make_mlp(intermediate_dim: int) -> nn.Sequential:
             return nn.Sequential(
                 nn.Linear(
                     config.hidden_dim,
-                    config.intermediate_dim,
+                    intermediate_dim,
                     bias=config.projection_bias,
                     **factory,
                 ),
                 nn.GELU(),
                 nn.Linear(
-                    config.intermediate_dim,
+                    intermediate_dim,
                     config.hidden_dim,
                     bias=config.projection_bias,
                     **factory,
                 ),
             )
 
-        if config.ffn is None:
-            self.approximation = make_mlp()
-            self.details = make_mlp()
+        if config.approximation_ffn is None:
+            self.approximation = make_mlp(
+                config.approximation_intermediate_dim
+            )
         else:
-            self.approximation = make_ffn(config.ffn).to(
+            self.approximation = make_ffn(config.approximation_ffn).to(
                 device=device,
                 dtype=dtype,
             )
-            self.details = make_ffn(config.ffn).to(
+        if config.detail_ffn is None:
+            self.details = make_mlp(config.detail_intermediate_dim)
+        else:
+            self.details = make_ffn(config.detail_ffn).to(
                 device=device,
                 dtype=dtype,
             )
         self.router_bias_update_rate = config.router_bias_update_rate
 
     def prepare_compiled_execution_(self) -> None:
-        if isinstance(
-            self.approximation,
-            (GroupedGemmMoEFFN, ResidualDenseGELUMoEFFN),
-        ):
-            self.approximation.prepare_compiled_execution_()
-            self.details.prepare_compiled_execution_()
+        for branch in (self.approximation, self.details):
+            if isinstance(
+                branch,
+                (GroupedGemmMoEFFN, ResidualDenseGELUMoEFFN),
+            ):
+                branch.prepare_compiled_execution_()
 
     def update_sparse_router_bias_(self) -> None:
-        if isinstance(
-            self.approximation,
-            (GroupedGemmMoEFFN, ResidualDenseGELUMoEFFN),
-        ):
-            self.approximation.update_expert_bias(
-                self.router_bias_update_rate
-            )
-            self.details.update_expert_bias(
-                self.router_bias_update_rate
-            )
+        for branch in (self.approximation, self.details):
+            if isinstance(
+                branch,
+                (GroupedGemmMoEFFN, ResidualDenseGELUMoEFFN),
+            ):
+                branch.update_expert_bias(self.router_bias_update_rate)
 
     def forward(
         self,
@@ -357,7 +357,10 @@ class ApproximationDetailsTransformer(nn.Module):
         *,
         maximum_routed_rows: int | None,
     ) -> "ApproximationDetailsTransformer":
-        if self.config.ffn is not None:
+        if (
+            self.config.approximation_ffn is not None
+            or self.config.detail_ffn is not None
+        ):
             prepare_sm120_quack_expert_providers_(
                 self,
                 dynamic_scheduler=self.config.quack_dynamic_scheduler,

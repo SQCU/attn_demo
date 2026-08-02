@@ -70,13 +70,26 @@ class ContinuousSITDecoder(nn.Module):
         *,
         maximum_documents: int | None,
     ) -> "ContinuousSITDecoder":
-        ffn = self.config.decoder_backbone.ffn
+        backbone = self.config.decoder_backbone
+        approximation_top_k = (
+            0
+            if backbone.approximation_ffn is None
+            else backbone.approximation_ffn.top_k
+        )
+        detail_top_k = (
+            0
+            if backbone.detail_ffn is None
+            else backbone.detail_ffn.top_k
+        )
         maximum_routed_rows = (
             None
-            if maximum_documents is None or ffn is None
+            if maximum_documents is None
+            or approximation_top_k + detail_top_k == 0
             else maximum_documents
-            * self.config.maximum_coefficient_type_positions
-            * ffn.top_k
+            * max(
+                self.config.tokens_per_scale[0] * approximation_top_k,
+                sum(self.config.tokens_per_scale[1:]) * detail_top_k,
+            )
         )
         self.backbone.prepare_compiled_execution_(
             maximum_routed_rows=maximum_routed_rows,

@@ -13,11 +13,14 @@ class ContinuousSITTransformerConfig:
     num_heads: int
     hidden_dim: int
     intermediate_dim: int
+    approximation_intermediate_dim: int
+    detail_intermediate_dim: int
     normalization_eps: float
     projection_bias: bool
     context_length: int
     attention_backend: str
-    ffn: FFNConfig | None
+    approximation_ffn: FFNConfig | None
+    detail_ffn: FFNConfig | None
     router_bias_update_rate: float
     quack_dynamic_scheduler: bool
 

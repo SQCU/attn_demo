@@ -21,11 +21,11 @@ def scale_token_counts(config: Mapping[str, object]) -> tuple[int, ...]:
     )
 
 
-def _transformer_config_from_mapping(
+def _ffn_config_from_mapping(
     config: Mapping[str, object],
-) -> ContinuousSITTransformerConfig:
-    ffn_values = config.get("ffn")
-    ffn = (
+    ffn_values: Mapping[str, object] | None,
+) -> FFNConfig | None:
+    return (
         None
         if ffn_values is None
         else FFNConfig(
@@ -76,25 +76,68 @@ def _transformer_config_from_mapping(
             ),
         )
     )
+
+
+def _transformer_config_from_mapping(
+    config: Mapping[str, object],
+) -> ContinuousSITTransformerConfig:
+    shared_ffn_values = config.get("ffn")
+    approximation_ffn_values = config.get(
+        "approximation_ffn",
+        shared_ffn_values,
+    )
+    detail_ffn_values = config.get("detail_ffn", shared_ffn_values)
+    approximation_ffn = _ffn_config_from_mapping(
+        config,
+        approximation_ffn_values,
+    )
+    detail_ffn = _ffn_config_from_mapping(config, detail_ffn_values)
     return ContinuousSITTransformerConfig(
         num_layers=int(config["num_layers"]),
         num_heads=int(config["num_heads"]),
         hidden_dim=int(config["hidden_dim"]),
         intermediate_dim=int(config["intermediate_dim"]),
+        approximation_intermediate_dim=int(
+            config.get(
+                "approximation_intermediate_dim",
+                config["intermediate_dim"],
+            )
+        ),
+        detail_intermediate_dim=int(
+            config.get(
+                "detail_intermediate_dim",
+                config["intermediate_dim"],
+            )
+        ),
         normalization_eps=float(config["normalization_eps"]),
         projection_bias=bool(config["projection_bias"]),
         context_length=int(config["context_length"]),
         attention_backend=str(config["attention_backend"]),
-        ffn=ffn,
+        approximation_ffn=approximation_ffn,
+        detail_ffn=detail_ffn,
         router_bias_update_rate=(
             0.0
-            if ffn_values is None
-            else float(ffn_values["router_bias_update_rate"])
+            if approximation_ffn_values is None
+            and detail_ffn_values is None
+            else float(
+                (
+                    detail_ffn_values
+                    if detail_ffn_values is not None
+                    else approximation_ffn_values
+                )["router_bias_update_rate"]
+            )
         ),
         quack_dynamic_scheduler=(
             True
-            if ffn_values is None
-            else bool(ffn_values["quack_dynamic_scheduler"])
+            if approximation_ffn_values is None
+            and detail_ffn_values is None
+            else bool(
+                (
+                    detail_ffn_values
+                    if detail_ffn_values is not None
+                    else approximation_ffn_values
+                )["quack_dynamic_scheduler"]
+            )
         ),
     )
 
