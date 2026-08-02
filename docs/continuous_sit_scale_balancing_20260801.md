@@ -559,3 +559,38 @@ The 512-position signal-first model remains the accepted reference.  Matched
 training and strict-render figures are preserved as
 `fine_patch_chunk_training.*` and `fine_patch_chunk_comparison/` beside the
 signal-first evidence.
+
+## Function-preserving sparse FFN capacity
+
+The earlier sparse FFN ablations replaced the working dense GELU function at
+initialization. DFT now exposes `ResidualDenseGELUMoEFFN`, whose algebra is
+
+```
+GELU_FFN(x) + RoutedExperts(x)
+```
+
+with every routed expert down projection initialized to exact zero. The
+construction is therefore exactly the ordinary dense function at step zero.
+The first update can move expert output projections; feature and router
+gradients become live after those projections carry signal. Four top-2 QuACK
+SM120 experts of width 704 were added to every approximation/detail MLP while
+retaining the dense width of 2048.
+
+The first ten-minute run is stable and reconstructive but fails the wallclock
+gate. It processed 10,848 images in 600.80 seconds at about 23.1 images/s and
+made 339 finite updates. Full-rate histogram W1 is `0.03823`, spatial
+correlation `0.79659`, SDF transport `0.05565`, carrier texture `0.03745`, raw
+texture envelope `0.02976`, and closed texture region `0.02817`. The accepted
+dense reference remains better at `0.01997`, `0.90018`, `0.02637`, `0.01613`,
+`0.01166`, and `0.00757`.
+
+This is not an immediate gradient-geometry regression. At optimizer step 339,
+the sparse full-prefix coefficient loss is `0.27509`, ahead of the dense
+reference's `0.29786` at the same step and nearly identical learning rate. The
+wallclock mismatch is that the sparse run used four devices while the dense
+reference used two. The inherited hard minimum of two accumulation steps
+therefore forced effective batch 32 on sparse versus 16 on dense, even after
+the online estimator reported a target batch of 16. Combined with lower
+expert-kernel goodput, that reduced updates from 1,207 to 339. A named
+successor lowers only the accumulation minimum to one, allowing all four
+devices to realize the estimated batch 16 without underusing accelerators.

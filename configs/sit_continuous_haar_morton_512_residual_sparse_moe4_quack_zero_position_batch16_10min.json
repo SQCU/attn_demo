@@ -1,0 +1,16 @@
+{
+  "experiment_configuration": "configs/sit_continuous_haar_morton_512_residual_sparse_moe4_quack_zero_position_bounded_marginal_gain25_10min.json",
+  "name": "sit_continuous_haar_morton_causal_512_residual_sparse_moe4_quack_zero_position_batch16_10min",
+  "training": {
+    "minimum_accumulation_steps": 1
+  },
+  "checkpoint": {
+    "directory": "runs/sit_continuous_haar_morton_512_residual_sparse_moe4_quack_zero_position_batch16_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_haar_morton_512_residual_sparse_moe4_quack_zero_position_batch16_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_haar_morton_512_residual_sparse_moe4_quack_zero_position_batch16_10min"
+  }
+}
