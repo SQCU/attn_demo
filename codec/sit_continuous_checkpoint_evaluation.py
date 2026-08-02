@@ -67,7 +67,9 @@ def evaluate_checkpoint(
         dtype=dtype,
     )
     model.load_state_dict(envelope["model_state"], strict=True)
-    model.prepare_compiled_execution_(maximum_documents=1).eval()
+    model.prepare_compiled_execution_(
+        maximum_documents=references.document_count,
+    ).eval()
 
     scale_count = int(model_values["scale_count"])
     tokens_per_scale = scale_token_counts(model_values)
@@ -80,50 +82,48 @@ def evaluate_checkpoint(
     evaluation["evaluated_complete_scales"] = [
         all_rates.index(rate) + 1 for rate in rates
     ]
+    patches = model_patches(
+        references,
+        tokens_per_scale=tokens_per_scale,
+        cells_per_patch=(
+            None
+            if "cells_per_patch" not in model_values
+            else tuple(
+                int(value) for value in model_values["cells_per_patch"]
+            )
+        ),
+        dtype=dtype,
+    )
+    with torch.inference_mode():
+        output = model(patches)
+        complete = reconstruct_spectral_patches(
+            output.decoding.scale_values,
+            output.decoding.framing,
+        )
+        prefixes = prefix_reconstructions(
+            output.decoding.scale_values,
+            output.decoding.framing,
+            complete,
+        )
     targets = []
     reconstruction_arrays = {rate: [] for rate in rates}
     reconstruction_documents = {rate: [] for rate in rates}
     target_documents = []
-    with torch.inference_mode():
-        for view in range(references.document_count):
-            reference = references.slice(view, view + 1)
-            patches = model_patches(
-                reference,
-                tokens_per_scale=tokens_per_scale,
-                cells_per_patch=(
-                    None
-                    if "cells_per_patch" not in model_values
-                    else tuple(
-                        int(value)
-                        for value in model_values["cells_per_patch"]
-                    )
-                ),
-                dtype=dtype,
-            )
-            output = model(patches)
-            complete = reconstruct_spectral_patches(
-                output.decoding.scale_values,
-                output.decoding.framing,
-            )
-            prefixes = prefix_reconstructions(
-                output.decoding.scale_values,
-                output.decoding.framing,
-                complete,
-            )
-            document = reference.document(0)
-            target_documents.append(document)
-            targets.append(export_array(document.bricks, document.layout))
-            for rate, reconstruction in zip(all_rates, prefixes):
-                if rate not in reconstruction_arrays:
-                    continue
-                reconstructed = reconstruction.document(0)
-                reconstruction_documents[rate].append(reconstructed)
-                reconstruction_arrays[rate].append(
-                    export_array(
-                        reconstructed.bricks,
-                        reconstructed.layout,
-                    )
+    for view in range(references.document_count):
+        document = references.document(view)
+        target_documents.append(document)
+        targets.append(export_array(document.bricks, document.layout))
+        for rate, reconstruction in zip(all_rates, prefixes):
+            if rate not in reconstruction_arrays:
+                continue
+            reconstructed = reconstruction.document(view)
+            reconstruction_documents[rate].append(reconstructed)
+            reconstruction_arrays[rate].append(
+                export_array(
+                    reconstructed.bricks,
+                    reconstructed.layout,
                 )
+            )
 
     output_name = (
         path.stem
