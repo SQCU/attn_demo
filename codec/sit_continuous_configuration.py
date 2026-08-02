@@ -46,6 +46,10 @@ def _transformer_config_from_mapping(
                 ffn_values["router_compute_dtype"]
             ),
             moe_activation=str(ffn_values["moe_activation"]),
+            parallel_dense_moe=bool(
+                ffn_values.get("parallel_dense_moe", False)
+            ),
+            dense_ffn_dim=int(ffn_values.get("dense_intermediate_dim", 0)),
             model_execution_mode=str(ffn_values["execution_mode"]),
             portable_expert_kernel=str(
                 ffn_values["portable_expert_kernel"]
