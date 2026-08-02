@@ -320,7 +320,10 @@ def train(
         if checkpoint["configuration_sha256"] != _digest(configuration):
             raise RuntimeError("checkpoint configuration differs")
         model.load_state_dict(checkpoint["model_state"], strict=True)
-    model.prepare_compiled_execution_().train()
+    physical = int(configuration["training"]["physical_microbatch"])
+    model.prepare_compiled_execution_(
+        maximum_documents=physical,
+    ).train()
     optimizer = FP32MasterAdamW(
         model.parameters(),
         lr=float(configuration["optimizer"]["learning_rate"]),
@@ -427,7 +430,6 @@ def train(
     next_checkpoint = (
         math.floor(carried_seconds / checkpoint_interval) + 1
     ) * checkpoint_interval
-    physical = int(configuration["training"]["physical_microbatch"])
     minimum_accumulations = int(
         configuration["training"]["minimum_accumulation_steps"]
     )

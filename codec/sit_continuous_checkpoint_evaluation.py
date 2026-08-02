@@ -56,7 +56,7 @@ def evaluate_checkpoint(
         dtype=dtype,
     )
     model.load_state_dict(envelope["model_state"], strict=True)
-    model.prepare_compiled_execution_().eval()
+    model.prepare_compiled_execution_(maximum_documents=1).eval()
 
     scale_count = int(model_values["scale_count"])
     tokens_per_scale = scale_token_counts(model_values)

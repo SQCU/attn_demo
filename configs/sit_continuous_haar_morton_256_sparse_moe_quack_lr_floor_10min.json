@@ -23,8 +23,7 @@
         "sm120_weight_gradient_workspace_bytes": 268435456,
         "sm120_static_fp8_weight_shadows": false,
         "router_bias_update_rate": 0.001,
-        "quack_dynamic_scheduler": true,
-        "maximum_routed_rows": 1536
+        "quack_dynamic_scheduler": true
       }
     },
     "decoder_backbone": {
@@ -48,8 +47,7 @@
         "sm120_weight_gradient_workspace_bytes": 268435456,
         "sm120_static_fp8_weight_shadows": false,
         "router_bias_update_rate": 0.001,
-        "quack_dynamic_scheduler": true,
-        "maximum_routed_rows": 1536
+        "quack_dynamic_scheduler": true
       }
     }
   },

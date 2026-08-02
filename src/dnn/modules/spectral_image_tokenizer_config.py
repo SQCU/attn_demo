@@ -20,7 +20,6 @@ class ContinuousSITTransformerConfig:
     ffn: FFNConfig | None
     router_bias_update_rate: float
     quack_dynamic_scheduler: bool
-    maximum_routed_rows: int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +38,13 @@ class ContinuousSITConfig:
     @property
     def sequence_length(self) -> int:
         return sum(self.tokens_per_scale)
+
+    @property
+    def maximum_coefficient_type_positions(self) -> int:
+        return max(
+            self.tokens_per_scale[0],
+            sum(self.tokens_per_scale[1:]),
+        )
 
 
 __all__ = [

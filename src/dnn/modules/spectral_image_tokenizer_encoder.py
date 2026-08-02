@@ -61,8 +61,22 @@ class ContinuousSITEncoder(nn.Module):
         )
         self.config = config
 
-    def prepare_compiled_execution_(self) -> "ContinuousSITEncoder":
-        self.backbone.prepare_compiled_execution_()
+    def prepare_compiled_execution_(
+        self,
+        *,
+        maximum_documents: int | None,
+    ) -> "ContinuousSITEncoder":
+        ffn = self.config.encoder_backbone.ffn
+        maximum_routed_rows = (
+            None
+            if maximum_documents is None or ffn is None
+            else maximum_documents
+            * self.config.maximum_coefficient_type_positions
+            * ffn.top_k
+        )
+        self.backbone.prepare_compiled_execution_(
+            maximum_routed_rows=maximum_routed_rows,
+        )
         return self
 
     def update_sparse_router_bias_(self) -> None:

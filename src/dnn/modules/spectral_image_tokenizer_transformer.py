@@ -347,12 +347,14 @@ class ApproximationDetailsTransformer(nn.Module):
 
     def prepare_compiled_execution_(
         self,
+        *,
+        maximum_routed_rows: int | None,
     ) -> "ApproximationDetailsTransformer":
         if self.config.ffn is not None:
             prepare_sm120_quack_expert_providers_(
                 self,
                 dynamic_scheduler=self.config.quack_dynamic_scheduler,
-                maximum_routed_rows=self.config.maximum_routed_rows,
+                maximum_routed_rows=maximum_routed_rows,
             )
         for layer in self.layers:
             layer.prepare_compiled_execution_()

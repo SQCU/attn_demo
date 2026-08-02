@@ -294,6 +294,32 @@ unconditional collapse. The eight-expert run improved directly from five to
 ten minutes: histogram W1 fell from `0.05043` to `0.04394`, spatial correlation
 rose from `0.64457` to `0.66387`, absolute SDF transport fell from `0.14286` to
 `0.13727`, and texture-support transport fell from `0.07690` to `0.07195`.
+
+### Routed-row residency follows the sequence schema
+
+The first 512-position sparse launch failed before optimization because it
+inherited a literal 1,536-row QuACK workspace from the 256-position config.
+That number encoded one particular calling geometry: four documents, 192
+detail positions per document, and top-2 routing.  The 512 allocation retains
+64 approximation positions but has 448 detail positions, so the same call
+requires 3,584 routed rows.  This was an application residency mismatch, not a
+kernel or model-capacity limit.
+
+Literal routed-row capacities have therefore been removed from model JSON.
+The training runner supplies its physical document capacity at construction;
+the codec derives the maximum approximation/detail span from
+`tokens_per_scale`, and the selected FFN supplies its route multiplicity.  The
+resident capacity is consequently
+
+```
+documents * max(approximation_positions, detail_positions) * top_k
+```
+
+for both encoder and decoder.  Evaluation supplies one document because it
+executes native-shape documents individually.  Callers that do not know a
+construction-time document capacity retain DFT's shape-dynamic workspace
+path.  This keeps allocations outside the steady-state compiled training call
+without pinning patchification or microbatch geometry into the DNN config.
 Those are real marginal feature gains, but neither sparse setting repaid its
 slower parameter synchronization/update path within ten minutes. Four experts
 nearly recover dense throughput and eight experts gain slightly better

@@ -93,11 +93,6 @@ def _transformer_config_from_mapping(
             if ffn_values is None
             else bool(ffn_values["quack_dynamic_scheduler"])
         ),
-        maximum_routed_rows=(
-            None
-            if ffn_values is None
-            else int(ffn_values["maximum_routed_rows"])
-        ),
     )
 
 

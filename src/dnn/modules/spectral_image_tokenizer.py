@@ -55,9 +55,15 @@ class ContinuousSpectralImageTokenizer(nn.Module):
 
     def prepare_compiled_execution_(
         self,
+        *,
+        maximum_documents: int | None = None,
     ) -> "ContinuousSpectralImageTokenizer":
-        self.encoder.prepare_compiled_execution_()
-        self.decoder.prepare_compiled_execution_()
+        self.encoder.prepare_compiled_execution_(
+            maximum_documents=maximum_documents,
+        )
+        self.decoder.prepare_compiled_execution_(
+            maximum_documents=maximum_documents,
+        )
         return self
 
     def update_sparse_router_bias_(self) -> None:
