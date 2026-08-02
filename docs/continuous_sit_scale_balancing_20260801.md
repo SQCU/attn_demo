@@ -806,3 +806,75 @@ The dense-4,096, `1.7e-4`, 1,200-update-cycle configuration is therefore the new
 accepted aggregate reference. Matched dynamics and strict evidence are
 preserved as `lr_bracket_training.*` and `lr_bracket_comparison/` in the
 detail-acquisition figure directory.
+
+## Morton patch-allocation speedrun
+
+The accepted optimizer and dense-4,096 detail capacity expose patch width as
+the next limitation. Four wallclock-matched allocations retain the same data,
+loss, model width/depth, BF16 trainable storage, FP32 loss accumulation,
+effective batch 16, and ten-minute budget:
+
+| allocation | positions | images / 600 s | terminal band error / null |
+|---|---:|---:|---:|
+| `64/64/128/256` reference | 512 | 19,168 | `0.216/0.382/0.469` |
+| `64/64/256/128` | 512 | 18,800 | `0.212/0.177/0.627` |
+| `64/64/128/512` | 768 | 18,400 | `0.249/0.402/0.306` |
+| `64/64/256/256` | 640 | 18,464 | `0.201/0.164/0.447` |
+| `64/128/256/256` | 704 | 18,240 | `0.052/0.155/0.425` |
+
+The finest-only 768-position split is an important negative result. It lowers
+finest coefficient error by about 35% relative to the reference but regresses
+the rendered aggregate: full-rate spatial correlation is `0.91599`, texture
+transport is `0.01335`, texture-envelope transport is `0.00967`, and
+texture-region transport is `0.00678`. Smaller finest patches make the local
+linear task easier without teaching the shared model to place that energy.
+
+Reallocating a fixed 512 positions from the finest band to scale 2 does improve
+the field. Relative to the former reference, full-rate histogram W1 improves
+`0.01719 -> 0.01639`, spatial correlation `0.91492 -> 0.92412`, boundary
+transport `0.02995 -> 0.02933`, texture-envelope transport
+`0.00734 -> 0.00723`, and texture-region transport `0.00600 -> 0.00565`.
+Carrier-sensitive texture transport regresses from `0.01212` to `0.01265`, and
+bulk SDF changes from `0.02219` to `0.02236`; this allocation is retained as
+the better 512-position concentration point, not as a universal endpoint.
+
+Restoring the original 256 finest positions at 640 total improves bulk SDF to
+`0.02192` but gives back the 512-reallocation's envelope/region advantage.
+Adding 64 scale-1 positions produces the strongest high-recovery model. Its
+complete 704-position output reaches spatial correlation `0.92932`, bulk SDF
+`0.02173`, boundary transport `0.02758`, carrier-sensitive texture transport
+`0.01224`, and texture-region transport `0.00551`.
+
+The same checkpoint is better when truncated after its first three complete
+scales. At 448 continuous positions it reaches:
+
+| strict measure | old 512 reference | new 448-position prefix |
+|---|---:|---:|
+| histogram W1 | 0.017190 | **0.015794** |
+| histogram conditioning | 0.928492 | **0.934406** |
+| spatial correlation | 0.914918 | **0.940533** |
+| SDF/SVG transport | 0.022193 | **0.021737** |
+| raw-boundary transport | 0.029950 | **0.027511** |
+| carrier-sensitive texture transport | **0.012117** | 0.012252 |
+| texture-envelope transport | **0.007340** | 0.007846 |
+| closed texture-region transport | 0.005997 | **0.005431** |
+
+This is simultaneously fewer latent positions and a much stronger
+foreground/background, colour, covariance, bulk-shape, boundary, and closed
+texture-region reconstruction. The small carrier/envelope deficits remain the
+focused marginal-fine-stage problem rather than being hidden in an aggregate
+score.
+
+The gain continues late in wallclock time. From five to ten minutes, the
+704-model's 448-position spatial correlation rises `0.87980 -> 0.94053`,
+histogram W1 falls `0.02512 -> 0.01579`, bulk SDF falls
+`0.03537 -> 0.02174`, and texture-region transport falls
+`0.01286 -> 0.00543`. The run is finite throughout and sustains approximately
+30.6 images/s. The `64/128/256/256` checkpoint at a 448-position deployment
+prefix is accepted as the new high-recovery reference; `64/64/256/128` remains
+the lower-rate 512-position allocation reference.
+
+Training dynamics and rendered comparisons are preserved as
+`patch_geometry_training.*`, `patch_geometry_comparison/`,
+`patch_allocation_training.*`, and `patch_allocation_comparison/` in the
+detail-acquisition figure directory.
