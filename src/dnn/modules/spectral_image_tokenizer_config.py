@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from de_fault_transformer.config import FFNConfig
 
 
 @dataclass(frozen=True, slots=True)
@@ -16,6 +17,10 @@ class ContinuousSITTransformerConfig:
     projection_bias: bool
     context_length: int
     attention_backend: str
+    ffn: FFNConfig | None
+    router_bias_update_rate: float
+    quack_dynamic_scheduler: bool
+    maximum_routed_rows: int | None
 
 
 @dataclass(frozen=True, slots=True)

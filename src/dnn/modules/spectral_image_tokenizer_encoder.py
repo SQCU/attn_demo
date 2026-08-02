@@ -65,6 +65,9 @@ class ContinuousSITEncoder(nn.Module):
         self.backbone.prepare_compiled_execution_()
         return self
 
+    def update_sparse_router_bias_(self) -> None:
+        self.backbone.update_sparse_router_bias_()
+
     def forward(
         self,
         patches: PackedSpectralPatches,

@@ -2,6 +2,8 @@
 
 from collections.abc import Mapping
 
+from de_fault_transformer.config import FFNConfig
+
 from src.dnn.modules import (
     ContinuousSITConfig,
     ContinuousSITTransformerConfig,
@@ -22,6 +24,52 @@ def scale_token_counts(config: Mapping[str, object]) -> tuple[int, ...]:
 def _transformer_config_from_mapping(
     config: Mapping[str, object],
 ) -> ContinuousSITTransformerConfig:
+    ffn_values = config.get("ffn")
+    ffn = (
+        None
+        if ffn_values is None
+        else FFNConfig(
+            hidden_dim=int(config["hidden_dim"]),
+            ffn_dim=int(ffn_values["intermediate_dim"]),
+            activation=str(ffn_values["activation"]),
+            num_experts=int(ffn_values["num_experts"]),
+            top_k=int(ffn_values["top_k"]),
+            num_shared_experts=int(
+                ffn_values.get("num_shared_experts", 0)
+            ),
+            moe_intermediate_size=int(
+                ffn_values["expert_intermediate_dim"]
+            ),
+            scoring_func=str(ffn_values["scoring_func"]),
+            norm_topk_prob=bool(ffn_values["normalize_top_k"]),
+            router_compute_dtype=str(
+                ffn_values["router_compute_dtype"]
+            ),
+            moe_activation=str(ffn_values["moe_activation"]),
+            model_execution_mode=str(ffn_values["execution_mode"]),
+            portable_expert_kernel=str(
+                ffn_values["portable_expert_kernel"]
+            ),
+            portable_expert_precision=str(
+                ffn_values["portable_expert_precision"]
+            ),
+            sm120_weight_gradient_policy=str(
+                ffn_values["sm120_weight_gradient_policy"]
+            ),
+            sm120_weight_gradient_row_tiles_per_split=int(
+                ffn_values["sm120_weight_gradient_row_tiles_per_split"]
+            ),
+            sm120_weight_gradient_max_splits=int(
+                ffn_values["sm120_weight_gradient_max_splits"]
+            ),
+            sm120_weight_gradient_workspace_bytes=int(
+                ffn_values["sm120_weight_gradient_workspace_bytes"]
+            ),
+            sm120_static_fp8_weight_shadows=bool(
+                ffn_values["sm120_static_fp8_weight_shadows"]
+            ),
+        )
+    )
     return ContinuousSITTransformerConfig(
         num_layers=int(config["num_layers"]),
         num_heads=int(config["num_heads"]),
@@ -31,6 +79,22 @@ def _transformer_config_from_mapping(
         projection_bias=bool(config["projection_bias"]),
         context_length=int(config["context_length"]),
         attention_backend=str(config["attention_backend"]),
+        ffn=ffn,
+        router_bias_update_rate=(
+            0.0
+            if ffn_values is None
+            else float(ffn_values["router_bias_update_rate"])
+        ),
+        quack_dynamic_scheduler=(
+            True
+            if ffn_values is None
+            else bool(ffn_values["quack_dynamic_scheduler"])
+        ),
+        maximum_routed_rows=(
+            None
+            if ffn_values is None
+            else int(ffn_values["maximum_routed_rows"])
+        ),
     )
 
 

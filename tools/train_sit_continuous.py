@@ -307,17 +307,6 @@ def train(
         device=device,
         dtype=dtype,
     )
-    optimizer = FP32MasterAdamW(
-        model.parameters(),
-        lr=float(configuration["optimizer"]["learning_rate"]),
-        betas=(
-            float(configuration["optimizer"]["beta1"]),
-            float(configuration["optimizer"]["beta2"]),
-        ),
-        eps=float(configuration["optimizer"]["epsilon"]),
-        weight_decay=float(configuration["optimizer"]["weight_decay"]),
-        fused=bool(configuration["optimizer"]["fused"]),
-    )
     critical = _critical_configuration(configuration)
     estimator = OnlineCriticalBatchEstimator(critical)
     state = {
@@ -331,13 +320,24 @@ def train(
         if checkpoint["configuration_sha256"] != _digest(configuration):
             raise RuntimeError("checkpoint configuration differs")
         model.load_state_dict(checkpoint["model_state"], strict=True)
+    model.prepare_compiled_execution_().train()
+    optimizer = FP32MasterAdamW(
+        model.parameters(),
+        lr=float(configuration["optimizer"]["learning_rate"]),
+        betas=(
+            float(configuration["optimizer"]["beta1"]),
+            float(configuration["optimizer"]["beta2"]),
+        ),
+        eps=float(configuration["optimizer"]["epsilon"]),
+        weight_decay=float(configuration["optimizer"]["weight_decay"]),
+        fused=bool(configuration["optimizer"]["fused"]),
+    )
+    if checkpoint is not None:
         optimizer.load_state_dict(checkpoint["optimizer_state"])
         estimator = OnlineCriticalBatchEstimator.from_state_dict(
             checkpoint["critical_batch_state"]
         )
         state = dict(checkpoint["training_state"])
-    model.prepare_compiled_execution_().train()
-
     initial_path = _checkpoint_path(configuration, "initial", 0)
     if prepare_initial_checkpoint:
         _save(
@@ -527,6 +527,7 @@ def train(
         )
         if bool(finite_tensor.item()):
             optimizer.step(synchronizer.gradients())
+            model.update_sparse_router_bias_()
             state["optimizer_updates"] = int(state["optimizer_updates"]) + 1
         if pair is not None:
             observations.append(pair, rate_bins=0, clipped=False)

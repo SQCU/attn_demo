@@ -9,6 +9,11 @@ Morton ordered by the data module.
 
 import torch
 from torch import nn
+from de_fault_transformer.ffn import (
+    GroupedGemmMoEFFN,
+    make_ffn,
+    prepare_sm120_quack_expert_providers_,
+)
 from dc_attention import (
     DCAttentionConfig,
     DCAttentionLayer,
@@ -148,8 +153,33 @@ class _CoefficientTypeMLP(nn.Module):
                 ),
             )
 
-        self.approximation = make_mlp()
-        self.details = make_mlp()
+        if config.ffn is None:
+            self.approximation = make_mlp()
+            self.details = make_mlp()
+        else:
+            self.approximation = make_ffn(config.ffn).to(
+                device=device,
+                dtype=dtype,
+            )
+            self.details = make_ffn(config.ffn).to(
+                device=device,
+                dtype=dtype,
+            )
+        self.router_bias_update_rate = config.router_bias_update_rate
+
+    def prepare_compiled_execution_(self) -> None:
+        if isinstance(self.approximation, GroupedGemmMoEFFN):
+            self.approximation.prepare_compiled_execution_()
+            self.details.prepare_compiled_execution_()
+
+    def update_sparse_router_bias_(self) -> None:
+        if isinstance(self.approximation, GroupedGemmMoEFFN):
+            self.approximation.update_expert_bias(
+                self.router_bias_update_rate
+            )
+            self.details.update_expert_bias(
+                self.router_bias_update_rate
+            )
 
     def forward(
         self,
@@ -232,6 +262,10 @@ class _ApproximationDetailsBlock(nn.Module):
 
     def prepare_compiled_execution_(self) -> None:
         self.attention.prepare_compiled_execution_()
+        self.mlp.prepare_compiled_execution_()
+
+    def update_sparse_router_bias_(self) -> None:
+        self.mlp.update_sparse_router_bias_()
 
     def forward(
         self,
@@ -314,9 +348,19 @@ class ApproximationDetailsTransformer(nn.Module):
     def prepare_compiled_execution_(
         self,
     ) -> "ApproximationDetailsTransformer":
+        if self.config.ffn is not None:
+            prepare_sm120_quack_expert_providers_(
+                self,
+                dynamic_scheduler=self.config.quack_dynamic_scheduler,
+                maximum_routed_rows=self.config.maximum_routed_rows,
+            )
         for layer in self.layers:
             layer.prepare_compiled_execution_()
         return self
+
+    def update_sparse_router_bias_(self) -> None:
+        for layer in self.layers:
+            layer.update_sparse_router_bias_()
 
     def forward(
         self,

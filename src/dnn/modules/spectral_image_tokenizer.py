@@ -60,6 +60,10 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         self.decoder.prepare_compiled_execution_()
         return self
 
+    def update_sparse_router_bias_(self) -> None:
+        self.encoder.update_sparse_router_bias_()
+        self.decoder.update_sparse_router_bias_()
+
     def encode(
         self,
         patches: PackedSpectralPatches,
