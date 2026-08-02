@@ -14,6 +14,12 @@ projections therefore change from 62,914,560 independent weights to 33,554,432
 factorized weights, a 46.67% reduction at that boundary. In BF16 this changes
 the projection-weight payload from 125.83 MB to 67.11 MB before cache effects.
 
+The rank-384 ablation makes every scale-specific strip at most half as wide as
+both of its adjoining spaces: `384/768 = 50%` at the smallest coefficient
+patch and `384/1024 = 37.5%` at the residual stream. It contains 25,165,824
+projection weights (50.33 MB in BF16), which is 60% below the unfactorized
+boundary and 25% below rank 512.
+
 The upstream DFT implementation distinguishes four claims:
 
 - `quack_bf16` is the dense 16-bit reference and uses a heuristic kernel rather
@@ -22,6 +28,10 @@ The upstream DFT implementation distinguishes four claims:
   weights were skipped by the executed GEMM.
 - deterministic Four-Over-Six invokes the selfopt SM120 NVFP4 operator for both
   activation and weight operands.
+- cached deterministic Four-Over-Six retains one packed weight shadow through
+  every microbatch in an optimizer interval. The FP32 optimizer master remains
+  authoritative; refreshing after the optimizer update replaces repeated
+  high-bit weight quantization with one refresh per update.
 - pair-granular 4:8 invokes the actual cuSPARSELt NVFP4 operator. It retains two
   adjacent FP4 pairs out of each four pairs and is not mislabeled scalar 2:4.
 
