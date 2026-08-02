@@ -8,16 +8,12 @@ positions with BPE tokens for the known story and OCR of the reference page.
 """
 
 from argparse import ArgumentParser
-from difflib import SequenceMatcher
 from io import BytesIO
 import json
 import math
 from pathlib import Path
-import re
-import subprocess
 import sys
 
-import numpy as np
 from PIL import Image, ImageDraw
 import tiktoken
 import torch
@@ -33,79 +29,25 @@ from codec.sit_continuous_experiment import (  # noqa: E402
     load_configuration,
     model_patches,
 )
+from codec.text_ocr_metrics import (  # noqa: E402
+    normalized_text,
+    ocr,
+    sequence_recovery,
+    terminal_image,
+    word_support,
+)
 from src.data import (  # noqa: E402
     open_source,
     prepare_batch,
 )
 from src.data.export import (  # noqa: E402
+    encode_jpeg,
     export_array,
     export_morton_chunk_prefix_arrays,
 )
 
 
-REPORT_FORMAT = "sit_text_token_rate_v1"
-
-
-def _normalized_text(text: str) -> str:
-    return re.sub(r"\s+", " ", text).strip().lower()
-
-
-def _sequence_recovery(reference, prediction) -> float:
-    if not reference:
-        return 0.0
-    return SequenceMatcher(
-        None,
-        tuple(reference),
-        tuple(prediction),
-        autojunk=False,
-    ).ratio()
-
-
-def _word_support(reference: str, prediction: str) -> float:
-    reference_words = set(re.findall(r"[a-z0-9]+", reference))
-    prediction_words = set(re.findall(r"[a-z0-9]+", prediction))
-    return len(reference_words & prediction_words) / max(
-        len(reference_words),
-        1,
-    )
-
-
-def _terminal_image(array: np.ndarray) -> Image.Image:
-    pixels = np.round(
-        np.clip(np.moveaxis(array, 0, -1), 0.0, 1.0) * 255.0
-    ).astype(np.uint8)
-    return Image.fromarray(pixels)
-
-
-def _ocr(
-    image: Image.Image,
-    *,
-    executable: str,
-    page_segmentation_mode: int,
-    timeout_seconds: float,
-) -> str:
-    payload = BytesIO()
-    image.save(payload, format="PNG")
-    try:
-        process = subprocess.run(
-            (
-                executable,
-                "stdin",
-                "stdout",
-                "--psm",
-                str(page_segmentation_mode),
-            ),
-            input=payload.getvalue(),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            timeout=timeout_seconds,
-        )
-        stdout = process.stdout
-    except subprocess.TimeoutExpired as timeout:
-        stdout = timeout.stdout or b""
-    return _normalized_text(
-        stdout.decode("utf-8", errors="replace")
-    )
+REPORT_FORMAT = "sit_text_token_rate_v2"
 
 
 def _fit_image(image: Image.Image, width: int, height: int) -> Image.Image:
@@ -149,7 +91,8 @@ def _write_evidence(
     target_bpe_tokens: int,
     rows: list[dict[str, object]],
     images: dict[int, Image.Image],
-    selected_budgets: tuple[int, ...],
+    jpeg_rows: list[dict[str, object]],
+    jpeg_images: dict[int, Image.Image],
 ) -> None:
     tile_width = 440
     image_height = 270
@@ -162,17 +105,32 @@ def _write_evidence(
             f"reference OCR BPE={target_bpe_tokens}\n{target_ocr[:220]}",
         )
     ]
-    rows_by_budget = {int(row["image_tokens"]): row for row in rows}
-    for budget in selected_budgets:
-        row = rows_by_budget[budget]
+    rows_by_budget = {int(row["latent_positions"]): row for row in rows}
+    for jpeg_row in jpeg_rows:
+        quality = int(jpeg_row["jpeg_quality"])
         panels.append(
             (
-                f"prefix={budget}",
-                images[budget],
+                f"JPEG q{quality} · {jpeg_row['jpeg_payload_bytes']} bytes",
+                jpeg_images[quality],
                 (
-                    f"OCR-BPE recovery={row['target_ocr_bpe_recovery']:.3f}  "
-                    f"word support={row['target_ocr_word_support']:.3f}\n"
-                    f"{str(row['ocr_text'])[:220]}"
+                    f"source recovery={jpeg_row['jpeg_source_bpe_recovery']:.3f}\n"
+                    f"{str(jpeg_row['jpeg_ocr_text'])[:220]}"
+                ),
+            )
+        )
+        learned_budget = int(jpeg_row["learned_prefix_positions"])
+        learned_row = rows_by_budget[learned_budget]
+        panels.append(
+            (
+                (
+                    f"learned <= q{quality} bytes · "
+                    f"{learned_budget} positions / "
+                    f"{learned_row['minimum_latent_payload_bytes']} bytes"
+                ),
+                images[learned_budget],
+                (
+                    f"source recovery={learned_row['source_bpe_recovery']:.3f}\n"
+                    f"{str(learned_row['ocr_text'])[:220]}"
                 ),
             )
         )
@@ -211,7 +169,7 @@ def _earliest(
 ) -> int | None:
     return next(
         (
-            int(row["image_tokens"])
+            int(row["minimum_latent_payload_bytes"])
             for row in rows
             if float(row[field]) >= threshold
         ),
@@ -226,6 +184,8 @@ def evaluate(
     device_name: str,
     output_directory: Path | None,
     random_seed: int,
+    reference_manifest_path: Path | None,
+    evaluation_configuration_path: Path | None,
 ) -> Path:
     envelope = (
         None
@@ -241,7 +201,20 @@ def evaluate(
         if envelope is None
         else envelope["configuration"]
     )
-    text_evaluation = configuration["text_rate_evaluation"]
+    evaluation_configuration = (
+        configuration
+        if evaluation_configuration_path is None
+        else load_configuration(
+            evaluation_configuration_path.expanduser().resolve()
+        )
+    )
+    text_evaluation = {
+        **evaluation_configuration["text_rate_evaluation"],
+        **configuration["text_rate_evaluation"],
+    }
+    bitrate_evaluation = evaluation_configuration[
+        "text_rate_bitrate_evaluation"
+    ]
     device = torch.device(device_name)
     torch.cuda.set_device(device)
     torch.manual_seed(int(random_seed))
@@ -251,8 +224,20 @@ def evaluate(
         config=data["config"],
         device=device,
     )
+    reference_manifest = (
+        None
+        if reference_manifest_path is None
+        else json.loads(
+            reference_manifest_path.expanduser().resolve().read_text()
+        )
+    )
     sample_keys = tuple(
-        int(value) for value in text_evaluation["sample_keys"]
+        int(value)
+        for value in (
+            text_evaluation["sample_keys"]
+            if reference_manifest is None
+            else reference_manifest["selected_sample_keys"]
+        )
     )
     model_values = configuration["model"]
     dtype = DTYPES[str(model_values["dtype"])]
@@ -289,14 +274,29 @@ def evaluate(
         text_evaluation["page_segmentation_mode"]
     )
     ocr_timeout_seconds = float(text_evaluation["ocr_timeout_seconds"])
-    prefix_stride = int(text_evaluation["ocr_prefix_stride"])
     thresholds = tuple(
         float(value) for value in text_evaluation["recovery_thresholds"]
     )
     minimum_reference_ocr_bpe_tokens = int(
         text_evaluation["minimum_reference_ocr_bpe_tokens"]
     )
-    evidence_limit = int(text_evaluation["evidence_prefixes"])
+    minimum_reference_source_bpe_recovery = float(
+        text_evaluation["minimum_reference_source_bpe_recovery"]
+    )
+    latent_transport_bits = int(
+        bitrate_evaluation["latent_transport_bits_per_scalar"]
+    )
+    latent_frame_header_bytes = int(
+        bitrate_evaluation["latent_frame_header_bytes"]
+    )
+    latent_bytes_per_position = math.ceil(
+        int(model_values["latent_dim"]) * latent_transport_bits / 8
+    )
+    jpeg_qualities = tuple(
+        int(value) for value in bitrate_evaluation["jpeg_qualities"]
+    )
+    jpeg_subsampling = int(bitrate_evaluation["jpeg_subsampling"])
+    jpeg_optimize = bool(bitrate_evaluation["jpeg_optimize"])
     output = (
         output_directory.expanduser().resolve()
         if output_directory is not None
@@ -325,12 +325,8 @@ def evaluate(
                 int(values.shape[0])
                 for values in prediction.decoding.scale_values
             )
-            scale_boundaries = tuple(
-                sum(actual_scale_tokens[: scale + 1])
-                for scale in range(len(actual_scale_tokens))
-            )
             full_tokens = sum(actual_scale_tokens)
-            source_text = _normalized_text(
+            source_text = normalized_text(
                 str(reference.source_parameters[0].text)
             )
             source_bpe = tokenizer.encode(source_text)
@@ -338,22 +334,68 @@ def evaluate(
                 reference.document(0).bricks,
                 reference.layouts[0],
             )
-            target_image = _terminal_image(target_array)
-            target_ocr = _ocr(
+            target_image = terminal_image(target_array)
+            target_ocr = ocr(
                 target_image,
                 executable=tesseract,
                 page_segmentation_mode=page_segmentation_mode,
                 timeout_seconds=ocr_timeout_seconds,
             )
             target_ocr_bpe = tokenizer.encode(target_ocr)
+            jpeg_rows = []
+            jpeg_images = {}
+            for quality in jpeg_qualities:
+                jpeg_payload = encode_jpeg(
+                    reference.document(0).bricks,
+                    reference.layouts[0],
+                    quality=quality,
+                    subsampling=jpeg_subsampling,
+                    optimize=jpeg_optimize,
+                )
+                jpeg_image = Image.open(BytesIO(jpeg_payload)).convert("RGB")
+                jpeg_ocr = ocr(
+                    jpeg_image,
+                    executable=tesseract,
+                    page_segmentation_mode=page_segmentation_mode,
+                    timeout_seconds=ocr_timeout_seconds,
+                )
+                jpeg_ocr_bpe = tokenizer.encode(jpeg_ocr)
+                learned_positions = min(
+                    full_tokens,
+                    max(
+                        0,
+                        (
+                            len(jpeg_payload) - latent_frame_header_bytes
+                        )
+                        // latent_bytes_per_position,
+                    ),
+                )
+                jpeg_images[quality] = jpeg_image
+                jpeg_rows.append(
+                    {
+                        "jpeg_quality": quality,
+                        "jpeg_payload_bytes": len(jpeg_payload),
+                        "bits_per_source_coefficient": (
+                            len(jpeg_payload)
+                            * 8.0
+                            / reference.document(0).bricks.numel()
+                        ),
+                        "jpeg_ocr_text": jpeg_ocr,
+                        "jpeg_ocr_bpe_tokens": len(jpeg_ocr_bpe),
+                        "jpeg_source_bpe_recovery": sequence_recovery(
+                            source_bpe,
+                            jpeg_ocr_bpe,
+                        ),
+                        "learned_prefix_positions": learned_positions,
+                    }
+                )
             prefix_rows = []
             images = {}
             measured_budgets = tuple(
                 sorted(
                     {
-                        *range(0, full_tokens + 1, prefix_stride),
-                        *scale_boundaries,
-                        full_tokens,
+                        int(row["learned_prefix_positions"])
+                        for row in jpeg_rows
                     }
                 )
             )
@@ -366,8 +408,8 @@ def evaluate(
                 measured_budgets,
                 prefix_arrays,
             ):
-                image = _terminal_image(prefix_array)
-                ocr_text = _ocr(
+                image = terminal_image(prefix_array)
+                ocr_text = ocr(
                     image,
                     executable=tesseract,
                     page_segmentation_mode=page_segmentation_mode,
@@ -377,32 +419,48 @@ def evaluate(
                 images[budget] = image
                 prefix_rows.append(
                     {
-                        "image_tokens": budget,
+                        "latent_positions": budget,
                         "continuous_values": budget
                         * int(model_values["latent_dim"]),
+                        "minimum_latent_payload_bytes": (
+                            latent_frame_header_bytes
+                            + budget * latent_bytes_per_position
+                        ),
                         "ocr_text": ocr_text,
                         "ocr_bpe_tokens": len(ocr_bpe),
-                        "target_ocr_bpe_recovery": _sequence_recovery(
+                        "target_ocr_bpe_recovery": sequence_recovery(
                             target_ocr_bpe,
                             ocr_bpe,
                         ),
-                        "source_bpe_recovery": _sequence_recovery(
+                        "source_bpe_recovery": sequence_recovery(
                             source_bpe,
                             ocr_bpe,
                         ),
-                        "target_ocr_character_recovery": _sequence_recovery(
+                        "target_ocr_character_recovery": sequence_recovery(
                             target_ocr,
                             ocr_text,
                         ),
-                        "target_ocr_word_support": _word_support(
+                        "target_ocr_word_support": word_support(
                             target_ocr,
                             ocr_text,
                         ),
                     }
                 )
+            reference_source_recovery = sequence_recovery(
+                source_bpe,
+                target_ocr_bpe,
+            )
             reference_ocr_eligible = (
                 len(target_ocr_bpe) >= minimum_reference_ocr_bpe_tokens
+                and reference_source_recovery
+                >= minimum_reference_source_bpe_recovery
             )
+            for row in prefix_rows:
+                row["source_recovery_fraction_of_reference_ceiling"] = min(
+                    1.0,
+                    float(row["source_bpe_recovery"])
+                    / max(reference_source_recovery, 1e-12),
+                )
             earliest_target_ocr = {
                 str(threshold): (
                     _earliest(
@@ -416,27 +474,29 @@ def evaluate(
                 for threshold in thresholds
             }
             earliest_source = {
-                str(threshold): _earliest(
-                    prefix_rows,
-                    threshold,
-                    "source_bpe_recovery",
+                str(threshold): (
+                    _earliest(
+                        prefix_rows,
+                        threshold,
+                        "source_bpe_recovery",
+                    )
+                    if reference_ocr_eligible
+                    else None
                 )
                 for threshold in thresholds
             }
-            selected = {
-                0,
-                full_tokens,
-                *scale_boundaries,
-                *(
-                    value for value in earliest_target_ocr.values()
-                    if value is not None
-                ),
-                *(
-                    value for value in earliest_source.values()
-                    if value is not None
-                ),
+            earliest_ceiling_fraction = {
+                str(threshold): (
+                    _earliest(
+                        prefix_rows,
+                        threshold,
+                        "source_recovery_fraction_of_reference_ceiling",
+                    )
+                    if reference_ocr_eligible
+                    else None
+                )
+                for threshold in thresholds
             }
-            selected_budgets = tuple(sorted(selected))[:evidence_limit]
             _write_evidence(
                 output / f"view_{view}_text_prefixes.png",
                 target=target_image,
@@ -444,7 +504,8 @@ def evaluate(
                 target_bpe_tokens=len(target_ocr_bpe),
                 rows=prefix_rows,
                 images=images,
-                selected_budgets=selected_budgets,
+                jpeg_rows=jpeg_rows,
+                jpeg_images=jpeg_images,
             )
             documents.append(
                 {
@@ -454,42 +515,50 @@ def evaluate(
                         reference.layouts[0].height,
                         reference.layouts[0].width,
                     ],
-                    "actual_tokens_per_scale": list(actual_scale_tokens),
-                    "coarsest_scale_tokens": actual_scale_tokens[0],
-                    "full_image_tokens": full_tokens,
-                    "measured_image_token_prefixes": list(measured_budgets),
+                    "actual_latent_positions_per_scale": list(
+                        actual_scale_tokens
+                    ),
+                    "coarsest_scale_latent_positions": actual_scale_tokens[0],
+                    "full_latent_positions": full_tokens,
+                    "measured_latent_position_prefixes": list(
+                        measured_budgets
+                    ),
+                    "latent_transport_bits_per_scalar": latent_transport_bits,
+                    "latent_bytes_per_position": latent_bytes_per_position,
+                    "latent_frame_header_bytes": latent_frame_header_bytes,
                     "source_text": source_text,
                     "source_bpe_tokens": len(source_bpe),
                     "reference_ocr_text": target_ocr,
                     "reference_ocr_bpe_tokens": len(target_ocr_bpe),
                     "reference_ocr_eligible": reference_ocr_eligible,
-                    "reference_ocr_source_bpe_recovery": (
-                        _sequence_recovery(source_bpe, target_ocr_bpe)
-                    ),
-                    "earliest_measured_image_tokens_by_target_ocr_bpe_recovery": (
+                    "reference_ocr_source_bpe_recovery": reference_source_recovery,
+                    "earliest_measured_payload_bytes_by_target_ocr_bpe_recovery": (
                         earliest_target_ocr
                     ),
-                    "earliest_measured_image_tokens_by_source_bpe_recovery": (
+                    "earliest_measured_payload_bytes_by_source_bpe_recovery": (
                         earliest_source
                     ),
-                    "image_minus_source_bpe_margin_by_recovery": {
-                        threshold: (
-                            None
-                            if earliest_source[threshold] is None
-                            else earliest_source[threshold] - len(source_bpe)
-                        )
-                        for threshold in earliest_source
-                    },
-                    "image_minus_reference_ocr_bpe_margin_by_recovery": {
-                        threshold: (
-                            None
-                            if earliest_target_ocr[threshold] is None
-                            else earliest_target_ocr[threshold]
-                            - len(target_ocr_bpe)
-                        )
-                        for threshold in earliest_target_ocr
-                    },
+                    "earliest_measured_payload_bytes_by_reference_ceiling_fraction": (
+                        earliest_ceiling_fraction
+                    ),
                     "prefixes": prefix_rows,
+                    "jpeg_matched_rates": [
+                        {
+                            **row,
+                            "learned_minimum_payload_bytes": (
+                                latent_frame_header_bytes
+                                + int(row["learned_prefix_positions"])
+                                * latent_bytes_per_position
+                            ),
+                            "learned_source_bpe_recovery": next(
+                                float(prefix["source_bpe_recovery"])
+                                for prefix in prefix_rows
+                                if int(prefix["latent_positions"])
+                                == int(row["learned_prefix_positions"])
+                            ),
+                        }
+                        for row in jpeg_rows
+                    ],
                     "evidence_png": f"view_{view}_text_prefixes.png",
                 }
             )
@@ -500,7 +569,7 @@ def evaluate(
         name = str(threshold)
         reached = [
             document[
-                "earliest_measured_image_tokens_by_target_ocr_bpe_recovery"
+                "earliest_measured_payload_bytes_by_target_ocr_bpe_recovery"
             ][name]
             for document in documents
         ]
@@ -512,25 +581,15 @@ def evaluate(
                 bool(document["reference_ocr_eligible"])
                 for document in documents
             ),
-            "mean_image_tokens": (
+            "mean_payload_bytes": (
                 None if not live else sum(live) / len(live)
             ),
-            "minimum_image_tokens": None if not live else min(live),
-            "maximum_image_tokens": None if not live else max(live),
-            "mean_image_minus_source_bpe_margin": (
-                None
-                if not live
-                else sum(
-                    value - int(document["source_bpe_tokens"])
-                    for value, document in zip(reached, documents)
-                    if value is not None
-                )
-                / len(live)
-            ),
+            "minimum_payload_bytes": None if not live else min(live),
+            "maximum_payload_bytes": None if not live else max(live),
         }
         source_reached = [
             document[
-                "earliest_measured_image_tokens_by_source_bpe_recovery"
+                "earliest_measured_payload_bytes_by_source_bpe_recovery"
             ][name]
             for document in documents
         ]
@@ -540,26 +599,73 @@ def evaluate(
         source_summary[name] = {
             "documents_reaching_threshold": len(source_live),
             "document_count": len(documents),
-            "mean_image_tokens": (
+            "eligible_document_count": sum(
+                bool(document["reference_ocr_eligible"])
+                for document in documents
+            ),
+            "mean_payload_bytes": (
                 None
                 if not source_live
                 else sum(source_live) / len(source_live)
             ),
-            "minimum_image_tokens": (
+            "minimum_payload_bytes": (
                 None if not source_live else min(source_live)
             ),
-            "maximum_image_tokens": (
+            "maximum_payload_bytes": (
                 None if not source_live else max(source_live)
             ),
-            "mean_image_minus_source_bpe_margin": (
+        }
+    matched_rate_summary = {}
+    for quality in jpeg_qualities:
+        rows = [
+            next(
+                row
+                for row in document["jpeg_matched_rates"]
+                if int(row["jpeg_quality"]) == quality
+            )
+            for document in documents
+            if bool(document["reference_ocr_eligible"])
+        ]
+        matched_rate_summary[str(quality)] = {
+            "eligible_document_count": len(rows),
+            "mean_jpeg_payload_bytes": (
                 None
-                if not source_live
+                if not rows
+                else sum(float(row["jpeg_payload_bytes"]) for row in rows)
+                / len(rows)
+            ),
+            "mean_learned_positions": (
+                None
+                if not rows
+                else sum(float(row["learned_prefix_positions"]) for row in rows)
+                / len(rows)
+            ),
+            "mean_learned_minimum_payload_bytes": (
+                None
+                if not rows
                 else sum(
-                    value - int(document["source_bpe_tokens"])
-                    for value, document in zip(source_reached, documents)
-                    if value is not None
+                    float(row["learned_minimum_payload_bytes"])
+                    for row in rows
                 )
-                / len(source_live)
+                / len(rows)
+            ),
+            "mean_jpeg_source_bpe_recovery": (
+                None
+                if not rows
+                else sum(
+                    float(row["jpeg_source_bpe_recovery"])
+                    for row in rows
+                )
+                / len(rows)
+            ),
+            "mean_learned_source_bpe_recovery": (
+                None
+                if not rows
+                else sum(
+                    float(row["learned_source_bpe_recovery"])
+                    for row in rows
+                )
+                / len(rows)
             ),
         }
     report = {
@@ -575,15 +681,28 @@ def evaluate(
             else int(envelope["training_state"]["steps"])
         ),
         "text_tokenizer": tokenizer_name,
-        "ocr_prefix_stride": prefix_stride,
         "ocr_timeout_seconds": ocr_timeout_seconds,
-        "image_token_unit": "continuous_scale_major_morton_latent_position",
-        "latent_values_per_image_token": int(model_values["latent_dim"]),
-        "qualification": (
-            "This compares causal image positions with BPE positions. The "
-            "continuous image rows are not entropy-coded discrete payloads, "
-            "so a negative token-count margin is not yet a bitrate claim."
+        "minimum_reference_ocr_bpe_tokens": minimum_reference_ocr_bpe_tokens,
+        "minimum_reference_source_bpe_recovery": (
+            minimum_reference_source_bpe_recovery
         ),
+        "reference_manifest": (
+            None
+            if reference_manifest_path is None
+            else str(reference_manifest_path)
+        ),
+        "latent_position_unit": "continuous_scale_major_morton_position",
+        "latent_values_per_image_token": int(model_values["latent_dim"]),
+        "latent_transport_bits_per_scalar": latent_transport_bits,
+        "latent_bytes_per_position": latent_bytes_per_position,
+        "latent_frame_header_bytes": latent_frame_header_bytes,
+        "qualification": (
+            "Compression comparisons use the configured fixed-width latent "
+            "body as a favorable minimum payload and include no entropy-code "
+            "claim. JPEG payloads are literal terminal byte strings. Position "
+            "counts are geometry diagnostics, not token-rate claims."
+        ),
+        "jpeg_matched_bitrate_summary": matched_rate_summary,
         "target_ocr_threshold_summary": target_ocr_summary,
         "source_string_threshold_summary": source_summary,
         "documents": documents,
@@ -611,6 +730,8 @@ def main() -> None:
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--random-seed", type=int, default=20260802)
+    parser.add_argument("--reference-manifest", type=Path)
+    parser.add_argument("--evaluation-config", type=Path)
     arguments = parser.parse_args()
     evaluate(
         checkpoint_path=arguments.checkpoint,
@@ -618,6 +739,8 @@ def main() -> None:
         device_name=arguments.device,
         output_directory=arguments.output,
         random_seed=arguments.random_seed,
+        reference_manifest_path=arguments.reference_manifest,
+        evaluation_configuration_path=arguments.evaluation_config,
     )
 
 

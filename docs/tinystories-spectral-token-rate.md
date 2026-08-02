@@ -85,6 +85,38 @@ match. A separate curve always compares recognized output directly with the
 known source-string BPE sequence, while the reference render's own recovery
 against that string records the OCR policy ceiling.
 
+The first eight-page panel exposed a stricter requirement: output length alone
+does not establish that reference OCR is valid. Its reference-to-source BPE
+recoveries were `[0, 0.022, 0, 0.072, 0.058, 0.606, 0.020, 0.010]`. Thus only
+one page was even 50%-recoverable from its ground-truth string, despite five
+passing the old 16-token length gate. All earlier OCR threshold summaries are
+provisional diagnostics, not codec acceptance evidence.
+
+Version 2 requires both the minimum reference OCR length and at least 50%
+source-BPE recovery. Source thresholds are evaluated only for those legible
+references, and each prefix also reports recovery as a fraction of the
+reference policy's own source-recovery ceiling. The reference-selection tool
+scans coefficient-native pages, OCRs only terminal exports, and writes a fixed
+manifest plus a viewer. Codec checkpoints can then be compared on exactly the
+same manifest with `--reference-manifest`; an indecipherable render cannot be
+counted as a codec OCR failure or as a miraculous successful reconstruction.
+
+Position count is no longer the compression axis. One current continuous
+position contains 1,024 scalars: 2,048 bytes at its BF16 transport precision,
+before any framing. A prefix of one such row is therefore not meaningfully a
+"one-token codec" result. The bitrate evaluator creates literal JPEG payloads
+at qualities `[2, 5, 10, 20, 40, 60, 80, 90]`, decodes and OCRs each payload,
+then gives the learned model only the largest whole latent prefix whose
+configured fixed-width body fits within the same byte count. Evidence figures
+place each progressively degraded JPEG beside its matched learned prefix.
+
+The report's primary compression curve is OCR recovery versus payload bytes
+and bits per source coefficient, with learned-minus-JPEG recovery at matched
+budgets. Continuous latent bytes are explicitly a favorable lower bound until
+a real quantizer, frame serialization, and entropy coder replace them. Morton
+position counts remain useful for inspecting representation geometry but are
+not used to claim compression or a token margin.
+
 The image-side unit in this phase is one continuous latent position. It is
 valid to ask whether its position count is smaller than the text BPE count,
 but that negative margin is not yet a compressed-byte claim: a continuous
