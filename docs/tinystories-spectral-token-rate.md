@@ -102,3 +102,13 @@ halved. This directly asks whether the model can acquire the same OCR and
 fine-detail curve using fewer, denser tokens; it also increases the coarsest
 chunk from 512 to 1,024 cells so the sampled pages require one approximation
 row rather than one or two.
+
+The first 176-row run inherited a 1,050-update OneCycle horizon from the much
+faster dragon experiment, but completed only about 200 updates in ten minutes.
+`sit_continuous_tinystories_morton_chunks_176_cycle210_10min.json` isolates a
+wallclock-matched 210-update schedule. The companion
+`sit_continuous_tinystories_morton_chunks_176_wide1024_cycle110_10min.json`
+doubles hidden and latent rank, doubles attention heads, and doubles backbone
+widths while retaining the same concentrated token geometry. Its 110-update
+horizon reflects the expected lower step throughput. Together these runs
+separate schedule under-annealing from insufficient learned rank per token.
