@@ -20,6 +20,7 @@ def main() -> None:
     parser.add_argument("--deployment", type=Path, required=True)
     parser.add_argument("--island", required=True)
     parser.add_argument("--resume", type=Path)
+    parser.add_argument("--prepare-initial-checkpoint", action="store_true")
     arguments = parser.parse_args()
 
     deployment_path = arguments.deployment.expanduser().resolve()
@@ -43,6 +44,8 @@ def main() -> None:
     ]
     if arguments.resume is not None:
         command.extend(("--resume", str(arguments.resume.resolve())))
+    if arguments.prepare_initial_checkpoint:
+        command.append("--prepare-initial-checkpoint")
     os.execv(sys.executable, command)
 
 
