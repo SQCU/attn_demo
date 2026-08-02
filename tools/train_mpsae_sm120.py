@@ -50,9 +50,7 @@ from codec.routed_interaction_schedule import (  # noqa: E402
 )
 from src.data import (  # noqa: E402
     CoefficientBatch,
-    CoefficientExecutionCapacity,
     EncoderCoefficientExecution,
-    coefficient_execution_capacity,
     encoder_coefficient_training,
     open_source,
     prepare_batch,
@@ -266,7 +264,6 @@ def _fixed_execution_inputs(
 ) -> tuple[
     CoefficientBatch,
     EncoderCoefficientExecution,
-    CoefficientExecutionCapacity,
 ]:
     target, stream = encoder_coefficient_training(
         coefficients,
@@ -274,14 +271,7 @@ def _fixed_execution_inputs(
         coefficients.document_count * encoder_context_maximum_blocks,
         encoder_context_fraction,
     )
-    return (
-        target,
-        stream,
-        coefficient_execution_capacity(
-            target,
-            target.document_count * encoder_context_maximum_blocks,
-        ),
-    )
+    return target, stream
 
 
 class _CoefficientDoubleBuffer:
@@ -313,7 +303,6 @@ class _CoefficientDoubleBuffer:
                 tuple[
                     CoefficientBatch,
                     EncoderCoefficientExecution,
-                    CoefficientExecutionCapacity,
                 ],
                 torch.cuda.Event,
                 torch.cuda.Event,
@@ -330,7 +319,6 @@ class _CoefficientDoubleBuffer:
         tuple[
             CoefficientBatch,
             EncoderCoefficientExecution,
-            CoefficientExecutionCapacity,
         ],
         torch.cuda.Event,
         torch.cuda.Event,
@@ -350,12 +338,8 @@ class _CoefficientDoubleBuffer:
                 len(sample_keys) * self.encoder_context_maximum_blocks,
                 self.encoder_context_fraction,
             )
-            capacity = coefficient_execution_capacity(
-                coefficients,
-                len(sample_keys) * self.encoder_context_maximum_blocks,
-            )
             finished.record()
-        return (coefficients, stream, capacity), started, finished
+        return (coefficients, stream), started, finished
 
     def receive(
         self,
@@ -363,7 +347,6 @@ class _CoefficientDoubleBuffer:
         tuple[
             CoefficientBatch,
             EncoderCoefficientExecution,
-            CoefficientExecutionCapacity,
         ],
         tuple[torch.cuda.Event, torch.cuda.Event],
     ]:
@@ -1073,20 +1056,11 @@ def train(
         codec.load_state_dict(checkpoint["model_state"], strict=True)
     codec.prepare_compiled_execution_()
 
-    content_tokens_per_document = int(
-        training["content_tokens_per_document"]
-    )
-    token_capacity = (
-        physical_microbatch * content_tokens_per_document
-    )
+    reconstruction_rate_count = 1
     per_document_brick_capacity = (
         codec.config.encoder_context_maximum_blocks
     )
-    training_program = MPSAETrainingProgram(
-        codec,
-        token_capacity=token_capacity,
-        content_tokens_per_document=content_tokens_per_document,
-    )
+    training_program = MPSAETrainingProgram(codec)
     compiler = configuration["compiler"]
     _compile_codec_training_scopes(codec, compiler)
     gradient_synchronizer = FlatGradientSynchronizer(
@@ -1236,7 +1210,7 @@ def train(
             _training_objective_by_prefix(
                 warmup_output,
                 configuration,
-                content_tokens_per_document,
+                reconstruction_rate_count,
             )
         )
         warmup_loss = (
@@ -1333,19 +1307,19 @@ def train(
         reconstruction_total = torch.zeros_like(loss_total)
         indexer_distillation_total = torch.zeros_like(loss_total)
         prefix_loss_total = torch.zeros(
-            content_tokens_per_document,
+            reconstruction_rate_count,
             dtype=torch.float32,
             device=device,
         )
         prefix_component_totals = torch.zeros(
             4,
-            content_tokens_per_document,
+            reconstruction_rate_count,
             dtype=torch.float32,
             device=device,
         )
         prefix_support_totals = torch.zeros(
             5,
-            content_tokens_per_document,
+            reconstruction_rate_count,
             dtype=torch.float32,
             device=device,
         )
@@ -1361,7 +1335,7 @@ def train(
         ] = []
 
         for microbatch_index in range(accumulations):
-            coefficients, stream, coefficient_capacity = cached_execution
+            coefficients, stream = cached_execution
             executing_keys = cached_keys
             if microbatch_index + 1 < accumulations:
                 next_images_seen = int(state["images_seen"])
@@ -1409,7 +1383,6 @@ def train(
             output = training_program(
                 coefficients,
                 stream,
-                coefficient_capacity,
                 routed_fraction,
             )
             (
@@ -1420,7 +1393,7 @@ def train(
             ) = _training_objective_by_prefix(
                 output,
                 configuration,
-                content_tokens_per_document,
+                reconstruction_rate_count,
             )
             microbatch_loss = (
                 prefix_losses.mean() + indexer_distillation_loss
@@ -1589,13 +1562,11 @@ def train(
         state["microbatches"] = (
             int(state["microbatches"]) + accumulations * world_size
         )
+        live_token_counts = coefficients.document_offsets.diff().float()
         state["last_token_rate"] = {
-            "minimum": 1,
-            "maximum": content_tokens_per_document,
-            "mean": (content_tokens_per_document + 1) / 2,
-            "reconstructions_per_document": (
-                content_tokens_per_document
-            ),
+            "minimum": int(live_token_counts.min().item()),
+            "maximum": int(live_token_counts.max().item()),
+            "mean": float(live_token_counts.mean().item()),
         }
         state["last_effective_global_batch"] = effective_global_batch
         outer_update = (
@@ -1688,7 +1659,7 @@ def train(
                         )
                         for prefix in range(
                             1,
-                            content_tokens_per_document + 1,
+                            reconstruction_rate_count + 1,
                         )
                     },
                     "prefix_reconstruction_components": {
@@ -1701,7 +1672,7 @@ def train(
                             )
                             for prefix in range(
                                 1,
-                                content_tokens_per_document + 1,
+                                reconstruction_rate_count + 1,
                             )
                         }
                         for component, name in enumerate(
@@ -1723,7 +1694,7 @@ def train(
                             )
                             for prefix in range(
                                 1,
-                                content_tokens_per_document + 1,
+                                reconstruction_rate_count + 1,
                             )
                         }
                         for component, name in enumerate(

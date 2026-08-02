@@ -12,7 +12,6 @@ from src.dnn.modules import (
     MPSAEConfig,
     MPSAEFiniteScalarConfig,
     MPSAEFrameConfig,
-    MPSAEPrefixUnembeddingConfig,
     MPSAESupportHeadConfig,
     MortonFourierConfig,
 )
@@ -170,7 +169,6 @@ def mpsae_config_from_mapping(
     coefficient_address = config["coefficient_address"]
     token_address = config["token_address"]
     finite_scalar = config["finite_scalar"]
-    prefix_unembedding = config["prefix_unembedding"]
     support_head = config.get("support_head")
     frame = config["frame"]
     return MPSAEConfig(
@@ -210,10 +208,6 @@ def mpsae_config_from_mapping(
             factors=int(finite_scalar["factors"]),
             levels=int(finite_scalar["levels"]),
             initial_scale=float(finite_scalar["initial_scale"]),
-        ),
-        prefix_unembedding=MPSAEPrefixUnembeddingConfig(
-            rank=int(prefix_unembedding["rank"]),
-            bias=bool(prefix_unembedding["bias"]),
         ),
         support_head=(
             None

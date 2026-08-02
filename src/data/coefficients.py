@@ -170,16 +170,6 @@ class EncoderCoefficientExecution:
         return self.document_offsets.shape[0] - 1
 
 
-@dataclass(frozen=True)
-class CoefficientExecutionCapacity:
-    """One fixed decoder buffer with gapless live rows and a masked suffix."""
-
-    document_offsets: torch.Tensor
-    document_counts: torch.Tensor
-    packed_indices: torch.Tensor
-    brick_capacity: int
-
-
 def coefficient_geometry(
     layouts: tuple[CoefficientLayout, ...],
     *,
@@ -428,6 +418,24 @@ def pack_coefficient_morton_prefixes(
     )
 
 
+def pack_coefficient_prefix_counts(
+    coefficients: CoefficientBatch,
+    block_counts: tuple[int, ...],
+) -> CoefficientBatch:
+    """Select caller-declared leading Morton block counts without resampling."""
+
+    return pack_documents(
+        tuple(
+            CoefficientDocument(
+                bricks=coefficients.document(index).bricks[: int(count)],
+                layout=coefficients.layouts[index],
+                source_parameters=coefficients.source_parameters[index],
+            )
+            for index, count in enumerate(block_counts)
+        )
+    )
+
+
 def encoder_coefficient_execution(
     coefficients: CoefficientBatch,
     maximum_blocks: int,
@@ -476,28 +484,6 @@ def encoder_coefficient_training(
         layout_coordinates=stream.layout_coordinates,
     )
     return target, execution
-
-
-def coefficient_execution_capacity(
-    coefficients: CoefficientBatch,
-    execution_capacity: int,
-) -> CoefficientExecutionCapacity:
-    """Place gapless ragged coefficient rows in one fixed global buffer."""
-
-    document_counts = (
-        coefficients.document_offsets[1:]
-        - coefficients.document_offsets[:-1]
-    )
-    return CoefficientExecutionCapacity(
-        document_offsets=coefficients.document_offsets,
-        document_counts=document_counts,
-        packed_indices=torch.arange(
-            coefficients.bricks.shape[0],
-            dtype=torch.int64,
-            device=coefficients.bricks.device,
-        ),
-        brick_capacity=execution_capacity,
-    )
 
 
 def pack_subbands(

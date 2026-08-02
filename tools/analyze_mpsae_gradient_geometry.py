@@ -28,9 +28,9 @@ from codec.mpsae_checkpoint_evaluation import (  # noqa: E402
 )
 from src.data import (  # noqa: E402
     CoefficientBatch,
-    coefficient_execution_capacity,
     encoder_coefficient_training,
     open_source,
+    pack_coefficient_prefix_counts,
     prepare_batch,
 )
 from src.dnn.modules import (  # noqa: E402
@@ -375,11 +375,7 @@ def _checkpoint_geometry(
     model_dtype = DTYPES[str(codec_configuration["model"]["dtype"])]
     maximum_blocks = codec.config.encoder_context_maximum_blocks
     context_fraction = codec.config.encoder_context_fraction
-    program = MPSAETrainingProgram(
-        codec,
-        token_capacity=token_budget,
-        content_tokens_per_document=token_budget,
-    )
+    program = MPSAETrainingProgram(codec)
     plan = _sample_plan(codec, coordinates_per_tensor)
     checkpoint_key = checkpoint.stem
     view_records = []
@@ -400,21 +396,20 @@ def _checkpoint_geometry(
             prepare_batch(source, (sample_key,)),
             model_dtype,
         )
+        complete = pack_coefficient_prefix_counts(
+            complete,
+            (min(token_budget, complete.geometry.brick_count),),
+        )
         prepared, stream = encoder_coefficient_training(
             complete,
             maximum_blocks,
             maximum_blocks,
             context_fraction,
         )
-        capacity = coefficient_execution_capacity(
-            prepared,
-            maximum_blocks,
-        )
         def execute():
             return program(
                 prepared,
                 stream,
-                capacity,
                 routed_fraction,
             )
 
@@ -423,7 +418,7 @@ def _checkpoint_geometry(
         reconstruction = _reconstruction_loss(
             reconstruction_output,
             configuration,
-            token_budget,
+            1,
         )
         reconstruction.backward()
         reconstruction_vectors, reconstruction_tensors = _capture(codec, plan)
@@ -439,7 +434,7 @@ def _checkpoint_geometry(
             support = _support_loss(
                 support_output,
                 configuration,
-                token_budget,
+                1,
             )
             support.backward()
             support_vectors, support_tensors = _capture(codec, plan)

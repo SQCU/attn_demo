@@ -165,6 +165,34 @@ Therefore
 They become coordinated only when token-induced writes generate the measured
 support and the public token sequence is charged for its coded length.
 
+## Operational codec meaning: a shared Morton-tree cursor
+
+For MPSAE, the coefficient-support model becomes a codec only when it drives a
+public serialization grammar shared by encoder and decoder. The missing state
+is a deterministic Morton-tree cursor with an ordered traversal frontier.
+
+The stream after the four-token layout header alternates between two event
+types:
+
+1. an interior-node event names the 4-bit liveness mask of the node's ordered
+   successors at the selected epsilon or rate;
+2. a live-leaf event carries the quantized coefficient-block payload.
+
+A zero mask skips the complete subtree. Other masks append their live children
+to the canonical Morton frontier. The decoder advances the identical state
+machine, so a leaf payload has an implicit, unambiguous coefficient address.
+No payload token has to encode an absolute destination, and no learned writer
+has to expand one token over a dense document. Missing leaves synthesize as
+exact zero.
+
+The 16-way epsilon-conditioned mask distribution can entropy-code the branch
+events. Its negative log likelihood then has a literal bit-length meaning.
+Changing epsilon or terminating after a completed event prefix produces a
+coarser or finer traversal of the same tree, which is the source of VBR and
+progressive reconstruction. Merely predicting this distribution as an
+auxiliary head does not save rate: compression begins only when the support
+events control which leaf payloads exist in the public stream.
+
 ## Measuring the field before the encoder
 
 For a causal coefficient prefix \(X_{\le i}\), an encoder-side support model can

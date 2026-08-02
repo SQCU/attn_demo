@@ -30,7 +30,6 @@
     "minimum_accumulation_steps": 1,
     "maximum_accumulation_steps": 64,
     "sample_key_start": 3000000,
-    "content_tokens_per_document": 128,
     "routed_interaction_relaxation": {
       "initial_fraction": 1.0,
       "final_fraction": 0.5,

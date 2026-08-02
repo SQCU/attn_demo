@@ -25,10 +25,10 @@ from src.data import (
     frame_coefficient_content_tokens,
     open_source,
     pack_coefficient_morton_prefixes,
+    pack_coefficient_prefix_counts,
     pack_encoder_morton_prefixes,
     pack_documents,
     prepare_batch,
-    prefix_token_schedule,
 )
 from src.data.export import export_array
 
@@ -233,13 +233,11 @@ def evaluate_checkpoint(
 
     def encode_program(
         coefficient_documents,
-        token_schedule,
         orthogonal_basis,
         factor_levels,
     ):
         return codec.encode_stream_ids_with_frozen_factors(
             coefficient_documents,
-            token_schedule,
             (orthogonal_basis, factor_levels),
             evaluation_fraction,
         )
@@ -271,17 +269,16 @@ def evaluate_checkpoint(
             budget_token_ids = []
             for view in range(references.document_count):
                 model_document = model_targets.slice(view, view + 1)
+                model_document = pack_coefficient_prefix_counts(
+                    model_document,
+                    (min(budget, model_document.geometry.brick_count),),
+                )
                 encoder_stream = pack_encoder_morton_prefixes(
                     model_document,
                     codec.config.encoder_context_maximum_blocks,
                 )
-                schedule = prefix_token_schedule(
-                    encoder_stream,
-                    (budget,),
-                )
                 token_ids, token_offsets = encode_program(
                     encoder_stream,
-                    schedule,
                     *frozen_vq_factors,
                 )
                 framed = frame_coefficient_content_tokens(

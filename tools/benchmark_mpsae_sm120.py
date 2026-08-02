@@ -35,7 +35,6 @@ from src.data import (  # noqa: E402
     open_source,
     pack_encoder_morton_prefixes,
     prepare_batch,
-    prefix_token_schedule,
 )
 from src.data.export import encode_jpeg  # noqa: E402
 
@@ -350,8 +349,6 @@ def benchmark(
         codec.config.encoder_context_maximum_blocks,
         codec.config.encoder_context_fraction,
     )
-    token_counts = encoder_stream.explored_block_counts
-    schedule = prefix_token_schedule(encoder_stream, token_counts)
     output_geometry = codec.coefficient_stream_geometry(
         coefficients.geometry
     )
@@ -364,7 +361,6 @@ def benchmark(
     ) -> tuple[torch.Tensor, torch.Tensor]:
         return codec.encode_stream_ids_with_frozen_factors(
             coefficient_documents,
-            schedule,
             (orthogonal_basis, factor_levels),
         )
 

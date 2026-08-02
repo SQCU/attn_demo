@@ -72,13 +72,10 @@ class CausalTokenLatentReadout(nn.Module):
     def forward(
         self,
         coefficient_states: torch.Tensor,
-        encoder_readout_indices: torch.Tensor,
         opportunity_rows: EmbeddingRows,
     ) -> torch.Tensor:
         return self.normalization(
-            self.projection(
-                coefficient_states[encoder_readout_indices]
-            )
+            self.projection(coefficient_states)
             + self.opportunity_projection(
                 self.opportunity_addresses(opportunity_rows)
             )
@@ -129,13 +126,18 @@ class MPSAEEncoder(nn.Module):
             if capture_indexer_distillation
             else backbone_output
         )
+        code_latents = self.readout(
+            coefficient_states,
+            prepared.opportunity_rows,
+        )
+        code_latents = torch.where(
+            prepared.token_execution.active_lanes[:, None],
+            code_latents,
+            torch.zeros_like(code_latents),
+        )
         return (
             coefficient_states,
-            self.readout(
-                coefficient_states,
-                prepared.readout_indices,
-                prepared.opportunity_rows,
-            ),
+            code_latents,
             (
                 backbone_output.indexer_distillation
                 if capture_indexer_distillation
@@ -164,10 +166,11 @@ class MPSAEEncoder(nn.Module):
     ) -> MPSAEEncoderOutput:
         coefficient_states, code_latents, indexer_distillation = (
             self._states_and_latents(
-            prepared,
-            routed_interaction_fraction,
-            capture_indexer_distillation,
-        ))
+                prepared,
+                routed_interaction_fraction,
+                capture_indexer_distillation,
+            )
+        )
         return MPSAEEncoderOutput(
             coefficient_states=coefficient_states,
             code_latents=code_latents,

@@ -8,8 +8,7 @@
     "maximum_training_seconds": 600.0,
     "physical_microbatch_per_rank": 1,
     "minimum_accumulation_steps": 1,
-    "maximum_accumulation_steps": 16,
-    "content_tokens_per_document": 128
+    "maximum_accumulation_steps": 16
   },
   "loss": {
     "name": "coefficient_cumulative_mse",

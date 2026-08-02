@@ -54,13 +54,8 @@ from .mpsae_config import (
     MPSAEConfig,
     MPSAEFiniteScalarConfig,
     MPSAEFrameConfig,
-    MPSAEPrefixUnembeddingConfig,
     MPSAESupportHeadConfig,
     MortonFourierConfig,
-)
-from .causal_prefix_unembedding import (
-    CausalPrefixCoefficientUnembedding,
-    CausalPrefixUnembeddingOutput,
 )
 from .mpsae_encoder import (
     CausalTokenLatentReadout,
@@ -192,7 +187,6 @@ __all__ = [
     "MPSAEConfig",
     "MPSAEFiniteScalarConfig",
     "MPSAEFrameConfig",
-    "MPSAEPrefixUnembeddingConfig",
     "MPSAECodec",
     "MPSAEDecoder",
     "MPSAEDecoderOutput",
@@ -205,8 +199,6 @@ __all__ = [
     "MPSAETrainingProgram",
     "MPSAESupportHeadConfig",
     "MPSAESupportPredictions",
-    "CausalPrefixCoefficientUnembedding",
-    "CausalPrefixUnembeddingOutput",
     "MortonFourierConfig",
     "PackedMortonFourierEmbedding",
     "PackedReconstructionLosses",

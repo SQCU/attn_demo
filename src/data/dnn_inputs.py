@@ -16,13 +16,10 @@ from dataclasses import dataclass
 import torch
 
 from .coefficients import (
-    CoefficientExecutionCapacity,
-    CoefficientGeometry,
     EncoderCoefficientExecution,
     EncoderCoefficientStream,
 )
 from .frame_header import FRAME_HEADER_TOKEN_COUNT
-from .tokens import PackedTokenSchedule
 
 
 @dataclass(frozen=True)
@@ -49,7 +46,6 @@ class PreparedEncoderInput:
     coefficient_values: torch.Tensor
     coefficient_rows: EmbeddingRows
     coefficient_attention: PackedAttentionExecution
-    readout_indices: torch.Tensor
     opportunity_rows: EmbeddingRows
     token_offsets: torch.Tensor
     token_execution: PackedAttentionExecution
@@ -67,24 +63,6 @@ class PreparedFramedTokenInput:
     content_state_indices: torch.Tensor
     content_offsets: torch.Tensor
     content_execution: PackedAttentionExecution
-
-
-@dataclass(frozen=True)
-class PreparedCoefficientDestinations:
-    """Public coefficient-address rows and their sparse-write framing."""
-
-    embedding_rows: EmbeddingRows
-    document_offsets: torch.Tensor
-    document_counts: torch.Tensor
-    output_size: int
-
-
-@dataclass(frozen=True)
-class PreparedDecoderInput:
-    """Complete prepared tensor input shared by decoder implementations."""
-
-    tokens: PreparedFramedTokenInput
-    destinations: PreparedCoefficientDestinations
 
 
 def _prepared_rows(
@@ -127,16 +105,16 @@ def _prepared_rows(
 
 def prepare_encoder_input(
     coefficients: EncoderCoefficientStream | EncoderCoefficientExecution,
-    schedule: PackedTokenSchedule,
 ) -> PreparedEncoderInput:
-    """Prepare coefficient and token-opportunity rows outside the encoder."""
+    """Prepare one token opportunity at every coefficient sequence row."""
 
     coefficient_rows, coefficient_attention, _ = _prepared_rows(
         coefficients.document_offsets,
         coefficients.layout_coordinates,
         coefficients.bricks.shape[0],
     )
-    token_counts = schedule.token_offsets.diff()
+    token_offsets = coefficients.document_offsets
+    token_counts = token_offsets.diff()
     opportunity_layout = torch.cat(
         (
             coefficients.layout_coordinates,
@@ -145,18 +123,17 @@ def prepare_encoder_input(
         dim=-1,
     )
     opportunity_rows, token_execution, _ = _prepared_rows(
-        schedule.token_offsets,
+        token_offsets,
         opportunity_layout,
-        schedule.encoder_readout_indices.shape[0],
+        coefficients.bricks.shape[0],
         ordinal_offset=FRAME_HEADER_TOKEN_COUNT,
     )
     return PreparedEncoderInput(
         coefficient_values=coefficients.bricks,
         coefficient_rows=coefficient_rows,
         coefficient_attention=coefficient_attention,
-        readout_indices=schedule.encoder_readout_indices,
         opportunity_rows=opportunity_rows,
-        token_offsets=schedule.token_offsets,
+        token_offsets=token_offsets,
         token_execution=token_execution,
     )
 
@@ -244,51 +221,11 @@ def prepare_framed_token_input(
     )
 
 
-def prepare_coefficient_destinations(
-    geometry: CoefficientGeometry,
-    execution: CoefficientExecutionCapacity | None = None,
-) -> PreparedCoefficientDestinations:
-    """Prepare Morton-address rows for exact or capacity sparse writes."""
-
-    if execution is None:
-        document_offsets = geometry.document_offsets
-        document_counts = geometry.document_offsets.diff()
-        output_size = geometry.brick_count
-    else:
-        document_offsets = execution.document_offsets
-        document_counts = execution.document_counts
-        output_size = execution.brick_capacity
-    rows, _, _ = _prepared_rows(
-        document_offsets,
-        geometry.layout_coordinates,
-        output_size,
-    )
-    return PreparedCoefficientDestinations(
-        embedding_rows=rows,
-        document_offsets=document_offsets,
-        document_counts=document_counts,
-        output_size=output_size,
-    )
-
-
-def prepare_decoder_input(
-    tokens: PreparedFramedTokenInput,
-    destinations: PreparedCoefficientDestinations,
-) -> PreparedDecoderInput:
-    """Bundle parsed operands with their ordinary causal serialization."""
-
-    return PreparedDecoderInput(tokens=tokens, destinations=destinations)
-
-
 __all__ = [
     "EmbeddingRows",
     "PackedAttentionExecution",
-    "PreparedCoefficientDestinations",
-    "PreparedDecoderInput",
     "PreparedEncoderInput",
     "PreparedFramedTokenInput",
-    "prepare_coefficient_destinations",
-    "prepare_decoder_input",
     "prepare_encoder_input",
     "prepare_framed_token_input",
 ]

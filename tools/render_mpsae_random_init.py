@@ -30,7 +30,6 @@ from src.data import (  # noqa: E402
     pack_coefficient_morton_prefixes,
     pack_encoder_morton_prefixes,
     prepare_batch,
-    prefix_token_schedule,
 )
 from src.data.export import export_array, write_png  # noqa: E402
 
@@ -178,14 +177,8 @@ def render(
         codec.config.encoder_context_maximum_blocks,
         codec.config.encoder_context_fraction,
     )
-    token_counts = encoder_stream.explored_block_counts
-    schedule = prefix_token_schedule(encoder_stream, token_counts)
-
     def encode_program(coefficient_documents):
-        return codec.encode(
-            coefficient_documents,
-            token_counts,
-        )
+        return codec.encode(coefficient_documents)
 
     compiled_encode = torch.compile(
         encode_program,

@@ -135,16 +135,10 @@ def main() -> None:
     codec.train()
     codec.prepare_compiled_execution_()
 
-    content_tokens = int(training["content_tokens_per_document"])
-    token_capacity = physical_microbatch * content_tokens
-    program = MPSAETrainingProgram(
-        codec,
-        token_capacity=token_capacity,
-        content_tokens_per_document=content_tokens,
-    )
+    program = MPSAETrainingProgram(codec)
     _compile_codec_training_scopes(codec, configuration["compiler"])
 
-    prefix_count = content_tokens
+    prefix_count = 1
     codec.zero_grad(set_to_none=True)
     microbatch_records = []
     first_nonfinite = None
@@ -163,7 +157,7 @@ def main() -> None:
             island_count=2,
         )
         complete = _model_batch(prepare_batch(source, keys), model_dtype)
-        coefficients, stream, capacity = (
+        coefficients, stream = (
             _fixed_execution_inputs(
                 complete,
                 encoder_context_maximum_blocks=(
@@ -190,7 +184,6 @@ def main() -> None:
         output = program(
             coefficients,
             stream,
-            capacity,
             fraction,
         )
         _, _, _, losses = _training_objective_by_prefix(
@@ -203,7 +196,9 @@ def main() -> None:
         record = {
             "microbatch": microbatch_index,
             "sample_keys": list(keys),
-            "token_count": content_tokens,
+            "token_count": int(
+                coefficients.document_offsets[-1].item()
+            ),
             "routed_interaction_fraction": fraction_value,
             "loss": float(losses.mean().detach().item()),
             "nonfinite_gradient_coordinates": nonfinite_total,

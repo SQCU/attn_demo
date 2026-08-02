@@ -5,8 +5,7 @@
     "maximum_training_seconds": 600.0,
     "physical_microbatch_per_rank": 1,
     "minimum_accumulation_steps": 1,
-    "maximum_accumulation_steps": 32,
-    "content_tokens_per_document": 128
+    "maximum_accumulation_steps": 32
   },
   "critical_batch": {
     "initial_effective_batch": 4,

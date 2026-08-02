@@ -15,7 +15,6 @@ do not define or modify the wire meaning implemented here.
 """
 
 from dataclasses import dataclass
-import math
 from typing import NamedTuple
 
 import torch
@@ -183,8 +182,6 @@ def coefficient_geometry_from_frame_headers(
     channels: int,
     levels: int,
     cells_per_brick: int,
-    maximum_blocks: int,
-    context_fraction: float,
 ) -> CoefficientGeometry:
     """Parse public frame headers into a streamed coefficient geometry."""
 
@@ -203,11 +200,8 @@ def coefficient_geometry_from_frame_headers(
         layouts,
         device=header_token_ids.device,
         document_block_counts=tuple(
-            min(
-                maximum_blocks,
-                max(1, math.ceil(layout.brick_count * context_fraction)),
-            )
-            for layout in layouts
+            min(layout.brick_count, int(values.content_token_budget[index]))
+            for index, layout in enumerate(layouts)
         ),
     )
 

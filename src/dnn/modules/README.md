@@ -79,33 +79,34 @@ Morton prefix streaming:
   `min(encoder_context_maximum_blocks,
   ceil(encoder_context_fraction * declared_blocks_i))`; no document axis,
   padding, or common explored length exists.
-- `CausalTokenLatentReadout` gathers the public monotone token opportunities,
-  projects their causal prefix states, and RMS-normalizes each complete VQ
-  vector. `MPSAEEncoder` composes that readout with an imported packed causal
-  `TransformerModel`; it defines no attention or FFN internally.
+- `CausalTokenLatentReadout` projects every causal Morton coefficient state and
+  RMS-normalizes its complete VQ vector. `MPSAEEncoder` composes that readout
+  with an imported packed causal `TransformerModel`; it defines no attention
+  or FFN internally and does not resample the coefficient axis.
 - `MPSAEIntercode` applies a tied square orthogonal FSQ frame directly to those
   normalized vectors. Seventeen four-level scalar factors name one implicit
   34-bit Cartesian row with one public ID. The factor digits are private
   arithmetic, analysis and synthesis share the same frame, and the training
   estimator has the established exact identity derivative.
 - `MPSAEDecoder` embeds the frame and vocabulary rows and applies one imported
-  packed causal `TransformerModel`. Every content state is unembedded through
-  the same configured low-rank Morton-address coefficient basis, producing the
-  complete causal reconstruction at that sequence position. No token prefix,
-  header, or Transformer execution is replicated.
+  packed causal `TransformerModel`. One shared affine unembedding maps every
+  content state to the coefficient block at the same Morton ordinal. No
+  destination grid, token prefix, header, or Transformer execution is
+  replicated.
 - `MPSAECodec` owns the complete composition. Its training path feeds the
   hard-forward identity-STE row to the decoder, while `decode_ids` performs
   vocabulary lookup from integer IDs and public `CoefficientGeometry` only.
   These two paths have the same forward token vectors and the latter is the
   deployment/evaluation bitstream boundary.
-- `pack_coefficient_prefix_targets` repeats only coefficient truth for the
-  causal states emitted by one decoder transaction.
-  `coefficient_reconstruction_losses` jointly measures robust coefficient
+- `coefficient_reconstruction_losses` scores the position-aligned coefficient
+  output and jointly measures robust coefficient
   error plus per-document mean, RMS, and covariance recovery.
 - `MPSAEConfig` owns capacity and the maximum streamed coefficient context.
   `MPSAEFiniteScalarConfig` owns the categorical latent capacity. Source
-  sampling, token-budget sampling, and evaluation policy remain outside the
-  network configuration.
+  sampling and evaluation policy remain outside the network configuration.
+  Variable rate belongs to a shared Morton-tree support-event serializer; the
+  epsilon-support predictor alone is an auxiliary model and does not compress
+  the position-preserving control stream.
 
 Conditioning, vocabulary, and one-token vector quantization:
 

@@ -308,12 +308,12 @@ The first-pass functions above are split at their actual algebraic boundaries:
 - `src.data.EncoderCoefficientStream` separates the explored prefix offsets
   from complete public geometry. `src.data.pack_encoder_morton_prefixes`
   applies the configuration-owned value-blind context depth.
-- `src.data.prefix_token_schedule` maps caller-owned token counts to monotone
-  states inside the explored prefix.
-  `src.data.pack_coefficient_prefix_targets` repeats only the coefficient truth
-  needed to score every causal content state. Tokens and headers are never
-  replicated. The trainer applies reconstruction and support losses to every
-  state; it has no terminal-only rate-sampling objective.
+- `src.data.prepare_encoder_input` preserves the coefficient sequence axis
+  exactly. One Morton coefficient-block row produces one encoder state, one
+  quantized content token, one decoder state, and one reconstructed block at
+  the same local ordinal. A caller may choose a leading Morton prefix, but no
+  codec-internal schedule resamples thousands of coefficient positions into
+  an unrelated fixed number of token positions.
 - `src.dnn.modules.PackedMortonFourierEmbedding` and
   `PackedSplitEmbedding` implement the admitted encoder-embedding and
   decoder-unembedding address bias.
@@ -324,10 +324,11 @@ The first-pass functions above are split at their actual algebraic boundaries:
   Cartesian row; the scalar digits remain private implementation arithmetic.
   The encoder analysis and decoder lookup use the same square orthogonal
   frame, and the hard row retains the exact identity encoder derivative.
-- `src.dnn.modules.MPSAEDecoder` owns categorical-row embedding and one imported
-  packed causal Transformer execution over the framed tokens.
-  `CausalPrefixCoefficientUnembedding` maps every resulting content state and
-  every Morton address through one configured learned low-rank output head.
+- `src.dnn.modules.MPSAEDecoder` owns categorical-row embedding, one imported
+  packed causal Transformer execution over the framed tokens, and one shared
+  affine block unembedding. It emits exactly one coefficient block from every
+  content state at that state's Morton ordinal; it contains no Cartesian
+  token-by-destination expansion or independently configured readout schedule.
 - `src.dnn.modules.MPSAECodec.decode_ids` is the strict categorical-ID plus
   public-geometry decoder boundary. Its training `forward` has the identical
   hard token-vector forward value and only adds the accepted encoder-gradient
@@ -339,4 +340,38 @@ The first-pass functions above are split at their actual algebraic boundaries:
 - `codec/encoder_mpsae.py`, `codec/intercode_mpsae.py`,
   `codec/decoder_mpsae.py`, and `codec/mpsae.py` are stable composition-only
   checkpoint/import names.
+
+## The missing VBR serialization layer
+
+The position-preserving path above is the semantic control codec, not yet a
+compressed variable-rate representation. VBR must not be manufactured by
+changing what its sequence positions mean. It requires a public event grammar
+whose encoder and decoder share the same deterministic Morton-tree cursor.
+
+After the four-token layout header, the cursor begins at the coarse root of
+the coefficient tree. At each visited interior node, a public support event
+names the ordered liveness mask of its four Morton successors at the selected
+epsilon or rate. Mask zero is an explicit skip-subtree event. Live successors
+enter the canonical traversal frontier; a live leaf is followed by its FSQ
+coefficient-value token. Omitted leaves are reconstructed as exact zero. The
+decoder consumes the same events with the same cursor, so the current leaf's
+Morton address is implicit in parser state and never requires a dense writer,
+cross-attention, or a token-by-destination materialization.
+
+The epsilon-conditional support model supplies
+
+\[
+P(m_i\mid m_{<i},\epsilon,\mathrm{header}),
+\qquad m_i\in\{0,\ldots,15\},
+\]
+
+for entropy coding and learned branch prioritization. Its existing auxiliary
+likelihood is useful, but without the cursor, frontier, support-event
+vocabulary, and entropy-coded serializer it does not remove a single content
+token. Those four objects are therefore the missing data structure and
+algorithmic relationship. A document with 2,300 possible leaves and about 12
+live energetic leaves should pay for the branch masks along those live paths
+plus 12 value payloads, not for 2,300 value tokens. Lower epsilon opens more
+branches, so longer streams are progressive refinements of the same tree and
+every completed event prefix has stable semantics.
 """

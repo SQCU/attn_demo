@@ -1,4 +1,4 @@
-"""Causal token decoder with per-position coefficient unembedding."""
+"""Position-preserving causal token decoder and block unembedding."""
 
 from typing import NamedTuple
 
@@ -12,21 +12,14 @@ from de_fault_transformer.model import (
 from src.data import (
     CoefficientBatch,
     CoefficientGeometry,
-    PreparedDecoderInput,
+    PreparedFramedTokenInput,
 )
 
-from .causal_prefix_unembedding import (
-    CausalPrefixCoefficientUnembedding,
-    CausalPrefixUnembeddingOutput,
-)
-from .morton_embedding import (
-    PackedFramedTokenEmbedding,
-    PackedMortonFourierEmbedding,
-)
+from .morton_embedding import PackedFramedTokenEmbedding
 
 
 class MPSAEDecoderOutput(NamedTuple):
-    """Coefficient documents and the causal decoder states that produced them."""
+    """One reconstructed coefficient block per causal content-token state."""
 
     coefficients: CoefficientBatch
     token_states: torch.Tensor
@@ -35,28 +28,26 @@ class MPSAEDecoderOutput(NamedTuple):
 
 
 class MPSAEDecoder(nn.Module):
-    """Ordinary causal token self-attention and shared output unembedding."""
+    """Decode each Morton-position token into the block at that same position."""
 
     def __init__(
         self,
         token_embedding: PackedFramedTokenEmbedding,
         backbone: TransformerModel,
-        coefficient_addresses: PackedMortonFourierEmbedding,
-        coefficient_output: CausalPrefixCoefficientUnembedding,
+        coefficient_output: nn.Linear,
     ) -> None:
         super().__init__()
         self.token_embedding = token_embedding
         self.backbone = backbone
-        self.coefficient_addresses = coefficient_addresses
         self.coefficient_output = coefficient_output
 
     def _token_states(
         self,
-        prepared: PreparedDecoderInput,
+        prepared: PreparedFramedTokenInput,
         routed_interaction_fraction=None,
         capture_indexer_distillation: bool = False,
     ) -> tuple[torch.Tensor, tuple]:
-        framed = self.token_embedding(prepared.tokens)
+        framed = self.token_embedding(prepared)
         backbone_output = self.backbone.forward_packed_capacity(
             framed.values,
             framed.attention.document_offsets,
@@ -95,114 +86,41 @@ class MPSAEDecoder(nn.Module):
             ),
         )
 
-    def _output(
-        self,
-        prepared: PreparedDecoderInput,
-        geometry: CoefficientGeometry,
-        unembedding: CausalPrefixUnembeddingOutput,
-        token_states: torch.Tensor,
-        destination_features: torch.Tensor,
-        indexer_distillation: tuple,
-    ) -> MPSAEDecoderOutput:
-        return MPSAEDecoderOutput(
-            coefficients=geometry.materialize(unembedding.values),
-            token_states=token_states,
-            coefficient_states=torch.cat(
-                (
-                    unembedding.values,
-                    destination_features.index_select(
-                        0,
-                        unembedding.destination_indices,
-                    ),
-                ),
-                dim=-1,
-            ),
-            indexer_distillation=indexer_distillation,
-        )
-
     def coefficient_tensor(
         self,
-        prepared: PreparedDecoderInput,
+        prepared: PreparedFramedTokenInput,
         routed_interaction_fraction=None,
     ) -> torch.Tensor:
-        """Return the final causal reconstruction of every document."""
+        """Return one coefficient block for every supplied content token."""
 
         token_states, _ = self._token_states(
             prepared,
             routed_interaction_fraction,
         )
-        destination_features = self.coefficient_addresses(
-            prepared.destinations.embedding_rows,
-        )
-        return self.coefficient_output.terminal(
-            token_states,
-            prepared.tokens.content_offsets,
-            destination_features,
-            prepared.destinations.document_offsets,
-        ).values
-
-    def forward_prefixes(
-        self,
-        prepared: PreparedDecoderInput,
-        prefix_geometry: CoefficientGeometry,
-        routed_interaction_fraction=None,
-        capture_indexer_distillation: bool = False,
-    ) -> MPSAEDecoderOutput:
-        """Unembed all causal content states after one backbone execution."""
-
-        token_states, indexer_distillation = self._token_states(
-            prepared,
-            routed_interaction_fraction,
-            capture_indexer_distillation,
-        )
-        destination_features = self.coefficient_addresses(
-            prepared.destinations.embedding_rows,
-        )
-        unembedding = self.coefficient_output(
-            token_states,
-            prepared.tokens.content_offsets,
-            destination_features,
-            prepared.destinations.document_offsets,
-        )
-        return self._output(
-            prepared,
-            prefix_geometry,
-            unembedding,
-            token_states,
-            destination_features,
-            indexer_distillation,
-        )
+        return self.coefficient_output(token_states)
 
     def forward(
         self,
-        prepared: PreparedDecoderInput,
+        prepared: PreparedFramedTokenInput,
         geometry: CoefficientGeometry,
         routed_interaction_fraction=None,
         capture_indexer_distillation: bool = False,
     ) -> MPSAEDecoderOutput:
-        """Return the final causal reconstruction for serving or named rates."""
+        """Return the position-aligned reconstructed coefficient document."""
 
         token_states, indexer_distillation = self._token_states(
             prepared,
             routed_interaction_fraction,
             capture_indexer_distillation,
         )
-        destination_features = self.coefficient_addresses(
-            prepared.destinations.embedding_rows,
-        )
-        unembedding = self.coefficient_output.terminal(
-            token_states,
-            prepared.tokens.content_offsets,
-            destination_features,
-            prepared.destinations.document_offsets,
-        )
-        return self._output(
-            prepared,
-            geometry,
-            unembedding,
-            token_states,
-            destination_features,
-            indexer_distillation,
+        live_states = token_states[: geometry.brick_count]
+        return MPSAEDecoderOutput(
+            coefficients=geometry.materialize(
+                self.coefficient_output(live_states)
+            ),
+            token_states=token_states,
+            coefficient_states=live_states,
+            indexer_distillation=indexer_distillation,
         )
 
 
