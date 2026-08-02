@@ -586,13 +586,25 @@ def _balanced_scale_reconstruction_losses(
             band_relative - (1.0 - minimum_gain)
         ) / gain_temperature
     )
-    total = (
+    unweighted_total = (
         float(loss_configuration["prefix_weight"]) * prefix.total
         + float(loss_configuration["band_relative_weight"])
         * band_relative
         + float(loss_configuration["marginal_gain_weight"])
         * marginal_gain
     )
+    scale_weights = torch.as_tensor(
+        tuple(
+            float(value)
+            for value in loss_configuration.get(
+                "scale_weights",
+                (1.0,) * len(predicted_scales),
+            )
+        ),
+        device=unweighted_total.device,
+        dtype=unweighted_total.dtype,
+    )
+    total = unweighted_total * scale_weights / scale_weights.mean()
     return ContinuousSITLosses(
         total=total,
         prefix=prefix.charbonnier,
