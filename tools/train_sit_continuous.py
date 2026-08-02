@@ -602,7 +602,10 @@ def train(
             )
             telemetry.flush()
 
-        if float(state["training_seconds"]) >= next_checkpoint:
+        if (
+            float(state["training_seconds"]) >= next_checkpoint
+            and float(state["training_seconds"]) < maximum_seconds
+        ):
             _save(
                 _checkpoint_path(
                     configuration,
