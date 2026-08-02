@@ -131,7 +131,12 @@ def _plot(destination: Path, rows: list[dict]) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--report", action="append", required=True)
+    parser.add_argument(
+        "--report",
+        action="append",
+        required=True,
+        metavar="[LABEL=]REPORT",
+    )
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
     if len(args.report) < 2:
@@ -140,10 +145,15 @@ def main() -> int:
     rows = []
     montage = []
     for value in args.report:
-        path = Path(value).resolve()
+        explicit_label, separator, path_value = value.partition("=")
+        path = Path(path_value if separator else value).resolve()
         report = json.loads(path.read_text())
         statistics, rate, evidence_field = _statistics(report)
-        label = f"{path.parent.parent.name}/{path.parent.name}"
+        label = (
+            explicit_label
+            if separator
+            else f"{path.parent.parent.name}/{path.parent.name}"
+        )
         rows.append(
             {
                 "label": label,
