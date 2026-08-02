@@ -1244,3 +1244,18 @@ energy-balanced objective. Weights `0.125` and `0.25` bracket the new term
 against the existing marginal and band-relative weights without changing the
 model, data order, initialization, scale allocation, optimizer, or wallclock
 budget.
+## Finest-band false-support bracket
+
+The first bounded inactive-support ablation applied its penalty to all four
+scales.  At matched 170-second wallclock, this delayed finest-band acquisition
+substantially while spending most of its new objective on the already-working
+approximation band.  Those runs are preserved as the `supportleak125` and
+`supportleak25` executed variants, but they are not candidates for continuation.
+
+The successor bracket leaves the accepted objective exactly unchanged on the
+first three scales and applies inactive-support pressure only to the finest
+residual.  Weights 1 and 4 bracket an output-gradient contribution of roughly
+one eighth to one half of the existing live-band term near initialization.  In
+particular, a zero fine prediction still receives zero leakage gradient; the
+term activates only as the model writes energy into target-inactive fine
+coordinates.

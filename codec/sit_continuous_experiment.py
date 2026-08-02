@@ -679,6 +679,17 @@ def _balanced_scale_reconstruction_losses(
             ),
         )
     )
+    leakage_scale_weights = torch.as_tensor(
+        tuple(
+            float(value)
+            for value in loss_configuration.get(
+                "inactive_leakage_scale_weights",
+                (1.0,) * len(predicted_scales),
+            )
+        ),
+        device=band_relative.device,
+        dtype=band_relative.dtype,
+    )
     unweighted_total = (
         float(loss_configuration["prefix_weight"]) * prefix.total
         + float(loss_configuration["band_relative_weight"])
@@ -687,6 +698,7 @@ def _balanced_scale_reconstruction_losses(
         * marginal_gain
         + float(loss_configuration.get("inactive_leakage_weight", 0.0))
         * leakage
+        * leakage_scale_weights
     )
     scale_weights = torch.as_tensor(
         tuple(
