@@ -489,3 +489,32 @@ The matched training trajectory and strict rendered comparison are under
 `figures/training_evidence/sit_continuous_haar_morton_512_zero_position_detail_acquisition/`.
 Exact five- and ten-minute evidence remains under the zero-position
 configuration's figure directory.
+
+## Finest-scale patch chunking
+
+A matched patchification ablation retained the accepted `64/64/128` prefix
+and increased only the finest scale from 256 to 512 Morton patches.  This
+changes the finest raw patch projection from `2304 -> 512` to `1152 -> 512`
+and increases the complete continuous sequence from 512 to 768 positions.
+The construction fits the existing packed causal attention path without a
+larger context allocation or a rectangular document axis.
+
+The systems cost is modest: the 768-position run processes 18,592 images in
+600.36 seconds versus 19,376 in 600.44 seconds for the 512-position reference.
+Its terminal finest-band null-relative distortion improves from `0.567` to
+`0.426`, and its full-rate coefficient Charbonnier improves from
+`0.04068` to `0.04012`.  Finer chunking therefore does make the local linear
+projection and coefficient task easier.
+
+It is rejected on the wall-clock image gate.  At full rate its histogram W1 is
+`0.02001` versus `0.01997`, spatial correlation is `0.89625` versus `0.90018`,
+SDF transport is `0.02826` versus `0.02637`, boundary transport is `0.03337`
+versus `0.03172`, texture transport is `0.01666` versus `0.01613`, and
+texture-envelope transport is `0.01269` versus `0.01166`.  The additional
+positions recover more coefficient energy but do not repay their 4% reduction
+in examples or improve placement of that energy within ten minutes.
+
+The 512-position signal-first model remains the accepted reference.  Matched
+training and strict-render figures are preserved as
+`fine_patch_chunk_training.*` and `fine_patch_chunk_comparison/` beside the
+signal-first evidence.
