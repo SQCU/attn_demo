@@ -36,10 +36,6 @@ class FP32MasterAdamW:
             )
             for parameter in self.model_parameters
         )
-        self.gradient_buffers = tuple(
-            torch.empty_like(parameter)
-            for parameter in self.master_parameters
-        )
         self.optimizer = torch.optim.AdamW(
             self.master_parameters,
             lr=lr,
@@ -63,29 +59,11 @@ class FP32MasterAdamW:
             if gradients is None
             else tuple(gradients)
         )
-        live = tuple(
-            (master, gradient, source)
-            for master, gradient, source in zip(
-                self.master_parameters,
-                self.gradient_buffers,
-                sources,
-            )
-            if source is not None
-        )
-        if live:
-            torch._foreach_copy_(
-                tuple(gradient for _, gradient, _ in live),
-                tuple(source for _, _, source in live),
-            )
-        for master, gradient, source in zip(
+        for master, source in zip(
             self.master_parameters,
-            self.gradient_buffers,
             sources,
         ):
-            if source is None:
-                master.grad = None
-            else:
-                master.grad = gradient
+            master.grad = source
         self.optimizer.step()
         torch._foreach_copy_(
             self.model_parameters,
