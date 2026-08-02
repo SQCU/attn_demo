@@ -207,6 +207,31 @@ and monochrome output.  Its rendered evidence shows both the old largest-scale
 slice and the new joint envelope, so parser failures are inspectable instead
 of disappearing into one aggregate number.
 
+The controlled distances establish the intended separation:
+
+| reconstruction | per-radius texture transport | texture-envelope transport |
+|---|---:|---:|
+| identity | 0.00000 | 0.00000 |
+| aligned period 4 | 0.04872 | 0.00002 |
+| aligned period 8 | 0.10171 | 0.00324 |
+| aligned period 16 | 0.14164 | 0.05024 |
+| shifted period 8 | 0.20996 | 0.13116 |
+| texture everywhere | 0.23626 | 0.27050 |
+| monochrome | 0.75274 | 0.75836 |
+
+Re-evaluation of the exact learned checkpoints gives a less artificial check.
+At the blockiest 64-position three-minute reconstruction, view 0 has
+per-radius distance `0.03977` but envelope distance `0.02843`; the rendered
+envelope contours agree on the right-side textured region while the old score
+continues to charge for the wrong block carrier.  Across all eight views the
+three-minute aggregate is `0.07907` per-radius and `0.07935` envelope, because
+other views genuinely place their texture support incorrectly.  At ten
+minutes the 64-position aggregate is `0.06363` per-radius and `0.05763`
+envelope; at 256 positions it is `0.06328` and `0.06026`.  The envelope is not
+expected to be rate-monotone once region support is present.  Its purpose is
+to expose early spatial support acquisition while the retained per-radius
+measure records the slower acquisition of carrier frequency and fine detail.
+
 ## Matched ten-minute schedule and allocation ablations
 
 Two successor runs used the same source, seeded model, loss, 256 total
