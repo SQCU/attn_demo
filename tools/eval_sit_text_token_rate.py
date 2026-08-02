@@ -36,9 +36,11 @@ from codec.sit_continuous_experiment import (  # noqa: E402
 from src.data import (  # noqa: E402
     open_source,
     prepare_batch,
-    reconstruct_spectral_patches,
 )
-from src.data.export import export_array  # noqa: E402
+from src.data.export import (  # noqa: E402
+    export_array,
+    export_morton_chunk_prefix_arrays,
+)
 
 
 REPORT_FORMAT = "sit_text_token_rate_v1"
@@ -96,21 +98,6 @@ def _ocr(
     return _normalized_text(
         process.stdout.decode("utf-8", errors="replace")
     )
-
-
-def _prefix_scale_values(
-    scale_values: tuple[torch.Tensor, ...],
-    budget: int,
-) -> tuple[torch.Tensor, ...]:
-    remaining = int(budget)
-    values = []
-    for scale in scale_values:
-        retained = min(max(remaining, 0), scale.shape[0])
-        prefix = torch.zeros_like(scale)
-        prefix[:retained] = scale[:retained]
-        values.append(prefix)
-        remaining -= retained
-    return tuple(values)
 
 
 def _fit_image(image: Image.Image, width: int, height: int) -> Image.Image:
@@ -343,20 +330,12 @@ def evaluate(
             target_ocr_bpe = tokenizer.encode(target_ocr)
             prefix_rows = []
             images = {}
-            for budget in range(full_tokens + 1):
-                reconstructed = reconstruct_spectral_patches(
-                    _prefix_scale_values(
-                        prediction.decoding.scale_values,
-                        budget,
-                    ),
-                    prediction.decoding.framing,
-                ).document(0)
-                image = _terminal_image(
-                    export_array(
-                        reconstructed.bricks,
-                        reconstructed.layout,
-                    )
-                )
+            prefix_arrays = export_morton_chunk_prefix_arrays(
+                prediction.decoding.scale_values,
+                prediction.decoding.framing,
+            )
+            for budget, prefix_array in enumerate(prefix_arrays):
+                image = _terminal_image(prefix_array)
                 ocr_text = _ocr(
                     image,
                     executable=tesseract,
@@ -533,4 +512,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

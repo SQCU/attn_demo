@@ -18,6 +18,8 @@ from src.data.coefficients import (
     CoefficientLayout,
     unpack_subbands,
 )
+from src.data.morton import plane_order
+from src.data.spectral_patches import SpectralPatchFraming
 from src.data.haar import haar_idwt1, haar_idwt2
 import wavelets
 
@@ -127,6 +129,123 @@ def export_array(
     for row, values in enumerate(coefficient_scanlines(bricks, layout)):
         output[:, row] = values.float().detach().cpu().numpy()
     return output
+
+
+def _prefix_unchunk_plane(
+    patches: torch.Tensor,
+    shape: tuple[int, int],
+    channels: int,
+    cells_per_patch: int,
+) -> torch.Tensor:
+    prefix_count, token_count = patches.shape[:2]
+    height, width = shape
+    cell_count = height * width
+    sequence = (
+        patches.reshape(
+            prefix_count,
+            token_count,
+            channels,
+            cells_per_patch,
+        )
+        .permute(0, 2, 1, 3)
+        .reshape(prefix_count, channels, -1)[..., :cell_count]
+    )
+    _, inverse = plane_order(height, width, patches.device)
+    return sequence.index_select(-1, inverse).reshape(
+        prefix_count,
+        channels,
+        height,
+        width,
+    )
+
+
+def export_morton_chunk_prefix_arrays(
+    scale_values: tuple[torch.Tensor, ...],
+    framing: SpectralPatchFraming,
+) -> np.ndarray:
+    """Synthesize every causal prefix of one ragged Morton-chunk document.
+
+    Prefix is a leading dimension only at this terminal boundary. The model
+    and coefficient data remain packed and ragged; batched lifting amortizes
+    display synthesis that would otherwise repeat the same coarse work once
+    for every successive OCR budget.
+    """
+
+    layout = framing.layouts[0]
+    scale_counts = tuple(values.shape[0] for values in scale_values)
+    prefix_count = sum(scale_counts) + 1
+    budgets = torch.arange(
+        prefix_count,
+        dtype=torch.int64,
+        device=scale_values[0].device,
+    )
+    slices = wavelets.band_slices(
+        layout.height,
+        layout.width,
+        layout.levels,
+    )
+    scale_bands = []
+    scale_start = 0
+    for scale, values in enumerate(scale_values):
+        token_ordinals = torch.arange(
+            scale_start,
+            scale_start + values.shape[0],
+            dtype=torch.int64,
+            device=values.device,
+        )
+        prefixes = values.float().unsqueeze(0) * (
+            token_ordinals.unsqueeze(0) < budgets.unsqueeze(1)
+        ).unsqueeze(-1)
+        cells = framing.cells_per_patch[scale]
+        if scale == 0:
+            approximation_slices = slices["approx"]
+            scale_bands.append(
+                (
+                    _prefix_unchunk_plane(
+                        prefixes,
+                        (
+                            approximation_slices[0].stop,
+                            approximation_slices[1].stop,
+                        ),
+                        layout.channels,
+                        cells,
+                    ),
+                )
+            )
+        else:
+            level = scale - 1
+            orientation_width = layout.channels * cells
+            scale_bands.append(
+                tuple(
+                    _prefix_unchunk_plane(
+                        prefixes[
+                            ...,
+                            orientation * orientation_width
+                            : (orientation + 1) * orientation_width,
+                        ],
+                        (
+                            slices[(name, level)][0].stop
+                            - slices[(name, level)][0].start,
+                            slices[(name, level)][1].stop
+                            - slices[(name, level)][1].start,
+                        ),
+                        layout.channels,
+                        cells,
+                    )
+                    for orientation, name in enumerate(("lh", "hl", "hh"))
+                )
+            )
+        scale_start += values.shape[0]
+    fields = wavelets.waverec2(
+        wavelets.Subbands(
+            levels=layout.levels,
+            shape=(layout.height, layout.width),
+            approx=scale_bands[0][0],
+            details=tuple(scale_bands[1:]),
+            normalized=True,
+        )
+    )
+    return fields.detach().cpu().numpy()
 
 
 def encode_png(
