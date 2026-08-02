@@ -43,6 +43,16 @@ class ContinuousSITLosses(NamedTuple):
     document_covariance: torch.Tensor
 
 
+class _PatchPrefixLosses(NamedTuple):
+    """Prefix metrics reduced directly over the patch permutation."""
+
+    total: torch.Tensor
+    charbonnier: torch.Tensor
+    document_mean: torch.Tensor
+    document_rms: torch.Tensor
+    document_covariance: torch.Tensor
+
+
 def _merge_configuration(
     base: Mapping[str, object],
     override: Mapping[str, object],
@@ -864,6 +874,161 @@ def cumulative_full_target_reconstruction_losses(
     )
 
 
+def _patch_prefix_reconstruction_losses(
+    predicted_scales: tuple[torch.Tensor, ...],
+    expected_scales: tuple[torch.Tensor, ...],
+    framing,
+    *,
+    charbonnier_weight: float,
+    charbonnier_epsilon: float,
+    document_mean_weight: float,
+    document_rms_weight: float,
+    document_covariance_weight: float,
+) -> _PatchPrefixLosses:
+    """Reduce the exact prefix objective without rebuilding documents.
+
+    Morton chunking and coefficient-brick packing are permutations. The
+    objective uses only coordinatewise distances and document scalar moments,
+    so its sufficient statistics can be accumulated over valid patch values
+    directly. Each earlier scale is detached at a later prefix, preserving the
+    existing marginal-scale gradient contract.
+    """
+
+    documents = framing.document_offsets.shape[0] - 1
+    scale_statistics = []
+    full_scalar_counts = predicted_scales[0].new_zeros(documents)
+    for prediction, target, offsets, validity, valid_coefficients in zip(
+        predicted_scales,
+        expected_scales,
+        framing.scale_document_offsets,
+        framing.scale_validity,
+        framing.scale_valid_coefficients,
+    ):
+        row_counts = offsets.diff().to(torch.int64)
+        document_ids = torch.repeat_interleave(
+            torch.arange(
+                documents,
+                dtype=torch.int64,
+                device=prediction.device,
+            ),
+            row_counts,
+            output_size=prediction.shape[0],
+        )
+        valid = validity.to(dtype=prediction.dtype)
+        difference = prediction - target
+        row_statistics = torch.stack(
+            (
+                (
+                    (
+                        torch.sqrt(
+                            difference.square()
+                            + charbonnier_epsilon**2
+                        )
+                        - charbonnier_epsilon
+                    )
+                    * valid
+                ).sum(dim=-1),
+                (prediction * valid).sum(dim=-1),
+                (prediction.square() * valid).sum(dim=-1),
+                (target * valid).sum(dim=-1),
+                (target.square() * valid).sum(dim=-1),
+            ),
+            dim=-1,
+        )
+        scale_statistics.append(
+            prediction.new_zeros(documents, 5).index_add_(
+                0,
+                document_ids,
+                row_statistics,
+            )
+        )
+        full_scalar_counts.index_add_(
+            0,
+            document_ids,
+            valid_coefficients.to(dtype=prediction.dtype),
+        )
+
+    prefix_charbonnier = []
+    prefix_mean = []
+    prefix_rms = []
+    prefix_covariance = []
+    previous = torch.zeros_like(scale_statistics[0])
+    scalar_counts = full_scalar_counts.clamp(min=1.0)
+    for current in scale_statistics:
+        statistics = previous.detach() + current
+        (
+            charbonnier_sum,
+            predicted_sum,
+            predicted_square_sum,
+            expected_sum,
+            expected_square_sum,
+        ) = statistics.unbind(dim=-1)
+        predicted_mean = predicted_sum / scalar_counts
+        expected_mean = expected_sum / scalar_counts
+        predicted_square_mean = predicted_square_sum / scalar_counts
+        expected_square_mean = expected_square_sum / scalar_counts
+        expected_rms_square = (
+            expected_square_mean + charbonnier_epsilon**2
+        )
+        expected_rms = torch.sqrt(expected_rms_square)
+        predicted_rms = torch.sqrt(
+            predicted_square_mean + charbonnier_epsilon**2
+        )
+        predicted_covariance = (
+            predicted_square_mean - predicted_mean.square()
+        ).clamp_min(0)
+        expected_covariance = (
+            expected_square_mean - expected_mean.square()
+        ).clamp_min(0)
+        prefix_charbonnier.append(
+            (
+                charbonnier_sum
+                / scalar_counts
+                / expected_rms
+            ).mean()
+        )
+        prefix_mean.append(
+            (
+                (predicted_mean - expected_mean).square()
+                / expected_rms_square
+            ).mean()
+        )
+        prefix_rms.append(
+            (
+                (predicted_rms - expected_rms).square()
+                / expected_rms_square
+            ).mean()
+        )
+        prefix_covariance.append(
+            (
+                (predicted_covariance - expected_covariance).square()
+                / (
+                    expected_covariance.square()
+                    + charbonnier_epsilon**2
+                )
+            ).mean()
+        )
+        previous = previous + current
+
+    charbonnier = torch.stack(tuple(prefix_charbonnier))
+    document_mean = torch.stack(tuple(prefix_mean))
+    document_rms = torch.stack(tuple(prefix_rms))
+    document_covariance = torch.stack(tuple(prefix_covariance))
+    total = (
+        charbonnier_weight * charbonnier
+        + document_mean_weight * document_mean
+        + document_rms_weight * document_rms
+        + document_covariance_weight * document_covariance
+    )
+    return _PatchPrefixLosses(
+        total=total,
+        charbonnier=charbonnier,
+        document_mean=document_mean,
+        document_rms=document_rms,
+        document_covariance=document_covariance,
+    )
+
+
 def _balanced_scale_reconstruction_losses(
     scale_values: tuple[torch.Tensor, ...],
     target_patches: PackedSpectralPatches,
@@ -884,31 +1049,10 @@ def _balanced_scale_reconstruction_losses(
         values.to(dtype=accumulation_dtype)
         for values in target_patches.scale_values
     )
-    predicted_prefixes = marginal_prefix_reconstructions(
+    prefix = _patch_prefix_reconstruction_losses(
         predicted_scales,
-        target_patches.framing,
-    )
-    target_prefixes = prefix_reconstructions(
         expected_scales,
         target_patches.framing,
-        model_coefficients(target, accumulation_dtype),
-    )
-    reconstruction, prefix_target = paired_prefix_documents(
-        predicted_prefixes,
-        target_prefixes,
-    )
-    reconstruction = model_coefficients(
-        reconstruction,
-        accumulation_dtype,
-    )
-    prefix_target = model_coefficients(
-        prefix_target,
-        accumulation_dtype,
-    )
-    prefix = coefficient_reconstruction_losses(
-        reconstruction,
-        prefix_target,
-        rates=len(predicted_prefixes),
         charbonnier_weight=float(
             loss_configuration["charbonnier_weight"]
         ),

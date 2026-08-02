@@ -286,3 +286,20 @@ payload. JPEG-matched byte evaluation remains authoritative. The bracket asks
 whether smaller output responsibilities improve projection utilization,
 fine-band gradient conditioning, and the wallclock rate at which spatially
 placed glyph detail appears.
+
+The initial factorization launches exposed a fixed throughput floor of roughly
+5.3 images/second across 126M--774M parameters and 1x--4x sequence
+factorization. Training was stopped rather than accepting that floor. The
+selected marginal-prefix objective had been reconstructing and repacking six
+predicted coefficient documents and six target documents on every microbatch,
+then the DNN forward reconstructed a thirteenth document that the trainer did
+not consume.
+
+Morton chunking and coefficient-brick packing are permutations, while the
+prefix objective uses coordinatewise Charbonnier distance and document scalar
+moments. The sufficient statistics can therefore be accumulated directly over
+valid patch coordinates. Earlier-scale statistics are detached at every later
+prefix, exactly retaining the marginal-scale derivative. This removes all
+twelve training-time document materializations. Coefficient reconstruction is
+also removed from the DNN output contract and performed explicitly only by
+deployment/evaluation code that requests a coefficient document.

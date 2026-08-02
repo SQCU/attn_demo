@@ -17,7 +17,12 @@ from codec.sit_continuous_experiment import (
 )
 from codec.sit_continuous_configuration import scale_token_counts
 from codec.terminal_codec_evaluation import evaluate_terminal_reconstructions
-from src.data import open_source, pack_documents, prepare_batch
+from src.data import (
+    open_source,
+    pack_documents,
+    prepare_batch,
+    reconstruct_spectral_patches,
+)
 from src.data.export import export_array
 
 
@@ -96,10 +101,14 @@ def evaluate_checkpoint(
                 dtype=dtype,
             )
             output = model(patches)
+            complete = reconstruct_spectral_patches(
+                output.decoding.scale_values,
+                output.decoding.framing,
+            )
             prefixes = prefix_reconstructions(
                 output.decoding.scale_values,
                 output.decoding.framing,
-                output.coefficients,
+                complete,
             )
             document = reference.document(0)
             target_documents.append(document)

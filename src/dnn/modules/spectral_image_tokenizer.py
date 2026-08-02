@@ -5,11 +5,7 @@ from typing import NamedTuple
 import torch
 from torch import nn
 
-from src.data import (
-    CoefficientBatch,
-    PackedSpectralPatches,
-    reconstruct_spectral_patches,
-)
+from src.data import PackedSpectralPatches
 
 from .spectral_image_tokenizer_config import ContinuousSITConfig
 from .spectral_image_tokenizer_decoder import (
@@ -23,11 +19,10 @@ from .spectral_image_tokenizer_encoder import (
 
 
 class ContinuousSITOutput(NamedTuple):
-    """Continuous latents, scale patches, and reconstructed coefficients."""
+    """Continuous latents and scale-local decoder outputs."""
 
     encoding: ContinuousSITEncoding
     decoding: ContinuousSITDecoding
-    coefficients: CoefficientBatch
 
 
 class ContinuousSpectralImageTokenizer(nn.Module):
@@ -95,10 +90,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         return ContinuousSITOutput(
             encoding=encoding,
             decoding=decoding,
-            coefficients=reconstruct_spectral_patches(
-                decoding.scale_values,
-                decoding.framing,
-            ),
         )
 
 
