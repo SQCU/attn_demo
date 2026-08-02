@@ -145,3 +145,68 @@ slopes remain approximately `-0.0062`, `-0.0027`, and `-0.0029` null-relative
 error per minute. This is not a zero-gradient plateau: the aggregate objective
 is dominated by already-solved coarse terms while fine-scale learning
 continues slowly under the descending one-cycle learning rate.
+
+## Multiscale texture-support geometry
+
+The normalized one-pixel boundary field still conflates two different spatial
+objects. A textured region is represented as a cloud of internal edges, while
+a blockier approximation is represented by a few high-amplitude seams. Its
+SDF can transport those edge clouds, but it does not explicitly represent the
+boundary of the region in which texture exists.
+
+Strict evaluation therefore retains both preceding geometry measures and adds
+`texture_sdf_svg_transport_distance`. At configured metric-space radii
+`[1, 2, 4, 8]`, the new field computes local RGB second central moments,
+aggregates their energy, and normalizes target and reconstruction fields
+independently. Thresholded local-variance support becomes a filled volume; its
+SDF and vector contours expose the envelope of a textured region. Colour
+amplitude and proportion remain accountable to the histogram and chroma
+support metrics.
+
+The committed metric-space demonstration holds global colour statistics nearly
+fixed while moving or deleting the textured half of an image:
+
+| reconstruction | absolute transport | raw-edge transport | texture-support transport |
+|---|---:|---:|---:|
+| identity | 0.0000 | 0.0000 | 0.0000 |
+| aligned blocky texture | 0.0403 | 0.2009 | 0.1017 |
+| spatially shifted blocky texture | 0.1288 | 0.2938 | 0.2100 |
+| texture everywhere | 0.1826 | 0.2265 | 0.2363 |
+| monochrome | 0.5127 | 0.7475 | 0.7527 |
+
+Thus the new field recognizes a correctly located low-frequency approximation
+without rewarding indiscriminate texture or a constant output. Every evidence
+render now places target/reconstruction texture-support SDFs and their contour
+overlay beside the historical absolute and raw-edge panels.
+
+## Matched ten-minute schedule and allocation ablations
+
+Two successor runs used the same source, seeded model, loss, 256 total
+continuous positions, four accelerators across two hosts, and approximately ten
+wall-clock minutes. The LR-floor run preserved `64/64/64/64` positions and
+raised the terminal one-cycle learning rate from effectively zero to about
+`2e-5`. The detail-concentrated run used `32/32/64/128` positions under that
+same schedule. Re-evaluation applies all three geometry parsers to the exact
+same terminal reconstructions.
+
+| full-rate measure | decayed-LR reference | LR floor, uniform | LR floor, detail concentrated |
+|---|---:|---:|---:|
+| images seen | 21,248 | 21,456 | 21,472 |
+| updates | 854 | 939 | 982 |
+| histogram W1 | 0.04112 | **0.03941** | 0.04825 |
+| histogram conditioning | 0.82460 | **0.83029** | 0.79451 |
+| target chroma mass recalled | 0.89102 | **0.93151** | 0.83096 |
+| absolute SDF/SVG transport | 0.13340 | **0.09735** | 0.19385 |
+| raw-edge transport | **0.06279** | 0.06421 | 0.07242 |
+| texture-support transport | 0.06759 | **0.06328** | 0.08446 |
+| spatial correlation | 0.66296 | **0.68797** | 0.59686 |
+
+The LR floor is accepted for the next optimization comparison: it improves
+histogram distance, conditioning, chroma support, bulk geometry,
+texture-support geometry, and spatial correlation at matched wallclock. The
+small raw-edge regression is qualified rather than hidden: the one-pixel field
+penalizes added internal edge mass even when the multiscale texture envelope is
+better aligned. The detail-concentrated position allocation is rejected. It
+did not reduce total sequence length or improve throughput materially, and
+stealing positions from the first two causal scale stages delayed both coarse
+conditioning and later detail acquisition.
