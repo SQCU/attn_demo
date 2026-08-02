@@ -24,7 +24,7 @@ from codec.sdf_svg_metrics import analyze_image_geometry  # noqa: E402
 
 def _texture(mask: np.ndarray, period: int) -> np.ndarray:
     height, width = mask.shape
-    _, xx = np.mgrid[:height, :width]
+    yy, xx = np.mgrid[:height, :width]
     image = np.full((height, width, 3), 0.5, dtype=np.float32)
     pattern = (((xx // period + yy // period) & 1) * 2 - 1).astype(
         np.float32
