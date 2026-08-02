@@ -371,6 +371,85 @@ def epsilon_energy_balanced_band_distortion(
     return torch.stack(tuple(scale_distortions))
 
 
+def epsilon_prediction_bounded_band_distortion(
+    predicted: tuple[torch.Tensor, ...],
+    expected: tuple[torch.Tensor, ...],
+    *,
+    tokens_per_scale: tuple[int, ...],
+    relative_epsilons: tuple[float, ...],
+    gate_temperature: float,
+    denominator_epsilon: float,
+) -> torch.Tensor:
+    """Report relative error with bounded prediction-side gradient energy.
+
+    The reported value remains E/N.  The derivative surrogate is
+    sqrt(2) E / sqrt(N + stopgrad(E)).  With soft live weights in [0, 1], its
+    per-epsilon output-gradient norm is no greater than two at the zero
+    predictor (E=N) and no greater than 2 sqrt(2) during an arbitrarily large
+    prediction excursion.  This retains the scale-balanced initialization
+    while removing the sqrt(E/N) amplification of low-energy, badly predicted
+    documents.
+    """
+
+    documents = expected[0].shape[0] // tokens_per_scale[0]
+    expected_documents = tuple(
+        values.float().reshape(documents, tokens, -1).flatten(1)
+        for values, tokens in zip(expected, tokens_per_scale)
+    )
+    predicted_documents = tuple(
+        values.float().reshape(documents, tokens, -1).flatten(1)
+        for values, tokens in zip(predicted, tokens_per_scale)
+    )
+    square_sum = torch.stack(
+        tuple(values.square().sum(dim=-1) for values in expected_documents)
+    ).sum(dim=0)
+    scalar_count = sum(values.shape[-1] for values in expected_documents)
+    document_rms = torch.sqrt(
+        square_sum / scalar_count + denominator_epsilon
+    ).detach()
+    scale_distortions = []
+    for prediction, target in zip(
+        predicted_documents,
+        expected_documents,
+    ):
+        epsilon_distortions = []
+        for relative_epsilon in relative_epsilons:
+            epsilon = (
+                document_rms[:, None] * relative_epsilon
+                + denominator_epsilon
+            )
+            temperature = (
+                epsilon * gate_temperature + denominator_epsilon
+            )
+            live_weight = torch.sigmoid(
+                (target.detach().abs() - epsilon) / temperature
+            )
+            target_energy = (
+                live_weight * target.square()
+            ).sum(dim=-1)
+            error_energy = (
+                live_weight * (prediction - target).square()
+            ).sum(dim=-1)
+            relative = error_energy / (
+                target_energy.detach() + denominator_epsilon
+            )
+            bounded_gradient = (2.0**0.5) * error_energy / torch.sqrt(
+                (
+                    target_energy
+                    + error_energy.detach()
+                ).detach()
+                + denominator_epsilon
+            )
+            epsilon_distortions.append(
+                bounded_gradient
+                + (relative - bounded_gradient).detach()
+            )
+        scale_distortions.append(
+            torch.stack(tuple(epsilon_distortions)).mean(dim=0).mean()
+        )
+    return torch.stack(tuple(scale_distortions))
+
+
 def cumulative_full_target_reconstruction_losses(
     scale_values: tuple[torch.Tensor, ...],
     target_patches: PackedSpectralPatches,
@@ -559,6 +638,23 @@ def gradient_balanced_scale_reconstruction_losses(
     )
 
 
+def prediction_bounded_scale_reconstruction_losses(
+    scale_values: tuple[torch.Tensor, ...],
+    target_patches: PackedSpectralPatches,
+    target: CoefficientBatch,
+    loss_configuration: Mapping[str, object],
+) -> ContinuousSITLosses:
+    """Use relative band values with bounded scale-balanced gradients."""
+
+    return _balanced_scale_reconstruction_losses(
+        scale_values,
+        target_patches,
+        target,
+        loss_configuration,
+        epsilon_prediction_bounded_band_distortion,
+    )
+
+
 LOSS_FUNCTIONS = {
     "coefficient_charbonnier_moments": (
         cumulative_full_target_reconstruction_losses
@@ -568,6 +664,9 @@ LOSS_FUNCTIONS = {
     ),
     "epsilon_energy_balanced_marginal_prefix": (
         gradient_balanced_scale_reconstruction_losses
+    ),
+    "epsilon_prediction_bounded_marginal_prefix": (
+        prediction_bounded_scale_reconstruction_losses
     ),
 }
 
@@ -603,7 +702,9 @@ __all__ = [
     "paired_prefix_documents",
     "epsilon_relative_band_distortion",
     "epsilon_energy_balanced_band_distortion",
+    "epsilon_prediction_bounded_band_distortion",
     "gradient_balanced_scale_reconstruction_losses",
+    "prediction_bounded_scale_reconstruction_losses",
     "reconstruction_losses",
     "repeated_prefix_documents",
 ]
