@@ -110,9 +110,16 @@ class ImageGeometry:
         if not texture:
             return self.representative_boundary_slice()
 
-        def score(item: GeometrySlice) -> tuple[float, float]:
+        def score(item: GeometrySlice) -> tuple[int, float, float]:
             support = float(item.target_mask.mean())
-            return 1.0 - abs(2.0 * support - 1.0), -abs(support - 0.25)
+            radius = int(
+                item.name.split("radius", 1)[1].split("_level", 1)[0]
+            )
+            return (
+                radius,
+                1.0 - abs(2.0 * support - 1.0),
+                -abs(support - 0.25),
+            )
 
         return max(texture, key=score)
 
