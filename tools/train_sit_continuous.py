@@ -486,8 +486,7 @@ def train(
     projection_regularization = model.projection_regularization()
     (
         losses.total.mean()
-        + float(loss_configuration.get("projection_regularization_weight", 0.0))
-        * projection_regularization
+        + projection_regularization.total
     ).backward()
     synchronizer.zero()
     torch.cuda.synchronize(device)
@@ -624,13 +623,7 @@ def train(
             projection_regularization = model.projection_regularization()
             (
                 losses.total.mean()
-                + float(
-                    loss_configuration.get(
-                        "projection_regularization_weight",
-                        0.0,
-                    )
-                )
-                * projection_regularization
+                + projection_regularization.total
             ).div(accumulations).backward()
             synchronizer.accumulate()
             if microbatch == 0:
@@ -808,9 +801,17 @@ def train(
                             else {"gradient_geometry": gradient_geometry}
                         ),
                         "finite_update": bool(finite_tensor.item()),
-                        "projection_regularization": float(
-                            projection_regularization.detach()
-                        ),
+                        "projection_regularization": {
+                            "total": float(
+                                projection_regularization.total.detach()
+                            ),
+                            "strips": float(
+                                projection_regularization.strips.detach()
+                            ),
+                            "bases": float(
+                                projection_regularization.bases.detach()
+                            ),
+                        },
                         "outer_update": outer_update,
                         "diloco": (
                             None if diloco is None else diloco.telemetry()

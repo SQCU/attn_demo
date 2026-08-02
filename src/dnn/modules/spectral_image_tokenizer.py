@@ -4,6 +4,9 @@ from typing import NamedTuple
 
 import torch
 from torch import nn
+from de_fault_transformer.factorized_projection import (
+    FactorizedProjectionRegularization,
+)
 
 from src.data import PackedSpectralPatches
 
@@ -69,10 +72,15 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         self.encoder.refresh_low_precision_training_state_()
         self.decoder.refresh_low_precision_training_state_()
 
-    def projection_regularization(self) -> torch.Tensor:
-        return 0.5 * (
-            self.encoder.projection_regularization()
-            + self.decoder.projection_regularization()
+    def projection_regularization(
+        self,
+    ) -> FactorizedProjectionRegularization:
+        encoder = self.encoder.projection_regularization()
+        decoder = self.decoder.projection_regularization()
+        return FactorizedProjectionRegularization(
+            total=0.5 * (encoder.total + decoder.total),
+            strips=0.5 * (encoder.strips + decoder.strips),
+            bases=0.5 * (encoder.bases + decoder.bases),
         )
 
     def encode(

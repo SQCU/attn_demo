@@ -171,6 +171,18 @@ def continuous_sit_config_from_mapping(
             bias=bool(config["projection_bias"]),
             seed=int(factorization_values["seed"]),
             rht_seed=int(factorization_values["rht_seed"]),
+            strip_regularization_weight=float(
+                factorization_values.get(
+                    "strip_regularization_weight",
+                    0.0,
+                )
+            ),
+            basis_regularization_weight=float(
+                factorization_values.get(
+                    "basis_regularization_weight",
+                    0.0,
+                )
+            ),
         )
     )
     return ContinuousSITConfig(

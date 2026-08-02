@@ -5,6 +5,7 @@ from typing import NamedTuple
 import torch
 from torch import nn
 from de_fault_transformer.factorized_projection import (
+    FactorizedProjectionRegularization,
     SharedBasisInputProjectionBank,
 )
 
@@ -134,11 +135,19 @@ class ContinuousSITEncoder(nn.Module):
         if self.factorized_patch_embeddings is not None:
             self.factorized_patch_embeddings.refresh_low_precision_training_state_()
 
-    def projection_regularization(self) -> torch.Tensor:
-        return (
-            self.position_embedding.weight.new_zeros((), dtype=torch.float32)
-            if self.factorized_patch_embeddings is None
-            else self.factorized_patch_embeddings.projection_regularization()
+    def projection_regularization(
+        self,
+    ) -> FactorizedProjectionRegularization:
+        if self.factorized_patch_embeddings is not None:
+            return self.factorized_patch_embeddings.projection_regularization()
+        zero = self.position_embedding.weight.new_zeros(
+            (),
+            dtype=torch.float32,
+        )
+        return FactorizedProjectionRegularization(
+            total=zero,
+            strips=zero,
+            bases=zero,
         )
 
     def forward(
