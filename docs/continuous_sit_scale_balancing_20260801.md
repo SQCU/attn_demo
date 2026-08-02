@@ -991,3 +991,52 @@ trajectory makes an even larger late texture-envelope gain
 the final raw finest-band errors remain approximately `0.447` and `0.436` of
 the null. Evidence is preserved as `fine_scale_shallow_bracket_training.*`
 and `fine_scale_shallow_bracket_comparison/`.
+
+## Typed attention-output projection ablation
+
+The ADTransformer description assigns independent approximation/detail Q, K,
+V, output, normalization, and MLP parameters, but the reproduced module shared
+its attention output projection. A named ablation makes that last projection
+typed while preserving every other mechanism. Its initialization is exactly
+function preserving: one output matrix is initialized, cloned into the two
+trainable branches, and the downstream RNG stream is unchanged. Static
+comparison finds all 350 common state tensors bit-identical and all 64 cloned
+output tensors exactly equal to the corresponding shared tensor. Parameter
+count changes from 134,957,344 to 139,159,840 while activated projection FLOPs
+remain unchanged.
+
+Two matched ten-minute runs apply the ablation at the 1.25x and 1.5x pressure
+points. Both remain finite at effective batch 16 and process 18,048 and 17,792
+images respectively. Throughput remains approximately 29.6--30.6 images/s.
+Around 4.35 minutes, typed 1.25x briefly improves every raw band relative to
+shared 1.25x. Around 7.45 minutes, its finest-band error is `0.4552` versus
+`0.4799`, although approximation error has become worse. The mechanism really
+does remove one local coefficient-gradient collision.
+
+Strict field evaluation rejects it as a codec speedrun intervention. At the
+448-position deployment prefix:
+
+| strict measure | shared 1.25x | typed 1.25x | shared 1.5x | typed 1.5x |
+|---|---:|---:|---:|---:|
+| histogram W1 | **0.015626** | 0.016777 | **0.015491** | 0.017287 |
+| histogram conditioning | **0.934416** | 0.930483 | **0.936121** | 0.929867 |
+| spatial correlation | **0.939386** | 0.937487 | **0.940506** | 0.937297 |
+| SDF/SVG transport | **0.021428** | 0.022275 | **0.021659** | 0.022099 |
+| raw-boundary transport | **0.027773** | 0.028156 | **0.026953** | 0.027923 |
+| carrier texture transport | **0.011839** | 0.012330 | **0.012137** | 0.012565 |
+| texture-envelope transport | **0.006666** | 0.008307 | **0.007796** | 0.008733 |
+| closed texture-region transport | **0.005212** | 0.005736 | 0.005511 | **0.005310** |
+
+Metric-v8 adaptive texture-partition transport is `0.005611` for typed 1.25x
+and `0.006140` for typed 1.5x, qualifying the isolated fixed-region improvement
+in the latter: broader coarse support is worse. At the complete 704-position
+output, typed 1.25x likewise regresses histogram W1 `0.016513 -> 0.017768`,
+spatial correlation `0.930935 -> 0.927966`, bulk SDF
+`0.021434 -> 0.022283`, and texture envelope `0.006672 -> 0.008335`.
+
+Independent output matrices accelerate some coefficient-local descent but
+damage the shared cross-scale spatial organization that makes those
+coefficients render correctly. The configuration remains available as a
+rejected, exact ablation; shared output remains the accepted architecture.
+Evidence is preserved as `typed_attention_output_training.*` and
+`typed_attention_output_comparison/`.
