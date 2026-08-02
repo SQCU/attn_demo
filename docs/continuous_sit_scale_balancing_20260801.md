@@ -1040,3 +1040,103 @@ coefficients render correctly. The configuration remains available as a
 rejected, exact ablation; shared output remains the accepted architecture.
 Evidence is preserved as `typed_attention_output_training.*` and
 `typed_attention_output_comparison/`.
+
+## Residual sparse-FFN low-precision bracket
+
+DFT's runnable SM120 low-precision training path is scaled E4M3 FP8 with
+static refreshed weight shadows. The Four-Over-Six lifecycle and backward
+machinery exist upstream, but the exact variable-length grouped A4W4 SM120
+forward provider does not; this study does not relabel a different kernel as
+that provider. The SIT trainer now prepares static scaled-FP8 shadows before
+compiled execution and refreshes them immediately after every FP32-master
+AdamW update.
+
+Three matched ten-minute residual sparse-FFN runs remain finite. A 704-wide
+expert run processes 15,296 images; a 512-wide run processes 15,984 images;
+and a 512-wide run whose residual branch construction preserves the dense
+backbone's RNG stream processes 15,696 images. Their full-rate histogram W1 is
+respectively `0.019821`, `0.018147`, and `0.018454`; spatial correlation is
+`0.917927`, `0.919497`, and `0.913886`; SDF transport is `0.024249`,
+`0.023405`, and `0.024623`; and adaptive texture-partition transport is
+`0.006832`, `0.006398`, and `0.007576`.
+
+All three regress the shared dense 1.25x reference in both wallclock
+throughput and terminal field geometry. Residual sparse capacity is therefore
+rejected at this scale. The exact low-precision lifecycle integration remains
+available for a future scaling study; it is not admitted into the reference.
+
+## Finest-patch split and RNG-neutral wallclock continuation
+
+Splitting only the finest band's 256 positions into 512 positions changes the
+allocation from `64/128/256/256` to `64/128/256/512`, reducing each finest
+patch width while retaining the coefficient document, model width/depth,
+loss, effective batch 16, and ten-minute budget. The first schedule-matched
+run processes 17,104 images at approximately 28.5 images/s and continues to
+improve well after five minutes. At the full 960-position rate, five-to-ten
+minute strict evaluation changes as follows:
+
+| strict measure | 5 minutes | 10 minutes |
+|---|---:|---:|
+| histogram W1 | 0.033194 | **0.017108** |
+| histogram conditioning | 0.855338 | **0.929352** |
+| spatial correlation | 0.844869 | **0.923956** |
+| SDF/SVG transport | 0.044028 | **0.022528** |
+| boundary transport | 0.045514 | **0.030009** |
+| carrier texture transport | 0.028882 | **0.013747** |
+| texture-envelope transport | 0.024127 | **0.009386** |
+| adaptive texture-partition transport | 0.023122 | **0.006108** |
+
+Thus the second five minutes acquire real chroma, covariance, geometry, and
+texture rather than merely lowering a coefficient statistic. Median training
+loss and all detail-band errors still have negative wallclock derivatives at
+ten minutes; the run is not globally plateaued.
+
+The first comparison nevertheless contained an initialization confound.
+Zero-position tables were constructed by randomly initializing an embedding
+and subsequently zeroing it. Changing the sequence length therefore consumed
+a different number of random draws and changed every downstream backbone
+weight. Zero-position tables are now constructed directly from a supplied
+zero tensor, consuming no RNG. The resulting 704- and 960-position runs share
+the same downstream initialization and isolate patch granularity.
+
+The RNG-neutral 704 control processes 18,304 images in 600.41 seconds
+(`30.48` images/s); the RNG-neutral 960 candidate processes 17,200 images in
+600.23 seconds (`28.69` images/s). Both remain finite. The candidate lowers
+the last-batch finest-band relative error from `0.4370` to `0.2772`, but strict
+rendered geometry does not inherit that coefficient advantage at ten minutes:
+
+| strict full-rate measure | 704 / fine-256 | 960 / fine-512 |
+|---|---:|---:|
+| histogram W1 | 0.018124 | **0.017680** |
+| histogram conditioning | 0.924577 | **0.926456** |
+| spatial correlation | **0.926795** | 0.925919 |
+| SDF/SVG transport | **0.021966** | 0.022424 |
+| boundary transport | **0.027975** | 0.028879 |
+| carrier texture transport | **0.011916** | 0.013492 |
+| texture-envelope transport | **0.006902** | 0.009337 |
+| closed texture-region transport | **0.005494** | 0.006308 |
+| adaptive texture-partition transport | **0.006827** | 0.007398 |
+
+At five minutes, the fine-512 candidate is already better on histogram,
+bulk-SDF, boundary, carrier-texture, envelope, region, and partition metrics,
+while losing only spatial correlation. It therefore accelerates early local
+fitting. By ten minutes, the faster 704 control catches and overtakes it on
+all spatial and geometry metrics.
+
+The more fundamental result is common to both allocations: adding the fourth
+complete scale does not yet produce a positive rendered residual. For the
+704 control, the 448-position prefix has histogram W1 `0.017083` and spatial
+correlation `0.938325`, while the 704-position output changes them adversely
+to `0.018124` and `0.926795`. For the 960 candidate, the corresponding values
+change from `0.016961` and `0.933860` at 448 positions to `0.017680` and
+`0.925919` at 960 positions. The SDF and texture measures are nearly unchanged
+or slightly worse as well.
+
+Finer patchification is therefore retained only as an early-training Pareto
+ablation. It is not admitted as the reference. The next objective intervention
+must make the fourth-scale decoded field a positive residual over the
+third-scale reconstruction; further scalar upweighting or patch splitting has
+already shown that easier coefficient fitting is not sufficient. Matched
+training dynamics, five/ten-minute render comparisons, learned inference
+checkpoints, and strict figures are preserved in the two `rngneutral` evidence
+directories and `rngneutral_fine256_704_vs_fine512_960/`.
