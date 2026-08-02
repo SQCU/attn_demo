@@ -85,6 +85,14 @@ def evaluate_checkpoint(
             patches = model_patches(
                 reference,
                 tokens_per_scale=tokens_per_scale,
+                cells_per_patch=(
+                    None
+                    if "cells_per_patch" not in model_values
+                    else tuple(
+                        int(value)
+                        for value in model_values["cells_per_patch"]
+                    )
+                ),
                 dtype=dtype,
             )
             output = model(patches)

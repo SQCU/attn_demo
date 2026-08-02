@@ -48,6 +48,14 @@ def inspect(
     patches = model_patches(
         coefficients,
         tokens_per_scale=scale_token_counts(configuration["model"]),
+        cells_per_patch=(
+            None
+            if "cells_per_patch" not in configuration["model"]
+            else tuple(
+                int(value)
+                for value in configuration["model"]["cells_per_patch"]
+            )
+        ),
         dtype=torch.float32,
     )
     rows = []
@@ -60,13 +68,17 @@ def inspect(
         document = coefficients.document(document_index)
         scale_rows = []
         for scale, values in enumerate(patches.scale_values):
-            start = document_index * scale_counts[scale]
-            stop = start + scale_counts[scale]
+            scale_document_offsets = (
+                patches.framing.scale_document_offsets[scale]
+            )
+            start = int(scale_document_offsets[document_index])
+            stop = int(scale_document_offsets[document_index + 1])
             scale_rows.append(
                 {
                     "scale": scale,
                     "sequence_start": scale_offsets[scale],
-                    "positions": scale_counts[scale],
+                    "positions": stop - start,
+                    "maximum_positions": scale_counts[scale],
                     **_moments(values[start:stop]),
                 }
             )

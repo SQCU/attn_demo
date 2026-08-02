@@ -1,0 +1,66 @@
+# TinyStories spectral token-rate phase
+
+The dragon-SDF phase has reached its graduation condition: recent changes
+move individual geometric statistics without producing an unambiguous new
+semantic capability.  The successor distribution is the historical
+TinyStories page renderer: whole stories, independently drawn page resolution
+and aspect ratio, font family and shape, point size, leading, horizontal
+condensation, contrast, colour, and shaped negative space.
+
+Training still consumes only coefficient documents.  Historical build parts
+store sparse, Morton-ordered CDF 9/7 coefficients and their page geometry.
+`src.data.sources.tinystories_fields` expands those supports directly into
+coefficient bricks on the accelerator.  It does not read JPEG, PNG, JXL, RGB,
+or any raster tensor.  Dense images appear only through `src.data.export` for
+terminal evidence and OCR deployment.
+
+## Rate question
+
+The primary rate is the first causally decodable prefix that an OCR policy can
+read.  For each held-out page and prefix:
+
+```
+image_token_margin = image_prefix_tokens - reference_text_BPE_tokens
+```
+
+Negative margin is valid and preferred: a spatial code can be shorter than a
+string tokenizer when layout, repeated glyph geometry, colour, and text share
+features.  OCR recovery is measured against OCR on the reference render as
+well as against the known source string, so page clipping and the OCR policy's
+own ceiling are explicit.
+
+The curve reports character error rate, word error rate, recovered reference
+BPE fraction, and exact/normalized text recovery at every configured prefix.
+The coarsest complete scale is not assigned a fixed 64-token entitlement.  Its
+token count is whatever the coefficient geometry requires under the selected
+chunk size, typically one or two tokens in the first configuration.
+
+## Ragged Morton chunks
+
+The earlier spectral patchifier fixed a token count per scale and derived a
+different patch width from each image.  That only works when every document
+has carefully matched coefficient area and divisibility.  It also makes 64
+coarse tokens a construction choice rather than a measured rate.
+
+The text phase instead fixes the number of coefficient cells represented by
+one model vector and lets the token count be ragged:
+
+1. Each wavelet scale is serialized in Morton order.
+2. A configured, scale-local number of spatial cells is packed into each
+   fixed-width vector; the three detail orientations occupy parallel slices.
+3. Only the final vector of an orientation has unused coordinates.  A
+   data-owned validity map excludes those coordinates from losses but is not
+   passed to the encoder as a feature.
+4. Document and per-scale offsets describe the live rows.  The DNN sees a
+   fixed global execution capacity whose unused suffix belongs to no document;
+   attention-mask geometry, not a padded document tensor, defines legality.
+5. Decoder rows invert the same chunks into the same coefficient positions.
+
+The initial six-scale allocation has maximum capacities
+`[4, 4, 8, 16, 64, 256]` but actual lengths are derived independently for each
+page.  Chunk cells `[512, 512, 1024, 2048, 2048, 1024]` target roughly one or
+two approximation tokens and approximately 150 total tokens near the
+historical nominal 320x960 page.  These are the first ablation point, not an
+admitted optimum.  The experiment will vary chunk sizes and optimizer settings
+against first-OCR-legible-prefix wallclock, with source, model, and OCR curves
+recorded separately.

@@ -67,6 +67,7 @@ from .tokens import (
 from .spectral_patches import (
     PackedSpectralPatches,
     SpectralPatchFraming,
+    prepare_spectral_morton_chunks,
     prepare_spectral_patches,
     reconstruct_spectral_patches,
 )
@@ -114,6 +115,7 @@ __all__ = [
     "prepare_encoder_input",
     "prepare_framed_token_input",
     "prepare_morton_prefix_autoencoding",
+    "prepare_spectral_morton_chunks",
     "prepare_spectral_patches",
     "reconstruct_spectral_patches",
     "select_coefficient_target_prefix",

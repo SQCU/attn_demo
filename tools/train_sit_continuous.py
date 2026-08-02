@@ -130,11 +130,13 @@ class _SpectralDoubleBuffer:
         source,
         *,
         tokens_per_scale: tuple[int, ...],
+        cells_per_patch: tuple[int, ...] | None,
         dtype: torch.dtype,
         device: torch.device,
     ) -> None:
         self.source = source
         self.tokens_per_scale = tokens_per_scale
+        self.cells_per_patch = cells_per_patch
         self.dtype = dtype
         self.device = device
         self.stream = torch.cuda.Stream(device=device)
@@ -157,6 +159,7 @@ class _SpectralDoubleBuffer:
             patches = model_patches(
                 coefficients,
                 tokens_per_scale=self.tokens_per_scale,
+                cells_per_patch=self.cells_per_patch,
                 dtype=self.dtype,
             )
             finished.record()
@@ -173,6 +176,12 @@ class _SpectralDoubleBuffer:
             values.record_stream(consumer)
         patches.framing.document_offsets.record_stream(consumer)
         patches.framing.positions.record_stream(consumer)
+        for offsets in patches.framing.scale_document_offsets:
+            offsets.record_stream(consumer)
+        for counts in patches.framing.scale_valid_coefficients:
+            counts.record_stream(consumer)
+        for validity in patches.framing.scale_validity:
+            validity.record_stream(consumer)
         for indices in patches.framing.scale_sequence_indices:
             indices.record_stream(consumer)
         self.future = None
@@ -299,6 +308,13 @@ def train(
     initial_patches = model_patches(
         initial_coefficients,
         tokens_per_scale=scale_token_counts(model_values),
+        cells_per_patch=(
+            None
+            if "cells_per_patch" not in model_values
+            else tuple(
+                int(value) for value in model_values["cells_per_patch"]
+            )
+        ),
         dtype=dtype,
     )
     patch_dimensions = initial_patches.patch_dimensions
@@ -399,6 +415,18 @@ def train(
                     "parameters": sum(p.numel() for p in model.parameters()),
                     "world_size": world_size,
                     "patch_dimensions": patch_dimensions,
+                    "initial_scale_token_counts": [
+                        offsets.diff().detach().cpu().tolist()
+                        for offsets in (
+                            initial_patches.framing.scale_document_offsets
+                        )
+                    ],
+                    "initial_live_sequence_rows": int(
+                        initial_patches.framing.document_offsets[-1]
+                    ),
+                    "initial_execution_rows": int(
+                        initial_patches.framing.positions.shape[0]
+                    ),
                     "kernel_warmup_seconds": warmup_seconds,
                     "training_state": state,
                 },
@@ -411,6 +439,13 @@ def train(
     buffer = _SpectralDoubleBuffer(
         source,
         tokens_per_scale=scale_token_counts(model_values),
+        cells_per_patch=(
+            None
+            if "cells_per_patch" not in model_values
+            else tuple(
+                int(value) for value in model_values["cells_per_patch"]
+            )
+        ),
         dtype=dtype,
         device=device,
     )

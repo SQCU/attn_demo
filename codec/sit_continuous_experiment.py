@@ -100,11 +100,13 @@ def model_patches(
     coefficients: CoefficientBatch,
     *,
     tokens_per_scale: int | Sequence[int],
+    cells_per_patch: Sequence[int] | None = None,
     dtype: torch.dtype,
 ) -> PackedSpectralPatches:
     patches = prepare_spectral_patches(
         coefficients,
         tokens_per_scale=tokens_per_scale,
+        cells_per_patch=cells_per_patch,
     )
     return PackedSpectralPatches(
         scale_values=tuple(
@@ -227,6 +229,246 @@ def paired_prefix_documents(
     )
 
 
+def _ragged_scale_context(
+    expected: tuple[torch.Tensor, ...],
+    framing,
+    denominator_epsilon: float,
+):
+    documents = framing.document_offsets.shape[0] - 1
+    document_ids = tuple(
+        torch.repeat_interleave(
+            torch.arange(
+                documents,
+                dtype=torch.int64,
+                device=values.device,
+            ),
+            offsets.diff().to(torch.int64),
+        )
+        for values, offsets in zip(
+            expected,
+            framing.scale_document_offsets,
+        )
+    )
+    square_sum = expected[0].new_zeros(documents, dtype=torch.float32)
+    scalar_count = expected[0].new_zeros(documents, dtype=torch.float32)
+    for values, ids, validity in zip(
+        expected,
+        document_ids,
+        framing.scale_validity,
+    ):
+        valid = validity.float()
+        square_sum.scatter_add_(
+            0,
+            ids,
+            (values.float().square() * valid).sum(dim=-1),
+        )
+        scalar_count.scatter_add_(
+            0,
+            ids,
+            valid.sum(dim=-1),
+        )
+    rms_square = (
+        square_sum / scalar_count.clamp(min=1.0)
+        + denominator_epsilon
+    ).detach()
+    return document_ids, rms_square
+
+
+def _document_sum(
+    row_values: torch.Tensor,
+    document_ids: torch.Tensor,
+    documents: int,
+) -> torch.Tensor:
+    return row_values.new_zeros(documents).scatter_add_(
+        0,
+        document_ids,
+        row_values,
+    )
+
+
+def _ragged_epsilon_distortion(
+    predicted: tuple[torch.Tensor, ...],
+    expected: tuple[torch.Tensor, ...],
+    framing,
+    *,
+    relative_epsilons: tuple[float, ...],
+    gate_temperature: float,
+    denominator_epsilon: float,
+    gradient_geometry: str,
+) -> torch.Tensor:
+    document_ids, rms_square = _ragged_scale_context(
+        expected,
+        framing,
+        denominator_epsilon,
+    )
+    documents = rms_square.shape[0]
+    scale_distortions = []
+    for prediction, target, ids, validity in zip(
+        predicted,
+        expected,
+        document_ids,
+        framing.scale_validity,
+    ):
+        prediction = prediction.float()
+        target = target.float()
+        valid = validity.float()
+        epsilon_distortions = []
+        for relative_epsilon in relative_epsilons:
+            epsilon = (
+                torch.sqrt(rms_square).index_select(0, ids)[:, None]
+                * relative_epsilon
+                + denominator_epsilon
+            )
+            temperature = (
+                epsilon * gate_temperature + denominator_epsilon
+            )
+            live = (
+                torch.sigmoid(
+                    (target.detach().abs() - epsilon) / temperature
+                )
+                * valid
+            )
+            if gradient_geometry == "charbonnier":
+                live_mass = _document_sum(
+                    live.sum(dim=-1),
+                    ids,
+                    documents,
+                )
+                error = prediction - target
+                measured = _document_sum(
+                    (
+                        live
+                        * (
+                            torch.sqrt(error.square() + epsilon.square())
+                            - epsilon
+                        )
+                    ).sum(dim=-1),
+                    ids,
+                    documents,
+                ) / (live_mass + denominator_epsilon)
+                null = _document_sum(
+                    (
+                        live
+                        * (
+                            torch.sqrt(target.square() + epsilon.square())
+                            - epsilon
+                        )
+                    ).sum(dim=-1),
+                    ids,
+                    documents,
+                ) / (live_mass + denominator_epsilon)
+                value = measured / (
+                    null.detach() + denominator_epsilon
+                )
+            else:
+                target_energy = _document_sum(
+                    (live * target.square()).sum(dim=-1),
+                    ids,
+                    documents,
+                )
+                error_energy = _document_sum(
+                    (live * (prediction - target).square()).sum(dim=-1),
+                    ids,
+                    documents,
+                )
+                relative = error_energy / (
+                    target_energy.detach() + denominator_epsilon
+                )
+                gradient_value = (
+                    error_energy
+                    / torch.sqrt(
+                        target_energy.detach() + denominator_epsilon
+                    )
+                    if gradient_geometry == "energy_balanced"
+                    else (2.0**0.5)
+                    * error_energy
+                    / torch.sqrt(
+                        (
+                            target_energy + error_energy.detach()
+                        ).detach()
+                        + denominator_epsilon
+                    )
+                )
+                value = gradient_value + (
+                    relative - gradient_value
+                ).detach()
+            epsilon_distortions.append(value)
+        scale_distortions.append(
+            torch.stack(tuple(epsilon_distortions)).mean(dim=0).mean()
+        )
+    return torch.stack(tuple(scale_distortions))
+
+
+def _ragged_inactive_leakage(
+    predicted: tuple[torch.Tensor, ...],
+    expected: tuple[torch.Tensor, ...],
+    framing,
+    *,
+    relative_epsilons: tuple[float, ...],
+    gate_temperature: float,
+    denominator_epsilon: float,
+) -> torch.Tensor:
+    document_ids, rms_square = _ragged_scale_context(
+        expected,
+        framing,
+        denominator_epsilon,
+    )
+    documents = rms_square.shape[0]
+    scale_leakages = []
+    for prediction, target, ids, validity in zip(
+        predicted,
+        expected,
+        document_ids,
+        framing.scale_validity,
+    ):
+        prediction = prediction.float()
+        target = target.float()
+        valid = validity.float()
+        epsilon_leakages = []
+        for relative_epsilon in relative_epsilons:
+            epsilon = (
+                torch.sqrt(rms_square).index_select(0, ids)[:, None]
+                * relative_epsilon
+                + denominator_epsilon
+            )
+            temperature = (
+                epsilon * gate_temperature + denominator_epsilon
+            )
+            inactive = (
+                1.0
+                - torch.sigmoid(
+                    (target.detach().abs() - epsilon) / temperature
+                )
+            ) * valid
+            inactive_mass = _document_sum(
+                inactive.sum(dim=-1),
+                ids,
+                documents,
+            )
+            null_energy = (
+                rms_square * inactive_mass + denominator_epsilon
+            ).detach()
+            leakage_energy = _document_sum(
+                (inactive * prediction.square()).sum(dim=-1),
+                ids,
+                documents,
+            )
+            relative = leakage_energy / null_energy
+            bounded_gradient = (
+                (2.0**0.5)
+                * leakage_energy
+                / torch.sqrt(null_energy + leakage_energy.detach())
+            )
+            epsilon_leakages.append(
+                bounded_gradient
+                + (relative - bounded_gradient).detach()
+            )
+        scale_leakages.append(
+            torch.stack(tuple(epsilon_leakages)).mean(dim=0).mean()
+        )
+    return torch.stack(tuple(scale_leakages))
+
+
 def epsilon_relative_band_distortion(
     predicted: tuple[torch.Tensor, ...],
     expected: tuple[torch.Tensor, ...],
@@ -235,6 +477,7 @@ def epsilon_relative_band_distortion(
     relative_epsilons: tuple[float, ...],
     gate_temperature: float,
     denominator_epsilon: float,
+    framing=None,
 ) -> torch.Tensor:
     """Return null-normalized distortion for every wavelet scale.
 
@@ -244,6 +487,16 @@ def epsilon_relative_band_distortion(
     or patch width.
     """
 
+    if framing is not None and framing.patchification == "morton_chunks":
+        return _ragged_epsilon_distortion(
+            predicted,
+            expected,
+            framing,
+            relative_epsilons=relative_epsilons,
+            gate_temperature=gate_temperature,
+            denominator_epsilon=denominator_epsilon,
+            gradient_geometry="charbonnier",
+        )
     documents = expected[0].shape[0] // tokens_per_scale[0]
     expected_documents = tuple(
         values.float().reshape(documents, tokens, -1).flatten(1)
@@ -308,6 +561,7 @@ def epsilon_energy_balanced_band_distortion(
     relative_epsilons: tuple[float, ...],
     gate_temperature: float,
     denominator_epsilon: float,
+    framing=None,
 ) -> torch.Tensor:
     """Report relative band energy while equalizing its initial gradient norm.
 
@@ -317,6 +571,16 @@ def epsilon_energy_balanced_band_distortion(
     the reported forward value E/N while using the latter derivative.
     """
 
+    if framing is not None and framing.patchification == "morton_chunks":
+        return _ragged_epsilon_distortion(
+            predicted,
+            expected,
+            framing,
+            relative_epsilons=relative_epsilons,
+            gate_temperature=gate_temperature,
+            denominator_epsilon=denominator_epsilon,
+            gradient_geometry="energy_balanced",
+        )
     documents = expected[0].shape[0] // tokens_per_scale[0]
     expected_documents = tuple(
         values.float().reshape(documents, tokens, -1).flatten(1)
@@ -380,6 +644,7 @@ def epsilon_prediction_bounded_band_distortion(
     relative_epsilons: tuple[float, ...],
     gate_temperature: float,
     denominator_epsilon: float,
+    framing=None,
 ) -> torch.Tensor:
     """Report relative error with bounded prediction-side gradient energy.
 
@@ -392,6 +657,16 @@ def epsilon_prediction_bounded_band_distortion(
     documents.
     """
 
+    if framing is not None and framing.patchification == "morton_chunks":
+        return _ragged_epsilon_distortion(
+            predicted,
+            expected,
+            framing,
+            relative_epsilons=relative_epsilons,
+            gate_temperature=gate_temperature,
+            denominator_epsilon=denominator_epsilon,
+            gradient_geometry="prediction_bounded",
+        )
     documents = expected[0].shape[0] // tokens_per_scale[0]
     expected_documents = tuple(
         values.float().reshape(documents, tokens, -1).flatten(1)
@@ -459,6 +734,7 @@ def epsilon_inactive_band_leakage(
     relative_epsilons: tuple[float, ...],
     gate_temperature: float,
     denominator_epsilon: float,
+    framing=None,
 ) -> torch.Tensor:
     """Penalize detail written outside target epsilon support.
 
@@ -471,6 +747,15 @@ def epsilon_inactive_band_leakage(
     writes a large structured residual into an almost-empty fine band.
     """
 
+    if framing is not None and framing.patchification == "morton_chunks":
+        return _ragged_inactive_leakage(
+            predicted,
+            expected,
+            framing,
+            relative_epsilons=relative_epsilons,
+            gate_temperature=gate_temperature,
+            denominator_epsilon=denominator_epsilon,
+        )
     documents = expected[0].shape[0] // tokens_per_scale[0]
     expected_documents = tuple(
         values.float().reshape(documents, tokens, -1).flatten(1)
@@ -653,6 +938,7 @@ def _balanced_scale_reconstruction_losses(
         denominator_epsilon=float(
             loss_configuration["denominator_epsilon"]
         ),
+        framing=target_patches.framing,
     )
     minimum_gain = float(
         loss_configuration["minimum_marginal_recovery"]
@@ -677,6 +963,7 @@ def _balanced_scale_reconstruction_losses(
             denominator_epsilon=float(
                 loss_configuration["denominator_epsilon"]
             ),
+            framing=target_patches.framing,
         )
     )
     leakage_scale_weights = torch.as_tensor(
