@@ -51,6 +51,8 @@ def _normalized_text(text: str) -> str:
 
 
 def _sequence_recovery(reference, prediction) -> float:
+    if not reference:
+        return 0.0
     return SequenceMatcher(
         None,
         tuple(reference),
@@ -202,12 +204,16 @@ def _write_evidence(
     canvas.save(path)
 
 
-def _earliest(rows: list[dict[str, object]], threshold: float) -> int | None:
+def _earliest(
+    rows: list[dict[str, object]],
+    threshold: float,
+    field: str,
+) -> int | None:
     return next(
         (
             int(row["image_tokens"])
             for row in rows
-            if float(row["target_ocr_bpe_recovery"]) >= threshold
+            if float(row[field]) >= threshold
         ),
         None,
     )
@@ -286,6 +292,9 @@ def evaluate(
     prefix_stride = int(text_evaluation["ocr_prefix_stride"])
     thresholds = tuple(
         float(value) for value in text_evaluation["recovery_thresholds"]
+    )
+    minimum_reference_ocr_bpe_tokens = int(
+        text_evaluation["minimum_reference_ocr_bpe_tokens"]
     )
     evidence_limit = int(text_evaluation["evidence_prefixes"])
     output = (
@@ -391,8 +400,27 @@ def evaluate(
                         ),
                     }
                 )
-            earliest = {
-                str(threshold): _earliest(prefix_rows, threshold)
+            reference_ocr_eligible = (
+                len(target_ocr_bpe) >= minimum_reference_ocr_bpe_tokens
+            )
+            earliest_target_ocr = {
+                str(threshold): (
+                    _earliest(
+                        prefix_rows,
+                        threshold,
+                        "target_ocr_bpe_recovery",
+                    )
+                    if reference_ocr_eligible
+                    else None
+                )
+                for threshold in thresholds
+            }
+            earliest_source = {
+                str(threshold): _earliest(
+                    prefix_rows,
+                    threshold,
+                    "source_bpe_recovery",
+                )
                 for threshold in thresholds
             }
             selected = {
@@ -400,7 +428,11 @@ def evaluate(
                 full_tokens,
                 *scale_boundaries,
                 *(
-                    value for value in earliest.values()
+                    value for value in earliest_target_ocr.values()
+                    if value is not None
+                ),
+                *(
+                    value for value in earliest_source.values()
                     if value is not None
                 ),
             }
@@ -430,34 +462,40 @@ def evaluate(
                     "source_bpe_tokens": len(source_bpe),
                     "reference_ocr_text": target_ocr,
                     "reference_ocr_bpe_tokens": len(target_ocr_bpe),
+                    "reference_ocr_eligible": reference_ocr_eligible,
                     "reference_ocr_source_bpe_recovery": (
                         _sequence_recovery(source_bpe, target_ocr_bpe)
                     ),
                     "earliest_measured_image_tokens_by_target_ocr_bpe_recovery": (
-                        earliest
+                        earliest_target_ocr
+                    ),
+                    "earliest_measured_image_tokens_by_source_bpe_recovery": (
+                        earliest_source
                     ),
                     "image_minus_source_bpe_margin_by_recovery": {
                         threshold: (
                             None
-                            if earliest[threshold] is None
-                            else earliest[threshold] - len(source_bpe)
+                            if earliest_source[threshold] is None
+                            else earliest_source[threshold] - len(source_bpe)
                         )
-                        for threshold in earliest
+                        for threshold in earliest_source
                     },
                     "image_minus_reference_ocr_bpe_margin_by_recovery": {
                         threshold: (
                             None
-                            if earliest[threshold] is None
-                            else earliest[threshold] - len(target_ocr_bpe)
+                            if earliest_target_ocr[threshold] is None
+                            else earliest_target_ocr[threshold]
+                            - len(target_ocr_bpe)
                         )
-                        for threshold in earliest
+                        for threshold in earliest_target_ocr
                     },
                     "prefixes": prefix_rows,
                     "evidence_png": f"view_{view}_text_prefixes.png",
                 }
             )
 
-    summary = {}
+    target_ocr_summary = {}
+    source_summary = {}
     for threshold in thresholds:
         name = str(threshold)
         reached = [
@@ -467,9 +505,13 @@ def evaluate(
             for document in documents
         ]
         live = [value for value in reached if value is not None]
-        summary[name] = {
+        target_ocr_summary[name] = {
             "documents_reaching_threshold": len(live),
             "document_count": len(documents),
+            "eligible_document_count": sum(
+                bool(document["reference_ocr_eligible"])
+                for document in documents
+            ),
             "mean_image_tokens": (
                 None if not live else sum(live) / len(live)
             ),
@@ -484,6 +526,40 @@ def evaluate(
                     if value is not None
                 )
                 / len(live)
+            ),
+        }
+        source_reached = [
+            document[
+                "earliest_measured_image_tokens_by_source_bpe_recovery"
+            ][name]
+            for document in documents
+        ]
+        source_live = [
+            value for value in source_reached if value is not None
+        ]
+        source_summary[name] = {
+            "documents_reaching_threshold": len(source_live),
+            "document_count": len(documents),
+            "mean_image_tokens": (
+                None
+                if not source_live
+                else sum(source_live) / len(source_live)
+            ),
+            "minimum_image_tokens": (
+                None if not source_live else min(source_live)
+            ),
+            "maximum_image_tokens": (
+                None if not source_live else max(source_live)
+            ),
+            "mean_image_minus_source_bpe_margin": (
+                None
+                if not source_live
+                else sum(
+                    value - int(document["source_bpe_tokens"])
+                    for value, document in zip(source_reached, documents)
+                    if value is not None
+                )
+                / len(source_live)
             ),
         }
     report = {
@@ -508,12 +584,21 @@ def evaluate(
             "continuous image rows are not entropy-coded discrete payloads, "
             "so a negative token-count margin is not yet a bitrate claim."
         ),
-        "threshold_summary": summary,
+        "target_ocr_threshold_summary": target_ocr_summary,
+        "source_string_threshold_summary": source_summary,
         "documents": documents,
     }
     report_path = output / "text_token_rate.json"
     report_path.write_text(json.dumps(report, indent=2) + "\n")
-    print(json.dumps(summary, indent=2))
+    print(
+        json.dumps(
+            {
+                "target_ocr": target_ocr_summary,
+                "source_string": source_summary,
+            },
+            indent=2,
+        )
+    )
     print(report_path)
     return report_path
 

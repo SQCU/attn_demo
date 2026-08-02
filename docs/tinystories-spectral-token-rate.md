@@ -79,6 +79,12 @@ stride to one for an exact crossing. A per-page OCR timeout keeps pathological
 random-init texture from spending unbounded CPU time in connected-component
 analysis; timed-out outputs receive no recovered text.
 
+Reference pages whose OCR contains fewer than sixteen BPE tokens are excluded
+from reference-OCR threshold counts; empty-reference/empty-output is never a
+match. A separate curve always compares recognized output directly with the
+known source-string BPE sequence, while the reference render's own recovery
+against that string records the OCR policy ceiling.
+
 The image-side unit in this phase is one continuous latent position. It is
 valid to ask whether its position count is smaller than the text BPE count,
 but that negative margin is not yet a compressed-byte claim: a continuous
