@@ -6,6 +6,7 @@ positions, corresponding horizontal/vertical/diagonal detail patches are
 concatenated, and positions inside each scale are serialized in Morton order.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 import math
 
@@ -33,7 +34,7 @@ class SpectralPatchFraming:
     scale_patch_grids: tuple[tuple[tuple[int, int], ...], ...]
     layouts: tuple[CoefficientLayout, ...]
     source_parameters: tuple[object, ...]
-    tokens_per_scale: int
+    tokens_per_scale: tuple[int, ...]
 
 
 @dataclass(frozen=True)
@@ -134,11 +135,20 @@ def _unpatch_plane(
 def prepare_spectral_patches(
     coefficients: CoefficientBatch,
     *,
-    tokens_per_scale: int,
+    tokens_per_scale: int | Sequence[int],
 ) -> PackedSpectralPatches:
     """Patchify every coefficient scale with equal Morton-ordered positions."""
 
     scale_count = coefficients.layouts[0].levels + 1
+    scale_token_counts = (
+        (int(tokens_per_scale),) * scale_count
+        if isinstance(tokens_per_scale, int)
+        else tuple(int(value) for value in tokens_per_scale)
+    )
+    scale_offsets = tuple(
+        sum(scale_token_counts[:scale]) for scale in range(scale_count)
+    )
+    sequence_length = sum(scale_token_counts)
     values_by_scale: list[list[torch.Tensor]] = [
         [] for _ in range(scale_count)
     ]
@@ -160,7 +170,7 @@ def prepare_spectral_patches(
             token_grid = _token_grid(
                 height,
                 width,
-                tokens_per_scale,
+                scale_token_counts[scale],
             )
             values_by_scale[scale].append(
                 torch.cat(
@@ -174,14 +184,16 @@ def prepare_spectral_patches(
             grids_by_scale[scale].append(token_grid)
             sequence_indices_by_scale[scale].append(
                 torch.arange(
-                    document_start + scale * tokens_per_scale,
-                    document_start + (scale + 1) * tokens_per_scale,
+                    document_start + scale_offsets[scale],
+                    document_start
+                    + scale_offsets[scale]
+                    + scale_token_counts[scale],
                     dtype=torch.int64,
                     device=coefficients.bricks.device,
                 )
             )
         document_offsets.append(
-            document_start + scale_count * tokens_per_scale
+            document_start + sequence_length
         )
 
     offsets = torch.tensor(
@@ -192,7 +204,7 @@ def prepare_spectral_patches(
     positions = torch.cat(
         tuple(
             torch.arange(
-                scale_count * tokens_per_scale,
+                sequence_length,
                 dtype=torch.int64,
                 device=coefficients.bricks.device,
             )
@@ -216,7 +228,7 @@ def prepare_spectral_patches(
             ),
             layouts=coefficients.layouts,
             source_parameters=coefficients.source_parameters,
-            tokens_per_scale=tokens_per_scale,
+            tokens_per_scale=scale_token_counts,
         ),
     )
 
@@ -228,11 +240,12 @@ def reconstruct_spectral_patches(
     """Unpatch decoder rows into the original coefficient hierarchy."""
 
     documents = []
-    tokens_per_scale = framing.tokens_per_scale
+    scale_token_counts = framing.tokens_per_scale
     for document_index, layout in enumerate(framing.layouts):
-        scale_start = document_index * tokens_per_scale
+        approximation_tokens = scale_token_counts[0]
+        scale_start = document_index * approximation_tokens
         approximation_patches = scale_values[0][
-            scale_start : scale_start + tokens_per_scale
+            scale_start : scale_start + approximation_tokens
         ]
         approximation_shape = (
             layout.height // (2**layout.levels),
@@ -247,8 +260,10 @@ def reconstruct_spectral_patches(
 
         details = []
         for scale in range(1, layout.levels + 1):
+            scale_tokens = scale_token_counts[scale]
+            scale_start = document_index * scale_tokens
             detail_patches = scale_values[scale][
-                scale_start : scale_start + tokens_per_scale
+                scale_start : scale_start + scale_tokens
             ]
             orientation_width = detail_patches.shape[-1] // 3
             detail_shape = (

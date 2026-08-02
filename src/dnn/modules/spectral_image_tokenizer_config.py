@@ -23,7 +23,7 @@ class ContinuousSITConfig:
     """Paper-scale patch capacity with a continuous center sequence."""
 
     scale_count: int
-    tokens_per_scale: int
+    tokens_per_scale: tuple[int, ...]
     patch_dimensions: tuple[int, ...]
     hidden_dim: int
     latent_dim: int
@@ -33,7 +33,7 @@ class ContinuousSITConfig:
 
     @property
     def sequence_length(self) -> int:
-        return self.scale_count * self.tokens_per_scale
+        return sum(self.tokens_per_scale)
 
 
 __all__ = [

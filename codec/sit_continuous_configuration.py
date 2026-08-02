@@ -8,6 +8,17 @@ from src.dnn.modules import (
 )
 
 
+def scale_token_counts(config: Mapping[str, object]) -> tuple[int, ...]:
+    """Resolve a scalar or scale-local token allocation."""
+    scale_count = int(config["scale_count"])
+    configured = config["tokens_per_scale"]
+    return (
+        (int(configured),) * scale_count
+        if isinstance(configured, int)
+        else tuple(int(value) for value in configured)
+    )
+
+
 def _transformer_config_from_mapping(
     config: Mapping[str, object],
 ) -> ContinuousSITTransformerConfig:
@@ -29,9 +40,11 @@ def continuous_sit_config_from_mapping(
 ) -> ContinuousSITConfig:
     """Construct the paper-scale continuous tokenizer configuration."""
 
+    scale_count = int(config["scale_count"])
+    tokens_per_scale = scale_token_counts(config)
     return ContinuousSITConfig(
-        scale_count=int(config["scale_count"]),
-        tokens_per_scale=int(config["tokens_per_scale"]),
+        scale_count=scale_count,
+        tokens_per_scale=tokens_per_scale,
         patch_dimensions=patch_dimensions,
         hidden_dim=int(config["hidden_dim"]),
         latent_dim=int(config["latent_dim"]),
@@ -45,4 +58,4 @@ def continuous_sit_config_from_mapping(
     )
 
 
-__all__ = ["continuous_sit_config_from_mapping"]
+__all__ = ["continuous_sit_config_from_mapping", "scale_token_counts"]

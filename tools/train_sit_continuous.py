@@ -4,6 +4,7 @@ from argparse import ArgumentParser
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import timedelta
 import hashlib
+from itertools import accumulate
 import json
 import math
 import os
@@ -37,6 +38,7 @@ from codec.sit_continuous_experiment import (  # noqa: E402
     model_patches,
     reconstruction_losses,
 )
+from codec.sit_continuous_configuration import scale_token_counts  # noqa: E402
 from src.data import open_source, prepare_batch  # noqa: E402
 
 
@@ -126,7 +128,7 @@ class _SpectralDoubleBuffer:
         self,
         source,
         *,
-        tokens_per_scale: int,
+        tokens_per_scale: tuple[int, ...],
         dtype: torch.dtype,
         device: torch.device,
     ) -> None:
@@ -295,7 +297,7 @@ def train(
     initial_coefficients = prepare_batch(source, initial_keys)
     initial_patches = model_patches(
         initial_coefficients,
-        tokens_per_scale=int(model_values["tokens_per_scale"]),
+        tokens_per_scale=scale_token_counts(model_values),
         dtype=dtype,
     )
     patch_dimensions = initial_patches.patch_dimensions
@@ -404,7 +406,7 @@ def train(
 
     buffer = _SpectralDoubleBuffer(
         source,
-        tokens_per_scale=int(model_values["tokens_per_scale"]),
+        tokens_per_scale=scale_token_counts(model_values),
         dtype=dtype,
         device=device,
     )
@@ -560,8 +562,10 @@ def train(
                         "seconds": float(state["training_seconds"]),
                         "loss": float(means[0].mean()),
                         "prefix_loss": {
-                            str((index + 1) * int(model_values["tokens_per_scale"])): float(means[0, index])
-                            for index in range(means.shape[1])
+                            str(rate): float(means[0, index])
+                            for index, rate in enumerate(
+                                accumulate(scale_token_counts(model_values))
+                            )
                         },
                         "loss_components": {
                             name: [float(value) for value in means[index]]

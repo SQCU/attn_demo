@@ -1,6 +1,6 @@
 """Shared construction and multi-scale objective for continuous SIT runs."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 import json
 from pathlib import Path
 from typing import Callable, NamedTuple
@@ -42,10 +42,34 @@ class ContinuousSITLosses(NamedTuple):
     document_covariance: torch.Tensor
 
 
+def _merge_configuration(
+    base: Mapping[str, object],
+    override: Mapping[str, object],
+) -> dict[str, object]:
+    merged = dict(base)
+    for name, value in override.items():
+        previous = merged.get(name)
+        merged[name] = (
+            _merge_configuration(previous, value)
+            if isinstance(previous, Mapping) and isinstance(value, Mapping)
+            else value
+        )
+    return merged
+
+
 def load_configuration(path: Path) -> dict[str, object]:
     """Resolve the paper model configuration into one experiment mapping."""
 
     configuration = json.loads(path.read_text())
+    experiment_path = configuration.pop("experiment_configuration", None)
+    if experiment_path is not None:
+        reference = Path(experiment_path)
+        if not reference.is_absolute():
+            reference = path.resolve().parents[1] / reference
+        configuration = _merge_configuration(
+            load_configuration(reference),
+            configuration,
+        )
     model_path = configuration.pop("model_configuration", None)
     if model_path is not None:
         reference = Path(model_path)
@@ -74,7 +98,7 @@ def model_coefficients(
 def model_patches(
     coefficients: CoefficientBatch,
     *,
-    tokens_per_scale: int,
+    tokens_per_scale: int | Sequence[int],
     dtype: torch.dtype,
 ) -> PackedSpectralPatches:
     patches = prepare_spectral_patches(
@@ -206,7 +230,7 @@ def epsilon_relative_band_distortion(
     predicted: tuple[torch.Tensor, ...],
     expected: tuple[torch.Tensor, ...],
     *,
-    tokens_per_scale: int,
+    tokens_per_scale: tuple[int, ...],
     relative_epsilons: tuple[float, ...],
     gate_temperature: float,
     denominator_epsilon: float,
@@ -219,12 +243,14 @@ def epsilon_relative_band_distortion(
     or patch width.
     """
 
-    documents = expected[0].shape[0] // tokens_per_scale
+    documents = expected[0].shape[0] // tokens_per_scale[0]
     expected_documents = tuple(
-        values.float().reshape(documents, -1) for values in expected
+        values.float().reshape(documents, tokens, -1).flatten(1)
+        for values, tokens in zip(expected, tokens_per_scale)
     )
     predicted_documents = tuple(
-        values.float().reshape(documents, -1) for values in predicted
+        values.float().reshape(documents, tokens, -1).flatten(1)
+        for values, tokens in zip(predicted, tokens_per_scale)
     )
     square_sum = torch.stack(
         tuple(values.square().sum(dim=-1) for values in expected_documents)
@@ -277,7 +303,7 @@ def epsilon_energy_balanced_band_distortion(
     predicted: tuple[torch.Tensor, ...],
     expected: tuple[torch.Tensor, ...],
     *,
-    tokens_per_scale: int,
+    tokens_per_scale: tuple[int, ...],
     relative_epsilons: tuple[float, ...],
     gate_temperature: float,
     denominator_epsilon: float,
@@ -290,12 +316,14 @@ def epsilon_energy_balanced_band_distortion(
     the reported forward value E/N while using the latter derivative.
     """
 
-    documents = expected[0].shape[0] // tokens_per_scale
+    documents = expected[0].shape[0] // tokens_per_scale[0]
     expected_documents = tuple(
-        values.float().reshape(documents, -1) for values in expected
+        values.float().reshape(documents, tokens, -1).flatten(1)
+        for values, tokens in zip(expected, tokens_per_scale)
     )
     predicted_documents = tuple(
-        values.float().reshape(documents, -1) for values in predicted
+        values.float().reshape(documents, tokens, -1).flatten(1)
+        for values, tokens in zip(predicted, tokens_per_scale)
     )
     square_sum = torch.stack(
         tuple(values.square().sum(dim=-1) for values in expected_documents)

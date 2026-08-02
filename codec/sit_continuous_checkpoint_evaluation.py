@@ -1,6 +1,7 @@
 """Strict held-out evaluation for continuous Morton-causal SIT checkpoints."""
 
 import json
+from itertools import accumulate
 from pathlib import Path
 
 import torch
@@ -13,6 +14,7 @@ from codec.sit_continuous_experiment import (
     model_patches,
     prefix_reconstructions,
 )
+from codec.sit_continuous_configuration import scale_token_counts
 from codec.terminal_codec_evaluation import evaluate_terminal_reconstructions
 from src.data import open_source, pack_documents, prepare_batch
 from src.data.export import export_array
@@ -57,10 +59,8 @@ def evaluate_checkpoint(
     model.prepare_compiled_execution_().eval()
 
     scale_count = int(model_values["scale_count"])
-    tokens_per_scale = int(model_values["tokens_per_scale"])
-    rates = tuple(
-        tokens_per_scale * (scale + 1) for scale in range(scale_count)
-    )
+    tokens_per_scale = scale_token_counts(model_values)
+    rates = tuple(accumulate(tokens_per_scale))
     targets = []
     reconstruction_arrays = {rate: [] for rate in rates}
     reconstruction_documents = {rate: [] for rate in rates}
