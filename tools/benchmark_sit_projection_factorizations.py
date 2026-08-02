@@ -127,8 +127,20 @@ def _measure(configuration_path: Path, benchmark: dict[str, object]):
         wall_seconds.append(time.perf_counter() - wall_started)
         milliseconds.append(started.elapsed_time(finished))
 
+    refresh_milliseconds = []
+    for _ in range(int(benchmark["refresh_measurement_iterations"])):
+        started = torch.cuda.Event(enable_timing=True)
+        finished = torch.cuda.Event(enable_timing=True)
+        started.record()
+        encoder.refresh_low_precision_training_state_()
+        decoder.refresh_low_precision_training_state_()
+        finished.record()
+        finished.synchronize()
+        refresh_milliseconds.append(started.elapsed_time(finished))
+
     parameters = tuple(encoder.parameters()) + tuple(decoder.parameters())
     median_seconds = statistics.median(milliseconds) / 1000.0
+    refresh_seconds = statistics.median(refresh_milliseconds) / 1000.0
     return {
         "configuration": str(configuration_path),
         "name": str(configuration["name"]),
@@ -150,6 +162,16 @@ def _measure(configuration_path: Path, benchmark: dict[str, object]):
         },
         "wall_milliseconds_median": statistics.median(wall_seconds) * 1000.0,
         "projection_documents_per_second": documents / median_seconds,
+        "refresh_milliseconds_median": statistics.median(
+            refresh_milliseconds
+        ),
+        "amortized_projection_documents_per_second": {
+            str(accumulations): (
+                documents * accumulations
+                / (median_seconds * accumulations + refresh_seconds)
+            )
+            for accumulations in benchmark["gradient_accumulations"]
+        },
     }
 
 
