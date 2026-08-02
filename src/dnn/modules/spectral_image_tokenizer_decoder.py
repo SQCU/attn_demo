@@ -99,6 +99,9 @@ class ContinuousSITDecoder(nn.Module):
     def update_sparse_router_bias_(self) -> None:
         self.backbone.update_sparse_router_bias_()
 
+    def refresh_low_precision_training_state_(self) -> None:
+        self.backbone.refresh_low_precision_training_state_()
+
     def forward(
         self,
         encoding: ContinuousSITEncoding,

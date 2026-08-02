@@ -575,6 +575,7 @@ def train(
         )
         if bool(finite_tensor.item()):
             optimizer.step(synchronizer.gradients())
+            model.refresh_low_precision_training_state_()
             model.update_sparse_router_bias_()
             state["optimizer_updates"] = int(state["optimizer_updates"]) + 1
         if pair is not None:

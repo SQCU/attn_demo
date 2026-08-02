@@ -15,7 +15,9 @@ from de_fault_transformer.ffn import (
     GroupedGemmMoEFFN,
     ResidualDenseGELUMoEFFN,
     make_ffn,
+    prepare_sm120_grouped_training_state,
     prepare_sm120_quack_expert_providers_,
+    refresh_sm120_scaled_fp8_training_weight_shadows,
 )
 from dc_attention import (
     DCAttentionConfig,
@@ -412,9 +414,13 @@ class ApproximationDetailsTransformer(nn.Module):
                 dynamic_scheduler=self.config.quack_dynamic_scheduler,
                 maximum_routed_rows=maximum_routed_rows,
             )
+            prepare_sm120_grouped_training_state(self)
         for layer in self.layers:
             layer.prepare_compiled_execution_()
         return self
+
+    def refresh_low_precision_training_state_(self) -> None:
+        refresh_sm120_scaled_fp8_training_weight_shadows(self)
 
     def update_sparse_router_bias_(self) -> None:
         for layer in self.layers:
