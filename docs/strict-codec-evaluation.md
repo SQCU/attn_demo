@@ -167,7 +167,7 @@ not overrule them.
 
 ## Evidence artifacts
 
-Every evaluated render contains seventeen panels:
+Every evaluated render contains twenty panels:
 
 1. target;
 2. reconstruction;
@@ -184,14 +184,17 @@ Every evaluated render contains seventeen panels:
 13. target carrier-scale-invariant texture-envelope SDF;
 14. reconstruction carrier-scale-invariant texture-envelope SDF;
 15. target/reconstruction texture-envelope contours;
-16. reconstruction spatial covariance; and
-17. absolute-error spatial covariance.
+16. target carrier-period-tolerant texture-region SDF;
+17. reconstruction carrier-period-tolerant texture-region SDF;
+18. target/reconstruction texture-region contours;
+19. reconstruction spatial covariance; and
+20. absolute-error spatial covariance.
 
 The panels are written as a six-column grid rather than a single compressed
 strip.  Aggregate reports also retain the raw per-view absolute, local-edge,
-per-radius texture, and joint texture-envelope distances, so a parser failure
-can be localized to one reconstruction without reading it back from the
-aggregate mean.
+per-radius texture, joint texture-envelope, and carrier-tolerant texture-region
+distances, so a parser failure can be localized to one reconstruction without
+reading it back from the aggregate mean.
 
 The texture-support field complements rather than replaces the raw-edge
 field. At configured radii it computes local RGB second central moments,
@@ -214,6 +217,18 @@ support envelope while retaining the original per-radius score as the penalty
 for their frequency mismatch.  Constant output remains an empty field, and
 texture placed everywhere or in the wrong region still receives contour,
 area, volume, and signed-distance penalties.
+
+The raw envelope can still contain carrier-phase holes in an especially
+blocky reconstruction. `texture_region_*` applies grey closing to each
+normalized local-variance field with that field's own analysis window, then
+takes the scale-space union. This fills constant interiors no wider than the
+represented carrier scale without dilating a straight smooth/textured
+boundary. It is therefore the least carrier-sensitive answer to “where is
+texture present?” while `texture_*` continues to answer “at which scale is it
+present?” and `texture_envelope_*` exposes the unclosed multiscale support.
+The configured maximum radius remains an explicit resolution limit: carriers
+substantially wider than its analysis window are not silently declared
+equivalent.
 
 The controlled metric-space demonstration can be reproduced with:
 

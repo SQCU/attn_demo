@@ -232,6 +232,47 @@ expected to be rate-monotone once region support is present.  Its purpose is
 to expose early spatial support acquisition while the retained per-radius
 measure records the slower acquisition of carrier frequency and fine detail.
 
+### Carrier-period-tolerant texture region
+
+Inspection of the blockiest evidence found one more parser defect: even the
+pointwise multiscale envelope retains periodic holes where the interior of a
+large reconstructed block is locally constant. Metric version 7 preserves
+all preceding statistics and adds `texture_region_sdf_svg_*`. Each
+per-radius local-variance field is grey-closed by its own analysis window
+before the fields are unioned. Closing fills carrier-phase holes but retains
+the enclosing support boundary; this is terminal evaluation only and cannot
+act as a codec featurizer.
+
+The controlled half-plane study now gives:
+
+| reconstruction | per-radius texture | raw envelope | closed texture region |
+|---|---:|---:|---:|
+| identity | 0.00000 | 0.00000 | 0.00000 |
+| aligned period 4 | 0.04872 | 0.00002 | 0.00000 |
+| aligned period 8 | 0.10171 | 0.00324 | 0.00008 |
+| aligned period 16 | 0.14164 | 0.05024 | 0.00616 |
+| aligned period 32 | 0.14328 | 0.11496 | 0.08043 |
+| shifted period 8 | 0.20996 | 0.13116 | 0.13056 |
+| texture everywhere | 0.23626 | 0.27050 | 0.29956 |
+| monochrome | 0.75274 | 0.75836 | 0.75836 |
+
+Thus aligned block carriers inside the represented `[1, 2, 4, 8]` radius
+range approach zero region error, while shifted, global, and absent texture
+remain far away. Period 32 intentionally exposes the finite analysis-range
+limit.
+
+Re-evaluating the exact learned models makes the distinction operational. At
+full rate the early blocky 256-position model has per-radius `0.06846`, raw
+envelope `0.06442`, and closed-region `0.06323`; its region recovery against
+the wrong-image null is `0.33007`. The accepted zero-position model reaches
+`0.01613`, `0.01166`, and `0.00757`, respectively, with region recovery
+`0.91979`. In the blocky model, view 0 improves from per-radius `0.03900` to
+region `0.02267` because its obvious coarse support boundary is real. View 4
+worsens from `0.10097` to `0.13102` because the reconstruction places texture
+nearly everywhere. The new parser therefore explains individual early
+renders more faithfully without laundering their aggregate reconstruction
+failure.
+
 ## Matched ten-minute schedule and allocation ablations
 
 Two successor runs used the same source, seeded model, loss, 256 total
