@@ -17,6 +17,7 @@ class ContinuousSITTransformerConfig:
     detail_intermediate_dim: int
     normalization_eps: float
     projection_bias: bool
+    typed_attention_output: bool
     context_length: int
     attention_backend: str
     approximation_ffn: FFNConfig | None

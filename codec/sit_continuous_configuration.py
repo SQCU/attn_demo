@@ -111,6 +111,9 @@ def _transformer_config_from_mapping(
         ),
         normalization_eps=float(config["normalization_eps"]),
         projection_bias=bool(config["projection_bias"]),
+        typed_attention_output=bool(
+            config.get("typed_attention_output", False)
+        ),
         context_length=int(config["context_length"]),
         attention_backend=str(config["attention_backend"]),
         approximation_ffn=approximation_ffn,

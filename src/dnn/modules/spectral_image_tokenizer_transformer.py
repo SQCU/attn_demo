@@ -78,6 +78,18 @@ class _CoefficientTypeLinear(nn.Module):
         )
 
 
+class _SharedAttentionOutput(nn.Linear):
+    """Historical shared output projection with the typed-call interface."""
+
+    def forward(
+        self,
+        values: torch.Tensor,
+        approximation_indices: torch.Tensor,
+        detail_indices: torch.Tensor,
+    ) -> torch.Tensor:
+        return super().forward(values)
+
+
 class _CoefficientTypeLayerNorm(nn.Module):
     """Independent approximation/detail layer normalization."""
 
@@ -246,7 +258,12 @@ class _ApproximationDetailsBlock(nn.Module):
                 attention_backend=config.attention_backend,
             )
         ).to(device=device, dtype=dtype)
-        self.attention_output = nn.Linear(
+        output_type = (
+            _CoefficientTypeLinear
+            if config.typed_attention_output
+            else _SharedAttentionOutput
+        )
+        self.attention_output = output_type(
             config.hidden_dim,
             config.hidden_dim,
             bias=config.projection_bias,
@@ -311,7 +328,11 @@ class _ApproximationDetailsBlock(nn.Module):
             .permute(1, 0, 2)
             .reshape(states.shape[0], -1)
         )
-        states = states + self.attention_output(attended)
+        states = states + self.attention_output(
+            attended,
+            approximation_indices,
+            detail_indices,
+        )
         return states + self.mlp(
             self.mlp_norm(
                 states,
