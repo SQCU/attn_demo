@@ -40,13 +40,22 @@ class ContinuousSITDecoder(nn.Module):
             bias=config.projection_bias,
             **factory,
         )
-        self.position_embedding = nn.Embedding(
-            config.sequence_length,
-            config.hidden_dim,
-            **factory,
-        )
         if config.zero_initialize_position_embeddings:
-            nn.init.zeros_(self.position_embedding.weight)
+            self.position_embedding = nn.Embedding(
+                config.sequence_length,
+                config.hidden_dim,
+                _weight=torch.zeros(
+                    config.sequence_length,
+                    config.hidden_dim,
+                    **factory,
+                ),
+            )
+        else:
+            self.position_embedding = nn.Embedding(
+                config.sequence_length,
+                config.hidden_dim,
+                **factory,
+            )
         self.backbone = ApproximationDetailsTransformer(
             config.decoder_backbone,
             device=device,
