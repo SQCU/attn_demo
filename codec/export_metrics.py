@@ -40,6 +40,7 @@ HIGHER_IS_BETTER = {
     "texture_sdf_svg_recovery_fraction",
     "texture_envelope_sdf_svg_recovery_fraction",
     "texture_region_sdf_svg_recovery_fraction",
+    "texture_partition_sdf_svg_recovery_fraction",
     "reconstruction_covariance_distance_monochrome",
     "reconstruction_covariance_distance_unit_gaussian",
     "absolute_error_covariance_distance_unit_gaussian",
@@ -439,6 +440,15 @@ def strict_export_statistics(
         "texture_region_sdf_svg_volume_transport": (
             "texture_region_sdf_svg_volume_recovery_fraction"
         ),
+        "texture_partition_sdf_svg_transport_distance": (
+            "texture_partition_sdf_svg_recovery_fraction"
+        ),
+        "texture_partition_sdf_svg_contour_transport": (
+            "texture_partition_sdf_svg_contour_recovery_fraction"
+        ),
+        "texture_partition_sdf_svg_volume_transport": (
+            "texture_partition_sdf_svg_volume_recovery_fraction"
+        ),
     }
     for rate, row in enumerate(statistics):
         row.update(
@@ -479,11 +489,14 @@ def strict_export_statistics(
             for name, row in geometry_null_rows.items()
         },
         "configuration": {
-            "version": 7,
+            "version": 8,
             "input_type": "terminal_cpu_numpy_export",
             "colour_views": views,
             "histogram_bins": histogram_bins,
             "geometry_texture_radii": list(geometry_texture_radii),
+            "geometry_texture_partition_radii": (
+                "configured plus dyadic through one quarter shorter side"
+            ),
             "color_support_space": (
                 "luminance plus joint red-minus-green/blue-minus-green"
             ),
@@ -875,6 +888,15 @@ def strict_export_statistics_ragged(
         "texture_region_sdf_svg_volume_transport": (
             "texture_region_sdf_svg_volume_recovery_fraction"
         ),
+        "texture_partition_sdf_svg_transport_distance": (
+            "texture_partition_sdf_svg_recovery_fraction"
+        ),
+        "texture_partition_sdf_svg_contour_transport": (
+            "texture_partition_sdf_svg_contour_recovery_fraction"
+        ),
+        "texture_partition_sdf_svg_volume_transport": (
+            "texture_partition_sdf_svg_volume_recovery_fraction"
+        ),
     }
     for rate, row in enumerate(statistics):
         row.update(
@@ -916,7 +938,7 @@ def strict_export_statistics_ragged(
         },
         "covariance_reference": rounded(covariance_reference),
         "configuration": {
-            "version": 7,
+            "version": 8,
             "input_type": "terminal_cpu_numpy_export_ragged",
             "colour_views": views,
             "native_shapes": [
@@ -934,6 +956,9 @@ def strict_export_statistics_ragged(
             ),
             "image_metric_epsilon": eps,
             "geometry_texture_radii": list(geometry_texture_radii),
+            "geometry_texture_partition_radii": (
+                "configured plus dyadic through one quarter shorter side"
+            ),
             "geometry_views": take,
             "geometry_side": geometry_side,
             "geometry_shapes": [

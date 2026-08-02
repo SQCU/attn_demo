@@ -52,6 +52,8 @@ LOWER_IS_BETTER = _BASE_LOWER_IS_BETTER | {
     f"texture_envelope_{name}" for name in _BASE_LOWER_IS_BETTER
 } | {
     f"texture_region_{name}" for name in _BASE_LOWER_IS_BETTER
+} | {
+    f"texture_partition_{name}" for name in _BASE_LOWER_IS_BETTER
 }
 
 
@@ -161,6 +163,22 @@ class ImageGeometry:
 
         return max(region, key=score)
 
+    def representative_texture_partition_slice(self) -> GeometrySlice:
+        """Choose the image-scale-adaptive texture-partition slice."""
+        partition = [
+            item
+            for item in self.slices
+            if item.name.startswith("texture_partition_")
+        ]
+        if not partition:
+            return self.representative_texture_region_slice()
+
+        def score(item: GeometrySlice) -> tuple[float, float]:
+            support = float(item.target_mask.mean())
+            return 1.0 - abs(2.0 * support - 1.0), -abs(support - 0.25)
+
+        return max(partition, key=score)
+
 
 @dataclass(frozen=True)
 class TargetGeometrySlice:
@@ -240,7 +258,44 @@ def _scalar_fields(
         texture_fields,
         texture_radii,
     )
+    partition_radii = _texture_partition_radii(
+        image.shape[:2],
+        texture_radii,
+    )
+    partition_fields = dict(texture_fields)
+    for radius in partition_radii:
+        name = f"texture_rgb_radius{radius}"
+        if name not in partition_fields:
+            partition_fields[name] = _normalized_texture_energy(
+                image,
+                radius,
+            )
+    fields["texture_partition_rgb"] = _texture_region_occupancy(
+        partition_fields,
+        partition_radii,
+    )
     return fields
+
+
+def _texture_partition_radii(
+    shape: tuple[int, int],
+    texture_radii: tuple[int, ...],
+) -> tuple[int, ...]:
+    """Extend metric scales through one quarter of the shorter image side.
+
+    Fixed pixel radii measure carrier-frequency acquisition. They cannot answer
+    the separate support question once a reconstructed block is wider than the
+    largest window: its constant interior disappears before closing can fill
+    it. The partition field retains every configured radius and adds a dyadic
+    image-relative tail. Historical texture fields remain unchanged.
+    """
+    limit = max(1, min(int(shape[0]), int(shape[1])) // 4)
+    radii = set(int(radius) for radius in texture_radii)
+    radius = 1
+    while radius <= limit:
+        radii.add(radius)
+        radius *= 2
+    return tuple(sorted(radii))
 
 
 def _normalized_colour_boundary(image: np.ndarray) -> np.ndarray:
@@ -661,6 +716,11 @@ def analyze_prepared_image_geometry(
         for item in slices
         if item.name.startswith("texture_region_")
     ]
+    texture_partition = [
+        item
+        for item in slices
+        if item.name.startswith("texture_partition_")
+    ]
     means = {
         name: float(np.mean([item.statistics[name] for item in ordinary]))
         for name in sorted(_BASE_LOWER_IS_BETTER)
@@ -695,6 +755,16 @@ def analyze_prepared_image_geometry(
         {
             f"texture_region_{name}": float(
                 np.mean([item.statistics[name] for item in texture_region])
+            )
+            for name in sorted(_BASE_LOWER_IS_BETTER)
+        }
+    )
+    means.update(
+        {
+            f"texture_partition_{name}": float(
+                np.mean(
+                    [item.statistics[name] for item in texture_partition]
+                )
             )
             for name in sorted(_BASE_LOWER_IS_BETTER)
         }

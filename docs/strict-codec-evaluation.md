@@ -167,7 +167,7 @@ not overrule them.
 
 ## Evidence artifacts
 
-Every evaluated render contains twenty panels:
+Every evaluated render contains twenty-three panels:
 
 1. target;
 2. reconstruction;
@@ -187,8 +187,11 @@ Every evaluated render contains twenty panels:
 16. target carrier-period-tolerant texture-region SDF;
 17. reconstruction carrier-period-tolerant texture-region SDF;
 18. target/reconstruction texture-region contours;
-19. reconstruction spatial covariance; and
-20. absolute-error spatial covariance.
+19. target image-scale-adaptive texture-partition SDF;
+20. reconstruction image-scale-adaptive texture-partition SDF;
+21. target/reconstruction texture-partition contours;
+22. reconstruction spatial covariance; and
+23. absolute-error spatial covariance.
 
 The panels are written as a six-column grid rather than a single compressed
 strip.  Aggregate reports also retain the raw per-view absolute, local-edge,
@@ -229,6 +232,17 @@ present?” and `texture_envelope_*` exposes the unclosed multiscale support.
 The configured maximum radius remains an explicit resolution limit: carriers
 substantially wider than its analysis window are not silently declared
 equivalent.
+
+That explicit limit makes `texture_region_*` historically comparable but also
+makes it an unreliable parser for the earliest, blockiest reconstructions.
+Metric version 8 therefore adds `texture_partition_*` without changing any
+preceding statistic. The partition field retains the configured radii and
+extends them dyadically through one quarter of each metric image's shorter
+side before applying the same per-scale closing and scale-space union. This
+new field asks whether the boundary between smooth and textured regions is in
+the right place across the resolvable carrier range. The fixed-range region
+field retains the old analysis contract, while the per-radius field remains
+the frequency/detail-acquisition measure.
 
 The controlled metric-space demonstration can be reproduced with:
 

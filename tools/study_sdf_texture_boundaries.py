@@ -94,6 +94,7 @@ def main() -> int:
         texture = geometry.representative_texture_slice()
         texture_envelope = geometry.representative_texture_envelope_slice()
         texture_region = geometry.representative_texture_region_slice()
+        texture_partition = geometry.representative_texture_partition_slice()
         statistics = geometry.statistics
         report.append(
             {
@@ -112,6 +113,9 @@ def main() -> int:
                 ],
                 "texture_region_sdf_svg_transport": statistics[
                     "texture_region_sdf_svg_transport_distance"
+                ],
+                "texture_partition_sdf_svg_transport": statistics[
+                    "texture_partition_sdf_svg_transport_distance"
                 ],
             }
         )
@@ -162,6 +166,16 @@ def main() -> int:
                         args.side,
                         "recon texture-region SDF",
                     ),
+                    _sdf_tile(
+                        texture_partition.target_sdf,
+                        args.side,
+                        "target adaptive partition SDF",
+                    ),
+                    _sdf_tile(
+                        texture_partition.reconstruction_sdf,
+                        args.side,
+                        "recon adaptive partition SDF",
+                    ),
                 ),
             )
         )
@@ -169,7 +183,7 @@ def main() -> int:
     label_width = 220
     canvas = Image.new(
         "RGB",
-        (label_width + 10 * args.side, len(rows) * args.side),
+        (label_width + 12 * args.side, len(rows) * args.side),
         (8, 8, 10),
     )
     draw = ImageDraw.Draw(canvas)
@@ -188,6 +202,8 @@ def main() -> int:
                 f"{statistics['texture_envelope_sdf_svg_transport_distance']:.4f}"
                 "\ntexture region "
                 f"{statistics['texture_region_sdf_svg_transport_distance']:.4f}"
+                "\ntexture partition "
+                f"{statistics['texture_partition_sdf_svg_transport_distance']:.4f}"
             ),
             fill=(245, 245, 245),
             spacing=5,
