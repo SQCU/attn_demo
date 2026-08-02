@@ -413,6 +413,11 @@ def train(
     cached = (initial_patches, initial_coefficients)
     carried_seconds = float(state["training_seconds"])
     run_started = time.perf_counter()
+    synchronized_training_seconds = torch.zeros(
+        (),
+        device=device,
+        dtype=torch.float64,
+    )
     maximum_seconds = float(
         configuration["training"]["maximum_training_seconds"]
     )
@@ -541,8 +546,14 @@ def train(
             accumulations * world_size
         )
         torch.cuda.synchronize(device)
-        state["training_seconds"] = (
-            carried_seconds + time.perf_counter() - run_started
+        if rank == 0:
+            synchronized_training_seconds.fill_(
+                carried_seconds + time.perf_counter() - run_started
+            )
+        if world_size > 1:
+            distributed.broadcast(synchronized_training_seconds, src=0)
+        state["training_seconds"] = float(
+            synchronized_training_seconds.item()
         )
         step_seconds = time.perf_counter() - step_started
         model_seconds = sum(
