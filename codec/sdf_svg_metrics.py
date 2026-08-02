@@ -107,7 +107,9 @@ class ImageGeometry:
     def representative_texture_slice(self) -> GeometrySlice:
         """Choose a non-degenerate multiscale texture-support slice."""
         texture = [
-            item for item in self.slices if item.name.startswith("texture_")
+            item
+            for item in self.slices
+            if item.name.startswith("texture_rgb_radius")
         ]
         if not texture:
             return self.representative_boundary_slice()
