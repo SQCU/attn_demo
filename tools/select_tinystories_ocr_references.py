@@ -123,10 +123,10 @@ def select(config_path: Path, device_name: str) -> Path:
             for document, key in enumerate(keys):
                 reference = references.document(document)
                 image = terminal_image(
-                    export_array(reference.bricks, reference.layouts[0])
+                    export_array(reference.bricks, reference.layout)
                 )
                 source_text = normalized_text(
-                    str(reference.source_parameters[0].text)
+                    str(reference.source_parameters.text)
                 )
                 prepared.append((key, reference, image, source_text))
             recognized = tuple(
@@ -150,8 +150,8 @@ def select(config_path: Path, device_name: str) -> Path:
                     {
                         "sample_key": key,
                         "shape": [
-                            reference.layouts[0].height,
-                            reference.layouts[0].width,
+                            reference.layout.height,
+                            reference.layout.width,
                         ],
                         "source_bpe_tokens": len(source_bpe),
                         "reference_ocr_bpe_tokens": len(recognized_bpe),
@@ -188,7 +188,7 @@ def select(config_path: Path, device_name: str) -> Path:
     for document, key in enumerate(selected_keys):
         reference = selected_references.document(document)
         selected_images[key] = terminal_image(
-            export_array(reference.bricks, reference.layouts[0])
+            export_array(reference.bricks, reference.layout)
         )
     report = {
         "format": REPORT_FORMAT,
