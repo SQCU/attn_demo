@@ -4,16 +4,16 @@
   "model": {
     "encoder_backbone": {
       "ffn": {
+        "intermediate_dim": 448,
         "expert_intermediate_dim": 448,
-        "parallel_dense_moe": true,
-        "dense_intermediate_dim": 448
+        "parallel_dense_moe": true
       }
     },
     "decoder_backbone": {
       "ffn": {
+        "intermediate_dim": 448,
         "expert_intermediate_dim": 448,
-        "parallel_dense_moe": true,
-        "dense_intermediate_dim": 448
+        "parallel_dense_moe": true
       }
     }
   },
