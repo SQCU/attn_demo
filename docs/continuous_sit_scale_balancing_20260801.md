@@ -96,3 +96,52 @@ initialization under
 `sit_continuous_haar_morton_256_gradient_balanced_10min.json`. Its one-cycle
 schedule spans 1,000 updates, with strict checkpoints targeted at approximately
 five and ten wall-clock minutes.
+
+## Five-to-ten-minute trajectory
+
+The ten-minute run processed 20,000-plus independently sampled images without
+a non-finite update. The same strict eight-view evaluation was applied to the
+five-minute checkpoint and final checkpoint.
+
+| full-rate measure | 5 minutes | 10 minutes |
+|---|---:|---:|
+| histogram W1 | 0.04398 | 0.04112 |
+| histogram conditioning | 0.81461 | 0.82460 |
+| target chroma mass recalled | 0.89240 | 0.89102 |
+| SDF/SVG transport | 0.13719 | 0.13340 |
+| normalized-boundary transport | 0.06514 | 0.06279 |
+| spatial correlation | 0.64952 | 0.66296 |
+
+The added five minutes therefore purchase direct but diminishing spatial
+improvement: SDF transport falls 2.8%, normalized-boundary transport falls
+3.6%, spatial correlation rises 2.1%, and histogram W1 falls 6.5%. Full-rate
+chroma mass recall is already saturated by five minutes. The normalized
+boundary panels visibly expose both the learned block boundaries and the
+remaining incorrectly placed texture which the absolute iso-volume parser can
+miss.
+
+The rate sweep distinguishes coarse improvement from marginal detail:
+
+| checkpoint | rate | histogram W1 | chroma mass recalled | SDF transport | boundary transport | spatial correlation |
+|---|---:|---:|---:|---:|---:|---:|
+| 5 minutes | 64 | 0.04418 | 0.79879 | 0.14161 | 0.06130 | 0.65997 |
+| 5 minutes | 256 | 0.04398 | 0.89240 | 0.13719 | 0.06514 | 0.64952 |
+| 10 minutes | 64 | 0.04145 | 0.82619 | 0.13882 | 0.06250 | 0.66583 |
+| 10 minutes | 256 | 0.04112 | 0.89102 | 0.13340 | 0.06279 | 0.66296 |
+
+Additional scales reliably recover otherwise missing chroma mass and improve
+the absolute SDF measure. At five minutes they also add incorrectly placed
+fine boundaries and slightly reduce spatial correlation. By ten minutes that
+boundary penalty has nearly closed, but the full-rate boundary score still
+does not beat the 64-position prefix. Fine-detail placement remains the active
+deficit.
+
+Minute-binned medians locate diminishing objective returns near eight to nine
+minutes. Median loss slope changes from about `-0.0079/min` near 4.5 minutes to
+`-0.0011/min` near 8.5 minutes, then becomes smaller than batch variation.
+Median gradient norm falls from `3.30` to `1.21` over the same interval but
+remains finite and structured. At about 9.5 minutes the three detail-band
+slopes remain approximately `-0.0062`, `-0.0027`, and `-0.0029` null-relative
+error per minute. This is not a zero-gradient plateau: the aggregate objective
+is dominated by already-solved coarse terms while fine-scale learning
+continues slowly under the descending one-cycle learning rate.
