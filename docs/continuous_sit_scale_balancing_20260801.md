@@ -273,6 +273,40 @@ nearly everywhere. The new parser therefore explains individual early
 renders more faithfully without laundering their aggregate reconstruction
 failure.
 
+### Image-scale-adaptive texture partition
+
+The fixed `[1, 2, 4, 8]` analysis range still fails once a block carrier is
+wider than every configured local-variance window. Closing cannot fill an
+interior that disappeared before thresholding. Metric version 8 therefore
+retains all preceding fields and adds `texture_partition_sdf_svg_*`, whose
+private scale-space extends dyadically through one quarter of the metric
+image's shorter side. This is a separate support-boundary question; it does
+not alter the fixed-range detail-frequency statistics.
+
+The controlled half-plane study isolates the correction:
+
+| reconstruction | fixed texture region | adaptive texture partition |
+|---|---:|---:|
+| identity | 0.00000 | 0.00000 |
+| aligned period 8 | 0.00008 | 0.00231 |
+| aligned period 16 | 0.00616 | 0.00380 |
+| aligned period 32 | 0.08043 | **0.00598** |
+| shifted period 8 | 0.13056 | 0.12185 |
+| texture everywhere | 0.29956 | 0.27216 |
+| monochrome | 0.75836 | 0.77732 |
+
+The exact early blocky checkpoint gives the necessary less-artificial
+qualification. At 64 positions its aggregate fixed-region transport is
+`0.06316` and adaptive-partition transport is `0.06117`. Square view 4 changes
+from `0.13102` to `0.11174`; the rendered adaptive contour recognizes more of
+the coarse carrier's enclosing support while continuing to penalize texture
+spread into the background. Wide view 0 remains `0.02267` under both fields:
+after the historical longest-side-64 metric resize its short axis is only 16
+pixels, so radius 8 already spans the visible carrier. The adaptive statistic
+therefore fixes an identifiable scale-range defect but is not presented as a
+universal semantic texture segmenter. Literal images, fixed-range carrier
+metrics, chroma histograms, and covariance remain coequal evidence.
+
 ## Matched ten-minute schedule and allocation ablations
 
 Two successor runs used the same source, seeded model, loss, 256 total
