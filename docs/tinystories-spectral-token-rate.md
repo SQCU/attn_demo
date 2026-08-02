@@ -73,6 +73,12 @@ Each crossing is compared with BPE counts for both the known story and the
 reference OCR. Evidence PNGs place the reference and selected prefix renders
 beside recognized text, making empty or non-contextual output visible.
 
+Routine ablations sample OCR every four image rows plus every complete-scale
+boundary, then report the earliest measured crossing. Final candidates set the
+stride to one for an exact crossing. A per-page OCR timeout keeps pathological
+random-init texture from spending unbounded CPU time in connected-component
+analysis; timed-out outputs receive no recovered text.
+
 The image-side unit in this phase is one continuous latent position. It is
 valid to ask whether its position count is smaller than the text BPE count,
 but that negative margin is not yet a compressed-byte claim: a continuous

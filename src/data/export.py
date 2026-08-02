@@ -162,6 +162,7 @@ def _prefix_unchunk_plane(
 def export_morton_chunk_prefix_arrays(
     scale_values: tuple[torch.Tensor, ...],
     framing: SpectralPatchFraming,
+    budgets: Sequence[int] | None = None,
 ) -> np.ndarray:
     """Synthesize every causal prefix of one ragged Morton-chunk document.
 
@@ -174,8 +175,8 @@ def export_morton_chunk_prefix_arrays(
     layout = framing.layouts[0]
     scale_counts = tuple(values.shape[0] for values in scale_values)
     prefix_count = sum(scale_counts) + 1
-    budgets = torch.arange(
-        prefix_count,
+    prefix_budgets = torch.tensor(
+        tuple(range(prefix_count)) if budgets is None else tuple(budgets),
         dtype=torch.int64,
         device=scale_values[0].device,
     )
@@ -194,7 +195,7 @@ def export_morton_chunk_prefix_arrays(
             device=values.device,
         )
         prefixes = values.float().unsqueeze(0) * (
-            token_ordinals.unsqueeze(0) < budgets.unsqueeze(1)
+            token_ordinals.unsqueeze(0) < prefix_budgets.unsqueeze(1)
         ).unsqueeze(-1)
         cells = framing.cells_per_patch[scale]
         if scale == 0:

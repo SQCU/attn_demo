@@ -80,23 +80,29 @@ def _ocr(
     *,
     executable: str,
     page_segmentation_mode: int,
+    timeout_seconds: float,
 ) -> str:
     payload = BytesIO()
     image.save(payload, format="PNG")
-    process = subprocess.run(
-        (
-            executable,
-            "stdin",
-            "stdout",
-            "--psm",
-            str(page_segmentation_mode),
-        ),
-        input=payload.getvalue(),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-    )
+    try:
+        process = subprocess.run(
+            (
+                executable,
+                "stdin",
+                "stdout",
+                "--psm",
+                str(page_segmentation_mode),
+            ),
+            input=payload.getvalue(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=timeout_seconds,
+        )
+        stdout = process.stdout
+    except subprocess.TimeoutExpired as timeout:
+        stdout = timeout.stdout or b""
     return _normalized_text(
-        process.stdout.decode("utf-8", errors="replace")
+        stdout.decode("utf-8", errors="replace")
     )
 
 
@@ -276,6 +282,8 @@ def evaluate(
     page_segmentation_mode = int(
         text_evaluation["page_segmentation_mode"]
     )
+    ocr_timeout_seconds = float(text_evaluation["ocr_timeout_seconds"])
+    prefix_stride = int(text_evaluation["ocr_prefix_stride"])
     thresholds = tuple(
         float(value) for value in text_evaluation["recovery_thresholds"]
     )
@@ -326,20 +334,35 @@ def evaluate(
                 target_image,
                 executable=tesseract,
                 page_segmentation_mode=page_segmentation_mode,
+                timeout_seconds=ocr_timeout_seconds,
             )
             target_ocr_bpe = tokenizer.encode(target_ocr)
             prefix_rows = []
             images = {}
+            measured_budgets = tuple(
+                sorted(
+                    {
+                        *range(0, full_tokens + 1, prefix_stride),
+                        *scale_boundaries,
+                        full_tokens,
+                    }
+                )
+            )
             prefix_arrays = export_morton_chunk_prefix_arrays(
                 prediction.decoding.scale_values,
                 prediction.decoding.framing,
+                measured_budgets,
             )
-            for budget, prefix_array in enumerate(prefix_arrays):
+            for budget, prefix_array in zip(
+                measured_budgets,
+                prefix_arrays,
+            ):
                 image = _terminal_image(prefix_array)
                 ocr_text = _ocr(
                     image,
                     executable=tesseract,
                     page_segmentation_mode=page_segmentation_mode,
+                    timeout_seconds=ocr_timeout_seconds,
                 )
                 ocr_bpe = tokenizer.encode(ocr_text)
                 images[budget] = image
@@ -402,6 +425,7 @@ def evaluate(
                     "actual_tokens_per_scale": list(actual_scale_tokens),
                     "coarsest_scale_tokens": actual_scale_tokens[0],
                     "full_image_tokens": full_tokens,
+                    "measured_image_token_prefixes": list(measured_budgets),
                     "source_text": source_text,
                     "source_bpe_tokens": len(source_bpe),
                     "reference_ocr_text": target_ocr,
@@ -409,7 +433,7 @@ def evaluate(
                     "reference_ocr_source_bpe_recovery": (
                         _sequence_recovery(source_bpe, target_ocr_bpe)
                     ),
-                    "earliest_image_tokens_by_target_ocr_bpe_recovery": (
+                    "earliest_measured_image_tokens_by_target_ocr_bpe_recovery": (
                         earliest
                     ),
                     "image_minus_source_bpe_margin_by_recovery": {
@@ -438,7 +462,7 @@ def evaluate(
         name = str(threshold)
         reached = [
             document[
-                "earliest_image_tokens_by_target_ocr_bpe_recovery"
+                "earliest_measured_image_tokens_by_target_ocr_bpe_recovery"
             ][name]
             for document in documents
         ]
@@ -475,6 +499,8 @@ def evaluate(
             else int(envelope["training_state"]["steps"])
         ),
         "text_tokenizer": tokenizer_name,
+        "ocr_prefix_stride": prefix_stride,
+        "ocr_timeout_seconds": ocr_timeout_seconds,
         "image_token_unit": "continuous_scale_major_morton_latent_position",
         "latent_values_per_image_token": int(model_values["latent_dim"]),
         "qualification": (

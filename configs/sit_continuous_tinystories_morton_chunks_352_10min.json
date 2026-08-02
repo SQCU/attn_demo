@@ -35,6 +35,8 @@
     "text_tokenizer": "cl100k_base",
     "tesseract_executable": "tesseract",
     "page_segmentation_mode": 6,
+    "ocr_timeout_seconds": 2.0,
+    "ocr_prefix_stride": 4,
     "recovery_thresholds": [0.5, 0.75, 0.9, 0.95],
     "evidence_prefixes": 10,
     "output_directory": "figures/training_evidence/sit_continuous_tinystories_morton_chunks_352_10min/text_rate"
