@@ -594,3 +594,40 @@ the online estimator reported a target batch of 16. Combined with lower
 expert-kernel goodput, that reduced updates from 1,207 to 339. A named
 successor lowers only the accumulation minimum to one, allowing all four
 devices to realize the estimated batch 16 without underusing accelerators.
+
+The corrected successor ran at effective batch 16 for 600.12 seconds. It made
+399 finite updates over 6,448 images, reaching coefficient loss `0.15568` and
+full-prefix coefficient loss `0.27102`. This is slightly better per update than
+the batch-32 sparse run, but the smaller per-rank expert workload exposes still
+worse sparse-kernel and synchronization goodput: only about 14.2 images/s at
+steady state. Correcting the batch floor therefore does not recover the dense
+reference's 1,207 updates and 19,376 images within the same wallclock.
+
+The strict trajectory remains reconstructive and improves substantially from
+five to ten minutes, but it fails the accepted wallclock gate:
+
+| full-rate strict measure | sparse batch 16, 5 min | sparse batch 16, 10 min | accepted dense, 10 min |
+|---|---:|---:|---:|
+| histogram W1 | 0.06761 | 0.03392 | **0.01997** |
+| histogram conditioning | 0.70793 | 0.85529 | **0.91681** |
+| target chroma mass recalled | 0.78201 | 0.98403 | **1.00000** |
+| spatial correlation | 0.62364 | 0.78707 | **0.90018** |
+| SDF/SVG transport | 0.16255 | 0.05497 | **0.02637** |
+| raw-boundary transport | 0.07332 | 0.05625 | **0.03172** |
+| carrier-sensitive texture transport | 0.07659 | 0.03945 | **0.01613** |
+| texture-envelope transport | 0.07319 | 0.03109 | **0.01166** |
+| closed texture-region transport | 0.07859 | 0.03007 | **0.00757** |
+
+The rendered evidence matches this ordering. At five minutes, the sparse run
+contains obvious block-scale carrier holes and misplaced fine energy. At ten
+minutes it has recovered coherent colour and coarse shape, but added marginal
+scales do not improve spatial correlation: the 64-position value is `0.79786`
+and the 512-position value is `0.78707`. The carrier-tolerant region parser
+continues to penalize the misplaced support (`0.02961 -> 0.03007`) while not
+mistaking the internal carrier holes themselves for the complete texture
+boundary. The residual sparse construction is therefore retained as a valid,
+function-preserving capacity ablation, but neither sparse run replaces the
+dense signal-first model.
+
+Matched strict metrics and rendered evidence are preserved under
+`figures/training_evidence/sit_continuous_haar_morton_512_zero_position_detail_acquisition/residual_sparse_moe4_batch_comparison/`.
