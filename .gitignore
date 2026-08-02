@@ -3,6 +3,7 @@ data/raw/**
 data/splits/batches/**
 data/splits/logs/**
 data/tinystories_fields/**
+data/tinystories_fields_*/**
 **/__pycache__/**
 generated_audio/**
 project_outputs/**
