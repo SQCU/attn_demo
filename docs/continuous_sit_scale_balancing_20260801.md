@@ -332,3 +332,97 @@ whereas routing divides the same observations among expert parameters. The
 next sparse comparison must improve early expert sample coverage or inherit a
 reconstructive dense function before specialization; simply adding dormant
 capacity is not a wall-clock fine-feature speedup.
+
+## 512/960-position wall-clock comparison
+
+Increasing the uniform 256-position document to `64/64/128/256` positions
+produced the strongest first scaling result.  The dense 512-position model
+processed 19,520 images in 600.22 seconds and improved the accepted 256 model
+on bulk geometry, spatial covariance, and both texture measures.  A matched
+four-expert QuACK model at learning rate `1.5e-4` learned the coefficient
+detail bands faster and recalled more chroma, but retained weaker geometry.
+
+The next valid power-of-two-compatible split was `64/128/256/512`, or 960
+total positions.  It processed 18,368 images in 600.14 seconds: 94.1% as many
+images as dense 512 while exposing 1.875 times as many positions.  This rules
+out a gross attention-throughput barrier at this scale.  It did not improve
+reconstruction, however.  Additional prefixes mostly added chroma while
+slightly reducing spatial correlation.
+
+| terminal full-rate measure | dense 512 | sparse 512, `1.5e-4` | dense 960 |
+|---|---:|---:|---:|
+| images / 600 seconds | **19,520** | 17,600 | 18,368 |
+| histogram W1 | **0.03812** | 0.03812 | 0.04238 |
+| histogram conditioning | **0.83675** | 0.83633 | 0.81817 |
+| target chroma mass recalled | 0.92732 | **0.95777** | 0.88178 |
+| spatial correlation | **0.72833** | 0.70427 | 0.66384 |
+| SDF/SVG transport | **0.07920** | 0.09041 | 0.13469 |
+| raw-boundary transport | **0.05903** | 0.06827 | 0.06098 |
+| carrier-sensitive texture transport | **0.05064** | 0.06546 | 0.06815 |
+| texture-envelope transport | **0.04466** | 0.06264 | 0.06439 |
+
+The allocation result is therefore capacity-negative but systems-positive:
+finer patchification is nearly free in wall-clock terms under this projection
+geometry, yet position count alone does not align the marginal detail
+gradient with the image field.
+
+## Prediction-bounded marginal scale gradients
+
+The energy-balanced objective originally retained the reported relative band
+error `E/N` while using `E/sqrt(N)` as its derivative surrogate.  This gives a
+constant zero-predictor output-gradient norm, but once a low-energy target is
+badly predicted its norm grows as `sqrt(E/N)`.  Raising the unresolved-detail
+marginal hinge from `0.125` to `0.25` and `0.5` exposed the consequence.  Both
+unbounded runs remained finite, but the 2x run produced repeated gradient
+excursions up to about 20 during ordinary loss values, lost its earlier
+fine-band advantage, and regressed sharply in strict image evaluation.
+
+The successor keeps the forward value exactly `E/N` and changes only the
+derivative surrogate to
+
+```
+sqrt(2) * E / sqrt(N + stopgrad(E))
+```
+
+For each epsilon slice, soft live weights in `[0, 1]` make the zero-predictor
+output-gradient norm no greater than two and the arbitrarily large-error norm
+no greater than `2 sqrt(2)`.  A detached correction preserves the same
+telemetry and model-selection value.  This is magnitude conditioning, not
+gradient clipping: every coordinate retains its analytical direction and the
+optimizer still sees the complete gradient.
+
+Four matched ten-minute runs separate derivative geometry from hinge weight:
+
+| terminal full-rate measure | reference | unbounded 2x | unbounded 4x | bounded 1x | bounded 2x |
+|---|---:|---:|---:|---:|---:|
+| histogram W1 | 0.03812 | 0.04125 | 0.04274 | 0.04120 | **0.03609** |
+| histogram conditioning | 0.83675 | 0.82302 | 0.81654 | 0.82328 | **0.84453** |
+| target chroma mass recalled | 0.92732 | 0.89305 | 0.88364 | 0.89391 | **0.93429** |
+| spatial correlation | 0.72833 | 0.65358 | 0.66820 | 0.67542 | **0.73652** |
+| SDF/SVG transport | 0.07920 | 0.13947 | 0.13977 | 0.11592 | **0.07452** |
+| raw-boundary transport | **0.05903** | 0.06117 | 0.06080 | 0.06209 | 0.06499 |
+| carrier-sensitive texture transport | **0.05064** | 0.06783 | 0.06780 | 0.06588 | 0.05189 |
+| texture-envelope transport | 0.04466 | 0.06525 | 0.06526 | 0.06154 | **0.04397** |
+
+The bounded 2x run is accepted as the new aggregate best.  It processed
+19,616 images in 600.91 seconds, so the gain does not come from additional
+examples or a slower calling path.  From five to ten minutes its full-rate
+histogram W1 falls from `0.04381` to `0.03609`, spatial correlation rises from
+`0.65468` to `0.73652`, SDF transport falls from `0.14131` to `0.07452`, and
+texture-envelope transport falls from `0.06570` to `0.04397`.  This is the
+requested direct late spatial improvement rather than a coefficient-only
+claim.  Every strict checkpoint has zero all-black/unconditional collapse.
+
+Two qualifications remain explicit.  Raw one-pixel boundary transport
+regresses against the reference, and carrier-sensitive texture transport is
+slightly worse, even as the carrier-invariant envelope and bulk SDF improve.
+The bounded 2x run also contains one finite parameter-gradient outlier of
+`302.57` at 480.37 seconds while all reported loss components are ordinary.
+The loss-output derivative is bounded, so that event is a transformer-Jacobian
+effect and remains an unresolved stability target.
+
+The wall-clock trajectory and strict rendered comparison are written to
+`figures/training_evidence/sit_continuous_haar_morton_512_detail_acquisition/`
+as `marginal_gradient_geometry.*` and
+`strict_marginal_gradient_geometry/`.  The five- and ten-minute evidence for
+the accepted run remains under its own configuration-named figure directory.
