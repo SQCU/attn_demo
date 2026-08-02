@@ -49,6 +49,10 @@
       "levels": 4,
       "initial_scale": 1.0
     },
+    "prefix_unembedding": {
+      "rank": 32,
+      "bias": false
+    },
     "encoder_backbone": {
       "hidden_dim": 256,
       "num_layers": 8,

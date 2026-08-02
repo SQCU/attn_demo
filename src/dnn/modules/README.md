@@ -88,17 +88,18 @@ Morton prefix streaming:
   34-bit Cartesian row with one public ID. The factor digits are private
   arithmetic, analysis and synthesis share the same frame, and the training
   estimator has the established exact identity derivative.
-- `MPSAEDecoder` embeds the frame and vocabulary rows, appends Morton-addressed
-  coefficient queries, applies one imported packed causal `TransformerModel`,
-  and linearly unembeds each coefficient-query state. No cross-attention,
-  token-to-destination writer, output router, or scatter-add network exists.
+- `MPSAEDecoder` embeds the frame and vocabulary rows and applies one imported
+  packed causal `TransformerModel`. Every content state is unembedded through
+  the same configured low-rank Morton-address coefficient basis, producing the
+  complete causal reconstruction at that sequence position. No token prefix,
+  header, or Transformer execution is replicated.
 - `MPSAECodec` owns the complete composition. Its training path feeds the
   hard-forward identity-STE row to the decoder, while `decode_ids` performs
   vocabulary lookup from integer IDs and public `CoefficientGeometry` only.
   These two paths have the same forward token vectors and the latter is the
   deployment/evaluation bitstream boundary.
-- `pack_token_prefixes` forms arbitrary heterogeneous rate examples by
-  concatenating selected token prefixes and streamed targets.
+- `pack_coefficient_prefix_targets` repeats only coefficient truth for the
+  causal states emitted by one decoder transaction.
   `coefficient_reconstruction_losses` jointly measures robust coefficient
   error plus per-document mean, RMS, and covariance recovery.
 - `MPSAEConfig` owns capacity and the maximum streamed coefficient context.

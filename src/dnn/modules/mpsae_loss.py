@@ -97,7 +97,7 @@ def multi_rate_reconstruction_losses(
     block_metric: Callable[[torch.Tensor, torch.Tensor], torch.Tensor],
     rates: int,
 ) -> torch.Tensor:
-    """Return one named-rate loss from document-major prefix replicas."""
+    """Return one named-rate loss from document-major causal outputs."""
 
     metric_values = block_metric(
         reconstruction.bricks,

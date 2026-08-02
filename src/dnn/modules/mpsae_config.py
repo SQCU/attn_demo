@@ -45,6 +45,14 @@ class MPSAESupportHeadConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class MPSAEPrefixUnembeddingConfig:
+    """Rank and affine policy for the causal coefficient output head."""
+
+    rank: int
+    bias: bool
+
+
+@dataclass(frozen=True, slots=True)
 class MPSAEConfig:
     """Complete capacity and causal encoder exploration description.
 
@@ -69,6 +77,7 @@ class MPSAEConfig:
     encoder_backbone: TransformerConfig
     decoder_backbone: TransformerConfig
     finite_scalar: MPSAEFiniteScalarConfig
+    prefix_unembedding: MPSAEPrefixUnembeddingConfig
     support_head: MPSAESupportHeadConfig | None
     projection_bias: bool
     vq_normalization_eps: float
@@ -84,6 +93,7 @@ __all__ = [
     "MPSAEConfig",
     "MPSAEFiniteScalarConfig",
     "MPSAEFrameConfig",
+    "MPSAEPrefixUnembeddingConfig",
     "MPSAESupportHeadConfig",
     "MortonFourierConfig",
 ]

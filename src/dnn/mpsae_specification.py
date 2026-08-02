@@ -107,50 +107,35 @@ increase encoder work after \(M\) has been reached.
 
    This uses the same class of shared causal DNN components as the encoder. Sparse attention and sparse FFNs are learned routing mechanisms, not handwritten image structure.
 
-10. **[Unembedding method] Learned output-block indexer**
+10. **[Unembedding method] Shared Morton-address basis**
 
-    For every legal output coefficient address \(j\), form a shared Morton-address representation \(r_j\), then compute:
-
-    \[
-    s_{t,j}=\operatorname{Indexer}(g_t,r_j,L)
-    \]
-
-    The decoder applies hard learned routing:
+    Form one learned basis coordinate for every legal coefficient address:
 
     \[
-    S_t=\operatorname{TopK}(s_t)
-    \quad\text{or}\quad
-    S_t=\operatorname{TopP}(s_t)
+    b_j=B(r_j,L)\in\mathbb{R}^{R}.
     \]
 
-    \(S_t\) is the set of output coefficient blocks that token \(t\) gets to affect. The routing may select disconnected blocks at completely different positions. There is no contiguity, subtree, scale, foreground, or background rule.
+    The same map is shared across positions, documents, shapes, and rates.
+    \(R\) is configured model capacity. There is no per-position table,
+    selected support, image-derived mask, or coefficient-query Transformer
+    sequence.
 
-    With top-\(k\), \(k\) is a configurable execution budget rather than a semantic token type. With top-\(p\), support size varies with the learned score distribution; an implementation cap may exist strictly as kernel capacity.
+11. **[Unembedding method] Per-state coefficient unembedding**
 
-11. **[Unembedding method] Sparse coefficient write**
-
-    For selected addresses only:
+    Every causal decoder state produces coefficients in that shared basis:
 
     \[
-    \Delta_{t,j}
-    =
-    \operatorname{WriteValue}(g_t,r_j,L),
-    \qquad j\in S_t
+    A_t=A(g_t)\in\mathbb{R}^{R\times D},
+    \qquad
+    x'_{t,j}=\sum_h A_{t,h,:}b_{j,h}.
     \]
 
-    and:
-
-    \[
-    x'_j=\sum_{t:j\in S_t}\Delta_{t,j}.
-    \]
-
-    The implementation order is:
-
-    `score/index -> select -> gather -> compute selected values -> scatter-add`
-
-    It must not compute values densely and mask them afterward. Unselected token-to-block edges contribute exact zero. The final decoder result is the streamed coefficient-block sequence \(x'_0,\ldots,x'_{\min(M,N)-1}\), returned in the same Morton order as the input. A terminal exporter interprets the unstreamed suffix of the declared field as exact zero.
-
-    The support \(S_t\) is reconstructed by the decoder from \(g_t\), so it costs no side-channel bits.
+    Consequently token position \(t\) directly emits the complete streamed
+    coefficient reconstruction available from \(a_{\le t}\). The algebra is
+    one factorized linear output head evaluated for all sequence positions,
+    not attention, cross-attention, a routed writer, or a repeated decoder
+    call. A terminal exporter interprets the unstreamed suffix of the declared
+    field as exact zero.
 
 12. **[Loss function] Multi-rate prefix reconstruction**
 
@@ -160,11 +145,11 @@ increase encoder work after \(M\) has been reached.
 
     This teaches early tokens to spend their limited bandwidth on the most consequential recoverable structure without assigning them handwritten coarse/fine or skip semantics. The routing receives its supervision through end-to-end reconstruction—not target-derived support labels.
 
-13. **[Loss function] Sparsity/work budget**
+13. **[Loss function] Deferred routed sparsity**
 
-    With hard top-\(k\), cardinality is already constrained and no decorative sparsity penalty is necessary.
-
-    With top-\(p\), the objective may price the actual number of selected output blocks or executed sparse tiles. It must price real routed work, not the magnitude of a dense mask that was computed anyway.
+    The first reconstruction gate contains no output router or sparsity loss.
+    Learned top-k/top-p output support remains a later ablation after the dense
+    causal output head demonstrates non-regression.
 
 14. **[Loss function] Token rate**
 
@@ -184,17 +169,22 @@ learned support decision. Within the explored prefix it reads every block.
 Each decoder document is one causal sequence:
 
 \[
-[\text{four frame tokens},\ \text{categorical content tokens},\
-\text{Morton coefficient queries}].
+[\text{four frame tokens},\ \text{categorical content tokens}].
 \]
 
-The coefficient queries contain only the admitted Morton/layout Fourier
-coordinates. Ordinary causal self-attention lets every query read the frame,
-the available categorical prefix, and earlier coefficient-query states. A
-single linear unembedding maps each resulting query state to one coefficient
-block. There is no cross-attention unit, token-to-destination writer, learned
-scatter, output router, pair-count lattice, or separately parameterized value
-network.
+The decoder backbone runs this sequence exactly once. Every causal content
+state \(g_t\) is then passed through the same factorized coefficient
+unembedding. For each Morton/layout address representation \(r_j\):
+
+\[
+x'_{t,j}=\sum_h A(g_t)_{h,:}B(r_j)_h.
+\]
+
+Thus a document with \(K\) content tokens exposes \(K\) complete causal
+reconstructions without replaying headers, token prefixes, Transformer blocks,
+or coefficient-query sequences. The factorization is an ordinary shared
+output head over every decoder sequence position. It performs no top-k/top-p
+selection, transmits no routing metadata, and is not cross-attention.
 
 DFT owns the causal Transformer blocks and DCA owns their configured attention
 kernels. DSA candidate selection, when configured inside those blocks, is an
@@ -320,10 +310,10 @@ The first-pass functions above are split at their actual algebraic boundaries:
   applies the configuration-owned value-blind context depth.
 - `src.data.prefix_token_schedule` maps caller-owned token counts to monotone
   states inside the explored prefix.
-  `src.data.pack_all_token_prefixes_capacity` forms one decoder document for
-  every causal content-token prefix while retaining the unchanged complete-rate
-  frame header. The trainer applies reconstruction and support losses to every
-  such document; it has no terminal-only rate-sampling objective.
+  `src.data.pack_coefficient_prefix_targets` repeats only the coefficient truth
+  needed to score every causal content state. Tokens and headers are never
+  replicated. The trainer applies reconstruction and support losses to every
+  state; it has no terminal-only rate-sampling objective.
 - `src.dnn.modules.PackedMortonFourierEmbedding` and
   `PackedSplitEmbedding` implement the admitted encoder-embedding and
   decoder-unembedding address bias.
@@ -334,9 +324,10 @@ The first-pass functions above are split at their actual algebraic boundaries:
   Cartesian row; the scalar digits remain private implementation arithmetic.
   The encoder analysis and decoder lookup use the same square orthogonal
   frame, and the hard row retains the exact identity encoder derivative.
-- `src.dnn.modules.MPSAEDecoder` owns categorical-row embedding, imported packed
-  causal Transformer execution over the framed tokens and Morton coefficient
-  queries, and one linear coefficient unembedding.
+- `src.dnn.modules.MPSAEDecoder` owns categorical-row embedding and one imported
+  packed causal Transformer execution over the framed tokens.
+  `CausalPrefixCoefficientUnembedding` maps every resulting content state and
+  every Morton address through one configured learned low-rank output head.
 - `src.dnn.modules.MPSAECodec.decode_ids` is the strict categorical-ID plus
   public-geometry decoder boundary. Its training `forward` has the identical
   hard token-vector forward value and only adds the accepted encoder-gradient

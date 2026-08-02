@@ -33,6 +33,10 @@
       "levels": 4,
       "initial_scale": 1.0
     },
+    "prefix_unembedding": {
+      "rank": 32,
+      "bias": false
+    },
     "support_head": {
       "hidden_dim": 128,
       "epsilon_values": [

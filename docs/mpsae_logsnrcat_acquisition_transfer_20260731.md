@@ -20,7 +20,8 @@ loss.
 
 The decoder serializes the four frame rows, categorical content rows, and
 Morton-addressed coefficient-query rows into one causal self-attention
-document. Each coefficient query is linearly unembedded from its decoder state.
+document. Each causal content state is factorized against every shared Morton
+address basis row to emit one complete prefix reconstruction.
 There is no cross-attention unit, token-to-coefficient writer, routed output
 support, scatter-add network, or dense Cartesian token/destination interaction.
 The only sparsity mechanisms are those configured inside the ordinary
