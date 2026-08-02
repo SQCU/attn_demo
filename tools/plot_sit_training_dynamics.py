@@ -108,6 +108,7 @@ def plot(rows: list[dict[str, float]], output: Path) -> None:
     )
     axes[1, 1].axhline(0.0, color="black", linewidth=0.8)
     axes[1, 1].set_title("wall-clock first derivatives")
+    axes[1, 1].set_yscale("symlog", linthresh=0.01)
     axes[1, 1].legend()
 
     for axis in axes.flat:
