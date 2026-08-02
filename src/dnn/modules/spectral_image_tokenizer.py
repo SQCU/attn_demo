@@ -69,6 +69,12 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         self.encoder.refresh_low_precision_training_state_()
         self.decoder.refresh_low_precision_training_state_()
 
+    def projection_regularization(self) -> torch.Tensor:
+        return 0.5 * (
+            self.encoder.projection_regularization()
+            + self.decoder.projection_regularization()
+        )
+
     def encode(
         self,
         patches: PackedSpectralPatches,

@@ -1,0 +1,24 @@
+{
+  "experiment_configuration": "configs/sit_continuous_tinystories_morton_chunks_704_projection_rank512_quack_10min.json",
+  "name": "sit_continuous_tinystories_morton_chunks_704_projection_rank512_2of4reg_10min",
+  "model": {
+    "projection_factorization": {
+      "strip_backend": "torch_bf16_scalar_2of4_regularized"
+    }
+  },
+  "loss": {
+    "projection_regularization_weight": 0.01
+  },
+  "checkpoint": {
+    "directory": "runs/sit_continuous_tinystories_morton_chunks_704_projection_rank512_2of4reg_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_tinystories_morton_chunks_704_projection_rank512_2of4reg_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_tinystories_morton_chunks_704_projection_rank512_2of4reg_10min"
+  },
+  "text_rate_evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_tinystories_morton_chunks_704_projection_rank512_2of4reg_10min/text_rate"
+  }
+}

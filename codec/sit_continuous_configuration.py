@@ -3,6 +3,9 @@
 from collections.abc import Mapping
 
 from de_fault_transformer.config import FFNConfig
+from de_fault_transformer.factorized_projection import (
+    FactorizedProjectionConfig,
+)
 
 from src.dnn.modules import (
     ContinuousSITConfig,
@@ -153,6 +156,23 @@ def continuous_sit_config_from_mapping(
 
     scale_count = int(config["scale_count"])
     tokens_per_scale = scale_token_counts(config)
+    factorization_values = config.get("projection_factorization")
+    projection_factorization = (
+        None
+        if factorization_values is None
+        else FactorizedProjectionConfig(
+            rank=int(factorization_values["rank"]),
+            group_indices=tuple(
+                int(value)
+                for value in factorization_values["group_indices"]
+            ),
+            strip_backend=str(factorization_values["strip_backend"]),
+            basis_backend=str(factorization_values["basis_backend"]),
+            bias=bool(config["projection_bias"]),
+            seed=int(factorization_values["seed"]),
+            rht_seed=int(factorization_values["rht_seed"]),
+        )
+    )
     return ContinuousSITConfig(
         scale_count=scale_count,
         tokens_per_scale=tokens_per_scale,
@@ -163,6 +183,7 @@ def continuous_sit_config_from_mapping(
         zero_initialize_position_embeddings=bool(
             config.get("zero_initialize_position_embeddings", False)
         ),
+        projection_factorization=projection_factorization,
         encoder_backbone=_transformer_config_from_mapping(
             config["encoder_backbone"]
         ),

@@ -4,6 +4,9 @@ from typing import NamedTuple
 
 import torch
 from torch import nn
+from de_fault_transformer.factorized_projection import (
+    SharedBasisOutputProjectionBank,
+)
 
 from src.data import SpectralPatchFraming
 
@@ -61,15 +64,30 @@ class ContinuousSITDecoder(nn.Module):
             device=device,
             dtype=dtype,
         )
-        self.patch_outputs = nn.ModuleList(
-            tuple(
-                nn.Linear(
-                    config.hidden_dim,
-                    patch_dimension,
-                    bias=config.projection_bias,
-                    **factory,
+        self.patch_outputs = (
+            nn.ModuleList(
+                tuple(
+                    nn.Linear(
+                        config.hidden_dim,
+                        patch_dimension,
+                        bias=config.projection_bias,
+                        **factory,
+                    )
+                    for patch_dimension in config.patch_dimensions
                 )
-                for patch_dimension in config.patch_dimensions
+            )
+            if config.projection_factorization is None
+            else None
+        )
+        self.factorized_patch_outputs = (
+            None
+            if config.projection_factorization is None
+            else SharedBasisOutputProjectionBank(
+                config.hidden_dim,
+                config.patch_dimensions,
+                config.projection_factorization,
+                device=device,
+                dtype=dtype,
             )
         )
         self.config = config
@@ -103,6 +121,11 @@ class ContinuousSITDecoder(nn.Module):
         self.backbone.prepare_compiled_execution_(
             maximum_routed_rows=maximum_routed_rows,
         )
+        if self.factorized_patch_outputs is not None:
+            self.factorized_patch_outputs.preflight(tuple(
+                maximum_documents * tokens
+                for tokens in self.config.tokens_per_scale
+            ))
         return self
 
     def update_sparse_router_bias_(self) -> None:
@@ -110,6 +133,15 @@ class ContinuousSITDecoder(nn.Module):
 
     def refresh_low_precision_training_state_(self) -> None:
         self.backbone.refresh_low_precision_training_state_()
+        if self.factorized_patch_outputs is not None:
+            self.factorized_patch_outputs.refresh_low_precision_training_state_()
+
+    def projection_regularization(self) -> torch.Tensor:
+        return (
+            self.position_embedding.weight.new_zeros((), dtype=torch.float32)
+            if self.factorized_patch_outputs is None
+            else self.factorized_patch_outputs.projection_regularization()
+        )
 
     def forward(
         self,
@@ -128,8 +160,8 @@ class ContinuousSITDecoder(nn.Module):
             approximation_indices,
             detail_indices,
         )
-        return ContinuousSITDecoding(
-            scale_values=tuple(
+        scale_values = (
+            tuple(
                 output(
                     hidden.index_select(0, sequence_indices)
                 )
@@ -137,7 +169,15 @@ class ContinuousSITDecoder(nn.Module):
                     self.patch_outputs,
                     framing.scale_sequence_indices,
                 )
-            ),
+            )
+            if self.factorized_patch_outputs is None
+            else self.factorized_patch_outputs(
+                hidden,
+                framing.scale_sequence_indices,
+            )
+        )
+        return ContinuousSITDecoding(
+            scale_values=scale_values,
             framing=framing,
             states=hidden,
         )

@@ -3,6 +3,9 @@
 from dataclasses import dataclass
 
 from de_fault_transformer.config import FFNConfig
+from de_fault_transformer.factorized_projection import (
+    FactorizedProjectionConfig,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +40,7 @@ class ContinuousSITConfig:
     latent_dim: int
     projection_bias: bool
     zero_initialize_position_embeddings: bool
+    projection_factorization: FactorizedProjectionConfig | None
     encoder_backbone: ContinuousSITTransformerConfig
     decoder_backbone: ContinuousSITTransformerConfig
 
