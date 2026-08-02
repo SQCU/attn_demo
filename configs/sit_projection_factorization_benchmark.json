@@ -2,9 +2,11 @@
   "configurations": [
     "configs/sit_continuous_tinystories_morton_chunks_704_projection_rank512_quack_cycle800_10min.json",
     "configs/sit_continuous_tinystories_morton_chunks_704_projection_rank512_4over6_10min.json",
+    "configs/sit_continuous_tinystories_morton_chunks_704_projection_rank512_4over6_cached_cycle800_10min.json",
     "configs/sit_continuous_tinystories_morton_chunks_704_projection_rank512_sparse4of8_10min.json",
     "configs/sit_continuous_tinystories_morton_chunks_704_projection_rank384_quack_cycle800_10min.json",
     "configs/sit_continuous_tinystories_morton_chunks_704_projection_rank384_4over6_cycle800_10min.json",
+    "configs/sit_continuous_tinystories_morton_chunks_704_projection_rank384_4over6_cached_cycle800_10min.json",
     "configs/sit_continuous_tinystories_morton_chunks_704_projection_rank384_sparse4of8_cycle800_10min.json"
   ],
   "physical_documents": 4,

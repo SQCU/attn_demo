@@ -1,0 +1,22 @@
+{
+  "experiment_configuration": "configs/sit_continuous_tinystories_morton_chunks_704_projection_rank384_quack_cycle800_10min.json",
+  "name": "sit_continuous_tinystories_morton_chunks_704_projection_rank384_4over6_cached_cycle800_10min",
+  "model": {
+    "projection_factorization": {
+      "strip_backend": "selfopt_nvfp4_four_over_six_cached_weight",
+      "basis_backend": "selfopt_nvfp4_four_over_six_cached_weight"
+    }
+  },
+  "checkpoint": {
+    "directory": "runs/sit_continuous_tinystories_morton_chunks_704_projection_rank384_4over6_cached_cycle800_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_tinystories_morton_chunks_704_projection_rank384_4over6_cached_cycle800_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_tinystories_morton_chunks_704_projection_rank384_4over6_cached_cycle800_10min"
+  },
+  "text_rate_evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_tinystories_morton_chunks_704_projection_rank384_4over6_cached_cycle800_10min/text_rate"
+  }
+}
