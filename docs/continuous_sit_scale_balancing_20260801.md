@@ -878,3 +878,36 @@ Training dynamics and rendered comparisons are preserved as
 `patch_geometry_training.*`, `patch_geometry_comparison/`,
 `patch_allocation_training.*`, and `patch_allocation_comparison/` in the
 detail-acquisition figure directory.
+
+## Mean-normalized finest-scale pressure
+
+Two matched successors retain the accepted `64/128/256/256` allocation and
+multiply only the fourth scale's objective by 2 or 4. The four scale weights
+are divided by their mean before application, so the ablation changes relative
+scale pressure without trivially increasing the average loss multiplier. Raw
+prefix, band, moment, and covariance telemetry remain unweighted.
+
+Both runs remain finite and sustain approximately 30.4--30.6 images/s. Neither
+improves coefficient learning at ten minutes. The unweighted detail-band
+errors are `0.052/0.155/0.425`; 2x finishes at `0.064/0.181/0.443`, and 4x at
+`0.091/0.228/0.453`. Larger finest-scale pressure therefore interferes with
+the shared detail representation rather than buying a proportionate fourth
+band update.
+
+Strict evaluation exposes a narrower Pareto movement at 2x. At the preferred
+448-position prefix, carrier-sensitive texture transport improves
+`0.012252 -> 0.012174` and closed texture-region transport improves
+`0.005431 -> 0.005096`. But histogram W1 regresses
+`0.015794 -> 0.017739`, histogram conditioning regresses
+`0.934406 -> 0.926841`, and texture-envelope transport regresses
+`0.007846 -> 0.008605`. Spatial correlation is nearly tied
+(`0.940533 -> 0.939418`). The 4x run regresses broadly.
+
+Uniform finest-scale upweighting is rejected as an aggregate speedrun
+intervention. The unweighted 704 model at its 448-position prefix remains the
+accepted high-recovery reference. The 2x checkpoint is retained as evidence
+that carrier/closed-region detail can be traded against colour and envelope
+quality; any follow-up should bracket between 1x and 2x or change gradient
+interaction rather than increasing the scalar weight further. Evidence is
+preserved as `fine_scale_weight_training.*` and
+`fine_scale_weight_comparison/` in the detail-acquisition figure directory.
