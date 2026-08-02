@@ -29,6 +29,7 @@ from codec.critical_batch import (  # noqa: E402
     gradient_pair_statistics,
 )
 from codec.distributed_gradients import FlatGradientSynchronizer  # noqa: E402
+from codec.gradient_geometry import gradient_geometry_report  # noqa: E402
 from codec.master_adamw import FP32MasterAdamW  # noqa: E402
 from codec.sit_continuous_experiment import (  # noqa: E402
     CHECKPOINT_FORMAT,
@@ -159,13 +160,13 @@ class _SpectralDoubleBuffer:
                 dtype=self.dtype,
             )
             finished.record()
-        return (patches, coefficients), started, finished
+        return (patches, coefficients, keys), started, finished
 
     def receive(self):
         batch, started, finished = self.future.result()
         consumer = torch.cuda.current_stream(self.device)
         consumer.wait_event(finished)
-        patches, coefficients = batch
+        patches, coefficients, _ = batch
         coefficients.bricks.record_stream(consumer)
         coefficients.document_offsets.record_stream(consumer)
         for values in patches.scale_values:
@@ -413,7 +414,7 @@ def train(
         dtype=dtype,
         device=device,
     )
-    cached = (initial_patches, initial_coefficients)
+    cached = (initial_patches, initial_coefficients, initial_keys)
     carried_seconds = float(state["training_seconds"])
     run_started = time.perf_counter()
     synchronized_training_seconds = torch.zeros(
@@ -459,9 +460,11 @@ def train(
         pair = None
         preparation_timings = []
         model_timings = []
+        step_sample_keys = []
 
         for microbatch in range(accumulations):
-            patches, target = cached
+            patches, target, sample_keys = cached
+            step_sample_keys.extend(sample_keys)
             next_images_seen = (
                 int(state["images_seen"])
                 if microbatch + 1 < accumulations
@@ -527,6 +530,44 @@ def train(
                 finite_tensor,
                 op=distributed.ReduceOp.MIN,
             )
+        gradient_norm_value = float(gradient_norm)
+        gradient_geometry = None
+        geometry_configuration = configuration["telemetry"].get(
+            "gradient_geometry"
+        )
+        if (
+            geometry_configuration is not None
+            and gradient_norm_value
+            >= float(geometry_configuration["record_above_norm"])
+        ):
+            local_keys = torch.tensor(
+                step_sample_keys,
+                dtype=torch.int64,
+                device=device,
+            )
+            if world_size > 1:
+                global_keys = torch.empty(
+                    world_size * local_keys.numel(),
+                    dtype=local_keys.dtype,
+                    device=device,
+                )
+                distributed.all_gather_into_tensor(global_keys, local_keys)
+            else:
+                global_keys = local_keys
+            if rank == 0:
+                gradient_geometry = gradient_geometry_report(
+                    model.named_parameters(),
+                    synchronizer.gradients(),
+                    maximum_parameters=int(
+                        geometry_configuration["maximum_parameters"]
+                    ),
+                    maximum_groups=int(
+                        geometry_configuration["maximum_groups"]
+                    ),
+                )
+                gradient_geometry["sample_keys"] = (
+                    global_keys.detach().cpu().tolist()
+                )
         learning_rate = _learning_rate(
             optimizer,
             configuration,
@@ -595,7 +636,12 @@ def train(
                                 )
                             )
                         },
-                        "gradient_norm": float(gradient_norm),
+                        "gradient_norm": gradient_norm_value,
+                        **(
+                            {}
+                            if gradient_geometry is None
+                            else {"gradient_geometry": gradient_geometry}
+                        ),
                         "finite_update": bool(finite_tensor.item()),
                         "learning_rate": learning_rate,
                         "gradient_accumulations": accumulations,

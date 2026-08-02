@@ -1,0 +1,18 @@
+{
+  "experiment_configuration": "configs/sit_continuous_haar_morton_512_prediction_bounded_marginal_gain25_lr_floor_10min.json",
+  "name": "sit_continuous_haar_morton_causal_512_prediction_bounded_marginal_gain25_gradient_geometry_10min",
+  "checkpoint": {
+    "directory": "runs/sit_continuous_haar_morton_512_prediction_bounded_marginal_gain25_gradient_geometry_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_haar_morton_512_prediction_bounded_marginal_gain25_gradient_geometry_10min/training.jsonl",
+    "gradient_geometry": {
+      "record_above_norm": 64.0,
+      "maximum_parameters": 16,
+      "maximum_groups": 16
+    }
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_haar_morton_512_prediction_bounded_marginal_gain25_gradient_geometry_10min"
+  }
+}
