@@ -1,6 +1,7 @@
 """Distributed coefficient-native training for continuous Morton-causal SIT."""
 
 from argparse import ArgumentParser
+from collections import deque
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import timedelta
 import hashlib
@@ -158,8 +159,8 @@ def _sample_keys(
     )
 
 
-class _SpectralDoubleBuffer:
-    """Prepare one independent packed coefficient call on another CUDA stream."""
+class _SpectralPrefetchQueue:
+    """Prepare independent packed coefficient calls on concurrent CUDA streams."""
 
     def __init__(
         self,
@@ -169,27 +170,35 @@ class _SpectralDoubleBuffer:
         cells_per_patch: tuple[int, ...] | None,
         dtype: torch.dtype,
         device: torch.device,
+        depth: int,
     ) -> None:
         self.source = source
         self.tokens_per_scale = tokens_per_scale
         self.cells_per_patch = cells_per_patch
         self.dtype = dtype
         self.device = device
-        self.stream = torch.cuda.Stream(device=device)
+        self.streams = tuple(
+            torch.cuda.Stream(device=device) for _ in range(depth)
+        )
         self.executor = ThreadPoolExecutor(
-            max_workers=1,
+            max_workers=depth,
             thread_name_prefix="sit-haar-prefetch",
         )
-        self.future: Future | None = None
+        self.futures: deque[Future] = deque()
+        self.submissions = 0
 
     def submit(self, keys: tuple[int, ...]) -> None:
-        self.future = self.executor.submit(self._prepare, keys)
+        stream = self.streams[self.submissions % len(self.streams)]
+        self.futures.append(
+            self.executor.submit(self._prepare, keys, stream)
+        )
+        self.submissions += 1
 
-    def _prepare(self, keys: tuple[int, ...]):
+    def _prepare(self, keys: tuple[int, ...], stream: torch.cuda.Stream):
         torch.cuda.set_device(self.device)
         started = torch.cuda.Event(enable_timing=True)
         finished = torch.cuda.Event(enable_timing=True)
-        with torch.cuda.stream(self.stream):
+        with torch.cuda.stream(stream):
             started.record()
             coefficients = prepare_batch(self.source, keys)
             patches = model_patches(
@@ -202,7 +211,7 @@ class _SpectralDoubleBuffer:
         return (patches, coefficients, keys), started, finished
 
     def receive(self):
-        batch, started, finished = self.future.result()
+        batch, started, finished = self.futures.popleft().result()
         consumer = torch.cuda.current_stream(self.device)
         consumer.wait_event(finished)
         patches, coefficients, _ = batch
@@ -220,7 +229,6 @@ class _SpectralDoubleBuffer:
             validity.record_stream(consumer)
         for indices in patches.framing.scale_sequence_indices:
             indices.record_stream(consumer)
-        self.future = None
         return batch, (started, finished)
 
     def close(self) -> None:
@@ -349,9 +357,14 @@ def train(
     )
     model_values = configuration["model"]
     dtype = DTYPES[str(model_values["dtype"])]
+    initial_image_offset = (
+        0
+        if checkpoint is None
+        else int(checkpoint["training_state"]["images_seen"])
+    )
     initial_keys = _sample_keys(
         configuration,
-        images_seen=0,
+        images_seen=initial_image_offset,
         microbatch_index=0,
         rank=rank,
         world_size=world_size,
@@ -518,7 +531,8 @@ def train(
         )
         telemetry.flush()
 
-    buffer = _SpectralDoubleBuffer(
+    prefetch_depth = int(configuration["training"]["prefetch_depth"])
+    prefetch = _SpectralPrefetchQueue(
         source,
         tokens_per_scale=scale_token_counts(model_values),
         cells_per_patch=(
@@ -530,8 +544,23 @@ def train(
         ),
         dtype=dtype,
         device=device,
+        depth=prefetch_depth,
     )
     cached = (initial_patches, initial_coefficients, initial_keys)
+    next_prefetch_image_offset = (
+        initial_image_offset + physical * world_size
+    )
+    for _ in range(prefetch_depth):
+        prefetch.submit(_sample_keys(
+            configuration,
+            images_seen=next_prefetch_image_offset,
+            microbatch_index=0,
+            rank=rank,
+            world_size=world_size,
+            island_id=island_id,
+            island_count=island_count,
+        ))
+        next_prefetch_image_offset += physical * world_size
     carried_seconds = float(state["training_seconds"])
     run_started = time.perf_counter()
     synchronized_training_seconds = torch.zeros(
@@ -582,25 +611,6 @@ def train(
         for microbatch in range(accumulations):
             patches, target, sample_keys = cached
             step_sample_keys.extend(sample_keys)
-            next_images_seen = (
-                int(state["images_seen"])
-                if microbatch + 1 < accumulations
-                else int(state["images_seen"])
-                + accumulations * physical * world_size
-            )
-            next_microbatch = (
-                microbatch + 1 if microbatch + 1 < accumulations else 0
-            )
-            next_keys = _sample_keys(
-                configuration,
-                images_seen=next_images_seen,
-                microbatch_index=next_microbatch,
-                rank=rank,
-                world_size=world_size,
-                island_id=island_id,
-                island_count=island_count,
-            )
-            buffer.submit(next_keys)
             model_started = torch.cuda.Event(enable_timing=True)
             model_finished = torch.cuda.Event(enable_timing=True)
             model_started.record()
@@ -635,7 +645,17 @@ def train(
                     ),
                 )
             model_finished.record()
-            cached, timing = buffer.receive()
+            cached, timing = prefetch.receive()
+            prefetch.submit(_sample_keys(
+                configuration,
+                images_seen=next_prefetch_image_offset,
+                microbatch_index=0,
+                rank=rank,
+                world_size=world_size,
+                island_id=island_id,
+                island_count=island_count,
+            ))
+            next_prefetch_image_offset += physical * world_size
             model_timings.append((model_started, model_finished))
             preparation_timings.append(timing)
             values = torch.stack(
@@ -837,7 +857,7 @@ def train(
             )
             next_checkpoint += checkpoint_interval
 
-    buffer.close()
+    prefetch.close()
     final_outer_updates = (
         diloco.finish(
             step_end=int(state["optimizer_updates"]),

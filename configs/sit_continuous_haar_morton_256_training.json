@@ -45,6 +45,7 @@
   "training": {
     "maximum_training_seconds": 600.0,
     "physical_microbatch": 4,
+    "prefetch_depth": 3,
     "minimum_accumulation_steps": 2,
     "maximum_accumulation_steps": 8,
     "sample_key_start": 5000000
