@@ -175,3 +175,24 @@ transformer backbones. This is a named architecture ablation: it tests whether
 input-independent affine output is the short path responsible for smooth page
 means, without changing Morton ordering, latent rank, token geometry, or the
 loss.
+
+The second bracket again produced no 50% OCR crossing. A 4x-baseline learning
+rate was not better than 2x: its histogram W1/SDF transport were
+0.1073/0.3522 versus 0.1061/0.3535, while mean best reference OCR declined to
+0.0672. The bracket is closed at `lr34e4` for subsequent runs.
+
+Removing projection biases is a useful conditioning intervention even though
+it is not yet a legibility result. At full rate it produced histogram W1
+0.1055, histogram conditioning +0.0091, and conditional colour-support gate
+margin +0.0120. The biased 2x-LR run measured -0.0058 and -0.0261 on the latter
+two metrics. No-bias also improved terminal direct-source OCR recovery from
+0.0182 to 0.0328, but mean best reference OCR remained only 0.0797 and spatial
+correlation remained approximately zero.
+
+The next factorial pair asks whether this conditioning survives genuine token
+concentration. `176_wide1024_lr34e4_nobias` reduces the expected page total
+from about 80 positions to about 48 while preserving one coarse position.
+`304_lr34e4_nobias_dyadic_detail` retains 304-capacity geometry and combines
+the conditional no-bias model with fine-directed scale weighting. The former
+tests rate; the latter tests whether detail weighting was previously defeated
+by the affine mean shortcut.
