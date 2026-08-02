@@ -7,6 +7,8 @@ scale-major sequence is strictly causal, and positions inside every scale are
 Morton ordered by the data module.
 """
 
+from copy import deepcopy
+
 import torch
 from torch import nn
 from de_fault_transformer.ffn import (
@@ -88,6 +90,29 @@ class _SharedAttentionOutput(nn.Linear):
         detail_indices: torch.Tensor,
     ) -> torch.Tensor:
         return super().forward(values)
+
+
+class _ClonedCoefficientTypeLinear(_CoefficientTypeLinear):
+    """Independent typed parameters with the shared function at step zero."""
+
+    def __init__(
+        self,
+        input_dim: int,
+        output_dim: int,
+        *,
+        bias: bool,
+        device: torch.device | str,
+        dtype: torch.dtype,
+    ) -> None:
+        nn.Module.__init__(self)
+        self.approximation = nn.Linear(
+            input_dim,
+            output_dim,
+            bias=bias,
+            device=device,
+            dtype=dtype,
+        )
+        self.details = deepcopy(self.approximation)
 
 
 class _CoefficientTypeLayerNorm(nn.Module):
@@ -259,7 +284,7 @@ class _ApproximationDetailsBlock(nn.Module):
             )
         ).to(device=device, dtype=dtype)
         output_type = (
-            _CoefficientTypeLinear
+            _ClonedCoefficientTypeLinear
             if config.typed_attention_output
             else _SharedAttentionOutput
         )
