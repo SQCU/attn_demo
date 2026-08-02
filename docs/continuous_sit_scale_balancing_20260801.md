@@ -426,3 +426,66 @@ The wall-clock trajectory and strict rendered comparison are written to
 as `marginal_gradient_geometry.*` and
 `strict_marginal_gradient_geometry/`.  The five- and ten-minute evidence for
 the accepted run remains under its own configuration-named figure directory.
+
+## Signal-first learned-position initialization
+
+The late gradient replication separated two phenomena.  Six finite excursions
+appeared in the reference run, with a maximum synchronized norm of `369.28`.
+Their energy was distributed backward through the encoder's early residual
+layers rather than concentrated in the loss or one parameter.  The triggering
+coefficient batches had ordinary RMS, maxima, shapes, and scale decay.  These
+events are therefore transient high singular values of the composed
+decoder--encoder Jacobian, not OOD source magnitude or reduction overflow.
+
+The same audit exposed the more important fine-scale blocker.  PyTorch's
+default learned embedding initialization left both positional tables at RMS
+approximately one (`0.9998` encoder, `0.9889` decoder after training).  The
+dragon source's projected finest-detail contribution is only approximately
+`0.01--0.04` RMS before the first LayerNorm.  Addition followed by LayerNorm
+therefore presented the fine-scale encoder with an almost entirely positional
+direction while the approximation patches, whose RMS is `3--5`, remained
+visible.  This predicts exactly the observed behavior: useful coarse recovery
+and detail-band relative errors pinned near the zero-predictor value of one.
+
+The matched successor changes only a construction-time configuration option:
+the encoder and decoder learned positional tables start at exact zero.  The
+tables remain independently trainable, and Morton causality still supplies the
+ordering relation.  All other parameters retain the identical seeded values
+because zeroing consumes no random draws.  After ten minutes the learned table
+RMS values are `0.00207` and `0.00280`; position is present at the scale selected
+by optimization rather than imposed at unit magnitude.
+
+This removes the detail plateau immediately.  At ten minutes the three detail
+bands reach null-relative errors `0.302`, `0.471`, and `0.567`; the matched
+reference remains near `0.98`, `0.97`, and `0.98`.  The new run processed
+19,376 images in 600.44 seconds versus 19,680 in 600.38 seconds for the
+instrumented reference, so the result is not additional wall-clock or a faster
+calling path.  Its gradients are initially larger because detail data is now
+visible, but all updates are finite and every norm-above-64 event occurs in the
+first 24 optimizer updates.  No late Jacobian excursion recurs.
+
+| full-rate strict measure | old 5 min | old 10 min | zero-position 5 min | zero-position 10 min |
+|---|---:|---:|---:|---:|
+| histogram W1 | 0.04597 | 0.03590 | 0.02496 | **0.01997** |
+| histogram conditioning | 0.80405 | 0.84540 | 0.89523 | **0.91681** |
+| target chroma mass recalled | 0.88231 | 0.94582 | **1.00000** | **1.00000** |
+| spatial correlation | 0.65150 | 0.73169 | 0.85412 | **0.90018** |
+| SDF/SVG transport | 0.13998 | 0.07735 | 0.03762 | **0.02637** |
+| raw-boundary transport | 0.06224 | 0.06000 | 0.04656 | **0.03172** |
+| carrier-sensitive texture transport | 0.07070 | 0.05104 | 0.02477 | **0.01613** |
+| texture-envelope transport | 0.06834 | 0.04362 | 0.01720 | **0.01166** |
+
+The rate frontier now has meaningful marginal semantics.  From 64 to 128
+positions at ten minutes, histogram W1 improves `0.02094 -> 0.01928`, spatial
+correlation improves `0.89597 -> 0.91139`, boundary transport improves
+`0.03805 -> 0.03175`, and texture transport improves `0.01769 -> 0.01613`.
+The 256-position stage completes held-out chroma support.  The 256- and
+512-position stages do not yet improve bulk spatial measures over 128: they
+add visibly sharper carrier detail but also misplaced high-frequency energy.
+That residual rate non-monotonicity, rather than failure to learn any detail,
+is the next loss/patchification target.
+
+The matched training trajectory and strict rendered comparison are under
+`figures/training_evidence/sit_continuous_haar_morton_512_zero_position_detail_acquisition/`.
+Exact five- and ten-minute evidence remains under the zero-position
+configuration's figure directory.
