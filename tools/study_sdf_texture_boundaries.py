@@ -73,6 +73,7 @@ def main() -> int:
         ("aligned blocky period 4", _texture(right, 4)),
         ("aligned blocky", _texture(right, 8)),
         ("aligned blocky period 16", _texture(right, 16)),
+        ("aligned blocky period 32", _texture(right, 32)),
         ("shifted blocky", _texture(left, 8)),
         ("monochrome", np.full_like(target, 0.5)),
         ("texture everywhere", _texture(full, 8)),
@@ -92,6 +93,7 @@ def main() -> int:
         boundary = geometry.representative_boundary_slice()
         texture = geometry.representative_texture_slice()
         texture_envelope = geometry.representative_texture_envelope_slice()
+        texture_region = geometry.representative_texture_region_slice()
         statistics = geometry.statistics
         report.append(
             {
@@ -107,6 +109,9 @@ def main() -> int:
                 ],
                 "texture_envelope_sdf_svg_transport": statistics[
                     "texture_envelope_sdf_svg_transport_distance"
+                ],
+                "texture_region_sdf_svg_transport": statistics[
+                    "texture_region_sdf_svg_transport_distance"
                 ],
             }
         )
@@ -147,6 +152,16 @@ def main() -> int:
                         args.side,
                         "recon texture-envelope SDF",
                     ),
+                    _sdf_tile(
+                        texture_region.target_sdf,
+                        args.side,
+                        "target texture-region SDF",
+                    ),
+                    _sdf_tile(
+                        texture_region.reconstruction_sdf,
+                        args.side,
+                        "recon texture-region SDF",
+                    ),
                 ),
             )
         )
@@ -154,7 +169,7 @@ def main() -> int:
     label_width = 220
     canvas = Image.new(
         "RGB",
-        (label_width + 8 * args.side, len(rows) * args.side),
+        (label_width + 10 * args.side, len(rows) * args.side),
         (8, 8, 10),
     )
     draw = ImageDraw.Draw(canvas)
@@ -171,6 +186,8 @@ def main() -> int:
                 f"{statistics['texture_sdf_svg_transport_distance']:.4f}\n"
                 "texture envelope "
                 f"{statistics['texture_envelope_sdf_svg_transport_distance']:.4f}"
+                "\ntexture region "
+                f"{statistics['texture_region_sdf_svg_transport_distance']:.4f}"
             ),
             fill=(245, 245, 245),
             spacing=5,

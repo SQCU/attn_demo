@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Iterable, Sequence
 
 import numpy as np
-from scipy.ndimage import distance_transform_edt, uniform_filter
+from scipy.ndimage import distance_transform_edt, grey_closing, uniform_filter
 from scipy.stats import wasserstein_distance
 
 
@@ -50,6 +50,8 @@ LOWER_IS_BETTER = _BASE_LOWER_IS_BETTER | {
     f"texture_{name}" for name in _BASE_LOWER_IS_BETTER
 } | {
     f"texture_envelope_{name}" for name in _BASE_LOWER_IS_BETTER
+} | {
+    f"texture_region_{name}" for name in _BASE_LOWER_IS_BETTER
 }
 
 
@@ -143,6 +145,22 @@ class ImageGeometry:
 
         return max(envelope, key=score)
 
+    def representative_texture_region_slice(self) -> GeometrySlice:
+        """Choose the carrier-period-tolerant texture-region slice."""
+        region = [
+            item
+            for item in self.slices
+            if item.name.startswith("texture_region_")
+        ]
+        if not region:
+            return self.representative_texture_envelope_slice()
+
+        def score(item: GeometrySlice) -> tuple[float, float]:
+            support = float(item.target_mask.mean())
+            return 1.0 - abs(2.0 * support - 1.0), -abs(support - 0.25)
+
+        return max(region, key=score)
+
 
 @dataclass(frozen=True)
 class TargetGeometrySlice:
@@ -218,6 +236,10 @@ def _scalar_fields(
     fields["texture_envelope_rgb"] = np.maximum.reduce(
         tuple(texture_fields.values())
     )
+    fields["texture_region_rgb"] = _texture_region_occupancy(
+        texture_fields,
+        texture_radii,
+    )
     return fields
 
 
@@ -280,6 +302,34 @@ def _normalized_texture_energy(
     if scale <= 1e-12:
         return energy
     return np.clip(energy / scale, 0.0, 1.0)
+
+
+def _texture_region_occupancy(
+    texture_fields: dict[str, np.ndarray],
+    texture_radii: tuple[int, ...],
+) -> np.ndarray:
+    """Fill carrier-phase gaps without erasing the texture-region boundary.
+
+    The historical texture envelope takes a pointwise maximum across local
+    variance scales.  A coarse carrier can still leave periodic holes in that
+    envelope because the interior of each reconstructed block is locally
+    constant.  Grey closing each scale with its own analysis window fills
+    those carrier-sized holes while leaving a straight smooth/textured region
+    boundary in place.  Taking the union only after closing makes the field
+    tolerant to carrier period without making it tolerant to misplaced or
+    globally hallucinated texture.
+
+    This is terminal evaluation geometry.  It is never supplied to a codec.
+    """
+    closed = tuple(
+        grey_closing(
+            texture_fields[f"texture_rgb_radius{radius}"],
+            size=(2 * int(radius) + 1, 2 * int(radius) + 1),
+            mode="reflect",
+        ).astype(np.float32, copy=False)
+        for radius in texture_radii
+    )
+    return np.maximum.reduce(closed).astype(np.float32, copy=False)
 
 
 def _thresholds(
@@ -606,6 +656,11 @@ def analyze_prepared_image_geometry(
         for item in slices
         if item.name.startswith("texture_envelope_")
     ]
+    texture_region = [
+        item
+        for item in slices
+        if item.name.startswith("texture_region_")
+    ]
     means = {
         name: float(np.mean([item.statistics[name] for item in ordinary]))
         for name in sorted(_BASE_LOWER_IS_BETTER)
@@ -632,6 +687,14 @@ def analyze_prepared_image_geometry(
                 np.mean(
                     [item.statistics[name] for item in texture_envelope]
                 )
+            )
+            for name in sorted(_BASE_LOWER_IS_BETTER)
+        }
+    )
+    means.update(
+        {
+            f"texture_region_{name}": float(
+                np.mean([item.statistics[name] for item in texture_region])
             )
             for name in sorted(_BASE_LOWER_IS_BETTER)
         }

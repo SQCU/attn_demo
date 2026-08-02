@@ -71,6 +71,10 @@ def _plot(destination: Path, rows: list[dict]) -> None:
             "texture_envelope_sdf_svg_transport_distance",
             "texture-envelope transport",
         ),
+        (
+            "texture_region_sdf_svg_transport_distance",
+            "texture-region transport",
+        ),
         ("sdf_svg_contour_transport", "contour transport"),
         ("sdf_svg_volume_transport", "volume transport"),
     )
@@ -85,6 +89,10 @@ def _plot(destination: Path, rows: list[dict]) -> None:
         (
             "texture_envelope_sdf_svg_recovery_fraction",
             "texture-envelope recovery",
+        ),
+        (
+            "texture_region_sdf_svg_recovery_fraction",
+            "texture-region recovery",
         ),
     )
     lower = tuple(
@@ -176,6 +184,8 @@ def main() -> int:
                         "texture_sdf_svg_recovery_fraction",
                         "texture_envelope_sdf_svg_transport_distance",
                         "texture_envelope_sdf_svg_recovery_fraction",
+                        "texture_region_sdf_svg_transport_distance",
+                        "texture_region_sdf_svg_recovery_fraction",
                         "chroma_target_mass_recalled",
                         "spatial_correlation",
                     )
