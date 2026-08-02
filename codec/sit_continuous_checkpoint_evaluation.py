@@ -4,6 +4,7 @@ from collections.abc import Mapping
 import json
 from itertools import accumulate
 from pathlib import Path
+import time
 
 import torch
 
@@ -94,8 +95,15 @@ def evaluate_checkpoint(
         ),
         dtype=dtype,
     )
+    model_started = torch.cuda.Event(enable_timing=True)
+    model_finished = torch.cuda.Event(enable_timing=True)
     with torch.inference_mode():
+        model_started.record()
         output = model(patches)
+        model_finished.record()
+        model_finished.synchronize()
+        model_seconds = model_started.elapsed_time(model_finished) / 1000.0
+        reconstruction_started = time.perf_counter()
         complete = reconstruct_spectral_patches(
             output.decoding.scale_values,
             output.decoding.framing,
@@ -124,6 +132,7 @@ def evaluate_checkpoint(
                     reconstructed.layout,
                 )
             )
+    reconstruction_seconds = time.perf_counter() - reconstruction_started
 
     output_name = (
         path.stem
@@ -134,6 +143,7 @@ def evaluate_checkpoint(
         ROOT / str(evaluation["output_directory"]) / output_name
     )
     output_directory.mkdir(parents=True, exist_ok=True)
+    terminal_started = time.perf_counter()
     terminal = evaluate_terminal_reconstructions(
         targets=tuple(targets),
         reconstructions_by_rate={
@@ -146,6 +156,7 @@ def evaluate_checkpoint(
         checkpoint_step=int(envelope["training_state"]["steps"]),
         rate_unit="continuous_latent_positions",
     )
+    terminal_seconds = time.perf_counter() - terminal_started
     packed_targets = pack_documents(tuple(target_documents))
     reported_configuration = dict(configuration)
     reported_configuration["evaluation"] = evaluation
@@ -163,6 +174,17 @@ def evaluate_checkpoint(
         "training_state": envelope["training_state"],
         "critical_batch_state": envelope["critical_batch_state"],
         "sample_keys": list(sample_keys),
+        "evaluation_throughput": {
+            "packed_documents": references.document_count,
+            "model_seconds": model_seconds,
+            "model_documents_per_second": (
+                references.document_count / model_seconds
+            ),
+            "prefix_reconstruction_and_export_seconds": (
+                reconstruction_seconds
+            ),
+            "terminal_metric_seconds": terminal_seconds,
+        },
         "evaluation_shape": terminal["evaluation_shape"],
         "evaluation_shapes": terminal["native_shapes"],
         "continuous_rates": [
