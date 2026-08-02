@@ -1,0 +1,16 @@
+{
+  "experiment_configuration": "configs/sit_continuous_haar_morton_512_detail_dense4096_zero_position_lr15e4_cycle1200_10min.json",
+  "name": "sit_continuous_haar_morton_causal_512_detail_dense4096_zero_position_lr16e4_cycle1200_10min",
+  "optimizer": {
+    "learning_rate": 0.00016
+  },
+  "checkpoint": {
+    "directory": "runs/sit_continuous_haar_morton_512_detail_dense4096_zero_position_lr16e4_cycle1200_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_haar_morton_512_detail_dense4096_zero_position_lr16e4_cycle1200_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_haar_morton_512_detail_dense4096_zero_position_lr16e4_cycle1200_10min"
+  }
+}
