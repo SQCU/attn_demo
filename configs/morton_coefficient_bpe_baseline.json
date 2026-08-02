@@ -80,6 +80,7 @@
     "geometry_workers": 8,
     "geometry_directions": 16,
     "geometry_level_fractions": [0.2, 0.4, 0.6, 0.8],
+    "geometry_texture_radii": [1, 2, 4, 8],
     "geometry_epsilon": 1e-8,
     "covariance_views": 8,
     "covariance_lag_radius": 16,

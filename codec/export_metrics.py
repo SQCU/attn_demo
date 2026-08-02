@@ -230,6 +230,7 @@ def strict_export_statistics(
     geometry_side: int = 64,
     geometry_workers: int | None = None,
     geometry_directions: int = 16,
+    geometry_texture_radii: tuple[int, ...] = (1, 2, 4, 8),
     eps: float = 1e-8,
     color_support_acceptance_margin: float = 0.01,
 ) -> dict:
@@ -345,6 +346,7 @@ def strict_export_statistics(
     geometry_values = evaluate_geometry_batch(
         geometry_reconstructions,
         geometry_targets,
+        texture_radii=geometry_texture_radii,
         directions=geometry_directions,
         workers=workers,
     )
@@ -375,6 +377,7 @@ def strict_export_statistics(
             )
         ),
         geometry_targets,
+        texture_radii=geometry_texture_radii,
         directions=geometry_directions,
         workers=workers,
     )
@@ -404,6 +407,15 @@ def strict_export_statistics(
         ),
         "boundary_sdf_svg_volume_transport": (
             "boundary_sdf_svg_volume_recovery_fraction"
+        ),
+        "texture_sdf_svg_transport_distance": (
+            "texture_sdf_svg_recovery_fraction"
+        ),
+        "texture_sdf_svg_contour_transport": (
+            "texture_sdf_svg_contour_recovery_fraction"
+        ),
+        "texture_sdf_svg_volume_transport": (
+            "texture_sdf_svg_volume_recovery_fraction"
         ),
     }
     for rate, row in enumerate(statistics):
@@ -445,10 +457,11 @@ def strict_export_statistics(
             for name, row in geometry_null_rows.items()
         },
         "configuration": {
-            "version": 3,
+            "version": 5,
             "input_type": "terminal_cpu_numpy_export",
             "colour_views": views,
             "histogram_bins": histogram_bins,
+            "geometry_texture_radii": list(geometry_texture_radii),
             "color_support_space": (
                 "luminance plus joint red-minus-green/blue-minus-green"
             ),
@@ -579,6 +592,7 @@ def strict_export_statistics_ragged(
     geometry_workers: int,
     geometry_directions: int,
     geometry_level_fractions: tuple[float, ...],
+    geometry_texture_radii: tuple[int, ...],
     geometry_eps: float,
     covariance_views: int,
     covariance_lag_radius: int,
@@ -737,6 +751,7 @@ def strict_export_statistics_ragged(
         geometry_reconstructions_tuple,
         geometry_targets,
         level_fractions=geometry_level_fractions,
+        texture_radii=geometry_texture_radii,
         directions=geometry_directions,
         workers=geometry_workers,
         eps=geometry_eps,
@@ -779,6 +794,7 @@ def strict_export_statistics_ragged(
         ),
         geometry_targets,
         level_fractions=geometry_level_fractions,
+        texture_radii=geometry_texture_radii,
         directions=geometry_directions,
         workers=geometry_workers,
         eps=geometry_eps,
@@ -809,6 +825,15 @@ def strict_export_statistics_ragged(
         ),
         "boundary_sdf_svg_volume_transport": (
             "boundary_sdf_svg_volume_recovery_fraction"
+        ),
+        "texture_sdf_svg_transport_distance": (
+            "texture_sdf_svg_recovery_fraction"
+        ),
+        "texture_sdf_svg_contour_transport": (
+            "texture_sdf_svg_contour_recovery_fraction"
+        ),
+        "texture_sdf_svg_volume_transport": (
+            "texture_sdf_svg_volume_recovery_fraction"
         ),
     }
     for rate, row in enumerate(statistics):
@@ -851,7 +876,7 @@ def strict_export_statistics_ragged(
         },
         "covariance_reference": rounded(covariance_reference),
         "configuration": {
-            "version": 4,
+            "version": 5,
             "input_type": "terminal_cpu_numpy_export_ragged",
             "colour_views": views,
             "native_shapes": [
@@ -868,6 +893,7 @@ def strict_export_statistics_ragged(
                 color_support_acceptance_margin
             ),
             "image_metric_epsilon": eps,
+            "geometry_texture_radii": list(geometry_texture_radii),
             "geometry_views": take,
             "geometry_side": geometry_side,
             "geometry_shapes": [

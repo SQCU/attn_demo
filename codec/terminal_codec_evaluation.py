@@ -67,6 +67,13 @@ def evaluate_terminal_reconstructions(
                 "geometry_level_fractions"
             ]
         ),
+        geometry_texture_radii=tuple(
+            int(value)
+            for value in evaluation_configuration.get(
+                "geometry_texture_radii",
+                (1, 2, 4, 8),
+            )
+        ),
         geometry_eps=float(evaluation_configuration["geometry_epsilon"]),
         covariance_views=int(
             evaluation_configuration["covariance_views"]
@@ -91,6 +98,13 @@ def evaluate_terminal_reconstructions(
     level_fractions = tuple(
         float(value)
         for value in evaluation_configuration["geometry_level_fractions"]
+    )
+    texture_radii = tuple(
+        int(value)
+        for value in evaluation_configuration.get(
+            "geometry_texture_radii",
+            (1, 2, 4, 8),
+        )
     )
     directions = int(evaluation_configuration["geometry_directions"])
     geometry_epsilon = float(
@@ -117,6 +131,7 @@ def evaluate_terminal_reconstructions(
             prepare_target_geometry(
                 geometry_target,
                 level_fractions=level_fractions,
+                texture_radii=texture_radii,
                 eps=geometry_epsilon,
             )
         )

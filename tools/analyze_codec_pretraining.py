@@ -26,10 +26,12 @@ STRICT_METRICS = {
     "color_histogram_w1": "lower",
     "sdf_svg_recovery_fraction": "higher",
     "sdf_svg_transport_distance": "lower",
+    "texture_sdf_svg_transport_distance": "lower",
     "sdf_svg_contour_recovery_fraction": "higher",
     "sdf_svg_contour_transport": "lower",
     "sdf_svg_volume_recovery_fraction": "higher",
     "sdf_svg_volume_transport": "lower",
+    "texture_sdf_svg_recovery_fraction": "higher",
 }
 
 TRAINING_LOSS_METRICS = (

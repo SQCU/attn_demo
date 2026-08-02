@@ -66,6 +66,7 @@ def _plot(destination: Path, rows: list[dict]) -> None:
         ("color_histogram_w1", "histogram W1"),
         ("sdf_svg_transport_distance", "SDF/SVG transport"),
         ("boundary_sdf_svg_transport_distance", "boundary transport"),
+        ("texture_sdf_svg_transport_distance", "texture transport"),
         ("sdf_svg_contour_transport", "contour transport"),
         ("sdf_svg_volume_transport", "volume transport"),
     )
@@ -74,6 +75,7 @@ def _plot(destination: Path, rows: list[dict]) -> None:
         ("color_histogram_recovery_fraction", "colour recovery"),
         ("sdf_svg_recovery_fraction", "geometry recovery"),
         ("boundary_sdf_svg_recovery_fraction", "boundary recovery"),
+        ("texture_sdf_svg_recovery_fraction", "texture recovery"),
     )
     lower = tuple(
         item
@@ -150,6 +152,8 @@ def main() -> int:
                         "sdf_svg_recovery_fraction",
                         "boundary_sdf_svg_transport_distance",
                         "boundary_sdf_svg_recovery_fraction",
+                        "texture_sdf_svg_transport_distance",
+                        "texture_sdf_svg_recovery_fraction",
                     )
                     if name in statistics
                 },

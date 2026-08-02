@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Iterable, Sequence
 
 import numpy as np
-from scipy.ndimage import distance_transform_edt
+from scipy.ndimage import distance_transform_edt, uniform_filter
 from scipy.stats import wasserstein_distance
 
 
@@ -46,6 +46,8 @@ _BASE_LOWER_IS_BETTER = {
 }
 LOWER_IS_BETTER = _BASE_LOWER_IS_BETTER | {
     f"boundary_{name}" for name in _BASE_LOWER_IS_BETTER
+} | {
+    f"texture_{name}" for name in _BASE_LOWER_IS_BETTER
 }
 
 
@@ -100,6 +102,20 @@ class ImageGeometry:
 
         return max(boundary, key=score)
 
+    def representative_texture_slice(self) -> GeometrySlice:
+        """Choose a non-degenerate multiscale texture-support slice."""
+        texture = [
+            item for item in self.slices if item.name.startswith("texture_")
+        ]
+        if not texture:
+            return self.representative_boundary_slice()
+
+        def score(item: GeometrySlice) -> tuple[float, float]:
+            support = float(item.target_mask.mean())
+            return 1.0 - abs(2.0 * support - 1.0), -abs(support - 0.25)
+
+        return max(texture, key=score)
+
 
 @dataclass(frozen=True)
 class TargetGeometrySlice:
@@ -120,6 +136,7 @@ class TargetImageGeometry:
     border: np.ndarray
     fields: dict[str, np.ndarray]
     slices: tuple[TargetGeometrySlice, ...]
+    texture_radii: tuple[int, ...]
 
 
 def _as_hwc(image: np.ndarray) -> np.ndarray:
@@ -150,9 +167,10 @@ def _scalar_fields(
     image: np.ndarray,
     *,
     target_border: np.ndarray,
+    texture_radii: tuple[int, ...],
 ) -> dict[str, np.ndarray]:
     red, green, blue = np.moveaxis(image, -1, 0)
-    return {
+    fields = {
         "foreground": np.linalg.norm(
             image - target_border[None, None, :],
             axis=-1,
@@ -162,6 +180,16 @@ def _scalar_fields(
         "blue_yellow": 0.5 * blue - 0.25 * (red + green),
         "boundary_rgb": _normalized_colour_boundary(image),
     }
+    fields.update(
+        {
+            f"texture_rgb_radius{radius}": _normalized_texture_energy(
+                image,
+                radius,
+            )
+            for radius in texture_radii
+        }
+    )
+    return fields
 
 
 def _normalized_colour_boundary(image: np.ndarray) -> np.ndarray:
@@ -184,6 +212,45 @@ def _normalized_colour_boundary(image: np.ndarray) -> np.ndarray:
     if scale <= 1e-12:
         return strength
     return np.clip(strength / scale, 0.0, 1.0)
+
+
+def _normalized_texture_energy(
+    image: np.ndarray,
+    radius: int,
+) -> np.ndarray:
+    """Return amplitude-invariant RGB texture support at one spatial scale.
+
+    A local RGB jump field describes every edge independently.  That loses the
+    region semantics visible in coarse and blocky reconstructions: a textured
+    patch is represented by a cloud of internal edges, while its enclosing
+    boundary is absent.  Local second central moments instead fill the region
+    in which colour varies.  Thresholding that scalar support and taking its
+    SDF therefore exposes the boundary between smooth and textured regions.
+
+    Target and reconstruction fields are normalized independently so the
+    geometry metric remains complementary to the colour-amplitude metrics.
+    Exact monochrome output still has zero support at every scale.
+    """
+    window = 2 * int(radius) + 1
+    mean = uniform_filter(
+        image,
+        size=(window, window, 1),
+        mode="reflect",
+    )
+    second_moment = uniform_filter(
+        image * image,
+        size=(window, window, 1),
+        mode="reflect",
+    )
+    channel_variance = np.maximum(second_moment - mean * mean, 0.0)
+    energy = np.sqrt(channel_variance.sum(axis=-1)).astype(
+        np.float32,
+        copy=False,
+    )
+    scale = float(np.quantile(energy, 0.98))
+    if scale <= 1e-12:
+        return energy
+    return np.clip(energy / scale, 0.0, 1.0)
 
 
 def _thresholds(
@@ -397,6 +464,7 @@ def prepare_target_geometry(
     target: np.ndarray,
     *,
     level_fractions: tuple[float, ...] = (0.25, 0.5, 0.75),
+    texture_radii: tuple[int, ...] = (1, 2, 4, 8),
     eps: float = 1e-6,
 ) -> TargetImageGeometry:
     """Prepare target geometry once for every reconstruction rate."""
@@ -407,7 +475,11 @@ def prepare_target_geometry(
         raise ValueError("SDF level fractions must lie strictly between zero and one")
     target = _as_hwc(target)
     border = _border_colour(target)
-    target_fields = _scalar_fields(target, target_border=border)
+    target_fields = _scalar_fields(
+        target,
+        target_border=border,
+        texture_radii=texture_radii,
+    )
     slices = []
     for field_name, target_field in target_fields.items():
         for level_index, threshold in enumerate(
@@ -431,6 +503,7 @@ def prepare_target_geometry(
         border=border,
         fields=target_fields,
         slices=tuple(slices),
+        texture_radii=texture_radii,
     )
 
 
@@ -449,6 +522,7 @@ def analyze_prepared_image_geometry(
     reconstruction_fields = _scalar_fields(
         reconstruction,
         target_border=target.border,
+        texture_radii=target.texture_radii,
     )
     slices = []
     for target_slice in target.slices:
@@ -484,10 +558,15 @@ def analyze_prepared_image_geometry(
         )
 
     ordinary = [
-        item for item in slices if not item.name.startswith("boundary_")
+        item
+        for item in slices
+        if not item.name.startswith(("boundary_", "texture_"))
     ]
     boundary = [
         item for item in slices if item.name.startswith("boundary_")
+    ]
+    texture = [
+        item for item in slices if item.name.startswith("texture_")
     ]
     means = {
         name: float(np.mean([item.statistics[name] for item in ordinary]))
@@ -497,6 +576,14 @@ def analyze_prepared_image_geometry(
         {
             f"boundary_{name}": float(
                 np.mean([item.statistics[name] for item in boundary])
+            )
+            for name in sorted(_BASE_LOWER_IS_BETTER)
+        }
+    )
+    means.update(
+        {
+            f"texture_{name}": float(
+                np.mean([item.statistics[name] for item in texture])
             )
             for name in sorted(_BASE_LOWER_IS_BETTER)
         }
@@ -515,6 +602,7 @@ def analyze_image_geometry(
     target: np.ndarray,
     *,
     level_fractions: tuple[float, ...] = (0.25, 0.5, 0.75),
+    texture_radii: tuple[int, ...] = (1, 2, 4, 8),
     directions: int = 16,
     eps: float = 1e-6,
 ) -> ImageGeometry:
@@ -525,6 +613,7 @@ def analyze_image_geometry(
         prepare_target_geometry(
             target,
             level_fractions=level_fractions,
+            texture_radii=texture_radii,
             eps=eps,
         ),
         directions=directions,
@@ -536,6 +625,7 @@ def evaluate_geometry_batch(
     targets: np.ndarray,
     *,
     level_fractions: tuple[float, ...] = (0.25, 0.5, 0.75),
+    texture_radii: tuple[int, ...] = (1, 2, 4, 8),
     directions: int = 16,
     workers: int = 0,
 ) -> dict[str, np.ndarray]:
@@ -562,6 +652,7 @@ def evaluate_geometry_batch(
             reconstructions[rate, image],
             targets[image],
             level_fractions=level_fractions,
+            texture_radii=texture_radii,
             directions=directions,
         )
         return rate, image, result.statistics
@@ -592,6 +683,7 @@ def evaluate_geometry_ragged(
     targets: Sequence[np.ndarray],
     *,
     level_fractions: tuple[float, ...],
+    texture_radii: tuple[int, ...],
     directions: int,
     workers: int,
     eps: float,
@@ -614,6 +706,7 @@ def evaluate_geometry_ragged(
         prepare_target_geometry(
             target,
             level_fractions=level_fractions,
+            texture_radii=texture_radii,
             eps=eps,
         )
         for target in target_images
