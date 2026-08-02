@@ -1,0 +1,20 @@
+{
+  "experiment_configuration": "configs/sit_continuous_tinystories_morton_chunks_176_wide1024_cycle210_10min.json",
+  "name": "sit_continuous_tinystories_morton_chunks_304_fine1024_wide1024_cycle210_10min",
+  "model": {
+    "tokens_per_scale": [2, 2, 4, 8, 32, 256],
+    "cells_per_patch": [1024, 1024, 2048, 4096, 4096, 1024]
+  },
+  "checkpoint": {
+    "directory": "runs/sit_continuous_tinystories_morton_chunks_304_fine1024_wide1024_cycle210_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_tinystories_morton_chunks_304_fine1024_wide1024_cycle210_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_tinystories_morton_chunks_304_fine1024_wide1024_cycle210_10min"
+  },
+  "text_rate_evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_tinystories_morton_chunks_304_fine1024_wide1024_cycle210_10min/text_rate"
+  }
+}

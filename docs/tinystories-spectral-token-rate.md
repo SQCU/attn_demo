@@ -126,3 +126,11 @@ latent projections, Morton ordering, concentrated chunks, optimizer, and
 loss. They test whether the transformer spine obstructs the direct
 input-conditioned low-rank autoencoding path; they are named ablations and do
 not revise the admitted architecture.
+
+The next rate sweep holds the approximation and all intermediate scales at the
+176-row geometry, retains the 1,024-dimensional transformer, and changes only
+the finest-band chunk. `304_fine1024` doubles finest positions; `560_fine512`
+quadruples them. Thus one approximation row remains invariant while the
+fine-detail rank per token changes from 18,432 to 9,216 to 4,608 coefficient
+values. OCR determines whether the first legible code lies near the expected
+median totals of roughly 48, 88, or 168 image positions.
