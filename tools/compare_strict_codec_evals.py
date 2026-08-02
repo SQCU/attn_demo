@@ -67,15 +67,25 @@ def _plot(destination: Path, rows: list[dict]) -> None:
         ("sdf_svg_transport_distance", "SDF/SVG transport"),
         ("boundary_sdf_svg_transport_distance", "boundary transport"),
         ("texture_sdf_svg_transport_distance", "texture transport"),
+        (
+            "texture_envelope_sdf_svg_transport_distance",
+            "texture-envelope transport",
+        ),
         ("sdf_svg_contour_transport", "contour transport"),
         ("sdf_svg_volume_transport", "volume transport"),
     )
     higher = (
         ("color_histogram_conditioning", "hist conditioning"),
+        ("chroma_target_mass_recalled", "chroma recalled"),
+        ("spatial_correlation", "spatial correlation"),
         ("color_histogram_recovery_fraction", "colour recovery"),
         ("sdf_svg_recovery_fraction", "geometry recovery"),
         ("boundary_sdf_svg_recovery_fraction", "boundary recovery"),
         ("texture_sdf_svg_recovery_fraction", "texture recovery"),
+        (
+            "texture_envelope_sdf_svg_recovery_fraction",
+            "texture-envelope recovery",
+        ),
     )
     lower = tuple(
         item
@@ -154,6 +164,10 @@ def main() -> int:
                         "boundary_sdf_svg_recovery_fraction",
                         "texture_sdf_svg_transport_distance",
                         "texture_sdf_svg_recovery_fraction",
+                        "texture_envelope_sdf_svg_transport_distance",
+                        "texture_envelope_sdf_svg_recovery_fraction",
+                        "chroma_target_mass_recalled",
+                        "spatial_correlation",
                     )
                     if name in statistics
                 },
