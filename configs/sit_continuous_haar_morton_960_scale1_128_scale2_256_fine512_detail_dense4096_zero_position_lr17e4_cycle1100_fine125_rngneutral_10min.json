@@ -1,0 +1,13 @@
+{
+  "experiment_configuration": "configs/sit_continuous_haar_morton_960_scale1_128_scale2_256_fine512_detail_dense4096_zero_position_lr17e4_cycle1100_fine125_10min.json",
+  "name": "sit_continuous_haar_morton_causal_960_scale1_128_scale2_256_fine512_detail_dense4096_zero_position_lr17e4_cycle1100_fine125_rngneutral_10min",
+  "checkpoint": {
+    "directory": "runs/sit_continuous_haar_morton_960_scale1_128_scale2_256_fine512_detail_dense4096_zero_position_lr17e4_cycle1100_fine125_rngneutral_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_haar_morton_960_scale1_128_scale2_256_fine512_detail_dense4096_zero_position_lr17e4_cycle1100_fine125_rngneutral_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_haar_morton_960_scale1_128_scale2_256_fine512_detail_dense4096_zero_position_lr17e4_cycle1100_fine125_rngneutral_10min"
+  }
+}
