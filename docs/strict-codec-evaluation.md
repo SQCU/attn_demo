@@ -167,14 +167,38 @@ not overrule them.
 
 ## Evidence artifacts
 
-Every evaluated render contains six panels:
+Every evaluated render contains fourteen panels:
 
 1. target;
 2. reconstruction;
 3. target and reconstruction RGB histograms;
 4. target signed-distance field;
 5. reconstruction signed-distance field; and
-6. target/reconstruction vector contours in cyan/magenta.
+6. target/reconstruction vector contours in cyan/magenta;
+7. target normalized local-edge SDF;
+8. reconstruction normalized local-edge SDF;
+9. target/reconstruction local-edge contours;
+10. target multiscale local-texture-support SDF;
+11. reconstruction multiscale local-texture-support SDF;
+12. target/reconstruction texture-support contours;
+13. reconstruction spatial covariance; and
+14. absolute-error spatial covariance.
+
+The texture-support field complements rather than replaces the raw-edge
+field. At configured radii it computes local RGB second central moments,
+normalizes their aggregate energy robustly, and contours thresholded support.
+Thus a checkerboard-like region becomes one textured volume with an enclosing
+boundary instead of an unordered cloud of internal pixel edges. Exact
+monochrome remains zero support. Independent normalization deliberately makes
+this a location/shape measure; histogram and chroma-support metrics retain
+amplitude and colour-proportion accountability.
+
+The controlled metric-space demonstration can be reproduced with:
+
+```sh
+uv run python tools/study_sdf_texture_boundaries.py \
+  --out figures/strict_eval_baselines/texture_boundary_parser
+```
 
 The adjacent `.svg` file contains the actual vector paths for the same
 representative scalar slice displayed in the evidence panel. Numeric geometry
