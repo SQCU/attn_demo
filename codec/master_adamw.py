@@ -63,8 +63,21 @@ class FP32MasterAdamW:
             if gradients is None
             else tuple(gradients)
         )
-        for model, master, gradient, source in zip(
-            self.model_parameters,
+        live = tuple(
+            (master, gradient, source)
+            for master, gradient, source in zip(
+                self.master_parameters,
+                self.gradient_buffers,
+                sources,
+            )
+            if source is not None
+        )
+        if live:
+            torch._foreach_copy_(
+                tuple(gradient for _, gradient, _ in live),
+                tuple(source for _, _, source in live),
+            )
+        for master, gradient, source in zip(
             self.master_parameters,
             self.gradient_buffers,
             sources,
@@ -72,14 +85,12 @@ class FP32MasterAdamW:
             if source is None:
                 master.grad = None
             else:
-                gradient.copy_(source)
                 master.grad = gradient
         self.optimizer.step()
-        for model, master in zip(
+        torch._foreach_copy_(
             self.model_parameters,
             self.master_parameters,
-        ):
-            model.copy_(master)
+        )
 
     @torch.no_grad()
     def zero_grad(self, *, set_to_none: bool = True) -> None:
@@ -94,11 +105,10 @@ class FP32MasterAdamW:
     def refresh_model_parameters_(self) -> None:
         """Publish externally updated FP32 masters to model storage."""
 
-        for model, master in zip(
+        torch._foreach_copy_(
             self.model_parameters,
             self.master_parameters,
-        ):
-            model.copy_(master)
+        )
 
     def state_dict(self) -> dict[str, object]:
         return {
