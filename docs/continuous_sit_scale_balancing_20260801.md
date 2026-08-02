@@ -720,3 +720,44 @@ checkpoint, so the result also demonstrates genuine late wallclock feature
 acquisition rather than a favorable initialization artifact. Matched training
 dynamics and rendered strict evidence are preserved as `lr15e4_training.*`
 and `lr15e4_comparison/` in the detail-acquisition figure directory.
+
+## Wallclock-matched one-cycle length
+
+The accepted run executes about 1,200 optimizer updates in ten minutes, while
+its inherited one-cycle schedule reaches the terminal floor at update 1,000.
+Two matched successors distinguish a larger step from a schedule whose length
+matches measured goodput. The first raises the peak/floor to `2e-4/4e-5` while
+retaining 1,000 scheduled updates. The second retains `1.5e-4/3e-5` and stretches
+the cosine cycle to 1,200 updates.
+
+The `2e-4` run is finite but overshoots early and fails the aggregate gate. It
+finishes with histogram W1 `0.01876`, spatial correlation `0.90744`, boundary
+transport `0.03281`, texture-envelope transport `0.01048`, and texture-region
+transport `0.00722`. Only bulk SDF (`0.02392`) slightly improves on the former
+reference; the other primary measures regress.
+
+Matching the schedule to wallclock throughput yields another strict win:
+
+| full-rate strict measure | cycle 1,000 | peak 2e-4 | cycle 1,200 |
+|---|---:|---:|---:|
+| histogram W1 | 0.01823 | 0.01876 | **0.01749** |
+| histogram conditioning | 0.92525 | 0.92192 | **0.92852** |
+| spatial correlation | 0.90830 | 0.90744 | **0.91218** |
+| SDF/SVG transport | 0.02436 | 0.02392 | **0.02279** |
+| raw-boundary transport | 0.03116 | 0.03281 | **0.03001** |
+| carrier-sensitive texture transport | 0.01407 | 0.01446 | **0.01308** |
+| texture-envelope transport | 0.00994 | 0.01048 | **0.00906** |
+| closed texture-region transport | 0.00646 | 0.00722 | **0.00610** |
+
+The improvement spans the whole rate frontier. Relative to cycle 1,000, the
+1,200-update run improves 64-position histogram W1 `0.01928 -> 0.01857`, spatial
+correlation `0.90114 -> 0.90454`, and SDF `0.02284 -> 0.02136`. At 128 positions
+it reaches histogram W1 `0.01635`, spatial correlation `0.92371`, boundary
+transport `0.02998`, and texture-region transport `0.00592`.
+
+The dense-4,096, `1.5e-4`, 1,200-update-cycle configuration is the new accepted
+reference. This result is a pure optimizer-time alignment gain: parameters,
+data, loss, model calls, effective batch, and approximately 32 images/s are
+unchanged. Training dynamics and strict rendered evidence are preserved as
+`schedule_extension_training.*` and `schedule_extension_comparison/` in the
+detail-acquisition figure directory.
