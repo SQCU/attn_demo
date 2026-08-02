@@ -49,6 +49,9 @@ def _transformer_config_from_mapping(
             parallel_dense_moe=bool(
                 ffn_values.get("parallel_dense_moe", False)
             ),
+            residual_dense_gelu=bool(
+                ffn_values.get("residual_dense_gelu", False)
+            ),
             model_execution_mode=str(ffn_values["execution_mode"]),
             portable_expert_kernel=str(
                 ffn_values["portable_expert_kernel"]

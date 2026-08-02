@@ -11,6 +11,7 @@ import torch
 from torch import nn
 from de_fault_transformer.ffn import (
     GroupedGemmMoEFFN,
+    ResidualDenseGELUMoEFFN,
     make_ffn,
     prepare_sm120_quack_expert_providers_,
 )
@@ -168,12 +169,18 @@ class _CoefficientTypeMLP(nn.Module):
         self.router_bias_update_rate = config.router_bias_update_rate
 
     def prepare_compiled_execution_(self) -> None:
-        if isinstance(self.approximation, GroupedGemmMoEFFN):
+        if isinstance(
+            self.approximation,
+            (GroupedGemmMoEFFN, ResidualDenseGELUMoEFFN),
+        ):
             self.approximation.prepare_compiled_execution_()
             self.details.prepare_compiled_execution_()
 
     def update_sparse_router_bias_(self) -> None:
-        if isinstance(self.approximation, GroupedGemmMoEFFN):
+        if isinstance(
+            self.approximation,
+            (GroupedGemmMoEFFN, ResidualDenseGELUMoEFFN),
+        ):
             self.approximation.update_expert_bias(
                 self.router_bias_update_rate
             )

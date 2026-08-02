@@ -1,0 +1,67 @@
+{
+  "experiment_configuration": "configs/sit_continuous_haar_morton_512_zero_position_bounded_marginal_gain25_10min.json",
+  "name": "sit_continuous_haar_morton_causal_512_residual_sparse_moe4_quack_zero_position_bounded_marginal_gain25_10min",
+  "model": {
+    "encoder_backbone": {
+      "ffn": {
+        "intermediate_dim": 2048,
+        "activation": "gelu",
+        "num_experts": 4,
+        "top_k": 2,
+        "num_shared_experts": 0,
+        "expert_intermediate_dim": 704,
+        "scoring_func": "sigmoid",
+        "normalize_top_k": true,
+        "router_compute_dtype": "fp32",
+        "moe_activation": "gelu_mul",
+        "parallel_dense_moe": false,
+        "residual_dense_gelu": true,
+        "execution_mode": "native",
+        "portable_expert_kernel": "sm120_quack_bf16",
+        "portable_expert_precision": "bf16",
+        "sm120_weight_gradient_policy": "auto",
+        "sm120_weight_gradient_row_tiles_per_split": 4,
+        "sm120_weight_gradient_max_splits": 16,
+        "sm120_weight_gradient_workspace_bytes": 268435456,
+        "sm120_static_fp8_weight_shadows": false,
+        "router_bias_update_rate": 0.001,
+        "quack_dynamic_scheduler": true
+      }
+    },
+    "decoder_backbone": {
+      "ffn": {
+        "intermediate_dim": 2048,
+        "activation": "gelu",
+        "num_experts": 4,
+        "top_k": 2,
+        "num_shared_experts": 0,
+        "expert_intermediate_dim": 704,
+        "scoring_func": "sigmoid",
+        "normalize_top_k": true,
+        "router_compute_dtype": "fp32",
+        "moe_activation": "gelu_mul",
+        "parallel_dense_moe": false,
+        "residual_dense_gelu": true,
+        "execution_mode": "native",
+        "portable_expert_kernel": "sm120_quack_bf16",
+        "portable_expert_precision": "bf16",
+        "sm120_weight_gradient_policy": "auto",
+        "sm120_weight_gradient_row_tiles_per_split": 4,
+        "sm120_weight_gradient_max_splits": 16,
+        "sm120_weight_gradient_workspace_bytes": 268435456,
+        "sm120_static_fp8_weight_shadows": false,
+        "router_bias_update_rate": 0.001,
+        "quack_dynamic_scheduler": true
+      }
+    }
+  },
+  "checkpoint": {
+    "directory": "runs/sit_continuous_haar_morton_512_residual_sparse_moe4_quack_zero_position_bounded_marginal_gain25_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_haar_morton_512_residual_sparse_moe4_quack_zero_position_bounded_marginal_gain25_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_haar_morton_512_residual_sparse_moe4_quack_zero_position_bounded_marginal_gain25_10min"
+  }
+}
