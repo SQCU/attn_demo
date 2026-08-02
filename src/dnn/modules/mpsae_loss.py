@@ -158,7 +158,7 @@ def coefficient_reconstruction_losses(
 
     No term interprets coefficient coordinates as pixels or color channels.
     Every document is weighted equally despite its independent resolution and
-    aspect ratio, then document-major replicas are reduced by token rate.
+    aspect ratio, then document-major causal outputs are reduced by token rate.
     """
 
     predicted = reconstruction.bricks

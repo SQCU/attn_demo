@@ -245,11 +245,11 @@ Owner: Morton embedding construction and codec module composition.
 ## Resolved blocker 5: exercise every causal reconstruction prefix
 
 The authoritative trainer encodes one configured complete content-token stream
-and constructs one decoder document for every integer prefix of that stream.
-Every replica retains the unchanged four-token header declaring the complete
-budget, while its causal content span grows from one token through the complete
-stream. Reconstruction and support losses are reduced separately at every
-prefix before their curve mean is optimized.
+and runs one causally masked decoder over its unchanged four-token header and
+content span. The shared coefficient output head is evaluated at every content
+state, yielding one complete reconstruction for every integer prefix without
+constructing another decoder document. Reconstruction and support losses are
+reduced separately at every prefix before their curve mean is optimized.
 
 The implementation therefore makes an explicit choice between these two tasks:
 
@@ -260,7 +260,7 @@ The implementation therefore makes an explicit choice between these two tasks:
 Task 2 is the only active training task. Random independently framed terminal
 budgets are not part of the objective.
 
-Owner: the future authoritative coefficient trainer and loss assembly.
+Owner: the authoritative coefficient trainer and loss assembly.
 
 ## Secondary blockers and confounders
 
