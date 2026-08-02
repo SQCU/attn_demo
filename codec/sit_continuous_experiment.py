@@ -37,6 +37,7 @@ class ContinuousSITLosses(NamedTuple):
     prefix: torch.Tensor
     band_relative: torch.Tensor
     marginal_gain: torch.Tensor
+    inactive_leakage: torch.Tensor
     document_mean: torch.Tensor
     document_rms: torch.Tensor
     document_covariance: torch.Tensor
@@ -450,6 +451,82 @@ def epsilon_prediction_bounded_band_distortion(
     return torch.stack(tuple(scale_distortions))
 
 
+def epsilon_inactive_band_leakage(
+    predicted: tuple[torch.Tensor, ...],
+    expected: tuple[torch.Tensor, ...],
+    *,
+    tokens_per_scale: tuple[int, ...],
+    relative_epsilons: tuple[float, ...],
+    gate_temperature: float,
+    denominator_epsilon: float,
+) -> torch.Tensor:
+    """Penalize detail written outside target epsilon support.
+
+    The live-support objectives reward recovery of important target
+    coefficients but give their complement no direct relative-error gradient.
+    This term treats that complement as a zero code at each requested epsilon.
+    Its reported value is false-support energy divided by document RMS energy
+    over the inactive coordinates. The backward surrogate bounds the
+    prediction-side gradient norm by ``2 sqrt(2)`` even when an early decoder
+    writes a large structured residual into an almost-empty fine band.
+    """
+
+    documents = expected[0].shape[0] // tokens_per_scale[0]
+    expected_documents = tuple(
+        values.float().reshape(documents, tokens, -1).flatten(1)
+        for values, tokens in zip(expected, tokens_per_scale)
+    )
+    predicted_documents = tuple(
+        values.float().reshape(documents, tokens, -1).flatten(1)
+        for values, tokens in zip(predicted, tokens_per_scale)
+    )
+    square_sum = torch.stack(
+        tuple(values.square().sum(dim=-1) for values in expected_documents)
+    ).sum(dim=0)
+    scalar_count = sum(values.shape[-1] for values in expected_documents)
+    document_rms_square = (
+        square_sum / scalar_count + denominator_epsilon
+    ).detach()
+    scale_leakages = []
+    for prediction, target in zip(
+        predicted_documents,
+        expected_documents,
+    ):
+        epsilon_leakages = []
+        for relative_epsilon in relative_epsilons:
+            epsilon = (
+                torch.sqrt(document_rms_square)[:, None] * relative_epsilon
+                + denominator_epsilon
+            )
+            temperature = (
+                epsilon * gate_temperature + denominator_epsilon
+            )
+            live_weight = torch.sigmoid(
+                (target.detach().abs() - epsilon) / temperature
+            )
+            inactive_weight = 1.0 - live_weight
+            inactive_mass = inactive_weight.sum(dim=-1)
+            null_energy = (
+                document_rms_square * inactive_mass
+                + denominator_epsilon
+            ).detach()
+            leakage_energy = (
+                inactive_weight * prediction.square()
+            ).sum(dim=-1)
+            relative = leakage_energy / null_energy
+            bounded_gradient = (2.0**0.5) * leakage_energy / torch.sqrt(
+                null_energy + leakage_energy.detach()
+            )
+            epsilon_leakages.append(
+                bounded_gradient
+                + (relative - bounded_gradient).detach()
+            )
+        scale_leakages.append(
+            torch.stack(tuple(epsilon_leakages)).mean(dim=0).mean()
+        )
+    return torch.stack(tuple(scale_leakages))
+
+
 def cumulative_full_target_reconstruction_losses(
     scale_values: tuple[torch.Tensor, ...],
     target_patches: PackedSpectralPatches,
@@ -495,6 +572,7 @@ def cumulative_full_target_reconstruction_losses(
         prefix=values.charbonnier,
         band_relative=inactive,
         marginal_gain=inactive,
+        inactive_leakage=inactive,
         document_mean=values.document_mean,
         document_rms=values.document_rms,
         document_covariance=values.document_covariance,
@@ -507,6 +585,7 @@ def _balanced_scale_reconstruction_losses(
     target: CoefficientBatch,
     loss_configuration: Mapping[str, object],
     band_distortion: Callable[..., torch.Tensor],
+    inactive_leakage: Callable[..., torch.Tensor] | None = None,
 ) -> ContinuousSITLosses:
     """Train every scale against its own band and band-limited field target."""
 
@@ -586,12 +665,28 @@ def _balanced_scale_reconstruction_losses(
             band_relative - (1.0 - minimum_gain)
         ) / gain_temperature
     )
+    leakage = (
+        torch.zeros_like(band_relative)
+        if inactive_leakage is None
+        else inactive_leakage(
+            predicted_scales,
+            expected_scales,
+            tokens_per_scale=target_patches.framing.tokens_per_scale,
+            relative_epsilons=relative_epsilons,
+            gate_temperature=float(loss_configuration["gate_temperature"]),
+            denominator_epsilon=float(
+                loss_configuration["denominator_epsilon"]
+            ),
+        )
+    )
     unweighted_total = (
         float(loss_configuration["prefix_weight"]) * prefix.total
         + float(loss_configuration["band_relative_weight"])
         * band_relative
         + float(loss_configuration["marginal_gain_weight"])
         * marginal_gain
+        + float(loss_configuration.get("inactive_leakage_weight", 0.0))
+        * leakage
     )
     scale_weights = torch.as_tensor(
         tuple(
@@ -610,6 +705,7 @@ def _balanced_scale_reconstruction_losses(
         prefix=prefix.charbonnier,
         band_relative=band_relative,
         marginal_gain=marginal_gain,
+        inactive_leakage=leakage,
         document_mean=prefix.document_mean,
         document_rms=prefix.document_rms,
         document_covariance=prefix.document_covariance,
@@ -650,6 +746,24 @@ def gradient_balanced_scale_reconstruction_losses(
     )
 
 
+def support_preserving_scale_reconstruction_losses(
+    scale_values: tuple[torch.Tensor, ...],
+    target_patches: PackedSpectralPatches,
+    target: CoefficientBatch,
+    loss_configuration: Mapping[str, object],
+) -> ContinuousSITLosses:
+    """Balance live recovery against bounded false-support writes."""
+
+    return _balanced_scale_reconstruction_losses(
+        scale_values,
+        target_patches,
+        target,
+        loss_configuration,
+        epsilon_energy_balanced_band_distortion,
+        epsilon_inactive_band_leakage,
+    )
+
+
 def prediction_bounded_scale_reconstruction_losses(
     scale_values: tuple[torch.Tensor, ...],
     target_patches: PackedSpectralPatches,
@@ -676,6 +790,9 @@ LOSS_FUNCTIONS = {
     ),
     "epsilon_energy_balanced_marginal_prefix": (
         gradient_balanced_scale_reconstruction_losses
+    ),
+    "epsilon_energy_balanced_support_preserving_prefix": (
+        support_preserving_scale_reconstruction_losses
     ),
     "epsilon_prediction_bounded_marginal_prefix": (
         prediction_bounded_scale_reconstruction_losses
@@ -715,7 +832,9 @@ __all__ = [
     "epsilon_relative_band_distortion",
     "epsilon_energy_balanced_band_distortion",
     "epsilon_prediction_bounded_band_distortion",
+    "epsilon_inactive_band_leakage",
     "gradient_balanced_scale_reconstruction_losses",
+    "support_preserving_scale_reconstruction_losses",
     "prediction_bounded_scale_reconstruction_losses",
     "reconstruction_losses",
     "repeated_prefix_documents",

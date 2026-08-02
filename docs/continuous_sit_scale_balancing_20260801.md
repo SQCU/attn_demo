@@ -1183,3 +1183,64 @@ already shown that easier coefficient fitting is not sufficient. Matched
 training dynamics, five/ten-minute render comparisons, learned inference
 checkpoints, and strict figures are preserved in the two `rngneutral` evidence
 directories and `rngneutral_fine256_704_vs_fine512_960/`.
+
+## Native-detail evaluation and false-support writes
+
+The preceding geometry pass resized every target and reconstruction to a
+longest side of 128. For native 512-square sources, the finest Haar band lives
+on a 256-square coefficient lattice; box reduction to 128 therefore averages
+away a large part of the very residual under study. The selective metric-v9
+pass evaluates only the 448-position prefix and complete output, four views,
+one representative field from every geometry family, and the required
+wrong-image null at longest side 512. This reduces terminal SDF/transport work
+without changing codec execution.
+
+At native detail resolution, the fourth scale has a real but narrow positive
+effect. Finer patchification increasingly improves closed texture-region and
+adaptive texture-partition geometry. It nevertheless damages bulk SDF,
+spatial correlation, and signed texture structure:
+
+| run | rate | bulk SDF | carrier texture | closed region | adaptive partition | texture structure |
+|---|---:|---:|---:|---:|---:|---:|
+| fine-256, 10 min | 448 | 0.04723 | 0.03562 | 0.01768 | 0.00618 | 0.04807 |
+| fine-256, 10 min | 704 | 0.06018 | 0.03922 | 0.01860 | **0.00556** | 0.09788 |
+| fine-512, 10 min | 448 | 0.05134 | **0.03624** | 0.01686 | 0.00576 | 0.04881 |
+| fine-512, 10 min | 960 | 0.06300 | 0.03702 | **0.01528** | **0.00458** | 0.09324 |
+| fine-1024, 10 min | 448 | **0.05238** | 0.03772 | 0.01768 | 0.00514 | **0.05365** |
+| fine-1024, 10 min | 1472 | 0.06264 | **0.03756** | **0.01516** | **0.00440** | 0.08870 |
+
+Twenty minutes continues improving both prefix and complete outputs but does
+not reverse the sign of the trade. Fine-512 changes from 448 to 960 positions
+by `0.03753 -> 0.05006` in bulk SDF, `0.02715 -> 0.02849` in carrier texture,
+`0.01231 -> 0.01218` in closed region, `0.00510 -> 0.00390` in adaptive
+partition, and `0.03763 -> 0.08533` in texture structure. Patch granularity
+therefore accelerates target-band coefficient fitting and support occupancy;
+training time alone does not stop the same band from writing organized energy
+where the target has negligible support.
+
+The active epsilon-conditioned band objective explains the asymmetry. Its
+relative and marginal terms multiply error by a detached target-live gate.
+They reward recovery inside epsilon support but supply no corresponding
+relative-error gradient on the complement. The global prefix Charbonnier term
+does see those coordinates, but its pressure is diluted across the entire
+coefficient document. A high-dimensional fine band can consequently improve
+live coefficients while emitting enough coherent false-support energy to harm
+field geometry.
+
+The named support-preserving ablation adds the complementary loss
+
+```text
+inactive = 1 - sigmoid((abs(target) - epsilon) / temperature)
+leakage  = sum(inactive * prediction²)
+null     = document_rms² * sum(inactive)
+value    = leakage / null
+```
+
+at every configured epsilon and scale. Its detached backward surrogate is
+`sqrt(2) * leakage / sqrt(null + stopgrad(leakage))`, bounding output-gradient
+norm by `2 sqrt(2)` even during a large early excursion. Zero prediction has
+zero leakage gradient; live recovery remains governed by the accepted
+energy-balanced objective. Weights `0.125` and `0.25` bracket the new term
+against the existing marginal and band-relative weights without changing the
+model, data order, initialization, scale allocation, optimizer, or wallclock
+budget.
