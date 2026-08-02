@@ -90,6 +90,8 @@ def summarize(path: Path, bin_seconds: float) -> list[dict[str, float]]:
 def plot(
     series: dict[str, list[dict[str, float]]],
     output: Path,
+    *,
+    scale_after_minutes: float,
 ) -> None:
     figure, axes = plt.subplots(2, 4, figsize=(20, 9), constrained_layout=True)
     panels = (
@@ -114,6 +116,20 @@ def plot(
     for axis, field, title, ylabel in panels:
         if field.startswith("band_"):
             axis.axhline(1.0, color="black", linewidth=0.8, linestyle="--")
+        if field == "loss" or field.startswith("band_"):
+            visible = [
+                row[field]
+                for rows in series.values()
+                for row in rows
+                if row["minute"] >= scale_after_minutes
+            ]
+            low = min(visible)
+            high = max(visible)
+            if field.startswith("band_"):
+                low = min(low, 1.0)
+                high = max(high, 1.0)
+            margin = max(0.01, 0.08 * (high - low))
+            axis.set_ylim(low - margin, high + margin)
         axis.set_title(title)
         axis.set_ylabel(ylabel)
         axis.legend(fontsize="small")
@@ -138,6 +154,7 @@ def main() -> None:
     )
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--bin-seconds", type=float, default=60.0)
+    parser.add_argument("--scale-after-minutes", type=float, default=1.0)
     arguments = parser.parse_args()
     paths = {
         label: Path(path)
@@ -157,7 +174,11 @@ def main() -> None:
     output = arguments.out
     output.parent.mkdir(parents=True, exist_ok=True)
     output.with_suffix(".json").write_text(json.dumps(series, indent=1) + "\n")
-    plot(series, output)
+    plot(
+        series,
+        output,
+        scale_after_minutes=arguments.scale_after_minutes,
+    )
     print(output.with_suffix(".json"))
 
 
