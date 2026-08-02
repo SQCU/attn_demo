@@ -1,0 +1,20 @@
+{
+  "experiment_configuration": "configs/sit_continuous_tinystories_morton_chunks_704_projection_rank512_quack_10min.json",
+  "name": "sit_continuous_tinystories_morton_chunks_704_projection_rank512_quack_cycle800_10min",
+  "optimizer": {
+    "onecycle_total_updates": 800
+  },
+  "checkpoint": {
+    "directory": "runs/sit_continuous_tinystories_morton_chunks_704_projection_rank512_quack_cycle800_10min",
+    "save_every_training_seconds": 180.0
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_tinystories_morton_chunks_704_projection_rank512_quack_cycle800_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_tinystories_morton_chunks_704_projection_rank512_quack_cycle800_10min"
+  },
+  "text_rate_evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_tinystories_morton_chunks_704_projection_rank512_quack_cycle800_10min/text_rate"
+  }
+}

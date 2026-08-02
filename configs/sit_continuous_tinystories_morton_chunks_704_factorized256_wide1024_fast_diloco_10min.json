@@ -1,5 +1,5 @@
 {
-  "experiment_configuration": "configs/sit_continuous_tinystories_morton_chunks_704_projection_rank512_quack_10min.json",
+  "experiment_configuration": "configs/sit_continuous_tinystories_morton_chunks_704_projection_rank512_quack_cycle800_10min.json",
   "name": "sit_continuous_tinystories_morton_chunks_704_factorized256_wide1024_fast_diloco_10min",
   "compiler": {
     "enabled": true,
