@@ -291,6 +291,7 @@ def _draw_layout(
             channels=source.channels,
             levels=source.levels,
             cells_per_brick=source.cells_per_brick,
+            transform=source.transform,
         )
     shape_generator = torch.Generator().manual_seed(
         _stream_seed(source.sampling_seed, sample_index, 0)
@@ -326,6 +327,7 @@ def _draw_layout(
         channels=source.channels,
         levels=source.levels,
         cells_per_brick=source.cells_per_brick,
+        transform=source.transform,
     )
 
 

@@ -51,6 +51,38 @@ def haar_dwt2_sequence_tile(
     )
 
 
+def haar_idwt1(
+    low: torch.Tensor,
+    high: torch.Tensor,
+) -> torch.Tensor:
+    """Invert one orthonormal Haar split along the final dimension."""
+
+    scale = 1.0 / math.sqrt(2.0)
+    output = low.new_empty(*low.shape[:-1], low.shape[-1] + high.shape[-1])
+    output[..., 0::2] = (low + high) * scale
+    output[..., 1::2] = (low - high) * scale
+    return output
+
+
+def haar_idwt2(
+    ll: torch.Tensor,
+    lh: torch.Tensor,
+    hl: torch.Tensor,
+    hh: torch.Tensor,
+) -> torch.Tensor:
+    """Invert one separable orthonormal Haar level."""
+
+    horizontal_low = haar_idwt1(
+        ll.transpose(-1, -2),
+        hl.transpose(-1, -2),
+    ).transpose(-1, -2)
+    horizontal_high = haar_idwt1(
+        lh.transpose(-1, -2),
+        hh.transpose(-1, -2),
+    ).transpose(-1, -2)
+    return haar_idwt1(horizontal_low, horizontal_high)
+
+
 def analyze_packed_scanlines(*args, **kwargs) -> PackedSubbands:
     """Analyze unrelated flat fields with the Haar tile operation."""
 
@@ -75,4 +107,6 @@ __all__ = [
     "analyze_packed_scanlines",
     "analyze_single_scanlines",
     "haar_dwt2_sequence_tile",
+    "haar_idwt1",
+    "haar_idwt2",
 ]

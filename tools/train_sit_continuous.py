@@ -1,0 +1,663 @@
+"""Distributed coefficient-native training for continuous Morton-causal SIT."""
+
+from argparse import ArgumentParser
+from concurrent.futures import Future, ThreadPoolExecutor
+from datetime import timedelta
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import random
+import sys
+import time
+
+import numpy as np
+import torch
+import torch.distributed as distributed
+
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from codec.critical_batch import (  # noqa: E402
+    CriticalBatchConfig,
+    DeviceObservationBuffer,
+    GradientCoordinateSketch,
+    OnlineCriticalBatchEstimator,
+    gradient_pair_statistics,
+)
+from codec.distributed_gradients import FlatGradientSynchronizer  # noqa: E402
+from codec.master_adamw import FP32MasterAdamW  # noqa: E402
+from codec.sit_continuous_experiment import (  # noqa: E402
+    CHECKPOINT_FORMAT,
+    DTYPES,
+    build_codec,
+    load_configuration,
+    model_patches,
+    prefix_reconstructions,
+    reconstruction_losses,
+)
+from src.data import open_source, prepare_batch  # noqa: E402
+
+
+def _digest(configuration: dict[str, object]) -> str:
+    return hashlib.sha256(
+        json.dumps(
+            configuration,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode()
+    ).hexdigest()
+
+
+def _distributed_context(configuration: dict[str, object]):
+    values = configuration["distributed"]
+    rank = int(os.environ.get("RANK", values["single_process_rank"]))
+    world_size = int(
+        os.environ.get("WORLD_SIZE", values["single_process_world_size"])
+    )
+    local_rank = int(
+        os.environ.get("LOCAL_RANK", values["single_process_local_rank"])
+    )
+    device = torch.device(str(values["device_type"]), local_rank)
+    torch.cuda.set_device(device)
+    if world_size > 1:
+        distributed.init_process_group(
+            backend=str(values["backend"]),
+            timeout=timedelta(seconds=float(values["timeout_seconds"])),
+            rank=rank,
+            world_size=world_size,
+        )
+    return rank, world_size, device
+
+
+def _barrier(world_size: int) -> None:
+    if world_size > 1:
+        distributed.barrier()
+
+
+def _critical_configuration(configuration: dict[str, object]):
+    values = configuration["critical_batch"]
+    return CriticalBatchConfig(
+        rate_bins=1,
+        sketch_coordinates=int(values["sketch_coordinates"]),
+        sketch_seed=int(values["sketch_seed"]),
+        device_update_interval=int(values["device_update_interval"]),
+        ema_new_weight=float(values["ema_new_weight"]),
+        minimum_effective_observations=float(
+            values["minimum_effective_observations"]
+        ),
+        minimum_signal_reliability=float(
+            values["minimum_signal_reliability"]
+        ),
+        target_ratio=float(values["target_ratio"]),
+        initial_effective_batch=int(values["initial_effective_batch"]),
+        minimum_effective_batch=int(values["minimum_effective_batch"]),
+        maximum_effective_batch=int(values["maximum_effective_batch"]),
+        maximum_target_change_factor=float(
+            values["maximum_target_change_factor"]
+        ),
+    )
+
+
+def _sample_keys(
+    configuration: dict[str, object],
+    *,
+    images_seen: int,
+    microbatch_index: int,
+    rank: int,
+    world_size: int,
+) -> tuple[int, ...]:
+    training = configuration["training"]
+    physical = int(training["physical_microbatch"])
+    first = images_seen + (
+        microbatch_index * world_size + rank
+    ) * physical
+    return tuple(
+        int(training["sample_key_start"]) + first + lane
+        for lane in range(physical)
+    )
+
+
+class _SpectralDoubleBuffer:
+    """Prepare one independent packed coefficient call on another CUDA stream."""
+
+    def __init__(
+        self,
+        source,
+        *,
+        tokens_per_scale: int,
+        dtype: torch.dtype,
+        device: torch.device,
+    ) -> None:
+        self.source = source
+        self.tokens_per_scale = tokens_per_scale
+        self.dtype = dtype
+        self.device = device
+        self.stream = torch.cuda.Stream(device=device)
+        self.executor = ThreadPoolExecutor(
+            max_workers=1,
+            thread_name_prefix="sit-haar-prefetch",
+        )
+        self.future: Future | None = None
+
+    def submit(self, keys: tuple[int, ...]) -> None:
+        self.future = self.executor.submit(self._prepare, keys)
+
+    def _prepare(self, keys: tuple[int, ...]):
+        torch.cuda.set_device(self.device)
+        started = torch.cuda.Event(enable_timing=True)
+        finished = torch.cuda.Event(enable_timing=True)
+        with torch.cuda.stream(self.stream):
+            started.record()
+            coefficients = prepare_batch(self.source, keys)
+            patches = model_patches(
+                coefficients,
+                tokens_per_scale=self.tokens_per_scale,
+                dtype=self.dtype,
+            )
+            finished.record()
+        return (patches, coefficients), started, finished
+
+    def receive(self):
+        batch, started, finished = self.future.result()
+        consumer = torch.cuda.current_stream(self.device)
+        consumer.wait_event(finished)
+        patches, coefficients = batch
+        coefficients.bricks.record_stream(consumer)
+        coefficients.document_offsets.record_stream(consumer)
+        for values in patches.scale_values:
+            values.record_stream(consumer)
+        patches.framing.document_offsets.record_stream(consumer)
+        patches.framing.positions.record_stream(consumer)
+        for indices in patches.framing.scale_sequence_indices:
+            indices.record_stream(consumer)
+        self.future = None
+        return batch, (started, finished)
+
+    def close(self) -> None:
+        self.executor.shutdown(wait=True)
+
+
+def _learning_rate(
+    optimizer: FP32MasterAdamW,
+    configuration: dict[str, object],
+    update: int,
+) -> float:
+    values = configuration["optimizer"]
+    maximum = float(values["learning_rate"])
+    total = int(values["onecycle_total_updates"])
+    warmup = max(1, round(total * float(values["onecycle_pct_start"])))
+    initial = maximum / float(values["onecycle_div_factor"])
+    final = initial / float(values["onecycle_final_div_factor"])
+    if update < warmup:
+        progress = update / warmup
+        result = initial + 0.5 * (maximum - initial) * (
+            1.0 - math.cos(math.pi * progress)
+        )
+    else:
+        progress = min((update - warmup) / max(1, total - warmup), 1.0)
+        result = final + 0.5 * (maximum - final) * (
+            1.0 + math.cos(math.pi * progress)
+        )
+    for group in optimizer.param_groups:
+        group["lr"] = result
+    return result
+
+
+def _checkpoint_path(
+    configuration: dict[str, object],
+    kind: str,
+    step: int,
+) -> Path:
+    values = configuration["checkpoint"]
+    directory = ROOT / str(values["directory"])
+    name = (
+        str(values["step_filename_pattern"]).format(step=step)
+        if kind == "periodic"
+        else str(values[f"{kind}_filename"])
+    )
+    return directory / name
+
+
+def _save(
+    path: Path,
+    *,
+    model,
+    optimizer,
+    estimator,
+    state,
+    configuration,
+    patch_dimensions,
+    role: str,
+    rank: int,
+    world_size: int,
+) -> None:
+    if rank == 0:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_name(f"{path.name}.pending-{os.getpid()}")
+        torch.save(
+            {
+                "format": CHECKPOINT_FORMAT,
+                "checkpoint_role": role,
+                "configuration": configuration,
+                "configuration_sha256": _digest(configuration),
+                "patch_dimensions": patch_dimensions,
+                "model_state": model.state_dict(),
+                "optimizer_state": optimizer.state_dict(),
+                "critical_batch_state": estimator.state_dict(),
+                "training_state": dict(state),
+            },
+            temporary,
+        )
+        os.replace(temporary, path)
+    _barrier(world_size)
+
+
+def train(
+    configuration_path: Path,
+    *,
+    prepare_initial_checkpoint: bool,
+    resume_path: Path | None,
+) -> Path:
+    configuration = load_configuration(configuration_path)
+    rank, world_size, device = _distributed_context(configuration)
+    runtime = configuration["runtime"]
+    random.seed(int(runtime["python_seed"]) + rank)
+    np.random.seed(int(runtime["numpy_seed"]) + rank)
+    torch.manual_seed(int(runtime["torch_seed"]))
+    torch.cuda.manual_seed(int(runtime["cuda_seed"]))
+    torch.backends.cuda.matmul.allow_tf32 = bool(runtime["allow_tf32"])
+    torch.set_float32_matmul_precision(
+        str(runtime["float32_matmul_precision"])
+    )
+
+    checkpoint = (
+        torch.load(resume_path, map_location="cpu", weights_only=False)
+        if resume_path is not None
+        else None
+    )
+    data = configuration["data"]
+    source = open_source(
+        str(data["source"]),
+        config=data["config"],
+        device=device,
+    )
+    model_values = configuration["model"]
+    dtype = DTYPES[str(model_values["dtype"])]
+    initial_keys = _sample_keys(
+        configuration,
+        images_seen=0,
+        microbatch_index=0,
+        rank=rank,
+        world_size=world_size,
+    )
+    initial_coefficients = prepare_batch(source, initial_keys)
+    initial_patches = model_patches(
+        initial_coefficients,
+        tokens_per_scale=int(model_values["tokens_per_scale"]),
+        dtype=dtype,
+    )
+    patch_dimensions = initial_patches.patch_dimensions
+    model = build_codec(
+        model_values,
+        patch_dimensions,
+        device=device,
+        dtype=dtype,
+    )
+    optimizer = FP32MasterAdamW(
+        model.parameters(),
+        lr=float(configuration["optimizer"]["learning_rate"]),
+        betas=(
+            float(configuration["optimizer"]["beta1"]),
+            float(configuration["optimizer"]["beta2"]),
+        ),
+        eps=float(configuration["optimizer"]["epsilon"]),
+        weight_decay=float(configuration["optimizer"]["weight_decay"]),
+        fused=bool(configuration["optimizer"]["fused"]),
+    )
+    critical = _critical_configuration(configuration)
+    estimator = OnlineCriticalBatchEstimator(critical)
+    state = {
+        "steps": 0,
+        "optimizer_updates": 0,
+        "images_seen": 0,
+        "microbatches": 0,
+        "training_seconds": 0.0,
+    }
+    if checkpoint is not None:
+        if checkpoint["configuration_sha256"] != _digest(configuration):
+            raise RuntimeError("checkpoint configuration differs")
+        model.load_state_dict(checkpoint["model_state"], strict=True)
+        optimizer.load_state_dict(checkpoint["optimizer_state"])
+        estimator = OnlineCriticalBatchEstimator.from_state_dict(
+            checkpoint["critical_batch_state"]
+        )
+        state = dict(checkpoint["training_state"])
+    model.prepare_compiled_execution_().train()
+
+    initial_path = _checkpoint_path(configuration, "initial", 0)
+    if prepare_initial_checkpoint:
+        _save(
+            initial_path,
+            model=model,
+            optimizer=optimizer,
+            estimator=estimator,
+            state=state,
+            configuration=configuration,
+            patch_dimensions=patch_dimensions,
+            role="initial",
+            rank=rank,
+            world_size=world_size,
+        )
+        return initial_path
+
+    synchronizer = FlatGradientSynchronizer(
+        model.parameters(),
+        world_size=world_size,
+        reduction_dtype=torch.float32,
+    )
+    sketch = GradientCoordinateSketch(
+        model.parameters(),
+        coordinates=critical.sketch_coordinates,
+        seed=critical.sketch_seed,
+    )
+    observations = DeviceObservationBuffer(critical)
+    loss_configuration = configuration["loss"]
+
+    warmup_started = time.perf_counter()
+    output = model(initial_patches)
+    losses = reconstruction_losses(
+        prefix_reconstructions(
+            output.decoding.scale_values,
+            output.decoding.framing,
+            output.coefficients,
+        ),
+        initial_coefficients,
+        loss_configuration,
+    )
+    losses.total.mean().backward()
+    synchronizer.zero()
+    torch.cuda.synchronize(device)
+    warmup_seconds = time.perf_counter() - warmup_started
+
+    telemetry_path = ROOT / str(configuration["telemetry"]["path"])
+    telemetry = None
+    if rank == 0:
+        telemetry_path.parent.mkdir(parents=True, exist_ok=True)
+        telemetry = telemetry_path.open(
+            "a" if checkpoint is not None else "w",
+            encoding="utf-8",
+        )
+        telemetry.write(
+            json.dumps(
+                {
+                    "phase": "initial",
+                    "parameters": sum(p.numel() for p in model.parameters()),
+                    "world_size": world_size,
+                    "patch_dimensions": patch_dimensions,
+                    "kernel_warmup_seconds": warmup_seconds,
+                    "training_state": state,
+                },
+                sort_keys=True,
+            )
+            + "\n"
+        )
+        telemetry.flush()
+
+    buffer = _SpectralDoubleBuffer(
+        source,
+        tokens_per_scale=int(model_values["tokens_per_scale"]),
+        dtype=dtype,
+        device=device,
+    )
+    cached = (initial_patches, initial_coefficients)
+    carried_seconds = float(state["training_seconds"])
+    run_started = time.perf_counter()
+    maximum_seconds = float(
+        configuration["training"]["maximum_training_seconds"]
+    )
+    checkpoint_interval = float(
+        configuration["checkpoint"]["save_every_training_seconds"]
+    )
+    next_checkpoint = (
+        math.floor(carried_seconds / checkpoint_interval) + 1
+    ) * checkpoint_interval
+    physical = int(configuration["training"]["physical_microbatch"])
+    minimum_accumulations = int(
+        configuration["training"]["minimum_accumulation_steps"]
+    )
+    maximum_accumulations = int(
+        configuration["training"]["maximum_accumulation_steps"]
+    )
+
+    while float(state["training_seconds"]) < maximum_seconds:
+        step_started = time.perf_counter()
+        target_batch = estimator.report(0).target_effective_batch
+        target_tensor = torch.tensor(target_batch, device=device)
+        if world_size > 1:
+            distributed.broadcast(target_tensor, src=0)
+        accumulations = min(
+            maximum_accumulations,
+            max(
+                minimum_accumulations,
+                math.ceil(
+                    int(target_tensor.item())
+                    / (physical * world_size)
+                ),
+            ),
+        )
+        synchronizer.zero()
+        totals = None
+        first_gradient = None
+        pair = None
+        preparation_timings = []
+        model_timings = []
+
+        for microbatch in range(accumulations):
+            patches, target = cached
+            next_images_seen = (
+                int(state["images_seen"])
+                if microbatch + 1 < accumulations
+                else int(state["images_seen"])
+                + accumulations * physical * world_size
+            )
+            next_microbatch = (
+                microbatch + 1 if microbatch + 1 < accumulations else 0
+            )
+            next_keys = _sample_keys(
+                configuration,
+                images_seen=next_images_seen,
+                microbatch_index=next_microbatch,
+                rank=rank,
+                world_size=world_size,
+            )
+            buffer.submit(next_keys)
+            model_started = torch.cuda.Event(enable_timing=True)
+            model_finished = torch.cuda.Event(enable_timing=True)
+            model_started.record()
+            output = model(patches)
+            losses = reconstruction_losses(
+                prefix_reconstructions(
+                    output.decoding.scale_values,
+                    output.decoding.framing,
+                    output.coefficients,
+                ),
+                target,
+                loss_configuration,
+            )
+            (losses.total.mean() / accumulations).backward()
+            synchronizer.accumulate()
+            if microbatch == 0:
+                first_gradient = sketch.read(synchronizer.gradients())
+            elif microbatch == 1:
+                pair = gradient_pair_statistics(
+                    first_gradient,
+                    sketch.read(synchronizer.gradients()),
+                    microbatch_examples=physical,
+                    gradient_multiplier=(
+                        accumulations * sketch.sum_estimator_multiplier
+                    ),
+                )
+            model_finished.record()
+            cached, timing = buffer.receive()
+            model_timings.append((model_started, model_finished))
+            preparation_timings.append(timing)
+            values = torch.stack(
+                (
+                    losses.total,
+                    losses.charbonnier,
+                    losses.document_mean,
+                    losses.document_rms,
+                    losses.document_covariance,
+                )
+            ).detach().float()
+            totals = values if totals is None else totals + values
+
+        synchronizer.synchronize()
+        gradient_norm, finite = synchronizer.norm_and_finiteness()
+        finite_tensor = finite.to(torch.int32)
+        if world_size > 1:
+            distributed.all_reduce(
+                finite_tensor,
+                op=distributed.ReduceOp.MIN,
+            )
+        learning_rate = _learning_rate(
+            optimizer,
+            configuration,
+            int(state["optimizer_updates"]),
+        )
+        if bool(finite_tensor.item()):
+            optimizer.step(synchronizer.gradients())
+            state["optimizer_updates"] = int(state["optimizer_updates"]) + 1
+        if pair is not None:
+            observations.append(pair, rate_bins=0, clipped=False)
+        estimator.update_many(observations.drain())
+        synchronizer.zero()
+
+        global_batch = accumulations * physical * world_size
+        state["steps"] = int(state["steps"]) + 1
+        state["images_seen"] = int(state["images_seen"]) + global_batch
+        state["microbatches"] = int(state["microbatches"]) + (
+            accumulations * world_size
+        )
+        torch.cuda.synchronize(device)
+        state["training_seconds"] = (
+            carried_seconds + time.perf_counter() - run_started
+        )
+        step_seconds = time.perf_counter() - step_started
+        model_seconds = sum(
+            started.elapsed_time(finished)
+            for started, finished in model_timings
+        ) / 1000.0
+        preparation_seconds = sum(
+            started.elapsed_time(finished)
+            for started, finished in preparation_timings
+        ) / 1000.0
+        means = totals / accumulations
+        if rank == 0:
+            telemetry.write(
+                json.dumps(
+                    {
+                        "phase": "train",
+                        "step": int(state["steps"]),
+                        "seconds": float(state["training_seconds"]),
+                        "loss": float(means[0].mean()),
+                        "prefix_loss": {
+                            str((index + 1) * int(model_values["tokens_per_scale"])): float(means[0, index])
+                            for index in range(means.shape[1])
+                        },
+                        "loss_components": {
+                            name: [float(value) for value in means[index]]
+                            for index, name in enumerate(
+                                (
+                                    "total",
+                                    "charbonnier",
+                                    "document_mean",
+                                    "document_rms",
+                                    "document_covariance",
+                                )
+                            )
+                        },
+                        "gradient_norm": float(gradient_norm),
+                        "finite_update": bool(finite_tensor.item()),
+                        "learning_rate": learning_rate,
+                        "gradient_accumulations": accumulations,
+                        "effective_global_batch": global_batch,
+                        "step_seconds": step_seconds,
+                        "training_examples_per_second": global_batch / step_seconds,
+                        "device_stage_seconds": {
+                            "coefficient_prefetch": preparation_seconds,
+                            "model_forward_backward": model_seconds,
+                        },
+                        "critical_batch": estimator.report(0).as_dict(),
+                        "training_state": state,
+                    },
+                    sort_keys=True,
+                )
+                + "\n"
+            )
+            telemetry.flush()
+
+        if float(state["training_seconds"]) >= next_checkpoint:
+            _save(
+                _checkpoint_path(
+                    configuration,
+                    "periodic",
+                    int(state["steps"]),
+                ),
+                model=model,
+                optimizer=optimizer,
+                estimator=estimator,
+                state=state,
+                configuration=configuration,
+                patch_dimensions=patch_dimensions,
+                role="periodic_evaluation",
+                rank=rank,
+                world_size=world_size,
+            )
+            next_checkpoint += checkpoint_interval
+
+    buffer.close()
+    if telemetry is not None:
+        telemetry.close()
+    final = _checkpoint_path(configuration, "final", int(state["steps"]))
+    _save(
+        final,
+        model=model,
+        optimizer=optimizer,
+        estimator=estimator,
+        state=state,
+        configuration=configuration,
+        patch_dimensions=patch_dimensions,
+        role="final",
+        rank=rank,
+        world_size=world_size,
+    )
+    if world_size > 1:
+        distributed.destroy_process_group()
+    return final
+
+
+def main() -> None:
+    parser = ArgumentParser()
+    parser.add_argument("--config", type=Path, required=True)
+    parser.add_argument("--prepare-initial-checkpoint", action="store_true")
+    parser.add_argument("--resume", type=Path)
+    arguments = parser.parse_args()
+    result = train(
+        arguments.config.expanduser().resolve(),
+        prepare_initial_checkpoint=arguments.prepare_initial_checkpoint,
+        resume_path=(
+            None
+            if arguments.resume is None
+            else arguments.resume.expanduser().resolve()
+        ),
+    )
+    if int(os.environ.get("RANK", "0")) == 0:
+        print(result)
+
+
+if __name__ == "__main__":
+    main()

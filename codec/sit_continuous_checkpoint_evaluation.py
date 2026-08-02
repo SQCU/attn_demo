@@ -1,0 +1,179 @@
+"""Strict held-out evaluation for continuous Morton-causal SIT checkpoints."""
+
+import json
+from pathlib import Path
+
+import torch
+
+from codec.coefficient_evaluation import coefficient_reconstruction_report
+from codec.sit_continuous_experiment import (
+    CHECKPOINT_FORMAT,
+    DTYPES,
+    build_codec,
+    model_patches,
+    prefix_reconstructions,
+)
+from codec.terminal_codec_evaluation import evaluate_terminal_reconstructions
+from src.data import open_source, pack_documents, prepare_batch
+from src.data.export import export_array
+
+
+ROOT = Path(__file__).resolve().parents[1]
+REPORT_FORMAT = "sit_continuous_strict_evaluation_v1"
+
+
+def evaluate_checkpoint(
+    checkpoint_path: str | Path,
+    *,
+    device_name: str,
+) -> Path:
+    """Render all complete scale prefixes from one continuous checkpoint."""
+
+    path = Path(checkpoint_path).expanduser().resolve()
+    envelope = torch.load(path, map_location="cpu", weights_only=False)
+    if envelope["format"] != CHECKPOINT_FORMAT:
+        raise ValueError(f"unsupported checkpoint {path}")
+    configuration = envelope["configuration"]
+    evaluation = configuration["evaluation"]
+    model_values = configuration["model"]
+    device = torch.device(device_name)
+    torch.cuda.set_device(device)
+    data = configuration["data"]
+    source = open_source(
+        str(data["source"]),
+        config=data["config"],
+        device=device,
+    )
+    sample_keys = tuple(int(value) for value in evaluation["sample_keys"])
+    references = prepare_batch(source, sample_keys)
+    dtype = DTYPES[str(model_values["dtype"])]
+    model = build_codec(
+        model_values,
+        tuple(int(value) for value in envelope["patch_dimensions"]),
+        device=device,
+        dtype=dtype,
+    )
+    model.load_state_dict(envelope["model_state"], strict=True)
+    model.prepare_compiled_execution_().eval()
+
+    scale_count = int(model_values["scale_count"])
+    tokens_per_scale = int(model_values["tokens_per_scale"])
+    rates = tuple(
+        tokens_per_scale * (scale + 1) for scale in range(scale_count)
+    )
+    targets = []
+    reconstruction_arrays = {rate: [] for rate in rates}
+    reconstruction_documents = {rate: [] for rate in rates}
+    target_documents = []
+    with torch.inference_mode():
+        for view in range(references.document_count):
+            reference = references.slice(view, view + 1)
+            patches = model_patches(
+                reference,
+                tokens_per_scale=tokens_per_scale,
+                dtype=dtype,
+            )
+            output = model(patches)
+            prefixes = prefix_reconstructions(
+                output.decoding.scale_values,
+                output.decoding.framing,
+                output.coefficients,
+            )
+            document = reference.document(0)
+            target_documents.append(document)
+            targets.append(export_array(document.bricks, document.layout))
+            for rate, reconstruction in zip(rates, prefixes):
+                reconstructed = reconstruction.document(0)
+                reconstruction_documents[rate].append(reconstructed)
+                reconstruction_arrays[rate].append(
+                    export_array(
+                        reconstructed.bricks,
+                        reconstructed.layout,
+                    )
+                )
+
+    output_directory = (
+        ROOT / str(evaluation["output_directory"]) / path.stem
+    )
+    output_directory.mkdir(parents=True, exist_ok=True)
+    terminal = evaluate_terminal_reconstructions(
+        targets=tuple(targets),
+        reconstructions_by_rate={
+            rate: tuple(reconstruction_arrays[rate]) for rate in rates
+        },
+        sample_keys=sample_keys,
+        evaluation_configuration=evaluation,
+        output=output_directory,
+        checkpoint_name=path.name,
+        checkpoint_step=int(envelope["training_state"]["steps"]),
+        rate_unit="continuous_latent_positions",
+    )
+    packed_targets = pack_documents(tuple(target_documents))
+    report = {
+        "format": REPORT_FORMAT,
+        "checkpoint": str(path),
+        "checkpoint_format": envelope["format"],
+        "configuration": configuration,
+        "codec_name": configuration["name"],
+        "steps": int(envelope["training_state"]["steps"]),
+        "images_seen": int(envelope["training_state"]["images_seen"]),
+        "training_seconds": float(
+            envelope["training_state"]["training_seconds"]
+        ),
+        "training_state": envelope["training_state"],
+        "critical_batch_state": envelope["critical_batch_state"],
+        "sample_keys": list(sample_keys),
+        "evaluation_shape": terminal["evaluation_shape"],
+        "evaluation_shapes": terminal["native_shapes"],
+        "continuous_rates": [
+            {
+                "complete_scales": scale + 1,
+                "continuous_latent_positions": rate,
+                "continuous_values_per_document": (
+                    rate * int(model_values["latent_dim"])
+                ),
+            }
+            for scale, rate in enumerate(rates)
+        ],
+        "coefficient_reconstruction_by_continuous_latent_positions": {
+            str(rate): coefficient_reconstruction_report(
+                pack_documents(tuple(reconstruction_documents[rate])),
+                packed_targets,
+                configuration["loss"],
+            )
+            for rate in rates
+        },
+        "image_statistics_by_continuous_latent_positions": terminal[
+            "statistics_by_rate"
+        ],
+        "color_histogram_conditioning_controls_by_continuous_latent_positions": terminal[
+            "histogram_conditioning_controls_by_rate"
+        ],
+        "image_statistic_nulls": terminal["image_statistic_nulls"],
+        "covariance_reference": terminal["covariance_reference"],
+        "strict_image_evaluation": terminal["strict_image_evaluation"],
+        "documents": [
+            {
+                "view": view,
+                "sample_key": sample_keys[view],
+                "shape": terminal["native_shapes"][view],
+                "coefficient_blocks": references.layouts[view].brick_count,
+            }
+            for view in range(references.document_count)
+        ],
+        "decoder_boundary": [
+            "continuous_scale_major_morton_latents",
+            "packed_document_offsets",
+            "coefficient_layouts",
+        ],
+        "bitrate_qualification": (
+            "Continuous ablation: positions and scalar count are reported; "
+            "no discrete payload-byte claim is made."
+        ),
+    }
+    report_path = output_directory / "eval.json"
+    report_path.write_text(json.dumps(report, indent=2) + "\n")
+    return report_path
+
+
+__all__ = ["evaluate_checkpoint"]

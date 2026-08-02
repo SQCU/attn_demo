@@ -18,6 +18,7 @@ from src.data.coefficients import (
     CoefficientLayout,
     unpack_subbands,
 )
+from src.data.haar import haar_idwt1, haar_idwt2
 import wavelets
 
 
@@ -57,36 +58,59 @@ def coefficient_scanlines(
 
     shapes = _level_shapes(layout.height, layout.width, layout.levels)
     current = bands.approx
+    haar = layout.transform == "haar"
     for index, (lh, hl, hh) in enumerate(bands.details[:-1]):
         target = shapes[layout.levels - 1 - index]
-        current = wavelets.idwt2(
-            current,
-            lh,
-            hl,
-            hh,
-            bands.normalized,
-            target,
+        current = (
+            haar_idwt2(current, lh, hl, hh)
+            if haar
+            else wavelets.idwt2(
+                current,
+                lh,
+                hl,
+                hh,
+                bands.normalized,
+                target,
+            )
         )
 
     lh, hl, hh = bands.details[-1]
-    horizontal_low = wavelets.idwt1(
-        current.transpose(-1, -2),
-        hl.transpose(-1, -2),
-        bands.normalized,
-        layout.height,
-    ).transpose(-1, -2)
-    horizontal_high = wavelets.idwt1(
-        lh.transpose(-1, -2),
-        hh.transpose(-1, -2),
-        bands.normalized,
-        layout.height,
-    ).transpose(-1, -2)
-    for row in range(layout.height):
-        yield wavelets.idwt1(
-            horizontal_low[..., row, :],
-            horizontal_high[..., row, :],
+    inverse = haar_idwt1 if haar else wavelets.idwt1
+    if haar:
+        horizontal_low = inverse(
+            current.transpose(-1, -2),
+            hl.transpose(-1, -2),
+        ).transpose(-1, -2)
+        horizontal_high = inverse(
+            lh.transpose(-1, -2),
+            hh.transpose(-1, -2),
+        ).transpose(-1, -2)
+    else:
+        horizontal_low = inverse(
+            current.transpose(-1, -2),
+            hl.transpose(-1, -2),
             bands.normalized,
-            layout.width,
+            layout.height,
+        ).transpose(-1, -2)
+        horizontal_high = inverse(
+            lh.transpose(-1, -2),
+            hh.transpose(-1, -2),
+            bands.normalized,
+            layout.height,
+        ).transpose(-1, -2)
+    for row in range(layout.height):
+        yield (
+            inverse(
+                horizontal_low[..., row, :],
+                horizontal_high[..., row, :],
+            )
+            if haar
+            else inverse(
+                horizontal_low[..., row, :],
+                horizontal_high[..., row, :],
+                bands.normalized,
+                layout.width,
+            )
         )
 
 

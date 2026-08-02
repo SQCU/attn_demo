@@ -24,6 +24,7 @@ class CoefficientLayout:
     channels: int
     levels: int
     cells_per_brick: int
+    transform: str = "cdf97"
 
     @property
     def coefficient_count(self) -> int:
@@ -530,7 +531,7 @@ def unpack_subbands(
     bricks: torch.Tensor,
     layout: CoefficientLayout,
 ) -> wavelets.Subbands:
-    """Recover the CDF 9/7 subband view without synthesizing a sample grid."""
+    """Recover the basis-neutral subband view without synthesizing a field."""
 
     lead = bricks.shape[:-2]
     _, inverse = plane_order(
