@@ -29,5 +29,14 @@
   "evaluation": {
     "sample_keys": [21000000, 21000001, 21000002, 21000003, 21000004, 21000005, 21000006, 21000007],
     "output_directory": "figures/training_evidence/sit_continuous_tinystories_morton_chunks_352_10min"
+  },
+  "text_rate_evaluation": {
+    "sample_keys": [0, 1, 2, 3, 4, 5, 6, 7],
+    "text_tokenizer": "cl100k_base",
+    "tesseract_executable": "tesseract",
+    "page_segmentation_mode": 6,
+    "recovery_thresholds": [0.5, 0.75, 0.9, 0.95],
+    "evidence_prefixes": 10,
+    "output_directory": "figures/training_evidence/sit_continuous_tinystories_morton_chunks_352_10min/text_rate"
   }
 }

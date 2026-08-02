@@ -64,3 +64,17 @@ historical nominal 320x960 page.  These are the first ablation point, not an
 admitted optimum.  The experiment will vary chunk sizes and optimizer settings
 against first-OCR-legible-prefix wallclock, with source, model, and OCR curves
 recorded separately.
+
+`tools/eval_sit_text_token_rate.py` executes the causal model once for each
+page, decodes every successive live Morton-prefix row, and runs terminal OCR
+over each reconstruction. It reports the earliest image prefix reaching 50%,
+75%, 90%, and 95% BPE-sequence recovery against OCR of the reference page.
+Each crossing is compared with BPE counts for both the known story and the
+reference OCR. Evidence PNGs place the reference and selected prefix renders
+beside recognized text, making empty or non-contextual output visible.
+
+The image-side unit in this phase is one continuous latent position. It is
+valid to ask whether its position count is smaller than the text BPE count,
+but that negative margin is not yet a compressed-byte claim: a continuous
+latent position contains `latent_dim` scalar values until a later discrete
+coding and entropy-coding experiment specifies its payload.
