@@ -30,3 +30,43 @@ uses a different derivative. For squared band error `E` and target energy `N`,
 correction retains the dimensionless forward value `E / N`. Band and marginal
 terms are also reduced to one quarter of their former aggregate weight, while
 the correctly paired prefix objective regains unit weight.
+
+## Energy-conditioned derivative result
+
+The successor is preserved as
+`sit_continuous_haar_morton_256_gradient_balanced_3min.json`. It was trained for
+180 wall-clock seconds from the identical seeded initialization and evaluated
+at 60, 120, and 180 seconds at every complete-scale rate.
+
+| full-rate measure | 60 s | 120 s | 180 s |
+|---|---:|---:|---:|
+| histogram W1 | 0.21148 | 0.09738 | 0.06575 |
+| histogram conditioning | 0.02234 | 0.56420 | 0.70699 |
+| target chroma mass recalled | 0.08069 | 0.37731 | 0.64067 |
+| SDF/SVG transport | 0.44885 | 0.26777 | 0.16837 |
+| spatial correlation | 0.05854 | 0.51418 | 0.62478 |
+| collapse fraction | 0.375 | 0.125 | 0.125 |
+
+At the matched 180-second checkpoint, the energy-conditioned derivative
+strictly improves the accepted image measures over the original objective:
+
+| full-rate measure | original | energy-conditioned |
+|---|---:|---:|
+| images seen | 9,328 | 6,272 |
+| histogram W1 | 0.08357 | 0.06575 |
+| histogram conditioning | 0.61465 | 0.70699 |
+| target chroma mass recalled | 0.46227 | 0.64067 |
+| SDF/SVG transport | 0.20393 | 0.16837 |
+| spatial correlation | 0.53939 | 0.62478 |
+| collapse fraction | 0.375 | 0.125 |
+
+The rate sweep also exposes the first useful marginal-scale color signal. In
+the energy-conditioned run, target chroma mass recalled rises from `0.52137`
+at 64 continuous latent positions to `0.64067` at 256. Histogram W1 remains
+nearly flat (`0.06585` to `0.06575`) and SDF transport remains nearly flat
+(`0.16889` to `0.16837`), so the additional scales are recovering missing
+chroma support but have not yet converted that support into materially better
+bulk color proportions or geometry. The fine-scale relative training
+distortions also remain close to one. This accepts the derivative correction
+as a substantially better early-training objective, while leaving strong
+marginal fine-detail descent as the next unresolved gate.
