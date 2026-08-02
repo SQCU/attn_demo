@@ -1,0 +1,18 @@
+{
+  "experiment_configuration": "configs/sit_continuous_haar_morton_1472_scale1_128_scale2_256_fine1024_detail_dense4096_zero_position_lr17e4_cycle1050_fine125_rngneutral_10min.json",
+  "name": "sit_continuous_haar_morton_causal_1472_fine1024_supportleak_fine025_rngneutral_10min",
+  "loss": {
+    "name": "epsilon_energy_balanced_support_preserving_prefix",
+    "inactive_leakage_weight": 0.25,
+    "inactive_leakage_scale_weights": [0.0, 0.0, 0.0, 1.0]
+  },
+  "checkpoint": {
+    "directory": "runs/sit_continuous_haar_morton_1472_fine1024_supportleak_fine025_rngneutral_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_haar_morton_1472_fine1024_supportleak_fine025_rngneutral_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_haar_morton_1472_fine1024_supportleak_fine025_rngneutral_10min"
+  }
+}

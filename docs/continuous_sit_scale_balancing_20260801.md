@@ -1259,3 +1259,11 @@ one eighth to one half of the existing live-band term near initialization.  In
 particular, a zero fine prediction still receives zero leakage gradient; the
 term activates only as the model writes energy into target-inactive fine
 coordinates.
+
+The weight-1 and weight-4 bracket was itself rejected at the 170-second gate.
+The matched baseline's finest-band relative error was `0.498`, versus `0.781`
+at weight 1 and `1.635` at weight 4; the latter also reached gradient norm
+`233`.  The bounded output derivative does not isolate shared decoder
+parameters from objective conflict.  The next bracket therefore uses the
+original mild weights `0.125` and `0.25`, but preserves the corrected
+finest-band-only scope.
