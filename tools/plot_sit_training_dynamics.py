@@ -56,12 +56,6 @@ def summarize(path: Path, bin_seconds: float) -> list[dict[str, float]]:
                         for record in records
                     ]
                 ),
-                "critical_batch": _median(
-                    [
-                        float(record["critical_batch"]["critical_batch"])
-                        for record in records
-                    ]
-                ),
                 "target_batch": _median(
                     [
                         float(
