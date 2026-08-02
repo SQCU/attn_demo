@@ -17,11 +17,24 @@ def main() -> None:
     parser = ArgumentParser()
     parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--device", default="cuda:0")
+    parser.add_argument("--geometry-side", type=int)
+    parser.add_argument("--evidence-side", type=int)
+    parser.add_argument("--output-suffix")
     arguments = parser.parse_args()
+    evaluation_overrides = {
+        name: value
+        for name, value in (
+            ("geometry_side", arguments.geometry_side),
+            ("evidence_side", arguments.evidence_side),
+        )
+        if value is not None
+    }
     print(
         evaluate_checkpoint(
             arguments.checkpoint,
             device_name=arguments.device,
+            evaluation_overrides=evaluation_overrides,
+            output_suffix=arguments.output_suffix,
         )
     )
 

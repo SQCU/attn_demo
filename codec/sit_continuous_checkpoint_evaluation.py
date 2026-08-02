@@ -1,5 +1,6 @@
 """Strict held-out evaluation for continuous Morton-causal SIT checkpoints."""
 
+from collections.abc import Mapping
 import json
 from itertools import accumulate
 from pathlib import Path
@@ -28,6 +29,8 @@ def evaluate_checkpoint(
     checkpoint_path: str | Path,
     *,
     device_name: str,
+    evaluation_overrides: Mapping[str, object] | None = None,
+    output_suffix: str | None = None,
 ) -> Path:
     """Render all complete scale prefixes from one continuous checkpoint."""
 
@@ -36,7 +39,9 @@ def evaluate_checkpoint(
     if envelope["format"] != CHECKPOINT_FORMAT:
         raise ValueError(f"unsupported checkpoint {path}")
     configuration = envelope["configuration"]
-    evaluation = configuration["evaluation"]
+    evaluation = dict(configuration["evaluation"])
+    if evaluation_overrides is not None:
+        evaluation.update(evaluation_overrides)
     model_values = configuration["model"]
     device = torch.device(device_name)
     torch.cuda.set_device(device)
@@ -92,8 +97,13 @@ def evaluate_checkpoint(
                     )
                 )
 
+    output_name = (
+        path.stem
+        if output_suffix is None
+        else f"{path.stem}_{output_suffix}"
+    )
     output_directory = (
-        ROOT / str(evaluation["output_directory"]) / path.stem
+        ROOT / str(evaluation["output_directory"]) / output_name
     )
     output_directory.mkdir(parents=True, exist_ok=True)
     terminal = evaluate_terminal_reconstructions(
@@ -109,11 +119,13 @@ def evaluate_checkpoint(
         rate_unit="continuous_latent_positions",
     )
     packed_targets = pack_documents(tuple(target_documents))
+    reported_configuration = dict(configuration)
+    reported_configuration["evaluation"] = evaluation
     report = {
         "format": REPORT_FORMAT,
         "checkpoint": str(path),
         "checkpoint_format": envelope["format"],
-        "configuration": configuration,
+        "configuration": reported_configuration,
         "codec_name": configuration["name"],
         "steps": int(envelope["training_state"]["steps"]),
         "images_seen": int(envelope["training_state"]["images_seen"]),
