@@ -114,5 +114,15 @@ horizon reflects the expected lower step throughput. Together these runs
 separate schedule under-annealing from insufficient learned rank per token.
 The wide bring-up measured the same roughly 200 updates per ten minutes as the
 narrow model, so the 110-update forecast was stopped and preserved without
-continuation. `sit_continuous_tinystories_morton_chunks_176_wide1024_cycle210_10min.json`
-is the corrected full-budget wide run.
+continuation. The local schedule implementation clamps at its terminal rate;
+it would not throw after update 110, but it would spend roughly half the run at
+that prematurely forecast terminal LR. The empirically matched
+`sit_continuous_tinystories_morton_chunks_176_wide1024_cycle210_10min.json` is
+the corrected full-budget wide run.
+
+The 512- and 1,024-dimensional linear ablations set both backbone layer counts
+to zero while retaining the typed output normalization, patch projections,
+latent projections, Morton ordering, concentrated chunks, optimizer, and
+loss. They test whether the transformer spine obstructs the direct
+input-conditioned low-rank autoencoding path; they are named ablations and do
+not revise the admitted architecture.
