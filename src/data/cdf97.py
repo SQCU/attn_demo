@@ -86,6 +86,10 @@ def _concatenate_documents(
 
 def _dwt2_packed(
     plane: PackedPlane,
+    analysis_tile: Callable[
+        [torch.Tensor, int, int],
+        tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor],
+    ] = _dwt2_sequence_tile,
 ) -> tuple[PackedPlane, PackedPlane, PackedPlane, PackedPlane]:
     """Lift unrelated document shapes without per-point routing tensors."""
 
@@ -94,7 +98,7 @@ def _dwt2_packed(
     for height, width in plane.shapes:
         count = height * width
         document_values.append(
-            _dwt2_sequence_tile(
+            analysis_tile(
                 plane.values[offset : offset + count],
                 height,
                 width,
@@ -202,6 +206,10 @@ def analyze_packed_scanlines(
     device: torch.device,
     maximum_points_per_call: int,
     dtype: torch.dtype = torch.float32,
+    analysis_tile: Callable[
+        [torch.Tensor, int, int],
+        tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor],
+    ] = _dwt2_sequence_tile,
 ) -> PackedSubbands:
     """Project unrelated fields with batch-wide flat sampling and lifting."""
 
@@ -225,7 +233,7 @@ def analyze_packed_scanlines(
     )
     details = []
     for _ in range(levels):
-        current, lh, hl, hh = _dwt2_packed(current)
+        current, lh, hl, hh = _dwt2_packed(current, analysis_tile)
         details.append((lh, hl, hh))
     details.reverse()
     return PackedSubbands(
@@ -242,6 +250,10 @@ def analyze_single_scanlines(
     shape: tuple[int, int],
     levels: int,
     maximum_points_per_call: int,
+    analysis_tile: Callable[
+        [torch.Tensor, int, int],
+        tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor],
+    ] = _dwt2_sequence_tile,
 ) -> PackedSubbands:
     """Project one flat lattice without materializing coordinates or owners."""
 
@@ -259,7 +271,7 @@ def analyze_single_scanlines(
     )
     details = []
     for _ in range(levels):
-        current, lh, hl, hh = _dwt2_packed(current)
+        current, lh, hl, hh = _dwt2_packed(current, analysis_tile)
         details.append((lh, hl, hh))
     details.reverse()
     return PackedSubbands(

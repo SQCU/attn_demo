@@ -1,0 +1,357 @@
+"""Approximation/details transformer used by the Spectral Image Tokenizer.
+
+The paper assigns independent Q/K/V/output projections, layer norms, and MLPs
+to approximation and detail coefficients while retaining one interacting
+sequence. The only project-specific change is the attention relation: the
+scale-major sequence is strictly causal, and positions inside every scale are
+Morton ordered by the data module.
+"""
+
+import torch
+from torch import nn
+from dc_attention import (
+    DCAttentionConfig,
+    DCAttentionLayer,
+    build_packed_capacity_block_masks,
+)
+
+from .spectral_image_tokenizer_config import (
+    ContinuousSITTransformerConfig,
+)
+
+
+class _CoefficientTypeLinear(nn.Module):
+    """Two independent linear maps over one packed sequence."""
+
+    def __init__(
+        self,
+        input_dim: int,
+        output_dim: int,
+        *,
+        bias: bool,
+        device: torch.device | str,
+        dtype: torch.dtype,
+    ) -> None:
+        super().__init__()
+        self.approximation = nn.Linear(
+            input_dim,
+            output_dim,
+            bias=bias,
+            device=device,
+            dtype=dtype,
+        )
+        self.details = nn.Linear(
+            input_dim,
+            output_dim,
+            bias=bias,
+            device=device,
+            dtype=dtype,
+        )
+
+    def forward(
+        self,
+        values: torch.Tensor,
+        approximation_indices: torch.Tensor,
+        detail_indices: torch.Tensor,
+    ) -> torch.Tensor:
+        output = values.new_zeros(
+            values.shape[0],
+            self.approximation.out_features,
+        )
+        output = output.index_add(
+            0,
+            approximation_indices,
+            self.approximation(
+                values.index_select(0, approximation_indices)
+            ),
+        )
+        return output.index_add(
+            0,
+            detail_indices,
+            self.details(values.index_select(0, detail_indices)),
+        )
+
+
+class _CoefficientTypeLayerNorm(nn.Module):
+    """Independent approximation/detail layer normalization."""
+
+    def __init__(
+        self,
+        hidden_dim: int,
+        *,
+        eps: float,
+        device: torch.device | str,
+        dtype: torch.dtype,
+    ) -> None:
+        super().__init__()
+        self.approximation = nn.LayerNorm(
+            hidden_dim,
+            eps=eps,
+            device=device,
+            dtype=dtype,
+        )
+        self.details = nn.LayerNorm(
+            hidden_dim,
+            eps=eps,
+            device=device,
+            dtype=dtype,
+        )
+
+    def forward(
+        self,
+        values: torch.Tensor,
+        approximation_indices: torch.Tensor,
+        detail_indices: torch.Tensor,
+    ) -> torch.Tensor:
+        output = torch.zeros_like(values)
+        output = output.index_add(
+            0,
+            approximation_indices,
+            self.approximation(
+                values.index_select(0, approximation_indices)
+            ),
+        )
+        return output.index_add(
+            0,
+            detail_indices,
+            self.details(values.index_select(0, detail_indices)),
+        )
+
+
+class _CoefficientTypeMLP(nn.Module):
+    """Independent two-layer GELU MLPs for approximation and details."""
+
+    def __init__(
+        self,
+        config: ContinuousSITTransformerConfig,
+        *,
+        device: torch.device | str,
+        dtype: torch.dtype,
+    ) -> None:
+        super().__init__()
+        factory = {"device": device, "dtype": dtype}
+
+        def make_mlp() -> nn.Sequential:
+            return nn.Sequential(
+                nn.Linear(
+                    config.hidden_dim,
+                    config.intermediate_dim,
+                    bias=config.projection_bias,
+                    **factory,
+                ),
+                nn.GELU(),
+                nn.Linear(
+                    config.intermediate_dim,
+                    config.hidden_dim,
+                    bias=config.projection_bias,
+                    **factory,
+                ),
+            )
+
+        self.approximation = make_mlp()
+        self.details = make_mlp()
+
+    def forward(
+        self,
+        values: torch.Tensor,
+        approximation_indices: torch.Tensor,
+        detail_indices: torch.Tensor,
+    ) -> torch.Tensor:
+        output = torch.zeros_like(values)
+        output = output.index_add(
+            0,
+            approximation_indices,
+            self.approximation(
+                values.index_select(0, approximation_indices)
+            ),
+        )
+        return output.index_add(
+            0,
+            detail_indices,
+            self.details(values.index_select(0, detail_indices)),
+        )
+
+
+class _ApproximationDetailsBlock(nn.Module):
+    """One pre-normalized ADTransformer layer with causal self-attention."""
+
+    def __init__(
+        self,
+        config: ContinuousSITTransformerConfig,
+        *,
+        device: torch.device | str,
+        dtype: torch.dtype,
+    ) -> None:
+        super().__init__()
+        self.attention_norm = _CoefficientTypeLayerNorm(
+            config.hidden_dim,
+            eps=config.normalization_eps,
+            device=device,
+            dtype=dtype,
+        )
+        self.qkv = _CoefficientTypeLinear(
+            config.hidden_dim,
+            3 * config.hidden_dim,
+            bias=config.projection_bias,
+            device=device,
+            dtype=dtype,
+        )
+        self.attention = DCAttentionLayer(
+            DCAttentionConfig(
+                head_dim=config.hidden_dim // config.num_heads,
+                num_heads=config.num_heads,
+                rope_dims=[],
+                mask_types=[],
+                local_window=config.context_length,
+                hidden_dim=None,
+                output_projection=False,
+                ctx_len=config.context_length,
+                attention_backend=config.attention_backend,
+            )
+        ).to(device=device, dtype=dtype)
+        self.attention_output = nn.Linear(
+            config.hidden_dim,
+            config.hidden_dim,
+            bias=config.projection_bias,
+            device=device,
+            dtype=dtype,
+        )
+        self.mlp_norm = _CoefficientTypeLayerNorm(
+            config.hidden_dim,
+            eps=config.normalization_eps,
+            device=device,
+            dtype=dtype,
+        )
+        self.mlp = _CoefficientTypeMLP(
+            config,
+            device=device,
+            dtype=dtype,
+        )
+        self.num_heads = config.num_heads
+        self.head_dim = config.hidden_dim // config.num_heads
+
+    def prepare_compiled_execution_(self) -> None:
+        self.attention.prepare_compiled_execution_()
+
+    def forward(
+        self,
+        states: torch.Tensor,
+        approximation_indices: torch.Tensor,
+        detail_indices: torch.Tensor,
+        block_mask: object,
+    ) -> torch.Tensor:
+        normalized = self.attention_norm(
+            states,
+            approximation_indices,
+            detail_indices,
+        )
+        qkv = self.qkv(
+            normalized,
+            approximation_indices,
+            detail_indices,
+        ).reshape(
+            states.shape[0],
+            3,
+            self.num_heads,
+            self.head_dim,
+        )
+        query, key, value = tuple(
+            component.permute(1, 0, 2).unsqueeze(0)
+            for component in qkv.unbind(1)
+        )
+        attended = self.attention(
+            q=query,
+            k=key,
+            v=value,
+            block_mask=block_mask,
+        )
+        attended = (
+            attended.squeeze(0)
+            .permute(1, 0, 2)
+            .reshape(states.shape[0], -1)
+        )
+        states = states + self.attention_output(attended)
+        return states + self.mlp(
+            self.mlp_norm(
+                states,
+                approximation_indices,
+                detail_indices,
+            ),
+            approximation_indices,
+            detail_indices,
+        )
+
+
+class ApproximationDetailsTransformer(nn.Module):
+    """SIT transformer with typed parameters and Morton-causal interaction."""
+
+    def __init__(
+        self,
+        config: ContinuousSITTransformerConfig,
+        *,
+        device: torch.device | str,
+        dtype: torch.dtype,
+    ) -> None:
+        super().__init__()
+        self.layers = nn.ModuleList(
+            tuple(
+                _ApproximationDetailsBlock(
+                    config,
+                    device=device,
+                    dtype=dtype,
+                )
+                for _ in range(config.num_layers)
+            )
+        )
+        self.output_norm = _CoefficientTypeLayerNorm(
+            config.hidden_dim,
+            eps=config.normalization_eps,
+            device=device,
+            dtype=dtype,
+        )
+        self.config = config
+
+    def prepare_compiled_execution_(
+        self,
+    ) -> "ApproximationDetailsTransformer":
+        for layer in self.layers:
+            layer.prepare_compiled_execution_()
+        return self
+
+    def forward(
+        self,
+        states: torch.Tensor,
+        document_offsets: torch.Tensor,
+        approximation_indices: torch.Tensor,
+        detail_indices: torch.Tensor,
+    ) -> torch.Tensor:
+        physical_rows = torch.arange(
+            states.shape[0],
+            device=states.device,
+            dtype=document_offsets.dtype,
+        )
+        document_ids = torch.bucketize(
+            physical_rows,
+            document_offsets[1:].to(states.device),
+            right=True,
+        )
+        block_mask = build_packed_capacity_block_masks(
+            (None,),
+            doc_ids=document_ids,
+            device=states.device,
+        )[0]
+        for layer in self.layers:
+            states = layer(
+                states,
+                approximation_indices,
+                detail_indices,
+                block_mask,
+            )
+        return self.output_norm(
+            states,
+            approximation_indices,
+            detail_indices,
+        )
+
+
+__all__ = ["ApproximationDetailsTransformer"]

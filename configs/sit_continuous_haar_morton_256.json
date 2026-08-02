@@ -1,0 +1,55 @@
+{
+  "name": "sit_continuous_haar_morton_causal_256",
+  "reference_paper": "https://arxiv.org/abs/2412.09607",
+  "data": {
+    "source": "src.data.sources.dragon:prepare",
+    "sample_keys": [0, 1, 2],
+    "config": {
+      "transform": "haar",
+      "mesh_pool_size": 6,
+      "mesh_seed": 20260801,
+      "crinkle_resolution": 256,
+      "maximum_sampling_points_per_call": 1048576,
+      "channels": 3,
+      "levels": 3,
+      "cells_per_brick": 16,
+      "sampling_seed": 20260801,
+      "geometry": {
+        "shapes": [[256, 1024], [512, 512], [1024, 256]],
+        "minimum_coefficients": 262144,
+        "maximum_coefficients": 262144,
+        "minimum_aspect_ratio": 0.25,
+        "maximum_aspect_ratio": 4.0,
+        "dimension_quantum": 8
+      }
+    }
+  },
+  "model": {
+    "dtype": "float32",
+    "scale_count": 4,
+    "tokens_per_scale": 64,
+    "hidden_dim": 512,
+    "latent_dim": 512,
+    "projection_bias": true,
+    "encoder_backbone": {
+      "num_layers": 8,
+      "num_heads": 8,
+      "hidden_dim": 512,
+      "intermediate_dim": 2048,
+      "normalization_eps": 0.000001,
+      "projection_bias": true,
+      "context_length": 4096,
+      "attention_backend": "flex"
+    },
+    "decoder_backbone": {
+      "num_layers": 8,
+      "num_heads": 8,
+      "hidden_dim": 512,
+      "intermediate_dim": 2048,
+      "normalization_eps": 0.000001,
+      "projection_bias": true,
+      "context_length": 4096,
+      "attention_backend": "flex"
+    }
+  }
+}

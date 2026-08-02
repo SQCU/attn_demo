@@ -136,6 +136,25 @@ from .vector_codec import (
     VectorAnalysisOutput,
 )
 from .vector_io import PrefixZeroUnpack, VectorPack, VectorPrefix
+from .spectral_image_tokenizer_config import (
+    ContinuousSITConfig,
+    ContinuousSITTransformerConfig,
+)
+from .spectral_image_tokenizer_transformer import (
+    ApproximationDetailsTransformer,
+)
+from .spectral_image_tokenizer_encoder import (
+    ContinuousSITEncoder,
+    ContinuousSITEncoding,
+)
+from .spectral_image_tokenizer_decoder import (
+    ContinuousSITDecoder,
+    ContinuousSITDecoding,
+)
+from .spectral_image_tokenizer import (
+    ContinuousSITOutput,
+    ContinuousSpectralImageTokenizer,
+)
 
 
 # These concise names describe the semantic boundary used by new codec
@@ -153,6 +172,15 @@ __all__ = [
     "CodexIIITokenization",
     "CodexIIITokenizer",
     "CodexIIIVocabulary",
+    "ApproximationDetailsTransformer",
+    "ContinuousSITConfig",
+    "ContinuousSITTransformerConfig",
+    "ContinuousSITDecoder",
+    "ContinuousSITDecoding",
+    "ContinuousSITEncoder",
+    "ContinuousSITEncoding",
+    "ContinuousSITOutput",
+    "ContinuousSpectralImageTokenizer",
     "FORBIDDEN_ARCHITECTURE_FRAGMENTS",
     "FactorizedSliceReadout",
     "FactorizedSparseVocabulary",

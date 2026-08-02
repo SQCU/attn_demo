@@ -18,6 +18,15 @@ APPROVED_RUNTIME_EXPORTS = frozenset(
         "CodexIIITokenization",
         "CodexIIITokenizer",
         "CodexIIIVocabulary",
+        "ApproximationDetailsTransformer",
+        "ContinuousSITConfig",
+        "ContinuousSITTransformerConfig",
+        "ContinuousSITDecoder",
+        "ContinuousSITDecoding",
+        "ContinuousSITEncoder",
+        "ContinuousSITEncoding",
+        "ContinuousSITOutput",
+        "ContinuousSpectralImageTokenizer",
         "FactorizedSliceReadout",
         "FactorizedSparseVocabulary",
         "FactorizedTokenization",
@@ -91,6 +100,9 @@ COMPOSITION_ONLY_CODEC_BASENAMES = frozenset(
         "intercode_v.py",
         "decoder_iv.py",
         "mpsae.py",
+        "encoder_sit_continuous.py",
+        "decoder_sit_continuous.py",
+        "sit_continuous.py",
     }
 )
 

@@ -8,8 +8,12 @@ import torch
 
 import dragonviews
 from src.data.cdf97 import (
-    analyze_packed_scanlines,
-    analyze_single_scanlines,
+    analyze_packed_scanlines as analyze_cdf97_packed_scanlines,
+    analyze_single_scanlines as analyze_cdf97_single_scanlines,
+)
+from src.data.haar import (
+    analyze_packed_scanlines as analyze_haar_packed_scanlines,
+    analyze_single_scanlines as analyze_haar_single_scanlines,
 )
 from src.data.coefficients import (
     CoefficientBatch,
@@ -32,8 +36,10 @@ class DragonSource:
     maximum_aspect_ratio: float
     dimension_quantum: int
     maximum_sampling_points_per_call: int
+    explicit_shapes: tuple[tuple[int, int], ...]
     device: torch.device
     dtype: torch.dtype
+    transform: str
     sample_points: Callable[
         [torch.Tensor, torch.Tensor, torch.Tensor],
         torch.Tensor,
@@ -166,8 +172,21 @@ def open_source(
         maximum_sampling_points_per_call=int(
             _config_value(config, "maximum_sampling_points_per_call")
         ),
+        explicit_shapes=tuple(
+            (int(shape[0]), int(shape[1]))
+            for shape in (
+                geometry.get("shapes", ())
+                if isinstance(geometry, Mapping)
+                else getattr(geometry, "shapes", ())
+            )
+        ),
         device=device,
         dtype=dtype,
+        transform=str(
+            config.get("transform", "cdf97")
+            if isinstance(config, Mapping)
+            else getattr(config, "transform", "cdf97")
+        ),
         sample_points=sample_points,
         sample_lattice=sample_lattice,
     )
@@ -213,8 +232,18 @@ def prepare(
             document_ids,
         )
 
+    analyze_single = (
+        analyze_haar_single_scanlines
+        if source.transform == "haar"
+        else analyze_cdf97_single_scanlines
+    )
+    analyze_packed = (
+        analyze_haar_packed_scanlines
+        if source.transform == "haar"
+        else analyze_cdf97_packed_scanlines
+    )
     bands = (
-        analyze_single_scanlines(
+        analyze_single(
             lambda start, stop: source.sample_lattice(
                 parameters,
                 shapes[0][0],
@@ -229,7 +258,7 @@ def prepare(
             ),
         )
         if len(shapes) == 1
-        else analyze_packed_scanlines(
+        else analyze_packed(
             sample_points,
             shapes=shapes,
             levels=source.levels,
@@ -252,6 +281,17 @@ def _draw_layout(
     source: DragonSource,
     sample_index: int,
 ) -> CoefficientLayout:
+    if source.explicit_shapes:
+        height, width = source.explicit_shapes[
+            sample_index % len(source.explicit_shapes)
+        ]
+        return CoefficientLayout(
+            height=height,
+            width=width,
+            channels=source.channels,
+            levels=source.levels,
+            cells_per_brick=source.cells_per_brick,
+        )
     shape_generator = torch.Generator().manual_seed(
         _stream_seed(source.sampling_seed, sample_index, 0)
     )
