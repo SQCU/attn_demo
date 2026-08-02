@@ -210,3 +210,46 @@ better aligned. The detail-concentrated position allocation is rejected. It
 did not reduce total sequence length or improve throughput materially, and
 stealing positions from the first two causal scale stages delayed both coarse
 conditioning and later detail acquisition.
+
+## Config-selected sparse-FFN ablation
+
+The selected uniform LR-floor codec was also run with its typed approximation
+and detail MLPs replaced, through configuration, by DFT grouped sparse FFNs.
+Both sparse runs use QuACK's SM120 BF16 expert kernel, sigmoid routing, top-2
+selection, 704-coordinate GEGLU experts, FP32 routing decisions, and the same
+data, attention, loss, schedule, physical microbatch, and two-device execution
+as the dense reference. The 704-coordinate expert width makes active expert
+matmul work approximately equal to the original 2,048-coordinate two-matrix
+GELU MLP. Four and eight total experts expose different stored capacity and
+optimizer-state traffic without changing active top-2 work.
+
+| full-rate measure | dense GELU | 4 experts, top-2 | 8 experts, top-2 |
+|---|---:|---:|---:|
+| parameters | 110,062,592 | 181,349,376 | 319,826,944 |
+| images / 600 training seconds | **21,456** | 19,760 | 17,728 |
+| average images / second | **35.69** | 32.90 | 29.53 |
+| histogram W1 | **0.03941** | 0.04462 | 0.04394 |
+| histogram conditioning | **0.83029** | 0.80974 | 0.81190 |
+| target chroma mass recalled | **0.93151** | 0.88962 | 0.89046 |
+| absolute SDF/SVG transport | **0.09735** | 0.14049 | 0.13727 |
+| raw-edge transport | **0.06421** | 0.06552 | 0.06589 |
+| texture-support transport | **0.06328** | 0.07239 | 0.07195 |
+| spatial correlation | **0.68797** | 0.66112 | 0.66387 |
+
+All sparse updates were finite and neither model entered an all-black or
+unconditional collapse. The eight-expert run improved directly from five to
+ten minutes: histogram W1 fell from `0.05043` to `0.04394`, spatial correlation
+rose from `0.64457` to `0.66387`, absolute SDF transport fell from `0.14286` to
+`0.13727`, and texture-support transport fell from `0.07690` to `0.07195`.
+Those are real marginal feature gains, but neither sparse setting repaid its
+slower parameter synchronization/update path within ten minutes. Four experts
+nearly recover dense throughput and eight experts gain slightly better
+terminal quality than four, yet the dense reference remains strictly better on
+the accepted chroma, covariance, SDF, and texture measures.
+
+This rejects these two sparse settings, not sparse FFNs in general. In this
+short-data regime, every dense weight receives every coefficient-row update,
+whereas routing divides the same observations among expert parameters. The
+next sparse comparison must improve early expert sample coverage or inherit a
+reconstructive dense function before specialization; simply adding dormant
+capacity is not a wall-clock fine-feature speedup.
