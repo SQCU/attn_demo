@@ -680,3 +680,43 @@ or marginal-loss alignment, rather than adding still more FFN parameters.
 Training dynamics and strict evidence are preserved as
 `detail_capacity_training.*` and `detail_capacity_comparison/` in the accepted
 model's detail-acquisition figure directory.
+
+## Stronger optimizer schedule
+
+Raising the one-cycle peak from `1e-4` to `1.5e-4` also raises the retained
+terminal floor from `2e-5` to `3e-5`. Matched ten-minute runs applied that
+single optimizer change to both the old 102.1M accepted model and the 135.6M
+dense-4,096 detail model. Both remain finite for every update, preserve
+effective batch 16, and process essentially the same number of images as the
+old reference.
+
+The stronger schedule converts the previously ambiguous capacity result into
+a strict aggregate improvement. The widened model processes 19,136 images in
+600.01 seconds, reaches finest-band error `0.467` instead of `0.567`, and
+improves every primary full-rate image gate:
+
+| full-rate strict measure | old accepted | base at 1.5e-4 | detail 4,096 at 1.5e-4 |
+|---|---:|---:|---:|
+| histogram W1 | 0.01997 | 0.01842 | **0.01823** |
+| histogram conditioning | 0.91681 | 0.92210 | **0.92525** |
+| target chroma mass recalled | 1.00000 | 1.00000 | 1.00000 |
+| spatial correlation | 0.90018 | 0.90292 | **0.90830** |
+| SDF/SVG transport | 0.02637 | **0.02411** | 0.02436 |
+| raw-boundary transport | 0.03172 | 0.03180 | **0.03116** |
+| carrier-sensitive texture transport | 0.01613 | 0.01453 | **0.01407** |
+| texture-envelope transport | 0.01166 | 0.01039 | **0.00994** |
+| closed texture-region transport | 0.00757 | 0.00705 | **0.00646** |
+
+The gain is not confined to the terminal 512-position reconstruction. At 64
+positions, dense-4,096 improves histogram W1 `0.02094 -> 0.01928`, spatial
+correlation `0.89597 -> 0.90114`, and bulk SDF `0.02394 -> 0.02284`. At 128
+positions, spatial correlation improves `0.91139 -> 0.91919` and texture-region
+transport improves `0.00763 -> 0.00647`. Allblack/unconditional collapse is
+zero throughout.
+
+The dense-4,096, `1.5e-4` configuration is accepted as the new aggregate
+reference. Its five-minute checkpoint remains materially worse than its final
+checkpoint, so the result also demonstrates genuine late wallclock feature
+acquisition rather than a favorable initialization artifact. Matched training
+dynamics and rendered strict evidence are preserved as `lr15e4_training.*`
+and `lr15e4_comparison/` in the detail-acquisition figure directory.
