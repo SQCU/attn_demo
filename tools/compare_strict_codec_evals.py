@@ -13,22 +13,39 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from codec.eval_figures import write_trajectory_montage                 # noqa: E402
 
 
-def _statistics(report: dict) -> tuple[dict, int | None]:
+_RATE_AXES = (
+    ("image_statistics_by_budget", "budget"),
+    ("image_statistics_by_payload_bytes", "payload_bytes"),
+    (
+        "image_statistics_by_continuous_latent_positions",
+        "continuous_latent_positions",
+    ),
+)
+
+
+def _statistics(report: dict) -> tuple[dict, int | None, str | None]:
     if "image_statistics" in report:
-        return report["image_statistics"], None
-    budgets = [int(value) for value in report["image_statistics_by_budget"]]
-    budget = max(budgets)
-    return report["image_statistics_by_budget"][str(budget)], budget
+        return report["image_statistics"], None, None
+    for field, evidence_field in _RATE_AXES:
+        values = report.get(field)
+        if values:
+            rate = max(int(value) for value in values)
+            return values[str(rate)], rate, evidence_field
+    raise ValueError("strict report has no recognized image-statistics rate axis")
 
 
-def _evidence(report: dict, budget: int | None) -> dict:
+def _evidence(
+    report: dict,
+    rate: int | None,
+    evidence_field: str | None,
+) -> dict:
     evidence = report["strict_image_evaluation"]["evidence"]
-    if budget is None:
+    if rate is None:
         return evidence[0]
     return next(
         item
         for item in evidence
-        if item["view"] == 0 and item["budget"] == budget
+        if item["view"] == 0 and item["rate"] == rate
     )
 
 
@@ -101,13 +118,14 @@ def main() -> int:
     for value in args.report:
         path = Path(value).resolve()
         report = json.loads(path.read_text())
-        statistics, budget = _statistics(report)
-        label = path.parent.name
+        statistics, rate, evidence_field = _statistics(report)
+        label = f"{path.parent.parent.name}/{path.parent.name}"
         rows.append(
             {
                 "label": label,
                 "report": str(path),
-                "budget": budget,
+                "rate": rate,
+                "rate_axis": evidence_field,
                 "metrics": {
                     name: statistics[name]
                     for name in (
@@ -122,7 +140,7 @@ def main() -> int:
                 },
             }
         )
-        item = _evidence(report, budget)
+        item = _evidence(report, rate, evidence_field)
         montage.append(
             (
                 (
