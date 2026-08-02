@@ -134,3 +134,22 @@ quadruples them. Thus one approximation row remains invariant while the
 fine-detail rank per token changes from 18,432 to 9,216 to 4,608 coefficient
 values. OCR determines whether the first legible code lies near the expected
 median totals of roughly 48, 88, or 168 image positions.
+
+Both ten-minute fine-rate runs retained one approximation position. On the
+eight fixed OCR pages, their actual mean totals were 80.4 and 150.9 positions.
+Neither recovered 50% of reference OCR on any eligible page. The
+selection-biased mean of each page's best measured reference-OCR recovery rose
+only from 0.0924 to 0.1105 when the position count nearly doubled; direct
+source-string recovery rose from 0.0467 to 0.0527. Full-rate SDF transport
+improved from 0.4621 to 0.4517 and colour-histogram W1 from 0.1797 to 0.1776,
+while spatial correlation remained negative and the unconditional-collapse
+fraction remained 0.5. The 560-row point therefore does not justify its rate.
+
+The next matched pair keeps the 304-position geometry. `lr34e4` doubles only
+AdamW's peak learning rate. `dyadic_detail` keeps the optimizer unchanged and
+weights successive scale losses `[0.25, 0.5, 1, 2, 4, 8]`. The latter is a
+named loss ablation: after mean normalization it moves shared-backbone
+gradient allocation toward fine scales without changing the one-position
+coarse representation, per-scale projections, model capacity, or token count.
+The two runs distinguish globally understrength steps from competition between
+coarse and fine scale gradients.
