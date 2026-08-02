@@ -197,7 +197,7 @@ The controlled metric-space demonstration can be reproduced with:
 
 ```sh
 uv run python tools/study_sdf_texture_boundaries.py \
-  --out figures/strict_eval_baselines/texture_boundary_parser
+  --out figures/training_evidence/texture_boundary_parser
 ```
 
 The adjacent `.svg` file contains the actual vector paths for the same
