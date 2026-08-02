@@ -228,3 +228,22 @@ from about 80 positions to about 48 while preserving one coarse position.
 the conditional no-bias model with fine-directed scale weighting. The former
 tests rate; the latter tests whether detail weighting was previously defeated
 by the affine mean shortcut.
+
+The original eight-page OCR panel was not a valid compression acceptance set.
+Only one reference render recovered at least half of its own source BPE
+sequence under OCR. The replacement selector scanned 1,024 coefficient-native
+TinyStories documents and retained 16 whose terminal reference renders recover
+0.890--1.000 of their source BPE sequences. Codec OCR claims are made only on
+that manifest, so an unreadable source render cannot be mistaken for a codec
+failure.
+
+Raw continuous-position count is also not a compression rate. In the current
+model one position contains 1,024 transported scalars. Even under the favorable
+assumption of a header-free fixed-width BF16 body, one position is 2,048 bytes.
+The primary rate evaluation therefore produces literal JPEG payloads at
+qualities 2, 5, 10, 20, 40, 60, 80, and 90, then evaluates the largest whole
+learned prefix fitting within each exact JPEG byte count. Evidence panels pair
+the progressively degraded JPEG image with its byte-matched learned output.
+The report prints learned-minus-JPEG source-BPE recovery directly; latent
+position counts remain a secondary geometry diagnostic and are never described
+as an image-token compression result.

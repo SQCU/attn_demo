@@ -667,7 +667,21 @@ def evaluate(
                 )
                 / len(rows)
             ),
+            "mean_learned_minus_jpeg_source_bpe_recovery": (
+                None
+                if not rows
+                else sum(
+                    float(row["learned_source_bpe_recovery"])
+                    - float(row["jpeg_source_bpe_recovery"])
+                    for row in rows
+                )
+                / len(rows)
+            ),
         }
+    eligible_document_count = sum(
+        bool(document["reference_ocr_eligible"])
+        for document in documents
+    )
     report = {
         "format": REPORT_FORMAT,
         "codec_name": configuration["name"],
@@ -686,6 +700,7 @@ def evaluate(
         "minimum_reference_source_bpe_recovery": (
             minimum_reference_source_bpe_recovery
         ),
+        "eligible_document_count": eligible_document_count,
         "reference_manifest": (
             None
             if reference_manifest_path is None
@@ -714,6 +729,7 @@ def evaluate(
             {
                 "target_ocr": target_ocr_summary,
                 "source_string": source_summary,
+                "jpeg_matched_bitrate": matched_rate_summary,
             },
             indent=2,
         )
