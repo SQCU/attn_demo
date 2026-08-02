@@ -268,3 +268,21 @@ margin at every JPEG quality. Neither continuous model is presently a
 competitive image codec. A visually meaningful first continuous position
 would still not constitute compression evidence; promotion requires a positive
 quality margin over the image-codec baseline at matched payload bytes.
+
+## Rate-preserving Morton factorization bracket
+
+The next pair changes where the same continuous scalar budget is spent. The
+176-row model assigns 1,024 values to each position and asks one finest-scale
+state to reconstruct 18,432 coefficients. The `factorized512` candidate halves
+every patch width, doubles every scale's row capacity, and halves the latent
+dimension. The `factorized256` candidate quarters patch widths, quadruples row
+capacity, and quarters the latent dimension. In both cases the maximum
+full-stream latent scalar count remains `176 * 1024 = 352 * 512 = 704 * 256`.
+
+This is a payload-neutral patchification ablation, not an assertion that more
+position IDs are cheaper. It trades one high-dimensional local write for two
+or four causally ordered Morton-local writes at the same favorable fixed-width
+payload. JPEG-matched byte evaluation remains authoritative. The bracket asks
+whether smaller output responsibilities improve projection utilization,
+fine-band gradient conditioning, and the wallclock rate at which spatially
+placed glyph detail appears.
