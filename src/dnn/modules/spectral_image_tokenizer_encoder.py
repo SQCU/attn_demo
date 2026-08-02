@@ -48,6 +48,8 @@ class ContinuousSITEncoder(nn.Module):
             config.hidden_dim,
             **factory,
         )
+        if config.zero_initialize_position_embeddings:
+            nn.init.zeros_(self.position_embedding.weight)
         self.backbone = ApproximationDetailsTransformer(
             config.encoder_backbone,
             device=device,

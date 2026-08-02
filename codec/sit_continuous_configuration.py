@@ -111,6 +111,9 @@ def continuous_sit_config_from_mapping(
         hidden_dim=int(config["hidden_dim"]),
         latent_dim=int(config["latent_dim"]),
         projection_bias=bool(config["projection_bias"]),
+        zero_initialize_position_embeddings=bool(
+            config.get("zero_initialize_position_embeddings", False)
+        ),
         encoder_backbone=_transformer_config_from_mapping(
             config["encoder_backbone"]
         ),

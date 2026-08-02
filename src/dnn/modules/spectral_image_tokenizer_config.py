@@ -32,6 +32,7 @@ class ContinuousSITConfig:
     hidden_dim: int
     latent_dim: int
     projection_bias: bool
+    zero_initialize_position_embeddings: bool
     encoder_backbone: ContinuousSITTransformerConfig
     decoder_backbone: ContinuousSITTransformerConfig
 
