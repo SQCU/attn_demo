@@ -35,7 +35,6 @@ from codec.sit_continuous_experiment import (  # noqa: E402
     build_codec,
     load_configuration,
     model_patches,
-    prefix_reconstructions,
     reconstruction_losses,
 )
 from src.data import open_source, prepare_batch  # noqa: E402
@@ -369,11 +368,8 @@ def train(
     warmup_started = time.perf_counter()
     output = model(initial_patches)
     losses = reconstruction_losses(
-        prefix_reconstructions(
-            output.decoding.scale_values,
-            output.decoding.framing,
-            output.coefficients,
-        ),
+        output.decoding.scale_values,
+        initial_patches,
         initial_coefficients,
         loss_configuration,
     )
@@ -479,11 +475,8 @@ def train(
             model_started.record()
             output = model(patches)
             losses = reconstruction_losses(
-                prefix_reconstructions(
-                    output.decoding.scale_values,
-                    output.decoding.framing,
-                    output.coefficients,
-                ),
+                output.decoding.scale_values,
+                patches,
                 target,
                 loss_configuration,
             )
@@ -507,7 +500,9 @@ def train(
             values = torch.stack(
                 (
                     losses.total,
-                    losses.charbonnier,
+                    losses.prefix,
+                    losses.band_relative,
+                    losses.marginal_gain,
                     losses.document_mean,
                     losses.document_rms,
                     losses.document_covariance,
@@ -573,7 +568,9 @@ def train(
                             for index, name in enumerate(
                                 (
                                     "total",
-                                    "charbonnier",
+                                    "prefix",
+                                    "band_relative",
+                                    "marginal_gain",
                                     "document_mean",
                                     "document_rms",
                                     "document_covariance",

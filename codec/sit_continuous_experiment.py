@@ -3,8 +3,10 @@
 from collections.abc import Mapping
 import json
 from pathlib import Path
+from typing import NamedTuple
 
 import torch
+import torch.nn.functional as F
 
 from codec.sit_continuous import Codec
 from codec.sit_continuous_configuration import (
@@ -17,10 +19,7 @@ from src.data import (
     prepare_spectral_patches,
     reconstruct_spectral_patches,
 )
-from src.dnn.modules import (
-    PackedReconstructionLosses,
-    coefficient_reconstruction_losses,
-)
+from src.dnn.modules import coefficient_reconstruction_losses
 
 
 DTYPES = {
@@ -29,6 +28,18 @@ DTYPES = {
     "bfloat16": torch.bfloat16,
 }
 CHECKPOINT_FORMAT = "sit_continuous_training_v1"
+
+
+class ContinuousSITLosses(NamedTuple):
+    """Balanced scale-local and marginal prefix reconstruction geometry."""
+
+    total: torch.Tensor
+    prefix: torch.Tensor
+    band_relative: torch.Tensor
+    marginal_gain: torch.Tensor
+    document_mean: torch.Tensor
+    document_rms: torch.Tensor
+    document_covariance: torch.Tensor
 
 
 def load_configuration(path: Path) -> dict[str, object]:
@@ -120,6 +131,30 @@ def prefix_reconstructions(
     return (*incomplete, complete)
 
 
+def marginal_prefix_reconstructions(
+    scale_values: tuple[torch.Tensor, ...],
+    framing,
+) -> tuple[CoefficientBatch, ...]:
+    """Expose one scale's output gradient in each cumulative reconstruction."""
+
+    return tuple(
+        reconstruct_spectral_patches(
+            tuple(
+                (
+                    values.detach()
+                    if scale < prefix
+                    else values
+                    if scale == prefix
+                    else torch.zeros_like(values)
+                )
+                for scale, values in enumerate(scale_values)
+            ),
+            framing,
+        )
+        for prefix in range(len(scale_values))
+    )
+
+
 def repeated_prefix_documents(
     prefixes: tuple[CoefficientBatch, ...],
     target: CoefficientBatch,
@@ -143,11 +178,113 @@ def repeated_prefix_documents(
     return reconstructions, targets
 
 
-def reconstruction_losses(
-    prefixes: tuple[CoefficientBatch, ...],
+def paired_prefix_documents(
+    reconstructions: tuple[CoefficientBatch, ...],
+    targets: tuple[CoefficientBatch, ...],
+) -> tuple[CoefficientBatch, CoefficientBatch]:
+    """Pack corresponding learned and oracle band-limited prefixes."""
+
+    return (
+        pack_documents(
+            tuple(
+                reconstructions[prefix].document(document)
+                for document in range(targets[0].document_count)
+                for prefix in range(len(targets))
+            )
+        ),
+        pack_documents(
+            tuple(
+                targets[prefix].document(document)
+                for document in range(targets[0].document_count)
+                for prefix in range(len(targets))
+            )
+        ),
+    )
+
+
+def epsilon_relative_band_distortion(
+    predicted: tuple[torch.Tensor, ...],
+    expected: tuple[torch.Tensor, ...],
+    *,
+    tokens_per_scale: int,
+    relative_epsilons: tuple[float, ...],
+    gate_temperature: float,
+    denominator_epsilon: float,
+) -> torch.Tensor:
+    """Return null-normalized distortion for every wavelet scale.
+
+    The target-derived gate is smooth and detached. A zero-valued prediction
+    has distortion approximately one at every scale containing coefficients
+    above the requested relative precision, irrespective of coefficient RMS
+    or patch width.
+    """
+
+    documents = expected[0].shape[0] // tokens_per_scale
+    expected_documents = tuple(
+        values.float().reshape(documents, -1) for values in expected
+    )
+    predicted_documents = tuple(
+        values.float().reshape(documents, -1) for values in predicted
+    )
+    square_sum = torch.stack(
+        tuple(values.square().sum(dim=-1) for values in expected_documents)
+    ).sum(dim=0)
+    scalar_count = sum(values.shape[-1] for values in expected_documents)
+    document_rms = torch.sqrt(
+        square_sum / scalar_count + denominator_epsilon
+    ).detach()
+    scale_distortions = []
+    for prediction, target in zip(
+        predicted_documents,
+        expected_documents,
+    ):
+        epsilon_distortions = []
+        for relative_epsilon in relative_epsilons:
+            epsilon = (
+                document_rms[:, None] * relative_epsilon
+                + denominator_epsilon
+            )
+            temperature = (
+                epsilon * gate_temperature + denominator_epsilon
+            )
+            live_weight = torch.sigmoid(
+                (target.detach().abs() - epsilon) / temperature
+            )
+            live_mass = live_weight.sum(dim=-1) + denominator_epsilon
+            error = prediction - target
+            error_distance = (
+                torch.sqrt(error.square() + epsilon.square()) - epsilon
+            )
+            null_distance = (
+                torch.sqrt(target.square() + epsilon.square()) - epsilon
+            )
+            measured = (
+                live_weight * error_distance
+            ).sum(dim=-1) / live_mass
+            null = (
+                live_weight * null_distance
+            ).sum(dim=-1) / live_mass
+            epsilon_distortions.append(
+                measured / (null.detach() + denominator_epsilon)
+            )
+        scale_distortions.append(
+            torch.stack(tuple(epsilon_distortions)).mean(dim=0).mean()
+        )
+    return torch.stack(tuple(scale_distortions))
+
+
+def cumulative_full_target_reconstruction_losses(
+    scale_values: tuple[torch.Tensor, ...],
+    target_patches: PackedSpectralPatches,
     target: CoefficientBatch,
     loss_configuration: Mapping[str, object],
-) -> PackedReconstructionLosses:
+) -> ContinuousSITLosses:
+    """Retain the first run's cumulative full-target objective verbatim."""
+
+    prefixes = prefix_reconstructions(
+        scale_values,
+        target_patches.framing,
+    )
     reconstruction, repeated_target = repeated_prefix_documents(
         prefixes,
         target,
@@ -155,17 +292,9 @@ def reconstruction_losses(
     accumulation_dtype = DTYPES[
         str(loss_configuration["accumulation_dtype"])
     ]
-    reconstruction = model_coefficients(
-        reconstruction,
-        accumulation_dtype,
-    )
-    repeated_target = model_coefficients(
-        repeated_target,
-        accumulation_dtype,
-    )
-    return coefficient_reconstruction_losses(
-        reconstruction,
-        repeated_target,
+    values = coefficient_reconstruction_losses(
+        model_coefficients(reconstruction, accumulation_dtype),
+        model_coefficients(repeated_target, accumulation_dtype),
         rates=len(prefixes),
         charbonnier_weight=float(
             loss_configuration["charbonnier_weight"]
@@ -183,16 +312,160 @@ def reconstruction_losses(
             loss_configuration["document_covariance_weight"]
         ),
     )
+    inactive = torch.zeros_like(values.total)
+    return ContinuousSITLosses(
+        total=values.total,
+        prefix=values.charbonnier,
+        band_relative=inactive,
+        marginal_gain=inactive,
+        document_mean=values.document_mean,
+        document_rms=values.document_rms,
+        document_covariance=values.document_covariance,
+    )
+
+
+def balanced_scale_reconstruction_losses(
+    scale_values: tuple[torch.Tensor, ...],
+    target_patches: PackedSpectralPatches,
+    target: CoefficientBatch,
+    loss_configuration: Mapping[str, object],
+) -> ContinuousSITLosses:
+    """Train every scale against its own band and band-limited field target."""
+
+    accumulation_dtype = DTYPES[
+        str(loss_configuration["accumulation_dtype"])
+    ]
+    predicted_scales = tuple(
+        values.to(dtype=accumulation_dtype) for values in scale_values
+    )
+    expected_scales = tuple(
+        values.to(dtype=accumulation_dtype)
+        for values in target_patches.scale_values
+    )
+    predicted_prefixes = marginal_prefix_reconstructions(
+        predicted_scales,
+        target_patches.framing,
+    )
+    target_prefixes = prefix_reconstructions(
+        expected_scales,
+        target_patches.framing,
+        model_coefficients(target, accumulation_dtype),
+    )
+    reconstruction, prefix_target = paired_prefix_documents(
+        predicted_prefixes,
+        target_prefixes,
+    )
+    reconstruction = model_coefficients(
+        reconstruction,
+        accumulation_dtype,
+    )
+    prefix_target = model_coefficients(
+        prefix_target,
+        accumulation_dtype,
+    )
+    prefix = coefficient_reconstruction_losses(
+        reconstruction,
+        prefix_target,
+        rates=len(predicted_prefixes),
+        charbonnier_weight=float(
+            loss_configuration["charbonnier_weight"]
+        ),
+        charbonnier_epsilon=float(
+            loss_configuration["charbonnier_epsilon"]
+        ),
+        document_mean_weight=float(
+            loss_configuration["document_mean_weight"]
+        ),
+        document_rms_weight=float(
+            loss_configuration["document_rms_weight"]
+        ),
+        document_covariance_weight=float(
+            loss_configuration["document_covariance_weight"]
+        ),
+    )
+    relative_epsilons = tuple(
+        float(value)
+        for value in loss_configuration["relative_epsilons"]
+    )
+    band_relative = epsilon_relative_band_distortion(
+        predicted_scales,
+        expected_scales,
+        tokens_per_scale=target_patches.framing.tokens_per_scale,
+        relative_epsilons=relative_epsilons,
+        gate_temperature=float(loss_configuration["gate_temperature"]),
+        denominator_epsilon=float(
+            loss_configuration["denominator_epsilon"]
+        ),
+    )
+    minimum_gain = float(
+        loss_configuration["minimum_marginal_recovery"]
+    )
+    gain_temperature = float(
+        loss_configuration["marginal_gain_temperature"]
+    )
+    marginal_gain = gain_temperature * F.softplus(
+        (
+            band_relative - (1.0 - minimum_gain)
+        ) / gain_temperature
+    )
+    total = (
+        float(loss_configuration["prefix_weight"]) * prefix.total
+        + float(loss_configuration["band_relative_weight"])
+        * band_relative
+        + float(loss_configuration["marginal_gain_weight"])
+        * marginal_gain
+    )
+    return ContinuousSITLosses(
+        total=total,
+        prefix=prefix.charbonnier,
+        band_relative=band_relative,
+        marginal_gain=marginal_gain,
+        document_mean=prefix.document_mean,
+        document_rms=prefix.document_rms,
+        document_covariance=prefix.document_covariance,
+    )
+
+
+LOSS_FUNCTIONS = {
+    "coefficient_charbonnier_moments": (
+        cumulative_full_target_reconstruction_losses
+    ),
+    "epsilon_relative_band_marginal_prefix": (
+        balanced_scale_reconstruction_losses
+    ),
+}
+
+
+def reconstruction_losses(
+    scale_values: tuple[torch.Tensor, ...],
+    target_patches: PackedSpectralPatches,
+    target: CoefficientBatch,
+    loss_configuration: Mapping[str, object],
+) -> ContinuousSITLosses:
+    """Apply the configuration-selected coefficient-native task geometry."""
+
+    return LOSS_FUNCTIONS[str(loss_configuration["name"])](
+        scale_values,
+        target_patches,
+        target,
+        loss_configuration,
+    )
 
 
 __all__ = [
     "CHECKPOINT_FORMAT",
+    "ContinuousSITLosses",
     "DTYPES",
     "build_codec",
+    "balanced_scale_reconstruction_losses",
+    "cumulative_full_target_reconstruction_losses",
     "load_configuration",
     "model_coefficients",
     "model_patches",
     "prefix_reconstructions",
+    "marginal_prefix_reconstructions",
+    "paired_prefix_documents",
+    "epsilon_relative_band_distortion",
     "reconstruction_losses",
     "repeated_prefix_documents",
 ]
