@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 import json
 from pathlib import Path
-from typing import NamedTuple
+from typing import Callable, NamedTuple
 
 import torch
 import torch.nn.functional as F
@@ -273,6 +273,76 @@ def epsilon_relative_band_distortion(
     return torch.stack(tuple(scale_distortions))
 
 
+def epsilon_energy_balanced_band_distortion(
+    predicted: tuple[torch.Tensor, ...],
+    expected: tuple[torch.Tensor, ...],
+    *,
+    tokens_per_scale: int,
+    relative_epsilons: tuple[float, ...],
+    gate_temperature: float,
+    denominator_epsilon: float,
+) -> torch.Tensor:
+    """Report relative band energy while equalizing its initial gradient norm.
+
+    For squared error E and target energy N, E/N is the relative distortion,
+    but its zero-predictor gradient norm grows as N^{-1/2}. E/sqrt(N) has
+    constant zero-predictor output-gradient norm. The detached correction keeps
+    the reported forward value E/N while using the latter derivative.
+    """
+
+    documents = expected[0].shape[0] // tokens_per_scale
+    expected_documents = tuple(
+        values.float().reshape(documents, -1) for values in expected
+    )
+    predicted_documents = tuple(
+        values.float().reshape(documents, -1) for values in predicted
+    )
+    square_sum = torch.stack(
+        tuple(values.square().sum(dim=-1) for values in expected_documents)
+    ).sum(dim=0)
+    scalar_count = sum(values.shape[-1] for values in expected_documents)
+    document_rms = torch.sqrt(
+        square_sum / scalar_count + denominator_epsilon
+    ).detach()
+    scale_distortions = []
+    for prediction, target in zip(
+        predicted_documents,
+        expected_documents,
+    ):
+        epsilon_distortions = []
+        for relative_epsilon in relative_epsilons:
+            epsilon = (
+                document_rms[:, None] * relative_epsilon
+                + denominator_epsilon
+            )
+            temperature = (
+                epsilon * gate_temperature + denominator_epsilon
+            )
+            live_weight = torch.sigmoid(
+                (target.detach().abs() - epsilon) / temperature
+            )
+            target_energy = (
+                live_weight * target.square()
+            ).sum(dim=-1)
+            error_energy = (
+                live_weight * (prediction - target).square()
+            ).sum(dim=-1)
+            relative = error_energy / (
+                target_energy.detach() + denominator_epsilon
+            )
+            gradient_balanced = error_energy / torch.sqrt(
+                target_energy.detach() + denominator_epsilon
+            )
+            epsilon_distortions.append(
+                gradient_balanced
+                + (relative - gradient_balanced).detach()
+            )
+        scale_distortions.append(
+            torch.stack(tuple(epsilon_distortions)).mean(dim=0).mean()
+        )
+    return torch.stack(tuple(scale_distortions))
+
+
 def cumulative_full_target_reconstruction_losses(
     scale_values: tuple[torch.Tensor, ...],
     target_patches: PackedSpectralPatches,
@@ -324,11 +394,12 @@ def cumulative_full_target_reconstruction_losses(
     )
 
 
-def balanced_scale_reconstruction_losses(
+def _balanced_scale_reconstruction_losses(
     scale_values: tuple[torch.Tensor, ...],
     target_patches: PackedSpectralPatches,
     target: CoefficientBatch,
     loss_configuration: Mapping[str, object],
+    band_distortion: Callable[..., torch.Tensor],
 ) -> ContinuousSITLosses:
     """Train every scale against its own band and band-limited field target."""
 
@@ -387,7 +458,7 @@ def balanced_scale_reconstruction_losses(
         float(value)
         for value in loss_configuration["relative_epsilons"]
     )
-    band_relative = epsilon_relative_band_distortion(
+    band_relative = band_distortion(
         predicted_scales,
         expected_scales,
         tokens_per_scale=target_patches.framing.tokens_per_scale,
@@ -426,12 +497,49 @@ def balanced_scale_reconstruction_losses(
     )
 
 
+def balanced_scale_reconstruction_losses(
+    scale_values: tuple[torch.Tensor, ...],
+    target_patches: PackedSpectralPatches,
+    target: CoefficientBatch,
+    loss_configuration: Mapping[str, object],
+) -> ContinuousSITLosses:
+    """Apply fully null-normalized Charbonnier band gradients."""
+
+    return _balanced_scale_reconstruction_losses(
+        scale_values,
+        target_patches,
+        target,
+        loss_configuration,
+        epsilon_relative_band_distortion,
+    )
+
+
+def gradient_balanced_scale_reconstruction_losses(
+    scale_values: tuple[torch.Tensor, ...],
+    target_patches: PackedSpectralPatches,
+    target: CoefficientBatch,
+    loss_configuration: Mapping[str, object],
+) -> ContinuousSITLosses:
+    """Apply null-relative values with energy-balanced scale gradients."""
+
+    return _balanced_scale_reconstruction_losses(
+        scale_values,
+        target_patches,
+        target,
+        loss_configuration,
+        epsilon_energy_balanced_band_distortion,
+    )
+
+
 LOSS_FUNCTIONS = {
     "coefficient_charbonnier_moments": (
         cumulative_full_target_reconstruction_losses
     ),
     "epsilon_relative_band_marginal_prefix": (
         balanced_scale_reconstruction_losses
+    ),
+    "epsilon_energy_balanced_marginal_prefix": (
+        gradient_balanced_scale_reconstruction_losses
     ),
 }
 
@@ -466,6 +574,8 @@ __all__ = [
     "marginal_prefix_reconstructions",
     "paired_prefix_documents",
     "epsilon_relative_band_distortion",
+    "epsilon_energy_balanced_band_distortion",
+    "gradient_balanced_scale_reconstruction_losses",
     "reconstruction_losses",
     "repeated_prefix_documents",
 ]
