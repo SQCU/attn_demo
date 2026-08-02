@@ -16,6 +16,7 @@ INFERENCE_FIELDS = (
     "configuration_sha256",
     "patch_dimensions",
     "model_state",
+    "critical_batch_state",
     "training_state",
 )
 
