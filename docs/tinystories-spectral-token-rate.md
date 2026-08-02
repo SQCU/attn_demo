@@ -90,3 +90,15 @@ valid to ask whether its position count is smaller than the text BPE count,
 but that negative margin is not yet a compressed-byte claim: a continuous
 latent position contains `latent_dim` scalar values until a later discrete
 coding and entropy-coding experiment specifies its payload.
+
+## Initial concentration ablation
+
+`sit_continuous_tinystories_morton_chunks_176_10min.json` doubles the spatial
+cells represented by every latent row and halves all execution capacities.
+The coefficient arithmetic in the input and output projections remains
+approximately constant because half as many vectors are twice as wide. The
+attention sequence, hidden-state traffic, and countable image positions are
+halved. This directly asks whether the model can acquire the same OCR and
+fine-detail curve using fewer, denser tokens; it also increases the coarsest
+chunk from 512 to 1,024 cells so the sampled pages require one approximation
+row rather than one or two.
