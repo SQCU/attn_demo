@@ -247,3 +247,24 @@ the progressively degraded JPEG image with its byte-matched learned output.
 The report prints learned-minus-JPEG source-BPE recovery directly; latent
 position counts remain a secondary geometry diagnostic and are never described
 as an image-token compression result.
+
+On the 16-page legible-reference manifest, the concentrated 176-capacity
+no-bias model produces the following byte-matched result after ten minutes:
+
+| JPEG quality | mean JPEG bytes | mean learned positions fitting those bytes | JPEG source recovery | learned source recovery | learned minus JPEG |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 4,473 | 1.81 | 0.069 | 0.011 | -0.059 |
+| 5 | 6,944 | 2.94 | 0.221 | 0.012 | -0.208 |
+| 10 | 12,142 | 5.50 | 0.422 | 0.030 | -0.392 |
+| 20 | 20,801 | 9.81 | 0.632 | 0.026 | -0.606 |
+| 40 | 34,376 | 16.25 | 0.778 | 0.026 | -0.752 |
+| 60 | 46,432 | 22.25 | 0.805 | 0.025 | -0.780 |
+| 80 | 70,934 | 33.38 | 0.847 | 0.025 | -0.822 |
+| 90 | 106,254 | 45.50 | 0.878 | 0.026 | -0.852 |
+
+The 304-capacity no-bias plus dyadic-detail model is statistically the same on
+this curve: learned source recovery is 0.009--0.028 and it has a negative
+margin at every JPEG quality. Neither continuous model is presently a
+competitive image codec. A visually meaningful first continuous position
+would still not constitute compression evidence; promotion requires a positive
+quality margin over the image-codec baseline at matched payload bytes.

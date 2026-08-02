@@ -1,10 +1,10 @@
 #!/usr/bin/env python
-"""Measure text recovery as a function of a SIT latent-prefix length.
+"""Measure text recovery at JPEG-matched SIT latent payload sizes.
 
 The model is executed once per coefficient document. Causality makes every
 decoder row a valid prefix result, so terminal OCR scores every successive
-Morton patch without rerunning the network. The report compares image
-positions with BPE tokens for the known story and OCR of the reference page.
+Morton patch without rerunning the network. Literal JPEG payload sizes define
+the rate axis. Continuous-position counts describe model geometry only.
 """
 
 from argparse import ArgumentParser
