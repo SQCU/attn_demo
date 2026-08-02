@@ -631,3 +631,52 @@ dense signal-first model.
 
 Matched strict metrics and rendered evidence are preserved under
 `figures/training_evidence/sit_continuous_haar_morton_512_zero_position_detail_acquisition/residual_sparse_moe4_batch_comparison/`.
+
+## Detail-only capacity placement
+
+The next matched comparison separated learned detail capacity from sparse
+launch overhead. Both successors retained the accepted approximation branch,
+Morton serialization, loss, optimizer schedule, world size two, effective
+batch 16, and ten-minute budget. One added the function-preserving four-expert
+top-2 QuACK residual only to detail rows. The other doubled only the ordinary
+dense detail MLP width from 2,048 to 4,096.
+
+This branch split fixes the systems confound from the previous sparse run.
+Putting QuACK only on details raises steady goodput from about 14.2 images/s
+for the world-four sparse run and 23.1 images/s for sparse capacity on both
+coefficient types to about 29.1 images/s. The dense-4,096 model sustains about
+32.0 images/s, essentially the accepted model's 32.2 images/s. Thus 33.6M
+additional dense detail parameters are nearly free at this geometry, while
+69.2M sparse-detail parameters cost about 9% of examples.
+
+| terminal measure | accepted dense | detail sparse | detail dense 4,096 |
+|---|---:|---:|---:|
+| parameters | 102.1M | 171.3M | 135.6M |
+| images / 600 seconds | **19,376** | 17,360 | 19,184 |
+| finest-band error / null | 0.567 | 0.623 | **0.527** |
+| histogram W1 | 0.01997 | 0.01985 | **0.01964** |
+| histogram conditioning | 0.91681 | 0.91662 | **0.91689** |
+| spatial correlation | **0.90018** | 0.89721 | 0.89759 |
+| SDF/SVG transport | **0.02637** | 0.02665 | 0.02658 |
+| raw-boundary transport | **0.03172** | 0.03330 | 0.03373 |
+| carrier-sensitive texture transport | 0.01613 | 0.01609 | **0.01601** |
+| texture-envelope transport | **0.01166** | 0.01223 | 0.01204 |
+| closed texture-region transport | **0.00757** | 0.00754 | 0.00763 |
+
+All updates are finite and both successors improve strongly from five to ten
+minutes. Dense widening materially reduces the finest coefficient-band error
+and slightly improves histogram distance, but it does not improve placement
+of that recovered energy: covariance, bulk SDF, boundary, envelope, and the
+rate frontier remain fractionally worse than the accepted model. The rendered
+evidence is correspondingly almost indistinguishable at full rate. Sparse
+detail capacity reaches nearly the same strict result with fewer examples but
+does not repay its wallclock cost.
+
+Neither capacity variant replaces the accepted model. The experiment narrows
+the active limiter: dense detail FFN compute is not scarce, and lower
+coefficient error alone does not yield better field geometry. The next
+speedrun axis is the optimizer schedule and then scale serialization/projection
+or marginal-loss alignment, rather than adding still more FFN parameters.
+Training dynamics and strict evidence are preserved as
+`detail_capacity_training.*` and `detail_capacity_comparison/` in the accepted
+model's detail-acquisition figure directory.
