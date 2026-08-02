@@ -223,6 +223,24 @@ def evaluate_terminal_reconstructions(
                         ],
                         rounding_digits,
                     ),
+                    "boundary_sdf_svg_transport_distance": round(
+                        geometry.statistics[
+                            "boundary_sdf_svg_transport_distance"
+                        ],
+                        rounding_digits,
+                    ),
+                    "texture_sdf_svg_transport_distance": round(
+                        geometry.statistics[
+                            "texture_sdf_svg_transport_distance"
+                        ],
+                        rounding_digits,
+                    ),
+                    "texture_envelope_sdf_svg_transport_distance": round(
+                        geometry.statistics[
+                            "texture_envelope_sdf_svg_transport_distance"
+                        ],
+                        rounding_digits,
+                    ),
                     **{
                         name: round(value, rounding_digits)
                         for name, value in covariance.statistics().items()

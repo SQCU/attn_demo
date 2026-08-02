@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Iterable
 
@@ -312,13 +313,19 @@ def write_evidence_png(
         ),
     )
     header_height = 30
+    columns = min(6, len(panels))
+    rows = math.ceil(len(panels) / columns)
     canvas = Image.new(
         "RGB",
-        (len(panels) * side, header_height + side),
+        (columns * side, header_height + rows * side),
         (9, 9, 11),
     )
     for index, panel in enumerate(panels):
-        canvas.paste(panel, (index * side, header_height))
+        row, column = divmod(index, columns)
+        canvas.paste(
+            panel,
+            (column * side, header_height + row * side),
+        )
     draw = ImageDraw.Draw(canvas)
     identity = (
         context

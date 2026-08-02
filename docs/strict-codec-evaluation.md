@@ -187,6 +187,12 @@ Every evaluated render contains seventeen panels:
 16. reconstruction spatial covariance; and
 17. absolute-error spatial covariance.
 
+The panels are written as a six-column grid rather than a single compressed
+strip.  Aggregate reports also retain the raw per-view absolute, local-edge,
+per-radius texture, and joint texture-envelope distances, so a parser failure
+can be localized to one reconstruction without reading it back from the
+aggregate mean.
+
 The texture-support field complements rather than replaces the raw-edge
 field. At configured radii it computes local RGB second central moments,
 normalizes their aggregate energy robustly, and contours thresholded support.
