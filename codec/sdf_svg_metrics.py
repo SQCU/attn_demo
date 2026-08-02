@@ -668,6 +668,7 @@ def prepare_target_geometry(
     *,
     level_fractions: tuple[float, ...] = (0.25, 0.5, 0.75),
     texture_radii: tuple[int, ...] = (1, 2, 4, 8),
+    field_names: tuple[str, ...] | None = None,
     eps: float = 1e-6,
 ) -> TargetImageGeometry:
     """Prepare target geometry once for every reconstruction rate."""
@@ -683,6 +684,11 @@ def prepare_target_geometry(
         target_border=border,
         texture_radii=texture_radii,
     )
+    if field_names is not None:
+        target_fields = {
+            name: target_fields[name]
+            for name in field_names
+        }
     slices = []
     for field_name, target_field in target_fields.items():
         for level_index, threshold in enumerate(
@@ -949,6 +955,7 @@ def evaluate_geometry_ragged(
     *,
     level_fractions: tuple[float, ...],
     texture_radii: tuple[int, ...],
+    field_names: tuple[str, ...] | None = None,
     directions: int,
     workers: int,
     eps: float,
@@ -972,6 +979,7 @@ def evaluate_geometry_ragged(
             target,
             level_fractions=level_fractions,
             texture_radii=texture_radii,
+            field_names=field_names,
             eps=eps,
         )
         for target in target_images

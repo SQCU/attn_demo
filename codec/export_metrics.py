@@ -608,6 +608,8 @@ def strict_export_statistics_ragged(
     geometry_directions: int,
     geometry_level_fractions: tuple[float, ...],
     geometry_texture_radii: tuple[int, ...],
+    geometry_field_names: tuple[str, ...] | None,
+    geometry_null_names: tuple[str, ...] | None,
     geometry_eps: float,
     covariance_views: int,
     covariance_lag_radius: int,
@@ -767,6 +769,7 @@ def strict_export_statistics_ragged(
         geometry_targets,
         level_fractions=geometry_level_fractions,
         texture_radii=geometry_texture_radii,
+        field_names=geometry_field_names,
         directions=geometry_directions,
         workers=geometry_workers,
         eps=geometry_eps,
@@ -794,22 +797,35 @@ def strict_export_statistics_ragged(
     geometry_thumbnails = tuple(
         _thumbnail(target[None])[0] for target in geometry_targets
     )
-    geometry_null_names = (
-        "wrong_image",
-        "per_image_channel_mean",
-        "black",
-        "oracle_8x8_thumbnail",
+    geometry_null_candidates = {
+        "wrong_image": tuple(wrong_images),
+        "per_image_channel_mean": geometry_channel_means,
+        "black": tuple(
+            np.zeros_like(target) for target in geometry_targets
+        ),
+        "oracle_8x8_thumbnail": geometry_thumbnails,
+    }
+    selected_geometry_null_names = (
+        tuple(geometry_null_candidates)
+        if geometry_null_names is None
+        else (
+            "wrong_image",
+            *tuple(
+                name
+                for name in geometry_null_names
+                if name != "wrong_image"
+            ),
+        )
     )
     geometry_null_values = evaluate_geometry_ragged(
-        (
-            tuple(wrong_images),
-            geometry_channel_means,
-            tuple(np.zeros_like(target) for target in geometry_targets),
-            geometry_thumbnails,
+        tuple(
+            geometry_null_candidates[name]
+            for name in selected_geometry_null_names
         ),
         geometry_targets,
         level_fractions=geometry_level_fractions,
         texture_radii=geometry_texture_radii,
+        field_names=geometry_field_names,
         directions=geometry_directions,
         workers=geometry_workers,
         eps=geometry_eps,
@@ -817,7 +833,7 @@ def strict_export_statistics_ragged(
     geometry_null_rows = {
         name: row
         for name, row in zip(
-            geometry_null_names,
+            selected_geometry_null_names,
             mean_geometry_statistics(geometry_null_values),
         )
     }
@@ -890,6 +906,12 @@ def strict_export_statistics_ragged(
             "geometry_texture_structure": (
                 "large-window RGB gradient covariance coordinates"
             ),
+            "geometry_field_names": (
+                None
+                if geometry_field_names is None
+                else list(geometry_field_names)
+            ),
+            "geometry_null_names": list(selected_geometry_null_names),
             "geometry_views": take,
             "geometry_side": geometry_side,
             "geometry_shapes": [

@@ -51,6 +51,22 @@ def evaluate_terminal_reconstructions(
         tuple(reconstructions_by_rate[rate]) for rate in rates
     )
     rounding_digits = int(evaluation_configuration["rounding_digits"])
+    configured_field_names = evaluation_configuration.get(
+        "geometry_field_names"
+    )
+    geometry_field_names = (
+        None
+        if configured_field_names is None
+        else tuple(str(name) for name in configured_field_names)
+    )
+    configured_null_names = evaluation_configuration.get(
+        "geometry_null_names"
+    )
+    geometry_null_names = (
+        None
+        if configured_null_names is None
+        else tuple(str(name) for name in configured_null_names)
+    )
     strict = strict_export_statistics_ragged(
         targets,
         reconstruction_rows,
@@ -74,6 +90,8 @@ def evaluate_terminal_reconstructions(
                 (1, 2, 4, 8),
             )
         ),
+        geometry_field_names=geometry_field_names,
+        geometry_null_names=geometry_null_names,
         geometry_eps=float(evaluation_configuration["geometry_epsilon"]),
         covariance_views=int(
             evaluation_configuration["covariance_views"]
@@ -132,6 +150,7 @@ def evaluate_terminal_reconstructions(
                 geometry_target,
                 level_fractions=level_fractions,
                 texture_radii=texture_radii,
+                field_names=geometry_field_names,
                 eps=geometry_epsilon,
             )
         )

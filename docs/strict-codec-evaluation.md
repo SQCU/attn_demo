@@ -307,6 +307,38 @@ python tools/eval_mpsae_checkpoint.py \
   --device cuda
 ```
 
+Continuous SIT checkpoints can restrict an expensive native-resolution detail
+pass to the complete prefixes and geometry controls relevant to that question.
+The codec still reconstructs coefficient-native ragged documents; selection
+only reduces terminal CPU metric work:
+
+```sh
+uv run --no-sync python tools/eval_sit_continuous_checkpoint.py \
+  --checkpoint runs/<run>/final_inference.pt \
+  --device cuda:0 \
+  --geometry-side 512 \
+  --geometry-views 4 \
+  --evidence-side 512 \
+  --evidence-views 4 \
+  --last-complete-scales 2 \
+  --geometry-null wrong_image \
+  --geometry-field foreground \
+  --geometry-field boundary_rgb \
+  --geometry-field texture_rgb_radius1 \
+  --geometry-field texture_envelope_rgb \
+  --geometry-field texture_region_rgb \
+  --geometry-field texture_partition_rgb \
+  --geometry-field texture_structure_axis \
+  --output-suffix detail512
+```
+
+The report records the selected complete-scale ordinals, scalar field names,
+nulls, views, and geometry shapes. `wrong_image` remains present whenever a
+restricted null list is supplied because every recovery fraction is defined
+relative to that null. The seven-field detail pass retains one member of every
+published geometry family while avoiding dozens of unrelated SDF/transport
+constructions at every omitted rate and null.
+
 Sample identities, token budgets, metric resolution, geometry thresholds,
 worker count, evidence count, and output location all come from the
 checkpoint's `configuration.evaluation` mapping. The evaluator begins with an

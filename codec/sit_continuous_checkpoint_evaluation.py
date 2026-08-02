@@ -31,6 +31,7 @@ def evaluate_checkpoint(
     device_name: str,
     evaluation_overrides: Mapping[str, object] | None = None,
     output_suffix: str | None = None,
+    last_complete_scales: int | None = None,
 ) -> Path:
     """Render all complete scale prefixes from one continuous checkpoint."""
 
@@ -65,7 +66,15 @@ def evaluate_checkpoint(
 
     scale_count = int(model_values["scale_count"])
     tokens_per_scale = scale_token_counts(model_values)
-    rates = tuple(accumulate(tokens_per_scale))
+    all_rates = tuple(accumulate(tokens_per_scale))
+    rates = (
+        all_rates
+        if last_complete_scales is None
+        else all_rates[-int(last_complete_scales):]
+    )
+    evaluation["evaluated_complete_scales"] = [
+        all_rates.index(rate) + 1 for rate in rates
+    ]
     targets = []
     reconstruction_arrays = {rate: [] for rate in rates}
     reconstruction_documents = {rate: [] for rate in rates}
@@ -87,7 +96,9 @@ def evaluate_checkpoint(
             document = reference.document(0)
             target_documents.append(document)
             targets.append(export_array(document.bricks, document.layout))
-            for rate, reconstruction in zip(rates, prefixes):
+            for rate, reconstruction in zip(all_rates, prefixes):
+                if rate not in reconstruction_arrays:
+                    continue
                 reconstructed = reconstruction.document(0)
                 reconstruction_documents[rate].append(reconstructed)
                 reconstruction_arrays[rate].append(
@@ -139,13 +150,13 @@ def evaluate_checkpoint(
         "evaluation_shapes": terminal["native_shapes"],
         "continuous_rates": [
             {
-                "complete_scales": scale + 1,
+                "complete_scales": all_rates.index(rate) + 1,
                 "continuous_latent_positions": rate,
                 "continuous_values_per_document": (
                     rate * int(model_values["latent_dim"])
                 ),
             }
-            for scale, rate in enumerate(rates)
+            for rate in rates
         ],
         "coefficient_reconstruction_by_continuous_latent_positions": {
             str(rate): coefficient_reconstruction_report(
