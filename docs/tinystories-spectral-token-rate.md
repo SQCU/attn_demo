@@ -153,3 +153,25 @@ gradient allocation toward fine scales without changing the one-position
 coarse representation, per-scale projections, model capacity, or token count.
 The two runs distinguish globally understrength steps from competition between
 coarse and fine scale gradients.
+
+Neither first follow-up produced a 50% OCR crossing. The baseline, doubled-LR,
+and dyadic runs respectively achieved mean per-page best reference-OCR
+recoveries 0.0924, 0.0736, and 0.0895; their direct source-string values were
+0.0467, 0.0483, and 0.0487. Finest-band relative distortion also converged to
+essentially the same floor: 1.018, 1.029, and 1.019. Dyadic allocation changes
+the transient gradient schedule but does not improve the terminal token-rate
+frontier.
+
+Doubling the learning rate did materially improve non-OCR field geometry at
+the unchanged 304-position capacity. Full-rate colour-histogram W1 fell from
+0.1797 to 0.1061, SDF transport from 0.4621 to 0.3535, and spatial correlation
+moved from -0.0154 to +0.0098. The figures show smoother, better-coloured bulk
+layout but no glyph reconstruction, explaining the worse OCR curve.
+
+The next pair therefore inherits that geometrically stronger learning rate.
+`lr68e4` doubles it once more to bracket the stable optimizer range.
+`lr34e4_nobias` instead removes biases from patch projections and both
+transformer backbones. This is a named architecture ablation: it tests whether
+input-independent affine output is the short path responsible for smooth page
+means, without changing Morton ordering, latent rank, token geometry, or the
+loss.
