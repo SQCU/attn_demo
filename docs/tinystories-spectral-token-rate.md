@@ -112,3 +112,7 @@ doubles hidden and latent rank, doubles attention heads, and doubles backbone
 widths while retaining the same concentrated token geometry. Its 110-update
 horizon reflects the expected lower step throughput. Together these runs
 separate schedule under-annealing from insufficient learned rank per token.
+The wide bring-up measured the same roughly 200 updates per ten minutes as the
+narrow model, so the 110-update forecast was stopped and preserved without
+continuation. `sit_continuous_tinystories_morton_chunks_176_wide1024_cycle210_10min.json`
+is the corrected full-budget wide run.
