@@ -1267,3 +1267,37 @@ at weight 1 and `1.635` at weight 4; the latter also reached gradient norm
 parameters from objective conflict.  The next bracket therefore uses the
 original mild weights `0.125` and `0.25`, but preserves the corrected
 finest-band-only scope.
+
+### Five- and ten-minute result
+
+The mild bracket also fails the end-to-end gate.  Every run remained
+input-conditioned (`allblack_or_unconditional_collapse_fraction = 0`), but the
+new term did not improve the complete finest prefix over the unchanged
+fine-1024 control.
+
+At five minutes, weight `0.25` improved histogram W1 (`0.02807` versus
+`0.03009`) and texture-structure transport (`0.16299` versus `0.16500`), but
+worsened spatial correlation (`0.84912` versus `0.85067`), foreground SDF
+transport (`0.08652` versus `0.08223`), and texture-partition transport
+(`0.02015` versus `0.01296`).  Weight `0.125` was worse on all structural
+measures despite histogram W1 `0.02713`.
+
+By ten minutes the unchanged control was strictly better on the published
+complete-prefix row:
+
+| metric | control | leakage 0.125 | leakage 0.25 |
+|---|---:|---:|---:|
+| color histogram W1 | **0.01686** | 0.01803 | 0.01898 |
+| spatial correlation | **0.92784** | 0.92249 | 0.92730 |
+| foreground SDF transport | **0.06264** | 0.06474 | 0.06406 |
+| texture carrier transport | **0.03756** | 0.03964 | 0.03893 |
+| texture envelope transport | **0.01788** | 0.01835 | 0.01800 |
+| texture region transport | **0.01516** | 0.01649 | 0.01638 |
+| texture partition transport | **0.00440** | 0.00468 | 0.00464 |
+| texture structure transport | **0.08870** | 0.09581 | 0.09597 |
+
+The inactive-support objective is therefore rejected rather than admitted to
+the control.  Its source and executed configurations remain available as
+negative evidence.  Compact five- and ten-minute inference checkpoints,
+telemetry, and native 512-side evidence have been synchronized off the
+ephemeral workers.
