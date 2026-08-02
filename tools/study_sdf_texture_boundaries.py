@@ -70,7 +70,9 @@ def main() -> int:
     target = _texture(right, 2)
     examples = (
         ("identity", target),
+        ("aligned blocky period 4", _texture(right, 4)),
         ("aligned blocky", _texture(right, 8)),
+        ("aligned blocky period 16", _texture(right, 16)),
         ("shifted blocky", _texture(left, 8)),
         ("monochrome", np.full_like(target, 0.5)),
         ("texture everywhere", _texture(full, 8)),
@@ -89,6 +91,7 @@ def main() -> int:
         )
         boundary = geometry.representative_boundary_slice()
         texture = geometry.representative_texture_slice()
+        texture_envelope = geometry.representative_texture_envelope_slice()
         statistics = geometry.statistics
         report.append(
             {
@@ -101,6 +104,9 @@ def main() -> int:
                 ],
                 "texture_support_sdf_svg_transport": statistics[
                     "texture_sdf_svg_transport_distance"
+                ],
+                "texture_envelope_sdf_svg_transport": statistics[
+                    "texture_envelope_sdf_svg_transport_distance"
                 ],
             }
         )
@@ -131,6 +137,16 @@ def main() -> int:
                         args.side,
                         "recon texture-support SDF",
                     ),
+                    _sdf_tile(
+                        texture_envelope.target_sdf,
+                        args.side,
+                        "target texture-envelope SDF",
+                    ),
+                    _sdf_tile(
+                        texture_envelope.reconstruction_sdf,
+                        args.side,
+                        "recon texture-envelope SDF",
+                    ),
                 ),
             )
         )
@@ -138,7 +154,7 @@ def main() -> int:
     label_width = 220
     canvas = Image.new(
         "RGB",
-        (label_width + 6 * args.side, len(rows) * args.side),
+        (label_width + 8 * args.side, len(rows) * args.side),
         (8, 8, 10),
     )
     draw = ImageDraw.Draw(canvas)
@@ -152,7 +168,9 @@ def main() -> int:
                 "raw edge "
                 f"{statistics['boundary_sdf_svg_transport_distance']:.4f}\n"
                 "texture support "
-                f"{statistics['texture_sdf_svg_transport_distance']:.4f}"
+                f"{statistics['texture_sdf_svg_transport_distance']:.4f}\n"
+                "texture envelope "
+                f"{statistics['texture_envelope_sdf_svg_transport_distance']:.4f}"
             ),
             fill=(245, 245, 245),
             spacing=5,

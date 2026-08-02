@@ -179,6 +179,34 @@ without rewarding indiscriminate texture or a constant output. Every evidence
 render now places target/reconstruction texture-support SDFs and their contour
 overlay beside the historical absolute and raw-edge panels.
 
+### Carrier-scale-invariant texture envelope
+
+Review of the earlier, visibly blockier reconstructions exposed a remaining
+ambiguity.  The implementation above retained one field per radius and
+averaged their transports, while the evidence renderer always selected the
+largest configured radius.  It therefore mixed two questions: whether the
+textured region was in the correct place, and whether its internal carrier had
+the correct spatial frequency.  A coarse but correctly placed block lattice
+could have an obvious envelope to a human while disagreeing at nearly every
+per-radius slice.
+
+Strict evaluation now reports both quantities.  The historical
+`texture_sdf_svg_*` statistics remain the carrier-scale-sensitive detail
+measure.  The `texture_envelope_sdf_svg_*` statistics form a pointwise union
+of the independently normalized local-variance fields before constructing
+the target-defined level sets, SDFs, and vector contours.  This second field
+asks only where some configured scale contains texture.  It does not forgive
+missing chroma, missing fine detail, texture in the wrong location, or a
+constant reconstruction: those remain visible respectively to histogram and
+chroma support, the per-radius texture statistic, envelope transport, and the
+empty-support penalty.
+
+The controlled parser study now sweeps aligned block carriers with periods
+4, 8, and 16 in addition to identity, shifted texture, texture everywhere,
+and monochrome output.  Its rendered evidence shows both the old largest-scale
+slice and the new joint envelope, so parser failures are inspectable instead
+of disappearing into one aggregate number.
+
 ## Matched ten-minute schedule and allocation ablations
 
 Two successor runs used the same source, seeded model, loss, 256 total

@@ -48,6 +48,8 @@ LOWER_IS_BETTER = _BASE_LOWER_IS_BETTER | {
     f"boundary_{name}" for name in _BASE_LOWER_IS_BETTER
 } | {
     f"texture_{name}" for name in _BASE_LOWER_IS_BETTER
+} | {
+    f"texture_envelope_{name}" for name in _BASE_LOWER_IS_BETTER
 }
 
 
@@ -123,6 +125,22 @@ class ImageGeometry:
 
         return max(texture, key=score)
 
+    def representative_texture_envelope_slice(self) -> GeometrySlice:
+        """Choose the joint carrier-scale-invariant texture envelope."""
+        envelope = [
+            item
+            for item in self.slices
+            if item.name.startswith("texture_envelope_")
+        ]
+        if not envelope:
+            return self.representative_texture_slice()
+
+        def score(item: GeometrySlice) -> tuple[float, float]:
+            support = float(item.target_mask.mean())
+            return 1.0 - abs(2.0 * support - 1.0), -abs(support - 0.25)
+
+        return max(envelope, key=score)
+
 
 @dataclass(frozen=True)
 class TargetGeometrySlice:
@@ -187,14 +205,16 @@ def _scalar_fields(
         "blue_yellow": 0.5 * blue - 0.25 * (red + green),
         "boundary_rgb": _normalized_colour_boundary(image),
     }
-    fields.update(
-        {
-            f"texture_rgb_radius{radius}": _normalized_texture_energy(
-                image,
-                radius,
-            )
-            for radius in texture_radii
-        }
+    texture_fields = {
+        f"texture_rgb_radius{radius}": _normalized_texture_energy(
+            image,
+            radius,
+        )
+        for radius in texture_radii
+    }
+    fields.update(texture_fields)
+    fields["texture_envelope_rgb"] = np.maximum.reduce(
+        tuple(texture_fields.values())
     )
     return fields
 
@@ -567,13 +587,22 @@ def analyze_prepared_image_geometry(
     ordinary = [
         item
         for item in slices
-        if not item.name.startswith(("boundary_", "texture_"))
+        if not item.name.startswith(
+            ("boundary_", "texture_", "texture_envelope_")
+        )
     ]
     boundary = [
         item for item in slices if item.name.startswith("boundary_")
     ]
     texture = [
-        item for item in slices if item.name.startswith("texture_")
+        item
+        for item in slices
+        if item.name.startswith("texture_rgb_radius")
+    ]
+    texture_envelope = [
+        item
+        for item in slices
+        if item.name.startswith("texture_envelope_")
     ]
     means = {
         name: float(np.mean([item.statistics[name] for item in ordinary]))
@@ -591,6 +620,16 @@ def analyze_prepared_image_geometry(
         {
             f"texture_{name}": float(
                 np.mean([item.statistics[name] for item in texture])
+            )
+            for name in sorted(_BASE_LOWER_IS_BETTER)
+        }
+    )
+    means.update(
+        {
+            f"texture_envelope_{name}": float(
+                np.mean(
+                    [item.statistics[name] for item in texture_envelope]
+                )
             )
             for name in sorted(_BASE_LOWER_IS_BETTER)
         }

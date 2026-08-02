@@ -167,7 +167,7 @@ not overrule them.
 
 ## Evidence artifacts
 
-Every evaluated render contains fourteen panels:
+Every evaluated render contains seventeen panels:
 
 1. target;
 2. reconstruction;
@@ -181,8 +181,11 @@ Every evaluated render contains fourteen panels:
 10. target multiscale local-texture-support SDF;
 11. reconstruction multiscale local-texture-support SDF;
 12. target/reconstruction texture-support contours;
-13. reconstruction spatial covariance; and
-14. absolute-error spatial covariance.
+13. target carrier-scale-invariant texture-envelope SDF;
+14. reconstruction carrier-scale-invariant texture-envelope SDF;
+15. target/reconstruction texture-envelope contours;
+16. reconstruction spatial covariance; and
+17. absolute-error spatial covariance.
 
 The texture-support field complements rather than replaces the raw-edge
 field. At configured radii it computes local RGB second central moments,
@@ -192,6 +195,19 @@ boundary instead of an unordered cloud of internal pixel edges. Exact
 monochrome remains zero support. Independent normalization deliberately makes
 this a location/shape measure; histogram and chroma-support metrics retain
 amplitude and colour-proportion accountability.
+
+The per-radius texture score deliberately remains sensitive to carrier scale:
+fine target texture and a coarse block lattice occupy different local-variance
+fields.  That makes it useful for measuring detail acquisition, but it is a
+poor parser for the simpler question of whether both fields put a textured
+region in the same place.  The additional `texture_envelope_*` family takes a
+pointwise maximum over the independently normalized radius fields before
+thresholding.  This is a scale-space union, not another image feature supplied
+to the codec.  It allows fine and blocky carriers to define the same filled
+support envelope while retaining the original per-radius score as the penalty
+for their frequency mismatch.  Constant output remains an empty field, and
+texture placed everywhere or in the wrong region still receives contour,
+area, volume, and signed-distance penalties.
 
 The controlled metric-space demonstration can be reproduced with:
 

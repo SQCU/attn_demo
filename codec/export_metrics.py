@@ -417,6 +417,15 @@ def strict_export_statistics(
         "texture_sdf_svg_volume_transport": (
             "texture_sdf_svg_volume_recovery_fraction"
         ),
+        "texture_envelope_sdf_svg_transport_distance": (
+            "texture_envelope_sdf_svg_recovery_fraction"
+        ),
+        "texture_envelope_sdf_svg_contour_transport": (
+            "texture_envelope_sdf_svg_contour_recovery_fraction"
+        ),
+        "texture_envelope_sdf_svg_volume_transport": (
+            "texture_envelope_sdf_svg_volume_recovery_fraction"
+        ),
     }
     for rate, row in enumerate(statistics):
         row.update(
@@ -457,7 +466,7 @@ def strict_export_statistics(
             for name, row in geometry_null_rows.items()
         },
         "configuration": {
-            "version": 5,
+            "version": 6,
             "input_type": "terminal_cpu_numpy_export",
             "colour_views": views,
             "histogram_bins": histogram_bins,
@@ -835,6 +844,15 @@ def strict_export_statistics_ragged(
         "texture_sdf_svg_volume_transport": (
             "texture_sdf_svg_volume_recovery_fraction"
         ),
+        "texture_envelope_sdf_svg_transport_distance": (
+            "texture_envelope_sdf_svg_recovery_fraction"
+        ),
+        "texture_envelope_sdf_svg_contour_transport": (
+            "texture_envelope_sdf_svg_contour_recovery_fraction"
+        ),
+        "texture_envelope_sdf_svg_volume_transport": (
+            "texture_envelope_sdf_svg_volume_recovery_fraction"
+        ),
     }
     for rate, row in enumerate(statistics):
         row.update(
@@ -876,7 +894,7 @@ def strict_export_statistics_ragged(
         },
         "covariance_reference": rounded(covariance_reference),
         "configuration": {
-            "version": 5,
+            "version": 6,
             "input_type": "terminal_cpu_numpy_export_ragged",
             "colour_views": views,
             "native_shapes": [
