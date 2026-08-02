@@ -307,6 +307,49 @@ therefore fixes an identifiable scale-range defect but is not presented as a
 universal semantic texture segmenter. Literal images, fixed-range carrier
 metrics, chroma histograms, and covariance remain coequal evidence.
 
+### Texture-structure parser for blocky partitions
+
+The adaptive partition is still a scalar occupancy field. It can separate a
+textured region from a smooth region, but two adjacent textures with equal
+local variance occupy the same mask. Metric version 9 adds two signed fields
+from a large-window RGB gradient structure tensor. The axis and diagonal
+coordinates retain the identity of a coarse texture partition after averaging
+away most carrier phase and period.
+
+The expanded controlled study measures both the historical texture-support
+case and a second case whose left and right halves contain vertical and
+horizontal texture. In the second case, scalar texture occupancy covers the
+whole image and cannot express the partition by construction:
+
+| reconstruction | texture-structure transport |
+|---|---:|
+| identity | 0.00000 |
+| aligned orientation, period 8 | 0.01192 |
+| aligned orientation, period 16 | 0.01825 |
+| orientation halves swapped | 0.11194 |
+| one orientation everywhere | 0.24233 |
+| monochrome | 0.39287 |
+
+This is the required block tolerance: changing carrier period by 4x remains
+much closer than swapping, deleting, or collapsing the partition. It does not
+replace the adaptive occupancy score. In the textured-versus-smooth control,
+the latter remains the appropriate carrier-invariant question, while the
+structure coordinates deliberately retain additional information about the
+texture within the occupied region.
+
+The exact early blocky `sit_continuous_haar_morton_256_10min` checkpoint gives
+a non-synthetic diagnosis. Aggregate texture-structure transport is `0.27424`
+at 64 positions and `0.27433` at 256, while spatial correlation changes from
+`0.64684` to `0.64652`. The new coordinate contours likewise remain nearly
+unchanged. The later tokens in that run therefore do not repair coarse texture
+organization; the flat score is not a failure to see its large block carrier.
+For view 0, adaptive occupancy transport is `0.02267` but structure transport
+is `0.28546`: the coarse textured support is in approximately the right region,
+while its internal organization differs. For view 4, both are poor (`0.11174`
+and `0.49173`), matching the literal reconstruction's background-wide block
+structure. The v9 evidence directory renders target and reconstruction fields
+and the cyan/magenta contour overlay for every view and rate.
+
 ## Matched ten-minute schedule and allocation ablations
 
 Two successor runs used the same source, seeded model, loss, 256 total
