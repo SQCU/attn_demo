@@ -945,3 +945,49 @@ quality; any follow-up should bracket between 1x and 2x or change gradient
 interaction rather than increasing the scalar weight further. Evidence is
 preserved as `fine_scale_weight_training.*` and
 `fine_scale_weight_comparison/` in the detail-acquisition figure directory.
+
+### Shallow pressure bracket
+
+Matched 1.25x and 1.5x successors locate the useful part of the weighting
+interval. Both remain finite for ten minutes at effective batch 16. The 1.25x
+run processes 17,952 images at approximately 30.2 images/s; the 1.5x run
+processes 18,224 at approximately 30.7 images/s. Their unweighted coefficient
+bands do not beat the 1x reference, so acceptance depends on terminal field
+geometry rather than the weighted training objective.
+
+At the token-concentrated 448-position prefix:
+
+| strict measure | 1x | 1.25x | 1.5x | 2x |
+|---|---:|---:|---:|---:|
+| histogram W1 | 0.015794 | 0.015626 | **0.015491** | 0.017739 |
+| histogram conditioning | 0.934406 | 0.934416 | **0.936121** | 0.926841 |
+| spatial correlation | **0.940533** | 0.939386 | 0.940506 | 0.939418 |
+| SDF/SVG transport | 0.021737 | **0.021428** | 0.021659 | 0.021858 |
+| raw-boundary transport | 0.027511 | 0.027773 | **0.026953** | 0.027533 |
+| carrier texture transport | 0.012252 | **0.011839** | 0.012137 | 0.012174 |
+| texture-envelope transport | 0.007846 | **0.006666** | 0.007796 | 0.008605 |
+| closed texture-region transport | 0.005431 | **0.005212** | 0.005511 | 0.005096 |
+
+The 1.5x checkpoint is the strongest low-token boundary/color operating point:
+six of eight strict measures improve over 1x, spatial correlation differs by
+only `0.000027`, and the region penalty is `0.000080`. The 1.25x checkpoint is
+the more detail-oriented 448-position Pareto point.
+
+At the complete 704-position output, 1.25x improves histogram W1
+`0.016928 -> 0.016513`, spatial correlation `0.929321 -> 0.930935`, bulk SDF
+`0.021734 -> 0.021434`, carrier texture `0.012240 -> 0.011835`, envelope
+`0.007844 -> 0.006672`, and region transport `0.005511 -> 0.005212`.
+Raw-boundary transport alone changes adversely by `0.000134`. Thus the shallow
+bracket produces two explicit Pareto references rather than justifying one
+scalar weight for every rate: 1.5x for the 448-position deployment prefix and
+1.25x for complete-scale detail recovery. The 2x and 4x settings remain
+rejected aggregate interventions.
+
+From five to ten minutes, 1.5x at 448 positions improves spatial correlation
+`0.88335 -> 0.94051`, histogram W1 `0.02587 -> 0.01549`, bulk SDF
+`0.03450 -> 0.02166`, and region transport `0.01374 -> 0.00551`. The 1.25x
+trajectory makes an even larger late texture-envelope gain
+`0.01851 -> 0.00667`. Neither trajectory is saturated at five minutes, while
+the final raw finest-band errors remain approximately `0.447` and `0.436` of
+the null. Evidence is preserved as `fine_scale_shallow_bracket_training.*`
+and `fine_scale_shallow_bracket_comparison/`.
