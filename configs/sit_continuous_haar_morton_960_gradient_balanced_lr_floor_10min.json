@@ -1,0 +1,16 @@
+{
+  "experiment_configuration": "configs/sit_continuous_haar_morton_512_gradient_balanced_lr_floor_10min.json",
+  "name": "sit_continuous_haar_morton_causal_960_gradient_balanced_lr_floor_10min",
+  "model": {
+    "tokens_per_scale": [64, 128, 256, 512]
+  },
+  "checkpoint": {
+    "directory": "runs/sit_continuous_haar_morton_960_gradient_balanced_lr_floor_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_haar_morton_960_gradient_balanced_lr_floor_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_haar_morton_960_gradient_balanced_lr_floor_10min"
+  }
+}
