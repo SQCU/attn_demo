@@ -161,6 +161,7 @@ def _contour_panel(
     texture_envelope: bool = False,
     texture_region: bool = False,
     texture_partition: bool = False,
+    texture_structure: bool = False,
 ) -> Image.Image:
     tile, placement = _letterbox(target, side)
     overlay = Image.new("RGBA", tile.size, (0, 0, 0, 0))
@@ -168,7 +169,9 @@ def _contour_panel(
     left, top, width, height = placement
     scale_x = width / geometry.width
     scale_y = height / geometry.height
-    if texture_partition:
+    if texture_structure:
+        representative = geometry.representative_texture_structure_slice()
+    elif texture_partition:
         representative = geometry.representative_texture_partition_slice()
     elif texture_region:
         representative = geometry.representative_texture_region_slice()
@@ -198,7 +201,9 @@ def _contour_panel(
     draw_segments(representative.reconstruction_segments, (255, 45, 255, 245))
     tile = Image.alpha_composite(tile.convert("RGBA"), overlay).convert("RGB")
     prefix = (
-        "texture partition "
+        "texture structure "
+        if texture_structure
+        else "texture partition "
         if texture_partition
         else "texture region "
         if texture_region
@@ -243,6 +248,7 @@ def write_evidence_png(
     texture_envelope = geometry.representative_texture_envelope_slice()
     texture_region = geometry.representative_texture_region_slice()
     texture_partition = geometry.representative_texture_partition_slice()
+    texture_structure = geometry.representative_texture_structure_slice()
     panels = (
         target_tile,
         reconstruction_tile,
@@ -339,6 +345,23 @@ def write_evidence_png(
             side,
             texture_partition=True,
         ),
+        _sdf_panel(
+            texture_structure.target_sdf,
+            side,
+            "target coarse texture-structure SDF",
+        ),
+        _sdf_panel(
+            texture_structure.reconstruction_sdf,
+            side,
+            "reconstruction coarse texture-structure SDF",
+        ),
+        _contour_panel(
+            target,
+            geometry,
+            covariance,
+            side,
+            texture_structure=True,
+        ),
         _covariance_panel(
             covariance.reconstruction.normalized_covariance,
             side,
@@ -401,6 +424,8 @@ def write_evidence_png(
             f"{geometry.statistics['texture_region_sdf_svg_transport_distance']:.5f}"
             + "  texture-partition-SDF/SVG="
             f"{geometry.statistics['texture_partition_sdf_svg_transport_distance']:.5f}"
+            + "  texture-structure-SDF/SVG="
+            f"{geometry.statistics['texture_structure_sdf_svg_transport_distance']:.5f}"
         ),
         fill=(245, 245, 245),
     )

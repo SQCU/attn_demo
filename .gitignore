@@ -38,6 +38,7 @@ figures/dragon_volume/**
 figures/morton_branching*/**
 figures/morton_graph_pdf*/**
 figures/morton_graph_epsilon*/**
+figures/metric_studies/**
 figures/pages_real/**
 figures/pages_shaped/**
 figures/*.mp4

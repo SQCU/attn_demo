@@ -167,7 +167,7 @@ not overrule them.
 
 ## Evidence artifacts
 
-Every evaluated render contains twenty-three panels:
+Every evaluated render contains twenty-six panels:
 
 1. target;
 2. reconstruction;
@@ -190,8 +190,11 @@ Every evaluated render contains twenty-three panels:
 19. target image-scale-adaptive texture-partition SDF;
 20. reconstruction image-scale-adaptive texture-partition SDF;
 21. target/reconstruction texture-partition contours;
-22. reconstruction spatial covariance; and
-23. absolute-error spatial covariance.
+22. target coarse texture-structure-coordinate SDF;
+23. reconstruction coarse texture-structure-coordinate SDF;
+24. target/reconstruction texture-structure contours;
+25. reconstruction spatial covariance; and
+26. absolute-error spatial covariance.
 
 The panels are written as a six-column grid rather than a single compressed
 strip.  Aggregate reports also retain the raw per-view absolute, local-edge,
@@ -250,6 +253,41 @@ The controlled metric-space demonstration can be reproduced with:
 uv run python tools/study_sdf_texture_boundaries.py \
   --out figures/training_evidence/texture_boundary_parser
 ```
+
+### Texture-to-texture partitions
+
+The adaptive partition field fixes a specific texture-versus-smooth parsing
+failure, but it is intentionally a scalar occupancy field. Two adjacent
+textures can have equal local variance and therefore identical occupancy even
+when their boundary is obvious. A checkerboard, vertical hatching, and
+horizontal hatching can all fill the entire partition mask.
+
+Metric version 9 retains every preceding statistic and adds the
+`texture_structure_sdf_svg_*` family. At a window spanning one quarter of the
+shorter metric dimension, it constructs the RGB gradient structure tensor and
+exports its two signed, energy-gated coordinates:
+
+```text
+axis     = (E[dx²] - E[dy²]) / E[dx² + dy²]
+diagonal = 2 E[dx dy] / E[dx² + dy²]
+```
+
+These are scalar fields in the terminal evaluator, not features supplied to a
+codec. The large averaging window removes most carrier phase and period, so a
+fine and a blocky rendering of the same oriented texture have comparable
+coordinates. Smooth regions map to zero. Swapping two texture regions changes
+the signed fields even though their scalar texture occupancy and global colour
+histograms can remain unchanged.
+
+The controlled study now contains two independent suites. The first retains
+the textured-versus-smooth support controls, including aligned coarse carriers,
+shifted support, texture everywhere, and monochrome output. The second places
+vertical and horizontal textures on opposite halves and compares identity,
+coarser aligned carriers, swapped halves, erased partitions, and monochrome.
+The rendered target/reconstruction structure SDFs expose whether a reported
+distance follows the visible partition. This additional family does not
+replace carrier-sensitive texture transport, adaptive occupancy transport,
+histograms, or literal reconstruction evidence.
 
 The adjacent `.svg` file contains the actual vector paths for the same
 representative scalar slice displayed in the evidence panel. Numeric geometry

@@ -41,10 +41,39 @@ HIGHER_IS_BETTER = {
     "texture_envelope_sdf_svg_recovery_fraction",
     "texture_region_sdf_svg_recovery_fraction",
     "texture_partition_sdf_svg_recovery_fraction",
+    "texture_structure_sdf_svg_recovery_fraction",
     "reconstruction_covariance_distance_monochrome",
     "reconstruction_covariance_distance_unit_gaussian",
     "absolute_error_covariance_distance_unit_gaussian",
 }
+
+
+_GEOMETRY_RECOVERY_NAMES = {
+    "sdf_svg_transport_distance": "sdf_svg_recovery_fraction",
+    "sdf_svg_contour_transport": "sdf_svg_contour_recovery_fraction",
+    "sdf_svg_volume_transport": "sdf_svg_volume_recovery_fraction",
+}
+for _geometry_family in (
+    "boundary",
+    "texture",
+    "texture_envelope",
+    "texture_region",
+    "texture_partition",
+    "texture_structure",
+):
+    _GEOMETRY_RECOVERY_NAMES.update(
+        {
+            f"{_geometry_family}_sdf_svg_transport_distance": (
+                f"{_geometry_family}_sdf_svg_recovery_fraction"
+            ),
+            f"{_geometry_family}_sdf_svg_contour_transport": (
+                f"{_geometry_family}_sdf_svg_contour_recovery_fraction"
+            ),
+            f"{_geometry_family}_sdf_svg_volume_transport": (
+                f"{_geometry_family}_sdf_svg_volume_recovery_fraction"
+            ),
+        }
+    )
 
 
 def _histograms(values: np.ndarray, bins: int) -> np.ndarray:
@@ -398,58 +427,6 @@ def strict_export_statistics(
         "color_histogram_w1"
     ]
     wrong_geometry = geometry_null_rows["wrong_image"]
-    recovery_names = {
-        "sdf_svg_transport_distance": "sdf_svg_recovery_fraction",
-        "sdf_svg_contour_transport": (
-            "sdf_svg_contour_recovery_fraction"
-        ),
-        "sdf_svg_volume_transport": "sdf_svg_volume_recovery_fraction",
-        "boundary_sdf_svg_transport_distance": (
-            "boundary_sdf_svg_recovery_fraction"
-        ),
-        "boundary_sdf_svg_contour_transport": (
-            "boundary_sdf_svg_contour_recovery_fraction"
-        ),
-        "boundary_sdf_svg_volume_transport": (
-            "boundary_sdf_svg_volume_recovery_fraction"
-        ),
-        "texture_sdf_svg_transport_distance": (
-            "texture_sdf_svg_recovery_fraction"
-        ),
-        "texture_sdf_svg_contour_transport": (
-            "texture_sdf_svg_contour_recovery_fraction"
-        ),
-        "texture_sdf_svg_volume_transport": (
-            "texture_sdf_svg_volume_recovery_fraction"
-        ),
-        "texture_envelope_sdf_svg_transport_distance": (
-            "texture_envelope_sdf_svg_recovery_fraction"
-        ),
-        "texture_envelope_sdf_svg_contour_transport": (
-            "texture_envelope_sdf_svg_contour_recovery_fraction"
-        ),
-        "texture_envelope_sdf_svg_volume_transport": (
-            "texture_envelope_sdf_svg_volume_recovery_fraction"
-        ),
-        "texture_region_sdf_svg_transport_distance": (
-            "texture_region_sdf_svg_recovery_fraction"
-        ),
-        "texture_region_sdf_svg_contour_transport": (
-            "texture_region_sdf_svg_contour_recovery_fraction"
-        ),
-        "texture_region_sdf_svg_volume_transport": (
-            "texture_region_sdf_svg_volume_recovery_fraction"
-        ),
-        "texture_partition_sdf_svg_transport_distance": (
-            "texture_partition_sdf_svg_recovery_fraction"
-        ),
-        "texture_partition_sdf_svg_contour_transport": (
-            "texture_partition_sdf_svg_contour_recovery_fraction"
-        ),
-        "texture_partition_sdf_svg_volume_transport": (
-            "texture_partition_sdf_svg_volume_recovery_fraction"
-        ),
-    }
     for rate, row in enumerate(statistics):
         row.update(
             {
@@ -462,7 +439,7 @@ def strict_export_statistics(
             1.0 - row["color_histogram_w1"]
             / max(channel_mean_histogram, eps)
         )
-        for metric, name in recovery_names.items():
+        for metric, name in _GEOMETRY_RECOVERY_NAMES.items():
             row[name] = 1.0 - row[metric] / max(
                 wrong_geometry[metric],
                 eps,
@@ -489,13 +466,16 @@ def strict_export_statistics(
             for name, row in geometry_null_rows.items()
         },
         "configuration": {
-            "version": 8,
+            "version": 9,
             "input_type": "terminal_cpu_numpy_export",
             "colour_views": views,
             "histogram_bins": histogram_bins,
             "geometry_texture_radii": list(geometry_texture_radii),
             "geometry_texture_partition_radii": (
                 "configured plus dyadic through one quarter shorter side"
+            ),
+            "geometry_texture_structure": (
+                "large-window RGB gradient covariance coordinates"
             ),
             "color_support_space": (
                 "luminance plus joint red-minus-green/blue-minus-green"
@@ -846,58 +826,6 @@ def strict_export_statistics_ragged(
         "color_histogram_w1"
     ]
     wrong_geometry = geometry_null_rows["wrong_image"]
-    recovery_names = {
-        "sdf_svg_transport_distance": "sdf_svg_recovery_fraction",
-        "sdf_svg_contour_transport": (
-            "sdf_svg_contour_recovery_fraction"
-        ),
-        "sdf_svg_volume_transport": "sdf_svg_volume_recovery_fraction",
-        "boundary_sdf_svg_transport_distance": (
-            "boundary_sdf_svg_recovery_fraction"
-        ),
-        "boundary_sdf_svg_contour_transport": (
-            "boundary_sdf_svg_contour_recovery_fraction"
-        ),
-        "boundary_sdf_svg_volume_transport": (
-            "boundary_sdf_svg_volume_recovery_fraction"
-        ),
-        "texture_sdf_svg_transport_distance": (
-            "texture_sdf_svg_recovery_fraction"
-        ),
-        "texture_sdf_svg_contour_transport": (
-            "texture_sdf_svg_contour_recovery_fraction"
-        ),
-        "texture_sdf_svg_volume_transport": (
-            "texture_sdf_svg_volume_recovery_fraction"
-        ),
-        "texture_envelope_sdf_svg_transport_distance": (
-            "texture_envelope_sdf_svg_recovery_fraction"
-        ),
-        "texture_envelope_sdf_svg_contour_transport": (
-            "texture_envelope_sdf_svg_contour_recovery_fraction"
-        ),
-        "texture_envelope_sdf_svg_volume_transport": (
-            "texture_envelope_sdf_svg_volume_recovery_fraction"
-        ),
-        "texture_region_sdf_svg_transport_distance": (
-            "texture_region_sdf_svg_recovery_fraction"
-        ),
-        "texture_region_sdf_svg_contour_transport": (
-            "texture_region_sdf_svg_contour_recovery_fraction"
-        ),
-        "texture_region_sdf_svg_volume_transport": (
-            "texture_region_sdf_svg_volume_recovery_fraction"
-        ),
-        "texture_partition_sdf_svg_transport_distance": (
-            "texture_partition_sdf_svg_recovery_fraction"
-        ),
-        "texture_partition_sdf_svg_contour_transport": (
-            "texture_partition_sdf_svg_contour_recovery_fraction"
-        ),
-        "texture_partition_sdf_svg_volume_transport": (
-            "texture_partition_sdf_svg_volume_recovery_fraction"
-        ),
-    }
     for rate, row in enumerate(statistics):
         row.update(
             {
@@ -910,7 +838,7 @@ def strict_export_statistics_ragged(
             1.0 - row["color_histogram_w1"]
             / max(channel_mean_histogram, eps)
         )
-        for metric, name in recovery_names.items():
+        for metric, name in _GEOMETRY_RECOVERY_NAMES.items():
             row[name] = 1.0 - row[metric] / max(
                 wrong_geometry[metric],
                 eps,
@@ -938,7 +866,7 @@ def strict_export_statistics_ragged(
         },
         "covariance_reference": rounded(covariance_reference),
         "configuration": {
-            "version": 8,
+            "version": 9,
             "input_type": "terminal_cpu_numpy_export_ragged",
             "colour_views": views,
             "native_shapes": [
@@ -958,6 +886,9 @@ def strict_export_statistics_ragged(
             "geometry_texture_radii": list(geometry_texture_radii),
             "geometry_texture_partition_radii": (
                 "configured plus dyadic through one quarter shorter side"
+            ),
+            "geometry_texture_structure": (
+                "large-window RGB gradient covariance coordinates"
             ),
             "geometry_views": take,
             "geometry_side": geometry_side,

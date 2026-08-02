@@ -33,6 +33,28 @@ def _texture(mask: np.ndarray, period: int) -> np.ndarray:
     return image
 
 
+def _oriented_texture(
+    shape: tuple[int, int],
+    period: int,
+    *,
+    swap: bool = False,
+    vertical_everywhere: bool = False,
+) -> np.ndarray:
+    height, width = shape
+    yy, xx = np.mgrid[:height, :width]
+    vertical = (((xx // period) & 1) * 2 - 1).astype(np.float32)
+    horizontal = (((yy // period) & 1) * 2 - 1).astype(np.float32)
+    left_pattern, right_pattern = (
+        (horizontal, vertical) if swap else (vertical, horizontal)
+    )
+    pattern = np.where(xx < width // 2, left_pattern, right_pattern)
+    if vertical_everywhere:
+        pattern = vertical
+    image = np.full((height, width, 3), 0.5, dtype=np.float32)
+    image += 0.22 * pattern[..., None]
+    return image
+
+
 def _image_tile(values: np.ndarray, side: int, label: str) -> Image.Image:
     pixels = np.rint(np.clip(values, 0.0, 1.0) * 255.0).astype(np.uint8)
     tile = Image.fromarray(pixels, mode="RGB").resize(
@@ -67,21 +89,58 @@ def main() -> int:
     right = xx >= width // 2
     left = ~right
     full = np.ones((height, width), dtype=bool)
-    target = _texture(right, 2)
+    support_target = _texture(right, 2)
+    structure_target = _oriented_texture((height, width), 2)
     examples = (
-        ("identity", target),
-        ("aligned blocky period 4", _texture(right, 4)),
-        ("aligned blocky", _texture(right, 8)),
-        ("aligned blocky period 16", _texture(right, 16)),
-        ("aligned blocky period 32", _texture(right, 32)),
-        ("shifted blocky", _texture(left, 8)),
-        ("monochrome", np.full_like(target, 0.5)),
-        ("texture everywhere", _texture(full, 8)),
+        ("support identity", support_target, support_target),
+        (
+            "support aligned period 8",
+            support_target,
+            _texture(right, 8),
+        ),
+        (
+            "support aligned period 32",
+            support_target,
+            _texture(right, 32),
+        ),
+        ("support shifted period 8", support_target, _texture(left, 8)),
+        ("support monochrome", support_target, np.full_like(support_target, 0.5)),
+        ("support texture everywhere", support_target, _texture(full, 8)),
+        ("structure identity", structure_target, structure_target),
+        (
+            "structure aligned period 8",
+            structure_target,
+            _oriented_texture((height, width), 8),
+        ),
+        (
+            "structure aligned period 16",
+            structure_target,
+            _oriented_texture((height, width), 16),
+        ),
+        (
+            "structure swapped",
+            structure_target,
+            _oriented_texture((height, width), 8, swap=True),
+        ),
+        (
+            "structure erased",
+            structure_target,
+            _oriented_texture(
+                (height, width),
+                8,
+                vertical_everywhere=True,
+            ),
+        ),
+        (
+            "structure monochrome",
+            structure_target,
+            np.full_like(structure_target, 0.5),
+        ),
     )
 
     rows = []
     report = []
-    for name, reconstruction in examples:
+    for name, target, reconstruction in examples:
         geometry = analyze_image_geometry(
             reconstruction,
             target,
@@ -95,6 +154,7 @@ def main() -> int:
         texture_envelope = geometry.representative_texture_envelope_slice()
         texture_region = geometry.representative_texture_region_slice()
         texture_partition = geometry.representative_texture_partition_slice()
+        texture_structure = geometry.representative_texture_structure_slice()
         statistics = geometry.statistics
         report.append(
             {
@@ -116,6 +176,9 @@ def main() -> int:
                 ],
                 "texture_partition_sdf_svg_transport": statistics[
                     "texture_partition_sdf_svg_transport_distance"
+                ],
+                "texture_structure_sdf_svg_transport": statistics[
+                    "texture_structure_sdf_svg_transport_distance"
                 ],
             }
         )
@@ -176,14 +239,25 @@ def main() -> int:
                         args.side,
                         "recon adaptive partition SDF",
                     ),
+                    _sdf_tile(
+                        texture_structure.target_sdf,
+                        args.side,
+                        "target texture-structure SDF",
+                    ),
+                    _sdf_tile(
+                        texture_structure.reconstruction_sdf,
+                        args.side,
+                        "recon texture-structure SDF",
+                    ),
                 ),
             )
         )
 
-    label_width = 220
+    label_width = 240
+    columns = max(len(tiles) for _, _, tiles in rows)
     canvas = Image.new(
         "RGB",
-        (label_width + 12 * args.side, len(rows) * args.side),
+        (label_width + columns * args.side, len(rows) * args.side),
         (8, 8, 10),
     )
     draw = ImageDraw.Draw(canvas)
@@ -204,6 +278,8 @@ def main() -> int:
                 f"{statistics['texture_region_sdf_svg_transport_distance']:.4f}"
                 "\ntexture partition "
                 f"{statistics['texture_partition_sdf_svg_transport_distance']:.4f}"
+                "\ntexture structure "
+                f"{statistics['texture_structure_sdf_svg_transport_distance']:.4f}"
             ),
             fill=(245, 245, 245),
             spacing=5,

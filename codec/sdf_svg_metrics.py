@@ -54,6 +54,8 @@ LOWER_IS_BETTER = _BASE_LOWER_IS_BETTER | {
     f"texture_region_{name}" for name in _BASE_LOWER_IS_BETTER
 } | {
     f"texture_partition_{name}" for name in _BASE_LOWER_IS_BETTER
+} | {
+    f"texture_structure_{name}" for name in _BASE_LOWER_IS_BETTER
 }
 
 
@@ -179,6 +181,22 @@ class ImageGeometry:
 
         return max(partition, key=score)
 
+    def representative_texture_structure_slice(self) -> GeometrySlice:
+        """Choose a large-window local-structure coordinate slice."""
+        structure = [
+            item
+            for item in self.slices
+            if item.name.startswith("texture_structure_")
+        ]
+        if not structure:
+            return self.representative_texture_partition_slice()
+
+        def score(item: GeometrySlice) -> tuple[float, float]:
+            support = float(item.target_mask.mean())
+            return 1.0 - abs(2.0 * support - 1.0), -abs(support - 0.5)
+
+        return max(structure, key=score)
+
 
 @dataclass(frozen=True)
 class TargetGeometrySlice:
@@ -274,6 +292,12 @@ def _scalar_fields(
         partition_fields,
         partition_radii,
     )
+    structure_axis, structure_diagonal = _texture_structure_coordinates(
+        image,
+        partition_radii[-1],
+    )
+    fields["texture_structure_axis"] = structure_axis
+    fields["texture_structure_diagonal"] = structure_diagonal
     return fields
 
 
@@ -357,6 +381,51 @@ def _normalized_texture_energy(
     if scale <= 1e-12:
         return energy
     return np.clip(energy / scale, 0.0, 1.0)
+
+
+def _texture_structure_coordinates(
+    image: np.ndarray,
+    radius: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Describe coarse local texture orientation without its carrier period.
+
+    Texture support is a scalar and consequently cannot distinguish two
+    textured regions with equal variance.  This large-window RGB structure
+    tensor supplies two signed coordinates of the local gradient covariance:
+
+        axis     = (E[dx^2] - E[dy^2]) / E[|gradient|^2]
+        diagonal = 2 E[dx dy] / E[|gradient|^2]
+
+    Multiplication by normalized gradient energy sends smooth regions to the
+    origin.  The window spans one quarter of the shorter metric dimension, so
+    fine and blocky realizations of the same oriented region approach the same
+    coordinates while a genuine partition between textures remains.  Existing
+    per-radius fields retain accountability for the carrier-frequency error.
+    """
+    dx = np.zeros_like(image, dtype=np.float32)
+    dy = np.zeros_like(image, dtype=np.float32)
+    dx[:, :-1] = image[:, 1:] - image[:, :-1]
+    dy[:-1] = image[1:] - image[:-1]
+    xx = np.square(dx).sum(axis=-1)
+    yy = np.square(dy).sum(axis=-1)
+    xy = (dx * dy).sum(axis=-1)
+    window = 2 * int(radius) + 1
+    xx = uniform_filter(xx, size=window, mode="reflect")
+    yy = uniform_filter(yy, size=window, mode="reflect")
+    xy = uniform_filter(xy, size=window, mode="reflect")
+    trace = np.maximum(xx + yy, 0.0)
+    scale = float(np.quantile(trace, 0.98))
+    if scale <= 1e-12:
+        empty = np.zeros(image.shape[:2], dtype=np.float32)
+        return empty, empty.copy()
+    reliability = np.clip(trace / scale, 0.0, 1.0)
+    denominator = np.maximum(trace, scale * 1e-6)
+    axis = reliability * (xx - yy) / denominator
+    diagonal = reliability * (2.0 * xy) / denominator
+    return (
+        np.clip(axis, -1.0, 1.0).astype(np.float32, copy=False),
+        np.clip(diagonal, -1.0, 1.0).astype(np.float32, copy=False),
+    )
 
 
 def _texture_region_occupancy(
@@ -721,6 +790,11 @@ def analyze_prepared_image_geometry(
         for item in slices
         if item.name.startswith("texture_partition_")
     ]
+    texture_structure = [
+        item
+        for item in slices
+        if item.name.startswith("texture_structure_")
+    ]
     means = {
         name: float(np.mean([item.statistics[name] for item in ordinary]))
         for name in sorted(_BASE_LOWER_IS_BETTER)
@@ -764,6 +838,16 @@ def analyze_prepared_image_geometry(
             f"texture_partition_{name}": float(
                 np.mean(
                     [item.statistics[name] for item in texture_partition]
+                )
+            )
+            for name in sorted(_BASE_LOWER_IS_BETTER)
+        }
+    )
+    means.update(
+        {
+            f"texture_structure_{name}": float(
+                np.mean(
+                    [item.statistics[name] for item in texture_structure]
                 )
             )
             for name in sorted(_BASE_LOWER_IS_BETTER)
