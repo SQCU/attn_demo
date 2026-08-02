@@ -761,3 +761,48 @@ data, loss, model calls, effective batch, and approximately 32 images/s are
 unchanged. Training dynamics and strict rendered evidence are preserved as
 `schedule_extension_training.*` and `schedule_extension_comparison/` in the
 detail-acquisition figure directory.
+
+## Peak-rate bracket on the wallclock-aligned cycle
+
+The next matched pair retains the accepted dense-4,096 detail branch and
+1,200-update one-cycle schedule while raising only the peak learning rate to
+`1.6e-4` and `1.7e-4`. Both runs remain finite for ten minutes at effective
+batch 16. The `1.6e-4` run processes 18,784 images in 600.24 seconds; the
+`1.7e-4` run processes 19,168 images in 600.49 seconds. The latter therefore
+retains the reference calling-path throughput while improving the strict
+reconstruction frontier.
+
+| full-rate strict measure | peak 1.5e-4 | peak 1.6e-4 | peak 1.7e-4 |
+|---|---:|---:|---:|
+| histogram W1 | 0.017487 | 0.017298 | **0.017190** |
+| histogram conditioning | **0.928518** | 0.927315 | 0.928492 |
+| spatial correlation | 0.912177 | 0.913707 | **0.914918** |
+| SDF/SVG transport | 0.022787 | 0.022635 | **0.022193** |
+| raw-boundary transport | 0.030013 | 0.030597 | **0.029950** |
+| carrier-sensitive texture transport | 0.013082 | 0.013086 | **0.012117** |
+| texture-envelope transport | 0.009057 | 0.008682 | **0.007340** |
+| closed texture-region transport | 0.006101 | 0.006231 | **0.005997** |
+
+The `1.7e-4` result is not a terminal-rate trade. At 64 continuous latent
+positions it improves histogram W1 `0.018565 -> 0.018097`, spatial correlation
+`0.904536 -> 0.906580`, SDF transport `0.021361 -> 0.020662`, texture transport
+`0.015546 -> 0.014430`, and texture-envelope transport
+`0.009829 -> 0.008273`. The same candidate improves the aggregate at 128 and
+256 positions as well. Its full-rate histogram-conditioning difference from
+the former reference is `-0.000026`, while histogram distance, recalled colour
+mass, spatial covariance, bulk geometry, boundary geometry, and all three
+texture geometries improve.
+
+The five-minute `1.7e-4` checkpoint remains far behind its terminal checkpoint:
+full-rate histogram W1 falls from `0.029002` to `0.017190`, spatial correlation
+rises from `0.857637` to `0.914918`, and texture-region transport falls from
+`0.015410` to `0.005997` during the second five minutes. This directly
+demonstrates useful late wallclock feature acquisition rather than a favorable
+terminal minibatch. Rendered evidence retains input-conditioned chroma,
+covariance, foreground/background structure, and a visibly tighter internal
+texture envelope.
+
+The dense-4,096, `1.7e-4`, 1,200-update-cycle configuration is therefore the new
+accepted aggregate reference. Matched dynamics and strict evidence are
+preserved as `lr_bracket_training.*` and `lr_bracket_comparison/` in the
+detail-acquisition figure directory.
