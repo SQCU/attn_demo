@@ -70,3 +70,29 @@ bulk color proportions or geometry. The fine-scale relative training
 distortions also remain close to one. This accepts the derivative correction
 as a substantially better early-training objective, while leaving strong
 marginal fine-detail descent as the next unresolved gate.
+
+## Boundary-sensitive SDF qualification
+
+The original SDF/SVG parser measures target-defined absolute iso-volumes in
+foreground distance, luminance, and opponent-colour fields. It remains useful
+and is retained unchanged, but it can miss a visibly obvious block or texture
+boundary when reconstruction contrast does not cross the target's absolute
+iso-value.
+
+Strict evaluation now reports a complementary
+`boundary_sdf_svg_transport_distance`. It constructs a local RGB colour-change
+field, assigns each edge to both adjacent coefficient-export cells, and
+normalizes that field by its own robust 98th-percentile magnitude. Target and
+reconstruction are normalized independently because histogram/support metrics
+already retain the omitted amplitude and colour-proportion information. A
+constant monochrome reconstruction still produces an exact zero boundary
+field, while arbitrary high-frequency texture is penalized by contour
+placement and perimeter/area mismatch. The existing SDF metric remains in
+every report so historical trajectories keep a fixed ruler; the new evidence
+panels show both absolute iso-volume SDFs and normalized colour-boundary SDFs.
+
+The ten-minute continuation uses the identical model, source, loss, and seeded
+initialization under
+`sit_continuous_haar_morton_256_gradient_balanced_10min.json`. Its one-cycle
+schedule spans 1,000 updates, with strict checkpoints targeted at approximately
+five and ten wall-clock minutes.

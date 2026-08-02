@@ -65,6 +65,7 @@ def _plot(destination: Path, rows: list[dict]) -> None:
     lower = (
         ("color_histogram_w1", "histogram W1"),
         ("sdf_svg_transport_distance", "SDF/SVG transport"),
+        ("boundary_sdf_svg_transport_distance", "boundary transport"),
         ("sdf_svg_contour_transport", "contour transport"),
         ("sdf_svg_volume_transport", "volume transport"),
     )
@@ -72,6 +73,17 @@ def _plot(destination: Path, rows: list[dict]) -> None:
         ("color_histogram_conditioning", "hist conditioning"),
         ("color_histogram_recovery_fraction", "colour recovery"),
         ("sdf_svg_recovery_fraction", "geometry recovery"),
+        ("boundary_sdf_svg_recovery_fraction", "boundary recovery"),
+    )
+    lower = tuple(
+        item
+        for item in lower
+        if all(item[0] in row["metrics"] for row in rows)
+    )
+    higher = tuple(
+        item
+        for item in higher
+        if all(item[0] in row["metrics"] for row in rows)
     )
     width = 0.8 / len(lower)
     positions = list(range(len(rows)))
@@ -136,7 +148,10 @@ def main() -> int:
                         "sdf_svg_contour_transport",
                         "sdf_svg_volume_transport",
                         "sdf_svg_recovery_fraction",
+                        "boundary_sdf_svg_transport_distance",
+                        "boundary_sdf_svg_recovery_fraction",
                     )
+                    if name in statistics
                 },
             }
         )

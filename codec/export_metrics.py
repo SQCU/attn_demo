@@ -396,6 +396,15 @@ def strict_export_statistics(
             "sdf_svg_contour_recovery_fraction"
         ),
         "sdf_svg_volume_transport": "sdf_svg_volume_recovery_fraction",
+        "boundary_sdf_svg_transport_distance": (
+            "boundary_sdf_svg_recovery_fraction"
+        ),
+        "boundary_sdf_svg_contour_transport": (
+            "boundary_sdf_svg_contour_recovery_fraction"
+        ),
+        "boundary_sdf_svg_volume_transport": (
+            "boundary_sdf_svg_volume_recovery_fraction"
+        ),
     }
     for rate, row in enumerate(statistics):
         row.update(
@@ -792,6 +801,15 @@ def strict_export_statistics_ragged(
             "sdf_svg_contour_recovery_fraction"
         ),
         "sdf_svg_volume_transport": "sdf_svg_volume_recovery_fraction",
+        "boundary_sdf_svg_transport_distance": (
+            "boundary_sdf_svg_recovery_fraction"
+        ),
+        "boundary_sdf_svg_contour_transport": (
+            "boundary_sdf_svg_contour_recovery_fraction"
+        ),
+        "boundary_sdf_svg_volume_transport": (
+            "boundary_sdf_svg_volume_recovery_fraction"
+        ),
     }
     for rate, row in enumerate(statistics):
         row.update(

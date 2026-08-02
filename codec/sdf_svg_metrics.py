@@ -34,7 +34,7 @@ from scipy.ndimage import distance_transform_edt
 from scipy.stats import wasserstein_distance
 
 
-LOWER_IS_BETTER = {
+_BASE_LOWER_IS_BETTER = {
     "sdf_svg_transport_distance",
     "sdf_svg_contour_transport",
     "sdf_svg_contour_w1",
@@ -43,6 +43,9 @@ LOWER_IS_BETTER = {
     "sdf_svg_volume_w1",
     "sdf_svg_area_mismatch",
     "sdf_svg_sdf_l1",
+}
+LOWER_IS_BETTER = _BASE_LOWER_IS_BETTER | {
+    f"boundary_{name}" for name in _BASE_LOWER_IS_BETTER
 }
 
 
@@ -82,6 +85,20 @@ class ImageGeometry:
             return preference + nontrivial, -abs(foreground - 0.35)
 
         return max(self.slices, key=score)
+
+    def representative_boundary_slice(self) -> GeometrySlice:
+        """Choose a non-degenerate normalized colour-boundary slice."""
+        boundary = [
+            item for item in self.slices if item.name.startswith("boundary_")
+        ]
+        if not boundary:
+            return self.representative_slice()
+
+        def score(item: GeometrySlice) -> tuple[float, float]:
+            support = float(item.target_mask.mean())
+            return 1.0 - abs(2.0 * support - 1.0), -abs(support - 0.1)
+
+        return max(boundary, key=score)
 
 
 @dataclass(frozen=True)
@@ -143,7 +160,30 @@ def _scalar_fields(
         "luma": 0.2126 * red + 0.7152 * green + 0.0722 * blue,
         "red_green": 0.5 * (red - green),
         "blue_yellow": 0.5 * blue - 0.25 * (red + green),
+        "boundary_rgb": _normalized_colour_boundary(image),
     }
+
+
+def _normalized_colour_boundary(image: np.ndarray) -> np.ndarray:
+    """Amplitude-invariant local RGB boundary strength.
+
+    Histogram metrics retain colour magnitude and proportion.  This field asks
+    the complementary spatial question: where does colour change?  Each edge
+    contributes to both adjacent cells, and independent robust normalization
+    lets a dim but correctly placed boundary remain visible while constant
+    monochrome output remains an exact zero field.
+    """
+    horizontal = np.linalg.norm(image[:, 1:] - image[:, :-1], axis=-1)
+    vertical = np.linalg.norm(image[1:] - image[:-1], axis=-1)
+    strength = np.zeros(image.shape[:2], dtype=np.float32)
+    np.maximum(strength[:, :-1], horizontal, out=strength[:, :-1])
+    np.maximum(strength[:, 1:], horizontal, out=strength[:, 1:])
+    np.maximum(strength[:-1], vertical, out=strength[:-1])
+    np.maximum(strength[1:], vertical, out=strength[1:])
+    scale = float(np.quantile(strength, 0.98))
+    if scale <= 1e-12:
+        return strength
+    return np.clip(strength / scale, 0.0, 1.0)
 
 
 def _thresholds(
@@ -443,11 +483,25 @@ def analyze_prepared_image_geometry(
             )
         )
 
+    ordinary = [
+        item for item in slices if not item.name.startswith("boundary_")
+    ]
+    boundary = [
+        item for item in slices if item.name.startswith("boundary_")
+    ]
     means = {
-        name: float(np.mean([item.statistics[name] for item in slices]))
-        for name in sorted(LOWER_IS_BETTER)
+        name: float(np.mean([item.statistics[name] for item in ordinary]))
+        for name in sorted(_BASE_LOWER_IS_BETTER)
     }
-    means["sdf_svg_slice_count"] = float(len(slices))
+    means.update(
+        {
+            f"boundary_{name}": float(
+                np.mean([item.statistics[name] for item in boundary])
+            )
+            for name in sorted(_BASE_LOWER_IS_BETTER)
+        }
+    )
+    means["sdf_svg_slice_count"] = float(len(ordinary))
     return ImageGeometry(
         height=height,
         width=width,

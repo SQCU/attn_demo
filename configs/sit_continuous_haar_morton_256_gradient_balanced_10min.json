@@ -1,0 +1,123 @@
+{
+  "name": "sit_continuous_haar_morton_causal_256_gradient_balanced_10min",
+  "model_configuration": "configs/sit_continuous_haar_morton_256.json",
+  "model": {
+    "dtype": "bfloat16"
+  },
+  "data": {
+    "source": "src.data.sources.dragon:prepare",
+    "config": {
+      "transform": "haar",
+      "mesh_pool_size": 12,
+      "mesh_seed": 20260801,
+      "crinkle_resolution": 1024,
+      "maximum_sampling_points_per_call": 1048576,
+      "channels": 3,
+      "levels": 3,
+      "cells_per_brick": 16,
+      "sampling_seed": 20260801,
+      "geometry": {
+        "shapes": [[256, 1024], [512, 512], [1024, 256]],
+        "minimum_coefficients": 262144,
+        "maximum_coefficients": 262144,
+        "minimum_aspect_ratio": 0.25,
+        "maximum_aspect_ratio": 4.0,
+        "dimension_quantum": 8
+      }
+    }
+  },
+  "distributed": {
+    "device_type": "cuda",
+    "backend": "nccl",
+    "timeout_seconds": 1800,
+    "single_process_rank": 0,
+    "single_process_world_size": 1,
+    "single_process_local_rank": 0
+  },
+  "runtime": {
+    "python_seed": 190127,
+    "numpy_seed": 190128,
+    "torch_seed": 190129,
+    "cuda_seed": 190130,
+    "allow_tf32": true,
+    "float32_matmul_precision": "high"
+  },
+  "training": {
+    "maximum_training_seconds": 600.0,
+    "physical_microbatch": 4,
+    "minimum_accumulation_steps": 2,
+    "maximum_accumulation_steps": 8,
+    "sample_key_start": 5000000
+  },
+  "loss": {
+    "name": "epsilon_energy_balanced_marginal_prefix",
+    "prefix_weight": 1.0,
+    "charbonnier_weight": 1.0,
+    "charbonnier_epsilon": 0.001,
+    "document_mean_weight": 0.25,
+    "document_rms_weight": 0.25,
+    "document_covariance_weight": 0.25,
+    "band_relative_weight": 0.25,
+    "relative_epsilons": [0.001, 0.003, 0.01, 0.03],
+    "gate_temperature": 0.25,
+    "denominator_epsilon": 1e-8,
+    "minimum_marginal_recovery": 0.25,
+    "marginal_gain_temperature": 0.05,
+    "marginal_gain_weight": 0.125,
+    "accumulation_dtype": "float32"
+  },
+  "optimizer": {
+    "name": "fp32_master_adamw",
+    "learning_rate": 0.0001,
+    "beta1": 0.9,
+    "beta2": 0.95,
+    "epsilon": 1e-8,
+    "weight_decay": 0.0001,
+    "fused": true,
+    "onecycle_total_updates": 1000,
+    "onecycle_pct_start": 0.05,
+    "onecycle_div_factor": 10.0,
+    "onecycle_final_div_factor": 25.0
+  },
+  "critical_batch": {
+    "sketch_coordinates": 65536,
+    "sketch_seed": 98041,
+    "device_update_interval": 4,
+    "ema_new_weight": 0.25,
+    "minimum_effective_observations": 3.0,
+    "minimum_signal_reliability": 0.1,
+    "target_ratio": 1.0,
+    "initial_effective_batch": 32,
+    "minimum_effective_batch": 16,
+    "maximum_effective_batch": 64,
+    "maximum_target_change_factor": 2.0
+  },
+  "checkpoint": {
+    "directory": "runs/sit_continuous_haar_morton_256_gradient_balanced_10min",
+    "initial_filename": "initial.pt",
+    "step_filename_pattern": "step_{step:08d}.pt",
+    "final_filename": "final.pt",
+    "save_every_training_seconds": 300.0
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_haar_morton_256_gradient_balanced_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_haar_morton_256_gradient_balanced_10min",
+    "sample_keys": [6000000, 6000001, 6000002, 6000003, 6000004, 6000005, 6000006, 6000007],
+    "histogram_bins": 64,
+    "image_metric_epsilon": 1e-8,
+    "color_support_acceptance_margin": 0.01,
+    "geometry_views": 8,
+    "geometry_side": 128,
+    "geometry_workers": 8,
+    "geometry_directions": 16,
+    "geometry_level_fractions": [0.2, 0.4, 0.6, 0.8],
+    "geometry_epsilon": 1e-8,
+    "covariance_views": 8,
+    "covariance_lag_radius": 16,
+    "evidence_views": 8,
+    "evidence_side": 256,
+    "rounding_digits": 6
+  }
+}
