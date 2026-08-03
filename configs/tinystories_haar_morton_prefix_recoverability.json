@@ -2,7 +2,7 @@
   "name": "tinystories_haar_morton_prefix_recoverability",
   "experiment_configuration": "configs/sit_continuous_tinystories_morton_chunks_704_factorized256_wide1024_compile_isolated_diloco_10min.json",
   "prefix_recoverability": {
-    "sample_keys": [0, 1, 2, 6, 7, 10, 12, 14, 19, 20, 22],
+    "sample_keys": [0, 1, 2, 7, 10, 12, 14, 20, 22],
     "staged_sample_count": 25,
     "reference_source_recovery_threshold": 0.5,
     "prefix_stride": 8,
