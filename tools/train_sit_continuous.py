@@ -934,12 +934,28 @@ def train(
         world_size=world_size,
         diloco=diloco,
     )
+    final_inference = final.with_name("final_inference.pt")
+    _save(
+        final_inference,
+        model=model,
+        optimizer=optimizer,
+        estimator=estimator,
+        state=state,
+        configuration=configuration,
+        patch_dimensions=patch_dimensions,
+        role="final_evaluation",
+        rank=rank,
+        world_size=world_size,
+        diloco=diloco,
+        resume_capable=False,
+    )
     if telemetry is not None:
         telemetry.write(
             json.dumps(
                 {
                     "phase": "final",
                     "checkpoint": str(final),
+                    "inference_checkpoint": str(final_inference),
                     "training_state": state,
                     "diloco": (
                         None if diloco is None else diloco.telemetry()

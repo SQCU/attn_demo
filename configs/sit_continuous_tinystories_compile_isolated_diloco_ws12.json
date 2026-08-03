@@ -7,13 +7,20 @@
       {
         "remote": "runs/sit_continuous_tinystories_morton_chunks_704_factorized256_wide1024_compile_isolated_diloco_10min",
         "controller": "runs/remote_experiments/sit_factorized_compile_isolated/{island}",
-        "phases": ["initialization", "training"],
-        "include": ["initial.pt", "step_*.pt", "final.pt", "training.jsonl"]
+        "phases": ["training"],
+        "include": ["training.jsonl"]
       },
       {
         "remote": "figures/training_evidence/sit_continuous_tinystories_morton_chunks_704_factorized256_wide1024_compile_isolated_diloco_10min",
         "controller": "figures/training_evidence/sit_factorized_compile_isolated/{island}",
         "phases": ["initial_evaluation", "evaluation", "final"]
+      },
+      {
+        "remote": "runs/sit_continuous_tinystories_morton_chunks_704_factorized256_wide1024_compile_isolated_diloco_10min",
+        "controller": "runs/remote_experiments/sit_factorized_compile_isolated/{island}",
+        "phases": ["final"],
+        "islands": ["ws-1"],
+        "include": ["training.jsonl", "final_inference.pt"]
       }
     ]
   },
