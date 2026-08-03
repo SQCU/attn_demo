@@ -20,12 +20,14 @@ training pages whose exact reconstruction already reaches at least 50% source
 BPE recovery. This prevents an illegible source render from setting an
 impossible codec target.
 
-The same coefficient document is also scored with the existing
-epsilon-conditioned Morton successor graph. Its conditional perplexity has
-the existing narrow meaning: geometric mean inverse probability of ordered
-four-bit successor-presence codes under
-`P(mask_t | mask_(t-1), depth, epsilon)`. It is support-stream surprisal, not
-a perceptual image score.
+The same coefficient document is also scored against the old offline dragon
+epsilon-conditioned Morton successor fit. This is strictly a diagnostic
+comparison between two observed support geometries. Its conditional
+perplexity has the existing narrow meaning: geometric mean inverse probability
+of ordered four-bit successor-presence codes under
+`P(mask_t | mask_(t-1), depth, epsilon)`. It is not a perceptual image score,
+a codec prior, a transferable support policy, an initialization, or an input
+to training.
 
 ## Sparse causal serialization implied by the measurement
 
@@ -33,11 +35,13 @@ The corresponding non-oracle stream is a deterministic quadtree frontier:
 
 1. A frame header declares field geometry, transform depth, rate, and epsilon
    policy.
-2. The encoder's learned support head predicts one ordered four-bit successor
-   mask for the current frontier node.
-3. Arithmetic or entropy coding uses the learned epsilon-conditioned
-   `P(mask_t | prefix, depth, epsilon)` distribution. The mask, not a dense
-   support tensor, is transmitted.
+2. The authoritative online ZTP estimator reads the encoder's last hidden
+   state at the current causal frontier position and predicts the next ordered
+   four-bit successor-mask PDF, conditioned on epsilon or rate.
+3. The estimator is optimized online against successor masks derived from the
+   current coefficient document. Arithmetic or entropy coding uses its
+   `P(mask_t | encoder_last_hidden_prefix, depth, epsilon)` distribution. The
+   mask, not a dense support tensor, is transmitted.
 4. Zero successors create no child node, embedding row, scatter index, or
    decoder query. Live successors are appended to the frontier in Morton
    order.
@@ -52,9 +56,26 @@ The corresponding non-oracle stream is a deterministic quadtree frontier:
 No descendant support matrix is materialized. Training can apply an STE or a
 scheduled soft successor-mask distribution at the learned branch decision,
 but deployment carries only branch events and live coefficient payloads. The
-existing epsilon-PDF likelihood supplies a rate term in actual conditional
-bits; its perplexity identifies support geometries for which the fitted policy
-needs more calibration.
+online ZTP likelihood supplies a rate term in actual conditional bits. It is
+learned with the codec policy on the current training stream; no offline
+dragon PDF participates.
+
+An optional brave-path student may eventually make the support decision early
+enough to save embedding and backbone work. This student consists only of a
+shallow causal attention head and linear projection over the encoder input
+embeddings. Its target is the stop-gradient successor distribution emitted by
+the authoritative last-hidden-state ZTP estimator. A KL/logit-distillation or
+equivalent meta loss teaches the student to approximate what the full encoder
+has already inferred. The stop-gradient applies only across this teacher to
+student edge; the authoritative head remains directly supervised by observed
+coefficient support.
+
+Initially the student is diagnostic and cannot remove input rows. It may drive
+pre-backbone `skip-token` / `not-embed` routing only after a named comparison
+demonstrates nonregression in reconstruction, OCR/chroma/spatial metrics,
+online ZTP likelihood, and wallclock acquisition. This ordering prevents a
+premature support guess from redefining the encoder's evidence before the
+authoritative post-backbone estimator works.
 
 Empirical results and figure paths are recorded after execution in the
 gitignored `figures/data_evidence/tinystories_haar_morton_prefix_recoverability`
@@ -133,13 +154,13 @@ oracle's 52-to-29 median improvement establishes room for a sparse frontier
 stream without attributing network-learning errors to the coefficient basis.
 
 At epsilon values 0.03, 0.1, and 0.3 times document RMS, the text successor
-stream has mean conditional perplexities 4.67, 5.60, and 5.00 under the fitted
-dragon support model. These are respectively 1.95, 2.78, and 2.94 times the
+stream has mean conditional perplexities 4.67, 5.60, and 5.00 under the old
+offline dragon fit. These are respectively 1.95, 2.78, and 2.94 times its
 dragon held-out means. The corresponding text live-leaf fractions are 0.499,
-0.405, and 0.219. Glyph contours are therefore specifically surprising in the
-moderately sparse regime where foveated transmission matters. A shared support
-head must be calibrated on the mixed distribution rather than treating the
-dragon successor PDF as universal.
+0.405, and 0.219. This says only that the two offline support geometries differ
+in the moderately sparse regime. It does not recommend dataset-to-dataset
+transfer. The codec learns its authoritative next-support PDF online from
+last encoder hidden states and current coefficient targets.
 
 ## Prefix-evaluation regression found by this study
 
@@ -163,4 +184,4 @@ Primary final evidence:
 * `view_*_foveation.png` overlays selected finest-scale Morton coverage on the
   exact reference.
 * `report.json` contains per-page OCR, depth, row, requested/effective-rate,
-  and epsilon-successor-perplexity records.
+  and explicitly offline support-geometry diagnostic records.

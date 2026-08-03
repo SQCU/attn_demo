@@ -324,7 +324,7 @@ def _graph_model(report: Mapping[str, object]) -> tuple[torch.Tensor, torch.Tens
     return unigram, conditional
 
 
-def _support_perplexity(
+def _offline_support_geometry_diagnostic(
     document: object,
     report: Mapping[str, object],
 ) -> list[dict[str, object]]:
@@ -697,9 +697,11 @@ def measure(configuration_path: Path) -> Path:
                     }
                     for requested, effective in requested_vbr_capacities
                 ],
-                "support_perplexity_under_dragon_pdf": _support_perplexity(
-                    target,
-                    graph_report,
+                "offline_dragon_fit_support_geometry_diagnostic": (
+                    _offline_support_geometry_diagnostic(
+                        target,
+                        graph_report,
+                    )
                 ),
                 **policies,
             }
@@ -763,10 +765,16 @@ def measure(configuration_path: Path) -> Path:
             "cells_per_patch": model["cells_per_patch"],
         },
         "summary": summary,
-        "dragon_pdf_reference": {
+        "offline_support_geometry_diagnostic_reference": {
             "report": str(analysis["epsilon_graph_report"]),
             "fit_document_count": int(graph_analysis["fit_document_count"]),
             "semantic_scope": graph_analysis["semantic_scope"],
+            "codec_role": "none",
+            "interpretation": (
+                "Offline comparison of text support geometry against an old "
+                "dragon-only fit. It is not a codec prior, transferable "
+                "policy, initialization, loss target, or training input."
+            ),
         },
         "documents": documents,
         "figures": {
