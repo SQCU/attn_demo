@@ -1,0 +1,12 @@
+{
+  "configurations": [
+    "configs/sit_continuous_dragon_text_haar_morton_chunks_704_factorized512_wide1024_compile_isolated_diloco_10min.json",
+    "configs/sit_continuous_dragon_text_haar_morton_chunks_704_projection_rank512_sparse4of8_compile_isolated_diloco_10min.json"
+  ],
+  "physical_documents": 4,
+  "warmup_iterations": 5,
+  "measurement_iterations": 20,
+  "refresh_measurement_iterations": 10,
+  "gradient_accumulations": [2, 4, 8, 16],
+  "output": "figures/training_evidence/sit_dragon_text_projection_factorizations_sm120.json"
+}
