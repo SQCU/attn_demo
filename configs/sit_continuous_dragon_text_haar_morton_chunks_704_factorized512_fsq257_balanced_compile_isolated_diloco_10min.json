@@ -1,0 +1,29 @@
+{
+  "experiment_configuration": "configs/sit_continuous_dragon_text_haar_morton_chunks_704_factorized512_fsq257_compile_isolated_diloco_10min.json",
+  "name": "sit_continuous_dragon_text_haar_morton_chunks_704_factorized512_fsq257_balanced_compile_isolated_diloco_10min",
+  "loss": {
+    "name": "factorized_fsq_nll",
+    "accumulation_dtype": "float32",
+    "levels": 257,
+    "temperature": 4.0,
+    "companding_scales": [32.0, 16.0, 8.0, 4.0, 2.0, 1.0]
+  },
+  "checkpoint": {
+    "directory": "runs/sit_continuous_dragon_text_haar_morton_chunks_704_factorized512_fsq257_balanced_compile_isolated_diloco_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_dragon_text_haar_morton_chunks_704_factorized512_fsq257_balanced_compile_isolated_diloco_10min/training.jsonl",
+    "gradient_geometry": {
+      "record_above_norm": 0.0,
+      "record_steps": [1, 2, 4, 8, 16, 32],
+      "maximum_parameters": 24,
+      "maximum_groups": 24
+    }
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_dragon_text_haar_morton_chunks_704_factorized512_fsq257_balanced_compile_isolated_diloco_10min"
+  },
+  "text_rate_evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_dragon_text_haar_morton_chunks_704_factorized512_fsq257_balanced_compile_isolated_diloco_10min/text_rate"
+  }
+}

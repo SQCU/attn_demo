@@ -104,7 +104,7 @@ def _factorized_fsq_excess_nll(
     temperature: float,
     companding_scale: float,
 ) -> torch.Tensor:
-    """Joint FSQ log-likelihood regret for each serialized patch row."""
+    """Support-balanced FSQ likelihood regret for each patch row."""
 
     half_range = 0.5 * (levels - 1)
     target_centers = (
@@ -128,11 +128,22 @@ def _factorized_fsq_excess_nll(
         (target_ids - predicted_centers).abs() / temperature
         + predicted_log_partition
     )
-    matched_nll = target_log_partition
-    return (
-        (predicted_nll - matched_nll)
-        * validity.to(predicted_nll.dtype)
-    ).sum(-1)
+    valid = validity.to(torch.bool)
+    live = valid & target_ids.ne(half_range)
+    zero = valid & target_ids.eq(half_range)
+    excess_nll = predicted_nll - target_log_partition
+    live_count = live.sum(-1)
+    zero_count = zero.sum(-1)
+    live_mean = (
+        excess_nll * live.to(excess_nll.dtype)
+    ).sum(-1) / live_count.clamp_min(1)
+    zero_mean = (
+        excess_nll * zero.to(excess_nll.dtype)
+    ).sum(-1) / zero_count.clamp_min(1)
+    present_partitions = live_count.gt(0).to(
+        excess_nll.dtype
+    ) + zero_count.gt(0).to(excess_nll.dtype)
+    return (live_mean + zero_mean) / present_partitions.clamp_min(1)
 
 
 def scale_fsq_likelihood_losses(
@@ -144,7 +155,7 @@ def scale_fsq_likelihood_losses(
     temperature: float,
     companding_scales: Sequence[float],
 ) -> ScaleFSQLikelihoodLosses:
-    """Assign one joint finite-scalar likelihood error to every patch row."""
+    """Assign one width-independent finite-scalar error to every patch row."""
 
     patches = task.model_input
     documents = patches.framing.document_offsets.shape[0] - 1
