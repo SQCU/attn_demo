@@ -4,6 +4,7 @@
   "data": {
     "source": "src.data.sources.mixture:prepare",
     "config": {
+      "assignment_seed": 20260803,
       "members": [
         {
           "name": "dragon_sdf",

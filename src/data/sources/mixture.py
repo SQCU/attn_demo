@@ -21,6 +21,18 @@ class MixtureMember:
 class CoefficientMixtureSource:
     members: tuple[MixtureMember, ...]
     total_weight: int
+    assignment_seed: int
+
+
+def _permuted_key(sample_key: int, seed: int) -> int:
+    """Bijectively avalanche low-order shard structure over 64-bit keys."""
+
+    mask = (1 << 64) - 1
+    value = ((sample_key & mask) ^ (seed & mask))
+    value = (value + 0x9E3779B97F4A7C15) & mask
+    value = ((value ^ (value >> 30)) * 0xBF58476D1CE4E5B9) & mask
+    value = ((value ^ (value >> 27)) * 0x94D049BB133111EB) & mask
+    return (value ^ (value >> 31)) & mask
 
 
 def open_source(
@@ -46,6 +58,7 @@ def open_source(
     return CoefficientMixtureSource(
         members=members,
         total_weight=sum(member.weight for member in members),
+        assignment_seed=int(values["assignment_seed"]),
     )
 
 
@@ -59,7 +72,10 @@ def prepare(
         [] for _ in source.members
     ]
     for output_index, sample_key in enumerate(sample_keys):
-        key = int(sample_key)
+        key = _permuted_key(
+            int(sample_key),
+            source.assignment_seed,
+        )
         cycle, slot = divmod(key, source.total_weight)
         member_start = 0
         for member_index, member in enumerate(source.members):
