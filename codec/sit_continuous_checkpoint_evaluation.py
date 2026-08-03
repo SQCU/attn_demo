@@ -71,7 +71,6 @@ def evaluate_checkpoint(
         maximum_documents=references.document_count,
     ).eval()
 
-    scale_count = int(model_values["scale_count"])
     tokens_per_scale = scale_token_counts(model_values)
     all_rates = tuple(accumulate(tokens_per_scale))
     rates = (
