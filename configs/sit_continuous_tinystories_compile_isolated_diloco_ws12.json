@@ -1,6 +1,28 @@
 {
   "training_configuration": "configs/sit_continuous_tinystories_morton_chunks_704_factorized256_wide1024_compile_isolated_diloco_10min.json",
   "remote_project_directory": "/home/user/attn_demo",
+  "artifact_collection": {
+    "interval_seconds": 15,
+    "paths": [
+      {
+        "remote": "runs/sit_continuous_tinystories_morton_chunks_704_factorized256_wide1024_compile_isolated_diloco_10min",
+        "controller": "runs/remote_experiments/sit_factorized_compile_isolated/{island}",
+        "phases": ["initialization", "training"],
+        "include": ["initial.pt", "step_*.pt", "final.pt", "training.jsonl"]
+      },
+      {
+        "remote": "figures/training_evidence/sit_continuous_tinystories_morton_chunks_704_factorized256_wide1024_compile_isolated_diloco_10min",
+        "controller": "figures/training_evidence/sit_factorized_compile_isolated/{island}",
+        "phases": ["initial_evaluation", "evaluation", "final"]
+      }
+    ]
+  },
+  "post_training_evaluation": {
+    "enabled": true,
+    "device": "cuda:0",
+    "checkpoint_directory": "runs/sit_continuous_tinystories_morton_chunks_704_factorized256_wide1024_compile_isolated_diloco_10min",
+    "manifest": "figures/training_evidence/sit_continuous_tinystories_morton_chunks_704_factorized256_wide1024_compile_isolated_diloco_10min/series.json"
+  },
   "islands": {
     "ws-1": {
       "host": "ws-1",
