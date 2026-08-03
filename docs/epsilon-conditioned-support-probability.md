@@ -217,6 +217,80 @@ It can be trained by ordinary held-out mask likelihood. Epsilon, depth,
 previous mask, layout, and the causal coefficient state are conditioning
 variables.
 
+## Online ZTP policy and optional early-exit student
+
+The codec never loads, reuses, transfers, or initializes from a support PDF
+fitted on another dataset. Any offline coefficient-graph fit is evidence about
+a dataset only and has no role in the codec policy. During optimization, the
+authoritative zero-tree predictor is fitted online on the same coefficient
+documents and mixture as the reconstruction policy.
+
+At causal frontier position \(i\), the authoritative head reads the final
+encoder hidden state and predicts the complete ordered successor-mask law:
+
+\[
+q_{\mathrm{deep}}
+\left(
+  m_i
+  \mid
+  h^{E,L}_{\le i},
+  \epsilon,
+  \mathrm{layout},
+  \mathrm{rate}
+\right),
+\qquad m_i\in\{0,\ldots,15\}.
+\]
+
+Its target is the next successor mask computed from the current training
+document at the sampled epsilon. Its likelihood is optimized jointly with the
+codec. This is a conditional prediction head on the encoder backbone, not a
+reference policy or a corpus-calibrated preprocessing rule.
+
+An optional shallow student can be decoded at the encoder entrance:
+
+\[
+q_{\mathrm{shallow}}
+\left(
+  m_i
+  \mid
+  \operatorname{CausalAttention}
+  (e^{E}_{\le i}),
+  \epsilon,
+  \mathrm{layout},
+  \mathrm{rate}
+\right).
+\]
+
+It is one causal attention head and one linear projection over the encoder
+embedding stream. It is trained by a meta-loss against the stopped prediction
+of the authoritative head, for example
+
+\[
+\mathcal L_{\mathrm{early}}
+=
+D_{\mathrm{KL}}
+\left(
+  \operatorname{sg}(q_{\mathrm{deep}})
+  \;\|\;
+  q_{\mathrm{shallow}}
+\right).
+\]
+
+The stop-gradient prevents the full encoder from making its prediction worse
+to accommodate the shallow student. The student first exists only as a
+measured prediction. Once it is demonstrably calibrated, its sampled or hard
+successor decisions may replace input chunks with public skip events before
+the expensive encoder backbone, or prevent those chunks from receiving full
+feature embeddings at all. The public frontier grammar still determines
+addresses; neither head creates a dense support mask or a rectangular list of
+all possible descendants.
+
+This produces two separately measurable acquisition curves: how quickly the
+full encoder learns the online support law, and how much of that law can be
+recovered immediately from the embedding stream. Dataset changes simply
+change the examples supplying both losses. They never select or transfer a
+different fitted policy.
+
 ## Measuring the field after tokenization
 
 The decoder has less information. Given header \(H\) and token prefix
