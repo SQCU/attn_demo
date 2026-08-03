@@ -603,48 +603,24 @@ class DiLoCoIsland:
         step_end: int,
         example_end: int,
     ) -> tuple[dict[str, object], ...]:
-        records = []
-        live = torch.tensor(
-            [1 if self.snapshot_live else 0],
-            dtype=torch.int64,
-            device=self.device,
-        )
-        if self.world_size > 1:
-            distributed.broadcast(live, src=0)
-        if bool(live.item()):
-            result = self.transport.wait() if self.rank == 0 else None
-            record = self._adopt(result)
-            if record is not None:
-                records.append(record)
-        peer_terminal = False
-        while not peer_terminal:
-            self._publish(
-                step_end=step_end,
-                example_end=example_end,
-                terminal=True,
-            )
-            result = self.transport.wait() if self.rank == 0 else None
-            terminal = torch.tensor(
-                [
-                    1
-                    if self.rank == 0
-                    and result.peer_metadata.terminal
-                    else 0
-                ],
-                dtype=torch.int64,
-                device=self.device,
-            )
-            if self.world_size > 1:
-                distributed.broadcast(terminal, src=0)
-            record = self._adopt(result)
-            if record is not None:
-                records.append(record)
-            peer_terminal = bool(terminal.item())
+        """Stop transport without performing post-budget optimization.
+
+        A queued asynchronous exchange is an optimizer proposal, not a
+        communication invariant.  Adopting it after the wall-clock loop has
+        ended changes the exported model by an unmeasured number of outer
+        optimizer steps.  In particular, the two islands can contribute
+        different partial-interval sample counts while outer momentum turns
+        those terminal fragments into a large update.  All parameter-changing
+        adoptions therefore happen only at configured training boundaries in
+        ``maybe_exchange``.  Finalization merely cancels outstanding transport
+        work and closes the peer connection.
+        """
+
         if self.rank == 0:
             self.transport.close()
         if self.world_size > 1:
             distributed.barrier()
-        return tuple(records)
+        return ()
 
     def _publish(
         self,

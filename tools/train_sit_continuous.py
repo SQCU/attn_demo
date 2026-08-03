@@ -879,9 +879,6 @@ def train(
         if diloco is not None
         else ()
     )
-    if diloco is not None:
-        optimizer.refresh_model_parameters_()
-        model.refresh_low_precision_training_state_()
     final = _checkpoint_path(configuration, "final", int(state["steps"]))
     _save(
         final,
