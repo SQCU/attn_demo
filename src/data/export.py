@@ -237,15 +237,19 @@ def export_morton_chunk_prefix_arrays(
                 )
             )
         scale_start += values.shape[0]
-    fields = wavelets.waverec2(
-        wavelets.Subbands(
-            levels=layout.levels,
-            shape=(layout.height, layout.width),
-            approx=scale_bands[0][0],
-            details=tuple(scale_bands[1:]),
-            normalized=True,
-        )
+    bands = wavelets.Subbands(
+        levels=layout.levels,
+        shape=(layout.height, layout.width),
+        approx=scale_bands[0][0],
+        details=tuple(scale_bands[1:]),
+        normalized=True,
     )
+    if layout.transform == "haar":
+        fields = bands.approx
+        for lh, hl, hh in bands.details:
+            fields = haar_idwt2(fields, lh, hl, hh)
+    else:
+        fields = wavelets.waverec2(bands)
     return fields.detach().cpu().numpy()
 
 
