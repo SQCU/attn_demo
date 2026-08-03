@@ -80,13 +80,26 @@ def _training(controller_root: Path, bin_seconds: float) -> list[dict[str, float
 
 
 def _evaluations(evaluation_root: Path) -> list[dict[str, float]]:
-    grouped: dict[int, list[dict[str, object]]] = {}
+    chronological = []
     for path in sorted(evaluation_root.glob("*/*/eval.json")):
         report = json.loads(path.read_text())
-        second = int(round(float(report["training_seconds"])))
-        grouped.setdefault(second, []).append(report)
+        report["_evidence_path"] = str(path)
+        chronological.append(report)
+    chronological.sort(key=lambda report: float(report["training_seconds"]))
+    grouped: list[list[dict[str, object]]] = []
+    for report in chronological:
+        second = float(report["training_seconds"])
+        if not grouped or abs(
+            second
+            - median(
+                float(member["training_seconds"])
+                for member in grouped[-1]
+            )
+        ) > 2.0:
+            grouped.append([])
+        grouped[-1].append(report)
     rows = []
-    for _, reports in sorted(grouped.items()):
+    for reports in grouped:
         rates = [
             max(
                 int(rate)
@@ -111,7 +124,9 @@ def _evaluations(evaluation_root: Path) -> list[dict[str, float]]:
                     name: median(float(row[name]) for row in statistics)
                     for name in METRICS
                 },
-                "reports": [str(report["checkpoint"]) for report in reports],
+                "reports": [
+                    str(report["_evidence_path"]) for report in reports
+                ],
             }
         )
     return rows
