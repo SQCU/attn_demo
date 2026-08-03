@@ -94,6 +94,7 @@ def main() -> None:
         default=ROOT
         / "runs/remote_experiments/sit_factorized_compile_isolated/experiment.json",
     )
+    parser.add_argument("--reuse-initial-evidence", action="store_true")
     arguments = parser.parse_args()
     deployment_path = arguments.deployment.resolve()
     deployment = json.loads(deployment_path.read_text())
@@ -109,30 +110,31 @@ def main() -> None:
     }
     streams = []
     try:
-        _launch_phase(
-            phase="initialization",
-            deployment=deployment,
-            deployment_relative=deployment_relative,
-            manifest=manifest,
-            manifest_path=manifest_path,
-            streams=streams,
-            command=lambda island: _training_command(
-                deployment_relative,
-                island,
-                True,
-            ),
-        )
-        _launch_phase(
-            phase="initial_evaluation",
-            deployment=deployment,
-            deployment_relative=deployment_relative,
-            manifest=manifest,
-            manifest_path=manifest_path,
-            streams=streams,
-            command=lambda _island: _evaluation_command(
-                deployment["post_training_evaluation"]
-            ),
-        )
+        if not arguments.reuse_initial_evidence:
+            _launch_phase(
+                phase="initialization",
+                deployment=deployment,
+                deployment_relative=deployment_relative,
+                manifest=manifest,
+                manifest_path=manifest_path,
+                streams=streams,
+                command=lambda island: _training_command(
+                    deployment_relative,
+                    island,
+                    True,
+                ),
+            )
+            _launch_phase(
+                phase="initial_evaluation",
+                deployment=deployment,
+                deployment_relative=deployment_relative,
+                manifest=manifest,
+                manifest_path=manifest_path,
+                streams=streams,
+                command=lambda _island: _evaluation_command(
+                    deployment["post_training_evaluation"]
+                ),
+            )
         _launch_phase(
             phase="training",
             deployment=deployment,
