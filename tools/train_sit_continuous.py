@@ -561,7 +561,7 @@ def train(
                     ),
                     "kernel_warmup_seconds": warmup_seconds,
                     "compilation": {
-                        "included_in_training_seconds": false,
+                        "included_in_training_seconds": False,
                         "dynamo_counters": compilation_counters,
                     },
                     "training_state": state,
