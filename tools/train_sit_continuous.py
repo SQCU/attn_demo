@@ -44,7 +44,7 @@ from codec.sit_continuous_configuration import scale_token_counts  # noqa: E402
 from src.data import (  # noqa: E402
     SpectralAutoencodingDataModule,
     open_spectral_autoencoding_data_module,
-    scale_coefficient_reconstruction_losses,
+    spectral_reconstruction_losses,
 )
 
 
@@ -494,9 +494,10 @@ def train(
 
     warmup_started = time.perf_counter()
     output = model(initial_task.model_input)
-    losses = scale_coefficient_reconstruction_losses(
+    losses = spectral_reconstruction_losses(
         output.decoding.scale_values,
         initial_task,
+        configuration=loss_configuration,
         accumulation_dtype=DTYPES[
             str(loss_configuration["accumulation_dtype"])
         ],
@@ -617,6 +618,7 @@ def train(
         )
         synchronizer.zero()
         totals = None
+        position_statistics = None
         first_gradient = None
         pair = None
         preparation_timings = []
@@ -630,9 +632,10 @@ def train(
             model_finished = torch.cuda.Event(enable_timing=True)
             model_started.record()
             output = model(task.model_input)
-            losses = scale_coefficient_reconstruction_losses(
+            losses = spectral_reconstruction_losses(
                 output.decoding.scale_values,
                 task,
+                configuration=loss_configuration,
                 accumulation_dtype=DTYPES[
                     str(loss_configuration["accumulation_dtype"])
                 ],
@@ -671,10 +674,31 @@ def train(
             values = torch.stack(
                 (
                     losses.total,
-                    losses.coefficient,
+                    (
+                        losses.fsq_nll
+                        if str(loss_configuration["name"])
+                        == "factorized_fsq_nll"
+                        else losses.coefficient
+                    ),
                 )
             ).detach().float()
             totals = values if totals is None else totals + values
+            if str(loss_configuration["name"]) == "factorized_fsq_nll":
+                statistics = torch.stack(tuple(
+                    torch.stack(
+                        (
+                            rows.mean(),
+                            rows.square().mean().sqrt(),
+                            rows.max(),
+                        )
+                    )
+                    for rows in losses.position_nll
+                )).detach().float()
+                position_statistics = (
+                    statistics
+                    if position_statistics is None
+                    else position_statistics + statistics
+                )
 
         synchronizer.synchronize()
         gradient_norm, finite = synchronizer.norm_and_finiteness()
@@ -689,10 +713,20 @@ def train(
         geometry_configuration = configuration["telemetry"].get(
             "gradient_geometry"
         )
+        geometry_steps = (
+            ()
+            if geometry_configuration is None
+            else tuple(
+                int(value)
+                for value in geometry_configuration.get("record_steps", ())
+            )
+        )
+        next_step = int(state["steps"]) + 1
         if (
             geometry_configuration is not None
             and gradient_norm_value
             >= float(geometry_configuration["record_above_norm"])
+            and (not geometry_steps or next_step in geometry_steps)
         ):
             local_keys = torch.tensor(
                 step_sample_keys,
@@ -789,21 +823,49 @@ def train(
                         "step": int(state["steps"]),
                         "seconds": float(state["training_seconds"]),
                         "loss": float(means[0].mean()),
-                        "prefix_loss": {
-                            str(rate): float(means[0, index])
-                            for index, rate in enumerate(
-                                accumulate(scale_token_counts(model_values))
-                            )
+                        "scale_loss": {
+                            str(index): {
+                                "sequence_position_begin": int(begin),
+                                "sequence_position_end": int(end),
+                                "loss": float(means[0, index]),
+                            }
+                            for index, (begin, end) in enumerate(zip(
+                                (0, *tuple(accumulate(
+                                    scale_token_counts(model_values)
+                                ))[:-1]),
+                                accumulate(scale_token_counts(model_values)),
+                            ))
                         },
                         "loss_components": {
                             name: [float(value) for value in means[index]]
                             for index, name in enumerate(
                                 (
                                     "total",
-                                    "coefficient",
+                                    (
+                                        "fsq_nll"
+                                        if str(loss_configuration["name"])
+                                        == "factorized_fsq_nll"
+                                        else "coefficient"
+                                    ),
                                 )
                             )
                         },
+                        **(
+                            {}
+                            if position_statistics is None
+                            else {
+                                "position_fsq_nll": {
+                                    str(index): {
+                                        "mean": float(row[0]),
+                                        "rms": float(row[1]),
+                                        "maximum": float(row[2]),
+                                    }
+                                    for index, row in enumerate(
+                                        position_statistics / accumulations
+                                    )
+                                }
+                            }
+                        ),
                         "gradient_norm": gradient_norm_value,
                         **(
                             {}

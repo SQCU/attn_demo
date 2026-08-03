@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+import math
 
 import torch
 
@@ -56,6 +57,165 @@ class ScaleCoefficientLosses:
 
     total: torch.Tensor
     coefficient: torch.Tensor
+
+
+@dataclass(frozen=True, slots=True)
+class ScaleFSQLikelihoodLosses:
+    """Factorized finite-scalar likelihood at every coefficient row."""
+
+    total: torch.Tensor
+    fsq_nll: torch.Tensor
+    position_nll: tuple[torch.Tensor, ...]
+
+
+def _finite_laplace_log_partition(
+    centers: torch.Tensor,
+    *,
+    levels: int,
+    temperature: float,
+) -> torch.Tensor:
+    """Log normalizer for exp(-abs(level - center) / temperature)."""
+
+    lower = centers.floor().to(torch.int64)
+    log_ratio = -1.0 / temperature
+    ratio = math.exp(log_ratio)
+    denominator = 1.0 - ratio
+    left_count = lower + 1
+    left = (
+        torch.exp(-(centers - lower) / temperature)
+        * (1.0 - torch.exp(left_count * log_ratio))
+        / denominator
+    )
+    right_count = levels - lower - 1
+    right = (
+        torch.exp(-(lower + 1 - centers) / temperature)
+        * (1.0 - torch.exp(right_count * log_ratio))
+        / denominator
+    )
+    return (left + right).log()
+
+
+def _factorized_fsq_excess_nll(
+    prediction: torch.Tensor,
+    expected: torch.Tensor,
+    validity: torch.Tensor,
+    *,
+    levels: int,
+    temperature: float,
+    companding_scale: float,
+) -> torch.Tensor:
+    """Joint FSQ log-likelihood regret for each serialized patch row."""
+
+    half_range = 0.5 * (levels - 1)
+    target_centers = (
+        torch.tanh(expected / companding_scale) + 1.0
+    ) * half_range
+    target_ids = target_centers.round().clamp(0, levels - 1)
+    predicted_centers = (
+        torch.tanh(prediction / companding_scale) + 1.0
+    ) * half_range
+    predicted_log_partition = _finite_laplace_log_partition(
+        predicted_centers,
+        levels=levels,
+        temperature=temperature,
+    )
+    target_log_partition = _finite_laplace_log_partition(
+        target_ids,
+        levels=levels,
+        temperature=temperature,
+    )
+    predicted_nll = (
+        (target_ids - predicted_centers).abs() / temperature
+        + predicted_log_partition
+    )
+    matched_nll = target_log_partition
+    return (
+        (predicted_nll - matched_nll)
+        * validity.to(predicted_nll.dtype)
+    ).sum(-1)
+
+
+def scale_fsq_likelihood_losses(
+    predictions: tuple[torch.Tensor, ...],
+    task: SpectralAutoencodingTask,
+    *,
+    accumulation_dtype: torch.dtype,
+    levels: int,
+    temperature: float,
+    companding_scales: Sequence[float],
+) -> ScaleFSQLikelihoodLosses:
+    """Assign one joint finite-scalar likelihood error to every patch row."""
+
+    patches = task.model_input
+    documents = patches.framing.document_offsets.shape[0] - 1
+    scale_losses = []
+    position_losses = []
+    for prediction, expected, offsets, validity, companding_scale in zip(
+        predictions,
+        task.target_scale_values,
+        patches.framing.scale_document_offsets,
+        patches.framing.scale_validity,
+        companding_scales,
+    ):
+        row_loss = _factorized_fsq_excess_nll(
+            prediction.to(dtype=accumulation_dtype),
+            expected.to(dtype=accumulation_dtype),
+            validity,
+            levels=levels,
+            temperature=temperature,
+            companding_scale=float(companding_scale),
+        )
+        row_counts = offsets.diff().to(torch.int64)
+        document_ids = torch.repeat_interleave(
+            torch.arange(
+                documents,
+                dtype=torch.int64,
+                device=prediction.device,
+            ),
+            row_counts,
+            output_size=prediction.shape[0],
+        )
+        document_loss = row_loss.new_zeros(documents).index_add(
+            0,
+            document_ids,
+            row_loss,
+        )
+        scale_losses.append((document_loss / row_counts).mean())
+        position_losses.append(row_loss)
+    fsq_nll = torch.stack(tuple(scale_losses))
+    return ScaleFSQLikelihoodLosses(
+        total=fsq_nll,
+        fsq_nll=fsq_nll,
+        position_nll=tuple(position_losses),
+    )
+
+
+def spectral_reconstruction_losses(
+    predictions: tuple[torch.Tensor, ...],
+    task: SpectralAutoencodingTask,
+    *,
+    configuration: Mapping[str, object],
+    accumulation_dtype: torch.dtype,
+) -> ScaleCoefficientLosses | ScaleFSQLikelihoodLosses:
+    """Apply the reconstruction likelihood selected by experiment config."""
+
+    if str(configuration["name"]) == "factorized_fsq_nll":
+        return scale_fsq_likelihood_losses(
+            predictions,
+            task,
+            accumulation_dtype=accumulation_dtype,
+            levels=int(configuration["levels"]),
+            temperature=float(configuration["temperature"]),
+            companding_scales=tuple(
+                float(value)
+                for value in configuration["companding_scales"]
+            ),
+        )
+    return scale_coefficient_reconstruction_losses(
+        predictions,
+        task,
+        accumulation_dtype=accumulation_dtype,
+    )
 
 
 def _prepare_spectral_autoencoding(
@@ -191,9 +351,12 @@ def open_spectral_autoencoding_data_module(
 
 __all__ = [
     "ScaleCoefficientLosses",
+    "ScaleFSQLikelihoodLosses",
     "SpectralAutoencodingDataModule",
     "SpectralAutoencodingTask",
     "open_spectral_autoencoding_data_module",
     "scale_coefficient_reconstruction_losses",
+    "scale_fsq_likelihood_losses",
     "serialization_from_model_configuration",
+    "spectral_reconstruction_losses",
 ]

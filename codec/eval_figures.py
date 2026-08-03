@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from pathlib import Path
 from typing import Iterable
 
@@ -120,6 +119,17 @@ def _histogram_panel(
     return tile
 
 
+def _absolute_error_panel(
+    target: np.ndarray,
+    reconstruction: np.ndarray,
+    side: int,
+) -> Image.Image:
+    error = np.abs(_as_hwc(target) - _as_hwc(reconstruction))
+    tile, _ = _letterbox(np.clip(4.0 * error, 0.0, 1.0), side)
+    _label(tile, f"4x |input-reconstruction| mean={error.mean():.4f}")
+    return tile
+
+
 def _sdf_panel(sdf: np.ndarray, side: int, label: str) -> Image.Image:
     values = np.asarray(sdf, dtype=np.float32)
     magnitude = np.clip(np.abs(values) * 8.0, 0.0, 1.0)
@@ -233,7 +243,7 @@ def write_evidence_png(
     context: str | None = None,
     side: int = 256,
 ) -> None:
-    """Write a self-qualifying raster, histogram, SDF, and contour figure."""
+    """Write the six panels needed to decide whether reconstruction exists."""
     if side < 128:
         raise ValueError("evidence tiles must be at least 128 pixels")
     destination = Path(destination)
@@ -242,126 +252,11 @@ def write_evidence_png(
     reconstruction_tile, _ = _letterbox(reconstruction, side)
     _label(target_tile, "input")
     _label(reconstruction_tile, "reconstruction")
-    representative = geometry.representative_slice()
-    boundary = geometry.representative_boundary_slice()
-    texture = geometry.representative_texture_slice()
-    texture_envelope = geometry.representative_texture_envelope_slice()
-    texture_region = geometry.representative_texture_region_slice()
-    texture_partition = geometry.representative_texture_partition_slice()
-    texture_structure = geometry.representative_texture_structure_slice()
     panels = (
         target_tile,
         reconstruction_tile,
         _histogram_panel(target, reconstruction, side),
-        _sdf_panel(representative.target_sdf, side, "target signed distance"),
-        _sdf_panel(
-            representative.reconstruction_sdf,
-            side,
-            "reconstruction signed distance",
-        ),
-        _contour_panel(target, geometry, covariance, side),
-        _sdf_panel(
-            boundary.target_sdf,
-            side,
-            "target normalized colour-boundary SDF",
-        ),
-        _sdf_panel(
-            boundary.reconstruction_sdf,
-            side,
-            "reconstruction normalized colour-boundary SDF",
-        ),
-        _contour_panel(
-            target,
-            geometry,
-            covariance,
-            side,
-            boundary=True,
-        ),
-        _sdf_panel(
-            texture.target_sdf,
-            side,
-            "target multiscale texture-support SDF",
-        ),
-        _sdf_panel(
-            texture.reconstruction_sdf,
-            side,
-            "reconstruction multiscale texture-support SDF",
-        ),
-        _contour_panel(
-            target,
-            geometry,
-            covariance,
-            side,
-            texture=True,
-        ),
-        _sdf_panel(
-            texture_envelope.target_sdf,
-            side,
-            "target carrier-scale-invariant texture-envelope SDF",
-        ),
-        _sdf_panel(
-            texture_envelope.reconstruction_sdf,
-            side,
-            "reconstruction carrier-scale-invariant texture-envelope SDF",
-        ),
-        _contour_panel(
-            target,
-            geometry,
-            covariance,
-            side,
-            texture_envelope=True,
-        ),
-        _sdf_panel(
-            texture_region.target_sdf,
-            side,
-            "target carrier-tolerant texture-region SDF",
-        ),
-        _sdf_panel(
-            texture_region.reconstruction_sdf,
-            side,
-            "reconstruction carrier-tolerant texture-region SDF",
-        ),
-        _contour_panel(
-            target,
-            geometry,
-            covariance,
-            side,
-            texture_region=True,
-        ),
-        _sdf_panel(
-            texture_partition.target_sdf,
-            side,
-            "target adaptive texture-partition SDF",
-        ),
-        _sdf_panel(
-            texture_partition.reconstruction_sdf,
-            side,
-            "reconstruction adaptive texture-partition SDF",
-        ),
-        _contour_panel(
-            target,
-            geometry,
-            covariance,
-            side,
-            texture_partition=True,
-        ),
-        _sdf_panel(
-            texture_structure.target_sdf,
-            side,
-            "target coarse texture-structure SDF",
-        ),
-        _sdf_panel(
-            texture_structure.reconstruction_sdf,
-            side,
-            "reconstruction coarse texture-structure SDF",
-        ),
-        _contour_panel(
-            target,
-            geometry,
-            covariance,
-            side,
-            texture_structure=True,
-        ),
+        _absolute_error_panel(target, reconstruction, side),
         _covariance_panel(
             covariance.reconstruction.normalized_covariance,
             side,
@@ -382,8 +277,8 @@ def write_evidence_png(
         ),
     )
     header_height = 30
-    columns = min(6, len(panels))
-    rows = math.ceil(len(panels) / columns)
+    columns = len(panels)
+    rows = 1
     canvas = Image.new(
         "RGB",
         (columns * side, header_height + rows * side),
@@ -413,19 +308,11 @@ def write_evidence_png(
                 else ""
             )
             + "SDF/SVG transport="
-            f"{geometry.statistics['sdf_svg_transport_distance']:.5f}"
-            + "  boundary-SDF/SVG="
-            f"{geometry.statistics['boundary_sdf_svg_transport_distance']:.5f}"
-            + "  texture-SDF/SVG="
-            f"{geometry.statistics['texture_sdf_svg_transport_distance']:.5f}"
-            + "  texture-envelope-SDF/SVG="
-            f"{geometry.statistics['texture_envelope_sdf_svg_transport_distance']:.5f}"
-            + "  texture-region-SDF/SVG="
-            f"{geometry.statistics['texture_region_sdf_svg_transport_distance']:.5f}"
-            + "  texture-partition-SDF/SVG="
-            f"{geometry.statistics['texture_partition_sdf_svg_transport_distance']:.5f}"
-            + "  texture-structure-SDF/SVG="
-            f"{geometry.statistics['texture_structure_sdf_svg_transport_distance']:.5f}"
+            f"{geometry.statistics['sdf_svg_transport_distance']:.5f}  "
+            + "recon-var="
+            f"{covariance.reconstruction.spatial_variance:.5f}  "
+            + "|error|-var="
+            f"{covariance.absolute_error.spatial_variance:.5f}"
         ),
         fill=(245, 245, 245),
     )
