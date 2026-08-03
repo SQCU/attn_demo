@@ -3,7 +3,9 @@
 Every archive declares its transform, ordering, and brick width. The source
 does not choose or default those properties. The standardized autoencoding
 data module compares them with the model-owned serialization before preparing
-any DNN input. No raster image is a source or data-library value.
+any DNN input. No raster image is a source or data-library value. Each stored
+document is a complete dense coefficient sequence, so corpus construction has
+not made a hidden support or energy-threshold decision.
 """
 
 from collections.abc import Mapping
@@ -167,9 +169,8 @@ def open_source(
     def load_part(part_index: int) -> dict[str, np.ndarray]:
         with np.load(parts[part_index], allow_pickle=False) as archive:
             return {
-                "coef_idx": archive["coef_idx"],
-                "coef_val": archive["coef_val"],
-                "coef_off": archive["coef_off"],
+                "coefficient_value": archive["coefficient_value"],
+                "coefficient_offset": archive["coefficient_offset"],
             }
 
     return TinyStoriesFieldSource(
@@ -190,13 +191,10 @@ def _document(
     record: _ArchiveRecord,
 ) -> CoefficientDocument:
     archive = source.load_part(record.part)
-    start = int(archive["coef_off"][record.row])
-    stop = int(archive["coef_off"][record.row + 1])
-    old_indices = torch.from_numpy(
-        archive["coef_idx"][start:stop].astype(np.int64, copy=False)
-    ).to(source.device, non_blocking=source.device.type == "cuda")
+    start = int(archive["coefficient_offset"][record.row])
+    stop = int(archive["coefficient_offset"][record.row + 1])
     values = torch.from_numpy(
-        archive["coef_val"][start:stop]
+        archive["coefficient_value"][start:stop]
     ).to(
         device=source.device,
         dtype=source.dtype,
@@ -210,26 +208,17 @@ def _document(
         cells_per_brick=record.cells_per_brick,
         transform=record.transform,
     )
-    positions = torch.div(
-        old_indices,
-        record.channels,
-        rounding_mode="floor",
-    )
-    channels = old_indices.remainder(record.channels)
-    bricks = values.new_zeros(
+    expected_values = archive_layout.brick_count * archive_layout.brick_width
+    if values.numel() != expected_values:
+        raise ValueError(
+            f"coefficient archive {source.parts[record.part]} row "
+            f"{record.row} contains {values.numel()} values, expected "
+            f"{expected_values} for its declared layout"
+        )
+    bricks = values.view(
         archive_layout.brick_count,
         archive_layout.brick_width,
     )
-    brick_rows = torch.div(
-        positions,
-        archive_layout.cells_per_brick,
-        rounding_mode="floor",
-    )
-    brick_columns = (
-        channels * archive_layout.cells_per_brick
-        + positions.remainder(archive_layout.cells_per_brick)
-    )
-    bricks[brick_rows, brick_columns] = values
     return CoefficientDocument(
         bricks=bricks,
         layout=archive_layout,
