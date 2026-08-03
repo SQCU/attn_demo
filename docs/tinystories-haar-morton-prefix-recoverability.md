@@ -59,3 +59,108 @@ needs more calibration.
 Empirical results and figure paths are recorded after execution in the
 gitignored `figures/data_evidence/tinystories_haar_morton_prefix_recoverability`
 directory.
+
+## 2026-08-03 result
+
+The staged corpus does not contain 25 equally valid text targets. Only 9 of
+the 25 pages reach 50% source-to-reference BPE recovery when OCR reads the
+exact coefficient reconstruction. The measured codec subset is therefore
+those nine pages, or 36% of the staged training corpus. Training may still use
+the remaining pages as image fields, but they cannot support a claim about
+recovering text semantics.
+
+Every measured 960-by-320 page produces actual scale-row counts
+`[2, 2, 3, 5, 19, 150]`, hence completed-depth boundaries
+`[2, 4, 7, 12, 31, 181]`. Their effective spatial resolutions are:
+
+| completed Haar depth | effective resolution | cumulative rows |
+|---:|---:|---:|
+| 0 | 30 by 10 | 2 |
+| 1 | 60 by 20 | 4 |
+| 2 | 120 by 40 | 7 |
+| 3 | 240 by 80 | 12 |
+| 4 | 480 by 160 | 31 |
+| 5 | 960 by 320 | 181 |
+
+At 10% OCR recovery, the median first completed depth is 4. At 50%, 75%,
+and 90% recovery, the median first completed depth is 5. Five of nine pages
+need the native 960-by-320 detail frame merely to cross 50% OCR recovery. The
+remaining four cross at depth 4. Thus glyph-like texture is sometimes visible
+at 480-by-160, but native finest-depth coefficients are necessary for reliable
+semantics on this distribution.
+
+The first recoverable row is not a completed-depth statistic. Across the nine
+legible pages, exact dense Morton prefixes and the oracle support selection
+reach these thresholds:
+
+| OCR BPE recovery | dense median rows | foveated median rows | dense range | foveated range |
+|---:|---:|---:|---:|---:|
+| 10% | 15 | 11 | 8–34 | 7–19 |
+| 25% | 23 | 15 | 15–42 | 11–32 |
+| 50% | 52 | 29 | 18–91 | 15–75 |
+| 75% | 84 | 42 | 21–160 | 17–101 |
+| 90% | 88 | 92 | 24–168 | 21–163 |
+
+At the semantically useful 50% crossing, spatial selection removes 23 of 52
+median rows, a 44.2% reduction. At 75%, it halves the median row count. The
+oracle is not uniformly better: at 90% it needs four more median rows. Simple
+energy prioritization finds gross glyph coverage early but can postpone
+lower-energy coefficient detail needed for near-complete transcription. A
+learned support policy is therefore useful; energy sorting is not the proposed
+final codec.
+
+The exact configured cumulative VBR requests give the following mean recovery:
+
+| requested rows | effective live rows | dense recovery | foveated recovery |
+|---:|---:|---:|---:|
+| 8 | 8 | 0.043 | 0.063 |
+| 16 | 16 | 0.193 | 0.297 |
+| 32 | 32 | 0.470 | 0.575 |
+| 64 | 64 | 0.647 | 0.765 |
+| 192 | 181 | 1.000 | 1.000 |
+| 704 | 181 | 1.000 | 1.000 |
+
+The final two requests are not different text rates: both exceed the ragged
+document length and clamp to its same 181 live rows. The figures retain both
+requested and effective counts so execution capacity is not mistaken for
+transmitted content.
+
+The naive prefix is not incapable of representing these pages: all nine exact
+documents recover at 181 rows, and all cross 50% before 92 rows. Its defect is
+rate allocation. It spends the beginning of the finest frame on one contiguous
+Morton coverage even when text-bearing fine coefficients live elsewhere. The
+oracle's 52-to-29 median improvement establishes room for a sparse frontier
+stream without attributing network-learning errors to the coefficient basis.
+
+At epsilon values 0.03, 0.1, and 0.3 times document RMS, the text successor
+stream has mean conditional perplexities 4.67, 5.60, and 5.00 under the fitted
+dragon support model. These are respectively 1.95, 2.78, and 2.94 times the
+dragon held-out means. The corresponding text live-leaf fractions are 0.499,
+0.405, and 0.219. Glyph contours are therefore specifically surprising in the
+moderately sparse regime where foveated transmission matters. A shared support
+head must be calibrated on the mixed distribution rather than treating the
+dragon successor PDF as universal.
+
+## Prefix-evaluation regression found by this study
+
+Before commit `f66fbbb`, `export_morton_chunk_prefix_arrays` always invoked
+the generic wavelet inverse even when the model-owned serialization declared
+Haar. Its nominal full 181-row prefix was not the reference reconstruction and
+none of the first diagnostic pages crossed 50% OCR. The exporter now dispatches
+on the declared basis; the full prefix has exactly zero maximum and mean
+absolute error against the authoritative Haar reconstruction. The preserved
+before/after evidence directories are:
+
+* `figures/data_evidence/tinystories_haar_morton_prefix_recoverability_wrong_inverse`
+* `figures/data_evidence/tinystories_haar_morton_prefix_recoverability`
+
+Primary final evidence:
+
+* `aggregate_ocr_recovery.png` compares mean exact-serialization recovery by
+  live row count.
+* `view_*_prefixes.png` shows completed depths and requested VBR capacities,
+  with 192/704 explicitly labeled as effective 181.
+* `view_*_foveation.png` overlays selected finest-scale Morton coverage on the
+  exact reference.
+* `report.json` contains per-page OCR, depth, row, requested/effective-rate,
+  and epsilon-successor-perplexity records.
