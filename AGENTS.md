@@ -74,8 +74,18 @@ and inherited branches do not bypass the rule.
 ## Coefficient data authority
 
 The codec data type is `src.data.CoefficientBatch`. Codec source configuration
-resolves one imported producer through `src.data.open_source`; that producer is
-the sole definition of data preparation for a future training system.
+resolves one imported producer through `src.data.open_source`; that producer
+owns content sampling only. For SIT, `model.coefficient_serialization`,
+`model.tokens_per_scale`, and `model.cells_per_patch` are the sole authority
+for basis, hierarchy, ordering, and model-row chunking. Every trainer and
+evaluator must obtain tasks from
+`src.data.open_spectral_autoencoding_data_module` and may not separately open
+the source, select a serialization, or patchify coefficients.
+
+Coefficient archives are self-describing source artifacts. Archive-native
+transform metadata may establish whether an artifact is compatible with a
+model, but it may never override the model-owned serialization. A mismatch is
+not a request to reinterpret coefficients or silently revise the model.
 
 Do not restore an executable trainer around an alternate loader, sampled RGB
 tensor, or raster-first preprocessing path. A future user-authorized trainer

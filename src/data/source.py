@@ -19,7 +19,7 @@ def open_source(
     device: torch.device,
     serialization: ImageCoefficientSerialization | None = None,
 ) -> CoefficientProducer:
-    """Bind one source while treating all of its configuration as opaque."""
+    """Bind content sampling, optionally under a model-owned serialization."""
 
     module_name, function_name = reference.rsplit(":", 1)
     module = import_module(module_name)
