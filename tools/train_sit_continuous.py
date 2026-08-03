@@ -46,6 +46,40 @@ from codec.sit_continuous_configuration import scale_token_counts  # noqa: E402
 from src.data import open_source, prepare_batch  # noqa: E402
 
 
+def _compiler_counters() -> dict[str, dict[str, int]]:
+    """Read Dynamo telemetry without resetting compiled DNN code caches."""
+
+    return {
+        str(group): {
+            str(name): int(value)
+            for name, value in values.items()
+            if int(value) != 0
+        }
+        for group, values in torch._dynamo.utils.counters.items()
+        if any(int(value) != 0 for value in values.values())
+    }
+
+
+def _compiler_counter_delta(
+    before: dict[str, dict[str, int]],
+    after: dict[str, dict[str, int]],
+) -> dict[str, dict[str, int]]:
+    groups = set(before) | set(after)
+    result = {}
+    for group in groups:
+        names = set(before.get(group, {})) | set(after.get(group, {}))
+        changed = {
+            name: after.get(group, {}).get(name, 0)
+            - before.get(group, {}).get(name, 0)
+            for name in names
+            if after.get(group, {}).get(name, 0)
+            != before.get(group, {}).get(name, 0)
+        }
+        if changed:
+            result[group] = changed
+    return result
+
+
 def _compile_model_scopes(model, configuration: dict[str, object]) -> None:
     """Compile only repeated DNN blocks, never data or trainer control flow."""
 
@@ -408,6 +442,7 @@ def train(
     model.prepare_compiled_execution_(
         maximum_documents=physical,
     ).train()
+    torch._dynamo.utils.counters.clear()
     _compile_model_scopes(model, configuration)
     optimizer = FP32MasterAdamW(
         model.parameters(),
@@ -492,6 +527,8 @@ def train(
     synchronizer.zero()
     torch.cuda.synchronize(device)
     warmup_seconds = time.perf_counter() - warmup_started
+    compilation_counters = _compiler_counters()
+    torch._dynamo.utils.counters.clear()
     if diloco is not None:
         diloco.start()
 
@@ -523,6 +560,10 @@ def train(
                         initial_patches.framing.positions.shape[0]
                     ),
                     "kernel_warmup_seconds": warmup_seconds,
+                    "compilation": {
+                        "included_in_training_seconds": false,
+                        "dynamo_counters": compilation_counters,
+                    },
                     "training_state": state,
                 },
                 sort_keys=True,
@@ -586,6 +627,7 @@ def train(
 
     while float(state["training_seconds"]) < maximum_seconds:
         step_started = time.perf_counter()
+        compiler_counters_before = _compiler_counters()
         target_batch = estimator.report(0).target_effective_batch
         target_tensor = torch.tensor(target_batch, device=device)
         if world_size > 1:
@@ -757,6 +799,11 @@ def train(
             synchronized_training_seconds.item()
         )
         step_seconds = time.perf_counter() - step_started
+        compiler_counters_after = _compiler_counters()
+        compiler_activity = _compiler_counter_delta(
+            compiler_counters_before,
+            compiler_counters_after,
+        )
         model_seconds = sum(
             started.elapsed_time(finished)
             for started, finished in model_timings
@@ -822,6 +869,8 @@ def train(
                         "effective_global_batch": global_batch,
                         "step_seconds": step_seconds,
                         "training_examples_per_second": global_batch / step_seconds,
+                        "steady_state": not bool(compiler_activity),
+                        "compiler_activity": compiler_activity,
                         "device_stage_seconds": {
                             "coefficient_prefetch": preparation_seconds,
                             "model_forward_backward": model_seconds,
