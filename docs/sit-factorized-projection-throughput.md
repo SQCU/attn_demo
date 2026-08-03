@@ -80,3 +80,76 @@ kernel underfill and fixed-capacity zero rows can outweigh lower weight traffic.
 The Quadbit SM120 results likewise show that sparse FP4 speedup is shape-
 dependent rather than automatically 2x, so the executed operator comparison is
 the decision boundary: <https://github.com/vitali87/quadbit>.
+
+## Mixed-field SM120 result and implementation inversion
+
+The matched four-device dragon/text experiment rejects the current sparse
+wrapper, not structured sparsity itself. The rank-512 BF16 run processed
+95,248 documents in 600 seconds (158.70 documents/s), while paired-4:8 NVFP4
+processed 87,104 (145.08 documents/s). The BF16 run also recovered much more
+held-out spatial covariance by 540 seconds. Both variants failed to recover
+glyph topology, so neither result licenses a text-detail claim.
+
+Static dataflow inspection explains why the supposedly cheaper projection is
+slower. For one four-document mixed call, the genuinely live rows by scale are
+`(6, 6, 10, 18, 70, 556)`. The selfopt preflight capacities are
+`4 * (8, 8, 16, 32, 128, 512)`, or `(32, 32, 64, 128, 512, 2048)`.
+The BF16 operators receive the 666 live rows. Every selfopt linear first
+allocates and zero-pads them to 2,816 rows. This is 4.23x more rows, and 4.58x
+more strip-GEMM row work after weighting each scale by its coefficient-patch
+width. A ragged external interface does not save work when its first native
+operator densifies to a worst-case capacity.
+
+The current low-bit boundary then adds all of the following work around the
+sparse MMA:
+
+- allocate a new padded activation for every scale and call;
+- cast both BF16 operands to FP32 and make them contiguous;
+- transpose and materialize the complete weight;
+- scan both operands for finite values on every invocation;
+- transpose and scan the complete weight again to prove paired-4:8 support;
+- repack the activation and unchanged weight for every accumulated
+  microbatch;
+- dequantize both complete operands after FPROP even though the registered
+  pretraining backward saves the original tensors and does not consume those
+  dequantizations;
+- run dense NVFP4 DGRAD and WGRAD, so structured sparsity accelerates only the
+  forward third of the linear training algebra;
+- project every strip back to paired-4:8 with a full-weight `topk` after each
+  optimizer update; and
+- launch separate small operations for six encoder strips, grouped bases,
+  grouped decoder bases, and six decoder strips, with Python concatenation,
+  splitting, indexing, and scatter traffic between them.
+
+The configured basis is also `selfopt_nvfp4_four_over_six`, not the cached
+weight variant. Thus even the shared dense basis is repacked on every forward.
+The benchmark's nominal trainable storage remains 67.11 MB for both variants;
+the sparse path has not made optimizer or parameter streaming sparse.
+
+### Required replacement dataflow
+
+The correction is a persistent, ragged grouped projection program:
+
+1. Pass live row counts as device descriptors to a grouped sparse GEMM. A
+   compile-time capacity may reserve storage, but no zero row may enter MMA.
+2. Keep one packed paired-4:8 weight shadow per optimizer generation. Refresh
+   it once after the FP32 master update, not once per microbatch.
+3. Fuse BF16/FP16-to-NVFP4 activation packing with the grouped launch; never
+   create an FP32 activation matrix merely to quantize it immediately.
+4. Move finite and legal-support diagnostics to the optimizer refresh/eval
+   boundary. They are measurements, not hot-path tensor algebra.
+5. Add an output-only pretraining FPROP operator. Do not materialize
+   dequantized operands that its autograd formula does not read.
+6. Use the paired sparse weight for DGRAD as well as FPROP. WGRAD can remain a
+   high-precision or low-bit dense reduction until a support-learning gradient
+   estimator earns a sparser equivalent.
+7. Group the six heterogeneous strip GEMMs into one descriptor-driven launch
+   and retain concatenated detail rows through the shared basis. Avoid
+   cat/split/index-select round trips between every algebraic factor.
+8. Benchmark the sparse MMA separately from packing, refresh, and routing, then
+   require end-to-end projection and full-training speedups. The admission gate
+   is wall-clock reconstruction improvement, not a sparse kernel name.
+
+With the present 4.58x padded strip work, a 50% sparse multiply cannot win.
+Removing padding and repeated weight work comes before changing sparsity ratios
+or adding more regularization.
