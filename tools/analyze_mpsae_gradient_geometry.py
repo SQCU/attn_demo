@@ -35,7 +35,6 @@ from src.data import (  # noqa: E402
 )
 from src.dnn.modules import (  # noqa: E402
     MPSAETrainingProgram,
-    coefficient_mse_reconstruction_losses,
     coefficient_reconstruction_losses,
     epsilon_support_information_losses,
 )
@@ -281,26 +280,11 @@ def _reconstruction_loss(
     configuration: dict[str, object],
     rates: int,
 ) -> torch.Tensor:
-    values = configuration["loss"]
-    if str(values["name"]) == "coefficient_cumulative_mse":
-        losses = coefficient_mse_reconstruction_losses(
-            output.decoding.coefficients,
-            output.targets,
-            rates=rates,
-        )
-    else:
-        losses = coefficient_reconstruction_losses(
-            output.decoding.coefficients,
-            output.targets,
-            rates=rates,
-            charbonnier_weight=float(values["charbonnier_weight"]),
-            charbonnier_epsilon=float(values["charbonnier_epsilon"]),
-            document_mean_weight=float(values["document_mean_weight"]),
-            document_rms_weight=float(values["document_rms_weight"]),
-            document_covariance_weight=float(
-                values["document_covariance_weight"]
-            ),
-        )
+    losses = coefficient_reconstruction_losses(
+        output.decoding.coefficients,
+        output.targets,
+        rates=rates,
+    )
     return losses.total.mean()
 
 

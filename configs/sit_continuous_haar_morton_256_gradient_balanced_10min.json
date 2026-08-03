@@ -50,20 +50,7 @@
     "sample_key_start": 5000000
   },
   "loss": {
-    "name": "epsilon_energy_balanced_marginal_prefix",
-    "prefix_weight": 1.0,
-    "charbonnier_weight": 1.0,
-    "charbonnier_epsilon": 0.001,
-    "document_mean_weight": 0.25,
-    "document_rms_weight": 0.25,
-    "document_covariance_weight": 0.25,
-    "band_relative_weight": 0.25,
-    "relative_epsilons": [0.001, 0.003, 0.01, 0.03],
-    "gate_temperature": 0.25,
-    "denominator_epsilon": 1e-8,
-    "minimum_marginal_recovery": 0.25,
-    "marginal_gain_temperature": 0.05,
-    "marginal_gain_weight": 0.125,
+    "name": "coefficient_scale_mse",
     "accumulation_dtype": "float32"
   },
   "optimizer": {

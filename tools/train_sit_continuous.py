@@ -697,13 +697,7 @@ def train(
             values = torch.stack(
                 (
                     losses.total,
-                    losses.prefix,
-                    losses.band_relative,
-                    losses.marginal_gain,
-                    losses.inactive_leakage,
-                    losses.document_mean,
-                    losses.document_rms,
-                    losses.document_covariance,
+                    losses.coefficient,
                 )
             ).detach().float()
             totals = values if totals is None else totals + values
@@ -832,13 +826,7 @@ def train(
                             for index, name in enumerate(
                                 (
                                     "total",
-                                    "prefix",
-                                    "band_relative",
-                                    "marginal_gain",
-                                    "inactive_leakage",
-                                    "document_mean",
-                                    "document_rms",
-                                    "document_covariance",
+                                    "coefficient",
                                 )
                             )
                         },

@@ -34,7 +34,6 @@ from src.data import (  # noqa: E402
     select_coefficient_target_prefix,
 )
 from src.dnn.modules import (  # noqa: E402
-    coefficient_mse_reconstruction_losses,
     coefficient_reconstruction_losses,
 )
 
@@ -201,24 +200,10 @@ def _prefix_losses(output, target, configuration: dict):
     )
     reconstruction = pack_documents(reconstruction_documents)
     repeated_target = pack_documents(target_documents)
-    loss = configuration["loss"]
-    if str(loss["name"]) == "coefficient_cumulative_mse":
-        return coefficient_mse_reconstruction_losses(
-            reconstruction,
-            repeated_target,
-            rates=len(levels),
-        )
     return coefficient_reconstruction_losses(
         reconstruction,
         repeated_target,
         rates=len(levels),
-        charbonnier_weight=float(loss["charbonnier_weight"]),
-        charbonnier_epsilon=float(loss["charbonnier_epsilon"]),
-        document_mean_weight=float(loss["document_mean_weight"]),
-        document_rms_weight=float(loss["document_rms_weight"]),
-        document_covariance_weight=float(
-            loss["document_covariance_weight"]
-        ),
     )
 
 
@@ -578,10 +563,7 @@ def train(
                 torch.stack(
                     (
                         losses.total,
-                        losses.charbonnier,
-                        losses.document_mean,
-                        losses.document_rms,
-                        losses.document_covariance,
+                        losses.coefficient,
                     )
                 ).detach().float()
                 if totals is None
@@ -589,10 +571,7 @@ def train(
                 + torch.stack(
                     (
                         losses.total,
-                        losses.charbonnier,
-                        losses.document_mean,
-                        losses.document_rms,
-                        losses.document_covariance,
+                        losses.coefficient,
                     )
                 ).detach().float()
             )
@@ -665,10 +644,7 @@ def train(
                         for component, name in enumerate(
                             (
                                 "total",
-                                "charbonnier",
-                                "document_mean",
-                                "document_rms",
-                                "document_covariance",
+                                "coefficient",
                             )
                         )
                     },

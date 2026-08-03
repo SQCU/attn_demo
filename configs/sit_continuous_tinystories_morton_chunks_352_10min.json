@@ -17,9 +17,6 @@
     "tokens_per_scale": [4, 4, 8, 16, 64, 256],
     "cells_per_patch": [512, 512, 1024, 2048, 2048, 1024]
   },
-  "loss": {
-    "scale_weights": [1.0, 1.0, 1.0, 1.0, 1.0, 1.25]
-  },
   "checkpoint": {
     "directory": "runs/sit_continuous_tinystories_morton_chunks_352_10min"
   },

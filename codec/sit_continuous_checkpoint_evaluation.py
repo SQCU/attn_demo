@@ -201,7 +201,6 @@ def evaluate_checkpoint(
             str(rate): coefficient_reconstruction_report(
                 pack_documents(tuple(reconstruction_documents[rate])),
                 packed_targets,
-                configuration["loss"],
             )
             for rate in rates
         },

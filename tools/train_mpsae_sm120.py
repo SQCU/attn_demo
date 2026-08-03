@@ -60,7 +60,6 @@ from src.dnn.modules import (  # noqa: E402
     MPSAETrainingProgram,
     PackedReconstructionLosses,
     PackedSupportInformationLosses,
-    coefficient_mse_reconstruction_losses,
     coefficient_reconstruction_losses,
     epsilon_support_information_losses,
 )
@@ -457,23 +456,10 @@ def _coefficient_reconstruction_by_prefix(
         geometry=target.geometry,
         source_parameters=target.source_parameters,
     )
-    if str(loss["name"]) == "coefficient_cumulative_mse":
-        return coefficient_mse_reconstruction_losses(
-            reconstruction,
-            target,
-            rates=rates,
-        )
     return coefficient_reconstruction_losses(
         reconstruction,
         target,
         rates=rates,
-        charbonnier_weight=float(loss["charbonnier_weight"]),
-        charbonnier_epsilon=float(loss["charbonnier_epsilon"]),
-        document_mean_weight=float(loss["document_mean_weight"]),
-        document_rms_weight=float(loss["document_rms_weight"]),
-        document_covariance_weight=float(
-            loss["document_covariance_weight"]
-        ),
     )
 
 
@@ -1312,7 +1298,7 @@ def train(
             device=device,
         )
         prefix_component_totals = torch.zeros(
-            4,
+            1,
             reconstruction_rate_count,
             dtype=torch.float32,
             device=device,
@@ -1406,10 +1392,7 @@ def train(
             prefix_loss_total += prefix_losses.detach().float()
             prefix_component_totals += torch.stack(
                 (
-                    reconstruction_losses.charbonnier,
-                    reconstruction_losses.document_mean,
-                    reconstruction_losses.document_rms,
-                    reconstruction_losses.document_covariance,
+                    reconstruction_losses.coefficient,
                 )
             ).detach().float()
             if support_losses is not None:
@@ -1677,10 +1660,7 @@ def train(
                         }
                         for component, name in enumerate(
                             (
-                                "charbonnier",
-                                "document_mean",
-                                "document_rms",
-                                "document_covariance",
+                                "coefficient",
                             )
                         )
                     },

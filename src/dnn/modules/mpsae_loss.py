@@ -15,10 +15,7 @@ class PackedReconstructionLosses(NamedTuple):
     """Coefficient-native reconstruction geometry at every token rate."""
 
     total: torch.Tensor
-    charbonnier: torch.Tensor
-    document_mean: torch.Tensor
-    document_rms: torch.Tensor
-    document_covariance: torch.Tensor
+    coefficient: torch.Tensor
 
 
 class PackedSupportInformationLosses(NamedTuple):
@@ -113,12 +110,35 @@ def multi_rate_reconstruction_losses(
     ).reshape(-1, rates).mean(dim=0)
 
 
-def _packed_scalar_moments(
+def coefficient_reconstruction_losses(
+    reconstruction: CoefficientBatch,
+    target: CoefficientBatch,
+    *,
+    rates: int,
+) -> PackedReconstructionLosses:
+    """Measure direct squared error in the serialized coefficient basis.
+
+    No term interprets coefficient coordinates as pixels or color channels.
+    Every document is weighted equally despite its independent resolution and
+    aspect ratio, then document-major causal outputs are reduced by token rate.
+    """
+
+    coefficient = multi_rate_reconstruction_losses(
+        reconstruction,
+        target,
+        lambda predicted, expected: (predicted - expected).square(),
+        rates,
+    )
+    return PackedReconstructionLosses(
+        total=coefficient,
+        coefficient=coefficient,
+    )
+
+
+def _packed_document_square_mean(
     values: torch.Tensor,
     document_offsets: torch.Tensor,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Return grouping-invariant scalar first and second moments."""
-
+) -> torch.Tensor:
     counts = document_offsets.diff()
     document_ids = torch.repeat_interleave(
         torch.arange(
@@ -130,133 +150,12 @@ def _packed_scalar_moments(
         output_size=values.shape[0],
     )
     scalar_counts = counts.to(values.dtype) * values.shape[-1]
-    sums = values.new_zeros(counts.shape[0]).index_add_(
-        0,
-        document_ids,
-        values.sum(dim=-1),
-    )
-    square_sums = values.new_zeros(counts.shape[0]).index_add_(
+    square_sums = values.new_zeros(counts.shape[0]).index_add(
         0,
         document_ids,
         values.square().sum(dim=-1),
     )
-    return sums / scalar_counts, square_sums / scalar_counts
-
-
-def coefficient_reconstruction_losses(
-    reconstruction: CoefficientBatch,
-    target: CoefficientBatch,
-    *,
-    rates: int,
-    charbonnier_weight: float,
-    charbonnier_epsilon: float,
-    document_mean_weight: float,
-    document_rms_weight: float,
-    document_covariance_weight: float,
-) -> PackedReconstructionLosses:
-    """Measure value, bulk, energy, and covariance recovery in coefficient space.
-
-    No term interprets coefficient coordinates as pixels or color channels.
-    Every document is weighted equally despite its independent resolution and
-    aspect ratio, then document-major causal outputs are reduced by token rate.
-    """
-
-    predicted = reconstruction.bricks
-    expected = target.bricks
-    difference = predicted - expected
-    offsets = target.document_offsets
-
-    charbonnier_blocks = (
-        torch.sqrt(
-            difference.square() + charbonnier_epsilon**2
-        )
-        - charbonnier_epsilon
-    ).mean(dim=-1)
-    predicted_mean, predicted_square_mean = _packed_scalar_moments(
-        predicted,
-        offsets,
-    )
-    expected_mean, expected_square_mean = _packed_scalar_moments(
-        expected,
-        offsets,
-    )
-    expected_rms_square = expected_square_mean + charbonnier_epsilon**2
-    expected_rms = torch.sqrt(expected_rms_square)
-    document_mean = (
-        predicted_mean - expected_mean
-    ).square() / expected_rms_square
-
-    predicted_rms = torch.sqrt(
-        predicted_square_mean + charbonnier_epsilon**2
-    )
-    document_rms = (
-        predicted_rms - expected_rms
-    ).square() / expected_rms_square
-
-    predicted_covariance = (
-        predicted_square_mean - predicted_mean.square()
-    ).clamp_min(0)
-    expected_covariance = (
-        expected_square_mean - expected_mean.square()
-    ).clamp_min(0)
-    document_covariance = (
-        predicted_covariance - expected_covariance
-    ).square() / (
-        expected_covariance.square() + charbonnier_epsilon**2
-    )
-
-    target_document_rms = expected_rms.repeat_interleave(
-        offsets.diff()
-    )
-    charbonnier = packed_document_means(
-        charbonnier_blocks / target_document_rms,
-        offsets,
-    )
-
-    def by_rate(values: torch.Tensor) -> torch.Tensor:
-        return values.reshape(-1, rates).mean(dim=0)
-
-    charbonnier = by_rate(charbonnier)
-    document_mean = by_rate(document_mean)
-    document_rms = by_rate(document_rms)
-    document_covariance = by_rate(document_covariance)
-    total = (
-        charbonnier_weight * charbonnier
-        + document_mean_weight * document_mean
-        + document_rms_weight * document_rms
-        + document_covariance_weight * document_covariance
-    )
-    return PackedReconstructionLosses(
-        total=total,
-        charbonnier=charbonnier,
-        document_mean=document_mean,
-        document_rms=document_rms,
-        document_covariance=document_covariance,
-    )
-
-
-def coefficient_mse_reconstruction_losses(
-    reconstruction: CoefficientBatch,
-    target: CoefficientBatch,
-    *,
-    rates: int,
-) -> PackedReconstructionLosses:
-    """Apply the upstream cumulative reconstruction geometry to signed fields."""
-
-    mse = multi_rate_reconstruction_losses(
-        reconstruction,
-        target,
-        lambda predicted, expected: (predicted - expected).square(),
-        rates,
-    )
-    inactive = torch.zeros_like(mse)
-    return PackedReconstructionLosses(
-        total=mse,
-        charbonnier=mse,
-        document_mean=inactive,
-        document_rms=inactive,
-        document_covariance=inactive,
-    )
+    return square_sums / scalar_counts
 
 
 def epsilon_support_information_losses(
@@ -286,7 +185,7 @@ def epsilon_support_information_losses(
 
     expected = target.bricks.float()
     offsets = target.document_offsets
-    _, expected_square_mean = _packed_scalar_moments(
+    expected_square_mean = _packed_document_square_mean(
         expected,
         offsets,
     )
@@ -359,7 +258,6 @@ def epsilon_support_information_losses(
 __all__ = [
     "PackedReconstructionLosses",
     "PackedSupportInformationLosses",
-    "coefficient_mse_reconstruction_losses",
     "coefficient_reconstruction_losses",
     "epsilon_support_information_losses",
     "multi_rate_reconstruction_loss",
