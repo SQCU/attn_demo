@@ -126,7 +126,7 @@ def main() -> None:
     parser.add_argument(
         "--destination",
         type=Path,
-        default=ROOT / "data/tinystories_fields_haar_20k/parts",
+        default=ROOT / "data/tinystories_fields_haar_reference400/parts",
     )
     parser.add_argument("--levels", type=int, default=5)
     parser.add_argument("--cells-per-brick", type=int, default=16)
