@@ -5,9 +5,11 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 import subprocess
+import sys
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 
 from tools.run_mpsae_diloco_experiment import (  # noqa: E402
     _completed_phase,
