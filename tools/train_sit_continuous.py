@@ -39,11 +39,16 @@ from codec.sit_continuous_experiment import (  # noqa: E402
     DTYPES,
     build_codec,
     load_configuration,
-    model_patches,
-    reconstruction_losses,
 )
 from codec.sit_continuous_configuration import scale_token_counts  # noqa: E402
-from src.data import open_source, prepare_batch  # noqa: E402
+from src.data import (  # noqa: E402
+    ImageCoefficientSerialization,
+    open_source,
+    prepare_batch,
+    prepare_spectral_autoencoding,
+    scale_coefficient_reconstruction_losses,
+    serialization_from_data_configuration,
+)
 
 
 def _compiler_counters() -> dict[str, dict[str, int]]:
@@ -200,6 +205,7 @@ class _SpectralPrefetchQueue:
         self,
         source,
         *,
+        serialization: ImageCoefficientSerialization,
         tokens_per_scale: tuple[int, ...],
         cells_per_patch: tuple[int, ...] | None,
         dtype: torch.dtype,
@@ -207,6 +213,7 @@ class _SpectralPrefetchQueue:
         depth: int,
     ) -> None:
         self.source = source
+        self.serialization = serialization
         self.tokens_per_scale = tokens_per_scale
         self.cells_per_patch = cells_per_patch
         self.dtype = dtype
@@ -234,34 +241,36 @@ class _SpectralPrefetchQueue:
         finished = torch.cuda.Event(enable_timing=True)
         with torch.cuda.stream(stream):
             started.record()
-            coefficients = prepare_batch(self.source, keys)
-            patches = model_patches(
-                coefficients,
+            source_coefficients = prepare_batch(self.source, keys)
+            task = prepare_spectral_autoencoding(
+                source_coefficients,
+                serialization=self.serialization,
                 tokens_per_scale=self.tokens_per_scale,
                 cells_per_patch=self.cells_per_patch,
-                dtype=self.dtype,
+                model_dtype=self.dtype,
             )
             finished.record()
-        return (patches, coefficients, keys), started, finished
+        return (task, keys), started, finished
 
     def receive(self):
         batch, started, finished = self.futures.popleft().result()
         consumer = torch.cuda.current_stream(self.device)
         consumer.wait_event(finished)
-        patches, coefficients, _ = batch
-        coefficients.bricks.record_stream(consumer)
-        coefficients.document_offsets.record_stream(consumer)
-        for values in patches.scale_values:
+        task, _ = batch
+        task.target.bricks.record_stream(consumer)
+        task.target.document_offsets.record_stream(consumer)
+        for values in task.model_input.scale_values:
             values.record_stream(consumer)
-        patches.framing.document_offsets.record_stream(consumer)
-        patches.framing.positions.record_stream(consumer)
-        for offsets in patches.framing.scale_document_offsets:
+        framing = task.model_input.framing
+        framing.document_offsets.record_stream(consumer)
+        framing.positions.record_stream(consumer)
+        for offsets in framing.scale_document_offsets:
             offsets.record_stream(consumer)
-        for counts in patches.framing.scale_valid_coefficients:
+        for counts in framing.scale_valid_coefficients:
             counts.record_stream(consumer)
-        for validity in patches.framing.scale_validity:
+        for validity in framing.scale_validity:
             validity.record_stream(consumer)
-        for indices in patches.framing.scale_sequence_indices:
+        for indices in framing.scale_sequence_indices:
             indices.record_stream(consumer)
         return batch, (started, finished)
 
@@ -389,6 +398,7 @@ def train(
         config=data["config"],
         device=device,
     )
+    serialization = serialization_from_data_configuration(data)
     model_values = configuration["model"]
     dtype = DTYPES[str(model_values["dtype"])]
     initial_image_offset = (
@@ -405,9 +415,9 @@ def train(
         island_id=island_id,
         island_count=island_count,
     )
-    initial_coefficients = prepare_batch(source, initial_keys)
-    initial_patches = model_patches(
-        initial_coefficients,
+    initial_task = prepare_spectral_autoencoding(
+        prepare_batch(source, initial_keys),
+        serialization=serialization,
         tokens_per_scale=scale_token_counts(model_values),
         cells_per_patch=(
             None
@@ -416,9 +426,9 @@ def train(
                 int(value) for value in model_values["cells_per_patch"]
             )
         ),
-        dtype=dtype,
+        model_dtype=dtype,
     )
-    patch_dimensions = initial_patches.patch_dimensions
+    patch_dimensions = initial_task.model_input.patch_dimensions
     model = build_codec(
         model_values,
         patch_dimensions,
@@ -512,12 +522,13 @@ def train(
     loss_configuration = configuration["loss"]
 
     warmup_started = time.perf_counter()
-    output = model(initial_patches)
-    losses = reconstruction_losses(
+    output = model(initial_task.model_input)
+    losses = scale_coefficient_reconstruction_losses(
         output.decoding.scale_values,
-        initial_patches,
-        initial_coefficients,
-        loss_configuration,
+        initial_task,
+        accumulation_dtype=DTYPES[
+            str(loss_configuration["accumulation_dtype"])
+        ],
     )
     projection_regularization = model.projection_regularization()
     (
@@ -550,14 +561,14 @@ def train(
                     "initial_scale_token_counts": [
                         offsets.diff().detach().cpu().tolist()
                         for offsets in (
-                            initial_patches.framing.scale_document_offsets
+                            initial_task.model_input.framing.scale_document_offsets
                         )
                     ],
                     "initial_live_sequence_rows": int(
-                        initial_patches.framing.document_offsets[-1]
+                        initial_task.model_input.framing.document_offsets[-1]
                     ),
                     "initial_execution_rows": int(
-                        initial_patches.framing.positions.shape[0]
+                        initial_task.model_input.framing.positions.shape[0]
                     ),
                     "kernel_warmup_seconds": warmup_seconds,
                     "compilation": {
@@ -575,6 +586,7 @@ def train(
     prefetch_depth = int(configuration["training"]["prefetch_depth"])
     prefetch = _SpectralPrefetchQueue(
         source,
+        serialization=serialization,
         tokens_per_scale=scale_token_counts(model_values),
         cells_per_patch=(
             None
@@ -587,7 +599,7 @@ def train(
         device=device,
         depth=prefetch_depth,
     )
-    cached = (initial_patches, initial_coefficients, initial_keys)
+    cached = (initial_task, initial_keys)
     next_prefetch_image_offset = (
         initial_image_offset + physical * world_size
     )
@@ -651,17 +663,18 @@ def train(
         step_sample_keys = []
 
         for microbatch in range(accumulations):
-            patches, target, sample_keys = cached
+            task, sample_keys = cached
             step_sample_keys.extend(sample_keys)
             model_started = torch.cuda.Event(enable_timing=True)
             model_finished = torch.cuda.Event(enable_timing=True)
             model_started.record()
-            output = model(patches)
-            losses = reconstruction_losses(
+            output = model(task.model_input)
+            losses = scale_coefficient_reconstruction_losses(
                 output.decoding.scale_values,
-                patches,
-                target,
-                loss_configuration,
+                task,
+                accumulation_dtype=DTYPES[
+                    str(loss_configuration["accumulation_dtype"])
+                ],
             )
             projection_regularization = model.projection_regularization()
             (

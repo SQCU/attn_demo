@@ -3,11 +3,16 @@
   "name": "sit_continuous_tinystories_morton_chunks_352_10min",
   "data": {
     "source": "src.data.sources.tinystories_fields:prepare",
+    "serialization": {
+      "transform": "cdf97",
+      "levels": 5,
+      "cells_per_brick": 16,
+      "ordering": "scale_major_morton_minor"
+    },
     "config": {
       "parts_glob": "data/tinystories_fields_20k/parts/part_*.npz",
       "corpus_path": "data/raw/TinyStories-train.txt",
       "cells_per_brick": 16,
-      "levels": 5,
       "cached_parts": 8,
       "dtype": "float32"
     }

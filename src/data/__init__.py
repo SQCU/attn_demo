@@ -71,6 +71,17 @@ from .spectral_patches import (
     prepare_spectral_patches,
     reconstruct_spectral_patches,
 )
+from .image_serialization import (
+    ImageCoefficientSerialization,
+    cast_coefficient_serialization,
+)
+from .spectral_autoencoding import (
+    ScaleCoefficientLosses,
+    SpectralAutoencodingTask,
+    prepare_spectral_autoencoding,
+    scale_coefficient_reconstruction_losses,
+    serialization_from_data_configuration,
+)
 
 __all__ = [
     "CoefficientBatch",
@@ -87,6 +98,7 @@ __all__ = [
     "FRAME_HEADER_WORD_BITS",
     "FrameHeaderValues",
     "FramedTokenStream",
+    "ImageCoefficientSerialization",
     "LogUniformTokenRate",
     "OrderedFrameHeaderCodec",
     "UnframedTokenStream",
@@ -95,6 +107,8 @@ __all__ = [
     "PackedSpectralPatches",
     "PreparedEncoderInput",
     "PreparedFramedTokenInput",
+    "ScaleCoefficientLosses",
+    "SpectralAutoencodingTask",
     "SpectralPatchFraming",
     "open_source",
     "pack_encoder_morton_prefixes",
@@ -106,6 +120,7 @@ __all__ = [
     "coefficient_geometry_from_frame_headers",
     "encoder_coefficient_execution",
     "encoder_coefficient_training",
+    "cast_coefficient_serialization",
     "frame_content_tokens",
     "frame_coefficient_content_tokens",
     "pack_subbands",
@@ -117,8 +132,11 @@ __all__ = [
     "prepare_morton_prefix_autoencoding",
     "prepare_spectral_morton_chunks",
     "prepare_spectral_patches",
+    "prepare_spectral_autoencoding",
     "reconstruct_spectral_patches",
+    "scale_coefficient_reconstruction_losses",
     "select_coefficient_target_prefix",
+    "serialization_from_data_configuration",
     "unpack_subbands",
     "unframe_content_tokens",
 ]

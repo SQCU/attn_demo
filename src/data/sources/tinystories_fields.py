@@ -21,10 +21,7 @@ from src.data.coefficients import (
     CoefficientDocument,
     CoefficientLayout,
     pack_documents,
-    pack_subbands,
-    unpack_subbands,
 )
-import wavelets
 
 
 STORY_SEPARATOR = "<|endoftext|>"
@@ -60,7 +57,6 @@ class TinyStoriesFieldSource:
     records: tuple[_ArchiveRecord, ...]
     stories: tuple[str, ...]
     cells_per_brick: int
-    levels: int
     device: torch.device
     dtype: torch.dtype
     load_part: object
@@ -163,7 +159,6 @@ def open_source(
             largest_story + 1,
         ),
         cells_per_brick=int(values["cells_per_brick"]),
-        levels=int(values["levels"]),
         device=device,
         dtype=getattr(torch, str(values.get("dtype", "float32"))),
         load_part=load_part,
@@ -215,48 +210,9 @@ def _document(
         + positions.remainder(archive_layout.cells_per_brick)
     )
     bricks[brick_rows, brick_columns] = values
-    layout = CoefficientLayout(
-        height=record.height,
-        width=record.width,
-        channels=record.channels,
-        levels=source.levels,
-        cells_per_brick=source.cells_per_brick,
-        transform="cdf97",
-    )
-    if archive_layout.levels != layout.levels:
-        archive_bands = unpack_subbands(bricks, archive_layout)
-        level_shapes = []
-        height, width = archive_layout.height, archive_layout.width
-        for _ in range(archive_layout.levels):
-            level_shapes.append((height, width))
-            height, width = (height + 1) // 2, (width + 1) // 2
-        merged = archive_bands.approx
-        merge_count = archive_layout.levels - layout.levels
-        for coarse_level in range(merge_count):
-            lh, hl, hh = archive_bands.details[coarse_level]
-            merged = wavelets.idwt2(
-                merged,
-                lh,
-                hl,
-                hh,
-                archive_bands.normalized,
-                level_shapes[
-                    archive_layout.levels - 1 - coarse_level
-                ],
-            )
-        bricks = pack_subbands(
-            wavelets.Subbands(
-                levels=layout.levels,
-                shape=(layout.height, layout.width),
-                approx=merged,
-                details=archive_bands.details[merge_count:],
-                normalized=archive_bands.normalized,
-            ),
-            layout,
-        )
     return CoefficientDocument(
         bricks=bricks,
-        layout=layout,
+        layout=archive_layout,
         source_parameters=TinyStoriesFieldParameters(
             story_index=record.story_index,
             rendition=record.rendition,

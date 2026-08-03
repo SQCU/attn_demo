@@ -14,11 +14,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from codec.sit_continuous_configuration import scale_token_counts  # noqa: E402
-from codec.sit_continuous_experiment import (  # noqa: E402
-    load_configuration,
-    model_patches,
+from codec.sit_continuous_experiment import load_configuration  # noqa: E402
+from src.data import (  # noqa: E402
+    open_source,
+    prepare_batch,
+    prepare_spectral_autoencoding,
+    serialization_from_data_configuration,
 )
-from src.data import open_source, prepare_batch  # noqa: E402
 
 
 def _moments(values: torch.Tensor) -> dict[str, float]:
@@ -44,9 +46,11 @@ def inspect(
         config=configuration["data"]["config"],
         device=device,
     )
-    coefficients = prepare_batch(source, sample_keys)
-    patches = model_patches(
-        coefficients,
+    task = prepare_spectral_autoencoding(
+        prepare_batch(source, sample_keys),
+        serialization=serialization_from_data_configuration(
+            configuration["data"]
+        ),
         tokens_per_scale=scale_token_counts(configuration["model"]),
         cells_per_patch=(
             None
@@ -56,8 +60,10 @@ def inspect(
                 for value in configuration["model"]["cells_per_patch"]
             )
         ),
-        dtype=torch.float32,
+        model_dtype=torch.float32,
     )
+    coefficients = task.target
+    patches = task.model_input
     rows = []
     scale_counts = patches.framing.tokens_per_scale
     scale_offsets = tuple(

@@ -6,6 +6,12 @@
   },
   "data": {
     "source": "src.data.sources.dragon:prepare",
+    "serialization": {
+      "transform": "haar",
+      "levels": 3,
+      "cells_per_brick": 16,
+      "ordering": "scale_major_morton_minor"
+    },
     "config": {
       "transform": "haar",
       "mesh_pool_size": 12,

@@ -20,13 +20,17 @@ from codec.sit_continuous_configuration import (  # noqa: E402
 from codec.sit_continuous_experiment import (  # noqa: E402
     DTYPES,
     load_configuration,
-    model_patches,
 )
 from de_fault_transformer.factorized_projection import (  # noqa: E402
     SharedBasisInputProjectionBank,
     SharedBasisOutputProjectionBank,
 )
-from src.data import open_source, prepare_batch  # noqa: E402
+from src.data import (  # noqa: E402
+    open_source,
+    prepare_batch,
+    prepare_spectral_autoencoding,
+    serialization_from_data_configuration,
+)
 
 
 def _percentile(values: list[float], fraction: float) -> float:
@@ -51,18 +55,19 @@ def _measure(configuration_path: Path, benchmark: dict[str, object]):
         device=device,
     )
     sample_start = int(configuration["training"]["sample_key_start"])
-    coefficients = prepare_batch(
-        source,
-        tuple(sample_start + index for index in range(documents)),
-    )
-    patches = model_patches(
-        coefficients,
+    task = prepare_spectral_autoencoding(
+        prepare_batch(
+            source,
+            tuple(sample_start + index for index in range(documents)),
+        ),
+        serialization=serialization_from_data_configuration(data),
         tokens_per_scale=scale_token_counts(model_values),
         cells_per_patch=tuple(
             int(value) for value in model_values["cells_per_patch"]
         ),
-        dtype=dtype,
+        model_dtype=dtype,
     )
+    patches = task.model_input
     model_config = continuous_sit_config_from_mapping(
         model_values,
         patches.patch_dimensions,

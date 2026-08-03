@@ -27,7 +27,6 @@ from codec.sit_continuous_experiment import (  # noqa: E402
     DTYPES,
     build_codec,
     load_configuration,
-    model_patches,
 )
 from codec.text_ocr_metrics import (  # noqa: E402
     normalized_text,
@@ -39,6 +38,8 @@ from codec.text_ocr_metrics import (  # noqa: E402
 from src.data import (  # noqa: E402
     open_source,
     prepare_batch,
+    prepare_spectral_autoencoding,
+    serialization_from_data_configuration,
 )
 from src.data.export import (  # noqa: E402
     encode_jpeg,
@@ -245,15 +246,18 @@ def evaluate(
     cells_per_patch = tuple(
         int(value) for value in model_values["cells_per_patch"]
     )
-    first = prepare_batch(source, sample_keys[:1])
-    first_patches = model_patches(
-        first,
+    serialization = serialization_from_data_configuration(
+        configuration["data"]
+    )
+    first_task = prepare_spectral_autoencoding(
+        prepare_batch(source, sample_keys[:1]),
+        serialization=serialization,
         tokens_per_scale=scale_capacities,
         cells_per_patch=cells_per_patch,
-        dtype=dtype,
+        model_dtype=dtype,
     )
     patch_dimensions = (
-        first_patches.patch_dimensions
+        first_task.model_input.patch_dimensions
         if envelope is None
         else tuple(int(value) for value in envelope["patch_dimensions"])
     )
@@ -313,14 +317,15 @@ def evaluate(
     documents = []
     with torch.inference_mode():
         for view, sample_key in enumerate(sample_keys):
-            reference = prepare_batch(source, (sample_key,))
-            patches = model_patches(
-                reference,
+            task = prepare_spectral_autoencoding(
+                prepare_batch(source, (sample_key,)),
+                serialization=serialization,
                 tokens_per_scale=scale_capacities,
                 cells_per_patch=cells_per_patch,
-                dtype=dtype,
+                model_dtype=dtype,
             )
-            prediction = model(patches)
+            reference = task.target
+            prediction = model(task.model_input)
             actual_scale_tokens = tuple(
                 int(values.shape[0])
                 for values in prediction.decoding.scale_values

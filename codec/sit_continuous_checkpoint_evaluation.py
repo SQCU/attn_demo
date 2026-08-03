@@ -13,7 +13,6 @@ from codec.sit_continuous_experiment import (
     CHECKPOINT_FORMAT,
     DTYPES,
     build_codec,
-    model_patches,
     prefix_reconstructions,
 )
 from codec.sit_continuous_configuration import scale_token_counts
@@ -22,7 +21,9 @@ from src.data import (
     open_source,
     pack_documents,
     prepare_batch,
+    prepare_spectral_autoencoding,
     reconstruct_spectral_patches,
+    serialization_from_data_configuration,
 )
 from src.data.export import export_array
 
@@ -59,8 +60,21 @@ def evaluate_checkpoint(
         device=device,
     )
     sample_keys = tuple(int(value) for value in evaluation["sample_keys"])
-    references = prepare_batch(source, sample_keys)
     dtype = DTYPES[str(model_values["dtype"])]
+    task = prepare_spectral_autoencoding(
+        prepare_batch(source, sample_keys),
+        serialization=serialization_from_data_configuration(data),
+        tokens_per_scale=scale_token_counts(model_values),
+        cells_per_patch=(
+            None
+            if "cells_per_patch" not in model_values
+            else tuple(
+                int(value) for value in model_values["cells_per_patch"]
+            )
+        ),
+        model_dtype=dtype,
+    )
+    references = task.target
     model = build_codec(
         model_values,
         tuple(int(value) for value in envelope["patch_dimensions"]),
@@ -83,23 +97,11 @@ def evaluate_checkpoint(
     evaluation["evaluated_complete_scales"] = [
         all_rates.index(rate) + 1 for rate in rates
     ]
-    patches = model_patches(
-        references,
-        tokens_per_scale=tokens_per_scale,
-        cells_per_patch=(
-            None
-            if "cells_per_patch" not in model_values
-            else tuple(
-                int(value) for value in model_values["cells_per_patch"]
-            )
-        ),
-        dtype=dtype,
-    )
     model_started = torch.cuda.Event(enable_timing=True)
     model_finished = torch.cuda.Event(enable_timing=True)
     with torch.inference_mode():
         model_started.record()
-        output = model(patches)
+        output = model(task.model_input)
         model_finished.record()
         model_finished.synchronize()
         model_seconds = model_started.elapsed_time(model_finished) / 1000.0
