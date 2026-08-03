@@ -3,22 +3,21 @@
   "name": "sit_continuous_tinystories_morton_chunks_352_10min",
   "data": {
     "source": "src.data.sources.tinystories_fields:prepare",
-    "serialization": {
-      "transform": "cdf97",
-      "levels": 5,
-      "cells_per_brick": 16,
-      "ordering": "scale_major_morton_minor"
-    },
     "config": {
-      "parts_glob": "data/tinystories_fields_20k/parts/part_*.npz",
+      "parts_glob": "data/tinystories_fields_haar_20k/parts/part_*.npz",
       "corpus_path": "data/raw/TinyStories-train.txt",
-      "cells_per_brick": 16,
       "cached_parts": 8,
       "dtype": "float32"
     }
   },
   "model": {
     "scale_count": 6,
+    "coefficient_serialization": {
+      "transform": "haar",
+      "levels": 5,
+      "cells_per_brick": 16,
+      "ordering": "scale_major_morton_minor"
+    },
     "tokens_per_scale": [4, 4, 8, 16, 64, 256],
     "cells_per_patch": [512, 512, 1024, 2048, 2048, 1024]
   },

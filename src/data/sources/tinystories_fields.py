@@ -1,10 +1,9 @@
-"""Coefficient-native TinyStories page archive source.
+"""Self-describing coefficient-native TinyStories page archive source.
 
-The historical page builder emits sparse Morton-ordered CDF 9/7 coefficients
-for independently drawn page shapes, typography, contrast, and backgrounds.
-This source is the training boundary for those artifacts: it never loads a
-raster image and reconstructs only fixed-width coefficient bricks on the
-requested accelerator.
+Every archive declares its transform, ordering, and brick width. The source
+does not choose or default those properties. The standardized autoencoding
+data module compares them with the model-owned serialization before preparing
+any DNN input. No raster image is a source or data-library value.
 """
 
 from collections.abc import Mapping
@@ -22,6 +21,7 @@ from src.data.coefficients import (
     CoefficientLayout,
     pack_documents,
 )
+from src.data.image_serialization import ImageCoefficientSerialization
 
 
 STORY_SEPARATOR = "<|endoftext|>"
@@ -49,6 +49,9 @@ class _ArchiveRecord:
     height: int
     width: int
     levels: int
+    cells_per_brick: int
+    transform: str
+    ordering: str
 
 
 @dataclass(frozen=True)
@@ -56,7 +59,6 @@ class TinyStoriesFieldSource:
     parts: tuple[Path, ...]
     records: tuple[_ArchiveRecord, ...]
     stories: tuple[str, ...]
-    cells_per_brick: int
     device: torch.device
     dtype: torch.dtype
     load_part: object
@@ -108,6 +110,7 @@ def open_source(
     *,
     config: object,
     device: torch.device,
+    serialization: ImageCoefficientSerialization | None = None,
 ) -> TinyStoriesFieldSource:
     values = config if isinstance(config, Mapping) else vars(config)
     parts = tuple(
@@ -118,6 +121,21 @@ def open_source(
     largest_story = 0
     for part_index, path in enumerate(parts):
         with np.load(path, allow_pickle=False) as archive:
+            transform = str(archive["transform"].item())
+            ordering = str(archive["ordering"].item())
+            cells_per_brick = int(archive["cells_per_brick"].item())
+            if (
+                serialization is not None
+                and (
+                    transform != serialization.transform
+                    or ordering != serialization.ordering
+                )
+            ):
+                raise ValueError(
+                    f"coefficient archive {path} is {transform}/{ordering}, "
+                    "but the model requires "
+                    f"{serialization.transform}/{serialization.ordering}"
+                )
             stories = archive["story"]
             renditions = archive["rendition"]
             shapes = archive["pshape"]
@@ -137,6 +155,9 @@ def open_source(
                         height=height,
                         width=width,
                         levels=levels,
+                        cells_per_brick=cells_per_brick,
+                        transform=transform,
+                        ordering=ordering,
                     )
                 )
 
@@ -158,7 +179,6 @@ def open_source(
             Path(str(values["corpus_path"])).resolve(),
             largest_story + 1,
         ),
-        cells_per_brick=int(values["cells_per_brick"]),
         device=device,
         dtype=getattr(torch, str(values.get("dtype", "float32"))),
         load_part=load_part,
@@ -187,8 +207,8 @@ def _document(
         width=record.width,
         channels=record.channels,
         levels=record.levels,
-        cells_per_brick=source.cells_per_brick,
-        transform="cdf97",
+        cells_per_brick=record.cells_per_brick,
+        transform=record.transform,
     )
     positions = torch.div(
         old_indices,

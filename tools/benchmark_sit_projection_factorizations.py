@@ -15,7 +15,6 @@ sys.path.insert(0, str(ROOT))
 
 from codec.sit_continuous_configuration import (  # noqa: E402
     continuous_sit_config_from_mapping,
-    scale_token_counts,
 )
 from codec.sit_continuous_experiment import (  # noqa: E402
     DTYPES,
@@ -26,10 +25,7 @@ from de_fault_transformer.factorized_projection import (  # noqa: E402
     SharedBasisOutputProjectionBank,
 )
 from src.data import (  # noqa: E402
-    open_source,
-    prepare_batch,
-    prepare_spectral_autoencoding,
-    serialization_from_data_configuration,
+    open_spectral_autoencoding_data_module,
 )
 
 
@@ -45,27 +41,18 @@ def _percentile(values: list[float], fraction: float) -> float:
 def _measure(configuration_path: Path, benchmark: dict[str, object]):
     configuration = load_configuration(configuration_path)
     model_values = configuration["model"]
-    data = configuration["data"]
     device = torch.device("cuda", torch.cuda.current_device())
     dtype = DTYPES[str(model_values["dtype"])]
     documents = int(benchmark["physical_documents"])
-    source = open_source(
-        str(data["source"]),
-        config=data["config"],
+    data_module = open_spectral_autoencoding_data_module(
+        model_configuration=model_values,
+        data_configuration=configuration["data"],
         device=device,
+        model_dtype=dtype,
     )
     sample_start = int(configuration["training"]["sample_key_start"])
-    task = prepare_spectral_autoencoding(
-        prepare_batch(
-            source,
-            tuple(sample_start + index for index in range(documents)),
-        ),
-        serialization=serialization_from_data_configuration(data),
-        tokens_per_scale=scale_token_counts(model_values),
-        cells_per_patch=tuple(
-            int(value) for value in model_values["cells_per_patch"]
-        ),
-        model_dtype=dtype,
+    task = data_module.prepare(
+        tuple(sample_start + index for index in range(documents))
     )
     patches = task.model_input
     model_config = continuous_sit_config_from_mapping(

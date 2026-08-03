@@ -6,6 +6,7 @@ from de_fault_transformer.config import FFNConfig
 from de_fault_transformer.factorized_projection import (
     FactorizedProjectionConfig,
 )
+from src.data.image_serialization import ImageCoefficientSerialization
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +35,7 @@ class ContinuousSITConfig:
     """Paper-scale patch capacity with a continuous center sequence."""
 
     scale_count: int
+    coefficient_serialization: ImageCoefficientSerialization
     tokens_per_scale: tuple[int, ...]
     patch_dimensions: tuple[int, ...]
     hidden_dim: int

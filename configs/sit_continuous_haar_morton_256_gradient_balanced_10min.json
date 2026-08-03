@@ -6,21 +6,12 @@
   },
   "data": {
     "source": "src.data.sources.dragon:prepare",
-    "serialization": {
-      "transform": "haar",
-      "levels": 3,
-      "cells_per_brick": 16,
-      "ordering": "scale_major_morton_minor"
-    },
     "config": {
-      "transform": "haar",
       "mesh_pool_size": 12,
       "mesh_seed": 20260801,
       "crinkle_resolution": 1024,
       "maximum_sampling_points_per_call": 1048576,
       "channels": 3,
-      "levels": 3,
-      "cells_per_brick": 16,
       "sampling_seed": 20260801,
       "geometry": {
         "shapes": [[256, 1024], [512, 512], [1024, 256]],

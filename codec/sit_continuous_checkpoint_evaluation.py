@@ -18,12 +18,9 @@ from codec.sit_continuous_experiment import (
 from codec.sit_continuous_configuration import scale_token_counts
 from codec.terminal_codec_evaluation import evaluate_terminal_reconstructions
 from src.data import (
-    open_source,
+    open_spectral_autoencoding_data_module,
     pack_documents,
-    prepare_batch,
-    prepare_spectral_autoencoding,
     reconstruct_spectral_patches,
-    serialization_from_data_configuration,
 )
 from src.data.export import export_array
 
@@ -53,27 +50,15 @@ def evaluate_checkpoint(
     model_values = configuration["model"]
     device = torch.device(device_name)
     torch.cuda.set_device(device)
-    data = configuration["data"]
-    source = open_source(
-        str(data["source"]),
-        config=data["config"],
-        device=device,
-    )
     sample_keys = tuple(int(value) for value in evaluation["sample_keys"])
     dtype = DTYPES[str(model_values["dtype"])]
-    task = prepare_spectral_autoencoding(
-        prepare_batch(source, sample_keys),
-        serialization=serialization_from_data_configuration(data),
-        tokens_per_scale=scale_token_counts(model_values),
-        cells_per_patch=(
-            None
-            if "cells_per_patch" not in model_values
-            else tuple(
-                int(value) for value in model_values["cells_per_patch"]
-            )
-        ),
+    data_module = open_spectral_autoencoding_data_module(
+        model_configuration=model_values,
+        data_configuration=configuration["data"],
+        device=device,
         model_dtype=dtype,
     )
+    task = data_module.prepare(sample_keys)
     references = task.target
     model = build_codec(
         model_values,

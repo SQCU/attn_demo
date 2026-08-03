@@ -11,6 +11,7 @@ from src.dnn.modules import (
     ContinuousSITConfig,
     ContinuousSITTransformerConfig,
 )
+from src.data import ImageCoefficientSerialization
 
 
 def scale_token_counts(config: Mapping[str, object]) -> tuple[int, ...]:
@@ -187,6 +188,9 @@ def continuous_sit_config_from_mapping(
     )
     return ContinuousSITConfig(
         scale_count=scale_count,
+        coefficient_serialization=ImageCoefficientSerialization.from_mapping(
+            config["coefficient_serialization"]
+        ),
         tokens_per_scale=tokens_per_scale,
         patch_dimensions=patch_dimensions,
         hidden_dim=int(config["hidden_dim"]),

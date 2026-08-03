@@ -7,6 +7,7 @@ from functools import partial
 import torch
 
 from src.data.coefficients import CoefficientBatch
+from src.data.image_serialization import ImageCoefficientSerialization
 
 CoefficientProducer = Callable[[tuple[object, ...]], CoefficientBatch]
 
@@ -16,6 +17,7 @@ def open_source(
     *,
     config: object,
     device: torch.device,
+    serialization: ImageCoefficientSerialization | None = None,
 ) -> CoefficientProducer:
     """Bind one source while treating all of its configuration as opaque."""
 
@@ -23,8 +25,15 @@ def open_source(
     module = import_module(module_name)
     prepare = getattr(module, function_name)
     state = module.open_source(
-        config=config,
-        device=device,
+        **{
+            "config": config,
+            "device": device,
+            **(
+                {}
+                if serialization is None
+                else {"serialization": serialization}
+            ),
+        }
     )
     return partial(prepare, state)
 

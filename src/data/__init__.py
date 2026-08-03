@@ -77,10 +77,11 @@ from .image_serialization import (
 )
 from .spectral_autoencoding import (
     ScaleCoefficientLosses,
+    SpectralAutoencodingDataModule,
     SpectralAutoencodingTask,
-    prepare_spectral_autoencoding,
+    open_spectral_autoencoding_data_module,
     scale_coefficient_reconstruction_losses,
-    serialization_from_data_configuration,
+    serialization_from_model_configuration,
 )
 
 __all__ = [
@@ -108,9 +109,11 @@ __all__ = [
     "PreparedEncoderInput",
     "PreparedFramedTokenInput",
     "ScaleCoefficientLosses",
+    "SpectralAutoencodingDataModule",
     "SpectralAutoencodingTask",
     "SpectralPatchFraming",
     "open_source",
+    "open_spectral_autoencoding_data_module",
     "pack_encoder_morton_prefixes",
     "pack_coefficient_morton_prefixes",
     "pack_coefficient_prefix_counts",
@@ -132,11 +135,10 @@ __all__ = [
     "prepare_morton_prefix_autoencoding",
     "prepare_spectral_morton_chunks",
     "prepare_spectral_patches",
-    "prepare_spectral_autoencoding",
     "reconstruct_spectral_patches",
     "scale_coefficient_reconstruction_losses",
     "select_coefficient_target_prefix",
-    "serialization_from_data_configuration",
+    "serialization_from_model_configuration",
     "unpack_subbands",
     "unframe_content_tokens",
 ]

@@ -24,7 +24,7 @@ from codec.text_ocr_metrics import (  # noqa: E402
     terminal_image,
     word_support,
 )
-from src.data import open_source, prepare_batch  # noqa: E402
+from src.data import open_spectral_autoencoding_data_module  # noqa: E402
 from src.data.export import export_array  # noqa: E402
 
 
@@ -91,11 +91,12 @@ def select(config_path: Path, device_name: str) -> Path:
     selection = configuration["text_rate_reference_selection"]
     device = torch.device(device_name)
     torch.cuda.set_device(device)
-    data = configuration["data"]
-    source = open_source(
-        str(data["source"]),
-        config=data["config"],
+    model = configuration["model"]
+    data_module = open_spectral_autoencoding_data_module(
+        model_configuration=model,
+        data_configuration=configuration["data"],
         device=device,
+        model_dtype=getattr(torch, str(model["dtype"])),
     )
     tokenizer = tiktoken.get_encoding(str(text["text_tokenizer"]))
     executable = str(text["tesseract_executable"])
@@ -118,7 +119,7 @@ def select(config_path: Path, device_name: str) -> Path:
                     min(batch_start + batch_size, start + count),
                 )
             )
-            references = prepare_batch(source, keys)
+            references = data_module.prepare(keys).target
             prepared = []
             for document, key in enumerate(keys):
                 reference = references.document(document)

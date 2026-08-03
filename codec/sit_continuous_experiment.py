@@ -68,8 +68,6 @@ def load_configuration(path: Path) -> dict[str, object]:
         model = dict(base["model"])
         model.update(configuration.get("model", {}))
         configuration["model"] = model
-        if "data" not in configuration:
-            configuration["data"] = base["data"]
     return configuration
 
 

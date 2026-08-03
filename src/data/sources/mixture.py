@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import torch
 
 from src.data.coefficients import CoefficientBatch, pack_documents
+from src.data.image_serialization import ImageCoefficientSerialization
 from src.data.source import CoefficientProducer, open_source as open_member
 
 
@@ -26,6 +27,7 @@ def open_source(
     *,
     config: object,
     device: torch.device,
+    serialization: ImageCoefficientSerialization | None = None,
 ) -> CoefficientMixtureSource:
     values = config if isinstance(config, Mapping) else vars(config)
     members = tuple(
@@ -36,6 +38,7 @@ def open_source(
                 str(member["source"]),
                 config=member["config"],
                 device=device,
+                serialization=serialization,
             ),
         )
         for member in values["members"]

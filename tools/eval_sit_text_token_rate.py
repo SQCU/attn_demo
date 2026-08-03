@@ -22,7 +22,6 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from codec.sit_continuous_configuration import scale_token_counts  # noqa: E402
 from codec.sit_continuous_experiment import (  # noqa: E402
     DTYPES,
     build_codec,
@@ -36,10 +35,7 @@ from codec.text_ocr_metrics import (  # noqa: E402
     word_support,
 )
 from src.data import (  # noqa: E402
-    open_source,
-    prepare_batch,
-    prepare_spectral_autoencoding,
-    serialization_from_data_configuration,
+    open_spectral_autoencoding_data_module,
 )
 from src.data.export import (  # noqa: E402
     encode_jpeg,
@@ -219,12 +215,6 @@ def evaluate(
     device = torch.device(device_name)
     torch.cuda.set_device(device)
     torch.manual_seed(int(random_seed))
-    data = configuration["data"]
-    source = open_source(
-        str(data["source"]),
-        config=data["config"],
-        device=device,
-    )
     reference_manifest = (
         None
         if reference_manifest_path is None
@@ -242,20 +232,13 @@ def evaluate(
     )
     model_values = configuration["model"]
     dtype = DTYPES[str(model_values["dtype"])]
-    scale_capacities = scale_token_counts(model_values)
-    cells_per_patch = tuple(
-        int(value) for value in model_values["cells_per_patch"]
-    )
-    serialization = serialization_from_data_configuration(
-        configuration["data"]
-    )
-    first_task = prepare_spectral_autoencoding(
-        prepare_batch(source, sample_keys[:1]),
-        serialization=serialization,
-        tokens_per_scale=scale_capacities,
-        cells_per_patch=cells_per_patch,
+    data_module = open_spectral_autoencoding_data_module(
+        model_configuration=model_values,
+        data_configuration=configuration["data"],
+        device=device,
         model_dtype=dtype,
     )
+    first_task = data_module.prepare(sample_keys[:1])
     patch_dimensions = (
         first_task.model_input.patch_dimensions
         if envelope is None
@@ -317,13 +300,7 @@ def evaluate(
     documents = []
     with torch.inference_mode():
         for view, sample_key in enumerate(sample_keys):
-            task = prepare_spectral_autoencoding(
-                prepare_batch(source, (sample_key,)),
-                serialization=serialization,
-                tokens_per_scale=scale_capacities,
-                cells_per_patch=cells_per_patch,
-                model_dtype=dtype,
-            )
+            task = data_module.prepare((sample_key,))
             reference = task.target
             prediction = model(task.model_input)
             actual_scale_tokens = tuple(

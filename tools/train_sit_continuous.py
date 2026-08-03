@@ -42,12 +42,9 @@ from codec.sit_continuous_experiment import (  # noqa: E402
 )
 from codec.sit_continuous_configuration import scale_token_counts  # noqa: E402
 from src.data import (  # noqa: E402
-    ImageCoefficientSerialization,
-    open_source,
-    prepare_batch,
-    prepare_spectral_autoencoding,
+    SpectralAutoencodingDataModule,
+    open_spectral_autoencoding_data_module,
     scale_coefficient_reconstruction_losses,
-    serialization_from_data_configuration,
 )
 
 
@@ -203,20 +200,12 @@ class _SpectralPrefetchQueue:
 
     def __init__(
         self,
-        source,
+        data_module: SpectralAutoencodingDataModule,
         *,
-        serialization: ImageCoefficientSerialization,
-        tokens_per_scale: tuple[int, ...],
-        cells_per_patch: tuple[int, ...] | None,
-        dtype: torch.dtype,
         device: torch.device,
         depth: int,
     ) -> None:
-        self.source = source
-        self.serialization = serialization
-        self.tokens_per_scale = tokens_per_scale
-        self.cells_per_patch = cells_per_patch
-        self.dtype = dtype
+        self.data_module = data_module
         self.device = device
         self.streams = tuple(
             torch.cuda.Stream(device=device) for _ in range(depth)
@@ -241,14 +230,7 @@ class _SpectralPrefetchQueue:
         finished = torch.cuda.Event(enable_timing=True)
         with torch.cuda.stream(stream):
             started.record()
-            source_coefficients = prepare_batch(self.source, keys)
-            task = prepare_spectral_autoencoding(
-                source_coefficients,
-                serialization=self.serialization,
-                tokens_per_scale=self.tokens_per_scale,
-                cells_per_patch=self.cells_per_patch,
-                model_dtype=self.dtype,
-            )
+            task = self.data_module.prepare(keys)
             finished.record()
         return (task, keys), started, finished
 
@@ -259,6 +241,8 @@ class _SpectralPrefetchQueue:
         task, _ = batch
         task.target.bricks.record_stream(consumer)
         task.target.document_offsets.record_stream(consumer)
+        for values in task.target_scale_values:
+            values.record_stream(consumer)
         for values in task.model_input.scale_values:
             values.record_stream(consumer)
         framing = task.model_input.framing
@@ -392,15 +376,14 @@ def train(
         if resume_path is not None
         else None
     )
-    data = configuration["data"]
-    source = open_source(
-        str(data["source"]),
-        config=data["config"],
-        device=device,
-    )
-    serialization = serialization_from_data_configuration(data)
     model_values = configuration["model"]
     dtype = DTYPES[str(model_values["dtype"])]
+    data_module = open_spectral_autoencoding_data_module(
+        model_configuration=model_values,
+        data_configuration=configuration["data"],
+        device=device,
+        model_dtype=dtype,
+    )
     initial_image_offset = (
         0
         if checkpoint is None
@@ -415,19 +398,7 @@ def train(
         island_id=island_id,
         island_count=island_count,
     )
-    initial_task = prepare_spectral_autoencoding(
-        prepare_batch(source, initial_keys),
-        serialization=serialization,
-        tokens_per_scale=scale_token_counts(model_values),
-        cells_per_patch=(
-            None
-            if "cells_per_patch" not in model_values
-            else tuple(
-                int(value) for value in model_values["cells_per_patch"]
-            )
-        ),
-        model_dtype=dtype,
-    )
+    initial_task = data_module.prepare(initial_keys)
     patch_dimensions = initial_task.model_input.patch_dimensions
     model = build_codec(
         model_values,
@@ -585,17 +556,7 @@ def train(
 
     prefetch_depth = int(configuration["training"]["prefetch_depth"])
     prefetch = _SpectralPrefetchQueue(
-        source,
-        serialization=serialization,
-        tokens_per_scale=scale_token_counts(model_values),
-        cells_per_patch=(
-            None
-            if "cells_per_patch" not in model_values
-            else tuple(
-                int(value) for value in model_values["cells_per_patch"]
-            )
-        ),
-        dtype=dtype,
+        data_module,
         device=device,
         depth=prefetch_depth,
     )

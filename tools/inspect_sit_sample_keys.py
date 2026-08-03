@@ -13,13 +13,9 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from codec.sit_continuous_configuration import scale_token_counts  # noqa: E402
 from codec.sit_continuous_experiment import load_configuration  # noqa: E402
 from src.data import (  # noqa: E402
-    open_source,
-    prepare_batch,
-    prepare_spectral_autoencoding,
-    serialization_from_data_configuration,
+    open_spectral_autoencoding_data_module,
 )
 
 
@@ -41,27 +37,13 @@ def inspect(
 ) -> dict[str, object]:
     configuration = load_configuration(configuration_path)
     device = torch.device(device_name)
-    source = open_source(
-        str(configuration["data"]["source"]),
-        config=configuration["data"]["config"],
+    data_module = open_spectral_autoencoding_data_module(
+        model_configuration=configuration["model"],
+        data_configuration=configuration["data"],
         device=device,
-    )
-    task = prepare_spectral_autoencoding(
-        prepare_batch(source, sample_keys),
-        serialization=serialization_from_data_configuration(
-            configuration["data"]
-        ),
-        tokens_per_scale=scale_token_counts(configuration["model"]),
-        cells_per_patch=(
-            None
-            if "cells_per_patch" not in configuration["model"]
-            else tuple(
-                int(value)
-                for value in configuration["model"]["cells_per_patch"]
-            )
-        ),
         model_dtype=torch.float32,
     )
+    task = data_module.prepare(sample_keys)
     coefficients = task.target
     patches = task.model_input
     rows = []

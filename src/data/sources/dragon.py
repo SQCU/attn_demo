@@ -21,6 +21,7 @@ from src.data.coefficients import (
     pack_bricks,
     pack_packed_subbands,
 )
+from src.data.image_serialization import ImageCoefficientSerialization
 
 
 @dataclass(frozen=True)
@@ -54,6 +55,7 @@ def open_source(
     *,
     config: object,
     device: torch.device,
+    serialization: ImageCoefficientSerialization | None = None,
 ) -> DragonSource:
     geometry = _config_value(config, "geometry")
     dtype = getattr(
@@ -148,11 +150,26 @@ def open_source(
             .contiguous()
         )
 
+    transform = (
+        str(_config_value(config, "transform"))
+        if serialization is None
+        else serialization.transform
+    )
+    levels = (
+        int(_config_value(config, "levels"))
+        if serialization is None
+        else serialization.levels
+    )
+    cells_per_brick = (
+        int(_config_value(config, "cells_per_brick"))
+        if serialization is None
+        else serialization.cells_per_brick
+    )
     return DragonSource(
         sheets=sheets,
         channels=int(_config_value(config, "channels")),
-        levels=int(_config_value(config, "levels")),
-        cells_per_brick=int(_config_value(config, "cells_per_brick")),
+        levels=levels,
+        cells_per_brick=cells_per_brick,
         sampling_seed=int(_config_value(config, "sampling_seed")),
         minimum_coefficients=int(
             _config_value(geometry, "minimum_coefficients")
@@ -182,11 +199,7 @@ def open_source(
         ),
         device=device,
         dtype=dtype,
-        transform=str(
-            config.get("transform", "cdf97")
-            if isinstance(config, Mapping)
-            else getattr(config, "transform", "cdf97")
-        ),
+        transform=transform,
         sample_points=sample_points,
         sample_lattice=sample_lattice,
     )

@@ -7,12 +7,20 @@ TinyStories page renderer: whole stories, independently drawn page resolution
 and aspect ratio, font family and shape, point size, leading, horizontal
 condensation, contrast, colour, and shaped negative space.
 
-Training still consumes only coefficient documents.  Historical build parts
-store sparse, Morton-ordered CDF 9/7 coefficients and their page geometry.
-`src.data.sources.tinystories_fields` expands those supports directly into
-coefficient bricks on the accelerator.  It does not read JPEG, PNG, JXL, RGB,
-or any raster tensor.  Dense images appear only through `src.data.export` for
-terminal evidence and OCR deployment.
+Training still consumes only coefficient documents. Current build parts are
+self-describing and store the model-required Haar hierarchy, Morton ordering,
+brick width, and page geometry. `src.data.sources.tinystories_fields` expands
+those supports directly into coefficient bricks on the accelerator. It does
+not infer a transform from the archive path and does not read JPEG, PNG, JXL,
+RGB, or any raster tensor. Dense images appear only through `src.data.export`
+for terminal evidence and OCR deployment.
+
+The transform is not a dataset choice. `model.coefficient_serialization` owns
+Haar versus any future basis, hierarchy depth, brick width, and ordering. The
+standardized spectral-autoencoding data module passes that contract into the
+source boundary and rejects an archive declaring a different representation.
+The former CDF 9/7 archive was an artifact of one corpus build and is not a
+valid input to the Haar SIT model.
 
 ## Rate question
 

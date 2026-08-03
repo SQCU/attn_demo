@@ -1,4 +1,4 @@
-"""Prepared coefficient-native task consumed by spectral autoencoders."""
+"""One model-owned data module for coefficient spectral autoencoding."""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -14,6 +14,7 @@ from .spectral_patches import (
     PackedSpectralPatches,
     prepare_spectral_patches,
 )
+from .source import CoefficientProducer, open_source, prepare_batch
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,8 +22,32 @@ class SpectralAutoencodingTask:
     """DNN input and reconstruction target in one coefficient serialization."""
 
     model_input: PackedSpectralPatches
+    target_scale_values: tuple[torch.Tensor, ...]
     target: CoefficientBatch
     serialization: ImageCoefficientSerialization
+
+
+@dataclass(frozen=True, slots=True)
+class SpectralAutoencodingDataModule:
+    """Bind a content source to the model's one coefficient representation."""
+
+    source: CoefficientProducer
+    serialization: ImageCoefficientSerialization
+    tokens_per_scale: tuple[int, ...]
+    cells_per_patch: tuple[int, ...] | None
+    model_dtype: torch.dtype
+
+    def prepare(
+        self,
+        sample_keys: Sequence[object],
+    ) -> SpectralAutoencodingTask:
+        return _prepare_spectral_autoencoding(
+            prepare_batch(self.source, sample_keys),
+            serialization=self.serialization,
+            tokens_per_scale=self.tokens_per_scale,
+            cells_per_patch=self.cells_per_patch,
+            model_dtype=self.model_dtype,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,7 +58,7 @@ class ScaleCoefficientLosses:
     coefficient: torch.Tensor
 
 
-def prepare_spectral_autoencoding(
+def _prepare_spectral_autoencoding(
     coefficients: CoefficientBatch,
     *,
     serialization: ImageCoefficientSerialization,
@@ -57,6 +82,7 @@ def prepare_spectral_autoencoding(
     )
     return SpectralAutoencodingTask(
         model_input=model_input,
+        target_scale_values=patches.scale_values,
         target=target,
         serialization=serialization,
     )
@@ -75,7 +101,7 @@ def scale_coefficient_reconstruction_losses(
     scale_losses = []
     for prediction, expected, offsets, validity in zip(
         predictions,
-        patches.scale_values,
+        task.target_scale_values,
         patches.framing.scale_document_offsets,
         patches.framing.scale_validity,
     ):
@@ -112,20 +138,62 @@ def scale_coefficient_reconstruction_losses(
     )
 
 
-def serialization_from_data_configuration(
-    data_configuration: Mapping[str, object],
+def serialization_from_model_configuration(
+    model_configuration: Mapping[str, object],
 ) -> ImageCoefficientSerialization:
-    """Read the one basis contract shared by source, task, and DNN input."""
+    """Read the coefficient contract owned by the model definition."""
 
     return ImageCoefficientSerialization.from_mapping(
-        data_configuration["serialization"]
+        model_configuration["coefficient_serialization"]
+    )
+
+
+def open_spectral_autoencoding_data_module(
+    *,
+    model_configuration: Mapping[str, object],
+    data_configuration: Mapping[str, object],
+    device: torch.device,
+    model_dtype: torch.dtype,
+) -> SpectralAutoencodingDataModule:
+    """Construct the sole source-to-model preparation path used by SIT."""
+
+    serialization = serialization_from_model_configuration(
+        model_configuration
+    )
+    scale_count = int(model_configuration["scale_count"])
+    configured_tokens = model_configuration["tokens_per_scale"]
+    tokens_per_scale = (
+        (int(configured_tokens),) * scale_count
+        if isinstance(configured_tokens, int)
+        else tuple(int(value) for value in configured_tokens)
+    )
+    cells_per_patch = (
+        None
+        if "cells_per_patch" not in model_configuration
+        else tuple(
+            int(value)
+            for value in model_configuration["cells_per_patch"]
+        )
+    )
+    return SpectralAutoencodingDataModule(
+        source=open_source(
+            str(data_configuration["source"]),
+            config=data_configuration["config"],
+            device=device,
+            serialization=serialization,
+        ),
+        serialization=serialization,
+        tokens_per_scale=tokens_per_scale,
+        cells_per_patch=cells_per_patch,
+        model_dtype=model_dtype,
     )
 
 
 __all__ = [
     "ScaleCoefficientLosses",
+    "SpectralAutoencodingDataModule",
     "SpectralAutoencodingTask",
-    "prepare_spectral_autoencoding",
+    "open_spectral_autoencoding_data_module",
     "scale_coefficient_reconstruction_losses",
-    "serialization_from_data_configuration",
+    "serialization_from_model_configuration",
 ]
