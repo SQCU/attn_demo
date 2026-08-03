@@ -18,6 +18,7 @@ from codec.sit_continuous_configuration import (  # noqa: E402
 )
 from codec.sit_continuous_experiment import (  # noqa: E402
     DTYPES,
+    bind_model_accelerator_backends,
     load_configuration,
 )
 from de_fault_transformer.factorized_projection import (  # noqa: E402
@@ -59,6 +60,7 @@ def _measure(configuration_path: Path, benchmark: dict[str, object]):
         model_values,
         patches.patch_dimensions,
     )
+    bind_model_accelerator_backends(model_values, device)
     projection_config = model_config.projection_factorization
     encoder = SharedBasisInputProjectionBank(
         model_config.patch_dimensions,

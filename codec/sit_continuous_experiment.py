@@ -24,6 +24,36 @@ DTYPES = {
 CHECKPOINT_FORMAT = "sit_continuous_training_v1"
 
 
+def bind_model_accelerator_backends(
+    model_configuration: Mapping[str, object],
+    device: torch.device | str,
+) -> None:
+    """Bind explicitly configured device operators before model preflight."""
+
+    factorization = model_configuration.get("projection_factorization")
+    if not isinstance(factorization, Mapping):
+        return
+    backends = (
+        str(factorization["strip_backend"]),
+        str(factorization["basis_backend"]),
+    )
+    target = torch.device(device)
+    if target.type != "cuda" or not any(
+        backend.startswith("selfopt_nvfp4_") for backend in backends
+    ):
+        return
+    from de_fault_transformer.selfopt_nvfp4.selfopt_cuda_ops import (
+        bind_selfopt_cuda_extension,
+    )
+
+    device_index = (
+        torch.cuda.current_device()
+        if target.index is None
+        else int(target.index)
+    )
+    bind_selfopt_cuda_extension(device_index)
+
+
 def _merge_configuration(
     base: Mapping[str, object],
     override: Mapping[str, object],
@@ -78,6 +108,7 @@ def build_codec(
     device: torch.device | str,
     dtype: torch.dtype,
 ) -> Codec:
+    bind_model_accelerator_backends(model_configuration, device)
     return Codec(
         continuous_sit_config_from_mapping(
             model_configuration,
@@ -116,6 +147,7 @@ def prefix_reconstructions(
 __all__ = [
     "CHECKPOINT_FORMAT",
     "DTYPES",
+    "bind_model_accelerator_backends",
     "build_codec",
     "load_configuration",
     "prefix_reconstructions",
