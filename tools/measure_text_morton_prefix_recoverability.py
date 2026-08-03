@@ -397,7 +397,7 @@ def _write_evidence(
     *,
     reference: Image.Image,
     boundaries: tuple[int, ...],
-    evidence_budgets: tuple[int, ...],
+    requested_vbr_capacities: tuple[tuple[int, int], ...],
     dense_rows: dict[int, dict[str, object]],
     dense_images: dict[int, Image.Image],
     sparse_rows: dict[int, dict[str, object]],
@@ -415,16 +415,21 @@ def _write_evidence(
                 dense_images[budget],
             )
         )
-    for budget in evidence_budgets:
+    for requested, budget in requested_vbr_capacities:
+        rate = (
+            f"requested {requested}, effective {budget}"
+            if requested != budget
+            else f"requested/effective {budget}"
+        )
         panels.extend(
             (
                 (
-                    f"dense prefix {budget} rows · "
+                    f"dense · {rate} rows · "
                     f"OCR {dense_rows[budget]['reference_bpe_recovery']:.2f}",
                     dense_images[budget],
                 ),
                 (
-                    f"foveated oracle {budget} rows · "
+                    f"foveated oracle · {rate} rows · "
                     f"OCR {sparse_rows[budget]['reference_bpe_recovery']:.2f}",
                     sparse_images[budget],
                 ),
@@ -585,11 +590,18 @@ def measure(configuration_path: Path) -> Path:
         boundaries = _scale_boundaries(task.model_input.scale_values)
         total = boundaries[-1]
         stride = int(analysis["prefix_stride"])
+        requested_vbr_capacities = tuple(
+            (
+                int(value),
+                min(total, int(value)),
+            )
+            for value in analysis["requested_vbr_capacities"]
+        )
         evidence_budgets = tuple(
             sorted(
                 {
-                    min(total, int(value))
-                    for value in analysis["evidence_budgets"]
+                    effective
+                    for _, effective in requested_vbr_capacities
                 }
             )
         )
@@ -625,7 +637,7 @@ def measure(configuration_path: Path) -> Path:
                 evidence_path,
                 reference=reference,
                 boundaries=boundaries,
-                evidence_budgets=evidence_budgets,
+                requested_vbr_capacities=requested_vbr_capacities,
                 dense_rows=dense_rows,
                 dense_images=dense_images,
                 sparse_rows=sparse_rows,
@@ -672,6 +684,19 @@ def measure(configuration_path: Path) -> Path:
                     for values in task.model_input.scale_values
                 ],
                 "scale_boundaries": list(boundaries),
+                "configured_vbr_capacities": [
+                    {
+                        "requested_rows": requested,
+                        "effective_live_rows": effective,
+                        "dense_reference_bpe_recovery": dense_rows[effective][
+                            "reference_bpe_recovery"
+                        ],
+                        "foveated_reference_bpe_recovery": sparse_rows[effective][
+                            "reference_bpe_recovery"
+                        ],
+                    }
+                    for requested, effective in requested_vbr_capacities
+                ],
                 "support_perplexity_under_dragon_pdf": _support_perplexity(
                     target,
                     graph_report,
