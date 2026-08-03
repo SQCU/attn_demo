@@ -1,0 +1,65 @@
+{
+  "experiment_configuration": "configs/sit_continuous_tinystories_morton_chunks_704_factorized256_wide1024_compile_isolated_diloco_10min.json",
+  "name": "sit_continuous_dragon_text_cdf97_morton_chunks_704_factorized512_wide1024_compile_isolated_diloco_10min",
+  "data": {
+    "source": "src.data.sources.mixture:prepare",
+    "serialization": {
+      "transform": "cdf97",
+      "levels": 5,
+      "cells_per_brick": 16,
+      "ordering": "scale_major_morton_minor"
+    },
+    "config": {
+      "members": [
+        {
+          "name": "dragon_sdf",
+          "weight": 1,
+          "source": "src.data.sources.dragon:prepare",
+          "config": {
+            "transform": "cdf97",
+            "mesh_pool_size": 12,
+            "mesh_seed": 20260801,
+            "crinkle_resolution": 1024,
+            "maximum_sampling_points_per_call": 1048576,
+            "channels": 3,
+            "levels": 5,
+            "cells_per_brick": 16,
+            "sampling_seed": 20260801,
+            "geometry": {
+              "shapes": [[256, 1024], [512, 512], [1024, 256]],
+              "minimum_coefficients": 262144,
+              "maximum_coefficients": 262144,
+              "minimum_aspect_ratio": 0.25,
+              "maximum_aspect_ratio": 4.0,
+              "dimension_quantum": 8
+            }
+          }
+        },
+        {
+          "name": "tinystories_glyph_fields",
+          "weight": 1,
+          "source": "src.data.sources.tinystories_fields:prepare",
+          "config": {
+            "parts_glob": "data/tinystories_fields_20k/parts/part_*.npz",
+            "corpus_path": "data/raw/TinyStories-train.txt",
+            "cells_per_brick": 16,
+            "cached_parts": 8,
+            "dtype": "float32"
+          }
+        }
+      ]
+    }
+  },
+  "checkpoint": {
+    "directory": "runs/sit_continuous_dragon_text_cdf97_morton_chunks_704_factorized512_wide1024_compile_isolated_diloco_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_dragon_text_cdf97_morton_chunks_704_factorized512_wide1024_compile_isolated_diloco_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_dragon_text_cdf97_morton_chunks_704_factorized512_wide1024_compile_isolated_diloco_10min"
+  },
+  "text_rate_evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_dragon_text_cdf97_morton_chunks_704_factorized512_wide1024_compile_isolated_diloco_10min/text_rate"
+  }
+}
