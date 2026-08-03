@@ -703,7 +703,8 @@ class DiLoCoIsland:
             local_mass = float(result.local_metadata.sample_count)
             peer_mass = float(result.peer_metadata.sample_count)
             total_mass = local_mass + peer_mass
-            aggregate = self.local_delta.mul(local_mass)
+            aggregate = self.local_delta
+            aggregate.mul_(local_mass)
             if peer_mass:
                 aggregate.add_(
                     result.values,
@@ -718,12 +719,12 @@ class DiLoCoIsland:
                 self.configuration["outer_learning_rate"]
             )
             self.outer_velocity.mul_(momentum).add_(aggregate)
-            update = aggregate.mul(learning_rate)
-            update.add_(
+            self.outer_update.copy_(aggregate)
+            self.outer_update.mul_(learning_rate)
+            self.outer_update.add_(
                 self.outer_velocity,
                 alpha=learning_rate * momentum,
             )
-            self.outer_update.copy_(update)
             metadata[0] = 1
             metadata[1] = result.local_metadata.inner_step_end
             metadata[2] = result.local_metadata.sample_count
