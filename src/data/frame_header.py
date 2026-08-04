@@ -1,4 +1,11 @@
-"""Ordered categorical framing for self-describing image-token documents.
+"""Legacy fixed-word framing for historical image-token checkpoints.
+
+New codecs use :mod:`src.data.field_document_metadata`. That public grammar
+represents arbitrary spatial domains, channel groups, serializations, streams,
+and relations as variable-length literal metadata-token prefixes. This module
+remains only to load and evaluate checkpoints whose wire format was already
+committed to four base-2048 digits; it is not the active framing contract for
+new model definitions.
 
 The frame header is four base-2048 digits:
 
