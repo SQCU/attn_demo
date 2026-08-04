@@ -25,7 +25,7 @@ dependencies = [
     "torch==2.13.0",
     "torchvision==0.28.0",
     "dc-attention",
-    "de-fault-transformer[sm120-quack]",
+    "de-fault-transformer[quack]",
     "tqdm>=4.67.1",
     "redis",
     "pyyaml"
