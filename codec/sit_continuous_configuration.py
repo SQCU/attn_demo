@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from de_fault_transformer.config import FFNConfig
 from de_fault_transformer.factorized_projection import (
     FactorizedProjectionConfig,
+    IndependentProjectionConfig,
 )
 
 from src.dnn.modules import (
@@ -186,6 +187,20 @@ def continuous_sit_config_from_mapping(
             ),
         )
     )
+    independent_values = config.get("independent_projection")
+    independent_projection = (
+        None
+        if independent_values is None
+        else IndependentProjectionConfig(
+            backend=str(independent_values["backend"]),
+            bias=bool(config["projection_bias"]),
+            seed=int(independent_values["seed"]),
+            rht_seed=int(independent_values["rht_seed"]),
+            regularization_weight=float(
+                independent_values.get("regularization_weight", 0.0)
+            ),
+        )
+    )
     return ContinuousSITConfig(
         scale_count=scale_count,
         coefficient_serialization=ImageCoefficientSerialization.from_mapping(
@@ -200,6 +215,7 @@ def continuous_sit_config_from_mapping(
             config.get("zero_initialize_position_embeddings", False)
         ),
         projection_factorization=projection_factorization,
+        independent_projection=independent_projection,
         encoder_backbone=_transformer_config_from_mapping(
             config["encoder_backbone"]
         ),

@@ -31,12 +31,16 @@ def bind_model_accelerator_backends(
     """Bind explicitly configured device operators before model preflight."""
 
     factorization = model_configuration.get("projection_factorization")
-    if not isinstance(factorization, Mapping):
+    independent = model_configuration.get("independent_projection")
+    if isinstance(factorization, Mapping):
+        backends = (
+            str(factorization["strip_backend"]),
+            str(factorization["basis_backend"]),
+        )
+    elif isinstance(independent, Mapping):
+        backends = (str(independent["backend"]),)
+    else:
         return
-    backends = (
-        str(factorization["strip_backend"]),
-        str(factorization["basis_backend"]),
-    )
     target = torch.device(device)
     if target.type != "cuda" or not any(
         backend.startswith("selfopt_nvfp4_") for backend in backends

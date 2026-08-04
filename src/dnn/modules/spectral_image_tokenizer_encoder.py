@@ -6,6 +6,7 @@ import torch
 from torch import nn
 from de_fault_transformer.factorized_projection import (
     FactorizedProjectionRegularization,
+    IndependentInputProjectionBank,
     SharedBasisInputProjectionBank,
 )
 
@@ -49,6 +50,7 @@ class ContinuousSITEncoder(nn.Module):
                 )
             )
             if config.projection_factorization is None
+            and config.independent_projection is None
             else None
         )
         self.factorized_patch_embeddings = (
@@ -58,6 +60,17 @@ class ContinuousSITEncoder(nn.Module):
                 config.patch_dimensions,
                 config.hidden_dim,
                 config.projection_factorization,
+                device=device,
+                dtype=dtype,
+            )
+        )
+        self.independent_patch_embeddings = (
+            None
+            if config.independent_projection is None
+            else IndependentInputProjectionBank(
+                config.patch_dimensions,
+                config.hidden_dim,
+                config.independent_projection,
                 device=device,
                 dtype=dtype,
             )
@@ -125,6 +138,11 @@ class ContinuousSITEncoder(nn.Module):
                 maximum_documents * tokens
                 for tokens in self.config.tokens_per_scale
             ))
+        if self.independent_patch_embeddings is not None:
+            self.independent_patch_embeddings.preflight(tuple(
+                maximum_documents * tokens
+                for tokens in self.config.tokens_per_scale
+            ))
         return self
 
     def update_sparse_router_bias_(self) -> None:
@@ -134,12 +152,16 @@ class ContinuousSITEncoder(nn.Module):
         self.backbone.refresh_low_precision_training_state_()
         if self.factorized_patch_embeddings is not None:
             self.factorized_patch_embeddings.refresh_low_precision_training_state_()
+        if self.independent_patch_embeddings is not None:
+            self.independent_patch_embeddings.refresh_low_precision_training_state_()
 
     def projection_regularization(
         self,
     ) -> FactorizedProjectionRegularization:
         if self.factorized_patch_embeddings is not None:
             return self.factorized_patch_embeddings.projection_regularization()
+        if self.independent_patch_embeddings is not None:
+            return self.independent_patch_embeddings.projection_regularization()
         zero = self.position_embedding.weight.new_zeros(
             (),
             dtype=torch.float32,
@@ -165,7 +187,12 @@ class ContinuousSITEncoder(nn.Module):
                 )
             )
             if self.factorized_patch_embeddings is None
-            else self.factorized_patch_embeddings(patches.scale_values)
+            and self.independent_patch_embeddings is None
+            else (
+                self.factorized_patch_embeddings(patches.scale_values)
+                if self.factorized_patch_embeddings is not None
+                else self.independent_patch_embeddings(patches.scale_values)
+            )
         )
         for values, sequence_indices in zip(
             projected,

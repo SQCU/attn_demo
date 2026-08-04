@@ -6,6 +6,7 @@ import torch
 from torch import nn
 from de_fault_transformer.factorized_projection import (
     FactorizedProjectionRegularization,
+    IndependentOutputProjectionBank,
     SharedBasisOutputProjectionBank,
 )
 
@@ -78,6 +79,7 @@ class ContinuousSITDecoder(nn.Module):
                 )
             )
             if config.projection_factorization is None
+            and config.independent_projection is None
             else None
         )
         self.factorized_patch_outputs = (
@@ -87,6 +89,17 @@ class ContinuousSITDecoder(nn.Module):
                 config.hidden_dim,
                 config.patch_dimensions,
                 config.projection_factorization,
+                device=device,
+                dtype=dtype,
+            )
+        )
+        self.independent_patch_outputs = (
+            None
+            if config.independent_projection is None
+            else IndependentOutputProjectionBank(
+                config.hidden_dim,
+                config.patch_dimensions,
+                config.independent_projection,
                 device=device,
                 dtype=dtype,
             )
@@ -127,6 +140,11 @@ class ContinuousSITDecoder(nn.Module):
                 maximum_documents * tokens
                 for tokens in self.config.tokens_per_scale
             ))
+        if self.independent_patch_outputs is not None:
+            self.independent_patch_outputs.preflight(tuple(
+                maximum_documents * tokens
+                for tokens in self.config.tokens_per_scale
+            ))
         return self
 
     def update_sparse_router_bias_(self) -> None:
@@ -136,12 +154,16 @@ class ContinuousSITDecoder(nn.Module):
         self.backbone.refresh_low_precision_training_state_()
         if self.factorized_patch_outputs is not None:
             self.factorized_patch_outputs.refresh_low_precision_training_state_()
+        if self.independent_patch_outputs is not None:
+            self.independent_patch_outputs.refresh_low_precision_training_state_()
 
     def projection_regularization(
         self,
     ) -> FactorizedProjectionRegularization:
         if self.factorized_patch_outputs is not None:
             return self.factorized_patch_outputs.projection_regularization()
+        if self.independent_patch_outputs is not None:
+            return self.independent_patch_outputs.projection_regularization()
         zero = self.position_embedding.weight.new_zeros(
             (),
             dtype=torch.float32,
@@ -180,9 +202,17 @@ class ContinuousSITDecoder(nn.Module):
                 )
             )
             if self.factorized_patch_outputs is None
-            else self.factorized_patch_outputs(
-                hidden,
-                framing.scale_sequence_indices,
+            and self.independent_patch_outputs is None
+            else (
+                self.factorized_patch_outputs(
+                    hidden,
+                    framing.scale_sequence_indices,
+                )
+                if self.factorized_patch_outputs is not None
+                else self.independent_patch_outputs(
+                    hidden,
+                    framing.scale_sequence_indices,
+                )
             )
         )
         return ContinuousSITDecoding(

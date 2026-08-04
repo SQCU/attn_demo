@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from de_fault_transformer.config import FFNConfig
 from de_fault_transformer.factorized_projection import (
     FactorizedProjectionConfig,
+    IndependentProjectionConfig,
 )
 from src.data.image_serialization import ImageCoefficientSerialization
 
@@ -43,6 +44,7 @@ class ContinuousSITConfig:
     projection_bias: bool
     zero_initialize_position_embeddings: bool
     projection_factorization: FactorizedProjectionConfig | None
+    independent_projection: IndependentProjectionConfig | None
     encoder_backbone: ContinuousSITTransformerConfig
     decoder_backbone: ContinuousSITTransformerConfig
 
