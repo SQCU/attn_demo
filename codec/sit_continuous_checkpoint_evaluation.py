@@ -2,7 +2,6 @@
 
 from collections.abc import Mapping
 import json
-from itertools import accumulate
 from pathlib import Path
 import time
 
@@ -13,9 +12,10 @@ from codec.sit_continuous_experiment import (
     CHECKPOINT_FORMAT,
     DTYPES,
     build_codec,
+    literal_metadata_transport,
     prefix_reconstructions,
+    reconstruct_task,
 )
-from codec.sit_continuous_configuration import scale_token_counts
 from codec.terminal_codec_evaluation import evaluate_terminal_reconstructions
 from src.data import (
     open_spectral_autoencoding_data_module,
@@ -26,7 +26,7 @@ from src.data.export import export_array
 
 
 ROOT = Path(__file__).resolve().parents[1]
-REPORT_FORMAT = "sit_continuous_strict_evaluation_v1"
+REPORT_FORMAT = "sit_continuous_strict_evaluation_v2_literal_metadata"
 
 
 def evaluate_checkpoint(
@@ -71,8 +71,7 @@ def evaluate_checkpoint(
         maximum_documents=references.document_count,
     ).eval()
 
-    tokens_per_scale = scale_token_counts(model_values)
-    all_rates = tuple(accumulate(tokens_per_scale))
+    all_rates = tuple(range(1, len(model.config.tokens_per_scale) + 1))
     rates = (
         all_rates
         if last_complete_scales is None
@@ -85,18 +84,18 @@ def evaluate_checkpoint(
     model_finished = torch.cuda.Event(enable_timing=True)
     with torch.inference_mode():
         model_started.record()
-        output = model(task.model_input)
+        output = reconstruct_task(model, task)
         model_finished.record()
         model_finished.synchronize()
         model_seconds = model_started.elapsed_time(model_finished) / 1000.0
         reconstruction_started = time.perf_counter()
         complete = reconstruct_spectral_patches(
             output.decoding.scale_values,
-            output.decoding.framing,
+            output.decoding.geometry,
         )
         prefixes = prefix_reconstructions(
             output.decoding.scale_values,
-            output.decoding.framing,
+            output.decoding.geometry,
             complete,
         )
     targets = []
@@ -140,10 +139,18 @@ def evaluate_checkpoint(
         output=output_directory,
         checkpoint_name=path.name,
         checkpoint_step=int(envelope["training_state"]["steps"]),
-        rate_unit="continuous_latent_positions",
+        rate_unit="complete_content_scales",
     )
     terminal_seconds = time.perf_counter() - terminal_started
     packed_targets = pack_documents(tuple(target_documents))
+    metadata_transport = literal_metadata_transport(
+        model,
+        output.encoding.metadata_document_offsets,
+    )
+    positions_per_scale_by_document = tuple(
+        tuple(int(value) for value in offsets.diff().detach().cpu().tolist())
+        for offsets in output.decoding.geometry.scale_document_offsets
+    )
     reported_configuration = dict(configuration)
     reported_configuration["evaluation"] = evaluation
     report = {
@@ -173,27 +180,39 @@ def evaluate_checkpoint(
         },
         "evaluation_shape": terminal["evaluation_shape"],
         "evaluation_shapes": terminal["native_shapes"],
+        "literal_metadata_transport": metadata_transport,
         "continuous_rates": [
             {
-                "complete_scales": all_rates.index(rate) + 1,
-                "continuous_latent_positions": rate,
-                "continuous_values_per_document": (
-                    rate * int(model_values["latent_dim"])
-                ),
+                "complete_scales": rate,
+                "content_positions_by_document": [
+                    sum(
+                        positions_per_scale_by_document[scale][document]
+                        for scale in range(rate)
+                    )
+                    for document in range(references.document_count)
+                ],
+                "continuous_values_by_document": [
+                    sum(
+                        positions_per_scale_by_document[scale][document]
+                        for scale in range(rate)
+                    )
+                    * int(model_values["latent_dim"])
+                    for document in range(references.document_count)
+                ],
             }
             for rate in rates
         ],
-        "coefficient_reconstruction_by_continuous_latent_positions": {
+        "coefficient_reconstruction_by_complete_content_scales": {
             str(rate): coefficient_reconstruction_report(
                 pack_documents(tuple(reconstruction_documents[rate])),
                 packed_targets,
             )
             for rate in rates
         },
-        "image_statistics_by_continuous_latent_positions": terminal[
+        "image_statistics_by_complete_content_scales": terminal[
             "statistics_by_rate"
         ],
-        "color_histogram_conditioning_controls_by_continuous_latent_positions": terminal[
+        "color_histogram_conditioning_controls_by_complete_content_scales": terminal[
             "histogram_conditioning_controls_by_rate"
         ],
         "image_statistic_nulls": terminal["image_statistic_nulls"],
@@ -205,17 +224,28 @@ def evaluate_checkpoint(
                 "sample_key": sample_keys[view],
                 "shape": terminal["native_shapes"][view],
                 "coefficient_blocks": references.layouts[view].brick_count,
+                "literal_metadata_tokens": metadata_transport[
+                    "token_counts_by_document"
+                ][view],
+                "minimum_literal_metadata_bytes": metadata_transport[
+                    "minimum_packed_bytes_by_document"
+                ][view],
+                "content_positions_per_scale": [
+                    values[view] for values in positions_per_scale_by_document
+                ],
             }
             for view in range(references.document_count)
         ],
         "decoder_boundary": [
+            "literal_metadata_token_ids",
+            "literal_metadata_document_offsets",
             "continuous_scale_major_morton_latents",
-            "packed_document_offsets",
-            "coefficient_layouts",
+            "content_document_offsets",
         ],
         "bitrate_qualification": (
-            "Continuous ablation: positions and scalar count are reported; "
-            "no discrete payload-byte claim is made."
+            "Literal metadata token counts and minimum fixed-width packed "
+            "bytes are exact. Continuous content positions and scalar counts "
+            "are reported without a discrete content payload-byte claim."
         ),
     }
     report_path = output_directory / "eval.json"

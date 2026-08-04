@@ -17,6 +17,10 @@ _RATE_AXES = (
     ("image_statistics_by_budget", "budget"),
     ("image_statistics_by_payload_bytes", "payload_bytes"),
     (
+        "image_statistics_by_complete_content_scales",
+        "complete_content_scales",
+    ),
+    (
         "image_statistics_by_continuous_latent_positions",
         "continuous_latent_positions",
     ),

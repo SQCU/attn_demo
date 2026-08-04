@@ -55,7 +55,6 @@
   },
   "text_rate_bitrate_evaluation": {
     "latent_transport_bits_per_scalar": 16,
-    "latent_frame_header_bytes": 0,
     "jpeg_qualities": [2, 5, 10, 20, 40, 60, 80, 90],
     "jpeg_subsampling": 2,
     "jpeg_optimize": true

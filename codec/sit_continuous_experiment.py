@@ -12,7 +12,11 @@ from codec.sit_continuous_configuration import (
 )
 from src.data import (
     CoefficientBatch,
+    SpectralAutoencodingTask,
+    SpectralDecoderGeometry,
+    prepare_spectral_metadata_token_input,
     reconstruct_spectral_patches,
+    spectral_metadata_rvq_rows,
 )
 
 
@@ -21,7 +25,7 @@ DTYPES = {
     "float16": torch.float16,
     "bfloat16": torch.bfloat16,
 }
-CHECKPOINT_FORMAT = "sit_continuous_training_v1"
+CHECKPOINT_FORMAT = "sit_continuous_training_v2_literal_metadata"
 
 
 def bind_model_accelerator_backends(
@@ -124,12 +128,60 @@ def build_codec(
     )
 
 
+def reconstruct_task(
+    model: Codec,
+    task: SpectralAutoencodingTask,
+):
+    """Run SIT across its literal-token decoder boundary.
+
+    The source framing terminates at the encoder.  The decoder receives the
+    literal RVQ token IDs, decodes their exact integer descriptor rows, and
+    asks the data module to derive output geometry from those decoded rows.
+    """
+
+    metadata_rows = spectral_metadata_rvq_rows(
+        task,
+        descriptor_width=model.config.metadata_rvq.descriptor_width,
+    )
+    encoding = model.encode(task.model_input, metadata_rows)
+    decoded_metadata_rows = model.decode_metadata_tokens(encoding)
+    prepared = prepare_spectral_metadata_token_input(
+        encoding.content_latents,
+        encoding.metadata_token_ids,
+        encoding.metadata_document_offsets,
+        decoded_metadata_rows,
+    )
+    return model(encoding, prepared)
+
+
+def literal_metadata_transport(
+    model: Codec,
+    metadata_document_offsets: torch.Tensor,
+) -> dict[str, object]:
+    """Describe the fixed-width packing cost of public metadata token IDs."""
+
+    vocabulary_size = model.encoder.metadata_rvq.token_layout.vocabulary_size
+    bits_per_token = max(1, (vocabulary_size - 1).bit_length())
+    token_counts = tuple(
+        int(value)
+        for value in metadata_document_offsets.diff().detach().cpu().tolist()
+    )
+    return {
+        "vocabulary_size": vocabulary_size,
+        "bits_per_token": bits_per_token,
+        "token_counts_by_document": list(token_counts),
+        "minimum_packed_bytes_by_document": [
+            (count * bits_per_token + 7) // 8 for count in token_counts
+        ],
+    }
+
+
 def prefix_reconstructions(
     scale_values: tuple[torch.Tensor, ...],
-    framing,
+    geometry: SpectralDecoderGeometry,
     full_reconstruction: CoefficientBatch | None = None,
 ) -> tuple[CoefficientBatch, ...]:
-    """Decode each complete scale prefix for deployment evaluation."""
+    """Decode content prefixes while retaining the literal metadata prefix."""
 
     incomplete = tuple(
         reconstruct_spectral_patches(
@@ -137,12 +189,12 @@ def prefix_reconstructions(
                 values if scale <= prefix else torch.zeros_like(values)
                 for scale, values in enumerate(scale_values)
             ),
-            framing,
+            geometry,
         )
         for prefix in range(len(scale_values) - 1)
     )
     complete = (
-        reconstruct_spectral_patches(scale_values, framing)
+        reconstruct_spectral_patches(scale_values, geometry)
         if full_reconstruction is None
         else full_reconstruction
     )
@@ -154,6 +206,8 @@ __all__ = [
     "DTYPES",
     "bind_model_accelerator_backends",
     "build_codec",
+    "literal_metadata_transport",
     "load_configuration",
     "prefix_reconstructions",
+    "reconstruct_task",
 ]

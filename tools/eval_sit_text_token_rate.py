@@ -25,7 +25,9 @@ sys.path.insert(0, str(ROOT))
 from codec.sit_continuous_experiment import (  # noqa: E402
     DTYPES,
     build_codec,
+    literal_metadata_transport,
     load_configuration,
+    reconstruct_task,
 )
 from codec.text_ocr_metrics import (  # noqa: E402
     normalized_text,
@@ -44,7 +46,7 @@ from src.data.export import (  # noqa: E402
 )
 
 
-REPORT_FORMAT = "sit_text_token_rate_v2"
+REPORT_FORMAT = "sit_text_token_rate_v3_literal_metadata"
 
 
 def _fit_image(image: Image.Image, width: int, height: int) -> Image.Image:
@@ -273,9 +275,6 @@ def evaluate(
     latent_transport_bits = int(
         bitrate_evaluation["latent_transport_bits_per_scalar"]
     )
-    latent_frame_header_bytes = int(
-        bitrate_evaluation["latent_frame_header_bytes"]
-    )
     latent_bytes_per_position = math.ceil(
         int(model_values["latent_dim"]) * latent_transport_bits / 8
     )
@@ -302,7 +301,17 @@ def evaluate(
         for view, sample_key in enumerate(sample_keys):
             task = data_module.prepare((sample_key,))
             reference = task.target
-            prediction = model(task.model_input)
+            prediction = reconstruct_task(model, task)
+            metadata_transport = literal_metadata_transport(
+                model,
+                prediction.encoding.metadata_document_offsets,
+            )
+            metadata_token_count = int(
+                metadata_transport["token_counts_by_document"][0]
+            )
+            metadata_payload_bytes = int(
+                metadata_transport["minimum_packed_bytes_by_document"][0]
+            )
             actual_scale_tokens = tuple(
                 int(values.shape[0])
                 for values in prediction.decoding.scale_values
@@ -347,7 +356,7 @@ def evaluate(
                     max(
                         0,
                         (
-                            len(jpeg_payload) - latent_frame_header_bytes
+                            len(jpeg_payload) - metadata_payload_bytes
                         )
                         // latent_bytes_per_position,
                     ),
@@ -383,7 +392,7 @@ def evaluate(
             )
             prefix_arrays = export_morton_chunk_prefix_arrays(
                 prediction.decoding.scale_values,
-                prediction.decoding.framing,
+                prediction.decoding.geometry,
                 measured_budgets,
             )
             for budget, prefix_array in zip(
@@ -405,7 +414,7 @@ def evaluate(
                         "continuous_values": budget
                         * int(model_values["latent_dim"]),
                         "minimum_latent_payload_bytes": (
-                            latent_frame_header_bytes
+                            metadata_payload_bytes
                             + budget * latent_bytes_per_position
                         ),
                         "ocr_text": ocr_text,
@@ -507,7 +516,16 @@ def evaluate(
                     ),
                     "latent_transport_bits_per_scalar": latent_transport_bits,
                     "latent_bytes_per_position": latent_bytes_per_position,
-                    "latent_frame_header_bytes": latent_frame_header_bytes,
+                    "literal_metadata_tokens": metadata_token_count,
+                    "literal_metadata_vocabulary_size": metadata_transport[
+                        "vocabulary_size"
+                    ],
+                    "literal_metadata_bits_per_token": metadata_transport[
+                        "bits_per_token"
+                    ],
+                    "minimum_literal_metadata_payload_bytes": (
+                        metadata_payload_bytes
+                    ),
                     "source_text": source_text,
                     "source_bpe_tokens": len(source_bpe),
                     "reference_ocr_text": target_ocr,
@@ -528,7 +546,7 @@ def evaluate(
                         {
                             **row,
                             "learned_minimum_payload_bytes": (
-                                latent_frame_header_bytes
+                                metadata_payload_bytes
                                 + int(row["learned_prefix_positions"])
                                 * latent_bytes_per_position
                             ),
@@ -692,12 +710,13 @@ def evaluate(
         "latent_values_per_image_token": int(model_values["latent_dim"]),
         "latent_transport_bits_per_scalar": latent_transport_bits,
         "latent_bytes_per_position": latent_bytes_per_position,
-        "latent_frame_header_bytes": latent_frame_header_bytes,
         "qualification": (
-            "Compression comparisons use the configured fixed-width latent "
-            "body as a favorable minimum payload and include no entropy-code "
-            "claim. JPEG payloads are literal terminal byte strings. Position "
-            "counts are geometry diagnostics, not token-rate claims."
+            "Every learned prefix retains its complete literal metadata token "
+            "document and truncates content positions only. Metadata bytes use "
+            "fixed-width packing at the public RVQ vocabulary width. The "
+            "continuous latent body remains a favorable fixed-width minimum "
+            "with no entropy-code claim. JPEG payloads are literal terminal "
+            "byte strings."
         ),
         "jpeg_matched_bitrate_summary": matched_rate_summary,
         "target_ocr_threshold_summary": target_ocr_summary,

@@ -99,20 +99,28 @@ def _evaluations(evaluation_root: Path) -> list[dict[str, float]]:
         grouped[-1].append(report)
     rows = []
     for reports in grouped:
-        rates = [
-            max(
-                int(rate)
-                for rate in report[
-                    "image_statistics_by_continuous_latent_positions"
-                ]
+        statistic_fields = [
+            (
+                "image_statistics_by_complete_content_scales"
+                if "image_statistics_by_complete_content_scales" in report
+                else "image_statistics_by_continuous_latent_positions"
             )
             for report in reports
         ]
+        rates = [
+            max(
+                int(rate)
+                for rate in report[statistic_field]
+            )
+            for report, statistic_field in zip(reports, statistic_fields)
+        ]
         statistics = [
-            report["image_statistics_by_continuous_latent_positions"][
-                str(rate)
-            ]
-            for report, rate in zip(reports, rates)
+            report[statistic_field][str(rate)]
+            for report, statistic_field, rate in zip(
+                reports,
+                statistic_fields,
+                rates,
+            )
         ]
         rows.append(
             {
