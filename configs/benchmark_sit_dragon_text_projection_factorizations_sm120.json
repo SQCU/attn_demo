@@ -1,7 +1,7 @@
 {
   "configurations": [
-    "configs/sit_continuous_dragon_text_haar_morton_chunks_704_factorized512_wide1024_compile_isolated_diloco_10min.json",
-    "configs/sit_continuous_dragon_text_haar_morton_chunks_704_projection_rank512_sparse4of8_compile_isolated_diloco_10min.json"
+    "configs/benchmark_sit_projection_factorized_bf16_sm120.json",
+    "configs/benchmark_sit_projection_sparse4of8_sm120.json"
   ],
   "physical_documents": 4,
   "warmup_iterations": 5,
