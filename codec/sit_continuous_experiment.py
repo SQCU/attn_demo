@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 import json
 from pathlib import Path
+from typing import cast
 
 import torch
 
@@ -12,11 +13,11 @@ from codec.sit_continuous_configuration import (
 )
 from src.data import (
     CoefficientBatch,
-    SpectralAutoencodingTask,
+    PreparedSpectralAutoencoding,
     SpectralDecoderGeometry,
-    prepare_spectral_metadata_token_input,
+    SpectralTrainingContext,
+    prepare_spectral_decoder_execution,
     reconstruct_spectral_patches,
-    spectral_metadata_rvq_rows,
 )
 
 
@@ -130,8 +131,8 @@ def build_codec(
 
 def reconstruct_task(
     model: Codec,
-    task: SpectralAutoencodingTask,
-):
+    prepared: PreparedSpectralAutoencoding,
+) -> tuple[object, SpectralTrainingContext]:
     """Run SIT across its literal-token decoder boundary.
 
     The source framing terminates at the encoder.  The decoder receives the
@@ -139,19 +140,24 @@ def reconstruct_task(
     asks the data module to derive output geometry from those decoded rows.
     """
 
-    metadata_rows = spectral_metadata_rvq_rows(
-        task,
-        descriptor_width=model.config.metadata_rvq.descriptor_width,
-    )
-    encoding = model.encode(task.model_input, metadata_rows)
+    encoder_tensors, _ = prepared
+    encoding = model.encode(encoder_tensors)
     decoded_metadata_rows = model.decode_metadata_tokens(encoding)
-    prepared = prepare_spectral_metadata_token_input(
+    decoder_tensors, decoder_context = prepare_spectral_decoder_execution(
         encoding.content_latents,
         encoding.metadata_token_ids,
         encoding.metadata_document_offsets,
         decoded_metadata_rows,
     )
-    return model(encoding, prepared)
+    return model(encoding, decoder_tensors), decoder_context
+
+
+def target_coefficients(
+    prepared: PreparedSpectralAutoencoding,
+) -> CoefficientBatch:
+    """Read the reconstruction target from the adjacent training context."""
+
+    return cast(CoefficientBatch, prepared[1]["target"])
 
 
 def literal_metadata_transport(
@@ -210,4 +216,5 @@ __all__ = [
     "load_configuration",
     "prefix_reconstructions",
     "reconstruct_task",
+    "target_coefficients",
 ]

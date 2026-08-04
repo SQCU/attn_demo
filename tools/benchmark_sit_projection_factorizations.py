@@ -52,13 +52,16 @@ def _measure(configuration_path: Path, benchmark: dict[str, object]):
         model_dtype=dtype,
     )
     sample_start = int(configuration["training"]["sample_key_start"])
-    task = data_module.prepare(
+    encoder_tensors, _ = data_module.prepare(
         tuple(sample_start + index for index in range(documents))
     )
-    patches = task.model_input
+    scale_values, content_document_offsets, scale_sequence_indices, _, _ = (
+        encoder_tensors
+    )
+    patch_dimensions = tuple(values.shape[-1] for values in scale_values)
     model_config = continuous_sit_config_from_mapping(
         model_values,
-        patches.patch_dimensions,
+        patch_dimensions,
     )
     bind_model_accelerator_backends(model_values, device)
     projection_config = model_config.projection_factorization
@@ -76,14 +79,14 @@ def _measure(configuration_path: Path, benchmark: dict[str, object]):
         device=device,
         dtype=dtype,
     ).train()
-    rows_per_scale = tuple(values.shape[0] for values in patches.scale_values)
+    rows_per_scale = tuple(values.shape[0] for values in scale_values)
     encoder.preflight(rows_per_scale)
     decoder.preflight(rows_per_scale)
     scale_values = tuple(
-        values.detach().requires_grad_(True) for values in patches.scale_values
+        values.detach().requires_grad_(True) for values in scale_values
     )
     hidden = torch.randn(
-        patches.framing.positions.shape[0],
+        int(content_document_offsets[-1]),
         model_config.hidden_dim,
         device=device,
         dtype=dtype,
@@ -97,7 +100,7 @@ def _measure(configuration_path: Path, benchmark: dict[str, object]):
             values.grad = None
         hidden.grad = None
         embedded = encoder(scale_values)
-        decoded = decoder(hidden, patches.framing.scale_sequence_indices)
+        decoded = decoder(hidden, scale_sequence_indices)
         objective = torch.stack(tuple(
             values.float().square().mean()
             for values in (*embedded, *decoded)

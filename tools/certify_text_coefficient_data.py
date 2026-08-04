@@ -7,6 +7,7 @@ import json
 import math
 from pathlib import Path
 import sys
+from typing import cast
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -23,7 +24,11 @@ from codec.text_ocr_metrics import (  # noqa: E402
     sequence_recovery,
     terminal_image,
 )
-from src.data import open_spectral_autoencoding_data_module  # noqa: E402
+from src.data import (  # noqa: E402
+    CoefficientBatch,
+    SpectralDecoderGeometry,
+    open_spectral_autoencoding_data_module,
+)
 from src.data.export import (  # noqa: E402
     export_array,
     export_morton_chunk_prefix_arrays,
@@ -167,10 +172,18 @@ def certify(configuration_path: Path) -> Path:
     evidence_keys = set(int(value) for value in values["evidence_sample_keys"])
     documents = []
     for completed, sample_key in enumerate(values["sample_keys"], start=1):
-        task = data_module.prepare((int(sample_key),))
-        source_text = normalized_text(str(task.target.source_parameters[0].text))
+        encoder_tensors, training_context = data_module.prepare(
+            (int(sample_key),)
+        )
+        scale_values, _, _, _, _ = encoder_tensors
+        target = cast(CoefficientBatch, training_context["target"])
+        geometry = cast(
+            SpectralDecoderGeometry,
+            training_context["decoder_geometry"],
+        )
+        source_text = normalized_text(str(target.source_parameters[0].text))
         source_tokens = tokenizer.encode(source_text)
-        counts = tuple(int(scale.shape[0]) for scale in task.model_input.scale_values)
+        counts = tuple(int(scale.shape[0]) for scale in scale_values)
         boundaries = tuple(np.cumsum(counts).tolist())
         total = boundaries[-1]
         requested = tuple(
@@ -187,8 +200,8 @@ def certify(configuration_path: Path) -> Path:
             )
         )
         arrays = export_morton_chunk_prefix_arrays(
-            task.model_input.scale_values,
-            task.model_input.framing,
+            scale_values,
+            geometry,
             budgets,
         )
         rows = {}
@@ -213,8 +226,8 @@ def certify(configuration_path: Path) -> Path:
         if refinements:
             refinement_budgets = tuple(sorted(refinements))
             refinement_arrays = export_morton_chunk_prefix_arrays(
-                task.model_input.scale_values,
-                task.model_input.framing,
+                scale_values,
+                geometry,
                 refinement_budgets,
             )
             for budget, array in zip(refinement_budgets, refinement_arrays):
@@ -224,7 +237,7 @@ def certify(configuration_path: Path) -> Path:
                     tokenizer,
                     values,
                 )
-        document = task.target.document(0)
+        document = target.document(0)
         exact_array = export_array(document.bricks, document.layout)
         exact_row, exact_image = _ocr(
             exact_array,

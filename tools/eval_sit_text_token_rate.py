@@ -13,6 +13,7 @@ import json
 import math
 from pathlib import Path
 import sys
+from typing import cast
 
 from PIL import Image, ImageDraw
 import tiktoken
@@ -37,6 +38,7 @@ from codec.text_ocr_metrics import (  # noqa: E402
     word_support,
 )
 from src.data import (  # noqa: E402
+    CoefficientBatch,
     open_spectral_autoencoding_data_module,
 )
 from src.data.export import (  # noqa: E402
@@ -240,9 +242,9 @@ def evaluate(
         device=device,
         model_dtype=dtype,
     )
-    first_task = data_module.prepare(sample_keys[:1])
+    first_encoder_tensors, _ = data_module.prepare(sample_keys[:1])
     patch_dimensions = (
-        first_task.model_input.patch_dimensions
+        tuple(values.shape[-1] for values in first_encoder_tensors[0])
         if envelope is None
         else tuple(int(value) for value in envelope["patch_dimensions"])
     )
@@ -299,9 +301,10 @@ def evaluate(
     documents = []
     with torch.inference_mode():
         for view, sample_key in enumerate(sample_keys):
-            task = data_module.prepare((sample_key,))
-            reference = task.target
-            prediction = reconstruct_task(model, task)
+            prepared = data_module.prepare((sample_key,))
+            reference = cast(CoefficientBatch, prepared[1]["target"])
+            prediction, decoder_context = reconstruct_task(model, prepared)
+            decoder_geometry = decoder_context["decoder_geometry"]
             metadata_transport = literal_metadata_transport(
                 model,
                 prediction.encoding.metadata_document_offsets,
@@ -392,7 +395,7 @@ def evaluate(
             )
             prefix_arrays = export_morton_chunk_prefix_arrays(
                 prediction.decoding.scale_values,
-                prediction.decoding.geometry,
+                decoder_geometry,
                 measured_budgets,
             )
             for budget, prefix_array in zip(

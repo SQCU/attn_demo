@@ -15,6 +15,7 @@ from codec.sit_continuous_experiment import (
     literal_metadata_transport,
     prefix_reconstructions,
     reconstruct_task,
+    target_coefficients,
 )
 from codec.terminal_codec_evaluation import evaluate_terminal_reconstructions
 from src.data import (
@@ -58,8 +59,8 @@ def evaluate_checkpoint(
         device=device,
         model_dtype=dtype,
     )
-    task = data_module.prepare(sample_keys)
-    references = task.target
+    prepared = data_module.prepare(sample_keys)
+    references = target_coefficients(prepared)
     model = build_codec(
         model_values,
         tuple(int(value) for value in envelope["patch_dimensions"]),
@@ -84,18 +85,19 @@ def evaluate_checkpoint(
     model_finished = torch.cuda.Event(enable_timing=True)
     with torch.inference_mode():
         model_started.record()
-        output = reconstruct_task(model, task)
+        output, decoder_context = reconstruct_task(model, prepared)
+        decoder_geometry = decoder_context["decoder_geometry"]
         model_finished.record()
         model_finished.synchronize()
         model_seconds = model_started.elapsed_time(model_finished) / 1000.0
         reconstruction_started = time.perf_counter()
         complete = reconstruct_spectral_patches(
             output.decoding.scale_values,
-            output.decoding.geometry,
+            decoder_geometry,
         )
         prefixes = prefix_reconstructions(
             output.decoding.scale_values,
-            output.decoding.geometry,
+            decoder_geometry,
             complete,
         )
     targets = []
@@ -149,7 +151,7 @@ def evaluate_checkpoint(
     )
     positions_per_scale_by_document = tuple(
         tuple(int(value) for value in offsets.diff().detach().cpu().tolist())
-        for offsets in output.decoding.geometry.scale_document_offsets
+        for offsets in decoder_geometry.scale_document_offsets
     )
     reported_configuration = dict(configuration)
     reported_configuration["evaluation"] = evaluation

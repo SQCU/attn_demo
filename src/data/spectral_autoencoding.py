@@ -624,6 +624,10 @@ def _prepare_spectral_autoencoding(
             "serialization": serialization,
             "field_descriptors": field_descriptors,
             "metadata_rows": metadata_rows,
+            "decoder_geometry": spectral_decoder_geometry_from_metadata_rows(
+                metadata_rows,
+                device=target.bricks.device,
+            ),
             "scale_patch_grids": framing.scale_patch_grids,
             "layouts": framing.layouts,
             "source_parameters": framing.source_parameters,

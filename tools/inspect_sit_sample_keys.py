@@ -6,6 +6,7 @@ from argparse import ArgumentParser
 import json
 from pathlib import Path
 import sys
+from typing import cast
 
 import torch
 
@@ -15,6 +16,7 @@ sys.path.insert(0, str(ROOT))
 
 from codec.sit_continuous_experiment import load_configuration  # noqa: E402
 from src.data import (  # noqa: E402
+    CoefficientBatch,
     open_spectral_autoencoding_data_module,
 )
 
@@ -43,11 +45,18 @@ def inspect(
         device=device,
         model_dtype=torch.float32,
     )
-    task = data_module.prepare(sample_keys)
-    coefficients = task.target
-    patches = task.model_input
+    encoder_tensors, training_context = data_module.prepare(sample_keys)
+    scale_values, _, _, _, _ = encoder_tensors
+    coefficients = cast(CoefficientBatch, training_context["target"])
+    scale_document_offsets = cast(
+        tuple[torch.Tensor, ...],
+        training_context["scale_document_offsets"],
+    )
+    scale_counts = cast(
+        tuple[int, ...],
+        training_context["tokens_per_scale"],
+    )
     rows = []
-    scale_counts = patches.framing.tokens_per_scale
     scale_offsets = tuple(
         sum(scale_counts[:scale])
         for scale in range(len(scale_counts))
@@ -55,12 +64,10 @@ def inspect(
     for document_index, sample_key in enumerate(sample_keys):
         document = coefficients.document(document_index)
         scale_rows = []
-        for scale, values in enumerate(patches.scale_values):
-            scale_document_offsets = (
-                patches.framing.scale_document_offsets[scale]
-            )
-            start = int(scale_document_offsets[document_index])
-            stop = int(scale_document_offsets[document_index + 1])
+        for scale, values in enumerate(scale_values):
+            offsets = scale_document_offsets[scale]
+            start = int(offsets[document_index])
+            stop = int(offsets[document_index + 1])
             scale_rows.append(
                 {
                     "scale": scale,

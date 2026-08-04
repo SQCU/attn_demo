@@ -24,6 +24,7 @@ import json
 import math
 from pathlib import Path
 import sys
+from typing import cast
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -47,6 +48,9 @@ from codec.text_ocr_metrics import (  # noqa: E402
     terminal_image,
 )
 from src.data import (  # noqa: E402
+    CoefficientBatch,
+    PreparedSpectralAutoencoding,
+    SpectralDecoderGeometry,
     open_spectral_autoencoding_data_module,
     reconstruct_spectral_patches,
 )
@@ -105,11 +109,17 @@ def _scale_boundaries(scale_values: tuple[torch.Tensor, ...]) -> tuple[int, ...]
     return tuple(boundaries)
 
 
-def _row_energy(task: object) -> torch.Tensor:
+def _row_energy(prepared: PreparedSpectralAutoencoding) -> torch.Tensor:
+    encoder_tensors, training_context = prepared
+    scale_values = encoder_tensors[0]
+    scale_validity = cast(
+        tuple[torch.Tensor, ...],
+        training_context["scale_validity"],
+    )
     rows = []
     for values, validity in zip(
-        task.model_input.scale_values,
-        task.model_input.framing.scale_validity,
+        scale_values,
+        scale_validity,
     ):
         rows.append(
             values.float().square().mul(validity).sum(dim=-1)
@@ -117,11 +127,14 @@ def _row_energy(task: object) -> torch.Tensor:
     return torch.cat(tuple(rows))
 
 
-def _foveated_values(task: object, budget: int) -> tuple[torch.Tensor, ...]:
-    values = task.model_input.scale_values
+def _foveated_values(
+    prepared: PreparedSpectralAutoencoding,
+    budget: int,
+) -> tuple[torch.Tensor, ...]:
+    values = prepared[0][0]
     total = sum(int(scale.shape[0]) for scale in values)
     live_budget = min(max(int(budget), 0), total)
-    energy = _row_energy(task)
+    energy = _row_energy(prepared)
     approximation_count = int(values[0].shape[0])
     selected = torch.zeros(total, dtype=torch.bool, device=energy.device)
     approximation_live = min(live_budget, approximation_count)
@@ -139,10 +152,17 @@ def _foveated_values(task: object, budget: int) -> tuple[torch.Tensor, ...]:
     return tuple(output)
 
 
-def _foveated_array(task: object, budget: int) -> np.ndarray:
+def _foveated_array(
+    prepared: PreparedSpectralAutoencoding,
+    budget: int,
+) -> np.ndarray:
+    geometry = cast(
+        SpectralDecoderGeometry,
+        prepared[1]["decoder_geometry"],
+    )
     reconstruction = reconstruct_spectral_patches(
-        _foveated_values(task, budget),
-        task.model_input.framing,
+        _foveated_values(prepared, budget),
+        geometry,
     ).document(0)
     return export_array(reconstruction.bricks, reconstruction.layout)
 
@@ -178,12 +198,16 @@ def _ocr_row(
 
 
 def _dense_arrays(
-    task: object,
+    prepared: PreparedSpectralAutoencoding,
     budgets: tuple[int, ...],
 ) -> dict[int, np.ndarray]:
+    geometry = cast(
+        SpectralDecoderGeometry,
+        prepared[1]["decoder_geometry"],
+    )
     arrays = export_morton_chunk_prefix_arrays(
-        task.model_input.scale_values,
-        task.model_input.framing,
+        prepared[0][0],
+        geometry,
         budgets,
     )
     return {
@@ -221,7 +245,7 @@ def _refinement_budgets(
 
 
 def _measure_policy(
-    task: object,
+    task: PreparedSpectralAutoencoding,
     budgets: tuple[int, ...],
     *,
     policy: str,
@@ -455,14 +479,17 @@ def _write_evidence(
 def _write_support_overlay(
     destination: Path,
     *,
-    task: object,
+    task: PreparedSpectralAutoencoding,
     reference: Image.Image,
     budgets: tuple[int, ...],
 ) -> None:
-    finest = task.model_input.scale_values[-1]
-    finest_cells = int(task.model_input.framing.cells_per_patch[-1])
-    height = task.target.layouts[0].height // 2
-    width = task.target.layouts[0].width // 2
+    scale_values = task[0][0]
+    target = cast(CoefficientBatch, task[1]["target"])
+    cells_per_patch = cast(tuple[int, ...], task[1]["cells_per_patch"])
+    finest = scale_values[-1]
+    finest_cells = int(cells_per_patch[-1])
+    height = target.layouts[0].height // 2
+    width = target.layouts[0].width // 2
     order, _ = plane_order(height, width, finest.device)
     energy = finest.float().square().sum(dim=-1)
     columns = len(budgets)
@@ -478,7 +505,7 @@ def _write_support_overlay(
                 total_budget
                 - sum(
                     int(values.shape[0])
-                    for values in task.model_input.scale_values[:-1]
+                    for values in scale_values[:-1]
                 ),
             ),
         )
@@ -576,7 +603,8 @@ def measure(configuration_path: Path) -> Path:
     documents = []
     for document_index, sample_key in enumerate(analysis["sample_keys"]):
         task = data_module.prepare((int(sample_key),))
-        target = task.target.document(0)
+        target_batch = cast(CoefficientBatch, task[1]["target"])
+        target = target_batch.document(0)
         reference = terminal_image(export_array(target.bricks, target.layout))
         reference_text = ocr(
             reference,
@@ -587,7 +615,7 @@ def measure(configuration_path: Path) -> Path:
         source_text = normalized_text(str(target.source_parameters.text))
         reference_tokens = tokenizer.encode(reference_text)
         source_tokens = tokenizer.encode(source_text)
-        boundaries = _scale_boundaries(task.model_input.scale_values)
+        boundaries = _scale_boundaries(task[0][0])
         total = boundaries[-1]
         stride = int(analysis["prefix_stride"])
         requested_vbr_capacities = tuple(
@@ -681,7 +709,7 @@ def measure(configuration_path: Path) -> Path:
                 ),
                 "actual_rows_per_scale": [
                     int(values.shape[0])
-                    for values in task.model_input.scale_values
+                    for values in task[0][0]
                 ],
                 "scale_boundaries": list(boundaries),
                 "configured_vbr_capacities": [
