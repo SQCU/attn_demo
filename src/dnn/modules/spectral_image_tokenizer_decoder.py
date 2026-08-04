@@ -18,7 +18,7 @@ from de_fault_transformer.integer_metadata_rvq import (
     IntegerMetadataRVQTokenLayout,
 )
 
-from src.data import SpectralDecoderGeometry, SpectralMetadataTokenInput
+from src.data import DecoderExecutionTensorPacket
 
 from .spectral_image_tokenizer_config import ContinuousSITConfig
 from .spectral_image_tokenizer_encoder import ContinuousSITEncoding
@@ -31,7 +31,6 @@ class ContinuousSITDecoding(NamedTuple):
     """Scale-separated reconstructed coefficient patches."""
 
     scale_values: tuple[torch.Tensor, ...]
-    geometry: SpectralDecoderGeometry
     states: torch.Tensor
 
 
@@ -180,9 +179,14 @@ class ContinuousSITDecoder(nn.Module):
     def forward(
         self,
         encoding: ContinuousSITEncoding,
-        prepared: SpectralMetadataTokenInput,
+        decoder_tensors: DecoderExecutionTensorPacket,
     ) -> ContinuousSITDecoding:
-        geometry = prepared.decoder_geometry
+        (
+            document_offsets,
+            positions,
+            content_state_indices,
+            scale_sequence_indices,
+        ) = decoder_tensors
         content_states = self.latent_embedding(encoding.content_latents)
         packed = self.metadata_embedding(
             PackedLiteralPrefixInput(
@@ -196,30 +200,29 @@ class ContinuousSITDecoder(nn.Module):
                 ),
             )
         )
-        execution = prepared.prepared
         approximation_indices = torch.cat(
             (
                 packed.literal_positions,
-                execution.content_state_indices.index_select(
+                content_state_indices.index_select(
                     0,
-                    geometry.scale_sequence_indices[0],
+                    scale_sequence_indices[0],
                 ),
             )
         )
-        detail_indices = execution.content_state_indices.index_select(
+        detail_indices = content_state_indices.index_select(
             0,
-            torch.cat(geometry.scale_sequence_indices[1:]),
+            torch.cat(scale_sequence_indices[1:]),
         )
         hidden = self.backbone(
             packed.values,
-            execution.attention.document_offsets,
+            document_offsets,
             approximation_indices,
             detail_indices,
-            execution.attention.positions,
+            positions,
         )
         content_hidden = hidden.index_select(
             0,
-            execution.content_state_indices,
+            content_state_indices,
         )
         scale_values = (
             tuple(
@@ -228,7 +231,7 @@ class ContinuousSITDecoder(nn.Module):
                 )
                 for output, sequence_indices in zip(
                     self.patch_outputs,
-                    geometry.scale_sequence_indices,
+                    scale_sequence_indices,
                 )
             )
             if self.factorized_patch_outputs is None
@@ -236,7 +239,7 @@ class ContinuousSITDecoder(nn.Module):
             else (
                 self.factorized_patch_outputs(
                     content_hidden,
-                    geometry.scale_sequence_indices,
+                    scale_sequence_indices,
                 )
                 if self.factorized_patch_outputs is not None
                 else self.independent_patch_outputs(
@@ -247,7 +250,6 @@ class ContinuousSITDecoder(nn.Module):
         )
         return ContinuousSITDecoding(
             scale_values=scale_values,
-            geometry=geometry,
             states=hidden,
         )
 

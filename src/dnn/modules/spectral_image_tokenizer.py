@@ -7,11 +7,9 @@ from torch import nn
 from de_fault_transformer.factorized_projection import (
     FactorizedProjectionRegularization,
 )
-from de_fault_transformer.integer_metadata_rvq import (
-    PackedIntegerDescriptorRows,
-)
+from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
-from src.data import PackedSpectralPatches, SpectralMetadataTokenInput
+from src.data import DecoderExecutionTensorPacket, EncoderTensorPacket
 
 from .spectral_image_tokenizer_config import ContinuousSITConfig
 from .spectral_image_tokenizer_decoder import (
@@ -88,10 +86,9 @@ class ContinuousSpectralImageTokenizer(nn.Module):
 
     def encode(
         self,
-        patches: PackedSpectralPatches,
-        metadata_rows: PackedIntegerDescriptorRows,
+        encoder_tensors: EncoderTensorPacket,
     ) -> ContinuousSITEncoding:
-        return self.encoder(patches, metadata_rows)
+        return self.encoder(encoder_tensors)
 
     def decode_metadata_tokens(
         self,
@@ -107,16 +104,16 @@ class ContinuousSpectralImageTokenizer(nn.Module):
     def decode(
         self,
         encoding: ContinuousSITEncoding,
-        prepared: SpectralMetadataTokenInput,
+        decoder_tensors: DecoderExecutionTensorPacket,
     ) -> ContinuousSITDecoding:
-        return self.decoder(encoding, prepared)
+        return self.decoder(encoding, decoder_tensors)
 
     def forward(
         self,
         encoding: ContinuousSITEncoding,
-        prepared: SpectralMetadataTokenInput,
+        decoder_tensors: DecoderExecutionTensorPacket,
     ) -> ContinuousSITOutput:
-        decoding = self.decode(encoding, prepared)
+        decoding = self.decode(encoding, decoder_tensors)
         return ContinuousSITOutput(
             encoding=encoding,
             decoding=decoding,

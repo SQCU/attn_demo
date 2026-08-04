@@ -19,7 +19,7 @@ from de_fault_transformer.packed_literal_prefix import (
     PackedLiteralPrefixInput,
 )
 
-from src.data import PackedSpectralPatches
+from src.data import EncoderTensorPacket
 
 from .spectral_image_tokenizer_config import ContinuousSITConfig
 from .spectral_image_tokenizer_transformer import (
@@ -185,10 +185,19 @@ class ContinuousSITEncoder(nn.Module):
 
     def forward(
         self,
-        patches: PackedSpectralPatches,
-        metadata_rows: PackedIntegerDescriptorRows,
+        encoder_tensors: EncoderTensorPacket,
     ) -> ContinuousSITEncoding:
-        framing = patches.framing
+        (
+            scale_values,
+            content_document_offsets,
+            scale_sequence_indices,
+            metadata_rvq_values,
+            metadata_rvq_document_row_offsets,
+        ) = encoder_tensors
+        metadata_rows = PackedIntegerDescriptorRows(
+            values=metadata_rvq_values,
+            document_row_offsets=metadata_rvq_document_row_offsets,
+        )
         metadata_stage_counts = torch.full(
             (metadata_rows.values.shape[0],),
             self.config.metadata_rvq_stage_count,
@@ -204,15 +213,15 @@ class ContinuousSITEncoder(nn.Module):
                 projection(values)
                 for projection, values in zip(
                     self.patch_embeddings,
-                    patches.scale_values,
+                    scale_values,
                 )
             )
             if self.factorized_patch_embeddings is None
             and self.independent_patch_embeddings is None
             else (
-                self.factorized_patch_embeddings(patches.scale_values)
+                self.factorized_patch_embeddings(scale_values)
                 if self.factorized_patch_embeddings is not None
-                else self.independent_patch_embeddings(patches.scale_values)
+                else self.independent_patch_embeddings(scale_values)
             )
         )
         content_states = projected[0].new_zeros(
@@ -221,7 +230,7 @@ class ContinuousSITEncoder(nn.Module):
         )
         for values, sequence_indices in zip(
             projected,
-            framing.scale_sequence_indices,
+            scale_sequence_indices,
         ):
             content_states = content_states.index_add(
                 0,
@@ -235,7 +244,7 @@ class ContinuousSITEncoder(nn.Module):
                     metadata_tokens.document_token_offsets
                 ),
                 continuous_rows=content_states,
-                continuous_document_offsets=framing.document_offsets,
+                continuous_document_offsets=content_document_offsets,
             )
         )
         approximation_indices = torch.cat(
@@ -243,13 +252,13 @@ class ContinuousSITEncoder(nn.Module):
                 packed.literal_positions,
                 packed.continuous_positions.index_select(
                     0,
-                    framing.scale_sequence_indices[0],
+                    scale_sequence_indices[0],
                 ),
             )
         )
         detail_indices = packed.continuous_positions.index_select(
             0,
-            torch.cat(framing.scale_sequence_indices[1:]),
+            torch.cat(scale_sequence_indices[1:]),
         )
         hidden = self.backbone(
             packed.values,
@@ -266,7 +275,7 @@ class ContinuousSITEncoder(nn.Module):
             content_latents=self.latent_projection(
                 hidden.index_select(0, packed.continuous_positions)
             ),
-            content_document_offsets=framing.document_offsets,
+            content_document_offsets=content_document_offsets,
             metadata_rvq_fit_loss=metadata_tokens.codebook_fit_loss,
         )
 
