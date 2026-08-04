@@ -1151,6 +1151,7 @@ def train(
             float(state["training_seconds"]) >= next_checkpoint
             and float(state["training_seconds"]) < maximum_seconds
         ):
+            intermittent_enqueue_started = time.perf_counter()
             intermittent_enqueued = (
                 False
                 if intermittent_writer is None
@@ -1173,12 +1174,18 @@ def train(
                     },
                 )
             )
+            intermittent_enqueue_seconds = (
+                time.perf_counter() - intermittent_enqueue_started
+            )
             if telemetry is not None:
                 telemetry.write(
                     json.dumps(
                         {
                             "phase": "intermittent_evaluation",
                             "enqueued": intermittent_enqueued,
+                            "enqueue_wall_seconds": (
+                                intermittent_enqueue_seconds
+                            ),
                             "training_state": state,
                         },
                         sort_keys=True,
