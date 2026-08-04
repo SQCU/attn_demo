@@ -88,6 +88,16 @@ def _compiler_counter_delta(
     return result
 
 
+def _position_loss_statistics(rows: torch.Tensor) -> torch.Tensor:
+    """Reduce a physically present FSQ row span for telemetry."""
+
+    if rows.numel() == 0:
+        return rows.new_zeros(3)
+    return torch.stack(
+        (rows.mean(), rows.square().mean().sqrt(), rows.max())
+    )
+
+
 def _compile_model_scopes(model, configuration: dict[str, object]) -> None:
     """Compile only repeated DNN blocks, never data or trainer control flow."""
 
@@ -910,13 +920,7 @@ def train(
             totals = values if totals is None else totals + values
             if isinstance(losses, ScaleFSQLikelihoodLosses):
                 statistics = torch.stack(tuple(
-                    torch.stack(
-                        (
-                            rows.mean(),
-                            rows.square().mean().sqrt(),
-                            rows.max(),
-                        )
-                    )
+                    _position_loss_statistics(rows)
                     for rows in losses.position_nll
                 )).detach().float()
                 position_statistics = (

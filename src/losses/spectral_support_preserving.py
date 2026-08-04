@@ -392,6 +392,9 @@ def support_preserving_prefix_losses(
         device=band_relative.device,
         dtype=band_relative.dtype,
     )
+    active_scales = torch.stack(
+        tuple(offsets[-1].gt(0) for offsets in scale_document_offsets)
+    ).to(band_relative.dtype)
     unweighted = (
         float(configuration["prefix_weight"]) * prefix.total
         + float(configuration["band_relative_weight"]) * band_relative
@@ -401,7 +404,13 @@ def support_preserving_prefix_losses(
         * leakage_scale_weights
     )
     return SupportPreservingPrefixLosses(
-        total=unweighted * scale_weights / scale_weights.mean(),
+        total=(
+            unweighted
+            * scale_weights
+            * active_scales
+            * scale_weights.shape[0]
+            / (scale_weights * active_scales).sum().clamp_min(1.0)
+        ),
         prefix=prefix.charbonnier,
         band_relative=band_relative,
         marginal_gain=marginal_gain,

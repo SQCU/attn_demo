@@ -242,6 +242,16 @@ class ScaleFSQLikelihoodLosses:
     position_nll: tuple[torch.Tensor, ...]
 
 
+def _normalize_active_scale_losses(
+    values: torch.Tensor,
+    scale_document_offsets: Sequence[torch.Tensor],
+) -> torch.Tensor:
+    active = torch.stack(
+        tuple(offsets[-1].gt(0) for offsets in scale_document_offsets)
+    ).to(values.dtype)
+    return values * active * values.shape[0] / active.sum().clamp_min(1.0)
+
+
 def _finite_laplace_log_partition(
     centers: torch.Tensor,
     *,
@@ -405,7 +415,10 @@ def scale_fsq_likelihood_losses(
         position_losses.append(row_loss)
     fsq_nll = torch.stack(tuple(scale_losses))
     return ScaleFSQLikelihoodLosses(
-        total=fsq_nll,
+        total=_normalize_active_scale_losses(
+            fsq_nll,
+            scale_document_offsets,
+        ),
         fsq_nll=fsq_nll,
         position_nll=tuple(position_losses),
     )
@@ -862,7 +875,10 @@ def scale_coefficient_reconstruction_losses(
         )
     coefficient = torch.stack(tuple(scale_losses))
     return ScaleCoefficientLosses(
-        total=coefficient,
+        total=_normalize_active_scale_losses(
+            coefficient,
+            scale_document_offsets,
+        ),
         coefficient=coefficient,
     )
 
