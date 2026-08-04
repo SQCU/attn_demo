@@ -46,7 +46,7 @@ from .logsnrcat_ablation import (
 from .normalization import CausalSourceRelativeRMSGate, RMSPostNorm
 from .epsilon_successor import (
     EpsilonSuccessorConfig,
-    EpsilonSuccessorPredictionPair,
+    EpsilonSuccessorPredictions,
     EpsilonSuccessorPredictor,
 )
 from .packed_radial import (
@@ -151,7 +151,7 @@ __all__ = [
     "FactorizedTokenization",
     "FiniteScalarTokenization",
     "EpsilonSuccessorConfig",
-    "EpsilonSuccessorPredictionPair",
+    "EpsilonSuccessorPredictions",
     "EpsilonSuccessorPredictor",
     "HardIdentityQuantization",
     "HouseholderMatrixTile",

@@ -542,19 +542,32 @@ def train(
         initial_epsilon_successor_predictions = (
             model.predict_epsilon_successors(
                 initial_encoded,
+                output.decoding,
+                initial_decoder_tensors,
                 initial_epsilon_successor_targets.conditions,
             )
         )
         initial_epsilon_successor_losses = epsilon_successor_losses(
             initial_epsilon_successor_predictions.teacher_logits,
             initial_epsilon_successor_predictions.student_logits,
+            initial_epsilon_successor_predictions.decoder_logits,
             initial_epsilon_successor_targets.mask_ids,
             initial_epsilon_successor_targets.validity,
+            initial_epsilon_successor_targets.rate_ids,
+            initial_epsilon_successor_targets.rate_count,
             teacher_weight=float(
                 epsilon_successor_configuration["teacher_weight"]
             ),
             student_weight=float(
                 epsilon_successor_configuration["student_weight"]
+            ),
+            decoder_weight=float(
+                epsilon_successor_configuration["decoder_weight"]
+            ),
+            information_gap_weight=float(
+                epsilon_successor_configuration[
+                    "information_gap_weight"
+                ]
             ),
             accumulation_dtype=DTYPES[
                 str(
@@ -739,6 +752,7 @@ def train(
         )
         literal_metadata_token_total = 0
         epsilon_successor_totals = None
+        epsilon_successor_gap_by_rate_totals = None
 
         for microbatch in range(accumulations):
             prepared, sample_keys = cached
@@ -774,13 +788,18 @@ def train(
                 ]
                 successor_predictions = model.predict_epsilon_successors(
                     encoded,
+                    output.decoding,
+                    decoder_tensors,
                     successor_targets.conditions,
                 )
                 successor_losses = epsilon_successor_losses(
                     successor_predictions.teacher_logits,
                     successor_predictions.student_logits,
+                    successor_predictions.decoder_logits,
                     successor_targets.mask_ids,
                     successor_targets.validity,
+                    successor_targets.rate_ids,
+                    successor_targets.rate_count,
                     teacher_weight=float(
                         epsilon_successor_configuration[
                             "teacher_weight"
@@ -789,6 +808,16 @@ def train(
                     student_weight=float(
                         epsilon_successor_configuration[
                             "student_weight"
+                        ]
+                    ),
+                    decoder_weight=float(
+                        epsilon_successor_configuration[
+                            "decoder_weight"
+                        ]
+                    ),
+                    information_gap_weight=float(
+                        epsilon_successor_configuration[
+                            "information_gap_weight"
                         ]
                     ),
                     accumulation_dtype=DTYPES[
@@ -824,14 +853,24 @@ def train(
                         successor_losses.total,
                         successor_losses.teacher_nll,
                         successor_losses.student_kl,
+                        successor_losses.decoder_nll,
+                        successor_losses.information_gap,
                         successor_losses.teacher_perplexity,
                         successor_losses.teacher_accuracy,
+                        successor_losses.decoder_perplexity,
+                        successor_losses.decoder_accuracy,
                     )
                 ).detach().float()
                 epsilon_successor_totals = (
                     successor_values
                     if epsilon_successor_totals is None
                     else epsilon_successor_totals + successor_values
+                )
+                epsilon_successor_gap_by_rate_totals = (
+                    successor_losses.information_gap_by_rate.detach().float()
+                    if epsilon_successor_gap_by_rate_totals is None
+                    else epsilon_successor_gap_by_rate_totals
+                    + successor_losses.information_gap_by_rate.detach().float()
                 )
             synchronizer.accumulate()
             if microbatch == 0:
@@ -1011,6 +1050,11 @@ def train(
             if epsilon_successor_totals is None
             else epsilon_successor_totals / accumulations
         )
+        mean_epsilon_successor_gap_by_rate = (
+            None
+            if epsilon_successor_gap_by_rate_totals is None
+            else epsilon_successor_gap_by_rate_totals / accumulations
+        )
         if rank == 0:
             telemetry.write(
                 json.dumps(
@@ -1081,12 +1125,30 @@ def train(
                                 "student_kl": float(
                                     mean_epsilon_successor[2]
                                 ),
-                                "teacher_perplexity": float(
+                                "decoder_nll": float(
                                     mean_epsilon_successor[3]
                                 ),
-                                "teacher_accuracy": float(
+                                "information_gap": float(
                                     mean_epsilon_successor[4]
                                 ),
+                                "teacher_perplexity": float(
+                                    mean_epsilon_successor[5]
+                                ),
+                                "teacher_accuracy": float(
+                                    mean_epsilon_successor[6]
+                                ),
+                                "decoder_perplexity": float(
+                                    mean_epsilon_successor[7]
+                                ),
+                                "decoder_accuracy": float(
+                                    mean_epsilon_successor[8]
+                                ),
+                                "information_gap_by_rate": [
+                                    float(value)
+                                    for value in (
+                                        mean_epsilon_successor_gap_by_rate
+                                    )
+                                ],
                             }
                         ),
                         **(

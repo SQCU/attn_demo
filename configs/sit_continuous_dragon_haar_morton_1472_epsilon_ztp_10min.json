@@ -30,6 +30,20 @@
         "rope_kind": "standard",
         "rope_theta": 1000000.0,
         "rotary_dims": 16
+      },
+      "decoder": {
+        "hidden_dim": 512,
+        "conditioning_dim": 1,
+        "output_dim": 16,
+        "num_heads": 8,
+        "normalization_eps": 0.000001,
+        "projection_bias": true,
+        "context_length": 4096,
+        "attention_backend": "flex",
+        "rope_dims": [8],
+        "rope_kind": "standard",
+        "rope_theta": 1000000.0,
+        "rotary_dims": 16
       }
     }
   },
@@ -43,6 +57,8 @@
     "epsilon_successor": {
       "teacher_weight": 0.1,
       "student_weight": 0.05,
+      "decoder_weight": 0.1,
+      "information_gap_weight": 0.05,
       "accumulation_dtype": "float32"
     }
   },

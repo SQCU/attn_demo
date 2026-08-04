@@ -16,6 +16,8 @@ class EpsilonSuccessorTargets(NamedTuple):
     validity: torch.Tensor
     document_offsets: torch.Tensor
     positions: torch.Tensor
+    rate_ids: torch.Tensor
+    rate_count: int
 
 
 def _document_rms(
@@ -82,18 +84,24 @@ def prepare_epsilon_successor_targets(
         dtype=torch.bool,
         device=coefficients.bricks.device,
     )
+    rate_ids = torch.zeros(
+        total_rows,
+        dtype=torch.int64,
+        device=coefficients.bricks.device,
+    )
     weights = torch.tensor(
         (1, 2, 4, 8),
         dtype=torch.int64,
         device=coefficients.bricks.device,
     )
-    for values, valid, offsets, sequence_indices, cells in zip(
+    for rate, (values, valid, offsets, sequence_indices, cells) in enumerate(zip(
         patches.scale_values,
         framing.scale_validity,
         framing.scale_document_offsets,
         framing.scale_sequence_indices,
         framing.cells_per_patch,
-    ):
+        strict=True,
+    )):
         groups = values.shape[-1] // cells
         child_magnitude = (
             values.float()
@@ -122,6 +130,7 @@ def prepare_epsilon_successor_targets(
         )
         masks.index_copy_(0, sequence_indices, scale_masks)
         validity.index_copy_(0, sequence_indices, row_valid)
+        rate_ids.index_fill_(0, sequence_indices, rate)
     return EpsilonSuccessorTargets(
         conditions=relative.log()[None, :, None].expand(
             total_rows,
@@ -132,6 +141,8 @@ def prepare_epsilon_successor_targets(
         validity=validity,
         document_offsets=framing.document_offsets,
         positions=framing.positions,
+        rate_ids=rate_ids,
+        rate_count=len(patches.scale_values),
     )
 
 

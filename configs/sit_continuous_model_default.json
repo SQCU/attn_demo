@@ -14,6 +14,7 @@
     "hidden_dim": 512,
     "latent_dim": 512,
     "projection_bias": true,
+    "stop_gradient_across_scale_boundaries": false,
     "projection_factorization": null,
     "independent_projection": null,
     "metadata_rvq": {

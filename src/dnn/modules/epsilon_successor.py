@@ -11,11 +11,12 @@ from de_fault_transformer.causal_auxiliary_head import (
 )
 
 
-class EpsilonSuccessorPredictionPair(NamedTuple):
-    """Authoritative residual prediction and optional embedding student."""
+class EpsilonSuccessorPredictions(NamedTuple):
+    """Encoder, optional early student, and decoder support predictions."""
 
     teacher_logits: torch.Tensor
     student_logits: torch.Tensor | None
+    decoder_logits: torch.Tensor
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,6 +25,7 @@ class EpsilonSuccessorConfig:
 
     teacher: CausalAuxiliaryHeadConfig
     student: CausalAuxiliaryHeadConfig | None
+    decoder: CausalAuxiliaryHeadConfig
 
 
 class EpsilonSuccessorPredictor(nn.Module):
@@ -51,26 +53,36 @@ class EpsilonSuccessorPredictor(nn.Module):
                 dtype=dtype,
             )
         )
+        self.decoder = CausalAuxiliaryHead(
+            config.decoder,
+            device=device,
+            dtype=dtype,
+        )
 
     def prepare_compiled_execution_(self) -> None:
         self.teacher.prepare_compiled_execution_()
         if self.student is not None:
             self.student.prepare_compiled_execution_()
+        self.decoder.prepare_compiled_execution_()
 
     def forward(
         self,
         teacher_states: torch.Tensor,
         student_states: torch.Tensor,
-        document_offsets: torch.Tensor,
-        positions: torch.Tensor,
-        query_indices: torch.Tensor,
+        encoder_document_offsets: torch.Tensor,
+        encoder_positions: torch.Tensor,
+        encoder_query_indices: torch.Tensor,
+        decoder_states: torch.Tensor,
+        decoder_document_offsets: torch.Tensor,
+        decoder_positions: torch.Tensor,
+        decoder_query_indices: torch.Tensor,
         conditions: torch.Tensor,
-    ) -> EpsilonSuccessorPredictionPair:
+    ) -> EpsilonSuccessorPredictions:
         teacher_logits = self.teacher(
             teacher_states,
-            document_offsets,
-            positions,
-            query_indices,
+            encoder_document_offsets,
+            encoder_positions,
+            encoder_query_indices,
             conditions,
         )
         student_logits = (
@@ -78,20 +90,28 @@ class EpsilonSuccessorPredictor(nn.Module):
             if self.student is None
             else self.student(
                 student_states,
-                document_offsets,
-                positions,
-                query_indices,
+                encoder_document_offsets,
+                encoder_positions,
+                encoder_query_indices,
                 conditions,
             )
         )
-        return EpsilonSuccessorPredictionPair(
+        decoder_logits = self.decoder(
+            decoder_states,
+            decoder_document_offsets,
+            decoder_positions,
+            decoder_query_indices,
+            conditions,
+        )
+        return EpsilonSuccessorPredictions(
             teacher_logits=teacher_logits,
             student_logits=student_logits,
+            decoder_logits=decoder_logits,
         )
 
 
 __all__ = [
     "EpsilonSuccessorConfig",
-    "EpsilonSuccessorPredictionPair",
+    "EpsilonSuccessorPredictions",
     "EpsilonSuccessorPredictor",
 ]

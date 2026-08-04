@@ -22,7 +22,10 @@ from de_fault_transformer.ffn import (
 from dc_attention import (
     DCAttentionConfig,
     DCAttentionLayer,
+    ScaleFrameGradientPlan,
+    build_scale_frame_gradient_plan,
     build_packed_capacity_block_masks,
+    scale_frame_gradient_isolated_attention,
 )
 
 from .spectral_image_tokenizer_config import (
@@ -328,6 +331,7 @@ class _ApproximationDetailsBlock(nn.Module):
         detail_indices: torch.Tensor,
         block_mask: object,
         positions: torch.Tensor,
+        scale_frame_gradient_plan: ScaleFrameGradientPlan | None,
     ) -> torch.Tensor:
         normalized = self.attention_norm(
             states,
@@ -348,12 +352,22 @@ class _ApproximationDetailsBlock(nn.Module):
             component.permute(1, 0, 2).unsqueeze(0)
             for component in qkv.unbind(1)
         )
-        attended = self.attention(
-            q=query,
-            k=key,
-            v=value,
-            block_mask=block_mask,
-            positions=[positions],
+        attended = (
+            self.attention(
+                q=query,
+                k=key,
+                v=value,
+                block_mask=block_mask,
+                positions=[positions],
+            )
+            if scale_frame_gradient_plan is None
+            else scale_frame_gradient_isolated_attention(
+                self.attention,
+                query,
+                key,
+                value,
+                plan=scale_frame_gradient_plan,
+            )
         )
         attended = (
             attended.squeeze(0)
@@ -438,6 +452,8 @@ class ApproximationDetailsTransformer(nn.Module):
         approximation_indices: torch.Tensor,
         detail_indices: torch.Tensor,
         positions: torch.Tensor,
+        persistent_indices: torch.Tensor,
+        scale_frame_indices: tuple[torch.Tensor, ...] | None,
     ) -> torch.Tensor:
         physical_rows = torch.arange(
             states.shape[0],
@@ -454,6 +470,17 @@ class ApproximationDetailsTransformer(nn.Module):
             doc_ids=document_ids,
             device=states.device,
         )[0]
+        scale_frame_gradient_plan = (
+            None
+            if scale_frame_indices is None
+            else build_scale_frame_gradient_plan(
+                persistent_indices=persistent_indices,
+                frame_indices=scale_frame_indices,
+                document_ids=document_ids,
+                positions=positions,
+                local_window=self.config.context_length,
+            )
+        )
         for layer in self.layers:
             states = layer(
                 states,
@@ -461,6 +488,7 @@ class ApproximationDetailsTransformer(nn.Module):
                 detail_indices,
                 block_mask,
                 positions,
+                scale_frame_gradient_plan,
             )
         return self.output_norm(
             states,

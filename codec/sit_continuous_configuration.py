@@ -255,6 +255,9 @@ def continuous_sit_config_from_mapping(
                     epsilon_successor_values["student"]
                 )
             ),
+            decoder=_causal_auxiliary_head_config_from_mapping(
+                epsilon_successor_values["decoder"]
+            ),
         )
     )
     return ContinuousSITConfig(
@@ -267,6 +270,9 @@ def continuous_sit_config_from_mapping(
         hidden_dim=int(config["hidden_dim"]),
         latent_dim=int(config["latent_dim"]),
         projection_bias=bool(config["projection_bias"]),
+        stop_gradient_across_scale_boundaries=bool(
+            config["stop_gradient_across_scale_boundaries"]
+        ),
         projection_factorization=projection_factorization,
         independent_projection=independent_projection,
         metadata_rvq=metadata_rvq,

@@ -22,7 +22,7 @@ from .spectral_image_tokenizer_encoder import (
     ContinuousSITEncoding,
 )
 from .epsilon_successor import (
-    EpsilonSuccessorPredictionPair,
+    EpsilonSuccessorPredictions,
     EpsilonSuccessorPredictor,
 )
 
@@ -115,15 +115,27 @@ class ContinuousSpectralImageTokenizer(nn.Module):
     def predict_epsilon_successors(
         self,
         encoded: ContinuousSITEncoderForward,
+        decoding: ContinuousSITDecoding,
+        decoder_tensors: DecoderExecutionTensorPacket,
         conditions: torch.Tensor,
-    ) -> EpsilonSuccessorPredictionPair:
+    ) -> EpsilonSuccessorPredictions:
         states = encoded.auxiliary_states
+        (
+            decoder_document_offsets,
+            decoder_positions,
+            decoder_content_indices,
+            _decoder_scale_sequence_indices,
+        ) = decoder_tensors
         return self.epsilon_successor(
             states.final_states,
             states.embedding_states,
             states.document_offsets,
             states.positions,
             states.content_indices,
+            decoding.states,
+            decoder_document_offsets,
+            decoder_positions,
+            decoder_content_indices,
             conditions,
         )
 

@@ -51,6 +51,7 @@ class ContinuousSITConfig:
     hidden_dim: int
     latent_dim: int
     projection_bias: bool
+    stop_gradient_across_scale_boundaries: bool
     projection_factorization: FactorizedProjectionConfig | None
     independent_projection: IndependentProjectionConfig | None
     metadata_rvq: IntegerMetadataRVQConfig
