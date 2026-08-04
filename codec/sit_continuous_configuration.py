@@ -204,6 +204,9 @@ def continuous_sit_config_from_mapping(
             basis_regularization_weight=float(
                 factorization_values["basis_regularization_weight"]
             ),
+            row_plan_growth_factor=float(
+                factorization_values["row_plan_growth_factor"]
+            ),
         )
     )
     independent_values = config["independent_projection"]
@@ -217,6 +220,9 @@ def continuous_sit_config_from_mapping(
             rht_seed=int(independent_values["rht_seed"]),
             regularization_weight=float(
                 independent_values["regularization_weight"]
+            ),
+            row_plan_growth_factor=float(
+                independent_values["row_plan_growth_factor"]
             ),
         )
     )

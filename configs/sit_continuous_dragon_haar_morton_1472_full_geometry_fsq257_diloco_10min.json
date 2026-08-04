@@ -12,6 +12,7 @@
       "backend": "torch_bf16",
       "seed": 71341,
       "rht_seed": 71342,
+      "row_plan_growth_factor": 1.5,
       "regularization_weight": 0.0
     }
   },

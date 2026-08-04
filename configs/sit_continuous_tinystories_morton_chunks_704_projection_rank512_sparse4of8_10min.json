@@ -4,7 +4,7 @@
   "model": {
     "projection_factorization": {
       "strip_backend": "selfopt_nvfp4_paired_4of8",
-      "basis_backend": "selfopt_nvfp4_four_over_six"
+      "basis_backend": "selfopt_nvfp4_four_over_six_cached_weight"
     }
   },
   "checkpoint": {
