@@ -510,6 +510,30 @@ selected query rows, and caller-defined conditioning tensors. It applies one
 ordinary causal self-attention layer and a shared affine classification
 projection. No coefficient or epsilon semantics exist in that DNN module.
 
+The implemented auxiliary protocol exposes three causally aligned estimates:
+
+- the final encoder residual predicts the 16-way successor mask;
+- an optional encoder-embedding student distills that online estimate for a
+  future early-exit policy;
+- the decoder residual predicts the same target from the transmitted content
+  prefix.
+
+For completed scale rate \(r\), training records
+
+\[
+\Delta H_{\epsilon,r}
+=
+H(G_\epsilon\mid D_{\le r},H)
+-
+\operatorname{stopgrad}
+H(G_\epsilon\mid E_{\le r},H).
+\]
+
+The decoder term and this stopped encoder-to-decoder information gap are
+separately weighted. The latter cannot improve itself by degrading the encoder
+estimate. Neither estimate currently changes which coefficient rows are
+embedded or emitted; routed pruning remains a later, explicit ablation.
+
 The spectral data module supplies the task semantics. Every packed Morton
 coefficient chunk is treated as one local quadtree node. Its four contiguous
 Morton subspans are the ordered successors. For document RMS \(s_X\), relative

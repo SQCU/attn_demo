@@ -116,8 +116,20 @@ def inspect(
                     model_config.epsilon_successor is not None
                     and model_config.epsilon_successor.student is not None
                 ),
+                "decoder_configured": (
+                    model_config.epsilon_successor is not None
+                ),
                 "event_rows": epsilon_successor_targets.mask_ids.shape[0],
                 "epsilon_count": epsilon_successor_targets.mask_ids.shape[1],
+                "rate_count": epsilon_successor_targets.rate_count,
+                "event_rows_by_rate": [
+                    int(
+                        epsilon_successor_targets.rate_ids.eq(rate).sum()
+                    )
+                    for rate in range(
+                        epsilon_successor_targets.rate_count
+                    )
+                ],
                 "valid_events": int(
                     epsilon_successor_targets.validity.sum()
                 ),
