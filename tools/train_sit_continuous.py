@@ -5,7 +5,6 @@ from collections import deque
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import timedelta
 import hashlib
-from itertools import accumulate
 import json
 import math
 import os
@@ -40,12 +39,10 @@ from codec.sit_continuous_experiment import (  # noqa: E402
     build_codec,
     load_configuration,
 )
-from codec.sit_continuous_configuration import scale_token_counts  # noqa: E402
 from src.data import (  # noqa: E402
     SpectralAutoencodingDataModule,
     open_spectral_autoencoding_data_module,
-    prepare_spectral_metadata_token_input,
-    spectral_metadata_rvq_rows,
+    prepare_spectral_decoder_execution,
     spectral_reconstruction_losses,
 )
 
@@ -240,28 +237,25 @@ class _SpectralPrefetchQueue:
         batch, started, finished = self.futures.popleft().result()
         consumer = torch.cuda.current_stream(self.device)
         consumer.wait_event(finished)
-        task, _ = batch
-        task.target.bricks.record_stream(consumer)
-        task.target.document_offsets.record_stream(consumer)
-        for values in task.target_scale_values:
-            values.record_stream(consumer)
-        for values in task.model_input.scale_values:
-            values.record_stream(consumer)
-        framing = task.model_input.framing
-        framing.document_offsets.record_stream(consumer)
-        framing.positions.record_stream(consumer)
-        for offsets in framing.scale_document_offsets:
-            offsets.record_stream(consumer)
-        for counts in framing.scale_valid_coefficients:
-            counts.record_stream(consumer)
-        for validity in framing.scale_validity:
-            validity.record_stream(consumer)
-        for indices in framing.scale_sequence_indices:
-            indices.record_stream(consumer)
-        task.metadata_rows.values.record_stream(consumer)
-        task.metadata_rows.row_offsets.record_stream(consumer)
-        task.metadata_rows.document_row_offsets.record_stream(consumer)
+        prepared, _ = batch
+        encoder_tensors, training_context = prepared
+        self._record_tensor_values(encoder_tensors, consumer)
+        self._record_tensor_values(training_context, consumer)
         return batch, (started, finished)
+
+    def _record_tensor_values(
+        self,
+        value: object,
+        consumer: torch.cuda.Stream,
+    ) -> None:
+        if isinstance(value, torch.Tensor):
+            value.record_stream(consumer)
+        elif isinstance(value, dict):
+            for item in value.values():
+                self._record_tensor_values(item, consumer)
+        elif isinstance(value, (tuple, list)):
+            for item in value:
+                self._record_tensor_values(item, consumer)
 
     def close(self) -> None:
         self.executor.shutdown(wait=True)
@@ -403,8 +397,12 @@ def train(
         island_id=island_id,
         island_count=island_count,
     )
-    initial_task = data_module.prepare(initial_keys)
-    patch_dimensions = initial_task.model_input.patch_dimensions
+    initial_prepared = data_module.prepare(initial_keys)
+    initial_encoder_tensors, initial_training_context = initial_prepared
+    patch_dimensions = tuple(
+        int(values.shape[-1])
+        for values in initial_encoder_tensors[0]
+    )
     model = build_codec(
         model_values,
         patch_dimensions,
@@ -501,27 +499,23 @@ def train(
     )
 
     warmup_started = time.perf_counter()
-    initial_metadata_rows = spectral_metadata_rvq_rows(
-        initial_task,
-        descriptor_width=model.config.metadata_rvq.descriptor_width,
-    )
-    initial_encoding = model.encode(
-        initial_task.model_input,
-        initial_metadata_rows,
-    )
+    initial_encoding = model.encode(initial_encoder_tensors)
     initial_decoded_metadata_rows = model.decode_metadata_tokens(
         initial_encoding
     )
-    initial_prepared = prepare_spectral_metadata_token_input(
+    (
+        initial_decoder_tensors,
+        _initial_decoder_context,
+    ) = prepare_spectral_decoder_execution(
         initial_encoding.content_latents,
         initial_encoding.metadata_token_ids,
         initial_encoding.metadata_document_offsets,
         initial_decoded_metadata_rows,
     )
-    output = model(initial_encoding, initial_prepared)
+    output = model(initial_encoding, initial_decoder_tensors)
     losses = spectral_reconstruction_losses(
         output.decoding.scale_values,
-        initial_task,
+        initial_training_context,
         configuration=loss_configuration,
         accumulation_dtype=DTYPES[
             str(loss_configuration["accumulation_dtype"])
@@ -559,15 +553,15 @@ def train(
                     "patch_dimensions": patch_dimensions,
                     "diagnostic_source_scale_token_counts": [
                         offsets.diff().detach().cpu().tolist()
-                        for offsets in (
-                            initial_task.model_input.framing.scale_document_offsets
-                        )
+                        for offsets in initial_training_context[
+                            "scale_document_offsets"
+                        ]
                     ],
                     "diagnostic_source_live_sequence_rows": int(
-                        initial_task.model_input.framing.document_offsets[-1]
+                        initial_encoder_tensors[1][-1]
                     ),
                     "diagnostic_source_execution_rows": int(
-                        initial_task.model_input.framing.positions.shape[0]
+                        initial_decoder_tensors[1].shape[0]
                     ),
                     "initial_literal_metadata_token_counts": (
                         initial_encoding.metadata_document_offsets.diff()
@@ -603,7 +597,7 @@ def train(
         device=device,
         depth=prefetch_depth,
     )
-    cached = (initial_task, initial_keys)
+    cached = (initial_prepared, initial_keys)
     next_prefetch_image_offset = (
         initial_image_offset + physical * world_size
     )
@@ -674,27 +668,26 @@ def train(
         literal_metadata_token_total = 0
 
         for microbatch in range(accumulations):
-            task, sample_keys = cached
+            prepared, sample_keys = cached
+            encoder_tensors, training_context = prepared
             step_sample_keys.extend(sample_keys)
             model_started = torch.cuda.Event(enable_timing=True)
             model_finished = torch.cuda.Event(enable_timing=True)
             model_started.record()
-            metadata_rows = spectral_metadata_rvq_rows(
-                task,
-                descriptor_width=model.config.metadata_rvq.descriptor_width,
-            )
-            encoding = model.encode(task.model_input, metadata_rows)
+            encoding = model.encode(encoder_tensors)
             decoded_metadata_rows = model.decode_metadata_tokens(encoding)
-            prepared = prepare_spectral_metadata_token_input(
-                encoding.content_latents,
-                encoding.metadata_token_ids,
-                encoding.metadata_document_offsets,
-                decoded_metadata_rows,
+            decoder_tensors, _decoder_context = (
+                prepare_spectral_decoder_execution(
+                    encoding.content_latents,
+                    encoding.metadata_token_ids,
+                    encoding.metadata_document_offsets,
+                    decoded_metadata_rows,
+                )
             )
-            output = model(encoding, prepared)
+            output = model(encoding, decoder_tensors)
             losses = spectral_reconstruction_losses(
                 output.decoding.scale_values,
-                task,
+                training_context,
                 configuration=loss_configuration,
                 accumulation_dtype=DTYPES[
                     str(loss_configuration["accumulation_dtype"])
@@ -902,16 +895,14 @@ def train(
                         ),
                         "scale_loss": {
                             str(index): {
-                                "sequence_position_begin": int(begin),
-                                "sequence_position_end": int(end),
+                                "rows_per_document": (
+                                    offsets.diff().detach().cpu().tolist()
+                                ),
                                 "loss": float(means[0, index]),
                             }
-                            for index, (begin, end) in enumerate(zip(
-                                (0, *tuple(accumulate(
-                                    scale_token_counts(model_values)
-                                ))[:-1]),
-                                accumulate(scale_token_counts(model_values)),
-                            ))
+                            for index, offsets in enumerate(
+                                training_context["scale_document_offsets"]
+                            )
                         },
                         "loss_components": {
                             name: [float(value) for value in means[index]]
