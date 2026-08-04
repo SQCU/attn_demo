@@ -44,6 +44,8 @@ from codec.sit_continuous_configuration import scale_token_counts  # noqa: E402
 from src.data import (  # noqa: E402
     SpectralAutoencodingDataModule,
     open_spectral_autoencoding_data_module,
+    prepare_spectral_metadata_token_input,
+    spectral_metadata_rvq_rows,
     spectral_reconstruction_losses,
 )
 
@@ -256,6 +258,9 @@ class _SpectralPrefetchQueue:
             validity.record_stream(consumer)
         for indices in framing.scale_sequence_indices:
             indices.record_stream(consumer)
+        task.metadata_rows.values.record_stream(consumer)
+        task.metadata_rows.row_offsets.record_stream(consumer)
+        task.metadata_rows.document_row_offsets.record_stream(consumer)
         return batch, (started, finished)
 
     def close(self) -> None:
@@ -491,9 +496,29 @@ def train(
     )
     observations = DeviceObservationBuffer(critical)
     loss_configuration = configuration["loss"]
+    metadata_rvq_fit_loss_weight = (
+        model.config.metadata_rvq_fit_loss_weight
+    )
 
     warmup_started = time.perf_counter()
-    output = model(initial_task.model_input)
+    initial_metadata_rows = spectral_metadata_rvq_rows(
+        initial_task,
+        descriptor_width=model.config.metadata_rvq.descriptor_width,
+    )
+    initial_encoding = model.encode(
+        initial_task.model_input,
+        initial_metadata_rows,
+    )
+    initial_decoded_metadata_rows = model.decode_metadata_tokens(
+        initial_encoding
+    )
+    initial_prepared = prepare_spectral_metadata_token_input(
+        initial_encoding.content_latents,
+        initial_encoding.metadata_token_ids,
+        initial_encoding.metadata_document_offsets,
+        initial_decoded_metadata_rows,
+    )
+    output = model(initial_encoding, initial_prepared)
     losses = spectral_reconstruction_losses(
         output.decoding.scale_values,
         initial_task,
@@ -505,6 +530,8 @@ def train(
     projection_regularization = model.projection_regularization()
     (
         losses.total.mean()
+        + metadata_rvq_fit_loss_weight
+        * initial_encoding.metadata_rvq_fit_loss
         + projection_regularization.total
     ).backward()
     synchronizer.zero()
@@ -530,17 +557,32 @@ def train(
                     "parameters": sum(p.numel() for p in model.parameters()),
                     "world_size": world_size,
                     "patch_dimensions": patch_dimensions,
-                    "initial_scale_token_counts": [
+                    "diagnostic_source_scale_token_counts": [
                         offsets.diff().detach().cpu().tolist()
                         for offsets in (
                             initial_task.model_input.framing.scale_document_offsets
                         )
                     ],
-                    "initial_live_sequence_rows": int(
+                    "diagnostic_source_live_sequence_rows": int(
                         initial_task.model_input.framing.document_offsets[-1]
                     ),
-                    "initial_execution_rows": int(
+                    "diagnostic_source_execution_rows": int(
                         initial_task.model_input.framing.positions.shape[0]
+                    ),
+                    "initial_literal_metadata_token_counts": (
+                        initial_encoding.metadata_document_offsets.diff()
+                        .detach()
+                        .cpu()
+                        .tolist()
+                    ),
+                    "initial_literal_metadata_tokens": int(
+                        initial_encoding.metadata_token_ids.numel()
+                    ),
+                    "initial_metadata_rvq_fit_loss": float(
+                        initial_encoding.metadata_rvq_fit_loss.detach()
+                    ),
+                    "metadata_rvq_fit_loss_weight": (
+                        metadata_rvq_fit_loss_weight
                     ),
                     "kernel_warmup_seconds": warmup_seconds,
                     "compilation": {
@@ -624,6 +666,12 @@ def train(
         preparation_timings = []
         model_timings = []
         step_sample_keys = []
+        metadata_rvq_fit_total = torch.zeros(
+            (),
+            dtype=torch.float32,
+            device=device,
+        )
+        literal_metadata_token_total = 0
 
         for microbatch in range(accumulations):
             task, sample_keys = cached
@@ -631,7 +679,19 @@ def train(
             model_started = torch.cuda.Event(enable_timing=True)
             model_finished = torch.cuda.Event(enable_timing=True)
             model_started.record()
-            output = model(task.model_input)
+            metadata_rows = spectral_metadata_rvq_rows(
+                task,
+                descriptor_width=model.config.metadata_rvq.descriptor_width,
+            )
+            encoding = model.encode(task.model_input, metadata_rows)
+            decoded_metadata_rows = model.decode_metadata_tokens(encoding)
+            prepared = prepare_spectral_metadata_token_input(
+                encoding.content_latents,
+                encoding.metadata_token_ids,
+                encoding.metadata_document_offsets,
+                decoded_metadata_rows,
+            )
+            output = model(encoding, prepared)
             losses = spectral_reconstruction_losses(
                 output.decoding.scale_values,
                 task,
@@ -643,8 +703,17 @@ def train(
             projection_regularization = model.projection_regularization()
             (
                 losses.total.mean()
+                + metadata_rvq_fit_loss_weight
+                * encoding.metadata_rvq_fit_loss
                 + projection_regularization.total
             ).div(accumulations).backward()
+            metadata_rvq_fit_total = (
+                metadata_rvq_fit_total
+                + encoding.metadata_rvq_fit_loss.detach().float()
+            )
+            literal_metadata_token_total += int(
+                encoding.metadata_token_ids.numel()
+            )
             synchronizer.accumulate()
             if microbatch == 0:
                 first_gradient = sketch.read(synchronizer.gradients())
@@ -815,6 +884,9 @@ def train(
             for started, finished in preparation_timings
         ) / 1000.0
         means = totals / accumulations
+        mean_metadata_rvq_fit_loss = (
+            metadata_rvq_fit_total / accumulations
+        )
         if rank == 0:
             telemetry.write(
                 json.dumps(
@@ -823,6 +895,11 @@ def train(
                         "step": int(state["steps"]),
                         "seconds": float(state["training_seconds"]),
                         "loss": float(means[0].mean()),
+                        "optimization_loss_without_projection": float(
+                            means[0].mean()
+                            + metadata_rvq_fit_loss_weight
+                            * mean_metadata_rvq_fit_loss
+                        ),
                         "scale_loss": {
                             str(index): {
                                 "sequence_position_begin": int(begin),
@@ -849,6 +926,20 @@ def train(
                                     ),
                                 )
                             )
+                        },
+                        "metadata_rvq": {
+                            "fit_loss": float(mean_metadata_rvq_fit_loss),
+                            "fit_loss_weight": metadata_rvq_fit_loss_weight,
+                            "weighted_fit_loss": float(
+                                metadata_rvq_fit_loss_weight
+                                * mean_metadata_rvq_fit_loss
+                            ),
+                            "literal_token_count": (
+                                literal_metadata_token_total
+                            ),
+                            "literal_tokens_per_image": (
+                                literal_metadata_token_total / global_batch
+                            ),
                         },
                         **(
                             {}
