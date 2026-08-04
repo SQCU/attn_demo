@@ -98,8 +98,8 @@ from .epsilon_successor import (
 )
 from .scale_preconditioning import (
     ScalePreconditioning,
+    companding_scale_rows,
     scale_preconditioning,
-    whiten_scale_values,
 )
 from .spectral_autoencoding import (
     DecoderExecutionTensorPacket,
@@ -190,7 +190,7 @@ __all__ = [
     "rms_at_occupancy",
     "ScalePreconditioning",
     "scale_preconditioning",
-    "whiten_scale_values",
+    "companding_scale_rows",
     "prepare_morton_prefix_autoencoding",
     "prepare_spectral_morton_chunks",
     "prepare_spectral_decoder_execution",

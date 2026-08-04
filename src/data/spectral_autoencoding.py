@@ -38,6 +38,10 @@ from .spectral_patches import (
 from .source import CoefficientProducer, open_source, prepare_batch
 from .configuration import load_data_source_configuration
 from .epsilon_successor import prepare_epsilon_successor_targets
+from .scale_preconditioning import (
+    companding_scale_rows,
+    scale_preconditioning,
+)
 
 
 EncoderTensorPacket = tuple[
@@ -258,9 +262,14 @@ def _factorized_fsq_excess_nll(
     *,
     levels: int,
     temperature: float,
-    companding_scale: float,
+    companding_scale: torch.Tensor | float,
 ) -> torch.Tensor:
-    """Support-balanced FSQ likelihood regret for each patch row."""
+    """Support-balanced FSQ likelihood regret for each patch row.
+
+    ``companding_scale`` may be one constant for the band or one value per
+    packed row, so a measured per-image scale broadcasts without changing the
+    likelihood.
+    """
 
     half_range = 0.5 * (levels - 1)
     target_centers = (
@@ -309,9 +318,13 @@ def scale_fsq_likelihood_losses(
     accumulation_dtype: torch.dtype,
     levels: int,
     temperature: float,
-    companding_scales: Sequence[float],
+    companding_scales: Sequence[torch.Tensor | float],
 ) -> ScaleFSQLikelihoodLosses:
-    """Assign one width-independent finite-scalar error to every patch row."""
+    """Assign one width-independent finite-scalar error to every patch row.
+
+    Each entry of ``companding_scales`` is either the band's constant or one
+    measured value per packed row of that band.
+    """
 
     document_offsets = cast(
         torch.Tensor,
@@ -345,7 +358,11 @@ def scale_fsq_likelihood_losses(
             validity,
             levels=levels,
             temperature=temperature,
-            companding_scale=float(companding_scale),
+            companding_scale=(
+                companding_scale
+                if isinstance(companding_scale, torch.Tensor)
+                else float(companding_scale)
+            ),
         )
         row_counts = offsets.diff().to(torch.int64)
         document_ids = torch.repeat_interleave(
@@ -372,6 +389,47 @@ def scale_fsq_likelihood_losses(
     )
 
 
+def _companding_scales(
+    training_context: SpectralTrainingContext,
+    *,
+    configuration: Mapping[str, object],
+    levels: int,
+    temperature: float,
+) -> Sequence[torch.Tensor | float]:
+    """Select the declared band ladder or one measured per image.
+
+    The measured branch derives every band's scale from that document's own
+    coefficient magnitude, so no ladder of constants is consulted and the
+    finest bands are not attenuated by carrying the least magnitude.
+    """
+
+    if not bool(configuration["measured_companding"]):
+        return tuple(
+            float(value) for value in configuration["companding_scales"]
+        )
+    scale_document_offsets = cast(
+        tuple[torch.Tensor, ...],
+        training_context["scale_document_offsets"],
+    )
+    return companding_scale_rows(
+        scale_preconditioning(
+            cast(CoefficientBatch, training_context["target"]),
+            scale_values=cast(
+                tuple[torch.Tensor, ...],
+                training_context["target_scale_values"],
+            ),
+            scale_validity=cast(
+                tuple[torch.Tensor, ...],
+                training_context["scale_validity"],
+            ),
+            scale_document_offsets=scale_document_offsets,
+            levels=levels,
+            temperature=temperature,
+        ),
+        scale_document_offsets,
+    )
+
+
 def spectral_reconstruction_losses(
     predictions: tuple[torch.Tensor, ...],
     training_context: SpectralTrainingContext,
@@ -383,15 +441,19 @@ def spectral_reconstruction_losses(
 
     name = str(configuration["name"])
     if name == "factorized_fsq_nll":
+        levels = int(configuration["levels"])
+        temperature = float(configuration["temperature"])
         return scale_fsq_likelihood_losses(
             predictions,
             training_context,
             accumulation_dtype=accumulation_dtype,
-            levels=int(configuration["levels"]),
-            temperature=float(configuration["temperature"]),
-            companding_scales=tuple(
-                float(value)
-                for value in configuration["companding_scales"]
+            levels=levels,
+            temperature=temperature,
+            companding_scales=_companding_scales(
+                training_context,
+                configuration=configuration,
+                levels=levels,
+                temperature=temperature,
             ),
         )
     if name == "coefficient_scale_mse":

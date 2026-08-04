@@ -3,8 +3,18 @@
   "model_configuration": "configs/sit_continuous_model_default.json",
   "name": "sit_continuous_dragon_haar_morton_1472_full_geometry_fsq257_diloco_10min",
   "model": {
-    "tokens_per_scale": [64, 128, 256, 1024],
-    "cells_per_patch": [64, 32, 64, 64],
+    "tokens_per_scale": [
+      64,
+      128,
+      256,
+      1024
+    ],
+    "cells_per_patch": [
+      64,
+      32,
+      64,
+      64
+    ],
     "hidden_dim": 512,
     "latent_dim": 512,
     "projection_factorization": null,
@@ -50,7 +60,13 @@
     "accumulation_dtype": "float32",
     "levels": 257,
     "temperature": 4.0,
-    "companding_scales": [32.0, 8.0, 2.0, 1.0]
+    "companding_scales": [
+      32.0,
+      8.0,
+      2.0,
+      1.0
+    ],
+    "measured_companding": false
   },
   "optimizer": {
     "learning_rate": 0.00017,
@@ -67,7 +83,14 @@
     "path": "runs/sit_continuous_dragon_haar_morton_1472_full_geometry_fsq257_diloco_10min/training.jsonl",
     "gradient_geometry": {
       "record_above_norm": 0.0,
-      "record_steps": [1, 2, 4, 8, 16, 32],
+      "record_steps": [
+        1,
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
       "maximum_parameters": 24,
       "maximum_groups": 24
     }
