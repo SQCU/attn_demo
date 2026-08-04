@@ -8,6 +8,7 @@ import time
 import torch
 
 from codec.coefficient_evaluation import coefficient_reconstruction_report
+from codec.projection_execution_report import projection_execution_report
 from codec.sit_continuous_experiment import (
     CHECKPOINT_FORMAT,
     DTYPES,
@@ -58,9 +59,14 @@ def evaluate_checkpoint(
     torch.cuda.set_device(device)
     sample_keys = tuple(int(value) for value in evaluation["sample_keys"])
     dtype = DTYPES[str(model_values["dtype"])]
+    data_configuration = dict(configuration["data"])
+    if "data_configuration" in evaluation:
+        data_configuration["configuration"] = str(
+            evaluation["data_configuration"]
+        )
     data_module = open_spectral_autoencoding_data_module(
         model_configuration=model_values,
-        data_configuration=configuration["data"],
+        data_configuration=data_configuration,
         device=device,
         model_dtype=dtype,
     )
@@ -168,6 +174,9 @@ def evaluate_checkpoint(
         tuple(int(value) for value in offsets.diff().detach().cpu().tolist())
         for offsets in decoder_geometry.scale_document_offsets
     )
+    rows_per_scale = tuple(
+        sum(values) for values in positions_per_scale_by_document
+    )
     reported_configuration = dict(configuration)
     reported_configuration["evaluation"] = evaluation
     report = {
@@ -200,6 +209,11 @@ def evaluate_checkpoint(
         "evaluation_shape": terminal["evaluation_shape"],
         "evaluation_shapes": terminal["native_shapes"],
         "literal_metadata_transport": metadata_transport,
+        "projection_execution": projection_execution_report(
+            model_values,
+            tuple(int(value) for value in envelope["patch_dimensions"]),
+            rows_per_scale,
+        ),
         "continuous_rates": [
             {
                 "complete_scales": rate,

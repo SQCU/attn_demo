@@ -36,7 +36,7 @@ def _training_command(deployment: str, island: str, initialize: bool):
 
 
 def _evaluation_command(settings: dict[str, object]):
-    return [
+    command = [
         "uv",
         "run",
         "python",
@@ -48,6 +48,9 @@ def _evaluation_command(settings: dict[str, object]):
         "--manifest",
         str(settings["manifest"]),
     ]
+    for profile in settings.get("profiles", []):
+        command.extend(("--profile", str(profile)))
+    return command
 
 
 def _launch_phase(

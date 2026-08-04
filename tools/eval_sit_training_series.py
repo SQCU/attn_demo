@@ -20,6 +20,7 @@ def main() -> None:
     parser.add_argument("--device", required=True)
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--last-complete-scales", type=int)
+    parser.add_argument("--profile", action="append")
     arguments = parser.parse_args()
 
     checkpoint_directory = (
@@ -34,13 +35,17 @@ def main() -> None:
         )
         if path.exists()
     )
+    profiles = tuple(arguments.profile or (None,))
     reports = tuple(
         evaluate_checkpoint(
             checkpoint,
             device_name=arguments.device,
+            evaluation_profile=profile,
+            output_suffix=profile,
             last_complete_scales=arguments.last_complete_scales,
         )
         for checkpoint in checkpoints
+        for profile in profiles
     )
     manifest = arguments.manifest.expanduser().resolve()
     manifest.parent.mkdir(parents=True, exist_ok=True)
@@ -51,6 +56,7 @@ def main() -> None:
                 "format": "sit_continuous_evaluation_series_v1",
                 "checkpoint_directory": str(checkpoint_directory),
                 "checkpoints": [str(path) for path in checkpoints],
+                "profiles": list(profiles),
                 "reports": [str(path) for path in reports],
             },
             indent=2,

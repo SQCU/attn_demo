@@ -92,9 +92,14 @@ def select(config_path: Path, device_name: str) -> Path:
     device = torch.device(device_name)
     torch.cuda.set_device(device)
     model = configuration["model"]
+    data_configuration = dict(configuration["data"])
+    if "data_configuration" in text:
+        data_configuration["configuration"] = str(
+            text["data_configuration"]
+        )
     data_module = open_spectral_autoencoding_data_module(
         model_configuration=model,
-        data_configuration=configuration["data"],
+        data_configuration=data_configuration,
         device=device,
         model_dtype=getattr(torch, str(model["dtype"])),
     )
