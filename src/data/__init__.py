@@ -86,6 +86,12 @@ from .image_serialization import (
     ImageCoefficientSerialization,
     cast_coefficient_serialization,
 )
+from .epsilon_significance_field import (
+    EpsilonSignificanceField,
+    companding_scales_at_occupancy,
+    epsilon_significance_field,
+    rms_at_occupancy,
+)
 from .epsilon_successor import (
     EpsilonSuccessorTargets,
     prepare_epsilon_successor_targets,
@@ -172,7 +178,11 @@ __all__ = [
     "plane_order",
     "prepare_batch",
     "prepare_field_token_input",
+    "EpsilonSignificanceField",
+    "companding_scales_at_occupancy",
+    "epsilon_significance_field",
     "prepare_epsilon_successor_targets",
+    "rms_at_occupancy",
     "prepare_morton_prefix_autoencoding",
     "prepare_spectral_morton_chunks",
     "prepare_spectral_decoder_execution",
