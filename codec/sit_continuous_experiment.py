@@ -98,10 +98,11 @@ def load_configuration(path: Path) -> dict[str, object]:
         reference = Path(model_path)
         if not reference.is_absolute():
             reference = path.resolve().parents[1] / reference
-        base = json.loads(reference.read_text())
-        model = dict(base["model"])
-        model.update(configuration.get("model", {}))
-        configuration["model"] = model
+        base = load_configuration(reference)
+        configuration["model"] = _merge_configuration(
+            base["model"],
+            configuration.get("model", {}),
+        )
     return configuration
 
 

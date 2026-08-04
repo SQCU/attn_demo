@@ -75,22 +75,6 @@ class ContinuousSITEncoder(nn.Module):
                 dtype=dtype,
             )
         )
-        if config.zero_initialize_position_embeddings:
-            self.position_embedding = nn.Embedding(
-                config.sequence_length,
-                config.hidden_dim,
-                _weight=torch.zeros(
-                    config.sequence_length,
-                    config.hidden_dim,
-                    **factory,
-                ),
-            )
-        else:
-            self.position_embedding = nn.Embedding(
-                config.sequence_length,
-                config.hidden_dim,
-                **factory,
-            )
         self.backbone = ApproximationDetailsTransformer(
             config.encoder_backbone,
             device=device,
@@ -162,7 +146,7 @@ class ContinuousSITEncoder(nn.Module):
             return self.factorized_patch_embeddings.projection_regularization()
         if self.independent_patch_embeddings is not None:
             return self.independent_patch_embeddings.projection_regularization()
-        zero = self.position_embedding.weight.new_zeros(
+        zero = self.latent_projection.weight.new_zeros(
             (),
             dtype=torch.float32,
         )
@@ -177,7 +161,6 @@ class ContinuousSITEncoder(nn.Module):
         patches: PackedSpectralPatches,
     ) -> ContinuousSITEncoding:
         framing = patches.framing
-        states = self.position_embedding(framing.positions)
         projected = (
             tuple(
                 projection(values)
@@ -193,6 +176,10 @@ class ContinuousSITEncoder(nn.Module):
                 if self.factorized_patch_embeddings is not None
                 else self.independent_patch_embeddings(patches.scale_values)
             )
+        )
+        states = projected[0].new_zeros(
+            framing.positions.shape[0],
+            self.config.hidden_dim,
         )
         for values, sequence_indices in zip(
             projected,
@@ -210,6 +197,7 @@ class ContinuousSITEncoder(nn.Module):
             framing.document_offsets,
             approximation_indices,
             detail_indices,
+            framing.positions,
         )
         return ContinuousSITEncoding(
             latents=self.latent_projection(hidden),

@@ -276,13 +276,16 @@ class _ApproximationDetailsBlock(nn.Module):
             DCAttentionConfig(
                 head_dim=config.hidden_dim // config.num_heads,
                 num_heads=config.num_heads,
-                rope_dims=[],
+                rope_dims=list(config.rope_dims),
                 mask_types=[],
                 local_window=config.context_length,
                 hidden_dim=None,
                 output_projection=False,
                 ctx_len=config.context_length,
                 attention_backend=config.attention_backend,
+                rope_kind=config.rope_kind,
+                rope_theta=config.rope_theta,
+                rotary_dims=config.rotary_dims,
             )
         ).to(device=device, dtype=dtype)
         output_type = (
@@ -324,6 +327,7 @@ class _ApproximationDetailsBlock(nn.Module):
         approximation_indices: torch.Tensor,
         detail_indices: torch.Tensor,
         block_mask: object,
+        positions: torch.Tensor,
     ) -> torch.Tensor:
         normalized = self.attention_norm(
             states,
@@ -349,6 +353,7 @@ class _ApproximationDetailsBlock(nn.Module):
             k=key,
             v=value,
             block_mask=block_mask,
+            positions=[positions],
         )
         attended = (
             attended.squeeze(0)
@@ -432,6 +437,7 @@ class ApproximationDetailsTransformer(nn.Module):
         document_offsets: torch.Tensor,
         approximation_indices: torch.Tensor,
         detail_indices: torch.Tensor,
+        positions: torch.Tensor,
     ) -> torch.Tensor:
         physical_rows = torch.arange(
             states.shape[0],
@@ -454,6 +460,7 @@ class ApproximationDetailsTransformer(nn.Module):
                 approximation_indices,
                 detail_indices,
                 block_mask,
+                positions,
             )
         return self.output_norm(
             states,

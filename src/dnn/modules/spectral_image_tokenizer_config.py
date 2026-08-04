@@ -25,6 +25,10 @@ class ContinuousSITTransformerConfig:
     typed_attention_output: bool
     context_length: int
     attention_backend: str
+    rope_dims: tuple[int, ...]
+    rope_kind: str
+    rope_theta: float
+    rotary_dims: int
     approximation_ffn: FFNConfig | None
     detail_ffn: FFNConfig | None
     router_bias_update_rate: float
@@ -42,7 +46,6 @@ class ContinuousSITConfig:
     hidden_dim: int
     latent_dim: int
     projection_bias: bool
-    zero_initialize_position_embeddings: bool
     projection_factorization: FactorizedProjectionConfig | None
     independent_projection: IndependentProjectionConfig | None
     encoder_backbone: ContinuousSITTransformerConfig

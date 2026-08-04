@@ -86,12 +86,17 @@ def _ffn_config_from_mapping(
 def _transformer_config_from_mapping(
     config: Mapping[str, object],
 ) -> ContinuousSITTransformerConfig:
-    shared_ffn_values = config.get("ffn")
-    approximation_ffn_values = config.get(
-        "approximation_ffn",
-        shared_ffn_values,
+    shared_ffn_values = config["ffn"]
+    approximation_ffn_values = (
+        shared_ffn_values
+        if config["approximation_ffn"] is None
+        else config["approximation_ffn"]
     )
-    detail_ffn_values = config.get("detail_ffn", shared_ffn_values)
+    detail_ffn_values = (
+        shared_ffn_values
+        if config["detail_ffn"] is None
+        else config["detail_ffn"]
+    )
     approximation_ffn = _ffn_config_from_mapping(
         config,
         approximation_ffn_values,
@@ -103,24 +108,18 @@ def _transformer_config_from_mapping(
         hidden_dim=int(config["hidden_dim"]),
         intermediate_dim=int(config["intermediate_dim"]),
         approximation_intermediate_dim=int(
-            config.get(
-                "approximation_intermediate_dim",
-                config["intermediate_dim"],
-            )
+            config["approximation_intermediate_dim"]
         ),
-        detail_intermediate_dim=int(
-            config.get(
-                "detail_intermediate_dim",
-                config["intermediate_dim"],
-            )
-        ),
+        detail_intermediate_dim=int(config["detail_intermediate_dim"]),
         normalization_eps=float(config["normalization_eps"]),
         projection_bias=bool(config["projection_bias"]),
-        typed_attention_output=bool(
-            config.get("typed_attention_output", False)
-        ),
+        typed_attention_output=bool(config["typed_attention_output"]),
         context_length=int(config["context_length"]),
         attention_backend=str(config["attention_backend"]),
+        rope_dims=tuple(int(value) for value in config["rope_dims"]),
+        rope_kind=str(config["rope_kind"]),
+        rope_theta=float(config["rope_theta"]),
+        rotary_dims=int(config["rotary_dims"]),
         approximation_ffn=approximation_ffn,
         detail_ffn=detail_ffn,
         router_bias_update_rate=(
@@ -158,7 +157,7 @@ def continuous_sit_config_from_mapping(
 
     scale_count = int(config["scale_count"])
     tokens_per_scale = scale_token_counts(config)
-    factorization_values = config.get("projection_factorization")
+    factorization_values = config["projection_factorization"]
     projection_factorization = (
         None
         if factorization_values is None
@@ -187,7 +186,7 @@ def continuous_sit_config_from_mapping(
             ),
         )
     )
-    independent_values = config.get("independent_projection")
+    independent_values = config["independent_projection"]
     independent_projection = (
         None
         if independent_values is None
@@ -211,9 +210,6 @@ def continuous_sit_config_from_mapping(
         hidden_dim=int(config["hidden_dim"]),
         latent_dim=int(config["latent_dim"]),
         projection_bias=bool(config["projection_bias"]),
-        zero_initialize_position_embeddings=bool(
-            config.get("zero_initialize_position_embeddings", False)
-        ),
         projection_factorization=projection_factorization,
         independent_projection=independent_projection,
         encoder_backbone=_transformer_config_from_mapping(

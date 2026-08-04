@@ -45,22 +45,6 @@ class ContinuousSITDecoder(nn.Module):
             bias=config.projection_bias,
             **factory,
         )
-        if config.zero_initialize_position_embeddings:
-            self.position_embedding = nn.Embedding(
-                config.sequence_length,
-                config.hidden_dim,
-                _weight=torch.zeros(
-                    config.sequence_length,
-                    config.hidden_dim,
-                    **factory,
-                ),
-            )
-        else:
-            self.position_embedding = nn.Embedding(
-                config.sequence_length,
-                config.hidden_dim,
-                **factory,
-            )
         self.backbone = ApproximationDetailsTransformer(
             config.decoder_backbone,
             device=device,
@@ -164,7 +148,7 @@ class ContinuousSITDecoder(nn.Module):
             return self.factorized_patch_outputs.projection_regularization()
         if self.independent_patch_outputs is not None:
             return self.independent_patch_outputs.projection_regularization()
-        zero = self.position_embedding.weight.new_zeros(
+        zero = self.latent_embedding.weight.new_zeros(
             (),
             dtype=torch.float32,
         )
@@ -179,10 +163,7 @@ class ContinuousSITDecoder(nn.Module):
         encoding: ContinuousSITEncoding,
     ) -> ContinuousSITDecoding:
         framing = encoding.framing
-        states = (
-            self.latent_embedding(encoding.latents)
-            + self.position_embedding(framing.positions)
-        )
+        states = self.latent_embedding(encoding.latents)
         approximation_indices = framing.scale_sequence_indices[0]
         detail_indices = torch.cat(framing.scale_sequence_indices[1:])
         hidden = self.backbone(
@@ -190,6 +171,7 @@ class ContinuousSITDecoder(nn.Module):
             framing.document_offsets,
             approximation_indices,
             detail_indices,
+            framing.positions,
         )
         scale_values = (
             tuple(

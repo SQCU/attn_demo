@@ -1,5 +1,6 @@
 {
   "experiment_configuration": "configs/sit_continuous_haar_morton_256_training.json",
+  "model_configuration": "configs/sit_continuous_model_default.json",
   "name": "sit_continuous_dragon_haar_morton_1472_full_geometry_fsq257_diloco_10min",
   "model": {
     "tokens_per_scale": [64, 128, 256, 1024],

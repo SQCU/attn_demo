@@ -338,13 +338,8 @@ def open_spectral_autoencoding_data_module(
         if isinstance(configured_tokens, int)
         else tuple(int(value) for value in configured_tokens)
     )
-    cells_per_patch = (
-        None
-        if "cells_per_patch" not in model_configuration
-        else tuple(
-            int(value)
-            for value in model_configuration["cells_per_patch"]
-        )
+    cells_per_patch = tuple(
+        int(value) for value in model_configuration["cells_per_patch"]
     )
     return SpectralAutoencodingDataModule(
         source=open_source(

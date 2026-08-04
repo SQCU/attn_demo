@@ -119,3 +119,19 @@ identities, but it may not enumerate source sampling dimensions. Geometry,
 augmentation, quality, noise, and future source-specific axes are interpreted
 only by the selected dataset module. Adding one must not require editing shared
 data, model, trainer, or batching interfaces.
+
+## Default model configuration authority
+
+> “we must for now on have a default model configuration which an specific run
+> or model check must import and override by applying keys on top of the base
+> keys so we never omit important default config lines again thanks”
+>
+> — User, 2026-08-03
+
+The complete continuous SIT model definition lives in
+`configs/sit_continuous_model_default.json`. New training runs, evaluations,
+benchmarks, and model checks import that file through `model_configuration`
+and express only recursive overrides on top of it. Architecture-defining
+defaults do not live in Python `.get(...)` fallbacks or in leaf experiment
+files. Nested model overrides merge recursively; they never replace an entire
+encoder or decoder backbone mapping.
