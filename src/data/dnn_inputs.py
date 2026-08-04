@@ -70,9 +70,12 @@ class PreparedFramedTokenInput:
 class PreparedFieldTokenInput:
     """Variable metadata-prefix/content rows consumed by a causal DNN.
 
-    Semantic field geometry exists only in ``metadata_token_ids``.  Positions,
-    active lanes, and offsets are execution geometry and are never embedded as
-    an additional description of the document.
+    Semantic field geometry exists only in ``metadata_token_ids``. Positions,
+    active lanes, derived scale indices, validity, and offsets are execution
+    geometry and are never embedded as an additional description of the
+    document. ``attention.positions`` are gapless token ordinals in the public
+    sequence; gapped Morton coefficient addresses never become token RoPE
+    positions.
     """
 
     metadata_token_ids: torch.Tensor

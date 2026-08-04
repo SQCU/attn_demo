@@ -23,11 +23,25 @@ relation meanings.  Adding a PBR field, an SDF-linked material field, or a
 future source-specific channel therefore changes data configuration and its
 source adapter rather than DNN source.
 
-The packed representation is ragged on both axes. ``values`` concatenates the
+The descriptor graph is independent of the historical ``CoefficientBatch``
+type, whose single two-dimensional ``bricks`` tensor implies one brick width.
+``PackedFieldCoefficientRows`` instead supplies document-to-field,
+field-to-row, and row-to-scalar offsets, so a normal field, an RGB albedo
+field, a scalar SDF, and auxiliary material fields can coexist without padded
+channel axes or shape grouping.
+
+The packed metadata representation is ragged on both axes. ``values`` concatenates the
 integer coordinates of every row, ``row_offsets`` delimits those rows, and
 ``document_row_offsets`` delimits each document's rows.  No same-shape batch,
 maximum metadata width, fixed header length, or padded descriptor tensor is
 created.
+
+Semantic metadata and execution metadata are disjoint. Domains, channel
+semantics, basis parameters, hierarchy, patchification, ordering, declared
+stream extent, and field relations are serialized. Packed offsets, ordinary
+token ordinals, derived scale indices, validity masks, and attention state are
+execution data and never become token features. Source sampling parameters are
+neither: they remain provenance and never enter a decoder.
 """
 
 from dataclasses import dataclass
@@ -92,6 +106,7 @@ class FieldSerializationDescriptor:
     ordering_identifier: int
     hierarchy_depth: int
     block_shape: tuple[int, ...]
+    patch_cell_counts: tuple[int, ...]
     parameters: tuple[int, ...] = ()
 
 
@@ -141,6 +156,23 @@ class PackedFieldMetadataRows(NamedTuple):
     @property
     def document_count(self) -> int:
         return self.document_row_offsets.shape[0] - 1
+
+
+class PackedFieldCoefficientRows(NamedTuple):
+    """Doubly ragged coefficient fields without a shared channel width.
+
+    ``values`` concatenates scalar coefficient coordinates. ``row_offsets``
+    delimit coefficient blocks, ``field_row_offsets`` delimit one serialized
+    field's blocks, and ``document_field_offsets`` delimit the unrelated
+    fields belonging to a document. ``field_stream_identifiers`` connects each
+    field span to a literal :class:`FieldStreamDescriptor` in metadata.
+    """
+
+    values: torch.Tensor
+    row_offsets: torch.Tensor
+    field_row_offsets: torch.Tensor
+    document_field_offsets: torch.Tensor
+    field_stream_identifiers: torch.Tensor
 
 
 class PackedMetadataRowTokens(NamedTuple):
@@ -228,6 +260,7 @@ def canonical_field_metadata_rows(
                 serialization.ordering_identifier,
                 serialization.hierarchy_depth,
                 *_counted(serialization.block_shape),
+                *_counted(serialization.patch_cell_counts),
                 *_counted(serialization.parameters),
             ),
         )
@@ -376,6 +409,7 @@ def field_document_descriptor_from_rows(
             )
         elif row.tag == FieldMetadataRowTag.SERIALIZATION:
             block_shape, position = _take_counted(values, 5)
+            patch_cell_counts, position = _take_counted(values, position)
             parameters, _ = _take_counted(values, position)
             serializations.append(
                 FieldSerializationDescriptor(
@@ -385,6 +419,7 @@ def field_document_descriptor_from_rows(
                     ordering_identifier=values[3],
                     hierarchy_depth=values[4],
                     block_shape=block_shape,
+                    patch_cell_counts=patch_cell_counts,
                     parameters=parameters,
                 )
             )
@@ -571,6 +606,7 @@ __all__ = [
     "FieldSerializationDescriptor",
     "FieldStreamDescriptor",
     "PackedFieldMetadataRows",
+    "PackedFieldCoefficientRows",
     "PackedFieldTokenStream",
     "PackedMetadataRowTokens",
     "PackedMetadataTokenPrefix",
