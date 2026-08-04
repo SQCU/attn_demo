@@ -9,8 +9,16 @@ from de_fault_transformer.factorized_projection import (
     IndependentOutputProjectionBank,
     SharedBasisOutputProjectionBank,
 )
+from de_fault_transformer.packed_literal_prefix import (
+    PackedLiteralPrefixEmbedding,
+    PackedLiteralPrefixEmbeddingConfig,
+    PackedLiteralPrefixInput,
+)
+from de_fault_transformer.integer_metadata_rvq import (
+    IntegerMetadataRVQTokenLayout,
+)
 
-from src.data import SpectralPatchFraming
+from src.data import SpectralDecoderGeometry, SpectralMetadataTokenInput
 
 from .spectral_image_tokenizer_config import ContinuousSITConfig
 from .spectral_image_tokenizer_encoder import ContinuousSITEncoding
@@ -23,7 +31,7 @@ class ContinuousSITDecoding(NamedTuple):
     """Scale-separated reconstructed coefficient patches."""
 
     scale_values: tuple[torch.Tensor, ...]
-    framing: SpectralPatchFraming
+    geometry: SpectralDecoderGeometry
     states: torch.Tensor
 
 
@@ -44,6 +52,17 @@ class ContinuousSITDecoder(nn.Module):
             config.hidden_dim,
             bias=config.projection_bias,
             **factory,
+        )
+        metadata_layout = IntegerMetadataRVQTokenLayout.from_config(
+            config.metadata_rvq
+        )
+        self.metadata_embedding = PackedLiteralPrefixEmbedding(
+            PackedLiteralPrefixEmbeddingConfig(
+                vocabulary_size=metadata_layout.vocabulary_limit,
+                hidden_dim=config.hidden_dim,
+            ),
+            device=device,
+            dtype=dtype,
         )
         self.backbone = ApproximationDetailsTransformer(
             config.decoder_backbone,
@@ -161,45 +180,74 @@ class ContinuousSITDecoder(nn.Module):
     def forward(
         self,
         encoding: ContinuousSITEncoding,
+        prepared: SpectralMetadataTokenInput,
     ) -> ContinuousSITDecoding:
-        framing = encoding.framing
-        states = self.latent_embedding(encoding.latents)
-        approximation_indices = framing.scale_sequence_indices[0]
-        detail_indices = torch.cat(framing.scale_sequence_indices[1:])
+        geometry = prepared.decoder_geometry
+        content_states = self.latent_embedding(encoding.content_latents)
+        packed = self.metadata_embedding(
+            PackedLiteralPrefixInput(
+                literal_token_ids=encoding.metadata_token_ids,
+                literal_document_offsets=(
+                    encoding.metadata_document_offsets
+                ),
+                continuous_rows=content_states,
+                continuous_document_offsets=(
+                    encoding.content_document_offsets
+                ),
+            )
+        )
+        execution = prepared.prepared
+        approximation_indices = torch.cat(
+            (
+                packed.literal_positions,
+                execution.content_state_indices.index_select(
+                    0,
+                    geometry.scale_sequence_indices[0],
+                ),
+            )
+        )
+        detail_indices = execution.content_state_indices.index_select(
+            0,
+            torch.cat(geometry.scale_sequence_indices[1:]),
+        )
         hidden = self.backbone(
-            states,
-            framing.document_offsets,
+            packed.values,
+            execution.attention.document_offsets,
             approximation_indices,
             detail_indices,
-            framing.positions,
+            execution.attention.positions,
+        )
+        content_hidden = hidden.index_select(
+            0,
+            execution.content_state_indices,
         )
         scale_values = (
             tuple(
                 output(
-                    hidden.index_select(0, sequence_indices)
+                    content_hidden.index_select(0, sequence_indices)
                 )
                 for output, sequence_indices in zip(
                     self.patch_outputs,
-                    framing.scale_sequence_indices,
+                    geometry.scale_sequence_indices,
                 )
             )
             if self.factorized_patch_outputs is None
             and self.independent_patch_outputs is None
             else (
                 self.factorized_patch_outputs(
-                    hidden,
-                    framing.scale_sequence_indices,
+                    content_hidden,
+                    geometry.scale_sequence_indices,
                 )
                 if self.factorized_patch_outputs is not None
                 else self.independent_patch_outputs(
-                    hidden,
-                    framing.scale_sequence_indices,
+                    content_hidden,
+                    geometry.scale_sequence_indices,
                 )
             )
         )
         return ContinuousSITDecoding(
             scale_values=scale_values,
-            framing=framing,
+            geometry=geometry,
             states=hidden,
         )
 

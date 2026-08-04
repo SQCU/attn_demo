@@ -16,6 +16,15 @@
     "projection_bias": true,
     "projection_factorization": null,
     "independent_projection": null,
+    "metadata_rvq": {
+      "descriptor_width": 16,
+      "codebook_sizes": [2048, 2048],
+      "active_stage_count": 2,
+      "exact_residual_radix": 16,
+      "token_id_base": 0,
+      "codebook_initial_span": 8.0,
+      "fit_loss_weight": 0.01
+    },
     "encoder_backbone": {
       "num_layers": 8,
       "num_heads": 8,

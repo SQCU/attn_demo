@@ -7,6 +7,9 @@ from de_fault_transformer.factorized_projection import (
     FactorizedProjectionConfig,
     IndependentProjectionConfig,
 )
+from de_fault_transformer.integer_metadata_rvq import (
+    IntegerMetadataRVQConfig,
+)
 from src.data.image_serialization import ImageCoefficientSerialization
 
 
@@ -48,6 +51,9 @@ class ContinuousSITConfig:
     projection_bias: bool
     projection_factorization: FactorizedProjectionConfig | None
     independent_projection: IndependentProjectionConfig | None
+    metadata_rvq: IntegerMetadataRVQConfig
+    metadata_rvq_stage_count: int
+    metadata_rvq_fit_loss_weight: float
     encoder_backbone: ContinuousSITTransformerConfig
     decoder_backbone: ContinuousSITTransformerConfig
 

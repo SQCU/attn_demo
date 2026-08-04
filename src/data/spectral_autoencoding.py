@@ -7,7 +7,6 @@ import math
 import torch
 from de_fault_transformer.integer_metadata_rvq import (
     PackedIntegerDescriptorRows,
-    PackedIntegerMetadataTokens,
 )
 
 from .coefficients import CoefficientBatch, CoefficientLayout
@@ -21,7 +20,6 @@ from .field_document_metadata import (
     PackedMetadataTokenPrefix,
     SpatialDomainDescriptor,
     fixed_width_metadata_rvq_rows,
-    metadata_token_prefix_from_rvq,
     pack_field_metadata_rows,
     unpack_field_metadata_rows,
     ragged_field_metadata_rows,
@@ -495,15 +493,18 @@ def spectral_decoder_geometry_from_metadata_rows(
 
 def prepare_spectral_metadata_token_input(
     content_values: torch.Tensor,
-    metadata_tokens: PackedIntegerMetadataTokens,
+    metadata_token_ids: torch.Tensor,
+    metadata_document_offsets: torch.Tensor,
     decoded_metadata_rows: PackedIntegerDescriptorRows,
 ) -> SpectralMetadataTokenInput:
     """Prepare a decoder input using only DFT-decoded literal metadata."""
 
     metadata_rows = ragged_field_metadata_rows(decoded_metadata_rows)
-    metadata = metadata_token_prefix_from_rvq(
-        metadata_rows,
-        metadata_tokens,
+    metadata = PackedMetadataTokenPrefix(
+        token_ids=metadata_token_ids,
+        document_offsets=metadata_document_offsets,
+        descriptor_token_counts=metadata_document_offsets.diff() - 2,
+        rows=metadata_rows,
     )
     decoder_geometry = spectral_decoder_geometry_from_metadata_rows(
         metadata_rows,

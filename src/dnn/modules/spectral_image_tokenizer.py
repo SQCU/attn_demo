@@ -7,8 +7,11 @@ from torch import nn
 from de_fault_transformer.factorized_projection import (
     FactorizedProjectionRegularization,
 )
+from de_fault_transformer.integer_metadata_rvq import (
+    PackedIntegerDescriptorRows,
+)
 
-from src.data import PackedSpectralPatches
+from src.data import PackedSpectralPatches, SpectralMetadataTokenInput
 
 from .spectral_image_tokenizer_config import ContinuousSITConfig
 from .spectral_image_tokenizer_decoder import (
@@ -86,21 +89,34 @@ class ContinuousSpectralImageTokenizer(nn.Module):
     def encode(
         self,
         patches: PackedSpectralPatches,
+        metadata_rows: PackedIntegerDescriptorRows,
     ) -> ContinuousSITEncoding:
-        return self.encoder(patches)
+        return self.encoder(patches, metadata_rows)
+
+    def decode_metadata_tokens(
+        self,
+        encoding: ContinuousSITEncoding,
+    ) -> PackedIntegerDescriptorRows:
+        """Recover exact public descriptor rows from literal prefix IDs."""
+
+        return self.encoder.metadata_rvq.decode(
+            encoding.metadata_token_ids,
+            encoding.metadata_document_offsets,
+        )
 
     def decode(
         self,
         encoding: ContinuousSITEncoding,
+        prepared: SpectralMetadataTokenInput,
     ) -> ContinuousSITDecoding:
-        return self.decoder(encoding)
+        return self.decoder(encoding, prepared)
 
     def forward(
         self,
-        patches: PackedSpectralPatches,
+        encoding: ContinuousSITEncoding,
+        prepared: SpectralMetadataTokenInput,
     ) -> ContinuousSITOutput:
-        encoding = self.encode(patches)
-        decoding = self.decode(encoding)
+        decoding = self.decode(encoding, prepared)
         return ContinuousSITOutput(
             encoding=encoding,
             decoding=decoding,

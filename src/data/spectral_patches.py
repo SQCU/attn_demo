@@ -570,7 +570,7 @@ def prepare_spectral_morton_chunks(
 
 def _reconstruct_rectangular_spectral_patches(
     scale_values: tuple[torch.Tensor, ...],
-    framing: SpectralPatchFraming,
+    framing: SpectralPatchFraming | SpectralDecoderGeometry,
 ) -> CoefficientBatch:
     """Unpatch decoder rows into the original coefficient hierarchy."""
 
@@ -631,7 +631,11 @@ def _reconstruct_rectangular_spectral_patches(
             CoefficientDocument(
                 bricks=pack_subbands(bands, layout),
                 layout=layout,
-                source_parameters=framing.source_parameters[document_index],
+                source_parameters=(
+                    framing.source_parameters[document_index]
+                    if isinstance(framing, SpectralPatchFraming)
+                    else None
+                ),
             )
         )
     return pack_documents(tuple(documents))
@@ -667,7 +671,7 @@ def _slice_shape(slices: tuple[slice, slice]) -> tuple[int, int]:
 
 def _reconstruct_spectral_morton_chunks(
     scale_values: tuple[torch.Tensor, ...],
-    framing: SpectralPatchFraming,
+    framing: SpectralPatchFraming | SpectralDecoderGeometry,
 ) -> CoefficientBatch:
     documents = []
     for document_index, layout in enumerate(framing.layouts):
@@ -729,7 +733,11 @@ def _reconstruct_spectral_morton_chunks(
             CoefficientDocument(
                 bricks=pack_subbands(bands, layout),
                 layout=layout,
-                source_parameters=framing.source_parameters[document_index],
+                source_parameters=(
+                    framing.source_parameters[document_index]
+                    if isinstance(framing, SpectralPatchFraming)
+                    else None
+                ),
             )
         )
     return pack_documents(tuple(documents))
@@ -737,7 +745,7 @@ def _reconstruct_spectral_morton_chunks(
 
 def reconstruct_spectral_patches(
     scale_values: tuple[torch.Tensor, ...],
-    framing: SpectralPatchFraming,
+    framing: SpectralPatchFraming | SpectralDecoderGeometry,
 ) -> CoefficientBatch:
     """Invert the configured rectangular-grid or ragged-chunk patchifier."""
 

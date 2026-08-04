@@ -7,6 +7,9 @@ from de_fault_transformer.factorized_projection import (
     FactorizedProjectionConfig,
     IndependentProjectionConfig,
 )
+from de_fault_transformer.integer_metadata_rvq import (
+    IntegerMetadataRVQConfig,
+)
 
 from src.dnn.modules import (
     ContinuousSITConfig,
@@ -200,6 +203,20 @@ def continuous_sit_config_from_mapping(
             ),
         )
     )
+    metadata_values = config["metadata_rvq"]
+    metadata_rvq = IntegerMetadataRVQConfig(
+        descriptor_width=int(metadata_values["descriptor_width"]),
+        codebook_sizes=tuple(
+            int(value) for value in metadata_values["codebook_sizes"]
+        ),
+        exact_residual_radix=int(
+            metadata_values["exact_residual_radix"]
+        ),
+        token_id_base=int(metadata_values["token_id_base"]),
+        codebook_initial_span=float(
+            metadata_values["codebook_initial_span"]
+        ),
+    )
     return ContinuousSITConfig(
         scale_count=scale_count,
         coefficient_serialization=ImageCoefficientSerialization.from_mapping(
@@ -212,6 +229,13 @@ def continuous_sit_config_from_mapping(
         projection_bias=bool(config["projection_bias"]),
         projection_factorization=projection_factorization,
         independent_projection=independent_projection,
+        metadata_rvq=metadata_rvq,
+        metadata_rvq_stage_count=int(
+            metadata_values["active_stage_count"]
+        ),
+        metadata_rvq_fit_loss_weight=float(
+            metadata_values["fit_loss_weight"]
+        ),
         encoder_backbone=_transformer_config_from_mapping(
             config["encoder_backbone"]
         ),
