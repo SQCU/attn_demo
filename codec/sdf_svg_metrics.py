@@ -249,9 +249,10 @@ def _scalar_fields(
     *,
     target_border: np.ndarray,
     texture_radii: tuple[int, ...],
+    field_names: tuple[str, ...] | None,
 ) -> dict[str, np.ndarray]:
     red, green, blue = np.moveaxis(image, -1, 0)
-    fields = {
+    basic = {
         "foreground": np.linalg.norm(
             image - target_border[None, None, :],
             axis=-1,
@@ -261,43 +262,87 @@ def _scalar_fields(
         "blue_yellow": 0.5 * blue - 0.25 * (red + green),
         "boundary_rgb": _normalized_colour_boundary(image),
     }
+    configured_texture_names = tuple(
+        f"texture_rgb_radius{radius}" for radius in texture_radii
+    )
+    requested = (
+        set(basic)
+        | set(configured_texture_names)
+        | {
+            "texture_envelope_rgb",
+            "texture_region_rgb",
+            "texture_partition_rgb",
+            "texture_structure_axis",
+            "texture_structure_diagonal",
+        }
+        if field_names is None
+        else set(field_names)
+    )
+    fields = {
+        name: value for name, value in basic.items() if name in requested
+    }
+    requested_texture_radii = {
+        int(name.rsplit("radius", 1)[1])
+        for name in requested
+        if name.startswith("texture_rgb_radius")
+    }
+    need_configured_texture = bool(
+        requested
+        & {
+            "texture_envelope_rgb",
+            "texture_region_rgb",
+            "texture_partition_rgb",
+        }
+    )
+    if need_configured_texture:
+        requested_texture_radii.update(texture_radii)
+    partition_radii = _texture_partition_radii(
+        image.shape[:2],
+        texture_radii,
+    )
+    if "texture_partition_rgb" in requested:
+        requested_texture_radii.update(partition_radii)
     texture_fields = {
         f"texture_rgb_radius{radius}": _normalized_texture_energy(
             image,
             radius,
         )
-        for radius in texture_radii
+        for radius in sorted(requested_texture_radii)
     }
-    fields.update(texture_fields)
-    fields["texture_envelope_rgb"] = np.maximum.reduce(
-        tuple(texture_fields.values())
+    fields.update(
+        {
+            name: value
+            for name, value in texture_fields.items()
+            if name in requested
+        }
     )
-    fields["texture_region_rgb"] = _texture_region_occupancy(
-        texture_fields,
-        texture_radii,
-    )
-    partition_radii = _texture_partition_radii(
-        image.shape[:2],
-        texture_radii,
-    )
-    partition_fields = dict(texture_fields)
-    for radius in partition_radii:
-        name = f"texture_rgb_radius{radius}"
-        if name not in partition_fields:
-            partition_fields[name] = _normalized_texture_energy(
-                image,
-                radius,
-            )
-    fields["texture_partition_rgb"] = _texture_region_occupancy(
-        partition_fields,
-        partition_radii,
-    )
-    structure_axis, structure_diagonal = _texture_structure_coordinates(
-        image,
-        partition_radii[-1],
-    )
-    fields["texture_structure_axis"] = structure_axis
-    fields["texture_structure_diagonal"] = structure_diagonal
+    if "texture_envelope_rgb" in requested:
+        fields["texture_envelope_rgb"] = np.maximum.reduce(tuple(
+            texture_fields[f"texture_rgb_radius{radius}"]
+            for radius in texture_radii
+        ))
+    if "texture_region_rgb" in requested:
+        fields["texture_region_rgb"] = _texture_region_occupancy(
+            texture_fields,
+            texture_radii,
+        )
+    if "texture_partition_rgb" in requested:
+        fields["texture_partition_rgb"] = _texture_region_occupancy(
+            texture_fields,
+            partition_radii,
+        )
+    if requested & {
+        "texture_structure_axis",
+        "texture_structure_diagonal",
+    }:
+        structure_axis, structure_diagonal = _texture_structure_coordinates(
+            image,
+            partition_radii[-1],
+        )
+        if "texture_structure_axis" in requested:
+            fields["texture_structure_axis"] = structure_axis
+        if "texture_structure_diagonal" in requested:
+            fields["texture_structure_diagonal"] = structure_diagonal
     return fields
 
 
@@ -683,12 +728,8 @@ def prepare_target_geometry(
         target,
         target_border=border,
         texture_radii=texture_radii,
+        field_names=field_names,
     )
-    if field_names is not None:
-        target_fields = {
-            name: target_fields[name]
-            for name in field_names
-        }
     slices = []
     for field_name, target_field in target_fields.items():
         for level_index, threshold in enumerate(
@@ -732,6 +773,7 @@ def analyze_prepared_image_geometry(
         reconstruction,
         target_border=target.border,
         texture_radii=target.texture_radii,
+        field_names=tuple(target.fields),
     )
     slices = []
     for target_slice in target.slices:
