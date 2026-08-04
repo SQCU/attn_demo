@@ -258,6 +258,7 @@ def continuous_sit_config_from_mapping(
             decoder=_causal_auxiliary_head_config_from_mapping(
                 epsilon_successor_values["decoder"]
             ),
+            probe_only=bool(epsilon_successor_values["probe_only"]),
         )
     )
     return ContinuousSITConfig(

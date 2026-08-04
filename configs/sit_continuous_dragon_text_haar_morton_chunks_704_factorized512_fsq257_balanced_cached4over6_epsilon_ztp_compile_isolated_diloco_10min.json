@@ -8,11 +8,13 @@
         "conditioning_dim": 1,
         "output_dim": 16,
         "num_heads": 8,
-        "normalization_eps": 0.000001,
+        "normalization_eps": 1e-06,
         "projection_bias": true,
         "context_length": 4096,
         "attention_backend": "flex",
-        "rope_dims": [8],
+        "rope_dims": [
+          8
+        ],
         "rope_kind": "standard",
         "rope_theta": 1000000.0,
         "rotary_dims": 16
@@ -22,11 +24,13 @@
         "conditioning_dim": 1,
         "output_dim": 16,
         "num_heads": 8,
-        "normalization_eps": 0.000001,
+        "normalization_eps": 1e-06,
         "projection_bias": true,
         "context_length": 4096,
         "attention_backend": "flex",
-        "rope_dims": [8],
+        "rope_dims": [
+          8
+        ],
         "rope_kind": "standard",
         "rope_theta": 1000000.0,
         "rotary_dims": 16
@@ -36,21 +40,29 @@
         "conditioning_dim": 1,
         "output_dim": 16,
         "num_heads": 8,
-        "normalization_eps": 0.000001,
+        "normalization_eps": 1e-06,
         "projection_bias": true,
         "context_length": 4096,
         "attention_backend": "flex",
-        "rope_dims": [8],
+        "rope_dims": [
+          8
+        ],
         "rope_kind": "standard",
         "rope_theta": 1000000.0,
         "rotary_dims": 16
-      }
+      },
+      "probe_only": false
     }
   },
   "data": {
     "epsilon_successor_targets": {
-      "relative_epsilons": [0.001, 0.003, 0.01, 0.03],
-      "normalization_epsilon": 1e-8
+      "relative_epsilons": [
+        0.001,
+        0.003,
+        0.01,
+        0.03
+      ],
+      "normalization_epsilon": 1e-08
     }
   },
   "auxiliary_losses": {

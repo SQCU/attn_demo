@@ -27,6 +27,12 @@ from .epsilon_successor import (
 )
 
 
+def _identity_states(value: torch.Tensor) -> torch.Tensor:
+    """Return trunk states unchanged so support heads act as a control."""
+
+    return value
+
+
 class ContinuousSITOutput(NamedTuple):
     """Continuous latents and scale-local decoder outputs."""
 
@@ -126,13 +132,18 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             decoder_content_indices,
             _decoder_scale_sequence_indices,
         ) = decoder_tensors
+        observe = (
+            torch.Tensor.detach
+            if self.config.epsilon_successor.probe_only
+            else _identity_states
+        )
         return self.epsilon_successor(
-            states.final_states,
-            states.embedding_states,
+            observe(states.final_states),
+            observe(states.embedding_states),
             states.document_offsets,
             states.positions,
             states.content_indices,
-            decoding.states,
+            observe(decoding.states),
             decoder_document_offsets,
             decoder_positions,
             decoder_content_indices,

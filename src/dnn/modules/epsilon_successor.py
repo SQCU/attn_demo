@@ -26,6 +26,7 @@ class EpsilonSuccessorConfig:
     teacher: CausalAuxiliaryHeadConfig
     student: CausalAuxiliaryHeadConfig | None
     decoder: CausalAuxiliaryHeadConfig
+    probe_only: bool
 
 
 class EpsilonSuccessorPredictor(nn.Module):
