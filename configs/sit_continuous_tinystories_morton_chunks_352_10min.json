@@ -2,13 +2,7 @@
   "experiment_configuration": "configs/sit_continuous_haar_morton_1472_scale1_128_scale2_256_fine1024_detail_dense4096_zero_position_lr17e4_cycle1050_fine125_rngneutral_10min.json",
   "name": "sit_continuous_tinystories_morton_chunks_352_10min",
   "data": {
-    "source": "src.data.sources.tinystories_fields:prepare",
-    "config": {
-      "parts_glob": "data/tinystories_fields_haar_reference400/parts/part_*.npz",
-      "corpus_path": "data/raw/TinyStories-train.txt",
-      "cached_parts": 8,
-      "dtype": "float32"
-    }
+    "configuration": "configs/data/tinystories_haar_reference400.json"
   },
   "model": {
     "scale_count": 6,

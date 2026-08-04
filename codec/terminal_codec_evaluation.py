@@ -51,17 +51,17 @@ def evaluate_terminal_reconstructions(
         tuple(reconstructions_by_rate[rate]) for rate in rates
     )
     rounding_digits = int(evaluation_configuration["rounding_digits"])
-    configured_field_names = evaluation_configuration.get(
+    configured_field_names = evaluation_configuration[
         "geometry_field_names"
-    )
+    ]
     geometry_field_names = (
         None
         if configured_field_names is None
         else tuple(str(name) for name in configured_field_names)
     )
-    configured_null_names = evaluation_configuration.get(
+    configured_null_names = evaluation_configuration[
         "geometry_null_names"
-    )
+    ]
     geometry_null_names = (
         None
         if configured_null_names is None
@@ -85,10 +85,9 @@ def evaluate_terminal_reconstructions(
         ),
         geometry_texture_radii=tuple(
             int(value)
-            for value in evaluation_configuration.get(
-                "geometry_texture_radii",
-                (1, 2, 4, 8),
-            )
+            for value in evaluation_configuration[
+                "geometry_texture_radii"
+            ]
         ),
         geometry_field_names=geometry_field_names,
         geometry_null_names=geometry_null_names,
@@ -102,10 +101,9 @@ def evaluate_terminal_reconstructions(
         eps=float(evaluation_configuration["image_metric_epsilon"]),
         rounding_digits=rounding_digits,
         color_support_acceptance_margin=float(
-            evaluation_configuration.get(
-                "color_support_acceptance_margin",
-                0.01,
-            )
+            evaluation_configuration[
+                "color_support_acceptance_margin"
+            ]
         ),
     )
 
@@ -119,10 +117,9 @@ def evaluate_terminal_reconstructions(
     )
     texture_radii = tuple(
         int(value)
-        for value in evaluation_configuration.get(
-            "geometry_texture_radii",
-            (1, 2, 4, 8),
-        )
+        for value in evaluation_configuration[
+            "geometry_texture_radii"
+        ]
     )
     directions = int(evaluation_configuration["geometry_directions"])
     geometry_epsilon = float(

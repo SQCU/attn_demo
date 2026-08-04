@@ -5,23 +5,7 @@
     "dtype": "bfloat16"
   },
   "data": {
-    "source": "src.data.sources.dragon:prepare",
-    "config": {
-      "mesh_pool_size": 12,
-      "mesh_seed": 20260801,
-      "crinkle_resolution": 1024,
-      "maximum_sampling_points_per_call": 1048576,
-      "channels": 3,
-      "sampling_seed": 20260801,
-      "geometry": {
-        "shapes": [[256, 1024], [512, 512], [1024, 256]],
-        "minimum_coefficients": 262144,
-        "maximum_coefficients": 262144,
-        "minimum_aspect_ratio": 0.25,
-        "maximum_aspect_ratio": 4.0,
-        "dimension_quantum": 8
-      }
-    }
+    "configuration": "configs/data/dragon_multiaspect_262144.json"
   },
   "distributed": {
     "device_type": "cuda",
@@ -51,9 +35,6 @@
     "prefix_weight": 0.5,
     "charbonnier_weight": 1.0,
     "charbonnier_epsilon": 0.001,
-    "document_mean_weight": 0.25,
-    "document_rms_weight": 0.25,
-    "document_covariance_weight": 0.25,
     "band_relative_weight": 1.0,
     "relative_epsilons": [0.001, 0.003, 0.01, 0.03],
     "gate_temperature": 0.25,

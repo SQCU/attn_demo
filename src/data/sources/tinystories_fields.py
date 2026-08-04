@@ -186,7 +186,7 @@ def open_source(
                     )
                 )
 
-    cached_parts = int(values.get("cached_parts", 8))
+    cached_parts = int(values["cached_parts"])
 
     @lru_cache(maxsize=cached_parts)
     def load_part(part_index: int) -> dict[str, np.ndarray]:
@@ -204,7 +204,7 @@ def open_source(
             largest_story + 1,
         ),
         device=device,
-        dtype=getattr(torch, str(values.get("dtype", "float32"))),
+        dtype=getattr(torch, str(values["dtype"])),
         load_part=load_part,
     )
 

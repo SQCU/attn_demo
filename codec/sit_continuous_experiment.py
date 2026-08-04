@@ -36,8 +36,8 @@ def bind_model_accelerator_backends(
 ) -> None:
     """Bind explicitly configured device operators before model preflight."""
 
-    factorization = model_configuration.get("projection_factorization")
-    independent = model_configuration.get("independent_projection")
+    factorization = model_configuration["projection_factorization"]
+    independent = model_configuration["independent_projection"]
     if isinstance(factorization, Mapping):
         backends = (
             str(factorization["strip_backend"]),
@@ -70,14 +70,7 @@ def _merge_configuration(
 ) -> dict[str, object]:
     merged = dict(base)
     for name, value in override.items():
-        previous = merged.get(name)
-        if (
-            name == "data"
-            and isinstance(value, Mapping)
-            and "source" in value
-        ):
-            merged[name] = value
-            continue
+        previous = merged[name] if name in merged else None
         merged[name] = (
             _merge_configuration(previous, value)
             if isinstance(previous, Mapping) and isinstance(value, Mapping)
@@ -90,7 +83,11 @@ def load_configuration(path: Path) -> dict[str, object]:
     """Resolve the paper model configuration into one experiment mapping."""
 
     configuration = json.loads(path.read_text())
-    experiment_path = configuration.pop("experiment_configuration", None)
+    experiment_path = (
+        configuration.pop("experiment_configuration")
+        if "experiment_configuration" in configuration
+        else None
+    )
     if experiment_path is not None:
         reference = Path(experiment_path)
         if not reference.is_absolute():
@@ -99,7 +96,11 @@ def load_configuration(path: Path) -> dict[str, object]:
             load_configuration(reference),
             configuration,
         )
-    model_path = configuration.pop("model_configuration", None)
+    model_path = (
+        configuration.pop("model_configuration")
+        if "model_configuration" in configuration
+        else None
+    )
     if model_path is not None:
         reference = Path(model_path)
         if not reference.is_absolute():
@@ -107,7 +108,7 @@ def load_configuration(path: Path) -> dict[str, object]:
         base = load_configuration(reference)
         configuration["model"] = _merge_configuration(
             base["model"],
-            configuration.get("model", {}),
+            configuration["model"] if "model" in configuration else {},
         )
     return configuration
 

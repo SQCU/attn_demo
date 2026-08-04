@@ -11,7 +11,9 @@
       "levels": 4,
       "cells_per_brick": 16,
       "sampling_seed": 20260730,
+      "dtype": "float32",
       "geometry": {
+        "shapes": [],
         "minimum_coefficients": 262144,
         "maximum_coefficients": 589824,
         "minimum_aspect_ratio": 0.25,

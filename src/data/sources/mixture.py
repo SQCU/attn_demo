@@ -8,6 +8,7 @@ import torch
 from src.data.coefficients import CoefficientBatch, pack_documents
 from src.data.image_serialization import ImageCoefficientSerialization
 from src.data.source import CoefficientProducer, open_source as open_member
+from src.data.configuration import load_data_source_configuration
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,21 +43,25 @@ def open_source(
     serialization: ImageCoefficientSerialization | None = None,
 ) -> CoefficientMixtureSource:
     values = config if isinstance(config, Mapping) else vars(config)
-    members = tuple(
-        MixtureMember(
-            name=str(member["name"]),
-            weight=int(member["weight"]),
-            producer=open_member(
-                str(member["source"]),
-                config=member["config"],
-                device=device,
-                serialization=serialization,
-            ),
+    members = []
+    for member in values["members"]:
+        source_configuration = load_data_source_configuration(
+            str(member["configuration"])
         )
-        for member in values["members"]
-    )
+        members.append(
+            MixtureMember(
+                name=str(member["name"]),
+                weight=int(member["weight"]),
+                producer=open_member(
+                    str(source_configuration["source"]),
+                    config=source_configuration["config"],
+                    device=device,
+                    serialization=serialization,
+                ),
+            )
+        )
     return CoefficientMixtureSource(
-        members=members,
+        members=tuple(members),
         total_weight=sum(member.weight for member in members),
         assignment_seed=int(values["assignment_seed"]),
     )

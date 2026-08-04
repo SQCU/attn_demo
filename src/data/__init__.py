@@ -61,6 +61,7 @@ from .source import (
     open_source,
     prepare_batch,
 )
+from .configuration import load_data_source_configuration
 from .token_rate import LogUniformTokenRate
 from .codec_tasks import (
     prepare_morton_prefix_autoencoding,
@@ -143,6 +144,7 @@ __all__ = [
     "SpatialDomainDescriptor",
     "canonical_field_metadata_rows",
     "open_source",
+    "load_data_source_configuration",
     "open_spectral_autoencoding_data_module",
     "pack_encoder_morton_prefixes",
     "pack_coefficient_morton_prefixes",

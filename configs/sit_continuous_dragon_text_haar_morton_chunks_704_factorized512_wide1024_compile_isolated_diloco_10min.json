@@ -2,44 +2,7 @@
   "experiment_configuration": "configs/sit_continuous_tinystories_morton_chunks_704_factorized256_wide1024_compile_isolated_diloco_10min.json",
   "name": "sit_continuous_dragon_text_haar_morton_chunks_704_factorized512_wide1024_compile_isolated_diloco_10min",
   "data": {
-    "source": "src.data.sources.mixture:prepare",
-    "config": {
-      "assignment_seed": 20260803,
-      "members": [
-        {
-          "name": "dragon_sdf",
-          "weight": 1,
-          "source": "src.data.sources.dragon:prepare",
-          "config": {
-            "mesh_pool_size": 12,
-            "mesh_seed": 20260801,
-            "crinkle_resolution": 1024,
-            "maximum_sampling_points_per_call": 1048576,
-            "channels": 3,
-            "sampling_seed": 20260801,
-            "geometry": {
-              "shapes": [[256, 1024], [512, 512], [1024, 256]],
-              "minimum_coefficients": 262144,
-              "maximum_coefficients": 262144,
-              "minimum_aspect_ratio": 0.25,
-              "maximum_aspect_ratio": 4.0,
-              "dimension_quantum": 8
-            }
-          }
-        },
-        {
-          "name": "tinystories_glyph_fields",
-          "weight": 1,
-          "source": "src.data.sources.tinystories_fields:prepare",
-          "config": {
-            "parts_glob": "data/tinystories_fields_haar_reference400/parts/part_*.npz",
-            "corpus_path": "data/raw/TinyStories-train.txt",
-            "cached_parts": 8,
-            "dtype": "float32"
-          }
-        }
-      ]
-    }
+    "configuration": "configs/data/dragon_text_haar_legible_multiaspect_equal.json"
   },
   "checkpoint": {
     "directory": "runs/sit_continuous_dragon_text_haar_morton_chunks_704_factorized512_wide1024_compile_isolated_diloco_10min"

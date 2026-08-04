@@ -8,7 +8,9 @@
       "strip_backend": "quack_bf16",
       "basis_backend": "quack_bf16",
       "seed": 71341,
-      "rht_seed": 71342
+      "rht_seed": 71342,
+      "strip_regularization_weight": 0.0,
+      "basis_regularization_weight": 0.0
     }
   },
   "compiler": {

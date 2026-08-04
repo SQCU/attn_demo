@@ -84,8 +84,8 @@ def _compiler_counter_delta(
 def _compile_model_scopes(model, configuration: dict[str, object]) -> None:
     """Compile only repeated DNN blocks, never data or trainer control flow."""
 
-    compiler = configuration.get("compiler")
-    if compiler is None or not bool(compiler["enabled"]):
+    compiler = configuration["compiler"]
+    if not bool(compiler["enabled"]):
         return
     arguments = {
         "backend": str(compiler["backend"]),
@@ -352,7 +352,7 @@ def train(
     configuration = load_configuration(configuration_path)
     deployment = _diloco_deployment(deployment_path, island_name)
     rank, world_size, device = _distributed_context(configuration)
-    diloco_configuration = configuration.get("diloco")
+    diloco_configuration = configuration["diloco"]
     diloco_enabled = (
         diloco_configuration is not None
         and bool(diloco_configuration["enabled"])
@@ -462,7 +462,7 @@ def train(
     if (
         diloco is not None
         and checkpoint is not None
-        and checkpoint.get("diloco_state") is not None
+        and checkpoint["diloco_state"] is not None
     ):
         diloco.load_state_dict(checkpoint["diloco_state"])
     initial_path = _checkpoint_path(configuration, "initial", 0)
@@ -772,15 +772,15 @@ def train(
             )
         gradient_norm_value = float(gradient_norm)
         gradient_geometry = None
-        geometry_configuration = configuration["telemetry"].get(
+        geometry_configuration = configuration["telemetry"][
             "gradient_geometry"
-        )
+        ]
         geometry_steps = (
             ()
             if geometry_configuration is None
             else tuple(
                 int(value)
-                for value in geometry_configuration.get("record_steps", ())
+                for value in geometry_configuration["record_steps"]
             )
         )
         next_step = int(state["steps"]) + 1

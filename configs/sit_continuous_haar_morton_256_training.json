@@ -5,23 +5,7 @@
     "dtype": "bfloat16"
   },
   "data": {
-    "source": "src.data.sources.dragon:prepare",
-    "config": {
-      "mesh_pool_size": 12,
-      "mesh_seed": 20260801,
-      "crinkle_resolution": 1024,
-      "maximum_sampling_points_per_call": 1048576,
-      "channels": 3,
-      "sampling_seed": 20260801,
-      "geometry": {
-        "shapes": [[256, 1024], [512, 512], [1024, 256]],
-        "minimum_coefficients": 262144,
-        "maximum_coefficients": 262144,
-        "minimum_aspect_ratio": 0.25,
-        "maximum_aspect_ratio": 4.0,
-        "dimension_quantum": 8
-      }
-    }
+    "configuration": "configs/data/dragon_multiaspect_262144.json"
   },
   "distributed": {
     "device_type": "cuda",
@@ -31,6 +15,19 @@
     "single_process_world_size": 1,
     "single_process_local_rank": 0
   },
+  "compiler": {
+    "enabled": false,
+    "backend": "inductor",
+    "fullgraph": false,
+    "dynamic": true,
+    "options": {
+      "max_autotune": false,
+      "max_autotune_gemm": false,
+      "coordinate_descent_tuning": false,
+      "triton.cudagraphs": false
+    }
+  },
+  "diloco": null,
   "runtime": {
     "python_seed": 190127,
     "numpy_seed": 190128,
@@ -48,12 +45,7 @@
     "sample_key_start": 5000000
   },
   "loss": {
-    "name": "coefficient_charbonnier_moments",
-    "charbonnier_weight": 1.0,
-    "charbonnier_epsilon": 0.001,
-    "document_mean_weight": 0.25,
-    "document_rms_weight": 0.25,
-    "document_covariance_weight": 0.25,
+    "name": "coefficient_scale_mse",
     "accumulation_dtype": "float32"
   },
   "optimizer": {
@@ -90,7 +82,8 @@
     "save_every_training_seconds": 180.0
   },
   "telemetry": {
-    "path": "runs/sit_continuous_haar_morton_256_10min/training.jsonl"
+    "path": "runs/sit_continuous_haar_morton_256_10min/training.jsonl",
+    "gradient_geometry": null
   },
   "evaluation": {
     "output_directory": "figures/training_evidence/sit_continuous_haar_morton_256_10min",
@@ -104,6 +97,8 @@
     "geometry_directions": 16,
     "geometry_level_fractions": [0.2, 0.4, 0.6, 0.8],
     "geometry_texture_radii": [1, 2, 4, 8],
+    "geometry_field_names": null,
+    "geometry_null_names": null,
     "geometry_epsilon": 1e-8,
     "covariance_views": 8,
     "covariance_lag_radius": 16,

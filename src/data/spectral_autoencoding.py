@@ -36,6 +36,7 @@ from .spectral_patches import (
     spectral_patch_row_counts,
 )
 from .source import CoefficientProducer, open_source, prepare_batch
+from .configuration import load_data_source_configuration
 
 
 EncoderTensorPacket = tuple[
@@ -371,7 +372,8 @@ def spectral_reconstruction_losses(
 ) -> ScaleCoefficientLosses | ScaleFSQLikelihoodLosses:
     """Apply the reconstruction likelihood selected by experiment config."""
 
-    if str(configuration["name"]) == "factorized_fsq_nll":
+    name = str(configuration["name"])
+    if name == "factorized_fsq_nll":
         return scale_fsq_likelihood_losses(
             predictions,
             training_context,
@@ -383,11 +385,13 @@ def spectral_reconstruction_losses(
                 for value in configuration["companding_scales"]
             ),
         )
-    return scale_coefficient_reconstruction_losses(
-        predictions,
-        training_context,
-        accumulation_dtype=accumulation_dtype,
-    )
+    if name == "coefficient_scale_mse":
+        return scale_coefficient_reconstruction_losses(
+            predictions,
+            training_context,
+            accumulation_dtype=accumulation_dtype,
+        )
+    raise KeyError(name)
 
 
 def _spectral_layout_from_field_descriptor(
@@ -722,6 +726,9 @@ def open_spectral_autoencoding_data_module(
 ) -> SpectralAutoencodingDataModule:
     """Construct the sole source-to-model preparation path used by SIT."""
 
+    source_configuration = load_data_source_configuration(
+        str(data_configuration["configuration"])
+    )
     serialization = serialization_from_model_configuration(
         model_configuration
     )
@@ -737,8 +744,8 @@ def open_spectral_autoencoding_data_module(
     )
     return SpectralAutoencodingDataModule(
         source=open_source(
-            str(data_configuration["source"]),
-            config=data_configuration["config"],
+            str(source_configuration["source"]),
+            config=source_configuration["config"],
             device=device,
             serialization=serialization,
         ),

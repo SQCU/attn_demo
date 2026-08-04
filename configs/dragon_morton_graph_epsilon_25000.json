@@ -12,6 +12,7 @@
     "cells_per_brick": 16,
     "sampling_seed": 20260730,
     "geometry": {
+      "shapes": [],
       "minimum_coefficients": 262144,
       "maximum_coefficients": 16777216,
       "minimum_aspect_ratio": 0.25,

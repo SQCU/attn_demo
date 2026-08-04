@@ -61,9 +61,9 @@ def open_source(
     dtype = getattr(
         torch,
         str(
-            config.get("dtype", "float32")
+            config["dtype"]
             if isinstance(config, Mapping)
-            else getattr(config, "dtype", "float32")
+            else config.dtype
         ),
     )
     sheets = dragonviews.sheet_pool(
@@ -192,9 +192,9 @@ def open_source(
         explicit_shapes=tuple(
             (int(shape[0]), int(shape[1]))
             for shape in (
-                geometry.get("shapes", ())
+                geometry["shapes"]
                 if isinstance(geometry, Mapping)
-                else getattr(geometry, "shapes", ())
+                else geometry.shapes
             )
         ),
         device=device,

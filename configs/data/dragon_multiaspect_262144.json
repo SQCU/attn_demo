@@ -1,0 +1,20 @@
+{
+  "source": "src.data.sources.dragon:prepare",
+  "config": {
+    "mesh_pool_size": 12,
+    "mesh_seed": 20260801,
+    "crinkle_resolution": 1024,
+    "maximum_sampling_points_per_call": 1048576,
+    "channels": 3,
+    "sampling_seed": 20260801,
+    "dtype": "float32",
+    "geometry": {
+      "shapes": [[256, 1024], [512, 512], [1024, 256]],
+      "minimum_coefficients": 262144,
+      "maximum_coefficients": 262144,
+      "minimum_aspect_ratio": 0.25,
+      "maximum_aspect_ratio": 4.0,
+      "dimension_quantum": 8
+    }
+  }
+}

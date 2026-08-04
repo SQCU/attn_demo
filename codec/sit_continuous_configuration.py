@@ -43,7 +43,7 @@ def _ffn_config_from_mapping(
             num_experts=int(ffn_values["num_experts"]),
             top_k=int(ffn_values["top_k"]),
             num_shared_experts=int(
-                ffn_values.get("num_shared_experts", 0)
+                ffn_values["num_shared_experts"]
             ),
             moe_intermediate_size=int(
                 ffn_values["expert_intermediate_dim"]
@@ -55,10 +55,10 @@ def _ffn_config_from_mapping(
             ),
             moe_activation=str(ffn_values["moe_activation"]),
             parallel_dense_moe=bool(
-                ffn_values.get("parallel_dense_moe", False)
+                ffn_values["parallel_dense_moe"]
             ),
             residual_dense_gelu=bool(
-                ffn_values.get("residual_dense_gelu", False)
+                ffn_values["residual_dense_gelu"]
             ),
             model_execution_mode=str(ffn_values["execution_mode"]),
             portable_expert_kernel=str(
@@ -176,16 +176,10 @@ def continuous_sit_config_from_mapping(
             seed=int(factorization_values["seed"]),
             rht_seed=int(factorization_values["rht_seed"]),
             strip_regularization_weight=float(
-                factorization_values.get(
-                    "strip_regularization_weight",
-                    0.0,
-                )
+                factorization_values["strip_regularization_weight"]
             ),
             basis_regularization_weight=float(
-                factorization_values.get(
-                    "basis_regularization_weight",
-                    0.0,
-                )
+                factorization_values["basis_regularization_weight"]
             ),
         )
     )
@@ -199,7 +193,7 @@ def continuous_sit_config_from_mapping(
             seed=int(independent_values["seed"]),
             rht_seed=int(independent_values["rht_seed"]),
             regularization_weight=float(
-                independent_values.get("regularization_weight", 0.0)
+                independent_values["regularization_weight"]
             ),
         )
     )
