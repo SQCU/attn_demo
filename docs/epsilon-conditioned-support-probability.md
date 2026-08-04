@@ -501,109 +501,76 @@ non-tautological use is the rate-conditioned information gap between a causal
 coefficient-prefix predictor and a token-prefix decoder, together with direct
 measurement of the sparse effects produced by individual tokens.
 
-## Implemented named auxiliary
+## Implemented reusable auxiliary
 
-`mpsae_sm120_support_information_training.json` admits the objective as a
-named experiment without changing the V1 baseline. The implementation uses
-the coefficient bricks as the leaf section of the measured Morton successor
-graph. For document RMS \(s_X\), brick \(i\), and configured relative threshold
-\(\epsilon_j\), its target is
+The implementation is no longer owned by MPSAE and does not define a codec,
+router, or token boundary. DFT supplies a generic packed causal auxiliary head
+whose operands are residual states, document offsets, sequence positions,
+selected query rows, and caller-defined conditioning tensors. It applies one
+ordinary causal self-attention layer and a shared affine classification
+projection. No coefficient or epsilon semantics exist in that DNN module.
+
+The spectral data module supplies the task semantics. Every packed Morton
+coefficient chunk is treated as one local quadtree node. Its four contiguous
+Morton subspans are the ordered successors. For document RMS \(s_X\), relative
+threshold \(\epsilon_j\), row \(i\), and child \(c\), the observed bit is
 
 \[
-y_{ij}
+b_{ijc}
 =
 \mathbf 1
 \left[
-\frac{\max_k |x_{ik}|}{s_X}
+\max_{k\in\operatorname{child}(i,c)} |x_k|
 >
-\epsilon_j
+s_X\epsilon_j
 \right].
 \]
 
-All interior successor-edge labels are deterministic OR-lifts of these leaf
-labels. Training the packed leaf field therefore covers the complete graph
-support without constructing another padded tree buffer. It is a Bernoulli
-leaf factorization rather than the richer 16-way sibling-mask law discussed
-above; sibling correlations remain measurable and are not falsely claimed by
-this first auxiliary.
-
-Each head predicts a logistic distribution for log normalized magnitude:
+The four ordered bits become one categorical target
 
 \[
-\ell_{ij}
+m_{ij}
 =
-\rho_i
-\left(
-\mu_i-\log\epsilon_j
-\right),
-\qquad
-\rho_i>0.
+\sum_{c=0}^{3} 2^c b_{ijc}
+\in\{0,\ldots,15\}.
 \]
 
-One location and one positive precision generate every epsilon logit, so live
-probability is nonincreasing in epsilon by construction. Both heads also
-observe
+These targets are scattered into the exact packed content-row order already
+used by the encoder. The adjacent training context carries mask IDs,
+validity, log-relative-epsilon conditions, document offsets, and positions.
+It carries no raster, dense support plane, or padded descendant table.
+
+The authoritative attachment reads final encoder residual states. An optional
+second instance reads the encoder's packed input-embedding states and has the
+identical output contract. The teacher is trained by categorical mask NLL:
 
 \[
-\left[
-\log_2(B+1),
-\log_2(N+1)
-\right],
+\mathcal L_{\mathrm{deep}}
+=
+-\log q_{\mathrm{deep}}(m_{ij}),
 \]
 
-where \(B\) is the public content-token count and \(N\) is the coefficient
-brick count. This makes every reported entropy and gap explicitly
-rate-conditioned.
-
-The encoder head reads the existing causal coefficient state at each Morton
-leaf. The decoder head reads the scatter-added sparse token write together
-with that leaf's existing Morton Fourier address. Neither head introduces an
-image raster, color-channel interpretation, per-position parameter, or
-additional attention mechanism.
-
-For each token-prefix rate the trainer computes:
+and the early student is trained by
 
 \[
-\mathcal L_E
-=
-\operatorname{BCE}(y,\ell_E),
-\qquad
-\mathcal L_D
-=
-\operatorname{BCE}(y,\ell_D),
-\]
-
-and the information projection
-
-\[
-\mathcal L_{\mathrm{gap}}
+\mathcal L_{\mathrm{early}}
 =
 D_{\mathrm{KL}}
 \left(
-\operatorname{Bern}(\sigma(\operatorname{sg}(\ell_E)))
+\operatorname{sg}(q_{\mathrm{deep}})
 \;\|\;
-\operatorname{Bern}(\sigma(\ell_D))
+q_{\mathrm{early}}
 \right).
 \]
 
-The stop-gradient is essential: the decoder is pressured to preserve support
-information available to the encoder, but the encoder cannot close the gap by
-becoming less informative. In expectation over samples sharing the same token
-representation, minimizing this proper projection sends the decoder toward
-the conditional mean of the encoder law. Telemetry separately reports encoder
-NLL, decoder NLL, projection KL, and
+The loss lives in `src/losses`, independently of either model. SIT is one
+configured consumer in
+`sit_continuous_dragon_haar_morton_1472_epsilon_ztp_10min.json`; another model
+can attach the same head and import the same loss without importing SIT or any
+MPSAE source.
 
-\[
-\mathcal L_D-\operatorname{sg}(\mathcal L_E)
-\]
-
-as the empirical conditional-information gap at every configured prefix
-rate. The weighted training auxiliary is
-
-\[
-\lambda_E\mathcal L_E
-+
-\lambda_D\mathcal L_D
-+
-\lambda_G\mathcal L_{\mathrm{gap}}.
-\]
+This first attachment is diagnostic and auxiliary. It does not yet delete
+input rows, emit public frontier events, route sparse decoder writes, or claim
+a decoder-side information-gap measurement. Those changes remain separate
+named interventions after the online teacher and early student demonstrate
+calibrated support prediction without reconstruction regression.

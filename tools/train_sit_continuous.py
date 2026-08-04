@@ -993,6 +993,11 @@ def train(
                         "loss": float(means[0].mean()),
                         "optimization_loss_without_projection": float(
                             means[0].mean()
+                            + (
+                                0.0
+                                if mean_epsilon_successor is None
+                                else mean_epsilon_successor[0]
+                            )
                             + metadata_rvq_fit_loss_weight
                             * mean_metadata_rvq_fit_loss
                         ),
