@@ -939,7 +939,11 @@ def evaluate_geometry_batch(
     else:
         results = [evaluate(index) for index in indices]
 
-    names = sorted(LOWER_IS_BETTER)
+    names = sorted(
+        name
+        for name in results[0][2]
+        if name != "sdf_svg_slice_count"
+    )
     values = {
         name: np.zeros((rates, images), dtype=np.float64)
         for name in names
@@ -1005,7 +1009,11 @@ def evaluate_geometry_ragged(
     else:
         results = [evaluate(index) for index in indices]
 
-    names = sorted(LOWER_IS_BETTER)
+    names = sorted(
+        name
+        for name in results[0][2]
+        if name != "sdf_svg_slice_count"
+    )
     values = {
         name: np.zeros((rates, images), dtype=np.float64)
         for name in names
