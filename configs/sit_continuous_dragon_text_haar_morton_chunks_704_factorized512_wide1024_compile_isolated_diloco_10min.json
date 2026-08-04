@@ -2,7 +2,8 @@
   "experiment_configuration": "configs/sit_continuous_tinystories_morton_chunks_704_factorized256_wide1024_compile_isolated_diloco_10min.json",
   "name": "sit_continuous_dragon_text_haar_morton_chunks_704_factorized512_wide1024_compile_isolated_diloco_10min",
   "data": {
-    "configuration": "configs/data/dragon_text_haar_legible_multiaspect_equal.json"
+    "configuration": "configs/data/dragon_text_haar_legible_multiaspect_equal.json",
+    "epsilon_successor_targets": null
   },
   "checkpoint": {
     "directory": "runs/sit_continuous_dragon_text_haar_morton_chunks_704_factorized512_wide1024_compile_isolated_diloco_10min"
