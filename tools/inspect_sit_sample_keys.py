@@ -25,9 +25,18 @@ from src.data import (  # noqa: E402
 )
 
 
-def _moments(values: torch.Tensor) -> dict[str, float]:
+def _moments(values: torch.Tensor) -> dict[str, float | int | None]:
     samples = values.detach().float()
+    if samples.numel() == 0:
+        return {
+            "scalar_count": 0,
+            "mean": None,
+            "rms": None,
+            "maximum_absolute": None,
+            "energy": 0.0,
+        }
     return {
+        "scalar_count": samples.numel(),
         "mean": float(samples.mean()),
         "rms": float(samples.square().mean().sqrt()),
         "maximum_absolute": float(samples.abs().max()),
