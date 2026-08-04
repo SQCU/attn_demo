@@ -244,7 +244,7 @@ class ContinuousSITDecoder(nn.Module):
                 if self.factorized_patch_outputs is not None
                 else self.independent_patch_outputs(
                     content_hidden,
-                    geometry.scale_sequence_indices,
+                    scale_sequence_indices,
                 )
             )
         )
