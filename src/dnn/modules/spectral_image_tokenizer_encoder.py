@@ -216,7 +216,7 @@ class ContinuousSITEncoder(nn.Module):
             )
         )
         content_states = projected[0].new_zeros(
-            int(framing.document_offsets[-1]),
+            sum(values.shape[0] for values in projected),
             self.config.hidden_dim,
         )
         for values, sequence_indices in zip(
