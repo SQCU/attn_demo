@@ -843,64 +843,26 @@ def analyze_prepared_image_geometry(
         for item in slices
         if item.name.startswith("texture_structure_")
     ]
-    means = {
-        name: float(np.mean([item.statistics[name] for item in ordinary]))
-        for name in sorted(_BASE_LOWER_IS_BETTER)
-    }
-    means.update(
-        {
-            f"boundary_{name}": float(
-                np.mean([item.statistics[name] for item in boundary])
-            )
-            for name in sorted(_BASE_LOWER_IS_BETTER)
-        }
+    means = {}
+    families = (
+        ("", ordinary),
+        ("boundary_", boundary),
+        ("texture_", texture),
+        ("texture_envelope_", texture_envelope),
+        ("texture_region_", texture_region),
+        ("texture_partition_", texture_partition),
+        ("texture_structure_", texture_structure),
     )
-    means.update(
-        {
-            f"texture_{name}": float(
-                np.mean([item.statistics[name] for item in texture])
+    for prefix, family in families:
+        if family:
+            means.update(
+                {
+                    f"{prefix}{name}": float(np.mean(
+                        [item.statistics[name] for item in family]
+                    ))
+                    for name in sorted(_BASE_LOWER_IS_BETTER)
+                }
             )
-            for name in sorted(_BASE_LOWER_IS_BETTER)
-        }
-    )
-    means.update(
-        {
-            f"texture_envelope_{name}": float(
-                np.mean(
-                    [item.statistics[name] for item in texture_envelope]
-                )
-            )
-            for name in sorted(_BASE_LOWER_IS_BETTER)
-        }
-    )
-    means.update(
-        {
-            f"texture_region_{name}": float(
-                np.mean([item.statistics[name] for item in texture_region])
-            )
-            for name in sorted(_BASE_LOWER_IS_BETTER)
-        }
-    )
-    means.update(
-        {
-            f"texture_partition_{name}": float(
-                np.mean(
-                    [item.statistics[name] for item in texture_partition]
-                )
-            )
-            for name in sorted(_BASE_LOWER_IS_BETTER)
-        }
-    )
-    means.update(
-        {
-            f"texture_structure_{name}": float(
-                np.mean(
-                    [item.statistics[name] for item in texture_structure]
-                )
-            )
-            for name in sorted(_BASE_LOWER_IS_BETTER)
-        }
-    )
     means["sdf_svg_slice_count"] = float(len(ordinary))
     return ImageGeometry(
         height=height,

@@ -440,10 +440,11 @@ def strict_export_statistics(
             / max(channel_mean_histogram, eps)
         )
         for metric, name in _GEOMETRY_RECOVERY_NAMES.items():
-            row[name] = 1.0 - row[metric] / max(
-                wrong_geometry[metric],
-                eps,
-            )
+            if metric in row and metric in wrong_geometry:
+                row[name] = 1.0 - row[metric] / max(
+                    wrong_geometry[metric],
+                    eps,
+                )
 
     def rounded(values: dict[str, float]) -> dict[str, float]:
         return {
@@ -855,10 +856,11 @@ def strict_export_statistics_ragged(
             / max(channel_mean_histogram, eps)
         )
         for metric, name in _GEOMETRY_RECOVERY_NAMES.items():
-            row[name] = 1.0 - row[metric] / max(
-                wrong_geometry[metric],
-                eps,
-            )
+            if metric in row and metric in wrong_geometry:
+                row[name] = 1.0 - row[metric] / max(
+                    wrong_geometry[metric],
+                    eps,
+                )
 
     def rounded(values: dict[str, float]) -> dict[str, float]:
         return {
