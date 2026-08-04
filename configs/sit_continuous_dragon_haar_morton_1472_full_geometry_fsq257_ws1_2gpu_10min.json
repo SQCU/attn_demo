@@ -1,0 +1,16 @@
+{
+  "experiment_configuration": "configs/sit_continuous_dragon_haar_morton_1472_full_geometry_fsq257_diloco_10min.json",
+  "name": "sit_continuous_dragon_haar_morton_1472_full_geometry_fsq257_ws1_2gpu_10min",
+  "diloco": {
+    "enabled": false
+  },
+  "checkpoint": {
+    "directory": "runs/sit_continuous_dragon_haar_morton_1472_full_geometry_fsq257_ws1_2gpu_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_dragon_haar_morton_1472_full_geometry_fsq257_ws1_2gpu_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_dragon_haar_morton_1472_full_geometry_fsq257_ws1_2gpu_10min"
+  }
+}
