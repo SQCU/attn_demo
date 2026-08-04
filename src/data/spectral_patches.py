@@ -650,9 +650,13 @@ def _unchunk_plane(
     height, width = shape
     cell_count = height * width
     sequence = (
-        patches.reshape(-1, channels, cells_per_patch)
+        patches.reshape(patches.shape[0], channels, cells_per_patch)
         .movedim(0, 1)
-        .reshape(channels, -1)[:, :cell_count]
+        .reshape(channels, patches.shape[0] * cells_per_patch)[:, :cell_count]
+    )
+    sequence = torch.nn.functional.pad(
+        sequence,
+        (0, max(0, cell_count - sequence.shape[-1])),
     )
     _, inverse = plane_order(height, width, patches.device)
     return sequence.index_select(-1, inverse).reshape(

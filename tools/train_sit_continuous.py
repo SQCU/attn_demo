@@ -44,9 +44,11 @@ from codec.sit_continuous_experiment import (  # noqa: E402
     load_configuration,
 )
 from src.data import (  # noqa: E402
+    ScaleFSQLikelihoodLosses,
     SpectralAutoencodingDataModule,
     open_spectral_autoencoding_data_module,
     prepare_spectral_decoder_execution,
+    spectral_reconstruction_loss_components,
     spectral_reconstruction_losses,
 )
 from src.losses import epsilon_successor_losses  # noqa: E402
@@ -898,19 +900,15 @@ def train(
             next_prefetch_image_offset += physical * world_size
             model_timings.append((model_started, model_finished))
             preparation_timings.append(timing)
+            loss_components = spectral_reconstruction_loss_components(losses)
+            loss_component_names = tuple(
+                name for name, _ in loss_components
+            )
             values = torch.stack(
-                (
-                    losses.total,
-                    (
-                        losses.fsq_nll
-                        if str(loss_configuration["name"])
-                        == "factorized_fsq_nll"
-                        else losses.coefficient
-                    ),
-                )
+                tuple(value for _, value in loss_components)
             ).detach().float()
             totals = values if totals is None else totals + values
-            if str(loss_configuration["name"]) == "factorized_fsq_nll":
+            if isinstance(losses, ScaleFSQLikelihoodLosses):
                 statistics = torch.stack(tuple(
                     torch.stack(
                         (
@@ -1086,17 +1084,7 @@ def train(
                         },
                         "loss_components": {
                             name: [float(value) for value in means[index]]
-                            for index, name in enumerate(
-                                (
-                                    "total",
-                                    (
-                                        "fsq_nll"
-                                        if str(loss_configuration["name"])
-                                        == "factorized_fsq_nll"
-                                        else "coefficient"
-                                    ),
-                                )
-                            )
+                            for index, name in enumerate(loss_component_names)
                         },
                         "metadata_rvq": {
                             "fit_loss": float(mean_metadata_rvq_fit_loss),

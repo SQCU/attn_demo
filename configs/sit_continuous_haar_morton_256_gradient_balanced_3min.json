@@ -5,7 +5,9 @@
     "dtype": "bfloat16"
   },
   "data": {
-    "configuration": "configs/data/dragon_multiaspect_262144.json"
+    "configuration": "configs/data/dragon_multiaspect_262144.json",
+    "epsilon_successor_targets": null,
+    "completed_scale_sampling": null
   },
   "distributed": {
     "device_type": "cuda",

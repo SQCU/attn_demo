@@ -105,6 +105,9 @@ def inspect(
     return {
         "configuration": str(configuration_path),
         "sample_count": len(sample_keys),
+        "completed_scale_counts": training_context[
+            "completed_scale_counts"
+        ],
         "epsilon_successor": (
             None
             if epsilon_successor_targets is None

@@ -5,7 +5,7 @@ from typing import NamedTuple
 
 import torch
 
-from src.data import CoefficientBatch
+from src.data.coefficients import CoefficientBatch
 
 
 class PackedReconstructionLosses(NamedTuple):

@@ -101,6 +101,10 @@ from .scale_preconditioning import (
     companding_scale_rows,
     scale_preconditioning,
 )
+from .scale_prefix_sampling import (
+    sample_completed_scale_counts,
+    truncate_completed_scale_prefixes,
+)
 from .spectral_autoencoding import (
     DecoderExecutionTensorPacket,
     EncoderTensorPacket,
@@ -108,6 +112,7 @@ from .spectral_autoencoding import (
     PreparedSpectralDecoderExecution,
     ScaleCoefficientLosses,
     ScaleFSQLikelihoodLosses,
+    SupportPreservingPrefixLosses,
     SpectralAutoencodingDataModule,
     SpectralTrainingContext,
     field_document_descriptor_from_coefficient_layout,
@@ -118,6 +123,7 @@ from .spectral_autoencoding import (
     serialization_from_model_configuration,
     spectral_decoder_geometry_from_metadata_rows,
     spectral_reconstruction_losses,
+    spectral_reconstruction_loss_components,
 )
 
 __all__ = [
@@ -153,6 +159,7 @@ __all__ = [
     "PreparedFieldTokenInput",
     "ScaleCoefficientLosses",
     "ScaleFSQLikelihoodLosses",
+    "SupportPreservingPrefixLosses",
     "SpectralAutoencodingDataModule",
     "SpectralTrainingContext",
     "SpectralDecoderGeometry",
@@ -205,6 +212,9 @@ __all__ = [
     "spectral_patch_row_counts",
     "spectral_token_grid",
     "spectral_reconstruction_losses",
+    "spectral_reconstruction_loss_components",
+    "sample_completed_scale_counts",
+    "truncate_completed_scale_prefixes",
     "unpack_field_metadata_rows",
     "unpack_subbands",
 ]

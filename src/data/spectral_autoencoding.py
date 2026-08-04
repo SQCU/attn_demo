@@ -33,7 +33,6 @@ from .spectral_patches import (
     SpectralDecoderGeometry,
     prepare_spectral_patches,
     spectral_patch_grids,
-    spectral_patch_row_counts,
 )
 from .source import CoefficientProducer, open_source, prepare_batch
 from .configuration import load_data_source_configuration
@@ -41,6 +40,14 @@ from .epsilon_successor import prepare_epsilon_successor_targets
 from .scale_preconditioning import (
     companding_scale_rows,
     scale_preconditioning,
+)
+from .scale_prefix_sampling import (
+    sample_completed_scale_counts,
+    truncate_completed_scale_prefixes,
+)
+from src.losses.spectral_support_preserving import (
+    SupportPreservingPrefixLosses,
+    support_preserving_prefix_losses,
 )
 
 
@@ -113,6 +120,7 @@ def field_document_descriptor_from_coefficient_layout(
     *,
     tokens_per_scale: tuple[int, ...],
     cells_per_patch: tuple[int, ...] | None,
+    scale_row_counts: tuple[int, ...],
 ) -> FieldDocumentDescriptor:
     """Describe one current coefficient document in the public field grammar."""
 
@@ -125,11 +133,6 @@ def field_document_descriptor_from_coefficient_layout(
         (0,) * (layout.levels + 1)
         if cells_per_patch is None
         else cells_per_patch
-    )
-    actual_scale_rows = spectral_patch_row_counts(
-        layout,
-        tokens_per_scale=tokens_per_scale,
-        cells_per_patch=cells_per_patch,
     )
     return FieldDocumentDescriptor(
         format_identifier=SPECTRAL_FIELD_DOCUMENT_FORMAT,
@@ -171,7 +174,7 @@ def field_document_descriptor_from_coefficient_layout(
                 identifier=0,
                 serialization_identifier=0,
                 extent_semantic_identifier=SPECTRAL_SCALE_ROW_EXTENT,
-                extent=actual_scale_rows,
+                extent=scale_row_counts,
                 parameters=tokens_per_scale,
             ),
         ),
@@ -190,11 +193,21 @@ class SpectralAutoencodingDataModule:
     model_dtype: torch.dtype
     epsilon_successor_relative_epsilons: tuple[float, ...] | None
     epsilon_successor_normalization_epsilon: float | None
+    completed_scale_sampling: Mapping[str, object] | None
 
     def prepare(
         self,
         sample_keys: Sequence[object],
     ) -> PreparedSpectralAutoencoding:
+        completed_scale_counts = (
+            None
+            if self.completed_scale_sampling is None
+            else sample_completed_scale_counts(
+                sample_keys,
+                scale_count=len(self.tokens_per_scale),
+                configuration=self.completed_scale_sampling,
+            )
+        )
         return _prepare_spectral_autoencoding(
             prepare_batch(self.source, sample_keys),
             serialization=self.serialization,
@@ -208,6 +221,7 @@ class SpectralAutoencodingDataModule:
             epsilon_successor_normalization_epsilon=(
                 self.epsilon_successor_normalization_epsilon
             ),
+            completed_scale_counts=completed_scale_counts,
         )
 
 
@@ -379,7 +393,15 @@ def scale_fsq_likelihood_losses(
             document_ids,
             row_loss,
         )
-        scale_losses.append((document_loss / row_counts).mean())
+        active = row_counts.gt(0).to(row_loss.dtype)
+        scale_losses.append(
+            (
+                document_loss
+                / row_counts.clamp_min(1).to(document_loss.dtype)
+                * active
+            ).sum()
+            / active.sum().clamp_min(1.0)
+        )
         position_losses.append(row_loss)
     fsq_nll = torch.stack(tuple(scale_losses))
     return ScaleFSQLikelihoodLosses(
@@ -436,7 +458,11 @@ def spectral_reconstruction_losses(
     *,
     configuration: Mapping[str, object],
     accumulation_dtype: torch.dtype,
-) -> ScaleCoefficientLosses | ScaleFSQLikelihoodLosses:
+) -> (
+    ScaleCoefficientLosses
+    | ScaleFSQLikelihoodLosses
+    | SupportPreservingPrefixLosses
+):
     """Apply the reconstruction likelihood selected by experiment config."""
 
     name = str(configuration["name"])
@@ -462,7 +488,39 @@ def spectral_reconstruction_losses(
             training_context,
             accumulation_dtype=accumulation_dtype,
         )
+    if name == "epsilon_energy_balanced_support_preserving_prefix":
+        return support_preserving_prefix_losses(
+            predictions,
+            training_context,
+            configuration=configuration,
+            accumulation_dtype=accumulation_dtype,
+        )
     raise KeyError(name)
+
+
+def spectral_reconstruction_loss_components(
+    losses: (
+        ScaleCoefficientLosses
+        | ScaleFSQLikelihoodLosses
+        | SupportPreservingPrefixLosses
+    ),
+) -> tuple[tuple[str, torch.Tensor], ...]:
+    """Expose every observable field of the selected objective."""
+
+    if isinstance(losses, ScaleFSQLikelihoodLosses):
+        return (("total", losses.total), ("fsq_nll", losses.fsq_nll))
+    if isinstance(losses, ScaleCoefficientLosses):
+        return (("total", losses.total), ("coefficient", losses.coefficient))
+    return (
+        ("total", losses.total),
+        ("prefix", losses.prefix),
+        ("band_relative", losses.band_relative),
+        ("marginal_gain", losses.marginal_gain),
+        ("inactive_leakage", losses.inactive_leakage),
+        ("document_mean", losses.document_mean),
+        ("document_rms", losses.document_rms),
+        ("document_covariance", losses.document_covariance),
+    )
 
 
 def _spectral_layout_from_field_descriptor(
@@ -649,6 +707,7 @@ def _prepare_spectral_autoencoding(
     model_dtype: torch.dtype,
     epsilon_successor_relative_epsilons: tuple[float, ...] | None,
     epsilon_successor_normalization_epsilon: float | None,
+    completed_scale_counts: tuple[int, ...] | None,
 ) -> PreparedSpectralAutoencoding:
     """Cast a source document and prepare its scale-major Morton DNN rows."""
 
@@ -658,9 +717,15 @@ def _prepare_spectral_autoencoding(
         tokens_per_scale=tokens_per_scale,
         cells_per_patch=cells_per_patch,
     )
+    if completed_scale_counts is not None:
+        patches = truncate_completed_scale_prefixes(
+            patches,
+            completed_scale_counts,
+        )
     model_scale_values = tuple(
         values.to(dtype=model_dtype) for values in patches.scale_values
     )
+    framing = patches.framing
     field_descriptors = tuple(
         field_document_descriptor_from_coefficient_layout(
             layout,
@@ -671,8 +736,13 @@ def _prepare_spectral_autoencoding(
                 if patches.framing.patchification == "rectangular_grid"
                 else patches.framing.cells_per_patch
             ),
+            scale_row_counts=tuple(
+                int(framing.scale_document_offsets[scale][document + 1])
+                - int(framing.scale_document_offsets[scale][document])
+                for scale in range(len(patches.scale_values))
+            ),
         )
-        for layout in target.layouts
+        for document, layout in enumerate(target.layouts)
     )
     metadata_rows = pack_field_metadata_rows(
         field_descriptors,
@@ -682,7 +752,6 @@ def _prepare_spectral_autoencoding(
         metadata_rows,
         descriptor_width=metadata_descriptor_width,
     )
-    framing = patches.framing
     epsilon_successor_targets = (
         None
         if epsilon_successor_relative_epsilons is None
@@ -724,6 +793,7 @@ def _prepare_spectral_autoencoding(
             "cells_per_patch": framing.cells_per_patch,
             "patchification": framing.patchification,
             "epsilon_successor_targets": epsilon_successor_targets,
+            "completed_scale_counts": completed_scale_counts,
         },
     )
 
@@ -785,7 +855,11 @@ def scale_coefficient_reconstruction_losses(
             document_ids,
             valid_count,
         )
-        scale_losses.append((document_error / document_count).mean())
+        active = row_counts.gt(0).to(document_error.dtype)
+        scale_losses.append(
+            (document_error / document_count.clamp_min(1.0) * active).sum()
+            / active.sum().clamp_min(1.0)
+        )
     coefficient = torch.stack(tuple(scale_losses))
     return ScaleCoefficientLosses(
         total=coefficient,
@@ -831,6 +905,9 @@ def open_spectral_autoencoding_data_module(
     epsilon_successor_values = data_configuration[
         "epsilon_successor_targets"
     ]
+    completed_scale_sampling = data_configuration[
+        "completed_scale_sampling"
+    ]
     epsilon_successor_relative_epsilons = (
         None
         if epsilon_successor_values is None
@@ -866,6 +943,11 @@ def open_spectral_autoencoding_data_module(
         epsilon_successor_normalization_epsilon=(
             epsilon_successor_normalization_epsilon
         ),
+        completed_scale_sampling=(
+            None
+            if completed_scale_sampling is None
+            else cast(Mapping[str, object], completed_scale_sampling)
+        ),
     )
 
 
@@ -876,6 +958,7 @@ __all__ = [
     "PreparedSpectralDecoderExecution",
     "ScaleCoefficientLosses",
     "ScaleFSQLikelihoodLosses",
+    "SupportPreservingPrefixLosses",
     "SpectralAutoencodingDataModule",
     "SpectralTrainingContext",
     "field_document_descriptor_from_coefficient_layout",
@@ -886,4 +969,5 @@ __all__ = [
     "serialization_from_model_configuration",
     "spectral_decoder_geometry_from_metadata_rows",
     "spectral_reconstruction_losses",
+    "spectral_reconstruction_loss_components",
 ]
