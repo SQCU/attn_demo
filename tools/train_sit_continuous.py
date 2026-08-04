@@ -677,6 +677,9 @@ def train(
         math.floor(carried_seconds / checkpoint_interval) + 1
     ) * checkpoint_interval
     intermittent_configuration = configuration["evaluation"]["intermittent"]
+    intermittent_island = island_id in tuple(
+        int(value) for value in intermittent_configuration["island_ids"]
+    )
     intermittent_writer = (
         AsyncInferenceCheckpointWriter(
             model,
@@ -694,7 +697,7 @@ def train(
                 else None
             ),
         )
-        if rank == 0
+        if rank == 0 and intermittent_island
         else None
     )
     minimum_accumulations = int(
