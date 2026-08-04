@@ -1,0 +1,15 @@
+{
+  "name": "tinystories_haar_multiaspect_data_certification",
+  "experiment_configuration": "configs/sit_continuous_tinystories_legible_multiaspect_haar_morton_chunks_704.json",
+  "text_data_certification": {
+    "sample_keys": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24],
+    "requested_vbr_capacities": [8, 16, 32, 64, 192, 704],
+    "prefix_stride": 8,
+    "recovery_thresholds": [0.5, 0.9],
+    "tesseract_executable": "tesseract",
+    "page_segmentation_mode": 6,
+    "ocr_timeout_seconds": 5.0,
+    "evidence_sample_keys": [0, 1, 2, 3, 4],
+    "output_directory": "figures/data_evidence/tinystories_haar_multiaspect_data_certification"
+  }
+}

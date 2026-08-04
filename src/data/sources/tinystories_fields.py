@@ -39,6 +39,7 @@ class TinyStoriesFieldParameters:
     text: str
     archive_part: str
     archive_row: int
+    render_parameters_json: str | None
 
 
 @dataclass(frozen=True)
@@ -54,6 +55,8 @@ class _ArchiveRecord:
     cells_per_brick: int
     transform: str
     ordering: str
+    rendered_text: str | None
+    render_parameters_json: str | None
 
 
 @dataclass(frozen=True)
@@ -141,6 +144,16 @@ def open_source(
             stories = archive["story"]
             renditions = archive["rendition"]
             shapes = archive["pshape"]
+            rendered_text = (
+                archive["rendered_text"]
+                if "rendered_text" in archive.files
+                else None
+            )
+            render_parameters = (
+                archive["render_parameters_json"]
+                if "render_parameters_json" in archive.files
+                else None
+            )
             for row in range(stories.shape[0]):
                 story_index = int(stories[row])
                 largest_story = max(largest_story, story_index)
@@ -160,6 +173,16 @@ def open_source(
                         cells_per_brick=cells_per_brick,
                         transform=transform,
                         ordering=ordering,
+                        rendered_text=(
+                            None
+                            if rendered_text is None
+                            else str(rendered_text[row])
+                        ),
+                        render_parameters_json=(
+                            None
+                            if render_parameters is None
+                            else str(render_parameters[row])
+                        ),
                     )
                 )
 
@@ -225,9 +248,14 @@ def _document(
         source_parameters=TinyStoriesFieldParameters(
             story_index=record.story_index,
             rendition=record.rendition,
-            text=source.stories[record.story_index],
+            text=(
+                source.stories[record.story_index]
+                if record.rendered_text is None
+                else record.rendered_text
+            ),
             archive_part=str(source.parts[record.part]),
             archive_row=record.row,
+            render_parameters_json=record.render_parameters_json,
         ),
     )
 
