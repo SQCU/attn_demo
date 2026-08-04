@@ -96,6 +96,11 @@ from .epsilon_successor import (
     EpsilonSuccessorTargets,
     prepare_epsilon_successor_targets,
 )
+from .scale_preconditioning import (
+    ScalePreconditioning,
+    scale_preconditioning,
+    whiten_scale_values,
+)
 from .spectral_autoencoding import (
     DecoderExecutionTensorPacket,
     EncoderTensorPacket,
@@ -183,6 +188,9 @@ __all__ = [
     "epsilon_significance_field",
     "prepare_epsilon_successor_targets",
     "rms_at_occupancy",
+    "ScalePreconditioning",
+    "scale_preconditioning",
+    "whiten_scale_values",
     "prepare_morton_prefix_autoencoding",
     "prepare_spectral_morton_chunks",
     "prepare_spectral_decoder_execution",
