@@ -1,7 +1,7 @@
 """Shared held-out direct coefficient reconstruction reporting."""
 
 from src.data import CoefficientBatch
-from src.dnn.modules import coefficient_reconstruction_losses
+from src.losses import coefficient_reconstruction_losses
 
 
 def coefficient_reconstruction_report(

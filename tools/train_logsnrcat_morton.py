@@ -33,9 +33,7 @@ from src.data import (  # noqa: E402
     prepare_morton_prefix_autoencoding,
     select_coefficient_target_prefix,
 )
-from src.dnn.modules import (  # noqa: E402
-    coefficient_reconstruction_losses,
-)
+from src.losses import coefficient_reconstruction_losses  # noqa: E402
 
 
 DTYPES = {
