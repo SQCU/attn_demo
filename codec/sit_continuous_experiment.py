@@ -11,6 +11,7 @@ from codec.sit_continuous import Codec
 from codec.sit_continuous_configuration import (
     continuous_sit_config_from_mapping,
 )
+from src.dnn.modules import ContinuousSITOutput
 from src.data import (
     CoefficientBatch,
     PreparedSpectralAutoencoding,
@@ -132,7 +133,7 @@ def build_codec(
 def reconstruct_task(
     model: Codec,
     prepared: PreparedSpectralAutoencoding,
-) -> tuple[object, SpectralTrainingContext]:
+) -> tuple[ContinuousSITOutput, SpectralTrainingContext]:
     """Run SIT across its literal-token decoder boundary.
 
     The source framing terminates at the encoder.  The decoder receives the
