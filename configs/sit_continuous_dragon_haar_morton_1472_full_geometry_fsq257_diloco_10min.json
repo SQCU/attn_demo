@@ -1,0 +1,76 @@
+{
+  "experiment_configuration": "configs/sit_continuous_haar_morton_256_training.json",
+  "name": "sit_continuous_dragon_haar_morton_1472_full_geometry_fsq257_diloco_10min",
+  "model": {
+    "tokens_per_scale": [64, 128, 256, 1024],
+    "cells_per_patch": [64, 32, 64, 64],
+    "hidden_dim": 512,
+    "latent_dim": 512,
+    "projection_factorization": null,
+    "independent_projection": {
+      "backend": "torch_bf16",
+      "seed": 71341,
+      "rht_seed": 71342,
+      "regularization_weight": 0.0
+    }
+  },
+  "compiler": {
+    "enabled": true,
+    "backend": "inductor",
+    "fullgraph": false,
+    "dynamic": true,
+    "options": {
+      "max_autotune": false,
+      "max_autotune_gemm": false,
+      "coordinate_descent_tuning": false,
+      "triton.cudagraphs": false
+    }
+  },
+  "diloco": {
+    "enabled": true,
+    "outer_interval_optimizer_steps": 128,
+    "outer_learning_rate": 0.7,
+    "outer_momentum": 0.9,
+    "wire_dtype": "bfloat16",
+    "chunk_bytes": 8388608,
+    "socket_buffer_bytes": 16777216,
+    "timeout_seconds": 1800.0
+  },
+  "training": {
+    "maximum_training_seconds": 600.0,
+    "physical_microbatch": 4,
+    "prefetch_depth": 3,
+    "minimum_accumulation_steps": 2,
+    "maximum_accumulation_steps": 8
+  },
+  "loss": {
+    "name": "factorized_fsq_nll",
+    "accumulation_dtype": "float32",
+    "levels": 257,
+    "temperature": 4.0,
+    "companding_scales": [32.0, 8.0, 2.0, 1.0]
+  },
+  "optimizer": {
+    "learning_rate": 0.00017,
+    "onecycle_total_updates": 1050,
+    "onecycle_pct_start": 0.05,
+    "onecycle_div_factor": 10.0,
+    "onecycle_final_div_factor": 0.5
+  },
+  "checkpoint": {
+    "directory": "runs/sit_continuous_dragon_haar_morton_1472_full_geometry_fsq257_diloco_10min",
+    "save_every_training_seconds": 120.0
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_dragon_haar_morton_1472_full_geometry_fsq257_diloco_10min/training.jsonl",
+    "gradient_geometry": {
+      "record_above_norm": 0.0,
+      "record_steps": [1, 2, 4, 8, 16, 32],
+      "maximum_parameters": 24,
+      "maximum_groups": 24
+    }
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_dragon_haar_morton_1472_full_geometry_fsq257_diloco_10min"
+  }
+}
