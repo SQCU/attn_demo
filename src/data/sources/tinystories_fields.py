@@ -134,12 +134,16 @@ def open_source(
                 and (
                     transform != serialization.transform
                     or ordering != serialization.ordering
+                    or cells_per_brick != serialization.cells_per_brick
                 )
             ):
                 raise ValueError(
                     f"coefficient archive {path} is {transform}/{ordering}, "
                     "but the model requires "
-                    f"{serialization.transform}/{serialization.ordering}"
+                    f"{serialization.transform}/{serialization.ordering}; "
+                    f"archive brick width is {cells_per_brick} cells and "
+                    "the model requires "
+                    f"{serialization.cells_per_brick}"
                 )
             stories = archive["story"]
             renditions = archive["rendition"]
@@ -160,6 +164,15 @@ def open_source(
                 channels, height, width, levels = (
                     int(value) for value in shapes[row]
                 )
+                if (
+                    serialization is not None
+                    and levels != serialization.levels
+                ):
+                    raise ValueError(
+                        f"coefficient archive {path} row {row} has "
+                        f"{levels} levels, but the model requires "
+                        f"{serialization.levels}"
+                    )
                 records.append(
                     _ArchiveRecord(
                         part=part_index,
