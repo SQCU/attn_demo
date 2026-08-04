@@ -44,6 +44,28 @@ class SpectralPatchFraming:
 
 
 @dataclass(frozen=True)
+class SpectralDecoderGeometry:
+    """Coefficient output geometry reconstructed from literal metadata.
+
+    Unlike :class:`SpectralPatchFraming`, this type contains neither source
+    provenance nor reconstruction-target validity. It is the geometry a
+    bitstream-only decoder can derive after exact metadata RVQ decoding.
+    ``positions`` are gapless public sequence ordinals rather than maximum-
+    capacity Morton addresses.
+    """
+
+    document_offsets: torch.Tensor
+    positions: torch.Tensor
+    scale_sequence_indices: tuple[torch.Tensor, ...]
+    scale_patch_grids: tuple[tuple[tuple[int, int], ...], ...]
+    layouts: tuple[CoefficientLayout, ...]
+    tokens_per_scale: tuple[int, ...]
+    scale_document_offsets: tuple[torch.Tensor, ...]
+    cells_per_patch: tuple[int, ...]
+    patchification: str
+
+
+@dataclass(frozen=True)
 class PackedSpectralPatches:
     """Scale-separated raw patches plus their common sequence framing."""
 
@@ -59,7 +81,7 @@ class PackedSpectralPatches:
         return int(self.framing.document_offsets[-1])
 
 
-def _token_grid(
+def spectral_token_grid(
     height: int,
     width: int,
     tokens_per_scale: int,
@@ -79,6 +101,63 @@ def _token_grid(
         key=lambda grid: abs(
             math.log((grid[1] / grid[0]) / target_aspect)
         ),
+    )
+
+
+def coefficient_scale_shapes(
+    layout: CoefficientLayout,
+) -> tuple[tuple[int, int], ...]:
+    """Return approximation/detail plane shapes in serialization order."""
+
+    slices = wavelets.band_slices(
+        layout.height,
+        layout.width,
+        layout.levels,
+    )
+    return (
+        _slice_shape(slices["approx"]),
+        *(
+            _slice_shape(slices[("lh", level)])
+            for level in range(layout.levels)
+        ),
+    )
+
+
+def spectral_patch_row_counts(
+    layout: CoefficientLayout,
+    *,
+    tokens_per_scale: tuple[int, ...],
+    cells_per_patch: tuple[int, ...] | None,
+) -> tuple[int, ...]:
+    """Derive each ragged scale span from layout and patch serialization."""
+
+    if cells_per_patch is None:
+        return tokens_per_scale
+    return tuple(
+        -(-(height * width) // patch_cells)
+        for (height, width), patch_cells in zip(
+            coefficient_scale_shapes(layout),
+            cells_per_patch,
+        )
+    )
+
+
+def spectral_patch_grids(
+    layout: CoefficientLayout,
+    *,
+    tokens_per_scale: tuple[int, ...],
+    cells_per_patch: tuple[int, ...] | None,
+) -> tuple[tuple[int, int], ...]:
+    """Derive grid geometry; Morton chunks deliberately have no dense grid."""
+
+    if cells_per_patch is not None:
+        return ((0, 0),) * (layout.levels + 1)
+    return tuple(
+        spectral_token_grid(height, width, tokens)
+        for (height, width), tokens in zip(
+            coefficient_scale_shapes(layout),
+            tokens_per_scale,
+        )
     )
 
 
@@ -185,7 +264,7 @@ def prepare_spectral_patches(
         document_start = document_offsets[-1]
         for scale, planes in enumerate(scale_planes):
             height, width = planes[0].shape[-2:]
-            token_grid = _token_grid(
+            token_grid = spectral_token_grid(
                 height,
                 width,
                 scale_token_counts[scale],
@@ -673,9 +752,14 @@ def reconstruct_spectral_patches(
 
 
 __all__ = [
+    "coefficient_scale_shapes",
     "PackedSpectralPatches",
+    "SpectralDecoderGeometry",
     "SpectralPatchFraming",
     "prepare_spectral_patches",
     "prepare_spectral_morton_chunks",
     "reconstruct_spectral_patches",
+    "spectral_patch_grids",
+    "spectral_patch_row_counts",
+    "spectral_token_grid",
 ]

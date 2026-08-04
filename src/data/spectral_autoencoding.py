@@ -5,15 +5,37 @@ from dataclasses import dataclass
 import math
 
 import torch
+from de_fault_transformer.integer_metadata_rvq import (
+    PackedIntegerDescriptorRows,
+    PackedIntegerMetadataTokens,
+)
 
-from .coefficients import CoefficientBatch
+from .coefficients import CoefficientBatch, CoefficientLayout
+from .dnn_inputs import PreparedFieldTokenInput, prepare_field_token_input
+from .field_document_metadata import (
+    ChannelGroupDescriptor,
+    FieldDocumentDescriptor,
+    FieldSerializationDescriptor,
+    FieldStreamDescriptor,
+    PackedFieldMetadataRows,
+    PackedMetadataTokenPrefix,
+    SpatialDomainDescriptor,
+    fixed_width_metadata_rvq_rows,
+    metadata_token_prefix_from_rvq,
+    pack_field_metadata_rows,
+    unpack_field_metadata_rows,
+    ragged_field_metadata_rows,
+)
 from .image_serialization import (
     ImageCoefficientSerialization,
     cast_coefficient_serialization,
 )
 from .spectral_patches import (
     PackedSpectralPatches,
+    SpectralDecoderGeometry,
     prepare_spectral_patches,
+    spectral_patch_grids,
+    spectral_patch_row_counts,
 )
 from .source import CoefficientProducer, open_source, prepare_batch
 
@@ -26,6 +48,114 @@ class SpectralAutoencodingTask:
     target_scale_values: tuple[torch.Tensor, ...]
     target: CoefficientBatch
     serialization: ImageCoefficientSerialization
+    field_descriptors: tuple[FieldDocumentDescriptor, ...]
+    metadata_rows: PackedFieldMetadataRows
+
+
+@dataclass(frozen=True, slots=True)
+class SpectralMetadataTokenInput:
+    """Literal metadata prefix, content execution, and decoded geometry."""
+
+    metadata: PackedMetadataTokenPrefix
+    metadata_rows: PackedFieldMetadataRows
+    prepared: PreparedFieldTokenInput
+    decoder_geometry: SpectralDecoderGeometry
+
+
+SPECTRAL_FIELD_DOCUMENT_FORMAT = 1
+SPECTRAL_FIELD_SCHEMA_VERSION = 1
+SPECTRAL_CARTESIAN_DOMAIN = 1
+SPECTRAL_COEFFICIENT_CHANNEL_GROUP = 1
+SPECTRAL_FLOAT_SCALAR_FORMAT = 1
+SPECTRAL_LITERAL_BASIS = 1
+SPECTRAL_LITERAL_ORDERING = 1
+SPECTRAL_SCALE_ROW_EXTENT = 1
+
+
+def _literal_text_coordinates(value: str) -> tuple[int, ...]:
+    encoded = value.encode("utf-8")
+    return (len(encoded), *encoded)
+
+
+def _take_literal_text(
+    coordinates: tuple[int, ...],
+    position: int,
+) -> tuple[str, int]:
+    count = coordinates[position]
+    start = position + 1
+    stop = start + count
+    return bytes(coordinates[start:stop]).decode("utf-8"), stop
+
+
+def field_document_descriptor_from_coefficient_layout(
+    layout: CoefficientLayout,
+    serialization: ImageCoefficientSerialization,
+    *,
+    tokens_per_scale: tuple[int, ...],
+    cells_per_patch: tuple[int, ...] | None,
+) -> FieldDocumentDescriptor:
+    """Describe one current coefficient document in the public field grammar."""
+
+    patchification = (
+        "rectangular_grid"
+        if cells_per_patch is None
+        else "morton_chunks"
+    )
+    patch_cells = (
+        (0,) * (layout.levels + 1)
+        if cells_per_patch is None
+        else cells_per_patch
+    )
+    actual_scale_rows = spectral_patch_row_counts(
+        layout,
+        tokens_per_scale=tokens_per_scale,
+        cells_per_patch=cells_per_patch,
+    )
+    return FieldDocumentDescriptor(
+        format_identifier=SPECTRAL_FIELD_DOCUMENT_FORMAT,
+        schema_version=SPECTRAL_FIELD_SCHEMA_VERSION,
+        domains=(
+            SpatialDomainDescriptor(
+                identifier=0,
+                coordinate_system_identifier=SPECTRAL_CARTESIAN_DOMAIN,
+                extents=(layout.height, layout.width),
+            ),
+        ),
+        channel_groups=(
+            ChannelGroupDescriptor(
+                identifier=0,
+                domain_identifier=0,
+                semantic_identifier=SPECTRAL_COEFFICIENT_CHANNEL_GROUP,
+                channel_count=layout.channels,
+                scalar_format_identifier=SPECTRAL_FLOAT_SCALAR_FORMAT,
+            ),
+        ),
+        serializations=(
+            FieldSerializationDescriptor(
+                identifier=0,
+                channel_group_identifier=0,
+                basis_identifier=SPECTRAL_LITERAL_BASIS,
+                ordering_identifier=SPECTRAL_LITERAL_ORDERING,
+                hierarchy_depth=serialization.levels,
+                block_shape=(serialization.cells_per_brick,),
+                patch_cell_counts=patch_cells,
+                parameters=(
+                    *_literal_text_coordinates(serialization.transform),
+                    *_literal_text_coordinates(serialization.ordering),
+                    *_literal_text_coordinates(patchification),
+                ),
+            ),
+        ),
+        streams=(
+            FieldStreamDescriptor(
+                identifier=0,
+                serialization_identifier=0,
+                extent_semantic_identifier=SPECTRAL_SCALE_ROW_EXTENT,
+                extent=actual_scale_rows,
+                parameters=tokens_per_scale,
+            ),
+        ),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -229,6 +359,182 @@ def spectral_reconstruction_losses(
     )
 
 
+def _spectral_layout_from_field_descriptor(
+    descriptor: FieldDocumentDescriptor,
+) -> tuple[
+    CoefficientLayout,
+    tuple[int, ...],
+    tuple[int, ...],
+    str,
+]:
+    domain = descriptor.domains[0]
+    channel_group = descriptor.channel_groups[0]
+    serialization = descriptor.serializations[0]
+    stream = descriptor.streams[0]
+    transform, position = _take_literal_text(
+        serialization.parameters,
+        0,
+    )
+    _ordering, position = _take_literal_text(
+        serialization.parameters,
+        position,
+    )
+    patchification, _ = _take_literal_text(
+        serialization.parameters,
+        position,
+    )
+    layout = CoefficientLayout(
+        height=domain.extents[0],
+        width=domain.extents[1],
+        channels=channel_group.channel_count,
+        levels=serialization.hierarchy_depth,
+        cells_per_brick=serialization.block_shape[0],
+        transform=transform,
+    )
+    return (
+        layout,
+        stream.extent,
+        stream.parameters,
+        patchification,
+    )
+
+
+def spectral_decoder_geometry_from_metadata_rows(
+    metadata_rows: PackedFieldMetadataRows,
+    *,
+    device: torch.device | str,
+) -> SpectralDecoderGeometry:
+    """Derive decoder output spans only from exact literal metadata rows."""
+
+    descriptors = unpack_field_metadata_rows(metadata_rows)
+    decoded = tuple(
+        _spectral_layout_from_field_descriptor(descriptor)
+        for descriptor in descriptors
+    )
+    layouts = tuple(item[0] for item in decoded)
+    scale_counts_by_document = tuple(item[1] for item in decoded)
+    tokens_per_scale = decoded[0][2]
+    patchification = decoded[0][3]
+    cells_per_patch = descriptors[0].serializations[0].patch_cell_counts
+    document_counts = tuple(
+        sum(scale_counts) for scale_counts in scale_counts_by_document
+    )
+    document_offsets_values = [0]
+    for count in document_counts:
+        document_offsets_values.append(document_offsets_values[-1] + count)
+    document_offsets = torch.tensor(
+        document_offsets_values,
+        dtype=torch.int64,
+        device=device,
+    )
+    scale_count = layouts[0].levels + 1
+    scale_offsets_values = [[0] for _ in range(scale_count)]
+    scale_sequence_indices_values: list[list[int]] = [
+        [] for _ in range(scale_count)
+    ]
+    for document, counts in enumerate(scale_counts_by_document):
+        local_start = 0
+        document_start = document_offsets_values[document]
+        for scale, count in enumerate(counts):
+            scale_sequence_indices_values[scale].extend(
+                range(
+                    document_start + local_start,
+                    document_start + local_start + count,
+                )
+            )
+            scale_offsets_values[scale].append(
+                scale_offsets_values[scale][-1] + count
+            )
+            local_start += count
+    per_document_grids = tuple(
+        spectral_patch_grids(
+            layout,
+            tokens_per_scale=maximum_counts,
+            cells_per_patch=(
+                None
+                if document_patchification == "rectangular_grid"
+                else descriptor.serializations[0].patch_cell_counts
+            ),
+        )
+        for layout, (_, _, maximum_counts, document_patchification), descriptor in zip(
+            layouts,
+            decoded,
+            descriptors,
+        )
+    )
+    return SpectralDecoderGeometry(
+        document_offsets=document_offsets,
+        positions=torch.cat(
+            tuple(
+                torch.arange(
+                    count,
+                    dtype=torch.int64,
+                    device=device,
+                )
+                for count in document_counts
+            )
+        ),
+        scale_sequence_indices=tuple(
+            torch.tensor(indices, dtype=torch.int64, device=device)
+            for indices in scale_sequence_indices_values
+        ),
+        scale_patch_grids=tuple(
+            tuple(document_grids[scale] for document_grids in per_document_grids)
+            for scale in range(scale_count)
+        ),
+        layouts=layouts,
+        tokens_per_scale=tokens_per_scale,
+        scale_document_offsets=tuple(
+            torch.tensor(offsets, dtype=torch.int64, device=device)
+            for offsets in scale_offsets_values
+        ),
+        cells_per_patch=cells_per_patch,
+        patchification=patchification,
+    )
+
+
+def prepare_spectral_metadata_token_input(
+    content_values: torch.Tensor,
+    metadata_tokens: PackedIntegerMetadataTokens,
+    decoded_metadata_rows: PackedIntegerDescriptorRows,
+) -> SpectralMetadataTokenInput:
+    """Prepare a decoder input using only DFT-decoded literal metadata."""
+
+    metadata_rows = ragged_field_metadata_rows(decoded_metadata_rows)
+    metadata = metadata_token_prefix_from_rvq(
+        metadata_rows,
+        metadata_tokens,
+    )
+    decoder_geometry = spectral_decoder_geometry_from_metadata_rows(
+        metadata_rows,
+        device=content_values.device,
+    )
+    live_content_values = content_values[: decoder_geometry.document_offsets[-1]]
+    return SpectralMetadataTokenInput(
+        metadata=metadata,
+        metadata_rows=metadata_rows,
+        prepared=prepare_field_token_input(
+            live_content_values,
+            decoder_geometry.document_offsets,
+            metadata,
+        ),
+        decoder_geometry=decoder_geometry,
+    )
+
+
+def spectral_metadata_rvq_rows(
+    task: SpectralAutoencodingTask,
+    *,
+    descriptor_width: int,
+) -> PackedIntegerDescriptorRows:
+    """Cast canonical task metadata to DFT's configured joint-vector width."""
+
+    return fixed_width_metadata_rvq_rows(
+        task.metadata_rows,
+        descriptor_width=descriptor_width,
+    )
+
+
 def _prepare_spectral_autoencoding(
     coefficients: CoefficientBatch,
     *,
@@ -251,11 +557,29 @@ def _prepare_spectral_autoencoding(
         ),
         framing=patches.framing,
     )
+    field_descriptors = tuple(
+        field_document_descriptor_from_coefficient_layout(
+            layout,
+            serialization,
+            tokens_per_scale=patches.framing.tokens_per_scale,
+            cells_per_patch=(
+                None
+                if patches.framing.patchification == "rectangular_grid"
+                else patches.framing.cells_per_patch
+            ),
+        )
+        for layout in target.layouts
+    )
     return SpectralAutoencodingTask(
         model_input=model_input,
         target_scale_values=patches.scale_values,
         target=target,
         serialization=serialization,
+        field_descriptors=field_descriptors,
+        metadata_rows=pack_field_metadata_rows(
+            field_descriptors,
+            device=target.bricks.device,
+        ),
     )
 
 
@@ -360,9 +684,14 @@ __all__ = [
     "ScaleFSQLikelihoodLosses",
     "SpectralAutoencodingDataModule",
     "SpectralAutoencodingTask",
+    "SpectralMetadataTokenInput",
+    "field_document_descriptor_from_coefficient_layout",
     "open_spectral_autoencoding_data_module",
     "scale_coefficient_reconstruction_losses",
     "scale_fsq_likelihood_losses",
+    "prepare_spectral_metadata_token_input",
     "serialization_from_model_configuration",
+    "spectral_decoder_geometry_from_metadata_rows",
+    "spectral_metadata_rvq_rows",
     "spectral_reconstruction_losses",
 ]

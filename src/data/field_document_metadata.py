@@ -49,6 +49,10 @@ from enum import IntEnum
 from typing import NamedTuple
 
 import torch
+from de_fault_transformer.integer_metadata_rvq import (
+    PackedIntegerDescriptorRows,
+    PackedIntegerMetadataTokens,
+)
 
 
 class FieldMetadataRowTag(IntEnum):
@@ -354,6 +358,170 @@ def pack_field_metadata_rows(
     )
 
 
+def fixed_width_metadata_rvq_rows(
+    rows: PackedFieldMetadataRows,
+    *,
+    descriptor_width: int,
+) -> PackedIntegerDescriptorRows:
+    """Self-delimit logical descriptor rows as fixed-width joint RVQ rows.
+
+    Four structural coordinates precede every payload chunk: logical row tag,
+    chunk ordinal, chunk count, and valid payload-coordinate count. The
+    remaining configured coordinates contain the corresponding consecutive
+    payload span. A long graph row therefore uses more RVQ rows; neither its
+    document nor any other document is padded to that length.
+    """
+
+    payload_width = descriptor_width - 4
+    logical_lengths = rows.row_offsets.diff() - 1
+    chunk_counts = torch.div(
+        logical_lengths + payload_width - 1,
+        payload_width,
+        rounding_mode="floor",
+    ).clamp_min(1)
+    physical_row_offsets = torch.cat(
+        (
+            chunk_counts.new_zeros(1),
+            chunk_counts.cumsum(0),
+        )
+    )
+    physical_count = int(physical_row_offsets[-1])
+    physical_positions = torch.arange(
+        physical_count,
+        dtype=torch.int64,
+        device=rows.values.device,
+    )
+    logical_ids = torch.searchsorted(
+        physical_row_offsets[1:],
+        physical_positions,
+        right=True,
+    )
+    chunk_ordinals = (
+        physical_positions - physical_row_offsets.index_select(0, logical_ids)
+    )
+    chunk_payload_starts = chunk_ordinals * payload_width
+    valid_counts = (
+        logical_lengths.index_select(0, logical_ids) - chunk_payload_starts
+    ).clamp(min=0, max=payload_width)
+    payload_ordinals = torch.arange(
+        payload_width,
+        dtype=torch.int64,
+        device=rows.values.device,
+    )
+    payload_indices = (
+        rows.row_offsets[:-1].index_select(0, logical_ids)[:, None]
+        + 1
+        + chunk_payload_starts[:, None]
+        + payload_ordinals[None, :]
+    ).clamp(max=rows.values.shape[0] - 1)
+    payload = torch.where(
+        payload_ordinals[None, :] < valid_counts[:, None],
+        rows.values.index_select(0, payload_indices.reshape(-1)).reshape(
+            physical_count,
+            payload_width,
+        ),
+        torch.zeros(
+            (physical_count, payload_width),
+            dtype=torch.int64,
+            device=rows.values.device,
+        ),
+    )
+    logical_tags = rows.values.index_select(0, rows.row_offsets[:-1])
+    values = torch.cat(
+        (
+            logical_tags.index_select(0, logical_ids)[:, None],
+            chunk_ordinals[:, None],
+            chunk_counts.index_select(0, logical_ids)[:, None],
+            valid_counts[:, None],
+            payload,
+        ),
+        dim=-1,
+    )
+    return PackedIntegerDescriptorRows(
+        values=values,
+        document_row_offsets=physical_row_offsets.index_select(
+            0,
+            rows.document_row_offsets,
+        ),
+    )
+
+
+def ragged_field_metadata_rows(
+    rows: PackedIntegerDescriptorRows,
+) -> PackedFieldMetadataRows:
+    """Invert self-delimiting fixed-width RVQ rows exactly."""
+
+    values = rows.values.to(torch.int64)
+    chunk_ordinals = values[:, 1]
+    valid_counts = values[:, 3]
+    logical_starts = chunk_ordinals.eq(0)
+    logical_ids = logical_starts.to(torch.int64).cumsum(0) - 1
+    logical_count = int(logical_starts.sum())
+    payload_width = values.shape[1] - 4
+    payload_ordinals = torch.arange(
+        payload_width,
+        dtype=torch.int64,
+        device=values.device,
+    )
+    active_payload = payload_ordinals[None, :] < valid_counts[:, None]
+    payload = values[:, 4:][active_payload]
+    payload_logical_ids = torch.repeat_interleave(
+        logical_ids,
+        valid_counts,
+    )
+    logical_lengths = torch.zeros(
+        logical_count,
+        dtype=torch.int64,
+        device=values.device,
+    ).index_add(0, payload_logical_ids, torch.ones_like(payload))
+    row_lengths = logical_lengths + 1
+    row_offsets = torch.cat(
+        (
+            row_lengths.new_zeros(1),
+            row_lengths.cumsum(0),
+        )
+    )
+    packed_values = torch.empty(
+        int(row_offsets[-1]),
+        dtype=torch.int64,
+        device=values.device,
+    )
+    packed_values[row_offsets[:-1]] = values[logical_starts, 0]
+    payload_destinations = (
+        torch.arange(payload.shape[0], device=values.device)
+        + payload_logical_ids
+        + 1
+    )
+    packed_values[payload_destinations] = payload
+    logical_start_positions = torch.nonzero(
+        logical_starts,
+        as_tuple=False,
+    ).flatten()
+    document_row_offsets = torch.searchsorted(
+        logical_start_positions,
+        rows.document_row_offsets,
+    )
+    return PackedFieldMetadataRows(
+        values=packed_values,
+        row_offsets=row_offsets,
+        document_row_offsets=document_row_offsets,
+    )
+
+
+def metadata_token_prefix_from_rvq(
+    rows: PackedFieldMetadataRows,
+    tokens: PackedIntegerMetadataTokens,
+) -> PackedMetadataTokenPrefix:
+    """Adopt DFT's already-framed exact RVQ output as the public prefix."""
+
+    return PackedMetadataTokenPrefix(
+        token_ids=tokens.token_ids,
+        document_offsets=tokens.document_token_offsets,
+        descriptor_token_counts=tokens.document_token_offsets.diff() - 2,
+        rows=rows,
+    )
+
+
 def _take_counted(
     values: tuple[int, ...],
     position: int,
@@ -615,6 +783,9 @@ __all__ = [
     "frame_field_content_tokens",
     "frame_metadata_row_tokens",
     "field_document_descriptor_from_rows",
+    "fixed_width_metadata_rvq_rows",
+    "metadata_token_prefix_from_rvq",
     "pack_field_metadata_rows",
+    "ragged_field_metadata_rows",
     "unpack_field_metadata_rows",
 ]
