@@ -14,9 +14,13 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from codec.sit_continuous_configuration import (  # noqa: E402
+    continuous_sit_config_from_mapping,
+)
 from codec.sit_continuous_experiment import load_configuration  # noqa: E402
 from src.data import (  # noqa: E402
     CoefficientBatch,
+    EpsilonSuccessorTargets,
     open_spectral_autoencoding_data_module,
 )
 
@@ -47,6 +51,10 @@ def inspect(
     )
     encoder_tensors, training_context = data_module.prepare(sample_keys)
     scale_values, _, _, _, _ = encoder_tensors
+    model_config = continuous_sit_config_from_mapping(
+        configuration["model"],
+        tuple(int(values.shape[-1]) for values in scale_values),
+    )
     coefficients = cast(CoefficientBatch, training_context["target"])
     scale_document_offsets = cast(
         tuple[torch.Tensor, ...],
@@ -90,9 +98,43 @@ def inspect(
                 "scales": scale_rows,
             }
         )
+    epsilon_successor_targets = cast(
+        EpsilonSuccessorTargets | None,
+        training_context["epsilon_successor_targets"],
+    )
     return {
         "configuration": str(configuration_path),
         "sample_count": len(sample_keys),
+        "epsilon_successor": (
+            None
+            if epsilon_successor_targets is None
+            else {
+                "teacher_configured": (
+                    model_config.epsilon_successor is not None
+                ),
+                "student_configured": (
+                    model_config.epsilon_successor is not None
+                    and model_config.epsilon_successor.student is not None
+                ),
+                "event_rows": epsilon_successor_targets.mask_ids.shape[0],
+                "epsilon_count": epsilon_successor_targets.mask_ids.shape[1],
+                "valid_events": int(
+                    epsilon_successor_targets.validity.sum()
+                ),
+                "live_child_fraction": [
+                    float(
+                        (
+                            (
+                                epsilon_successor_targets.mask_ids
+                                >> child
+                            )
+                            & 1
+                        )[epsilon_successor_targets.validity].float().mean()
+                    )
+                    for child in range(4)
+                ],
+            }
+        ),
         "samples": rows,
     }
 
