@@ -111,6 +111,11 @@ def evaluate_terminal_reconstructions(
         int(evaluation_configuration["evidence_views"]),
         len(targets),
     )
+    evidence_rates = (
+        rates
+        if evaluation_configuration["evidence_rate_policy"] == "all"
+        else rates[-1:]
+    )
     level_fractions = tuple(
         float(value)
         for value in evaluation_configuration["geometry_level_fractions"]
@@ -154,7 +159,7 @@ def evaluate_terminal_reconstructions(
         geometry_shapes.append((height, width))
 
     evidence = []
-    for rate in rates:
+    for rate in evidence_rates:
         reconstructions = reconstructions_by_rate[rate]
         for view in range(evidence_views):
             target = targets[view]
@@ -191,7 +196,8 @@ def evaluate_terminal_reconstructions(
             )
             stem = f"view_{view}_{rate_unit}_{rate}"
             evidence_name = f"{stem}_evidence.png"
-            svg_name = f"{stem}_sdf_contours.svg"
+            write_svg = bool(evaluation_configuration["write_contour_svg"])
+            svg_name = f"{stem}_sdf_contours.svg" if write_svg else None
             write_evidence_png(
                 output / evidence_name,
                 target=target,
@@ -211,14 +217,15 @@ def evaluate_terminal_reconstructions(
                 ),
                 side=evidence_side,
             )
-            write_contour_svg(
-                output / svg_name,
-                geometry,
-                title=(
-                    f"checkpoint {checkpoint_name}, sample "
-                    f"{sample_keys[view]}, {rate} {rate_unit}"
-                ),
-            )
+            if svg_name is not None:
+                write_contour_svg(
+                    output / svg_name,
+                    geometry,
+                    title=(
+                        f"checkpoint {checkpoint_name}, sample "
+                        f"{sample_keys[view]}, {rate} {rate_unit}"
+                    ),
+                )
             evidence.append(
                 {
                     "view": view,

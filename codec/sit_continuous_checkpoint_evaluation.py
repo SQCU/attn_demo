@@ -34,6 +34,7 @@ def evaluate_checkpoint(
     checkpoint_path: str | Path,
     *,
     device_name: str,
+    evaluation_profile: str | None = None,
     evaluation_overrides: Mapping[str, object] | None = None,
     output_suffix: str | None = None,
     last_complete_scales: int | None = None,
@@ -46,6 +47,10 @@ def evaluate_checkpoint(
         raise ValueError(f"unsupported checkpoint {path}")
     configuration = envelope["configuration"]
     evaluation = dict(configuration["evaluation"])
+    if evaluation_profile is not None:
+        evaluation.update(
+            dict(evaluation["profiles"][evaluation_profile])
+        )
     if evaluation_overrides is not None:
         evaluation.update(evaluation_overrides)
     model_values = configuration["model"]
@@ -81,15 +86,20 @@ def evaluate_checkpoint(
     evaluation["evaluated_complete_scales"] = [
         all_rates.index(rate) + 1 for rate in rates
     ]
-    model_started = torch.cuda.Event(enable_timing=True)
-    model_finished = torch.cuda.Event(enable_timing=True)
+    record_model_timing = bool(evaluation["record_model_timing"])
+    model_started = (
+        torch.cuda.Event(enable_timing=True) if record_model_timing else None
+    )
+    model_finished = (
+        torch.cuda.Event(enable_timing=True) if record_model_timing else None
+    )
     with torch.inference_mode():
-        model_started.record()
+        if model_started is not None:
+            model_started.record()
         output, decoder_context = reconstruct_task(model, prepared)
         decoder_geometry = decoder_context["decoder_geometry"]
-        model_finished.record()
-        model_finished.synchronize()
-        model_seconds = model_started.elapsed_time(model_finished) / 1000.0
+        if model_finished is not None:
+            model_finished.record()
         reconstruction_started = time.perf_counter()
         complete = reconstruct_spectral_patches(
             output.decoding.scale_values,
@@ -119,6 +129,11 @@ def evaluate_checkpoint(
                     reconstructed.layout,
                 )
             )
+    model_seconds = (
+        None
+        if model_finished is None
+        else model_started.elapsed_time(model_finished) / 1000.0
+    )
     reconstruction_seconds = time.perf_counter() - reconstruction_started
 
     output_name = (
@@ -173,7 +188,9 @@ def evaluate_checkpoint(
             "packed_documents": references.document_count,
             "model_seconds": model_seconds,
             "model_documents_per_second": (
-                references.document_count / model_seconds
+                None
+                if model_seconds is None
+                else references.document_count / model_seconds
             ),
             "prefix_reconstruction_and_export_seconds": (
                 reconstruction_seconds

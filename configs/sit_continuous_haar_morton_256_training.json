@@ -108,6 +108,35 @@
     "covariance_lag_radius": 16,
     "evidence_views": 8,
     "evidence_side": 256,
-    "rounding_digits": 6
+    "rounding_digits": 6,
+    "record_model_timing": true,
+    "evidence_rate_policy": "all",
+    "write_contour_svg": true,
+    "intermittent": {
+      "enabled": true,
+      "device": "cuda:0",
+      "profile": "live",
+      "last_complete_scales": 2
+    },
+    "profiles": {
+      "live": {
+        "sample_keys": [6000000, 6000001],
+        "geometry_views": 2,
+        "geometry_side": 64,
+        "geometry_workers": 2,
+        "geometry_directions": 4,
+        "geometry_level_fractions": [0.5],
+        "geometry_texture_radii": [2],
+        "geometry_field_names": ["foreground", "boundary_rgb"],
+        "geometry_null_names": [],
+        "covariance_views": 2,
+        "covariance_lag_radius": 8,
+        "evidence_views": 2,
+        "evidence_side": 192,
+        "record_model_timing": false,
+        "evidence_rate_policy": "last",
+        "write_contour_svg": false
+      }
+    }
   }
 }

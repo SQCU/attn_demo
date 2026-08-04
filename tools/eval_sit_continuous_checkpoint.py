@@ -23,6 +23,7 @@ def main() -> None:
     parser.add_argument("--evidence-views", type=int)
     parser.add_argument("--geometry-field", action="append")
     parser.add_argument("--geometry-null", action="append")
+    parser.add_argument("--profile")
     parser.add_argument("--last-complete-scales", type=int)
     parser.add_argument("--output-suffix")
     arguments = parser.parse_args()
@@ -42,6 +43,7 @@ def main() -> None:
         evaluate_checkpoint(
             arguments.checkpoint,
             device_name=arguments.device,
+            evaluation_profile=arguments.profile,
             evaluation_overrides=evaluation_overrides,
             output_suffix=arguments.output_suffix,
             last_complete_scales=arguments.last_complete_scales,

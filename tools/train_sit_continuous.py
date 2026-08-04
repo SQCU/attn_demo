@@ -29,6 +29,10 @@ from codec.critical_batch import (  # noqa: E402
     OnlineCriticalBatchEstimator,
     gradient_pair_statistics,
 )
+from codec.async_inference_checkpoint import (  # noqa: E402
+    AsyncInferenceCheckpointWriter,
+    checkpoint_evaluation_callback,
+)
 from codec.distributed_gradients import FlatGradientSynchronizer  # noqa: E402
 from codec.diloco import DiLoCoIsland  # noqa: E402
 from codec.gradient_geometry import gradient_geometry_report  # noqa: E402
@@ -672,6 +676,27 @@ def train(
     next_checkpoint = (
         math.floor(carried_seconds / checkpoint_interval) + 1
     ) * checkpoint_interval
+    intermittent_configuration = configuration["evaluation"]["intermittent"]
+    intermittent_writer = (
+        AsyncInferenceCheckpointWriter(
+            model,
+            device=device,
+            after_save=(
+                checkpoint_evaluation_callback(
+                    project_root=ROOT,
+                    device=str(intermittent_configuration["device"]),
+                    profile=str(intermittent_configuration["profile"]),
+                    last_complete_scales=int(
+                        intermittent_configuration["last_complete_scales"]
+                    ),
+                )
+                if bool(intermittent_configuration["enabled"])
+                else None
+            ),
+        )
+        if rank == 0
+        else None
+    )
     minimum_accumulations = int(
         configuration["training"]["minimum_accumulation_steps"]
     )
@@ -1123,27 +1148,46 @@ def train(
             float(state["training_seconds"]) >= next_checkpoint
             and float(state["training_seconds"]) < maximum_seconds
         ):
-            _save(
-                _checkpoint_path(
-                    configuration,
-                    "periodic",
-                    int(state["steps"]),
-                ),
-                model=model,
-                optimizer=optimizer,
-                estimator=estimator,
-                state=state,
-                configuration=configuration,
-                patch_dimensions=patch_dimensions,
-                role="periodic_evaluation",
-                rank=rank,
-                world_size=world_size,
-                diloco=diloco,
-                resume_capable=False,
+            intermittent_enqueued = (
+                False
+                if intermittent_writer is None
+                else intermittent_writer.enqueue(
+                    _checkpoint_path(
+                        configuration,
+                        "periodic",
+                        int(state["steps"]),
+                    ),
+                    model=model,
+                    envelope={
+                        "format": CHECKPOINT_FORMAT,
+                        "checkpoint_role": "periodic_evaluation",
+                        "resume_capable": False,
+                        "configuration": configuration,
+                        "configuration_sha256": _digest(configuration),
+                        "patch_dimensions": patch_dimensions,
+                        "critical_batch_state": estimator.state_dict(),
+                        "training_state": dict(state),
+                    },
+                )
             )
+            if telemetry is not None:
+                telemetry.write(
+                    json.dumps(
+                        {
+                            "phase": "intermittent_evaluation",
+                            "enqueued": intermittent_enqueued,
+                            "training_state": state,
+                        },
+                        sort_keys=True,
+                    )
+                    + "\n"
+                )
+                telemetry.flush()
             next_checkpoint += checkpoint_interval
 
     prefetch.close()
+    if intermittent_writer is not None:
+        intermittent_writer.finish()
     final_outer_updates = (
         diloco.finish(
             step_end=int(state["optimizer_updates"]),
