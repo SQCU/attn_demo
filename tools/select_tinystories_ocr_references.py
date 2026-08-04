@@ -124,7 +124,8 @@ def select(config_path: Path, device_name: str) -> Path:
                     min(batch_start + batch_size, start + count),
                 )
             )
-            references = data_module.prepare(keys).target
+            _encoder_tensors, training_context = data_module.prepare(keys)
+            references = training_context["target"]
             prepared = []
             for document, key in enumerate(keys):
                 reference = references.document(document)
