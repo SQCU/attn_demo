@@ -44,6 +44,11 @@ from .logsnrcat_ablation import (
     patches_to_coefficients,
 )
 from .normalization import CausalSourceRelativeRMSGate, RMSPostNorm
+from .epsilon_successor import (
+    EpsilonSuccessorConfig,
+    EpsilonSuccessorPredictionPair,
+    EpsilonSuccessorPredictor,
+)
 from .mpsae_support import (
     EpsilonConditionalSupportHead,
     EpsilonSupportPrediction,
@@ -114,6 +119,8 @@ from .spectral_image_tokenizer_transformer import (
 )
 from .spectral_image_tokenizer_encoder import (
     ContinuousSITEncoder,
+    ContinuousSITEncoderAuxiliaryStates,
+    ContinuousSITEncoderForward,
     ContinuousSITEncoding,
 )
 from .spectral_image_tokenizer_decoder import (
@@ -147,6 +154,8 @@ __all__ = [
     "ContinuousSITDecoder",
     "ContinuousSITDecoding",
     "ContinuousSITEncoder",
+    "ContinuousSITEncoderAuxiliaryStates",
+    "ContinuousSITEncoderForward",
     "ContinuousSITEncoding",
     "ContinuousSITOutput",
     "ContinuousSpectralImageTokenizer",
@@ -156,6 +165,9 @@ __all__ = [
     "FactorizedTokenization",
     "FiniteScalarTokenization",
     "EpsilonConditionalSupportHead",
+    "EpsilonSuccessorConfig",
+    "EpsilonSuccessorPredictionPair",
+    "EpsilonSuccessorPredictor",
     "EpsilonSupportPrediction",
     "HardIdentityQuantization",
     "HouseholderMatrixTile",

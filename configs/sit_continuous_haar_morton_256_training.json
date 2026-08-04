@@ -5,7 +5,8 @@
     "dtype": "bfloat16"
   },
   "data": {
-    "configuration": "configs/data/dragon_multiaspect_262144.json"
+    "configuration": "configs/data/dragon_multiaspect_262144.json",
+    "epsilon_successor_targets": null
   },
   "distributed": {
     "device_type": "cuda",
@@ -47,6 +48,9 @@
   "loss": {
     "name": "coefficient_scale_mse",
     "accumulation_dtype": "float32"
+  },
+  "auxiliary_losses": {
+    "epsilon_successor": null
   },
   "optimizer": {
     "name": "fp32_master_adamw",

@@ -45,6 +45,7 @@ from src.data import (  # noqa: E402
     prepare_spectral_decoder_execution,
     spectral_reconstruction_losses,
 )
+from src.losses import epsilon_successor_losses  # noqa: E402
 
 
 def _compiler_counters() -> dict[str, dict[str, int]]:
@@ -99,6 +100,10 @@ def _compile_model_scopes(model, configuration: dict[str, object]) -> None:
     ):
         for layer in backbone.layers:
             layer.compile(**arguments)
+    if model.epsilon_successor is not None:
+        model.epsilon_successor.teacher.compile(**arguments)
+        if model.epsilon_successor.student is not None:
+            model.epsilon_successor.student.compile(**arguments)
 
 
 def _diloco_deployment(
@@ -494,12 +499,16 @@ def train(
     )
     observations = DeviceObservationBuffer(critical)
     loss_configuration = configuration["loss"]
+    epsilon_successor_configuration = configuration[
+        "auxiliary_losses"
+    ]["epsilon_successor"]
     metadata_rvq_fit_loss_weight = (
         model.config.metadata_rvq_fit_loss_weight
     )
 
     warmup_started = time.perf_counter()
-    initial_encoding = model.encode(initial_encoder_tensors)
+    initial_encoded = model.encode_with_auxiliary(initial_encoder_tensors)
+    initial_encoding = initial_encoded.encoding
     initial_decoded_metadata_rows = model.decode_metadata_tokens(
         initial_encoding
     )
@@ -521,9 +530,44 @@ def train(
             str(loss_configuration["accumulation_dtype"])
         ],
     )
+    initial_epsilon_successor_losses = None
+    if epsilon_successor_configuration is not None:
+        initial_epsilon_successor_targets = initial_training_context[
+            "epsilon_successor_targets"
+        ]
+        initial_epsilon_successor_predictions = (
+            model.predict_epsilon_successors(
+                initial_encoded,
+                initial_epsilon_successor_targets.conditions,
+            )
+        )
+        initial_epsilon_successor_losses = epsilon_successor_losses(
+            initial_epsilon_successor_predictions.teacher_logits,
+            initial_epsilon_successor_predictions.student_logits,
+            initial_epsilon_successor_targets.mask_ids,
+            initial_epsilon_successor_targets.validity,
+            teacher_weight=float(
+                epsilon_successor_configuration["teacher_weight"]
+            ),
+            student_weight=float(
+                epsilon_successor_configuration["student_weight"]
+            ),
+            accumulation_dtype=DTYPES[
+                str(
+                    epsilon_successor_configuration[
+                        "accumulation_dtype"
+                    ]
+                )
+            ],
+        )
     projection_regularization = model.projection_regularization()
     (
         losses.total.mean()
+        + (
+            0.0
+            if initial_epsilon_successor_losses is None
+            else initial_epsilon_successor_losses.total
+        )
         + metadata_rvq_fit_loss_weight
         * initial_encoding.metadata_rvq_fit_loss
         + projection_regularization.total
@@ -666,6 +710,7 @@ def train(
             device=device,
         )
         literal_metadata_token_total = 0
+        epsilon_successor_totals = None
 
         for microbatch in range(accumulations):
             prepared, sample_keys = cached
@@ -674,7 +719,8 @@ def train(
             model_started = torch.cuda.Event(enable_timing=True)
             model_finished = torch.cuda.Event(enable_timing=True)
             model_started.record()
-            encoding = model.encode(encoder_tensors)
+            encoded = model.encode_with_auxiliary(encoder_tensors)
+            encoding = encoded.encoding
             decoded_metadata_rows = model.decode_metadata_tokens(encoding)
             decoder_tensors, _decoder_context = (
                 prepare_spectral_decoder_execution(
@@ -693,9 +739,46 @@ def train(
                     str(loss_configuration["accumulation_dtype"])
                 ],
             )
+            successor_losses = None
+            if epsilon_successor_configuration is not None:
+                successor_targets = training_context[
+                    "epsilon_successor_targets"
+                ]
+                successor_predictions = model.predict_epsilon_successors(
+                    encoded,
+                    successor_targets.conditions,
+                )
+                successor_losses = epsilon_successor_losses(
+                    successor_predictions.teacher_logits,
+                    successor_predictions.student_logits,
+                    successor_targets.mask_ids,
+                    successor_targets.validity,
+                    teacher_weight=float(
+                        epsilon_successor_configuration[
+                            "teacher_weight"
+                        ]
+                    ),
+                    student_weight=float(
+                        epsilon_successor_configuration[
+                            "student_weight"
+                        ]
+                    ),
+                    accumulation_dtype=DTYPES[
+                        str(
+                            epsilon_successor_configuration[
+                                "accumulation_dtype"
+                            ]
+                        )
+                    ],
+                )
             projection_regularization = model.projection_regularization()
             (
                 losses.total.mean()
+                + (
+                    0.0
+                    if successor_losses is None
+                    else successor_losses.total
+                )
                 + metadata_rvq_fit_loss_weight
                 * encoding.metadata_rvq_fit_loss
                 + projection_regularization.total
@@ -707,6 +790,21 @@ def train(
             literal_metadata_token_total += int(
                 encoding.metadata_token_ids.numel()
             )
+            if successor_losses is not None:
+                successor_values = torch.stack(
+                    (
+                        successor_losses.total,
+                        successor_losses.teacher_nll,
+                        successor_losses.student_kl,
+                        successor_losses.teacher_perplexity,
+                        successor_losses.teacher_accuracy,
+                    )
+                ).detach().float()
+                epsilon_successor_totals = (
+                    successor_values
+                    if epsilon_successor_totals is None
+                    else epsilon_successor_totals + successor_values
+                )
             synchronizer.accumulate()
             if microbatch == 0:
                 first_gradient = sketch.read(synchronizer.gradients())
@@ -880,6 +978,11 @@ def train(
         mean_metadata_rvq_fit_loss = (
             metadata_rvq_fit_total / accumulations
         )
+        mean_epsilon_successor = (
+            None
+            if epsilon_successor_totals is None
+            else epsilon_successor_totals / accumulations
+        )
         if rank == 0:
             telemetry.write(
                 json.dumps(
@@ -932,6 +1035,27 @@ def train(
                                 literal_metadata_token_total / global_batch
                             ),
                         },
+                        "epsilon_successor": (
+                            None
+                            if mean_epsilon_successor is None
+                            else {
+                                "weighted_total": float(
+                                    mean_epsilon_successor[0]
+                                ),
+                                "teacher_nll": float(
+                                    mean_epsilon_successor[1]
+                                ),
+                                "student_kl": float(
+                                    mean_epsilon_successor[2]
+                                ),
+                                "teacher_perplexity": float(
+                                    mean_epsilon_successor[3]
+                                ),
+                                "teacher_accuracy": float(
+                                    mean_epsilon_successor[4]
+                                ),
+                            }
+                        ),
                         **(
                             {}
                             if position_statistics is None

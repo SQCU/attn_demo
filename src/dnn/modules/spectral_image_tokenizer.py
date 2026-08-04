@@ -18,7 +18,12 @@ from .spectral_image_tokenizer_decoder import (
 )
 from .spectral_image_tokenizer_encoder import (
     ContinuousSITEncoder,
+    ContinuousSITEncoderForward,
     ContinuousSITEncoding,
+)
+from .epsilon_successor import (
+    EpsilonSuccessorPredictionPair,
+    EpsilonSuccessorPredictor,
 )
 
 
@@ -50,6 +55,15 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             device=device,
             dtype=dtype,
         )
+        self.epsilon_successor = (
+            None
+            if config.epsilon_successor is None
+            else EpsilonSuccessorPredictor(
+                config.epsilon_successor,
+                device=device,
+                dtype=dtype,
+            )
+        )
         self.config = config
 
     def prepare_compiled_execution_(
@@ -63,6 +77,8 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         self.decoder.prepare_compiled_execution_(
             maximum_documents=maximum_documents,
         )
+        if self.epsilon_successor is not None:
+            self.epsilon_successor.prepare_compiled_execution_()
         return self
 
     def update_sparse_router_bias_(self) -> None:
@@ -89,6 +105,27 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         encoder_tensors: EncoderTensorPacket,
     ) -> ContinuousSITEncoding:
         return self.encoder(encoder_tensors)
+
+    def encode_with_auxiliary(
+        self,
+        encoder_tensors: EncoderTensorPacket,
+    ) -> ContinuousSITEncoderForward:
+        return self.encoder.forward_with_auxiliary(encoder_tensors)
+
+    def predict_epsilon_successors(
+        self,
+        encoded: ContinuousSITEncoderForward,
+        conditions: torch.Tensor,
+    ) -> EpsilonSuccessorPredictionPair:
+        states = encoded.auxiliary_states
+        return self.epsilon_successor(
+            states.final_states,
+            states.embedding_states,
+            states.document_offsets,
+            states.positions,
+            states.content_indices,
+            conditions,
+        )
 
     def decode_metadata_tokens(
         self,

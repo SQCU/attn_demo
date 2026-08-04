@@ -12,6 +12,8 @@ from de_fault_transformer.integer_metadata_rvq import (
 )
 from src.data.image_serialization import ImageCoefficientSerialization
 
+from .epsilon_successor import EpsilonSuccessorConfig
+
 
 @dataclass(frozen=True, slots=True)
 class ContinuousSITTransformerConfig:
@@ -56,6 +58,7 @@ class ContinuousSITConfig:
     metadata_rvq_fit_loss_weight: float
     encoder_backbone: ContinuousSITTransformerConfig
     decoder_backbone: ContinuousSITTransformerConfig
+    epsilon_successor: EpsilonSuccessorConfig | None
 
     @property
     def sequence_length(self) -> int:

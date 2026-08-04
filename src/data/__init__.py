@@ -86,6 +86,10 @@ from .image_serialization import (
     ImageCoefficientSerialization,
     cast_coefficient_serialization,
 )
+from .epsilon_successor import (
+    EpsilonSuccessorTargets,
+    prepare_epsilon_successor_targets,
+)
 from .spectral_autoencoding import (
     DecoderExecutionTensorPacket,
     EncoderTensorPacket,
@@ -116,6 +120,7 @@ __all__ = [
     "EncoderCoefficientExecution",
     "EncoderCoefficientStream",
     "EncoderTensorPacket",
+    "EpsilonSuccessorTargets",
     "FieldDocumentDescriptor",
     "FieldMetadataRow",
     "FieldMetadataRowTag",
@@ -167,6 +172,7 @@ __all__ = [
     "plane_order",
     "prepare_batch",
     "prepare_field_token_input",
+    "prepare_epsilon_successor_targets",
     "prepare_morton_prefix_autoencoding",
     "prepare_spectral_morton_chunks",
     "prepare_spectral_decoder_execution",

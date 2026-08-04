@@ -37,6 +37,7 @@ from .spectral_patches import (
 )
 from .source import CoefficientProducer, open_source, prepare_batch
 from .configuration import load_data_source_configuration
+from .epsilon_successor import prepare_epsilon_successor_targets
 
 
 EncoderTensorPacket = tuple[
@@ -183,6 +184,8 @@ class SpectralAutoencodingDataModule:
     cells_per_patch: tuple[int, ...] | None
     metadata_descriptor_width: int
     model_dtype: torch.dtype
+    epsilon_successor_relative_epsilons: tuple[float, ...] | None
+    epsilon_successor_normalization_epsilon: float | None
 
     def prepare(
         self,
@@ -195,6 +198,12 @@ class SpectralAutoencodingDataModule:
             cells_per_patch=self.cells_per_patch,
             metadata_descriptor_width=self.metadata_descriptor_width,
             model_dtype=self.model_dtype,
+            epsilon_successor_relative_epsilons=(
+                self.epsilon_successor_relative_epsilons
+            ),
+            epsilon_successor_normalization_epsilon=(
+                self.epsilon_successor_normalization_epsilon
+            ),
         )
 
 
@@ -576,6 +585,8 @@ def _prepare_spectral_autoencoding(
     cells_per_patch: Sequence[int] | None,
     metadata_descriptor_width: int,
     model_dtype: torch.dtype,
+    epsilon_successor_relative_epsilons: tuple[float, ...] | None,
+    epsilon_successor_normalization_epsilon: float | None,
 ) -> PreparedSpectralAutoencoding:
     """Cast a source document and prepare its scale-major Morton DNN rows."""
 
@@ -610,6 +621,18 @@ def _prepare_spectral_autoencoding(
         descriptor_width=metadata_descriptor_width,
     )
     framing = patches.framing
+    epsilon_successor_targets = (
+        None
+        if epsilon_successor_relative_epsilons is None
+        else prepare_epsilon_successor_targets(
+            patches,
+            target,
+            relative_epsilons=epsilon_successor_relative_epsilons,
+            normalization_epsilon=float(
+                epsilon_successor_normalization_epsilon
+            ),
+        )
+    )
     return (
         (
             model_scale_values,
@@ -638,6 +661,7 @@ def _prepare_spectral_autoencoding(
             "tokens_per_scale": framing.tokens_per_scale,
             "cells_per_patch": framing.cells_per_patch,
             "patchification": framing.patchification,
+            "epsilon_successor_targets": epsilon_successor_targets,
         },
     )
 
@@ -742,6 +766,22 @@ def open_spectral_autoencoding_data_module(
     cells_per_patch = tuple(
         int(value) for value in model_configuration["cells_per_patch"]
     )
+    epsilon_successor_values = data_configuration[
+        "epsilon_successor_targets"
+    ]
+    epsilon_successor_relative_epsilons = (
+        None
+        if epsilon_successor_values is None
+        else tuple(
+            float(value)
+            for value in epsilon_successor_values["relative_epsilons"]
+        )
+    )
+    epsilon_successor_normalization_epsilon = (
+        None
+        if epsilon_successor_values is None
+        else float(epsilon_successor_values["normalization_epsilon"])
+    )
     return SpectralAutoencodingDataModule(
         source=open_source(
             str(source_configuration["source"]),
@@ -758,6 +798,12 @@ def open_spectral_autoencoding_data_module(
             ]
         ),
         model_dtype=model_dtype,
+        epsilon_successor_relative_epsilons=(
+            epsilon_successor_relative_epsilons
+        ),
+        epsilon_successor_normalization_epsilon=(
+            epsilon_successor_normalization_epsilon
+        ),
     )
 
 

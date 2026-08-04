@@ -25,6 +25,7 @@
       "codebook_initial_span": 8.0,
       "fit_loss_weight": 0.01
     },
+    "epsilon_successor": null,
     "encoder_backbone": {
       "num_layers": 8,
       "num_heads": 8,

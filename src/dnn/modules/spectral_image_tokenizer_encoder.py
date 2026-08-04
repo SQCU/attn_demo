@@ -37,6 +37,23 @@ class ContinuousSITEncoding(NamedTuple):
     metadata_rvq_fit_loss: torch.Tensor
 
 
+class ContinuousSITEncoderAuxiliaryStates(NamedTuple):
+    """Early and final packed states exposed to optional generic heads."""
+
+    embedding_states: torch.Tensor
+    final_states: torch.Tensor
+    document_offsets: torch.Tensor
+    positions: torch.Tensor
+    content_indices: torch.Tensor
+
+
+class ContinuousSITEncoderForward(NamedTuple):
+    """Transport encoding plus non-transport states used during training."""
+
+    encoding: ContinuousSITEncoding
+    auxiliary_states: ContinuousSITEncoderAuxiliaryStates
+
+
 class ContinuousSITEncoder(nn.Module):
     """Encode spectral patches in scale-major, Morton-minor causal order."""
 
@@ -187,6 +204,12 @@ class ContinuousSITEncoder(nn.Module):
         self,
         encoder_tensors: EncoderTensorPacket,
     ) -> ContinuousSITEncoding:
+        return self.forward_with_auxiliary(encoder_tensors).encoding
+
+    def forward_with_auxiliary(
+        self,
+        encoder_tensors: EncoderTensorPacket,
+    ) -> ContinuousSITEncoderForward:
         (
             scale_values,
             content_document_offsets,
@@ -267,7 +290,7 @@ class ContinuousSITEncoder(nn.Module):
             detail_indices,
             packed.local_ordinals,
         )
-        return ContinuousSITEncoding(
+        encoding = ContinuousSITEncoding(
             metadata_token_ids=metadata_tokens.token_ids,
             metadata_document_offsets=(
                 metadata_tokens.document_token_offsets
@@ -278,9 +301,21 @@ class ContinuousSITEncoder(nn.Module):
             content_document_offsets=content_document_offsets,
             metadata_rvq_fit_loss=metadata_tokens.codebook_fit_loss,
         )
+        return ContinuousSITEncoderForward(
+            encoding=encoding,
+            auxiliary_states=ContinuousSITEncoderAuxiliaryStates(
+                embedding_states=packed.values,
+                final_states=hidden,
+                document_offsets=packed.document_offsets,
+                positions=packed.local_ordinals,
+                content_indices=packed.continuous_positions,
+            ),
+        )
 
 
 __all__ = [
     "ContinuousSITEncoder",
+    "ContinuousSITEncoderAuxiliaryStates",
+    "ContinuousSITEncoderForward",
     "ContinuousSITEncoding",
 ]

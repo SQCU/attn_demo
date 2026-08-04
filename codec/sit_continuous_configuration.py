@@ -10,10 +10,14 @@ from de_fault_transformer.factorized_projection import (
 from de_fault_transformer.integer_metadata_rvq import (
     IntegerMetadataRVQConfig,
 )
+from de_fault_transformer.causal_auxiliary_head import (
+    CausalAuxiliaryHeadConfig,
+)
 
 from src.dnn.modules import (
     ContinuousSITConfig,
     ContinuousSITTransformerConfig,
+    EpsilonSuccessorConfig,
 )
 from src.data import ImageCoefficientSerialization
 
@@ -152,6 +156,25 @@ def _transformer_config_from_mapping(
     )
 
 
+def _causal_auxiliary_head_config_from_mapping(
+    config: Mapping[str, object],
+) -> CausalAuxiliaryHeadConfig:
+    return CausalAuxiliaryHeadConfig(
+        hidden_dim=int(config["hidden_dim"]),
+        conditioning_dim=int(config["conditioning_dim"]),
+        output_dim=int(config["output_dim"]),
+        num_heads=int(config["num_heads"]),
+        normalization_eps=float(config["normalization_eps"]),
+        projection_bias=bool(config["projection_bias"]),
+        context_length=int(config["context_length"]),
+        attention_backend=str(config["attention_backend"]),
+        rope_dims=tuple(int(value) for value in config["rope_dims"]),
+        rope_kind=str(config["rope_kind"]),
+        rope_theta=float(config["rope_theta"]),
+        rotary_dims=int(config["rotary_dims"]),
+    )
+
+
 def continuous_sit_config_from_mapping(
     config: Mapping[str, object],
     patch_dimensions: tuple[int, ...],
@@ -211,6 +234,23 @@ def continuous_sit_config_from_mapping(
             metadata_values["codebook_initial_span"]
         ),
     )
+    epsilon_successor_values = config["epsilon_successor"]
+    epsilon_successor = (
+        None
+        if epsilon_successor_values is None
+        else EpsilonSuccessorConfig(
+            teacher=_causal_auxiliary_head_config_from_mapping(
+                epsilon_successor_values["teacher"]
+            ),
+            student=(
+                None
+                if epsilon_successor_values["student"] is None
+                else _causal_auxiliary_head_config_from_mapping(
+                    epsilon_successor_values["student"]
+                )
+            ),
+        )
+    )
     return ContinuousSITConfig(
         scale_count=scale_count,
         coefficient_serialization=ImageCoefficientSerialization.from_mapping(
@@ -236,6 +276,7 @@ def continuous_sit_config_from_mapping(
         decoder_backbone=_transformer_config_from_mapping(
             config["decoder_backbone"]
         ),
+        epsilon_successor=epsilon_successor,
     )
 
 
