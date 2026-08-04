@@ -22,13 +22,13 @@
       },
       "text": {
         "data_configuration": "configs/data/tinystories_haar_legible_multiaspect_levels3.json",
-        "sample_keys": [637, 29, 630, 504, 445, 861, 48, 31]
+        "sample_keys": [859, 735, 795, 1022, 924, 927, 892, 121]
       }
     }
   },
   "text_rate_evaluation": {
     "data_configuration": "configs/data/tinystories_haar_legible_multiaspect_levels3.json",
-    "sample_keys": [637, 29, 630, 504, 445, 861, 48, 31],
+    "sample_keys": [859, 735, 795, 1022, 924, 927, 892, 121],
     "text_tokenizer": "cl100k_base",
     "tesseract_executable": "tesseract",
     "page_segmentation_mode": 6,
