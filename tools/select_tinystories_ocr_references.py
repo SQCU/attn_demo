@@ -191,7 +191,10 @@ def select(config_path: Path, device_name: str) -> Path:
     selected = qualifying[: int(selection["selected_count"])]
     selected_keys = [int(item["sample_key"]) for item in selected]
     selected_images = {}
-    selected_references = data_module.prepare(tuple(selected_keys)).target
+    _selected_encoder_tensors, selected_context = data_module.prepare(
+        tuple(selected_keys)
+    )
+    selected_references = selected_context["target"]
     for document, key in enumerate(selected_keys):
         reference = selected_references.document(document)
         selected_images[key] = terminal_image(
