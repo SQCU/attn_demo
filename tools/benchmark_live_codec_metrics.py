@@ -80,6 +80,7 @@ def main() -> None:
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--sample-key", type=int, action="append", required=True)
     parser.add_argument("--rates", type=int, required=True)
+    parser.add_argument("--output", type=Path, required=True)
     arguments = parser.parse_args()
 
     configuration = load_configuration(arguments.config)
@@ -137,27 +138,28 @@ def main() -> None:
         live_reconstructions,
         live,
     )
-    print(json.dumps(
-        {
-            "format": "sit_terminal_metric_profile_benchmark_v1",
-            "config": str(arguments.config),
-            "exhaustive": {
-                "seconds": exhaustive_seconds,
-                "views": len(targets),
-                "rates": len(reconstructions),
-                "metric_configuration": exhaustive_report["configuration"],
-            },
-            "live": {
-                "seconds": live_seconds,
-                "views": len(live_targets),
-                "rates": len(live_reconstructions),
-                "metric_configuration": live_report["configuration"],
-            },
-            "latency_reduction": exhaustive_seconds / live_seconds,
+    report = {
+        "format": "sit_terminal_metric_profile_benchmark_v1",
+        "config": str(arguments.config),
+        "exhaustive": {
+            "seconds": exhaustive_seconds,
+            "views": len(targets),
+            "rates": len(reconstructions),
+            "metric_configuration": exhaustive_report["configuration"],
         },
-        indent=2,
-        sort_keys=True,
-    ))
+        "live": {
+            "seconds": live_seconds,
+            "views": len(live_targets),
+            "rates": len(live_reconstructions),
+            "metric_configuration": live_report["configuration"],
+        },
+        "latency_reduction": exhaustive_seconds / live_seconds,
+    }
+    serialized = json.dumps(report, indent=2, sort_keys=True) + "\n"
+    output = arguments.output.expanduser().resolve()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(serialized)
+    print(serialized, end="")
 
 
 if __name__ == "__main__":
