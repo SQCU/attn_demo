@@ -18,8 +18,6 @@ from codec.morton_bpe import (
 )
 from codec.terminal_codec_evaluation import evaluate_terminal_reconstructions
 from src.data import (
-    FRAME_HEADER_DIGIT_BITS,
-    FRAME_HEADER_TOKEN_COUNT,
     open_source,
     prepare_batch,
     prepare_morton_prefix_autoencoding,
@@ -121,7 +119,6 @@ def evaluate_checkpoint(
                 math.ceil(
                     (
                         len(sequence) * merges.bits_per_token
-                        + FRAME_HEADER_TOKEN_COUNT * FRAME_HEADER_DIGIT_BITS
                     )
                     / 8
                 )
@@ -137,7 +134,6 @@ def evaluate_checkpoint(
                         * math.ceil(
                             math.log2(merges.base_vocabulary_size)
                         )
-                        + FRAME_HEADER_TOKEN_COUNT * FRAME_HEADER_DIGIT_BITS
                     )
                     / 8
                 )

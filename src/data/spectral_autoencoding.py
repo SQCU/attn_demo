@@ -3,6 +3,7 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import math
+from typing import cast
 
 import torch
 from de_fault_transformer.integer_metadata_rvq import (
@@ -10,7 +11,7 @@ from de_fault_transformer.integer_metadata_rvq import (
 )
 
 from .coefficients import CoefficientBatch, CoefficientLayout
-from .dnn_inputs import PreparedFieldTokenInput, prepare_field_token_input
+from .dnn_inputs import prepare_field_token_input
 from .field_document_metadata import (
     ChannelGroupDescriptor,
     FieldDocumentDescriptor,
@@ -29,7 +30,6 @@ from .image_serialization import (
     cast_coefficient_serialization,
 )
 from .spectral_patches import (
-    PackedSpectralPatches,
     SpectralDecoderGeometry,
     prepare_spectral_patches,
     spectral_patch_grids,
@@ -38,26 +38,42 @@ from .spectral_patches import (
 from .source import CoefficientProducer, open_source, prepare_batch
 
 
-@dataclass(frozen=True, slots=True)
-class SpectralAutoencodingTask:
-    """DNN input and reconstruction target in one coefficient serialization."""
+EncoderTensorPacket = tuple[
+    tuple[torch.Tensor, ...],
+    torch.Tensor,
+    tuple[torch.Tensor, ...],
+    torch.Tensor,
+    torch.Tensor,
+]
+"""Literal tensors consumed by the encoder, in this exact order.
 
-    model_input: PackedSpectralPatches
-    target_scale_values: tuple[torch.Tensor, ...]
-    target: CoefficientBatch
-    serialization: ImageCoefficientSerialization
-    field_descriptors: tuple[FieldDocumentDescriptor, ...]
-    metadata_rows: PackedFieldMetadataRows
+``(scale_values, content_document_offsets, scale_sequence_indices,
+metadata_rvq_values, metadata_rvq_document_row_offsets)``
 
+The packet contains no targets, source provenance, coefficient validity,
+descriptor objects, reconstruction geometry, or semantic side channel.
+"""
+SpectralTrainingContext = dict[str, object]
+PreparedSpectralAutoencoding = tuple[
+    EncoderTensorPacket,
+    SpectralTrainingContext,
+]
+DecoderExecutionTensorPacket = tuple[
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+    tuple[torch.Tensor, ...],
+]
+"""Derived decoder execution tensors, in this exact order.
 
-@dataclass(frozen=True, slots=True)
-class SpectralMetadataTokenInput:
-    """Literal metadata prefix, content execution, and decoded geometry."""
-
-    metadata: PackedMetadataTokenPrefix
-    metadata_rows: PackedFieldMetadataRows
-    prepared: PreparedFieldTokenInput
-    decoder_geometry: SpectralDecoderGeometry
+``(document_offsets, gapless_positions, content_state_indices,
+scale_sequence_indices)``. Semantic geometry remains in the adjacent context
+dictionary and is never passed as a DNN feature.
+"""
+PreparedSpectralDecoderExecution = tuple[
+    DecoderExecutionTensorPacket,
+    SpectralTrainingContext,
+]
 
 
 SPECTRAL_FIELD_DOCUMENT_FORMAT = 1
@@ -158,23 +174,25 @@ def field_document_descriptor_from_coefficient_layout(
 
 @dataclass(frozen=True, slots=True)
 class SpectralAutoencodingDataModule:
-    """Bind a content source to the model's one coefficient representation."""
+    """Prepare one encoder tensor packet and one plain training context."""
 
     source: CoefficientProducer
     serialization: ImageCoefficientSerialization
     tokens_per_scale: tuple[int, ...]
     cells_per_patch: tuple[int, ...] | None
+    metadata_descriptor_width: int
     model_dtype: torch.dtype
 
     def prepare(
         self,
         sample_keys: Sequence[object],
-    ) -> SpectralAutoencodingTask:
+    ) -> PreparedSpectralAutoencoding:
         return _prepare_spectral_autoencoding(
             prepare_batch(self.source, sample_keys),
             serialization=self.serialization,
             tokens_per_scale=self.tokens_per_scale,
             cells_per_patch=self.cells_per_patch,
+            metadata_descriptor_width=self.metadata_descriptor_width,
             model_dtype=self.model_dtype,
         )
 
@@ -276,7 +294,7 @@ def _factorized_fsq_excess_nll(
 
 def scale_fsq_likelihood_losses(
     predictions: tuple[torch.Tensor, ...],
-    task: SpectralAutoencodingTask,
+    training_context: SpectralTrainingContext,
     *,
     accumulation_dtype: torch.dtype,
     levels: int,
@@ -285,15 +303,30 @@ def scale_fsq_likelihood_losses(
 ) -> ScaleFSQLikelihoodLosses:
     """Assign one width-independent finite-scalar error to every patch row."""
 
-    patches = task.model_input
-    documents = patches.framing.document_offsets.shape[0] - 1
+    document_offsets = cast(
+        torch.Tensor,
+        training_context["content_document_offsets"],
+    )
+    target_scale_values = cast(
+        tuple[torch.Tensor, ...],
+        training_context["target_scale_values"],
+    )
+    scale_document_offsets = cast(
+        tuple[torch.Tensor, ...],
+        training_context["scale_document_offsets"],
+    )
+    scale_validity = cast(
+        tuple[torch.Tensor, ...],
+        training_context["scale_validity"],
+    )
+    documents = document_offsets.shape[0] - 1
     scale_losses = []
     position_losses = []
     for prediction, expected, offsets, validity, companding_scale in zip(
         predictions,
-        task.target_scale_values,
-        patches.framing.scale_document_offsets,
-        patches.framing.scale_validity,
+        target_scale_values,
+        scale_document_offsets,
+        scale_validity,
         companding_scales,
     ):
         row_loss = _factorized_fsq_excess_nll(
@@ -331,7 +364,7 @@ def scale_fsq_likelihood_losses(
 
 def spectral_reconstruction_losses(
     predictions: tuple[torch.Tensor, ...],
-    task: SpectralAutoencodingTask,
+    training_context: SpectralTrainingContext,
     *,
     configuration: Mapping[str, object],
     accumulation_dtype: torch.dtype,
@@ -341,7 +374,7 @@ def spectral_reconstruction_losses(
     if str(configuration["name"]) == "factorized_fsq_nll":
         return scale_fsq_likelihood_losses(
             predictions,
-            task,
+            training_context,
             accumulation_dtype=accumulation_dtype,
             levels=int(configuration["levels"]),
             temperature=float(configuration["temperature"]),
@@ -352,7 +385,7 @@ def spectral_reconstruction_losses(
         )
     return scale_coefficient_reconstruction_losses(
         predictions,
-        task,
+        training_context,
         accumulation_dtype=accumulation_dtype,
     )
 
@@ -491,12 +524,12 @@ def spectral_decoder_geometry_from_metadata_rows(
     )
 
 
-def prepare_spectral_metadata_token_input(
+def prepare_spectral_decoder_execution(
     content_values: torch.Tensor,
     metadata_token_ids: torch.Tensor,
     metadata_document_offsets: torch.Tensor,
     decoded_metadata_rows: PackedIntegerDescriptorRows,
-) -> SpectralMetadataTokenInput:
+) -> PreparedSpectralDecoderExecution:
     """Prepare a decoder input using only DFT-decoded literal metadata."""
 
     metadata_rows = ragged_field_metadata_rows(decoded_metadata_rows)
@@ -511,28 +544,23 @@ def prepare_spectral_metadata_token_input(
         device=content_values.device,
     )
     live_content_values = content_values[: decoder_geometry.document_offsets[-1]]
-    return SpectralMetadataTokenInput(
-        metadata=metadata,
-        metadata_rows=metadata_rows,
-        prepared=prepare_field_token_input(
-            live_content_values,
-            decoder_geometry.document_offsets,
-            metadata,
-        ),
-        decoder_geometry=decoder_geometry,
+    prepared = prepare_field_token_input(
+        live_content_values,
+        decoder_geometry.document_offsets,
+        metadata,
     )
-
-
-def spectral_metadata_rvq_rows(
-    task: SpectralAutoencodingTask,
-    *,
-    descriptor_width: int,
-) -> PackedIntegerDescriptorRows:
-    """Cast canonical task metadata to DFT's configured joint-vector width."""
-
-    return fixed_width_metadata_rvq_rows(
-        task.metadata_rows,
-        descriptor_width=descriptor_width,
+    return (
+        (
+            prepared.attention.document_offsets,
+            prepared.attention.positions,
+            prepared.content_state_indices,
+            decoder_geometry.scale_sequence_indices,
+        ),
+        {
+            "metadata_rows": metadata_rows,
+            "metadata_prefix": metadata,
+            "decoder_geometry": decoder_geometry,
+        },
     )
 
 
@@ -542,8 +570,9 @@ def _prepare_spectral_autoencoding(
     serialization: ImageCoefficientSerialization,
     tokens_per_scale: int | Sequence[int],
     cells_per_patch: Sequence[int] | None,
+    metadata_descriptor_width: int,
     model_dtype: torch.dtype,
-) -> SpectralAutoencodingTask:
+) -> PreparedSpectralAutoencoding:
     """Cast a source document and prepare its scale-major Morton DNN rows."""
 
     target = cast_coefficient_serialization(coefficients, serialization)
@@ -552,11 +581,8 @@ def _prepare_spectral_autoencoding(
         tokens_per_scale=tokens_per_scale,
         cells_per_patch=cells_per_patch,
     )
-    model_input = PackedSpectralPatches(
-        scale_values=tuple(
-            values.to(dtype=model_dtype) for values in patches.scale_values
-        ),
-        framing=patches.framing,
+    model_scale_values = tuple(
+        values.to(dtype=model_dtype) for values in patches.scale_values
     )
     field_descriptors = tuple(
         field_document_descriptor_from_coefficient_layout(
@@ -571,35 +597,74 @@ def _prepare_spectral_autoencoding(
         )
         for layout in target.layouts
     )
-    return SpectralAutoencodingTask(
-        model_input=model_input,
-        target_scale_values=patches.scale_values,
-        target=target,
-        serialization=serialization,
-        field_descriptors=field_descriptors,
-        metadata_rows=pack_field_metadata_rows(
-            field_descriptors,
-            device=target.bricks.device,
+    metadata_rows = pack_field_metadata_rows(
+        field_descriptors,
+        device=target.bricks.device,
+    )
+    metadata_rvq_rows = fixed_width_metadata_rvq_rows(
+        metadata_rows,
+        descriptor_width=metadata_descriptor_width,
+    )
+    framing = patches.framing
+    return (
+        (
+            model_scale_values,
+            framing.document_offsets,
+            framing.scale_sequence_indices,
+            metadata_rvq_rows.values,
+            metadata_rvq_rows.document_row_offsets,
         ),
+        {
+            "target_scale_values": patches.scale_values,
+            "content_document_offsets": framing.document_offsets,
+            "scale_document_offsets": framing.scale_document_offsets,
+            "scale_valid_coefficients": framing.scale_valid_coefficients,
+            "scale_validity": framing.scale_validity,
+            "target": target,
+            "serialization": serialization,
+            "field_descriptors": field_descriptors,
+            "metadata_rows": metadata_rows,
+            "scale_patch_grids": framing.scale_patch_grids,
+            "layouts": framing.layouts,
+            "source_parameters": framing.source_parameters,
+            "tokens_per_scale": framing.tokens_per_scale,
+            "cells_per_patch": framing.cells_per_patch,
+            "patchification": framing.patchification,
+        },
     )
 
 
 def scale_coefficient_reconstruction_losses(
     predictions: tuple[torch.Tensor, ...],
-    task: SpectralAutoencodingTask,
+    training_context: SpectralTrainingContext,
     *,
     accumulation_dtype: torch.dtype,
 ) -> ScaleCoefficientLosses:
     """Compare every emitted scale only with that scale's coefficients."""
 
-    patches = task.model_input
-    documents = patches.framing.document_offsets.shape[0] - 1
+    document_offsets = cast(
+        torch.Tensor,
+        training_context["content_document_offsets"],
+    )
+    target_scale_values = cast(
+        tuple[torch.Tensor, ...],
+        training_context["target_scale_values"],
+    )
+    scale_document_offsets = cast(
+        tuple[torch.Tensor, ...],
+        training_context["scale_document_offsets"],
+    )
+    scale_validity = cast(
+        tuple[torch.Tensor, ...],
+        training_context["scale_validity"],
+    )
+    documents = document_offsets.shape[0] - 1
     scale_losses = []
     for prediction, expected, offsets, validity in zip(
         predictions,
-        task.target_scale_values,
-        patches.framing.scale_document_offsets,
-        patches.framing.scale_validity,
+        target_scale_values,
+        scale_document_offsets,
+        scale_validity,
     ):
         prediction = prediction.to(dtype=accumulation_dtype)
         expected = expected.to(dtype=accumulation_dtype)
@@ -676,23 +741,30 @@ def open_spectral_autoencoding_data_module(
         serialization=serialization,
         tokens_per_scale=tokens_per_scale,
         cells_per_patch=cells_per_patch,
+        metadata_descriptor_width=int(
+            cast(Mapping[str, object], model_configuration["metadata_rvq"])[
+                "descriptor_width"
+            ]
+        ),
         model_dtype=model_dtype,
     )
 
 
 __all__ = [
+    "DecoderExecutionTensorPacket",
+    "EncoderTensorPacket",
+    "PreparedSpectralAutoencoding",
+    "PreparedSpectralDecoderExecution",
     "ScaleCoefficientLosses",
     "ScaleFSQLikelihoodLosses",
     "SpectralAutoencodingDataModule",
-    "SpectralAutoencodingTask",
-    "SpectralMetadataTokenInput",
+    "SpectralTrainingContext",
     "field_document_descriptor_from_coefficient_layout",
     "open_spectral_autoencoding_data_module",
     "scale_coefficient_reconstruction_losses",
     "scale_fsq_likelihood_losses",
-    "prepare_spectral_metadata_token_input",
+    "prepare_spectral_decoder_execution",
     "serialization_from_model_configuration",
     "spectral_decoder_geometry_from_metadata_rows",
-    "spectral_metadata_rvq_rows",
     "spectral_reconstruction_losses",
 ]

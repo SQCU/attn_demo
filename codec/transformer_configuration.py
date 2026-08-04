@@ -1,4 +1,4 @@
-"""Configuration mapping for the composition-only MPSAE codec."""
+"""Shared construction of explicitly configured DFT backbones."""
 
 from collections.abc import Mapping
 
@@ -6,14 +6,6 @@ from de_fault_transformer.config import (
     FFNConfig,
     LayerAttentionConfig,
     TransformerConfig,
-)
-
-from src.dnn.modules import (
-    MPSAEConfig,
-    MPSAEFiniteScalarConfig,
-    MPSAEFrameConfig,
-    MPSAESupportHeadConfig,
-    MortonFourierConfig,
 )
 
 
@@ -160,76 +152,4 @@ def transformer_config_from_mapping(
     )
 
 
-def mpsae_config_from_mapping(
-    config: Mapping[str, object],
-    coefficient_dim: int,
-) -> MPSAEConfig:
-    """Construct MPSAE capacity while deriving only its source vector width."""
-
-    coefficient_address = config["coefficient_address"]
-    token_address = config["token_address"]
-    finite_scalar = config["finite_scalar"]
-    support_head = config.get("support_head")
-    frame = config["frame"]
-    return MPSAEConfig(
-        coefficient_dim=coefficient_dim,
-        encoder_context_maximum_blocks=int(
-            config["encoder_context_maximum_blocks"]
-        ),
-        encoder_context_fraction=float(
-            config.get("encoder_context_fraction", 1.0)
-        ),
-        frame=MPSAEFrameConfig(
-            maximum_width=int(frame["maximum_width"]),
-            maximum_height=int(frame["maximum_height"]),
-            channels=int(frame["channels"]),
-            levels=int(frame["levels"]),
-            cells_per_brick=int(frame["cells_per_brick"]),
-        ),
-        coefficient_address=MortonFourierConfig(
-            dimension=int(coefficient_address["dimension"]),
-            layout_dimensions=int(
-                coefficient_address["layout_dimensions"]
-            ),
-            radix=float(coefficient_address["radix"]),
-        ),
-        token_address=MortonFourierConfig(
-            dimension=int(token_address["dimension"]),
-            layout_dimensions=int(token_address["layout_dimensions"]),
-            radix=float(token_address["radix"]),
-        ),
-        encoder_backbone=transformer_config_from_mapping(
-            config["encoder_backbone"]
-        ),
-        decoder_backbone=transformer_config_from_mapping(
-            config["decoder_backbone"]
-        ),
-        finite_scalar=MPSAEFiniteScalarConfig(
-            factors=int(finite_scalar["factors"]),
-            levels=int(finite_scalar["levels"]),
-            initial_scale=float(finite_scalar["initial_scale"]),
-        ),
-        support_head=(
-            None
-            if support_head is None
-            else MPSAESupportHeadConfig(
-                hidden_dim=int(support_head["hidden_dim"]),
-                epsilon_values=tuple(
-                    float(value)
-                    for value in support_head["epsilon_values"]
-                ),
-                minimum_precision=float(
-                    support_head["minimum_precision"]
-                ),
-                bias=bool(support_head["bias"]),
-            )
-        ),
-        projection_bias=bool(config["projection_bias"]),
-        vq_normalization_eps=float(config["vq_normalization_eps"]),
-    )
-
-
-__all__ = [
-    "mpsae_config_from_mapping",
-    "transformer_config_from_mapping",
-]
+__all__ = ["transformer_config_from_mapping"]

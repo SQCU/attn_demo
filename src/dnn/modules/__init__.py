@@ -44,36 +44,6 @@ from .logsnrcat_ablation import (
     patches_to_coefficients,
 )
 from .normalization import CausalSourceRelativeRMSGate, RMSPostNorm
-from .morton_embedding import (
-    PackedFramedEmbeddingOutput,
-    PackedFramedTokenEmbedding,
-    PackedMortonFourierEmbedding,
-    PackedSplitEmbedding,
-)
-from .mpsae_config import (
-    MPSAEConfig,
-    MPSAEFiniteScalarConfig,
-    MPSAEFrameConfig,
-    MPSAESupportHeadConfig,
-    MortonFourierConfig,
-)
-from .mpsae_encoder import (
-    CausalTokenLatentReadout,
-    MPSAEEncoder,
-    MPSAEEncoderOutput,
-)
-from .mpsae_intercode import MPSAEIntercode
-from .mpsae_decoder import (
-    MPSAEDecoder,
-    MPSAEDecoderOutput,
-)
-from .mpsae_codec import (
-    MPSAECodec,
-    MPSAEEncoding,
-    MPSAEFramedDecode,
-    MPSAETrainingOutput,
-    MPSAETrainingProgram,
-)
 from .mpsae_support import (
     EpsilonConditionalSupportHead,
     EpsilonSupportPrediction,
@@ -211,29 +181,10 @@ __all__ = [
     "LogSNRCatNeighborHead",
     "LogSNRCatPatchAutoencoder",
     "LogSNRCatSubspaceSparsity",
-    "MPSAEConfig",
-    "MPSAEFiniteScalarConfig",
-    "MPSAEFrameConfig",
-    "MPSAECodec",
-    "MPSAEDecoder",
-    "MPSAEDecoderOutput",
-    "MPSAEEncoding",
-    "MPSAEFramedDecode",
-    "MPSAEEncoder",
-    "MPSAEEncoderOutput",
-    "MPSAEIntercode",
-    "MPSAETrainingOutput",
-    "MPSAETrainingProgram",
-    "MPSAESupportHeadConfig",
     "MPSAESupportPredictions",
-    "MortonFourierConfig",
-    "PackedMortonFourierEmbedding",
     "PackedReconstructionLosses",
     "PackedSupportInformationLosses",
-    "PackedFramedEmbeddingOutput",
-    "PackedFramedTokenEmbedding",
     "PackedPatchField",
-    "PackedSplitEmbedding",
     "PrefixZeroUnpack",
     "PackedDeltaReadout",
     "RMSPostNorm",
@@ -258,7 +209,6 @@ __all__ = [
     "VectorAnalysisOutput",
     "VectorPack",
     "VectorPrefix",
-    "CausalTokenLatentReadout",
     "assert_composition_only",
     "assert_composition_only_codec_tree",
     "composition_only_violations",

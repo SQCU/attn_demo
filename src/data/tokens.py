@@ -1,4 +1,4 @@
-"""Public framing and literal Morton-prefix token documents."""
+"""Literal Morton-prefix token documents."""
 
 from dataclasses import dataclass
 
@@ -7,11 +7,6 @@ import torch
 from .coefficients import (
     CoefficientBatch,
     CoefficientGeometry,
-)
-from .frame_header import (
-    FramedTokenStream,
-    OrderedFrameHeaderCodec,
-    frame_content_tokens,
 )
 
 
@@ -23,38 +18,6 @@ class PackedTokenPrefixes:
     token_offsets: torch.Tensor
     geometry: CoefficientGeometry
     targets: CoefficientBatch
-
-
-def coefficient_frame_header_tokens(
-    frame_header_codec: OrderedFrameHeaderCodec,
-    content_counts: torch.Tensor,
-    geometry: CoefficientGeometry,
-) -> torch.Tensor:
-    """Encode authoritative public headers for coefficient documents."""
-
-    return frame_header_codec.encode_layouts(
-        content_counts,
-        geometry.layouts,
-    )
-
-
-def frame_coefficient_content_tokens(
-    frame_header_codec: OrderedFrameHeaderCodec,
-    content_token_ids: torch.Tensor,
-    content_token_offsets: torch.Tensor,
-    geometry: CoefficientGeometry,
-) -> FramedTokenStream:
-    """Frame packed content IDs using their coefficient-document geometry."""
-
-    return frame_content_tokens(
-        coefficient_frame_header_tokens(
-            frame_header_codec,
-            content_token_offsets.diff(),
-            geometry,
-        ),
-        content_token_ids,
-        content_token_offsets,
-    )
 
 
 def pack_token_prefixes(

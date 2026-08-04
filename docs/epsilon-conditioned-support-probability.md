@@ -171,7 +171,7 @@ For MPSAE, the coefficient-support model becomes a codec only when it drives a
 public serialization grammar shared by encoder and decoder. The missing state
 is a deterministic Morton-tree cursor with an ordered traversal frontier.
 
-The stream after the four-token layout header alternates between two event
+The stream after its literal variable-length metadata prefix alternates between two event
 types:
 
 1. an interior-node event names the 4-bit liveness mask of the node's ordered

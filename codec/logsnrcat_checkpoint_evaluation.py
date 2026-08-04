@@ -10,8 +10,6 @@ from codec.coefficient_evaluation import coefficient_reconstruction_report
 from codec.logsnrcat_ablation import build_logsnrcat_ablation
 from codec.terminal_codec_evaluation import evaluate_terminal_reconstructions
 from src.data import (
-    FRAME_HEADER_DIGIT_BITS,
-    FRAME_HEADER_TOKEN_COUNT,
     open_source,
     pack_documents,
     prepare_batch,
@@ -138,11 +136,8 @@ def evaluate_checkpoint(
                     * active_dimensions
                     * (level + 1)
                 )
-                framing_bits = (
-                    FRAME_HEADER_TOKEN_COUNT * FRAME_HEADER_DIGIT_BITS
-                )
                 payload_bytes_by_level[level].append(
-                    math.ceil((content_bits + framing_bits) / 8)
+                    math.ceil(content_bits / 8)
                 )
 
     mean_bytes = tuple(
@@ -199,9 +194,6 @@ def evaluate_checkpoint(
                 "payload_bytes_by_document": payload_bytes_by_level[level],
                 "active_binary_dimensions_per_patch": (
                     active_dimensions
-                ),
-                "frame_header_bits": (
-                    FRAME_HEADER_TOKEN_COUNT * FRAME_HEADER_DIGIT_BITS
                 ),
             }
             for level in range(levels)

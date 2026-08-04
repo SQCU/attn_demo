@@ -12,7 +12,7 @@ from src.dnn.modules import (
     LogSNRCatPatchAutoencoder,
 )
 
-from .mpsae_configuration import transformer_config_from_mapping
+from .transformer_configuration import transformer_config_from_mapping
 
 
 def logsnrcat_ablation_config_from_mapping(
