@@ -16,7 +16,7 @@
     "gradient_reduction": {
       "mode": "final_backward_bucket_allreduce",
       "dtype": "float32",
-      "bucket_megabytes": 16
+      "bucket_megabytes": 64
     },
     "single_process_rank": 0,
     "single_process_world_size": 1,
