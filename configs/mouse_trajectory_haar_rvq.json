@@ -1,0 +1,67 @@
+{
+  "schema": "iji.hci128-mouse-codec-experiment/v2",
+  "sample_rate_hz": 128,
+  "chunk_ticks": 4,
+  "train_fraction": 0.8,
+  "wavelet_levels": 2,
+  "tail_probability": 0.000001,
+  "minimum_coefficient_scale": 0.000001,
+  "epsilon_indistinguishability": {
+    "rms_residual_proportion": 0.000002,
+    "maximum_residual_proportion": 0.0005
+  },
+  "target": {
+    "name": "raw-pointing-device-deltas",
+    "topology": "euclidean-increments",
+    "components": [
+      {"field": "input_dx", "name": "mouse_delta_x", "state_name": "mouse_x", "unit": "count", "identity": 0.0},
+      {"field": "input_dy", "name": "mouse_delta_y", "state_name": "mouse_y", "unit": "count", "identity": 0.0}
+    ]
+  },
+  "diagnostics": {
+    "sensitivity_pairs": [
+      {
+        "input_field": "input_dx",
+        "output_field": "dyaw_degrees",
+        "output_period": 360.0,
+        "name": "yaw",
+        "gain_unit": "degrees_per_count"
+      },
+      {
+        "input_field": "input_dy",
+        "output_field": "dpitch_degrees",
+        "name": "pitch",
+        "gain_unit": "degrees_per_count"
+      }
+    ]
+  },
+  "stages": [
+    {"vocabulary_size": 256, "coefficient_bands": [0]},
+    {"vocabulary_size": 256, "coefficient_bands": [0]},
+    {"vocabulary_size": 256, "coefficient_bands": [0, 1]},
+    {"vocabulary_size": 256, "coefficient_bands": [0, 1]},
+    {"vocabulary_size": 256, "coefficient_bands": [0, 1, 2]},
+    {"vocabulary_size": 256, "coefficient_bands": [0, 1, 2]},
+    {"vocabulary_size": 256, "coefficient_bands": [0, 1, 2]},
+    {"vocabulary_size": 256, "coefficient_bands": [0, 1, 2]},
+    {"vocabulary_size": 256, "coefficient_bands": [0, 1, 2]},
+    {"vocabulary_size": 256, "coefficient_bands": [0, 1, 2]},
+    {"vocabulary_size": 256, "coefficient_bands": [0, 1, 2]},
+    {"vocabulary_size": 256, "coefficient_bands": [0, 1, 2]},
+    {"vocabulary_size": 256, "coefficient_bands": [0, 1, 2]},
+    {"vocabulary_size": 256, "coefficient_bands": [0, 1, 2]},
+    {"vocabulary_size": 256, "coefficient_bands": [0, 1, 2]},
+    {"vocabulary_size": 256, "coefficient_bands": [0, 1, 2]}
+  ],
+  "rvq": {
+    "training_chunk_limit": 60000,
+    "kmeans_iterations": 12,
+    "assignment_block_rows": 1024,
+    "reserve_zero_refinement": true,
+    "seed": 20260804
+  },
+  "derivative_orders": [1, 2, 3],
+  "path_horizons_ticks": [4, 16, 32, 128, 640, 1280],
+  "report_quantiles": [0.5, 0.9, 0.95, 0.99],
+  "token_transition_alpha": 0.5
+}
