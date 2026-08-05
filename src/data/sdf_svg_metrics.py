@@ -30,8 +30,13 @@ from pathlib import Path
 from typing import Iterable, Sequence
 
 import numpy as np
-from scipy.ndimage import distance_transform_edt, grey_closing, uniform_filter
-from scipy.stats import wasserstein_distance
+
+from .torch_metric_ops import (
+    euclidean_distance_transform,
+    grey_closing_filter,
+    uniform_box_filter,
+    weighted_wasserstein_1d,
+)
 
 
 _BASE_LOWER_IS_BETTER = {
@@ -407,15 +412,13 @@ def _normalized_texture_energy(
     Exact monochrome output still has zero support at every scale.
     """
     window = 2 * int(radius) + 1
-    mean = uniform_filter(
+    mean = uniform_box_filter(
         image,
         size=(window, window, 1),
-        mode="reflect",
     )
-    second_moment = uniform_filter(
+    second_moment = uniform_box_filter(
         image * image,
         size=(window, window, 1),
-        mode="reflect",
     )
     channel_variance = np.maximum(second_moment - mean * mean, 0.0)
     energy = np.sqrt(channel_variance.sum(axis=-1)).astype(
@@ -455,9 +458,9 @@ def _texture_structure_coordinates(
     yy = np.square(dy).sum(axis=-1)
     xy = (dx * dy).sum(axis=-1)
     window = 2 * int(radius) + 1
-    xx = uniform_filter(xx, size=window, mode="reflect")
-    yy = uniform_filter(yy, size=window, mode="reflect")
-    xy = uniform_filter(xy, size=window, mode="reflect")
+    xx = uniform_box_filter(xx, size=window)
+    yy = uniform_box_filter(yy, size=window)
+    xy = uniform_box_filter(xy, size=window)
     trace = np.maximum(xx + yy, 0.0)
     scale = float(np.quantile(trace, 0.98))
     if scale <= 1e-12:
@@ -491,10 +494,9 @@ def _texture_region_occupancy(
     This is terminal evaluation geometry.  It is never supplied to a codec.
     """
     closed = tuple(
-        grey_closing(
+        grey_closing_filter(
             texture_fields[f"texture_rgb_radius{radius}"],
             size=(2 * int(radius) + 1, 2 * int(radius) + 1),
-            mode="reflect",
         ).astype(np.float32, copy=False)
         for radius in texture_radii
     )
@@ -522,8 +524,8 @@ def signed_distance(mask: np.ndarray) -> np.ndarray:
         return np.ones(mask.shape, dtype=np.float32)
     if mask.all():
         return -np.ones(mask.shape, dtype=np.float32)
-    outside = distance_transform_edt(~mask)
-    inside = distance_transform_edt(mask)
+    outside = euclidean_distance_transform(~mask)
+    inside = euclidean_distance_transform(mask)
     diagonal = math.hypot(*mask.shape)
     return np.clip((outside - inside) / diagonal, -1.0, 1.0).astype(
         np.float32
@@ -623,7 +625,7 @@ def _sliced_w1(
     if not len(first_points) or not len(second_points):
         return 1.0
     distances = [
-        wasserstein_distance(
+        weighted_wasserstein_1d(
             (
                 first_points[:, 0] * direction[0]
                 + first_points[:, 1] * direction[1]
@@ -632,8 +634,8 @@ def _sliced_w1(
                 second_points[:, 0] * direction[0]
                 + second_points[:, 1] * direction[1]
             ),
-            u_weights=first_weights,
-            v_weights=second_weights,
+            first_weights=first_weights,
+            second_weights=second_weights,
         )
         for direction in _directions(directions)
     ]

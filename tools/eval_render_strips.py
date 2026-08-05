@@ -14,10 +14,10 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from codec.covariance_metrics import reconstruction_covariance             # noqa: E402
+from src.data.covariance_metrics import reconstruction_covariance          # noqa: E402
 from codec.eval_figures import write_evidence_png                        # noqa: E402
 from codec.export_metrics import strict_export_statistics                # noqa: E402
-from codec.sdf_svg_metrics import (                                     # noqa: E402
+from src.data.sdf_svg_metrics import (                                  # noqa: E402
     analyze_image_geometry,
     write_contour_svg,
 )

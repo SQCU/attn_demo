@@ -250,11 +250,6 @@ class T5BatchProcessor:
         
         return input_tokens, target_tokens
 
-# scipy is imported inside _solve_for_lambda, not here. it is the single heaviest dependency
-# in this file and it is only needed by one method of one class, so a module-scope import
-# made T5BatchProcessor -- which needs nothing but numpy and torch -- untestable anywhere
-# scipy is missing. (uv pip install scipy, if you want the curriculum.)
-
 # ==============================================================================
 # == NEW: Adaptive Curriculum Sampler - The culmination of our design.
 # ==============================================================================
@@ -340,7 +335,7 @@ class AdaptiveCurriculumSampler:
         otherwise. everything it touches (ema_losses, p_base) is deliberately kept on the cpu
         for exactly this reason, so calling it costs no transfer at all. see loader.main().
         """
-        from scipy.optimize import root_scalar # uv pip install scipy
+        from src.data.scalar_search import bracketed_bisection
         p_base_np = p_base.detach().cpu().numpy()
         # The empirical losses ARE the hardness values.
         hardness_values_np = self.ema_losses.detach().cpu().numpy()
@@ -365,12 +360,9 @@ class AdaptiveCurriculumSampler:
         if current_expected_loss >= target_loss_np:
              return 0.0
 
-        try:
-            # We are looking for a negative lambda to increase the expected loss.
-            sol = root_scalar(f, bracket=[-10, 0], method='brentq')
-            return sol.root
-        except ValueError:
-            return 0.0
+        # We are looking for a negative lambda to increase expected loss.
+        root = bracketed_bisection(f, lower=-10.0, upper=0.0)
+        return 0.0 if root is None else root
 
     @torch.no_grad()
     def get_distribution(self, device='cpu') -> dict:

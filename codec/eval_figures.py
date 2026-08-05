@@ -8,8 +8,8 @@ from typing import Iterable
 import numpy as np
 from PIL import Image, ImageDraw
 
-from codec.covariance_metrics import ReconstructionCovariance
-from codec.sdf_svg_metrics import ImageGeometry
+from src.data.covariance_metrics import ReconstructionCovariance
+from src.data.sdf_svg_metrics import ImageGeometry
 
 
 _CHANNEL_COLOURS = (

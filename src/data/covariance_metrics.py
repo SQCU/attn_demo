@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.fft import irfft2, next_fast_len, rfft2
+import torch
 
 
 @dataclass(frozen=True)
@@ -64,50 +64,55 @@ def spatial_covariance(
     failure directions.
     """
 
-    values = np.asarray(field, dtype=np.float32)
+    values = torch.as_tensor(np.asarray(field), dtype=torch.float32)
     height, width = values.shape[-2:]
     radius = min(int(lag_radius), height - 1, width - 1)
-    centered = values - values.mean(axis=(-2, -1), keepdims=True)
+    centered = values - values.mean(dim=(-2, -1), keepdim=True)
     transform_shape = (
-        next_fast_len(2 * height - 1),
-        next_fast_len(2 * width - 1),
+        1 << (2 * height - 2).bit_length(),
+        1 << (2 * width - 2).bit_length(),
     )
-    spectrum = rfft2(
+    spectrum = torch.fft.rfft2(
         centered,
         s=transform_shape,
-        axes=(-2, -1),
-        workers=-1,
+        dim=(-2, -1),
     )
-    correlation = irfft2(
-        spectrum * np.conjugate(spectrum),
+    correlation = torch.fft.irfft2(
+        spectrum * spectrum.conj(),
         s=transform_shape,
-        axes=(-2, -1),
-        workers=-1,
+        dim=(-2, -1),
     )
-    lags = np.arange(-radius, radius + 1)
-    row_indices = np.where(lags >= 0, lags, transform_shape[0] + lags)
-    column_indices = np.where(lags >= 0, lags, transform_shape[1] + lags)
+    lags = torch.arange(-radius, radius + 1)
+    row_indices = torch.where(lags >= 0, lags, transform_shape[0] + lags)
+    column_indices = torch.where(
+        lags >= 0,
+        lags,
+        transform_shape[1] + lags,
+    )
     covariance = correlation[
         :,
         row_indices[:, None],
         column_indices[None, :],
     ]
     overlap = (
-        (height - np.abs(lags))[:, None]
-        * (width - np.abs(lags))[None, :]
+        (height - lags.abs())[:, None]
+        * (width - lags.abs())[None, :]
     )
-    covariance = (covariance / overlap[None]).mean(axis=0)
+    covariance = (covariance / overlap[None]).mean(dim=0)
     center = radius
-    variance = float(max(covariance[center, center], 0.0))
+    variance = float(covariance[center, center].clamp_min(0.0))
     normalized = covariance / max(variance, eps)
-    unit_gaussian = np.zeros_like(normalized)
+    unit_gaussian = torch.zeros_like(normalized)
     unit_gaussian[center, center] = 1.0
     return SpatialCovariance(
-        covariance=covariance.astype(np.float32),
-        normalized_covariance=normalized.astype(np.float32),
-        distance_monochrome=float(np.sqrt(np.square(covariance).mean())),
+        covariance=covariance.numpy().astype(np.float32, copy=False),
+        normalized_covariance=normalized.numpy().astype(
+            np.float32,
+            copy=False,
+        ),
+        distance_monochrome=float(torch.square(covariance).mean().sqrt()),
         distance_unit_gaussian=float(
-            np.sqrt(np.square(normalized - unit_gaussian).sum())
+            torch.square(normalized - unit_gaussian).sum().sqrt()
         ),
         spatial_variance=variance,
     )

@@ -18,7 +18,6 @@ dependencies = [
     "pandas>=2.2.3",
     "psutil>=6.1.1",
     "pyarrow>=21.0.0",
-    "scipy>=1.15.3",
     "setuptools>=75.8.0",
     "soundfile>=0.13.1",
     "tiktoken>=0.8.0",

@@ -180,7 +180,7 @@ class GreedySkipDecoder:
         pbar.close()
         return output_waveform.unsqueeze(0)
 
-from scipy.ndimage import gaussian_filter1d
+from src.data.torch_signal_ops import gaussian_filter_1d
 import tempfile
 
 def create_smoothed_priority_file(original_parquet_path, sigma=2.5):
@@ -196,7 +196,7 @@ def create_smoothed_priority_file(original_parquet_path, sigma=2.5):
     print("  - Original scores loaded.")
 
     # 2. Apply the smoothing kernel ("debounce")
-    smoothed_scores = gaussian_filter1d(raw_scores, sigma=sigma)
+    smoothed_scores = gaussian_filter_1d(raw_scores, sigma=sigma)
     print("  - Smoothing kernel applied.")
 
     # 3. Create a new DataFrame and save to a temporary file

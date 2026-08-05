@@ -5,13 +5,13 @@ from pathlib import Path
 
 import numpy as np
 
-from codec.covariance_metrics import reconstruction_covariance
+from src.data.covariance_metrics import reconstruction_covariance
 from codec.eval_figures import write_evidence_png
 from codec.export_metrics import (
     resize_terminal_image,
     strict_export_statistics_ragged,
 )
-from codec.sdf_svg_metrics import (
+from src.data.sdf_svg_metrics import (
     analyze_prepared_image_geometry,
     prepare_target_geometry,
     write_contour_svg,

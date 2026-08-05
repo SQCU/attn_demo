@@ -11,7 +11,6 @@
 """
 import numpy as np
 import pandas as pd
-from scipy.spatial.distance import cosine
 import torch
 from tqdm import tqdm
 import os
@@ -19,13 +18,16 @@ import uuid
 from datetime import datetime
 import pyarrow
 import argparse # NEW: For command-line arguments
-from scipy.ndimage import gaussian_filter1d
 
 # NEW: Lazy imports for audio/plotting to keep stub mode dependency-light
 _plt = None
 _torchaudio = None
 
-from scipy.signal import stft
+from src.data.torch_signal_ops import (
+    cosine_distance,
+    gaussian_filter_1d,
+    short_time_fourier_transform,
+)
 import sys
 import ffmpeg  # <-- ADD THIS
 # =============================================================================
@@ -190,7 +192,11 @@ def calculate_features_from_audio(audio_path: str, tokens_shape, frame_rate: flo
         # High-Dimensional Feature: The Spectrum
         # Using a standard STFT configuration
         nperseg = 256 # STFT window size
-        f, t, Zxx = stft(audio_chunk, fs=Hyperparameters.ENCODEC_SAMPLE_RATE, nperseg=nperseg)
+        f, t, Zxx = short_time_fourier_transform(
+            audio_chunk,
+            sample_rate=Hyperparameters.ENCODEC_SAMPLE_RATE,
+            frame_length=nperseg,
+        )
         
         # Get magnitude and average across time to get one vector per chunk
         magnitude_spectrum = np.mean(np.abs(Zxx), axis=1)
@@ -214,7 +220,10 @@ def calculate_features_from_audio(audio_path: str, tokens_shape, frame_rate: flo
 
         # Flux A: Spectral Shape Flux (Cosine Similarity)
         # 1.0 (max difference) to 0.0 (identical shape)
-        shape_flux[i] = 1.0 - cosine(prev_spec + epsilon, curr_spec + epsilon)
+        shape_flux[i] = 1.0 - cosine_distance(
+            prev_spec + epsilon,
+            curr_spec + epsilon,
+        )
 
         # Flux B: Log-Magnitude Flux (Perceptual Delta)
         # Convert to a log scale (like dB) before differencing
@@ -284,7 +293,9 @@ class StructuralAnalyzer:
             end = min(num_chunks, i + self.stability_window_size // 2)
             window = self.features[start:end]
             center_vec = self.features[i]
-            similarities = 1 - np.array([cosine(center_vec, v) for v in window])
+            similarities = 1 - np.array(
+                [cosine_distance(center_vec, value) for value in window]
+            )
             stability_signal[i] = np.mean(similarities)
         return stability_signal
 
@@ -438,7 +449,10 @@ class StructuralAnalyzer:
         
         if self.blur_sigma > 0:
             print(f"  - Applying Gaussian blur with sigma: {self.blur_sigma}")
-            priority_scores += gaussian_filter1d(priority_scores, sigma=self.blur_sigma)
+            priority_scores += gaussian_filter_1d(
+                priority_scores,
+                sigma=self.blur_sigma,
+            )
 
         priority_scores[priority_scores < 0] = 0
         if priority_scores.sum() == 0:

@@ -13,11 +13,11 @@ import numpy as np
 from PIL import Image
 
 from codec.collapse_metrics import conditional_color_support_statistics
-from codec.covariance_metrics import (
+from src.data.covariance_metrics import (
     reconstruction_covariance,
     spatial_covariance,
 )
-from codec.sdf_svg_metrics import (
+from src.data.sdf_svg_metrics import (
     evaluate_geometry_batch,
     evaluate_geometry_ragged,
     mean_geometry_statistics,

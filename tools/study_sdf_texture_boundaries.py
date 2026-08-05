@@ -19,7 +19,7 @@ from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from codec.sdf_svg_metrics import analyze_image_geometry  # noqa: E402
+from src.data.sdf_svg_metrics import analyze_image_geometry  # noqa: E402
 
 
 def _texture(mask: np.ndarray, period: int) -> np.ndarray:
