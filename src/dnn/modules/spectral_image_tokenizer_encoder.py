@@ -426,10 +426,10 @@ class ContinuousSITEncoder(nn.Module):
             )
         )
         projected_rows = torch.cat(projected, dim=0)
-        content_states = projected_rows.new_zeros(
+        content_states = projected_rows.new_empty(
             projected_rows.shape[0],
             self.config.hidden_dim,
-        ).index_add(
+        ).index_copy(
             0,
             execution_layout.projected_positions,
             projected_rows,

@@ -77,10 +77,11 @@ class _CoefficientTypeLinear(nn.Module):
                 self.details(values.index_select(0, detail_indices)),
             )
         )
-        return projected.new_zeros(
+        output = projected.new_empty(
             values.shape[0],
             self.approximation.out_features,
-        ).index_add(
+        )
+        return output.index_copy(
             0,
             indices,
             projected,
@@ -162,7 +163,8 @@ class _CoefficientTypeLayerNorm(nn.Module):
                 self.details(values.index_select(0, detail_indices)),
             )
         )
-        return torch.zeros_like(values).index_add(
+        output = torch.empty_like(values)
+        return output.index_copy(
             0,
             indices,
             normalized,
@@ -248,7 +250,8 @@ class _CoefficientTypeMLP(nn.Module):
                 self.details(values.index_select(0, detail_indices)),
             )
         )
-        return torch.zeros_like(values).index_add(
+        output = torch.empty_like(values)
+        return output.index_copy(
             0,
             indices,
             transformed,
