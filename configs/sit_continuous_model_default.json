@@ -30,6 +30,7 @@
     },
     "epsilon_successor": null,
     "stochastic_routing": null,
+    "ztp_sparsity": null,
     "encoder_backbone": {
       "num_layers": 8,
       "num_heads": 8,

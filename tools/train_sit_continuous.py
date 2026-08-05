@@ -45,12 +45,12 @@ from codec.sit_continuous_experiment import (  # noqa: E402
     DTYPES,
     build_codec,
     load_configuration,
+    prepare_decoder_execution,
 )
 from src.data import (  # noqa: E402
     ScaleFSQLikelihoodLosses,
     SpectralAutoencodingDataModule,
     open_spectral_autoencoding_data_module,
-    prepare_spectral_decoder_execution,
     spectral_reconstruction_loss_components,
     spectral_reconstruction_losses,
 )
@@ -58,6 +58,7 @@ from src.losses import (  # noqa: E402
     epsilon_successor_losses,
     stochastic_sit_routing_losses,
 )
+from src.dnn.modules import ZTPSparseSITEncoderForward  # noqa: E402
 
 
 def _stochastic_routing_loss(
@@ -91,6 +92,38 @@ def _stochastic_routing_loss(
             str(routing_configuration["accumulation_dtype"])
         ],
     )
+
+
+def _ztp_sparsity_observations(encoded):
+    """Return independent A/B packed-retention telemetry without a new loss."""
+
+    if not isinstance(encoded, ZTPSparseSITEncoderForward):
+        return None, None
+    observations = encoded.sparsity
+    values = []
+    for observation in (
+        observations.encoder_backbone,
+        observations.public_latent_events,
+    ):
+        values.append(
+            None
+            if observation is None
+            else torch.stack(
+                (
+                    observation.rows.expected_retention,
+                    observation.rows.realized_retention,
+                    observation.rows.source_indices.new_tensor(
+                        observation.rows.source_indices.shape[0],
+                        dtype=torch.float32,
+                    ),
+                    observation.rows.live_probabilities.new_tensor(
+                        observation.rows.live_probabilities.shape[0],
+                        dtype=torch.float32,
+                    ),
+                )
+            ).detach().float()
+        )
+    return tuple(values)
 
 
 def _compiler_counters() -> dict[str, dict[str, int]]:
@@ -569,18 +602,10 @@ def train(
     warmup_started = time.perf_counter()
     initial_encoded = model.encode_with_auxiliary(initial_encoder_tensors)
     initial_encoding = initial_encoded.encoding
-    initial_decoded_metadata_rows = model.decode_metadata_tokens(
-        initial_encoding
-    )
     (
         initial_decoder_tensors,
         _initial_decoder_context,
-    ) = prepare_spectral_decoder_execution(
-        initial_encoding.content_latents,
-        initial_encoding.metadata_token_ids,
-        initial_encoding.metadata_document_offsets,
-        initial_decoded_metadata_rows,
-    )
+    ) = prepare_decoder_execution(model, initial_encoding)
     output = model(initial_encoding, initial_decoder_tensors)
     losses = spectral_reconstruction_losses(
         output.decoding.scale_values,
@@ -834,6 +859,8 @@ def train(
         epsilon_successor_totals = None
         epsilon_successor_gap_by_rate_totals = None
         stochastic_routing_totals = None
+        ztp_encoder_sparsity_totals = None
+        ztp_public_sparsity_totals = None
 
         for microbatch in range(accumulations):
             prepared, sample_keys = cached
@@ -847,14 +874,8 @@ def train(
             model_started.record()
             encoded = model.encode_with_auxiliary(encoder_tensors)
             encoding = encoded.encoding
-            decoded_metadata_rows = model.decode_metadata_tokens(encoding)
             decoder_tensors, _decoder_context = (
-                prepare_spectral_decoder_execution(
-                    encoding.content_latents,
-                    encoding.metadata_token_ids,
-                    encoding.metadata_document_offsets,
-                    decoded_metadata_rows,
-                )
+                prepare_decoder_execution(model, encoding)
             )
             output = model(encoding, decoder_tensors)
             losses = spectral_reconstruction_losses(
@@ -972,6 +993,21 @@ def train(
                     routing_values
                     if stochastic_routing_totals is None
                     else stochastic_routing_totals + routing_values
+                )
+            ztp_encoder_values, ztp_public_values = (
+                _ztp_sparsity_observations(encoded)
+            )
+            if ztp_encoder_values is not None:
+                ztp_encoder_sparsity_totals = (
+                    ztp_encoder_values
+                    if ztp_encoder_sparsity_totals is None
+                    else ztp_encoder_sparsity_totals + ztp_encoder_values
+                )
+            if ztp_public_values is not None:
+                ztp_public_sparsity_totals = (
+                    ztp_public_values
+                    if ztp_public_sparsity_totals is None
+                    else ztp_public_sparsity_totals + ztp_public_values
                 )
             synchronizer.accumulate()
             if microbatch == 0:
@@ -1152,6 +1188,16 @@ def train(
             if stochastic_routing_totals is None
             else stochastic_routing_totals / accumulations
         )
+        mean_ztp_encoder_sparsity = (
+            None
+            if ztp_encoder_sparsity_totals is None
+            else ztp_encoder_sparsity_totals / accumulations
+        )
+        mean_ztp_public_sparsity = (
+            None
+            if ztp_public_sparsity_totals is None
+            else ztp_public_sparsity_totals / accumulations
+        )
         if rank == 0:
             telemetry.write(
                 json.dumps(
@@ -1267,6 +1313,44 @@ def train(
                                 ),
                             }
                         ),
+                        "ztp_sparsity": {
+                            "encoder_backbone": (
+                                None
+                                if mean_ztp_encoder_sparsity is None
+                                else {
+                                    "expected_retention": float(
+                                        mean_ztp_encoder_sparsity[0]
+                                    ),
+                                    "realized_retention": float(
+                                        mean_ztp_encoder_sparsity[1]
+                                    ),
+                                    "selected_rows": float(
+                                        mean_ztp_encoder_sparsity[2]
+                                    ),
+                                    "candidate_rows": float(
+                                        mean_ztp_encoder_sparsity[3]
+                                    ),
+                                }
+                            ),
+                            "public_latent_events": (
+                                None
+                                if mean_ztp_public_sparsity is None
+                                else {
+                                    "expected_retention": float(
+                                        mean_ztp_public_sparsity[0]
+                                    ),
+                                    "realized_retention": float(
+                                        mean_ztp_public_sparsity[1]
+                                    ),
+                                    "selected_rows": float(
+                                        mean_ztp_public_sparsity[2]
+                                    ),
+                                    "candidate_rows": float(
+                                        mean_ztp_public_sparsity[3]
+                                    ),
+                                }
+                            ),
+                        },
                         **(
                             {}
                             if position_statistics is None

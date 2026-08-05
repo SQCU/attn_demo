@@ -11,10 +11,13 @@ from codec.sit_continuous import Codec
 from codec.sit_continuous_configuration import (
     continuous_sit_config_from_mapping,
     stochastic_sit_routing_config_from_mapping,
+    ztp_sit_sparsity_config_from_mapping,
 )
 from src.dnn.modules import (
     ContinuousSITOutput,
     StochasticRoutedContinuousSpectralImageTokenizer,
+    PublicEventContinuousSITEncoding,
+    ZTPCategoricalSparseContinuousSpectralImageTokenizer,
 )
 from src.data import (
     CoefficientBatch,
@@ -22,6 +25,7 @@ from src.data import (
     SpectralDecoderGeometry,
     SpectralTrainingContext,
     prepare_spectral_decoder_execution,
+    prepare_public_event_spectral_decoder_execution,
     reconstruct_spectral_patches,
 )
 
@@ -148,6 +152,13 @@ def build_codec(
             device=device,
             dtype=dtype,
         )
+    if codec_module == "continuous_sit_ztp_sparsity":
+        return ZTPCategoricalSparseContinuousSpectralImageTokenizer(
+            sit_config,
+            ztp_sit_sparsity_config_from_mapping(model_configuration),
+            device=device,
+            dtype=dtype,
+        )
     raise ValueError(f"unknown configured codec module {codec_module}")
 
 
@@ -178,14 +189,36 @@ def reconstruct_task_with_auxiliary(
     encoder_tensors, _ = prepared
     encoded = model.encode_with_auxiliary(encoder_tensors)
     encoding = encoded.encoding
-    decoded_metadata_rows = model.decode_metadata_tokens(encoding)
-    decoder_tensors, decoder_context = prepare_spectral_decoder_execution(
-        encoding.content_latents,
-        encoding.metadata_token_ids,
-        encoding.metadata_document_offsets,
-        decoded_metadata_rows,
+    decoder_tensors, decoder_context = prepare_decoder_execution(
+        model,
+        encoding,
     )
     return encoded, model(encoding, decoder_tensors), decoder_context
+
+
+def prepare_decoder_execution(model: Codec, encoding):
+    """Decode the public stream into its configured decoder tensor packet."""
+
+    decoded_metadata_rows = model.decode_metadata_tokens(encoding)
+    if isinstance(encoding, PublicEventContinuousSITEncoding):
+        decoder_tensors, decoder_context = (
+            prepare_public_event_spectral_decoder_execution(
+                encoding.content_latents,
+                encoding.skip_delta_token_ids,
+                encoding.content_document_offsets,
+                encoding.metadata_token_ids,
+                encoding.metadata_document_offsets,
+                decoded_metadata_rows,
+            )
+        )
+    else:
+        decoder_tensors, decoder_context = prepare_spectral_decoder_execution(
+            encoding.content_latents,
+            encoding.metadata_token_ids,
+            encoding.metadata_document_offsets,
+            decoded_metadata_rows,
+        )
+    return decoder_tensors, decoder_context
 
 
 def target_coefficients(
@@ -249,6 +282,7 @@ __all__ = [
     "bind_model_accelerator_backends",
     "build_codec",
     "literal_metadata_transport",
+    "prepare_decoder_execution",
     "load_configuration",
     "prefix_reconstructions",
     "reconstruct_task",

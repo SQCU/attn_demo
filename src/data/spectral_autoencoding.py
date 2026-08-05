@@ -9,6 +9,13 @@ import torch
 from de_fault_transformer.integer_metadata_rvq import (
     PackedIntegerDescriptorRows,
 )
+from de_fault_transformer.packed_literal_events import (
+    decode_packed_skip_delta_tokens,
+    prepare_packed_literal_event_layout,
+)
+from de_fault_transformer.packed_literal_prefix import (
+    prepare_packed_literal_prefix_layout,
+)
 
 from .coefficients import CoefficientBatch, CoefficientLayout
 from .dnn_inputs import prepare_field_token_input
@@ -86,6 +93,34 @@ dictionary and is never passed as a DNN feature.
 """
 PreparedSpectralDecoderExecution = tuple[
     DecoderExecutionTensorPacket,
+    SpectralTrainingContext,
+]
+PublicEventDecoderExecutionTensorPacket = tuple[
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+    tuple[torch.Tensor, ...],
+    tuple[torch.Tensor, ...],
+    tuple[torch.Tensor, ...],
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+]
+"""Decoder tensors for an in-channel sparse public event stream.
+
+The exact order is ``(document_offsets, positions, prefix_positions,
+event_positions, content_positions, selected_scale_sequence_indices,
+selected_scale_output_indices, dense_scale_sequence_indices,
+support_document_offsets, support_positions, support_prefix_positions,
+support_content_positions)``.  Skip-delta token IDs remain in the encoded
+public stream; this packet contains only execution geometry deterministically
+decoded from those IDs and the literal field metadata.
+"""
+PreparedPublicEventSpectralDecoderExecution = tuple[
+    PublicEventDecoderExecutionTensorPacket,
     SpectralTrainingContext,
 ]
 
@@ -711,6 +746,95 @@ def prepare_spectral_decoder_execution(
     )
 
 
+def prepare_public_event_spectral_decoder_execution(
+    content_values: torch.Tensor,
+    skip_delta_token_ids: torch.Tensor,
+    event_document_offsets: torch.Tensor,
+    metadata_token_ids: torch.Tensor,
+    metadata_document_offsets: torch.Tensor,
+    decoded_metadata_rows: PackedIntegerDescriptorRows,
+) -> PreparedPublicEventSpectralDecoderExecution:
+    """Decode literal skip-delta events into sparse coefficient positions."""
+
+    metadata_rows = ragged_field_metadata_rows(decoded_metadata_rows)
+    metadata = PackedMetadataTokenPrefix(
+        token_ids=metadata_token_ids,
+        document_offsets=metadata_document_offsets,
+        descriptor_token_counts=metadata_document_offsets.diff() - 2,
+        rows=metadata_rows,
+    )
+    decoder_geometry = spectral_decoder_geometry_from_metadata_rows(
+        metadata_rows,
+        device=content_values.device,
+    )
+    source_indices = decode_packed_skip_delta_tokens(
+        skip_delta_token_ids,
+        event_document_offsets,
+        decoder_geometry.document_offsets,
+    )
+    dense_scale_ids = torch.empty(
+        int(decoder_geometry.document_offsets[-1]),
+        dtype=torch.int64,
+        device=content_values.device,
+    )
+    dense_scale_output_indices = torch.empty_like(dense_scale_ids)
+    for scale, sequence_indices in enumerate(
+        decoder_geometry.scale_sequence_indices
+    ):
+        dense_scale_ids.index_fill_(0, sequence_indices, scale)
+        dense_scale_output_indices.index_copy_(
+            0,
+            sequence_indices,
+            torch.arange(
+                sequence_indices.shape[0],
+                dtype=torch.int64,
+                device=content_values.device,
+            ),
+        )
+    selected_scale_ids = dense_scale_ids.index_select(0, source_indices)
+    selected_scale_sequence_indices = tuple(
+        torch.where(selected_scale_ids.eq(scale))[0]
+        for scale in range(len(decoder_geometry.scale_sequence_indices))
+    )
+    selected_scale_output_indices = tuple(
+        dense_scale_output_indices.index_select(
+            0,
+            source_indices.index_select(0, sequence_indices),
+        )
+        for sequence_indices in selected_scale_sequence_indices
+    )
+    event_layout = prepare_packed_literal_event_layout(
+        metadata_document_offsets,
+        event_document_offsets,
+    )
+    support_layout = prepare_packed_literal_prefix_layout(
+        metadata_document_offsets,
+        decoder_geometry.document_offsets,
+    )
+    return (
+        (
+            event_layout.document_offsets,
+            event_layout.local_ordinals,
+            event_layout.prefix_positions,
+            event_layout.event_positions,
+            event_layout.continuous_positions,
+            selected_scale_sequence_indices,
+            selected_scale_output_indices,
+            decoder_geometry.scale_sequence_indices,
+            support_layout.document_offsets,
+            support_layout.local_ordinals,
+            support_layout.literal_positions,
+            support_layout.continuous_positions,
+        ),
+        {
+            "metadata_rows": metadata_rows,
+            "metadata_prefix": metadata,
+            "decoder_geometry": decoder_geometry,
+            "public_event_source_indices": source_indices,
+        },
+    )
+
+
 def _prepare_spectral_autoencoding(
     coefficients: CoefficientBatch,
     *,
@@ -975,6 +1099,8 @@ def open_spectral_autoencoding_data_module(
 __all__ = [
     "DecoderExecutionTensorPacket",
     "EncoderTensorPacket",
+    "PreparedPublicEventSpectralDecoderExecution",
+    "PublicEventDecoderExecutionTensorPacket",
     "PreparedSpectralAutoencoding",
     "PreparedSpectralDecoderExecution",
     "ScaleCoefficientLosses",
@@ -987,6 +1113,7 @@ __all__ = [
     "scale_coefficient_reconstruction_losses",
     "scale_fsq_likelihood_losses",
     "prepare_spectral_decoder_execution",
+    "prepare_public_event_spectral_decoder_execution",
     "serialization_from_model_configuration",
     "spectral_decoder_geometry_from_metadata_rows",
     "spectral_reconstruction_losses",

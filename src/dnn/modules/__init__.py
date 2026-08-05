@@ -129,6 +129,22 @@ from .stochastic_sit_routing import (
     StochasticSITRouting,
     StochasticSITRoutingConfig,
 )
+from .ztp_public_event_decoder import (
+    PublicEventContinuousSITDecoding,
+    PublicEventContinuousSITEncoding,
+    ZTPPublicEventDecoder,
+)
+from .ztp_sit_sparsity import (
+    EncoderBackboneZTPSparsity,
+    EncoderBackboneZTPSparsityConfig,
+    PublicLatentEventZTPSparsity,
+    PublicLatentEventZTPSparsityConfig,
+    ZTPCategoricalSelection,
+    ZTPCategoricalSparseContinuousSpectralImageTokenizer,
+    ZTPSITSparsityConfig,
+    ZTPSITSparsityObservations,
+    ZTPSparseSITEncoderForward,
+)
 
 
 # These concise names describe the semantic boundary used by new codec
@@ -165,6 +181,8 @@ __all__ = [
     "EpsilonSuccessorConfig",
     "EpsilonSuccessorPredictions",
     "EpsilonSuccessorPredictor",
+    "EncoderBackboneZTPSparsity",
+    "EncoderBackboneZTPSparsityConfig",
     "HardIdentityQuantization",
     "HouseholderMatrixTile",
     "HouseholderTilePlan",
@@ -191,6 +209,10 @@ __all__ = [
     "LogSNRCatSubspaceSparsity",
     "PackedPatchField",
     "PrefixZeroUnpack",
+    "PublicEventContinuousSITDecoding",
+    "PublicEventContinuousSITEncoding",
+    "PublicLatentEventZTPSparsity",
+    "PublicLatentEventZTPSparsityConfig",
     "PackedDeltaReadout",
     "RMSPostNorm",
     "CausalSourceRelativeRMSGate",
@@ -235,4 +257,10 @@ __all__ = [
     "patches_to_coefficients",
     "topk_straight_through",
     "variable_topk_straight_through",
+    "ZTPCategoricalSelection",
+    "ZTPCategoricalSparseContinuousSpectralImageTokenizer",
+    "ZTPPublicEventDecoder",
+    "ZTPSITSparsityConfig",
+    "ZTPSITSparsityObservations",
+    "ZTPSparseSITEncoderForward",
 ]

@@ -22,6 +22,9 @@ from src.dnn.modules import (
     StochasticCoefficientSupportConfig,
     StochasticLatentEmissionConfig,
     StochasticSITRoutingConfig,
+    EncoderBackboneZTPSparsityConfig,
+    PublicLatentEventZTPSparsityConfig,
+    ZTPSITSparsityConfig,
 )
 from src.data import ImageCoefficientSerialization
 
@@ -370,8 +373,47 @@ def stochastic_sit_routing_config_from_mapping(
     )
 
 
+def ztp_sit_sparsity_config_from_mapping(
+    config: Mapping[str, object],
+) -> ZTPSITSparsityConfig:
+    """Construct independent post-embedding A and post-encoder B selection."""
+
+    values = config["ztp_sparsity"]
+    encoder_values = values["encoder_backbone"]
+    public_values = values["public_latent_events"]
+    return ZTPSITSparsityConfig(
+        encoder_backbone=(
+            None
+            if encoder_values is None
+            else EncoderBackboneZTPSparsityConfig(
+                relative_epsilon=float(
+                    encoder_values["relative_epsilon"]
+                ),
+                decision=str(encoder_values["decision"]),
+                empty_category_id=int(
+                    encoder_values["empty_category_id"]
+                ),
+            )
+        ),
+        public_latent_events=(
+            None
+            if public_values is None
+            else PublicLatentEventZTPSparsityConfig(
+                relative_epsilon=float(
+                    public_values["relative_epsilon"]
+                ),
+                decision=str(public_values["decision"]),
+                empty_category_id=int(
+                    public_values["empty_category_id"]
+                ),
+            )
+        ),
+    )
+
+
 __all__ = [
     "continuous_sit_config_from_mapping",
     "scale_token_counts",
     "stochastic_sit_routing_config_from_mapping",
+    "ztp_sit_sparsity_config_from_mapping",
 ]

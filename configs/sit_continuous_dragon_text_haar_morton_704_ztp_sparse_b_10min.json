@@ -1,0 +1,25 @@
+{
+  "experiment_configuration": "configs/sit_continuous_dragon_text_haar_morton_704_ztp_sparse_neither_10min.json",
+  "name": "sit_continuous_dragon_text_haar_morton_704_ztp_sparse_b_10min",
+  "model": {
+    "ztp_sparsity": {
+      "public_latent_events": {
+        "relative_epsilon": 0.003,
+        "decision": "sample",
+        "empty_category_id": 0
+      }
+    }
+  },
+  "checkpoint": {
+    "directory": "runs/sit_continuous_dragon_text_haar_morton_704_ztp_sparse_b_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_dragon_text_haar_morton_704_ztp_sparse_b_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_dragon_text_haar_morton_704_ztp_sparse_b_10min"
+  },
+  "text_rate_evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_dragon_text_haar_morton_704_ztp_sparse_b_10min/text_rate"
+  }
+}

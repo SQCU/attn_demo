@@ -349,7 +349,18 @@ class ContinuousSITEncoder(nn.Module):
     ) -> ContinuousSITEncoderExecutionLayout:
         """Prepare all packet-dependent packing and causal geometry once."""
 
-        scale_sequence_indices = encoder_tensors[2]
+        return self.prepare_content_execution_layout(
+            encoder_tensors[2],
+            metadata_layout,
+        )
+
+    def prepare_content_execution_layout(
+        self,
+        scale_sequence_indices: tuple[torch.Tensor, ...],
+        metadata_layout: PackedLiteralPrefixLayout,
+    ) -> ContinuousSITEncoderExecutionLayout:
+        """Prepare causal geometry for an already selected content stream."""
+
         approximation_indices = torch.cat(
             (
                 metadata_layout.literal_positions,
@@ -389,21 +400,13 @@ class ContinuousSITEncoder(nn.Module):
             backbone=backbone,
         )
 
-    def forward_with_prepared_execution(
+    def project_content_rows(
         self,
-        encoder_tensors: EncoderTensorPacket,
-        metadata_tokens: PackedIntegerMetadataTokens,
-        execution_layout: ContinuousSITEncoderExecutionLayout,
-    ) -> ContinuousSITEncoderForward:
-        """Run learned coefficient operations against prepared packet geometry."""
+        scale_values: tuple[torch.Tensor, ...],
+        scale_sequence_indices: tuple[torch.Tensor, ...],
+    ) -> torch.Tensor:
+        """Embed every authoritative coefficient row before optional routing."""
 
-        (
-            scale_values,
-            content_document_offsets,
-            scale_sequence_indices,
-            _metadata_rvq_values,
-            _metadata_rvq_document_row_offsets,
-        ) = encoder_tensors
         projected = (
             tuple(
                 projection(values)
@@ -426,14 +429,47 @@ class ContinuousSITEncoder(nn.Module):
             )
         )
         projected_rows = torch.cat(projected, dim=0)
-        content_states = projected_rows.new_empty(
+        return projected_rows.new_empty(
             projected_rows.shape[0],
             self.config.hidden_dim,
         ).index_copy(
             0,
-            execution_layout.projected_positions,
+            torch.cat(scale_sequence_indices, dim=0),
             projected_rows,
         )
+
+    def forward_projected_content(
+        self,
+        content_states: torch.Tensor,
+        content_document_offsets: torch.Tensor,
+        scale_sequence_indices: tuple[torch.Tensor, ...],
+        metadata_tokens: PackedIntegerMetadataTokens,
+    ) -> ContinuousSITEncoderForward:
+        """Run the encoder trunk on a selected packed content subsequence."""
+
+        metadata_layout = prepare_packed_literal_prefix_layout(
+            metadata_tokens.document_token_offsets,
+            content_document_offsets,
+        )
+        return self.forward_projected_content_prepared(
+            content_states,
+            content_document_offsets,
+            metadata_tokens,
+            self.prepare_content_execution_layout(
+                scale_sequence_indices,
+                metadata_layout,
+            ),
+        )
+
+    def forward_projected_content_prepared(
+        self,
+        content_states: torch.Tensor,
+        content_document_offsets: torch.Tensor,
+        metadata_tokens: PackedIntegerMetadataTokens,
+        execution_layout: ContinuousSITEncoderExecutionLayout,
+    ) -> ContinuousSITEncoderForward:
+        """Run learned trunk operations on already embedded content rows."""
+
         packed = self.metadata_embedding.forward_prepared(
             metadata_tokens.token_ids,
             content_states,
@@ -466,6 +502,31 @@ class ContinuousSITEncoder(nn.Module):
                 positions=packed.local_ordinals,
                 content_indices=packed.continuous_positions,
             ),
+        )
+
+    def forward_with_prepared_execution(
+        self,
+        encoder_tensors: EncoderTensorPacket,
+        metadata_tokens: PackedIntegerMetadataTokens,
+        execution_layout: ContinuousSITEncoderExecutionLayout,
+    ) -> ContinuousSITEncoderForward:
+        """Run learned coefficient operations against prepared packet geometry."""
+
+        (
+            scale_values,
+            content_document_offsets,
+            scale_sequence_indices,
+            _metadata_rvq_values,
+            _metadata_rvq_document_row_offsets,
+        ) = encoder_tensors
+        return self.forward_projected_content_prepared(
+            self.project_content_rows(
+                scale_values,
+                scale_sequence_indices,
+            ),
+            content_document_offsets,
+            metadata_tokens,
+            execution_layout,
         )
 
 
