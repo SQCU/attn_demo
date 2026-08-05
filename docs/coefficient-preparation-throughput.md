@@ -1,0 +1,43 @@
+# Coefficient preparation throughput
+
+The optimizer critical path consumes coefficient documents. Procedural field
+rendering, text rasterization, Haar analysis, and archive decompression are
+corpus-construction operations, not training operations. The runtime data
+module therefore retains coefficient archive parts in page-locked host memory
+and publishes selected ragged spans into one accelerator allocation.
+
+The former Morton patchifier inverted every stored Morton document into Mallat
+subband planes and then independently Morton-sorted every plane again. The
+current patchifier constructs that exact permutation once for each public
+layout and directly gathers all later documents. Padding is represented by the
+zeroth entry of the immutable gather plan, so the optimized operation is
+algebraically identical for partial final chunks as well as complete chunks.
+
+On one RTX 5090, eight-document, 262,144-cell Haar documents with scale rows
+`[64, 128, 256, 1024]` measured:
+
+| preparation | images/second | relative |
+|---|---:|---:|
+| inverse-plane and repeated Morton reference | 100.35 | 1.00x |
+| cached exact Morton gather | 12,972.91 | 129.28x |
+
+All four scale tensors had zero maximum and zero RMS difference from the
+reference. End-to-end resident text preparation measured 2,886 images/second.
+The online procedural dragon path measured 264 images/second after the gather
+change, while publication of an equivalent FP16 coefficient archive measured
+2,865 images/second. The archive and online dragon fields differed only by the
+declared FP16 storage rounding: scale RMS errors were `0.00574`, `0.000249`,
+`0.0000977`, and `0.0000455` against reference RMS values `4.60`, `0.183`,
+`0.0653`, and `0.0251`.
+
+`tools/build_dragon_coefficient_archive.py` is the explicit offline producer.
+It records the source sample identity, coefficient layout, source parameters,
+transform, ordering, and brick width in every uncompressed part. The runtime
+source validates the archive against model-owned serialization and cycles the
+configured sample-key interval without replacing sample identities by archive
+row ordinals.
+
+The live mixed dragon/text configuration uses archive-native FP16 values all
+the way through publication. Loss reductions remain FP32. No image raster,
+Haar lifting operation, per-document page-lock allocation, or device-side
+concatenation remains in the training critical path.
