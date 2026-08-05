@@ -13,6 +13,7 @@ from de_fault_transformer.fused_master_adamw import (
     fused_fp32_master_adamw_bank_step_,
     fused_master_adamw_bank_statistics,
     make_fused_master_adamw_bank_state,
+    publish_fused_fp32_master_adamw_bank_,
     warmup_fused_fp32_master_adamw_bank,
 )
 
@@ -153,6 +154,10 @@ class FP32MasterAdamW:
                 specification.weight
                 for specification in self.scalar_2of4_parameters
             ),
+            tuple(
+                specification.snap_to_support
+                for specification in self.scalar_2of4_parameters
+            ),
             collect_statistics=True,
         )
         if self.pending_structured_state is not None:
@@ -192,6 +197,7 @@ class FP32MasterAdamW:
             epsilon=float(group["eps"]),
             weight_decay=float(group["weight_decay"]),
         )
+        publish_fused_fp32_master_adamw_bank_(self.structured_state)
 
     @torch.no_grad()
     def structured_statistics(self) -> StructuredAdamWStatistics | None:
@@ -242,6 +248,8 @@ class FP32MasterAdamW:
             self.model_parameters,
             self.master_parameters,
         )
+        if self.structured_state is not None:
+            publish_fused_fp32_master_adamw_bank_(self.structured_state)
 
     def state_dict(self) -> dict[str, object]:
         return {

@@ -115,6 +115,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
                 parameter=specification.parameter,
                 weight=0.5 * specification.weight,
                 component=specification.component,
+                snap_to_support=specification.snap_to_support,
             )
             for specification in (
                 self.encoder.scalar_2of4_optimizer_parameters()
