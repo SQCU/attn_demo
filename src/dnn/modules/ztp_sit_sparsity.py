@@ -2,9 +2,10 @@
 
 A applies the existing shallow ZTP student after coefficient projection and
 before encoder transformer layer one.  B applies the existing deep ZTP teacher
-after the encoder trunk and publishes only selected latents, each preceded by
-an in-channel skip-delta token.  Neither mechanism defines another prediction
-head, dense support mask, Gumbel surrogate, or zero-multiplied fake sparsity.
+after the encoder trunk and publishes selected latents in a tagged stream.  A
+literal skip-delta token is present only where two live Morton addresses are
+not consecutive.  Neither mechanism defines another prediction head, dense
+support mask, Gumbel surrogate, or zero-multiplied fake sparsity.
 """
 
 from dataclasses import dataclass
@@ -19,6 +20,7 @@ from de_fault_transformer.packed_categorical_selection import (
 )
 from de_fault_transformer.packed_literal_events import (
     encode_packed_skip_delta_tokens,
+    pack_nonzero_skip_delta_events,
 )
 from de_fault_transformer.packed_literal_prefix import (
     PackedLiteralPrefixEmbeddingResult,
@@ -384,15 +386,23 @@ class ZTPCategoricalSparseContinuousSpectralImageTokenizer(
                 0,
                 public_selection.rows.source_indices,
             )
+            public_events = pack_nonzero_skip_delta_events(
+                encode_packed_skip_delta_tokens(
+                    public_source_indices,
+                    content_document_offsets,
+                    public_selection.rows.document_offsets,
+                ),
+                public_selection.rows.document_offsets,
+            )
             encoding = PublicEventContinuousSITEncoding(
                 metadata_token_ids=metadata_tokens.token_ids,
                 metadata_document_offsets=(
                     metadata_tokens.document_token_offsets
                 ),
-                skip_delta_token_ids=encode_packed_skip_delta_tokens(
-                    public_source_indices,
-                    content_document_offsets,
-                    public_selection.rows.document_offsets,
+                event_kind_ids=public_events.kind_ids,
+                event_document_offsets=public_events.document_offsets,
+                skip_delta_token_ids=(
+                    public_events.skip_delta_token_ids
                 ),
                 content_latents=(
                     selected_encoded.encoding.content_latents.index_select(

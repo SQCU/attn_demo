@@ -1,12 +1,12 @@
-"""Decoder for explicit sparse ``(skip delta, live latent)`` event streams."""
+"""Decoder for tagged sparse skip-delta and live-latent event streams."""
 
 from typing import NamedTuple
 
 import torch
 from de_fault_transformer.packed_literal_events import (
-    PackedLiteralEventEmbedding,
     PackedLiteralEventEmbeddingConfig,
-    PackedLiteralEventLayout,
+    PackedTaggedEventEmbedding,
+    PackedTaggedEventLayout,
 )
 
 from src.data import PublicEventDecoderExecutionTensorPacket
@@ -22,6 +22,8 @@ class PublicEventContinuousSITEncoding(NamedTuple):
 
     metadata_token_ids: torch.Tensor
     metadata_document_offsets: torch.Tensor
+    event_kind_ids: torch.Tensor
+    event_document_offsets: torch.Tensor
     skip_delta_token_ids: torch.Tensor
     content_latents: torch.Tensor
     content_document_offsets: torch.Tensor
@@ -49,7 +51,7 @@ class ZTPPublicEventDecoder(ContinuousSITDecoder):
         dtype: torch.dtype,
     ) -> None:
         super().__init__(config, device=device, dtype=dtype)
-        self.public_events = PackedLiteralEventEmbedding(
+        self.public_events = PackedTaggedEventEmbedding(
             PackedLiteralEventEmbeddingConfig(
                 event_vocabulary_size=config.sequence_length,
                 hidden_dim=config.hidden_dim,
@@ -68,6 +70,7 @@ class ZTPPublicEventDecoder(ContinuousSITDecoder):
             positions,
             prefix_positions,
             event_positions,
+            literal_event_positions,
             content_positions,
             selected_scale_sequence_indices,
             selected_scale_output_indices,
@@ -83,16 +86,17 @@ class ZTPPublicEventDecoder(ContinuousSITDecoder):
             ),
             encoding.skip_delta_token_ids,
             self.latent_embedding(encoding.content_latents),
-            PackedLiteralEventLayout(
+            PackedTaggedEventLayout(
                 document_offsets=document_offsets,
                 local_ordinals=positions,
                 prefix_positions=prefix_positions,
                 event_positions=event_positions,
+                literal_event_positions=literal_event_positions,
                 continuous_positions=content_positions,
             ),
         )
         persistent_indices = torch.cat(
-            (prefix_positions, event_positions)
+            (prefix_positions, literal_event_positions)
         )
         approximation_indices = torch.cat(
             (

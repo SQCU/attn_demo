@@ -10,8 +10,9 @@ from de_fault_transformer.integer_metadata_rvq import (
     PackedIntegerDescriptorRows,
 )
 from de_fault_transformer.packed_literal_events import (
-    decode_packed_skip_delta_tokens,
-    prepare_packed_literal_event_layout,
+    PackedSkipDeltaEvents,
+    decode_tagged_skip_delta_events,
+    prepare_packed_tagged_event_layout,
 )
 from de_fault_transformer.packed_literal_prefix import (
     prepare_packed_literal_prefix_layout,
@@ -101,6 +102,7 @@ PublicEventDecoderExecutionTensorPacket = tuple[
     torch.Tensor,
     torch.Tensor,
     torch.Tensor,
+    torch.Tensor,
     tuple[torch.Tensor, ...],
     tuple[torch.Tensor, ...],
     tuple[torch.Tensor, ...],
@@ -112,7 +114,8 @@ PublicEventDecoderExecutionTensorPacket = tuple[
 """Decoder tensors for an in-channel sparse public event stream.
 
 The exact order is ``(document_offsets, positions, prefix_positions,
-event_positions, content_positions, selected_scale_sequence_indices,
+event_positions, literal_event_positions, content_positions,
+selected_scale_sequence_indices,
 selected_scale_output_indices, dense_scale_sequence_indices,
 support_document_offsets, support_positions, support_prefix_positions,
 support_content_positions)``.  Skip-delta token IDs remain in the encoded
@@ -748,6 +751,7 @@ def prepare_spectral_decoder_execution(
 
 def prepare_public_event_spectral_decoder_execution(
     content_values: torch.Tensor,
+    event_kind_ids: torch.Tensor,
     skip_delta_token_ids: torch.Tensor,
     event_document_offsets: torch.Tensor,
     metadata_token_ids: torch.Tensor,
@@ -767,9 +771,15 @@ def prepare_public_event_spectral_decoder_execution(
         metadata_rows,
         device=content_values.device,
     )
-    source_indices = decode_packed_skip_delta_tokens(
-        skip_delta_token_ids,
-        event_document_offsets,
+    events = PackedSkipDeltaEvents(
+        kind_ids=event_kind_ids,
+        skip_delta_token_ids=skip_delta_token_ids,
+        document_offsets=event_document_offsets,
+        literal_event_indices=torch.where(event_kind_ids.eq(0))[0],
+        continuous_event_indices=torch.where(event_kind_ids.eq(1))[0],
+    )
+    source_indices = decode_tagged_skip_delta_events(
+        events,
         decoder_geometry.document_offsets,
     )
     dense_scale_ids = torch.empty(
@@ -803,9 +813,9 @@ def prepare_public_event_spectral_decoder_execution(
         )
         for sequence_indices in selected_scale_sequence_indices
     )
-    event_layout = prepare_packed_literal_event_layout(
+    event_layout = prepare_packed_tagged_event_layout(
         metadata_document_offsets,
-        event_document_offsets,
+        events,
     )
     support_layout = prepare_packed_literal_prefix_layout(
         metadata_document_offsets,
@@ -817,6 +827,7 @@ def prepare_public_event_spectral_decoder_execution(
             event_layout.local_ordinals,
             event_layout.prefix_positions,
             event_layout.event_positions,
+            event_layout.literal_event_positions,
             event_layout.continuous_positions,
             selected_scale_sequence_indices,
             selected_scale_output_indices,

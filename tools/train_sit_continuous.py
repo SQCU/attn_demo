@@ -100,30 +100,52 @@ def _ztp_sparsity_observations(encoded):
     if not isinstance(encoded, ZTPSparseSITEncoderForward):
         return None, None
     observations = encoded.sparsity
-    values = []
-    for observation in (
-        observations.encoder_backbone,
-        observations.public_latent_events,
-    ):
-        values.append(
-            None
-            if observation is None
-            else torch.stack(
-                (
-                    observation.rows.expected_retention,
-                    observation.rows.realized_retention,
-                    observation.rows.source_indices.new_tensor(
-                        observation.rows.source_indices.shape[0],
-                        dtype=torch.float32,
-                    ),
-                    observation.rows.live_probabilities.new_tensor(
-                        observation.rows.live_probabilities.shape[0],
-                        dtype=torch.float32,
-                    ),
-                )
-            ).detach().float()
-        )
-    return tuple(values)
+    encoder_observation = observations.encoder_backbone
+    public_observation = observations.public_latent_events
+    encoder_values = (
+        None
+        if encoder_observation is None
+        else torch.stack(
+            (
+                encoder_observation.rows.expected_retention,
+                encoder_observation.rows.realized_retention,
+                encoder_observation.rows.source_indices.new_tensor(
+                    encoder_observation.rows.source_indices.shape[0],
+                    dtype=torch.float32,
+                ),
+                encoder_observation.rows.live_probabilities.new_tensor(
+                    encoder_observation.rows.live_probabilities.shape[0],
+                    dtype=torch.float32,
+                ),
+            )
+        ).detach().float()
+    )
+    public_values = None
+    if public_observation is not None:
+        encoding = encoded.encoding
+        public_values = torch.stack(
+            (
+                public_observation.rows.expected_retention,
+                public_observation.rows.realized_retention,
+                public_observation.rows.source_indices.new_tensor(
+                    public_observation.rows.source_indices.shape[0],
+                    dtype=torch.float32,
+                ),
+                public_observation.rows.live_probabilities.new_tensor(
+                    public_observation.rows.live_probabilities.shape[0],
+                    dtype=torch.float32,
+                ),
+                encoding.event_kind_ids.new_tensor(
+                    encoding.event_kind_ids.shape[0],
+                    dtype=torch.float32,
+                ),
+                encoding.skip_delta_token_ids.new_tensor(
+                    encoding.skip_delta_token_ids.shape[0],
+                    dtype=torch.float32,
+                ),
+            )
+        ).detach().float()
+    return encoder_values, public_values
 
 
 def _compiler_counters() -> dict[str, dict[str, int]]:
@@ -1347,6 +1369,12 @@ def train(
                                     ),
                                     "candidate_rows": float(
                                         mean_ztp_public_sparsity[3]
+                                    ),
+                                    "decoder_event_rows": float(
+                                        mean_ztp_public_sparsity[4]
+                                    ),
+                                    "literal_skip_rows": float(
+                                        mean_ztp_public_sparsity[5]
                                     ),
                                 }
                             ),

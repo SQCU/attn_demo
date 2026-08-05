@@ -204,8 +204,9 @@ def prepare_decoder_execution(model: Codec, encoding):
         decoder_tensors, decoder_context = (
             prepare_public_event_spectral_decoder_execution(
                 encoding.content_latents,
+                encoding.event_kind_ids,
                 encoding.skip_delta_token_ids,
-                encoding.content_document_offsets,
+                encoding.event_document_offsets,
                 encoding.metadata_token_ids,
                 encoding.metadata_document_offsets,
                 decoded_metadata_rows,

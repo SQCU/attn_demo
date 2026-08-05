@@ -105,10 +105,20 @@ def main() -> None:
             if public_retention is None
             else encoder_rows * public_retention
         )
+        absolute_live_fraction = public_live_rows / content_rows
+        expected_skip_runs = (
+            0.0
+            if public_retention is None
+            else (
+                content_rows
+                * absolute_live_fraction
+                * (1.0 - absolute_live_fraction)
+            )
+        )
         decoder_rows = (
             content_rows
             if public_retention is None
-            else 2.0 * public_live_rows
+            else public_live_rows + expected_skip_runs
         )
         encoder = _trunk_flops(encoder_backbone, encoder_rows)
         decoder = _trunk_flops(decoder_backbone, decoder_rows)
@@ -119,6 +129,7 @@ def main() -> None:
             "public_retention_given_encoder": public_retention,
             "encoder_rows": encoder_rows,
             "public_live_rows": public_live_rows,
+            "expected_iid_skip_runs": expected_skip_runs,
             "decoder_event_rows": decoder_rows,
             "encoder": encoder,
             "decoder": decoder,
@@ -150,7 +161,10 @@ def main() -> None:
         "format": "ztp_sparsity_static_compute_v1",
         "configuration": str(arguments.config),
         "maximum_content_rows_per_document": content_rows,
-        "public_event_grammar": "one_skip_delta_token_then_one_live_latent",
+        "public_event_grammar": (
+            "one_literal_skip_delta_only_at_each_nonzero_address_jump, "
+            "otherwise_one_live_latent"
+        ),
         "baseline": {
             "encoder": baseline_encoder,
             "decoder": baseline_decoder,
