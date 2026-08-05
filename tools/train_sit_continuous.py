@@ -451,6 +451,9 @@ def train(
     _compile_model_scopes(model, configuration)
     optimizer = FP32MasterAdamW(
         model.parameters(),
+        scalar_2of4_parameters=(
+            model.scalar_2of4_optimizer_parameters()
+        ),
         lr=float(configuration["optimizer"]["learning_rate"]),
         betas=(
             float(configuration["optimizer"]["beta1"]),
@@ -508,6 +511,7 @@ def train(
         world_size=world_size,
         reduction_dtype=torch.float32,
     )
+    optimizer.prepare_structured_execution_(synchronizer.gradients())
     sketch = GradientCoordinateSketch(
         model.parameters(),
         coordinates=critical.sketch_coordinates,
@@ -589,7 +593,6 @@ def train(
                 )
             ],
         )
-    projection_regularization = model.projection_regularization()
     (
         losses.total.mean()
         + (
@@ -599,7 +602,6 @@ def train(
         )
         + metadata_rvq_fit_loss_weight
         * initial_encoding.metadata_rvq_fit_loss
-        + projection_regularization.total
     ).backward()
     synchronizer.zero()
     torch.cuda.synchronize(device)
@@ -731,6 +733,12 @@ def train(
     maximum_accumulations = int(
         configuration["training"]["maximum_accumulation_steps"]
     )
+    structured_statistics_interval = int(
+        configuration["training"][
+            "structured_statistics_every_optimizer_steps"
+        ]
+    )
+    structured_statistics = None
 
     while float(state["training_seconds"]) < maximum_seconds:
         step_started = time.perf_counter()
@@ -840,7 +848,6 @@ def train(
                         )
                     ],
                 )
-            projection_regularization = model.projection_regularization()
             (
                 losses.total.mean()
                 + (
@@ -850,7 +857,6 @@ def train(
                 )
                 + metadata_rvq_fit_loss_weight
                 * encoding.metadata_rvq_fit_loss
-                + projection_regularization.total
             ).div(accumulations).backward()
             metadata_rvq_fit_total = (
                 metadata_rvq_fit_total
@@ -996,6 +1002,10 @@ def train(
             model.refresh_low_precision_training_state_()
             model.update_sparse_router_bias_()
             state["optimizer_updates"] = int(state["optimizer_updates"]) + 1
+            if (
+                int(state["optimizer_updates"]) - 1
+            ) % structured_statistics_interval == 0:
+                structured_statistics = optimizer.structured_statistics()
             outer_update = (
                 diloco.maybe_exchange(
                     step_end=int(state["optimizer_updates"]),
@@ -1166,17 +1176,28 @@ def train(
                             else {"gradient_geometry": gradient_geometry}
                         ),
                         "finite_update": bool(finite_tensor.item()),
-                        "projection_regularization": {
-                            "total": float(
-                                projection_regularization.total.detach()
-                            ),
-                            "strips": float(
-                                projection_regularization.strips.detach()
-                            ),
-                            "bases": float(
-                                projection_regularization.bases.detach()
-                            ),
-                        },
+                        "projection_regularization": (
+                            None
+                            if structured_statistics is None
+                            else {
+                                "total": float(
+                                    structured_statistics.total
+                                ),
+                                "strips": float(
+                                    structured_statistics.strips
+                                ),
+                                "bases": float(
+                                    structured_statistics.bases
+                                ),
+                                "exact_support_fraction": float(
+                                    structured_statistics
+                                    .exact_support_fraction
+                                ),
+                                "measurement_interval_optimizer_steps": (
+                                    structured_statistics_interval
+                                ),
+                            }
+                        ),
                         "outer_update": outer_update,
                         "diloco": (
                             None if diloco is None else diloco.telemetry()

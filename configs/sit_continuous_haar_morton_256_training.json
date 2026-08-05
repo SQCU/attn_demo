@@ -44,6 +44,7 @@
     "prefetch_depth": 3,
     "minimum_accumulation_steps": 2,
     "maximum_accumulation_steps": 8,
+    "structured_statistics_every_optimizer_steps": 64,
     "sample_key_start": 5000000
   },
   "loss": {

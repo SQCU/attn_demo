@@ -7,6 +7,7 @@ from torch import nn
 from de_fault_transformer.factorized_projection import (
     FactorizedProjectionRegularization,
     IndependentOutputProjectionBank,
+    Scalar2Of4OptimizerParameter,
     SharedBasisOutputProjectionBank,
 )
 from de_fault_transformer.packed_literal_prefix import (
@@ -175,6 +176,21 @@ class ContinuousSITDecoder(nn.Module):
             strips=zero,
             bases=zero,
         )
+
+    def scalar_2of4_optimizer_parameters(
+        self,
+    ) -> tuple[Scalar2Of4OptimizerParameter, ...]:
+        if self.factorized_patch_outputs is not None:
+            return (
+                self.factorized_patch_outputs
+                .scalar_2of4_optimizer_parameters()
+            )
+        if self.independent_patch_outputs is not None:
+            return (
+                self.independent_patch_outputs
+                .scalar_2of4_optimizer_parameters()
+            )
+        return ()
 
     def forward(
         self,

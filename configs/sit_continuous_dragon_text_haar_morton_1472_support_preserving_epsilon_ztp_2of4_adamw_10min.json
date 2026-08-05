@@ -1,0 +1,22 @@
+{
+  "experiment_configuration": "configs/sit_continuous_dragon_text_haar_morton_1472_support_preserving_epsilon_ztp_10min.json",
+  "name": "sit_continuous_dragon_text_haar_morton_1472_support_preserving_epsilon_ztp_2of4_adamw_10min",
+  "model": {
+    "independent_projection": {
+      "backend": "torch_bf16_scalar_2of4_regularized",
+      "regularization_weight": 0.01
+    }
+  },
+  "checkpoint": {
+    "directory": "runs/sit_continuous_dragon_text_haar_morton_1472_support_preserving_epsilon_ztp_2of4_adamw_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_dragon_text_haar_morton_1472_support_preserving_epsilon_ztp_2of4_adamw_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_dragon_text_haar_morton_1472_support_preserving_epsilon_ztp_2of4_adamw_10min"
+  },
+  "text_rate_evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_dragon_text_haar_morton_1472_support_preserving_epsilon_ztp_2of4_adamw_10min/text_rate"
+  }
+}
