@@ -42,6 +42,8 @@ class DragonArchiveSource:
     records: tuple[_DragonArchiveRecord, ...]
     device: torch.device
     dtype: torch.dtype
+    sample_key_origin: int
+    sample_key_period: int
 
 
 def open_source(
@@ -116,6 +118,8 @@ def open_source(
         records=tuple(records),
         device=device,
         dtype=getattr(torch, str(values["dtype"])),
+        sample_key_origin=int(values["sample_key_origin"]),
+        sample_key_period=int(values["sample_key_period"]),
     )
 
 
@@ -124,7 +128,10 @@ def prepare(
     sample_keys: tuple[object, ...],
 ) -> CoefficientBatch:
     records = tuple(
-        source.records[int(sample_key) % len(source.records)]
+        source.records[
+            (int(sample_key) - source.sample_key_origin)
+            % source.sample_key_period
+        ]
         for sample_key in sample_keys
     )
     layouts = tuple(
