@@ -74,6 +74,7 @@ class ZTPSITSparsityConfig:
 class ZTPCategoricalSelection(NamedTuple):
     """Predicted categorical law plus its physically compact row stream."""
 
+    contextual_states: torch.Tensor
     logits: torch.Tensor
     rows: PackedRowSelection
 
@@ -117,14 +118,15 @@ class EncoderBackboneZTPSparsity(torch.nn.Module):
             (embeddings.continuous_positions.shape[0], 1, 1),
             math.log(self.relative_epsilon),
         )
-        logits = student_head(
+        contextual_states = student_head.contextualize(
             embeddings.values,
             embeddings.document_offsets,
             embeddings.local_ordinals,
             embeddings.continuous_positions,
-            conditions,
         )
+        logits = student_head.classify(contextual_states, conditions)
         return ZTPCategoricalSelection(
+            contextual_states=contextual_states,
             logits=logits,
             rows=self.selector(
                 logits,
@@ -155,25 +157,31 @@ class PublicLatentEventZTPSparsity(torch.nn.Module):
         self,
         teacher_head: torch.nn.Module,
         states: ContinuousSITEncoderAuxiliaryStates,
-        content_document_offsets: torch.Tensor,
+        candidate_source_indices: torch.Tensor,
+        candidate_document_offsets: torch.Tensor,
     ) -> ZTPCategoricalSelection:
         conditions = states.final_states.new_full(
             (states.content_indices.shape[0], 1, 1),
             math.log(self.relative_epsilon),
         )
-        logits = teacher_head(
+        contextual_states = teacher_head.contextualize(
             states.final_states,
             states.document_offsets,
             states.positions,
             states.content_indices,
-            conditions,
         )
+        full_logits = teacher_head.classify(contextual_states, conditions)
+        logits = full_logits.index_select(0, candidate_source_indices)
         return ZTPCategoricalSelection(
+            contextual_states=contextual_states,
             logits=logits,
             rows=self.selector(
                 logits,
-                content_document_offsets,
-                states.positions.index_select(0, states.content_indices),
+                candidate_document_offsets,
+                states.positions.index_select(
+                    0,
+                    states.content_indices,
+                ).index_select(0, candidate_source_indices),
             ),
         )
 
@@ -368,7 +376,8 @@ class ZTPCategoricalSparseContinuousSpectralImageTokenizer(
         else:
             public_selection = self.public_latent_event_sparsity(
                 self.epsilon_successor.teacher,
-                selected_encoded.auxiliary_states,
+                full_auxiliary_states,
+                selected_source_indices,
                 selected_content_offsets,
             )
             public_source_indices = selected_source_indices.index_select(
@@ -442,22 +451,36 @@ class ZTPCategoricalSparseContinuousSpectralImageTokenizer(
             if self.config.epsilon_successor.probe_only
             else states.embedding_states
         )
-        teacher_logits = self.epsilon_successor.teacher(
-            observed_final,
-            states.document_offsets,
-            states.positions,
-            states.content_indices,
-            conditions,
-        )
-        student_logits = (
-            None
-            if self.epsilon_successor.student is None
-            else self.epsilon_successor.student(
-                observed_embedding,
+        teacher_logits = (
+            self.epsilon_successor.teacher.classify(
+                encoded.sparsity.public_latent_events.contextual_states,
+                conditions,
+            )
+            if encoded.sparsity.public_latent_events is not None
+            else self.epsilon_successor.teacher(
+                observed_final,
                 states.document_offsets,
                 states.positions,
                 states.content_indices,
                 conditions,
+            )
+        )
+        student_logits = (
+            None
+            if self.epsilon_successor.student is None
+            else (
+                self.epsilon_successor.student.classify(
+                    encoded.sparsity.encoder_backbone.contextual_states,
+                    conditions,
+                )
+                if encoded.sparsity.encoder_backbone is not None
+                else self.epsilon_successor.student(
+                    observed_embedding,
+                    states.document_offsets,
+                    states.positions,
+                    states.content_indices,
+                    conditions,
+                )
             )
         )
         if self.public_latent_event_sparsity is None:
