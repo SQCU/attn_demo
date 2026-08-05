@@ -29,6 +29,7 @@ from codec.critical_batch import (  # noqa: E402
     OnlineCriticalBatchEstimator,
     gradient_pair_statistics,
 )
+from codec.compiled_execution import compile_codec_dnn_scopes  # noqa: E402
 from codec.async_inference_checkpoint import (  # noqa: E402
     AsyncInferenceCheckpointWriter,
     checkpoint_evaluation_callback,
@@ -96,30 +97,6 @@ def _position_loss_statistics(rows: torch.Tensor) -> torch.Tensor:
     return torch.stack(
         (rows.mean(), rows.square().mean().sqrt(), rows.max())
     )
-
-
-def _compile_model_scopes(model, configuration: dict[str, object]) -> None:
-    """Compile only repeated DNN blocks, never data or trainer control flow."""
-
-    compiler = configuration["compiler"]
-    if not bool(compiler["enabled"]):
-        return
-    arguments = {
-        "backend": str(compiler["backend"]),
-        "options": dict(compiler["options"]),
-        "fullgraph": bool(compiler["fullgraph"]),
-        "dynamic": bool(compiler["dynamic"]),
-    }
-    for backbone in (
-        model.encoder.backbone,
-        model.decoder.backbone,
-    ):
-        for layer in backbone.layers:
-            layer.compile(**arguments)
-    if model.epsilon_successor is not None:
-        model.epsilon_successor.teacher.compile(**arguments)
-        if model.epsilon_successor.student is not None:
-            model.epsilon_successor.student.compile(**arguments)
 
 
 def _diloco_deployment(
@@ -448,7 +425,7 @@ def train(
         maximum_documents=physical,
     ).train()
     torch._dynamo.utils.counters.clear()
-    _compile_model_scopes(model, configuration)
+    compile_codec_dnn_scopes(model, configuration)
     optimizer = FP32MasterAdamW(
         model.parameters(),
         scalar_2of4_parameters=(

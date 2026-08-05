@@ -1,0 +1,28 @@
+"""Compile repeated DNN modules without tracing task or data control flow."""
+
+
+def compile_codec_dnn_scopes(model, configuration: dict[str, object]) -> None:
+    """Compile transformer blocks and optional learned auxiliary heads only."""
+
+    compiler = configuration["compiler"]
+    if not bool(compiler["enabled"]):
+        return
+    arguments = {
+        "backend": str(compiler["backend"]),
+        "options": dict(compiler["options"]),
+        "fullgraph": bool(compiler["fullgraph"]),
+        "dynamic": bool(compiler["dynamic"]),
+    }
+    for backbone in (
+        model.encoder.backbone,
+        model.decoder.backbone,
+    ):
+        for layer in backbone.layers:
+            layer.compile(**arguments)
+    if model.epsilon_successor is not None:
+        model.epsilon_successor.teacher.compile(**arguments)
+        if model.epsilon_successor.student is not None:
+            model.epsilon_successor.student.compile(**arguments)
+
+
+__all__ = ["compile_codec_dnn_scopes"]
