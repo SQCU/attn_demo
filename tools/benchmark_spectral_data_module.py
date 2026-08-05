@@ -12,7 +12,7 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from codec.configuration import load_configuration  # noqa: E402
+from codec.sit_continuous_experiment import load_configuration  # noqa: E402
 from src.data import open_spectral_autoencoding_data_module  # noqa: E402
 
 
