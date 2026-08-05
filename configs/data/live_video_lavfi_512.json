@@ -1,0 +1,30 @@
+{
+  "source": "src.data.sources.live_video:prepare",
+  "config": {
+    "decoder_command": [
+      "ffmpeg",
+      "-loglevel",
+      "error",
+      "-f",
+      "lavfi",
+      "-i",
+      "testsrc2=size=512x512:rate=1000",
+      "-f",
+      "rawvideo",
+      "-pix_fmt",
+      "rgb24",
+      "pipe:1"
+    ],
+    "stream_identifier": "lavfi-testsrc2-512",
+    "height": 512,
+    "width": 512,
+    "channels": 3,
+    "levels": 3,
+    "cells_per_brick": 16,
+    "transform": "haar",
+    "ordering": "scale_major_morton_minor",
+    "ring_depth": 64,
+    "end_of_stream": "stop",
+    "dtype": "float32"
+  }
+}
