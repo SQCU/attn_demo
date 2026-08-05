@@ -1,0 +1,16 @@
+{
+  "experiment_configuration": "configs/sit_continuous_dragon_text_haar_morton_1472_routing_b_latent_10min.json",
+  "name": "sit_continuous_dragon_text_haar_morton_1472_routing_b_latent_repeat_10min",
+  "checkpoint": {
+    "directory": "runs/sit_continuous_dragon_text_haar_morton_1472_routing_b_latent_repeat_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_dragon_text_haar_morton_1472_routing_b_latent_repeat_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_dragon_text_haar_morton_1472_routing_b_latent_repeat_10min"
+  },
+  "text_rate_evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_dragon_text_haar_morton_1472_routing_b_latent_repeat_10min/text_rate"
+  }
+}
