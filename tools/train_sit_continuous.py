@@ -533,7 +533,16 @@ def train(
     synchronizer = FlatGradientSynchronizer(
         model.parameters(),
         world_size=world_size,
-        reduction_dtype=torch.float32,
+        reduction_dtype=DTYPES[
+            str(
+                configuration["distributed"]["gradient_reduction"][
+                    "dtype"
+                ]
+            )
+        ],
+        reduction_mode=str(
+            configuration["distributed"]["gradient_reduction"]["mode"]
+        ),
     )
     optimizer.prepare_structured_execution_(synchronizer.gradients())
     sketch = GradientCoordinateSketch(

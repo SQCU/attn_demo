@@ -13,6 +13,10 @@
     "device_type": "cuda",
     "backend": "nccl",
     "timeout_seconds": 1800,
+    "gradient_reduction": {
+      "mode": "overlapped_microbatch_allreduce",
+      "dtype": "float32"
+    },
     "single_process_rank": 0,
     "single_process_world_size": 1,
     "single_process_local_rank": 0
