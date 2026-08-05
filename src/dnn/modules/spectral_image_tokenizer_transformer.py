@@ -67,21 +67,22 @@ class _CoefficientTypeLinear(nn.Module):
         approximation_indices: torch.Tensor,
         detail_indices: torch.Tensor,
     ) -> torch.Tensor:
-        output = values.new_zeros(
+        indices = torch.cat((approximation_indices, detail_indices))
+        projected = torch.cat(
+            (
+                self.approximation(
+                    values.index_select(0, approximation_indices)
+                ),
+                self.details(values.index_select(0, detail_indices)),
+            )
+        )
+        return projected.new_zeros(
             values.shape[0],
             self.approximation.out_features,
-        )
-        output = output.index_add(
+        ).index_add(
             0,
-            approximation_indices,
-            self.approximation(
-                values.index_select(0, approximation_indices)
-            ),
-        )
-        return output.index_add(
-            0,
-            detail_indices,
-            self.details(values.index_select(0, detail_indices)),
+            indices,
+            projected,
         )
 
 
@@ -151,18 +152,19 @@ class _CoefficientTypeLayerNorm(nn.Module):
         approximation_indices: torch.Tensor,
         detail_indices: torch.Tensor,
     ) -> torch.Tensor:
-        output = torch.zeros_like(values)
-        output = output.index_add(
-            0,
-            approximation_indices,
-            self.approximation(
-                values.index_select(0, approximation_indices)
-            ),
+        indices = torch.cat((approximation_indices, detail_indices))
+        normalized = torch.cat(
+            (
+                self.approximation(
+                    values.index_select(0, approximation_indices)
+                ),
+                self.details(values.index_select(0, detail_indices)),
+            )
         )
-        return output.index_add(
+        return torch.zeros_like(values).index_add(
             0,
-            detail_indices,
-            self.details(values.index_select(0, detail_indices)),
+            indices,
+            normalized,
         )
 
 
@@ -236,18 +238,19 @@ class _CoefficientTypeMLP(nn.Module):
         approximation_indices: torch.Tensor,
         detail_indices: torch.Tensor,
     ) -> torch.Tensor:
-        output = torch.zeros_like(values)
-        output = output.index_add(
-            0,
-            approximation_indices,
-            self.approximation(
-                values.index_select(0, approximation_indices)
-            ),
+        indices = torch.cat((approximation_indices, detail_indices))
+        transformed = torch.cat(
+            (
+                self.approximation(
+                    values.index_select(0, approximation_indices)
+                ),
+                self.details(values.index_select(0, detail_indices)),
+            )
         )
-        return output.index_add(
+        return torch.zeros_like(values).index_add(
             0,
-            detail_indices,
-            self.details(values.index_select(0, detail_indices)),
+            indices,
+            transformed,
         )
 
 
