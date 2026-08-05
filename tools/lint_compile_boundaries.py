@@ -13,6 +13,9 @@ SCANNED = (
 ALLOWED_MODULE_COMPILE = {
     ("tools/train_sit_continuous.py", "_compile_model_scopes", "layer"),
 }
+ALLOWED_MODULE_COMPILE_FUNCTIONS = {
+    ("codec/compiled_execution.py", "compile_codec_dnn_scopes"),
+}
 
 
 class CompileVisitor(ast.NodeVisitor):
@@ -38,7 +41,10 @@ class CompileVisitor(ast.NodeVisitor):
                 self.relative_path,
                 current_function,
                 owner_name,
-            ) in ALLOWED_MODULE_COMPILE
+            ) in ALLOWED_MODULE_COMPILE or (
+                self.relative_path,
+                current_function,
+            ) in ALLOWED_MODULE_COMPILE_FUNCTIONS
             if not allowed:
                 self.violations.append(
                     f"{self.relative_path}:{node.lineno}: compile outside an "
