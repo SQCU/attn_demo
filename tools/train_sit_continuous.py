@@ -52,7 +52,43 @@ from src.data import (  # noqa: E402
     spectral_reconstruction_loss_components,
     spectral_reconstruction_losses,
 )
-from src.losses import epsilon_successor_losses  # noqa: E402
+from src.losses import (  # noqa: E402
+    epsilon_successor_losses,
+    stochastic_sit_routing_losses,
+)
+
+
+def _stochastic_routing_loss(
+    encoded,
+    training_context,
+    configuration,
+):
+    """Apply the configured routing objective to a routed codec result."""
+
+    routing_configuration = configuration["auxiliary_losses"][
+        "stochastic_routing"
+    ]
+    if routing_configuration is None:
+        return None
+    return stochastic_sit_routing_losses(
+        encoded.routing,
+        training_context["epsilon_successor_targets"],
+        coefficient_target_epsilon_index=int(
+            routing_configuration["coefficient_target_epsilon_index"]
+        ),
+        coefficient_support_nll_weight=float(
+            routing_configuration["coefficient_support_nll_weight"]
+        ),
+        coefficient_compute_price=float(
+            routing_configuration["coefficient_compute_price"]
+        ),
+        latent_rate_price=float(
+            routing_configuration["latent_rate_price"]
+        ),
+        accumulation_dtype=DTYPES[
+            str(routing_configuration["accumulation_dtype"])
+        ],
+    )
 
 
 def _compiler_counters() -> dict[str, dict[str, int]]:
@@ -570,12 +606,22 @@ def train(
                 )
             ],
         )
+    initial_stochastic_routing_losses = _stochastic_routing_loss(
+        initial_encoded,
+        initial_training_context,
+        configuration,
+    )
     (
         losses.total.mean()
         + (
             0.0
             if initial_epsilon_successor_losses is None
             else initial_epsilon_successor_losses.total
+        )
+        + (
+            0.0
+            if initial_stochastic_routing_losses is None
+            else initial_stochastic_routing_losses.total
         )
         + metadata_rvq_fit_loss_weight
         * initial_encoding.metadata_rvq_fit_loss
@@ -750,6 +796,7 @@ def train(
         literal_metadata_token_total = 0
         epsilon_successor_totals = None
         epsilon_successor_gap_by_rate_totals = None
+        stochastic_routing_totals = None
 
         for microbatch in range(accumulations):
             prepared, sample_keys = cached
@@ -825,12 +872,22 @@ def train(
                         )
                     ],
                 )
+            routing_losses = _stochastic_routing_loss(
+                encoded,
+                training_context,
+                configuration,
+            )
             (
                 losses.total.mean()
                 + (
                     0.0
                     if successor_losses is None
                     else successor_losses.total
+                )
+                + (
+                    0.0
+                    if routing_losses is None
+                    else routing_losses.total
                 )
                 + metadata_rvq_fit_loss_weight
                 * encoding.metadata_rvq_fit_loss
@@ -866,6 +923,15 @@ def train(
                     if epsilon_successor_gap_by_rate_totals is None
                     else epsilon_successor_gap_by_rate_totals
                     + successor_losses.information_gap_by_rate.detach().float()
+                )
+            if routing_losses is not None:
+                routing_values = torch.stack(
+                    tuple(routing_losses)
+                ).detach().float()
+                stochastic_routing_totals = (
+                    routing_values
+                    if stochastic_routing_totals is None
+                    else stochastic_routing_totals + routing_values
                 )
             synchronizer.accumulate()
             if microbatch == 0:
@@ -1044,6 +1110,11 @@ def train(
             if epsilon_successor_gap_by_rate_totals is None
             else epsilon_successor_gap_by_rate_totals / accumulations
         )
+        mean_stochastic_routing = (
+            None
+            if stochastic_routing_totals is None
+            else stochastic_routing_totals / accumulations
+        )
         if rank == 0:
             telemetry.write(
                 json.dumps(
@@ -1058,6 +1129,11 @@ def train(
                                 0.0
                                 if mean_epsilon_successor is None
                                 else mean_epsilon_successor[0]
+                            )
+                            + (
+                                0.0
+                                if mean_stochastic_routing is None
+                                else mean_stochastic_routing[0]
                             )
                             + metadata_rvq_fit_loss_weight
                             * mean_metadata_rvq_fit_loss
@@ -1128,6 +1204,30 @@ def train(
                                         mean_epsilon_successor_gap_by_rate
                                     )
                                 ],
+                            }
+                        ),
+                        "stochastic_routing": (
+                            None
+                            if mean_stochastic_routing is None
+                            else {
+                                "weighted_total": float(
+                                    mean_stochastic_routing[0]
+                                ),
+                                "coefficient_support_nll": float(
+                                    mean_stochastic_routing[1]
+                                ),
+                                "coefficient_expected_retention": float(
+                                    mean_stochastic_routing[2]
+                                ),
+                                "coefficient_sampled_retention": float(
+                                    mean_stochastic_routing[3]
+                                ),
+                                "latent_expected_retention": float(
+                                    mean_stochastic_routing[4]
+                                ),
+                                "latent_sampled_retention": float(
+                                    mean_stochastic_routing[5]
+                                ),
                             }
                         ),
                         **(

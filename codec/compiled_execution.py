@@ -1,5 +1,7 @@
 """Compile repeated DNN modules without tracing task or data control flow."""
 
+from src.dnn.modules import StochasticRoutedContinuousSpectralImageTokenizer
+
 
 def compile_codec_dnn_scopes(model, configuration: dict[str, object]) -> None:
     """Compile transformer blocks and optional learned auxiliary heads only."""
@@ -23,6 +25,11 @@ def compile_codec_dnn_scopes(model, configuration: dict[str, object]) -> None:
         model.epsilon_successor.teacher.compile(**arguments)
         if model.epsilon_successor.student is not None:
             model.epsilon_successor.student.compile(**arguments)
+    if isinstance(model, StochasticRoutedContinuousSpectralImageTokenizer):
+        if model.coefficient_support_router is not None:
+            model.coefficient_support_router.head.compile(**arguments)
+        if model.latent_emission_router is not None:
+            model.latent_emission_router.compile(**arguments)
 
 
 __all__ = ["compile_codec_dnn_scopes"]

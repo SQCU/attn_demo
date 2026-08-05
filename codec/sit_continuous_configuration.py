@@ -19,6 +19,9 @@ from src.dnn.modules import (
     ContinuousSITConfig,
     ContinuousSITTransformerConfig,
     EpsilonSuccessorConfig,
+    StochasticCoefficientSupportConfig,
+    StochasticLatentEmissionConfig,
+    StochasticSITRoutingConfig,
 )
 from src.data import ImageCoefficientSerialization
 
@@ -210,6 +213,8 @@ def continuous_sit_config_from_mapping(
             ),
         )
     )
+
+
     independent_values = config["independent_projection"]
     independent_projection = (
         None
@@ -315,4 +320,58 @@ def continuous_sit_config_from_mapping(
     )
 
 
-__all__ = ["continuous_sit_config_from_mapping", "scale_token_counts"]
+def stochastic_sit_routing_config_from_mapping(
+    config: Mapping[str, object],
+) -> StochasticSITRoutingConfig:
+    """Construct the opt-in routing attachments for a successor codec."""
+
+    routing_values = config["stochastic_routing"]
+    coefficient_values = routing_values["coefficient_support"]
+    latent_values = routing_values["latent_emission"]
+    epsilon_successor_values = config["epsilon_successor"]
+    coefficient_support = (
+        None
+        if coefficient_values is None
+        else StochasticCoefficientSupportConfig(
+            head=_causal_auxiliary_head_config_from_mapping(
+                epsilon_successor_values["student"]
+            ),
+            relative_epsilon=float(
+                coefficient_values["relative_epsilon"]
+            ),
+            target_epsilon_index=int(
+                coefficient_values["target_epsilon_index"]
+            ),
+            temperature=float(coefficient_values["temperature"]),
+            initial_full_mask_probability=float(
+                coefficient_values["initial_full_mask_probability"]
+            ),
+            scale_cells_per_patch=tuple(
+                int(value) for value in config["cells_per_patch"]
+            ),
+        )
+    )
+    latent_emission = (
+        None
+        if latent_values is None
+        else StochasticLatentEmissionConfig(
+            temperature=float(latent_values["temperature"]),
+            initial_retention_probability=float(
+                latent_values["initial_retention_probability"]
+            ),
+            normalization_epsilon=float(
+                latent_values["normalization_epsilon"]
+            ),
+        )
+    )
+    return StochasticSITRoutingConfig(
+        coefficient_support=coefficient_support,
+        latent_emission=latent_emission,
+    )
+
+
+__all__ = [
+    "continuous_sit_config_from_mapping",
+    "scale_token_counts",
+    "stochastic_sit_routing_config_from_mapping",
+]

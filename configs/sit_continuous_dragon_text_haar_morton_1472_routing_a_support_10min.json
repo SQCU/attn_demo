@@ -1,0 +1,37 @@
+{
+  "experiment_configuration": "configs/sit_continuous_dragon_text_haar_morton_1472_routing_ab_control_10min.json",
+  "name": "sit_continuous_dragon_text_haar_morton_1472_routing_a_support_10min",
+  "model": {
+    "codec_module": "continuous_sit_stochastic_routing",
+    "stochastic_routing": {
+      "coefficient_support": {
+        "relative_epsilon": 0.003,
+        "target_epsilon_index": 1,
+        "temperature": 1.0,
+        "initial_full_mask_probability": 0.98
+      },
+      "latent_emission": null
+    }
+  },
+  "auxiliary_losses": {
+    "stochastic_routing": {
+      "coefficient_target_epsilon_index": 1,
+      "coefficient_support_nll_weight": 0.05,
+      "coefficient_compute_price": 0.001,
+      "latent_rate_price": 0.0,
+      "accumulation_dtype": "float32"
+    }
+  },
+  "checkpoint": {
+    "directory": "runs/sit_continuous_dragon_text_haar_morton_1472_routing_a_support_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_dragon_text_haar_morton_1472_routing_a_support_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_dragon_text_haar_morton_1472_routing_a_support_10min"
+  },
+  "text_rate_evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_dragon_text_haar_morton_1472_routing_a_support_10min/text_rate"
+  }
+}

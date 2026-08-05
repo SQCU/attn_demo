@@ -1,6 +1,7 @@
 {
   "name": "sit_continuous_model_default",
   "model": {
+    "codec_module": "continuous_sit_reference",
     "dtype": "bfloat16",
     "scale_count": 4,
     "coefficient_serialization": {
@@ -28,6 +29,7 @@
       "fit_loss_weight": 0.01
     },
     "epsilon_successor": null,
+    "stochastic_routing": null,
     "encoder_backbone": {
       "num_layers": 8,
       "num_heads": 8,

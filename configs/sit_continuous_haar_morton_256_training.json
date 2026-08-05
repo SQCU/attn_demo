@@ -52,7 +52,8 @@
     "accumulation_dtype": "float32"
   },
   "auxiliary_losses": {
-    "epsilon_successor": null
+    "epsilon_successor": null,
+    "stochastic_routing": null
   },
   "optimizer": {
     "name": "fp32_master_adamw",

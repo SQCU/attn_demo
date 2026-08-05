@@ -16,12 +16,17 @@ from .spectral_support_preserving import (
     SupportPreservingPrefixLosses,
     support_preserving_prefix_losses,
 )
+from .stochastic_sit_routing import (
+    StochasticSITRoutingLosses,
+    stochastic_sit_routing_losses,
+)
 
 
 __all__ = [
     "EpsilonSuccessorLosses",
     "PackedReconstructionLosses",
     "SupportPreservingPrefixLosses",
+    "StochasticSITRoutingLosses",
     "coefficient_reconstruction_losses",
     "epsilon_successor_losses",
     "multi_rate_reconstruction_loss",
@@ -29,4 +34,5 @@ __all__ = [
     "packed_document_mean",
     "packed_document_means",
     "support_preserving_prefix_losses",
+    "stochastic_sit_routing_losses",
 ]

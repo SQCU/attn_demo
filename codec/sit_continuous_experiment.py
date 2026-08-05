@@ -10,8 +10,12 @@ import torch
 from codec.sit_continuous import Codec
 from codec.sit_continuous_configuration import (
     continuous_sit_config_from_mapping,
+    stochastic_sit_routing_config_from_mapping,
 )
-from src.dnn.modules import ContinuousSITOutput
+from src.dnn.modules import (
+    ContinuousSITOutput,
+    StochasticRoutedContinuousSpectralImageTokenizer,
+)
 from src.data import (
     CoefficientBatch,
     PreparedSpectralAutoencoding,
@@ -124,14 +128,27 @@ def build_codec(
     dtype: torch.dtype,
 ) -> Codec:
     bind_model_accelerator_backends(model_configuration, device)
-    return Codec(
-        continuous_sit_config_from_mapping(
-            model_configuration,
-            patch_dimensions,
-        ),
-        device=device,
-        dtype=dtype,
+    sit_config = continuous_sit_config_from_mapping(
+        model_configuration,
+        patch_dimensions,
     )
+    codec_module = str(model_configuration["codec_module"])
+    if codec_module == "continuous_sit_reference":
+        return Codec(
+            sit_config,
+            device=device,
+            dtype=dtype,
+        )
+    if codec_module == "continuous_sit_stochastic_routing":
+        return StochasticRoutedContinuousSpectralImageTokenizer(
+            sit_config,
+            stochastic_sit_routing_config_from_mapping(
+                model_configuration
+            ),
+            device=device,
+            dtype=dtype,
+        )
+    raise ValueError(f"unknown configured codec module {codec_module}")
 
 
 def reconstruct_task(

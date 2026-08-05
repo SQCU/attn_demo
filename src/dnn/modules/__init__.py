@@ -117,6 +117,18 @@ from .spectral_image_tokenizer import (
     ContinuousSITOutput,
     ContinuousSpectralImageTokenizer,
 )
+from .stochastic_sit_routing import (
+    StochasticCoefficientSupportConfig,
+    StochasticCoefficientSupportRouter,
+    StochasticCoefficientSupportRouting,
+    StochasticLatentEmissionConfig,
+    StochasticLatentEmissionRouter,
+    StochasticLatentEmissionRouting,
+    StochasticRoutedContinuousSpectralImageTokenizer,
+    StochasticSITEncoderForward,
+    StochasticSITRouting,
+    StochasticSITRoutingConfig,
+)
 
 
 # These concise names describe the semantic boundary used by new codec
@@ -193,6 +205,16 @@ __all__ = [
     "SparseFFNAux",
     "SparseTokenBottleneck",
     "StreamingHouseholder",
+    "StochasticCoefficientSupportConfig",
+    "StochasticCoefficientSupportRouter",
+    "StochasticCoefficientSupportRouting",
+    "StochasticLatentEmissionConfig",
+    "StochasticLatentEmissionRouter",
+    "StochasticLatentEmissionRouting",
+    "StochasticRoutedContinuousSpectralImageTokenizer",
+    "StochasticSITEncoderForward",
+    "StochasticSITRouting",
+    "StochasticSITRoutingConfig",
     "TopKRouting",
     "TiedOrthogonalFiniteScalarQuantizer",
     "UpdateOutput",
