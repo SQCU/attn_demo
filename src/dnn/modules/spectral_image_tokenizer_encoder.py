@@ -19,7 +19,8 @@ from de_fault_transformer.integer_metadata_rvq import (
 from de_fault_transformer.packed_literal_prefix import (
     PackedLiteralPrefixEmbedding,
     PackedLiteralPrefixEmbeddingConfig,
-    PackedLiteralPrefixInput,
+    PackedLiteralPrefixLayout,
+    prepare_packed_literal_prefix_layout,
 )
 
 from src.data import EncoderTensorPacket
@@ -291,6 +292,35 @@ class ContinuousSITEncoder(nn.Module):
     ) -> ContinuousSITEncoderForward:
         """Run the coefficient encoder from an exact literal metadata frame."""
 
+        return self.forward_with_prepared_metadata(
+            encoder_tensors,
+            metadata_tokens,
+            self.prepare_tokenized_metadata_layout(
+                encoder_tensors,
+                metadata_tokens,
+            ),
+        )
+
+    def prepare_tokenized_metadata_layout(
+        self,
+        encoder_tensors: EncoderTensorPacket,
+        metadata_tokens: PackedIntegerMetadataTokens,
+    ) -> PackedLiteralPrefixLayout:
+        """Prepare dynamic literal/content interleave geometry once."""
+
+        return prepare_packed_literal_prefix_layout(
+            metadata_tokens.document_token_offsets,
+            encoder_tensors[1],
+        )
+
+    def forward_with_prepared_metadata(
+        self,
+        encoder_tensors: EncoderTensorPacket,
+        metadata_tokens: PackedIntegerMetadataTokens,
+        metadata_layout: PackedLiteralPrefixLayout,
+    ) -> ContinuousSITEncoderForward:
+        """Run only learned coefficient operations on prepared packing."""
+
         (
             scale_values,
             content_document_offsets,
@@ -332,15 +362,10 @@ class ContinuousSITEncoder(nn.Module):
                 sequence_indices,
                 values,
             )
-        packed = self.metadata_embedding(
-            PackedLiteralPrefixInput(
-                literal_token_ids=metadata_tokens.token_ids,
-                literal_document_offsets=(
-                    metadata_tokens.document_token_offsets
-                ),
-                continuous_rows=content_states,
-                continuous_document_offsets=content_document_offsets,
-            )
+        packed = self.metadata_embedding.forward_prepared(
+            metadata_tokens.token_ids,
+            content_states,
+            metadata_layout,
         )
         approximation_indices = torch.cat(
             (
