@@ -520,6 +520,94 @@ def decode_coefficients(
     return link.decode(latent)
 
 
+@dataclass(frozen=True, slots=True)
+class FrozenMouseCodec:
+    """Self-contained movement-to-code and code-to-movement program."""
+
+    codebooks: tuple[np.ndarray, ...]
+    masks: tuple[np.ndarray, ...]
+    coefficient_mean: np.ndarray
+    coefficient_scale: np.ndarray
+    link: EmpiricalRankLink
+    components: int
+    chunk_ticks: int
+    wavelet_levels: int
+    stage_offsets: np.ndarray
+
+    @classmethod
+    def load(cls, path: Path) -> "FrozenMouseCodec":
+        with np.load(path, allow_pickle=False) as artifact:
+            stage_offsets = artifact["stage_vocabulary_offsets"].astype(np.int64)
+            stages = len(stage_offsets) - 1
+            codebooks = tuple(
+                artifact[f"codebook_{stage}"].astype(np.float32)
+                for stage in range(stages)
+            )
+            masks = tuple(
+                artifact[f"codebook_mask_{stage}"].astype(np.float32)
+                if f"codebook_mask_{stage}" in artifact
+                else np.any(codebooks[stage] != 0.0, axis=0).astype(np.float32)
+                for stage in range(stages)
+            )
+            components = len(artifact["target_components"])
+            link = EmpiricalRankLink(
+                tuple(
+                    artifact[f"rank_values_{index}"].astype(np.float64)
+                    for index in range(components)
+                ),
+                tuple(
+                    artifact[f"rank_probabilities_{index}"].astype(np.float64)
+                    for index in range(components)
+                ),
+                tuple(
+                    float(value)
+                    for value in artifact["rank_identity_probabilities"]
+                ),
+            )
+            return cls(
+                codebooks=codebooks,
+                masks=masks,
+                coefficient_mean=artifact["coefficient_mean"].astype(np.float64),
+                coefficient_scale=artifact["coefficient_scale"].astype(np.float64),
+                link=link,
+                components=components,
+                chunk_ticks=int(artifact["codec_chunk_ticks"].reshape(()).item()),
+                wavelet_levels=int(
+                    artifact["codec_wavelet_levels"].reshape(()).item()
+                ),
+                stage_offsets=stage_offsets,
+            )
+
+    def encode(self, chunks: np.ndarray, *, block_rows: int) -> np.ndarray:
+        coefficients = wavelet_coefficients(chunks, self.link, self.wavelet_levels)
+        normalized = (
+            (coefficients - self.coefficient_mean) / self.coefficient_scale
+        ).astype(np.float32)
+        codes, _ = encode_rvq(
+            normalized, self.codebooks, self.masks, block_rows
+        )
+        return codes
+
+    def token_ids(self, codes: np.ndarray) -> np.ndarray:
+        return (np.asarray(codes) + self.stage_offsets[:-1]).reshape(-1)
+
+    def decode(self, codes: np.ndarray, *, stages: int | None = None) -> np.ndarray:
+        codes = np.asarray(codes)
+        prefix = codes.shape[1] if stages is None else stages
+        coefficients = np.zeros(
+            (len(codes), len(self.coefficient_mean)), dtype=np.float32
+        )
+        for stage in range(prefix):
+            coefficients += self.codebooks[stage][codes[:, stage]]
+        return decode_coefficients(
+            coefficients * self.coefficient_scale + self.coefficient_mean,
+            self.link,
+            self.components,
+            self.chunk_ticks,
+            self.wavelet_levels,
+        )
+
+
 def distribution(values: np.ndarray, quantiles: list[float]) -> dict[str, float]:
     values = np.asarray(values, dtype=np.float64).reshape(-1)
     result = {"mean": float(values.mean()), "maximum": float(values.max())}
@@ -859,6 +947,7 @@ def _write_tokens(
     validation: ChunkCorpus,
     validation_codes: np.ndarray,
     codebooks: tuple[np.ndarray, ...],
+    masks: tuple[np.ndarray, ...],
     link: EmpiricalRankLink,
     coefficient_mean: np.ndarray,
     coefficient_scale: np.ndarray,
@@ -921,8 +1010,9 @@ def _write_tokens(
         "coefficient_mean": coefficient_mean,
         "coefficient_scale": coefficient_scale,
     }
-    for index, codebook in enumerate(codebooks):
+    for index, (codebook, mask) in enumerate(zip(codebooks, masks, strict=True)):
         values[f"codebook_{index}"] = codebook
+        values[f"codebook_mask_{index}"] = mask
     for index, (knots, probabilities) in enumerate(
         zip(link.values, link.probabilities, strict=True)
     ):
@@ -1017,6 +1107,7 @@ def run(config_path: Path, inputs: list[Path], output: Path) -> dict[str, Any]:
         validation,
         validation_codes,
         codebooks,
+        masks,
         link,
         coefficient_mean,
         coefficient_scale,

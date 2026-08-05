@@ -31,6 +31,7 @@ See:
 - `docs/coefficient-data-boundary.md`
 - `docs/codec-experiment-series.md`
 - `docs/strict-codec-evaluation.md`
+- `docs/mouse-trajectory-codec-gpt.md`
 
 ## Source layout
 

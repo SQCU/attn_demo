@@ -280,6 +280,31 @@ def _runtime_imports() -> dict[str, Any]:
     return locals()
 
 
+def categorical_code_distribution(logits: Any, *, temperature: float) -> Any:
+    """Return the categorical PMF induced by one or more code logits."""
+
+    import torch
+
+    return torch.softmax(logits.float() / temperature, dim=-1)
+
+
+def sample_categorical_codes(
+    logits: Any, *, temperature: float, generator: Any | None = None
+) -> tuple[Any, Any]:
+    """Return the PMF and one draw for every categorical logit row."""
+
+    import torch
+
+    probabilities = categorical_code_distribution(logits, temperature=temperature)
+    shape = probabilities.shape[:-1]
+    samples = torch.multinomial(
+        probabilities.reshape(-1, probabilities.shape[-1]),
+        1,
+        generator=generator,
+    ).reshape(shape)
+    return probabilities, samples
+
+
 def _model_and_mask(
     runtime: dict[str, Any], config: dict[str, Any], corpus: Corpus, device: str
 ) -> tuple[Any, Any, dict[str, Any]]:
