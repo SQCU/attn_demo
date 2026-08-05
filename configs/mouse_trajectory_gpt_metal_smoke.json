@@ -2,9 +2,8 @@
   "schema": "iji.hci128-mouse-gpt-probe-config/v1",
   "execution": {
     "device_priority": ["mps", "cpu"],
-    "attention_backend": "portable-streaming",
-    "native_kernel_target": "sm_any",
-    "sm90_attention_backend": "fwd_v3",
+    "attention_backend": "dca-portable-streaming-q64-k128-v1",
+    "native_kernel_target": null,
     "compute_dtype": "float32",
     "float32_matmul_precision": "high"
   },
@@ -25,8 +24,7 @@
     "rope_kind": "standard",
     "rope_dims": [1],
     "rope_theta": 10000.0,
-    "embedding_scale": 1.0,
-    "activation_checkpointing": "none"
+    "embedding_scale": 1.0
   },
   "conditioning": {
     "minimum_state_scale": 0.000001

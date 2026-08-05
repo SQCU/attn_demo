@@ -262,20 +262,16 @@ def _runtime_imports() -> dict[str, Any]:
     from dc_attention import (
         NATIVE_ATTENTION_BACKEND,
         PORTABLE_STREAMING_ATTENTION_BACKEND,
-        SM120_TILED_ATTENTION_BACKEND,
         CausalLocalMask,
+        DCAttentionConfig,
+        DCAttentionLayer,
         PortableCausalMaskDescriptor,
-        create_block_mask_descriptor,
-        create_interval_presence_mask_descriptor,
-        native_fwd_v3_layer_attention,
-        portable_streaming_layer_attention,
-        sm120_tiled_layer_attention,
+        create_block_mask,
     )
-    from de_fault_transformer.config import (
-        FFNConfig,
-        TransformerConfig,
-    )
-    from de_fault_transformer.model import TransformerModel
+    from de_fault_transformer.ffn import SwiGLUFFN
+    from de_fault_transformer.gated_attention import GatedAttention
+    from de_fault_transformer.layers import PreNormDenseTransformerBlock
+    from de_fault_transformer.norms import RMSNorm
 
     return locals()
 
@@ -320,53 +316,57 @@ def _model_and_mask(
     window = int(model_config["attention_window_tokens"])
     backend = str(execution["attention_backend"])
 
-    operation = None
-    attention_backend = runtime["NATIVE_ATTENTION_BACKEND"]
-    native_target = str(execution["native_kernel_target"])
-    model_mode = "native"
-    if backend == "sm90-fwd-v3":
-        operation = runtime["native_fwd_v3_layer_attention"]
-    elif backend == "sm120-tiled":
-        operation = runtime["sm120_tiled_layer_attention"]
-        attention_backend = runtime["SM120_TILED_ATTENTION_BACKEND"]
-    elif backend == "portable-streaming":
-        operation = runtime["portable_streaming_layer_attention"]
-        attention_backend = runtime["PORTABLE_STREAMING_ATTENTION_BACKEND"]
-        model_mode = "portable-simple"
-    else:
-        raise MouseGptProbeError(f"unknown configured attention backend {backend!r}")
+    native_target = execution["native_kernel_target"]
+    rope_dims = [int(value) for value in model_config["rope_dims"]]
+    device_object = torch.device(device)
 
-    ffn = runtime["FFNConfig"](
-        hidden_dim=hidden,
-        ffn_dim=int(model_config["ffn_dim"]),
-        activation=str(model_config["activation"]),
-        model_execution_mode=model_mode,
-    )
-    transformer_config = runtime["TransformerConfig"](
-        hidden_dim=hidden,
-        num_layers=layers,
-        num_heads=heads,
-        head_dim=head_dim,
-        window_size=window,
-        ctx_len=context,
-        ffn=ffn,
-        attention=runtime["TransformerConfig"].make_attention(
-            "L", layers, gated=bool(model_config["gated_attention"])
-        ),
-        norm_type=str(model_config["norm_type"]),
-        norm_eps=float(model_config["norm_epsilon"]),
-        gated_attention=bool(model_config["gated_attention"]),
-        use_output_proj=bool(model_config["backbone_output_projection"]),
-        rope_kind=str(model_config["rope_kind"]),
-        rope_dims=[int(value) for value in model_config["rope_dims"]],
-        rope_theta=float(model_config["rope_theta"]),
-        attention_type=str(model_config["attention_type"]),
-        num_kv_heads=heads,
-        attention_backend=attention_backend,
-        native_kernel_target=native_target,
-        sm90_attention_backend=str(execution["sm90_attention_backend"]),
-        activation_checkpointing=str(model_config["activation_checkpointing"]),
-    )
+    def norm() -> Any:
+        if str(model_config["norm_type"]) != "rmsnorm":
+            return nn.LayerNorm(
+                hidden,
+                eps=float(model_config["norm_epsilon"]),
+                device=device_object,
+            )
+        return runtime["RMSNorm"](
+            hidden,
+            eps=float(model_config["norm_epsilon"]),
+            device=device_object,
+        )
+
+    def block() -> Any:
+        attention_config = runtime["DCAttentionConfig"](
+            head_dim=head_dim,
+            num_heads=heads,
+            num_kv_heads=heads,
+            rope_dims=rope_dims,
+            mask_types=[],
+            local_window=window,
+            hidden_dim=hidden,
+            output_projection=True,
+            attention_type=str(model_config["attention_type"]),
+            ctx_len=context,
+            native_kernel_target=native_target,
+            attention_layer_variant="mouse-token-gpt",
+            rms_norm_eps=float(model_config["norm_epsilon"]),
+            rope_theta=float(model_config["rope_theta"]),
+            rope_kind=str(model_config["rope_kind"]),
+            attention_backend=backend,
+        )
+        attention = runtime["DCAttentionLayer"](attention_config)
+        if bool(model_config["gated_attention"]):
+            attention = runtime["GatedAttention"](hidden, attention)
+        ffn = runtime["SwiGLUFFN"](
+            hidden,
+            int(model_config["ffn_dim"]),
+            gate_activation=(
+                "silu"
+                if str(model_config["activation"]) == "swiglu"
+                else str(model_config["activation"])
+            ),
+        )
+        return runtime["PreNormDenseTransformerBlock"](
+            norm1=norm(), attention=attention, norm2=norm(), ffn=ffn
+        ).to(device_object)
 
     class MouseTokenGpt(nn.Module):
         def __init__(self) -> None:
@@ -380,10 +380,12 @@ def _model_and_mask(
             self.state_projection = nn.Linear(
                 corpus.train.source_state.shape[1], hidden, bias=False, device=dev
             )
-            self.transformer = runtime["TransformerModel"](
-                transformer_config,
-                device=device,
-                attention_operation=operation,
+            self.blocks = nn.ModuleList(block() for _ in range(layers))
+            self.final_norm = norm()
+            self.backbone_output = (
+                nn.Linear(hidden, hidden, bias=False, device=dev)
+                if bool(model_config["backbone_output_projection"])
+                else nn.Identity()
             )
             self.output = nn.Linear(
                 hidden, corpus.local_vocabulary_size, bias=False, device=dev
@@ -396,43 +398,49 @@ def _model_and_mask(
                 + self.stage_embedding(stages)
                 + self.state_projection(source_state)
             )
-            hidden_state = self.transformer(hidden_state, block_mask=mask)
+            positions = [
+                torch.arange(
+                    hidden_state.shape[1],
+                    dtype=torch.float32,
+                    device=hidden_state.device,
+                )
+            ] * len(rope_dims)
+            for transformer_block in self.blocks:
+                hidden_state = transformer_block(
+                    hidden_state,
+                    block_mask=mask,
+                    positions=positions,
+                )
+            hidden_state = self.backbone_output(self.final_norm(hidden_state))
             return self.output(hidden_state)
 
     model = MouseTokenGpt()
     mask_device = torch.device(device)
     if mask_device.type == "cuda" and mask_device.index is None:
         mask_device = torch.device("cuda", torch.cuda.current_device())
-    if backend == "sm120-tiled":
-        rows = torch.arange(context, device=mask_device, dtype=torch.int64)
-        presence = torch.ones((1, context), device=mask_device, dtype=torch.bool)
-        begin = torch.clamp(rows - window + 1, min=0)
-        end = rows + 1
-        mask = runtime["create_interval_presence_mask_descriptor"](
-            key_presence=presence,
-            key_begin=begin,
-            key_end=end,
-            query_rows=context,
-            logical_head_count=1,
-        )
-    elif backend == "portable-streaming":
+    if backend == runtime["PORTABLE_STREAMING_ATTENTION_BACKEND"]:
         mask = runtime["PortableCausalMaskDescriptor"](window=window)
     else:
-        mask = runtime["create_block_mask_descriptor"](
+        mask = runtime["create_block_mask"](
             runtime["CausalLocalMask"](window),
-            B=1,
-            H=1,
+            B=None,
+            H=None,
             Q_LEN=context,
             KV_LEN=context,
             device=mask_device,
-            batch_indexed=False,
-            head_indexed=False,
         )
     architecture = {
         "parameters": sum(parameter.numel() for parameter in model.parameters()),
-        "transformer": transformer_config,
         "bos_token_id": model.bos,
-        "attention_operation": operation.__name__,
+        "attention_operation": backend,
+        "hidden_dim": hidden,
+        "num_layers": layers,
+        "num_heads": heads,
+        "head_dim": head_dim,
+        "context_tokens": context,
+        "attention_window_tokens": window,
+        "ffn_dim": int(model_config["ffn_dim"]),
+        "model_execution_mode": "dft-primitives",
     }
     return model, mask, architecture
 
@@ -869,19 +877,9 @@ def prefix_frontier(
 
 
 def _serializable_architecture(architecture: dict[str, Any]) -> dict[str, Any]:
-    transformer = architecture["transformer"]
     return {
-        "parameters": int(architecture["parameters"]),
-        "bos_token_id": int(architecture["bos_token_id"]),
-        "attention_operation": str(architecture["attention_operation"]),
-        "hidden_dim": int(transformer.hidden_dim),
-        "num_layers": int(transformer.num_layers),
-        "num_heads": int(transformer.num_heads),
-        "head_dim": int(transformer.head_dim),
-        "context_tokens": int(transformer.ctx_len),
-        "attention_window_tokens": int(transformer.window_size),
-        "ffn_dim": int(transformer.ffn.ffn_dim),
-        "model_execution_mode": str(transformer.ffn.model_execution_mode),
+        name: int(value) if isinstance(value, (int, np.integer)) else str(value)
+        for name, value in architecture.items()
     }
 
 

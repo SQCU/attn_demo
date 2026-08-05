@@ -111,9 +111,9 @@ uv run python -m mouse_trajectory.gpt \
   --output /path/to/runs/mouse-gpt-h200
 ```
 
-`configs/mouse_trajectory_gpt_sm120_5min.json` selects the DCA tiled SM120
-operation. The H200 profile selects native SM90 fwd-v3 attention. Metal selects
-the exact portable streaming operation. Training windows and corpus arrays stay
+`configs/mouse_trajectory_gpt_sm120_5min.json` selects DCA native fwd-v3 for
+SM120. The H200 profile selects the same operation for SM90. Metal selects the
+exact portable streaming operation. Training windows and corpus arrays stay
 on the selected accelerator; the loader does not export frames or make a
 per-step CPU round trip.
 
