@@ -41,3 +41,14 @@ The live mixed dragon/text configuration uses archive-native FP16 values all
 the way through publication. Loss reductions remain FP32. No image raster,
 Haar lifting operation, per-document page-lock allocation, or device-side
 concatenation remains in the training critical path.
+
+A two-GPU, fixed-two-microbatch integration probe of the accepted
+support-preserving epsilon/ZTP training configuration reached 150--152
+images/second. Its immediately preceding online-preparation probe reached
+94.21 images/second. The sum of coefficient-preparation CUDA event intervals
+fell from 1.412 seconds to 0.062--0.066 seconds per optimizer step, while
+forward/backward occupied about 0.179 seconds. Those preparation events run on
+prefetch streams concurrently with the model and therefore measure contended
+event span rather than additive step latency. The step itself fell from 0.340
+seconds to about 0.211 seconds; coefficient preparation is no longer the
+throughput boundary.
