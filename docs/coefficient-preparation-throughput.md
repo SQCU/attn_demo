@@ -45,6 +45,29 @@ is also a generic coefficientifier for flat channel-sample streams: a decoded
 video frame can enter as one flat span plus its layout without becoming an
 image-shaped DNN input.
 
+On one RTX 5090, the fused online dragon renderer and coefficientifier reaches
+2,719 images/second. The same online Triton field renderer followed by the old
+packed lifting path reaches 264 images/second, making the runtime path 10.29x
+faster. The corresponding two-GPU training probe reaches 149.85 images/second,
+within 1.3% of the 151.76 images/second resident-archive comparison. Its terminal
+coefficient-prefetch event span is 63.3 ms, versus 65.8 ms for the archive path.
+
+`src.data.sources.live_video` applies that coefficientifier to a configurable
+decoded byte stream. A background decoder fills a retained page-locked flat
+frame ring; asynchronous host-to-device copies feed one flat accelerator span;
+the fused Haar/Morton kernel publishes coefficient documents directly. Decoder
+command, stream dimensions, channel count, ring depth, end-of-stream policy,
+and coefficient serialization are data configuration. The trainer and DNN do
+not know whether a coefficient document originated in a procedural field, a
+corpus, or a live stream.
+
+With FFmpeg's 512x512 RGB `testsrc2` generator standing in for a live decoded
+stream, the complete data-module path—including pipe input, pinned-ring reuse,
+asynchronous transfer, coefficientification, metadata token preparation, and
+epsilon/ZTP targets—reaches 2,552 images/second on one RTX 5090. The configured
+`dragon_text_live_video_haar_levels3_equal` mixture injects this source beside
+online dragon and text documents without model or trainer changes.
+
 The live mixed dragon/text configuration uses archive-native FP16 values all
 the way through publication. Loss reductions remain FP32. No image raster,
 Haar lifting operation, per-document page-lock allocation, or device-side
