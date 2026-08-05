@@ -4,6 +4,6 @@
     "parts_glob": "data/dragon_fields_haar_multiaspect_262144/parts/part_*.npz",
     "sample_key_origin": 5000000,
     "sample_key_period": 1024,
-    "dtype": "float32"
+    "dtype": "float16"
   }
 }

@@ -11,7 +11,7 @@
       {
         "name": "tinystories_glyph_fields",
         "weight": 1,
-        "configuration": "configs/data/tinystories_haar_legible_multiaspect_levels3.json"
+        "configuration": "configs/data/tinystories_haar_legible_multiaspect_levels3_resident_fp16.json"
       }
     ]
   }
