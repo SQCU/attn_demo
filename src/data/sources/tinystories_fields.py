@@ -10,7 +10,6 @@ not made a hidden support or energy-threshold decision.
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from functools import lru_cache
 from glob import glob
 from pathlib import Path
 import re
@@ -19,9 +18,9 @@ import numpy as np
 import torch
 
 from src.data.coefficients import (
-    CoefficientDocument,
+    CoefficientBatch,
     CoefficientLayout,
-    pack_documents,
+    coefficient_geometry,
 )
 from src.data.image_serialization import ImageCoefficientSerialization
 
@@ -57,6 +56,8 @@ class _ArchiveRecord:
     ordering: str
     rendered_text: str | None
     render_parameters_json: str | None
+    coefficient_start: int
+    coefficient_stop: int
 
 
 @dataclass(frozen=True)
@@ -66,7 +67,7 @@ class TinyStoriesFieldSource:
     stories: tuple[str, ...]
     device: torch.device
     dtype: torch.dtype
-    load_part: object
+    resident_values: tuple[torch.Tensor, ...]
 
 
 def _sanitize(text: str) -> str:
@@ -123,6 +124,7 @@ def open_source(
         for path in sorted(glob(str(values["parts_glob"])))
     )
     records = []
+    resident_values = []
     largest_story = 0
     for part_index, path in enumerate(parts):
         with np.load(path, allow_pickle=False) as archive:
@@ -157,6 +159,15 @@ def open_source(
                 archive["render_parameters_json"]
                 if "render_parameters_json" in archive.files
                 else None
+            )
+            coefficient_offsets = archive["coefficient_offset"]
+            coefficient_values = torch.from_numpy(
+                archive["coefficient_value"]
+            )
+            resident_values.append(
+                coefficient_values.pin_memory()
+                if device.type == "cuda"
+                else coefficient_values
             )
             for row in range(stories.shape[0]):
                 story_index = int(stories[row])
@@ -196,18 +207,10 @@ def open_source(
                             if render_parameters is None
                             else str(render_parameters[row])
                         ),
+                        coefficient_start=int(coefficient_offsets[row]),
+                        coefficient_stop=int(coefficient_offsets[row + 1]),
                     )
                 )
-
-    cached_parts = int(values["cached_parts"])
-
-    @lru_cache(maxsize=cached_parts)
-    def load_part(part_index: int) -> dict[str, np.ndarray]:
-        with np.load(parts[part_index], allow_pickle=False) as archive:
-            return {
-                "coefficient_value": archive["coefficient_value"],
-                "coefficient_offset": archive["coefficient_offset"],
-            }
 
     return TinyStoriesFieldSource(
         parts=parts,
@@ -218,81 +221,69 @@ def open_source(
         ),
         device=device,
         dtype=getattr(torch, str(values["dtype"])),
-        load_part=load_part,
-    )
-
-
-def _document(
-    source: TinyStoriesFieldSource,
-    record: _ArchiveRecord,
-) -> CoefficientDocument:
-    archive = source.load_part(record.part)
-    start = int(archive["coefficient_offset"][record.row])
-    stop = int(archive["coefficient_offset"][record.row + 1])
-    host_values = torch.from_numpy(
-        archive["coefficient_value"][start:stop]
-    )
-    transfer_values = (
-        host_values.pin_memory()
-        if source.device.type == "cuda"
-        else host_values
-    )
-    values = transfer_values.to(
-        device=source.device,
-        dtype=source.dtype,
-        non_blocking=source.device.type == "cuda",
-    )
-    archive_layout = CoefficientLayout(
-        height=record.height,
-        width=record.width,
-        channels=record.channels,
-        levels=record.levels,
-        cells_per_brick=record.cells_per_brick,
-        transform=record.transform,
-    )
-    expected_values = archive_layout.brick_count * archive_layout.brick_width
-    if values.numel() != expected_values:
-        raise ValueError(
-            f"coefficient archive {source.parts[record.part]} row "
-            f"{record.row} contains {values.numel()} values, expected "
-            f"{expected_values} for its declared layout"
-        )
-    bricks = values.view(
-        archive_layout.brick_count,
-        archive_layout.brick_width,
-    )
-    return CoefficientDocument(
-        bricks=bricks,
-        layout=archive_layout,
-        source_parameters=TinyStoriesFieldParameters(
-            story_index=record.story_index,
-            rendition=record.rendition,
-            text=(
-                source.stories[record.story_index]
-                if record.rendered_text is None
-                else record.rendered_text
-            ),
-            archive_part=str(source.parts[record.part]),
-            archive_row=record.row,
-            render_parameters_json=record.render_parameters_json,
-        ),
+        resident_values=tuple(resident_values),
     )
 
 
 def prepare(
     source: TinyStoriesFieldSource,
     sample_keys: tuple[object, ...],
-):
-    """Load unrelated sparse page fields as one packed ragged batch."""
+) -> CoefficientBatch:
+    """Publish one packed ragged batch directly from resident pinned parts."""
 
-    return pack_documents(
-        tuple(
-            _document(
-                source,
-                source.records[int(sample_key) % len(source.records)],
-            )
-            for sample_key in sample_keys
+    records = tuple(
+        source.records[int(sample_key) % len(source.records)]
+        for sample_key in sample_keys
+    )
+    layouts = tuple(
+        CoefficientLayout(
+            height=record.height,
+            width=record.width,
+            channels=record.channels,
+            levels=record.levels,
+            cells_per_brick=record.cells_per_brick,
+            transform=record.transform,
         )
+        for record in records
+    )
+    scalar_counts = tuple(
+        record.coefficient_stop - record.coefficient_start
+        for record in records
+    )
+    packed_values = torch.empty(
+        sum(scalar_counts),
+        dtype=source.dtype,
+        device=source.device,
+    )
+    destination_start = 0
+    for record, scalar_count in zip(records, scalar_counts):
+        packed_values[
+            destination_start : destination_start + scalar_count
+        ].copy_(
+            source.resident_values[record.part][
+                record.coefficient_start : record.coefficient_stop
+            ],
+            non_blocking=source.device.type == "cuda",
+        )
+        destination_start += scalar_count
+    return CoefficientBatch(
+        bricks=packed_values.view(-1, layouts[0].brick_width),
+        geometry=coefficient_geometry(layouts, device=source.device),
+        source_parameters=tuple(
+            TinyStoriesFieldParameters(
+                story_index=record.story_index,
+                rendition=record.rendition,
+                text=(
+                    source.stories[record.story_index]
+                    if record.rendered_text is None
+                    else record.rendered_text
+                ),
+                archive_part=str(source.parts[record.part]),
+                archive_row=record.row,
+                render_parameters_json=record.render_parameters_json,
+            )
+            for record in records
+        ),
     )
 
 
