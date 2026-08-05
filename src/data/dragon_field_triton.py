@@ -1,0 +1,203 @@
+"""One-pass CUDA evaluation of packed continuous dragon-view fields."""
+
+from __future__ import annotations
+
+import torch
+import triton
+import triton.language as tl
+from triton.language.extra.cuda import libdevice
+
+
+@triton.jit
+def _dragon_field_packed_kernel(
+    xy,
+    document_ids,
+    parameters,
+    turns,
+    amplitudes,
+    crinkle,
+    planes,
+    output,
+    point_count: tl.constexpr,
+    crinkle_resolution: tl.constexpr,
+    winding_count: tl.constexpr,
+    plane_count: tl.constexpr,
+    block: tl.constexpr,
+):
+    point = tl.program_id(0) * block + tl.arange(0, block)
+    live_point = point < point_count
+    document = tl.load(document_ids + point, mask=live_point, other=0)
+    parameter = parameters + document * 28
+
+    x = tl.load(xy + point * 2, mask=live_point, other=0.0)
+    y = tl.load(xy + point * 2 + 1, mask=live_point, other=0.0)
+    sheet = tl.load(parameter).to(tl.int32)
+    qw = tl.load(parameter + 1)
+    qx = tl.load(parameter + 2)
+    qy = tl.load(parameter + 3)
+    qz = tl.load(parameter + 4)
+    inverse_qnorm = tl.rsqrt(
+        qw * qw + qx * qx + qy * qy + qz * qz
+    )
+    qw *= inverse_qnorm
+    qx *= inverse_qnorm
+    qy *= inverse_qnorm
+    qz *= inverse_qnorm
+    offset = tl.load(parameter + 5)
+    angle = tl.load(parameter + 6)
+    scale_x = tl.load(parameter + 7)
+    scale_y = tl.load(parameter + 8)
+    shear = tl.load(parameter + 9)
+    translate_x = tl.load(parameter + 10)
+    translate_y = tl.load(parameter + 11)
+    sine = tl.sin(angle)
+    cosine = tl.cos(angle)
+    plane_x = (
+        x * cosine * scale_x
+        + y * (-sine * scale_x + shear)
+        + translate_x
+    )
+    plane_y = (
+        x * sine * scale_y
+        + y * cosine * scale_y
+        + translate_y
+    )
+
+    r00 = 1.0 - 2.0 * (qy * qy + qz * qz)
+    r01 = 2.0 * (qx * qy - qw * qz)
+    r02 = 2.0 * (qx * qz + qw * qy)
+    r10 = 2.0 * (qx * qy + qw * qz)
+    r11 = 1.0 - 2.0 * (qx * qx + qz * qz)
+    r12 = 2.0 * (qy * qz - qw * qx)
+    r20 = 2.0 * (qx * qz - qw * qy)
+    r21 = 2.0 * (qy * qz + qw * qx)
+    r22 = 1.0 - 2.0 * (qx * qx + qy * qy)
+    px = plane_x * r00 + plane_y * r01 + offset * r02
+    py = plane_x * r10 + plane_y * r11 + offset * r12
+    pz = plane_x * r20 + plane_y * r21 + offset * r22
+
+    rho = tl.sqrt(px * px + py * py)
+    theta = libdevice.atan2(py, px)
+    theta = tl.where(theta < 0.0, theta + 6.283185307179586, theta)
+    vertical = tl.maximum(
+        0.0,
+        tl.minimum(1.0, pz / 1.70 + 0.5),
+    )
+    selected_turns = tl.load(turns + sheet, mask=live_point, other=2.0)
+    selected_amplitude = tl.load(
+        amplitudes + sheet,
+        mask=live_point,
+        other=0.085,
+    )
+    best = float("inf")
+    grid_scale = crinkle_resolution - 1
+    for winding in range(winding_count):
+        u = (
+            theta + 6.283185307179586 * winding
+        ) / (selected_turns * 6.283185307179586)
+        winding_live = (u >= 0.0) & (u <= 1.0)
+        bounded_u = tl.maximum(0.0, tl.minimum(1.0, u))
+        grid_u = bounded_u * grid_scale
+        grid_v = vertical * grid_scale
+        row0 = grid_u.to(tl.int32)
+        column0 = grid_v.to(tl.int32)
+        row1 = tl.minimum(row0 + 1, grid_scale)
+        column1 = tl.minimum(column0 + 1, grid_scale)
+        row_fraction = grid_u - row0
+        column_fraction = grid_v - column0
+        top = (
+            tl.load(crinkle + row0 * crinkle_resolution + column0)
+            * (1.0 - column_fraction)
+            + tl.load(crinkle + row0 * crinkle_resolution + column1)
+            * column_fraction
+        )
+        bottom = (
+            tl.load(crinkle + row1 * crinkle_resolution + column0)
+            * (1.0 - column_fraction)
+            + tl.load(crinkle + row1 * crinkle_resolution + column1)
+            * column_fraction
+        )
+        crinkle_value = (
+            top * (1.0 - row_fraction)
+            + bottom * row_fraction
+        )
+        radius = (
+            0.10
+            + 0.89 * bounded_u
+            + selected_amplitude * crinkle_value
+        )
+        candidate = tl.where(winding_live, rho - radius, float("inf"))
+        best = tl.where(tl.abs(candidate) < tl.abs(best), candidate, best)
+
+    coverage = tl.maximum(
+        0.0,
+        tl.minimum(1.0, (0.10 - tl.abs(best)) / 0.022),
+    )
+    inside = live_point
+    for plane in range(plane_count):
+        normal = planes + plane * 3
+        projection = (
+            px * tl.load(normal)
+            + py * tl.load(normal + 1)
+            + pz * tl.load(normal + 2)
+        )
+        inside &= projection <= 0.7946544722917661
+    signed_coverage = (
+        tl.where(best > 0.0, 1.0, tl.where(best < 0.0, -1.0, 0.0))
+        * coverage
+        * inside
+    )
+
+    phase = (
+        tl.load(parameter + 24)
+        + x * tl.load(parameter + 25)
+        + y * tl.load(parameter + 26)
+    )
+    blend = 0.5 + 0.5 * tl.sin(phase)
+    alpha = tl.minimum(1.0, tl.abs(signed_coverage))
+    positive = signed_coverage > 0.0
+    for channel in range(3):
+        positive_color = tl.load(parameter + 12 + channel)
+        negative_color = tl.load(parameter + 15 + channel)
+        background0 = tl.load(parameter + 18 + channel)
+        background1 = tl.load(parameter + 21 + channel)
+        background = background0 * (1.0 - blend) + background1 * blend
+        foreground = tl.where(positive, positive_color, negative_color)
+        value = background * (1.0 - alpha) + foreground * alpha
+        tl.store(output + point * 3 + channel, value, mask=live_point)
+
+
+def sample_at_packed(
+    sheets: object,
+    parameters: torch.Tensor,
+    xy: torch.Tensor,
+    document_ids: torch.Tensor,
+) -> torch.Tensor:
+    """Evaluate packed point/document pairs without full-span intermediates."""
+
+    output = torch.empty(
+        (xy.shape[0], 3),
+        dtype=xy.dtype,
+        device=xy.device,
+    )
+    block = 256
+    _dragon_field_packed_kernel[(triton.cdiv(xy.shape[0], block),)](
+        xy,
+        document_ids,
+        parameters,
+        sheets.turns,
+        sheets.amplitudes,
+        sheets[0].crinkle_grid,
+        sheets.planes,
+        output,
+        point_count=xy.shape[0],
+        crinkle_resolution=sheets[0].crinkle_grid.shape[0],
+        winding_count=sheets.windings,
+        plane_count=sheets.planes.shape[0],
+        block=block,
+        num_warps=8,
+    )
+    return output
+
+
+__all__ = ["sample_at_packed"]

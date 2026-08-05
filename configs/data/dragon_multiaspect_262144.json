@@ -8,6 +8,7 @@
     "channels": 3,
     "sampling_seed": 20260801,
     "dtype": "float32",
+    "packed_renderer": "triton_cuda",
     "geometry": {
       "shapes": [[256, 1024], [512, 512], [1024, 256]],
       "minimum_coefficients": 262144,

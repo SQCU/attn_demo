@@ -3,6 +3,7 @@
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 import math
+from importlib import import_module
 
 import torch
 
@@ -74,12 +75,24 @@ def open_source(
         dtype=dtype,
     )
 
+    packed_renderer = {
+        "torch": dragonviews.sample_at_packed,
+        "triton_cuda": lambda sheets, parameters, xy, document_ids, device: (
+            import_module("src.data.dragon_field_triton").sample_at_packed(
+                sheets,
+                parameters,
+                xy,
+                document_ids,
+            )
+        ),
+    }[str(_config_value(config, "packed_renderer"))]
+
     def sample_points(
         parameters: torch.Tensor,
         xy: torch.Tensor,
         document_ids: torch.Tensor,
     ) -> torch.Tensor:
-        return dragonviews.sample_at_packed(
+        return packed_renderer(
             sheets,
             parameters,
             xy,
