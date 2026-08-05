@@ -37,6 +37,14 @@ source validates the archive against model-owned serialization and cycles the
 configured sample-key interval without replacing sample identities by archive
 row ordinals.
 
+The archive is a comparison path, not the runtime data policy. The runtime
+dragon source draws every sample from its configured sample key, evaluates the
+continuous field online, and coefficientifies that field while the model is
+processing earlier microbatches. Its fused three-level Haar/Morton tile kernel
+is also a generic coefficientifier for flat channel-sample streams: a decoded
+video frame can enter as one flat span plus its layout without becoming an
+image-shaped DNN input.
+
 The live mixed dragon/text configuration uses archive-native FP16 values all
 the way through publication. Loss reductions remain FP32. No image raster,
 Haar lifting operation, per-document page-lock allocation, or device-side
