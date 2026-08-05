@@ -1,10 +1,10 @@
 # Coefficient preparation throughput
 
-The optimizer critical path consumes coefficient documents. Procedural field
-rendering, text rasterization, Haar analysis, and archive decompression are
-corpus-construction operations, not training operations. The runtime data
-module therefore retains coefficient archive parts in page-locked host memory
-and publishes selected ragged spans into one accelerator allocation.
+The optimizer critical path consumes coefficient documents. Runtime data
+sources may construct them online from procedural fields, text layouts, or
+decoded media streams. Online generation is pipelined with model execution;
+resident coefficient archives remain an explicit comparison and replay option,
+not the training policy or a substitute for a sufficiently fast generator.
 
 The former Morton patchifier inverted every stored Morton document into Mallat
 subband planes and then independently Morton-sorted every plane again. The
@@ -66,7 +66,11 @@ stream, the complete data-module path—including pipe input, pinned-ring reuse,
 asynchronous transfer, coefficientification, metadata token preparation, and
 epsilon/ZTP targets—reaches 2,552 images/second on one RTX 5090. The configured
 `dragon_text_live_video_haar_levels3_equal` mixture injects this source beside
-online dragon and text documents without model or trainer changes.
+online dragon and text documents without model or trainer changes. Preparing
+that three-way mixture reaches 1,177 images/second on one RTX 5090; the sources
+are currently prepared one member at a time within each requested ragged
+microbatch, so this number includes mixture dispatch rather than merely timing
+the video kernel.
 
 The live mixed dragon/text configuration uses archive-native FP16 values all
 the way through publication. Loss reductions remain FP32. No image raster,
