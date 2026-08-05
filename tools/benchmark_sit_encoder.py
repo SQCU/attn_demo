@@ -62,13 +62,17 @@ def _measure(
     with torch.inference_mode():
         metadata_started = torch.cuda.Event(enable_timing=True)
         metadata_finished = torch.cuda.Event(enable_timing=True)
+        for _ in range(warmup_iterations):
+            metadata_tokens = model.encoder.tokenize_metadata(encoder_tensors)
+        torch.cuda.synchronize(device)
         metadata_started.record()
-        metadata_tokens = model.encoder.tokenize_metadata(encoder_tensors)
+        for _ in range(measurement_iterations):
+            metadata_tokens = model.encoder.tokenize_metadata(encoder_tensors)
         metadata_finished.record()
         metadata_finished.synchronize()
         metadata_milliseconds = metadata_started.elapsed_time(
             metadata_finished
-        )
+        ) / measurement_iterations
         metadata_layout = model.encoder.prepare_tokenized_metadata_layout(
             encoder_tensors,
             metadata_tokens,
