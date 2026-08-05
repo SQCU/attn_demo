@@ -229,9 +229,15 @@ def _document(
     archive = source.load_part(record.part)
     start = int(archive["coefficient_offset"][record.row])
     stop = int(archive["coefficient_offset"][record.row + 1])
-    values = torch.from_numpy(
+    host_values = torch.from_numpy(
         archive["coefficient_value"][start:stop]
-    ).to(
+    )
+    transfer_values = (
+        host_values.pin_memory()
+        if source.device.type == "cuda"
+        else host_values
+    )
+    values = transfer_values.to(
         device=source.device,
         dtype=source.dtype,
         non_blocking=source.device.type == "cuda",
