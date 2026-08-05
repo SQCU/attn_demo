@@ -1,0 +1,7 @@
+{
+  "source": "src.data.sources.dragon_archive:prepare",
+  "config": {
+    "parts_glob": "data/dragon_fields_haar_multiaspect_262144/parts/part_*.npz",
+    "dtype": "float32"
+  }
+}

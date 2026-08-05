@@ -20,9 +20,14 @@ import torch
 from src.data.coefficients import (
     CoefficientBatch,
     CoefficientLayout,
-    coefficient_geometry,
 )
 from src.data.image_serialization import ImageCoefficientSerialization
+from src.data.resident_coefficient_archive import (
+    ResidentCoefficientPart,
+    ResidentCoefficientSpan,
+    publish_resident_coefficient_spans,
+    resident_coefficient_part,
+)
 
 
 STORY_SEPARATOR = "<|endoftext|>"
@@ -67,7 +72,7 @@ class TinyStoriesFieldSource:
     stories: tuple[str, ...]
     device: torch.device
     dtype: torch.dtype
-    resident_values: tuple[torch.Tensor, ...]
+    resident_parts: tuple[ResidentCoefficientPart, ...]
 
 
 def _sanitize(text: str) -> str:
@@ -124,7 +129,7 @@ def open_source(
         for path in sorted(glob(str(values["parts_glob"])))
     )
     records = []
-    resident_values = []
+    resident_parts = []
     largest_story = 0
     for part_index, path in enumerate(parts):
         with np.load(path, allow_pickle=False) as archive:
@@ -161,13 +166,11 @@ def open_source(
                 else None
             )
             coefficient_offsets = archive["coefficient_offset"]
-            coefficient_values = torch.from_numpy(
-                archive["coefficient_value"]
-            )
-            resident_values.append(
-                coefficient_values.pin_memory()
-                if device.type == "cuda"
-                else coefficient_values
+            resident_parts.append(
+                resident_coefficient_part(
+                    archive["coefficient_value"],
+                    device=device,
+                )
             )
             for row in range(stories.shape[0]):
                 story_index = int(stories[row])
@@ -221,7 +224,7 @@ def open_source(
         ),
         device=device,
         dtype=getattr(torch, str(values["dtype"])),
-        resident_values=tuple(resident_values),
+        resident_parts=tuple(resident_parts),
     )
 
 
@@ -246,29 +249,17 @@ def prepare(
         )
         for record in records
     )
-    scalar_counts = tuple(
-        record.coefficient_stop - record.coefficient_start
-        for record in records
-    )
-    packed_values = torch.empty(
-        sum(scalar_counts),
-        dtype=source.dtype,
-        device=source.device,
-    )
-    destination_start = 0
-    for record, scalar_count in zip(records, scalar_counts):
-        packed_values[
-            destination_start : destination_start + scalar_count
-        ].copy_(
-            source.resident_values[record.part][
-                record.coefficient_start : record.coefficient_stop
-            ],
-            non_blocking=source.device.type == "cuda",
-        )
-        destination_start += scalar_count
-    return CoefficientBatch(
-        bricks=packed_values.view(-1, layouts[0].brick_width),
-        geometry=coefficient_geometry(layouts, device=source.device),
+    return publish_resident_coefficient_spans(
+        source.resident_parts,
+        tuple(
+            ResidentCoefficientSpan(
+                part=record.part,
+                start=record.coefficient_start,
+                stop=record.coefficient_stop,
+            )
+            for record in records
+        ),
+        layouts,
         source_parameters=tuple(
             TinyStoriesFieldParameters(
                 story_index=record.story_index,
@@ -284,6 +275,8 @@ def prepare(
             )
             for record in records
         ),
+        device=source.device,
+        dtype=source.dtype,
     )
 
 
