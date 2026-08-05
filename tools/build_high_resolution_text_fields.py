@@ -93,6 +93,7 @@ def _dragon_background(
         .to(torch.uint8)
         .cpu()
         .numpy()
+        .reshape(height, width, 3)
     )
 
 
