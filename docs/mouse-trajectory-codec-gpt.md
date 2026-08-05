@@ -182,29 +182,36 @@ for endpoint and integrated-path metrics.
 
 An 8-layer, width-256 DFT model (7,940,096 parameters) trained on one H200 using
 the pinned DFT and DCA primitives. It processed 284,164,096 tokens in 8,672
-steps and 216.13 training seconds, ending at 1,314,756 training tokens/s and
-0.782 sampled training bits/token. Exhaustive teacher-forced evaluation covered
+steps and 208.24 training seconds, ending at 1,364,621 training tokens/s and
+0.783 sampled training bits/token. Exhaustive teacher-forced evaluation covered
 all 720,880 validation tokens in 1.04 seconds.
 
 | RVQ prefix | Oracle p95 increment error | GPT greedy p95 | GPT bits/s | Bigram bits/s |
 |---:|---:|---:|---:|---:|
-| 1 | 10.2622 | 17.4677 | 110.97 | 100.63 |
-| 2 | 6.8813 | 20.0429 | 184.99 | 217.46 |
-| 4 | 3.9915 | 21.7647 | 367.67 | 445.63 |
-| 8 | 0.9540 | 23.0694 | 742.88 | 890.26 |
-| 12 | 0.2532 | 23.0855 | 1136.51 | 1319.39 |
-| 16 | 0.0591 | 23.0785 | 1568.44 | 1776.49 |
+| 1 | 10.2622 | 17.8308 | 111.33 | 100.63 |
+| 2 | 6.8813 | 20.1400 | 185.48 | 217.46 |
+| 4 | 3.9915 | 21.9930 | 368.33 | 445.63 |
+| 8 | 0.9540 | 23.5729 | 742.82 | 890.26 |
+| 12 | 0.2532 | 23.6333 | 1135.33 | 1319.39 |
+| 16 | 0.0591 | 23.5906 | 1566.38 | 1776.49 |
 
-Held-out stage perplexities ranged from 4.97 to 11.06. Across all stages the
-transformer used 11.7% fewer held-out bits than the same-stage bigram baseline.
+Held-out stage perplexities ranged from 4.98 to 11.15. Across all stages the
+transformer used 11.8% fewer held-out bits than the same-stage bigram baseline.
 The greedy factor-by-factor decoded path was nevertheless poor and did not
 improve with finer RVQ prefixes. This distinction is important: the experiment
 establishes useful conditional code likelihood, not a high-fidelity greedy
 policy. Sampling or joint path search must be assessed directly.
 
+As a negative control, coupling the schedule and stop condition to 300 wall
+seconds on the faster stack processed 412,090,368 tokens in 12,576 steps. Its
+sampled training loss fell to 0.410 bits/token while held-out rate regressed to
+2,181.94 bits/s, worse than the bigram. Lower training loss was overfitting, not
+codec-model improvement; this is why the published profiles use token exposure.
+
 The retained H200 report hash is
-`sha256:09a11c1b...a6f7`; its checkpoint is
-`sha256:c629e5a2...9842`.
+`sha256:40f995ab...7639`; its checkpoint is
+`sha256:dc4b044d...cf26`. The wall-clock negative-control report is retained as
+`sha256:55d460c7...257c`.
 
 ## Validation checklist for follow-on work
 
