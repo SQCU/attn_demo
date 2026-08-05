@@ -1,10 +1,11 @@
 #!/usr/bin/env python
-"""Measure text recovery at JPEG-matched SIT latent payload sizes.
+"""Measure text recovery at JPEG-matched and completed-scale SIT rates.
 
 The model is executed once per coefficient document. Causality makes every
-decoder row a valid prefix result, so terminal OCR scores every successive
-Morton patch without rerunning the network. Literal JPEG payload sizes define
-the rate axis. Continuous-position counts describe model geometry only.
+decoder row a valid prefix result, so terminal OCR scores selected Morton
+prefixes without rerunning the network. The measured set is the union of
+literal JPEG-matched payload prefixes and every completed coefficient scale.
+Continuous-position counts describe model geometry only.
 """
 
 from argparse import ArgumentParser
@@ -48,7 +49,7 @@ from src.data.export import (  # noqa: E402
 )
 
 
-REPORT_FORMAT = "sit_text_token_rate_v3_literal_metadata"
+REPORT_FORMAT = "sit_text_token_rate_v4_completed_scales"
 
 
 def _fit_image(image: Image.Image, width: int, height: int) -> Image.Image:
@@ -325,6 +326,13 @@ def evaluate(
                 for values in prediction.decoding.scale_values
             )
             full_tokens = sum(actual_scale_tokens)
+            completed_scale_prefix_positions = []
+            completed_scale_position = 0
+            for scale_tokens in actual_scale_tokens:
+                completed_scale_position += scale_tokens
+                completed_scale_prefix_positions.append(
+                    completed_scale_position
+                )
             source_text = normalized_text(
                 str(reference.source_parameters[0].text)
             )
@@ -396,6 +404,7 @@ def evaluate(
                         int(row["learned_prefix_positions"])
                         for row in jpeg_rows
                     }
+                    | set(completed_scale_prefix_positions)
                 )
             )
             prefix_arrays = export_morton_chunk_prefix_arrays(
@@ -519,6 +528,9 @@ def evaluate(
                     ),
                     "coarsest_scale_latent_positions": actual_scale_tokens[0],
                     "full_latent_positions": full_tokens,
+                    "completed_scale_prefix_positions": (
+                        completed_scale_prefix_positions
+                    ),
                     "measured_latent_position_prefixes": list(
                         measured_budgets
                     ),
