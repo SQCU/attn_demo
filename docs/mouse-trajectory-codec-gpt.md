@@ -117,6 +117,13 @@ exact portable streaming operation. Training windows and corpus arrays stay
 on the selected accelerator; the loader does not export frames or make a
 per-step CPU round trip.
 
+The loss-descent profiles budget codec tokens, not seconds. Learning-rate
+progress and termination therefore remain invariant when a kernel or machine
+gets faster. The reference exposure is 284,164,096 tokens: about five minutes
+on the original H200 stack and 216 seconds on the currently pinned stack. Use
+wall-clock budgets only for throughput measurements, not reference-quality
+comparisons.
+
 The report contains per-stage held-out NLL, perplexity and accuracy, complete
 validation coverage, accelerator throughput, and a decoded prefix frontier
 against the codec's oracle codes and previous-same-stage bigram baseline.
@@ -173,30 +180,31 @@ epsilon. The full-code oracle increment error was 0.05913 counts at p95. Its
 long-horizon path error is much larger, so increment metrics never substitute
 for endpoint and integrated-path metrics.
 
-An 8-layer, width-256 DFT model (7,940,096 parameters) trained for 300.25 device
-seconds on one H200. It processed 284,164,096 tokens in 8,672 steps, ending at
-946,424 training tokens/s and 0.789 sampled training bits/token. Exhaustive
-teacher-forced evaluation covered all 720,880 validation tokens in 2.28 seconds.
+An 8-layer, width-256 DFT model (7,940,096 parameters) trained on one H200 using
+the pinned DFT and DCA primitives. It processed 284,164,096 tokens in 8,672
+steps and 216.13 training seconds, ending at 1,314,756 training tokens/s and
+0.782 sampled training bits/token. Exhaustive teacher-forced evaluation covered
+all 720,880 validation tokens in 1.04 seconds.
 
 | RVQ prefix | Oracle p95 increment error | GPT greedy p95 | GPT bits/s | Bigram bits/s |
 |---:|---:|---:|---:|---:|
-| 1 | 10.2622 | 17.6645 | 111.16 | 100.63 |
-| 2 | 6.8813 | 20.1192 | 185.09 | 217.46 |
-| 4 | 3.9915 | 21.8588 | 367.80 | 445.63 |
-| 8 | 0.9540 | 23.5002 | 741.37 | 890.26 |
-| 12 | 0.2532 | 23.5073 | 1133.29 | 1319.39 |
-| 16 | 0.0591 | 23.5200 | 1563.03 | 1776.49 |
+| 1 | 10.2622 | 17.4677 | 110.97 | 100.63 |
+| 2 | 6.8813 | 20.0429 | 184.99 | 217.46 |
+| 4 | 3.9915 | 21.7647 | 367.67 | 445.63 |
+| 8 | 0.9540 | 23.0694 | 742.88 | 890.26 |
+| 12 | 0.2532 | 23.0855 | 1136.51 | 1319.39 |
+| 16 | 0.0591 | 23.0785 | 1568.44 | 1776.49 |
 
-Held-out stage perplexities ranged from 4.96 to 11.11. Across all stages the
-transformer used 12.0% fewer held-out bits than the same-stage bigram baseline.
+Held-out stage perplexities ranged from 4.97 to 11.06. Across all stages the
+transformer used 11.7% fewer held-out bits than the same-stage bigram baseline.
 The greedy factor-by-factor decoded path was nevertheless poor and did not
 improve with finer RVQ prefixes. This distinction is important: the experiment
 establishes useful conditional code likelihood, not a high-fidelity greedy
 policy. Sampling or joint path search must be assessed directly.
 
 The retained H200 report hash is
-`sha256:7a7f70cf...3817`; its checkpoint is
-`sha256:87faf341...4855`.
+`sha256:09a11c1b...a6f7`; its checkpoint is
+`sha256:c629e5a2...9842`.
 
 ## Validation checklist for follow-on work
 

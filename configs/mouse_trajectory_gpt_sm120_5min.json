@@ -35,8 +35,8 @@
     "compile_warmup_steps": 1,
     "synchronization_interval_steps": 32,
     "budget": {
-      "kind": "wall-seconds",
-      "value": 300.0
+      "kind": "tokens",
+      "value": 284164096
     }
   },
   "optimization": {

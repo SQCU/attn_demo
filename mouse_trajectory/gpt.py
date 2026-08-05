@@ -616,13 +616,16 @@ def _sync(torch: Any, device: str) -> None:
         torch.mps.synchronize()
 
 
-def _budget_complete(budget: dict[str, Any], step: int, elapsed: float) -> bool:
+def _budget_position(
+    budget: dict[str, Any], step: int, elapsed: float, tokens_per_step: int
+) -> float:
     kind = str(budget["kind"])
-    value = float(budget["value"])
     if kind == "steps":
-        return step >= int(value)
+        return float(step)
+    if kind == "tokens":
+        return float(step * tokens_per_step)
     if kind == "wall-seconds":
-        return elapsed >= value
+        return elapsed
     raise MouseGptProbeError(f"unknown training budget kind {kind!r}")
 
 
@@ -639,6 +642,7 @@ def train(
     functional = runtime["functional"]
     training = config["training"]
     batch_size = int(training["batch_size"])
+    tokens_per_step = batch_size * data.context
     generator = torch.Generator(device=device)
     generator.manual_seed(int(training["seed"]))
     optimizer = _optimizer(torch, model, config, device)
@@ -665,10 +669,10 @@ def train(
     interval = int(training["synchronization_interval_steps"])
     budget = training["budget"]
     while True:
-        progress = (
-            min(1.0, elapsed / float(budget["value"]))
-            if budget["kind"] == "wall-seconds"
-            else min(1.0, step / float(budget["value"]))
+        progress = min(
+            1.0,
+            _budget_position(budget, step, elapsed, tokens_per_step)
+            / float(budget["value"]),
         )
         learning_rate = _schedule(config, progress)
         for group in optimizer.param_groups:
@@ -687,7 +691,9 @@ def train(
         )
         optimizer.step()
         step += 1
-        if step % interval == 0 or budget["kind"] == "steps":
+        if step % interval == 0 or _budget_position(
+            budget, step, elapsed, tokens_per_step
+        ) >= float(budget["value"]):
             _sync(torch, device)
             elapsed = time.monotonic() - started
             record = {
@@ -697,13 +703,15 @@ def train(
                 "loss_bits_per_token": float(loss.detach()) / math.log(2.0),
                 "gradient_norm": float(grad_norm.detach()),
                 "learning_rate": learning_rate,
-                "tokens_per_second": (
-                    step * batch_size * data.context / max(elapsed, np.finfo(float).eps)
-                ),
+                "tokens_per_second": step
+                * tokens_per_step
+                / max(elapsed, np.finfo(float).eps),
             }
             logs.append(record)
             print(json.dumps({"training": record}, sort_keys=True), flush=True)
-            if _budget_complete(budget, step, elapsed):
+            if _budget_position(budget, step, elapsed, tokens_per_step) >= float(
+                budget["value"]
+            ):
                 break
     return logs, elapsed, step
 
