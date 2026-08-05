@@ -77,19 +77,23 @@ def _measure(
             encoder_tensors,
             metadata_tokens,
         )
-        model.encoder.forward_with_prepared_metadata(
+        execution_layout = model.encoder.prepare_execution_layout(
+            encoder_tensors,
+            metadata_layout,
+        )
+        model.encoder.forward_with_prepared_execution(
             encoder_tensors,
             metadata_tokens,
-            metadata_layout,
+            execution_layout,
         )
         torch.cuda.synchronize(device)
         compilation_and_first_call_seconds = time.perf_counter() - compile_started
         graph = torch.cuda.CUDAGraph()
         with torch.cuda.graph(graph):
-            model.encoder.forward_with_prepared_metadata(
+            model.encoder.forward_with_prepared_execution(
                 encoder_tensors,
                 metadata_tokens,
-                metadata_layout,
+                execution_layout,
             )
         for _ in range(warmup_iterations):
             graph.replay()

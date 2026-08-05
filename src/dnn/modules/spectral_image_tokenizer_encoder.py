@@ -27,6 +27,7 @@ from src.data import EncoderTensorPacket
 
 from .spectral_image_tokenizer_config import ContinuousSITConfig
 from .spectral_image_tokenizer_transformer import (
+    ApproximationDetailsExecutionLayout,
     ApproximationDetailsTransformer,
 )
 
@@ -56,6 +57,17 @@ class ContinuousSITEncoderForward(NamedTuple):
 
     encoding: ContinuousSITEncoding
     auxiliary_states: ContinuousSITEncoderAuxiliaryStates
+
+
+class ContinuousSITEncoderExecutionLayout(NamedTuple):
+    """Static packing and attention geometry for one ragged encoder packet."""
+
+    metadata: PackedLiteralPrefixLayout
+    projected_positions: torch.Tensor
+    approximation_indices: torch.Tensor
+    detail_indices: torch.Tensor
+    scale_frame_indices: tuple[torch.Tensor, ...] | None
+    backbone: ApproximationDetailsExecutionLayout
 
 
 class ContinuousSITEncoder(nn.Module):
@@ -321,6 +333,70 @@ class ContinuousSITEncoder(nn.Module):
     ) -> ContinuousSITEncoderForward:
         """Run only learned coefficient operations on prepared packing."""
 
+        return self.forward_with_prepared_execution(
+            encoder_tensors,
+            metadata_tokens,
+            self.prepare_execution_layout(
+                encoder_tensors,
+                metadata_layout,
+            ),
+        )
+
+    def prepare_execution_layout(
+        self,
+        encoder_tensors: EncoderTensorPacket,
+        metadata_layout: PackedLiteralPrefixLayout,
+    ) -> ContinuousSITEncoderExecutionLayout:
+        """Prepare all packet-dependent packing and causal geometry once."""
+
+        scale_sequence_indices = encoder_tensors[2]
+        approximation_indices = torch.cat(
+            (
+                metadata_layout.literal_positions,
+                metadata_layout.continuous_positions.index_select(
+                    0,
+                    scale_sequence_indices[0],
+                ),
+            )
+        )
+        detail_indices = metadata_layout.continuous_positions.index_select(
+            0,
+            torch.cat(scale_sequence_indices[1:]),
+        )
+        scale_frame_indices = (
+            tuple(
+                metadata_layout.continuous_positions.index_select(
+                    0,
+                    sequence_indices,
+                )
+                for sequence_indices in scale_sequence_indices
+            )
+            if self.config.stop_gradient_across_scale_boundaries
+            else None
+        )
+        backbone = self.backbone.prepare_execution_layout(
+            document_offsets=metadata_layout.document_offsets,
+            positions=metadata_layout.local_ordinals,
+            persistent_indices=metadata_layout.literal_positions,
+            scale_frame_indices=scale_frame_indices,
+        )
+        return ContinuousSITEncoderExecutionLayout(
+            metadata=metadata_layout,
+            projected_positions=torch.cat(scale_sequence_indices, dim=0),
+            approximation_indices=approximation_indices,
+            detail_indices=detail_indices,
+            scale_frame_indices=scale_frame_indices,
+            backbone=backbone,
+        )
+
+    def forward_with_prepared_execution(
+        self,
+        encoder_tensors: EncoderTensorPacket,
+        metadata_tokens: PackedIntegerMetadataTokens,
+        execution_layout: ContinuousSITEncoderExecutionLayout,
+    ) -> ContinuousSITEncoderForward:
+        """Run learned coefficient operations against prepared packet geometry."""
+
         (
             scale_values,
             content_document_offsets,
@@ -350,51 +426,25 @@ class ContinuousSITEncoder(nn.Module):
             )
         )
         projected_rows = torch.cat(projected, dim=0)
-        projected_positions = torch.cat(scale_sequence_indices, dim=0)
         content_states = projected_rows.new_zeros(
             projected_rows.shape[0],
             self.config.hidden_dim,
         ).index_add(
             0,
-            projected_positions,
+            execution_layout.projected_positions,
             projected_rows,
         )
         packed = self.metadata_embedding.forward_prepared(
             metadata_tokens.token_ids,
             content_states,
-            metadata_layout,
+            execution_layout.metadata,
         )
-        approximation_indices = torch.cat(
-            (
-                packed.literal_positions,
-                packed.continuous_positions.index_select(
-                    0,
-                    scale_sequence_indices[0],
-                ),
-            )
-        )
-        detail_indices = packed.continuous_positions.index_select(
-            0,
-            torch.cat(scale_sequence_indices[1:]),
-        )
-        hidden = self.backbone(
+        hidden = self.backbone.forward_prepared(
             packed.values,
-            packed.document_offsets,
-            approximation_indices,
-            detail_indices,
+            execution_layout.approximation_indices,
+            execution_layout.detail_indices,
             packed.local_ordinals,
-            packed.literal_positions,
-            (
-                tuple(
-                    packed.continuous_positions.index_select(
-                        0,
-                        sequence_indices,
-                    )
-                    for sequence_indices in scale_sequence_indices
-                )
-                if self.config.stop_gradient_across_scale_boundaries
-                else None
-            ),
+            execution_layout.backbone,
         )
         encoding = ContinuousSITEncoding(
             metadata_token_ids=metadata_tokens.token_ids,
@@ -422,6 +472,7 @@ class ContinuousSITEncoder(nn.Module):
 __all__ = [
     "ContinuousSITEncoder",
     "ContinuousSITEncoderAuxiliaryStates",
+    "ContinuousSITEncoderExecutionLayout",
     "ContinuousSITEncoderForward",
     "ContinuousSITEncoding",
 ]

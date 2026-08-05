@@ -8,6 +8,7 @@ Morton ordered by the data module.
 """
 
 from copy import deepcopy
+from typing import NamedTuple
 
 import torch
 from torch import nn
@@ -458,20 +459,44 @@ class ApproximationDetailsTransformer(nn.Module):
         persistent_indices: torch.Tensor,
         scale_frame_indices: tuple[torch.Tensor, ...] | None,
     ) -> torch.Tensor:
+        execution_layout = self.prepare_execution_layout(
+            document_offsets=document_offsets,
+            positions=positions,
+            persistent_indices=persistent_indices,
+            scale_frame_indices=scale_frame_indices,
+        )
+        return self.forward_prepared(
+            states,
+            approximation_indices,
+            detail_indices,
+            positions,
+            execution_layout,
+        )
+
+    def prepare_execution_layout(
+        self,
+        *,
+        document_offsets: torch.Tensor,
+        positions: torch.Tensor,
+        persistent_indices: torch.Tensor,
+        scale_frame_indices: tuple[torch.Tensor, ...] | None,
+    ) -> "ApproximationDetailsExecutionLayout":
+        """Prepare packed causal geometry outside repeated DNN execution."""
+
         physical_rows = torch.arange(
-            states.shape[0],
-            device=states.device,
+            positions.shape[0],
+            device=positions.device,
             dtype=document_offsets.dtype,
         )
         document_ids = torch.bucketize(
             physical_rows,
-            document_offsets[1:].to(states.device),
+            document_offsets[1:].to(positions.device),
             right=True,
         )
         block_mask = build_packed_capacity_block_masks(
             (None,),
             doc_ids=document_ids,
-            device=states.device,
+            device=positions.device,
         )[0]
         scale_frame_gradient_plan = (
             None
@@ -484,14 +509,29 @@ class ApproximationDetailsTransformer(nn.Module):
                 local_window=self.config.context_length,
             )
         )
+        return ApproximationDetailsExecutionLayout(
+            block_mask=block_mask,
+            scale_frame_gradient_plan=scale_frame_gradient_plan,
+        )
+
+    def forward_prepared(
+        self,
+        states: torch.Tensor,
+        approximation_indices: torch.Tensor,
+        detail_indices: torch.Tensor,
+        positions: torch.Tensor,
+        execution_layout: "ApproximationDetailsExecutionLayout",
+    ) -> torch.Tensor:
+        """Run learned transformer layers against prepared causal geometry."""
+
         for layer in self.layers:
             states = layer(
                 states,
                 approximation_indices,
                 detail_indices,
-                block_mask,
+                execution_layout.block_mask,
                 positions,
-                scale_frame_gradient_plan,
+                execution_layout.scale_frame_gradient_plan,
             )
         return self.output_norm(
             states,
@@ -500,4 +540,14 @@ class ApproximationDetailsTransformer(nn.Module):
         )
 
 
-__all__ = ["ApproximationDetailsTransformer"]
+class ApproximationDetailsExecutionLayout(NamedTuple):
+    """Static packed attention geometry shared by all transformer layers."""
+
+    block_mask: object
+    scale_frame_gradient_plan: ScaleFrameGradientPlan | None
+
+
+__all__ = [
+    "ApproximationDetailsExecutionLayout",
+    "ApproximationDetailsTransformer",
+]
