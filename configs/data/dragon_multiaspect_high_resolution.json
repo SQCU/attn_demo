@@ -9,6 +9,7 @@
     "sampling_seed": 20260805,
     "dtype": "float32",
     "packed_renderer": "triton_cuda",
+    "coefficientifier": "triton_haar3_morton",
     "geometry": {
       "shapes": [
         [512, 512],

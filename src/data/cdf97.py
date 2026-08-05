@@ -198,20 +198,15 @@ def _packed_coordinates(
     return xy * aspect_scale, document_ids
 
 
-def analyze_packed_scanlines(
+def sample_packed_lattices(
     sample_points: Callable[[torch.Tensor, torch.Tensor], torch.Tensor],
     *,
     shapes: tuple[tuple[int, int], ...],
-    levels: int,
     device: torch.device,
     maximum_points_per_call: int,
-    dtype: torch.dtype = torch.float32,
-    analysis_tile: Callable[
-        [torch.Tensor, int, int],
-        tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor],
-    ] = _dwt2_sequence_tile,
-) -> PackedSubbands:
-    """Project unrelated fields with batch-wide flat sampling and lifting."""
+    dtype: torch.dtype,
+) -> torch.Tensor:
+    """Sample unrelated rectangular field lattices as one flat value stream."""
 
     xy, document_ids = _packed_coordinates(
         shapes,
@@ -227,8 +222,32 @@ def analyze_packed_scanlines(
                 document_ids[start:stop],
             )
         )
+    return _concatenate_documents(tuple(sampled_spans))
+
+
+def analyze_packed_scanlines(
+    sample_points: Callable[[torch.Tensor, torch.Tensor], torch.Tensor],
+    *,
+    shapes: tuple[tuple[int, int], ...],
+    levels: int,
+    device: torch.device,
+    maximum_points_per_call: int,
+    dtype: torch.dtype = torch.float32,
+    analysis_tile: Callable[
+        [torch.Tensor, int, int],
+        tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor],
+    ] = _dwt2_sequence_tile,
+) -> PackedSubbands:
+    """Project unrelated fields with batch-wide flat sampling and lifting."""
+
     current = PackedPlane(
-        _concatenate_documents(tuple(sampled_spans)),
+        sample_packed_lattices(
+            sample_points,
+            shapes=shapes,
+            device=device,
+            maximum_points_per_call=maximum_points_per_call,
+            dtype=dtype,
+        ),
         shapes,
     )
     details = []

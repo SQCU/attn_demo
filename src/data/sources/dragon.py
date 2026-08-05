@@ -11,6 +11,7 @@ import dragonviews
 from src.data.cdf97 import (
     analyze_packed_scanlines as analyze_cdf97_packed_scanlines,
     analyze_single_scanlines as analyze_cdf97_single_scanlines,
+    sample_packed_lattices,
 )
 from src.data.haar import (
     analyze_packed_scanlines as analyze_haar_packed_scanlines,
@@ -23,6 +24,7 @@ from src.data.coefficients import (
     pack_packed_subbands,
 )
 from src.data.image_serialization import ImageCoefficientSerialization
+from src.data.haar_morton_triton import haar3_morton_coefficients
 
 
 @dataclass(frozen=True)
@@ -42,6 +44,7 @@ class DragonSource:
     device: torch.device
     dtype: torch.dtype
     transform: str
+    coefficientifier: str
     sample_points: Callable[
         [torch.Tensor, torch.Tensor, torch.Tensor],
         torch.Tensor,
@@ -213,6 +216,7 @@ def open_source(
         device=device,
         dtype=dtype,
         transform=transform,
+        coefficientifier=str(_config_value(config, "coefficientifier")),
         sample_points=sample_points,
         sample_lattice=sample_lattice,
     )
@@ -258,6 +262,28 @@ def prepare(
             document_ids,
         )
 
+    if source.coefficientifier == "triton_haar3_morton":
+        field_values = sample_packed_lattices(
+            sample_points,
+            shapes=shapes,
+            device=source.device,
+            maximum_points_per_call=(
+                source.maximum_sampling_points_per_call
+            ),
+            dtype=source.dtype,
+        )
+        return pack_bricks(
+            haar3_morton_coefficients(field_values, layouts),
+            layouts,
+            tuple(
+                parameters[index] for index in range(parameters.shape[0])
+            ),
+        )
+
+    if source.coefficientifier != "packed_lifting":
+        raise ValueError(
+            f"unknown configured coefficientifier {source.coefficientifier}"
+        )
     analyze_single = (
         analyze_haar_single_scanlines
         if source.transform == "haar"
