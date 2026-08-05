@@ -34,7 +34,9 @@ from codec.async_inference_checkpoint import (  # noqa: E402
     AsyncInferenceCheckpointWriter,
     checkpoint_evaluation_callback,
 )
-from codec.distributed_gradients import FlatGradientSynchronizer  # noqa: E402
+from de_fault_transformer.train import (  # noqa: E402
+    OverlappedGradientAccumulator,
+)
 from codec.diloco import DiLoCoIsland  # noqa: E402
 from codec.gradient_geometry import gradient_geometry_report  # noqa: E402
 from codec.master_adamw import FP32MasterAdamW  # noqa: E402
@@ -530,19 +532,19 @@ def train(
         )
         return initial_path
 
-    synchronizer = FlatGradientSynchronizer(
+    gradient_reduction_configuration = configuration["distributed"][
+        "gradient_reduction"
+    ]
+    synchronizer = OverlappedGradientAccumulator(
         model.parameters(),
         world_size=world_size,
         reduction_dtype=DTYPES[
-            str(
-                configuration["distributed"]["gradient_reduction"][
-                    "dtype"
-                ]
-            )
+            str(gradient_reduction_configuration["dtype"])
         ],
-        reduction_mode=str(
-            configuration["distributed"]["gradient_reduction"]["mode"]
-        ),
+        overlap_microbatches={
+            "blocking_allreduce": False,
+            "overlapped_microbatch_allreduce": True,
+        }[str(gradient_reduction_configuration["mode"])],
     )
     optimizer.prepare_structured_execution_(synchronizer.gradients())
     sketch = GradientCoordinateSketch(
@@ -1008,7 +1010,7 @@ def train(
                     else position_statistics + statistics
                 )
 
-        synchronizer.synchronize()
+        synchronizer.finish()
         gradient_norm, finite = synchronizer.norm_and_finiteness()
         finite_tensor = finite.to(torch.int32)
         if world_size > 1:
