@@ -3,7 +3,7 @@
   "name": "sit_continuous_dragon_text_haar_morton_1472_runtime_2gpu_overlap_2min",
   "distributed": {
     "gradient_reduction": {
-      "mode": "overlapped_microbatch_allreduce",
+      "mode": "final_backward_bucket_allreduce",
       "dtype": "float32"
     }
   },

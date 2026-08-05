@@ -541,10 +541,15 @@ def train(
         reduction_dtype=DTYPES[
             str(gradient_reduction_configuration["dtype"])
         ],
-        overlap_microbatches={
+        overlap_final_backward={
             "blocking_allreduce": False,
-            "overlapped_microbatch_allreduce": True,
+            "final_backward_bucket_allreduce": True,
         }[str(gradient_reduction_configuration["mode"])],
+        bucket_bytes=int(
+            gradient_reduction_configuration["bucket_megabytes"]
+        )
+        * 1024
+        * 1024,
     )
     optimizer.prepare_structured_execution_(synchronizer.gradients())
     sketch = GradientCoordinateSketch(
@@ -834,6 +839,9 @@ def train(
             prepared, sample_keys = cached
             encoder_tensors, training_context = prepared
             step_sample_keys.extend(sample_keys)
+            synchronizer.begin_microbatch(
+                final=microbatch == accumulations - 1
+            )
             model_started = torch.cuda.Event(enable_timing=True)
             model_finished = torch.cuda.Event(enable_timing=True)
             model_started.record()
