@@ -384,6 +384,17 @@ def train(
     island_name: str | None,
 ) -> Path:
     configuration = load_configuration(configuration_path)
+    runtime = configuration["runtime"]
+    local_rank = int(os.environ.get("LOCAL_RANK", "0"))
+    rank_cpu_affinity = tuple(
+        int(value)
+        for value in runtime["cpu_affinity_by_local_rank"][local_rank]
+    )
+    os.sched_setaffinity(0, rank_cpu_affinity)
+    torch.set_num_threads(
+        int(runtime["intraop_threads_by_local_rank"][local_rank])
+    )
+    torch.set_num_interop_threads(int(runtime["interop_threads"]))
     deployment = _diloco_deployment(deployment_path, island_name)
     rank, world_size, device = _distributed_context(configuration)
     diloco_configuration = configuration["diloco"]
@@ -738,6 +749,20 @@ def train(
                 checkpoint_evaluation_callback(
                     project_root=ROOT,
                     device=str(intermittent_configuration["device"]),
+                    cuda_visible_devices=str(
+                        intermittent_configuration[
+                            "cuda_visible_devices"
+                        ]
+                    ),
+                    cpu_affinity=tuple(
+                        int(value)
+                        for value in intermittent_configuration[
+                            "cpu_affinity"
+                        ]
+                    ),
+                    intraop_threads=int(
+                        intermittent_configuration["intraop_threads"]
+                    ),
                     profile=str(intermittent_configuration["profile"]),
                     last_complete_scales=int(
                         intermittent_configuration["last_complete_scales"]

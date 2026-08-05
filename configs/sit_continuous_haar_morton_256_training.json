@@ -36,7 +36,13 @@
     "torch_seed": 190129,
     "cuda_seed": 190130,
     "allow_tf32": true,
-    "float32_matmul_precision": "high"
+    "float32_matmul_precision": "high",
+    "cpu_affinity_by_local_rank": [
+      [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+      [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
+    ],
+    "intraop_threads_by_local_rank": [8, 8],
+    "interop_threads": 1
   },
   "training": {
     "maximum_training_seconds": 600.0,
@@ -118,6 +124,9 @@
     "intermittent": {
       "enabled": true,
       "device": "cuda:0",
+      "cuda_visible_devices": "1",
+      "cpu_affinity": [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31],
+      "intraop_threads": 1,
       "profile": "live",
       "last_complete_scales": 2,
       "island_ids": [0]

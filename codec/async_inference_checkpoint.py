@@ -114,14 +114,30 @@ def checkpoint_evaluation_callback(
     *,
     project_root: Path,
     device: str,
+    cuda_visible_devices: str,
+    cpu_affinity: tuple[int, ...],
+    intraop_threads: int,
     profile: str,
     last_complete_scales: int,
 ) -> Callable[[Path], None]:
     """Construct the isolated evaluator process invoked after a snapshot."""
 
     def evaluate(path: Path) -> None:
+        environment = os.environ.copy()
+        environment.update(
+            {
+                "CUDA_VISIBLE_DEVICES": cuda_visible_devices,
+                "OMP_NUM_THREADS": str(intraop_threads),
+                "MKL_NUM_THREADS": str(intraop_threads),
+                "OPENBLAS_NUM_THREADS": str(intraop_threads),
+                "NUMEXPR_NUM_THREADS": str(intraop_threads),
+            }
+        )
         subprocess.run(
             (
+                "taskset",
+                "--cpu-list",
+                ",".join(str(value) for value in cpu_affinity),
                 "uv",
                 "run",
                 "python",
@@ -138,6 +154,7 @@ def checkpoint_evaluation_callback(
                 profile,
             ),
             cwd=project_root,
+            env=environment,
             check=True,
         )
 
