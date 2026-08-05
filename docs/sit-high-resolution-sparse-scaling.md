@@ -109,3 +109,53 @@ utilization.  The currently measured structured bank is expected to matter
 more on Blackwell+ tensor cores: RTX 5090/SM120 gains 40--48% in projection
 forward and 6--7% in publication-inclusive projection training, while H200/SM90
 is approximately parity after construction-time algorithm search.
+
+## SM120 encoder receipts, 2026-08-05
+
+All timings below isolate data preparation, compilation, and the first call
+from CUDA-graph steady state.  Each document contains a complete 1,408-row
+coefficient prefix in the uniform-64 comparison.  Literal metadata
+tokenization is reported separately rather than hidden inside the transformer
+number.
+
+The first optimization series retained the existing 1,472-row documents:
+
+| implementation | documents | encoder ms | images/s | coefficient rows/s |
+| --- | ---: | ---: | ---: | ---: |
+| prepared metadata reference | 16 | 25.497 | 627.5 | 923,718 |
+| one projection scatter | 16 | 24.605 | 650.3 | 957,209 |
+| fused typed scatters | 16 | 23.813 | 671.9 | 988,255 |
+
+The uniform-64 projection comparison then held the 1,408-row document geometry
+fixed:
+
+| implementation | documents | encoder ms | images/s | coefficient rows/s |
+| --- | ---: | ---: | ---: | ---: |
+| independent scale maps | 16 | 22.138 | 722.7 | 1,017,629 |
+| prepared causal layout | 16 | 22.091 | 724.3 | 1,019,760 |
+| disjoint direct row copies | 16 | 17.245 | 927.8 | 1,306,360 |
+
+The last change is algebraically exact.  Approximation and detail indices form
+disjoint partitions, so allocating zero tensors and using atomic
+`index_add` was unnecessary.  Direct `index_copy` removes those atomics and
+their zero-fill traffic.  The final microbatch sweep reaches 894.3, 927.8, and
+891.2 images/s at 8, 16, and 32 documents respectively.  Microbatch 16 is the
+current fastest measured encoder point.  Its separately measured literal
+metadata tokenizer costs 1.303 ms, so the complete tokenizer-plus-encoder path
+is about 862.7 images/s without overlapping the two operations.
+
+The scale-tied projection bank removes 590,848 scale-specific encoder
+parameters, but the generic implementation measured 707.0 images/s versus
+722.7 for independent projections.  It therefore remains the open-resolution
+parameterization ablation, not a claimed latency win.  Its next optimization
+is a single grouped typed projection body rather than concatenation plus
+generic GEMMs.
+
+The generated public stress viewer is written to
+`figures/training_evidence/high_resolution_spectral_stress`.  Across its first
+12 documents, exact nonzero coefficient fractions range from 0.64% to 20.58%.
+At epsilon 0.05 they range from 0.51% to 15.48%.  The 4096x4096 example contains
+50,331,648 coefficient scalars while only 2.23% are exactly live.  These are
+the intended conditions for learning sparse Morton-tree serialization: image
+resolution can grow dramatically without requiring either a scale-specific
+matrix or a dense token for every absent coefficient region.
