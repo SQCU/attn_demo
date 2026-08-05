@@ -89,7 +89,7 @@ def _dragon_field_packed_kernel(
         mask=live_point,
         other=0.085,
     )
-    best = float("inf")
+    best = tl.full((block,), float("inf"), tl.float32)
     grid_scale = crinkle_resolution - 1
     for winding in range(winding_count):
         u = (
