@@ -19,6 +19,7 @@ def _dragon_field_packed_kernel(
     planes,
     output,
     point_count: tl.constexpr,
+    parameter_stride: tl.constexpr,
     crinkle_resolution: tl.constexpr,
     winding_count: tl.constexpr,
     plane_count: tl.constexpr,
@@ -27,7 +28,7 @@ def _dragon_field_packed_kernel(
     point = tl.program_id(0) * block + tl.arange(0, block)
     live_point = point < point_count
     document = tl.load(document_ids + point, mask=live_point, other=0)
-    parameter = parameters + document * 28
+    parameter = parameters + document * parameter_stride
 
     x = tl.load(xy + point * 2, mask=live_point, other=0.0)
     y = tl.load(xy + point * 2 + 1, mask=live_point, other=0.0)
@@ -191,6 +192,7 @@ def sample_at_packed(
         sheets.planes,
         output,
         point_count=xy.shape[0],
+        parameter_stride=parameters.shape[1],
         crinkle_resolution=sheets[0].crinkle_grid.shape[0],
         winding_count=sheets.windings,
         plane_count=sheets.planes.shape[0],
