@@ -1,0 +1,25 @@
+{
+  "experiment_configuration": "configs/sit_continuous_dragon_text_haar_morton_1472_runtime_2gpu_throughput_2min.json",
+  "name": "sit_continuous_dragon_text_haar_morton_1472_runtime_2gpu_overlap_2min",
+  "distributed": {
+    "gradient_reduction": {
+      "mode": "overlapped_microbatch_allreduce",
+      "dtype": "float32"
+    }
+  },
+  "checkpoint": {
+    "directory": "runs/sit_continuous_dragon_text_haar_morton_1472_runtime_2gpu_overlap_2min"
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_dragon_text_haar_morton_1472_runtime_2gpu_overlap_2min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_dragon_text_haar_morton_1472_runtime_2gpu_overlap_2min",
+    "intermittent": {
+      "enabled": false
+    }
+  },
+  "text_rate_evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_dragon_text_haar_morton_1472_runtime_2gpu_overlap_2min/text_rate"
+  }
+}
