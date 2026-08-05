@@ -60,6 +60,7 @@ def _dragon_field_packed_kernel(
         document = tl.load(document_ids + point, mask=live_point, other=0)
         x = tl.load(xy + point * 2, mask=live_point, other=0.0)
         y = tl.load(xy + point * 2 + 1, mask=live_point, other=0.0)
+    document = document + tl.zeros((block,), tl.int32)
     parameter = parameters + document * parameter_stride
 
     sheet = tl.load(parameter).to(tl.int32)
