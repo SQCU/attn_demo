@@ -9,6 +9,7 @@ makes coarse-token cost an experimental quantity.
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 import math
 
 import torch
@@ -436,7 +437,7 @@ def _chunk_planes(
     )
 
 
-def prepare_spectral_morton_chunks(
+def prepare_spectral_morton_chunks_reference(
     coefficients: CoefficientBatch,
     *,
     maximum_tokens_per_scale: int | Sequence[int],
@@ -561,6 +562,183 @@ def prepare_spectral_morton_chunks(
             scale_validity=tuple(
                 torch.cat(tuple(validity))
                 for validity in validity_by_scale
+            ),
+            cells_per_patch=chunk_cells,
+            patchification="morton_chunks",
+        ),
+    )
+
+
+@lru_cache(maxsize=128)
+def _spectral_morton_chunk_plan(
+    height: int,
+    width: int,
+    channels: int,
+    levels: int,
+    cells_per_brick: int,
+    transform: str,
+    cells_per_patch: tuple[int, ...],
+    device_type: str,
+    device_index: int | None,
+) -> tuple[
+    tuple[torch.Tensor, ...],
+    tuple[torch.Tensor, ...],
+    tuple[torch.Tensor, ...],
+]:
+    """Construct an exact gather plan for one coefficient document layout."""
+
+    device = torch.device(device_type, device_index)
+    layout = CoefficientLayout(
+        height=height,
+        width=width,
+        channels=channels,
+        levels=levels,
+        cells_per_brick=cells_per_brick,
+        transform=transform,
+    )
+    scalar_count = layout.brick_count * layout.brick_width
+    ordinal_bricks = torch.arange(
+        1,
+        scalar_count + 1,
+        dtype=torch.int64,
+        device=device,
+    ).view(layout.brick_count, layout.brick_width)
+    bands = unpack_subbands(ordinal_bricks, layout)
+    scale_planes = ((bands.approx,), *bands.details)
+    plans = []
+    valid_counts = []
+    validity = []
+    for planes, patch_cells in zip(scale_planes, cells_per_patch):
+        chunks, valid, mask = _chunk_planes(tuple(planes), patch_cells)
+        plans.append(chunks.to(torch.int64))
+        valid_counts.append(valid)
+        validity.append(mask)
+    return tuple(plans), tuple(valid_counts), tuple(validity)
+
+
+def prepare_spectral_morton_chunks(
+    coefficients: CoefficientBatch,
+    *,
+    maximum_tokens_per_scale: int | Sequence[int],
+    cells_per_patch: Sequence[int],
+) -> PackedSpectralPatches:
+    """Gather scale-major Morton rows directly from packed coefficient spans."""
+
+    scale_count = coefficients.layouts[0].levels + 1
+    maximum_counts = (
+        (int(maximum_tokens_per_scale),) * scale_count
+        if isinstance(maximum_tokens_per_scale, int)
+        else tuple(int(value) for value in maximum_tokens_per_scale)
+    )
+    chunk_cells = tuple(int(value) for value in cells_per_patch)
+    maximum_scale_offsets = tuple(
+        sum(maximum_counts[:scale]) for scale in range(scale_count)
+    )
+    values_by_scale: list[list[torch.Tensor]] = [
+        [] for _ in range(scale_count)
+    ]
+    valid_by_scale: list[list[torch.Tensor]] = [
+        [] for _ in range(scale_count)
+    ]
+    validity_by_scale: list[list[torch.Tensor]] = [
+        [] for _ in range(scale_count)
+    ]
+    indices_by_scale: list[list[torch.Tensor]] = [
+        [] for _ in range(scale_count)
+    ]
+    scale_offsets = [[0] for _ in range(scale_count)]
+    positions = []
+    document_offsets = [0]
+    device = coefficients.bricks.device
+
+    for document_index in range(coefficients.document_count):
+        document = coefficients.document(document_index)
+        layout = document.layout
+        plans, valid_counts, validity = _spectral_morton_chunk_plan(
+            layout.height,
+            layout.width,
+            layout.channels,
+            layout.levels,
+            layout.cells_per_brick,
+            layout.transform,
+            chunk_cells,
+            device.type,
+            device.index,
+        )
+        flat = document.bricks.reshape(-1)
+        padded_flat = torch.cat((flat.new_zeros(1), flat))
+        document_positions = []
+        document_start = document_offsets[-1]
+        local_start = 0
+        for scale, plan in enumerate(plans):
+            chunks = padded_flat.index_select(0, plan.reshape(-1)).reshape(
+                plan.shape
+            )
+            count = chunks.shape[0]
+            values_by_scale[scale].append(chunks)
+            valid_by_scale[scale].append(valid_counts[scale])
+            validity_by_scale[scale].append(validity[scale])
+            indices_by_scale[scale].append(
+                torch.arange(
+                    document_start + local_start,
+                    document_start + local_start + count,
+                    dtype=torch.int64,
+                    device=device,
+                )
+            )
+            document_positions.append(
+                torch.arange(
+                    maximum_scale_offsets[scale],
+                    maximum_scale_offsets[scale] + count,
+                    dtype=torch.int64,
+                    device=device,
+                )
+            )
+            scale_offsets[scale].append(scale_offsets[scale][-1] + count)
+            local_start += count
+        positions.append(torch.cat(tuple(document_positions)))
+        document_offsets.append(document_start + local_start)
+
+    live_positions = torch.cat(tuple(positions))
+    execution_capacity = coefficients.document_count * sum(maximum_counts)
+    execution_positions = torch.cat(
+        (
+            live_positions,
+            live_positions.new_zeros(
+                execution_capacity - live_positions.shape[0]
+            ),
+        )
+    )
+    return PackedSpectralPatches(
+        scale_values=tuple(
+            torch.cat(tuple(values)) for values in values_by_scale
+        ),
+        framing=SpectralPatchFraming(
+            document_offsets=torch.tensor(
+                document_offsets,
+                dtype=torch.int32,
+                device=device,
+            ),
+            positions=execution_positions,
+            scale_sequence_indices=tuple(
+                torch.cat(tuple(indices)) for indices in indices_by_scale
+            ),
+            scale_patch_grids=tuple(
+                tuple((0, 0) for _ in range(coefficients.document_count))
+                for _ in range(scale_count)
+            ),
+            layouts=coefficients.layouts,
+            source_parameters=coefficients.source_parameters,
+            tokens_per_scale=maximum_counts,
+            scale_document_offsets=tuple(
+                torch.tensor(offsets, dtype=torch.int32, device=device)
+                for offsets in scale_offsets
+            ),
+            scale_valid_coefficients=tuple(
+                torch.cat(tuple(valid)) for valid in valid_by_scale
+            ),
+            scale_validity=tuple(
+                torch.cat(tuple(mask)) for mask in validity_by_scale
             ),
             cells_per_patch=chunk_cells,
             patchification="morton_chunks",
@@ -770,6 +948,7 @@ __all__ = [
     "SpectralPatchFraming",
     "prepare_spectral_patches",
     "prepare_spectral_morton_chunks",
+    "prepare_spectral_morton_chunks_reference",
     "reconstruct_spectral_patches",
     "spectral_patch_grids",
     "spectral_patch_row_counts",
