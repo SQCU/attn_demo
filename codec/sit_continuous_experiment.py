@@ -162,8 +162,22 @@ def reconstruct_task(
     asks the data module to derive output geometry from those decoded rows.
     """
 
+    _encoded, output, decoder_context = reconstruct_task_with_auxiliary(
+        model,
+        prepared,
+    )
+    return output, decoder_context
+
+
+def reconstruct_task_with_auxiliary(
+    model: Codec,
+    prepared: PreparedSpectralAutoencoding,
+):
+    """Run the shared task while retaining optional encoder observations."""
+
     encoder_tensors, _ = prepared
-    encoding = model.encode(encoder_tensors)
+    encoded = model.encode_with_auxiliary(encoder_tensors)
+    encoding = encoded.encoding
     decoded_metadata_rows = model.decode_metadata_tokens(encoding)
     decoder_tensors, decoder_context = prepare_spectral_decoder_execution(
         encoding.content_latents,
@@ -171,7 +185,7 @@ def reconstruct_task(
         encoding.metadata_document_offsets,
         decoded_metadata_rows,
     )
-    return model(encoding, decoder_tensors), decoder_context
+    return encoded, model(encoding, decoder_tensors), decoder_context
 
 
 def target_coefficients(
@@ -238,5 +252,6 @@ __all__ = [
     "load_configuration",
     "prefix_reconstructions",
     "reconstruct_task",
+    "reconstruct_task_with_auxiliary",
     "target_coefficients",
 ]

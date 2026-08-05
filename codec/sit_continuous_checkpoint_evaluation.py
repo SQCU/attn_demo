@@ -15,7 +15,7 @@ from codec.sit_continuous_experiment import (
     build_codec,
     literal_metadata_transport,
     prefix_reconstructions,
-    reconstruct_task,
+    reconstruct_task_with_auxiliary,
     target_coefficients,
 )
 from codec.terminal_codec_evaluation import evaluate_terminal_reconstructions
@@ -25,6 +25,7 @@ from src.data import (
     reconstruct_spectral_patches,
 )
 from src.data.export import export_array
+from src.dnn.modules import StochasticSITEncoderForward
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -102,7 +103,10 @@ def evaluate_checkpoint(
     with torch.inference_mode():
         if model_started is not None:
             model_started.record()
-        output, decoder_context = reconstruct_task(model, prepared)
+        encoded, output, decoder_context = reconstruct_task_with_auxiliary(
+            model,
+            prepared,
+        )
         decoder_geometry = decoder_context["decoder_geometry"]
         if model_finished is not None:
             model_finished.record()
@@ -179,6 +183,43 @@ def evaluate_checkpoint(
     )
     reported_configuration = dict(configuration)
     reported_configuration["evaluation"] = evaluation
+    stochastic_routing = (
+        None
+        if not isinstance(encoded, StochasticSITEncoderForward)
+        else {
+            "coefficient_expected_retention": (
+                None
+                if encoded.routing.coefficient_support is None
+                else float(
+                    encoded.routing.coefficient_support
+                    .expected_child_retention
+                )
+            ),
+            "coefficient_hard_retention": (
+                None
+                if encoded.routing.coefficient_support is None
+                else float(
+                    encoded.routing.coefficient_support
+                    .sampled_child_retention
+                )
+            ),
+            "latent_expected_retention": (
+                None
+                if encoded.routing.latent_emission is None
+                else float(
+                    encoded.routing.latent_emission.expected_retention
+                )
+            ),
+            "latent_hard_retention": (
+                None
+                if encoded.routing.latent_emission is None
+                else float(
+                    encoded.routing.latent_emission.sampled_retention
+                )
+            ),
+            "geometry_is_physically_compacted": False,
+        }
+    )
     report = {
         "format": REPORT_FORMAT,
         "checkpoint": str(path),
@@ -214,6 +255,7 @@ def evaluate_checkpoint(
             tuple(int(value) for value in envelope["patch_dimensions"]),
             rows_per_scale,
         ),
+        "stochastic_routing": stochastic_routing,
         "continuous_rates": [
             {
                 "complete_scales": rate,
