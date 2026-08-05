@@ -723,11 +723,6 @@ def train(
         next_prefetch_image_offset += physical * world_size
     carried_seconds = float(state["training_seconds"])
     run_started = time.perf_counter()
-    synchronized_training_seconds = torch.zeros(
-        (),
-        device=device,
-        dtype=torch.float64,
-    )
     maximum_seconds = float(
         configuration["training"]["maximum_training_seconds"]
     )
@@ -792,15 +787,16 @@ def train(
         step_started = time.perf_counter()
         compiler_counters_before = _compiler_counters()
         target_batch = estimator.report(0).target_effective_batch
-        target_tensor = torch.tensor(target_batch, device=device)
         if world_size > 1:
+            target_tensor = torch.tensor(target_batch, device=device)
             distributed.broadcast(target_tensor, src=0)
+            target_batch = int(target_tensor.item())
         accumulations = min(
             maximum_accumulations,
             max(
                 minimum_accumulations,
                 math.ceil(
-                    int(target_tensor.item())
+                    target_batch
                     / (physical * world_size)
                 ),
             ),
@@ -1011,7 +1007,11 @@ def train(
                 finite_tensor,
                 op=distributed.ReduceOp.MIN,
             )
-        gradient_norm_value = float(gradient_norm)
+        gradient_status = torch.stack(
+            (gradient_norm, finite_tensor.to(torch.float32))
+        ).detach().cpu().tolist()
+        gradient_norm_value = float(gradient_status[0])
+        finite_update = bool(gradient_status[1])
         gradient_geometry = None
         geometry_configuration = configuration["telemetry"][
             "gradient_geometry"
@@ -1065,7 +1065,7 @@ def train(
             int(state["optimizer_updates"]),
         )
         global_batch = accumulations * physical * world_size
-        if bool(finite_tensor.item()):
+        if finite_update:
             optimizer.step(synchronizer.gradients())
             model.refresh_low_precision_training_state_()
             model.update_sparse_router_bias_()
@@ -1097,15 +1097,8 @@ def train(
         state["microbatches"] = int(state["microbatches"]) + (
             accumulations * world_size
         )
-        torch.cuda.synchronize(device)
-        if rank == 0:
-            synchronized_training_seconds.fill_(
-                carried_seconds + time.perf_counter() - run_started
-            )
-        if world_size > 1:
-            distributed.broadcast(synchronized_training_seconds, src=0)
-        state["training_seconds"] = float(
-            synchronized_training_seconds.item()
+        state["training_seconds"] = (
+            carried_seconds + time.perf_counter() - run_started
         )
         step_seconds = time.perf_counter() - step_started
         compiler_counters_after = _compiler_counters()
@@ -1277,7 +1270,7 @@ def train(
                             if gradient_geometry is None
                             else {"gradient_geometry": gradient_geometry}
                         ),
-                        "finite_update": bool(finite_tensor.item()),
+                        "finite_update": finite_update,
                         "projection_regularization": (
                             None
                             if structured_statistics is None
