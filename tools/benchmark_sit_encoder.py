@@ -60,12 +60,27 @@ def _measure(
     compile_codec_dnn_scopes(model, configuration)
 
     with torch.inference_mode():
-        model.encode(encoder_tensors)
+        metadata_started = torch.cuda.Event(enable_timing=True)
+        metadata_finished = torch.cuda.Event(enable_timing=True)
+        metadata_started.record()
+        metadata_tokens = model.encoder.tokenize_metadata(encoder_tensors)
+        metadata_finished.record()
+        metadata_finished.synchronize()
+        metadata_milliseconds = metadata_started.elapsed_time(
+            metadata_finished
+        )
+        model.encoder.forward_with_tokenized_metadata(
+            encoder_tensors,
+            metadata_tokens,
+        )
         torch.cuda.synchronize(device)
         compilation_and_first_call_seconds = time.perf_counter() - compile_started
         graph = torch.cuda.CUDAGraph()
         with torch.cuda.graph(graph):
-            model.encode(encoder_tensors)
+            model.encoder.forward_with_tokenized_metadata(
+                encoder_tensors,
+                metadata_tokens,
+            )
         for _ in range(warmup_iterations):
             graph.replay()
         torch.cuda.synchronize(device)
@@ -101,6 +116,7 @@ def _measure(
             parameter.numel() for parameter in model.encoder.parameters()
         ),
         "data_preparation_seconds": preparation_seconds,
+        "literal_metadata_tokenization_milliseconds": metadata_milliseconds,
         "compilation_and_first_call_seconds": (
             compilation_and_first_call_seconds
         ),

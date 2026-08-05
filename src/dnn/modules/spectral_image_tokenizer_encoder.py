@@ -14,6 +14,7 @@ from de_fault_transformer.factorized_projection import (
 from de_fault_transformer.integer_metadata_rvq import (
     IntegerMetadataRVQ,
     PackedIntegerDescriptorRows,
+    PackedIntegerMetadataTokens,
 )
 from de_fault_transformer.packed_literal_prefix import (
     PackedLiteralPrefixEmbedding,
@@ -250,10 +251,21 @@ class ContinuousSITEncoder(nn.Module):
         self,
         encoder_tensors: EncoderTensorPacket,
     ) -> ContinuousSITEncoderForward:
+        return self.forward_with_tokenized_metadata(
+            encoder_tensors,
+            self.tokenize_metadata(encoder_tensors),
+        )
+
+    def tokenize_metadata(
+        self,
+        encoder_tensors: EncoderTensorPacket,
+    ) -> PackedIntegerMetadataTokens:
+        """Encode the short literal frame outside repeated trunk execution."""
+
         (
-            scale_values,
-            content_document_offsets,
-            scale_sequence_indices,
+            _scale_values,
+            _content_document_offsets,
+            _scale_sequence_indices,
             metadata_rvq_values,
             metadata_rvq_document_row_offsets,
         ) = encoder_tensors
@@ -267,10 +279,25 @@ class ContinuousSITEncoder(nn.Module):
             dtype=torch.int64,
             device=metadata_rows.values.device,
         )
-        metadata_tokens = self.metadata_rvq(
+        return self.metadata_rvq(
             metadata_rows,
             metadata_stage_counts,
         )
+
+    def forward_with_tokenized_metadata(
+        self,
+        encoder_tensors: EncoderTensorPacket,
+        metadata_tokens: PackedIntegerMetadataTokens,
+    ) -> ContinuousSITEncoderForward:
+        """Run the coefficient encoder from an exact literal metadata frame."""
+
+        (
+            scale_values,
+            content_document_offsets,
+            scale_sequence_indices,
+            _metadata_rvq_values,
+            _metadata_rvq_document_row_offsets,
+        ) = encoder_tensors
         projected = (
             tuple(
                 projection(values)
