@@ -1,0 +1,14 @@
+{
+  "experiment_configuration": "configs/sit_continuous_dragon_text_haar_morton_1472_runtime_2gpu_bucket_overlap_ordered_probe.json",
+  "name": "sit_continuous_dragon_text_haar_morton_1472_runtime_2gpu_bucket_overlap_fixed2_probe",
+  "training": {
+    "minimum_accumulation_steps": 2,
+    "maximum_accumulation_steps": 2
+  },
+  "checkpoint": {
+    "directory": "runs/sit_continuous_dragon_text_haar_morton_1472_runtime_2gpu_bucket_overlap_fixed2_probe"
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_dragon_text_haar_morton_1472_runtime_2gpu_bucket_overlap_fixed2_probe/training.jsonl"
+  }
+}
