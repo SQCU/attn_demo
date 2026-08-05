@@ -9,6 +9,7 @@ from de_fault_transformer.factorized_projection import (
     IndependentInputProjectionBank,
     Scalar2Of4OptimizerParameter,
     SharedBasisInputProjectionBank,
+    TiedInputProjectionBank,
 )
 from de_fault_transformer.integer_metadata_rvq import (
     IntegerMetadataRVQ,
@@ -81,6 +82,7 @@ class ContinuousSITEncoder(nn.Module):
             )
             if config.projection_factorization is None
             and config.independent_projection is None
+            and config.tied_projection is None
             else None
         )
         self.metadata_rvq = IntegerMetadataRVQ(
@@ -116,6 +118,17 @@ class ContinuousSITEncoder(nn.Module):
                 config.patch_dimensions,
                 config.hidden_dim,
                 config.independent_projection,
+                device=device,
+                dtype=dtype,
+            )
+        )
+        self.tied_patch_embeddings = (
+            None
+            if config.tied_projection is None
+            else TiedInputProjectionBank(
+                config.patch_dimensions,
+                config.hidden_dim,
+                config.tied_projection,
                 device=device,
                 dtype=dtype,
             )
@@ -172,6 +185,11 @@ class ContinuousSITEncoder(nn.Module):
                 maximum_documents * tokens
                 for tokens in self.config.tokens_per_scale
             ))
+        if self.tied_patch_embeddings is not None:
+            self.tied_patch_embeddings.preflight(tuple(
+                maximum_documents * tokens
+                for tokens in self.config.tokens_per_scale
+            ))
         return self
 
     def update_sparse_router_bias_(self) -> None:
@@ -183,6 +201,8 @@ class ContinuousSITEncoder(nn.Module):
             self.factorized_patch_embeddings.refresh_low_precision_training_state_()
         if self.independent_patch_embeddings is not None:
             self.independent_patch_embeddings.refresh_low_precision_training_state_()
+        if self.tied_patch_embeddings is not None:
+            self.tied_patch_embeddings.refresh_low_precision_training_state_()
 
     def projection_regularization(
         self,
@@ -191,6 +211,8 @@ class ContinuousSITEncoder(nn.Module):
             return self.factorized_patch_embeddings.projection_regularization()
         if self.independent_patch_embeddings is not None:
             return self.independent_patch_embeddings.projection_regularization()
+        if self.tied_patch_embeddings is not None:
+            return self.tied_patch_embeddings.projection_regularization()
         zero = self.latent_projection.weight.new_zeros(
             (),
             dtype=torch.float32,
@@ -214,6 +236,8 @@ class ContinuousSITEncoder(nn.Module):
                 self.independent_patch_embeddings
                 .scalar_2of4_optimizer_parameters()
             )
+        if self.tied_patch_embeddings is not None:
+            return self.tied_patch_embeddings.scalar_2of4_optimizer_parameters()
         return ()
 
     def forward(
@@ -257,10 +281,15 @@ class ContinuousSITEncoder(nn.Module):
             )
             if self.factorized_patch_embeddings is None
             and self.independent_patch_embeddings is None
+            and self.tied_patch_embeddings is None
             else (
                 self.factorized_patch_embeddings(scale_values)
                 if self.factorized_patch_embeddings is not None
-                else self.independent_patch_embeddings(scale_values)
+                else (
+                    self.independent_patch_embeddings(scale_values)
+                    if self.independent_patch_embeddings is not None
+                    else self.tied_patch_embeddings(scale_values)
+                )
             )
         )
         content_states = projected[0].new_zeros(

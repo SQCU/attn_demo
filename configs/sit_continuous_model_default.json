@@ -17,6 +17,7 @@
     "stop_gradient_across_scale_boundaries": false,
     "projection_factorization": null,
     "independent_projection": null,
+    "tied_projection": null,
     "metadata_rvq": {
       "descriptor_width": 16,
       "codebook_sizes": [2048, 2048],

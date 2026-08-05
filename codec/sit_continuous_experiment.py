@@ -38,6 +38,7 @@ def bind_model_accelerator_backends(
 
     factorization = model_configuration["projection_factorization"]
     independent = model_configuration["independent_projection"]
+    tied = model_configuration["tied_projection"]
     if isinstance(factorization, Mapping):
         backends = (
             str(factorization["strip_backend"]),
@@ -45,6 +46,8 @@ def bind_model_accelerator_backends(
         )
     elif isinstance(independent, Mapping):
         backends = (str(independent["backend"]),)
+    elif isinstance(tied, Mapping):
+        backends = (str(tied["backend"]),)
     else:
         return
     target = torch.device(device)

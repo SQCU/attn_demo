@@ -6,6 +6,7 @@ from de_fault_transformer.config import FFNConfig
 from de_fault_transformer.factorized_projection import (
     FactorizedProjectionConfig,
     IndependentProjectionConfig,
+    TiedProjectionConfig,
 )
 from de_fault_transformer.integer_metadata_rvq import (
     IntegerMetadataRVQConfig,
@@ -54,6 +55,7 @@ class ContinuousSITConfig:
     stop_gradient_across_scale_boundaries: bool
     projection_factorization: FactorizedProjectionConfig | None
     independent_projection: IndependentProjectionConfig | None
+    tied_projection: TiedProjectionConfig | None
     metadata_rvq: IntegerMetadataRVQConfig
     metadata_rvq_stage_count: int
     metadata_rvq_fit_loss_weight: float

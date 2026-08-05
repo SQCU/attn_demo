@@ -6,6 +6,7 @@ from de_fault_transformer.config import FFNConfig
 from de_fault_transformer.factorized_projection import (
     FactorizedProjectionConfig,
     IndependentProjectionConfig,
+    TiedProjectionConfig,
 )
 from de_fault_transformer.integer_metadata_rvq import (
     IntegerMetadataRVQConfig,
@@ -226,6 +227,26 @@ def continuous_sit_config_from_mapping(
             ),
         )
     )
+    tied_values = config["tied_projection"]
+    tied_projection = (
+        None
+        if tied_values is None
+        else TiedProjectionConfig(
+            group_indices=tuple(
+                int(value) for value in tied_values["group_indices"]
+            ),
+            backend=str(tied_values["backend"]),
+            bias=bool(config["projection_bias"]),
+            seed=int(tied_values["seed"]),
+            rht_seed=int(tied_values["rht_seed"]),
+            regularization_weight=float(
+                tied_values["regularization_weight"]
+            ),
+            row_plan_growth_factor=float(
+                tied_values["row_plan_growth_factor"]
+            ),
+        )
+    )
     metadata_values = config["metadata_rvq"]
     metadata_rvq = IntegerMetadataRVQConfig(
         descriptor_width=int(metadata_values["descriptor_width"]),
@@ -276,6 +297,7 @@ def continuous_sit_config_from_mapping(
         ),
         projection_factorization=projection_factorization,
         independent_projection=independent_projection,
+        tied_projection=tied_projection,
         metadata_rvq=metadata_rvq,
         metadata_rvq_stage_count=int(
             metadata_values["active_stage_count"]
