@@ -53,6 +53,10 @@ class DragonSource:
         [torch.Tensor, int, int, int, int],
         torch.Tensor,
     ]
+    sample_lattices: Callable[
+        [torch.Tensor, tuple[tuple[int, int], ...]],
+        torch.Tensor,
+    ]
 
 
 def open_source(
@@ -78,6 +82,7 @@ def open_source(
         dtype=dtype,
     )
 
+    packed_renderer_name = str(_config_value(config, "packed_renderer"))
     packed_renderer = {
         "torch": dragonviews.sample_at_packed,
         "triton_cuda": lambda sheets, parameters, xy, document_ids, device: (
@@ -88,7 +93,7 @@ def open_source(
                 document_ids,
             )
         ),
-    }[str(_config_value(config, "packed_renderer"))]
+    }[packed_renderer_name]
 
     def sample_points(
         parameters: torch.Tensor,
@@ -101,6 +106,32 @@ def open_source(
             xy,
             document_ids,
             device,
+        )
+
+    def sample_lattices(
+        parameters: torch.Tensor,
+        shapes: tuple[tuple[int, int], ...],
+    ) -> torch.Tensor:
+        if packed_renderer_name == "triton_cuda":
+            return import_module(
+                "src.data.dragon_field_triton"
+            ).sample_lattices(
+                sheets,
+                parameters,
+                shapes,
+            )
+        return sample_packed_lattices(
+            lambda xy, document_ids: sample_points(
+                parameters,
+                xy,
+                document_ids,
+            ),
+            shapes=shapes,
+            device=device,
+            maximum_points_per_call=int(
+                _config_value(config, "maximum_sampling_points_per_call")
+            ),
+            dtype=dtype,
         )
 
     def sample_lattice(
@@ -219,6 +250,7 @@ def open_source(
         coefficientifier=str(_config_value(config, "coefficientifier")),
         sample_points=sample_points,
         sample_lattice=sample_lattice,
+        sample_lattices=sample_lattices,
     )
 
 
@@ -263,15 +295,7 @@ def prepare(
         )
 
     if source.coefficientifier == "triton_haar3_morton":
-        field_values = sample_packed_lattices(
-            sample_points,
-            shapes=shapes,
-            device=source.device,
-            maximum_points_per_call=(
-                source.maximum_sampling_points_per_call
-            ),
-            dtype=source.dtype,
-        )
+        field_values = source.sample_lattices(parameters, shapes)
         return pack_bricks(
             haar3_morton_coefficients(field_values, layouts),
             layouts,

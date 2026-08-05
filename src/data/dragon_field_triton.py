@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
+
 import torch
 import triton
 import triton.language as tl
@@ -12,6 +14,11 @@ from triton.language.extra.cuda import libdevice
 def _dragon_field_packed_kernel(
     xy,
     document_ids,
+    lattice_block_documents,
+    lattice_block_starts,
+    lattice_document_offsets,
+    lattice_heights,
+    lattice_widths,
     parameters,
     turns,
     amplitudes,
@@ -24,14 +31,37 @@ def _dragon_field_packed_kernel(
     winding_count: tl.constexpr,
     plane_count: tl.constexpr,
     block: tl.constexpr,
+    lattice: tl.constexpr,
 ):
-    point = tl.program_id(0) * block + tl.arange(0, block)
-    live_point = point < point_count
-    document = tl.load(document_ids + point, mask=live_point, other=0)
+    lane = tl.arange(0, block)
+    if lattice:
+        program = tl.program_id(0)
+        document = tl.load(lattice_block_documents + program)
+        local_point = tl.load(lattice_block_starts + program) + lane
+        document_start = tl.load(lattice_document_offsets + document)
+        document_stop = tl.load(lattice_document_offsets + document + 1)
+        point = document_start + local_point
+        live_point = point < document_stop
+        height = tl.load(lattice_heights + document).to(tl.float32)
+        width = tl.load(lattice_widths + document).to(tl.float32)
+        column = local_point % width.to(tl.int32)
+        row = local_point // width.to(tl.int32)
+        horizontal_scale = tl.sqrt(width / height)
+        vertical_scale = tl.sqrt(height / width)
+        x = (
+            -1.0 + 2.0 * column.to(tl.float32) / (width - 1.0)
+        ) * horizontal_scale
+        y = (
+            -1.0 + 2.0 * row.to(tl.float32) / (height - 1.0)
+        ) * vertical_scale
+    else:
+        point = tl.program_id(0) * block + lane
+        live_point = point < point_count
+        document = tl.load(document_ids + point, mask=live_point, other=0)
+        x = tl.load(xy + point * 2, mask=live_point, other=0.0)
+        y = tl.load(xy + point * 2 + 1, mask=live_point, other=0.0)
     parameter = parameters + document * parameter_stride
 
-    x = tl.load(xy + point * 2, mask=live_point, other=0.0)
-    y = tl.load(xy + point * 2 + 1, mask=live_point, other=0.0)
     sheet = tl.load(parameter).to(tl.int32)
     qw = tl.load(parameter + 1)
     qx = tl.load(parameter + 2)
@@ -185,6 +215,11 @@ def sample_at_packed(
     _dragon_field_packed_kernel[(triton.cdiv(xy.shape[0], block),)](
         xy,
         document_ids,
+        xy,
+        document_ids,
+        document_ids,
+        document_ids,
+        document_ids,
         parameters,
         sheets.turns,
         sheets.amplitudes,
@@ -197,9 +232,90 @@ def sample_at_packed(
         winding_count=sheets.windings,
         plane_count=sheets.planes.shape[0],
         block=block,
+        lattice=False,
         num_warps=8,
     )
     return output
 
 
-__all__ = ["sample_at_packed"]
+@lru_cache(maxsize=64)
+def _lattice_block_plan(
+    shapes: tuple[tuple[int, int], ...],
+    block: int,
+    device_type: str,
+    device_index: int | None,
+) -> tuple[torch.Tensor, ...]:
+    device = torch.device(device_type, device_index)
+    documents = []
+    starts = []
+    offsets = [0]
+    for document, (height, width) in enumerate(shapes):
+        count = height * width
+        for start in range(0, count, block):
+            documents.append(document)
+            starts.append(start)
+        offsets.append(offsets[-1] + count)
+    return (
+        torch.tensor(documents, dtype=torch.int32, device=device),
+        torch.tensor(starts, dtype=torch.int32, device=device),
+        torch.tensor(offsets, dtype=torch.int64, device=device),
+        torch.tensor(
+            tuple(height for height, _ in shapes),
+            dtype=torch.int32,
+            device=device,
+        ),
+        torch.tensor(
+            tuple(width for _, width in shapes),
+            dtype=torch.int32,
+            device=device,
+        ),
+    )
+
+
+def sample_lattices(
+    sheets: object,
+    parameters: torch.Tensor,
+    shapes: tuple[tuple[int, int], ...],
+) -> torch.Tensor:
+    """Evaluate packed rectangular lattices without per-point routing tensors."""
+
+    block = 256
+    documents, starts, offsets, heights, widths = _lattice_block_plan(
+        shapes,
+        block,
+        parameters.device.type,
+        parameters.device.index,
+    )
+    point_count = sum(height * width for height, width in shapes)
+    output = torch.empty(
+        (point_count, 3),
+        dtype=parameters.dtype,
+        device=parameters.device,
+    )
+    _dragon_field_packed_kernel[(documents.shape[0],)](
+        output,
+        documents,
+        documents,
+        starts,
+        offsets,
+        heights,
+        widths,
+        parameters,
+        sheets.turns,
+        sheets.amplitudes,
+        sheets[0].crinkle_grid,
+        sheets.planes,
+        output,
+        point_count=point_count,
+        parameter_stride=parameters.shape[1],
+        crinkle_resolution=sheets[0].crinkle_grid.shape[0],
+        winding_count=sheets.windings,
+        plane_count=sheets.planes.shape[0],
+        block=block,
+        lattice=True,
+        num_warps=8,
+    )
+    return output
+
+
+__all__ = ["sample_at_packed", "sample_lattices"]
