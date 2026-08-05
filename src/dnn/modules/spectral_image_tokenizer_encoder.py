@@ -349,19 +349,16 @@ class ContinuousSITEncoder(nn.Module):
                 )
             )
         )
-        content_states = projected[0].new_zeros(
-            sum(values.shape[0] for values in projected),
+        projected_rows = torch.cat(projected, dim=0)
+        projected_positions = torch.cat(scale_sequence_indices, dim=0)
+        content_states = projected_rows.new_zeros(
+            projected_rows.shape[0],
             self.config.hidden_dim,
+        ).index_add(
+            0,
+            projected_positions,
+            projected_rows,
         )
-        for values, sequence_indices in zip(
-            projected,
-            scale_sequence_indices,
-        ):
-            content_states = content_states.index_add(
-                0,
-                sequence_indices,
-                values,
-            )
         packed = self.metadata_embedding.forward_prepared(
             metadata_tokens.token_ids,
             content_states,
