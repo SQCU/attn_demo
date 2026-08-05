@@ -8,7 +8,7 @@ from torch import nn
 from de_fault_transformer.factorized_projection import (
     Scalar2Of4OptimizerParameter,
 )
-from de_fault_transformer.fused_master_adamw import (
+from de_fault_transformer.train.fused_master_adamw import (
     FusedMasterAdamWBankState,
     fused_fp32_master_adamw_bank_step_,
     fused_master_adamw_bank_statistics,
