@@ -19,6 +19,7 @@ from de_fault_transformer.integer_metadata_rvq import (
 from de_fault_transformer.packed_literal_prefix import (
     PackedLiteralPrefixEmbedding,
     PackedLiteralPrefixEmbeddingConfig,
+    PackedLiteralPrefixEmbeddingResult,
     PackedLiteralPrefixLayout,
     prepare_packed_literal_prefix_layout,
 )
@@ -475,6 +476,22 @@ class ContinuousSITEncoder(nn.Module):
             content_states,
             execution_layout.metadata,
         )
+        return self.forward_packed_content_prepared(
+            packed,
+            content_document_offsets,
+            metadata_tokens,
+            execution_layout,
+        )
+
+    def forward_packed_content_prepared(
+        self,
+        packed: PackedLiteralPrefixEmbeddingResult,
+        content_document_offsets: torch.Tensor,
+        metadata_tokens: PackedIntegerMetadataTokens,
+        execution_layout: ContinuousSITEncoderExecutionLayout,
+    ) -> ContinuousSITEncoderForward:
+        """Run the accepted trunk on an explicitly in-channel prefix."""
+
         hidden = self.backbone.forward_prepared(
             packed.values,
             execution_layout.approximation_indices,

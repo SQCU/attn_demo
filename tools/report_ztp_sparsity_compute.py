@@ -80,6 +80,8 @@ def main() -> None:
         nargs="+",
         default=(1.0, 0.75, 0.5, 0.25),
     )
+    parser.add_argument("--analysis-route-tokens", type=float, default=32.0)
+    parser.add_argument("--public-route-tokens", type=float, default=32.0)
     arguments = parser.parse_args()
     configuration = load_configuration(arguments.config)
     model = configuration["model"]
@@ -98,27 +100,20 @@ def main() -> None:
         mode: str,
         encoder_retention: float,
         public_retention: float | None,
+        analysis_route_tokens: float,
+        public_route_tokens: float,
     ) -> dict[str, object]:
-        encoder_rows = content_rows * encoder_retention
+        encoder_live_rows = content_rows * encoder_retention
+        encoder_rows = encoder_live_rows + analysis_route_tokens
         public_live_rows = (
-            encoder_rows
+            encoder_live_rows
             if public_retention is None
-            else encoder_rows * public_retention
-        )
-        absolute_live_fraction = public_live_rows / content_rows
-        expected_skip_runs = (
-            0.0
-            if public_retention is None
-            else (
-                content_rows
-                * absolute_live_fraction
-                * (1.0 - absolute_live_fraction)
-            )
+            else encoder_live_rows * public_retention
         )
         decoder_rows = (
             content_rows
             if public_retention is None
-            else public_live_rows + expected_skip_runs
+            else public_live_rows + public_route_tokens
         )
         encoder = _trunk_flops(encoder_backbone, encoder_rows)
         decoder = _trunk_flops(decoder_backbone, decoder_rows)
@@ -127,10 +122,18 @@ def main() -> None:
             "mode": mode,
             "encoder_retention": encoder_retention,
             "public_retention_given_encoder": public_retention,
+            "encoder_live_rows": encoder_live_rows,
+            "analysis_route_tokens": analysis_route_tokens,
             "encoder_rows": encoder_rows,
             "public_live_rows": public_live_rows,
-            "expected_iid_skip_runs": expected_skip_runs,
-            "decoder_event_rows": decoder_rows,
+            "public_route_tokens": public_route_tokens,
+            "decoder_rows": decoder_rows,
+            "analysis_route_break_even_limit": (
+                content_rows - encoder_live_rows
+            ),
+            "public_route_break_even_limit": (
+                content_rows - public_live_rows
+            ),
             "encoder": encoder,
             "decoder": decoder,
             "codec_trunk_flops": total,
@@ -142,17 +145,35 @@ def main() -> None:
         }
 
     rows = [
-        estimate("neither", 1.0, None),
+        estimate("neither", 1.0, None, 0.0, 0.0),
         *(
-            estimate("A", retention, None)
+            estimate(
+                "A",
+                retention,
+                None,
+                arguments.analysis_route_tokens,
+                0.0,
+            )
             for retention in arguments.encoder_retentions
         ),
         *(
-            estimate("B", 1.0, retention)
+            estimate(
+                "B",
+                1.0,
+                retention,
+                0.0,
+                arguments.public_route_tokens,
+            )
             for retention in arguments.public_retentions
         ),
         *(
-            estimate("A+B", encoder_retention, public_retention)
+            estimate(
+                "A+B",
+                encoder_retention,
+                public_retention,
+                arguments.analysis_route_tokens,
+                arguments.public_route_tokens,
+            )
             for encoder_retention in arguments.encoder_retentions
             for public_retention in arguments.public_retentions
         ),
@@ -161,10 +182,8 @@ def main() -> None:
         "format": "ztp_sparsity_static_compute_v1",
         "configuration": str(arguments.config),
         "maximum_content_rows_per_document": content_rows,
-        "public_event_grammar": (
-            "one_literal_skip_delta_only_at_each_nonzero_address_jump, "
-            "otherwise_one_live_latent"
-        ),
+        "public_route_grammar": "metadata, zero_tree_rvq_prefix, live_latents",
+        "route_token_count_is_empirical": True,
         "baseline": {
             "encoder": baseline_encoder,
             "decoder": baseline_decoder,

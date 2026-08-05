@@ -3,7 +3,7 @@
   "name": "sit_continuous_dragon_text_haar_morton_704_ztp_sparse_a_10min",
   "model": {
     "ztp_sparsity": {
-      "encoder_backbone": {
+      "private_encoder_route": {
         "relative_epsilon": 0.003,
         "decision": "sample",
         "empty_category_id": 0

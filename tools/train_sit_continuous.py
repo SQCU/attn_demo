@@ -100,8 +100,8 @@ def _ztp_sparsity_observations(encoded):
     if not isinstance(encoded, ZTPSparseSITEncoderForward):
         return None, None
     observations = encoded.sparsity
-    encoder_observation = observations.encoder_backbone
-    public_observation = observations.public_latent_events
+    encoder_observation = observations.private_encoder_route
+    public_observation = observations.public_decoder_route
     encoder_values = (
         None
         if encoder_observation is None
@@ -117,12 +117,12 @@ def _ztp_sparsity_observations(encoded):
                     encoder_observation.rows.live_probabilities.shape[0],
                     dtype=torch.float32,
                 ),
+                observations.encoder_routing_tokens.to(torch.float32),
             )
         ).detach().float()
     )
     public_values = None
     if public_observation is not None:
-        encoding = encoded.encoding
         public_values = torch.stack(
             (
                 public_observation.rows.expected_retention,
@@ -135,14 +135,7 @@ def _ztp_sparsity_observations(encoded):
                     public_observation.rows.live_probabilities.shape[0],
                     dtype=torch.float32,
                 ),
-                encoding.event_kind_ids.new_tensor(
-                    encoding.event_kind_ids.shape[0],
-                    dtype=torch.float32,
-                ),
-                encoding.skip_delta_token_ids.new_tensor(
-                    encoding.skip_delta_token_ids.shape[0],
-                    dtype=torch.float32,
-                ),
+                observations.public_routing_tokens.to(torch.float32),
             )
         ).detach().float()
     return encoder_values, public_values
@@ -624,9 +617,19 @@ def train(
     warmup_started = time.perf_counter()
     initial_encoded = model.encode_with_auxiliary(initial_encoder_tensors)
     initial_encoding = initial_encoded.encoding
+    routing_rvq_fit_loss_weight = (
+        model.routing_rvq_fit_loss_weight
+        if isinstance(initial_encoded, ZTPSparseSITEncoderForward)
+        else 0.0
+    )
+    initial_routing_rvq_fit_loss = (
+        initial_encoded.routing_rvq_fit_loss
+        if isinstance(initial_encoded, ZTPSparseSITEncoderForward)
+        else initial_encoding.metadata_rvq_fit_loss.new_zeros(())
+    )
     (
         initial_decoder_tensors,
-        _initial_decoder_context,
+        initial_decoder_context,
     ) = prepare_decoder_execution(model, initial_encoding)
     output = model(initial_encoding, initial_decoder_tensors)
     losses = spectral_reconstruction_losses(
@@ -699,6 +702,8 @@ def train(
         )
         + metadata_rvq_fit_loss_weight
         * initial_encoding.metadata_rvq_fit_loss
+        + routing_rvq_fit_loss_weight
+        * initial_routing_rvq_fit_loss
     ).backward()
     synchronizer.zero()
     torch.cuda.synchronize(device)
@@ -733,7 +738,9 @@ def train(
                         initial_encoder_tensors[1][-1]
                     ),
                     "diagnostic_source_execution_rows": int(
-                        initial_decoder_tensors[1].shape[0]
+                        initial_decoder_context[
+                            "decoder_geometry"
+                        ].positions.shape[0]
                     ),
                     "initial_literal_metadata_token_counts": (
                         initial_encoding.metadata_document_offsets.diff()
@@ -749,6 +756,12 @@ def train(
                     ),
                     "metadata_rvq_fit_loss_weight": (
                         metadata_rvq_fit_loss_weight
+                    ),
+                    "initial_routing_rvq_fit_loss": float(
+                        initial_routing_rvq_fit_loss.detach()
+                    ),
+                    "routing_rvq_fit_loss_weight": (
+                        routing_rvq_fit_loss_weight
                     ),
                     "kernel_warmup_seconds": warmup_seconds,
                     "compilation": {
@@ -877,6 +890,11 @@ def train(
             dtype=torch.float32,
             device=device,
         )
+        routing_rvq_fit_total = torch.zeros(
+            (),
+            dtype=torch.float32,
+            device=device,
+        )
         literal_metadata_token_total = 0
         epsilon_successor_totals = None
         epsilon_successor_gap_by_rate_totals = None
@@ -974,11 +992,22 @@ def train(
                 )
                 + metadata_rvq_fit_loss_weight
                 * encoding.metadata_rvq_fit_loss
+                + routing_rvq_fit_loss_weight
+                * (
+                    encoded.routing_rvq_fit_loss
+                    if isinstance(encoded, ZTPSparseSITEncoderForward)
+                    else encoding.metadata_rvq_fit_loss.new_zeros(())
+                )
             ).div(accumulations).backward()
             metadata_rvq_fit_total = (
                 metadata_rvq_fit_total
                 + encoding.metadata_rvq_fit_loss.detach().float()
             )
+            if isinstance(encoded, ZTPSparseSITEncoderForward):
+                routing_rvq_fit_total = (
+                    routing_rvq_fit_total
+                    + encoded.routing_rvq_fit_loss.detach().float()
+                )
             literal_metadata_token_total += int(
                 encoding.metadata_token_ids.numel()
             )
@@ -1195,6 +1224,9 @@ def train(
         mean_metadata_rvq_fit_loss = (
             metadata_rvq_fit_total / accumulations
         )
+        mean_routing_rvq_fit_loss = (
+            routing_rvq_fit_total / accumulations
+        )
         mean_epsilon_successor = (
             None
             if epsilon_successor_totals is None
@@ -1242,6 +1274,8 @@ def train(
                             )
                             + metadata_rvq_fit_loss_weight
                             * mean_metadata_rvq_fit_loss
+                            + routing_rvq_fit_loss_weight
+                            * mean_routing_rvq_fit_loss
                         ),
                         "scale_loss": {
                             str(index): {
@@ -1270,6 +1304,14 @@ def train(
                             ),
                             "literal_tokens_per_image": (
                                 literal_metadata_token_total / global_batch
+                            ),
+                        },
+                        "routing_rvq": {
+                            "fit_loss": float(mean_routing_rvq_fit_loss),
+                            "fit_loss_weight": routing_rvq_fit_loss_weight,
+                            "weighted_fit_loss": float(
+                                routing_rvq_fit_loss_weight
+                                * mean_routing_rvq_fit_loss
                             ),
                         },
                         "epsilon_successor": (
@@ -1336,7 +1378,7 @@ def train(
                             }
                         ),
                         "ztp_sparsity": {
-                            "encoder_backbone": (
+                            "private_encoder_route": (
                                 None
                                 if mean_ztp_encoder_sparsity is None
                                 else {
@@ -1352,9 +1394,12 @@ def train(
                                     "candidate_rows": float(
                                         mean_ztp_encoder_sparsity[3]
                                     ),
+                                    "routing_prefix_tokens": float(
+                                        mean_ztp_encoder_sparsity[4]
+                                    ),
                                 }
                             ),
-                            "public_latent_events": (
+                            "public_decoder_route": (
                                 None
                                 if mean_ztp_public_sparsity is None
                                 else {
@@ -1370,11 +1415,8 @@ def train(
                                     "candidate_rows": float(
                                         mean_ztp_public_sparsity[3]
                                     ),
-                                    "decoder_event_rows": float(
+                                    "routing_prefix_tokens": float(
                                         mean_ztp_public_sparsity[4]
-                                    ),
-                                    "literal_skip_rows": float(
-                                        mean_ztp_public_sparsity[5]
                                     ),
                                 }
                             ),

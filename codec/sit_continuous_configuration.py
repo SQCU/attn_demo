@@ -14,6 +14,9 @@ from de_fault_transformer.integer_metadata_rvq import (
 from de_fault_transformer.causal_auxiliary_head import (
     CausalAuxiliaryHeadConfig,
 )
+from de_fault_transformer.shared_integer_rvq_prefix import (
+    SharedIntegerRVQPrefixConfig,
+)
 
 from src.dnn.modules import (
     ContinuousSITConfig,
@@ -22,8 +25,8 @@ from src.dnn.modules import (
     StochasticCoefficientSupportConfig,
     StochasticLatentEmissionConfig,
     StochasticSITRoutingConfig,
-    EncoderBackboneZTPSparsityConfig,
-    PublicLatentEventZTPSparsityConfig,
+    PrivateEncoderRouteZTPSparsityConfig,
+    PublicDecoderRouteZTPSparsityConfig,
     ZTPSITSparsityConfig,
 )
 from src.data import ImageCoefficientSerialization
@@ -376,16 +379,30 @@ def stochastic_sit_routing_config_from_mapping(
 def ztp_sit_sparsity_config_from_mapping(
     config: Mapping[str, object],
 ) -> ZTPSITSparsityConfig:
-    """Construct independent post-embedding A and post-encoder B selection."""
+    """Construct private encoder and public decoder zero-tree routes."""
 
     values = config["ztp_sparsity"]
-    encoder_values = values["encoder_backbone"]
-    public_values = values["public_latent_events"]
+    encoder_values = values["private_encoder_route"]
+    public_values = values["public_decoder_route"]
+    routing_values = values["routing_rvq"]
+    routing_codec = IntegerMetadataRVQConfig(
+        descriptor_width=int(routing_values["descriptor_width"]),
+        codebook_sizes=tuple(
+            int(value) for value in routing_values["codebook_sizes"]
+        ),
+        exact_residual_radix=int(
+            routing_values["exact_residual_radix"]
+        ),
+        token_id_base=int(routing_values["token_id_base"]),
+        codebook_initial_span=float(
+            routing_values["codebook_initial_span"]
+        ),
+    )
     return ZTPSITSparsityConfig(
-        encoder_backbone=(
+        private_encoder_route=(
             None
             if encoder_values is None
-            else EncoderBackboneZTPSparsityConfig(
+            else PrivateEncoderRouteZTPSparsityConfig(
                 relative_epsilon=float(
                     encoder_values["relative_epsilon"]
                 ),
@@ -395,10 +412,10 @@ def ztp_sit_sparsity_config_from_mapping(
                 ),
             )
         ),
-        public_latent_events=(
+        public_decoder_route=(
             None
             if public_values is None
-            else PublicLatentEventZTPSparsityConfig(
+            else PublicDecoderRouteZTPSparsityConfig(
                 relative_epsilon=float(
                     public_values["relative_epsilon"]
                 ),
@@ -407,6 +424,17 @@ def ztp_sit_sparsity_config_from_mapping(
                     public_values["empty_category_id"]
                 ),
             )
+        ),
+        routing_rvq=SharedIntegerRVQPrefixConfig(
+            codec=routing_codec,
+            active_stage_count=int(
+                routing_values["active_stage_count"]
+            ),
+            analysis_hidden_dim=int(config["hidden_dim"]),
+            synthesis_hidden_dim=int(config["hidden_dim"]),
+        ),
+        routing_rvq_fit_loss_weight=float(
+            routing_values["fit_loss_weight"]
         ),
     )
 

@@ -9,11 +9,6 @@ import torch
 from de_fault_transformer.integer_metadata_rvq import (
     PackedIntegerDescriptorRows,
 )
-from de_fault_transformer.packed_literal_events import (
-    PackedSkipDeltaEvents,
-    decode_tagged_skip_delta_events,
-    prepare_packed_tagged_event_layout,
-)
 from de_fault_transformer.packed_literal_prefix import (
     prepare_packed_literal_prefix_layout,
 )
@@ -43,6 +38,7 @@ from .spectral_patches import (
     spectral_patch_grids,
     spectral_patch_row_counts,
 )
+from .zero_tree_routing import decode_zero_tree_source_indices
 from .source import CoefficientProducer, open_source, prepare_batch
 from .configuration import load_data_source_configuration
 from .epsilon_successor import prepare_epsilon_successor_targets
@@ -96,13 +92,7 @@ PreparedSpectralDecoderExecution = tuple[
     DecoderExecutionTensorPacket,
     SpectralTrainingContext,
 ]
-PublicEventDecoderExecutionTensorPacket = tuple[
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
+PublicRouteDecoderExecutionTensorPacket = tuple[
     tuple[torch.Tensor, ...],
     tuple[torch.Tensor, ...],
     tuple[torch.Tensor, ...],
@@ -111,19 +101,16 @@ PublicEventDecoderExecutionTensorPacket = tuple[
     torch.Tensor,
     torch.Tensor,
 ]
-"""Decoder tensors for an in-channel sparse public event stream.
+"""Decoder tensors for an RVQ-prefixed sparse public route.
 
-The exact order is ``(document_offsets, positions, prefix_positions,
-event_positions, literal_event_positions, content_positions,
-selected_scale_sequence_indices,
+The exact order is ``(selected_scale_sequence_indices,
 selected_scale_output_indices, dense_scale_sequence_indices,
 support_document_offsets, support_positions, support_prefix_positions,
-support_content_positions)``.  Skip-delta token IDs remain in the encoded
-public stream; this packet contains only execution geometry deterministically
-decoded from those IDs and the literal field metadata.
+support_content_positions)``. Execution geometry is deterministically decoded
+from the public zero-tree RVQ prefix and literal field metadata.
 """
-PreparedPublicEventSpectralDecoderExecution = tuple[
-    PublicEventDecoderExecutionTensorPacket,
+PreparedPublicRouteSpectralDecoderExecution = tuple[
+    PublicRouteDecoderExecutionTensorPacket,
     SpectralTrainingContext,
 ]
 
@@ -749,16 +736,14 @@ def prepare_spectral_decoder_execution(
     )
 
 
-def prepare_public_event_spectral_decoder_execution(
+def prepare_public_route_spectral_decoder_execution(
     content_values: torch.Tensor,
-    event_kind_ids: torch.Tensor,
-    skip_delta_token_ids: torch.Tensor,
-    event_document_offsets: torch.Tensor,
+    routing_rows: PackedIntegerDescriptorRows,
     metadata_token_ids: torch.Tensor,
     metadata_document_offsets: torch.Tensor,
     decoded_metadata_rows: PackedIntegerDescriptorRows,
-) -> PreparedPublicEventSpectralDecoderExecution:
-    """Decode literal skip-delta events into sparse coefficient positions."""
+) -> PreparedPublicRouteSpectralDecoderExecution:
+    """Decode the RVQ zero-tree prefix into sparse coefficient positions."""
 
     metadata_rows = ragged_field_metadata_rows(decoded_metadata_rows)
     metadata = PackedMetadataTokenPrefix(
@@ -771,16 +756,10 @@ def prepare_public_event_spectral_decoder_execution(
         metadata_rows,
         device=content_values.device,
     )
-    events = PackedSkipDeltaEvents(
-        kind_ids=event_kind_ids,
-        skip_delta_token_ids=skip_delta_token_ids,
-        document_offsets=event_document_offsets,
-        literal_event_indices=torch.where(event_kind_ids.eq(0))[0],
-        continuous_event_indices=torch.where(event_kind_ids.eq(1))[0],
-    )
-    source_indices = decode_tagged_skip_delta_events(
-        events,
+    source_indices = decode_zero_tree_source_indices(
+        routing_rows,
         decoder_geometry.document_offsets,
+        decoder_geometry.scale_sequence_indices,
     )
     dense_scale_ids = torch.empty(
         int(decoder_geometry.document_offsets[-1]),
@@ -813,22 +792,12 @@ def prepare_public_event_spectral_decoder_execution(
         )
         for sequence_indices in selected_scale_sequence_indices
     )
-    event_layout = prepare_packed_tagged_event_layout(
-        metadata_document_offsets,
-        events,
-    )
     support_layout = prepare_packed_literal_prefix_layout(
         metadata_document_offsets,
         decoder_geometry.document_offsets,
     )
     return (
         (
-            event_layout.document_offsets,
-            event_layout.local_ordinals,
-            event_layout.prefix_positions,
-            event_layout.event_positions,
-            event_layout.literal_event_positions,
-            event_layout.continuous_positions,
             selected_scale_sequence_indices,
             selected_scale_output_indices,
             decoder_geometry.scale_sequence_indices,
@@ -841,7 +810,7 @@ def prepare_public_event_spectral_decoder_execution(
             "metadata_rows": metadata_rows,
             "metadata_prefix": metadata,
             "decoder_geometry": decoder_geometry,
-            "public_event_source_indices": source_indices,
+            "public_route_source_indices": source_indices,
         },
     )
 
@@ -1110,8 +1079,8 @@ def open_spectral_autoencoding_data_module(
 __all__ = [
     "DecoderExecutionTensorPacket",
     "EncoderTensorPacket",
-    "PreparedPublicEventSpectralDecoderExecution",
-    "PublicEventDecoderExecutionTensorPacket",
+    "PreparedPublicRouteSpectralDecoderExecution",
+    "PublicRouteDecoderExecutionTensorPacket",
     "PreparedSpectralAutoencoding",
     "PreparedSpectralDecoderExecution",
     "ScaleCoefficientLosses",
@@ -1124,7 +1093,7 @@ __all__ = [
     "scale_coefficient_reconstruction_losses",
     "scale_fsq_likelihood_losses",
     "prepare_spectral_decoder_execution",
-    "prepare_public_event_spectral_decoder_execution",
+    "prepare_public_route_spectral_decoder_execution",
     "serialization_from_model_configuration",
     "spectral_decoder_geometry_from_metadata_rows",
     "spectral_reconstruction_losses",

@@ -14,6 +14,7 @@ from de_fault_transformer.factorized_projection import (
 from de_fault_transformer.packed_literal_prefix import (
     PackedLiteralPrefixEmbedding,
     PackedLiteralPrefixEmbeddingConfig,
+    PackedLiteralPrefixEmbeddingResult,
     PackedLiteralPrefixInput,
 )
 from de_fault_transformer.integer_metadata_rvq import (
@@ -222,9 +223,9 @@ class ContinuousSITDecoder(nn.Module):
         decoder_tensors: DecoderExecutionTensorPacket,
     ) -> ContinuousSITDecoding:
         (
-            document_offsets,
-            positions,
-            content_state_indices,
+            _document_offsets,
+            _positions,
+            _content_state_indices,
             scale_sequence_indices,
         ) = decoder_tensors
         content_states = self.latent_embedding(encoding.content_latents)
@@ -240,6 +241,19 @@ class ContinuousSITDecoder(nn.Module):
                 ),
             )
         )
+        return self.forward_packed_content(
+            packed,
+            scale_sequence_indices,
+        )
+
+    def forward_packed_content(
+        self,
+        packed: PackedLiteralPrefixEmbeddingResult,
+        scale_sequence_indices: tuple[torch.Tensor, ...],
+    ) -> ContinuousSITDecoding:
+        """Run the accepted decoder from an explicit in-channel prefix."""
+
+        content_state_indices = packed.continuous_positions
         approximation_indices = torch.cat(
             (
                 packed.literal_positions,
@@ -255,10 +269,10 @@ class ContinuousSITDecoder(nn.Module):
         )
         hidden = self.backbone(
             packed.values,
-            document_offsets,
+            packed.document_offsets,
             approximation_indices,
             detail_indices,
-            positions,
+            packed.local_ordinals,
             packed.literal_positions,
             (
                 tuple(

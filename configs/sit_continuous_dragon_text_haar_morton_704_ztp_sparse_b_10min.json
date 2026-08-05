@@ -3,7 +3,7 @@
   "name": "sit_continuous_dragon_text_haar_morton_704_ztp_sparse_b_10min",
   "model": {
     "ztp_sparsity": {
-      "public_latent_events": {
+      "public_decoder_route": {
         "relative_epsilon": 0.003,
         "decision": "sample",
         "empty_category_id": 0

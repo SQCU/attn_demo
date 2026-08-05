@@ -16,7 +16,7 @@ from codec.sit_continuous_configuration import (
 from src.dnn.modules import (
     ContinuousSITOutput,
     StochasticRoutedContinuousSpectralImageTokenizer,
-    PublicEventContinuousSITEncoding,
+    PublicRouteContinuousSITEncoding,
     ZTPCategoricalSparseContinuousSpectralImageTokenizer,
 )
 from src.data import (
@@ -25,7 +25,7 @@ from src.data import (
     SpectralDecoderGeometry,
     SpectralTrainingContext,
     prepare_spectral_decoder_execution,
-    prepare_public_event_spectral_decoder_execution,
+    prepare_public_route_spectral_decoder_execution,
     reconstruct_spectral_patches,
 )
 
@@ -200,13 +200,11 @@ def prepare_decoder_execution(model: Codec, encoding):
     """Decode the public stream into its configured decoder tensor packet."""
 
     decoded_metadata_rows = model.decode_metadata_tokens(encoding)
-    if isinstance(encoding, PublicEventContinuousSITEncoding):
+    if isinstance(encoding, PublicRouteContinuousSITEncoding):
         decoder_tensors, decoder_context = (
-            prepare_public_event_spectral_decoder_execution(
+            prepare_public_route_spectral_decoder_execution(
                 encoding.content_latents,
-                encoding.event_kind_ids,
-                encoding.skip_delta_token_ids,
-                encoding.event_document_offsets,
+                model.decode_routing_tokens(encoding),
                 encoding.metadata_token_ids,
                 encoding.metadata_document_offsets,
                 decoded_metadata_rows,
