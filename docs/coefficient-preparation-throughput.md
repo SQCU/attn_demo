@@ -72,11 +72,6 @@ are currently prepared one member at a time within each requested ragged
 microbatch, so this number includes mixture dispatch rather than merely timing
 the video kernel.
 
-The live mixed dragon/text configuration uses archive-native FP16 values all
-the way through publication. Loss reductions remain FP32. No image raster,
-Haar lifting operation, per-document page-lock allocation, or device-side
-concatenation remains in the training critical path.
-
 A two-GPU, fixed-two-microbatch integration probe of the accepted
 support-preserving epsilon/ZTP training configuration reached 150--152
 images/second. Its immediately preceding online-preparation probe reached
@@ -87,3 +82,12 @@ prefetch streams concurrently with the model and therefore measure contended
 event span rather than additive step latency. The step itself fell from 0.340
 seconds to about 0.211 seconds; coefficient preparation is no longer the
 throughput boundary.
+
+The same two-GPU trainer with the equal-weight online dragon, text, and live
+video mixture completed 4,384 documents and 137 finite optimizer updates in
+30.14 training seconds. Terminal steady-state throughput was 149--150
+images/second, with a 59.6--63.9 ms coefficient-prefetch event span and about
+180 ms in model forward/backward. At equal source weight, the optimizer
+therefore consumes roughly 50 newly decoded live frames/second while the live
+source has more than 50x preparation headroom. Live ingestion did not reduce
+the established online trainer throughput.
