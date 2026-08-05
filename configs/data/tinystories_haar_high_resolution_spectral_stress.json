@@ -1,0 +1,9 @@
+{
+  "source": "src.data.sources.tinystories_fields:prepare",
+  "config": {
+    "parts_glob": "data/tinystories_fields_haar_high_resolution_spectral_stress/parts/part_*.npz",
+    "corpus_path": "data/raw/TinyStories-train.txt",
+    "cached_parts": 4,
+    "dtype": "float32"
+  }
+}
