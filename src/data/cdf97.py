@@ -142,22 +142,14 @@ def _packed_coordinates(
     offsets = torch.cat(
         (counts_tensor.new_zeros(1), counts_tensor.cumsum(0))
     )
-    document_ids = (
-        torch.zeros(
-            sum(counts),
+    document_ids = torch.repeat_interleave(
+        torch.arange(
+            len(shapes),
             dtype=torch.int64,
             device=device,
-        )
-        if len(shapes) == 1
-        else torch.bucketize(
-            torch.arange(
-                sum(counts),
-                dtype=torch.int64,
-                device=device,
-            ),
-            offsets[1:-1],
-            right=True,
-        )
+        ),
+        counts_tensor,
+        output_size=sum(counts),
     )
     heights = torch.tensor(
         tuple(height for height, _ in shapes),

@@ -232,7 +232,7 @@ def haar3_morton_coefficients(
     """Coefficientify packed, unrelated channel-last fields in one pass."""
 
     device = field_values.device
-    output = field_values.new_zeros(
+    output = field_values.new_empty(
         sum(layout.brick_count * layout.brick_width for layout in layouts)
     )
     flat_field = field_values.reshape(-1)
