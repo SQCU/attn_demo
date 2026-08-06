@@ -81,6 +81,8 @@ def open_source(
     )
 
     packed_renderer_name = str(_config_value(config, "packed_renderer"))
+    if packed_renderer_name == "triton_cuda" and device.type != "cuda":
+        packed_renderer_name = "torch"
     packed_renderer = {
         "torch": dragonviews.sample_at_packed,
         "triton_cuda": lambda sheets, parameters, xy, document_ids, device: (

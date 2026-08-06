@@ -106,17 +106,16 @@ def _sample_region(
         ),
         dim=-1,
     ).reshape(-1, 2)
-    return (
-        dragonviews.sample_at(
-            source.sheets,
-            parameters,
-            xy.unsqueeze(0),
-            source.device,
-        )[0]
-        .transpose(0, 1)
-        .reshape(height, width, source.channels)
-        .contiguous()
+    document_ids = torch.zeros(
+        xy.shape[0],
+        dtype=torch.int64,
+        device=source.device,
     )
+    return source.sample_points(
+        parameters,
+        xy,
+        document_ids,
+    ).reshape(height, width, source.channels)
 
 
 def _prepare_field(source: DragonSparseMultiLODSource, sample_key: object):
