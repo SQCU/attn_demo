@@ -111,6 +111,7 @@ from .sparse_frontier_sampling import (
     SparseFrontierSamplingTrace,
     estimator_probability_from_perplexity,
     sample_sparse_frontier,
+    sample_sparse_frontiers,
 )
 from .streaming_sparse_haar import (
     analyze_sparse_haar_multilod,
@@ -295,6 +296,7 @@ __all__ = [
     "SparseFrontierSamplingConfig",
     "SparseFrontierSamplingTrace",
     "SparseFrontierStep",
+    "sample_sparse_frontiers",
     "SparseEventTokenBatch",
     "SparseMultiLODBatch",
     "SparseMultiLODDataModule",

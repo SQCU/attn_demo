@@ -31,7 +31,7 @@ from .sparse_frontier_sampling import (
     SparseFrontierEstimator,
     SparseFrontierSamplingConfig,
     SparseFrontierSamplingTrace,
-    sample_sparse_frontier,
+    sample_sparse_frontiers,
 )
 from .sparse_multilod import (
     SparseMultiLODBatch,
@@ -423,16 +423,13 @@ class SparseMultiLODDataModule:
     ) -> PreparedSampledSparseMultiLOD:
         """Sample already coefficientified cursors into a model-ready pack."""
 
-        sampled = tuple(
-            sample_sparse_frontier(
-                cursor,
-                estimator,
-                sampling,
-                estimator_perplexity=estimator_perplexity,
-                device=device,
-                generator=generator,
-            )
-            for cursor in cursors
+        sampled = sample_sparse_frontiers(
+            cursors,
+            estimator,
+            sampling,
+            estimator_perplexity=estimator_perplexity,
+            device=device,
+            generator=generator,
         )
         return PreparedSampledSparseMultiLOD(
             prepared=self.prepare_documents(
