@@ -176,6 +176,27 @@ class DragonSheetPool(list):
         """Evaluate selected sheets over one flat ragged point stream."""
 
         indices = sheet_indices.to(device=points.device, dtype=torch.long)
+        planes = self.planes.to(
+            device=points.device,
+            dtype=points.dtype,
+        )
+        inside = torch.ones(
+            points.shape[0],
+            dtype=torch.bool,
+            device=points.device,
+        )
+        for plane in planes.unbind(0):
+            inside = inside & (
+                (
+                    points[:, 0] * plane[0]
+                    + points[:, 1] * plane[1]
+                    + points[:, 2] * plane[2]
+                )
+                <= dragonsdf.INRADIUS
+            )
+        active = inside.nonzero().flatten()
+        active_points = points.index_select(0, active)
+        indices = indices.index_select(0, active)
         turns = self.turns.to(
             device=points.device,
             dtype=points.dtype,
@@ -184,12 +205,12 @@ class DragonSheetPool(list):
             device=points.device,
             dtype=points.dtype,
         ).index_select(0, indices)
-        rho = points[:, :2].norm(dim=-1)
-        theta = torch.atan2(points[:, 1], points[:, 0]) % (
+        rho = active_points[:, :2].norm(dim=-1)
+        theta = torch.atan2(active_points[:, 1], active_points[:, 0]) % (
             2.0 * torch.pi
         )
         v = (
-            points[:, 2] / dragonsdf.HEIGHT + 0.5
+            active_points[:, 2] / dragonsdf.HEIGHT + 0.5
         ).clamp(0.0, 1.0)
         best = torch.full_like(rho, float("inf"))
         for winding in range(self.windings):
@@ -224,29 +245,15 @@ class DragonSheetPool(list):
         cover = (
             (dragonsdf.BAND - signed_distance.abs()) / dragonsdf.SOFT
         ).clamp(0.0, 1.0)
-        planes = self.planes.to(
-            device=points.device,
-            dtype=points.dtype,
-        )
-        inside = torch.ones(
-            points.shape[0],
-            dtype=torch.bool,
-            device=points.device,
-        )
-        for plane in planes.unbind(0):
-            inside = inside & (
-                (
-                    points[:, 0] * plane[0]
-                    + points[:, 1] * plane[1]
-                    + points[:, 2] * plane[2]
-                )
-                <= dragonsdf.INRADIUS
-            )
-        return (
+        active_values = (
             torch.sign(signed_distance)
             * cover
-            * inside.to(points.dtype)
         )
+        return torch.zeros(
+            points.shape[0],
+            dtype=points.dtype,
+            device=points.device,
+        ).index_copy(0, active, active_values)
 
 
 def sheet_pool(
