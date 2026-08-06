@@ -59,6 +59,140 @@ class TinyStoriesRenderedField:
 
 
 @dataclass(frozen=True)
+class TinyStoriesTextDraw:
+    """One bounded text operation and its exact raster-intersection box."""
+
+    text: str
+    x: int
+    y: int
+    bounds: tuple[int, int, int, int]
+
+
+@dataclass(frozen=True)
+class TinyStoriesRegionField:
+    """A page display list that rasterizes only explicitly requested regions."""
+
+    layout: CoefficientLayout
+    background: tuple[int, int, int]
+    foreground: tuple[int, int, int]
+    font: object
+    draws: tuple[TinyStoriesTextDraw, ...]
+    source_parameters: TinyStoriesRenderParameters
+    device: torch.device
+    dtype: torch.dtype
+
+    @staticmethod
+    def _intersects(
+        first: tuple[int, int, int, int],
+        second: tuple[int, int, int, int],
+    ) -> bool:
+        return (
+            first[0] < second[2]
+            and second[0] < first[2]
+            and first[1] < second[3]
+            and second[1] < first[3]
+        )
+
+    def sample_region(
+        self,
+        top: int,
+        left: int,
+        height: int,
+        width: int,
+    ) -> torch.Tensor:
+        """Rasterize one bounded tile directly from the text display list."""
+
+        image = Image.new("RGB", (width, height), self.background)
+        draw = ImageDraw.Draw(image)
+        region = (left, top, left + width, top + height)
+        for operation in self.draws:
+            if self._intersects(operation.bounds, region):
+                draw.text(
+                    (operation.x - left, operation.y - top),
+                    operation.text,
+                    font=self.font,
+                    fill=self.foreground,
+                )
+        return (
+            torch.from_numpy(np.asarray(image).copy())
+            .to(device=self.device, dtype=self.dtype)
+            .mul_(1.0 / 255.0)
+            .view(height, width, 3)
+        )
+
+    def constant_region(
+        self,
+        top: int,
+        left: int,
+        size: int,
+    ) -> torch.Tensor | None:
+        """Prove empty background regions from geometry, without raster scans."""
+
+        region = (left, top, left + size, top + size)
+        if any(
+            self._intersects(operation.bounds, region)
+            for operation in self.draws
+        ):
+            return None
+        return torch.tensor(
+            self.background,
+            dtype=self.dtype,
+            device=self.device,
+        ).mul(1.0 / 255.0)
+
+    def rms(self, maximum_sample_buffer_pixels: int) -> torch.Tensor:
+        """Measure exact page RMS by rasterizing only the text envelope."""
+
+        background = torch.tensor(
+            self.background,
+            dtype=torch.float32,
+            device=self.device,
+        ).mul(1.0 / 255.0)
+        total = (
+            background.square().sum()
+            * self.layout.height
+            * self.layout.width
+        )
+        if self.draws:
+            left = max(0, min(operation.bounds[0] for operation in self.draws))
+            top = max(0, min(operation.bounds[1] for operation in self.draws))
+            right = min(
+                self.layout.width,
+                max(operation.bounds[2] for operation in self.draws),
+            )
+            bottom = min(
+                self.layout.height,
+                max(operation.bounds[3] for operation in self.draws),
+            )
+            if right > left and bottom > top:
+                tile_side = max(
+                    1,
+                    int(maximum_sample_buffer_pixels**0.5),
+                )
+                for tile_top in range(top, bottom, tile_side):
+                    tile_height = min(tile_side, bottom - tile_top)
+                    for tile_left in range(left, right, tile_side):
+                        tile_width = min(tile_side, right - tile_left)
+                        region = self.sample_region(
+                            tile_top,
+                            tile_left,
+                            tile_height,
+                            tile_width,
+                        ).float()
+                        background_sum = (
+                            background.square().sum()
+                            * tile_height
+                            * tile_width
+                        )
+                        total = (
+                            total
+                            - background_sum
+                            + region.square().sum()
+                        )
+        return (total / (self.layout.coefficient_count * 3)).sqrt()
+
+
+@dataclass(frozen=True)
 class _Rewrite:
     identifier: str
     depth: int
@@ -328,10 +462,10 @@ def _layout_text(
     return tuple(lines)
 
 
-def render_field(
+def prepare_region_field(
     source: TinyStoriesRenderSource,
     sample_key: object,
-) -> TinyStoriesRenderedField:
+) -> TinyStoriesRegionField:
     sample_identity = int(sample_key)
     maximum_scale_count = sample_maximum_scale_count(sample_key)
     story, story_index, corpus, rewrite_id, rewrite_depth = _source_text(
@@ -378,8 +512,8 @@ def render_field(
     foreground = source.foregrounds[
         _draw(sample_identity, source.sampling_seed, 6) % len(source.foregrounds)
     ]
-    image = Image.new("RGB", (width, height), background)
-    draw = ImageDraw.Draw(image)
+    measurement_image = Image.new("L", (1, 1), 0)
+    draw = ImageDraw.Draw(measurement_image)
     font = ImageFont.truetype(font_path, font_size)
     margin = max(
         source.minimum_margin,
@@ -397,20 +531,20 @@ def render_field(
         maximum_height=height - 2 * margin,
         line_height=line_height,
     )
-    for row, line in enumerate(lines):
-        draw.text(
-            (margin, margin + row * line_height),
-            line,
-            font=font,
-            fill=foreground,
+    operations = tuple(
+        TinyStoriesTextDraw(
+            text=line,
+            x=margin,
+            y=margin + row * line_height,
+            bounds=tuple(int(value) for value in draw.textbbox(
+                (margin, margin + row * line_height),
+                line,
+                font=font,
+            )),
         )
-    rendered_text = " ".join(lines)
-    pixels = (
-        torch.from_numpy(np.asarray(image).copy())
-        .to(device=source.device, dtype=source.dtype)
-        .mul_(1.0 / 255.0)
-        .view(height, width, 3)
+        for row, line in enumerate(lines)
     )
+    rendered_text = " ".join(lines)
     layout = CoefficientLayout(
         height=height,
         width=width,
@@ -437,9 +571,12 @@ def render_field(
         "rewrite_id": rewrite_id,
         "rewrite_depth": rewrite_depth,
     }
-    return TinyStoriesRenderedField(
-        pixels=pixels,
+    return TinyStoriesRegionField(
         layout=layout,
+        background=background,
+        foreground=foreground,
+        font=font,
+        draws=operations,
         source_parameters=TinyStoriesRenderParameters(
             story_index=story_index,
             rendition=int(_draw(sample_identity, source.sampling_seed, 7)),
@@ -451,6 +588,27 @@ def render_field(
                 parameters, separators=(",", ":"), sort_keys=True
             ),
         ),
+        device=source.device,
+        dtype=source.dtype,
+    )
+
+
+def render_field(
+    source: TinyStoriesRenderSource,
+    sample_key: object,
+) -> TinyStoriesRenderedField:
+    """Materialize a page only for the fixed-depth reference data path."""
+
+    field = prepare_region_field(source, sample_key)
+    return TinyStoriesRenderedField(
+        pixels=field.sample_region(
+            0,
+            0,
+            field.layout.height,
+            field.layout.width,
+        ),
+        layout=field.layout,
+        source_parameters=field.source_parameters,
     )
 
 
@@ -489,8 +647,10 @@ def prepare(
 __all__ = [
     "TinyStoriesRenderParameters",
     "TinyStoriesRenderedField",
+    "TinyStoriesRegionField",
     "TinyStoriesRenderSource",
     "open_source",
     "prepare",
+    "prepare_region_field",
     "render_field",
 ]

@@ -12,7 +12,7 @@ from src.data.streaming_sparse_haar import analyze_sparse_haar_multilod
 from .tinystories_renderer import (
     TinyStoriesRenderSource,
     open_source as open_render_source,
-    render_field,
+    prepare_region_field,
 )
 
 
@@ -49,29 +49,15 @@ def prepare(
     source: TinyStoriesSparseMultiLODSource,
     sample_keys: tuple[object, ...],
 ) -> tuple[SparseMultiLODDocument, ...]:
-    """Render dense input fields but retain no dense coefficient structure."""
+    """Rasterize only bounded text regions while emitting sparse coefficients."""
 
     documents = []
     for sample_key in sample_keys:
-        field = render_field(source.renderer, sample_key)
-        pixels = field.pixels
-        rms = pixels.float().square().mean().sqrt()
-
-        def constant_region(
-            top: int,
-            left: int,
-            size: int,
-        ) -> torch.Tensor | None:
-            region = pixels[top : top + size, left : left + size]
-            value = region[0, 0]
-            return value if bool(region.eq(value).all()) else None
+        field = prepare_region_field(source.renderer, sample_key)
 
         documents.append(
             analyze_sparse_haar_multilod(
-                lambda top, left, height, width, values=pixels: values[
-                    top : top + height,
-                    left : left + width,
-                ],
+                field.sample_region,
                 layout=field.layout,
                 relative_epsilon=source.relative_epsilon,
                 cells_per_row=source.physical_cells_per_row,
@@ -79,8 +65,10 @@ def prepare(
                     source.maximum_sample_buffer_pixels
                 ),
                 source_parameters=field.source_parameters,
-                document_rms=rms,
-                constant_region=constant_region,
+                document_rms=field.rms(
+                    source.maximum_sample_buffer_pixels
+                ),
+                constant_region=field.constant_region,
             )
         )
     return tuple(documents)
