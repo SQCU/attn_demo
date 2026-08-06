@@ -1,7 +1,7 @@
 """Data-module boundary for event-sparse spectral autoencoding."""
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from functools import partial
 from importlib import import_module
 from typing import NamedTuple, cast
@@ -13,14 +13,10 @@ from de_fault_transformer.integer_metadata_rvq import (
 
 from .field_document_metadata import (
     PackedFieldMetadataRows,
-    canonical_field_metadata_rows,
     fixed_width_metadata_rvq_rows,
 )
 from .configuration import load_data_source_configuration
 from .image_serialization import ImageCoefficientSerialization
-from .spectral_autoencoding import (
-    field_document_descriptor_from_coefficient_layout,
-)
 from .source import CoefficientSampleKey
 from .sparse_coefficient_store import (
     SparseCoefficientCursor,
@@ -56,7 +52,6 @@ SparseMultiLODCursorProducer = Callable[
 
 SPARSE_SCALE_NORMALIZATION_ROW_TAG = 4097
 SPARSE_SCALE_NORMALIZATION_VALUES_PER_ROW = 16
-SPARSE_TREE_EVENT_EXTENT_SEMANTIC = 2
 
 
 class SparseScaleSuccessorTargets(NamedTuple):
@@ -147,38 +142,16 @@ def prepare_sparse_multilod_metadata(
     descriptor_width: int,
     scale_normalization_fractional_bits: int,
 ) -> tuple[PackedFieldMetadataRows, PackedIntegerDescriptorRows]:
-    """Describe literal geometry and sparse event extents, never capacities."""
+    """Describe only per-image scale statistics absent from the model schema.
 
-    descriptors = []
-    for layout in coefficients.layouts:
-        # The generic dense descriptor stores one patch width, row extent,
-        # and token budget per scale.  Sparse multi-LOD has one shared detail
-        # brick grammar and its exact route already supplies every per-scale
-        # event extent.  Repeating those extents here both duplicates the route
-        # and shifts the following literal serialization coordinates whenever
-        # a curriculum scale is admitted, turning one scalar change into a
-        # large exact-RVQ residual.  Keep this semantic frame depth-stable:
-        # one physical brick grammar and no duplicated event-count or token
-        # budget. Active depth and causal scale normalization stay in the
-        # extension rows below.
-        descriptor = field_document_descriptor_from_coefficient_layout(
-            layout,
-            serialization,
-            tokens_per_scale=(),
-            cells_per_patch=(serialization.cells_per_brick,),
-            scale_row_counts=(),
-        )
-        descriptors.append(replace(
-            descriptor,
-            streams=(
-                replace(
-                    descriptor.streams[0],
-                    extent_semantic_identifier=(
-                        SPARSE_TREE_EVENT_EXTENT_SEMANTIC
-                    ),
-                ),
-            ),
-        ))
+    The route already contains the entire sparse tree, while transform,
+    channel, brick, and ordering semantics are fixed by this codec instance.
+    Repeating that constant schema as per-image RVQ rows made metadata length
+    proportional to schema node count.  One high-dimensional normalization row
+    is sufficient for every currently supported open-depth image.
+    """
+
+    del serialization
 
     device = coefficients.document_rms.device
     scale_count = len(coefficients.scales)
@@ -189,16 +162,7 @@ def prepare_sparse_multilod_metadata(
     value_parts = []
     row_offsets = [0]
     document_row_offsets = [0]
-    for document, descriptor in enumerate(descriptors):
-        base_rows = canonical_field_metadata_rows(descriptor)
-        for row in base_rows:
-            coordinates = torch.tensor(
-                row.coordinates,
-                dtype=torch.int64,
-                device=device,
-            )
-            value_parts.append(coordinates)
-            row_offsets.append(row_offsets[-1] + coordinates.shape[0])
+    for document in range(coefficients.document_count):
         for start in range(
             0,
             scale_count,
@@ -227,7 +191,6 @@ def prepare_sparse_multilod_metadata(
             row_offsets.append(row_offsets[-1] + coordinates.shape[0])
         document_row_offsets.append(
             document_row_offsets[-1]
-            + len(base_rows)
             + (scale_count + SPARSE_SCALE_NORMALIZATION_VALUES_PER_ROW - 1)
             // SPARSE_SCALE_NORMALIZATION_VALUES_PER_ROW
         )

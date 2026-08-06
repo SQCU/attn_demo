@@ -307,8 +307,116 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         self,
         prepared: PreparedSparseMultiLOD,
     ) -> PackedIntegerMetadataTokens:
-        return self.encoder.tokenize_metadata_rows(
-            prepared.metadata_rvq_rows
+        """Emit a fixed learned RVQ prefix without coordinate residual tokens."""
+
+        rows = prepared.metadata_rvq_rows
+        stage_count = self.config.metadata_rvq_stage_count
+        encoded = self.encoder.metadata_rvq(
+            rows,
+            torch.full(
+                (rows.values.shape[0],),
+                stage_count,
+                dtype=torch.int64,
+                device=rows.values.device,
+            ),
+        )
+        layout = self.encoder.metadata_rvq.token_layout
+        row_count = rows.values.shape[0]
+        document_row_offsets = rows.document_row_offsets.to(torch.int64)
+        document_count = document_row_offsets.shape[0] - 1
+        rows_per_document = document_row_offsets.diff()
+        row_document_ids = torch.repeat_interleave(
+            torch.arange(
+                document_count,
+                dtype=torch.int64,
+                device=rows.values.device,
+            ),
+            rows_per_document,
+            output_size=row_count,
+        )
+        row_tokens = torch.cat(
+            (
+                torch.full(
+                    (row_count, 1),
+                    layout.row_begin,
+                    dtype=torch.int64,
+                    device=rows.values.device,
+                ),
+                encoded.stage_indices
+                + self.encoder.metadata_rvq.stage_offsets[None, :],
+                torch.full(
+                    (row_count, 1),
+                    layout.exact_begin,
+                    dtype=torch.int64,
+                    device=rows.values.device,
+                ),
+                torch.full(
+                    (row_count, 1),
+                    layout.row_end,
+                    dtype=torch.int64,
+                    device=rows.values.device,
+                ),
+            ),
+            dim=1,
+        )
+        tokens_per_row = row_tokens.shape[1]
+        flat_rows = row_tokens.reshape(-1)
+        flat_document_ids = torch.repeat_interleave(
+            row_document_ids,
+            tokens_per_row,
+            output_size=flat_rows.shape[0],
+        )
+        token_ids = torch.empty(
+            flat_rows.shape[0] + 2 * document_count,
+            dtype=torch.int64,
+            device=rows.values.device,
+        )
+        flat_destinations = (
+            torch.arange(
+                flat_rows.shape[0],
+                dtype=torch.int64,
+                device=rows.values.device,
+            )
+            + 2 * flat_document_ids
+            + 1
+        )
+        token_ids.index_copy_(0, flat_destinations, flat_rows)
+        document_token_offsets = (
+            document_row_offsets * tokens_per_row
+            + 2 * torch.arange(
+                document_count + 1,
+                dtype=torch.int64,
+                device=rows.values.device,
+            )
+        )
+        token_ids.index_fill_(
+            0,
+            document_token_offsets[:-1],
+            layout.document_begin,
+        )
+        token_ids.index_fill_(
+            0,
+            document_token_offsets[1:] - 1,
+            layout.document_end,
+        )
+        row_token_starts = (
+            torch.arange(
+                row_count,
+                dtype=torch.int64,
+                device=rows.values.device,
+            )
+            * tokens_per_row
+            + 2 * row_document_ids
+            + 1
+        )
+        return PackedIntegerMetadataTokens(
+            token_ids=token_ids,
+            document_token_offsets=document_token_offsets,
+            row_token_starts=row_token_starts,
+            row_token_ends=row_token_starts + tokens_per_row,
+            stage_indices=encoded.stage_indices,
+            stage_counts=encoded.stage_counts,
+            codebook_fit_loss=encoded.codebook_fit_loss,
         )
 
     def _project_events(
