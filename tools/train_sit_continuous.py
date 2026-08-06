@@ -124,6 +124,12 @@ def _ztp_sparsity_observations(encoded):
                     dtype=torch.float32,
                 ),
                 observations.encoder_routing_tokens.to(torch.float32),
+                observations.encoder_routing_stage_tokens_per_image.to(
+                    torch.float32
+                ),
+                observations.encoder_routing_residual_tokens_per_image.to(
+                    torch.float32
+                ),
             )
         ).detach().float()
     )
@@ -142,6 +148,12 @@ def _ztp_sparsity_observations(encoded):
                     dtype=torch.float32,
                 ),
                 observations.public_routing_tokens.to(torch.float32),
+                observations.public_routing_stage_tokens_per_image.to(
+                    torch.float32
+                ),
+                observations.public_routing_residual_tokens_per_image.to(
+                    torch.float32
+                ),
             )
         ).detach().float()
     return encoder_values, public_values
@@ -1872,6 +1884,12 @@ def train(
                                     "routing_prefix_tokens": float(
                                         mean_ztp_encoder_sparsity[4]
                                     ),
+                                    "routing_rvq_stage_tokens_per_image": float(
+                                        mean_ztp_encoder_sparsity[5]
+                                    ),
+                                    "routing_exact_residual_tokens_per_image": float(
+                                        mean_ztp_encoder_sparsity[6]
+                                    ),
                                     "sequence_accounting": (
                                         encoder_sequence_accounting
                                     ),
@@ -1895,6 +1913,12 @@ def train(
                                     ),
                                     "routing_prefix_tokens": float(
                                         mean_ztp_public_sparsity[4]
+                                    ),
+                                    "routing_rvq_stage_tokens_per_image": float(
+                                        mean_ztp_public_sparsity[5]
+                                    ),
+                                    "routing_exact_residual_tokens_per_image": float(
+                                        mean_ztp_public_sparsity[6]
                                     ),
                                     "sequence_accounting": (
                                         public_sequence_accounting

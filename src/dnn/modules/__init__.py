@@ -153,6 +153,7 @@ from .ztp_mask_operand_rvq import (
     selected_probability_logit_bias,
     ztp_causal_mask_mod,
 )
+from .ztp_document_route_rvq import ZTPDocumentRouteRVQ
 
 
 # These concise names describe the semantic boundary used by new codec
@@ -275,6 +276,7 @@ __all__ = [
     "ZTPMaskModOperands",
     "ZTPMaskOperandRVQ",
     "ZTPMaskOperandRVQConfig",
+    "ZTPDocumentRouteRVQ",
     "selected_probability_logit_bias",
     "ztp_causal_mask_mod",
 ]

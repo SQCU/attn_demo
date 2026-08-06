@@ -37,6 +37,8 @@ class ZTPMaskOperandRVQConfig:
     stage_count: int
     codebook_size: int
     hidden_dim: int
+    layout: str
+    document_latent_dim: int
 
 
 class PackedZTPMaskOperandTokens(NamedTuple):

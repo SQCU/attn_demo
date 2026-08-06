@@ -39,6 +39,7 @@ from .ztp_rvq_prefix_decoder import (
     PublicRouteContinuousSITEncoding,
     densify_public_route_decoding,
 )
+from .ztp_document_route_rvq import ZTPDocumentRouteRVQ
 from .ztp_mask_operand_rvq import (
     PackedZTPMaskOperandTokens,
     ZTPMaskOperandRVQ,
@@ -90,6 +91,10 @@ class ZTPSITSparsityObservations(NamedTuple):
     public_decoder_route: ZTPCategoricalSelection | None
     encoder_routing_tokens: torch.Tensor
     public_routing_tokens: torch.Tensor
+    encoder_routing_stage_tokens_per_image: torch.Tensor
+    encoder_routing_residual_tokens_per_image: torch.Tensor
+    public_routing_stage_tokens_per_image: torch.Tensor
+    public_routing_residual_tokens_per_image: torch.Tensor
 
 
 class ZTPSparseSITEncoderForward(NamedTuple):
@@ -375,7 +380,7 @@ def _pack_route_embeddings(
 
 
 def _sampled_route_tokens(
-    codec: ZTPMaskOperandRVQ,
+    codec: ZTPMaskOperandRVQ | ZTPDocumentRouteRVQ,
     selection: ZTPCategoricalSelection,
     source_indices: torch.Tensor,
     source_document_offsets: torch.Tensor,
@@ -388,6 +393,20 @@ def _sampled_route_tokens(
         selection.rows.document_offsets,
         selection.rows.category_ids.index_select(0, selected),
         source_document_offsets,
+    )
+
+
+def _routing_token_partition(
+    codec: ZTPMaskOperandRVQ | ZTPDocumentRouteRVQ,
+    tokens: PackedZTPMaskOperandTokens,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    stage_count = tokens.token_ids.lt(codec.residual_token_base).sum()
+    document_count = stage_count.new_tensor(
+        tokens.token_document_offsets.shape[0] - 1
+    ).clamp_min(1)
+    return (
+        stage_count / document_count,
+        (tokens.token_ids.shape[0] - stage_count) / document_count,
     )
 
 
@@ -440,11 +459,16 @@ class ZTPCategoricalSparseContinuousSpectralImageTokenizer(
                 sparsity_config.public_decoder_route
             )
         )
+        routing_codec_type = (
+            ZTPDocumentRouteRVQ
+            if sparsity_config.routing_rvq.layout == "document_global"
+            else ZTPMaskOperandRVQ
+        )
         self.routing_codec = (
             None
             if self.private_encoder_route is None
             and self.public_decoder_route is None
-            else ZTPMaskOperandRVQ(
+            else routing_codec_type(
                 sparsity_config.routing_rvq,
                 device=device,
                 dtype=dtype,
@@ -469,6 +493,18 @@ class ZTPCategoricalSparseContinuousSpectralImageTokenizer(
         routing_fit_terms = []
         encoder_routing_token_count = metadata_tokens.token_ids.new_zeros(())
         public_routing_token_count = metadata_tokens.token_ids.new_zeros(())
+        encoder_routing_stage_token_count = (
+            metadata_tokens.token_ids.new_zeros(())
+        )
+        encoder_routing_residual_token_count = (
+            metadata_tokens.token_ids.new_zeros(())
+        )
+        public_routing_stage_token_count = (
+            metadata_tokens.token_ids.new_zeros(())
+        )
+        public_routing_residual_token_count = (
+            metadata_tokens.token_ids.new_zeros(())
+        )
         encoder_selection = None
         selected_source_indices = torch.arange(
             sum(indices.shape[0] for indices in scale_sequence_indices),
@@ -529,6 +565,13 @@ class ZTPCategoricalSparseContinuousSpectralImageTokenizer(
                 private_route_tokens.token_ids.new_tensor(
                     private_route_tokens.token_ids.shape[0]
                 )
+            )
+            (
+                encoder_routing_stage_token_count,
+                encoder_routing_residual_token_count,
+            ) = _routing_token_partition(
+                self.routing_codec,
+                private_route_tokens,
             )
             selected_content = content_embeddings.index_select(
                 0,
@@ -623,6 +666,13 @@ class ZTPCategoricalSparseContinuousSpectralImageTokenizer(
                     public_route_tokens.token_ids.shape[0]
                 )
             )
+            (
+                public_routing_stage_token_count,
+                public_routing_residual_token_count,
+            ) = _routing_token_partition(
+                self.routing_codec,
+                public_route_tokens,
+            )
             encoding = PublicRouteContinuousSITEncoding(
                 metadata_token_ids=metadata_tokens.token_ids,
                 metadata_document_offsets=(
@@ -657,6 +707,18 @@ class ZTPCategoricalSparseContinuousSpectralImageTokenizer(
                 public_decoder_route=public_selection,
                 encoder_routing_tokens=encoder_routing_token_count,
                 public_routing_tokens=public_routing_token_count,
+                encoder_routing_stage_tokens_per_image=(
+                    encoder_routing_stage_token_count
+                ),
+                encoder_routing_residual_tokens_per_image=(
+                    encoder_routing_residual_token_count
+                ),
+                public_routing_stage_tokens_per_image=(
+                    public_routing_stage_token_count
+                ),
+                public_routing_residual_tokens_per_image=(
+                    public_routing_residual_token_count
+                ),
             ),
             routing_rvq_fit_loss=(
                 metadata_tokens.codebook_fit_loss.new_zeros(())

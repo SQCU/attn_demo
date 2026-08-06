@@ -6,6 +6,15 @@
       "descriptor_width": 64,
       "rate_adaptive_stages": true,
       "data_supported_initialization": true
+    },
+    "ztp_sparsity": {
+      "routing_rvq": {
+        "layout": "document_global",
+        "index_bits": 20,
+        "document_latent_dim": 64,
+        "stage_count": 6,
+        "codebook_size": 256
+      }
     }
   },
   "data": {

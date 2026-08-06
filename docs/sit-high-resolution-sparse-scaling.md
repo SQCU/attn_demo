@@ -164,6 +164,40 @@ measured row chooses exactly one stage. The common exact-residual-free case
 costs 22 tokens per image, or 3.67 tokens per scale. Telemetry separately
 reports fixed framing, selected stage tokens, and exact residual tokens.
 
+That semantic-header measurement is separate from the epsilon-tree route. The
+first route codec grouped sixteen live-node records and consequently paid RVQ
+stage tokens per group. Group count still grew with the topology, so calling
+that stream an image-level RVQ was misleading even when it beat a literal
+tree walk.
+
+The curriculum run now names a `document_global` route ablation. Each of its
+six 256-way RVQ IDs selects a 64-dimensional latent, not a scale or a node
+record. The decoder projects each selected latent against binary Morton-
+ordinal features to synthesize four successor-mask bits at every candidate row,
+then XOR-composes the six projected fields. Thus the ordinary route prefix is
+six tokens for a two-scale, six-scale, or future high-resolution image. Six
+8-bit choices address a compositional 48-bit latent code space; scale count is
+not part of the sequence-length equation.
+
+Lossless transport still has an information-theoretic escape hatch. Any row
+where the projected field differs from the sampled ZTP field emits one token
+containing its Morton gap and four-bit XOR innovation. Route length is therefore
+
+```
+6 + exact_projection_exception_rows,
+```
+
+not six times the number of scales and not proportional to occupied nodes when
+the learned whole-image projection fits. The intended trained regime is zero
+to two innovations, hence six to eight route tokens per image. That is a
+measured target rather than an assumption: A and B telemetry now splits the
+fixed RVQ stage tokens from exact residual tokens. At initialization the sparse
+zero-biased projection costs six tokens plus actual live-row innovations; it
+does not serialize random padding or every candidate row. The projection's
+parameter count is independent of image node count, and the named run's
+20-bit Morton features cover 1,048,576 row ordinals without enlarging its six-
+token vocabulary.
+
 ## Measurement agenda
 
 Encoder performance is reported with compilation isolated from steady state.

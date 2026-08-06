@@ -5,6 +5,8 @@
     "codec_module": "continuous_sit_ztp_sparsity",
     "ztp_sparsity": {
       "routing_rvq": {
+        "layout": "grouped_events",
+        "document_latent_dim": 64,
         "events_per_group": 16,
         "index_bits": 10,
         "residual_word_bits": 8,

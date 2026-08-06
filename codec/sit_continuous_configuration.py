@@ -424,6 +424,10 @@ def ztp_sit_sparsity_config_from_mapping(
             stage_count=int(routing_values["stage_count"]),
             codebook_size=int(routing_values["codebook_size"]),
             hidden_dim=int(config["hidden_dim"]),
+            layout=str(routing_values["layout"]),
+            document_latent_dim=int(
+                routing_values["document_latent_dim"]
+            ),
         ),
         routing_rvq_fit_loss_weight=float(
             routing_values["fit_loss_weight"]
