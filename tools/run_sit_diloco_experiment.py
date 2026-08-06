@@ -113,7 +113,10 @@ def main() -> None:
     }
     streams = []
     try:
-        if not arguments.reuse_initial_evidence:
+        supports_initial_evaluation = (
+            str(deployment.get("trainer", "continuous")) == "continuous"
+        )
+        if not arguments.reuse_initial_evidence and supports_initial_evaluation:
             _launch_phase(
                 phase="initialization",
                 deployment=deployment,

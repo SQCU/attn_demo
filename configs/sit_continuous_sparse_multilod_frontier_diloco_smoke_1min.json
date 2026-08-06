@@ -1,0 +1,20 @@
+{
+  "experiment_configuration": "configs/sit_continuous_sparse_multilod_frontier_diloco_10min.json",
+  "name": "sit_continuous_sparse_multilod_frontier_diloco_smoke_1min",
+  "diloco": {
+    "outer_interval_optimizer_steps": 16
+  },
+  "training": {
+    "maximum_training_seconds": 60.0
+  },
+  "checkpoint": {
+    "directory": "runs/sit_continuous_sparse_multilod_frontier_diloco_smoke_1min",
+    "save_every_training_seconds": 60.0
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_sparse_multilod_frontier_diloco_smoke_1min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_sparse_multilod_frontier_diloco_smoke_1min"
+  }
+}

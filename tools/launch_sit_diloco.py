@@ -26,6 +26,9 @@ def main() -> None:
     deployment_path = arguments.deployment.expanduser().resolve()
     deployment = json.loads(deployment_path.read_text())
     island = deployment["islands"][arguments.island]
+    trainer = str(deployment.get("trainer", "continuous"))
+    if trainer not in {"continuous", "sparse_multilod"}:
+        raise ValueError(f"unsupported DiLoCo trainer {trainer!r}")
     command = [
         sys.executable,
         "-m",
@@ -34,17 +37,34 @@ def main() -> None:
         f"--nproc-per-node={int(island['local_processes'])}",
         f"--master-addr={island['local_rendezvous_address']}",
         f"--master-port={int(island['local_rendezvous_port'])}",
-        str(ROOT / "tools/train_sit_continuous.py"),
-        "--config",
-        str(_resolve(deployment["training_configuration"])),
-        "--diloco-deployment",
-        str(deployment_path),
-        "--island",
-        arguments.island,
     ]
+    if trainer == "continuous":
+        command.extend((
+            str(ROOT / "tools/train_sit_continuous.py"),
+            "--config",
+            str(_resolve(deployment["training_configuration"])),
+            "--diloco-deployment",
+            str(deployment_path),
+            "--island",
+            arguments.island,
+        ))
+    else:
+        command.extend((
+            str(ROOT / "tools/train_sit_sparse_multilod.py"),
+            str(_resolve(deployment["training_configuration"])),
+            "--diloco-deployment",
+            str(deployment_path),
+            "--island-name",
+            arguments.island,
+        ))
     if arguments.resume is not None:
         command.extend(("--resume", str(arguments.resume.resolve())))
     if arguments.prepare_initial_checkpoint:
+        if trainer != "continuous":
+            raise ValueError(
+                "sparse multi-LOD training initializes from its first sampled "
+                "frontier and has no separate initial-checkpoint phase"
+            )
         command.append("--prepare-initial-checkpoint")
     os.execv(sys.executable, command)
 
