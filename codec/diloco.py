@@ -275,7 +275,17 @@ class AsyncPeerDeltaTransport:
             self._result_is_borrowed = False
             self._condition.notify_all()
 
-    def close(self) -> None:
+    def close(self) -> BaseException | None:
+        """Cancel any unmatched proposal and close at a training boundary.
+
+        Inner learners do not necessarily reach another outer boundary before
+        their wall-clock budgets expire.  One peer may therefore be blocked in
+        a final send while the other has no matching delta to publish.  That
+        proposal has not been adopted and is safe to cancel.  Connection-close
+        errors observed while performing this explicit cancellation are
+        returned for telemetry; protocol and CUDA errors remain fatal.
+        """
+
         with self._condition:
             self._stopping = True
             stream = self._socket
@@ -286,7 +296,17 @@ class AsyncPeerDeltaTransport:
             except OSError:
                 pass
         self._thread.join(timeout=self.timeout_seconds)
-        self._raise_worker_error()
+        if self._thread.is_alive():
+            raise TimeoutError("asynchronous DiLoCo transport did not stop")
+        error = self._error
+        if error is not None and not isinstance(
+            error,
+            (BrokenPipeError, ConnectionError, EOFError),
+        ):
+            raise RuntimeError("asynchronous DiLoCo transport failed") from (
+                error
+            )
+        return error
 
     def _raise_worker_error(self) -> None:
         if self._error is not None:
@@ -541,6 +561,7 @@ class DiLoCoIsland:
         self.adoptions = 0
         self.busy_boundaries = 0
         self.exchange_seconds = 0.0
+        self.shutdown_canceled_proposal = False
 
         wire_dtype = (
             torch.bfloat16
@@ -617,7 +638,9 @@ class DiLoCoIsland:
         """
 
         if self.rank == 0:
-            self.transport.close()
+            self.shutdown_canceled_proposal = (
+                self.transport.close() is not None
+            )
         if self.world_size > 1:
             distributed.barrier()
         return ()
@@ -742,6 +765,9 @@ class DiLoCoIsland:
             "adoptions": self.adoptions,
             "busy_boundaries": self.busy_boundaries,
             "exchange_seconds": self.exchange_seconds,
+            "shutdown_canceled_proposal": (
+                self.shutdown_canceled_proposal
+            ),
         }
 
     def state_dict(self) -> dict[str, object]:
@@ -755,6 +781,9 @@ class DiLoCoIsland:
             "adoptions": self.adoptions,
             "busy_boundaries": self.busy_boundaries,
             "exchange_seconds": self.exchange_seconds,
+            "shutdown_canceled_proposal": (
+                self.shutdown_canceled_proposal
+            ),
         }
 
     def load_state_dict(self, state: dict[str, object]) -> None:
@@ -768,6 +797,9 @@ class DiLoCoIsland:
         self.adoptions = int(state["adoptions"])
         self.busy_boundaries = int(state["busy_boundaries"])
         self.exchange_seconds = float(state["exchange_seconds"])
+        self.shutdown_canceled_proposal = bool(
+            state.get("shutdown_canceled_proposal", False)
+        )
 
 
 __all__ = [
