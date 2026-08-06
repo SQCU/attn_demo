@@ -315,6 +315,8 @@ def _reorder_scale_major(
 
 def prepare_sparse_event_tokens(
     coefficients: SparseMultiLODBatch,
+    *,
+    scale_normalization_fractional_bits: int,
 ) -> SparseEventTokenBatch:
     """Frame physical events without grouping or padding coefficient bricks."""
 
@@ -346,6 +348,11 @@ def prepare_sparse_event_tokens(
         reciprocal_rms = (
             square_sums / valid_sums.clamp_min(1.0)
         ).sqrt().clamp_min(torch.finfo(values.dtype).tiny).reciprocal()
+        quantization = 1 << scale_normalization_fractional_bits
+        reciprocal_rms = torch.exp2(
+            torch.round(reciprocal_rms.log2() * quantization)
+            / quantization
+        )
         scale_input_scales.append(
             reciprocal_rms.index_select(0, document_ids)[:, None]
         )

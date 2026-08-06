@@ -88,6 +88,7 @@ from .sparse_multilod_autoencoding import (
     open_sparse_multilod_autoencoding_data_module,
     prepare_sparse_successor_targets,
     prepare_sparse_multilod_metadata,
+    sparse_scale_input_scales_from_metadata_rows,
 )
 from .streaming_sparse_haar import (
     analyze_sparse_haar_multilod,
@@ -285,6 +286,7 @@ __all__ = [
     "expand_sparse_tree_route",
     "prepare_sparse_successor_targets",
     "prepare_sparse_multilod_metadata",
+    "sparse_scale_input_scales_from_metadata_rows",
     "rectangular_morton_rank",
     "streaming_field_rms",
     "reconstruct_spectral_patches",

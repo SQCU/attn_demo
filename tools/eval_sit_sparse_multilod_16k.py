@@ -142,6 +142,11 @@ def main() -> None:
         metadata_descriptor_width=int(
             model_values["metadata_rvq"]["descriptor_width"]
         ),
+        scale_normalization_fractional_bits=int(
+            model_values["sparse_multilod"][
+                "scale_normalization_fractional_bits"
+            ]
+        ),
     )
     prepared = data_module.prepare((0,))
     model = build_codec(

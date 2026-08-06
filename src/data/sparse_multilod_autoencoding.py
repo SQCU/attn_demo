@@ -1,7 +1,7 @@
 """Data-module boundary for event-sparse spectral autoencoding."""
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from importlib import import_module
 from typing import NamedTuple, cast
@@ -12,6 +12,7 @@ from de_fault_transformer.integer_metadata_rvq import (
 )
 
 from .field_document_metadata import (
+    FieldMetadataRow,
     PackedFieldMetadataRows,
     fixed_width_metadata_rvq_rows,
     pack_field_metadata_rows,
@@ -38,6 +39,9 @@ SparseMultiLODProducer = Callable[
     [tuple[object, ...]],
     tuple[SparseMultiLODDocument, ...],
 ]
+
+SPARSE_SCALE_NORMALIZATION_ROW_TAG = 4097
+SPARSE_SCALE_NORMALIZATION_VALUES_PER_ROW = 16
 
 
 class SparseScaleSuccessorTargets(NamedTuple):
@@ -118,9 +122,11 @@ def prepare_sparse_successor_targets(
 
 def prepare_sparse_multilod_metadata(
     coefficients: SparseMultiLODBatch,
+    event_tokens: SparseEventTokenBatch,
     *,
     serialization: ImageCoefficientSerialization,
     descriptor_width: int,
+    scale_normalization_fractional_bits: int,
 ) -> tuple[PackedFieldMetadataRows, PackedIntegerDescriptorRows]:
     """Describe literal geometry and sparse event extents, never capacities."""
 
@@ -134,14 +140,44 @@ def prepare_sparse_multilod_metadata(
             for scale in coefficients.scales
         )
         scale_count = len(scale_counts)
+        descriptor = field_document_descriptor_from_coefficient_layout(
+            layout,
+            serialization,
+            tokens_per_scale=(0,) * scale_count,
+            cells_per_patch=(serialization.cells_per_brick,) * scale_count,
+            scale_row_counts=scale_counts,
+        )
+        normalization_rows = []
+        scales = event_tokens.document_scale_input_scales[document]
+        quantization = 1 << scale_normalization_fractional_bits
+        quantized = torch.round(scales.log2() * quantization).to(torch.int64)
+        for start in range(
+            0,
+            scale_count,
+            SPARSE_SCALE_NORMALIZATION_VALUES_PER_ROW,
+        ):
+            stop = min(
+                start + SPARSE_SCALE_NORMALIZATION_VALUES_PER_ROW,
+                scale_count,
+            )
+            normalization_rows.append(
+                FieldMetadataRow(
+                    tag=SPARSE_SCALE_NORMALIZATION_ROW_TAG,
+                    values=(
+                        start,
+                        stop - start,
+                        scale_normalization_fractional_bits,
+                        *tuple(
+                            int(value)
+                            for value in quantized[start:stop]
+                        ),
+                    ),
+                )
+            )
         descriptors.append(
-            field_document_descriptor_from_coefficient_layout(
-                layout,
-                serialization,
-                tokens_per_scale=(0,) * scale_count,
-                cells_per_patch=(serialization.cells_per_brick,)
-                * scale_count,
-                scale_row_counts=scale_counts,
+            replace(
+                descriptor,
+                extension_rows=tuple(normalization_rows),
             )
         )
     rows = pack_field_metadata_rows(
@@ -154,6 +190,62 @@ def prepare_sparse_multilod_metadata(
     )
 
 
+def sparse_scale_input_scales_from_metadata_rows(
+    rows: PackedIntegerDescriptorRows,
+    *,
+    scale_count: int,
+) -> torch.Tensor:
+    """Recover public log-quantized scale statistics without a side channel."""
+
+    row_counts = rows.document_row_offsets.diff().to(torch.int64)
+    document_ids = torch.repeat_interleave(
+        torch.arange(
+            row_counts.shape[0],
+            dtype=torch.int64,
+            device=rows.values.device,
+        ),
+        row_counts,
+        output_size=rows.values.shape[0],
+    )
+    selected = rows.values[:, 0].eq(SPARSE_SCALE_NORMALIZATION_ROW_TAG)
+    values = rows.values[selected]
+    selected_documents = document_ids[selected]
+    starts = values[:, 4]
+    counts = values[:, 5]
+    fractional_bits = values[:, 6]
+    slots = torch.arange(
+        SPARSE_SCALE_NORMALIZATION_VALUES_PER_ROW,
+        dtype=torch.int64,
+        device=rows.values.device,
+    )
+    active = slots[None, :].lt(counts[:, None])
+    destinations = (
+        selected_documents[:, None] * scale_count
+        + starts[:, None]
+        + slots[None, :]
+    )[active]
+    quantized = values[
+        :,
+        7 : 7 + SPARSE_SCALE_NORMALIZATION_VALUES_PER_ROW,
+    ][active]
+    divisors = (
+        torch.ones_like(fractional_bits) << fractional_bits
+    )[:, None].expand(
+        -1,
+        SPARSE_SCALE_NORMALIZATION_VALUES_PER_ROW,
+    )[active]
+    flattened = torch.zeros(
+        row_counts.shape[0] * scale_count,
+        dtype=torch.float32,
+        device=rows.values.device,
+    ).index_copy(
+        0,
+        destinations,
+        quantized.to(torch.float32) / divisors.to(torch.float32),
+    )
+    return torch.exp2(flattened.reshape(row_counts.shape[0], scale_count))
+
+
 @dataclass(frozen=True, slots=True)
 class SparseMultiLODDataModule:
     """Prepare only source-emitted sparse coefficient events."""
@@ -161,6 +253,7 @@ class SparseMultiLODDataModule:
     source: SparseMultiLODProducer
     serialization: ImageCoefficientSerialization
     metadata_descriptor_width: int
+    scale_normalization_fractional_bits: int
 
     def prepare(
         self,
@@ -178,14 +271,24 @@ class SparseMultiLODDataModule:
             )
         )
         coefficients = pack_sparse_multilod_documents(documents)
+        event_tokens = prepare_sparse_event_tokens(
+            coefficients,
+            scale_normalization_fractional_bits=(
+                self.scale_normalization_fractional_bits
+            ),
+        )
         metadata_rows, metadata_rvq_rows = prepare_sparse_multilod_metadata(
             coefficients,
+            event_tokens,
             serialization=self.serialization,
             descriptor_width=self.metadata_descriptor_width,
+            scale_normalization_fractional_bits=(
+                self.scale_normalization_fractional_bits
+            ),
         )
         return PreparedSparseMultiLOD(
             coefficients=coefficients,
-            event_tokens=prepare_sparse_event_tokens(coefficients),
+            event_tokens=event_tokens,
             tree_route=sparse_tree_route_from_coefficients(coefficients),
             metadata_rows=metadata_rows,
             metadata_rvq_rows=metadata_rvq_rows,
@@ -205,6 +308,7 @@ def open_sparse_multilod_data_module(
     device: torch.device,
     serialization: ImageCoefficientSerialization,
     metadata_descriptor_width: int,
+    scale_normalization_fractional_bits: int,
 ) -> SparseMultiLODDataModule:
     """Bind one sparse coefficient producer without a dense adapter."""
 
@@ -220,6 +324,9 @@ def open_sparse_multilod_data_module(
         source=partial(prepare, state),
         serialization=serialization,
         metadata_descriptor_width=metadata_descriptor_width,
+        scale_normalization_fractional_bits=(
+            scale_normalization_fractional_bits
+        ),
     )
 
 
@@ -238,6 +345,10 @@ def open_sparse_multilod_autoencoding_data_module(
         Mapping[str, object],
         model_configuration["metadata_rvq"],
     )
+    sparse_configuration = cast(
+        Mapping[str, object],
+        model_configuration["sparse_multilod"],
+    )
     return open_sparse_multilod_data_module(
         str(source_configuration["source"]),
         config=source_configuration["config"],
@@ -247,6 +358,9 @@ def open_sparse_multilod_autoencoding_data_module(
         ),
         metadata_descriptor_width=int(
             metadata_configuration["descriptor_width"]
+        ),
+        scale_normalization_fractional_bits=int(
+            sparse_configuration["scale_normalization_fractional_bits"]
         ),
     )
 
@@ -260,4 +374,5 @@ __all__ = [
     "open_sparse_multilod_autoencoding_data_module",
     "prepare_sparse_successor_targets",
     "prepare_sparse_multilod_metadata",
+    "sparse_scale_input_scales_from_metadata_rows",
 ]

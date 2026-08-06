@@ -14,6 +14,9 @@ from de_fault_transformer.packed_literal_prefix import (
 
 from src.data.sparse_multilod import prepare_sparse_tree_execution
 from src.data.sparse_multilod_autoencoding import PreparedSparseMultiLOD
+from src.data.sparse_multilod_autoencoding import (
+    sparse_scale_input_scales_from_metadata_rows,
+)
 
 from .spectral_image_tokenizer_config import ContinuousSITConfig
 from .spectral_image_tokenizer_decoder import (
@@ -39,7 +42,6 @@ class SparseMultiLODEncoding(NamedTuple):
     content_latents: torch.Tensor
     content_document_offsets: torch.Tensor
     tree_route_code: SparseTreeRouteCode
-    document_scale_input_scales: torch.Tensor
     metadata_rvq_fit_loss: torch.Tensor
     route_fit_loss: torch.Tensor
     route_accuracy: torch.Tensor
@@ -287,9 +289,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 encoded.encoding.content_document_offsets
             ),
             tree_route_code=route.code,
-            document_scale_input_scales=(
-                tokens.document_scale_input_scales
-            ),
             metadata_rvq_fit_loss=(
                 encoded.encoding.metadata_rvq_fit_loss
             ),
@@ -318,14 +317,24 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
     def _decoder_row_scales(
         self,
         encoding: SparseMultiLODEncoding,
+        tree_route,
     ) -> tuple[torch.Tensor, ...]:
         scales = []
-        tree_route = self.route_codec.decode(encoding.tree_route_code)
+        decoded_metadata = self.encoder.metadata_rvq.decode(
+            encoding.metadata_token_ids,
+            encoding.metadata_document_offsets,
+        )
+        document_scale_input_scales = (
+            sparse_scale_input_scales_from_metadata_rows(
+                decoded_metadata,
+                scale_count=encoding.tree_route_code.scale_count,
+            )
+        )
         for scale, offsets in enumerate(
             tree_route.scale_document_offsets
         ):
             scales.append(
-                encoding.document_scale_input_scales[:, scale]
+                document_scale_input_scales[:, scale]
                 .repeat_interleave(
                     offsets.diff().to(torch.int64),
                     output_size=tree_route.scale_successor_masks[
@@ -400,7 +409,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             None,
         )
         content_hidden = hidden.index_select(0, content_indices)
-        row_scales = self._decoder_row_scales(encoding)
+        row_scales = self._decoder_row_scales(encoding, tree_route)
         normalized_values = (
             self.decoder.patch_outputs[0](
                 content_hidden.index_select(

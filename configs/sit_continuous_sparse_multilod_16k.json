@@ -19,6 +19,7 @@
     "sparse_multilod": {
       "ordinal_bits": 32,
       "scale_bits": 8,
+      "scale_normalization_fractional_bits": 8,
       "route_codec": {
         "token_count": 6,
         "codebook_size": 256,
