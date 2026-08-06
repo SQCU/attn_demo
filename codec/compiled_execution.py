@@ -21,18 +21,19 @@ def compile_codec_dnn_scopes(model, configuration: dict[str, object]) -> None:
     ):
         for layer in backbone.layers:
             layer.compile(**arguments)
-    if model.epsilon_successor is not None:
+    epsilon_successor = getattr(model, "epsilon_successor", None)
+    if epsilon_successor is not None:
         teacher = getattr(
-            model.epsilon_successor.teacher,
+            epsilon_successor.teacher,
             "head",
-            model.epsilon_successor.teacher,
+            epsilon_successor.teacher,
         )
         teacher.compile(**arguments)
-        if model.epsilon_successor.student is not None:
+        if epsilon_successor.student is not None:
             student = getattr(
-                model.epsilon_successor.student,
+                epsilon_successor.student,
                 "head",
-                model.epsilon_successor.student,
+                epsilon_successor.student,
             )
             student.compile(**arguments)
     if isinstance(model, StochasticRoutedContinuousSpectralImageTokenizer):
