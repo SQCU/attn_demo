@@ -5,7 +5,8 @@
     "outer_interval_optimizer_steps": 16
   },
   "training": {
-    "maximum_training_seconds": 60.0
+    "maximum_training_seconds": 60.0,
+    "maximum_packed_content_events": 4096
   },
   "checkpoint": {
     "directory": "runs/sit_continuous_sparse_multilod_frontier_diloco_smoke_1min",
