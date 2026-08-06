@@ -1,6 +1,8 @@
 """Distributed training over causally sampled sparse multi-LOD frontiers."""
 
 from argparse import ArgumentParser
+from collections import deque
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import timedelta
 import json
 import os
@@ -37,6 +39,55 @@ from src.losses import (  # noqa: E402
 
 
 CHECKPOINT_FORMAT = "sit_sparse_multilod_training_v1"
+
+
+class _SparseCursorPrefetchQueue:
+    """Coefficientify future source programs before estimator sampling."""
+
+    def __init__(self, data_module, *, device: torch.device, depth: int) -> None:
+        self.data_module = data_module
+        self.device = device
+        self.streams = tuple(
+            torch.cuda.Stream(device=device) for _ in range(depth)
+        )
+        self.executor = ThreadPoolExecutor(
+            max_workers=depth,
+            thread_name_prefix="sit-sparse-cursor",
+        )
+        self.futures: deque[Future] = deque()
+        self.submissions = 0
+
+    def submit(self, keys, *, maximum_scale_count: int) -> None:
+        stream = self.streams[self.submissions % len(self.streams)]
+        self.futures.append(
+            self.executor.submit(
+                self._prepare,
+                keys,
+                stream,
+                maximum_scale_count,
+            )
+        )
+        self.submissions += 1
+
+    def _prepare(self, keys, stream, maximum_scale_count):
+        torch.cuda.set_device(self.device)
+        with torch.cuda.stream(stream):
+            cursors = self.data_module.cursors(
+                keys,
+                maximum_scale_count=maximum_scale_count,
+            )
+            finished = torch.cuda.Event()
+            finished.record(stream)
+        return cursors, keys, finished
+
+    def receive(self):
+        cursors, keys, finished = self.futures.popleft().result()
+        torch.cuda.current_stream(self.device).wait_event(finished)
+        return cursors, keys
+
+    def close(self) -> None:
+        self.executor.shutdown(wait=True)
+        self.futures.clear()
 
 
 def _distributed_context(configuration):
@@ -295,18 +346,57 @@ def train(
     run_started = time.perf_counter()
     carried_seconds = float(state["training_seconds"])
     physical = int(training["physical_microbatch"])
+    global_batch = physical * world_size
+    prefetch_depth = int(training["cursor_prefetch_depth"])
+
+    def open_prefetch(first_image_offset: int):
+        queue = _SparseCursorPrefetchQueue(
+            data_module,
+            device=device,
+            depth=prefetch_depth,
+        )
+        next_offset = first_image_offset
+        for _ in range(prefetch_depth):
+            queue.submit(
+                _sample_keys(
+                    configuration,
+                    images_seen=next_offset,
+                    rank=rank,
+                    island_id=(
+                        0 if deployment is None else int(deployment["island_id"])
+                    ),
+                    island_count=(
+                        1 if deployment is None else int(deployment["island_count"])
+                    ),
+                ),
+                maximum_scale_count=curriculum.active_scale_count,
+            )
+            next_offset += global_batch
+        return queue, next_offset
+
+    prefetch, next_prefetch_offset = open_prefetch(int(state["images_seen"]))
     while float(state["training_seconds"]) < maximum_seconds:
         step_started = time.perf_counter()
-        keys = _sample_keys(
-            configuration,
-            images_seen=int(state["images_seen"]),
-            rank=rank,
-            island_id=0 if deployment is None else int(deployment["island_id"]),
-            island_count=1 if deployment is None else int(deployment["island_count"]),
-        )
         preparation_started = time.perf_counter()
-        sampled = data_module.prepare_sampled_frontiers(
-            keys,
+        cursors, keys = prefetch.receive()
+        cursor_wait_seconds = time.perf_counter() - preparation_started
+        prefetch.submit(
+            _sample_keys(
+                configuration,
+                images_seen=next_prefetch_offset,
+                rank=rank,
+                island_id=(
+                    0 if deployment is None else int(deployment["island_id"])
+                ),
+                island_count=(
+                    1 if deployment is None else int(deployment["island_count"])
+                ),
+            ),
+            maximum_scale_count=curriculum.active_scale_count,
+        )
+        next_prefetch_offset += global_batch
+        sampled = data_module.prepare_sampled_cursors(
+            cursors,
             model.predict_frontier_successors,
             _sampling_configuration(configuration, curriculum.active_scale_count),
             estimator_perplexity=float(state["frontier_perplexity_ema"]),
@@ -392,7 +482,7 @@ def train(
         torch.cuda.synchronize(device)
         state["resolution_curriculum"] = curriculum.state_dict()
         state["steps"] = int(state["steps"]) + 1
-        state["images_seen"] = int(state["images_seen"]) + physical * world_size
+        state["images_seen"] = int(state["images_seen"]) + global_batch
         state["training_seconds"] = (
             carried_seconds + time.perf_counter() - run_started
         )
@@ -406,6 +496,7 @@ def train(
                 "training_seconds": state["training_seconds"],
                 "step_seconds": step_seconds,
                 "preparation_seconds": preparation_seconds,
+                "cursor_wait_seconds": cursor_wait_seconds,
                 "images_per_second": physical * world_size / step_seconds,
                 "active_scale_count": curriculum.active_scale_count,
                 "content_events": sampled.prepared.coefficients.event_count,
@@ -432,6 +523,14 @@ def train(
                 "outer_update": outer,
             }, sort_keys=True) + "\n")
             telemetry.flush()
+        if (
+            curriculum_observation is not None
+            and bool(curriculum_observation["admitted_next_scale"])
+        ):
+            prefetch.close()
+            prefetch, next_prefetch_offset = open_prefetch(
+                int(state["images_seen"])
+            )
         if float(state["training_seconds"]) >= next_checkpoint:
             _save(
                 _checkpoint_path(configuration, f"step_{state['steps']:06d}.pt"),
@@ -445,6 +544,7 @@ def train(
             )
             next_checkpoint += checkpoint_interval
 
+    prefetch.close()
     if diloco is not None:
         diloco.finish(
             step_end=int(state["optimizer_updates"]),
