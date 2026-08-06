@@ -18,9 +18,11 @@ from .spectral_support_preserving import (
 )
 from .sparse_multilod import (
     SparseFrontierLosses,
+    SparseReconstructionTreeStatistics,
     SparseMultiLODLosses,
     sparse_frontier_losses,
     sparse_multilod_losses,
+    sparse_reconstruction_tree_statistics,
 )
 from .stochastic_sit_routing import (
     StochasticSITRoutingLosses,
@@ -34,6 +36,7 @@ __all__ = [
     "SupportPreservingPrefixLosses",
     "StochasticSITRoutingLosses",
     "SparseFrontierLosses",
+    "SparseReconstructionTreeStatistics",
     "SparseMultiLODLosses",
     "coefficient_reconstruction_losses",
     "epsilon_successor_losses",
@@ -43,6 +46,7 @@ __all__ = [
     "packed_document_means",
     "sparse_frontier_losses",
     "sparse_multilod_losses",
+    "sparse_reconstruction_tree_statistics",
     "support_preserving_prefix_losses",
     "stochastic_sit_routing_losses",
 ]

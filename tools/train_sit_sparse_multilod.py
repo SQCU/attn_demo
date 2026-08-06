@@ -33,6 +33,7 @@ from src.data import (  # noqa: E402
 from src.losses import (  # noqa: E402
     sparse_frontier_losses,
     sparse_multilod_losses,
+    sparse_reconstruction_tree_statistics,
 )
 
 
@@ -325,6 +326,11 @@ def train(
             metadata_rvq_weight=model.config.metadata_rvq_fit_loss_weight,
         )
         frontier = sparse_frontier_losses(sampled.frontier_traces)
+        reconstruction_tree = sparse_reconstruction_tree_statistics(
+            decoded,
+            sampled.prepared,
+            sampled.frontier_traces,
+        )
         total = reconstruction.total + float(
             training["frontier_loss_weight"]
         ) * frontier.nll
@@ -417,6 +423,7 @@ def train(
                 "frontier_accuracy": float(frontier.accuracy.detach()),
                 "frontier_target_live_fraction": float(frontier.target_live_fraction.detach()),
                 "frontier_predicted_live_fraction": float(frontier.predicted_live_fraction.detach()),
+                "frontier_mask_distribution_js": float(frontier.mask_distribution_js.detach()),
                 "estimator_probability": estimator_probability,
                 "estimator_selection_fraction": float(frontier.estimator_selection_fraction.detach()),
                 "coefficient_loss": float(reconstruction.coefficient.detach()),
@@ -425,6 +432,14 @@ def train(
                 "route_exception_fraction": float(reconstruction.route_exception_fraction.detach()),
                 "metadata_tokens": int(encoded.encoding.metadata_token_ids.numel()),
                 "route_tokens": int(encoded.encoding.tree_route_code.token_ids.numel()),
+                "route_exception_tokens": int(encoded.encoding.route_exception_count),
+                "public_route_tokens": int(encoded.encoding.tree_route_code.token_ids.numel() + encoded.encoding.route_exception_count),
+                "ground_truth_scale_event_counts": [int(value) for value in reconstruction_tree.target_scale_event_counts],
+                "reconstructed_scale_event_counts": [int(value) for value in reconstruction_tree.reconstructed_scale_event_counts],
+                "reconstruction_scale_event_distribution_js": float(reconstruction_tree.scale_event_distribution_js.detach()),
+                "reconstructed_to_target_event_ratio": float(reconstruction_tree.reconstructed_to_target_event_ratio.detach()),
+                "reconstruction_successor_mask_distribution_js": float(reconstruction_tree.successor_mask_distribution_js.detach()),
+                "reconstruction_successor_mask_accuracy": float(reconstruction_tree.successor_mask_accuracy.detach()),
                 "gradient_norm": float(gradient_norm.detach()),
                 "finite_update": bool(finite_value.item()),
                 "curriculum": curriculum_observation,

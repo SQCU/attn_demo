@@ -30,7 +30,41 @@ class SparseFrontierLosses(NamedTuple):
     predicted_live_fraction: torch.Tensor
     target_live_fraction: torch.Tensor
     estimator_selection_fraction: torch.Tensor
+    mask_distribution_js: torch.Tensor
     event_count: int
+
+
+class SparseReconstructionTreeStatistics(NamedTuple):
+    """Decoded and GT sparse-tree laws without a dense support field."""
+
+    target_scale_event_counts: torch.Tensor
+    reconstructed_scale_event_counts: torch.Tensor
+    scale_event_distribution_js: torch.Tensor
+    reconstructed_to_target_event_ratio: torch.Tensor
+    successor_mask_distribution_js: torch.Tensor
+    successor_mask_accuracy: torch.Tensor
+
+
+def _categorical_js(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
+    left_probability = left / left.sum().clamp_min(1.0)
+    right_probability = right / right.sum().clamp_min(1.0)
+    midpoint = (left_probability + right_probability) * 0.5
+    return 0.5 * (
+        (
+            left_probability
+            * (
+                left_probability.clamp_min(1.0e-12).log()
+                - midpoint.clamp_min(1.0e-12).log()
+            )
+        ).sum()
+        + (
+            right_probability
+            * (
+                right_probability.clamp_min(1.0e-12).log()
+                - midpoint.clamp_min(1.0e-12).log()
+            )
+        ).sum()
+    )
 
 
 def sparse_frontier_losses(
@@ -53,6 +87,8 @@ def sparse_frontier_losses(
     )
     nll = functional.cross_entropy(logits, targets)
     predicted = logits.argmax(dim=-1)
+    target_counts = torch.bincount(targets, minlength=16).to(torch.float32)
+    predicted_counts = torch.bincount(predicted, minlength=16).to(torch.float32)
     return SparseFrontierLosses(
         nll=nll,
         perplexity=nll.exp(),
@@ -60,7 +96,141 @@ def sparse_frontier_losses(
         predicted_live_fraction=predicted.ne(0).to(torch.float32).mean(),
         target_live_fraction=targets.ne(0).to(torch.float32).mean(),
         estimator_selection_fraction=selections.to(torch.float32).mean(),
+        mask_distribution_js=_categorical_js(predicted_counts, target_counts),
         event_count=targets.shape[0],
+    )
+
+
+def sparse_reconstruction_tree_statistics(
+    decoding,
+    prepared,
+    traces: tuple[SparseFrontierSamplingTrace, ...],
+) -> SparseReconstructionTreeStatistics:
+    """Rebuild decoded ε-ZTC liveness through only physically present rows."""
+
+    coefficients = prepared.coefficients
+    scale_count = len(decoding.scale_values)
+    direct_significance = []
+    for values, offsets in zip(
+        decoding.scale_values,
+        decoding.scale_document_offsets,
+        strict=True,
+    ):
+        document_ids = torch.repeat_interleave(
+            torch.arange(
+                coefficients.document_count,
+                dtype=torch.int64,
+                device=values.device,
+            ),
+            offsets.diff().to(torch.int64),
+            output_size=values.shape[0],
+        )
+        thresholds = (
+            coefficients.document_rms.to(values.device)
+            * coefficients.relative_epsilon
+        ).index_select(0, document_ids)
+        direct_significance.append(
+            values.float().abs().amax(dim=-1).gt(thresholds)
+        )
+
+    reconstructed_masks = [
+        torch.zeros(
+            values.shape[0],
+            dtype=torch.uint8,
+            device=values.device,
+        )
+        for values in decoding.scale_values
+    ]
+    reconstructed_live = list(direct_significance)
+    for parent_scale in reversed(range(scale_count - 1)):
+        parent_ordinals = decoding.scale_ordinals[parent_scale]
+        parent_offsets = decoding.scale_document_offsets[parent_scale]
+        child_ordinals = decoding.scale_ordinals[parent_scale + 1]
+        child_offsets = decoding.scale_document_offsets[parent_scale + 1]
+        mask = reconstructed_masks[parent_scale].to(torch.int64)
+        for document in range(coefficients.document_count):
+            parent_start = int(parent_offsets[document])
+            parent_stop = int(parent_offsets[document + 1])
+            child_start = int(child_offsets[document])
+            child_stop = int(child_offsets[document + 1])
+            selected = reconstructed_live[parent_scale + 1][
+                child_start:child_stop
+            ]
+            live_children = child_ordinals[child_start:child_stop][selected]
+            if parent_scale == 0:
+                destinations = live_children
+                bits = torch.ones_like(live_children)
+            else:
+                destinations = live_children.bitwise_right_shift(2)
+                slots = live_children.bitwise_and(3)
+                bits = torch.ones_like(slots) << slots
+            document_parents = parent_ordinals[parent_start:parent_stop]
+            positions = torch.searchsorted(document_parents, destinations)
+            matched = positions.lt(document_parents.shape[0])
+            clamped = positions.clamp(
+                max=max(document_parents.shape[0] - 1, 0)
+            )
+            matched &= document_parents.index_select(0, clamped).eq(
+                destinations
+            )
+            mask.index_add_(
+                0,
+                clamped[matched] + parent_start,
+                bits[matched],
+            )
+        reconstructed_masks[parent_scale] = mask.to(torch.uint8)
+        reconstructed_live[parent_scale] = (
+            direct_significance[parent_scale] | mask.ne(0)
+        )
+
+    target_scale_counts = torch.zeros(
+        scale_count,
+        dtype=torch.float32,
+        device=decoding.scale_values[0].device,
+    )
+    for trace in traces:
+        counts = trace.scale_ground_truth_event_counts[:scale_count]
+        target_scale_counts[: len(counts)] += target_scale_counts.new_tensor(
+            counts
+        )
+    reconstructed_scale_counts = torch.stack(
+        tuple(live.to(torch.float32).sum() for live in reconstructed_live)
+    )
+    target_masks = torch.cat(tuple(
+        torch.cat(tuple(
+            trace.scale_target_masks[scale]
+            for trace in traces
+            if scale < len(trace.scale_target_masks)
+        ))
+        for scale in range(scale_count)
+    )).to(torch.int64)
+    predicted_masks = torch.cat(tuple(reconstructed_masks)).to(torch.int64)
+    target_mask_counts = torch.bincount(
+        target_masks,
+        minlength=16,
+    ).to(torch.float32)
+    predicted_mask_counts = torch.bincount(
+        predicted_masks,
+        minlength=16,
+    ).to(torch.float32)
+    return SparseReconstructionTreeStatistics(
+        target_scale_event_counts=target_scale_counts,
+        reconstructed_scale_event_counts=reconstructed_scale_counts,
+        scale_event_distribution_js=_categorical_js(
+            reconstructed_scale_counts,
+            target_scale_counts,
+        ),
+        reconstructed_to_target_event_ratio=(
+            reconstructed_scale_counts.sum()
+            / target_scale_counts.sum().clamp_min(1.0)
+        ),
+        successor_mask_distribution_js=_categorical_js(
+            predicted_mask_counts,
+            target_mask_counts,
+        ),
+        successor_mask_accuracy=predicted_masks.eq(target_masks).to(
+            torch.float32
+        ).mean(),
     )
 
 
@@ -172,7 +342,9 @@ def sparse_multilod_losses(
 
 __all__ = [
     "SparseFrontierLosses",
+    "SparseReconstructionTreeStatistics",
     "SparseMultiLODLosses",
     "sparse_frontier_losses",
+    "sparse_reconstruction_tree_statistics",
     "sparse_multilod_losses",
 ]
