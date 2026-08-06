@@ -12,6 +12,9 @@
   "training": {
     "structured_statistics_every_optimizer_steps": 64
   },
+  "data": {
+    "configuration": "configs/data/dragon_text_haar_reference400_multiaspect_equal.json"
+  },
   "checkpoint": {
     "directory": "runs/sit_continuous_dragon_text_haar_morton_704_ztp_shared_support_curriculum_10min"
   },
