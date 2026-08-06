@@ -396,6 +396,7 @@ def train(
     report_started = run_started
     report_images_seen = int(state["images_seen"])
     report_preparation_seconds = 0.0
+    profiled_device_events = None
 
     def submit_cursor(executor, images_seen, scale_count):
         nonlocal cursor_job
@@ -440,6 +441,12 @@ def train(
         report_step = next_step % telemetry_interval == 0
         public_validation_step = (
             next_step % public_validation_interval == 0
+        )
+        profile_step = next_step % telemetry_interval == telemetry_interval - 1
+        device_events = (
+            [torch.cuda.Event(enable_timing=True) for _ in range(6)]
+            if profile_step
+            else None
         )
         current_images_seen = int(state["images_seen"])
         current_scale_count = curriculum.active_scale_count
@@ -493,12 +500,18 @@ def train(
         report_preparation_seconds += preparation_seconds
         synchronizer.zero()
         synchronizer.begin_microbatch(final=True)
+        if device_events is not None:
+            device_events[0].record()
         encoded = model.encode_with_auxiliary(sampled.prepared)
+        if device_events is not None:
+            device_events[1].record()
         decoded = (
             model.decode(encoded.encoding)
             if public_validation_step
             else model.decode_prepared(encoded.encoding, sampled.prepared)
         )
+        if device_events is not None:
+            device_events[2].record()
         reconstruction = sparse_multilod_losses(
             encoded,
             decoded,
@@ -507,6 +520,8 @@ def train(
             metadata_rvq_weight=model.config.metadata_rvq_fit_loss_weight,
         )
         frontier = sparse_frontier_losses(sampled.frontier_traces)
+        if device_events is not None:
+            device_events[3].record()
         reconstruction_tree = (
             sparse_reconstruction_tree_statistics(
                 decoded,
@@ -520,6 +535,8 @@ def train(
             training["frontier_loss_weight"]
         ) * frontier.nll
         total.backward()
+        if device_events is not None:
+            device_events[4].record()
         synchronizer.accumulate()
         synchronizer.finish()
         gradient_norm, finite = synchronizer.norm_and_finiteness()
@@ -545,6 +562,9 @@ def train(
         else:
             outer = None
         synchronizer.zero()
+        if device_events is not None:
+            device_events[5].record()
+            profiled_device_events = device_events
 
         scale_ema = list(state["frontier_perplexity_ema_by_scale"])
         curriculum_observation = None
@@ -609,6 +629,21 @@ def train(
             report_images = int(state["images_seen"]) - report_images_seen
             if reconstruction_tree is None:
                 raise RuntimeError("report step omitted sparse tree statistics")
+            device_stage_milliseconds = None
+            if profiled_device_events is not None:
+                names = (
+                    "encoder",
+                    "decoder",
+                    "losses",
+                    "backward",
+                    "gradient_and_optimizer",
+                )
+                device_stage_milliseconds = {
+                    name: profiled_device_events[index].elapsed_time(
+                        profiled_device_events[index + 1]
+                    )
+                    for index, name in enumerate(names)
+                }
             telemetry.write(json.dumps({
                 "phase": "training",
                 "step": state["steps"],
@@ -620,6 +655,7 @@ def train(
                     report_preparation_seconds / telemetry_interval
                 ),
                 "images_per_second": report_images / report_seconds,
+                "device_stage_milliseconds": device_stage_milliseconds,
                 "active_scale_count": curriculum.active_scale_count,
                 "content_events": sampled.prepared.coefficients.event_count,
                 "dense_capacity": sampled.prepared.coefficients.dense_capacity,
@@ -659,6 +695,7 @@ def train(
             report_started = report_finished
             report_images_seen = int(state["images_seen"])
             report_preparation_seconds = 0.0
+            profiled_device_events = None
         if float(state["training_seconds"]) >= next_checkpoint:
             _save(
                 _checkpoint_path(configuration, f"step_{state['steps']:06d}.pt"),
