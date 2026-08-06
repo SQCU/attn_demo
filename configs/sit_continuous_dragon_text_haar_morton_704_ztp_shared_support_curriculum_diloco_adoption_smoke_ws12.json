@@ -1,0 +1,45 @@
+{
+  "training_configuration": "configs/sit_continuous_dragon_text_haar_morton_704_ztp_shared_support_curriculum_diloco_adoption_smoke_1min.json",
+  "remote_project_directory": "/home/user/attn_demo",
+  "artifact_collection": {
+    "interval_seconds": 15,
+    "paths": [
+      {
+        "remote": "runs/sit_continuous_dragon_text_haar_morton_704_ztp_shared_support_curriculum_diloco_adoption_smoke_1min",
+        "controller": "runs/remote_experiments/sit_704_ztp_shared_support_diloco_adoption_smoke/{island}",
+        "phases": ["training", "final"],
+        "include": ["training.jsonl", "initial.pt", "final.pt", "final_inference.pt"]
+      }
+    ]
+  },
+  "post_training_evaluation": {
+    "enabled": false,
+    "device": "cuda:0",
+    "checkpoint_directory": "runs/sit_continuous_dragon_text_haar_morton_704_ztp_shared_support_curriculum_diloco_adoption_smoke_1min",
+    "manifest": "figures/training_evidence/sit_continuous_dragon_text_haar_morton_704_ztp_shared_support_curriculum_diloco_adoption_smoke_1min/series.json"
+  },
+  "islands": {
+    "ws-1": {
+      "host": "ws-1",
+      "island_id": 0,
+      "island_count": 2,
+      "local_processes": 1,
+      "local_rendezvous_address": "127.0.0.1",
+      "local_rendezvous_port": 29753,
+      "role": "listen",
+      "address": "10.77.12.1",
+      "port": 47553
+    },
+    "ws-2": {
+      "host": "ws-2",
+      "island_id": 1,
+      "island_count": 2,
+      "local_processes": 1,
+      "local_rendezvous_address": "127.0.0.1",
+      "local_rendezvous_port": 29753,
+      "role": "connect",
+      "address": "10.77.12.1",
+      "port": 47553
+    }
+  }
+}

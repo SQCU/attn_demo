@@ -93,7 +93,9 @@ def evaluate_checkpoint(
     evaluation["evaluated_complete_scales"] = [
         all_rates.index(rate) + 1 for rate in rates
     ]
-    record_model_timing = bool(evaluation["record_model_timing"])
+    record_model_timing = bool(
+        evaluation.get("record_model_timing", False)
+    )
     model_started = (
         torch.cuda.Event(enable_timing=True) if record_model_timing else None
     )

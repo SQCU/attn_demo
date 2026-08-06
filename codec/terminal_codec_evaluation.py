@@ -51,17 +51,17 @@ def evaluate_terminal_reconstructions(
         tuple(reconstructions_by_rate[rate]) for rate in rates
     )
     rounding_digits = int(evaluation_configuration["rounding_digits"])
-    configured_field_names = evaluation_configuration[
+    configured_field_names = evaluation_configuration.get(
         "geometry_field_names"
-    ]
+    )
     geometry_field_names = (
         None
         if configured_field_names is None
         else tuple(str(name) for name in configured_field_names)
     )
-    configured_null_names = evaluation_configuration[
+    configured_null_names = evaluation_configuration.get(
         "geometry_null_names"
-    ]
+    )
     geometry_null_names = (
         None
         if configured_null_names is None
@@ -111,11 +111,10 @@ def evaluate_terminal_reconstructions(
         int(evaluation_configuration["evidence_views"]),
         len(targets),
     )
-    evidence_rates = (
-        rates
-        if evaluation_configuration["evidence_rate_policy"] == "all"
-        else rates[-1:]
+    evidence_rate_policy = str(
+        evaluation_configuration.get("evidence_rate_policy", "all")
     )
+    evidence_rates = rates if evidence_rate_policy == "all" else rates[-1:]
     level_fractions = tuple(
         float(value)
         for value in evaluation_configuration["geometry_level_fractions"]
@@ -196,7 +195,9 @@ def evaluate_terminal_reconstructions(
             )
             stem = f"view_{view}_{rate_unit}_{rate}"
             evidence_name = f"{stem}_evidence.png"
-            write_svg = bool(evaluation_configuration["write_contour_svg"])
+            write_svg = bool(
+                evaluation_configuration.get("write_contour_svg", True)
+            )
             svg_name = f"{stem}_sdf_contours.svg" if write_svg else None
             write_evidence_png(
                 output / evidence_name,
