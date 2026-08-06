@@ -167,6 +167,8 @@ def prepare_sparse_multilod_metadata(
                         start,
                         stop - start,
                         scale_normalization_fractional_bits,
+                        scale_count,
+                        coefficients.scales[0].document_capacities[document],
                         *tuple(
                             int(value)
                             for value in quantized[start:stop]
@@ -194,7 +196,7 @@ def sparse_scale_input_scales_from_metadata_rows(
     rows: PackedIntegerDescriptorRows,
     *,
     scale_count: int,
-) -> torch.Tensor:
+) -> tuple[torch.Tensor, tuple[int, ...]]:
     """Recover public log-quantized scale statistics without a side channel."""
 
     row_counts = rows.document_row_offsets.diff().to(torch.int64)
@@ -226,7 +228,7 @@ def sparse_scale_input_scales_from_metadata_rows(
     )[active]
     quantized = values[
         :,
-        7 : 7 + SPARSE_SCALE_NORMALIZATION_VALUES_PER_ROW,
+        9 : 9 + SPARSE_SCALE_NORMALIZATION_VALUES_PER_ROW,
     ][active]
     divisors = (
         torch.ones_like(fractional_bits) << fractional_bits
@@ -243,7 +245,20 @@ def sparse_scale_input_scales_from_metadata_rows(
         destinations,
         quantized.to(torch.float32) / divisors.to(torch.float32),
     )
-    return torch.exp2(flattened.reshape(row_counts.shape[0], scale_count))
+    first_rows = starts.eq(0)
+    root_capacities = torch.zeros(
+        row_counts.shape[0],
+        dtype=torch.int64,
+        device=rows.values.device,
+    ).index_copy(
+        0,
+        selected_documents[first_rows],
+        values[first_rows, 8],
+    )
+    return (
+        torch.exp2(flattened.reshape(row_counts.shape[0], scale_count)),
+        tuple(int(value) for value in root_capacities),
+    )
 
 
 @dataclass(frozen=True, slots=True)

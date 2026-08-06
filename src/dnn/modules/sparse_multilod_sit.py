@@ -271,7 +271,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         metadata = self._tokenize_metadata(prepared)
         route = self.route_codec.encode(
             tokens,
-            root_capacities=prepared.tree_route.root_capacities,
         )
         encoded = self.encoder.forward_projected_content(
             self._project_events(prepared, route.document_latents),
@@ -316,20 +315,10 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
 
     def _decoder_row_scales(
         self,
-        encoding: SparseMultiLODEncoding,
         tree_route,
+        document_scale_input_scales: torch.Tensor,
     ) -> tuple[torch.Tensor, ...]:
         scales = []
-        decoded_metadata = self.encoder.metadata_rvq.decode(
-            encoding.metadata_token_ids,
-            encoding.metadata_document_offsets,
-        )
-        document_scale_input_scales = (
-            sparse_scale_input_scales_from_metadata_rows(
-                decoded_metadata,
-                scale_count=encoding.tree_route_code.scale_count,
-            )
-        )
         for scale, offsets in enumerate(
             tree_route.scale_document_offsets
         ):
@@ -348,7 +337,21 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         self,
         encoding: SparseMultiLODEncoding,
     ) -> SparseMultiLODDecoding:
-        tree_route = self.route_codec.decode(encoding.tree_route_code)
+        decoded_metadata = self.encoder.metadata_rvq.decode(
+            encoding.metadata_token_ids,
+            encoding.metadata_document_offsets,
+        )
+        document_scale_input_scales, root_capacities = (
+            sparse_scale_input_scales_from_metadata_rows(
+                decoded_metadata,
+                scale_count=self.config.scale_count,
+            )
+        )
+        tree_route = self.route_codec.decode(
+            encoding.tree_route_code,
+            root_capacities=root_capacities,
+            scale_count=self.config.scale_count,
+        )
         execution = prepare_sparse_tree_execution(tree_route)
         route_document_latents = self.route_codec.decode_document_latents(
             encoding.tree_route_code
@@ -409,7 +412,10 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             None,
         )
         content_hidden = hidden.index_select(0, content_indices)
-        row_scales = self._decoder_row_scales(encoding, tree_route)
+        row_scales = self._decoder_row_scales(
+            tree_route,
+            document_scale_input_scales,
+        )
         normalized_values = (
             self.decoder.patch_outputs[0](
                 content_hidden.index_select(

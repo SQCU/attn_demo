@@ -29,8 +29,6 @@ class SparseTreeRouteCode(NamedTuple):
     exception_scale_ids: torch.Tensor
     exception_ordinals: torch.Tensor
     exception_masks: torch.Tensor
-    root_capacities: tuple[int, ...]
-    scale_count: int
 
 
 class SparseTreeRouteEncoding(NamedTuple):
@@ -292,8 +290,6 @@ class SparseTreeRouteCodec(nn.Module):
     def encode(
         self,
         tokens: SparseEventTokenBatch,
-        *,
-        root_capacities: tuple[int, ...],
     ) -> SparseTreeRouteEncoding:
         token_ids, document_latents = self._document_codes(tokens)
         document_ids = _document_ids(
@@ -335,8 +331,6 @@ class SparseTreeRouteCodec(nn.Module):
                     0,
                     exception_indices,
                 ).to(torch.uint8),
-                root_capacities=root_capacities,
-                scale_count=len(tokens.scale_values),
             ),
             document_latents=document_latents,
             successor_logits=logits,
@@ -401,16 +395,22 @@ class SparseTreeRouteCodec(nn.Module):
         )
         return torch.where(matched, replacements, masks)
 
-    def decode(self, code: SparseTreeRouteCode) -> SparseTreeRoute:
+    def decode(
+        self,
+        code: SparseTreeRouteCode,
+        *,
+        root_capacities: tuple[int, ...],
+        scale_count: int,
+    ) -> SparseTreeRoute:
         document_latents = self.decode_document_latents(code)
-        documents = len(code.root_capacities)
+        documents = len(root_capacities)
         device = code.token_ids.device
         ordinals = torch.cat(tuple(
             torch.arange(capacity, dtype=torch.int64, device=device)
-            for capacity in code.root_capacities
+            for capacity in root_capacities
         ))
         counts = torch.tensor(
-            code.root_capacities,
+            root_capacities,
             dtype=torch.int64,
             device=device,
         )
@@ -421,7 +421,7 @@ class SparseTreeRouteCodec(nn.Module):
         )
         masks_by_scale = []
         offsets_by_scale = []
-        for scale in range(code.scale_count):
+        for scale in range(scale_count):
             offsets = torch.cat((counts.new_zeros(1), counts.cumsum(0)))
             scale_ids = torch.full(
                 (ordinals.shape[0],),
@@ -444,7 +444,7 @@ class SparseTreeRouteCodec(nn.Module):
             )
             masks_by_scale.append(masks)
             offsets_by_scale.append(offsets)
-            if scale + 1 == code.scale_count:
+            if scale + 1 == scale_count:
                 continue
             if scale == 0:
                 live = masks.bitwise_and(1).ne(0)
@@ -468,7 +468,7 @@ class SparseTreeRouteCodec(nn.Module):
         return SparseTreeRoute(
             scale_successor_masks=tuple(masks_by_scale),
             scale_document_offsets=tuple(offsets_by_scale),
-            root_capacities=code.root_capacities,
+            root_capacities=root_capacities,
         )
 
 
