@@ -2,13 +2,16 @@
 
 from argparse import ArgumentParser
 from collections import deque
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor
 from datetime import timedelta
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import random
+import shutil
 import sys
+from tempfile import TemporaryDirectory
 import time
 
 import torch
@@ -29,8 +32,10 @@ from codec.sit_continuous_experiment import (  # noqa: E402
 from de_fault_transformer.train import OverlappedGradientAccumulator  # noqa: E402
 from src.data import (  # noqa: E402
     ScaleSupportCurriculum,
+    SparseCoefficientCursor,
     SparseFrontierSamplingConfig,
     estimator_probability_from_perplexity,
+    open_sparse_coefficient_store,
     open_sparse_multilod_autoencoding_data_module,
 )
 from src.losses import (  # noqa: E402
@@ -41,6 +46,49 @@ from src.losses import (  # noqa: E402
 
 
 CHECKPOINT_FORMAT = "sit_sparse_multilod_training_v1"
+_CURSOR_WORKER_DATA_MODULE = None
+
+
+def _initialize_cursor_worker(
+    model_configuration,
+    data_configuration,
+    worker_threads: int,
+) -> None:
+    """Open one persistent CPU coefficient source in an isolated process."""
+
+    global _CURSOR_WORKER_DATA_MODULE
+    torch.set_num_threads(worker_threads)
+    torch.set_num_interop_threads(1)
+    _CURSOR_WORKER_DATA_MODULE = (
+        open_sparse_multilod_autoencoding_data_module(
+            model_configuration=model_configuration,
+            data_configuration=data_configuration,
+            device=torch.device("cpu"),
+        )
+    )
+
+
+def _prepare_cursor_store_headers(
+    sample_keys,
+    maximum_scale_count: int,
+    destinations,
+):
+    """Publish worker-local ephemeral cursors into parent-owned temp paths."""
+
+    cursors = _CURSOR_WORKER_DATA_MODULE.cursors(
+        sample_keys,
+        maximum_scale_count=maximum_scale_count,
+    )
+    headers = []
+    for cursor, destination_value in zip(cursors, destinations, strict=True):
+        temporary = cursor._temporary_directory
+        source_tree = Path(temporary.name) / "tree"
+        destination = Path(destination_value)
+        os.replace(source_tree, destination)
+        headers.append(
+            open_sparse_coefficient_store(destination / "manifest.json")
+        )
+    return tuple(headers)
 
 
 def _distributed_context(configuration):
@@ -315,9 +363,19 @@ def train(
     prefetch_depth = int(runtime.get("cursor_prefetch_depth", 1))
     if prefetch_depth <= 0:
         raise ValueError("cursor_prefetch_depth must be positive")
+    cursor_processes = int(runtime["cursor_preparation_processes_per_rank"])
+    cursor_worker_threads = int(runtime["cursor_preparation_worker_threads"])
+    if cursor_processes <= 0 or cursor_worker_threads <= 0:
+        raise ValueError("cursor process and worker thread counts must be positive")
     prefetched = deque()
+    cursor_store_temporary = TemporaryDirectory(
+        prefix=f"attn_demo_sparse_prefetch_rank_{rank}_"
+    )
+    cursor_store_root = Path(cursor_store_temporary.name)
+    cursor_job = 0
 
     def submit_cursor(executor, images_seen, scale_count):
+        nonlocal cursor_job
         keys = _sample_keys(
             configuration,
             images_seen=images_seen,
@@ -325,19 +383,32 @@ def train(
             island_id=island_id,
             island_count=island_count,
         )
+        destinations = tuple(
+            str(cursor_store_root / f"job_{cursor_job:012d}_document_{index:04d}")
+            for index in range(len(keys))
+        )
+        cursor_job += 1
         return (
             images_seen,
             scale_count,
+            destinations,
             executor.submit(
-                data_module.cursors,
+                _prepare_cursor_store_headers,
                 keys,
-                maximum_scale_count=scale_count,
+                scale_count,
+                destinations,
             ),
         )
 
-    cursor_executor = ThreadPoolExecutor(
-        max_workers=1,
-        thread_name_prefix=f"sparse-cursor-rank-{rank}",
+    cursor_executor = ProcessPoolExecutor(
+        max_workers=cursor_processes,
+        mp_context=multiprocessing.get_context("spawn"),
+        initializer=_initialize_cursor_worker,
+        initargs=(
+            model_values,
+            configuration["data"],
+            cursor_worker_threads,
+        ),
     )
     while float(state["training_seconds"]) < maximum_seconds:
         step_started = time.perf_counter()
@@ -348,7 +419,7 @@ def train(
             or prefetched[0][0] != current_images_seen
             or prefetched[0][1] != current_scale_count
         ):
-            for _images, _scales, future in prefetched:
+            for _images, _scales, _destinations, future in prefetched:
                 future.cancel()
             prefetched.clear()
             for ahead in range(prefetch_depth):
@@ -359,9 +430,14 @@ def train(
                         current_scale_count,
                     )
                 )
-        _images, _scales, cursor_future = prefetched.popleft()
+        _images, _scales, cursor_destinations, cursor_future = (
+            prefetched.popleft()
+        )
         preparation_started = time.perf_counter()
-        cursors = cursor_future.result()
+        cursors = tuple(
+            SparseCoefficientCursor(header)
+            for header in cursor_future.result()
+        )
         tail_images_seen = current_images_seen + prefetch_depth * image_stride
         prefetched.append(
             submit_cursor(
@@ -380,6 +456,10 @@ def train(
             ),
             device=device,
         )
+        for destination_value in cursor_destinations:
+            destination = Path(destination_value)
+            if destination.parent == cursor_store_root:
+                shutil.rmtree(destination)
         preparation_seconds = time.perf_counter() - preparation_started
         synchronizer.zero()
         synchronizer.begin_microbatch(final=True)
@@ -545,6 +625,7 @@ def train(
             next_checkpoint += checkpoint_interval
 
     cursor_executor.shutdown(wait=True, cancel_futures=True)
+    cursor_store_temporary.cleanup()
     if diloco is not None:
         diloco.finish(
             step_end=int(state["optimizer_updates"]),
