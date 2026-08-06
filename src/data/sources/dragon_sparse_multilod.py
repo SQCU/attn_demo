@@ -58,19 +58,57 @@ def _sample_region(
     height: int,
     width: int,
 ) -> torch.Tensor:
-    rows = []
-    for row in range(top, top + height):
-        start = row * image_width + left
-        rows.append(
-            source.sample_lattice(
-                parameters,
-                image_height,
-                image_width,
-                start,
-                start + width,
+    rows = torch.arange(
+        top,
+        top + height,
+        dtype=source.dtype,
+        device=source.device,
+    )
+    columns = torch.arange(
+        left,
+        left + width,
+        dtype=source.dtype,
+        device=source.device,
+    )
+    row_grid, column_grid = torch.meshgrid(rows, columns, indexing="ij")
+    height_value = torch.scalar_tensor(
+        image_height,
+        dtype=torch.float32,
+        device=source.device,
+    )
+    width_value = torch.scalar_tensor(
+        image_width,
+        dtype=torch.float32,
+        device=source.device,
+    )
+    horizontal_scale = (width_value / height_value).sqrt().to(source.dtype)
+    vertical_scale = (height_value / width_value).sqrt().to(source.dtype)
+    xy = torch.stack(
+        (
+            (
+                -1.0
+                + 2.0 * column_grid / (width_value - 1.0).to(source.dtype)
             )
-        )
-    return torch.stack(tuple(rows))
+            * horizontal_scale,
+            (
+                -1.0
+                + 2.0 * row_grid / (height_value - 1.0).to(source.dtype)
+            )
+            * vertical_scale,
+        ),
+        dim=-1,
+    ).reshape(-1, 2)
+    return (
+        dragonviews.sample_at(
+            source.sheets,
+            parameters,
+            xy.unsqueeze(0),
+            source.device,
+        )[0]
+        .transpose(0, 1)
+        .reshape(height, width, source.channels)
+        .contiguous()
+    )
 
 
 def prepare(
