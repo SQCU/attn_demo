@@ -104,17 +104,75 @@ def _stochastic_routing_loss(
     )
 
 
-def _ztp_sparsity_observations(encoded):
+def _categorical_distribution_js(
+    left: torch.Tensor,
+    right: torch.Tensor,
+) -> torch.Tensor:
+    """Jensen-Shannon divergence between two categorical count vectors."""
+
+    left_probability = left / left.sum().clamp_min(1.0)
+    right_probability = right / right.sum().clamp_min(1.0)
+    midpoint = (left_probability + right_probability) * 0.5
+    return 0.5 * (
+        (
+            left_probability
+            * (
+                left_probability.clamp_min(1.0e-12).log()
+                - midpoint.clamp_min(1.0e-12).log()
+            )
+        ).sum()
+        + (
+            right_probability
+            * (
+                right_probability.clamp_min(1.0e-12).log()
+                - midpoint.clamp_min(1.0e-12).log()
+            )
+        ).sum()
+    )
+
+
+def _ztp_sparsity_observations(model, encoded, training_context):
     """Return shared support-route telemetry without introducing a new loss."""
 
     if not isinstance(encoded, ZTPSparseSITEncoderForward):
         return None
     observations = encoded.sparsity
     route = observations.shared_support_route
+    if route is None:
+        return None
+    targets = training_context["epsilon_successor_targets"]
+    conditions = targets.conditions[0, :, 0]
+    epsilon_index = int(
+        (
+            conditions
+            - conditions.new_tensor(
+                model.support_route.relative_epsilon
+            ).log()
+        ).abs().argmin()
+    )
+    valid = targets.validity[:, epsilon_index]
+    valid_count = valid.sum().to(torch.float32).clamp_min(1.0)
+    selected = route.rows.source_indices
+    selected_valid = valid.index_select(0, selected)
+    selected_categories = route.rows.category_ids
+    projected_counts = valid_count.new_zeros(16)
+    projected_counts[0] = valid_count - selected_valid.sum()
+    projected_counts.scatter_add_(
+        0,
+        selected_categories,
+        selected_valid.to(projected_counts.dtype),
+    )
+    target_counts = projected_counts.new_zeros(16).scatter_add(
+        0,
+        targets.mask_ids[:, epsilon_index],
+        valid.to(projected_counts.dtype),
+    )
+    projected_live_fraction = selected_valid.sum() / valid_count
+    target_live_fraction = (
+        valid & targets.mask_ids[:, epsilon_index].ne(0)
+    ).sum() / valid_count
     return (
-        None
-        if route is None
-        else torch.stack(
+        torch.stack(
             (
                 route.rows.expected_retention,
                 route.rows.realized_retention,
@@ -134,6 +192,12 @@ def _ztp_sparsity_observations(encoded):
                     torch.float32
                 ),
                 observations.sparse_route_executed.to(torch.float32),
+                projected_live_fraction,
+                target_live_fraction,
+                _categorical_distribution_js(
+                    projected_counts,
+                    target_counts,
+                ),
             )
         ).detach().float()
     )
@@ -1469,7 +1533,11 @@ def train(
                     if stochastic_routing_totals is None
                     else stochastic_routing_totals + routing_values
                 )
-            ztp_values = _ztp_sparsity_observations(encoded)
+            ztp_values = _ztp_sparsity_observations(
+                model,
+                encoded,
+                training_context,
+            )
             if ztp_values is not None:
                 ztp_sparsity_totals = (
                     ztp_values
@@ -1944,6 +2012,19 @@ def train(
                                     ),
                                     "meta_sampling_probability": float(
                                         model.support_route_activation_probability
+                                    ),
+                                    "projected_live_fraction": float(
+                                        mean_ztp_sparsity[8]
+                                    ),
+                                    "target_live_fraction": float(
+                                        mean_ztp_sparsity[9]
+                                    ),
+                                    "projected_live_fraction_error": float(
+                                        mean_ztp_sparsity[8]
+                                        - mean_ztp_sparsity[9]
+                                    ),
+                                    "projected_mask_distribution_js": float(
+                                        mean_ztp_sparsity[10]
                                     ),
                                     "sequence_accounting": (
                                         route_sequence_accounting
