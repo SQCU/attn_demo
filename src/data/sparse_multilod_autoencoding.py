@@ -27,6 +27,7 @@ from .sparse_coefficient_store import (
     SparseDocumentCursor,
 )
 from .sparse_frontier_sampling import (
+    SampledSparseFrontier,
     SparseFrontierEstimator,
     SparseFrontierSamplingConfig,
     SparseFrontierSamplingTrace,
@@ -438,7 +439,7 @@ class SparseMultiLODDataModule:
     ) -> PreparedSampledSparseMultiLOD:
         """Sample already coefficientified cursors into a model-ready pack."""
 
-        sampled = sample_sparse_frontiers(
+        sampled = self.sample_frontiers_from_cursors(
             cursors,
             estimator,
             sampling,
@@ -451,6 +452,27 @@ class SparseMultiLODDataModule:
                 tuple(frontier.document for frontier in sampled)
             ),
             frontier_traces=tuple(frontier.trace for frontier in sampled),
+        )
+
+    def sample_frontiers_from_cursors(
+        self,
+        cursors: Sequence[SparseCoefficientCursor],
+        estimator: SparseFrontierEstimator,
+        sampling: SparseFrontierSamplingConfig,
+        *,
+        estimator_perplexity: float | Sequence[float],
+        device: torch.device | str,
+        generator: torch.Generator | None = None,
+    ) -> tuple[SampledSparseFrontier, ...]:
+        """Return unpacked sampled documents for live-token batch planning."""
+
+        return sample_sparse_frontiers(
+            cursors,
+            estimator,
+            sampling,
+            estimator_perplexity=estimator_perplexity,
+            device=device,
+            generator=generator,
         )
 
 
