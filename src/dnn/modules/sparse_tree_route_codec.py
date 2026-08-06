@@ -1,0 +1,431 @@
+"""Learned global tree codes with exact event-sparse topology exceptions."""
+
+from dataclasses import dataclass
+from typing import NamedTuple
+
+import torch
+from torch import nn
+import torch.nn.functional as functional
+
+from src.data.sparse_multilod import SparseEventTokenBatch, SparseTreeRoute
+
+
+@dataclass(frozen=True, slots=True)
+class SparseTreeRouteCodecConfig:
+    token_count: int
+    codebook_size: int
+    hidden_dim: int
+    maximum_scale_count: int
+    ordinal_bits: int
+    scale_bits: int
+
+
+class SparseTreeRouteCode(NamedTuple):
+    """Fixed learned document codes plus exact sparse mask corrections."""
+
+    token_ids: torch.Tensor
+    token_document_offsets: torch.Tensor
+    exception_document_ids: torch.Tensor
+    exception_scale_ids: torch.Tensor
+    exception_ordinals: torch.Tensor
+    exception_masks: torch.Tensor
+    root_capacities: tuple[int, ...]
+    scale_count: int
+
+
+class SparseTreeRouteEncoding(NamedTuple):
+    code: SparseTreeRouteCode
+    document_latents: torch.Tensor
+    successor_logits: torch.Tensor
+    fit_loss: torch.Tensor
+    accuracy: torch.Tensor
+
+
+def _document_ids(
+    offsets: torch.Tensor,
+    *,
+    total_count: int,
+) -> torch.Tensor:
+    counts = offsets.diff().to(torch.int64)
+    return torch.repeat_interleave(
+        torch.arange(
+            counts.shape[0],
+            dtype=torch.int64,
+            device=offsets.device,
+        ),
+        counts,
+        output_size=total_count,
+    )
+
+
+class SparseTreeRouteCodec(nn.Module):
+    """Predict an entire route from a few codes and preserve exact exceptions."""
+
+    def __init__(
+        self,
+        config: SparseTreeRouteCodecConfig,
+        *,
+        device: torch.device | str,
+        dtype: torch.dtype,
+    ) -> None:
+        super().__init__()
+        descriptor_width = 17 + config.maximum_scale_count
+        self.analysis = nn.Sequential(
+            nn.Linear(
+                descriptor_width,
+                config.hidden_dim,
+                device=device,
+                dtype=dtype,
+            ),
+            nn.GELU(),
+            nn.Linear(
+                config.hidden_dim,
+                config.token_count * config.codebook_size,
+                device=device,
+                dtype=dtype,
+            ),
+        )
+        self.codebooks = nn.Parameter(
+            torch.empty(
+                config.token_count,
+                config.codebook_size,
+                config.hidden_dim,
+                device=device,
+                dtype=dtype,
+            )
+        )
+        nn.init.normal_(
+            self.codebooks,
+            mean=0.0,
+            std=config.hidden_dim**-0.5,
+        )
+        address_width = config.ordinal_bits + config.scale_bits
+        self.mask_predictor = nn.Sequential(
+            nn.Linear(
+                config.hidden_dim + address_width,
+                config.hidden_dim,
+                device=device,
+                dtype=dtype,
+            ),
+            nn.GELU(),
+            nn.Linear(
+                config.hidden_dim,
+                16,
+                device=device,
+                dtype=dtype,
+            ),
+        )
+        self.register_buffer(
+            "ordinal_shifts",
+            torch.arange(
+                config.ordinal_bits,
+                dtype=torch.int64,
+                device=device,
+            ),
+        )
+        self.register_buffer(
+            "scale_shifts",
+            torch.arange(
+                config.scale_bits,
+                dtype=torch.int64,
+                device=device,
+            ),
+        )
+        self.config = config
+
+    def _address_features(
+        self,
+        scale_ids: torch.Tensor,
+        ordinals: torch.Tensor,
+    ) -> torch.Tensor:
+        ordinal = (
+            ordinals[:, None]
+            .bitwise_right_shift(self.ordinal_shifts[None, :])
+            .bitwise_and(1)
+        )
+        scale = (
+            scale_ids.to(torch.int64)[:, None]
+            .bitwise_right_shift(self.scale_shifts[None, :])
+            .bitwise_and(1)
+        )
+        return torch.cat((ordinal, scale), dim=-1).to(
+            self.codebooks.dtype
+        ).mul(2.0).sub(1.0)
+
+    def _descriptor(
+        self,
+        tokens: SparseEventTokenBatch,
+    ) -> torch.Tensor:
+        document_ids = _document_ids(
+            tokens.content_document_offsets,
+            total_count=tokens.event_count,
+        )
+        documents = tokens.content_document_offsets.shape[0] - 1
+        mask_histogram = torch.zeros(
+            documents,
+            16,
+            dtype=self.codebooks.dtype,
+            device=document_ids.device,
+        ).index_add(
+            0,
+            document_ids,
+            functional.one_hot(
+                tokens.sequence_successor_masks.to(torch.int64),
+                16,
+            ).to(self.codebooks.dtype),
+        )
+        scale_histogram = torch.zeros(
+            documents,
+            self.config.maximum_scale_count,
+            dtype=self.codebooks.dtype,
+            device=document_ids.device,
+        ).index_add(
+            0,
+            document_ids,
+            functional.one_hot(
+                tokens.sequence_scale_ids.to(torch.int64),
+                self.config.maximum_scale_count,
+            ).to(self.codebooks.dtype),
+        )
+        counts = tokens.content_document_offsets.diff().to(
+            self.codebooks.dtype
+        )[:, None].clamp_min(1.0)
+        return torch.cat(
+            (
+                mask_histogram / counts,
+                scale_histogram / counts,
+                counts.log1p() / 16.0,
+            ),
+            dim=-1,
+        )
+
+    def _document_codes(
+        self,
+        tokens: SparseEventTokenBatch,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        documents = tokens.content_document_offsets.shape[0] - 1
+        logits = self.analysis(self._descriptor(tokens)).reshape(
+            documents,
+            self.config.token_count,
+            self.config.codebook_size,
+        )
+        probabilities = logits.softmax(dim=-1)
+        token_ids = logits.argmax(dim=-1)
+        hard = functional.one_hot(
+            token_ids,
+            self.config.codebook_size,
+        ).to(probabilities.dtype)
+        assignments = hard + probabilities - probabilities.detach()
+        document_latents = torch.einsum(
+            "bsc,sch->bh",
+            assignments,
+            self.codebooks,
+        ) * (self.config.token_count**-0.5)
+        return token_ids, document_latents
+
+    def predict_masks(
+        self,
+        document_latents: torch.Tensor,
+        document_ids: torch.Tensor,
+        scale_ids: torch.Tensor,
+        ordinals: torch.Tensor,
+    ) -> torch.Tensor:
+        return self.mask_predictor(
+            torch.cat(
+                (
+                    document_latents.index_select(0, document_ids),
+                    self._address_features(scale_ids, ordinals),
+                ),
+                dim=-1,
+            )
+        )
+
+    def encode(
+        self,
+        tokens: SparseEventTokenBatch,
+        *,
+        root_capacities: tuple[int, ...],
+    ) -> SparseTreeRouteEncoding:
+        token_ids, document_latents = self._document_codes(tokens)
+        document_ids = _document_ids(
+            tokens.content_document_offsets,
+            total_count=tokens.event_count,
+        )
+        logits = self.predict_masks(
+            document_latents,
+            document_ids,
+            tokens.sequence_scale_ids,
+            tokens.sequence_ordinals,
+        )
+        targets = tokens.sequence_successor_masks.to(torch.int64)
+        predicted = logits.argmax(dim=-1)
+        exception_indices = torch.where(predicted.ne(targets))[0]
+        documents = token_ids.shape[0]
+        token_offsets = torch.arange(
+            documents + 1,
+            dtype=torch.int64,
+            device=token_ids.device,
+        ) * self.config.token_count
+        return SparseTreeRouteEncoding(
+            code=SparseTreeRouteCode(
+                token_ids=token_ids.reshape(-1),
+                token_document_offsets=token_offsets,
+                exception_document_ids=document_ids.index_select(
+                    0,
+                    exception_indices,
+                ),
+                exception_scale_ids=tokens.sequence_scale_ids.index_select(
+                    0,
+                    exception_indices,
+                ),
+                exception_ordinals=tokens.sequence_ordinals.index_select(
+                    0,
+                    exception_indices,
+                ),
+                exception_masks=targets.index_select(
+                    0,
+                    exception_indices,
+                ).to(torch.uint8),
+                root_capacities=root_capacities,
+                scale_count=len(tokens.scale_values),
+            ),
+            document_latents=document_latents,
+            successor_logits=logits,
+            fit_loss=functional.cross_entropy(logits.float(), targets),
+            accuracy=predicted.eq(targets).to(torch.float32).mean(),
+        )
+
+    def decode_document_latents(
+        self,
+        code: SparseTreeRouteCode,
+    ) -> torch.Tensor:
+        documents = code.token_document_offsets.shape[0] - 1
+        ids = code.token_ids.reshape(documents, self.config.token_count)
+        stages = torch.arange(
+            self.config.token_count,
+            dtype=torch.int64,
+            device=ids.device,
+        )[None, :]
+        return self.codebooks[stages, ids].sum(dim=1) * (
+            self.config.token_count**-0.5
+        )
+
+    def _apply_exceptions(
+        self,
+        code: SparseTreeRouteCode,
+        document_ids: torch.Tensor,
+        scale: int,
+        ordinals: torch.Tensor,
+        masks: torch.Tensor,
+    ) -> torch.Tensor:
+        exception_rows = torch.where(
+            code.exception_scale_ids.to(torch.int64).eq(scale)
+        )[0]
+        exception_documents = code.exception_document_ids.index_select(
+            0,
+            exception_rows,
+        )
+        exception_ordinals = code.exception_ordinals.index_select(
+            0,
+            exception_rows,
+        )
+        exception_masks = code.exception_masks.index_select(
+            0,
+            exception_rows,
+        )
+        if exception_rows.shape[0] == 0:
+            return masks
+        key_scale = 1 << self.config.ordinal_bits
+        keys = document_ids * key_scale + ordinals
+        exception_keys = exception_documents * key_scale + exception_ordinals
+        order = exception_keys.argsort()
+        sorted_keys = exception_keys.index_select(0, order)
+        positions = torch.searchsorted(sorted_keys, keys)
+        clamped = positions.clamp(max=max(sorted_keys.shape[0] - 1, 0))
+        matched = (
+            positions.lt(sorted_keys.shape[0])
+            & sorted_keys.index_select(0, clamped).eq(keys)
+        )
+        replacements = exception_masks.index_select(
+            0,
+            order.index_select(0, clamped),
+        )
+        return torch.where(matched, replacements, masks)
+
+    def decode(self, code: SparseTreeRouteCode) -> SparseTreeRoute:
+        document_latents = self.decode_document_latents(code)
+        documents = len(code.root_capacities)
+        device = code.token_ids.device
+        ordinals = torch.cat(tuple(
+            torch.arange(capacity, dtype=torch.int64, device=device)
+            for capacity in code.root_capacities
+        ))
+        counts = torch.tensor(
+            code.root_capacities,
+            dtype=torch.int64,
+            device=device,
+        )
+        document_ids = torch.repeat_interleave(
+            torch.arange(documents, dtype=torch.int64, device=device),
+            counts,
+            output_size=ordinals.shape[0],
+        )
+        masks_by_scale = []
+        offsets_by_scale = []
+        for scale in range(code.scale_count):
+            offsets = torch.cat((counts.new_zeros(1), counts.cumsum(0)))
+            scale_ids = torch.full(
+                (ordinals.shape[0],),
+                scale,
+                dtype=torch.int16,
+                device=device,
+            )
+            masks = self.predict_masks(
+                document_latents,
+                document_ids,
+                scale_ids,
+                ordinals,
+            ).argmax(dim=-1).to(torch.uint8)
+            masks = self._apply_exceptions(
+                code,
+                document_ids,
+                scale,
+                ordinals,
+                masks,
+            )
+            masks_by_scale.append(masks)
+            offsets_by_scale.append(offsets)
+            if scale + 1 == code.scale_count:
+                continue
+            if scale == 0:
+                live = masks.bitwise_and(1).ne(0)
+                ordinals = ordinals[live]
+                document_ids = document_ids[live]
+            else:
+                slots = torch.arange(4, dtype=torch.int64, device=device)
+                live = (
+                    masks[:, None]
+                    .bitwise_and(
+                        torch.ones_like(slots)[None, :] << slots
+                    )
+                    .ne(0)
+                )
+                ordinals = (ordinals[:, None] * 4 + slots[None, :])[live]
+                document_ids = document_ids[:, None].expand(-1, 4)[live]
+            counts = torch.bincount(
+                document_ids,
+                minlength=documents,
+            )
+        return SparseTreeRoute(
+            scale_successor_masks=tuple(masks_by_scale),
+            scale_document_offsets=tuple(offsets_by_scale),
+            root_capacities=code.root_capacities,
+        )
+
+
+__all__ = [
+    "SparseTreeRouteCode",
+    "SparseTreeRouteCodec",
+    "SparseTreeRouteCodecConfig",
+    "SparseTreeRouteEncoding",
+]

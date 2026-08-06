@@ -117,6 +117,20 @@ from .spectral_image_tokenizer import (
     ContinuousSITOutput,
     ContinuousSpectralImageTokenizer,
 )
+from .sparse_multilod_sit import (
+    SparseMultiLODContinuousSpectralImageTokenizer,
+    SparseMultiLODDecoding,
+    SparseMultiLODEncoderForward,
+    SparseMultiLODEncoding,
+    SparseMultiLODOutput,
+    SparseTreeAddressEmbedding,
+)
+from .sparse_tree_route_codec import (
+    SparseTreeRouteCode,
+    SparseTreeRouteCodec,
+    SparseTreeRouteCodecConfig,
+    SparseTreeRouteEncoding,
+)
 from .stochastic_sit_routing import (
     StochasticCoefficientSupportConfig,
     StochasticCoefficientSupportRouter,
@@ -233,6 +247,16 @@ __all__ = [
     "SparseAttentionAux",
     "SparseFFNAux",
     "SparseTokenBottleneck",
+    "SparseMultiLODContinuousSpectralImageTokenizer",
+    "SparseMultiLODDecoding",
+    "SparseMultiLODEncoderForward",
+    "SparseMultiLODEncoding",
+    "SparseMultiLODOutput",
+    "SparseTreeAddressEmbedding",
+    "SparseTreeRouteCode",
+    "SparseTreeRouteCodec",
+    "SparseTreeRouteCodecConfig",
+    "SparseTreeRouteEncoding",
     "StreamingHouseholder",
     "StochasticCoefficientSupportConfig",
     "StochasticCoefficientSupportRouter",

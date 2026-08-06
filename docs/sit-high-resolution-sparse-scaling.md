@@ -99,9 +99,11 @@ For each scale it stores only a scale-local physical Morton-brick ordinal, the
 retained coefficient brick, one valid scalar count, one significance bit, and
 a four-bit successor mask. Physical brick width is fixed across scales by the
 model serialization, which makes `4r + {0,1,2,3}` the exact child addresses.
-Occupied bricks are coalesced into scale-specific embedding widths only after
-the sparse tree exists. Scale capacity remains a Python geometry integer.
-Absent rows have no value or mask allocation, and absent-child supervision is enumerated
+Every retained physical brick is exactly one content token. Approximation
+bricks use one shared projection and every detail scale uses a second shared
+projection; neither projection count nor row width grows with hierarchy depth.
+Scale capacity remains a Python geometry integer. Absent rows have no value or
+mask allocation, and absent-child supervision is enumerated
 only beneath visited parents, so target work is at most four times the retained
 event count rather than proportional to the finest address space. The generic
 Haar analyzer holds a bounded raster tile, an `O(depth)` traversal stack, and

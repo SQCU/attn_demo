@@ -90,11 +90,14 @@ Storage is only `(scale-local physical Morton-brick ordinal, coefficient brick,
 valid scalar count, significant event flag, successor mask)` for visited
 ancestor-closed events. The physical brick width comes from the model-owned
 serialization and is constant across scales, preserving the four-child law.
-Only afterward may the data module coalesce occupied bricks into the model's
-scale-specific `cells_per_patch` embedding widths. Negative successor
-supervision enumerates absent child slots of visited parents and is therefore
-bounded by four times stored events. Never enumerate the unvisited address
-space to construct values, labels, or masks.
+One physical brick event is one content token. The data module may not
+coalesce unrelated occupied bricks into wider embedding rows: that makes token
+count depend on accidental packing and destroys the direct correspondence
+between ground-truth tree sparsity and sequence sparsity. Approximation events
+share one projection and all detail-scale events share a second projection.
+Negative successor supervision enumerates absent child slots of visited
+parents and is therefore bounded by four times stored events. Never enumerate
+the unvisited address space to construct values, labels, or masks.
 
 Coefficient archives are self-describing source artifacts. Archive-native
 transform metadata may establish whether an artifact is compatible with a

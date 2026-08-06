@@ -1,0 +1,462 @@
+"""One-event/one-token SIT execution over sparse multi-LOD coefficient trees."""
+
+from typing import NamedTuple
+
+import torch
+from torch import nn
+from de_fault_transformer.integer_metadata_rvq import (
+    PackedIntegerMetadataTokens,
+)
+from de_fault_transformer.packed_literal_prefix import (
+    PackedLiteralPrefixInput,
+)
+
+from src.data.sparse_multilod import prepare_sparse_tree_execution
+from src.data.sparse_multilod_autoencoding import PreparedSparseMultiLOD
+
+from .spectral_image_tokenizer_config import ContinuousSITConfig
+from .spectral_image_tokenizer_decoder import (
+    ContinuousSITDecoder,
+)
+from .spectral_image_tokenizer_encoder import (
+    ContinuousSITEncoder,
+    ContinuousSITEncoderAuxiliaryStates,
+    ContinuousSITEncoding,
+)
+from .sparse_tree_route_codec import (
+    SparseTreeRouteCode,
+    SparseTreeRouteCodec,
+    SparseTreeRouteCodecConfig,
+)
+
+
+class SparseMultiLODEncoding(NamedTuple):
+    """Public metadata, exact sparse route operands, and one latent per event."""
+
+    metadata_token_ids: torch.Tensor
+    metadata_document_offsets: torch.Tensor
+    content_latents: torch.Tensor
+    content_document_offsets: torch.Tensor
+    tree_route_code: SparseTreeRouteCode
+    document_scale_input_scales: torch.Tensor
+    metadata_rvq_fit_loss: torch.Tensor
+    route_fit_loss: torch.Tensor
+    route_accuracy: torch.Tensor
+    route_exception_count: torch.Tensor
+
+
+class SparseMultiLODEncoderForward(NamedTuple):
+    """Sparse encoding plus states and causal successor-mask predictions."""
+
+    encoding: SparseMultiLODEncoding
+    auxiliary_states: ContinuousSITEncoderAuxiliaryStates
+    successor_logits: torch.Tensor
+    successor_targets: torch.Tensor
+
+
+class SparseMultiLODDecoding(NamedTuple):
+    """Coefficient events emitted at exact route-derived addresses."""
+
+    scale_values: tuple[torch.Tensor, ...]
+    scale_ordinals: tuple[torch.Tensor, ...]
+    scale_document_offsets: tuple[torch.Tensor, ...]
+    states: torch.Tensor
+
+
+class SparseMultiLODOutput(NamedTuple):
+    encoding: SparseMultiLODEncoding
+    decoding: SparseMultiLODDecoding
+
+
+class SparseTreeAddressEmbedding(nn.Module):
+    """Bounded binary address features without a dense position table."""
+
+    def __init__(
+        self,
+        hidden_dim: int,
+        *,
+        ordinal_bits: int,
+        scale_bits: int,
+        device: torch.device | str,
+        dtype: torch.dtype,
+    ) -> None:
+        super().__init__()
+        self.projection = nn.Linear(
+            ordinal_bits + scale_bits,
+            hidden_dim,
+            bias=False,
+            device=device,
+            dtype=dtype,
+        )
+        self.register_buffer(
+            "ordinal_shifts",
+            torch.arange(ordinal_bits, dtype=torch.int64, device=device),
+        )
+        self.register_buffer(
+            "scale_shifts",
+            torch.arange(scale_bits, dtype=torch.int64, device=device),
+        )
+
+    def forward(
+        self,
+        scale_ids: torch.Tensor,
+        ordinals: torch.Tensor,
+    ) -> torch.Tensor:
+        ordinal_features = (
+            ordinals[:, None]
+            .bitwise_right_shift(self.ordinal_shifts[None, :])
+            .bitwise_and(1)
+        )
+        scale_features = (
+            scale_ids.to(torch.int64)[:, None]
+            .bitwise_right_shift(self.scale_shifts[None, :])
+            .bitwise_and(1)
+        )
+        features = torch.cat(
+            (ordinal_features, scale_features),
+            dim=-1,
+        ).to(self.projection.weight.dtype)
+        return self.projection(features.mul(2.0).sub(1.0))
+
+
+class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
+    """SIT whose learned tensor shapes depend on retained events, never pixels."""
+
+    def __init__(
+        self,
+        config: ContinuousSITConfig,
+        *,
+        device: torch.device | str,
+        dtype: torch.dtype,
+        ordinal_bits: int = 32,
+        scale_bits: int = 8,
+    ) -> None:
+        super().__init__()
+        self.encoder = ContinuousSITEncoder(
+            config,
+            device=device,
+            dtype=dtype,
+        )
+        self.decoder = ContinuousSITDecoder(
+            config,
+            device=device,
+            dtype=dtype,
+        )
+        self.analysis_address_embedding = SparseTreeAddressEmbedding(
+            config.hidden_dim,
+            ordinal_bits=ordinal_bits,
+            scale_bits=scale_bits,
+            device=device,
+            dtype=dtype,
+        )
+        self.synthesis_address_embedding = SparseTreeAddressEmbedding(
+            config.hidden_dim,
+            ordinal_bits=ordinal_bits,
+            scale_bits=scale_bits,
+            device=device,
+            dtype=dtype,
+        )
+        self.route_codec = SparseTreeRouteCodec(
+            SparseTreeRouteCodecConfig(
+                token_count=6,
+                codebook_size=256,
+                hidden_dim=64,
+                maximum_scale_count=64,
+                ordinal_bits=ordinal_bits,
+                scale_bits=scale_bits,
+            ),
+            device=device,
+            dtype=dtype,
+        )
+        self.analysis_route_projection = nn.Linear(
+            64,
+            config.hidden_dim,
+            bias=False,
+            device=device,
+            dtype=dtype,
+        )
+        self.synthesis_route_projection = nn.Linear(
+            64,
+            config.hidden_dim,
+            bias=False,
+            device=device,
+            dtype=dtype,
+        )
+        self.config = config
+
+    def prepare_compiled_execution_(
+        self,
+        *,
+        maximum_documents: int | None = None,
+    ) -> "SparseMultiLODContinuousSpectralImageTokenizer":
+        self.encoder.prepare_compiled_execution_(
+            maximum_documents=maximum_documents
+        )
+        self.decoder.prepare_compiled_execution_(
+            maximum_documents=maximum_documents
+        )
+        return self
+
+    def _tokenize_metadata(
+        self,
+        prepared: PreparedSparseMultiLOD,
+    ) -> PackedIntegerMetadataTokens:
+        rows = prepared.metadata_rvq_rows
+        stage_counts = torch.full(
+            (rows.values.shape[0],),
+            self.config.metadata_rvq_stage_count,
+            dtype=torch.int64,
+            device=rows.values.device,
+        )
+        return self.encoder.metadata_rvq(rows, stage_counts)
+
+    def _project_events(
+        self,
+        prepared: PreparedSparseMultiLOD,
+        route_document_latents: torch.Tensor,
+    ) -> torch.Tensor:
+        tokens = prepared.event_tokens
+        projections = self.encoder.patch_embeddings
+        normalized = tuple(
+            values * scale.to(values.dtype)
+            for values, scale in zip(
+                tokens.scale_values,
+                tokens.scale_input_scales,
+                strict=True,
+            )
+        )
+        projected_by_scale = (
+            projections[0](normalized[0]),
+            *tuple(projections[1](values) for values in normalized[1:]),
+        )
+        projected_scale_major = torch.cat(projected_by_scale, dim=0)
+        projected = projected_scale_major.new_empty(
+            projected_scale_major.shape
+        ).index_copy(
+            0,
+            torch.cat(tokens.scale_sequence_indices),
+            projected_scale_major,
+        )
+        document_ids = torch.repeat_interleave(
+            torch.arange(
+                tokens.content_document_offsets.shape[0] - 1,
+                dtype=torch.int64,
+                device=projected.device,
+            ),
+            tokens.content_document_offsets.diff().to(torch.int64),
+            output_size=projected.shape[0],
+        )
+        return (
+            projected
+            + self.analysis_address_embedding(
+            tokens.sequence_scale_ids,
+            tokens.sequence_ordinals,
+            )
+            + self.analysis_route_projection(
+                route_document_latents
+            ).index_select(0, document_ids)
+        )
+
+    def encode_with_auxiliary(
+        self,
+        prepared: PreparedSparseMultiLOD,
+    ) -> SparseMultiLODEncoderForward:
+        tokens = prepared.event_tokens
+        metadata = self._tokenize_metadata(prepared)
+        route = self.route_codec.encode(
+            tokens,
+            root_capacities=prepared.tree_route.root_capacities,
+        )
+        encoded = self.encoder.forward_projected_content(
+            self._project_events(prepared, route.document_latents),
+            tokens.content_document_offsets,
+            tokens.scale_sequence_indices,
+            metadata,
+        )
+        public_encoding = SparseMultiLODEncoding(
+            metadata_token_ids=encoded.encoding.metadata_token_ids,
+            metadata_document_offsets=(
+                encoded.encoding.metadata_document_offsets
+            ),
+            content_latents=encoded.encoding.content_latents,
+            content_document_offsets=(
+                encoded.encoding.content_document_offsets
+            ),
+            tree_route_code=route.code,
+            document_scale_input_scales=(
+                tokens.document_scale_input_scales
+            ),
+            metadata_rvq_fit_loss=(
+                encoded.encoding.metadata_rvq_fit_loss
+            ),
+            route_fit_loss=route.fit_loss,
+            route_accuracy=route.accuracy,
+            route_exception_count=route.code.exception_masks.new_tensor(
+                route.code.exception_masks.shape[0],
+                dtype=torch.int64,
+            ),
+        )
+        return SparseMultiLODEncoderForward(
+            encoding=public_encoding,
+            auxiliary_states=encoded.auxiliary_states,
+            successor_logits=route.successor_logits,
+            successor_targets=tokens.sequence_successor_masks.to(
+                torch.int64
+            ),
+        )
+
+    def encode(
+        self,
+        prepared: PreparedSparseMultiLOD,
+    ) -> SparseMultiLODEncoding:
+        return self.encode_with_auxiliary(prepared).encoding
+
+    def _decoder_row_scales(
+        self,
+        encoding: SparseMultiLODEncoding,
+    ) -> tuple[torch.Tensor, ...]:
+        scales = []
+        tree_route = self.route_codec.decode(encoding.tree_route_code)
+        for scale, offsets in enumerate(
+            tree_route.scale_document_offsets
+        ):
+            scales.append(
+                encoding.document_scale_input_scales[:, scale]
+                .repeat_interleave(
+                    offsets.diff().to(torch.int64),
+                    output_size=tree_route.scale_successor_masks[
+                        scale
+                    ].shape[0],
+                )[:, None]
+            )
+        return tuple(scales)
+
+    def decode(
+        self,
+        encoding: SparseMultiLODEncoding,
+    ) -> SparseMultiLODDecoding:
+        tree_route = self.route_codec.decode(encoding.tree_route_code)
+        execution = prepare_sparse_tree_execution(tree_route)
+        route_document_latents = self.route_codec.decode_document_latents(
+            encoding.tree_route_code
+        )
+        route_document_ids = torch.repeat_interleave(
+            torch.arange(
+                execution.content_document_offsets.shape[0] - 1,
+                dtype=torch.int64,
+                device=encoding.content_latents.device,
+            ),
+            execution.content_document_offsets.diff().to(torch.int64),
+            output_size=encoding.content_latents.shape[0],
+        )
+        content_states = self.decoder.latent_embedding(
+            encoding.content_latents
+        ) + self.synthesis_address_embedding(
+            execution.sequence_scale_ids,
+            execution.sequence_ordinals,
+        ) + self.synthesis_route_projection(
+            route_document_latents
+        ).index_select(
+            0,
+            route_document_ids,
+        )
+        packed = self.decoder.metadata_embedding(
+            PackedLiteralPrefixInput(
+                literal_token_ids=encoding.metadata_token_ids,
+                literal_document_offsets=(
+                    encoding.metadata_document_offsets
+                ),
+                continuous_rows=content_states,
+                continuous_document_offsets=(
+                    execution.content_document_offsets
+                ),
+            )
+        )
+        content_indices = packed.continuous_positions
+        approximation_indices = torch.cat(
+            (
+                packed.literal_positions,
+                content_indices.index_select(
+                    0,
+                    execution.scale_sequence_indices[0],
+                ),
+            )
+        )
+        detail_indices = content_indices.index_select(
+            0,
+            torch.cat(execution.scale_sequence_indices[1:]),
+        )
+        hidden = self.decoder.backbone(
+            packed.values,
+            packed.document_offsets,
+            approximation_indices,
+            detail_indices,
+            packed.local_ordinals,
+            packed.literal_positions,
+            None,
+        )
+        content_hidden = hidden.index_select(0, content_indices)
+        row_scales = self._decoder_row_scales(encoding)
+        normalized_values = (
+            self.decoder.patch_outputs[0](
+                content_hidden.index_select(
+                    0,
+                    execution.scale_sequence_indices[0],
+                )
+            ),
+            *tuple(
+                self.decoder.patch_outputs[1](
+                    content_hidden.index_select(0, indices)
+                )
+                for indices in execution.scale_sequence_indices[1:]
+            ),
+        )
+        return SparseMultiLODDecoding(
+            scale_values=tuple(
+                values / scale.to(values.dtype)
+                for values, scale in zip(
+                    normalized_values,
+                    row_scales,
+                    strict=True,
+                )
+            ),
+            scale_ordinals=execution.scale_ordinals,
+            scale_document_offsets=(
+                execution.scale_document_offsets
+            ),
+            states=hidden,
+        )
+
+    def forward(
+        self,
+        prepared: PreparedSparseMultiLOD,
+    ) -> SparseMultiLODOutput:
+        encoding = self.encode(prepared)
+        return SparseMultiLODOutput(
+            encoding=encoding,
+            decoding=self.decode(encoding),
+        )
+
+    def initialize_metadata_rvq_from_rows_(
+        self,
+        metadata_rvq_values: torch.Tensor,
+    ) -> None:
+        self.encoder.initialize_metadata_rvq_from_rows_(metadata_rvq_values)
+
+    def update_sparse_router_bias_(self) -> None:
+        self.encoder.update_sparse_router_bias_()
+        self.decoder.update_sparse_router_bias_()
+
+    def refresh_low_precision_training_state_(self) -> None:
+        self.encoder.refresh_low_precision_training_state_()
+        self.decoder.refresh_low_precision_training_state_()
+
+
+__all__ = [
+    "SparseMultiLODContinuousSpectralImageTokenizer",
+    "SparseMultiLODDecoding",
+    "SparseMultiLODEncoderForward",
+    "SparseMultiLODEncoding",
+    "SparseMultiLODOutput",
+    "SparseTreeAddressEmbedding",
+]

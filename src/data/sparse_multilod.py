@@ -137,27 +137,55 @@ class SparseMultiLODBatch:
 
 
 @dataclass(frozen=True, slots=True)
-class PackedSparseEmbeddingScale:
-    """Occupied model rows assembled from fixed physical Morton bricks.
+class SparseEventTokenBatch:
+    """One physical coefficient-tree event per DNN content token.
 
-    ``brick_masks`` has one bounded bit field per emitted embedding row. It is
-    not a mask over coefficients or over the scale address space.
+    Values remain scale-separated because approximation events have width
+    ``channels * cells_per_brick`` while every detail event has width
+    ``3 * channels * cells_per_brick``. ``scale_sequence_indices`` maps those
+    rows into one document-major, scale-major causal stream. Every leading
+    dimension is bounded by retained event count ``K``.
     """
 
-    values: torch.Tensor
-    ordinals: torch.Tensor
-    brick_masks: torch.Tensor
-    document_offsets: torch.Tensor
-    cells_per_patch: int
-    bricks_per_patch: int
+    scale_values: tuple[torch.Tensor, ...]
+    scale_ordinals: tuple[torch.Tensor, ...]
+    scale_successor_masks: tuple[torch.Tensor, ...]
+    scale_significant: tuple[torch.Tensor, ...]
+    scale_input_scales: tuple[torch.Tensor, ...]
+    document_scale_input_scales: torch.Tensor
+    scale_document_offsets: tuple[torch.Tensor, ...]
+    content_document_offsets: torch.Tensor
+    scale_sequence_indices: tuple[torch.Tensor, ...]
+    sequence_scale_ids: torch.Tensor
+    sequence_ordinals: torch.Tensor
+    sequence_successor_masks: torch.Tensor
+    sequence_significant: torch.Tensor
+    sequence_input_scales: torch.Tensor
+
+    @property
+    def event_count(self) -> int:
+        return self.sequence_ordinals.shape[0]
 
 
 @dataclass(frozen=True, slots=True)
-class SparseEmbeddingBatch:
-    """Model-width rows whose leading dimension remains event sparse."""
+class SparseTreeRoute:
+    """Exact breadth-first successor operands with no stored child addresses."""
 
-    scales: tuple[PackedSparseEmbeddingScale, ...]
-    document_count: int
+    scale_successor_masks: tuple[torch.Tensor, ...]
+    scale_document_offsets: tuple[torch.Tensor, ...]
+    root_capacities: tuple[int, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class SparseTreeExecution:
+    """Expanded event addresses and packed causal sequence geometry."""
+
+    scale_ordinals: tuple[torch.Tensor, ...]
+    scale_document_offsets: tuple[torch.Tensor, ...]
+    content_document_offsets: torch.Tensor
+    scale_sequence_indices: tuple[torch.Tensor, ...]
+    sequence_scale_ids: torch.Tensor
+    sequence_ordinals: torch.Tensor
 
 
 def _empty_rows(
@@ -235,113 +263,229 @@ def pack_sparse_multilod_documents(
     )
 
 
-def _cells_for_scale(cells_per_patch: tuple[int, ...], scale: int) -> int:
-    return cells_per_patch[min(scale, len(cells_per_patch) - 1)]
+def _sparse_sequence_layout(
+    scale_document_offsets: tuple[torch.Tensor, ...],
+) -> tuple[torch.Tensor, tuple[torch.Tensor, ...]]:
+    """Map scale-major event storage to document-major causal positions."""
+
+    counts_by_scale = torch.stack(
+        tuple(offsets.diff().to(torch.int64) for offsets in scale_document_offsets)
+    )
+    document_counts = counts_by_scale.sum(dim=0)
+    content_document_offsets = torch.cat(
+        (document_counts.new_zeros(1), document_counts.cumsum(0))
+    )
+    scale_prefix_counts = counts_by_scale.cumsum(dim=0) - counts_by_scale
+    document_count = document_counts.shape[0]
+    document_range = torch.arange(
+        document_count,
+        dtype=torch.int64,
+        device=document_counts.device,
+    )
+    scale_sequence_indices = []
+    for scale, offsets in enumerate(scale_document_offsets):
+        counts = counts_by_scale[scale]
+        document_ids = torch.repeat_interleave(document_range, counts)
+        local_ordinals = torch.arange(
+            document_ids.shape[0],
+            dtype=torch.int64,
+            device=offsets.device,
+        ) - torch.repeat_interleave(offsets[:-1], counts)
+        scale_sequence_indices.append(
+            content_document_offsets.index_select(0, document_ids)
+            + scale_prefix_counts[scale].index_select(0, document_ids)
+            + local_ordinals
+        )
+    return content_document_offsets, tuple(scale_sequence_indices)
 
 
-def pack_sparse_embedding_rows(
+def _reorder_scale_major(
+    values: tuple[torch.Tensor, ...],
+    scale_sequence_indices: tuple[torch.Tensor, ...],
+) -> torch.Tensor:
+    """Reorder equally typed scale rows without padding or a dense mask."""
+
+    scale_major = torch.cat(values)
+    return scale_major.new_empty(scale_major.shape).index_copy(
+        0,
+        torch.cat(scale_sequence_indices),
+        scale_major,
+    )
+
+
+def prepare_sparse_event_tokens(
     coefficients: SparseMultiLODBatch,
-    *,
-    cells_per_patch: tuple[int, ...],
-) -> SparseEmbeddingBatch:
-    """Coalesce occupied physical bricks into occupied model rows only.
+) -> SparseEventTokenBatch:
+    """Frame physical events without grouping or padding coefficient bricks."""
 
-    Fine scales beyond the configured tuple reuse its last row width, matching
-    scale-type weight sharing. Grouping can add bounded zero slots inside an
-    emitted model row, but it never emits an unoccupied row or scans a scale's
-    dense capacity.
+    device = coefficients.document_rms.device
+    scale_input_scales = []
+    document_scale_input_scales = []
+    for rows in coefficients.scales:
+        counts = rows.document_offsets.diff().to(torch.int64)
+        document_ids = torch.repeat_interleave(
+            torch.arange(
+                coefficients.document_count,
+                dtype=torch.int64,
+                device=device,
+            ),
+            counts,
+            output_size=rows.event_count,
+        )
+        values = rows.values.float()
+        square_sums = torch.zeros(
+            coefficients.document_count,
+            dtype=values.dtype,
+            device=device,
+        ).index_add(0, document_ids, values.square().sum(dim=-1))
+        valid_sums = torch.zeros_like(square_sums).index_add(
+            0,
+            document_ids,
+            rows.valid_counts.to(values.dtype),
+        )
+        reciprocal_rms = (
+            square_sums / valid_sums.clamp_min(1.0)
+        ).sqrt().clamp_min(torch.finfo(values.dtype).tiny).reciprocal()
+        scale_input_scales.append(
+            reciprocal_rms.index_select(0, document_ids)[:, None]
+        )
+        document_scale_input_scales.append(reciprocal_rms)
+    scale_offsets = tuple(
+        scale.document_offsets for scale in coefficients.scales
+    )
+    content_document_offsets, scale_sequence_indices = (
+        _sparse_sequence_layout(scale_offsets)
+    )
+    scale_ids = tuple(
+        torch.full(
+            (rows.event_count,),
+            scale,
+            dtype=torch.int16,
+            device=device,
+        )
+        for scale, rows in enumerate(coefficients.scales)
+    )
+    return SparseEventTokenBatch(
+        scale_values=tuple(scale.values for scale in coefficients.scales),
+        scale_ordinals=tuple(scale.ordinals for scale in coefficients.scales),
+        scale_successor_masks=tuple(
+            scale.successor_masks for scale in coefficients.scales
+        ),
+        scale_significant=tuple(
+            scale.significant for scale in coefficients.scales
+        ),
+        scale_input_scales=tuple(scale_input_scales),
+        document_scale_input_scales=torch.stack(
+            tuple(document_scale_input_scales),
+            dim=1,
+        ),
+        scale_document_offsets=scale_offsets,
+        content_document_offsets=content_document_offsets,
+        scale_sequence_indices=scale_sequence_indices,
+        sequence_scale_ids=_reorder_scale_major(
+            scale_ids,
+            scale_sequence_indices,
+        ),
+        sequence_ordinals=_reorder_scale_major(
+            tuple(scale.ordinals for scale in coefficients.scales),
+            scale_sequence_indices,
+        ),
+        sequence_successor_masks=_reorder_scale_major(
+            tuple(scale.successor_masks for scale in coefficients.scales),
+            scale_sequence_indices,
+        ),
+        sequence_significant=_reorder_scale_major(
+            tuple(scale.significant for scale in coefficients.scales),
+            scale_sequence_indices,
+        ),
+        sequence_input_scales=_reorder_scale_major(
+            tuple(scale_input_scales),
+            scale_sequence_indices,
+        ),
+    )
+
+
+def sparse_tree_route_from_coefficients(
+    coefficients: SparseMultiLODBatch,
+) -> SparseTreeRoute:
+    """Discard stored addresses while retaining the exact causal tree program."""
+
+    return SparseTreeRoute(
+        scale_successor_masks=tuple(
+            rows.successor_masks for rows in coefficients.scales
+        ),
+        scale_document_offsets=tuple(
+            rows.document_offsets for rows in coefficients.scales
+        ),
+        root_capacities=coefficients.scales[0].document_capacities,
+    )
+
+
+def expand_sparse_tree_route(
+    route: SparseTreeRoute,
+) -> tuple[torch.Tensor, ...]:
+    """Recover every scale-local ordinal using work proportional to events.
+
+    Approximation roots are the compact coarsest brick range. Their low mask
+    bit selects the corresponding first-detail brick. Every later mask uses
+    the ordinary ordered four-child Morton law.
     """
 
-    physical_cells = coefficients.layouts[0].cells_per_brick
-    packed = []
-    for scale, rows in enumerate(coefficients.scales):
-        patch_cells = _cells_for_scale(cells_per_patch, scale)
-        if patch_cells % physical_cells:
-            raise ValueError(
-                "cells_per_patch must be divisible by physical Morton brick "
-                "width"
+    device = route.scale_successor_masks[0].device
+    ordinals = torch.cat(tuple(
+        torch.arange(capacity, dtype=torch.int64, device=device)
+        for capacity in route.root_capacities
+    ))
+    expanded_by_scale = []
+    for scale, masks in enumerate(route.scale_successor_masks):
+        expanded_by_scale.append(ordinals)
+        if scale + 1 == len(route.scale_successor_masks):
+            continue
+        if scale == 0:
+            ordinals = ordinals[masks.bitwise_and(1).ne(0)]
+        else:
+            slots = torch.arange(4, dtype=torch.int64, device=device)
+            live = (
+                masks[:, None]
+                .bitwise_and(torch.ones_like(slots)[None, :] << slots)
+                .ne(0)
             )
-        bricks_per_patch = patch_cells // physical_cells
-        if bricks_per_patch > 63:
-            raise ValueError(
-                "one sparse embedding row supports at most 63 physical "
-                "brick slots"
-            )
-        document_values = []
-        document_ordinals = []
-        document_masks = []
-        document_counts = []
-        for document in range(coefficients.document_count):
-            start = int(rows.document_offsets[document])
-            stop = int(rows.document_offsets[document + 1])
-            source_values = rows.values[start:stop]
-            source_ordinals = rows.ordinals[start:stop]
-            embedding_ordinals, inverse = torch.unique_consecutive(
-                source_ordinals // bricks_per_patch,
-                return_inverse=True,
-            )
-            orientation_count = 1 if scale == 0 else 3
-            channels = coefficients.layouts[document].channels
-            values = source_values.new_zeros(
-                embedding_ordinals.shape[0],
-                orientation_count,
-                channels,
-                patch_cells,
-            )
-            brick_slots = source_ordinals % bricks_per_patch
-            destination_base = torch.arange(
-                orientation_count * channels * patch_cells,
-                dtype=torch.int64,
-                device=source_values.device,
-            ).reshape(
-                orientation_count,
-                channels,
-                patch_cells,
-            )[:, :, :physical_cells].reshape(-1)
-            destination = (
-                inverse[:, None]
-                * (orientation_count * channels * patch_cells)
-                + destination_base[None, :]
-                + brick_slots[:, None] * physical_cells
-            )
-            values.view(-1).index_copy_(
-                0,
-                destination.reshape(-1),
-                source_values.reshape(-1),
-            )
-            masks = torch.zeros(
-                embedding_ordinals.shape[0],
-                dtype=torch.int64,
-                device=source_values.device,
-            ).index_add(
-                0,
-                inverse,
-                torch.ones_like(brick_slots) << brick_slots,
-            )
-            document_values.append(values.reshape(values.shape[0], -1))
-            document_ordinals.append(embedding_ordinals)
-            document_masks.append(masks)
-            document_counts.append(embedding_ordinals.shape[0])
-        counts = torch.tensor(
-            document_counts,
-            dtype=torch.int64,
-            device=rows.values.device,
+            ordinals = (ordinals[:, None] * 4 + slots[None, :])[live]
+    return tuple(expanded_by_scale)
+
+
+def prepare_sparse_tree_execution(
+    route: SparseTreeRoute,
+) -> SparseTreeExecution:
+    """Expand one exact route directly into a compact transformer layout."""
+
+    scale_ordinals = expand_sparse_tree_route(route)
+    device = scale_ordinals[0].device
+    content_document_offsets, scale_sequence_indices = (
+        _sparse_sequence_layout(route.scale_document_offsets)
+    )
+    scale_ids = tuple(
+        torch.full(
+            (ordinals.shape[0],),
+            scale,
+            dtype=torch.int16,
+            device=device,
         )
-        packed.append(
-            PackedSparseEmbeddingScale(
-                values=torch.cat(tuple(document_values)),
-                ordinals=torch.cat(tuple(document_ordinals)),
-                brick_masks=torch.cat(tuple(document_masks)),
-                document_offsets=torch.cat(
-                    (counts.new_zeros(1), counts.cumsum(0))
-                ),
-                cells_per_patch=patch_cells,
-                bricks_per_patch=bricks_per_patch,
-            )
-        )
-    return SparseEmbeddingBatch(
-        scales=tuple(packed),
-        document_count=coefficients.document_count,
+        for scale, ordinals in enumerate(scale_ordinals)
+    )
+    return SparseTreeExecution(
+        scale_ordinals=scale_ordinals,
+        scale_document_offsets=route.scale_document_offsets,
+        content_document_offsets=content_document_offsets,
+        scale_sequence_indices=scale_sequence_indices,
+        sequence_scale_ids=_reorder_scale_major(
+            scale_ids,
+            scale_sequence_indices,
+        ),
+        sequence_ordinals=_reorder_scale_major(
+            scale_ordinals,
+            scale_sequence_indices,
+        ),
     )
 
 
@@ -385,14 +529,18 @@ def implicit_negative_child_ordinals(
 
 
 __all__ = [
-    "PackedSparseEmbeddingScale",
     "PackedSparseCoefficientScale",
     "SparseCoefficientRows",
+    "SparseEventTokenBatch",
     "SparseMultiLODBatch",
     "SparseMultiLODDocument",
-    "SparseEmbeddingBatch",
+    "SparseTreeRoute",
+    "SparseTreeExecution",
+    "expand_sparse_tree_route",
     "implicit_negative_child_ordinals",
     "implicit_negative_children",
     "pack_sparse_multilod_documents",
-    "pack_sparse_embedding_rows",
+    "prepare_sparse_event_tokens",
+    "prepare_sparse_tree_execution",
+    "sparse_tree_route_from_coefficients",
 ]
