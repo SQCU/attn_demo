@@ -111,6 +111,10 @@ corpus's measured sparsity opportunity. It is not a compressed target and
 supplies no router label or model feature. The gate therefore prevents a
 hyperresolution tail from reaching the tokenizer before A can realize a
 material fraction of the sparsity already present at the current frontier.
+When a sampled frontier is ground-truth dense, its available sparsity is zero
+and the condition is vacuously satisfied; it cannot deadlock the curriculum
+before the sampler reaches a finer sparse scale. A batch containing no sample
+at the frontier is not an observation and does not advance the EMA.
 
 ## Epsilon-tree distribution telemetry
 

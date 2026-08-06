@@ -69,11 +69,27 @@ class ScaleSupportCurriculum:
     ) -> dict[str, object]:
         available = max(
             candidate_rows - ground_truth_occupied_rows,
-            1.0,
+            0.0,
         )
+        if candidate_rows <= 0.0:
+            return {
+                "candidate_rows": candidate_rows,
+                "ground_truth_occupied_rows": ground_truth_occupied_rows,
+                "selected_rows": selected_rows,
+                "allocated_route_tokens": allocated_route_tokens,
+                "available_sparse_rows": available,
+                "realized_fraction": None,
+                "admitted_next_scale": False,
+                **self.state_dict(),
+            }
         realized = (
-            candidate_rows - selected_rows - allocated_route_tokens
-        ) / available
+            1.0
+            if available == 0.0
+            else (
+                candidate_rows - selected_rows - allocated_route_tokens
+            )
+            / available
+        )
         realized = min(max(realized, 0.0), 1.0)
         self.ema_realized_fraction = (
             realized
