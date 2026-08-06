@@ -13,13 +13,23 @@ def sample_completed_scale_counts(
     *,
     scale_count: int,
     configuration: Mapping[str, object],
+    maximum_completed_scale_count: int | None = None,
 ) -> tuple[int, ...]:
     """Draw one independent completed-scale count from every sample identity."""
 
     probabilities = tuple(
         float(value) for value in configuration["probabilities"]
     )
-    cumulative = torch.empty(scale_count, dtype=torch.float64).copy_(
+    admitted_scale_count = (
+        scale_count
+        if maximum_completed_scale_count is None
+        else min(scale_count, maximum_completed_scale_count)
+    )
+    probabilities = probabilities[:admitted_scale_count]
+    cumulative = torch.empty(
+        admitted_scale_count,
+        dtype=torch.float64,
+    ).copy_(
         torch.tensor(probabilities, dtype=torch.float64)
     ).cumsum(0)
     cumulative = cumulative / cumulative[-1]

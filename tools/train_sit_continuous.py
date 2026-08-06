@@ -48,9 +48,15 @@ from codec.sit_continuous_experiment import (  # noqa: E402
     prepare_decoder_execution,
 )
 from src.data import (  # noqa: E402
+    EpsilonTreeDistribution,
     ScaleFSQLikelihoodLosses,
+    ScaleSupportCurriculum,
     SpectralAutoencodingDataModule,
+    add_epsilon_tree_distributions,
+    compare_epsilon_tree_distributions,
+    epsilon_tree_distribution,
     open_spectral_autoencoding_data_module,
+    reconstructed_epsilon_successor_targets,
     spectral_reconstruction_loss_components,
     spectral_reconstruction_losses,
 )
@@ -139,6 +145,255 @@ def _ztp_sparsity_observations(encoded):
             )
         ).detach().float()
     return encoder_values, public_values
+
+
+def _add_tree_distribution_pairs(
+    accumulated: dict[
+        str,
+        tuple[EpsilonTreeDistribution, EpsilonTreeDistribution],
+    ],
+    observed: dict[
+        str,
+        tuple[EpsilonTreeDistribution, EpsilonTreeDistribution],
+    ],
+) -> None:
+    for name, (target, reconstruction) in observed.items():
+        if name not in accumulated:
+            accumulated[name] = (target, reconstruction)
+            continue
+        previous_target, previous_reconstruction = accumulated[name]
+        accumulated[name] = (
+            add_epsilon_tree_distributions(previous_target, target),
+            add_epsilon_tree_distributions(
+                previous_reconstruction,
+                reconstruction,
+            ),
+        )
+
+
+def _epsilon_tree_observations(
+    predictions: tuple[torch.Tensor, ...],
+    training_context: dict[str, object],
+    configuration: dict[str, object],
+) -> dict[
+    str,
+    tuple[EpsilonTreeDistribution, EpsilonTreeDistribution],
+]:
+    """Measure target/reconstruction tree laws for each opaque mixture arm."""
+
+    telemetry_configuration = configuration["telemetry"][
+        "epsilon_tree_distribution"
+    ]
+    if telemetry_configuration is None:
+        return {}
+    target = training_context["epsilon_successor_targets"]
+    epsilon_configuration = configuration["data"][
+        "epsilon_successor_targets"
+    ]
+    reconstruction = reconstructed_epsilon_successor_targets(
+        predictions,
+        training_context,
+        relative_epsilons=tuple(
+            float(value)
+            for value in epsilon_configuration["relative_epsilons"]
+        ),
+        normalization_epsilon=float(
+            epsilon_configuration["normalization_epsilon"]
+        ),
+    )
+    source_parameters = training_context["source_parameters"]
+    names = tuple(
+        str(getattr(parameters, "mixture_member", "unmixed"))
+        for parameters in source_parameters
+    )
+    groups = ("all", *tuple(sorted(set(names))))
+    result = {}
+    for name in groups:
+        selection = (
+            None
+            if name == "all"
+            else torch.tensor(
+                tuple(item == name for item in names),
+                dtype=torch.bool,
+                device=target.mask_ids.device,
+            )
+        )
+        arguments = {
+            "relative_epsilon": float(
+                telemetry_configuration["relative_epsilon"]
+            ),
+            "histogram_bins": int(
+                telemetry_configuration["histogram_bins"]
+            ),
+            "document_selection": selection,
+        }
+        result[name] = (
+            epsilon_tree_distribution(target, **arguments),
+            epsilon_tree_distribution(reconstruction, **arguments),
+        )
+    return result
+
+
+def _serialize_tree_comparison(
+    distributions: tuple[
+        EpsilonTreeDistribution,
+        EpsilonTreeDistribution,
+    ],
+) -> dict[str, object]:
+    compared = compare_epsilon_tree_distributions(*distributions)
+    feature_names = (
+        "occupied_row_fraction",
+        "occupied_successor_fraction",
+        "conditional_live_arity",
+        "deepest_occupied_scale_fraction",
+    )
+    return {
+        "document_count": float(compared["document_count"]),
+        "target_feature_means": {
+            name: float(value)
+            for name, value in zip(
+                feature_names,
+                compared["target_feature_means"],
+                strict=True,
+            )
+        },
+        "reconstruction_feature_means": {
+            name: float(value)
+            for name, value in zip(
+                feature_names,
+                compared["reconstruction_feature_means"],
+                strict=True,
+            )
+        },
+        "target_scale_occupied_row_fraction": [
+            float(value)
+            for value in compared["target_scale_occupied_row_fraction"]
+        ],
+        "reconstruction_scale_occupied_row_fraction": [
+            float(value)
+            for value in compared[
+                "reconstruction_scale_occupied_row_fraction"
+            ]
+        ],
+        "scale_occupancy_l1": float(compared["scale_occupancy_l1"]),
+        "occupied_row_js_nats": float(
+            compared["occupied_row_js_nats"]
+        ),
+        "occupied_row_wasserstein": float(
+            compared["occupied_row_wasserstein"]
+        ),
+        "occupied_successor_js_nats": float(
+            compared["occupied_successor_js_nats"]
+        ),
+        "conditional_arity_js_nats": float(
+            compared["conditional_arity_js_nats"]
+        ),
+        "target_occupied_row_histogram": [
+            float(value)
+            for value in compared["target_occupied_row_histogram"]
+        ],
+        "reconstruction_occupied_row_histogram": [
+            float(value)
+            for value in compared[
+                "reconstruction_occupied_row_histogram"
+            ]
+        ],
+    }
+
+
+def _route_sequence_accounting(
+    observation: torch.Tensor | None,
+    *,
+    semantic_metadata_tokens: float,
+    documents: int,
+) -> dict[str, float] | None:
+    """Report whether route metadata removes more rows than it introduces."""
+
+    if observation is None:
+        return None
+    selected_rows = float(observation[2])
+    candidate_rows = float(observation[3])
+    route_tokens = float(observation[4])
+    dense_context = candidate_rows + semantic_metadata_tokens
+    sparse_context = (
+        selected_rows + route_tokens + semantic_metadata_tokens
+    )
+    removed_rows = candidate_rows - selected_rows
+    net_reduction = dense_context - sparse_context
+    rows_per_document = candidate_rows / max(documents, 1)
+    metadata_per_document = semantic_metadata_tokens / max(documents, 1)
+    return {
+        "candidate_coefficient_rows": candidate_rows,
+        "selected_coefficient_rows": selected_rows,
+        "removed_coefficient_rows": removed_rows,
+        "semantic_metadata_tokens": semantic_metadata_tokens,
+        "route_program_tokens": route_tokens,
+        "dense_context_rows": dense_context,
+        "sparse_context_rows": sparse_context,
+        "net_sequence_reduction_rows": net_reduction,
+        "net_sequence_reduction_fraction": (
+            net_reduction / max(dense_context, 1.0)
+        ),
+        "route_tokens_per_removed_row": (
+            route_tokens / max(removed_rows, 1.0)
+        ),
+        "metadata_tokens_per_log2_candidate_node": (
+            metadata_per_document / max(math.log2(rows_per_document + 1.0), 1.0)
+        ),
+        "sequence_reduction_is_positive": net_reduction > 0.0,
+    }
+
+
+def _curriculum_observation(
+    encoded,
+    training_context: dict[str, object],
+    curriculum: ScaleSupportCurriculum | None,
+    *,
+    relative_epsilon: float,
+) -> torch.Tensor | None:
+    """Measure the newest admitted scale against its actual sparse support."""
+
+    if curriculum is None or not isinstance(encoded, ZTPSparseSITEncoderForward):
+        return None
+    selection = encoded.sparsity.private_encoder_route
+    if selection is None:
+        return None
+    targets = training_context["epsilon_successor_targets"]
+    conditions = targets.conditions[0, :, 0]
+    epsilon_index = int(
+        (
+            conditions
+            - conditions.new_tensor(relative_epsilon).log()
+        ).abs().argmin()
+    )
+    scale = curriculum.active_scale_count - 1
+    rows = targets.validity[:, epsilon_index] & targets.rate_ids.eq(scale)
+    candidate_rows = rows.sum().to(torch.float32)
+    ground_truth_rows = (
+        rows & targets.mask_ids[:, epsilon_index].ne(0)
+    ).sum().to(torch.float32)
+    selected_source_indices = selection.rows.source_indices
+    selected_on_scale = rows.index_select(
+        0,
+        selected_source_indices,
+    ).sum().to(torch.float32)
+    selected_total = selected_source_indices.new_tensor(
+        selected_source_indices.shape[0],
+        dtype=torch.float32,
+    )
+    allocated_route_tokens = (
+        encoded.sparsity.encoder_routing_tokens.to(torch.float32)
+        * selected_on_scale
+        / selected_total.clamp_min(1.0)
+    )
+    return torch.stack(
+        (
+            candidate_rows,
+            ground_truth_rows,
+            selected_on_scale,
+            allocated_route_tokens,
+        )
+    )
 
 
 def _compiler_counters() -> dict[str, dict[str, int]]:
@@ -300,20 +555,40 @@ class _SpectralPrefetchQueue:
         self.futures: deque[Future] = deque()
         self.submissions = 0
 
-    def submit(self, keys: tuple[int, ...]) -> None:
+    def submit(
+        self,
+        keys: tuple[int, ...],
+        *,
+        maximum_completed_scale_count: int | None,
+    ) -> None:
         stream = self.streams[self.submissions % len(self.streams)]
         self.futures.append(
-            self.executor.submit(self._prepare, keys, stream)
+            self.executor.submit(
+                self._prepare,
+                keys,
+                stream,
+                maximum_completed_scale_count,
+            )
         )
         self.submissions += 1
 
-    def _prepare(self, keys: tuple[int, ...], stream: torch.cuda.Stream):
+    def _prepare(
+        self,
+        keys: tuple[int, ...],
+        stream: torch.cuda.Stream,
+        maximum_completed_scale_count: int | None,
+    ):
         torch.cuda.set_device(self.device)
         started = torch.cuda.Event(enable_timing=True)
         finished = torch.cuda.Event(enable_timing=True)
         with torch.cuda.stream(stream):
             started.record()
-            task = self.data_module.prepare(keys)
+            task = self.data_module.prepare(
+                keys,
+                maximum_completed_scale_count=(
+                    maximum_completed_scale_count
+                ),
+            )
             finished.record()
         return (task, keys), started, finished
 
@@ -478,6 +753,29 @@ def train(
         device=device,
         model_dtype=dtype,
     )
+    curriculum_configuration = configuration["training"][
+        "resolution_curriculum"
+    ]
+    resolution_curriculum = (
+        None
+        if curriculum_configuration is None
+        else ScaleSupportCurriculum.from_configuration(
+            curriculum_configuration,
+            scale_count=int(model_values["scale_count"]),
+            state=(
+                None
+                if checkpoint is None
+                else checkpoint["training_state"].get(
+                    "resolution_curriculum"
+                )
+            ),
+        )
+    )
+    maximum_completed_scale_count = (
+        None
+        if resolution_curriculum is None
+        else resolution_curriculum.active_scale_count
+    )
     initial_image_offset = (
         0
         if checkpoint is None
@@ -492,7 +790,10 @@ def train(
         island_id=island_id,
         island_count=island_count,
     )
-    initial_prepared = data_module.prepare(initial_keys)
+    initial_prepared = data_module.prepare(
+        initial_keys,
+        maximum_completed_scale_count=maximum_completed_scale_count,
+    )
     initial_encoder_tensors, initial_training_context = initial_prepared
     patch_dimensions = tuple(
         int(values.shape[-1])
@@ -544,6 +845,10 @@ def train(
         )
         state = dict(checkpoint["training_state"])
         model.refresh_low_precision_training_state_()
+    if resolution_curriculum is not None:
+        state["resolution_curriculum"] = (
+            resolution_curriculum.state_dict()
+        )
     diloco_parameters = nn.ParameterList(optimizer.master_parameters)
     diloco = (
         DiLoCoIsland(
@@ -763,6 +1068,11 @@ def train(
                     "routing_rvq_fit_loss_weight": (
                         routing_rvq_fit_loss_weight
                     ),
+                    "resolution_curriculum": (
+                        None
+                        if resolution_curriculum is None
+                        else resolution_curriculum.state_dict()
+                    ),
                     "kernel_warmup_seconds": warmup_seconds,
                     "compilation": {
                         "included_in_training_seconds": False,
@@ -787,15 +1097,22 @@ def train(
         initial_image_offset + physical * world_size
     )
     for _ in range(prefetch_depth):
-        prefetch.submit(_sample_keys(
-            configuration,
-            images_seen=next_prefetch_image_offset,
-            microbatch_index=0,
-            rank=rank,
-            world_size=world_size,
-            island_id=island_id,
-            island_count=island_count,
-        ))
+        prefetch.submit(
+            _sample_keys(
+                configuration,
+                images_seen=next_prefetch_image_offset,
+                microbatch_index=0,
+                rank=rank,
+                world_size=world_size,
+                island_id=island_id,
+                island_count=island_count,
+            ),
+            maximum_completed_scale_count=(
+                None
+                if resolution_curriculum is None
+                else resolution_curriculum.active_scale_count
+            ),
+        )
         next_prefetch_image_offset += physical * world_size
     carried_seconds = float(state["training_seconds"])
     run_started = time.perf_counter()
@@ -901,6 +1218,8 @@ def train(
         stochastic_routing_totals = None
         ztp_encoder_sparsity_totals = None
         ztp_public_sparsity_totals = None
+        epsilon_tree_distribution_totals = {}
+        curriculum_observation_total = None
 
         for microbatch in range(accumulations):
             prepared, sample_keys = cached
@@ -1060,6 +1379,30 @@ def train(
                     if ztp_public_sparsity_totals is None
                     else ztp_public_sparsity_totals + ztp_public_values
                 )
+            _add_tree_distribution_pairs(
+                epsilon_tree_distribution_totals,
+                _epsilon_tree_observations(
+                    output.decoding.scale_values,
+                    training_context,
+                    configuration,
+                ),
+            )
+            if resolution_curriculum is not None:
+                curriculum_values = _curriculum_observation(
+                    encoded,
+                    training_context,
+                    resolution_curriculum,
+                    relative_epsilon=float(
+                        curriculum_configuration["relative_epsilon"]
+                    ),
+                )
+                if curriculum_values is not None:
+                    curriculum_observation_total = (
+                        curriculum_values
+                        if curriculum_observation_total is None
+                        else curriculum_observation_total
+                        + curriculum_values
+                    )
             synchronizer.accumulate()
             if microbatch == 0:
                 first_gradient = sketch.read(synchronizer.gradients())
@@ -1074,15 +1417,22 @@ def train(
                 )
             model_finished.record()
             cached, timing = prefetch.receive()
-            prefetch.submit(_sample_keys(
-                configuration,
-                images_seen=next_prefetch_image_offset,
-                microbatch_index=0,
-                rank=rank,
-                world_size=world_size,
-                island_id=island_id,
-                island_count=island_count,
-            ))
+            prefetch.submit(
+                _sample_keys(
+                    configuration,
+                    images_seen=next_prefetch_image_offset,
+                    microbatch_index=0,
+                    rank=rank,
+                    world_size=world_size,
+                    island_id=island_id,
+                    island_count=island_count,
+                ),
+                maximum_completed_scale_count=(
+                    None
+                    if resolution_curriculum is None
+                    else resolution_curriculum.active_scale_count
+                ),
+            )
             next_prefetch_image_offset += physical * world_size
             model_timings.append((model_started, model_finished))
             preparation_timings.append(timing)
@@ -1252,6 +1602,38 @@ def train(
             if ztp_public_sparsity_totals is None
             else ztp_public_sparsity_totals / accumulations
         )
+        resolution_curriculum_observation = None
+        if curriculum_observation_total is not None:
+            if world_size > 1:
+                distributed.all_reduce(curriculum_observation_total)
+            resolution_curriculum_observation = (
+                resolution_curriculum.observe(
+                    candidate_rows=float(curriculum_observation_total[0]),
+                    ground_truth_occupied_rows=float(
+                        curriculum_observation_total[1]
+                    ),
+                    selected_rows=float(curriculum_observation_total[2]),
+                    allocated_route_tokens=float(
+                        curriculum_observation_total[3]
+                    ),
+                )
+            )
+            state["resolution_curriculum"] = (
+                resolution_curriculum.state_dict()
+            )
+        mean_semantic_metadata_tokens = (
+            literal_metadata_token_total / accumulations
+        )
+        encoder_sequence_accounting = _route_sequence_accounting(
+            mean_ztp_encoder_sparsity,
+            semantic_metadata_tokens=mean_semantic_metadata_tokens,
+            documents=physical,
+        )
+        public_sequence_accounting = _route_sequence_accounting(
+            mean_ztp_public_sparsity,
+            semantic_metadata_tokens=mean_semantic_metadata_tokens,
+            documents=physical,
+        )
         if rank == 0:
             telemetry.write(
                 json.dumps(
@@ -1303,7 +1685,12 @@ def train(
                                 literal_metadata_token_total
                             ),
                             "literal_tokens_per_image": (
-                                literal_metadata_token_total / global_batch
+                                literal_metadata_token_total
+                                / (accumulations * physical)
+                            ),
+                            "complexity_contract": (
+                                "O(serialized scale count) = "
+                                "O(log coefficient-tree node count)"
                             ),
                         },
                         "routing_rvq": {
@@ -1397,6 +1784,9 @@ def train(
                                     "routing_prefix_tokens": float(
                                         mean_ztp_encoder_sparsity[4]
                                     ),
+                                    "sequence_accounting": (
+                                        encoder_sequence_accounting
+                                    ),
                                 }
                             ),
                             "public_decoder_route": (
@@ -1418,9 +1808,50 @@ def train(
                                     "routing_prefix_tokens": float(
                                         mean_ztp_public_sparsity[4]
                                     ),
+                                    "sequence_accounting": (
+                                        public_sequence_accounting
+                                    ),
                                 }
                             ),
                         },
+                        "epsilon_tree_distribution": (
+                            None
+                            if not epsilon_tree_distribution_totals
+                            else {
+                                "relative_epsilon": float(
+                                    configuration["telemetry"][
+                                        "epsilon_tree_distribution"
+                                    ]["relative_epsilon"]
+                                ),
+                                "histogram_bins": int(
+                                    configuration["telemetry"][
+                                        "epsilon_tree_distribution"
+                                    ]["histogram_bins"]
+                                ),
+                                "scope": (
+                                    "rank-local unbiased mixture draws"
+                                ),
+                                "mixture": {
+                                    name: _serialize_tree_comparison(pair)
+                                    for name, pair in sorted(
+                                        epsilon_tree_distribution_totals.items()
+                                    )
+                                },
+                            }
+                        ),
+                        "resolution_curriculum": (
+                            None
+                            if resolution_curriculum is None
+                            else {
+                                **resolution_curriculum.state_dict(),
+                                "latest_observation": (
+                                    resolution_curriculum_observation
+                                ),
+                                "prefetch_admission_lag_microbatches": (
+                                    prefetch_depth
+                                ),
+                            }
+                        ),
                         **(
                             {}
                             if position_statistics is None

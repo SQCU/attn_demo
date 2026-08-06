@@ -225,14 +225,23 @@ class SpectralAutoencodingDataModule:
     def prepare(
         self,
         sample_keys: Sequence[object],
+        *,
+        maximum_completed_scale_count: int | None = None,
     ) -> PreparedSpectralAutoencoding:
         completed_scale_counts = (
-            None
+            (
+                None
+                if maximum_completed_scale_count is None
+                else (maximum_completed_scale_count,) * len(sample_keys)
+            )
             if self.completed_scale_sampling is None
             else sample_completed_scale_counts(
                 sample_keys,
                 scale_count=len(self.tokens_per_scale),
                 configuration=self.completed_scale_sampling,
+                maximum_completed_scale_count=(
+                    maximum_completed_scale_count
+                ),
             )
         )
         return _prepare_spectral_autoencoding(
@@ -895,7 +904,9 @@ def _prepare_spectral_autoencoding(
         {
             "target_scale_values": patches.scale_values,
             "content_document_offsets": framing.document_offsets,
+            "content_positions": framing.positions,
             "scale_document_offsets": framing.scale_document_offsets,
+            "scale_sequence_indices": framing.scale_sequence_indices,
             "scale_valid_coefficients": framing.scale_valid_coefficients,
             "scale_validity": framing.scale_validity,
             "target": target,

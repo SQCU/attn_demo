@@ -96,6 +96,13 @@ from .epsilon_successor import (
     EpsilonSuccessorTargets,
     prepare_epsilon_successor_targets,
 )
+from .epsilon_tree_statistics import (
+    EpsilonTreeDistribution,
+    add_epsilon_tree_distributions,
+    compare_epsilon_tree_distributions,
+    epsilon_tree_distribution,
+    reconstructed_epsilon_successor_targets,
+)
 from .scale_preconditioning import (
     ScalePreconditioning,
     companding_scale_rows,
@@ -105,6 +112,7 @@ from .scale_prefix_sampling import (
     sample_completed_scale_counts,
     truncate_completed_scale_prefixes,
 )
+from .scale_support_curriculum import ScaleSupportCurriculum
 from .spectral_autoencoding import (
     DecoderExecutionTensorPacket,
     EncoderTensorPacket,
@@ -145,6 +153,7 @@ __all__ = [
     "EncoderCoefficientStream",
     "EncoderTensorPacket",
     "EpsilonSuccessorTargets",
+    "EpsilonTreeDistribution",
     "FieldDocumentDescriptor",
     "FieldMetadataRow",
     "FieldMetadataRowTag",
@@ -203,8 +212,13 @@ __all__ = [
     "companding_scales_at_occupancy",
     "epsilon_significance_field",
     "prepare_epsilon_successor_targets",
+    "reconstructed_epsilon_successor_targets",
+    "epsilon_tree_distribution",
+    "add_epsilon_tree_distributions",
+    "compare_epsilon_tree_distributions",
     "rms_at_occupancy",
     "ScalePreconditioning",
+    "ScaleSupportCurriculum",
     "scale_preconditioning",
     "companding_scale_rows",
     "prepare_morton_prefix_autoencoding",

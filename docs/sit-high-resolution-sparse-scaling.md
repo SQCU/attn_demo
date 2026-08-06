@@ -91,6 +91,52 @@ aspect ratio, shader probabilities, checkerboard frequencies and rotations,
 glyph sizes, channel delays, and contrast.  None of those sampling axes enters
 trainer or model source.
 
+## Ground-truth-support-gated resolution curriculum
+
+The lazy mixed-resolution curriculum does not admit every available detail
+scale at step zero. It begins with a configured number of complete scales and
+samples ragged completed-scale counts only within that admitted prefix. Let
+`D` be the candidate rows at the newest admitted scale, `G` the rows whose
+ground-truth epsilon successor mask is nonempty, `S` the rows selected by the
+private A route, and `R` the route-prefix tokens allocated to that scale. The
+admission statistic is
+
+```
+(D - S - R) / (D - G).
+```
+
+The next finer scale enters the sampler only after an EMA of this statistic
+reaches the configured fraction, presently `0.5`. The denominator is the input
+corpus's measured sparsity opportunity. It is not a compressed target and
+supplies no router label or model feature. The gate therefore prevents a
+hyperresolution tail from reaching the tokenizer before A can realize a
+material fraction of the sparsity already present at the current frontier.
+
+## Epsilon-tree distribution telemetry
+
+The same coefficient-native successor law now measures the input and the
+reconstruction at every optimizer step. Per image it records occupied-row
+fraction, occupied-successor fraction, conditional live arity, deepest
+occupied scale, and scale-local occupancy. Fixed histograms make the records
+additive across ragged microbatches. Telemetry reports Jensen-Shannon
+divergence, histogram Wasserstein distance, and scale-occupancy L1 between the
+target and reconstructed distributions, both for the complete mixture and for
+each source-owned opaque mixture name. Computing these statistics reuses
+Morton patch rows and validity already present for the loss; it never exports
+a raster or constructs a dense support plane.
+
+Semantic field metadata and route topology are reported separately. A field
+descriptor serializes a fixed graph plus arrays indexed by scale, so its token
+length is `O(scale_count) = O(log tree_node_count)` for a dyadic hierarchy. An
+exact arbitrary occupied topology cannot in general have an
+`O(log tree_node_count)` code: its information content can be linear in its
+occupied nodes. The ZTP route RVQ therefore remains an entropy-bearing sparse
+program. Every training record now reports dense context rows, selected
+coefficient rows, semantic metadata tokens, route-program tokens, net sequence
+reduction, and route tokens per removed row. A sparse route has succeeded only
+when the reported net sequence reduction is positive; metadata and route
+prefixes cannot hide as uncharged overhead.
+
 ## Measurement agenda
 
 Encoder performance is reported with compilation isolated from steady state.

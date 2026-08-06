@@ -5,7 +5,11 @@ from dataclasses import dataclass
 
 import torch
 
-from src.data.coefficients import CoefficientBatch, pack_documents
+from src.data.coefficients import (
+    CoefficientBatch,
+    CoefficientDocument,
+    pack_documents,
+)
 from src.data.image_serialization import ImageCoefficientSerialization
 from src.data.source import CoefficientProducer, open_source as open_member
 from src.data.configuration import load_data_source_configuration
@@ -23,6 +27,19 @@ class CoefficientMixtureSource:
     members: tuple[MixtureMember, ...]
     total_weight: int
     assignment_seed: int
+
+
+@dataclass(frozen=True, slots=True)
+class MixtureSourceParameters:
+    """Opaque source provenance retained only in the training context."""
+
+    mixture_member: str
+    member_parameters: object
+
+    def __getattr__(self, name: str) -> object:
+        """Preserve source-specific terminal evaluation conveniences."""
+
+        return getattr(self.member_parameters, name)
 
 
 def _permuted_key(sample_key: int, seed: int) -> int:
@@ -97,13 +114,22 @@ def prepare(
             continue
         prepared = member.producer(tuple(key for _, key in assigned))
         for local_index, (output_index, _) in enumerate(assigned):
-            documents[output_index] = prepared.document(local_index)
+            document = prepared.document(local_index)
+            documents[output_index] = CoefficientDocument(
+                bricks=document.bricks,
+                layout=document.layout,
+                source_parameters=MixtureSourceParameters(
+                    mixture_member=member.name,
+                    member_parameters=document.source_parameters,
+                ),
+            )
     return pack_documents(tuple(documents))
 
 
 __all__ = [
     "CoefficientMixtureSource",
     "MixtureMember",
+    "MixtureSourceParameters",
     "open_source",
     "prepare",
 ]

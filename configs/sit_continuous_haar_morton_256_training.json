@@ -56,6 +56,7 @@
     "minimum_accumulation_steps": 2,
     "maximum_accumulation_steps": 8,
     "structured_statistics_every_optimizer_steps": 64,
+    "resolution_curriculum": null,
     "sample_key_start": 5000000
   },
   "loss": {
@@ -101,7 +102,8 @@
   },
   "telemetry": {
     "path": "runs/sit_continuous_haar_morton_256_10min/training.jsonl",
-    "gradient_geometry": null
+    "gradient_geometry": null,
+    "epsilon_tree_distribution": null
   },
   "evaluation": {
     "output_directory": "figures/training_evidence/sit_continuous_haar_morton_256_10min",

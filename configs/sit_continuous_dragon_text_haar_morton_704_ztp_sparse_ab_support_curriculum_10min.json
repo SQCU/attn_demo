@@ -1,0 +1,35 @@
+{
+  "experiment_configuration": "configs/sit_continuous_dragon_text_haar_morton_704_ztp_sparse_ab_10min.json",
+  "name": "sit_continuous_dragon_text_haar_morton_704_ztp_sparse_ab_support_curriculum_10min",
+  "data": {
+    "completed_scale_sampling": {
+      "probabilities": [1.0, 1.0, 1.0, 1.0],
+      "seed": 20260805
+    }
+  },
+  "training": {
+    "resolution_curriculum": {
+      "initial_completed_scale_count": 2,
+      "relative_epsilon": 0.003,
+      "admission_fraction": 0.5,
+      "ema_new_weight": 0.25,
+      "minimum_observations": 8
+    }
+  },
+  "checkpoint": {
+    "directory": "runs/sit_continuous_dragon_text_haar_morton_704_ztp_sparse_ab_support_curriculum_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_dragon_text_haar_morton_704_ztp_sparse_ab_support_curriculum_10min/training.jsonl",
+    "epsilon_tree_distribution": {
+      "relative_epsilon": 0.003,
+      "histogram_bins": 16
+    }
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_dragon_text_haar_morton_704_ztp_sparse_ab_support_curriculum_10min"
+  },
+  "text_rate_evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_dragon_text_haar_morton_704_ztp_sparse_ab_support_curriculum_10min/text_rate"
+  }
+}
