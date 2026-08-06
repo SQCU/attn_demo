@@ -62,7 +62,6 @@
     "minimum_accumulation_steps": 1,
     "maximum_accumulation_steps": 1,
     "maximum_training_seconds": 600.0,
-    "cursor_prefetch_depth": 4,
     "frontier_loss_weight": 0.1,
     "route_loss_weight": 0.1,
     "perplexity_ema_new_weight": 0.1,
