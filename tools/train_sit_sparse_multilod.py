@@ -418,7 +418,6 @@ def train(
                     int(value) for value in metadata_counts
                 ),
             )
-        torch.cuda.synchronize(device)
         state["resolution_curriculum"] = curriculum.state_dict()
         state["steps"] = int(state["steps"]) + 1
         state["images_seen"] = int(state["images_seen"]) + physical * world_size
