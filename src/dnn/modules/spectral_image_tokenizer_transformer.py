@@ -12,7 +12,6 @@ from typing import NamedTuple
 
 import torch
 from torch import nn
-import torch.nn.functional as functional
 from de_fault_transformer.ffn import (
     GroupedGemmMoEFFN,
     ResidualDenseGELUMoEFFN,
@@ -69,15 +68,23 @@ class _CoefficientTypeLinear(nn.Module):
         approximation_indices: torch.Tensor,
         detail_indices: torch.Tensor,
     ) -> torch.Tensor:
-        del detail_indices
-        approximation_values = values.index_select(
-            0,
-            approximation_indices,
+        indices = torch.cat((approximation_indices, detail_indices))
+        projected = torch.cat(
+            (
+                self.approximation(
+                    values.index_select(0, approximation_indices)
+                ),
+                self.details(values.index_select(0, detail_indices)),
+            )
         )
-        return self.details(values).index_copy(
+        output = projected.new_empty(
+            values.shape[0],
+            self.approximation.out_features,
+        )
+        return output.index_copy(
             0,
-            approximation_indices,
-            self.approximation(approximation_values),
+            indices,
+            projected,
         )
 
 
@@ -147,27 +154,20 @@ class _CoefficientTypeLayerNorm(nn.Module):
         approximation_indices: torch.Tensor,
         detail_indices: torch.Tensor,
     ) -> torch.Tensor:
-        del detail_indices
-        normalized = functional.layer_norm(
-            values,
-            (values.shape[-1],),
-            eps=self.details.eps,
+        indices = torch.cat((approximation_indices, detail_indices))
+        normalized = torch.cat(
+            (
+                self.approximation(
+                    values.index_select(0, approximation_indices)
+                ),
+                self.details(values.index_select(0, detail_indices)),
+            )
         )
-        output = (
-            normalized * self.details.weight
-            + self.details.bias
-        )
-        approximation = normalized.index_select(
-            0,
-            approximation_indices,
-        )
+        output = torch.empty_like(values)
         return output.index_copy(
             0,
-            approximation_indices,
-            (
-                approximation * self.approximation.weight
-                + self.approximation.bias
-            ),
+            indices,
+            normalized,
         )
 
 
@@ -241,15 +241,20 @@ class _CoefficientTypeMLP(nn.Module):
         approximation_indices: torch.Tensor,
         detail_indices: torch.Tensor,
     ) -> torch.Tensor:
-        del detail_indices
-        approximation_values = values.index_select(
-            0,
-            approximation_indices,
+        indices = torch.cat((approximation_indices, detail_indices))
+        transformed = torch.cat(
+            (
+                self.approximation(
+                    values.index_select(0, approximation_indices)
+                ),
+                self.details(values.index_select(0, detail_indices)),
+            )
         )
-        return self.details(values).index_copy(
+        output = torch.empty_like(values)
+        return output.index_copy(
             0,
-            approximation_indices,
-            self.approximation(approximation_values),
+            indices,
+            transformed,
         )
 
 
