@@ -4,6 +4,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from importlib import import_module
+import math
 from typing import NamedTuple, cast
 
 import torch
@@ -51,7 +52,7 @@ SparseMultiLODCursorProducer = Callable[
 ]
 
 SPARSE_SCALE_NORMALIZATION_ROW_TAG = 4097
-SPARSE_SCALE_NORMALIZATION_VALUES_PER_ROW = 16
+SPARSE_SCALE_NORMALIZATION_PHYSICAL_HEADER_VALUES = 9
 
 
 class SparseScaleSuccessorTargets(NamedTuple):
@@ -147,57 +148,67 @@ def prepare_sparse_multilod_metadata(
     The route already contains the entire sparse tree, while transform,
     channel, brick, and ordering semantics are fixed by this codec instance.
     Repeating that constant schema as per-image RVQ rows made metadata length
-    proportional to schema node count.  One high-dimensional normalization row
-    is sufficient for every currently supported open-depth image.
+    proportional to schema node count. One high-dimensional row now describes
+    the entire log-normalization function as a cosine series. The series is
+    exact while scale count fits its basis and remains one learned RVQ row at
+    arbitrary depth.
     """
 
     del serialization
 
     device = coefficients.document_rms.device
     quantization = 1 << scale_normalization_fractional_bits
-    quantized = torch.round(
-        coefficient_tokens.document_scale_input_scales.log2() * quantization
-    ).to(torch.int64)
+    maximum_basis_count = (
+        descriptor_width - SPARSE_SCALE_NORMALIZATION_PHYSICAL_HEADER_VALUES
+    )
     value_parts = []
     row_offsets = [0]
     document_row_offsets = [0]
     for document in range(coefficients.document_count):
         document_scale_count = coefficients.document_scale_counts[document]
-        for start in range(
-            0,
+        basis_count = min(document_scale_count, maximum_basis_count)
+        scale_ids = torch.arange(
             document_scale_count,
-            SPARSE_SCALE_NORMALIZATION_VALUES_PER_ROW,
-        ):
-            stop = min(
-                start + SPARSE_SCALE_NORMALIZATION_VALUES_PER_ROW,
-                document_scale_count,
-            )
-            header = torch.tensor(
-                (
-                    SPARSE_SCALE_NORMALIZATION_ROW_TAG,
-                    start,
-                    stop - start,
-                    scale_normalization_fractional_bits,
-                    document_scale_count,
-                    coefficients.scales[0].document_capacities[document],
-                ),
-                dtype=torch.int64,
-                device=device,
-            )
-            coordinates = torch.cat(
-                (header, quantized[document, start:stop])
-            )
-            value_parts.append(coordinates)
-            row_offsets.append(row_offsets[-1] + coordinates.shape[0])
-        document_row_offsets.append(
-            document_row_offsets[-1]
-            + (
-                document_scale_count
-                + SPARSE_SCALE_NORMALIZATION_VALUES_PER_ROW
-                - 1
-            )
-            // SPARSE_SCALE_NORMALIZATION_VALUES_PER_ROW
+            dtype=torch.float32,
+            device=device,
         )
+        basis_ids = torch.arange(
+            basis_count,
+            dtype=torch.float32,
+            device=device,
+        )
+        basis = torch.cos(
+            math.pi
+            * (scale_ids[:, None] + 0.5)
+            * basis_ids[None, :]
+            / document_scale_count
+        )
+        log_scales = coefficient_tokens.document_scale_input_scales[
+            document, :document_scale_count
+        ].log2().to(torch.float32)
+        coefficients_for_document = (
+            log_scales[:, None] * basis
+        ).mean(dim=0)
+        coefficients_for_document[1:].mul_(2.0)
+        quantized = torch.round(
+            coefficients_for_document * quantization
+        ).to(torch.int64)
+        header = torch.tensor(
+            (
+                SPARSE_SCALE_NORMALIZATION_ROW_TAG,
+                0,
+                basis_count,
+                scale_normalization_fractional_bits,
+                document_scale_count,
+                coefficients.scales[0].document_capacities[document],
+            ),
+            dtype=torch.int64,
+            device=device,
+        )
+        coordinates = torch.cat((header, quantized))
+        value_parts.append(coordinates)
+        row_offsets.append(row_offsets[-1] + coordinates.shape[0])
+        document_row_offsets.append(document_row_offsets[-1] + 1)
     rows = PackedFieldMetadataRows(
         values=torch.cat(tuple(value_parts)),
         row_offsets=torch.tensor(
@@ -238,12 +249,12 @@ def sparse_scale_input_scales_from_metadata_rows(
     starts = values[:, 4]
     counts = values[:, 5]
     fractional_bits = values[:, 6]
-    slots = torch.arange(
-        SPARSE_SCALE_NORMALIZATION_VALUES_PER_ROW,
+    basis_slots = torch.arange(
+        rows.values.shape[1]
+        - SPARSE_SCALE_NORMALIZATION_PHYSICAL_HEADER_VALUES,
         dtype=torch.int64,
         device=rows.values.device,
     )
-    active = slots[None, :].lt(counts[:, None])
     first_rows = starts.eq(0)
     document_scale_counts_tensor = torch.zeros(
         row_counts.shape[0],
@@ -258,29 +269,37 @@ def sparse_scale_input_scales_from_metadata_rows(
         int(value) for value in document_scale_counts_tensor
     )
     scale_count = max(document_scale_counts)
-    destinations = (
-        selected_documents[:, None] * scale_count
-        + starts[:, None]
-        + slots[None, :]
-    )[active]
-    quantized = values[
-        :,
-        9 : 9 + SPARSE_SCALE_NORMALIZATION_VALUES_PER_ROW,
-    ][active]
-    divisors = (
+    coefficients = values[:, 9:].to(torch.float32) / (
         torch.ones_like(fractional_bits) << fractional_bits
-    )[:, None].expand(
-        -1,
-        SPARSE_SCALE_NORMALIZATION_VALUES_PER_ROW,
-    )[active]
-    flattened = torch.zeros(
-        row_counts.shape[0] * scale_count,
+    ).to(torch.float32)[:, None]
+    coefficients = coefficients * basis_slots[None, :].lt(
+        counts[:, None]
+    ).to(coefficients.dtype)
+    scale_slots = torch.arange(
+        scale_count,
+        dtype=torch.float32,
+        device=rows.values.device,
+    )
+    scale_counts = values[:, 7].to(torch.float32)
+    basis = torch.cos(
+        math.pi
+        * (scale_slots[None, :, None] + 0.5)
+        * basis_slots.to(torch.float32)[None, None, :]
+        / scale_counts[:, None, None]
+    )
+    reconstructed = torch.einsum("nsk,nk->ns", basis, coefficients)
+    reconstructed = reconstructed * scale_slots[None, :].lt(
+        scale_counts[:, None]
+    ).to(reconstructed.dtype)
+    log_scales = torch.zeros(
+        row_counts.shape[0],
+        scale_count,
         dtype=torch.float32,
         device=rows.values.device,
     ).index_copy(
         0,
-        destinations,
-        quantized.to(torch.float32) / divisors.to(torch.float32),
+        selected_documents,
+        reconstructed,
     )
     root_capacities = torch.zeros(
         row_counts.shape[0],
@@ -292,7 +311,7 @@ def sparse_scale_input_scales_from_metadata_rows(
         values[first_rows, 8],
     )
     return (
-        torch.exp2(flattened.reshape(row_counts.shape[0], scale_count)),
+        torch.exp2(log_scales),
         tuple(int(value) for value in root_capacities),
         document_scale_counts,
     )
