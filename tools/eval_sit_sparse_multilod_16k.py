@@ -3,20 +3,33 @@
 import argparse
 import json
 from pathlib import Path
+import sys
 
 import torch
 
-from codec.sit_continuous_experiment import DTYPES, build_codec, load_configuration
-from src.data.coefficients import CoefficientLayout
-from src.data.image_serialization import ImageCoefficientSerialization
-from src.data.sparse_multilod import (
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from codec.sit_continuous_experiment import (  # noqa: E402
+    DTYPES,
+    build_codec,
+    load_configuration,
+)
+from src.data.coefficients import CoefficientLayout  # noqa: E402
+from src.data.image_serialization import (  # noqa: E402
+    ImageCoefficientSerialization,
+)
+from src.data.sparse_multilod import (  # noqa: E402
     SparseCoefficientRows,
     SparseMultiLODDocument,
     SparseTreeRoute,
     expand_sparse_tree_route,
 )
-from src.data.sparse_multilod_autoencoding import SparseMultiLODDataModule
-from src.losses.sparse_multilod import sparse_multilod_losses
+from src.data.sparse_multilod_autoencoding import (  # noqa: E402
+    SparseMultiLODDataModule,
+)
+from src.losses.sparse_multilod import sparse_multilod_losses  # noqa: E402
 
 
 SCALE_EVENT_COUNTS = (16, 16, 64, 256, 512, 512, 256, 128, 64, 32, 16)
