@@ -102,7 +102,10 @@ def evaluate_checkpoint(
     model_finished = (
         torch.cuda.Event(enable_timing=True) if record_model_timing else None
     )
-    with torch.inference_mode():
+    # Cached NVFP4 packed tensors use source version counters to invalidate
+    # their payloads.  ``inference_mode`` removes those counters entirely;
+    # ``no_grad`` preserves them while still avoiding an evaluation graph.
+    with torch.no_grad():
         if model_started is not None:
             model_started.record()
         encoded, output, decoder_context = reconstruct_task_with_auxiliary(
