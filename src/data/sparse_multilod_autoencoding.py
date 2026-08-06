@@ -1,10 +1,10 @@
 """Data-module boundary for event-sparse spectral autoencoding."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from importlib import import_module
-from typing import NamedTuple
+from typing import NamedTuple, cast
 
 import torch
 from de_fault_transformer.integer_metadata_rvq import (
@@ -16,6 +16,7 @@ from .field_document_metadata import (
     fixed_width_metadata_rvq_rows,
     pack_field_metadata_rows,
 )
+from .configuration import load_data_source_configuration
 from .image_serialization import ImageCoefficientSerialization
 from .spectral_autoencoding import (
     field_document_descriptor_from_coefficient_layout,
@@ -222,12 +223,41 @@ def open_sparse_multilod_data_module(
     )
 
 
+def open_sparse_multilod_autoencoding_data_module(
+    *,
+    model_configuration: Mapping[str, object],
+    data_configuration: Mapping[str, object],
+    device: torch.device,
+) -> SparseMultiLODDataModule:
+    """Construct the sole open-depth source-to-model preparation path."""
+
+    source_configuration = load_data_source_configuration(
+        str(data_configuration["configuration"])
+    )
+    metadata_configuration = cast(
+        Mapping[str, object],
+        model_configuration["metadata_rvq"],
+    )
+    return open_sparse_multilod_data_module(
+        str(source_configuration["source"]),
+        config=source_configuration["config"],
+        device=device,
+        serialization=ImageCoefficientSerialization.from_mapping(
+            model_configuration["coefficient_serialization"]
+        ),
+        metadata_descriptor_width=int(
+            metadata_configuration["descriptor_width"]
+        ),
+    )
+
+
 __all__ = [
     "PreparedSparseMultiLOD",
     "SparseMultiLODDataModule",
     "SparseMultiLODProducer",
     "SparseScaleSuccessorTargets",
     "open_sparse_multilod_data_module",
+    "open_sparse_multilod_autoencoding_data_module",
     "prepare_sparse_successor_targets",
     "prepare_sparse_multilod_metadata",
 ]

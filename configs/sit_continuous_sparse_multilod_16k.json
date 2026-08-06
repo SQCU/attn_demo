@@ -1,0 +1,33 @@
+{
+  "model_configuration": "configs/sit_continuous_model_default.json",
+  "name": "sit_continuous_sparse_multilod_16k",
+  "model": {
+    "codec_module": "continuous_sit_sparse_multilod",
+    "scale_count": 11,
+    "coefficient_serialization": {
+      "levels": 10,
+      "cells_per_brick": 16,
+      "variable_depth": true
+    },
+    "tokens_per_scale": [16, 16, 64, 256, 512, 512, 512, 512, 512, 512, 512],
+    "cells_per_patch": [16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16],
+    "metadata_rvq": {
+      "descriptor_width": 64,
+      "rate_adaptive_stages": true,
+      "data_supported_initialization": true
+    },
+    "sparse_multilod": {
+      "ordinal_bits": 32,
+      "scale_bits": 8,
+      "route_codec": {
+        "token_count": 6,
+        "codebook_size": 256,
+        "hidden_dim": 64,
+        "maximum_scale_count": 64
+      }
+    }
+  },
+  "data": {
+    "configuration": "configs/data/dragon_text_sparse_multilod_equal.json"
+  }
+}

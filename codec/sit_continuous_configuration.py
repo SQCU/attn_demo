@@ -22,6 +22,8 @@ from src.dnn.modules import (
     StochasticLatentEmissionConfig,
     StochasticSITRoutingConfig,
     SharedCausalSupportRouteConfig,
+    SparseMultiLODSITConfig,
+    SparseTreeRouteCodecConfig,
     ZTPMaskOperandRVQConfig,
     ZTPSITSparsityConfig,
 )
@@ -215,8 +217,6 @@ def continuous_sit_config_from_mapping(
             ),
         )
     )
-
-
     independent_values = config["independent_projection"]
     independent_projection = (
         None
@@ -328,6 +328,27 @@ def continuous_sit_config_from_mapping(
     )
 
 
+def sparse_multilod_sit_config_from_mapping(
+    config: Mapping[str, object],
+) -> SparseMultiLODSITConfig:
+    """Construct the explicit open-depth route and address configuration."""
+
+    values = config["sparse_multilod"]
+    route = values["route_codec"]
+    return SparseMultiLODSITConfig(
+        ordinal_bits=int(values["ordinal_bits"]),
+        scale_bits=int(values["scale_bits"]),
+        route_codec=SparseTreeRouteCodecConfig(
+            token_count=int(route["token_count"]),
+            codebook_size=int(route["codebook_size"]),
+            hidden_dim=int(route["hidden_dim"]),
+            maximum_scale_count=int(route["maximum_scale_count"]),
+            ordinal_bits=int(values["ordinal_bits"]),
+            scale_bits=int(values["scale_bits"]),
+        ),
+    )
+
+
 def stochastic_sit_routing_config_from_mapping(
     config: Mapping[str, object],
 ) -> StochasticSITRoutingConfig:
@@ -424,6 +445,7 @@ def ztp_sit_sparsity_config_from_mapping(
 __all__ = [
     "continuous_sit_config_from_mapping",
     "scale_token_counts",
+    "sparse_multilod_sit_config_from_mapping",
     "stochastic_sit_routing_config_from_mapping",
     "ztp_sit_sparsity_config_from_mapping",
 ]

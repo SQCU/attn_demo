@@ -85,6 +85,7 @@ from .sparse_multilod_autoencoding import (
     SparseMultiLODDataModule,
     SparseScaleSuccessorTargets,
     open_sparse_multilod_data_module,
+    open_sparse_multilod_autoencoding_data_module,
     prepare_sparse_successor_targets,
     prepare_sparse_multilod_metadata,
 )
@@ -276,6 +277,7 @@ __all__ = [
     "implicit_negative_child_ordinals",
     "implicit_negative_children",
     "open_sparse_multilod_data_module",
+    "open_sparse_multilod_autoencoding_data_module",
     "pack_sparse_multilod_documents",
     "prepare_sparse_event_tokens",
     "prepare_sparse_tree_execution",

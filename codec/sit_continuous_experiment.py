@@ -10,11 +10,13 @@ import torch
 from codec.sit_continuous import Codec
 from codec.sit_continuous_configuration import (
     continuous_sit_config_from_mapping,
+    sparse_multilod_sit_config_from_mapping,
     stochastic_sit_routing_config_from_mapping,
     ztp_sit_sparsity_config_from_mapping,
 )
 from src.dnn.modules import (
     ContinuousSITOutput,
+    SparseMultiLODContinuousSpectralImageTokenizer,
     StochasticRoutedContinuousSpectralImageTokenizer,
     PublicRouteContinuousSITEncoding,
     ZTPCategoricalSparseContinuousSpectralImageTokenizer,
@@ -134,11 +136,19 @@ def build_codec(
     dtype: torch.dtype,
 ) -> Codec:
     bind_model_accelerator_backends(model_configuration, device)
+    codec_module = str(model_configuration["codec_module"])
+    if codec_module == "continuous_sit_sparse_multilod":
+        serialization = model_configuration["coefficient_serialization"]
+        cells_per_brick = int(serialization["cells_per_brick"])
+        channels = int(model_configuration["coefficient_channels"])
+        patch_dimensions = (
+            channels * cells_per_brick,
+            3 * channels * cells_per_brick,
+        )
     sit_config = continuous_sit_config_from_mapping(
         model_configuration,
         patch_dimensions,
     )
-    codec_module = str(model_configuration["codec_module"])
     if codec_module == "continuous_sit_reference":
         return Codec(
             sit_config,
@@ -158,6 +168,13 @@ def build_codec(
         return ZTPCategoricalSparseContinuousSpectralImageTokenizer(
             sit_config,
             ztp_sit_sparsity_config_from_mapping(model_configuration),
+            device=device,
+            dtype=dtype,
+        )
+    if codec_module == "continuous_sit_sparse_multilod":
+        return SparseMultiLODContinuousSpectralImageTokenizer(
+            sit_config,
+            sparse_multilod_sit_config_from_mapping(model_configuration),
             device=device,
             dtype=dtype,
         )

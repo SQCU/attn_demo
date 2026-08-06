@@ -1,5 +1,6 @@
 """One-event/one-token SIT execution over sparse multi-LOD coefficient trees."""
 
+from dataclasses import dataclass
 from typing import NamedTuple
 
 import torch
@@ -68,6 +69,15 @@ class SparseMultiLODOutput(NamedTuple):
     decoding: SparseMultiLODDecoding
 
 
+@dataclass(frozen=True, slots=True)
+class SparseMultiLODSITConfig:
+    """Open-depth address and whole-document route-code dimensions."""
+
+    ordinal_bits: int
+    scale_bits: int
+    route_codec: SparseTreeRouteCodecConfig
+
+
 class SparseTreeAddressEmbedding(nn.Module):
     """Bounded binary address features without a dense position table."""
 
@@ -125,11 +135,10 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
     def __init__(
         self,
         config: ContinuousSITConfig,
+        sparse_config: SparseMultiLODSITConfig,
         *,
         device: torch.device | str,
         dtype: torch.dtype,
-        ordinal_bits: int = 32,
-        scale_bits: int = 8,
     ) -> None:
         super().__init__()
         self.encoder = ContinuousSITEncoder(
@@ -144,45 +153,39 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         )
         self.analysis_address_embedding = SparseTreeAddressEmbedding(
             config.hidden_dim,
-            ordinal_bits=ordinal_bits,
-            scale_bits=scale_bits,
+            ordinal_bits=sparse_config.ordinal_bits,
+            scale_bits=sparse_config.scale_bits,
             device=device,
             dtype=dtype,
         )
         self.synthesis_address_embedding = SparseTreeAddressEmbedding(
             config.hidden_dim,
-            ordinal_bits=ordinal_bits,
-            scale_bits=scale_bits,
+            ordinal_bits=sparse_config.ordinal_bits,
+            scale_bits=sparse_config.scale_bits,
             device=device,
             dtype=dtype,
         )
         self.route_codec = SparseTreeRouteCodec(
-            SparseTreeRouteCodecConfig(
-                token_count=6,
-                codebook_size=256,
-                hidden_dim=64,
-                maximum_scale_count=64,
-                ordinal_bits=ordinal_bits,
-                scale_bits=scale_bits,
-            ),
+            sparse_config.route_codec,
             device=device,
             dtype=dtype,
         )
         self.analysis_route_projection = nn.Linear(
-            64,
+            sparse_config.route_codec.hidden_dim,
             config.hidden_dim,
             bias=False,
             device=device,
             dtype=dtype,
         )
         self.synthesis_route_projection = nn.Linear(
-            64,
+            sparse_config.route_codec.hidden_dim,
             config.hidden_dim,
             bias=False,
             device=device,
             dtype=dtype,
         )
         self.config = config
+        self.sparse_config = sparse_config
 
     def prepare_compiled_execution_(
         self,
@@ -458,5 +461,6 @@ __all__ = [
     "SparseMultiLODEncoderForward",
     "SparseMultiLODEncoding",
     "SparseMultiLODOutput",
+    "SparseMultiLODSITConfig",
     "SparseTreeAddressEmbedding",
 ]
