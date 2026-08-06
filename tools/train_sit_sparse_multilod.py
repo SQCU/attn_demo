@@ -32,6 +32,7 @@ from codec.sit_continuous_experiment import (  # noqa: E402
 )
 from de_fault_transformer.train import OverlappedGradientAccumulator  # noqa: E402
 from src.data import (  # noqa: E402
+    PreparedSampledSparseMultiLOD,
     ScaleSupportCurriculum,
     SparseCoefficientCursor,
     SparseFrontierSamplingConfig,
@@ -40,6 +41,7 @@ from src.data import (  # noqa: E402
     open_sparse_multilod_autoencoding_data_module,
 )
 from src.losses import (  # noqa: E402
+    combine_sparse_reconstruction_tree_statistics,
     sparse_frontier_losses,
     sparse_multilod_losses,
     sparse_reconstruction_tree_statistics,
@@ -155,6 +157,32 @@ def _mask_counts(traces, device):
         tuple(target for trace in traces for target in trace.scale_target_masks)
     ).to(torch.int64)
     return torch.bincount(targets, minlength=16).to(device=device)
+
+
+def _token_bounded_frontier_groups(frontiers, maximum_content_events: int):
+    """Partition consecutive documents without padding or reordering them."""
+
+    if maximum_content_events <= 0:
+        raise ValueError("maximum_packed_content_events must be positive")
+    groups = []
+    current = []
+    current_events = 0
+    for frontier in frontiers:
+        event_count = frontier.document.event_count
+        if event_count > maximum_content_events:
+            raise ValueError(
+                "one sampled sparse document exceeds the packed event budget: "
+                f"{event_count} > {maximum_content_events}"
+            )
+        if current and current_events + event_count > maximum_content_events:
+            groups.append(tuple(current))
+            current = []
+            current_events = 0
+        current.append(frontier)
+        current_events += event_count
+    if current:
+        groups.append(tuple(current))
+    return tuple(groups)
 
 
 def _save(path, model, optimizer, state, configuration, diloco, rank, world_size):
@@ -363,6 +391,11 @@ def train(
     run_started = time.perf_counter()
     carried_seconds = float(state["training_seconds"])
     physical = int(training["physical_microbatch"])
+    maximum_packed_content_events = int(
+        training["maximum_packed_content_events"]
+    )
+    if physical <= 0 or maximum_packed_content_events <= 0:
+        raise ValueError("document and packed-event update budgets must be positive")
     control_interval = int(training["control_update_every_steps"])
     telemetry_interval = int(training["telemetry_every_steps"])
     public_validation_interval = int(
@@ -449,11 +482,7 @@ def train(
             next_step % public_validation_interval == 0
         )
         profile_step = next_step % telemetry_interval == telemetry_interval - 1
-        device_events = (
-            [torch.cuda.Event(enable_timing=True) for _ in range(6)]
-            if profile_step
-            else None
-        )
+        device_events = [] if profile_step else None
         current_images_seen = int(state["images_seen"])
         current_scale_count = curriculum.active_scale_count
         if (
@@ -488,7 +517,7 @@ def train(
                 current_scale_count,
             )
         )
-        sampled = data_module.prepare_sampled_frontiers_from_cursors(
+        sampled_frontiers = data_module.sample_frontiers_from_cursors(
             cursors,
             model.predict_frontier_successors,
             _sampling_configuration(configuration, current_scale_count),
@@ -498,52 +527,186 @@ def train(
             ),
             device=device,
         )
+        frontier_groups = _token_bounded_frontier_groups(
+            sampled_frontiers,
+            maximum_packed_content_events,
+        )
+        sampled_groups = tuple(
+            PreparedSampledSparseMultiLOD(
+                prepared=data_module.prepare_documents(tuple(
+                    frontier.document for frontier in group
+                )),
+                frontier_traces=tuple(
+                    frontier.trace for frontier in group
+                ),
+            )
+            for group in frontier_groups
+        )
         for destination_value in cursor_destinations:
             destination = Path(destination_value)
             if destination.parent == cursor_store_root:
                 shutil.rmtree(destination)
         preparation_seconds = time.perf_counter() - preparation_started
         report_preparation_seconds += preparation_seconds
+        all_frontier_traces = tuple(
+            frontier.trace for frontier in sampled_frontiers
+        )
+        frontier = sparse_frontier_losses(all_frontier_traces)
         synchronizer.zero()
-        synchronizer.begin_microbatch(final=True)
-        if device_events is not None:
-            device_events[0].record()
-        encoded = model.encode_with_auxiliary(sampled.prepared)
-        if device_events is not None:
-            device_events[1].record()
-        decoded = (
-            model.decode(encoded.encoding)
-            if public_validation_step
-            else model.decode_prepared(encoded.encoding, sampled.prepared)
+        reconstruction_coefficient = frontier.nll.detach().new_zeros(())
+        reconstruction_route_nll = reconstruction_coefficient.clone()
+        reconstruction_route_perplexity = reconstruction_coefficient.clone()
+        reconstruction_route_exception_fraction = (
+            reconstruction_coefficient.clone()
         )
-        if device_events is not None:
-            device_events[2].record()
-        reconstruction = sparse_multilod_losses(
-            encoded,
-            decoded,
-            sampled.prepared,
-            route_weight=float(training["route_loss_weight"]),
-            metadata_rvq_weight=model.config.metadata_rvq_fit_loss_weight,
+        metadata_token_total = 0
+        route_token_total = 0
+        route_exception_token_total = torch.zeros(
+            (), dtype=torch.int64, device=device
         )
-        frontier = sparse_frontier_losses(sampled.frontier_traces)
-        if device_events is not None:
-            device_events[3].record()
-        reconstruction_tree = (
-            sparse_reconstruction_tree_statistics(
+        content_event_total = 0
+        dense_capacity_total = 0
+        metadata_document_counts = []
+        reconstruction_tree_parts = []
+        for group_index, sampled in enumerate(sampled_groups):
+            final_group = group_index == len(sampled_groups) - 1
+            document_weight = (
+                sampled.prepared.coefficients.document_count / physical
+            )
+            synchronizer.begin_microbatch(final=final_group)
+            encoder_started = (
+                torch.cuda.Event(enable_timing=True)
+                if device_events is not None
+                else None
+            )
+            encoder_finished = (
+                torch.cuda.Event(enable_timing=True)
+                if device_events is not None
+                else None
+            )
+            if encoder_started is not None:
+                encoder_started.record()
+            encoded = model.encode_with_auxiliary(sampled.prepared)
+            if encoder_finished is not None:
+                encoder_finished.record()
+                device_events.append(
+                    ("encoder", encoder_started, encoder_finished)
+                )
+            decoder_started = (
+                torch.cuda.Event(enable_timing=True)
+                if device_events is not None
+                else None
+            )
+            decoder_finished = (
+                torch.cuda.Event(enable_timing=True)
+                if device_events is not None
+                else None
+            )
+            if decoder_started is not None:
+                decoder_started.record()
+            decoded = (
+                model.decode(encoded.encoding)
+                if public_validation_step
+                else model.decode_prepared(encoded.encoding, sampled.prepared)
+            )
+            if decoder_finished is not None:
+                decoder_finished.record()
+                device_events.append(
+                    ("decoder", decoder_started, decoder_finished)
+                )
+            losses_started = (
+                torch.cuda.Event(enable_timing=True)
+                if device_events is not None
+                else None
+            )
+            losses_finished = (
+                torch.cuda.Event(enable_timing=True)
+                if device_events is not None
+                else None
+            )
+            if losses_started is not None:
+                losses_started.record()
+            reconstruction = sparse_multilod_losses(
+                encoded,
                 decoded,
                 sampled.prepared,
-                sampled.frontier_traces,
+                route_weight=float(training["route_loss_weight"]),
+                metadata_rvq_weight=model.config.metadata_rvq_fit_loss_weight,
             )
-            if report_step
+            if report_step:
+                with torch.no_grad():
+                    reconstruction_tree_parts.append(
+                        sparse_reconstruction_tree_statistics(
+                            decoded,
+                            sampled.prepared,
+                            sampled.frontier_traces,
+                        )
+                    )
+            total = reconstruction.total * document_weight
+            if final_group:
+                total = total + float(
+                    training["frontier_loss_weight"]
+                ) * frontier.nll
+            if losses_finished is not None:
+                losses_finished.record()
+                device_events.append(
+                    ("losses", losses_started, losses_finished)
+                )
+            backward_started = (
+                torch.cuda.Event(enable_timing=True)
+                if device_events is not None
+                else None
+            )
+            backward_finished = (
+                torch.cuda.Event(enable_timing=True)
+                if device_events is not None
+                else None
+            )
+            if backward_started is not None:
+                backward_started.record()
+            total.backward()
+            if backward_finished is not None:
+                backward_finished.record()
+                device_events.append(
+                    ("backward", backward_started, backward_finished)
+                )
+            synchronizer.accumulate()
+            reconstruction_coefficient.add_(
+                reconstruction.coefficient.detach(), alpha=document_weight
+            )
+            reconstruction_route_nll.add_(
+                reconstruction.route_nll.detach(), alpha=document_weight
+            )
+            reconstruction_route_perplexity.add_(
+                reconstruction.route_perplexity.detach(), alpha=document_weight
+            )
+            reconstruction_route_exception_fraction.add_(
+                reconstruction.route_exception_fraction.detach(),
+                alpha=document_weight,
+            )
+            metadata_token_total += encoded.encoding.metadata_token_ids.numel()
+            route_token_total += encoded.encoding.tree_route_code.token_ids.numel()
+            route_exception_token_total.add_(
+                encoded.encoding.route_exception_count.detach()
+            )
+            content_event_total += sampled.prepared.coefficients.event_count
+            dense_capacity_total += sampled.prepared.coefficients.dense_capacity
+            if control_step:
+                metadata_document_counts.append(
+                    encoded.encoding.metadata_document_offsets.diff()
+                )
+        optimizer_started = (
+            torch.cuda.Event(enable_timing=True)
+            if device_events is not None
             else None
         )
-        total = reconstruction.total + float(
-            training["frontier_loss_weight"]
-        ) * frontier.nll
-        total.backward()
-        if device_events is not None:
-            device_events[4].record()
-        synchronizer.accumulate()
+        optimizer_finished = (
+            torch.cuda.Event(enable_timing=True)
+            if device_events is not None
+            else None
+        )
+        if optimizer_started is not None:
+            optimizer_started.record()
         synchronizer.finish()
         gradient_norm, finite = synchronizer.norm_and_finiteness()
         finite_value = finite.to(torch.int32)
@@ -568,9 +731,20 @@ def train(
         else:
             outer = None
         synchronizer.zero()
-        if device_events is not None:
-            device_events[5].record()
+        if optimizer_finished is not None:
+            optimizer_finished.record()
+            device_events.append(
+                ("gradient_and_optimizer", optimizer_started, optimizer_finished)
+            )
             profiled_device_events = device_events
+
+        reconstruction_tree = (
+            combine_sparse_reconstruction_tree_statistics(
+                tuple(reconstruction_tree_parts)
+            )
+            if report_step
+            else None
+        )
 
         scale_ema = list(state["frontier_perplexity_ema_by_scale"])
         curriculum_observation = None
@@ -602,19 +776,20 @@ def train(
                 training["minimum_estimator_probability_for_scale_admission"]
             ):
                 metadata_counts = tuple(
-                    encoded.encoding.metadata_document_offsets.diff().tolist()
+                    torch.cat(tuple(metadata_document_counts)).tolist()
                 )
                 curriculum_observation = curriculum.observe_sparse_multilod(
                     document_scale_capacities=tuple(
                         trace.scale_capacities
-                        for trace in sampled.frontier_traces
+                        for trace in all_frontier_traces
                     ),
                     document_scale_ground_truth_events=tuple(
                         trace.scale_ground_truth_event_counts
-                        for trace in sampled.frontier_traces
+                        for trace in all_frontier_traces
                     ),
-                    document_scale_executed_events=(
-                        sampled.prepared.coefficients.document_scale_event_counts()
+                    document_scale_executed_events=tuple(
+                        tuple(scale.event_count for scale in frontier.document.scales)
+                        for frontier in sampled_frontiers
                     ),
                     route_tokens_per_document=(
                         (model.sparse_config.route_codec.token_count,) * physical
@@ -637,19 +812,12 @@ def train(
                 raise RuntimeError("report step omitted sparse tree statistics")
             device_stage_milliseconds = None
             if profiled_device_events is not None:
-                names = (
-                    "encoder",
-                    "decoder",
-                    "losses",
-                    "backward",
-                    "gradient_and_optimizer",
-                )
-                device_stage_milliseconds = {
-                    name: profiled_device_events[index].elapsed_time(
-                        profiled_device_events[index + 1]
+                device_stage_milliseconds = {}
+                for name, started, finished in profiled_device_events:
+                    device_stage_milliseconds[name] = (
+                        device_stage_milliseconds.get(name, 0.0)
+                        + started.elapsed_time(finished)
                     )
-                    for index, name in enumerate(names)
-                }
             telemetry.write(json.dumps({
                 "phase": "training",
                 "step": state["steps"],
@@ -663,8 +831,10 @@ def train(
                 "images_per_second": report_images / report_seconds,
                 "device_stage_milliseconds": device_stage_milliseconds,
                 "active_scale_count": curriculum.active_scale_count,
-                "content_events": sampled.prepared.coefficients.event_count,
-                "dense_capacity": sampled.prepared.coefficients.dense_capacity,
+                "content_events": content_event_total,
+                "dense_capacity": dense_capacity_total,
+                "model_microbatches": len(sampled_groups),
+                "maximum_packed_content_events": maximum_packed_content_events,
                 "frontier_event_count": frontier.event_count,
                 "frontier_nll": float(frontier.nll.detach()),
                 "frontier_perplexity": perplexity_value,
@@ -675,16 +845,16 @@ def train(
                 "frontier_predicted_live_fraction": float(frontier.predicted_live_fraction.detach()),
                 "frontier_mask_distribution_js": float(frontier.mask_distribution_js.detach()),
                 "estimator_probability": estimator_probability,
-                "scale_estimator_probabilities": sampled.frontier_traces[0].scale_estimator_probabilities,
+                "scale_estimator_probabilities": all_frontier_traces[0].scale_estimator_probabilities,
                 "estimator_selection_fraction": float(frontier.estimator_selection_fraction.detach()),
-                "coefficient_loss": float(reconstruction.coefficient.detach()),
-                "route_nll": float(reconstruction.route_nll.detach()),
-                "route_perplexity": float(reconstruction.route_perplexity.detach()),
-                "route_exception_fraction": float(reconstruction.route_exception_fraction.detach()),
-                "metadata_tokens": int(encoded.encoding.metadata_token_ids.numel()),
-                "route_tokens": int(encoded.encoding.tree_route_code.token_ids.numel()),
-                "route_exception_tokens": int(encoded.encoding.route_exception_count),
-                "public_route_tokens": int(encoded.encoding.tree_route_code.token_ids.numel() + encoded.encoding.route_exception_count),
+                "coefficient_loss": float(reconstruction_coefficient),
+                "route_nll": float(reconstruction_route_nll),
+                "route_perplexity": float(reconstruction_route_perplexity),
+                "route_exception_fraction": float(reconstruction_route_exception_fraction),
+                "metadata_tokens": metadata_token_total,
+                "route_tokens": route_token_total,
+                "route_exception_tokens": int(route_exception_token_total),
+                "public_route_tokens": int(route_token_total + route_exception_token_total),
                 "ground_truth_scale_event_counts": [int(value) for value in reconstruction_tree.target_scale_event_counts],
                 "reconstructed_scale_event_counts": [int(value) for value in reconstruction_tree.reconstructed_scale_event_counts],
                 "reconstruction_scale_event_distribution_js": float(reconstruction_tree.scale_event_distribution_js.detach()),

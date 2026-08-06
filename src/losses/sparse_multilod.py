@@ -44,6 +44,10 @@ class SparseReconstructionTreeStatistics(NamedTuple):
     reconstructed_to_target_event_ratio: torch.Tensor
     successor_mask_distribution_js: torch.Tensor
     successor_mask_accuracy: torch.Tensor
+    target_successor_mask_counts: torch.Tensor
+    reconstructed_successor_mask_counts: torch.Tensor
+    successor_mask_correct_count: torch.Tensor
+    successor_mask_event_count: int
 
 
 def _categorical_js(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
@@ -249,6 +253,58 @@ def sparse_reconstruction_tree_statistics(
         successor_mask_accuracy=predicted_masks.eq(target_masks).to(
             torch.float32
         ).mean(),
+        target_successor_mask_counts=target_mask_counts,
+        reconstructed_successor_mask_counts=predicted_mask_counts,
+        successor_mask_correct_count=predicted_masks.eq(target_masks).to(
+            torch.float32
+        ).sum(),
+        successor_mask_event_count=target_masks.shape[0],
+    )
+
+
+def combine_sparse_reconstruction_tree_statistics(
+    statistics: tuple[SparseReconstructionTreeStatistics, ...],
+) -> SparseReconstructionTreeStatistics:
+    """Combine token-bounded microbatches into one exact update statistic."""
+
+    if not statistics:
+        raise ValueError("at least one sparse reconstruction statistic is required")
+    target_scale_counts = torch.stack(tuple(
+        value.target_scale_event_counts for value in statistics
+    )).sum(dim=0)
+    reconstructed_scale_counts = torch.stack(tuple(
+        value.reconstructed_scale_event_counts for value in statistics
+    )).sum(dim=0)
+    target_mask_counts = torch.stack(tuple(
+        value.target_successor_mask_counts for value in statistics
+    )).sum(dim=0)
+    reconstructed_mask_counts = torch.stack(tuple(
+        value.reconstructed_successor_mask_counts for value in statistics
+    )).sum(dim=0)
+    correct = torch.stack(tuple(
+        value.successor_mask_correct_count for value in statistics
+    )).sum()
+    event_count = sum(value.successor_mask_event_count for value in statistics)
+    return SparseReconstructionTreeStatistics(
+        target_scale_event_counts=target_scale_counts,
+        reconstructed_scale_event_counts=reconstructed_scale_counts,
+        scale_event_distribution_js=_categorical_js(
+            reconstructed_scale_counts,
+            target_scale_counts,
+        ),
+        reconstructed_to_target_event_ratio=(
+            reconstructed_scale_counts.sum()
+            / target_scale_counts.sum().clamp_min(1.0)
+        ),
+        successor_mask_distribution_js=_categorical_js(
+            reconstructed_mask_counts,
+            target_mask_counts,
+        ),
+        successor_mask_accuracy=correct / max(event_count, 1),
+        target_successor_mask_counts=target_mask_counts,
+        reconstructed_successor_mask_counts=reconstructed_mask_counts,
+        successor_mask_correct_count=correct,
+        successor_mask_event_count=event_count,
     )
 
 
@@ -362,6 +418,7 @@ __all__ = [
     "SparseFrontierLosses",
     "SparseReconstructionTreeStatistics",
     "SparseMultiLODLosses",
+    "combine_sparse_reconstruction_tree_statistics",
     "sparse_frontier_losses",
     "sparse_reconstruction_tree_statistics",
     "sparse_multilod_losses",

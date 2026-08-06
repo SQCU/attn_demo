@@ -62,7 +62,8 @@
     "epsilon_successor_targets": null
   },
   "training": {
-    "physical_microbatch": 8,
+    "physical_microbatch": 16,
+    "maximum_packed_content_events": 6144,
     "minimum_accumulation_steps": 1,
     "maximum_accumulation_steps": 1,
     "control_update_every_steps": 8,
