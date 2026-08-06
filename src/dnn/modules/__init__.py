@@ -145,6 +145,14 @@ from .ztp_sit_sparsity import (
     ZTPSITSparsityObservations,
     ZTPSparseSITEncoderForward,
 )
+from .ztp_mask_operand_rvq import (
+    PackedZTPMaskOperandTokens,
+    ZTPMaskModOperands,
+    ZTPMaskOperandRVQ,
+    ZTPMaskOperandRVQConfig,
+    selected_probability_logit_bias,
+    ztp_causal_mask_mod,
+)
 
 
 # These concise names describe the semantic boundary used by new codec
@@ -208,6 +216,7 @@ __all__ = [
     "LogSNRCatPatchAutoencoder",
     "LogSNRCatSubspaceSparsity",
     "PackedPatchField",
+    "PackedZTPMaskOperandTokens",
     "PrefixZeroUnpack",
     "PublicRouteContinuousSITDecoding",
     "PublicRouteContinuousSITEncoding",
@@ -263,4 +272,9 @@ __all__ = [
     "ZTPSITSparsityConfig",
     "ZTPSITSparsityObservations",
     "ZTPSparseSITEncoderForward",
+    "ZTPMaskModOperands",
+    "ZTPMaskOperandRVQ",
+    "ZTPMaskOperandRVQConfig",
+    "selected_probability_logit_bias",
+    "ztp_causal_mask_mod",
 ]
