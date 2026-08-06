@@ -56,6 +56,7 @@ SparseMultiLODCursorProducer = Callable[
 
 SPARSE_SCALE_NORMALIZATION_ROW_TAG = 4097
 SPARSE_SCALE_NORMALIZATION_VALUES_PER_ROW = 16
+SPARSE_TREE_EVENT_EXTENT_SEMANTIC = 2
 
 
 class SparseScaleSuccessorTargets(NamedTuple):
@@ -159,12 +160,33 @@ def prepare_sparse_multilod_metadata(
             for scale in coefficients.scales
         )
         scale_count = len(scale_counts)
+        # The generic dense descriptor stores one patch width, row extent,
+        # and token budget per scale.  Sparse multi-LOD has one shared detail
+        # brick grammar and its exact route already supplies every per-scale
+        # event extent.  Repeating those arrays here both duplicates the route
+        # and shifts the following literal serialization coordinates whenever
+        # a curriculum scale is admitted, turning one scalar change into a
+        # large exact-RVQ residual.  Keep this semantic frame depth-stable:
+        # one physical brick width, one total sparse-event extent, and no
+        # fixed token budget.  Active depth and causal scale normalization stay
+        # in the extension rows below.
         descriptor = field_document_descriptor_from_coefficient_layout(
             layout,
             serialization,
-            tokens_per_scale=(0,) * scale_count,
-            cells_per_patch=(serialization.cells_per_brick,) * scale_count,
-            scale_row_counts=scale_counts,
+            tokens_per_scale=(),
+            cells_per_patch=(serialization.cells_per_brick,),
+            scale_row_counts=(sum(scale_counts),),
+        )
+        descriptor = replace(
+            descriptor,
+            streams=(
+                replace(
+                    descriptor.streams[0],
+                    extent_semantic_identifier=(
+                        SPARSE_TREE_EVENT_EXTENT_SEMANTIC
+                    ),
+                ),
+            ),
         )
         normalization_rows = []
         scales = event_tokens.document_scale_input_scales[document]
