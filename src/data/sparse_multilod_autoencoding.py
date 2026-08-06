@@ -402,6 +402,27 @@ class SparseMultiLODDataModule:
             sample_keys,
             maximum_scale_count=sampling.maximum_scale_count,
         )
+        return self.prepare_sampled_frontiers_from_cursors(
+            cursors,
+            estimator,
+            sampling,
+            estimator_perplexity=estimator_perplexity,
+            device=device,
+            generator=generator,
+        )
+
+    def prepare_sampled_frontiers_from_cursors(
+        self,
+        cursors: Sequence[SparseCoefficientCursor],
+        estimator: SparseFrontierEstimator,
+        sampling: SparseFrontierSamplingConfig,
+        *,
+        estimator_perplexity: float | Sequence[float],
+        device: torch.device | str,
+        generator: torch.Generator | None = None,
+    ) -> PreparedSampledSparseMultiLOD:
+        """Sample already coefficientified cursors into a model-ready pack."""
+
         sampled = tuple(
             sample_sparse_frontier(
                 cursor,

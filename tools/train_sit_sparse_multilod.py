@@ -1,6 +1,8 @@
 """Distributed training over causally sampled sparse multi-LOD frontiers."""
 
 from argparse import ArgumentParser
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 import json
 import os
@@ -169,7 +171,9 @@ def train(
     data_module = open_sparse_multilod_autoencoding_data_module(
         model_configuration=model_values,
         data_configuration=configuration["data"],
-        device=device,
+        device=torch.device(
+            str(runtime.get("data_preparation_device", device.type))
+        ),
     )
     training = configuration["training"]
     curriculum = ScaleSupportCurriculum.from_configuration(
@@ -305,20 +309,71 @@ def train(
     run_started = time.perf_counter()
     carried_seconds = float(state["training_seconds"])
     physical = int(training["physical_microbatch"])
-    while float(state["training_seconds"]) < maximum_seconds:
-        step_started = time.perf_counter()
+    image_stride = physical * world_size
+    island_id = 0 if deployment is None else int(deployment["island_id"])
+    island_count = 1 if deployment is None else int(deployment["island_count"])
+    prefetch_depth = int(runtime.get("cursor_prefetch_depth", 1))
+    if prefetch_depth <= 0:
+        raise ValueError("cursor_prefetch_depth must be positive")
+    prefetched = deque()
+
+    def submit_cursor(executor, images_seen, scale_count):
         keys = _sample_keys(
             configuration,
-            images_seen=int(state["images_seen"]),
+            images_seen=images_seen,
             rank=rank,
-            island_id=0 if deployment is None else int(deployment["island_id"]),
-            island_count=1 if deployment is None else int(deployment["island_count"]),
+            island_id=island_id,
+            island_count=island_count,
         )
+        return (
+            images_seen,
+            scale_count,
+            executor.submit(
+                data_module.cursors,
+                keys,
+                maximum_scale_count=scale_count,
+            ),
+        )
+
+    cursor_executor = ThreadPoolExecutor(
+        max_workers=1,
+        thread_name_prefix=f"sparse-cursor-rank-{rank}",
+    )
+    while float(state["training_seconds"]) < maximum_seconds:
+        step_started = time.perf_counter()
+        current_images_seen = int(state["images_seen"])
+        current_scale_count = curriculum.active_scale_count
+        if (
+            not prefetched
+            or prefetched[0][0] != current_images_seen
+            or prefetched[0][1] != current_scale_count
+        ):
+            for _images, _scales, future in prefetched:
+                future.cancel()
+            prefetched.clear()
+            for ahead in range(prefetch_depth):
+                prefetched.append(
+                    submit_cursor(
+                        cursor_executor,
+                        current_images_seen + ahead * image_stride,
+                        current_scale_count,
+                    )
+                )
+        _images, _scales, cursor_future = prefetched.popleft()
         preparation_started = time.perf_counter()
-        sampled = data_module.prepare_sampled_frontiers(
-            keys,
+        cursors = cursor_future.result()
+        tail_images_seen = current_images_seen + prefetch_depth * image_stride
+        prefetched.append(
+            submit_cursor(
+                cursor_executor,
+                tail_images_seen,
+                current_scale_count,
+            )
+        )
+        sampled = data_module.prepare_sampled_frontiers_from_cursors(
+            cursors,
             model.predict_frontier_successors,
-            _sampling_configuration(configuration, curriculum.active_scale_count),
+            _sampling_configuration(configuration, current_scale_count),
             estimator_perplexity=tuple(
                 float(value)
                 for value in state["frontier_perplexity_ema_by_scale"]
@@ -489,6 +544,7 @@ def train(
             )
             next_checkpoint += checkpoint_interval
 
+    cursor_executor.shutdown(wait=True, cancel_futures=True)
     if diloco is not None:
         diloco.finish(
             step_end=int(state["optimizer_updates"]),
