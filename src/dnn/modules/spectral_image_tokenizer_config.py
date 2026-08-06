@@ -45,9 +45,9 @@ class ContinuousSITTransformerConfig:
 class ContinuousSITConfig:
     """Paper-scale patch capacity with a continuous center sequence."""
 
-    scale_count: int
+    scale_count: int | None
     coefficient_serialization: ImageCoefficientSerialization
-    tokens_per_scale: tuple[int, ...]
+    tokens_per_scale: tuple[int, ...] | None
     patch_dimensions: tuple[int, ...]
     hidden_dim: int
     latent_dim: int
@@ -67,13 +67,13 @@ class ContinuousSITConfig:
 
     @property
     def sequence_length(self) -> int:
-        return sum(self.tokens_per_scale)
+        return sum(self.tokens_per_scale or ())
 
     @property
     def maximum_coefficient_type_positions(self) -> int:
         return max(
-            self.tokens_per_scale[0],
-            sum(self.tokens_per_scale[1:]),
+            (self.tokens_per_scale or (0,))[0],
+            sum((self.tokens_per_scale or (0,))[1:]),
         )
 
 

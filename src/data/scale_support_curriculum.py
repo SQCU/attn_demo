@@ -19,7 +19,6 @@ class ScaleSupportCurriculum:
     rewards a policy for exceeding the corpus's ground-truth opportunity.
     """
 
-    scale_count: int
     active_scale_count: int
     admission_fraction: float
     ema_new_weight: float
@@ -33,11 +32,9 @@ class ScaleSupportCurriculum:
         cls,
         configuration: Mapping[str, object],
         *,
-        scale_count: int,
         state: Mapping[str, object] | None = None,
     ) -> "ScaleSupportCurriculum":
         curriculum = cls(
-            scale_count=scale_count,
             active_scale_count=int(
                 configuration["initial_completed_scale_count"]
             ),
@@ -109,8 +106,7 @@ class ScaleSupportCurriculum:
         self.observations += 1
         admitted = False
         if (
-            self.active_scale_count < self.scale_count
-            and self.observations >= self.minimum_observations
+            self.observations >= self.minimum_observations
             and self.ema_realized_fraction >= self.admission_fraction
         ):
             self.active_scale_count += 1
@@ -179,7 +175,6 @@ class ScaleSupportCurriculum:
     def state_dict(self) -> dict[str, object]:
         return {
             "active_scale_count": self.active_scale_count,
-            "scale_count": self.scale_count,
             "ema_realized_fraction": self.ema_realized_fraction,
             "admission_fraction": self.admission_fraction,
             "observations": self.observations,

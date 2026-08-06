@@ -3,14 +3,14 @@
   "name": "sit_continuous_sparse_multilod_16k",
   "model": {
     "codec_module": "continuous_sit_sparse_multilod",
-    "scale_count": 11,
+    "scale_count": null,
     "coefficient_serialization": {
       "levels": 10,
       "cells_per_brick": 16,
       "variable_depth": true
     },
-    "tokens_per_scale": [16, 16, 64, 256, 512, 512, 512, 512, 512, 512, 512],
-    "cells_per_patch": [16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16],
+    "tokens_per_scale": null,
+    "cells_per_patch": null,
     "metadata_rvq": {
       "descriptor_width": 64,
       "rate_adaptive_stages": true,

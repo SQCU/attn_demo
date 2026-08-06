@@ -265,7 +265,6 @@ def train(
     training = configuration["training"]
     curriculum = ScaleSupportCurriculum.from_configuration(
         training["resolution_curriculum"],
-        scale_count=int(model_values["scale_count"]),
     )
     state = {
         "steps": 0,
@@ -274,7 +273,7 @@ def train(
         "training_seconds": 0.0,
         "frontier_perplexity_ema_by_scale": [
             float(training["frontier_sampling"]["category_count"])
-        ] * int(model_values["scale_count"]),
+        ] * curriculum.active_scale_count,
         "resolution_curriculum": curriculum.state_dict(),
     }
     checkpoint = (
@@ -287,7 +286,6 @@ def train(
         state = dict(checkpoint["training_state"])
         curriculum = ScaleSupportCurriculum.from_configuration(
             training["resolution_curriculum"],
-            scale_count=int(model_values["scale_count"]),
             state=state["resolution_curriculum"],
         )
 
@@ -783,7 +781,6 @@ def train(
                     (1.0 - ema_weight) * float(scale_ema[scale])
                     + ema_weight * value
                 )
-            state["frontier_perplexity_ema_by_scale"] = scale_ema
             admission_scale = curriculum.active_scale_count - 1
             estimator_probability = estimator_probability_from_perplexity(
                 float(scale_ema[admission_scale]),
@@ -813,6 +810,9 @@ def train(
                     ),
                     semantic_metadata_tokens_per_document=metadata_counts,
                 )
+                if curriculum_observation["admitted_next_scale"]:
+                    scale_ema.append(float(category_count))
+            state["frontier_perplexity_ema_by_scale"] = scale_ema
         state["resolution_curriculum"] = curriculum.state_dict()
         state["steps"] = int(state["steps"]) + 1
         state["images_seen"] = int(state["images_seen"]) + physical * world_size

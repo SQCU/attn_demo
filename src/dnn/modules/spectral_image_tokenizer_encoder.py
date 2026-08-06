@@ -180,6 +180,7 @@ class ContinuousSITEncoder(nn.Module):
         maximum_routed_rows = (
             None
             if maximum_documents is None
+            or self.config.tokens_per_scale is None
             or approximation_top_k + detail_top_k == 0
             else max(
                 maximum_documents
@@ -193,17 +194,26 @@ class ContinuousSITEncoder(nn.Module):
         self.backbone.prepare_compiled_execution_(
             maximum_routed_rows=maximum_routed_rows,
         )
-        if self.factorized_patch_embeddings is not None:
+        if (
+            self.factorized_patch_embeddings is not None
+            and self.config.tokens_per_scale is not None
+        ):
             self.factorized_patch_embeddings.preflight(tuple(
                 maximum_documents * tokens
                 for tokens in self.config.tokens_per_scale
             ))
-        if self.independent_patch_embeddings is not None:
+        if (
+            self.independent_patch_embeddings is not None
+            and self.config.tokens_per_scale is not None
+        ):
             self.independent_patch_embeddings.preflight(tuple(
                 maximum_documents * tokens
                 for tokens in self.config.tokens_per_scale
             ))
-        if self.tied_patch_embeddings is not None:
+        if (
+            self.tied_patch_embeddings is not None
+            and self.config.tokens_per_scale is not None
+        ):
             self.tied_patch_embeddings.preflight(tuple(
                 maximum_documents * tokens
                 for tokens in self.config.tokens_per_scale
