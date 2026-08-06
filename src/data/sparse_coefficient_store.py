@@ -179,6 +179,7 @@ class SparseCoefficientStoreWriter:
     def finalize(self) -> Path:
         """Publish the small scale directory after all pages are durable."""
 
+        self._rewrite_successor_masks()
         manifest = {
             "format": SPARSE_COEFFICIENT_STORE_FORMAT,
             "layout": _layout_mapping(self.layout),
@@ -207,6 +208,75 @@ class SparseCoefficientStoreWriter:
         manifest_path = self.destination / "manifest.json"
         pending.replace(manifest_path)
         return manifest_path
+
+    def _rewrite_successor_masks(self) -> None:
+        """Relink adjacent sparse pages independently of traversal timing."""
+
+        for page in self._scale_pages[self.layout.levels]:
+            _write_range(
+                self._path(self.layout.levels, "successor.u8"),
+                torch.zeros(page.row_count, dtype=torch.uint8),
+                start=page.row_start,
+            )
+        for parent_scale in reversed(range(self.layout.levels)):
+            child_pages = self._scale_pages[parent_scale + 1]
+            child_page_lasts = tuple(page.last_ordinal for page in child_pages)
+            for parent_page in self._scale_pages[parent_scale]:
+                parent_ordinals = _read_range(
+                    self._path(parent_scale, "ord.i64"),
+                    dtype=torch.int64,
+                    start=parent_page.row_start,
+                    count=parent_page.row_count,
+                )
+                masks = torch.zeros(parent_page.row_count, dtype=torch.int64)
+                child_begin = (
+                    parent_page.first_ordinal
+                    if parent_scale == 0
+                    else parent_page.first_ordinal * 4
+                )
+                child_end = (
+                    parent_page.last_ordinal + 1
+                    if parent_scale == 0
+                    else (parent_page.last_ordinal + 1) * 4
+                )
+                child_page_index = bisect_left(child_page_lasts, child_begin)
+                while (
+                    child_page_index < len(child_pages)
+                    and child_pages[child_page_index].first_ordinal < child_end
+                ):
+                    child_page = child_pages[child_page_index]
+                    child_ordinals = _read_range(
+                        self._path(parent_scale + 1, "ord.i64"),
+                        dtype=torch.int64,
+                        start=child_page.row_start,
+                        count=child_page.row_count,
+                    )
+                    selected = child_ordinals.ge(child_begin) & child_ordinals.lt(
+                        child_end
+                    )
+                    children = child_ordinals[selected]
+                    if parent_scale == 0:
+                        parents = children
+                        bits = torch.ones_like(children)
+                    else:
+                        parents = children.bitwise_right_shift(2)
+                        slots = children.bitwise_and(3)
+                        bits = torch.ones_like(slots) << slots
+                    positions = torch.searchsorted(parent_ordinals, parents)
+                    matched = positions.lt(parent_ordinals.shape[0])
+                    clamped = positions.clamp(
+                        max=max(parent_ordinals.shape[0] - 1, 0)
+                    )
+                    matched &= parent_ordinals.index_select(0, clamped).eq(
+                        parents
+                    )
+                    masks.index_add_(0, clamped[matched], bits[matched])
+                    child_page_index += 1
+                _write_range(
+                    self._path(parent_scale, "successor.u8"),
+                    masks.to(torch.uint8),
+                    start=parent_page.row_start,
+                )
 
 
 def write_sparse_coefficient_document(
@@ -303,6 +373,14 @@ def _read_range(
         source.seek(start * item_size)
         payload = bytearray(source.read(count * item_size))
     return torch.frombuffer(payload, dtype=dtype).clone()
+
+
+def _write_range(path: Path, values: torch.Tensor, *, start: int) -> None:
+    payload = values.detach().cpu().contiguous().numpy().tobytes()
+    item_size = values.element_size()
+    with path.open("r+b") as destination:
+        destination.seek(start * item_size)
+        destination.write(payload)
 
 
 def _read_selected(

@@ -1,6 +1,7 @@
 """Bounded-memory Haar analysis into sparse multi-LOD coefficient events."""
 
 from collections.abc import Callable
+from dataclasses import replace
 from functools import lru_cache
 import math
 from pathlib import Path
@@ -354,6 +355,40 @@ def _analyze_source_node(
     return approximation
 
 
+def _relink_in_memory_scales(
+    scales: tuple[SparseCoefficientRows, ...],
+) -> tuple[SparseCoefficientRows, ...]:
+    linked = list(scales)
+    linked[-1] = replace(
+        linked[-1],
+        successor_masks=torch.zeros_like(linked[-1].successor_masks),
+    )
+    for parent_scale in reversed(range(len(linked) - 1)):
+        parent = linked[parent_scale]
+        children = linked[parent_scale + 1].ordinals
+        if parent_scale == 0:
+            parent_ordinals = children
+            bits = torch.ones_like(children)
+        else:
+            parent_ordinals = children.bitwise_right_shift(2)
+            slots = children.bitwise_and(3)
+            bits = torch.ones_like(slots) << slots
+        positions = torch.searchsorted(parent.ordinals, parent_ordinals)
+        matched = positions.lt(parent.event_count)
+        clamped = positions.clamp(max=max(parent.event_count - 1, 0))
+        matched &= parent.ordinals.index_select(0, clamped).eq(parent_ordinals)
+        masks = torch.zeros(
+            parent.event_count,
+            dtype=torch.int64,
+            device=parent.ordinals.device,
+        ).index_add(0, clamped[matched], bits[matched])
+        linked[parent_scale] = replace(
+            parent,
+            successor_masks=masks.to(torch.uint8),
+        )
+    return tuple(linked)
+
+
 def streaming_field_rms(
     sample_region: SampleRegion,
     *,
@@ -548,9 +583,14 @@ def analyze_sparse_haar_multilod(
         ),
         capacity=-(-(coarse_height * coarse_width) // cells_per_row),
     )
+    scales = (approximation, *tuple(detail_rows[1:]))
     return SparseMultiLODDocument(
         layout=layout,
-        scales=(approximation, *tuple(detail_rows[1:])),
+        scales=(
+            scales
+            if row_sink is not None
+            else _relink_in_memory_scales(scales)
+        ),
         document_rms=rms,
         relative_epsilon=relative_epsilon,
         source_parameters=source_parameters,
