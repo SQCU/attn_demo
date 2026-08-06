@@ -661,7 +661,7 @@ class ZTPCategoricalSparseContinuousSpectralImageTokenizer(
             routing_rvq_fit_loss=(
                 metadata_tokens.codebook_fit_loss.new_zeros(())
                 if not routing_fit_terms
-                else torch.stack(tuple(routing_fit_terms)).mean()
+                else torch.stack(tuple(routing_fit_terms)).sum()
             ),
         )
 
