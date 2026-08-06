@@ -9,6 +9,13 @@
     "intraop_threads_by_local_rank": [8, 8],
     "interop_threads": 1
   },
+  "distributed": {
+    "gradient_reduction": {
+      "mode": "final_backward_bucket_allreduce",
+      "dtype": "float32",
+      "bucket_megabytes": 64
+    }
+  },
   "training": {
     "structured_statistics_every_optimizer_steps": 64
   },
