@@ -36,7 +36,6 @@ from .spectral_patches import (
     SpectralDecoderGeometry,
     prepare_spectral_patches,
     spectral_patch_grids,
-    spectral_patch_row_counts,
 )
 from .source import CoefficientProducer, open_source, prepare_batch
 from .configuration import load_data_source_configuration
@@ -861,14 +860,9 @@ def _prepare_spectral_autoencoding(
                 if patches.framing.patchification == "rectangular_grid"
                 else patches.framing.cells_per_patch
             ),
-            scale_row_counts=spectral_patch_row_counts(
-                layout,
-                tokens_per_scale=patches.framing.tokens_per_scale,
-                cells_per_patch=(
-                    None
-                    if patches.framing.patchification == "rectangular_grid"
-                    else patches.framing.cells_per_patch
-                ),
+            scale_row_counts=tuple(
+                int(offsets[document + 1] - offsets[document])
+                for offsets in framing.scale_document_offsets
             ),
         )
         for document, layout in enumerate(target.layouts)
