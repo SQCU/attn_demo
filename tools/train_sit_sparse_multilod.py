@@ -28,6 +28,7 @@ from de_fault_transformer.train import OverlappedGradientAccumulator  # noqa: E4
 from src.data import (  # noqa: E402
     ScaleSupportCurriculum,
     SparseFrontierSamplingConfig,
+    estimator_probability_from_perplexity,
     open_sparse_multilod_autoencoding_data_module,
 )
 from src.losses import (  # noqa: E402
@@ -180,9 +181,9 @@ def train(
         "optimizer_updates": 0,
         "images_seen": 0,
         "training_seconds": 0.0,
-        "frontier_perplexity_ema": float(
-            training["frontier_sampling"]["category_count"]
-        ),
+        "frontier_perplexity_ema_by_scale": [
+            float(training["frontier_sampling"]["category_count"])
+        ] * int(model_values["scale_count"]),
         "resolution_curriculum": curriculum.state_dict(),
     }
     checkpoint = (
@@ -210,7 +211,10 @@ def train(
         initial_keys,
         model.predict_frontier_successors,
         _sampling_configuration(configuration, curriculum.active_scale_count),
-        estimator_perplexity=float(state["frontier_perplexity_ema"]),
+        estimator_perplexity=tuple(
+            float(value)
+            for value in state["frontier_perplexity_ema_by_scale"]
+        ),
         device=device,
     )
     if checkpoint is None:
@@ -310,7 +314,10 @@ def train(
             keys,
             model.predict_frontier_successors,
             _sampling_configuration(configuration, curriculum.active_scale_count),
-            estimator_perplexity=float(state["frontier_perplexity_ema"]),
+            estimator_perplexity=tuple(
+                float(value)
+                for value in state["frontier_perplexity_ema_by_scale"]
+            ),
             device=device,
         )
         preparation_seconds = time.perf_counter() - preparation_started
@@ -367,11 +374,27 @@ def train(
             observed_perplexity.div_(world_size)
         perplexity_value = float(observed_perplexity)
         ema_weight = float(training["perplexity_ema_new_weight"])
-        state["frontier_perplexity_ema"] = (
-            (1.0 - ema_weight) * float(state["frontier_perplexity_ema"])
-            + ema_weight * perplexity_value
+        perplexity_by_scale = frontier.perplexity_by_scale.detach()
+        if world_size > 1:
+            distributed.all_reduce(perplexity_by_scale)
+            perplexity_by_scale.div_(world_size)
+        scale_perplexity_values = tuple(
+            float(value) for value in perplexity_by_scale
         )
-        estimator_probability = sampled.frontier_traces[0].estimator_probability
+        scale_ema = list(state["frontier_perplexity_ema_by_scale"])
+        for scale, value in enumerate(scale_perplexity_values):
+            scale_ema[scale] = (
+                (1.0 - ema_weight) * float(scale_ema[scale])
+                + ema_weight * value
+            )
+        state["frontier_perplexity_ema_by_scale"] = scale_ema
+        admission_scale = curriculum.active_scale_count - 1
+        estimator_probability = estimator_probability_from_perplexity(
+            float(scale_ema[admission_scale]),
+            category_count=int(
+                training["frontier_sampling"]["category_count"]
+            ),
+        )
         curriculum_observation = None
         if estimator_probability >= float(
             training["minimum_estimator_probability_for_scale_admission"]
@@ -419,12 +442,14 @@ def train(
                 "frontier_event_count": frontier.event_count,
                 "frontier_nll": float(frontier.nll.detach()),
                 "frontier_perplexity": perplexity_value,
-                "frontier_perplexity_ema": state["frontier_perplexity_ema"],
+                "frontier_perplexity_by_scale": scale_perplexity_values,
+                "frontier_perplexity_ema_by_scale": scale_ema,
                 "frontier_accuracy": float(frontier.accuracy.detach()),
                 "frontier_target_live_fraction": float(frontier.target_live_fraction.detach()),
                 "frontier_predicted_live_fraction": float(frontier.predicted_live_fraction.detach()),
                 "frontier_mask_distribution_js": float(frontier.mask_distribution_js.detach()),
                 "estimator_probability": estimator_probability,
+                "scale_estimator_probabilities": sampled.frontier_traces[0].scale_estimator_probabilities,
                 "estimator_selection_fraction": float(frontier.estimator_selection_fraction.detach()),
                 "coefficient_loss": float(reconstruction.coefficient.detach()),
                 "route_nll": float(reconstruction.route_nll.detach()),

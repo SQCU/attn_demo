@@ -26,6 +26,7 @@ class SparseFrontierLosses(NamedTuple):
 
     nll: torch.Tensor
     perplexity: torch.Tensor
+    perplexity_by_scale: torch.Tensor
     accuracy: torch.Tensor
     predicted_live_fraction: torch.Tensor
     target_live_fraction: torch.Tensor
@@ -86,12 +87,29 @@ def sparse_frontier_losses(
         )
     )
     nll = functional.cross_entropy(logits, targets)
+    scale_count = max(len(trace.scale_logits) for trace in traces)
+    perplexity_by_scale = torch.stack(tuple(
+        functional.cross_entropy(
+            torch.cat(tuple(
+                trace.scale_logits[scale]
+                for trace in traces
+                if scale < len(trace.scale_logits)
+            )).to(accumulation_dtype),
+            torch.cat(tuple(
+                trace.scale_target_masks[scale]
+                for trace in traces
+                if scale < len(trace.scale_target_masks)
+            )).to(torch.int64),
+        ).exp()
+        for scale in range(scale_count)
+    ))
     predicted = logits.argmax(dim=-1)
     target_counts = torch.bincount(targets, minlength=16).to(torch.float32)
     predicted_counts = torch.bincount(predicted, minlength=16).to(torch.float32)
     return SparseFrontierLosses(
         nll=nll,
         perplexity=nll.exp(),
+        perplexity_by_scale=perplexity_by_scale,
         accuracy=predicted.eq(targets).to(torch.float32).mean(),
         predicted_live_fraction=predicted.ne(0).to(torch.float32).mean(),
         target_live_fraction=targets.ne(0).to(torch.float32).mean(),

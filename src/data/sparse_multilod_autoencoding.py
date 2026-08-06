@@ -370,7 +370,7 @@ class SparseMultiLODDataModule:
         estimator: SparseFrontierEstimator,
         sampling: SparseFrontierSamplingConfig,
         *,
-        estimator_perplexity: float,
+        estimator_perplexity: float | Sequence[float],
         device: torch.device | str,
         generator: torch.Generator | None = None,
     ) -> PreparedSampledSparseMultiLOD:

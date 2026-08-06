@@ -1,6 +1,6 @@
 """Causal GT/estimator meta-sampling over sparse coefficient cursors."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 
 import torch
@@ -34,11 +34,17 @@ class SparseFrontierSamplingTrace:
     scale_target_masks: tuple[torch.Tensor, ...]
     scale_sampled_masks: tuple[torch.Tensor, ...]
     scale_estimator_selections: tuple[torch.Tensor, ...]
-    estimator_probability: float
+    scale_estimator_probabilities: tuple[float, ...]
     ground_truth_input_events: int
     executed_events: int
     scale_ground_truth_event_counts: tuple[int, ...]
     scale_capacities: tuple[int, ...]
+
+    @property
+    def estimator_probability(self) -> float:
+        """Compatibility summary: trust at the deepest visited scale."""
+
+        return self.scale_estimator_probabilities[-1]
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,7 +134,7 @@ def sample_sparse_frontier(
     estimator: SparseFrontierEstimator,
     config: SparseFrontierSamplingConfig,
     *,
-    estimator_perplexity: float,
+    estimator_perplexity: float | Sequence[float],
     device: torch.device | str,
     generator: torch.Generator | None = None,
 ) -> SampledSparseFrontier:
@@ -147,9 +153,10 @@ def sample_sparse_frontier(
     )
     if maximum_scales <= 0 or config.maximum_content_events <= 0:
         raise ValueError("frontier limits must admit at least one scale and event")
-    probability = estimator_probability_from_perplexity(
-        estimator_perplexity,
-        category_count=config.category_count,
+    perplexities = (
+        (float(estimator_perplexity),) * maximum_scales
+        if isinstance(estimator_perplexity, int | float)
+        else tuple(float(value) for value in estimator_perplexity)
     )
     rows = cursor.roots(device=device)
     if rows.event_count > config.maximum_content_events:
@@ -167,10 +174,15 @@ def sample_sparse_frontier(
     targets_by_scale: list[torch.Tensor] = []
     samples_by_scale: list[torch.Tensor] = []
     selections_by_scale: list[torch.Tensor] = []
+    probabilities_by_scale: list[float] = []
     ground_truth_input_events = 0
     executed_events = 0
 
     for scale in range(maximum_scales):
+        probability = estimator_probability_from_perplexity(
+            perplexities[min(scale, len(perplexities) - 1)],
+            category_count=config.category_count,
+        )
         logits = estimator(scale, rows)
         if logits.shape != (rows.event_count, config.category_count):
             raise ValueError(
@@ -218,6 +230,7 @@ def sample_sparse_frontier(
         targets_by_scale.append(targets)
         samples_by_scale.append(execution_masks)
         selections_by_scale.append(selections)
+        probabilities_by_scale.append(probability)
         ground_truth_input_events += int((~selections).sum())
         executed_events += rows.event_count
         if not can_advance or not execution_masks.ne(0).any():
@@ -248,7 +261,7 @@ def sample_sparse_frontier(
             scale_target_masks=tuple(targets_by_scale),
             scale_sampled_masks=tuple(samples_by_scale),
             scale_estimator_selections=tuple(selections_by_scale),
-            estimator_probability=probability,
+            scale_estimator_probabilities=tuple(probabilities_by_scale),
             ground_truth_input_events=ground_truth_input_events,
             executed_events=executed_events,
             scale_ground_truth_event_counts=tuple(

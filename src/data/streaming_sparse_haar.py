@@ -58,6 +58,36 @@ def rectangular_morton_rank(
     return rank
 
 
+def _rectangular_morton_coordinates(
+    height: int,
+    width: int,
+):
+    """Yield compact Morton order without storing the coordinate plane."""
+
+    extent = 1 << (max(height, width) - 1).bit_length()
+
+    def visit(top: int, left: int, size: int):
+        if top >= height or left >= width:
+            return
+        if size == 1:
+            yield top, left
+            return
+        half = size // 2
+        for row_offset, column_offset in (
+            (0, 0),
+            (0, half),
+            (half, 0),
+            (half, half),
+        ):
+            yield from visit(
+                top + row_offset,
+                left + column_offset,
+                half,
+            )
+
+    yield from visit(0, 0, extent)
+
+
 def _haar_combine(
     upper_left: torch.Tensor,
     upper_right: torch.Tensor,
@@ -471,21 +501,11 @@ def analyze_sparse_haar_multilod(
         collectors[scale] = collector
         child = collector
 
-    root_coordinates = sorted(
-        (
-            (row, column)
-            for row in range(coarse_height)
-            for column in range(coarse_width)
-        ),
-        key=lambda coordinate: rectangular_morton_rank(
-            coordinate[0],
-            coordinate[1],
-            coarse_height,
-            coarse_width,
-        ),
-    )
     approximation_cells = []
-    for row, column in root_coordinates:
+    for row, column in _rectangular_morton_coordinates(
+        coarse_height,
+        coarse_width,
+    ):
         approximation_cells.append(
             (
                 row,
