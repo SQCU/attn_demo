@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from codec.diloco import DiLoCoIsland  # noqa: E402
+from codec.compiled_execution import compile_codec_dnn_scopes  # noqa: E402
 from codec.master_adamw import FP32MasterAdamW  # noqa: E402
 from codec.sit_continuous_experiment import (  # noqa: E402
     DTYPES,
@@ -288,6 +289,13 @@ def train(
                 for codebook in model.encoder.metadata_rvq.codebooks:
                     distributed.broadcast(codebook.data, src=0)
 
+    physical = int(training["physical_microbatch"])
+    model.prepare_compiled_execution_(
+        maximum_documents=physical,
+    ).train()
+    torch._dynamo.utils.counters.clear()
+    compile_codec_dnn_scopes(model, configuration)
+
     optimizer_values = configuration["optimizer"]
     optimizer = FP32MasterAdamW(
         model.parameters(),
@@ -356,7 +364,6 @@ def train(
     next_checkpoint = float(state["training_seconds"]) + checkpoint_interval
     run_started = time.perf_counter()
     carried_seconds = float(state["training_seconds"])
-    physical = int(training["physical_microbatch"])
     image_stride = physical * world_size
     island_id = 0 if deployment is None else int(deployment["island_id"])
     island_count = 1 if deployment is None else int(deployment["island_count"])
