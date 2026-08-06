@@ -84,12 +84,15 @@ may be composed in one rendition:
    coverage with enough foreground/background contrast to remain visibly and
    OCR recoverably distinct in the source rendition.
 
-The offline renderer is the only raster boundary.  It writes self-describing
-Haar coefficient archives; trainers receive only `CoefficientBatch` documents
-through the standard data module.  A build configuration owns resolution,
-aspect ratio, shader probabilities, checkerboard frequencies and rotations,
-glyph sizes, channel delays, and contrast.  None of those sampling axes enters
-trainer or model source.
+The source renderer is the only raster boundary. It runs on demand and returns
+self-describing Haar coefficient documents through the standard data module;
+it does not build or sample a coefficient archive. The text source samples
+uniformly from the local TinyStories mirror and its variant rewrites before
+rendering, just as the dragon source reproducibly evaluates a parametric
+program. Source configuration owns resolution, aspect ratio, shader
+probabilities, checkerboard frequencies and rotations, glyph sizes, channel
+delays, and contrast. None of those sampling axes enters trainer or model
+source.
 
 ## Ground-truth-support-gated resolution curriculum
 
