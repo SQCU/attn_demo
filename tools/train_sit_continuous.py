@@ -351,7 +351,7 @@ def _curriculum_observation(
     *,
     relative_epsilon: float,
 ) -> torch.Tensor | None:
-    """Measure the newest admitted scale against its actual sparse support."""
+    """Measure admitted context against its actual sparse support."""
 
     if curriculum is None or not isinstance(encoded, ZTPSparseSITEncoderForward):
         return None
@@ -366,32 +366,28 @@ def _curriculum_observation(
             - conditions.new_tensor(relative_epsilon).log()
         ).abs().argmin()
     )
-    scale = curriculum.active_scale_count - 1
-    rows = targets.validity[:, epsilon_index] & targets.rate_ids.eq(scale)
+    rows = targets.validity[:, epsilon_index] & targets.rate_ids.lt(
+        curriculum.active_scale_count
+    )
     candidate_rows = rows.sum().to(torch.float32)
     ground_truth_rows = (
         rows & targets.mask_ids[:, epsilon_index].ne(0)
     ).sum().to(torch.float32)
     selected_source_indices = selection.rows.source_indices
-    selected_on_scale = rows.index_select(
+    selected_rows = rows.index_select(
         0,
         selected_source_indices,
     ).sum().to(torch.float32)
-    selected_total = selected_source_indices.new_tensor(
-        selected_source_indices.shape[0],
-        dtype=torch.float32,
-    )
-    allocated_route_tokens = (
-        encoded.sparsity.encoder_routing_tokens.to(torch.float32)
-        * selected_on_scale
-        / selected_total.clamp_min(1.0)
-    )
     return torch.stack(
         (
             candidate_rows,
             ground_truth_rows,
-            selected_on_scale,
-            allocated_route_tokens,
+            selected_rows,
+            encoded.sparsity.encoder_routing_tokens.to(torch.float32),
+            encoded.encoding.metadata_token_ids.new_tensor(
+                encoded.encoding.metadata_token_ids.shape[0],
+                dtype=torch.float32,
+            ),
         )
     )
 
@@ -1631,8 +1627,11 @@ def train(
                         curriculum_observation_total[1]
                     ),
                     selected_rows=float(curriculum_observation_total[2]),
-                    allocated_route_tokens=float(
+                    route_tokens=float(
                         curriculum_observation_total[3]
+                    ),
+                    semantic_metadata_tokens=float(
+                        curriculum_observation_total[4]
                     ),
                 )
             )

@@ -9,9 +9,10 @@ class ScaleSupportCurriculum:
     """Admit one finer scale after realizing enough available sparsity.
 
     For candidate rows ``D``, ground-truth occupied rows ``G``, selected rows
-    ``S``, and route-prefix rows ``R``, the realized fraction is
+    ``S``, route-prefix rows ``R``, and semantic metadata rows ``M``, the
+    realized fraction is
 
-        (D - S - R) / (D - G).
+        (D - S - R - M) / (D - G).
 
     This compares execution reduction with the sparsity actually present in
     the input.  It neither calls the target a compressed representation nor
@@ -65,7 +66,8 @@ class ScaleSupportCurriculum:
         candidate_rows: float,
         ground_truth_occupied_rows: float,
         selected_rows: float,
-        allocated_route_tokens: float,
+        route_tokens: float,
+        semantic_metadata_tokens: float,
     ) -> dict[str, object]:
         available = max(
             candidate_rows - ground_truth_occupied_rows,
@@ -76,7 +78,8 @@ class ScaleSupportCurriculum:
                 "candidate_rows": candidate_rows,
                 "ground_truth_occupied_rows": ground_truth_occupied_rows,
                 "selected_rows": selected_rows,
-                "allocated_route_tokens": allocated_route_tokens,
+                "route_tokens": route_tokens,
+                "semantic_metadata_tokens": semantic_metadata_tokens,
                 "available_sparse_rows": available,
                 "realized_fraction": None,
                 "admitted_next_scale": False,
@@ -86,7 +89,10 @@ class ScaleSupportCurriculum:
             1.0
             if available == 0.0
             else (
-                candidate_rows - selected_rows - allocated_route_tokens
+                candidate_rows
+                - selected_rows
+                - route_tokens
+                - semantic_metadata_tokens
             )
             / available
         )
@@ -116,7 +122,8 @@ class ScaleSupportCurriculum:
             "candidate_rows": candidate_rows,
             "ground_truth_occupied_rows": ground_truth_occupied_rows,
             "selected_rows": selected_rows,
-            "allocated_route_tokens": allocated_route_tokens,
+            "route_tokens": route_tokens,
+            "semantic_metadata_tokens": semantic_metadata_tokens,
             "available_sparse_rows": available,
             "realized_fraction": realized,
             "admitted_next_scale": admitted,

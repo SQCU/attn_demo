@@ -96,13 +96,13 @@ trainer or model source.
 The lazy mixed-resolution curriculum does not admit every available detail
 scale at step zero. It begins with a configured number of complete scales and
 samples ragged completed-scale counts only within that admitted prefix. Let
-`D` be the candidate rows at the newest admitted scale, `G` the rows whose
+`D` be the candidate rows in the admitted scales, `G` the rows whose
 ground-truth epsilon successor mask is nonempty, `S` the rows selected by the
-private A route, and `R` the route-prefix tokens allocated to that scale. The
-admission statistic is
+private A route, `R` the route-prefix tokens, and `M` the semantic metadata
+tokens. The admission statistic is
 
 ```
-(D - S - R) / (D - G).
+(D - S - R - M) / (D - G).
 ```
 
 The next finer scale enters the sampler only after an EMA of this statistic
