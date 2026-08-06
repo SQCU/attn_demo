@@ -438,7 +438,11 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             encoding.metadata_token_ids,
             encoding.metadata_document_offsets,
         )
-        document_scale_input_scales, root_capacities = (
+        (
+            document_scale_input_scales,
+            root_capacities,
+            active_scale_count,
+        ) = (
             sparse_scale_input_scales_from_metadata_rows(
                 decoded_metadata,
                 scale_count=self.config.scale_count,
@@ -447,7 +451,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         tree_route = self.route_codec.decode(
             encoding.tree_route_code,
             root_capacities=root_capacities,
-            scale_count=self.config.scale_count,
+            scale_count=active_scale_count,
         )
         execution = prepare_sparse_tree_execution(tree_route)
         route_document_latents = self.route_codec.decode_document_latents(

@@ -1,7 +1,8 @@
 """Indexed Morton-tree coefficient storage and bounded frontier loading."""
 
+from bisect import bisect_left
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, is_dataclass
 import json
 from pathlib import Path
 from typing import NamedTuple
@@ -15,7 +16,17 @@ from .sparse_multilod import (
 )
 
 
-SPARSE_COEFFICIENT_STORE_FORMAT = "attn_demo_sparse_haar_tree_v1"
+SPARSE_COEFFICIENT_STORE_FORMAT = "attn_demo_sparse_haar_tree_v2"
+
+
+@dataclass(frozen=True, slots=True)
+class SparseCoefficientPageDirectory:
+    """Small Morton range index for one bounded sparse row page."""
+
+    first_ordinal: int
+    last_ordinal: int
+    row_start: int
+    row_count: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,6 +41,7 @@ class SparseCoefficientScaleDirectory:
     significant_path: Path
     successor_masks_path: Path
     values_path: Path
+    pages: tuple[SparseCoefficientPageDirectory, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,7 +52,7 @@ class SparseCoefficientStoreHeader:
     document_rms: float
     relative_epsilon: float
     scales: tuple[SparseCoefficientScaleDirectory, ...]
-    source_parameters: Mapping[str, object] | None
+    source_parameters: object
 
 
 class SparseFrontierStep(NamedTuple):
@@ -85,7 +97,8 @@ class SparseCoefficientStoreWriter:
         layout: CoefficientLayout,
         document_rms: float,
         relative_epsilon: float,
-        source_parameters: Mapping[str, object] | None = None,
+        source_parameters: object = None,
+        maximum_page_rows: int = 1024,
     ) -> None:
         destination.mkdir(parents=True, exist_ok=False)
         self.destination = destination
@@ -93,9 +106,13 @@ class SparseCoefficientStoreWriter:
         self.document_rms = document_rms
         self.relative_epsilon = relative_epsilon
         self.source_parameters = source_parameters
+        self.maximum_page_rows = maximum_page_rows
         self._scale_counts = [0] * (layout.levels + 1)
         self._scale_capacities = [0] * (layout.levels + 1)
         self._scale_widths = [0] * (layout.levels + 1)
+        self._scale_pages: list[list[SparseCoefficientPageDirectory]] = [
+            [] for _ in range(layout.levels + 1)
+        ]
 
     def _path(self, scale: int, field: str) -> Path:
         return self.destination / f"scale_{scale:03d}.{field}"
@@ -112,6 +129,23 @@ class SparseCoefficientStoreWriter:
     ) -> None:
         """Append one Morton-ordered sparse page for a single scale."""
 
+        if rows.event_count > self.maximum_page_rows:
+            for start in range(0, rows.event_count, self.maximum_page_rows):
+                stop = min(start + self.maximum_page_rows, rows.event_count)
+                self.append_scale_rows(
+                    scale,
+                    SparseCoefficientRows(
+                        values=rows.values[start:stop],
+                        ordinals=rows.ordinals[start:stop],
+                        valid_counts=rows.valid_counts[start:stop],
+                        significant=rows.significant[start:stop],
+                        successor_masks=rows.successor_masks[start:stop],
+                        capacity=rows.capacity,
+                    )
+                )
+            return
+
+        row_start = self._scale_counts[scale]
         self._append(self._path(scale, "ord.i64"), rows.ordinals.to(torch.int64))
         self._append(
             self._path(scale, "valid.i32"),
@@ -132,6 +166,15 @@ class SparseCoefficientStoreWriter:
         self._scale_counts[scale] += rows.event_count
         self._scale_capacities[scale] = rows.capacity
         self._scale_widths[scale] = rows.values.shape[-1]
+        if rows.event_count:
+            self._scale_pages[scale].append(
+                SparseCoefficientPageDirectory(
+                    first_ordinal=int(rows.ordinals[0]),
+                    last_ordinal=int(rows.ordinals[-1]),
+                    row_start=row_start,
+                    row_count=rows.event_count,
+                )
+            )
 
     def finalize(self) -> Path:
         """Publish the small scale directory after all pages are durable."""
@@ -141,7 +184,7 @@ class SparseCoefficientStoreWriter:
             "layout": _layout_mapping(self.layout),
             "document_rms": self.document_rms,
             "relative_epsilon": self.relative_epsilon,
-            "source_parameters": self.source_parameters,
+            "source_parameters": _jsonable(self.source_parameters),
             "scales": [
                 {
                     "event_count": count,
@@ -152,6 +195,9 @@ class SparseCoefficientStoreWriter:
                     "significant": f"scale_{scale:03d}.significant.u8",
                     "successor_masks": f"scale_{scale:03d}.successor.u8",
                     "values": f"scale_{scale:03d}.values.f32",
+                    "pages": [
+                        asdict(page) for page in self._scale_pages[scale]
+                    ],
                 }
                 for scale, count in enumerate(self._scale_counts)
             ],
@@ -167,7 +213,7 @@ def write_sparse_coefficient_document(
     document: SparseMultiLODDocument,
     destination: Path,
     *,
-    source_parameters: Mapping[str, object] | None = None,
+    source_parameters: object = None,
 ) -> Path:
     """Write an existing sparse document without densifying any scale."""
 
@@ -176,11 +222,33 @@ def write_sparse_coefficient_document(
         layout=document.layout,
         document_rms=float(document.document_rms),
         relative_epsilon=document.relative_epsilon,
-        source_parameters=source_parameters,
+        source_parameters=(
+            document.source_parameters
+            if source_parameters is None
+            else source_parameters
+        ),
     )
     for scale, rows in enumerate(document.scales):
         writer.append_scale_rows(scale, rows)
     return writer.finalize()
+
+
+def _jsonable(value: object) -> object:
+    """Preserve small source provenance without imposing a source schema."""
+
+    if value is None or isinstance(value, str | int | float | bool):
+        return value
+    if isinstance(value, Path):
+        return str(value)
+    if isinstance(value, torch.Tensor):
+        return value.detach().cpu().tolist()
+    if is_dataclass(value) and not isinstance(value, type):
+        return _jsonable(asdict(value))
+    if isinstance(value, Mapping):
+        return {str(key): _jsonable(item) for key, item in value.items()}
+    if isinstance(value, tuple | list):
+        return [_jsonable(item) for item in value]
+    return repr(value)
 
 
 def open_sparse_coefficient_store(
@@ -200,6 +268,15 @@ def open_sparse_coefficient_store(
             significant_path=root / str(scale["significant"]),
             successor_masks_path=root / str(scale["successor_masks"]),
             values_path=root / str(scale["values"]),
+            pages=tuple(
+                SparseCoefficientPageDirectory(
+                    first_ordinal=int(page["first_ordinal"]),
+                    last_ordinal=int(page["last_ordinal"]),
+                    row_start=int(page["row_start"]),
+                    row_count=int(page["row_count"]),
+                )
+                for page in scale["pages"]
+            ),
         )
         for scale in values["scales"]
     )
@@ -212,17 +289,50 @@ def open_sparse_coefficient_store(
     )
 
 
-def _mapped_tensor(
+def _read_range(
     path: Path,
     *,
     dtype: torch.dtype,
-    size: int,
+    start: int,
+    count: int,
 ) -> torch.Tensor:
-    return (
-        torch.empty(0, dtype=dtype)
-        if size == 0
-        else torch.from_file(str(path), shared=False, size=size, dtype=dtype)
-    )
+    if count == 0:
+        return torch.empty(0, dtype=dtype)
+    item_size = torch.empty((), dtype=dtype).element_size()
+    with path.open("rb") as source:
+        source.seek(start * item_size)
+        payload = bytearray(source.read(count * item_size))
+    return torch.frombuffer(payload, dtype=dtype).clone()
+
+
+def _read_selected(
+    path: Path,
+    *,
+    dtype: torch.dtype,
+    positions: list[int],
+    width: int = 1,
+) -> torch.Tensor:
+    if not positions:
+        return torch.empty(0, width, dtype=dtype)
+    parts = []
+    run_start = positions[0]
+    run_stop = run_start + 1
+    for position in (*positions[1:], None):
+        if position is not None and position == run_stop:
+            run_stop += 1
+            continue
+        parts.append(
+            _read_range(
+                path,
+                dtype=dtype,
+                start=run_start * width,
+                count=(run_stop - run_start) * width,
+            ).reshape(run_stop - run_start, width)
+        )
+        if position is not None:
+            run_start = position
+            run_stop = position + 1
+    return torch.cat(tuple(parts), dim=0)
 
 
 def _child_ordinals(
@@ -249,42 +359,7 @@ class SparseCoefficientCursor:
 
     def __init__(self, header: SparseCoefficientStoreHeader) -> None:
         self.header = header
-        self._mapped_scales: dict[int, SparseCoefficientRows] = {}
-
-    def _map_scale(self, scale: int) -> SparseCoefficientRows:
-        if scale not in self._mapped_scales:
-            directory = self.header.scales[scale]
-            count = directory.event_count
-            width = directory.value_width
-            self._mapped_scales[scale] = SparseCoefficientRows(
-                values=_mapped_tensor(
-                    directory.values_path,
-                    dtype=torch.float32,
-                    size=count * width,
-                ).reshape(count, width),
-                ordinals=_mapped_tensor(
-                    directory.ordinals_path,
-                    dtype=torch.int64,
-                    size=count,
-                ),
-                valid_counts=_mapped_tensor(
-                    directory.valid_counts_path,
-                    dtype=torch.int32,
-                    size=count,
-                ),
-                significant=_mapped_tensor(
-                    directory.significant_path,
-                    dtype=torch.uint8,
-                    size=count,
-                ).to(torch.bool),
-                successor_masks=_mapped_tensor(
-                    directory.successor_masks_path,
-                    dtype=torch.uint8,
-                    size=count,
-                ),
-                capacity=directory.capacity,
-            )
-        return self._mapped_scales[scale]
+        self._mapped_scales: set[int] = set()
 
     def gather(
         self,
@@ -296,15 +371,45 @@ class SparseCoefficientCursor:
         """Gather requested events, synthesizing bounded zero false positives."""
 
         requested = ordinals.detach().to(device="cpu", dtype=torch.int64)
-        source = self._map_scale(scale)
-        positions = torch.searchsorted(source.ordinals, requested)
-        clamped = positions.clamp(max=max(source.event_count - 1, 0))
-        matched = (
-            positions.lt(source.event_count)
-            & source.ordinals.index_select(0, clamped).eq(requested)
-        ) if source.event_count else torch.zeros_like(requested, dtype=torch.bool)
-        matched_sources = clamped[matched]
-        width = self.header.scales[scale].value_width
+        directory = self.header.scales[scale]
+        self._mapped_scales.add(scale)
+        page_lasts = tuple(page.last_ordinal for page in directory.pages)
+        requests_by_page: dict[int, list[int]] = {}
+        for request_index, ordinal in enumerate(requested.tolist()):
+            page_index = bisect_left(page_lasts, ordinal)
+            if (
+                page_index < len(directory.pages)
+                and directory.pages[page_index].first_ordinal <= ordinal
+            ):
+                requests_by_page.setdefault(page_index, []).append(request_index)
+
+        matches: list[tuple[int, int]] = []
+        for page_index, request_indices in requests_by_page.items():
+            page = directory.pages[page_index]
+            page_ordinals = _read_range(
+                directory.ordinals_path,
+                dtype=torch.int64,
+                start=page.row_start,
+                count=page.row_count,
+            )
+            page_requests = requested[request_indices]
+            positions = torch.searchsorted(page_ordinals, page_requests)
+            clamped = positions.clamp(max=max(page.row_count - 1, 0))
+            matched = positions.lt(page.row_count) & page_ordinals.index_select(
+                0,
+                clamped,
+            ).eq(page_requests)
+            matches.extend(
+                (
+                    request_indices[local_index],
+                    page.row_start + int(clamped[local_index]),
+                )
+                for local_index in matched.nonzero().flatten().tolist()
+            )
+        matches.sort(key=lambda match: match[1])
+        destinations = [match[0] for match in matches]
+        file_positions = [match[1] for match in matches]
+        width = directory.value_width
         values = torch.zeros(requested.shape[0], width, dtype=torch.float32)
         valid_counts = torch.full(
             (requested.shape[0],),
@@ -313,19 +418,27 @@ class SparseCoefficientCursor:
         )
         significant = torch.zeros(requested.shape[0], dtype=torch.bool)
         successor_masks = torch.zeros(requested.shape[0], dtype=torch.uint8)
-        values[matched] = source.values.index_select(0, matched_sources)
-        valid_counts[matched] = source.valid_counts.index_select(
-            0,
-            matched_sources,
+        values[destinations] = _read_selected(
+            directory.values_path,
+            dtype=torch.float32,
+            positions=file_positions,
+            width=width,
         )
-        significant[matched] = source.significant.index_select(
-            0,
-            matched_sources,
-        )
-        successor_masks[matched] = source.successor_masks.index_select(
-            0,
-            matched_sources,
-        )
+        valid_counts[destinations] = _read_selected(
+            directory.valid_counts_path,
+            dtype=torch.int32,
+            positions=file_positions,
+        ).flatten()
+        significant[destinations] = _read_selected(
+            directory.significant_path,
+            dtype=torch.uint8,
+            positions=file_positions,
+        ).flatten().to(torch.bool)
+        successor_masks[destinations] = _read_selected(
+            directory.successor_masks_path,
+            dtype=torch.uint8,
+            positions=file_positions,
+        ).flatten()
         return SparseCoefficientRows(
             values=values.to(device),
             ordinals=requested.to(device),
@@ -338,8 +451,14 @@ class SparseCoefficientCursor:
     def roots(self, *, device: torch.device | str) -> SparseCoefficientRows:
         """Load the compact approximation forest and its first GT edge bits."""
 
-        source = self._map_scale(0)
-        return self.gather(0, source.ordinals, device=device)
+        directory = self.header.scales[0]
+        ordinals = _read_range(
+            directory.ordinals_path,
+            dtype=torch.int64,
+            start=0,
+            count=directory.event_count,
+        )
+        return self.gather(0, ordinals, device=device)
 
     def advance(
         self,
@@ -406,6 +525,7 @@ class SparseDocumentCursor(SparseCoefficientCursor):
                 significant_path=Path(),
                 successor_masks_path=Path(),
                 values_path=Path(),
+                pages=(),
             )
             for rows in document.scales
         )
@@ -419,9 +539,7 @@ class SparseDocumentCursor(SparseCoefficientCursor):
             )
         )
         self.document = document
-        self._mapped_scales = {
-            scale: rows for scale, rows in enumerate(document.scales)
-        }
+        self._mapped_scales = set()
 
     def gather(
         self,
@@ -431,6 +549,7 @@ class SparseDocumentCursor(SparseCoefficientCursor):
         device: torch.device | str,
     ) -> SparseCoefficientRows:
         source = self.document.scales[scale]
+        self._mapped_scales.add(scale)
         requested = ordinals.detach().to(
             device=source.ordinals.device,
             dtype=torch.int64,
@@ -482,10 +601,14 @@ class SparseDocumentCursor(SparseCoefficientCursor):
             capacity=source.capacity,
         )
 
+    def roots(self, *, device: torch.device | str) -> SparseCoefficientRows:
+        return self.gather(0, self.document.scales[0].ordinals, device=device)
+
 
 __all__ = [
     "SPARSE_COEFFICIENT_STORE_FORMAT",
     "SparseCoefficientCursor",
+    "SparseCoefficientPageDirectory",
     "SparseCoefficientScaleDirectory",
     "SparseCoefficientStoreHeader",
     "SparseCoefficientStoreWriter",

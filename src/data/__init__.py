@@ -81,8 +81,10 @@ from .sparse_multilod import (
     sparse_tree_route_from_coefficients,
 )
 from .sparse_multilod_autoencoding import (
+    PreparedSampledSparseMultiLOD,
     PreparedSparseMultiLOD,
     SparseMultiLODDataModule,
+    SparseMultiLODCursorProducer,
     SparseScaleSuccessorTargets,
     open_sparse_multilod_data_module,
     open_sparse_multilod_autoencoding_data_module,
@@ -93,6 +95,7 @@ from .sparse_multilod_autoencoding import (
 from .sparse_coefficient_store import (
     SPARSE_COEFFICIENT_STORE_FORMAT,
     SparseCoefficientCursor,
+    SparseCoefficientPageDirectory,
     SparseCoefficientScaleDirectory,
     SparseCoefficientStoreHeader,
     SparseCoefficientStoreWriter,
@@ -111,6 +114,7 @@ from .sparse_frontier_sampling import (
 )
 from .streaming_sparse_haar import (
     analyze_sparse_haar_multilod,
+    analyze_sparse_haar_multilod_to_cursor,
     analyze_sparse_haar_multilod_to_store,
     rectangular_morton_rank,
     streaming_field_rms,
@@ -227,6 +231,7 @@ __all__ = [
     "PackedSpectralPatches",
     "PackedSparseCoefficientScale",
     "PreparedSpectralAutoencoding",
+    "PreparedSampledSparseMultiLOD",
     "PreparedSparseMultiLOD",
     "PreparedSpectralDecoderExecution",
     "PreparedPublicRouteSpectralDecoderExecution",
@@ -281,6 +286,7 @@ __all__ = [
     "SparseCoefficientRows",
     "SPARSE_COEFFICIENT_STORE_FORMAT",
     "SparseCoefficientCursor",
+    "SparseCoefficientPageDirectory",
     "SparseCoefficientScaleDirectory",
     "SparseCoefficientStoreHeader",
     "SparseCoefficientStoreWriter",
@@ -292,6 +298,7 @@ __all__ = [
     "SparseEventTokenBatch",
     "SparseMultiLODBatch",
     "SparseMultiLODDataModule",
+    "SparseMultiLODCursorProducer",
     "SparseMultiLODDocument",
     "SparseTreeRoute",
     "SparseTreeExecution",
@@ -305,6 +312,7 @@ __all__ = [
     "prepare_zero_tree_routing_rows",
     "prepare_spectral_patches",
     "analyze_sparse_haar_multilod",
+    "analyze_sparse_haar_multilod_to_cursor",
     "analyze_sparse_haar_multilod_to_store",
     "implicit_negative_child_ordinals",
     "implicit_negative_children",

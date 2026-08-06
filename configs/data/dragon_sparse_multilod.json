@@ -36,6 +36,7 @@
       "dimension_quantum": 256
     },
     "relative_epsilon": 0.003,
-    "maximum_sample_buffer_pixels": 4096
+    "maximum_sample_buffer_pixels": 4096,
+    "maximum_buffered_coefficient_rows": 1024
   }
 }

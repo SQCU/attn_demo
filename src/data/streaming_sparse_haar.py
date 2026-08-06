@@ -1,8 +1,9 @@
 """Bounded-memory Haar analysis into sparse multi-LOD coefficient events."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 import math
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import torch
 
@@ -11,7 +12,11 @@ from .sparse_multilod import (
     SparseCoefficientRows,
     SparseMultiLODDocument,
 )
-from .sparse_coefficient_store import SparseCoefficientStoreWriter
+from .sparse_coefficient_store import (
+    SparseCoefficientCursor,
+    SparseCoefficientStoreWriter,
+    open_sparse_coefficient_store,
+)
 
 
 SampleRegion = Callable[[int, int, int, int], torch.Tensor]
@@ -562,16 +567,21 @@ def analyze_sparse_haar_multilod_to_store(
     cells_per_row: int,
     maximum_sample_buffer_pixels: int,
     maximum_buffered_rows: int,
-    source_parameters: Mapping[str, object] | None = None,
+    source_parameters: object = None,
+    document_rms: torch.Tensor | None = None,
     constant_region: ConstantRegion | None = None,
 ) -> Path:
     """Coefficientify to indexed pages with storage bounded by one sparse page."""
 
-    rms = streaming_field_rms(
-        sample_region,
-        height=layout.height,
-        width=layout.width,
-        maximum_sample_buffer_pixels=maximum_sample_buffer_pixels,
+    rms = (
+        streaming_field_rms(
+            sample_region,
+            height=layout.height,
+            width=layout.width,
+            maximum_sample_buffer_pixels=maximum_sample_buffer_pixels,
+        )
+        if document_rms is None
+        else document_rms
     )
     writer = SparseCoefficientStoreWriter(
         destination,
@@ -579,6 +589,7 @@ def analyze_sparse_haar_multilod_to_store(
         document_rms=float(rms),
         relative_epsilon=relative_epsilon,
         source_parameters=source_parameters,
+        maximum_page_rows=maximum_buffered_rows,
     )
     document = analyze_sparse_haar_multilod(
         sample_region,
@@ -598,10 +609,43 @@ def analyze_sparse_haar_multilod_to_store(
     return writer.finalize()
 
 
+def analyze_sparse_haar_multilod_to_cursor(
+    sample_region: SampleRegion,
+    *,
+    layout: CoefficientLayout,
+    relative_epsilon: float,
+    cells_per_row: int,
+    maximum_sample_buffer_pixels: int,
+    maximum_buffered_rows: int,
+    source_parameters: object = None,
+    document_rms: torch.Tensor | None = None,
+    constant_region: ConstantRegion | None = None,
+) -> SparseCoefficientCursor:
+    """Generate an ephemeral indexed tree and expose only its scale cursor."""
+
+    temporary = TemporaryDirectory(prefix="attn_demo_sparse_coefficients_")
+    manifest = analyze_sparse_haar_multilod_to_store(
+        sample_region,
+        Path(temporary.name) / "tree",
+        layout=layout,
+        relative_epsilon=relative_epsilon,
+        cells_per_row=cells_per_row,
+        maximum_sample_buffer_pixels=maximum_sample_buffer_pixels,
+        maximum_buffered_rows=maximum_buffered_rows,
+        source_parameters=source_parameters,
+        document_rms=document_rms,
+        constant_region=constant_region,
+    )
+    cursor = SparseCoefficientCursor(open_sparse_coefficient_store(manifest))
+    cursor._temporary_directory = temporary
+    return cursor
+
+
 __all__ = [
     "ConstantRegion",
     "SampleRegion",
     "analyze_sparse_haar_multilod",
+    "analyze_sparse_haar_multilod_to_cursor",
     "analyze_sparse_haar_multilod_to_store",
     "rectangular_morton_rank",
     "streaming_field_rms",

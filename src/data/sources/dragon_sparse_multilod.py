@@ -8,7 +8,11 @@ import dragonviews
 
 from src.data.image_serialization import ImageCoefficientSerialization
 from src.data.sparse_multilod import SparseMultiLODDocument
-from src.data.streaming_sparse_haar import analyze_sparse_haar_multilod
+from src.data.sparse_coefficient_store import SparseCoefficientCursor
+from src.data.streaming_sparse_haar import (
+    analyze_sparse_haar_multilod,
+    analyze_sparse_haar_multilod_to_cursor,
+)
 
 from .dragon import (
     DragonSource,
@@ -24,6 +28,7 @@ class DragonSparseMultiLODSource:
     relative_epsilon: float
     physical_cells_per_row: int
     maximum_sample_buffer_pixels: int
+    maximum_buffered_coefficient_rows: int
 
 
 def open_source(
@@ -43,6 +48,9 @@ def open_source(
         physical_cells_per_row=serialization.cells_per_brick,
         maximum_sample_buffer_pixels=int(
             values["maximum_sample_buffer_pixels"]
+        ),
+        maximum_buffered_coefficient_rows=int(
+            values["maximum_buffered_coefficient_rows"]
         ),
     )
 
@@ -111,6 +119,40 @@ def _sample_region(
     )
 
 
+def _prepare_field(source: DragonSparseMultiLODSource, sample_key: object):
+    renderer = source.renderer
+    sample_index = int(sample_key)
+    layout = _draw_layout(renderer, sample_key)
+    parameters = dragonviews.draw_params(
+        1,
+        len(renderer.sheets),
+        _stream_seed(renderer.sampling_seed, sample_index, 1),
+    ).to(
+        device=renderer.device,
+        dtype=renderer.dtype,
+        non_blocking=renderer.device.type == "cuda",
+    )
+
+    def sample_region(
+        top: int,
+        left: int,
+        height: int,
+        width: int,
+    ) -> torch.Tensor:
+        return _sample_region(
+            renderer,
+            parameters,
+            image_height=layout.height,
+            image_width=layout.width,
+            top=top,
+            left=left,
+            height=height,
+            width=width,
+        )
+
+    return layout, parameters, sample_region
+
+
 def prepare(
     source: DragonSparseMultiLODSource,
     sample_keys: tuple[object, ...],
@@ -118,36 +160,8 @@ def prepare(
     """Evaluate bounded field regions and retain only sparse Haar events."""
 
     documents = []
-    renderer = source.renderer
     for sample_key in sample_keys:
-        sample_index = int(sample_key)
-        layout = _draw_layout(renderer, sample_key)
-        parameters = dragonviews.draw_params(
-            1,
-            len(renderer.sheets),
-            _stream_seed(renderer.sampling_seed, sample_index, 1),
-        ).to(
-            device=renderer.device,
-            dtype=renderer.dtype,
-            non_blocking=renderer.device.type == "cuda",
-        )
-
-        def sample_region(
-            top: int,
-            left: int,
-            height: int,
-            width: int,
-        ) -> torch.Tensor:
-            return _sample_region(
-                renderer,
-                parameters,
-                image_height=layout.height,
-                image_width=layout.width,
-                top=top,
-                left=left,
-                height=height,
-                width=width,
-            )
+        layout, parameters, sample_region = _prepare_field(source, sample_key)
 
         documents.append(
             analyze_sparse_haar_multilod(
@@ -164,4 +178,36 @@ def prepare(
     return tuple(documents)
 
 
-__all__ = ["DragonSparseMultiLODSource", "open_source", "prepare"]
+def prepare_cursors(
+    source: DragonSparseMultiLODSource,
+    sample_keys: tuple[object, ...],
+) -> tuple[SparseCoefficientCursor, ...]:
+    """Stream procedural fields to indexed stores without retaining the tree."""
+
+    cursors = []
+    for sample_key in sample_keys:
+        layout, parameters, sample_region = _prepare_field(source, sample_key)
+        cursors.append(
+            analyze_sparse_haar_multilod_to_cursor(
+                sample_region,
+                layout=layout,
+                relative_epsilon=source.relative_epsilon,
+                cells_per_row=source.physical_cells_per_row,
+                maximum_sample_buffer_pixels=(
+                    source.maximum_sample_buffer_pixels
+                ),
+                maximum_buffered_rows=(
+                    source.maximum_buffered_coefficient_rows
+                ),
+                source_parameters=parameters[0],
+            )
+        )
+    return tuple(cursors)
+
+
+__all__ = [
+    "DragonSparseMultiLODSource",
+    "open_source",
+    "prepare",
+    "prepare_cursors",
+]

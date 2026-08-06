@@ -15,12 +15,19 @@ from src.data.source import (
     sample_maximum_scale_count,
 )
 from src.data.sparse_multilod import SparseMultiLODDocument
+from src.data.sparse_coefficient_store import (
+    SparseCoefficientCursor,
+    SparseDocumentCursor,
+)
 
 from .mixture import MixtureSourceParameters, _permuted_key
 
 
 SparseProducer = Callable[
     [tuple[object, ...]], tuple[SparseMultiLODDocument, ...]
+]
+SparseCursorProducer = Callable[
+    [tuple[object, ...]], tuple[SparseCoefficientCursor, ...]
 ]
 
 
@@ -29,6 +36,7 @@ class SparseMixtureMember:
     name: str
     weight: int
     producer: SparseProducer
+    cursor_producer: SparseCursorProducer | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +71,11 @@ def open_source(
                 name=str(member["name"]),
                 weight=int(member["weight"]),
                 producer=partial(getattr(module, function_name), state),
+                cursor_producer=(
+                    partial(getattr(module, "prepare_cursors"), state)
+                    if hasattr(module, "prepare_cursors")
+                    else None
+                ),
             )
         )
     return SparseMultiLODSourceMixture(
@@ -122,9 +135,69 @@ def prepare(
     )
 
 
+def prepare_cursors(
+    source: SparseMultiLODSourceMixture,
+    sample_keys: tuple[object, ...],
+) -> tuple[SparseCoefficientCursor, ...]:
+    """Preserve mixture order while keeping member coefficient trees indexed."""
+
+    assignments: list[list[tuple[int, CoefficientSampleKey]]] = [
+        [] for _ in source.members
+    ]
+    for output_index, sample_key in enumerate(sample_keys):
+        key = _permuted_key(int(sample_key), source.assignment_seed)
+        cycle, slot = divmod(key, source.total_weight)
+        member_start = 0
+        for member_index, member in enumerate(source.members):
+            member_stop = member_start + member.weight
+            if slot < member_stop:
+                assignments[member_index].append(
+                    (
+                        output_index,
+                        CoefficientSampleKey(
+                            identity=(
+                                cycle * member.weight
+                                + slot
+                                - member_start
+                            ),
+                            maximum_scale_count=sample_maximum_scale_count(
+                                sample_key
+                            ),
+                        ),
+                    )
+                )
+                break
+            member_start = member_stop
+
+    cursors: list[SparseCoefficientCursor | None] = [None] * len(sample_keys)
+    for member, assigned in zip(source.members, assignments, strict=True):
+        if not assigned:
+            continue
+        keys = tuple(key for _, key in assigned)
+        prepared = (
+            member.cursor_producer(keys)
+            if member.cursor_producer is not None
+            else tuple(
+                SparseDocumentCursor(document)
+                for document in member.producer(keys)
+            )
+        )
+        for cursor, (output_index, _) in zip(prepared, assigned, strict=True):
+            cursor.header = replace(
+                cursor.header,
+                source_parameters=MixtureSourceParameters(
+                    mixture_member=member.name,
+                    member_parameters=cursor.header.source_parameters,
+                ),
+            )
+            cursors[output_index] = cursor
+    return tuple(cast(SparseCoefficientCursor, cursor) for cursor in cursors)
+
+
 __all__ = [
     "SparseMixtureMember",
     "SparseMultiLODSourceMixture",
     "open_source",
     "prepare",
+    "prepare_cursors",
 ]
