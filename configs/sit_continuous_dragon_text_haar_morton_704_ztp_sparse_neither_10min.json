@@ -7,6 +7,7 @@
       "routing_rvq": {
         "layout": "grouped_events",
         "document_latent_dim": 64,
+        "exact_residuals": true,
         "events_per_group": 16,
         "index_bits": 10,
         "residual_word_bits": 8,
@@ -14,8 +15,7 @@
         "codebook_size": 2048,
         "fit_loss_weight": 0.01
       },
-      "private_encoder_route": null,
-      "public_decoder_route": null
+      "shared_support_route": null
     }
   },
   "checkpoint": {

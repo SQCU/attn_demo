@@ -1,4 +1,4 @@
-"""Proper likelihood and early-student distillation for successor masks."""
+"""Direct supervision and distribution telemetry for epsilon support heads."""
 
 from typing import NamedTuple
 
@@ -11,12 +11,19 @@ class EpsilonSuccessorLosses(NamedTuple):
 
     total: torch.Tensor
     teacher_nll: torch.Tensor
-    student_kl: torch.Tensor
+    student_nll: torch.Tensor
     decoder_nll: torch.Tensor
     information_gap: torch.Tensor
     information_gap_by_rate: torch.Tensor
     teacher_perplexity: torch.Tensor
     teacher_accuracy: torch.Tensor
+    student_perplexity: torch.Tensor
+    student_accuracy: torch.Tensor
+    predicted_live_fraction: torch.Tensor
+    target_live_fraction: torch.Tensor
+    student_live_precision: torch.Tensor
+    student_live_recall: torch.Tensor
+    student_mask_distribution_js: torch.Tensor
     decoder_perplexity: torch.Tensor
     decoder_accuracy: torch.Tensor
 
@@ -85,32 +92,84 @@ def epsilon_successor_losses(
         decoder_nll_by_rate - teacher_nll_by_rate.detach()
     )
     if student_logits is None:
-        student_kl = teacher_nll.new_zeros(())
+        student_nll = teacher_nll.new_zeros(())
+        student_accuracy = teacher_nll.new_zeros(())
+        predicted_live_fraction = teacher_nll.new_zeros(())
+        student_live_precision = teacher_nll.new_zeros(())
+        student_live_recall = teacher_nll.new_zeros(())
+        student_mask_distribution_js = teacher_nll.new_zeros(())
     else:
         student = student_logits.to(dtype=accumulation_dtype)
-        teacher_probability = teacher.detach().softmax(dim=-1)
-        event_kl = (
-            teacher_probability
-            * (
-                teacher.detach().log_softmax(dim=-1)
-                - student.log_softmax(dim=-1)
-            )
-        ).sum(dim=-1)
-        student_kl = (event_kl * valid).sum() / event_count
+        student_event_nll = F.cross_entropy(
+            student.reshape(-1, student.shape[-1]),
+            targets.reshape(-1),
+            reduction="none",
+        ).reshape_as(validity)
+        student_nll = (student_event_nll * valid).sum() / event_count
+        student_accuracy = (
+            student.argmax(dim=-1).eq(targets).to(student.dtype) * valid
+        ).sum() / event_count
+        predicted_live_fraction = (
+            (1.0 - student.softmax(dim=-1)[..., 0]) * valid
+        ).sum() / event_count
+        predicted_live = student.argmax(dim=-1).ne(0) & validity
+        target_live = targets.ne(0) & validity
+        true_live = predicted_live & target_live
+        student_live_precision = (
+            true_live.sum() / predicted_live.sum().clamp_min(1)
+        )
+        student_live_recall = (
+            true_live.sum() / target_live.sum().clamp_min(1)
+        )
+        target_distribution = student.new_zeros(16).scatter_add(
+            0,
+            targets.reshape(-1),
+            valid.reshape(-1),
+        ) / event_count
+        predicted_distribution = (
+            student.softmax(dim=-1) * valid[..., None]
+        ).sum(dim=(0, 1)) / event_count
+        midpoint = (target_distribution + predicted_distribution) * 0.5
+        student_mask_distribution_js = 0.5 * (
+            (
+                target_distribution
+                * (
+                    target_distribution.clamp_min(1.0e-12).log()
+                    - midpoint.clamp_min(1.0e-12).log()
+                )
+            ).sum()
+            + (
+                predicted_distribution
+                * (
+                    predicted_distribution.clamp_min(1.0e-12).log()
+                    - midpoint.clamp_min(1.0e-12).log()
+                )
+            ).sum()
+        )
+    target_live_fraction = (
+        targets.ne(0).to(valid.dtype) * valid
+    ).sum() / event_count
     return EpsilonSuccessorLosses(
         total=(
             teacher_weight * teacher_nll
-            + student_weight * student_kl
+            + student_weight * student_nll
             + decoder_weight * decoder_nll
             + information_gap_weight * information_gap
         ),
         teacher_nll=teacher_nll,
-        student_kl=student_kl,
+        student_nll=student_nll,
         decoder_nll=decoder_nll,
         information_gap=information_gap,
         information_gap_by_rate=information_gap_by_rate,
         teacher_perplexity=teacher_nll.exp(),
         teacher_accuracy=teacher_accuracy,
+        student_perplexity=student_nll.exp(),
+        student_accuracy=student_accuracy,
+        predicted_live_fraction=predicted_live_fraction,
+        target_live_fraction=target_live_fraction,
+        student_live_precision=student_live_precision,
+        student_live_recall=student_live_recall,
+        student_mask_distribution_js=student_mask_distribution_js,
         decoder_perplexity=decoder_nll.exp(),
         decoder_accuracy=decoder_accuracy,
     )

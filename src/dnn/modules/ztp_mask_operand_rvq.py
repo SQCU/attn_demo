@@ -39,6 +39,7 @@ class ZTPMaskOperandRVQConfig:
     hidden_dim: int
     layout: str
     document_latent_dim: int
+    exact_residuals: bool
 
 
 class PackedZTPMaskOperandTokens(NamedTuple):

@@ -3,12 +3,15 @@
   "name": "sit_continuous_dragon_text_haar_morton_704_ztp_sparse_ab_10min",
   "model": {
     "ztp_sparsity": {
-      "private_encoder_route": {
-        "relative_epsilon": 0.003,
-        "decision": "sample",
-        "empty_category_id": 0
+      "routing_rvq": {
+        "layout": "document_global",
+        "index_bits": 20,
+        "document_latent_dim": 64,
+        "exact_residuals": false,
+        "stage_count": 6,
+        "codebook_size": 256
       },
-      "public_decoder_route": {
+      "shared_support_route": {
         "relative_epsilon": 0.003,
         "decision": "sample",
         "empty_category_id": 0

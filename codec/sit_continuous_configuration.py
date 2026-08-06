@@ -21,8 +21,7 @@ from src.dnn.modules import (
     StochasticCoefficientSupportConfig,
     StochasticLatentEmissionConfig,
     StochasticSITRoutingConfig,
-    PrivateEncoderRouteZTPSparsityConfig,
-    PublicDecoderRouteZTPSparsityConfig,
+    SharedCausalSupportRouteConfig,
     ZTPMaskOperandRVQConfig,
     ZTPSITSparsityConfig,
 )
@@ -382,36 +381,22 @@ def stochastic_sit_routing_config_from_mapping(
 def ztp_sit_sparsity_config_from_mapping(
     config: Mapping[str, object],
 ) -> ZTPSITSparsityConfig:
-    """Construct private encoder and public decoder zero-tree routes."""
+    """Construct one causal support law shared by encoder and decoder."""
 
     values = config["ztp_sparsity"]
-    encoder_values = values["private_encoder_route"]
-    public_values = values["public_decoder_route"]
+    support_values = values["shared_support_route"]
     routing_values = values["routing_rvq"]
     return ZTPSITSparsityConfig(
-        private_encoder_route=(
+        shared_support_route=(
             None
-            if encoder_values is None
-            else PrivateEncoderRouteZTPSparsityConfig(
+            if support_values is None
+            else SharedCausalSupportRouteConfig(
                 relative_epsilon=float(
-                    encoder_values["relative_epsilon"]
+                    support_values["relative_epsilon"]
                 ),
-                decision=str(encoder_values["decision"]),
+                decision=str(support_values["decision"]),
                 empty_category_id=int(
-                    encoder_values["empty_category_id"]
-                ),
-            )
-        ),
-        public_decoder_route=(
-            None
-            if public_values is None
-            else PublicDecoderRouteZTPSparsityConfig(
-                relative_epsilon=float(
-                    public_values["relative_epsilon"]
-                ),
-                decision=str(public_values["decision"]),
-                empty_category_id=int(
-                    public_values["empty_category_id"]
+                    support_values["empty_category_id"]
                 ),
             )
         ),
@@ -428,6 +413,7 @@ def ztp_sit_sparsity_config_from_mapping(
             document_latent_dim=int(
                 routing_values["document_latent_dim"]
             ),
+            exact_residuals=bool(routing_values["exact_residuals"]),
         ),
         routing_rvq_fit_loss_weight=float(
             routing_values["fit_loss_weight"]

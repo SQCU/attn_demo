@@ -4,6 +4,7 @@ from argparse import ArgumentParser
 from collections import deque
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import timedelta
+from dataclasses import replace
 import hashlib
 import json
 import math
@@ -64,7 +65,10 @@ from src.losses import (  # noqa: E402
     epsilon_successor_losses,
     stochastic_sit_routing_losses,
 )
-from src.dnn.modules import ZTPSparseSITEncoderForward  # noqa: E402
+from src.dnn.modules import (  # noqa: E402
+    ZTPCategoricalSparseContinuousSpectralImageTokenizer,
+    ZTPSparseSITEncoderForward,
+)
 
 
 def _stochastic_routing_loss(
@@ -101,62 +105,38 @@ def _stochastic_routing_loss(
 
 
 def _ztp_sparsity_observations(encoded):
-    """Return independent A/B packed-retention telemetry without a new loss."""
+    """Return shared support-route telemetry without introducing a new loss."""
 
     if not isinstance(encoded, ZTPSparseSITEncoderForward):
-        return None, None
+        return None
     observations = encoded.sparsity
-    encoder_observation = observations.private_encoder_route
-    public_observation = observations.public_decoder_route
-    encoder_values = (
+    route = observations.shared_support_route
+    return (
         None
-        if encoder_observation is None
+        if route is None
         else torch.stack(
             (
-                encoder_observation.rows.expected_retention,
-                encoder_observation.rows.realized_retention,
-                encoder_observation.rows.source_indices.new_tensor(
-                    encoder_observation.rows.source_indices.shape[0],
+                route.rows.expected_retention,
+                route.rows.realized_retention,
+                route.rows.source_indices.new_tensor(
+                    route.rows.source_indices.shape[0],
                     dtype=torch.float32,
                 ),
-                encoder_observation.rows.live_probabilities.new_tensor(
-                    encoder_observation.rows.live_probabilities.shape[0],
+                route.rows.live_probabilities.new_tensor(
+                    route.rows.live_probabilities.shape[0],
                     dtype=torch.float32,
                 ),
-                observations.encoder_routing_tokens.to(torch.float32),
-                observations.encoder_routing_stage_tokens_per_image.to(
+                observations.routing_tokens.to(torch.float32),
+                observations.routing_stage_tokens_per_image.to(
                     torch.float32
                 ),
-                observations.encoder_routing_residual_tokens_per_image.to(
+                observations.routing_residual_tokens_per_image.to(
                     torch.float32
                 ),
+                observations.sparse_route_executed.to(torch.float32),
             )
         ).detach().float()
     )
-    public_values = None
-    if public_observation is not None:
-        public_values = torch.stack(
-            (
-                public_observation.rows.expected_retention,
-                public_observation.rows.realized_retention,
-                public_observation.rows.source_indices.new_tensor(
-                    public_observation.rows.source_indices.shape[0],
-                    dtype=torch.float32,
-                ),
-                public_observation.rows.live_probabilities.new_tensor(
-                    public_observation.rows.live_probabilities.shape[0],
-                    dtype=torch.float32,
-                ),
-                observations.public_routing_tokens.to(torch.float32),
-                observations.public_routing_stage_tokens_per_image.to(
-                    torch.float32
-                ),
-                observations.public_routing_residual_tokens_per_image.to(
-                    torch.float32
-                ),
-            )
-        ).detach().float()
-    return encoder_values, public_values
 
 
 def _add_tree_distribution_pairs(
@@ -391,7 +371,7 @@ def _curriculum_observation(
 
     if curriculum is None or not isinstance(encoded, ZTPSparseSITEncoderForward):
         return None
-    selection = encoded.sparsity.private_encoder_route
+    selection = encoded.sparsity.shared_support_route
     if selection is None:
         return None
     targets = training_context["epsilon_successor_targets"]
@@ -410,16 +390,21 @@ def _curriculum_observation(
         rows & targets.mask_ids[:, epsilon_index].ne(0)
     ).sum().to(torch.float32)
     selected_source_indices = selection.rows.source_indices
-    selected_rows = rows.index_select(
+    counterfactual_selected_rows = rows.index_select(
         0,
         selected_source_indices,
     ).sum().to(torch.float32)
+    executed = encoded.sparsity.sparse_route_executed.to(torch.float32)
+    selected_rows = (
+        executed * counterfactual_selected_rows
+        + (1.0 - executed) * candidate_rows
+    )
     return torch.stack(
         (
             candidate_rows,
             ground_truth_rows,
             selected_rows,
-            encoded.sparsity.encoder_routing_tokens.to(torch.float32),
+            encoded.sparsity.routing_tokens.to(torch.float32),
             encoded.encoding.metadata_token_ids.new_tensor(
                 encoded.encoding.metadata_token_ids.shape[0],
                 dtype=torch.float32,
@@ -848,6 +833,38 @@ def train(
         if world_size > 1:
             for codebook in model.encoder.metadata_rvq.codebooks:
                 distributed.broadcast(codebook.data, src=0)
+    if (
+        checkpoint is None
+        and isinstance(
+            model,
+            ZTPCategoricalSparseContinuousSpectralImageTokenizer,
+        )
+        and model.support_route is not None
+    ):
+        if rank == 0:
+            calibration_module = replace(
+                data_module,
+                completed_scale_sampling=None,
+            )
+            _calibration_tensors, calibration_context = (
+                calibration_module.prepare(
+                    initial_keys,
+                    maximum_completed_scale_count=int(
+                        model_values["scale_count"]
+                    ),
+                )
+            )
+            model.initialize_support_route_from_targets_(
+                calibration_context["epsilon_successor_targets"]
+            )
+        if world_size > 1:
+            for parameter in (
+                *model.epsilon_successor.teacher.parameters(),
+                *model.epsilon_successor.student.parameters(),
+                *model.epsilon_successor.decoder.parameters(),
+                *model.routing_codec.parameters(),
+            ):
+                distributed.broadcast(parameter.data, src=0)
     critical = _critical_configuration(configuration)
     estimator = OnlineCriticalBatchEstimator(critical)
     state = {
@@ -1281,8 +1298,7 @@ def train(
         epsilon_successor_totals = None
         epsilon_successor_gap_by_rate_totals = None
         stochastic_routing_totals = None
-        ztp_encoder_sparsity_totals = None
-        ztp_public_sparsity_totals = None
+        ztp_sparsity_totals = None
         epsilon_tree_distribution_totals = {}
         curriculum_observation_total = None
 
@@ -1296,6 +1312,11 @@ def train(
             model_started = torch.cuda.Event(enable_timing=True)
             model_finished = torch.cuda.Event(enable_timing=True)
             model_started.record()
+            if isinstance(
+                model,
+                ZTPCategoricalSparseContinuousSpectralImageTokenizer,
+            ):
+                model.sample_support_route_execution_(random.random())
             encoded = model.encode_with_auxiliary(encoder_tensors)
             encoding = encoded.encoding
             decoder_tensors, _decoder_context = (
@@ -1412,11 +1433,18 @@ def train(
                     (
                         successor_losses.total,
                         successor_losses.teacher_nll,
-                        successor_losses.student_kl,
+                        successor_losses.student_nll,
                         successor_losses.decoder_nll,
                         successor_losses.information_gap,
                         successor_losses.teacher_perplexity,
                         successor_losses.teacher_accuracy,
+                        successor_losses.student_perplexity,
+                        successor_losses.student_accuracy,
+                        successor_losses.predicted_live_fraction,
+                        successor_losses.target_live_fraction,
+                        successor_losses.student_live_precision,
+                        successor_losses.student_live_recall,
+                        successor_losses.student_mask_distribution_js,
                         successor_losses.decoder_perplexity,
                         successor_losses.decoder_accuracy,
                     )
@@ -1441,20 +1469,12 @@ def train(
                     if stochastic_routing_totals is None
                     else stochastic_routing_totals + routing_values
                 )
-            ztp_encoder_values, ztp_public_values = (
-                _ztp_sparsity_observations(encoded)
-            )
-            if ztp_encoder_values is not None:
-                ztp_encoder_sparsity_totals = (
-                    ztp_encoder_values
-                    if ztp_encoder_sparsity_totals is None
-                    else ztp_encoder_sparsity_totals + ztp_encoder_values
-                )
-            if ztp_public_values is not None:
-                ztp_public_sparsity_totals = (
-                    ztp_public_values
-                    if ztp_public_sparsity_totals is None
-                    else ztp_public_sparsity_totals + ztp_public_values
+            ztp_values = _ztp_sparsity_observations(encoded)
+            if ztp_values is not None:
+                ztp_sparsity_totals = (
+                    ztp_values
+                    if ztp_sparsity_totals is None
+                    else ztp_sparsity_totals + ztp_values
                 )
             _add_tree_distribution_pairs(
                 epsilon_tree_distribution_totals,
@@ -1659,6 +1679,20 @@ def train(
             if epsilon_successor_totals is None
             else epsilon_successor_totals / accumulations
         )
+        if (
+            mean_epsilon_successor is not None
+            and isinstance(
+                model,
+                ZTPCategoricalSparseContinuousSpectralImageTokenizer,
+            )
+        ):
+            support_perplexity = mean_epsilon_successor[7].clone()
+            if world_size > 1:
+                distributed.all_reduce(support_perplexity)
+                support_perplexity.div_(world_size)
+            model.update_support_route_activation_(
+                float(support_perplexity)
+            )
         mean_epsilon_successor_gap_by_rate = (
             None
             if epsilon_successor_gap_by_rate_totals is None
@@ -1669,15 +1703,10 @@ def train(
             if stochastic_routing_totals is None
             else stochastic_routing_totals / accumulations
         )
-        mean_ztp_encoder_sparsity = (
+        mean_ztp_sparsity = (
             None
-            if ztp_encoder_sparsity_totals is None
-            else ztp_encoder_sparsity_totals / accumulations
-        )
-        mean_ztp_public_sparsity = (
-            None
-            if ztp_public_sparsity_totals is None
-            else ztp_public_sparsity_totals / accumulations
+            if ztp_sparsity_totals is None
+            else ztp_sparsity_totals / accumulations
         )
         resolution_curriculum_observation = None
         if curriculum_observation_total is not None:
@@ -1704,13 +1733,8 @@ def train(
         mean_semantic_metadata_tokens = (
             literal_metadata_token_total / accumulations
         )
-        encoder_sequence_accounting = _route_sequence_accounting(
-            mean_ztp_encoder_sparsity,
-            semantic_metadata_tokens=mean_semantic_metadata_tokens,
-            documents=physical,
-        )
-        public_sequence_accounting = _route_sequence_accounting(
-            mean_ztp_public_sparsity,
+        route_sequence_accounting = _route_sequence_accounting(
+            mean_ztp_sparsity,
             semantic_metadata_tokens=mean_semantic_metadata_tokens,
             documents=physical,
         )
@@ -1811,7 +1835,7 @@ def train(
                                 "teacher_nll": float(
                                     mean_epsilon_successor[1]
                                 ),
-                                "student_kl": float(
+                                "student_nll": float(
                                     mean_epsilon_successor[2]
                                 ),
                                 "decoder_nll": float(
@@ -1826,11 +1850,36 @@ def train(
                                 "teacher_accuracy": float(
                                     mean_epsilon_successor[6]
                                 ),
-                                "decoder_perplexity": float(
+                                "student_perplexity": float(
                                     mean_epsilon_successor[7]
                                 ),
-                                "decoder_accuracy": float(
+                                "student_accuracy": float(
                                     mean_epsilon_successor[8]
+                                ),
+                                "predicted_live_fraction": float(
+                                    mean_epsilon_successor[9]
+                                ),
+                                "target_live_fraction": float(
+                                    mean_epsilon_successor[10]
+                                ),
+                                "live_fraction_error": float(
+                                    mean_epsilon_successor[9]
+                                    - mean_epsilon_successor[10]
+                                ),
+                                "student_live_precision": float(
+                                    mean_epsilon_successor[11]
+                                ),
+                                "student_live_recall": float(
+                                    mean_epsilon_successor[12]
+                                ),
+                                "student_mask_distribution_js": float(
+                                    mean_epsilon_successor[13]
+                                ),
+                                "decoder_perplexity": float(
+                                    mean_epsilon_successor[14]
+                                ),
+                                "decoder_accuracy": float(
+                                    mean_epsilon_successor[15]
                                 ),
                                 "information_gap_by_rate": [
                                     float(value)
@@ -1865,63 +1914,39 @@ def train(
                             }
                         ),
                         "ztp_sparsity": {
-                            "private_encoder_route": (
+                            "shared_support_route": (
                                 None
-                                if mean_ztp_encoder_sparsity is None
+                                if mean_ztp_sparsity is None
                                 else {
                                     "expected_retention": float(
-                                        mean_ztp_encoder_sparsity[0]
+                                        mean_ztp_sparsity[0]
                                     ),
                                     "realized_retention": float(
-                                        mean_ztp_encoder_sparsity[1]
+                                        mean_ztp_sparsity[1]
                                     ),
                                     "selected_rows": float(
-                                        mean_ztp_encoder_sparsity[2]
+                                        mean_ztp_sparsity[2]
                                     ),
                                     "candidate_rows": float(
-                                        mean_ztp_encoder_sparsity[3]
+                                        mean_ztp_sparsity[3]
                                     ),
                                     "routing_prefix_tokens": float(
-                                        mean_ztp_encoder_sparsity[4]
+                                        mean_ztp_sparsity[4]
                                     ),
                                     "routing_rvq_stage_tokens_per_image": float(
-                                        mean_ztp_encoder_sparsity[5]
+                                        mean_ztp_sparsity[5]
                                     ),
                                     "routing_exact_residual_tokens_per_image": float(
-                                        mean_ztp_encoder_sparsity[6]
+                                        mean_ztp_sparsity[6]
+                                    ),
+                                    "sparse_route_execution_fraction": float(
+                                        mean_ztp_sparsity[7]
+                                    ),
+                                    "meta_sampling_probability": float(
+                                        model.support_route_activation_probability
                                     ),
                                     "sequence_accounting": (
-                                        encoder_sequence_accounting
-                                    ),
-                                }
-                            ),
-                            "public_decoder_route": (
-                                None
-                                if mean_ztp_public_sparsity is None
-                                else {
-                                    "expected_retention": float(
-                                        mean_ztp_public_sparsity[0]
-                                    ),
-                                    "realized_retention": float(
-                                        mean_ztp_public_sparsity[1]
-                                    ),
-                                    "selected_rows": float(
-                                        mean_ztp_public_sparsity[2]
-                                    ),
-                                    "candidate_rows": float(
-                                        mean_ztp_public_sparsity[3]
-                                    ),
-                                    "routing_prefix_tokens": float(
-                                        mean_ztp_public_sparsity[4]
-                                    ),
-                                    "routing_rvq_stage_tokens_per_image": float(
-                                        mean_ztp_public_sparsity[5]
-                                    ),
-                                    "routing_exact_residual_tokens_per_image": float(
-                                        mean_ztp_public_sparsity[6]
-                                    ),
-                                    "sequence_accounting": (
-                                        public_sequence_accounting
+                                        route_sequence_accounting
                                     ),
                                 }
                             ),

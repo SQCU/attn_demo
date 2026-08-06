@@ -5,8 +5,9 @@ of that atom against Morton-ordinal features synthesizes a successor mask at
 every packed row in a document.  The stages add residual contributions to an
 entire four-bit successor-mask logit field, so the normal route sequence is a
 fixed number of tokens independent of scale count, tree depth, or live-node
-count.  Sparse exact XOR innovations follow only where the learned document
-reconstruction differs from the sampled ZTP program.
+count.  Each stage owns a distinct nonlinear Morton-coordinate basis, so the
+stages add representational capacity rather than collapsing into one linear
+separator.  An optional diagnostic mode can append exact XOR innovations.
 
 Documents remain packed and ragged.  Atom distances are reduced by packed
 document IDs; no same-shape document stack or padded topology tensor exists.
@@ -67,6 +68,7 @@ class ZTPDocumentRouteRVQ(nn.Module):
         )
         self.position_embeddings = nn.Parameter(
             torch.empty(
+                config.stage_count,
                 config.index_bits,
                 2,
                 config.document_latent_dim,
@@ -83,6 +85,34 @@ class ZTPDocumentRouteRVQ(nn.Module):
             self.position_embeddings,
             mean=0.0,
             std=config.document_latent_dim**-0.5,
+        )
+        self.position_feature_networks = nn.ModuleList(
+            nn.Sequential(
+                nn.LayerNorm(
+                    config.document_latent_dim,
+                    device=device,
+                    dtype=torch.float32,
+                ),
+                nn.Linear(
+                    config.document_latent_dim,
+                    config.document_latent_dim * 2,
+                    device=device,
+                    dtype=torch.float32,
+                ),
+                nn.SiLU(),
+                nn.Linear(
+                    config.document_latent_dim * 2,
+                    config.document_latent_dim,
+                    device=device,
+                    dtype=torch.float32,
+                ),
+                nn.LayerNorm(
+                    config.document_latent_dim,
+                    device=device,
+                    dtype=torch.float32,
+                ),
+            )
+            for _ in range(config.stage_count)
         )
         self.analysis_atom_embeddings = nn.Parameter(
             torch.empty(
@@ -131,9 +161,67 @@ class ZTPDocumentRouteRVQ(nn.Module):
         self.residual_token_base = config.stage_count * config.codebook_size
         self.residual_mask_radix = 15
 
+    @torch.no_grad()
+    def initialize_from_masks_(
+        self,
+        mask_ids: torch.Tensor,
+        document_offsets: torch.Tensor,
+    ) -> None:
+        """Seed whole-document atoms from observed corpus topologies."""
+
+        target_bits = _integer_bits(mask_ids, 4).to(torch.float32)
+        bit_probability = target_bits.mean(dim=0).clamp(0.01, 0.99)
+        self.document_base_logits.copy_(
+            (bit_probability / (1.0 - bit_probability)).log()
+        )
+        nn.init.normal_(self.atom_codes, mean=0.0, std=1.0e-3)
+        nn.init.normal_(self.atom_biases, mean=0.0, std=1.0e-3)
+        document_ids = _packed_document_ids(document_offsets)
+        local_ordinals = torch.arange(
+            mask_ids.shape[0],
+            dtype=torch.int64,
+            device=mask_ids.device,
+        ) - document_offsets[:-1].index_select(0, document_ids)
+        prototype_count = min(
+            document_offsets.shape[0] - 1,
+            self.config.codebook_size,
+        )
+        target_logits = target_bits * 8.0 - 4.0
+        reconstructed_logits = self.document_base_logits[None].expand_as(
+            target_logits
+        ).clone()
+        for stage in range(self.config.stage_count):
+            position_features = self._position_features(
+                local_ordinals,
+                stage,
+            )
+            for prototype in range(prototype_count):
+                rows = document_ids.eq(prototype)
+                design = torch.cat(
+                    (
+                        position_features[rows],
+                        position_features.new_ones(
+                            (int(rows.sum()), 1)
+                        ),
+                    ),
+                    dim=-1,
+                )
+                desired = (
+                    target_logits[rows] - reconstructed_logits[rows]
+                )
+                solution = torch.linalg.lstsq(design, desired).solution
+                self.atom_codes[stage, prototype].copy_(
+                    solution[:-1].transpose(0, 1)
+                )
+                self.atom_biases[stage, prototype].copy_(solution[-1])
+                reconstructed_logits[rows] = (
+                    reconstructed_logits[rows] + design @ solution
+                )
+
     def _position_features(
         self,
         local_ordinals: torch.Tensor,
+        stage: int,
     ) -> torch.Tensor:
         bits = _integer_bits(
             local_ordinals,
@@ -144,10 +232,11 @@ class ZTPDocumentRouteRVQ(nn.Module):
             dtype=torch.int64,
             device=local_ordinals.device,
         )
-        return self.position_embeddings[
+        embedded = self.position_embeddings[stage][
             coordinates[None, :],
             bits,
         ].sum(dim=1) * (self.config.index_bits**-0.5)
+        return self.position_feature_networks[stage](embedded)
 
     def _candidate_logits(
         self,
@@ -193,8 +282,11 @@ class ZTPDocumentRouteRVQ(nn.Module):
         )
         stage_ids = []
         fit_terms = []
-        position_features = self._position_features(local_ordinals)
         for stage in range(self.config.stage_count):
+            position_features = self._position_features(
+                local_ordinals,
+                stage,
+            )
             candidate_logits = self._candidate_logits(
                 stage,
                 position_features,
@@ -256,6 +348,21 @@ class ZTPDocumentRouteRVQ(nn.Module):
         local_ordinals: torch.Tensor,
         document_count: int,
     ) -> tuple[torch.Tensor, torch.Tensor]:
+        if not self.config.exact_residuals:
+            stages = torch.arange(
+                self.config.stage_count,
+                dtype=torch.int64,
+                device=stage_ids.device,
+            )
+            token_ids = (
+                stage_ids + stages[None, :] * self.config.codebook_size
+            ).reshape(-1)
+            token_offsets = torch.arange(
+                document_count + 1,
+                dtype=torch.int64,
+                device=stage_ids.device,
+            ) * self.config.stage_count
+            return token_ids, token_offsets
         residual_mask_ids = _bits_integer(residual)
         exception_rows = torch.where(residual_mask_ids.ne(0))[0]
         exception_document_ids = document_ids.index_select(0, exception_rows)
@@ -316,6 +423,40 @@ class ZTPDocumentRouteRVQ(nn.Module):
         )
         return token_ids, token_offsets
 
+    def _projected_masks(
+        self,
+        stage_ids: torch.Tensor,
+        source_document_offsets: torch.Tensor,
+    ) -> torch.Tensor:
+        document_ids = _packed_document_ids(source_document_offsets)
+        local_ordinals = torch.arange(
+            document_ids.shape[0],
+            dtype=torch.int64,
+            device=document_ids.device,
+        ) - source_document_offsets[:-1].index_select(0, document_ids)
+        logits = self.document_base_logits[None].expand(
+            document_ids.shape[0],
+            4,
+        )
+        for stage in range(self.config.stage_count):
+            position_features = self._position_features(
+                local_ordinals,
+                stage,
+            )
+            row_atom_ids = stage_ids[:, stage].index_select(
+                0,
+                document_ids,
+            )
+            logits = logits + (
+                torch.einsum(
+                    "nd,nbd->nb",
+                    position_features,
+                    self.atom_codes[stage].index_select(0, row_atom_ids),
+                )
+                + self.atom_biases[stage].index_select(0, row_atom_ids)
+            )
+        return _bits_integer(logits.ge(0.0))
+
     def encode_selection(
         self,
         selected_source_indices: torch.Tensor,
@@ -343,12 +484,35 @@ class ZTPDocumentRouteRVQ(nn.Module):
             local_ordinals,
             source_document_offsets.shape[0] - 1,
         )
+        if self.config.exact_residuals:
+            routed_source_indices = selected_source_indices
+            routed_document_offsets = selected_document_offsets
+            routed_mask_ids = selected_mask_ids
+        else:
+            projected_mask_ids = self._projected_masks(
+                stage_ids,
+                source_document_offsets,
+            )
+            routed_source_indices = torch.where(
+                projected_mask_ids.ne(0)
+            )[0]
+            projected_document_ids = _packed_document_ids(
+                source_document_offsets
+            ).index_select(0, routed_source_indices)
+            routed_document_offsets = _offsets_from_document_ids(
+                projected_document_ids,
+                source_document_offsets.shape[0] - 1,
+            )
+            routed_mask_ids = projected_mask_ids.index_select(
+                0,
+                routed_source_indices,
+            )
         return PackedZTPMaskOperandTokens(
             token_ids=token_ids,
             token_document_offsets=token_offsets,
-            selected_source_indices=selected_source_indices,
-            selected_document_offsets=selected_document_offsets,
-            selected_mask_ids=selected_mask_ids,
+            selected_source_indices=routed_source_indices,
+            selected_document_offsets=routed_document_offsets,
+            selected_mask_ids=routed_mask_ids,
             codebook_fit_loss=fit_loss,
         )
 
@@ -404,8 +568,11 @@ class ZTPDocumentRouteRVQ(nn.Module):
             document_ids.shape[0],
             4,
         )
-        position_features = self._position_features(local_ordinals)
         for stage in range(self.config.stage_count):
+            position_features = self._position_features(
+                local_ordinals,
+                stage,
+            )
             row_atom_ids = stage_ids[:, stage].index_select(
                 0,
                 document_ids,

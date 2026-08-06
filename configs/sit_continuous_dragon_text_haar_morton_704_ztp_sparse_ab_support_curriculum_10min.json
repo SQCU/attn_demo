@@ -12,6 +12,7 @@
         "layout": "document_global",
         "index_bits": 20,
         "document_latent_dim": 64,
+        "exact_residuals": false,
         "stage_count": 6,
         "codebook_size": 256
       }
