@@ -338,10 +338,16 @@ def train(
     if checkpoint is not None:
         optimizer.load_state_dict(checkpoint["optimizer_state"])
         model.refresh_low_precision_training_state_()
+    diloco_values = configuration["diloco"]
+    diloco_enabled = (
+        deployment is not None
+        and diloco_values is not None
+        and bool(diloco_values["enabled"])
+    )
     reduction = configuration["distributed"]["gradient_reduction"]
     synchronizer = OverlappedGradientAccumulator(
         model.parameters(),
-        world_size=world_size,
+        world_size=1 if diloco_enabled else world_size,
         reduction_dtype=DTYPES[str(reduction["dtype"])],
         overlap_final_backward={
             "blocking_allreduce": False,
@@ -351,12 +357,6 @@ def train(
     )
     optimizer.prepare_structured_execution_(synchronizer.gradients())
 
-    diloco_values = configuration["diloco"]
-    diloco_enabled = (
-        deployment is not None
-        and diloco_values is not None
-        and bool(diloco_values["enabled"])
-    )
     diloco = (
         DiLoCoIsland(
             nn.ParameterList(optimizer.master_parameters),
@@ -473,7 +473,12 @@ def train(
             cursor_worker_threads,
         ),
     )
-    while float(state["training_seconds"]) < maximum_seconds:
+    outer_interval = (
+        0
+        if not diloco_enabled
+        else int(diloco_values["outer_interval_optimizer_steps"])
+    )
+    while diloco_enabled or float(state["training_seconds"]) < maximum_seconds:
         step_started = time.perf_counter()
         next_step = int(state["steps"]) + 1
         control_step = next_step % control_interval == 0
@@ -710,9 +715,14 @@ def train(
         synchronizer.finish()
         gradient_norm, finite = synchronizer.norm_and_finiteness()
         finite_value = finite.to(torch.int32)
-        if world_size > 1:
+        if world_size > 1 and not diloco_enabled:
             distributed.all_reduce(finite_value, op=distributed.ReduceOp.MIN)
-        if bool(finite_value.item()):
+        finite_update = bool(finite_value.item())
+        if diloco_enabled and not finite_update:
+            raise FloatingPointError(
+                "an independent DiLoCo inner learner produced nonfinite gradients"
+            )
+        if finite_update:
             optimizer.step(synchronizer.gradients())
             model.refresh_low_precision_training_state_()
             model.update_sparse_router_bias_()
@@ -751,7 +761,7 @@ def train(
         if control_step:
             observed_perplexity = frontier.perplexity.detach()
             perplexity_by_scale = frontier.perplexity_by_scale.detach()
-            if world_size > 1:
+            if world_size > 1 and not diloco_enabled:
                 distributed.all_reduce(observed_perplexity)
                 observed_perplexity.div_(world_size)
                 distributed.all_reduce(perplexity_by_scale)
@@ -830,6 +840,9 @@ def train(
                 ),
                 "images_per_second": report_images / report_seconds,
                 "device_stage_milliseconds": device_stage_milliseconds,
+                "inner_gradient_world_size": (
+                    1 if diloco_enabled else world_size
+                ),
                 "active_scale_count": curriculum.active_scale_count,
                 "content_events": content_event_total,
                 "dense_capacity": dense_capacity_total,
@@ -872,6 +885,18 @@ def train(
             report_images_seen = int(state["images_seen"])
             report_preparation_seconds = 0.0
             profiled_device_events = None
+        if (
+            diloco_enabled
+            and int(state["steps"]) % outer_interval == 0
+        ):
+            expired = torch.tensor(
+                float(state["training_seconds"]) >= maximum_seconds,
+                dtype=torch.int32,
+                device=device,
+            )
+            distributed.all_reduce(expired, op=distributed.ReduceOp.MAX)
+            if bool(expired.item()):
+                break
         if float(state["training_seconds"]) >= next_checkpoint:
             _save(
                 _checkpoint_path(configuration, f"step_{state['steps']:06d}.pt"),

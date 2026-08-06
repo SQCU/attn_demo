@@ -1,11 +1,12 @@
 """Asynchronous peer DiLoCo for independent local learner islands.
 
 The local process group is deliberately not the federation process group.
-Every island performs ordinary local data-parallel optimization.  Its leader
-occasionally publishes a parameter delta through this separate, one-credit
-transport while subsequent local optimizer steps continue.  A completed outer
-update is adopted only between optimizer steps and preserves all local motion
-made after the submitted snapshot.
+Every local accelerator performs independent inner optimization.  At an outer
+boundary, local ranks reduce their parameter deltas once and the island leader
+publishes that aggregate through a separate, one-credit transport while later
+inner steps continue.  A completed outer update is adopted only between
+optimizer steps and preserves all local motion made after each rank's submitted
+snapshot.
 
 No model, DDP wrapper, optimizer, socket operation, or adoption state machine
 is a ``torch.compile`` boundary.
@@ -515,7 +516,7 @@ def _unpack_parameters(
 
 
 class DiLoCoIsland:
-    """Asynchronous outer optimizer around one local process group."""
+    """Asynchronous outer optimizer around independent local learners."""
 
     def __init__(
         self,
@@ -668,12 +669,20 @@ class DiLoCoIsland:
             self.offsets,
             self.submitted_snapshot,
         )
+        self.local_delta.copy_(self.submitted_snapshot)
+        self.local_delta.sub_(self.base)
+        if self.world_size > 1:
+            distributed.reduce(
+                self.local_delta,
+                dst=0,
+                op=distributed.ReduceOp.SUM,
+            )
+            if self.rank == 0:
+                self.local_delta.div_(self.world_size)
         self.submitted_step_end = step_end
         self.submitted_example_end = example_end
         self.snapshot_live = True
         if self.rank == 0:
-            self.local_delta.copy_(self.submitted_snapshot)
-            self.local_delta.sub_(self.base)
             self.wire_delta.copy_(self.local_delta)
             self.transport.submit(
                 self.wire_delta,
