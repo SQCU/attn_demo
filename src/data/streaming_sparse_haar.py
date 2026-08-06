@@ -137,6 +137,7 @@ class _DetailRowCollector:
         self.current_ordinal: int | None = None
         self.current_valid_cells = 0
         self.current_values: torch.Tensor | None = None
+        self.next_rank = 0
         self.values: list[torch.Tensor] = []
         self.ordinals: list[int] = []
         self.valid_counts: list[int] = []
@@ -153,12 +154,9 @@ class _DetailRowCollector:
         column: int,
         details: tuple[torch.Tensor, torch.Tensor, torch.Tensor],
     ) -> None:
-        rank = rectangular_morton_rank(
-            row,
-            column,
-            self.height,
-            self.width,
-        )
+        del row, column
+        rank = self.next_rank
+        self.next_rank += 1
         ordinal, cell = divmod(rank, self.cells_per_row)
         if self.current_ordinal != ordinal:
             self.flush()
@@ -174,6 +172,35 @@ class _DetailRowCollector:
         self.current_valid_cells = max(self.current_valid_cells, cell + 1)
         if cell + 1 == self.cells_per_row:
             self.flush()
+
+    def add_many(self, details: torch.Tensor) -> None:
+        """Append a Morton-ordered bounded tile without scalar cell dispatch."""
+
+        offset = 0
+        count = details.shape[0]
+        while offset < count:
+            ordinal, cell = divmod(self.next_rank, self.cells_per_row)
+            if self.current_ordinal != ordinal:
+                self.flush()
+                self.current_ordinal = ordinal
+                self.current_valid_cells = 0
+                self.current_values = self.reference.new_zeros(
+                    3,
+                    self.channels,
+                    self.cells_per_row,
+                )
+            copied = min(self.cells_per_row - cell, count - offset)
+            self.current_values[:, :, cell : cell + copied].copy_(
+                details[offset : offset + copied].permute(1, 2, 0)
+            )
+            offset += copied
+            self.next_rank += copied
+            self.current_valid_cells = max(
+                self.current_valid_cells,
+                cell + copied,
+            )
+            if cell + copied == self.cells_per_row:
+                self.flush()
 
     def _child_mask(self, ordinal: int) -> int:
         if self.child is None:
@@ -291,6 +318,7 @@ def _analyze_tensor_node(
     node_column: int,
     collectors: tuple[_DetailRowCollector | None, ...],
 ) -> torch.Tensor:
+    del node_row, node_column
     current = pixels
     while current.shape[0] > 1:
         upper_left = current[0::2, 0::2]
@@ -306,12 +334,15 @@ def _analyze_tensor_node(
         grid = approximation.shape[0]
         collector_scale = scale + (grid - 1).bit_length()
         collector = collectors[collector_scale]
-        for row, column in _morton_square_coordinates(grid):
-            collector.add(
-                node_row * grid + row,
-                node_column * grid + column,
-                tuple(detail[row, column] for detail in details),
-            )
+        flat_indices = _morton_square_flat_indices(
+            grid,
+            current.device,
+        )
+        collector.add_many(
+            torch.stack(details, dim=2)
+            .reshape(grid * grid, 3, current.shape[-1])
+            .index_select(0, flat_indices)
+        )
         current = approximation
     return current[0, 0]
 
@@ -333,6 +364,32 @@ def _morton_square_coordinates(size: int) -> tuple[tuple[int, int], ...]:
             ),
         )
     )
+
+
+_MORTON_FLAT_INDEX_CACHE: dict[
+    tuple[int, str, int | None], torch.Tensor
+] = {}
+
+
+def _morton_square_flat_indices(
+    size: int,
+    device: torch.device,
+) -> torch.Tensor:
+    """Cache one tile-bounded Morton permutation on its execution device."""
+
+    key = (size, device.type, device.index)
+    indices = _MORTON_FLAT_INDEX_CACHE.get(key)
+    if indices is None:
+        indices = torch.tensor(
+            tuple(
+                row * size + column
+                for row, column in _morton_square_coordinates(size)
+            ),
+            dtype=torch.int64,
+            device=device,
+        )
+        _MORTON_FLAT_INDEX_CACHE[key] = indices
+    return indices
 
 
 def _analyze_source_node(
