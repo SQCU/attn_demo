@@ -1,17 +1,17 @@
 {
-  "source": "src.data.sources.mixture:prepare",
+  "source": "src.data.sources.sparse_multilod_mixture:prepare",
   "config": {
     "assignment_seed": 20260805,
     "members": [
       {
         "name": "dragon_sdf",
         "weight": 1,
-        "configuration": "configs/data/dragon_multiaspect_variable_depth.json"
+        "configuration": "configs/data/dragon_sparse_multilod.json"
       },
       {
         "name": "tinystories_glyph_fields",
         "weight": 1,
-        "configuration": "configs/data/tinystories_haar_variable_depth.json"
+        "configuration": "configs/data/tinystories_haar_sparse_multilod.json"
       }
     ]
   }

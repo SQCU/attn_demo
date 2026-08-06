@@ -73,14 +73,28 @@ and inherited branches do not bypass the rule.
 
 ## Coefficient data authority
 
-The codec data type is `src.data.CoefficientBatch`. Codec source configuration
-resolves one imported producer through `src.data.open_source`; that producer
-owns content sampling only. For SIT, `model.coefficient_serialization`,
-`model.tokens_per_scale`, and `model.cells_per_patch` are the sole authority
-for basis, hierarchy, ordering, and model-row chunking. Every trainer and
-evaluator must obtain tasks from
-`src.data.open_spectral_autoencoding_data_module` and may not separately open
-the source, select a serialization, or patchify coefficients.
+`src.data.CoefficientBatch` is the fixed-depth correctness-reference type.
+Open-depth execution uses `src.data.SparseMultiLODBatch`; it may not be adapted
+back through a dense `CoefficientBatch`, coefficient-sized validity mask, or
+coefficient-sized support tensor. Codec source configuration resolves one
+imported producer, and that producer owns content sampling only. For SIT,
+`model.coefficient_serialization`, `model.tokens_per_scale`, and
+`model.cells_per_patch` are the sole authority for basis, hierarchy, ordering,
+and model-row chunking. A fixed-depth trainer obtains tasks through
+`src.data.open_spectral_autoencoding_data_module`; an open-depth trainer obtains
+them through `src.data.open_sparse_multilod_data_module`. Neither may separately
+open the source, select a serialization, or patchify coefficients.
+
+Sparse multi-LOD geometry is represented by Python integer scale capacities.
+Storage is only `(scale-local physical Morton-brick ordinal, coefficient brick,
+valid scalar count, significant event flag, successor mask)` for visited
+ancestor-closed events. The physical brick width comes from the model-owned
+serialization and is constant across scales, preserving the four-child law.
+Only afterward may the data module coalesce occupied bricks into the model's
+scale-specific `cells_per_patch` embedding widths. Negative successor
+supervision enumerates absent child slots of visited parents and is therefore
+bounded by four times stored events. Never enumerate the unvisited address
+space to construct values, labels, or masks.
 
 Coefficient archives are self-describing source artifacts. Archive-native
 transform metadata may establish whether an artifact is compatible with a
@@ -88,10 +102,13 @@ model, but it may never override the model-owned serialization. A mismatch is
 not a request to reinterpret coefficients or silently revise the model.
 
 Do not restore an executable trainer around an alternate loader, sampled RGB
-tensor, or raster-first preprocessing path. A future user-authorized trainer
-must consume coefficient documents from this interface. Dense display samples
-exist only after the explicit `src.data.export` terminal boundary, as CPU NumPy
-arrays or encoded files, and may not feed back into a codec.
+tensor, or raster-first preprocessing path. A procedural source may use a
+bounded transient raster tile or one source-owned rendered input field during
+analysis, but it may expose only sparse coefficient documents across the data
+module boundary. A future user-authorized trainer must consume coefficient
+documents from these interfaces. Dense display samples exist only after the
+explicit `src.data.export` terminal boundary, as CPU NumPy arrays or encoded
+files, and may not feed back into a codec.
 
 ## Ragged training and source-owned sampling
 

@@ -50,6 +50,15 @@ class TinyStoriesRenderParameters:
 
 
 @dataclass(frozen=True)
+class TinyStoriesRenderedField:
+    """One transient renderer result before coefficient analysis."""
+
+    pixels: torch.Tensor
+    layout: CoefficientLayout
+    source_parameters: TinyStoriesRenderParameters
+
+
+@dataclass(frozen=True)
 class _Rewrite:
     identifier: str
     depth: int
@@ -319,10 +328,10 @@ def _layout_text(
     return tuple(lines)
 
 
-def _render_document(
+def render_field(
     source: TinyStoriesRenderSource,
     sample_key: object,
-) -> CoefficientDocument:
+) -> TinyStoriesRenderedField:
     sample_identity = int(sample_key)
     maximum_scale_count = sample_maximum_scale_count(sample_key)
     story, story_index, corpus, rewrite_id, rewrite_depth = _source_text(
@@ -400,13 +409,7 @@ def _render_document(
         torch.from_numpy(np.asarray(image).copy())
         .to(device=source.device, dtype=source.dtype)
         .mul_(1.0 / 255.0)
-        .view(height * width, 3)
-    )
-    bands = analyze_single_scanlines(
-        lambda start, stop: pixels[start:stop],
-        shape=(height, width),
-        levels=levels,
-        maximum_points_per_call=height * width,
+        .view(height, width, 3)
     )
     layout = CoefficientLayout(
         height=height,
@@ -434,8 +437,8 @@ def _render_document(
         "rewrite_id": rewrite_id,
         "rewrite_depth": rewrite_depth,
     }
-    return CoefficientDocument(
-        bricks=pack_packed_subbands(bands, (layout,)),
+    return TinyStoriesRenderedField(
+        pixels=pixels,
         layout=layout,
         source_parameters=TinyStoriesRenderParameters(
             story_index=story_index,
@@ -448,6 +451,27 @@ def _render_document(
                 parameters, separators=(",", ":"), sort_keys=True
             ),
         ),
+    )
+
+
+def _render_document(
+    source: TinyStoriesRenderSource,
+    sample_key: object,
+) -> CoefficientDocument:
+    field = render_field(source, sample_key)
+    height = field.layout.height
+    width = field.layout.width
+    pixels = field.pixels.view(height * width, field.layout.channels)
+    bands = analyze_single_scanlines(
+        lambda start, stop: pixels[start:stop],
+        shape=(height, width),
+        levels=field.layout.levels,
+        maximum_points_per_call=height * width,
+    )
+    return CoefficientDocument(
+        bricks=pack_packed_subbands(bands, (field.layout,)),
+        layout=field.layout,
+        source_parameters=field.source_parameters,
     )
 
 
@@ -464,7 +488,9 @@ def prepare(
 
 __all__ = [
     "TinyStoriesRenderParameters",
+    "TinyStoriesRenderedField",
     "TinyStoriesRenderSource",
     "open_source",
     "prepare",
+    "render_field",
 ]

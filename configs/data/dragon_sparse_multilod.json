@@ -1,5 +1,5 @@
 {
-  "source": "src.data.sources.dragon:prepare",
+  "source": "src.data.sources.dragon_sparse_multilod:prepare",
   "config": {
     "mesh_pool_size": 12,
     "mesh_seed": 20260805,
@@ -34,6 +34,8 @@
       "minimum_aspect_ratio": 0.25,
       "maximum_aspect_ratio": 4.0,
       "dimension_quantum": 256
-    }
+    },
+    "relative_epsilon": 0.003,
+    "maximum_sample_buffer_pixels": 4096
   }
 }

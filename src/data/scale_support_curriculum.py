@@ -1,6 +1,6 @@
 """Ground-truth-support-gated curriculum for completed spectral scales."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 
@@ -128,6 +128,52 @@ class ScaleSupportCurriculum:
             "realized_fraction": realized,
             "admitted_next_scale": admitted,
             **self.state_dict(),
+        }
+
+    def observe_sparse_multilod(
+        self,
+        *,
+        document_scale_capacities: Sequence[Sequence[int]],
+        document_scale_ground_truth_events: Sequence[Sequence[int]],
+        document_scale_executed_events: Sequence[Sequence[int]],
+        route_tokens_per_document: Sequence[int],
+        semantic_metadata_tokens_per_document: Sequence[int],
+    ) -> dict[str, object]:
+        """Observe an event-sparse batch using geometry-only capacities.
+
+        Dense capacity is reduced as Python integers from literal document
+        geometry. Ground-truth and executed counts come from stored sparse
+        events. No coefficient-sized value tensor, support mask, or validity
+        mask is constructed to calculate curriculum admission.
+        """
+
+        candidate_rows = sum(
+            sum(scales[: self.active_scale_count])
+            for scales in document_scale_capacities
+        )
+        ground_truth_rows = sum(
+            sum(scales[: self.active_scale_count])
+            for scales in document_scale_ground_truth_events
+        )
+        executed_rows = sum(
+            sum(scales[: self.active_scale_count])
+            for scales in document_scale_executed_events
+        )
+        observation = self.observe(
+            candidate_rows=float(candidate_rows),
+            ground_truth_occupied_rows=float(ground_truth_rows),
+            selected_rows=float(executed_rows),
+            route_tokens=float(sum(route_tokens_per_document)),
+            semantic_metadata_tokens=float(
+                sum(semantic_metadata_tokens_per_document)
+            ),
+        )
+        return {
+            **observation,
+            "representation": "sparse_multilod_events",
+            "document_count": len(document_scale_capacities),
+            "ground_truth_event_rows": ground_truth_rows,
+            "executed_event_rows": executed_rows,
         }
 
     def state_dict(self) -> dict[str, object]:

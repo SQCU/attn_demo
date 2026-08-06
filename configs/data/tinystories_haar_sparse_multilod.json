@@ -1,5 +1,5 @@
 {
-  "source": "src.data.sources.tinystories_renderer:prepare",
+  "source": "src.data.sources.tinystories_sparse_multilod:prepare",
   "config": {
     "corpus_path": "data/raw/TinyStories-train.txt",
     "rewrite_path": "data/splits/scheherazade.jsonl",
@@ -36,7 +36,7 @@
       ],
       [
         "/System/Library/Fonts/Avenir Next.ttc",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf"
+        "/usr/share/fonts/truetype/dejavuSerif.ttf"
       ]
     ],
     "font_sizes_px": [28, 32, 36],
@@ -60,6 +60,8 @@
       "minimum_levels": 4
     },
     "cells_per_brick": 16,
-    "dtype": "float32"
+    "dtype": "float32",
+    "relative_epsilon": 0.003,
+    "maximum_sample_buffer_pixels": 4096
   }
 }

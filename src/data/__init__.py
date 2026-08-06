@@ -64,6 +64,30 @@ from .source import (
     sample_maximum_scale_count,
 )
 from .scale_depth_sampling import ScaleDepthSampling
+from .sparse_multilod import (
+    PackedSparseCoefficientScale,
+    PackedSparseEmbeddingScale,
+    SparseCoefficientRows,
+    SparseEmbeddingBatch,
+    SparseMultiLODBatch,
+    SparseMultiLODDocument,
+    implicit_negative_child_ordinals,
+    implicit_negative_children,
+    pack_sparse_multilod_documents,
+    pack_sparse_embedding_rows,
+)
+from .sparse_multilod_autoencoding import (
+    PreparedSparseMultiLOD,
+    SparseMultiLODDataModule,
+    SparseScaleSuccessorTargets,
+    open_sparse_multilod_data_module,
+    prepare_sparse_successor_targets,
+)
+from .streaming_sparse_haar import (
+    analyze_sparse_haar_multilod,
+    rectangular_morton_rank,
+    streaming_field_rms,
+)
 from .configuration import load_data_source_configuration
 from .token_rate import LogUniformTokenRate
 from .codec_tasks import (
@@ -174,7 +198,10 @@ __all__ = [
     "PackedMetadataTokenPrefix",
     "PackedTokenPrefixes",
     "PackedSpectralPatches",
+    "PackedSparseCoefficientScale",
+    "PackedSparseEmbeddingScale",
     "PreparedSpectralAutoencoding",
+    "PreparedSparseMultiLOD",
     "PreparedSpectralDecoderExecution",
     "PreparedPublicRouteSpectralDecoderExecution",
     "PublicRouteDecoderExecutionTensorPacket",
@@ -225,6 +252,12 @@ __all__ = [
     "ScalePreconditioning",
     "ScaleSupportCurriculum",
     "ScaleDepthSampling",
+    "SparseCoefficientRows",
+    "SparseEmbeddingBatch",
+    "SparseMultiLODBatch",
+    "SparseMultiLODDataModule",
+    "SparseMultiLODDocument",
+    "SparseScaleSuccessorTargets",
     "scale_preconditioning",
     "companding_scale_rows",
     "prepare_morton_prefix_autoencoding",
@@ -233,6 +266,15 @@ __all__ = [
     "prepare_public_route_spectral_decoder_execution",
     "prepare_zero_tree_routing_rows",
     "prepare_spectral_patches",
+    "analyze_sparse_haar_multilod",
+    "implicit_negative_child_ordinals",
+    "implicit_negative_children",
+    "open_sparse_multilod_data_module",
+    "pack_sparse_multilod_documents",
+    "pack_sparse_embedding_rows",
+    "prepare_sparse_successor_targets",
+    "rectangular_morton_rank",
+    "streaming_field_rms",
     "reconstruct_spectral_patches",
     "scale_coefficient_reconstruction_losses",
     "scale_fsq_likelihood_losses",

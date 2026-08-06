@@ -1,0 +1,497 @@
+"""Bounded-memory Haar analysis into sparse multi-LOD coefficient events."""
+
+from collections.abc import Callable
+import math
+
+import torch
+
+from .coefficients import CoefficientLayout
+from .sparse_multilod import (
+    SparseCoefficientRows,
+    SparseMultiLODDocument,
+)
+
+
+SampleRegion = Callable[[int, int, int, int], torch.Tensor]
+ConstantRegion = Callable[[int, int, int], torch.Tensor | None]
+
+
+def _bounded_extent(limit: int, start: int, span: int) -> int:
+    return min(max(limit - start, 0), span)
+
+
+def rectangular_morton_rank(
+    row: int,
+    column: int,
+    height: int,
+    width: int,
+) -> int:
+    """Return one compact rectangular Morton rank without a plane tensor."""
+
+    rank = 0
+    for bit in reversed(range((max(height, width) - 1).bit_length())):
+        half = 1 << bit
+        parent_shift = bit + 1
+        row_base = (row >> parent_shift) << parent_shift
+        column_base = (column >> parent_shift) << parent_shift
+        upper_rows = _bounded_extent(height, row_base, half)
+        lower_rows = _bounded_extent(height, row_base + half, half)
+        left_columns = _bounded_extent(width, column_base, half)
+        right_columns = _bounded_extent(width, column_base + half, half)
+        child = (((row >> bit) & 1) << 1) | ((column >> bit) & 1)
+        if child > 0:
+            rank += upper_rows * left_columns
+        if child > 1:
+            rank += upper_rows * right_columns
+        if child > 2:
+            rank += lower_rows * left_columns
+    return rank
+
+
+def _haar_combine(
+    upper_left: torch.Tensor,
+    upper_right: torch.Tensor,
+    lower_left: torch.Tensor,
+    lower_right: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Apply one orthonormal two-dimensional Haar node."""
+
+    half = 0.5
+    return (
+        (upper_left + upper_right + lower_left + lower_right) * half,
+        (upper_left - upper_right + lower_left - lower_right) * half,
+        (upper_left + upper_right - lower_left - lower_right) * half,
+        (upper_left - upper_right - lower_left + lower_right) * half,
+    )
+
+
+class _DetailRowCollector:
+    """Retain only significant rows or ancestors of retained child rows."""
+
+    def __init__(
+        self,
+        *,
+        height: int,
+        width: int,
+        channels: int,
+        cells_per_row: int,
+        absolute_epsilon: float,
+        child: "_DetailRowCollector | None",
+        reference: torch.Tensor,
+    ) -> None:
+        self.height = height
+        self.width = width
+        self.channels = channels
+        self.cells_per_row = cells_per_row
+        self.absolute_epsilon = absolute_epsilon
+        self.child = child
+        self.reference = reference
+        self.capacity = -(-(height * width) // cells_per_row)
+        self.current_ordinal: int | None = None
+        self.current_valid_cells = 0
+        self.current_values: torch.Tensor | None = None
+        self.values: list[torch.Tensor] = []
+        self.ordinals: list[int] = []
+        self.valid_counts: list[int] = []
+        self.significant: list[bool] = []
+        self.successor_masks: list[int] = []
+        self.event_ordinals: set[int] = set()
+
+    def add(
+        self,
+        row: int,
+        column: int,
+        details: tuple[torch.Tensor, torch.Tensor, torch.Tensor],
+    ) -> None:
+        rank = rectangular_morton_rank(
+            row,
+            column,
+            self.height,
+            self.width,
+        )
+        ordinal, cell = divmod(rank, self.cells_per_row)
+        if self.current_ordinal != ordinal:
+            self.flush()
+            self.current_ordinal = ordinal
+            self.current_valid_cells = 0
+            self.current_values = self.reference.new_zeros(
+                3,
+                self.channels,
+                self.cells_per_row,
+            )
+        for orientation, value in enumerate(details):
+            self.current_values[orientation, :, cell] = value
+        self.current_valid_cells = max(self.current_valid_cells, cell + 1)
+        if cell + 1 == self.cells_per_row:
+            self.flush()
+
+    def _child_mask(self, ordinal: int) -> int:
+        if self.child is None:
+            return 0
+        return sum(
+            1 << child
+            for child in range(4)
+            if ordinal * 4 + child in self.child.event_ordinals
+        )
+
+    def flush(self) -> None:
+        if self.current_ordinal is None:
+            return
+        successor_mask = self._child_mask(self.current_ordinal)
+        significant = bool(
+            self.current_values.abs().amax() > self.absolute_epsilon
+        )
+        if significant or successor_mask:
+            self.values.append(self.current_values.reshape(-1))
+            self.ordinals.append(self.current_ordinal)
+            self.valid_counts.append(
+                self.current_valid_cells * self.channels * 3
+            )
+            self.significant.append(significant)
+            self.successor_masks.append(successor_mask)
+            self.event_ordinals.add(self.current_ordinal)
+        self.current_ordinal = None
+        self.current_valid_cells = 0
+        self.current_values = None
+
+    def finish(self) -> SparseCoefficientRows:
+        self.flush()
+        width = 3 * self.channels * self.cells_per_row
+        return SparseCoefficientRows(
+            values=(
+                torch.stack(tuple(self.values))
+                if self.values
+                else self.reference.new_empty(0, width)
+            ),
+            ordinals=torch.tensor(
+                self.ordinals,
+                dtype=torch.int64,
+                device=self.reference.device,
+            ),
+            valid_counts=torch.tensor(
+                self.valid_counts,
+                dtype=torch.int32,
+                device=self.reference.device,
+            ),
+            significant=torch.tensor(
+                self.significant,
+                dtype=torch.bool,
+                device=self.reference.device,
+            ),
+            successor_masks=torch.tensor(
+                self.successor_masks,
+                dtype=torch.uint8,
+                device=self.reference.device,
+            ),
+            capacity=self.capacity,
+        )
+
+
+def _analyze_tensor_node(
+    pixels: torch.Tensor,
+    *,
+    scale: int,
+    node_row: int,
+    node_column: int,
+    collectors: tuple[_DetailRowCollector | None, ...],
+) -> torch.Tensor:
+    size = pixels.shape[0]
+    if size == 1:
+        return pixels[0, 0]
+    half = size // 2
+    upper_left = _analyze_tensor_node(
+        pixels[:half, :half],
+        scale=scale + 1,
+        node_row=node_row * 2,
+        node_column=node_column * 2,
+        collectors=collectors,
+    )
+    upper_right = _analyze_tensor_node(
+        pixels[:half, half:],
+        scale=scale + 1,
+        node_row=node_row * 2,
+        node_column=node_column * 2 + 1,
+        collectors=collectors,
+    )
+    lower_left = _analyze_tensor_node(
+        pixels[half:, :half],
+        scale=scale + 1,
+        node_row=node_row * 2 + 1,
+        node_column=node_column * 2,
+        collectors=collectors,
+    )
+    lower_right = _analyze_tensor_node(
+        pixels[half:, half:],
+        scale=scale + 1,
+        node_row=node_row * 2 + 1,
+        node_column=node_column * 2 + 1,
+        collectors=collectors,
+    )
+    approximation, *details = _haar_combine(
+        upper_left,
+        upper_right,
+        lower_left,
+        lower_right,
+    )
+    collectors[scale].add(
+        node_row,
+        node_column,
+        tuple(details),
+    )
+    return approximation
+
+
+def _analyze_source_node(
+    sample_region: SampleRegion,
+    constant_region: ConstantRegion | None,
+    *,
+    top: int,
+    left: int,
+    size: int,
+    scale: int,
+    node_row: int,
+    node_column: int,
+    collectors: tuple[_DetailRowCollector | None, ...],
+    maximum_sample_buffer_pixels: int,
+) -> torch.Tensor:
+    if constant_region is not None:
+        constant = constant_region(top, left, size)
+        if constant is not None:
+            return constant * size
+    if size * size <= maximum_sample_buffer_pixels:
+        return _analyze_tensor_node(
+            sample_region(top, left, size, size),
+            scale=scale,
+            node_row=node_row,
+            node_column=node_column,
+            collectors=collectors,
+        )
+    half = size // 2
+    children = (
+        _analyze_source_node(
+            sample_region,
+            constant_region,
+            top=top + row * half,
+            left=left + column * half,
+            size=half,
+            scale=scale + 1,
+            node_row=node_row * 2 + row,
+            node_column=node_column * 2 + column,
+            collectors=collectors,
+            maximum_sample_buffer_pixels=maximum_sample_buffer_pixels,
+        )
+        for row, column in ((0, 0), (0, 1), (1, 0), (1, 1))
+    )
+    approximation, *details = _haar_combine(*tuple(children))
+    collectors[scale].add(
+        node_row,
+        node_column,
+        tuple(details),
+    )
+    return approximation
+
+
+def streaming_field_rms(
+    sample_region: SampleRegion,
+    *,
+    height: int,
+    width: int,
+    maximum_sample_buffer_pixels: int,
+) -> torch.Tensor:
+    """Measure field RMS with a bounded raster input buffer."""
+
+    tile_side = max(1, math.isqrt(maximum_sample_buffer_pixels))
+    square_sum = None
+    scalar_count = 0
+    for top in range(0, height, tile_side):
+        tile_height = min(tile_side, height - top)
+        for left in range(0, width, tile_side):
+            tile_width = min(tile_side, width - left)
+            values = sample_region(top, left, tile_height, tile_width)
+            value = values.float().square().sum()
+            square_sum = value if square_sum is None else square_sum + value
+            scalar_count += values.numel()
+    return (square_sum / scalar_count).sqrt()
+
+
+def analyze_sparse_haar_multilod(
+    sample_region: SampleRegion,
+    *,
+    layout: CoefficientLayout,
+    relative_epsilon: float,
+    cells_per_row: int,
+    maximum_sample_buffer_pixels: int,
+    source_parameters: object = None,
+    document_rms: torch.Tensor | None = None,
+    constant_region: ConstantRegion | None = None,
+) -> SparseMultiLODDocument:
+    """Analyze one field without a dense coefficient or validity tensor.
+
+    The source is revisited as needed. At most
+    ``maximum_sample_buffer_pixels`` raster values are resident, while retained
+    coefficient storage is proportional to the ancestor-closed epsilon tree.
+    A procedural ``constant_region`` oracle can skip an arbitrarily large
+    constant subtree without visiting its leaves.
+    """
+
+    rms = (
+        streaming_field_rms(
+            sample_region,
+            height=layout.height,
+            width=layout.width,
+            maximum_sample_buffer_pixels=maximum_sample_buffer_pixels,
+        )
+        if document_rms is None
+        else document_rms
+    )
+    reference = sample_region(0, 0, 1, 1)[0, 0]
+    block_size = 1 << layout.levels
+    coarse_height = layout.height // block_size
+    coarse_width = layout.width // block_size
+    collectors: list[_DetailRowCollector | None] = [None] * (
+        layout.levels + 1
+    )
+    child = None
+    for scale in reversed(range(1, layout.levels + 1)):
+        scale_height = coarse_height << (scale - 1)
+        scale_width = coarse_width << (scale - 1)
+        collector = _DetailRowCollector(
+            height=scale_height,
+            width=scale_width,
+            channels=layout.channels,
+            cells_per_row=cells_per_row,
+            absolute_epsilon=float(rms) * relative_epsilon,
+            child=child,
+            reference=reference,
+        )
+        collectors[scale] = collector
+        child = collector
+
+    root_coordinates = sorted(
+        (
+            (row, column)
+            for row in range(coarse_height)
+            for column in range(coarse_width)
+        ),
+        key=lambda coordinate: rectangular_morton_rank(
+            coordinate[0],
+            coordinate[1],
+            coarse_height,
+            coarse_width,
+        ),
+    )
+    approximation_cells = []
+    for row, column in root_coordinates:
+        approximation_cells.append(
+            (
+                row,
+                column,
+                _analyze_source_node(
+                    sample_region,
+                    constant_region,
+                    top=row * block_size,
+                    left=column * block_size,
+                    size=block_size,
+                    scale=1,
+                    node_row=row,
+                    node_column=column,
+                    collectors=tuple(collectors),
+                    maximum_sample_buffer_pixels=(
+                        maximum_sample_buffer_pixels
+                    ),
+                ),
+            )
+        )
+
+    detail_rows: list[SparseCoefficientRows | None] = [None] * (
+        layout.levels + 1
+    )
+    for scale in reversed(range(1, layout.levels + 1)):
+        detail_rows[scale] = collectors[scale].finish()
+
+    approximation_values = []
+    approximation_ordinals = []
+    approximation_valid_counts = []
+    approximation_successors = []
+    current_ordinal = None
+    current_values = None
+    current_valid_cells = 0
+    retained_root_ordinals = set(detail_rows[1].ordinals.tolist())
+
+    def flush_approximation() -> None:
+        nonlocal current_ordinal, current_values, current_valid_cells
+        if current_ordinal is None:
+            return
+        approximation_values.append(current_values.reshape(-1))
+        approximation_ordinals.append(current_ordinal)
+        approximation_valid_counts.append(
+            current_valid_cells * layout.channels
+        )
+        approximation_successors.append(
+            int(current_ordinal in retained_root_ordinals)
+        )
+        current_ordinal = None
+        current_values = None
+        current_valid_cells = 0
+
+    for row, column, value in approximation_cells:
+        rank = rectangular_morton_rank(
+            row,
+            column,
+            coarse_height,
+            coarse_width,
+        )
+        ordinal, cell = divmod(rank, cells_per_row)
+        if current_ordinal != ordinal:
+            flush_approximation()
+            current_ordinal = ordinal
+            current_values = reference.new_zeros(
+                layout.channels,
+                cells_per_row,
+            )
+        current_values[:, cell] = value
+        current_valid_cells = max(current_valid_cells, cell + 1)
+        if cell + 1 == cells_per_row:
+            flush_approximation()
+    flush_approximation()
+
+    approximation = SparseCoefficientRows(
+        values=torch.stack(tuple(approximation_values)),
+        ordinals=torch.tensor(
+            approximation_ordinals,
+            dtype=torch.int64,
+            device=reference.device,
+        ),
+        valid_counts=torch.tensor(
+            approximation_valid_counts,
+            dtype=torch.int32,
+            device=reference.device,
+        ),
+        significant=torch.ones(
+            len(approximation_ordinals),
+            dtype=torch.bool,
+            device=reference.device,
+        ),
+        successor_masks=torch.tensor(
+            approximation_successors,
+            dtype=torch.uint8,
+            device=reference.device,
+        ),
+        capacity=-(-(coarse_height * coarse_width) // cells_per_row),
+    )
+    return SparseMultiLODDocument(
+        layout=layout,
+        scales=(approximation, *tuple(detail_rows[1:])),
+        document_rms=rms,
+        relative_epsilon=relative_epsilon,
+        source_parameters=source_parameters,
+    )
+
+
+__all__ = [
+    "ConstantRegion",
+    "SampleRegion",
+    "analyze_sparse_haar_multilod",
+    "rectangular_morton_rank",
+    "streaming_field_rms",
+]

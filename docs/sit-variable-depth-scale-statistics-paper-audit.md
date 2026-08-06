@@ -343,9 +343,9 @@ configuration:
     realizes the configured fraction (initially 50%) of the sparsity opportunity
     present at the current frontier.
 
-The variable-depth data implementation gives the model-owned serialization a
-maximum hierarchy rather than forcing every document to use it. A source shape
-selects its natural depth with
+The variable-depth sparse data implementation gives the model-owned
+serialization a maximum hierarchy rather than forcing every document to use
+it. A source shape selects its natural depth with
 `ceil(log2(max(height, width) / target_coarsest_dimension))`, capped by the
 dyadic divisibility of both dimensions and the model maximum. The online scale
 frontier is carried in the opaque sample identity, allowing procedural sources
@@ -354,6 +354,16 @@ set, every document independently samples its geometry and completed prefix.
 Consequently a batch may contain different image shapes, total hierarchy
 depths, completed depths, and coefficient counts without padding or
 shape-conditioned batch composition.
+
+The dense Morton implementation remains a bounded fixed-depth numerical
+reference, not the open-depth data representation. Open-depth documents store
+only `K` ancestor-closed coefficient-row events and their scale-local ordinals;
+the dense capacity `D` is an integer derived from layout. There is no `[D, W]`
+coefficient allocation and no `[D]` support or validity allocation. The former
+variable-depth source configurations that fed a dense packer were removed in
+favor of sparse multi-LOD producers. This distinction is necessary for the
+paper's asymptotic promise to mean anything: `D` may be inexpressibly large
+while `K` remains a trainable context.
 
 ## Final answer to the paper audit
 

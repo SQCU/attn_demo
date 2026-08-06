@@ -94,6 +94,21 @@ probabilities, checkerboard frequencies and rotations, glyph sizes, channel
 delays, and contrast. None of those sampling axes enters trainer or model
 source.
 
+The open-depth representation is not the fixed-depth dense Morton reference.
+For each scale it stores only a scale-local physical Morton-brick ordinal, the
+retained coefficient brick, one valid scalar count, one significance bit, and
+a four-bit successor mask. Physical brick width is fixed across scales by the
+model serialization, which makes `4r + {0,1,2,3}` the exact child addresses.
+Occupied bricks are coalesced into scale-specific embedding widths only after
+the sparse tree exists. Scale capacity remains a Python geometry integer.
+Absent rows have no value or mask allocation, and absent-child supervision is enumerated
+only beneath visited parents, so target work is at most four times the retained
+event count rather than proportional to the finest address space. The generic
+Haar analyzer holds a bounded raster tile, an `O(depth)` traversal stack, and
+the retained `K` events. Procedural sources may additionally provide a
+constant-region oracle, allowing an arbitrarily large empty subtree to be
+collapsed without visiting its leaves.
+
 ## Ground-truth-support-gated resolution curriculum
 
 The lazy mixed-resolution curriculum does not admit every available detail
@@ -127,6 +142,13 @@ evaluated merely to throw away its fine bands at step zero. After a shape is
 admitted, completed-prefix sampling may still choose any shallower prefix for
 that document. Total available depth and streamed completed depth are distinct
 ragged quantities.
+
+Curriculum accounting consumes those same integer capacities and event counts.
+It does not materialize a candidate-row tensor to learn that a scale contains
+`D` possible rows, and it does not create ground-truth masks over those rows.
+Thus admitting a much deeper spatial address space changes geometry metadata
+immediately but changes training storage only when the source actually emits
+new epsilon-support events.
 
 ## Epsilon-tree distribution telemetry
 
