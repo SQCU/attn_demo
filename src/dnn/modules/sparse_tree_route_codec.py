@@ -69,7 +69,25 @@ class SparseTreeRouteCodec(nn.Module):
         dtype: torch.dtype,
     ) -> None:
         super().__init__()
-        descriptor_width = 17 + config.maximum_scale_count
+        address_width = config.ordinal_bits + config.scale_bits
+        self.event_analysis = nn.Sequential(
+            nn.Linear(
+                16 + address_width,
+                config.hidden_dim,
+                device=device,
+                dtype=dtype,
+            ),
+            nn.GELU(),
+            nn.Linear(
+                config.hidden_dim,
+                config.hidden_dim,
+                device=device,
+                dtype=dtype,
+            ),
+        )
+        descriptor_width = (
+            config.hidden_dim + 17 + config.maximum_scale_count
+        )
         self.analysis = nn.Sequential(
             nn.Linear(
                 descriptor_width,
@@ -99,7 +117,6 @@ class SparseTreeRouteCodec(nn.Module):
             mean=0.0,
             std=config.hidden_dim**-0.5,
         )
-        address_width = config.ordinal_bits + config.scale_bits
         self.mask_predictor = nn.Sequential(
             nn.Linear(
                 config.hidden_dim + address_width,
@@ -115,6 +132,14 @@ class SparseTreeRouteCodec(nn.Module):
                 dtype=dtype,
             ),
         )
+        nn.init.normal_(
+            self.mask_predictor[-1].weight,
+            mean=0.0,
+            std=0.01 * config.hidden_dim**-0.5,
+        )
+        nn.init.zeros_(self.mask_predictor[-1].bias)
+        with torch.no_grad():
+            self.mask_predictor[-1].bias[0] = 0.1
         self.register_buffer(
             "ordinal_shifts",
             torch.arange(
@@ -190,8 +215,32 @@ class SparseTreeRouteCodec(nn.Module):
         counts = tokens.content_document_offsets.diff().to(
             self.codebooks.dtype
         )[:, None].clamp_min(1.0)
+        event_features = torch.cat(
+            (
+                functional.one_hot(
+                    tokens.sequence_successor_masks.to(torch.int64),
+                    16,
+                ).to(self.codebooks.dtype),
+                self._address_features(
+                    tokens.sequence_scale_ids,
+                    tokens.sequence_ordinals,
+                ),
+            ),
+            dim=-1,
+        )
+        spatial_descriptor = torch.zeros(
+            documents,
+            self.config.hidden_dim,
+            dtype=self.codebooks.dtype,
+            device=document_ids.device,
+        ).index_add(
+            0,
+            document_ids,
+            self.event_analysis(event_features),
+        ) / counts.sqrt()
         return torch.cat(
             (
+                spatial_descriptor,
                 mask_histogram / counts,
                 scale_histogram / counts,
                 counts.log1p() / 16.0,
