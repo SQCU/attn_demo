@@ -18,12 +18,13 @@ from .haar import haar_idwt2
 
 @dataclass(frozen=True, slots=True)
 class ImageCoefficientSerialization:
-    """One image basis, hierarchy depth, and physical Morton brick format."""
+    """One image basis, hierarchy limit, and physical Morton brick format."""
 
     transform: str
     levels: int
     cells_per_brick: int
     ordering: str
+    variable_depth: bool
 
     @classmethod
     def from_mapping(
@@ -35,6 +36,7 @@ class ImageCoefficientSerialization:
             levels=int(values["levels"]),
             cells_per_brick=int(values["cells_per_brick"]),
             ordering=str(values["ordering"]),
+            variable_depth=bool(values.get("variable_depth", False)),
         )
 
 
@@ -94,7 +96,10 @@ def cast_coefficient_serialization(
                 f"{layout.transform!r} does not match declared DNN basis "
                 f"{serialization.transform!r}"
             )
-        if layout.levels < serialization.levels:
+        if (
+            layout.levels < serialization.levels
+            and not serialization.variable_depth
+        ):
             raise ValueError(
                 "source hierarchy has fewer scale frames than the declared "
                 "DNN serialization"
@@ -104,8 +109,9 @@ def cast_coefficient_serialization(
                 "the spectral autoencoder consumes scale-major, "
                 "Morton-minor coefficient documents"
             )
+        target_levels = min(layout.levels, serialization.levels)
         if (
-            layout.levels == serialization.levels
+            layout.levels == target_levels
             and layout.cells_per_brick == serialization.cells_per_brick
         ):
             documents.append(source)
@@ -114,18 +120,18 @@ def cast_coefficient_serialization(
             height=layout.height,
             width=layout.width,
             channels=layout.channels,
-            levels=serialization.levels,
+            levels=target_levels,
             cells_per_brick=serialization.cells_per_brick,
             transform=serialization.transform,
         )
         bands = unpack_subbands(source.bricks, layout)
         target_bands = (
             bands
-            if layout.levels == serialization.levels
+            if layout.levels == target_levels
             else _coarsen_same_basis(
                 bands,
                 serialization.transform,
-                serialization.levels,
+                target_levels,
             )
         )
         documents.append(

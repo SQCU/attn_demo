@@ -14,28 +14,34 @@ def sample_completed_scale_counts(
     scale_count: int,
     configuration: Mapping[str, object],
     maximum_completed_scale_count: int | None = None,
+    available_scale_counts: Sequence[int] | None = None,
 ) -> tuple[int, ...]:
     """Draw one independent completed-scale count from every sample identity."""
 
     probabilities = tuple(
         float(value) for value in configuration["probabilities"]
     )
-    admitted_scale_count = (
+    global_admitted_scale_count = (
         scale_count
         if maximum_completed_scale_count is None
         else min(scale_count, maximum_completed_scale_count)
     )
-    probabilities = probabilities[:admitted_scale_count]
-    cumulative = torch.empty(
-        admitted_scale_count,
-        dtype=torch.float64,
-    ).copy_(
-        torch.tensor(probabilities, dtype=torch.float64)
-    ).cumsum(0)
-    cumulative = cumulative / cumulative[-1]
     seed = int(configuration["seed"])
     counts = []
-    for sample_key in sample_keys:
+    for document, sample_key in enumerate(sample_keys):
+        admitted_scale_count = min(
+            global_admitted_scale_count,
+            (
+                scale_count
+                if available_scale_counts is None
+                else int(available_scale_counts[document])
+            ),
+        )
+        cumulative = torch.tensor(
+            probabilities[:admitted_scale_count],
+            dtype=torch.float64,
+        ).cumsum(0)
+        cumulative = cumulative / cumulative[-1]
         digest = hashlib.blake2b(
             f"{seed}:{sample_key!r}".encode("utf-8"),
             digest_size=8,

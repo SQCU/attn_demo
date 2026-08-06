@@ -1,0 +1,39 @@
+{
+  "source": "src.data.sources.dragon:prepare",
+  "config": {
+    "mesh_pool_size": 12,
+    "mesh_seed": 20260805,
+    "crinkle_resolution": 1024,
+    "maximum_sampling_points_per_call": 1048576,
+    "channels": 3,
+    "sampling_seed": 20260805,
+    "dtype": "float32",
+    "packed_renderer": "triton_cuda",
+    "scale_depth": {
+      "target_coarsest_dimension": 16,
+      "minimum_levels": 4
+    },
+    "geometry": {
+      "shapes": [
+        [256, 256],
+        [256, 512],
+        [512, 256],
+        [512, 512],
+        [512, 1024],
+        [1024, 512],
+        [1024, 1024],
+        [1024, 2048],
+        [2048, 1024],
+        [2048, 2048],
+        [2048, 4096],
+        [4096, 2048],
+        [4096, 4096]
+      ],
+      "minimum_coefficients": 65536,
+      "maximum_coefficients": 16777216,
+      "minimum_aspect_ratio": 0.25,
+      "maximum_aspect_ratio": 4.0,
+      "dimension_quantum": 256
+    }
+  }
+}

@@ -11,7 +11,12 @@ from src.data.coefficients import (
     pack_documents,
 )
 from src.data.image_serialization import ImageCoefficientSerialization
-from src.data.source import CoefficientProducer, open_source as open_member
+from src.data.source import (
+    CoefficientProducer,
+    CoefficientSampleKey,
+    open_source as open_member,
+    sample_maximum_scale_count,
+)
 from src.data.configuration import load_data_source_configuration
 
 
@@ -90,7 +95,7 @@ def prepare(
 ) -> CoefficientBatch:
     """Route unrelated identities by configured mixture weight and restore order."""
 
-    assignments: list[list[tuple[int, int]]] = [
+    assignments: list[list[tuple[int, CoefficientSampleKey]]] = [
         [] for _ in source.members
     ]
     for output_index, sample_key in enumerate(sample_keys):
@@ -104,7 +109,17 @@ def prepare(
             member_stop = member_start + member.weight
             if slot < member_stop:
                 local_key = cycle * member.weight + slot - member_start
-                assignments[member_index].append((output_index, local_key))
+                assignments[member_index].append(
+                    (
+                        output_index,
+                        CoefficientSampleKey(
+                            identity=local_key,
+                            maximum_scale_count=sample_maximum_scale_count(
+                                sample_key
+                            ),
+                        ),
+                    )
+                )
                 break
             member_start = member_stop
 

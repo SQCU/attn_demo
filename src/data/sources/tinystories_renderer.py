@@ -27,6 +27,8 @@ from src.data.coefficients import (
 )
 from src.data.haar import analyze_single_scanlines
 from src.data.image_serialization import ImageCoefficientSerialization
+from src.data.scale_depth_sampling import ScaleDepthSampling
+from src.data.source import sample_maximum_scale_count
 
 
 STORY_SEPARATOR = b"<|endoftext|>"
@@ -73,6 +75,7 @@ class TinyStoriesRenderSource:
     device: torch.device
     dtype: torch.dtype
     levels: int
+    scale_depth: ScaleDepthSampling | None
     cells_per_brick: int
 
 
@@ -209,6 +212,16 @@ def open_source(
             )
     if transform != "haar":
         raise ValueError("TinyStories rendering currently defines a Haar field")
+    scale_depth_configuration = values.get("scale_depth")
+    scale_depth = (
+        None
+        if scale_depth_configuration is None
+        or (serialization is not None and not serialization.variable_depth)
+        else ScaleDepthSampling.from_configuration(
+            scale_depth_configuration,
+            maximum_levels=levels,
+        )
+    )
     return TinyStoriesRenderSource(
         corpus_path=corpus_path,
         corpus_descriptor=descriptor,
@@ -238,6 +251,7 @@ def open_source(
         device=device,
         dtype=getattr(torch, str(values["dtype"])),
         levels=levels,
+        scale_depth=scale_depth,
         cells_per_brick=cells_per_brick,
     )
 
@@ -307,25 +321,53 @@ def _layout_text(
 
 def _render_document(
     source: TinyStoriesRenderSource,
-    sample_key: int,
+    sample_key: object,
 ) -> CoefficientDocument:
+    sample_identity = int(sample_key)
+    maximum_scale_count = sample_maximum_scale_count(sample_key)
     story, story_index, corpus, rewrite_id, rewrite_depth = _source_text(
-        source, sample_key
+        source, sample_identity
     )
-    height, width = source.shapes[
-        _draw(sample_key, source.sampling_seed, 2) % len(source.shapes)
+    shapes = (
+        source.shapes
+        if source.scale_depth is None
+        else tuple(
+            shape
+            for shape in source.shapes
+            if source.scale_depth.shape_is_admitted(
+                *shape,
+                maximum_scale_count=maximum_scale_count,
+            )
+        )
+    )
+    if not shapes:
+        raise ValueError(
+            "the active scale frontier admits none of the configured "
+            "TinyStories render shapes"
+        )
+    height, width = shapes[
+        _draw(sample_identity, source.sampling_seed, 2) % len(shapes)
     ]
+    levels = (
+        source.levels
+        if source.scale_depth is None
+        else source.scale_depth.levels_for_shape(
+            height,
+            width,
+            maximum_scale_count=maximum_scale_count,
+        )
+    )
     font_path = source.font_paths[
-        _draw(sample_key, source.sampling_seed, 3) % len(source.font_paths)
+        _draw(sample_identity, source.sampling_seed, 3) % len(source.font_paths)
     ]
     font_size = source.font_sizes[
-        _draw(sample_key, source.sampling_seed, 4) % len(source.font_sizes)
+        _draw(sample_identity, source.sampling_seed, 4) % len(source.font_sizes)
     ]
     background = source.backgrounds[
-        _draw(sample_key, source.sampling_seed, 5) % len(source.backgrounds)
+        _draw(sample_identity, source.sampling_seed, 5) % len(source.backgrounds)
     ]
     foreground = source.foregrounds[
-        _draw(sample_key, source.sampling_seed, 6) % len(source.foregrounds)
+        _draw(sample_identity, source.sampling_seed, 6) % len(source.foregrounds)
     ]
     image = Image.new("RGB", (width, height), background)
     draw = ImageDraw.Draw(image)
@@ -363,20 +405,22 @@ def _render_document(
     bands = analyze_single_scanlines(
         lambda start, stop: pixels[start:stop],
         shape=(height, width),
-        levels=source.levels,
+        levels=levels,
         maximum_points_per_call=height * width,
     )
     layout = CoefficientLayout(
         height=height,
         width=width,
         channels=3,
-        levels=source.levels,
+        levels=levels,
         cells_per_brick=source.cells_per_brick,
         transform="haar",
     )
     parameters = {
         "height": height,
         "width": width,
+        "hierarchy_levels": levels,
+        "scale_count": levels + 1,
         "aspect_ratio_width_over_height": width / height,
         "font_path": font_path,
         "font_size_px": font_size,
@@ -395,7 +439,7 @@ def _render_document(
         layout=layout,
         source_parameters=TinyStoriesRenderParameters(
             story_index=story_index,
-            rendition=int(_draw(sample_key, source.sampling_seed, 7)),
+            rendition=int(_draw(sample_identity, source.sampling_seed, 7)),
             text=rendered_text,
             corpus=corpus,
             rewrite_id=rewrite_id,
@@ -414,7 +458,7 @@ def prepare(
     """Run the keyed text program and publish packed coefficient documents."""
 
     return pack_documents(
-        tuple(_render_document(source, int(key)) for key in sample_keys)
+        tuple(_render_document(source, key) for key in sample_keys)
     )
 
 

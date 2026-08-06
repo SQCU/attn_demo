@@ -58,9 +58,12 @@ from .field_document_metadata import (
 )
 from .source import (
     CoefficientProducer,
+    CoefficientSampleKey,
     open_source,
     prepare_batch,
+    sample_maximum_scale_count,
 )
+from .scale_depth_sampling import ScaleDepthSampling
 from .configuration import load_data_source_configuration
 from .token_rate import LogUniformTokenRate
 from .codec_tasks import (
@@ -148,6 +151,7 @@ __all__ = [
     "CoefficientGeometry",
     "CoefficientLayout",
     "CoefficientProducer",
+    "CoefficientSampleKey",
     "DecoderExecutionTensorPacket",
     "EncoderCoefficientExecution",
     "EncoderCoefficientStream",
@@ -207,6 +211,7 @@ __all__ = [
     "pack_token_prefixes",
     "plane_order",
     "prepare_batch",
+    "sample_maximum_scale_count",
     "prepare_field_token_input",
     "EpsilonSignificanceField",
     "companding_scales_at_occupancy",
@@ -219,6 +224,7 @@ __all__ = [
     "rms_at_occupancy",
     "ScalePreconditioning",
     "ScaleSupportCurriculum",
+    "ScaleDepthSampling",
     "scale_preconditioning",
     "companding_scale_rows",
     "prepare_morton_prefix_autoencoding",

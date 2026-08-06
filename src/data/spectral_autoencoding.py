@@ -37,7 +37,12 @@ from .spectral_patches import (
     prepare_spectral_patches,
     spectral_patch_grids,
 )
-from .source import CoefficientProducer, open_source, prepare_batch
+from .source import (
+    CoefficientProducer,
+    CoefficientSampleKey,
+    open_source,
+    prepare_batch,
+)
 from .configuration import load_data_source_configuration
 from .epsilon_successor import prepare_epsilon_successor_targets
 from .scale_preconditioning import (
@@ -185,7 +190,7 @@ def field_document_descriptor_from_coefficient_layout(
                 channel_group_identifier=0,
                 basis_identifier=SPECTRAL_LITERAL_BASIS,
                 ordering_identifier=SPECTRAL_LITERAL_ORDERING,
-                hierarchy_depth=serialization.levels,
+                hierarchy_depth=layout.levels,
                 block_shape=(serialization.cells_per_brick,),
                 patch_cell_counts=patch_cells,
                 parameters=(
@@ -227,11 +232,25 @@ class SpectralAutoencodingDataModule:
         *,
         maximum_completed_scale_count: int | None = None,
     ) -> PreparedSpectralAutoencoding:
+        source_sample_keys = tuple(
+            CoefficientSampleKey(
+                identity=sample_key,
+                maximum_scale_count=maximum_completed_scale_count,
+            )
+            for sample_key in sample_keys
+        )
+        coefficients = prepare_batch(self.source, source_sample_keys)
+        available_scale_counts = tuple(
+            layout.levels + 1 for layout in coefficients.layouts
+        )
         completed_scale_counts = (
             (
                 None
                 if maximum_completed_scale_count is None
-                else (maximum_completed_scale_count,) * len(sample_keys)
+                else tuple(
+                    min(maximum_completed_scale_count, available)
+                    for available in available_scale_counts
+                )
             )
             if self.completed_scale_sampling is None
             else sample_completed_scale_counts(
@@ -241,10 +260,11 @@ class SpectralAutoencodingDataModule:
                 maximum_completed_scale_count=(
                     maximum_completed_scale_count
                 ),
+                available_scale_counts=available_scale_counts,
             )
         )
         return _prepare_spectral_autoencoding(
-            prepare_batch(self.source, sample_keys),
+            coefficients,
             serialization=self.serialization,
             tokens_per_scale=self.tokens_per_scale,
             cells_per_patch=self.cells_per_patch,
@@ -639,7 +659,7 @@ def spectral_decoder_geometry_from_metadata_rows(
         dtype=torch.int64,
         device=device,
     )
-    scale_count = layouts[0].levels + 1
+    scale_count = len(tokens_per_scale)
     scale_offsets_values = [[0] for _ in range(scale_count)]
     scale_sequence_indices_values: list[list[int]] = [
         [] for _ in range(scale_count)
@@ -659,14 +679,17 @@ def spectral_decoder_geometry_from_metadata_rows(
             )
             local_start += count
     per_document_grids = tuple(
-        spectral_patch_grids(
-            layout,
-            tokens_per_scale=maximum_counts,
-            cells_per_patch=(
-                None
-                if document_patchification == "rectangular_grid"
-                else descriptor.serializations[0].patch_cell_counts
+        (
+            *spectral_patch_grids(
+                layout,
+                tokens_per_scale=maximum_counts,
+                cells_per_patch=(
+                    None
+                    if document_patchification == "rectangular_grid"
+                    else descriptor.serializations[0].patch_cell_counts
+                ),
             ),
+            *((0, 0),) * (scale_count - layout.levels - 1),
         )
         for layout, (_, _, maximum_counts, document_patchification), descriptor in zip(
             layouts,

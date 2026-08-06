@@ -183,6 +183,42 @@ that comparison would be poorly posed. The meaningful numerical comparison is
 between normalized operator subspaces or a matched full-tie versus low-rank
 residual ablation.
 
+## Statistical protocol for normalized detail-operator sharing
+
+The sharing decision uses effect sizes and held-out functional behavior, not a
+null-hypothesis test whose result becomes inevitable with millions of
+coefficients. Every statistic is reported separately for dragon and rendered
+text, by orientation, and by octave; mixture aggregates never replace those
+strata. Document bootstrap intervals are used so individual coefficients from
+one image are not miscounted as independent samples.
+
+The normalization model is fit only from the causal prefix. For each detail
+octave it predicts `log sigma_s = a + b*s + r_s`, normalizes coefficients by
+that prediction, and records the following measures:
+
+| Question | Measure | Admission gate |
+| --- | --- | --- |
+| Did normalization remove the magnitude law? | Median and 95th percentile of `abs(log2(RMS(normalized band)))`; Spearman correlation of residual log RMS with octave | median at most `0.25` octave, 95th percentile at most `0.75`, and `abs(rho)` at most `0.10` in each source |
+| Are normalized coefficient laws scale-commensurate? | Sliced Wasserstein distance between octaves, divided by the same statistic between two document-bootstrap halves of one octave; a balanced octave-classifier macro AUC is a diagnostic | distance ratio at most `1.25`; AUC at most `0.60` |
+| Do scales use the same input geometry? | Covariance eigenspace overlap over the smallest subspace containing 95% of normalized input energy, measured by mean squared canonical correlation/principal-angle cosine | lower 95% bootstrap bound at least `0.90` |
+| Are independently fitted operators the same modulo hidden-space gauge? | Orthogonal-Procrustes-aligned linear CKA and normalized Frobenius residual; singular-value curve of the aligned residual operators | CKA at least `0.95`; residual at most `0.15`; any residual needed for 95% energy has rank at most 10% of hidden width |
+| Does sharing actually preserve the codec function? | Leave-one-octave-out swap: replace an independent detail map with the shared normalized map and measure coefficient NLL, reconstruction metrics, epsilon-tree occupancy divergence, and ten-minute descent | no more than 2% relative regression in NLL or reconstruction loss, no more than `0.005` absolute JS-divergence regression, and the held-out octave remains inside the matched-run bootstrap interval |
+
+The first two rows decide whether the proposed normalization is adequate. The
+third and fourth decide whether a single linear detail family is statistically
+reasonable or needs a small low-rank `R(s)`. The fifth is authoritative: a
+beautifully aligned weight space does not admit sharing if the held-out codec
+function regresses. Conversely, harmless raw-weight differences do not reject
+sharing when the normalized function is interchangeable.
+
+The comparison requires three named model arms under the same sampled
+documents and wallclock: independent per-octave maps, one fully shared detail
+map, and the shared map plus the smallest residual rank selected by the
+singular-value curve. Approximation remains separate in every arm. Statistics
+are taken at initialization, the first structured-statistics checkpoint, ten
+minutes, and final evaluation so we can distinguish an invalid shared optimum
+from a valid optimum that merely learns at a different rate.
+
 ## What the paper actually establishes
 
 The motivating paper is Carlos Esteves, Mohammed Suhail, and Ameesh Makadia,
@@ -306,6 +342,18 @@ configuration:
 10. The curriculum admits the next detail octave only after the learned path
     realizes the configured fraction (initially 50%) of the sparsity opportunity
     present at the current frontier.
+
+The variable-depth data implementation gives the model-owned serialization a
+maximum hierarchy rather than forcing every document to use it. A source shape
+selects its natural depth with
+`ceil(log2(max(height, width) / target_coarsest_dimension))`, capped by the
+dyadic divisibility of both dimensions and the model maximum. The online scale
+frontier is carried in the opaque sample identity, allowing procedural sources
+to exclude not-yet-admitted resolutions before rendering. Within the admitted
+set, every document independently samples its geometry and completed prefix.
+Consequently a batch may contain different image shapes, total hierarchy
+depths, completed depths, and coefficient counts without padding or
+shape-conditioned batch composition.
 
 ## Final answer to the paper audit
 

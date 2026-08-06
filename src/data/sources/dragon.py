@@ -18,11 +18,15 @@ from src.data.haar import (
 )
 from src.data.coefficients import (
     CoefficientBatch,
+    CoefficientDocument,
     CoefficientLayout,
     pack_bricks,
+    pack_documents,
     pack_packed_subbands,
 )
 from src.data.image_serialization import ImageCoefficientSerialization
+from src.data.scale_depth_sampling import ScaleDepthSampling
+from src.data.source import sample_maximum_scale_count
 
 
 @dataclass(frozen=True)
@@ -30,6 +34,7 @@ class DragonSource:
     sheets: dragonviews.DragonSheetPool
     channels: int
     levels: int
+    scale_depth: ScaleDepthSampling | None
     cells_per_brick: int
     sampling_seed: int
     minimum_coefficients: int
@@ -179,10 +184,22 @@ def open_source(
         if serialization is None
         else serialization.cells_per_brick
     )
+    config_values = config if isinstance(config, Mapping) else vars(config)
+    scale_depth_configuration = config_values.get("scale_depth")
+    scale_depth = (
+        None
+        if scale_depth_configuration is None
+        or (serialization is not None and not serialization.variable_depth)
+        else ScaleDepthSampling.from_configuration(
+            scale_depth_configuration,
+            maximum_levels=levels,
+        )
+    )
     return DragonSource(
         sheets=sheets,
         channels=int(_config_value(config, "channels")),
         levels=levels,
+        scale_depth=scale_depth,
         cells_per_brick=cells_per_brick,
         sampling_seed=int(_config_value(config, "sampling_seed")),
         minimum_coefficients=int(
@@ -227,8 +244,8 @@ def prepare(
 
     sample_indices = tuple(int(sample_key) for sample_key in sample_keys)
     layouts = tuple(
-        _draw_layout(source, sample_index)
-        for sample_index in sample_indices
+        _draw_layout(source, sample_key)
+        for sample_key in sample_keys
     )
     parameters = torch.cat(
         tuple(
@@ -269,54 +286,106 @@ def prepare(
         if source.transform == "haar"
         else analyze_cdf97_packed_scanlines
     )
-    bands = (
-        analyze_single(
-            lambda start, stop: source.sample_lattice(
-                parameters,
-                shapes[0][0],
-                shapes[0][1],
-                start,
-                stop,
-            ),
-            shape=shapes[0],
-            levels=source.levels,
-            maximum_points_per_call=(
-                source.maximum_sampling_points_per_call
-            ),
+    bands = None
+    if len({layout.levels for layout in layouts}) == 1:
+        common_levels = layouts[0].levels
+        bands = (
+            analyze_single(
+                lambda start, stop: source.sample_lattice(
+                    parameters,
+                    shapes[0][0],
+                    shapes[0][1],
+                    start,
+                    stop,
+                ),
+                shape=shapes[0],
+                levels=common_levels,
+                maximum_points_per_call=(
+                    source.maximum_sampling_points_per_call
+                ),
+            )
+            if len(shapes) == 1
+            else analyze_packed(
+                sample_points,
+                shapes=shapes,
+                levels=common_levels,
+                device=source.device,
+                maximum_points_per_call=(
+                    source.maximum_sampling_points_per_call
+                ),
+                dtype=source.dtype,
+            )
         )
-        if len(shapes) == 1
-        else analyze_packed(
-            sample_points,
-            shapes=shapes,
-            levels=source.levels,
-            device=source.device,
-            maximum_points_per_call=(
-                source.maximum_sampling_points_per_call
-            ),
-            dtype=source.dtype,
+    if bands is not None:
+        bricks = pack_packed_subbands(bands, layouts)
+        return pack_bricks(
+            bricks,
+            layouts,
+            tuple(parameters[index] for index in range(parameters.shape[0])),
         )
-    )
-    bricks = pack_packed_subbands(bands, layouts)
-    return pack_bricks(
-        bricks,
-        layouts,
-        tuple(parameters[index] for index in range(parameters.shape[0])),
-    )
+
+    documents = []
+    for index, layout in enumerate(layouts):
+        document_parameters = parameters[index : index + 1]
+        document_bands = analyze_single(
+            lambda start, stop, p=document_parameters, layout=layout: (
+                source.sample_lattice(
+                    p,
+                    layout.height,
+                    layout.width,
+                    start,
+                    stop,
+                )
+            ),
+            shape=(layout.height, layout.width),
+            levels=layout.levels,
+            maximum_points_per_call=source.maximum_sampling_points_per_call,
+        )
+        documents.append(
+            CoefficientDocument(
+                bricks=pack_packed_subbands(document_bands, (layout,)),
+                layout=layout,
+                source_parameters=parameters[index],
+            )
+        )
+    return pack_documents(tuple(documents))
 
 
 def _draw_layout(
     source: DragonSource,
-    sample_index: int,
+    sample_key: object,
 ) -> CoefficientLayout:
+    sample_index = int(sample_key)
+    maximum_scale_count = sample_maximum_scale_count(sample_key)
     if source.explicit_shapes:
-        height, width = source.explicit_shapes[
-            sample_index % len(source.explicit_shapes)
-        ]
+        shapes = (
+            source.explicit_shapes
+            if source.scale_depth is None
+            else tuple(
+                shape
+                for shape in source.explicit_shapes
+                if source.scale_depth.shape_is_admitted(
+                    *shape,
+                    maximum_scale_count=maximum_scale_count,
+                )
+            )
+        )
+        if not shapes:
+            raise ValueError(
+                "the active scale frontier admits none of the configured "
+                "dragon shapes"
+            )
+        height, width = shapes[sample_index % len(shapes)]
         return CoefficientLayout(
             height=height,
             width=width,
             channels=source.channels,
-            levels=source.levels,
+            levels=_levels_for_shape(
+                source,
+                height,
+                width,
+                maximum_scale_count=maximum_scale_count,
+            ),
             cells_per_brick=source.cells_per_brick,
             transform=source.transform,
         )
@@ -352,9 +421,32 @@ def _draw_layout(
         height=height,
         width=width,
         channels=source.channels,
-        levels=source.levels,
+        levels=_levels_for_shape(
+            source,
+            height,
+            width,
+            maximum_scale_count=maximum_scale_count,
+        ),
         cells_per_brick=source.cells_per_brick,
         transform=source.transform,
+    )
+
+
+def _levels_for_shape(
+    source: DragonSource,
+    height: int,
+    width: int,
+    *,
+    maximum_scale_count: int | None,
+) -> int:
+    return (
+        source.levels
+        if source.scale_depth is None
+        else source.scale_depth.levels_for_shape(
+            height,
+            width,
+            maximum_scale_count=maximum_scale_count,
+        )
     )
 
 

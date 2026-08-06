@@ -119,6 +119,15 @@ and the condition is vacuously satisfied; it cannot deadlock the curriculum
 before the sampler reaches a finer sparse scale. A batch containing no sample
 at the frontier is not an observation and does not advance the EMA.
 
+The same frontier now applies before procedural rendering. Each configured
+shape derives its natural hierarchy from the largest spatial dimension and a
+configured target coarsest dimension. Shapes requiring more scale groups than
+the active frontier are absent from that draw, so a 4096x4096 program is not
+evaluated merely to throw away its fine bands at step zero. After a shape is
+admitted, completed-prefix sampling may still choose any shallower prefix for
+that document. Total available depth and streamed completed depth are distinct
+ragged quantities.
+
 ## Epsilon-tree distribution telemetry
 
 The same coefficient-native successor law now measures the input and the
