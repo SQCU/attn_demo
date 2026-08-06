@@ -1056,6 +1056,20 @@ def train(
                     "initial_literal_metadata_tokens": int(
                         initial_encoding.metadata_token_ids.numel()
                     ),
+                    "initial_metadata_descriptor_rows": int(
+                        initial_encoder_tensors[3].shape[0]
+                    ),
+                    "initial_metadata_learned_floor_tokens": (
+                        2 * physical
+                        + initial_encoder_tensors[3].shape[0]
+                        * (3 + model.config.metadata_rvq_stage_count)
+                    ),
+                    "initial_metadata_exact_residual_tokens": (
+                        int(initial_encoding.metadata_token_ids.numel())
+                        - 2 * physical
+                        - initial_encoder_tensors[3].shape[0]
+                        * (3 + model.config.metadata_rvq_stage_count)
+                    ),
                     "initial_metadata_rvq_fit_loss": float(
                         initial_encoding.metadata_rvq_fit_loss.detach()
                     ),
@@ -1213,6 +1227,7 @@ def train(
             device=device,
         )
         literal_metadata_token_total = 0
+        metadata_descriptor_row_total = 0
         epsilon_successor_totals = None
         epsilon_successor_gap_by_rate_totals = None
         stochastic_routing_totals = None
@@ -1329,6 +1344,9 @@ def train(
                 )
             literal_metadata_token_total += int(
                 encoding.metadata_token_ids.numel()
+            )
+            metadata_descriptor_row_total += int(
+                encoder_tensors[3].shape[0]
             )
             if successor_losses is not None:
                 successor_values = torch.stack(
@@ -1687,6 +1705,34 @@ def train(
                             "literal_tokens_per_image": (
                                 literal_metadata_token_total
                                 / (accumulations * physical)
+                            ),
+                            "descriptor_row_count": (
+                                metadata_descriptor_row_total
+                            ),
+                            "descriptor_rows_per_image": (
+                                metadata_descriptor_row_total
+                                / (accumulations * physical)
+                            ),
+                            "literal_tokens_per_descriptor_row": (
+                                literal_metadata_token_total
+                                / max(metadata_descriptor_row_total, 1)
+                            ),
+                            "learned_floor_token_count": (
+                                2 * accumulations * physical
+                                + metadata_descriptor_row_total
+                                * (
+                                    3
+                                    + model.config.metadata_rvq_stage_count
+                                )
+                            ),
+                            "exact_residual_token_count": (
+                                literal_metadata_token_total
+                                - 2 * accumulations * physical
+                                - metadata_descriptor_row_total
+                                * (
+                                    3
+                                    + model.config.metadata_rvq_stage_count
+                                )
                             ),
                             "complexity_contract": (
                                 "O(serialized scale count) = "
