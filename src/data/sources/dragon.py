@@ -108,16 +108,6 @@ def open_source(
             device,
         )
 
-    config_values = config if isinstance(config, Mapping) else vars(config)
-    if device.type == "cpu" and bool(
-        config_values.get("compile_cpu_renderer", False)
-    ):
-        sample_points = torch.compile(
-            sample_points,
-            fullgraph=True,
-            dynamic=True,
-        )
-
     def sample_lattice(
         parameters: torch.Tensor,
         height: int,
@@ -196,6 +186,7 @@ def open_source(
         if serialization is None
         else serialization.cells_per_brick
     )
+    config_values = config if isinstance(config, Mapping) else vars(config)
     scale_depth_configuration = config_values.get("scale_depth")
     scale_depth = (
         None

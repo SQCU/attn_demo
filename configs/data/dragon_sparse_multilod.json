@@ -9,7 +9,6 @@
     "sampling_seed": 20260805,
     "dtype": "float32",
     "packed_renderer": "triton_cuda",
-    "compile_cpu_renderer": true,
     "scale_depth": {
       "target_coarsest_dimension": 16,
       "minimum_levels": 4
