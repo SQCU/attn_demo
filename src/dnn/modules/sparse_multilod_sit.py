@@ -291,12 +291,15 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         self,
         *,
         maximum_documents: int | None = None,
+        maximum_content_events: int | None = None,
     ) -> "SparseMultiLODContinuousSpectralImageTokenizer":
         self.encoder.prepare_compiled_execution_(
-            maximum_documents=maximum_documents
+            maximum_documents=maximum_documents,
+            maximum_content_events=maximum_content_events,
         )
         self.decoder.prepare_compiled_execution_(
-            maximum_documents=maximum_documents
+            maximum_documents=maximum_documents,
+            maximum_content_events=maximum_content_events,
         )
         return self
 

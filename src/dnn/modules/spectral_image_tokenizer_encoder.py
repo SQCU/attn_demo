@@ -165,6 +165,7 @@ class ContinuousSITEncoder(nn.Module):
         self,
         *,
         maximum_documents: int | None,
+        maximum_content_events: int | None = None,
     ) -> "ContinuousSITEncoder":
         backbone = self.config.encoder_backbone
         approximation_top_k = (
@@ -177,14 +178,25 @@ class ContinuousSITEncoder(nn.Module):
             if backbone.detail_ffn is None
             else backbone.detail_ffn.top_k
         )
+        dense_detail_rows = (
+            None
+            if maximum_documents is None
+            else maximum_documents * sum(self.config.tokens_per_scale[1:])
+        )
+        detail_rows = (
+            dense_detail_rows
+            if maximum_content_events is None
+            else maximum_content_events
+        )
         maximum_routed_rows = (
             None
             if maximum_documents is None
             or approximation_top_k + detail_top_k == 0
-            else maximum_documents
-            * max(
-                self.config.tokens_per_scale[0] * approximation_top_k,
-                sum(self.config.tokens_per_scale[1:]) * detail_top_k,
+            else max(
+                maximum_documents
+                * self.config.tokens_per_scale[0]
+                * approximation_top_k,
+                detail_rows * detail_top_k,
             )
         )
         self.backbone.prepare_compiled_execution_(
@@ -192,17 +204,23 @@ class ContinuousSITEncoder(nn.Module):
         )
         if self.factorized_patch_embeddings is not None:
             self.factorized_patch_embeddings.preflight(tuple(
-                maximum_documents * tokens
+                min(maximum_documents * tokens, maximum_content_events)
+                if maximum_content_events is not None
+                else maximum_documents * tokens
                 for tokens in self.config.tokens_per_scale
             ))
         if self.independent_patch_embeddings is not None:
             self.independent_patch_embeddings.preflight(tuple(
-                maximum_documents * tokens
+                min(maximum_documents * tokens, maximum_content_events)
+                if maximum_content_events is not None
+                else maximum_documents * tokens
                 for tokens in self.config.tokens_per_scale
             ))
         if self.tied_patch_embeddings is not None:
             self.tied_patch_embeddings.preflight(tuple(
-                maximum_documents * tokens
+                min(maximum_documents * tokens, maximum_content_events)
+                if maximum_content_events is not None
+                else maximum_documents * tokens
                 for tokens in self.config.tokens_per_scale
             ))
         return self

@@ -319,6 +319,7 @@ def train(
 
     model.prepare_compiled_execution_(
         maximum_documents=int(training["physical_microbatch"]),
+        maximum_content_events=int(training["maximum_packed_content_events"]),
     ).train()
     compile_codec_dnn_scopes(model, configuration)
 
