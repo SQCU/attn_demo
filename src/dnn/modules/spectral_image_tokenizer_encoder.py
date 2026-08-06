@@ -287,6 +287,14 @@ class ContinuousSITEncoder(nn.Module):
             values=metadata_rvq_values,
             document_row_offsets=metadata_rvq_document_row_offsets,
         )
+        return self.tokenize_metadata_rows(metadata_rows)
+
+    def tokenize_metadata_rows(
+        self,
+        metadata_rows: PackedIntegerDescriptorRows,
+    ) -> PackedIntegerMetadataTokens:
+        """Encode an already packed descriptor with the configured rate law."""
+
         metadata_stage_counts = (
             self._rate_adaptive_metadata_stage_counts(metadata_rows)
             if self.config.metadata_rvq_rate_adaptive_stages

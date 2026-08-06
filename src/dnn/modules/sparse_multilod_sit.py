@@ -303,14 +303,9 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         self,
         prepared: PreparedSparseMultiLOD,
     ) -> PackedIntegerMetadataTokens:
-        rows = prepared.metadata_rvq_rows
-        stage_counts = torch.full(
-            (rows.values.shape[0],),
-            self.config.metadata_rvq_stage_count,
-            dtype=torch.int64,
-            device=rows.values.device,
+        return self.encoder.tokenize_metadata_rows(
+            prepared.metadata_rvq_rows
         )
-        return self.encoder.metadata_rvq(rows, stage_counts)
 
     def _project_events(
         self,
