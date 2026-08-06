@@ -1,6 +1,7 @@
 """Bounded-memory Haar analysis into sparse multi-LOD coefficient events."""
 
 from collections.abc import Callable
+from functools import lru_cache
 import math
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -259,50 +260,48 @@ def _analyze_tensor_node(
     node_column: int,
     collectors: tuple[_DetailRowCollector | None, ...],
 ) -> torch.Tensor:
-    size = pixels.shape[0]
-    if size == 1:
-        return pixels[0, 0]
-    half = size // 2
-    upper_left = _analyze_tensor_node(
-        pixels[:half, :half],
-        scale=scale + 1,
-        node_row=node_row * 2,
-        node_column=node_column * 2,
-        collectors=collectors,
+    current = pixels
+    while current.shape[0] > 1:
+        upper_left = current[0::2, 0::2]
+        upper_right = current[0::2, 1::2]
+        lower_left = current[1::2, 0::2]
+        lower_right = current[1::2, 1::2]
+        approximation, *details = _haar_combine(
+            upper_left,
+            upper_right,
+            lower_left,
+            lower_right,
+        )
+        grid = approximation.shape[0]
+        collector_scale = scale + (grid - 1).bit_length()
+        collector = collectors[collector_scale]
+        for row, column in _morton_square_coordinates(grid):
+            collector.add(
+                node_row * grid + row,
+                node_column * grid + column,
+                tuple(detail[row, column] for detail in details),
+            )
+        current = approximation
+    return current[0, 0]
+
+
+@lru_cache(maxsize=None)
+def _morton_square_coordinates(size: int) -> tuple[tuple[int, int], ...]:
+    return tuple(
+        sorted(
+            (
+                (row, column)
+                for row in range(size)
+                for column in range(size)
+            ),
+            key=lambda coordinate: rectangular_morton_rank(
+                coordinate[0],
+                coordinate[1],
+                size,
+                size,
+            ),
+        )
     )
-    upper_right = _analyze_tensor_node(
-        pixels[:half, half:],
-        scale=scale + 1,
-        node_row=node_row * 2,
-        node_column=node_column * 2 + 1,
-        collectors=collectors,
-    )
-    lower_left = _analyze_tensor_node(
-        pixels[half:, :half],
-        scale=scale + 1,
-        node_row=node_row * 2 + 1,
-        node_column=node_column * 2,
-        collectors=collectors,
-    )
-    lower_right = _analyze_tensor_node(
-        pixels[half:, half:],
-        scale=scale + 1,
-        node_row=node_row * 2 + 1,
-        node_column=node_column * 2 + 1,
-        collectors=collectors,
-    )
-    approximation, *details = _haar_combine(
-        upper_left,
-        upper_right,
-        lower_left,
-        lower_right,
-    )
-    collectors[scale].add(
-        node_row,
-        node_column,
-        tuple(details),
-    )
-    return approximation
 
 
 def _analyze_source_node(
