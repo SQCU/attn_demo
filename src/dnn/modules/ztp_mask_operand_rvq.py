@@ -354,6 +354,26 @@ class ZTPMaskOperandRVQ(nn.Module):
             )
             residual = residual.logical_xor(selected_hard)
             stage_ids.append(atom_ids)
+        residual_probability = _xor_probability(
+            reconstructed,
+            target.to(reconstructed.dtype),
+        ) * valid_bits.to(reconstructed.dtype)
+        padded_residual_probability = F.pad(
+            residual_probability.reshape(
+                residual_probability.shape[0],
+                self.vector_bits,
+            ),
+            (0, self.padded_bits - self.vector_bits),
+        ).reshape(
+            residual_probability.shape[0],
+            self.residual_word_count,
+            self.config.residual_word_bits,
+        )
+        expected_residual_words = (
+            1.0 - (1.0 - padded_residual_probability).prod(dim=-1)
+        ).sum() / reconstructed.new_ones(
+            reconstructed.shape[0]
+        ).sum().clamp_min(1)
         reconstructed = _xor_probability(
             reconstructed,
             residual.to(reconstructed.dtype),
@@ -362,6 +382,7 @@ class ZTPMaskOperandRVQ(nn.Module):
             torch.stack(tuple(stage_ids), dim=-1),
             residual,
             torch.stack(tuple(fit_terms)).mean()
+            + expected_residual_words
             + (
                 (
                     reconstructed - target.to(reconstructed.dtype)
