@@ -17,11 +17,10 @@ SparseFrontierEstimator = Callable[
 
 @dataclass(frozen=True, slots=True)
 class SparseFrontierSamplingConfig:
-    """Bounded policy for progressively exposing one sparse document."""
+    """Policy for progressively exposing one sparse document."""
 
     exact_prefix_scale_count: int
     maximum_scale_count: int
-    maximum_content_events: int
     sampling_temperature: float
     category_count: int = 16
 
@@ -88,37 +87,27 @@ def _sample_masks(
     ).squeeze(-1).to(torch.uint8)
 
 
-def _truncate_masks(
+def _geometry_valid_masks(
     parent_scale: int,
     parent_ordinals: torch.Tensor,
     masks: torch.Tensor,
     child_capacity: int,
-    maximum_children: int,
 ) -> torch.Tensor:
-    """Keep a Morton-prefix of proposed edges using only four slots per row."""
+    """Clear only successor bits outside the coefficient geometry."""
 
-    maximum_children = max(0, maximum_children)
     if parent_scale == 0:
-        live = masks.bitwise_and(1).ne(0) & parent_ordinals.lt(child_capacity)
-        admitted = live.nonzero().flatten()[:maximum_children]
-        result = torch.zeros_like(masks)
-        result[admitted] = 1
-        return result
+        return (
+            masks.bitwise_and(1)
+            * parent_ordinals.lt(child_capacity).to(masks.dtype)
+        )
     slots = torch.arange(4, dtype=torch.int64, device=masks.device)
-    live = masks[:, None].to(torch.int64).bitwise_and(
-        torch.ones_like(slots)[None, :] << slots
-    ).ne(0) & (
+    valid = (
         parent_ordinals[:, None] * 4 + slots[None, :]
     ).lt(child_capacity)
-    edges = live.nonzero()[:maximum_children]
-    result = torch.zeros_like(masks, dtype=torch.int64)
-    if edges.shape[0]:
-        result.scatter_add_(
-            0,
-            edges[:, 0],
-            torch.ones_like(edges[:, 1]) << edges[:, 1],
-        )
-    return result.to(torch.uint8)
+    valid_bits = (
+        valid.to(torch.int64) * (torch.ones_like(slots) << slots)[None, :]
+    ).sum(dim=1)
+    return masks.to(torch.int64).bitwise_and(valid_bits).to(torch.uint8)
 
 
 def _execution_rows(
@@ -191,7 +180,8 @@ def sample_sparse_frontiers(
     perplexity.  Only selected child ordinals are gathered; labels for the
     deepest visible rows are therefore the sole one-level lookahead.  Packing
     is scale-major only for the shallow estimator call; documents remain
-    independently sampled, unpadded, and bounded by their own event budgets.
+    independently sampled and unpadded. No storage-count budget changes a
+    sampled tree or suppresses a geometrically valid successor.
     """
 
     if not cursors:
@@ -200,8 +190,8 @@ def sample_sparse_frontiers(
         min(config.maximum_scale_count, len(cursor.header.scales))
         for cursor in cursors
     )
-    if min(maximum_scales_by_document) <= 0 or config.maximum_content_events <= 0:
-        raise ValueError("frontier limits must admit at least one scale and event")
+    if min(maximum_scales_by_document) <= 0:
+        raise ValueError("frontier policy must admit at least one scale")
     maximum_scales = max(maximum_scales_by_document)
     perplexities = (
         (float(estimator_perplexity),) * maximum_scales
@@ -210,19 +200,7 @@ def sample_sparse_frontiers(
     )
     current_rows: list[SparseCoefficientRows | None] = []
     for cursor in cursors:
-        rows = cursor.roots(device=device)
-        if rows.event_count > config.maximum_content_events:
-            rows = replace(
-                rows,
-                values=rows.values[: config.maximum_content_events],
-                ordinals=rows.ordinals[: config.maximum_content_events],
-                valid_counts=rows.valid_counts[: config.maximum_content_events],
-                significant=rows.significant[: config.maximum_content_events],
-                successor_masks=(
-                    rows.successor_masks[: config.maximum_content_events]
-                ),
-            )
-        current_rows.append(rows)
+        current_rows.append(cursor.roots(device=device))
 
     document_count = len(cursors)
     execution_scales: list[list[SparseCoefficientRows]] = [
@@ -296,22 +274,15 @@ def sample_sparse_frontiers(
                 ).lt(probability)
             )
             sampled = torch.where(selections, proposed, targets)
-            remaining = (
-                config.maximum_content_events
-                - executed_events[document]
-                - rows.event_count
-            )
             can_advance = (
                 scale + 1 < maximum_scales_by_document[document]
-                and remaining > 0
             )
             execution_masks = (
-                _truncate_masks(
+                _geometry_valid_masks(
                     scale,
                     rows.ordinals,
                     sampled,
                     cursors[document].header.scales[scale + 1].capacity,
-                    remaining,
                 )
                 if can_advance
                 else torch.zeros_like(sampled)

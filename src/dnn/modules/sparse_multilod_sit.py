@@ -291,15 +291,12 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         self,
         *,
         maximum_documents: int | None = None,
-        maximum_content_events: int | None = None,
     ) -> "SparseMultiLODContinuousSpectralImageTokenizer":
         self.encoder.prepare_compiled_execution_(
             maximum_documents=maximum_documents,
-            maximum_content_events=maximum_content_events,
         )
         self.decoder.prepare_compiled_execution_(
             maximum_documents=maximum_documents,
-            maximum_content_events=maximum_content_events,
         )
         return self
 
@@ -638,28 +635,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 execution.scale_document_offsets
             ),
             states=hidden,
-        )
-
-    def decode_prepared(
-        self,
-        encoding: SparseMultiLODEncoding,
-        prepared: PreparedSparseMultiLOD,
-    ) -> SparseMultiLODDecoding:
-        """Training path over the exact sparse execution already in memory."""
-
-        tokens = prepared.event_tokens
-        execution = SparseTreeExecution(
-            scale_ordinals=tokens.scale_ordinals,
-            scale_document_offsets=tokens.scale_document_offsets,
-            content_document_offsets=tokens.content_document_offsets,
-            scale_sequence_indices=tokens.scale_sequence_indices,
-            sequence_scale_ids=tokens.sequence_scale_ids,
-            sequence_ordinals=tokens.sequence_ordinals,
-        )
-        return self._decode_execution(
-            encoding,
-            execution,
-            tokens.document_scale_input_scales,
         )
 
     def decode(

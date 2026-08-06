@@ -146,7 +146,6 @@ def _sampling_configuration(configuration, active_scale_count: int):
     return SparseFrontierSamplingConfig(
         exact_prefix_scale_count=int(values["exact_prefix_scale_count"]),
         maximum_scale_count=active_scale_count,
-        maximum_content_events=int(values["maximum_content_events"]),
         sampling_temperature=float(values["sampling_temperature"]),
         category_count=int(values["category_count"]),
     )
@@ -159,27 +158,38 @@ def _mask_counts(traces, device):
     return torch.bincount(targets, minlength=16).to(device=device)
 
 
-def _token_bounded_frontier_groups(frontiers, maximum_content_events: int):
-    """Partition consecutive documents without padding or reordering them."""
+def _sparse_document_storage_bytes(document) -> int:
+    return sum(
+        sum(
+            tensor.numel() * tensor.element_size()
+            for tensor in (
+                rows.values,
+                rows.ordinals,
+                rows.valid_counts,
+                rows.significant,
+                rows.successor_masks,
+            )
+        )
+        for rows in document.scales
+    )
 
-    if maximum_content_events <= 0:
-        raise ValueError("maximum_packed_content_events must be positive")
+
+def _source_byte_target_frontier_groups(frontiers, target_source_bytes: int):
+    """Soft-pack consecutive documents without changing any document."""
+
+    if target_source_bytes <= 0:
+        raise ValueError("target_packed_source_bytes must be positive")
     groups = []
     current = []
-    current_events = 0
+    current_bytes = 0
     for frontier in frontiers:
-        event_count = frontier.document.event_count
-        if event_count > maximum_content_events:
-            raise ValueError(
-                "one sampled sparse document exceeds the packed event budget: "
-                f"{event_count} > {maximum_content_events}"
-            )
-        if current and current_events + event_count > maximum_content_events:
+        source_bytes = _sparse_document_storage_bytes(frontier.document)
+        if current and current_bytes + source_bytes > target_source_bytes:
             groups.append(tuple(current))
             current = []
-            current_events = 0
+            current_bytes = 0
         current.append(frontier)
-        current_events += event_count
+        current_bytes += source_bytes
     if current:
         groups.append(tuple(current))
     return tuple(groups)
@@ -319,7 +329,6 @@ def train(
 
     model.prepare_compiled_execution_(
         maximum_documents=int(training["physical_microbatch"]),
-        maximum_content_events=int(training["maximum_packed_content_events"]),
     ).train()
     compile_codec_dnn_scopes(model, configuration)
 
@@ -392,17 +401,14 @@ def train(
     run_started = time.perf_counter()
     carried_seconds = float(state["training_seconds"])
     physical = int(training["physical_microbatch"])
-    maximum_packed_content_events = int(
-        training["maximum_packed_content_events"]
+    target_packed_source_bytes = int(
+        training["target_packed_source_bytes"]
     )
-    if physical <= 0 or maximum_packed_content_events <= 0:
-        raise ValueError("document and packed-event update budgets must be positive")
+    if physical <= 0 or target_packed_source_bytes <= 0:
+        raise ValueError("document batch and source-byte target must be positive")
     control_interval = int(training["control_update_every_steps"])
     telemetry_interval = int(training["telemetry_every_steps"])
-    public_validation_interval = int(
-        training["public_codec_validation_every_steps"]
-    )
-    if min(control_interval, telemetry_interval, public_validation_interval) <= 0:
+    if min(control_interval, telemetry_interval) <= 0:
         raise ValueError("sparse runtime intervals must be positive")
     image_stride = physical * world_size
     island_id = 0 if deployment is None else int(deployment["island_id"])
@@ -484,9 +490,6 @@ def train(
         next_step = int(state["steps"]) + 1
         control_step = next_step % control_interval == 0
         report_step = next_step % telemetry_interval == 0
-        public_validation_step = (
-            next_step % public_validation_interval == 0
-        )
         profile_step = next_step % telemetry_interval == telemetry_interval - 1
         device_events = [] if profile_step else None
         current_images_seen = int(state["images_seen"])
@@ -533,9 +536,16 @@ def train(
             ),
             device=device,
         )
-        frontier_groups = _token_bounded_frontier_groups(
+        frontier_groups = _source_byte_target_frontier_groups(
             sampled_frontiers,
-            maximum_packed_content_events,
+            target_packed_source_bytes,
+        )
+        packed_source_bytes = max(
+            sum(
+                _sparse_document_storage_bytes(frontier.document)
+                for frontier in group
+            )
+            for group in frontier_groups
         )
         sampled_groups = tuple(
             PreparedSampledSparseMultiLOD(
@@ -610,11 +620,7 @@ def train(
             )
             if decoder_started is not None:
                 decoder_started.record()
-            decoded = (
-                model.decode(encoded.encoding)
-                if public_validation_step
-                else model.decode_prepared(encoded.encoding, sampled.prepared)
-            )
+            decoded = model.decode(encoded.encoding)
             if decoder_finished is not None:
                 decoder_finished.record()
                 device_events.append(
@@ -848,7 +854,8 @@ def train(
                 "content_events": content_event_total,
                 "dense_capacity": dense_capacity_total,
                 "model_microbatches": len(sampled_groups),
-                "maximum_packed_content_events": maximum_packed_content_events,
+                "packed_source_bytes": packed_source_bytes,
+                "target_packed_source_bytes": target_packed_source_bytes,
                 "frontier_event_count": frontier.event_count,
                 "frontier_nll": float(frontier.nll.detach()),
                 "frontier_perplexity": perplexity_value,

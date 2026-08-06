@@ -63,12 +63,11 @@
   },
   "training": {
     "physical_microbatch": 16,
-    "maximum_packed_content_events": 6144,
+    "target_packed_source_bytes": 4194304,
     "minimum_accumulation_steps": 1,
     "maximum_accumulation_steps": 1,
     "control_update_every_steps": 8,
     "telemetry_every_steps": 16,
-    "public_codec_validation_every_steps": 64,
     "maximum_training_seconds": 600.0,
     "frontier_loss_weight": 0.1,
     "route_loss_weight": 0.1,
@@ -76,7 +75,6 @@
     "minimum_estimator_probability_for_scale_admission": 0.5,
     "frontier_sampling": {
       "exact_prefix_scale_count": 4,
-      "maximum_content_events": 2048,
       "sampling_temperature": 1.0,
       "category_count": 16
     },

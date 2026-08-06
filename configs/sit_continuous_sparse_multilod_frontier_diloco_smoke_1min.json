@@ -6,7 +6,7 @@
   },
   "training": {
     "maximum_training_seconds": 60.0,
-    "maximum_packed_content_events": 4096
+    "target_packed_source_bytes": 3145728
   },
   "checkpoint": {
     "directory": "runs/sit_continuous_sparse_multilod_frontier_diloco_smoke_1min",
