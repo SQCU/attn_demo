@@ -39,6 +39,28 @@ class SparseTreeRouteEncoding(NamedTuple):
     accuracy: torch.Tensor
 
 
+class SparseTreeRouteDecodeState(NamedTuple):
+    """One resumable breadth-first route frontier."""
+
+    document_latents: torch.Tensor
+    document_scale_counts: torch.Tensor
+    root_capacities: tuple[int, ...]
+    scale: int
+    scale_count: int
+    ordinals: torch.Tensor
+    document_ids: torch.Tensor
+    document_row_counts: torch.Tensor
+
+
+class SparseTreeRouteScale(NamedTuple):
+    """One decoded scale and the addresses on which its masks operate."""
+
+    scale: int
+    ordinals: torch.Tensor
+    successor_masks: torch.Tensor
+    document_offsets: torch.Tensor
+
+
 def _document_ids(
     offsets: torch.Tensor,
     *,
@@ -395,13 +417,13 @@ class SparseTreeRouteCodec(nn.Module):
         )
         return torch.where(matched, replacements, masks)
 
-    def decode(
+    def begin_decode(
         self,
         code: SparseTreeRouteCode,
         *,
         root_capacities: tuple[int, ...],
         document_scale_counts: tuple[int, ...],
-    ) -> SparseTreeRoute:
+    ) -> SparseTreeRouteDecodeState:
         document_latents = self.decode_document_latents(code)
         documents = len(root_capacities)
         device = code.token_ids.device
@@ -419,63 +441,123 @@ class SparseTreeRouteCodec(nn.Module):
             counts,
             output_size=ordinals.shape[0],
         )
-        masks_by_scale = []
-        offsets_by_scale = []
         scale_count = max(document_scale_counts)
         scale_counts = torch.tensor(
             document_scale_counts,
             dtype=torch.int64,
             device=device,
         )
-        for scale in range(scale_count):
-            offsets = torch.cat((counts.new_zeros(1), counts.cumsum(0)))
-            scale_ids = torch.full(
-                (ordinals.shape[0],),
-                scale,
+        return SparseTreeRouteDecodeState(
+            document_latents=document_latents,
+            document_scale_counts=scale_counts,
+            root_capacities=root_capacities,
+            scale=0,
+            scale_count=scale_count,
+            ordinals=ordinals,
+            document_ids=document_ids,
+            document_row_counts=counts,
+        )
+
+    def decode_next_scale(
+        self,
+        code: SparseTreeRouteCode,
+        state: SparseTreeRouteDecodeState,
+    ) -> tuple[SparseTreeRouteScale, SparseTreeRouteDecodeState]:
+        """Decode one scale and retain only its live child frontier."""
+
+        scale = state.scale
+        offsets = torch.cat(
+            (
+                state.document_row_counts.new_zeros(1),
+                state.document_row_counts.cumsum(0),
+            )
+        )
+        scale_ids = torch.full(
+            (state.ordinals.shape[0],),
+            scale,
+            dtype=torch.int64,
+            device=state.ordinals.device,
+        )
+        masks = self.predict_masks(
+            state.document_latents,
+            state.document_ids,
+            scale_ids,
+            state.ordinals,
+        ).argmax(dim=-1).to(torch.uint8)
+        masks = self._apply_exceptions(
+            code,
+            state.document_ids,
+            scale,
+            state.ordinals,
+            masks,
+        )
+        masks = torch.where(
+            state.document_scale_counts.index_select(
+                0,
+                state.document_ids,
+            ).gt(scale + 1),
+            masks,
+            torch.zeros_like(masks),
+        )
+        decoded = SparseTreeRouteScale(
+            scale=scale,
+            ordinals=state.ordinals,
+            successor_masks=masks,
+            document_offsets=offsets,
+        )
+        if scale + 1 == state.scale_count:
+            return decoded, state._replace(scale=scale + 1)
+        if scale == 0:
+            live = masks.bitwise_and(1).ne(0)
+            next_ordinals = state.ordinals[live]
+            next_document_ids = state.document_ids[live]
+        else:
+            slots = torch.arange(
+                4,
                 dtype=torch.int64,
-                device=device,
+                device=state.ordinals.device,
             )
-            masks = self.predict_masks(
-                document_latents,
-                document_ids,
-                scale_ids,
-                ordinals,
-            ).argmax(dim=-1).to(torch.uint8)
-            masks = self._apply_exceptions(
-                code,
-                document_ids,
-                scale,
-                ordinals,
-                masks,
+            live = (
+                masks[:, None]
+                .bitwise_and(torch.ones_like(slots)[None, :] << slots)
+                .ne(0)
             )
-            masks = torch.where(
-                scale_counts.index_select(0, document_ids).gt(scale + 1),
-                masks,
-                torch.zeros_like(masks),
-            )
-            masks_by_scale.append(masks)
-            offsets_by_scale.append(offsets)
-            if scale + 1 == scale_count:
-                continue
-            if scale == 0:
-                live = masks.bitwise_and(1).ne(0)
-                ordinals = ordinals[live]
-                document_ids = document_ids[live]
-            else:
-                slots = torch.arange(4, dtype=torch.int64, device=device)
-                live = (
-                    masks[:, None]
-                    .bitwise_and(
-                        torch.ones_like(slots)[None, :] << slots
-                    )
-                    .ne(0)
-                )
-                ordinals = (ordinals[:, None] * 4 + slots[None, :])[live]
-                document_ids = document_ids[:, None].expand(-1, 4)[live]
-            counts = torch.bincount(
-                document_ids,
-                minlength=documents,
-            )
+            next_ordinals = (
+                state.ordinals[:, None] * 4 + slots[None, :]
+            )[live]
+            next_document_ids = state.document_ids[:, None].expand(
+                -1,
+                4,
+            )[live]
+        next_counts = torch.bincount(
+            next_document_ids,
+            minlength=state.document_row_counts.shape[0],
+        )
+        return decoded, state._replace(
+            scale=scale + 1,
+            ordinals=next_ordinals,
+            document_ids=next_document_ids,
+            document_row_counts=next_counts,
+        )
+
+    def decode(
+        self,
+        code: SparseTreeRouteCode,
+        *,
+        root_capacities: tuple[int, ...],
+        document_scale_counts: tuple[int, ...],
+    ) -> SparseTreeRoute:
+        state = self.begin_decode(
+            code,
+            root_capacities=root_capacities,
+            document_scale_counts=document_scale_counts,
+        )
+        masks_by_scale = []
+        offsets_by_scale = []
+        while state.scale < state.scale_count:
+            decoded, state = self.decode_next_scale(code, state)
+            masks_by_scale.append(decoded.successor_masks)
+            offsets_by_scale.append(decoded.document_offsets)
         return SparseTreeRoute(
             scale_successor_masks=tuple(masks_by_scale),
             scale_document_offsets=tuple(offsets_by_scale),
@@ -487,5 +569,7 @@ __all__ = [
     "SparseTreeRouteCode",
     "SparseTreeRouteCodec",
     "SparseTreeRouteCodecConfig",
+    "SparseTreeRouteDecodeState",
     "SparseTreeRouteEncoding",
+    "SparseTreeRouteScale",
 ]

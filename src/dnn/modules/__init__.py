@@ -120,6 +120,7 @@ from .spectral_image_tokenizer import (
 from .sparse_multilod_sit import (
     SparseFrontierEstimatorHead,
     SparseMultiLODContinuousSpectralImageTokenizer,
+    SparseMultiLODDecodeState,
     SparseMultiLODDecoding,
     SparseMultiLODEncoderForward,
     SparseMultiLODEncoding,
@@ -131,7 +132,9 @@ from .sparse_tree_route_codec import (
     SparseTreeRouteCode,
     SparseTreeRouteCodec,
     SparseTreeRouteCodecConfig,
+    SparseTreeRouteDecodeState,
     SparseTreeRouteEncoding,
+    SparseTreeRouteScale,
 )
 from .stochastic_sit_routing import (
     StochasticCoefficientSupportConfig,
@@ -251,6 +254,7 @@ __all__ = [
     "SparseTokenBottleneck",
     "SparseFrontierEstimatorHead",
     "SparseMultiLODContinuousSpectralImageTokenizer",
+    "SparseMultiLODDecodeState",
     "SparseMultiLODDecoding",
     "SparseMultiLODEncoderForward",
     "SparseMultiLODEncoding",
@@ -260,7 +264,9 @@ __all__ = [
     "SparseTreeRouteCode",
     "SparseTreeRouteCodec",
     "SparseTreeRouteCodecConfig",
+    "SparseTreeRouteDecodeState",
     "SparseTreeRouteEncoding",
+    "SparseTreeRouteScale",
     "StreamingHouseholder",
     "StochasticCoefficientSupportConfig",
     "StochasticCoefficientSupportRouter",

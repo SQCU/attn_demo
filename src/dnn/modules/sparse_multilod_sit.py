@@ -14,6 +14,7 @@ from de_fault_transformer.packed_literal_prefix import (
 
 from src.data.sparse_multilod import (
     SparseCoefficientRows,
+    SparseTreeRoute,
     SparseTreeExecution,
     prepare_sparse_tree_execution,
 )
@@ -36,6 +37,7 @@ from .sparse_tree_route_codec import (
     SparseTreeRouteCode,
     SparseTreeRouteCodec,
     SparseTreeRouteCodecConfig,
+    SparseTreeRouteDecodeState,
 )
 
 
@@ -74,6 +76,15 @@ class SparseMultiLODDecoding(NamedTuple):
 class SparseMultiLODOutput(NamedTuple):
     encoding: SparseMultiLODEncoding
     decoding: SparseMultiLODDecoding
+
+
+class SparseMultiLODDecodeState(NamedTuple):
+    """Public scale-stream continuation for one sparse image pack."""
+
+    document_scale_input_scales: torch.Tensor
+    route: SparseTreeRouteDecodeState
+    scale_successor_masks: tuple[torch.Tensor, ...]
+    scale_document_offsets: tuple[torch.Tensor, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -667,6 +678,109 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             document_scale_input_scales,
         )
 
+    def begin_decode(
+        self,
+        encoding: SparseMultiLODEncoding,
+    ) -> SparseMultiLODDecodeState:
+        """Parse the learned image code and expose its first sparse frontier."""
+
+        decoded_metadata = self.encoder.metadata_rvq.decode(
+            encoding.metadata_token_ids,
+            encoding.metadata_document_offsets,
+        )
+        (
+            document_scale_input_scales,
+            root_capacities,
+            document_scale_counts,
+        ) = sparse_scale_input_scales_from_metadata_rows(decoded_metadata)
+        return SparseMultiLODDecodeState(
+            document_scale_input_scales=document_scale_input_scales,
+            route=self.route_codec.begin_decode(
+                encoding.tree_route_code,
+                root_capacities=root_capacities,
+                document_scale_counts=document_scale_counts,
+            ),
+            scale_successor_masks=(),
+            scale_document_offsets=(),
+        )
+
+    @staticmethod
+    def _prefix_encoding(
+        encoding: SparseMultiLODEncoding,
+        execution: SparseTreeExecution,
+    ) -> SparseMultiLODEncoding:
+        prefix_counts = execution.content_document_offsets.diff().to(
+            torch.int64
+        )
+        documents = prefix_counts.shape[0]
+        prefix_row_count = execution.sequence_ordinals.shape[0]
+        document_ids = torch.repeat_interleave(
+            torch.arange(
+                documents,
+                dtype=torch.int64,
+                device=prefix_counts.device,
+            ),
+            prefix_counts,
+            output_size=prefix_row_count,
+        )
+        local_ordinals = torch.arange(
+            prefix_row_count,
+            dtype=torch.int64,
+            device=prefix_counts.device,
+        ) - torch.repeat_interleave(
+            execution.content_document_offsets[:-1],
+            prefix_counts,
+            output_size=prefix_row_count,
+        )
+        source_positions = encoding.content_document_offsets[:-1].index_select(
+            0,
+            document_ids,
+        ) + local_ordinals
+        return encoding._replace(
+            content_latents=encoding.content_latents.index_select(
+                0,
+                source_positions,
+            ),
+            content_document_offsets=execution.content_document_offsets,
+        )
+
+    def decode_next_scale(
+        self,
+        encoding: SparseMultiLODEncoding,
+        state: SparseMultiLODDecodeState,
+    ) -> tuple[SparseMultiLODDecoding, SparseMultiLODDecodeState]:
+        """Extend inference by one scale without expanding future addresses."""
+
+        decoded_scale, route_state = self.route_codec.decode_next_scale(
+            encoding.tree_route_code,
+            state.route,
+        )
+        next_state = state._replace(
+            route=route_state,
+            scale_successor_masks=(
+                *state.scale_successor_masks,
+                decoded_scale.successor_masks,
+            ),
+            scale_document_offsets=(
+                *state.scale_document_offsets,
+                decoded_scale.document_offsets,
+            ),
+        )
+        route = SparseTreeRoute(
+            scale_successor_masks=next_state.scale_successor_masks,
+            scale_document_offsets=next_state.scale_document_offsets,
+            root_capacities=route_state.root_capacities,
+        )
+        execution = prepare_sparse_tree_execution(route)
+        return (
+            self._decode_execution(
+                self._prefix_encoding(encoding, execution),
+                execution,
+                state.document_scale_input_scales,
+            ),
+            next_state,
+        )
+
     def forward(
         self,
         prepared: PreparedSparseMultiLOD,
@@ -694,6 +808,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
 
 __all__ = [
     "SparseMultiLODContinuousSpectralImageTokenizer",
+    "SparseMultiLODDecodeState",
     "SparseMultiLODDecoding",
     "SparseMultiLODEncoderForward",
     "SparseMultiLODEncoding",
