@@ -81,7 +81,7 @@
   },
   "checkpoint": {
     "directory": "runs/sit_continuous_sparse_multilod_frontier_diloco_10min",
-    "save_every_training_seconds": 180.0
+    "save_every_training_seconds": 3600.0
   },
   "telemetry": {
     "path": "runs/sit_continuous_sparse_multilod_frontier_diloco_10min/training.jsonl"

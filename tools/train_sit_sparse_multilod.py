@@ -204,8 +204,13 @@ def train(
         configuration,
         images_seen=int(state["images_seen"]),
         rank=rank,
-        island_id=0 if deployment is None else int(deployment["island_id"]),
-        island_count=1 if deployment is None else int(deployment["island_count"]),
+        # DiLoCo averages parameter coordinates, so learned metadata token IDs
+        # must begin with the same meaning on every island.  Training samples
+        # remain island-sharded below; this uncounted initialization batch is
+        # deliberately corpus-identical across islands and rank-specific only
+        # within each local data-parallel group.
+        island_id=0,
+        island_count=1,
     )
     initial = data_module.prepare_sampled_frontiers(
         initial_keys,
