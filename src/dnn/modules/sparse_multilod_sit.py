@@ -506,8 +506,8 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             ),
             route_fit_loss=route.fit_loss,
             route_accuracy=route.accuracy,
-            route_exception_count=route.code.exception_masks.new_tensor(
-                route.code.exception_masks.shape[0],
+            route_exception_count=route.code.exception_operands.new_tensor(
+                route.code.exception_operands.shape[0],
                 dtype=torch.int64,
             ),
         )

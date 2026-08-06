@@ -21,14 +21,11 @@ SPARSE_INTEGER_ADDRESS_BITS = torch.iinfo(torch.int64).bits - 1
 
 
 class SparseTreeRouteCode(NamedTuple):
-    """Fixed learned document codes plus exact sparse mask corrections."""
+    """Fixed learned document codes plus exact sparse operand rows."""
 
     token_ids: torch.Tensor
     token_document_offsets: torch.Tensor
-    exception_document_ids: torch.Tensor
-    exception_scale_ids: torch.Tensor
-    exception_ordinals: torch.Tensor
-    exception_masks: torch.Tensor
+    exception_operands: torch.Tensor
 
 
 class SparseTreeRouteEncoding(NamedTuple):
@@ -326,22 +323,21 @@ class SparseTreeRouteCodec(nn.Module):
             code=SparseTreeRouteCode(
                 token_ids=token_ids.reshape(-1),
                 token_document_offsets=token_offsets,
-                exception_document_ids=document_ids.index_select(
-                    0,
-                    exception_indices,
+                exception_operands=torch.stack(
+                    (
+                        document_ids.index_select(0, exception_indices),
+                        tokens.sequence_scale_ids.index_select(
+                            0,
+                            exception_indices,
+                        ).to(torch.int64),
+                        tokens.sequence_ordinals.index_select(
+                            0,
+                            exception_indices,
+                        ),
+                        targets.index_select(0, exception_indices),
+                    ),
+                    dim=-1,
                 ),
-                exception_scale_ids=tokens.sequence_scale_ids.index_select(
-                    0,
-                    exception_indices,
-                ),
-                exception_ordinals=tokens.sequence_ordinals.index_select(
-                    0,
-                    exception_indices,
-                ),
-                exception_masks=targets.index_select(
-                    0,
-                    exception_indices,
-                ).to(torch.uint8),
             ),
             document_latents=document_latents,
             successor_logits=logits,
@@ -373,22 +369,17 @@ class SparseTreeRouteCodec(nn.Module):
         masks: torch.Tensor,
     ) -> torch.Tensor:
         exception_rows = torch.where(
-            code.exception_scale_ids.to(torch.int64).eq(scale)
+            code.exception_operands[:, 1].eq(scale)
         )[0]
-        exception_documents = code.exception_document_ids.index_select(
-            0,
-            exception_rows,
-        )
-        exception_ordinals = code.exception_ordinals.index_select(
-            0,
-            exception_rows,
-        )
-        exception_masks = code.exception_masks.index_select(
+        operands = code.exception_operands.index_select(
             0,
             exception_rows,
         )
         if exception_rows.shape[0] == 0:
             return masks
+        exception_documents = operands[:, 0]
+        exception_ordinals = operands[:, 2]
+        exception_masks = operands[:, 3].to(torch.uint8)
         _, ordinal_ranks = torch.unique(
             torch.cat((ordinals, exception_ordinals)),
             sorted=True,
