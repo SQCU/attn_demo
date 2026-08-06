@@ -19,6 +19,8 @@
     "sparse_multilod": {
       "ordinal_bits": 32,
       "scale_bits": 8,
+      "frontier_hidden_dim": 128,
+      "frontier_prior_pseudocount": 1.0,
       "scale_normalization_fractional_bits": 8,
       "route_codec": {
         "token_count": 6,

@@ -5,6 +5,8 @@ from typing import NamedTuple
 import torch
 import torch.nn.functional as functional
 
+from src.data.sparse_frontier_sampling import SparseFrontierSamplingTrace
+
 
 class SparseMultiLODLosses(NamedTuple):
     """Losses reduced over retained events, never over dense geometry."""
@@ -17,6 +19,49 @@ class SparseMultiLODLosses(NamedTuple):
     route_perplexity: torch.Tensor
     route_exception_fraction: torch.Tensor
     metadata_rvq_fit: torch.Tensor
+
+
+class SparseFrontierLosses(NamedTuple):
+    """Causal ε-ZTC estimator quality over only visited frontier events."""
+
+    nll: torch.Tensor
+    perplexity: torch.Tensor
+    accuracy: torch.Tensor
+    predicted_live_fraction: torch.Tensor
+    target_live_fraction: torch.Tensor
+    estimator_selection_fraction: torch.Tensor
+    event_count: int
+
+
+def sparse_frontier_losses(
+    traces: tuple[SparseFrontierSamplingTrace, ...],
+    *,
+    accumulation_dtype: torch.dtype = torch.float32,
+) -> SparseFrontierLosses:
+    logits = torch.cat(
+        tuple(logits for trace in traces for logits in trace.scale_logits)
+    ).to(accumulation_dtype)
+    targets = torch.cat(
+        tuple(target for trace in traces for target in trace.scale_target_masks)
+    ).to(torch.int64)
+    selections = torch.cat(
+        tuple(
+            selection
+            for trace in traces
+            for selection in trace.scale_estimator_selections
+        )
+    )
+    nll = functional.cross_entropy(logits, targets)
+    predicted = logits.argmax(dim=-1)
+    return SparseFrontierLosses(
+        nll=nll,
+        perplexity=nll.exp(),
+        accuracy=predicted.eq(targets).to(torch.float32).mean(),
+        predicted_live_fraction=predicted.ne(0).to(torch.float32).mean(),
+        target_live_fraction=targets.ne(0).to(torch.float32).mean(),
+        estimator_selection_fraction=selections.to(torch.float32).mean(),
+        event_count=targets.shape[0],
+    )
 
 
 def _document_mean(
@@ -125,4 +170,9 @@ def sparse_multilod_losses(
     )
 
 
-__all__ = ["SparseMultiLODLosses", "sparse_multilod_losses"]
+__all__ = [
+    "SparseFrontierLosses",
+    "SparseMultiLODLosses",
+    "sparse_frontier_losses",
+    "sparse_multilod_losses",
+]

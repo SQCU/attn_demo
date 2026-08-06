@@ -338,6 +338,10 @@ def sparse_multilod_sit_config_from_mapping(
     return SparseMultiLODSITConfig(
         ordinal_bits=int(values["ordinal_bits"]),
         scale_bits=int(values["scale_bits"]),
+        frontier_hidden_dim=int(values["frontier_hidden_dim"]),
+        frontier_prior_pseudocount=float(
+            values["frontier_prior_pseudocount"]
+        ),
         route_codec=SparseTreeRouteCodecConfig(
             token_count=int(route["token_count"]),
             codebook_size=int(route["codebook_size"]),

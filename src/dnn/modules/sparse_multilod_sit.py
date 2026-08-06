@@ -12,7 +12,10 @@ from de_fault_transformer.packed_literal_prefix import (
     PackedLiteralPrefixInput,
 )
 
-from src.data.sparse_multilod import prepare_sparse_tree_execution
+from src.data.sparse_multilod import (
+    SparseCoefficientRows,
+    prepare_sparse_tree_execution,
+)
 from src.data.sparse_multilod_autoencoding import PreparedSparseMultiLOD
 from src.data.sparse_multilod_autoencoding import (
     sparse_scale_input_scales_from_metadata_rows,
@@ -77,6 +80,8 @@ class SparseMultiLODSITConfig:
 
     ordinal_bits: int
     scale_bits: int
+    frontier_hidden_dim: int
+    frontier_prior_pseudocount: float
     route_codec: SparseTreeRouteCodecConfig
 
 
@@ -129,6 +134,50 @@ class SparseTreeAddressEmbedding(nn.Module):
             dim=-1,
         ).to(self.projection.weight.dtype)
         return self.projection(features.mul(2.0).sub(1.0))
+
+
+class SparseFrontierEstimatorHead(nn.Module):
+    """Shallow causal successor head over shared coefficient embeddings."""
+
+    def __init__(
+        self,
+        input_dim: int,
+        hidden_dim: int,
+        *,
+        device: torch.device | str,
+        dtype: torch.dtype,
+    ) -> None:
+        super().__init__()
+        self.network = nn.Sequential(
+            nn.LayerNorm(input_dim, device=device, dtype=dtype),
+            nn.Linear(input_dim, hidden_dim, device=device, dtype=dtype),
+            nn.GELU(),
+            nn.Linear(hidden_dim, 16, device=device, dtype=dtype),
+        )
+        nn.init.normal_(
+            self.network[-1].weight,
+            mean=0.0,
+            std=0.01 * hidden_dim**-0.5,
+        )
+        nn.init.zeros_(self.network[-1].bias)
+
+    def forward(self, states: torch.Tensor) -> torch.Tensor:
+        return self.network(states)
+
+    def initialize_prior_(
+        self,
+        mask_counts: torch.Tensor,
+        *,
+        pseudocount: float,
+    ) -> None:
+        probabilities = (
+            mask_counts.to(torch.float32) + float(pseudocount)
+        )
+        probabilities = probabilities / probabilities.sum()
+        with torch.no_grad():
+            self.network[-1].bias.copy_(
+                probabilities.log().to(self.network[-1].bias)
+            )
 
 
 class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
@@ -186,8 +235,56 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             device=device,
             dtype=dtype,
         )
+        self.frontier_estimator = SparseFrontierEstimatorHead(
+            config.hidden_dim,
+            sparse_config.frontier_hidden_dim,
+            device=device,
+            dtype=dtype,
+        )
         self.config = config
         self.sparse_config = sparse_config
+
+    def predict_frontier_successors(
+        self,
+        scale: int,
+        rows: SparseCoefficientRows,
+    ) -> torch.Tensor:
+        """Predict only from currently visible sparse coefficient events."""
+
+        projections = self.encoder.patch_embeddings
+        if projections is None:
+            raise RuntimeError(
+                "sparse frontier execution requires direct shared projections"
+            )
+        projection = projections[0 if scale == 0 else 1]
+        values = rows.values.to(projection.weight.dtype)
+        valid_scalars = rows.valid_counts.to(torch.float32).sum().clamp_min(1.0)
+        scale_rms = values.float().square().sum().div(valid_scalars).sqrt()
+        input_scale = scale_rms.clamp_min(
+            torch.finfo(torch.float32).tiny
+        ).reciprocal().to(values.dtype)
+        scale_ids = torch.full(
+            (rows.event_count,),
+            scale,
+            dtype=torch.int64,
+            device=rows.ordinals.device,
+        )
+        states = projection(values * input_scale) + self.analysis_address_embedding(
+            scale_ids,
+            rows.ordinals,
+        )
+        return self.frontier_estimator(states)
+
+    def initialize_frontier_estimator_from_mask_counts_(
+        self,
+        mask_counts: torch.Tensor,
+    ) -> None:
+        """Install the observed sparse-tree mask law before meta-sampling."""
+
+        self.frontier_estimator.initialize_prior_(
+            mask_counts,
+            pseudocount=self.sparse_config.frontier_prior_pseudocount,
+        )
 
     def prepare_compiled_execution_(
         self,
@@ -478,5 +575,6 @@ __all__ = [
     "SparseMultiLODEncoding",
     "SparseMultiLODOutput",
     "SparseMultiLODSITConfig",
+    "SparseFrontierEstimatorHead",
     "SparseTreeAddressEmbedding",
 ]

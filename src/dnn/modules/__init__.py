@@ -118,6 +118,7 @@ from .spectral_image_tokenizer import (
     ContinuousSpectralImageTokenizer,
 )
 from .sparse_multilod_sit import (
+    SparseFrontierEstimatorHead,
     SparseMultiLODContinuousSpectralImageTokenizer,
     SparseMultiLODDecoding,
     SparseMultiLODEncoderForward,
@@ -248,6 +249,7 @@ __all__ = [
     "SparseAttentionAux",
     "SparseFFNAux",
     "SparseTokenBottleneck",
+    "SparseFrontierEstimatorHead",
     "SparseMultiLODContinuousSpectralImageTokenizer",
     "SparseMultiLODDecoding",
     "SparseMultiLODEncoderForward",
