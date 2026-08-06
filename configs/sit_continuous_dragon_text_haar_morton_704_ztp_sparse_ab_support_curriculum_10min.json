@@ -3,7 +3,7 @@
   "name": "sit_continuous_dragon_text_haar_morton_704_ztp_sparse_ab_support_curriculum_10min",
   "data": {
     "completed_scale_sampling": {
-      "probabilities": [1.0, 1.0, 1.0, 1.0],
+      "probabilities": [1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
       "seed": 20260805
     }
   },
