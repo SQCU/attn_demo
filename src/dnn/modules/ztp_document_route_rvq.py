@@ -2,11 +2,11 @@
 
 Each RVQ token selects one high-dimensional latent atom.  A learned projection
 of that atom against Morton-ordinal features synthesizes a successor mask at
-every packed row in a document.  The stages XOR-compose into an entire
-four-bit successor-mask field, so the normal route sequence is a fixed number
-of tokens independent of scale count, tree depth, or live-node count.  Sparse
-exact XOR innovations follow only where the learned document reconstruction
-differs from the sampled ZTP program.
+every packed row in a document.  The stages add residual contributions to an
+entire four-bit successor-mask logit field, so the normal route sequence is a
+fixed number of tokens independent of scale count, tree depth, or live-node
+count.  Sparse exact XOR innovations follow only where the learned document
+reconstruction differs from the sampled ZTP program.
 
 Documents remain packed and ragged.  Atom distances are reduced by packed
 document IDs; no same-shape document stack or padded topology tensor exists.
@@ -51,9 +51,16 @@ class ZTPDocumentRouteRVQ(nn.Module):
             )
         )
         self.atom_biases = nn.Parameter(
-            torch.full(
+            torch.zeros(
                 (config.stage_count, config.codebook_size, 4),
-                -6.0,
+                device=device,
+                dtype=torch.float32,
+            )
+        )
+        self.document_base_logits = nn.Parameter(
+            torch.full(
+                (4,),
+                -4.0,
                 device=device,
                 dtype=torch.float32,
             )
@@ -70,7 +77,7 @@ class ZTPDocumentRouteRVQ(nn.Module):
         nn.init.normal_(
             self.atom_codes,
             mean=0.0,
-            std=config.document_latent_dim**-0.5,
+            std=0.02,
         )
         nn.init.normal_(
             self.position_embeddings,
@@ -180,8 +187,10 @@ class ZTPDocumentRouteRVQ(nn.Module):
         document_count: int,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         target = _integer_bits(mask_ids, 4).to(torch.bool)
-        residual = target
-        reconstructed = torch.zeros_like(target, dtype=torch.float32)
+        reconstructed_logits = self.document_base_logits[None].expand(
+            target.shape[0],
+            4,
+        )
         stage_ids = []
         fit_terms = []
         position_features = self._position_features(local_ordinals)
@@ -191,8 +200,8 @@ class ZTPDocumentRouteRVQ(nn.Module):
                 position_features,
             )
             row_distances = F.binary_cross_entropy_with_logits(
-                candidate_logits,
-                residual[:, None].expand_as(candidate_logits).to(
+                reconstructed_logits[:, None] + candidate_logits,
+                target[:, None].expand_as(candidate_logits).to(
                     candidate_logits.dtype
                 ),
                 reduction="none",
@@ -207,34 +216,32 @@ class ZTPDocumentRouteRVQ(nn.Module):
                 0,
                 row_atom_ids,
             )
-            selected_logits = torch.einsum(
+            selected_contribution = torch.einsum(
                 "nd,nbd->nb",
                 position_features,
                 selected_codes,
             ) + self.atom_biases[stage].index_select(0, row_atom_ids)
-            selected_hard = selected_logits.ge(0.0)
-            probability = selected_logits.sigmoid()
-            selected_ste = (
-                selected_hard.to(probability.dtype)
-                + probability
-                - probability.detach()
+            reconstructed_logits = (
+                reconstructed_logits + selected_contribution
             )
-            reconstructed = _xor_probability(reconstructed, selected_ste)
             fit_terms.append(
                 F.binary_cross_entropy_with_logits(
-                    selected_logits,
-                    residual.to(selected_logits.dtype),
+                    reconstructed_logits,
+                    target.to(reconstructed_logits.dtype),
                 )
             )
-            residual = residual.logical_xor(selected_hard)
             stage_ids.append(atom_ids)
+        reconstructed_probability = reconstructed_logits.sigmoid()
         mismatch_probability = _xor_probability(
-            reconstructed,
-            target.to(reconstructed.dtype),
+            reconstructed_probability,
+            target.to(reconstructed_probability.dtype),
         )
         expected_exception_rows = (
             1.0 - (1.0 - mismatch_probability).prod(dim=-1)
-        ).sum() / reconstructed.new_tensor(document_count).clamp_min(1)
+        ).sum() / reconstructed_probability.new_tensor(
+            document_count
+        ).clamp_min(1)
+        residual = target.logical_xor(reconstructed_logits.ge(0.0))
         return (
             torch.stack(tuple(stage_ids), dim=-1),
             residual,
@@ -268,7 +275,9 @@ class ZTPDocumentRouteRVQ(nn.Module):
         gaps = exception_local_ordinals - torch.where(starts, -1, previous) - 1
         exception_counts = exception_offsets.diff()
         token_counts = exception_counts + self.config.stage_count
-        token_offsets = torch.cat((token_counts.new_zeros(1), token_counts.cumsum(0)))
+        token_offsets = torch.cat(
+            (token_counts.new_zeros(1), token_counts.cumsum(0))
+        )
         token_ids = torch.empty(
             stage_ids.numel() + exception_rows.shape[0],
             dtype=torch.int64,
@@ -391,11 +400,9 @@ class ZTPDocumentRouteRVQ(nn.Module):
             ),
             token_ids[stage_token].remainder(self.config.codebook_size),
         )
-        bits = torch.zeros(
+        logits = self.document_base_logits[None].expand(
             document_ids.shape[0],
             4,
-            dtype=torch.bool,
-            device=token_ids.device,
         )
         position_features = self._position_features(local_ordinals)
         for stage in range(self.config.stage_count):
@@ -403,22 +410,21 @@ class ZTPDocumentRouteRVQ(nn.Module):
                 0,
                 document_ids,
             )
-            bits = bits.logical_xor(
-                (
-                    torch.einsum(
-                        "nd,nbd->nb",
-                        position_features,
-                        self.atom_codes[stage].index_select(
-                            0,
-                            row_atom_ids,
-                        ),
-                    )
-                    + self.atom_biases[stage].index_select(
+            logits = logits + (
+                torch.einsum(
+                    "nd,nbd->nb",
+                    position_features,
+                    self.atom_codes[stage].index_select(
                         0,
                         row_atom_ids,
-                    )
-                ).ge(0.0)
+                    ),
+                )
+                + self.atom_biases[stage].index_select(
+                    0,
+                    row_atom_ids,
+                )
             )
+        bits = logits.ge(0.0)
         exception_token = stage_token.logical_not()
         exception_document_ids = token_document_ids[exception_token]
         payload = token_ids[exception_token] - self.residual_token_base

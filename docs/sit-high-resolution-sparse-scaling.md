@@ -173,11 +173,11 @@ tree walk.
 The curriculum run now names a `document_global` route ablation. Each of its
 six 256-way RVQ IDs selects a 64-dimensional latent, not a scale or a node
 record. The decoder projects each selected latent against binary Morton-
-ordinal features to synthesize four successor-mask bits at every candidate row,
-then XOR-composes the six projected fields. Thus the ordinary route prefix is
-six tokens for a two-scale, six-scale, or future high-resolution image. Six
-8-bit choices address a compositional 48-bit latent code space; scale count is
-not part of the sequence-length equation.
+ordinal features to synthesize four successor-mask logits at every candidate
+row, then adds the six residual fields and thresholds once. Thus the ordinary
+route prefix is six tokens for a two-scale, six-scale, or future high-resolution
+image. Six 8-bit choices address a compositional 48-bit latent code space;
+scale count is not part of the sequence-length equation.
 
 Lossless transport still has an information-theoretic escape hatch. Any row
 where the projected field differs from the sampled ZTP field emits one token
