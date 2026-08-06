@@ -638,9 +638,9 @@ class DiLoCoIsland:
         """
 
         if self.rank == 0:
-            self.shutdown_canceled_proposal = (
-                self.transport.close() is not None
-            )
+            had_unadopted_proposal = self.snapshot_live
+            self.transport.close()
+            self.shutdown_canceled_proposal = had_unadopted_proposal
         if self.world_size > 1:
             distributed.barrier()
         return ()
