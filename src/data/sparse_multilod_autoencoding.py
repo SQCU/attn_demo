@@ -12,10 +12,9 @@ from de_fault_transformer.integer_metadata_rvq import (
 )
 
 from .field_document_metadata import (
-    FieldMetadataRow,
     PackedFieldMetadataRows,
+    canonical_field_metadata_rows,
     fixed_width_metadata_rvq_rows,
-    pack_field_metadata_rows,
 )
 from .configuration import load_data_source_configuration
 from .image_serialization import ImageCoefficientSerialization
@@ -79,7 +78,6 @@ class PreparedSparseMultiLOD(NamedTuple):
     tree_route: SparseTreeRoute
     metadata_rows: PackedFieldMetadataRows
     metadata_rvq_rows: PackedIntegerDescriptorRows
-    successor_targets: tuple[SparseScaleSuccessorTargets, ...]
     log_relative_epsilon: torch.Tensor
 
 
@@ -151,33 +149,25 @@ def prepare_sparse_multilod_metadata(
     """Describe literal geometry and sparse event extents, never capacities."""
 
     descriptors = []
-    for document, layout in enumerate(coefficients.layouts):
-        scale_counts = tuple(
-            int(
-                scale.document_offsets[document + 1]
-                - scale.document_offsets[document]
-            )
-            for scale in coefficients.scales
-        )
-        scale_count = len(scale_counts)
+    for layout in coefficients.layouts:
         # The generic dense descriptor stores one patch width, row extent,
         # and token budget per scale.  Sparse multi-LOD has one shared detail
         # brick grammar and its exact route already supplies every per-scale
-        # event extent.  Repeating those arrays here both duplicates the route
+        # event extent.  Repeating those extents here both duplicates the route
         # and shifts the following literal serialization coordinates whenever
         # a curriculum scale is admitted, turning one scalar change into a
         # large exact-RVQ residual.  Keep this semantic frame depth-stable:
-        # one physical brick width, one total sparse-event extent, and no
-        # fixed token budget.  Active depth and causal scale normalization stay
-        # in the extension rows below.
+        # one physical brick grammar and no duplicated event-count or token
+        # budget. Active depth and causal scale normalization stay in the
+        # extension rows below.
         descriptor = field_document_descriptor_from_coefficient_layout(
             layout,
             serialization,
             tokens_per_scale=(),
             cells_per_patch=(serialization.cells_per_brick,),
-            scale_row_counts=(sum(scale_counts),),
+            scale_row_counts=(),
         )
-        descriptor = replace(
+        descriptors.append(replace(
             descriptor,
             streams=(
                 replace(
@@ -187,11 +177,27 @@ def prepare_sparse_multilod_metadata(
                     ),
                 ),
             ),
-        )
-        normalization_rows = []
-        scales = event_tokens.document_scale_input_scales[document]
-        quantization = 1 << scale_normalization_fractional_bits
-        quantized = torch.round(scales.log2() * quantization).to(torch.int64)
+        ))
+
+    device = coefficients.document_rms.device
+    scale_count = len(coefficients.scales)
+    quantization = 1 << scale_normalization_fractional_bits
+    quantized = torch.round(
+        event_tokens.document_scale_input_scales.log2() * quantization
+    ).to(torch.int64)
+    value_parts = []
+    row_offsets = [0]
+    document_row_offsets = [0]
+    for document, descriptor in enumerate(descriptors):
+        base_rows = canonical_field_metadata_rows(descriptor)
+        for row in base_rows:
+            coordinates = torch.tensor(
+                row.coordinates,
+                dtype=torch.int64,
+                device=device,
+            )
+            value_parts.append(coordinates)
+            row_offsets.append(row_offsets[-1] + coordinates.shape[0])
         for start in range(
             0,
             scale_count,
@@ -201,31 +207,41 @@ def prepare_sparse_multilod_metadata(
                 start + SPARSE_SCALE_NORMALIZATION_VALUES_PER_ROW,
                 scale_count,
             )
-            normalization_rows.append(
-                FieldMetadataRow(
-                    tag=SPARSE_SCALE_NORMALIZATION_ROW_TAG,
-                    values=(
-                        start,
-                        stop - start,
-                        scale_normalization_fractional_bits,
-                        scale_count,
-                        coefficients.scales[0].document_capacities[document],
-                        *tuple(
-                            int(value)
-                            for value in quantized[start:stop]
-                        ),
-                    ),
-                )
+            header = torch.tensor(
+                (
+                    SPARSE_SCALE_NORMALIZATION_ROW_TAG,
+                    start,
+                    stop - start,
+                    scale_normalization_fractional_bits,
+                    scale_count,
+                    coefficients.scales[0].document_capacities[document],
+                ),
+                dtype=torch.int64,
+                device=device,
             )
-        descriptors.append(
-            replace(
-                descriptor,
-                extension_rows=tuple(normalization_rows),
+            coordinates = torch.cat(
+                (header, quantized[document, start:stop])
             )
+            value_parts.append(coordinates)
+            row_offsets.append(row_offsets[-1] + coordinates.shape[0])
+        document_row_offsets.append(
+            document_row_offsets[-1]
+            + len(base_rows)
+            + (scale_count + SPARSE_SCALE_NORMALIZATION_VALUES_PER_ROW - 1)
+            // SPARSE_SCALE_NORMALIZATION_VALUES_PER_ROW
         )
-    rows = pack_field_metadata_rows(
-        tuple(descriptors),
-        device=coefficients.document_rms.device,
+    rows = PackedFieldMetadataRows(
+        values=torch.cat(tuple(value_parts)),
+        row_offsets=torch.tensor(
+            row_offsets,
+            dtype=torch.int64,
+            device=device,
+        ),
+        document_row_offsets=torch.tensor(
+            document_row_offsets,
+            dtype=torch.int64,
+            device=device,
+        ),
     )
     return rows, fixed_width_metadata_rvq_rows(
         rows,
@@ -359,7 +375,6 @@ class SparseMultiLODDataModule:
             tree_route=sparse_tree_route_from_coefficients(coefficients),
             metadata_rows=metadata_rows,
             metadata_rvq_rows=metadata_rvq_rows,
-            successor_targets=prepare_sparse_successor_targets(coefficients),
             log_relative_epsilon=torch.tensor(
                 coefficients.relative_epsilon,
                 dtype=torch.float32,
