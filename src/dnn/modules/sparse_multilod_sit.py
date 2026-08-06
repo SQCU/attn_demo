@@ -220,8 +220,9 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
     ) -> torch.Tensor:
         tokens = prepared.event_tokens
         projections = self.encoder.patch_embeddings
+        projection_dtype = projections[0].weight.dtype
         normalized = tuple(
-            values * scale.to(values.dtype)
+            values.to(projection_dtype) * scale.to(projection_dtype)
             for values, scale in zip(
                 tokens.scale_values,
                 tokens.scale_input_scales,
