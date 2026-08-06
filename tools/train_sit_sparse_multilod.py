@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from codec.diloco import DiLoCoIsland  # noqa: E402
+from codec.compiled_execution import compile_codec_dnn_scopes  # noqa: E402
 from codec.master_adamw import FP32MasterAdamW  # noqa: E402
 from codec.sit_continuous_experiment import (  # noqa: E402
     DTYPES,
@@ -287,6 +288,11 @@ def train(
             if world_size > 1:
                 for codebook in model.encoder.metadata_rvq.codebooks:
                     distributed.broadcast(codebook.data, src=0)
+
+    model.prepare_compiled_execution_(
+        maximum_documents=int(training["physical_microbatch"]),
+    ).train()
+    compile_codec_dnn_scopes(model, configuration)
 
     optimizer_values = configuration["optimizer"]
     optimizer = FP32MasterAdamW(
