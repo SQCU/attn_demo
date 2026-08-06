@@ -263,6 +263,25 @@ def _prepend_metadata_to_routed_content(
         routed.values,
         layout,
     )
+    routed_counts = routed.document_offsets.diff().to(torch.int64)
+    routed_document_ids = torch.repeat_interleave(
+        torch.arange(
+            routed_counts.shape[0],
+            dtype=torch.int64,
+            device=routed.document_offsets.device,
+        ),
+        routed_counts,
+        output_size=routed.values.shape[0],
+    )
+    local_ordinals = layout.local_ordinals.index_copy(
+        0,
+        layout.continuous_positions,
+        routed.local_ordinals
+        + metadata_document_offsets.diff().index_select(
+            0,
+            routed_document_ids,
+        ),
+    )
     route_positions = packed.continuous_positions.index_select(
         0,
         routed.literal_positions,
@@ -275,7 +294,7 @@ def _prepend_metadata_to_routed_content(
         PackedLiteralPrefixEmbeddingResult(
             values=packed.values,
             document_offsets=packed.document_offsets,
-            local_ordinals=packed.local_ordinals,
+            local_ordinals=local_ordinals,
             literal_positions=torch.cat(
                 (packed.literal_positions, route_positions)
             ),
@@ -290,6 +309,7 @@ def _pack_route_embeddings(
     route_document_offsets: torch.Tensor,
     continuous_rows: torch.Tensor,
     continuous_document_offsets: torch.Tensor,
+    continuous_local_ordinals: torch.Tensor,
 ) -> PackedLiteralPrefixEmbeddingResult:
     """Interleave factorized route-token embeddings with selected rows."""
 
@@ -311,10 +331,44 @@ def _pack_route_embeddings(
         layout.continuous_positions,
         continuous_rows,
     )
+    route_counts = route_document_offsets.diff().to(torch.int64)
+    document_ids = torch.arange(
+        route_counts.shape[0],
+        dtype=torch.int64,
+        device=route_document_offsets.device,
+    )
+    route_document_ids = torch.repeat_interleave(
+        document_ids,
+        route_counts,
+        output_size=route_values.shape[0],
+    )
+    continuous_document_ids = torch.repeat_interleave(
+        document_ids,
+        continuous_document_offsets.diff().to(torch.int64),
+        output_size=continuous_rows.shape[0],
+    )
+    route_local_ordinals = torch.arange(
+        route_values.shape[0],
+        dtype=torch.int64,
+        device=route_values.device,
+    ) - route_document_offsets[:-1].index_select(
+        0,
+        route_document_ids,
+    )
+    local_ordinals = layout.local_ordinals.index_copy(
+        0,
+        layout.literal_positions,
+        route_local_ordinals,
+    ).index_copy(
+        0,
+        layout.continuous_positions,
+        continuous_local_ordinals
+        + route_counts.index_select(0, continuous_document_ids),
+    )
     return PackedLiteralPrefixEmbeddingResult(
         values=values,
         document_offsets=layout.document_offsets,
-        local_ordinals=layout.local_ordinals,
+        local_ordinals=local_ordinals,
         literal_positions=layout.literal_positions,
         continuous_positions=layout.continuous_positions,
     )
@@ -334,6 +388,27 @@ def _sampled_route_tokens(
         selection.rows.document_offsets,
         selection.rows.category_ids.index_select(0, selected),
         source_document_offsets,
+    )
+
+
+def _selected_content_local_ordinals(
+    selected_source_indices: torch.Tensor,
+    selected_document_offsets: torch.Tensor,
+    source_document_offsets: torch.Tensor,
+) -> torch.Tensor:
+    selected_counts = selected_document_offsets.diff().to(torch.int64)
+    selected_document_ids = torch.repeat_interleave(
+        torch.arange(
+            selected_counts.shape[0],
+            dtype=torch.int64,
+            device=selected_document_offsets.device,
+        ),
+        selected_counts,
+        output_size=selected_source_indices.shape[0],
+    )
+    return selected_source_indices - source_document_offsets[:-1].index_select(
+        0,
+        selected_document_ids,
     )
 
 
@@ -469,6 +544,11 @@ class ZTPCategoricalSparseContinuousSpectralImageTokenizer(
                 private_route_tokens.token_document_offsets,
                 selected_content,
                 selected_content_offsets,
+                _selected_content_local_ordinals(
+                    selected_source_indices,
+                    selected_content_offsets,
+                    content_document_offsets,
+                ),
             )
             packed_content, selected_metadata_positions = (
                 _prepend_metadata_to_routed_content(
@@ -606,6 +686,7 @@ class ZTPCategoricalSparseContinuousSpectralImageTokenizer(
             encoding.routing_document_offsets,
             self.decoder.latent_embedding(encoding.content_latents),
             encoding.content_document_offsets,
+            decoder_tensors[7],
         )
         packed_content, metadata_positions = (
             _prepend_metadata_to_routed_content(

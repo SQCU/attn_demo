@@ -99,14 +99,16 @@ PublicRouteDecoderExecutionTensorPacket = tuple[
     torch.Tensor,
     torch.Tensor,
     torch.Tensor,
+    torch.Tensor,
 ]
 """Decoder tensors for an RVQ-prefixed sparse public route.
 
 The exact order is ``(selected_scale_sequence_indices,
 selected_scale_output_indices, dense_scale_sequence_indices,
 support_document_offsets, support_positions, support_prefix_positions,
-support_content_positions)``. Execution geometry is deterministically decoded
-from the public zero-tree RVQ prefix and literal field metadata.
+support_content_positions, selected_content_positions)``. Execution geometry
+is deterministically decoded from the public ZTP RVQ prefix and literal field
+metadata.
 """
 PreparedPublicRouteSpectralDecoderExecution = tuple[
     PublicRouteDecoderExecutionTensorPacket,
@@ -738,6 +740,7 @@ def prepare_spectral_decoder_execution(
 def prepare_public_route_spectral_decoder_execution(
     content_values: torch.Tensor,
     source_indices: torch.Tensor,
+    selected_content_positions: torch.Tensor,
     metadata_token_ids: torch.Tensor,
     metadata_document_offsets: torch.Tensor,
     decoded_metadata_rows: PackedIntegerDescriptorRows,
@@ -799,6 +802,7 @@ def prepare_public_route_spectral_decoder_execution(
             support_layout.local_ordinals,
             support_layout.literal_positions,
             support_layout.continuous_positions,
+            selected_content_positions,
         ),
         {
             "metadata_rows": metadata_rows,

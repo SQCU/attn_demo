@@ -216,6 +216,7 @@ def prepare_decoder_execution(model: Codec, encoding):
             prepare_public_route_spectral_decoder_execution(
                 encoding.content_latents,
                 route_operands.selected_source_indices,
+                route_operands.positions,
                 encoding.metadata_token_ids,
                 encoding.metadata_document_offsets,
                 decoded_metadata_rows,

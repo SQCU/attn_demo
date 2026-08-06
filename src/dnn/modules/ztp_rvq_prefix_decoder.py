@@ -47,6 +47,7 @@ def densify_public_route_decoding(
         support_positions,
         support_prefix_positions,
         support_content_positions,
+        _selected_content_positions,
     ) = decoder_tensors
     dense_scale_values = tuple(
         selected_values.new_zeros(
