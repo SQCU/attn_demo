@@ -519,7 +519,7 @@ class ZTPMaskOperandRVQ(nn.Module):
             previous,
         ) - 1
         grouped, validity, group_document_ids = self._group_program(
-            _gaps,
+            gaps,
             selected_mask_ids,
             selected_document_offsets,
         )
@@ -549,7 +549,7 @@ class ZTPMaskOperandRVQ(nn.Module):
         (
             selected_source_indices,
             selected_offsets,
-            gaps,
+            _gaps,
             selected_masks,
         ) = _selected_gap_program(mask_ids, mask_document_offsets)
         return self.encode_selection(
