@@ -1,0 +1,24 @@
+{
+  "experiment_configuration": "configs/sit_continuous_dragon_text_haar_morton_704_ztp_shared_support_curriculum_10min.json",
+  "name": "sit_continuous_dragon_text_haar_morton_704_ztp_shared_support_curriculum_smoke_1min",
+  "diloco": null,
+  "training": {
+    "maximum_training_seconds": 60.0
+  },
+  "checkpoint": {
+    "directory": "runs/sit_continuous_dragon_text_haar_morton_704_ztp_shared_support_curriculum_smoke_1min",
+    "save_every_training_seconds": 600.0
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_dragon_text_haar_morton_704_ztp_shared_support_curriculum_smoke_1min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_dragon_text_haar_morton_704_ztp_shared_support_curriculum_smoke_1min",
+    "intermittent": {
+      "enabled": false
+    }
+  },
+  "text_rate_evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_dragon_text_haar_morton_704_ztp_shared_support_curriculum_smoke_1min/text_rate"
+  }
+}
