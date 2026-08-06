@@ -1,6 +1,11 @@
 {
   "experiment_configuration": "configs/sit_continuous_dragon_text_haar_morton_704_ztp_sparse_ab_10min.json",
   "name": "sit_continuous_dragon_text_haar_morton_704_ztp_sparse_ab_support_curriculum_10min",
+  "model": {
+    "metadata_rvq": {
+      "descriptor_width": 64
+    }
+  },
   "data": {
     "completed_scale_sampling": {
       "probabilities": [1.0, 1.0, 1.0, 1.0, 1.0, 1.0],

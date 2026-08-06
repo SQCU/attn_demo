@@ -141,6 +141,14 @@ reduction, and route tokens per removed row. A sparse route has succeeded only
 when the reported net sequence reduction is positive; metadata and route
 prefixes cannot hide as uncharged overhead.
 
+The named six-scale curriculum run uses a 64-coordinate metadata descriptor.
+Its longest canonical graph row occupies 60 integers, so the document's five
+logical rows remain five physical RVQ rows instead of ten width-16 chunks.
+With two learned stages, the fitted exact-residual-free floor is 27 tokens per
+document: five tokens for each row plus document begin/end. This is 4.5 tokens
+per admitted scale at six scales. Telemetry reports any exact residual tokens
+above that floor until the atoms fit.
+
 ## Measurement agenda
 
 Encoder performance is reported with compilation isolated from steady state.
