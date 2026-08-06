@@ -291,6 +291,14 @@ recovered immediately from the embedding stream. Dataset changes simply
 change the examples supplying both losses. They never select or transfer a
 different fitted policy.
 
+The first A/B experiment still projects every candidate coefficient row before
+the shallow student makes this decision. Preventing dead descendants from being
+read or projected would require a distinct streaming Morton traversal and fused
+early-stop projection kernel. That counterfactual is intentionally deferred in
+[`counterfactual-streaming-morton-embedding.md`](counterfactual-streaming-morton-embedding.md)
+so sparse acquisition cannot be confused with the implemented encoder-backbone
+context sparsity.
+
 ## Measuring the field after tokenization
 
 The decoder has less information. Given header \(H\) and token prefix
