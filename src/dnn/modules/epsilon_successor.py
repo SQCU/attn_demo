@@ -29,6 +29,86 @@ class EpsilonSuccessorConfig:
     probe_only: bool
 
 
+class AdaptedCausalAuxiliaryHead(nn.Module):
+    """Keep a narrow causal head behind one learned residual-width adapter."""
+
+    def __init__(
+        self,
+        config: CausalAuxiliaryHeadConfig,
+        *,
+        input_dim: int,
+        device: torch.device | str,
+        dtype: torch.dtype,
+    ) -> None:
+        super().__init__()
+        self.input_projection = (
+            nn.Identity()
+            if input_dim == config.hidden_dim
+            else nn.Linear(
+                input_dim,
+                config.hidden_dim,
+                bias=False,
+                device=device,
+                dtype=dtype,
+            )
+        )
+        self.head = CausalAuxiliaryHead(
+            config,
+            device=device,
+            dtype=dtype,
+        )
+
+    @property
+    def state_projection(self) -> nn.Linear:
+        return self.head.state_projection
+
+    @property
+    def condition_projection(self) -> nn.Linear:
+        return self.head.condition_projection
+
+    def prepare_compiled_execution_(self) -> None:
+        self.head.prepare_compiled_execution_()
+
+    def contextualize(
+        self,
+        states: torch.Tensor,
+        document_offsets: torch.Tensor,
+        positions: torch.Tensor,
+        query_indices: torch.Tensor,
+    ) -> torch.Tensor:
+        return self.head.contextualize(
+            self.input_projection(states),
+            document_offsets,
+            positions,
+            query_indices,
+        )
+
+    def classify(
+        self,
+        contextual_states: torch.Tensor,
+        conditions: torch.Tensor,
+    ) -> torch.Tensor:
+        return self.head.classify(contextual_states, conditions)
+
+    def forward(
+        self,
+        states: torch.Tensor,
+        document_offsets: torch.Tensor,
+        positions: torch.Tensor,
+        query_indices: torch.Tensor,
+        conditions: torch.Tensor,
+    ) -> torch.Tensor:
+        return self.classify(
+            self.contextualize(
+                states,
+                document_offsets,
+                positions,
+                query_indices,
+            ),
+            conditions,
+        )
+
+
 class EpsilonSuccessorPredictor(nn.Module):
     """Apply identical conditional decoding to late and early sequence states."""
 
@@ -36,26 +116,30 @@ class EpsilonSuccessorPredictor(nn.Module):
         self,
         config: EpsilonSuccessorConfig,
         *,
+        input_dim: int,
         device: torch.device | str,
         dtype: torch.dtype,
     ) -> None:
         super().__init__()
-        self.teacher = CausalAuxiliaryHead(
+        self.teacher = AdaptedCausalAuxiliaryHead(
             config.teacher,
+            input_dim=input_dim,
             device=device,
             dtype=dtype,
         )
         self.student = (
             None
             if config.student is None
-            else CausalAuxiliaryHead(
+            else AdaptedCausalAuxiliaryHead(
                 config.student,
+                input_dim=input_dim,
                 device=device,
                 dtype=dtype,
             )
         )
-        self.decoder = CausalAuxiliaryHead(
+        self.decoder = AdaptedCausalAuxiliaryHead(
             config.decoder,
+            input_dim=input_dim,
             device=device,
             dtype=dtype,
         )

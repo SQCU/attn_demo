@@ -67,6 +67,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             if config.epsilon_successor is None
             else EpsilonSuccessorPredictor(
                 config.epsilon_successor,
+                input_dim=config.hidden_dim,
                 device=device,
                 dtype=dtype,
             )
