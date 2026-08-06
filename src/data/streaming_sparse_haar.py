@@ -319,19 +319,34 @@ def _analyze_tensor_node(
     collectors: tuple[_DetailRowCollector | None, ...],
 ) -> torch.Tensor:
     del node_row, node_column
+    return _analyze_tensor_nodes(
+        pixels.unsqueeze(0),
+        scale=scale,
+        collectors=collectors,
+    )[0]
+
+
+def _analyze_tensor_nodes(
+    pixels: torch.Tensor,
+    *,
+    scale: int,
+    collectors: tuple[_DetailRowCollector | None, ...],
+) -> torch.Tensor:
+    """Analyze Morton-ordered equal-size roots in one bounded tensor batch."""
+
     current = pixels
-    while current.shape[0] > 1:
-        upper_left = current[0::2, 0::2]
-        upper_right = current[0::2, 1::2]
-        lower_left = current[1::2, 0::2]
-        lower_right = current[1::2, 1::2]
+    while current.shape[1] > 1:
+        upper_left = current[:, 0::2, 0::2]
+        upper_right = current[:, 0::2, 1::2]
+        lower_left = current[:, 1::2, 0::2]
+        lower_right = current[:, 1::2, 1::2]
         approximation, *details = _haar_combine(
             upper_left,
             upper_right,
             lower_left,
             lower_right,
         )
-        grid = approximation.shape[0]
+        grid = approximation.shape[1]
         collector_scale = scale + (grid - 1).bit_length()
         collector = collectors[collector_scale]
         flat_indices = _morton_square_flat_indices(
@@ -339,12 +354,13 @@ def _analyze_tensor_node(
             current.device,
         )
         collector.add_many(
-            torch.stack(details, dim=2)
-            .reshape(grid * grid, 3, current.shape[-1])
-            .index_select(0, flat_indices)
+            torch.stack(details, dim=3)
+            .reshape(current.shape[0], grid * grid, 3, current.shape[-1])
+            .index_select(1, flat_indices)
+            .reshape(current.shape[0] * grid * grid, 3, current.shape[-1])
         )
         current = approximation
-    return current[0, 0]
+    return current[:, 0, 0]
 
 
 @lru_cache(maxsize=None)
@@ -499,6 +515,86 @@ def streaming_field_rms(
     return (square_sum / scalar_count).sqrt()
 
 
+def _analyze_batched_source_roots(
+    sample_region: SampleRegion,
+    *,
+    coarse_height: int,
+    coarse_width: int,
+    block_size: int,
+    collectors: tuple[_DetailRowCollector | None, ...],
+    maximum_sample_buffer_pixels: int,
+) -> list[tuple[int, int, torch.Tensor]]:
+    """Analyze multiple complete transform roots per bounded source request."""
+
+    maximum_blocks_per_side = max(
+        1,
+        math.isqrt(maximum_sample_buffer_pixels) // block_size,
+    )
+    tile_blocks = 1 << (maximum_blocks_per_side.bit_length() - 1)
+    tile_rows = -(-coarse_height // tile_blocks)
+    tile_columns = -(-coarse_width // tile_blocks)
+    approximation_cells = []
+    for tile_row, tile_column in _rectangular_morton_coordinates(
+        tile_rows,
+        tile_columns,
+    ):
+        root_top = tile_row * tile_blocks
+        root_left = tile_column * tile_blocks
+        root_height = min(tile_blocks, coarse_height - root_top)
+        root_width = min(tile_blocks, coarse_width - root_left)
+        pixels = sample_region(
+            root_top * block_size,
+            root_left * block_size,
+            root_height * block_size,
+            root_width * block_size,
+        )
+        spatial_blocks = (
+            pixels.view(
+                root_height,
+                block_size,
+                root_width,
+                block_size,
+                pixels.shape[-1],
+            )
+            .permute(0, 2, 1, 3, 4)
+            .reshape(
+                root_height * root_width,
+                block_size,
+                block_size,
+                pixels.shape[-1],
+            )
+        )
+        local_coordinates = tuple(
+            _rectangular_morton_coordinates(root_height, root_width)
+        )
+        spatial_indices = torch.tensor(
+            tuple(
+                row * root_width + column
+                for row, column in local_coordinates
+            ),
+            dtype=torch.int64,
+            device=pixels.device,
+        )
+        values = _analyze_tensor_nodes(
+            spatial_blocks.index_select(0, spatial_indices),
+            scale=1,
+            collectors=collectors,
+        )
+        approximation_cells.extend(
+            (
+                root_top + row,
+                root_left + column,
+                value,
+            )
+            for (row, column), value in zip(
+                local_coordinates,
+                values,
+                strict=True,
+            )
+        )
+    return approximation_cells
+
+
 def analyze_sparse_haar_multilod(
     sample_region: SampleRegion,
     *,
@@ -558,31 +654,44 @@ def analyze_sparse_haar_multilod(
         collectors[scale] = collector
         child = collector
 
-    approximation_cells = []
-    for row, column in _rectangular_morton_coordinates(
-        coarse_height,
-        coarse_width,
+    if (
+        constant_region is None
+        and block_size * block_size <= maximum_sample_buffer_pixels
     ):
-        approximation_cells.append(
-            (
-                row,
-                column,
-                _analyze_source_node(
-                    sample_region,
-                    constant_region,
-                    top=row * block_size,
-                    left=column * block_size,
-                    size=block_size,
-                    scale=1,
-                    node_row=row,
-                    node_column=column,
-                    collectors=tuple(collectors),
-                    maximum_sample_buffer_pixels=(
-                        maximum_sample_buffer_pixels
-                    ),
-                ),
-            )
+        approximation_cells = _analyze_batched_source_roots(
+            sample_region,
+            coarse_height=coarse_height,
+            coarse_width=coarse_width,
+            block_size=block_size,
+            collectors=tuple(collectors),
+            maximum_sample_buffer_pixels=maximum_sample_buffer_pixels,
         )
+    else:
+        approximation_cells = []
+        for row, column in _rectangular_morton_coordinates(
+            coarse_height,
+            coarse_width,
+        ):
+            approximation_cells.append(
+                (
+                    row,
+                    column,
+                    _analyze_source_node(
+                        sample_region,
+                        constant_region,
+                        top=row * block_size,
+                        left=column * block_size,
+                        size=block_size,
+                        scale=1,
+                        node_row=row,
+                        node_column=column,
+                        collectors=tuple(collectors),
+                        maximum_sample_buffer_pixels=(
+                            maximum_sample_buffer_pixels
+                        ),
+                    ),
+                )
+            )
 
     detail_rows: list[SparseCoefficientRows | None] = [None] * (
         layout.levels + 1
