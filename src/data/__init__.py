@@ -102,6 +102,7 @@ from .sparse_coefficient_store import (
 )
 from .streaming_sparse_haar import (
     analyze_sparse_haar_multilod,
+    analyze_sparse_haar_multilod_to_store,
     rectangular_morton_rank,
     streaming_field_rms,
 )
@@ -291,6 +292,7 @@ __all__ = [
     "prepare_zero_tree_routing_rows",
     "prepare_spectral_patches",
     "analyze_sparse_haar_multilod",
+    "analyze_sparse_haar_multilod_to_store",
     "implicit_negative_child_ordinals",
     "implicit_negative_children",
     "open_sparse_multilod_data_module",

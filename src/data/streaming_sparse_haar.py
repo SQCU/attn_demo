@@ -1,7 +1,8 @@
 """Bounded-memory Haar analysis into sparse multi-LOD coefficient events."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 import math
+from pathlib import Path
 
 import torch
 
@@ -10,10 +11,12 @@ from .sparse_multilod import (
     SparseCoefficientRows,
     SparseMultiLODDocument,
 )
+from .sparse_coefficient_store import SparseCoefficientStoreWriter
 
 
 SampleRegion = Callable[[int, int, int, int], torch.Tensor]
 ConstantRegion = Callable[[int, int, int], torch.Tensor | None]
+SparseScaleRowSink = Callable[[int, SparseCoefficientRows], None]
 
 
 def _bounded_extent(limit: int, start: int, span: int) -> int:
@@ -76,16 +79,23 @@ class _DetailRowCollector:
         channels: int,
         cells_per_row: int,
         absolute_epsilon: float,
+        scale: int,
         child: "_DetailRowCollector | None",
         reference: torch.Tensor,
+        row_sink: SparseScaleRowSink | None,
+        maximum_buffered_rows: int,
+        track_direct_events: bool,
     ) -> None:
         self.height = height
         self.width = width
         self.channels = channels
         self.cells_per_row = cells_per_row
         self.absolute_epsilon = absolute_epsilon
+        self.scale = scale
         self.child = child
         self.reference = reference
+        self.row_sink = row_sink
+        self.maximum_buffered_rows = maximum_buffered_rows
         self.capacity = -(-(height * width) // cells_per_row)
         self.current_ordinal: int | None = None
         self.current_valid_cells = 0
@@ -95,7 +105,10 @@ class _DetailRowCollector:
         self.valid_counts: list[int] = []
         self.significant: list[bool] = []
         self.successor_masks: list[int] = []
-        self.event_ordinals: set[int] = set()
+        self.pending_parent_masks: dict[int, int] = {}
+        self.direct_events: set[int] | None = (
+            set() if track_direct_events else None
+        )
 
     def add(
         self,
@@ -128,34 +141,9 @@ class _DetailRowCollector:
     def _child_mask(self, ordinal: int) -> int:
         if self.child is None:
             return 0
-        return sum(
-            1 << child
-            for child in range(4)
-            if ordinal * 4 + child in self.child.event_ordinals
-        )
+        return self.child.pending_parent_masks.pop(ordinal, 0)
 
-    def flush(self) -> None:
-        if self.current_ordinal is None:
-            return
-        successor_mask = self._child_mask(self.current_ordinal)
-        significant = bool(
-            self.current_values.abs().amax() > self.absolute_epsilon
-        )
-        if significant or successor_mask:
-            self.values.append(self.current_values.reshape(-1))
-            self.ordinals.append(self.current_ordinal)
-            self.valid_counts.append(
-                self.current_valid_cells * self.channels * 3
-            )
-            self.significant.append(significant)
-            self.successor_masks.append(successor_mask)
-            self.event_ordinals.add(self.current_ordinal)
-        self.current_ordinal = None
-        self.current_valid_cells = 0
-        self.current_values = None
-
-    def finish(self) -> SparseCoefficientRows:
-        self.flush()
+    def _rows(self) -> SparseCoefficientRows:
         width = 3 * self.channels * self.cells_per_row
         return SparseCoefficientRows(
             values=(
@@ -180,6 +168,77 @@ class _DetailRowCollector:
             ),
             successor_masks=torch.tensor(
                 self.successor_masks,
+                dtype=torch.uint8,
+                device=self.reference.device,
+            ),
+            capacity=self.capacity,
+        )
+
+    def _emit_page(self) -> None:
+        self.row_sink(self.scale, self._rows())
+        self.values.clear()
+        self.ordinals.clear()
+        self.valid_counts.clear()
+        self.significant.clear()
+        self.successor_masks.clear()
+
+    def flush(self) -> None:
+        if self.current_ordinal is None:
+            return
+        successor_mask = self._child_mask(self.current_ordinal)
+        significant = bool(
+            self.current_values.abs().amax() > self.absolute_epsilon
+        )
+        if significant or successor_mask:
+            self.values.append(self.current_values.reshape(-1))
+            self.ordinals.append(self.current_ordinal)
+            self.valid_counts.append(
+                self.current_valid_cells * self.channels * 3
+            )
+            self.significant.append(significant)
+            self.successor_masks.append(successor_mask)
+            parent_ordinal, child_slot = divmod(self.current_ordinal, 4)
+            self.pending_parent_masks[parent_ordinal] = (
+                self.pending_parent_masks.get(parent_ordinal, 0)
+                | (1 << child_slot)
+            )
+            if self.direct_events is not None:
+                self.direct_events.add(self.current_ordinal)
+            if (
+                self.row_sink is not None
+                and len(self.values) >= self.maximum_buffered_rows
+            ):
+                self._emit_page()
+        self.current_ordinal = None
+        self.current_valid_cells = 0
+        self.current_values = None
+
+    def finish(self) -> SparseCoefficientRows:
+        self.flush()
+        if self.row_sink is None:
+            return self._rows()
+        if self.values:
+            self._emit_page()
+        width = 3 * self.channels * self.cells_per_row
+        return SparseCoefficientRows(
+            values=self.reference.new_empty(0, width),
+            ordinals=torch.empty(
+                0,
+                dtype=torch.int64,
+                device=self.reference.device,
+            ),
+            valid_counts=torch.empty(
+                0,
+                dtype=torch.int32,
+                device=self.reference.device,
+            ),
+            significant=torch.empty(
+                0,
+                dtype=torch.bool,
+                device=self.reference.device,
+            ),
+            successor_masks=torch.empty(
+                0,
                 dtype=torch.uint8,
                 device=self.reference.device,
             ),
@@ -324,6 +383,8 @@ def analyze_sparse_haar_multilod(
     source_parameters: object = None,
     document_rms: torch.Tensor | None = None,
     constant_region: ConstantRegion | None = None,
+    row_sink: SparseScaleRowSink | None = None,
+    maximum_buffered_rows: int = 256,
 ) -> SparseMultiLODDocument:
     """Analyze one field without a dense coefficient or validity tensor.
 
@@ -361,8 +422,12 @@ def analyze_sparse_haar_multilod(
             channels=layout.channels,
             cells_per_row=cells_per_row,
             absolute_epsilon=float(rms) * relative_epsilon,
+            scale=scale,
             child=child,
             reference=reference,
+            row_sink=row_sink,
+            maximum_buffered_rows=maximum_buffered_rows,
+            track_direct_events=scale == 1,
         )
         collectors[scale] = collector
         child = collector
@@ -416,7 +481,7 @@ def analyze_sparse_haar_multilod(
     current_ordinal = None
     current_values = None
     current_valid_cells = 0
-    retained_root_ordinals = set(detail_rows[1].ordinals.tolist())
+    root_detail_collector = collectors[1]
 
     def flush_approximation() -> None:
         nonlocal current_ordinal, current_values, current_valid_cells
@@ -428,7 +493,7 @@ def analyze_sparse_haar_multilod(
             current_valid_cells * layout.channels
         )
         approximation_successors.append(
-            int(current_ordinal in retained_root_ordinals)
+            int(current_ordinal in root_detail_collector.direct_events)
         )
         current_ordinal = None
         current_values = None
@@ -488,10 +553,56 @@ def analyze_sparse_haar_multilod(
     )
 
 
+def analyze_sparse_haar_multilod_to_store(
+    sample_region: SampleRegion,
+    destination: Path,
+    *,
+    layout: CoefficientLayout,
+    relative_epsilon: float,
+    cells_per_row: int,
+    maximum_sample_buffer_pixels: int,
+    maximum_buffered_rows: int,
+    source_parameters: Mapping[str, object] | None = None,
+    constant_region: ConstantRegion | None = None,
+) -> Path:
+    """Coefficientify to indexed pages with storage bounded by one sparse page."""
+
+    rms = streaming_field_rms(
+        sample_region,
+        height=layout.height,
+        width=layout.width,
+        maximum_sample_buffer_pixels=maximum_sample_buffer_pixels,
+    )
+    writer = SparseCoefficientStoreWriter(
+        destination,
+        layout=layout,
+        document_rms=float(rms),
+        relative_epsilon=relative_epsilon,
+        source_parameters=source_parameters,
+    )
+    document = analyze_sparse_haar_multilod(
+        sample_region,
+        layout=layout,
+        relative_epsilon=relative_epsilon,
+        cells_per_row=cells_per_row,
+        maximum_sample_buffer_pixels=maximum_sample_buffer_pixels,
+        source_parameters=source_parameters,
+        document_rms=rms,
+        constant_region=constant_region,
+        row_sink=writer.append_scale_rows,
+        maximum_buffered_rows=maximum_buffered_rows,
+    )
+    writer.append_scale_rows(0, document.scales[0])
+    for scale, rows in enumerate(document.scales[1:], start=1):
+        writer.append_scale_rows(scale, rows)
+    return writer.finalize()
+
+
 __all__ = [
     "ConstantRegion",
     "SampleRegion",
     "analyze_sparse_haar_multilod",
+    "analyze_sparse_haar_multilod_to_store",
     "rectangular_morton_rank",
     "streaming_field_rms",
 ]
