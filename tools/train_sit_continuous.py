@@ -344,6 +344,30 @@ def _route_sequence_accounting(
     }
 
 
+def _metadata_token_partition(model, token_ids: torch.Tensor) -> dict[str, int]:
+    """Separate fixed framing, selected RVQ stages, and exact residuals."""
+
+    layout = model.encoder.metadata_rvq.token_layout
+    first_stage_token = (
+        layout.exact_coordinate_digit_offset
+        if not layout.stage_offsets
+        else layout.stage_offsets[0]
+    )
+    stage_tokens = token_ids.ge(first_stage_token) & token_ids.lt(
+        layout.exact_coordinate_digit_offset
+    )
+    exact_residual_tokens = token_ids.ge(
+        layout.exact_coordinate_digit_offset
+    )
+    stage_count = int(stage_tokens.sum())
+    residual_count = int(exact_residual_tokens.sum())
+    return {
+        "framing": token_ids.numel() - stage_count - residual_count,
+        "stages": stage_count,
+        "exact_residual": residual_count,
+    }
+
+
 def _curriculum_observation(
     encoded,
     training_context: dict[str, object],
@@ -801,6 +825,17 @@ def train(
         device=device,
         dtype=dtype,
     )
+    if (
+        checkpoint is None
+        and model.config.metadata_rvq_data_supported_initialization
+    ):
+        if rank == 0:
+            model.initialize_metadata_rvq_from_rows_(
+                initial_encoder_tensors[3]
+            )
+        if world_size > 1:
+            for codebook in model.encoder.metadata_rvq.codebooks:
+                distributed.broadcast(codebook.data, src=0)
     critical = _critical_configuration(configuration)
     estimator = OnlineCriticalBatchEstimator(critical)
     state = {
@@ -918,6 +953,10 @@ def train(
     warmup_started = time.perf_counter()
     initial_encoded = model.encode_with_auxiliary(initial_encoder_tensors)
     initial_encoding = initial_encoded.encoding
+    initial_metadata_token_partition = _metadata_token_partition(
+        model,
+        initial_encoding.metadata_token_ids,
+    )
     routing_rvq_fit_loss_weight = (
         model.routing_rvq_fit_loss_weight
         if isinstance(initial_encoded, ZTPSparseSITEncoderForward)
@@ -1055,16 +1094,16 @@ def train(
                     "initial_metadata_descriptor_rows": int(
                         initial_encoder_tensors[3].shape[0]
                     ),
-                    "initial_metadata_learned_floor_tokens": (
-                        2 * physical
-                        + initial_encoder_tensors[3].shape[0]
-                        * (3 + model.config.metadata_rvq_stage_count)
+                    "initial_metadata_framing_tokens": (
+                        initial_metadata_token_partition["framing"]
+                    ),
+                    "initial_metadata_stage_tokens": (
+                        initial_metadata_token_partition["stages"]
                     ),
                     "initial_metadata_exact_residual_tokens": (
-                        int(initial_encoding.metadata_token_ids.numel())
-                        - 2 * physical
-                        - initial_encoder_tensors[3].shape[0]
-                        * (3 + model.config.metadata_rvq_stage_count)
+                        initial_metadata_token_partition[
+                            "exact_residual"
+                        ]
                     ),
                     "initial_metadata_rvq_fit_loss": float(
                         initial_encoding.metadata_rvq_fit_loss.detach()
@@ -1224,6 +1263,9 @@ def train(
         )
         literal_metadata_token_total = 0
         metadata_descriptor_row_total = 0
+        metadata_framing_token_total = 0
+        metadata_stage_token_total = 0
+        metadata_exact_residual_token_total = 0
         epsilon_successor_totals = None
         epsilon_successor_gap_by_rate_totals = None
         stochastic_routing_totals = None
@@ -1341,6 +1383,15 @@ def train(
             literal_metadata_token_total += int(
                 encoding.metadata_token_ids.numel()
             )
+            metadata_partition = _metadata_token_partition(
+                model,
+                encoding.metadata_token_ids,
+            )
+            metadata_framing_token_total += metadata_partition["framing"]
+            metadata_stage_token_total += metadata_partition["stages"]
+            metadata_exact_residual_token_total += metadata_partition[
+                "exact_residual"
+            ]
             metadata_descriptor_row_total += int(
                 encoder_tensors[3].shape[0]
             )
@@ -1716,22 +1767,14 @@ def train(
                                 literal_metadata_token_total
                                 / max(metadata_descriptor_row_total, 1)
                             ),
-                            "learned_floor_token_count": (
-                                2 * accumulations * physical
-                                + metadata_descriptor_row_total
-                                * (
-                                    3
-                                    + model.config.metadata_rvq_stage_count
-                                )
+                            "framing_token_count": (
+                                metadata_framing_token_total
+                            ),
+                            "selected_stage_token_count": (
+                                metadata_stage_token_total
                             ),
                             "exact_residual_token_count": (
-                                literal_metadata_token_total
-                                - 2 * accumulations * physical
-                                - metadata_descriptor_row_total
-                                * (
-                                    3
-                                    + model.config.metadata_rvq_stage_count
-                                )
+                                metadata_exact_residual_token_total
                             ),
                             "complexity_contract": (
                                 "O(serialized scale count) = "

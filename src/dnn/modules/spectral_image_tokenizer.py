@@ -96,6 +96,16 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         self.encoder.refresh_low_precision_training_state_()
         self.decoder.refresh_low_precision_training_state_()
 
+    def initialize_metadata_rvq_from_rows_(
+        self,
+        metadata_rvq_values: torch.Tensor,
+    ) -> None:
+        """Initialize the public metadata vocabulary from prepared rows."""
+
+        self.encoder.initialize_metadata_rvq_from_rows_(
+            metadata_rvq_values
+        )
+
     def projection_regularization(
         self,
     ) -> FactorizedProjectionRegularization:

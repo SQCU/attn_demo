@@ -287,16 +287,68 @@ class ContinuousSITEncoder(nn.Module):
             values=metadata_rvq_values,
             document_row_offsets=metadata_rvq_document_row_offsets,
         )
-        metadata_stage_counts = torch.full(
-            (metadata_rows.values.shape[0],),
-            self.config.metadata_rvq_stage_count,
-            dtype=torch.int64,
-            device=metadata_rows.values.device,
+        metadata_stage_counts = (
+            self._rate_adaptive_metadata_stage_counts(metadata_rows)
+            if self.config.metadata_rvq_rate_adaptive_stages
+            else torch.full(
+                (metadata_rows.values.shape[0],),
+                self.config.metadata_rvq_stage_count,
+                dtype=torch.int64,
+                device=metadata_rows.values.device,
+            )
         )
         return self.metadata_rvq(
             metadata_rows,
             metadata_stage_counts,
         )
+
+    def _rate_adaptive_metadata_stage_counts(
+        self,
+        metadata_rows: PackedIntegerDescriptorRows,
+    ) -> torch.Tensor:
+        """Use a learned stage only when it shortens the exact row stream."""
+
+        row_lengths = []
+        with torch.no_grad():
+            for stage_count in range(
+                self.config.metadata_rvq_stage_count + 1
+            ):
+                candidate = self.metadata_rvq(
+                    metadata_rows,
+                    torch.full(
+                        (metadata_rows.values.shape[0],),
+                        stage_count,
+                        dtype=torch.int64,
+                        device=metadata_rows.values.device,
+                    ),
+                )
+                row_lengths.append(
+                    candidate.row_token_ends
+                    - candidate.row_token_starts
+                )
+        return torch.stack(tuple(row_lengths), dim=-1).argmin(dim=-1)
+
+    def initialize_metadata_rvq_from_rows_(
+        self,
+        metadata_rvq_values: torch.Tensor,
+    ) -> None:
+        """Seed exact row atoms so random padding never becomes metadata."""
+
+        if not self.config.metadata_rvq_data_supported_initialization:
+            return
+        codebooks = self.metadata_rvq.codebooks
+        unique_rows = torch.unique(
+            metadata_rvq_values.to(
+                device=codebooks[0].device,
+                dtype=codebooks[0].dtype,
+            ),
+            dim=0,
+        )
+        with torch.no_grad():
+            for codebook in codebooks:
+                codebook.zero_()
+            copied = min(unique_rows.shape[0], codebooks[0].shape[0])
+            codebooks[0][:copied].copy_(unique_rows[:copied])
 
     def forward_with_tokenized_metadata(
         self,

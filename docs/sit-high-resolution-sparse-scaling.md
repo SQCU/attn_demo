@@ -144,10 +144,23 @@ prefixes cannot hide as uncharged overhead.
 The named six-scale curriculum run uses a 64-coordinate metadata descriptor.
 Its longest canonical graph row occupies 60 integers, so the document's five
 logical rows remain five physical RVQ rows instead of ten width-16 chunks.
-With two learned stages, the fitted exact-residual-free floor is 27 tokens per
-document: five tokens for each row plus document begin/end. This is 4.5 tokens
-per admitted scale at six scales. Telemetry reports any exact residual tokens
-above that floor until the atoms fit.
+The former tokenizer forced two random learned atoms onto every row. Random
+nonzero atom coordinates turned the descriptor's zero padding into nonzero
+exact residuals; the literal fallback then paid a coordinate varint and signed
+value varint for nearly every artificial residual. The resulting 739 tokens
+were initialization pollution, not the metadata entropy or a sensible RVQ
+expectation.
+
+The named run now seeds the first-stage vocabulary with the unique canonical
+rows from its initial prepared pack and zeros all remaining atoms. For every
+subsequent row it evaluates zero through two learned stages and emits the
+shortest exact stream. A stage therefore cannot increase public sequence
+length merely to receive a fit gradient. On 32 held-out TinyStories metadata
+documents, this changes the observed mean from roughly 739 tokens to 23.53
+tokens per image, with a 22--29 range: more than a 31x reduction. The common
+exact-residual-free case uses one atom per row and costs 22 tokens per image,
+or 3.67 tokens per scale. Telemetry separately reports fixed framing, selected
+stage tokens, and exact residual tokens.
 
 ## Measurement agenda
 

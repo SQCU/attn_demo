@@ -310,6 +310,12 @@ def continuous_sit_config_from_mapping(
         metadata_rvq_stage_count=int(
             metadata_values["active_stage_count"]
         ),
+        metadata_rvq_rate_adaptive_stages=bool(
+            metadata_values["rate_adaptive_stages"]
+        ),
+        metadata_rvq_data_supported_initialization=bool(
+            metadata_values["data_supported_initialization"]
+        ),
         metadata_rvq_fit_loss_weight=float(
             metadata_values["fit_loss_weight"]
         ),
