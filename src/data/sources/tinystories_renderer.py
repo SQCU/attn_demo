@@ -66,6 +66,7 @@ class TinyStoriesTextDraw:
     x: int
     y: int
     bounds: tuple[int, int, int, int]
+    mask: Image.Image
 
 
 @dataclass(frozen=True)
@@ -103,15 +104,25 @@ class TinyStoriesRegionField:
         """Rasterize one bounded tile directly from the text display list."""
 
         image = Image.new("RGB", (width, height), self.background)
-        draw = ImageDraw.Draw(image)
         region = (left, top, left + width, top + height)
         for operation in self.draws:
             if self._intersects(operation.bounds, region):
-                draw.text(
-                    (operation.x - left, operation.y - top),
-                    operation.text,
-                    font=self.font,
-                    fill=self.foreground,
+                overlap = (
+                    max(operation.bounds[0], region[0]),
+                    max(operation.bounds[1], region[1]),
+                    min(operation.bounds[2], region[2]),
+                    min(operation.bounds[3], region[3]),
+                )
+                mask = operation.mask.crop((
+                    overlap[0] - operation.bounds[0],
+                    overlap[1] - operation.bounds[1],
+                    overlap[2] - operation.bounds[0],
+                    overlap[3] - operation.bounds[1],
+                ))
+                image.paste(
+                    self.foreground,
+                    (overlap[0] - left, overlap[1] - top),
+                    mask,
                 )
         return (
             torch.from_numpy(np.asarray(image).copy())
@@ -462,6 +473,39 @@ def _layout_text(
     return tuple(lines)
 
 
+def _text_draw_operation(
+    measurement: ImageDraw.ImageDraw,
+    *,
+    text: str,
+    x: int,
+    y: int,
+    font: object,
+) -> TinyStoriesTextDraw:
+    bounds = tuple(int(value) for value in measurement.textbbox(
+        (x, y),
+        text,
+        font=font,
+    ))
+    mask = Image.new(
+        "L",
+        (bounds[2] - bounds[0], bounds[3] - bounds[1]),
+        0,
+    )
+    ImageDraw.Draw(mask).text(
+        (x - bounds[0], y - bounds[1]),
+        text,
+        font=font,
+        fill=255,
+    )
+    return TinyStoriesTextDraw(
+        text=text,
+        x=x,
+        y=y,
+        bounds=bounds,
+        mask=mask,
+    )
+
+
 def prepare_region_field(
     source: TinyStoriesRenderSource,
     sample_key: object,
@@ -532,15 +576,12 @@ def prepare_region_field(
         line_height=line_height,
     )
     operations = tuple(
-        TinyStoriesTextDraw(
+        _text_draw_operation(
+            draw,
             text=line,
             x=margin,
             y=margin + row * line_height,
-            bounds=tuple(int(value) for value in draw.textbbox(
-                (margin, margin + row * line_height),
-                line,
-                font=font,
-            )),
+            font=font,
         )
         for row, line in enumerate(lines)
     )
