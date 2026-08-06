@@ -10,10 +10,12 @@ import torch
 
 from src.data.coefficients import (
     CoefficientBatch,
+    CoefficientDocument,
     CoefficientLayout,
-    pack_bricks,
+    pack_documents,
+    pack_packed_subbands,
 )
-from src.data.haar_morton_triton import haar3_morton_coefficients
+from src.data.haar import analyze_single_scanlines
 from src.data.image_serialization import ImageCoefficientSerialization
 
 
@@ -205,19 +207,33 @@ def prepare(
         .mul_(1.0 / 255.0)
         .view(-1, source.layout.channels)
     )
-    layouts = (source.layout,) * len(frames)
-    coefficients = pack_bricks(
-        haar3_morton_coefficients(field_values, layouts),
-        layouts,
-        tuple(
-            LiveVideoFrameParameters(
-                stream_identifier=source.stream_identifier,
-                frame_ordinal=frame.ordinal,
-                request_key=int(sample_key),
+    documents = []
+    for document, (frame, sample_key) in enumerate(
+        zip(frames, sample_keys)
+    ):
+        values = field_values[
+            document
+            * source.layout.coefficient_count : (document + 1)
+            * source.layout.coefficient_count
+        ]
+        bands = analyze_single_scanlines(
+            lambda start, stop, values=values: values[start:stop],
+            shape=(source.layout.height, source.layout.width),
+            levels=source.layout.levels,
+            maximum_points_per_call=source.layout.coefficient_count,
+        )
+        documents.append(
+            CoefficientDocument(
+                bricks=pack_packed_subbands(bands, (source.layout,)),
+                layout=source.layout,
+                source_parameters=LiveVideoFrameParameters(
+                    stream_identifier=source.stream_identifier,
+                    frame_ordinal=frame.ordinal,
+                    request_key=int(sample_key),
+                ),
             )
-            for frame, sample_key in zip(frames, sample_keys)
-        ),
-    )
+        )
+    coefficients = pack_documents(tuple(documents))
     if source.device.type == "cuda":
         copied = torch.cuda.Event()
         copied.record(torch.cuda.current_stream(source.device))

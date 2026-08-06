@@ -11,7 +11,6 @@ import dragonviews
 from src.data.cdf97 import (
     analyze_packed_scanlines as analyze_cdf97_packed_scanlines,
     analyze_single_scanlines as analyze_cdf97_single_scanlines,
-    sample_packed_lattices,
 )
 from src.data.haar import (
     analyze_packed_scanlines as analyze_haar_packed_scanlines,
@@ -24,7 +23,6 @@ from src.data.coefficients import (
     pack_packed_subbands,
 )
 from src.data.image_serialization import ImageCoefficientSerialization
-from src.data.haar_morton_triton import haar3_morton_coefficients
 
 
 @dataclass(frozen=True)
@@ -44,17 +42,12 @@ class DragonSource:
     device: torch.device
     dtype: torch.dtype
     transform: str
-    coefficientifier: str
     sample_points: Callable[
         [torch.Tensor, torch.Tensor, torch.Tensor],
         torch.Tensor,
     ]
     sample_lattice: Callable[
         [torch.Tensor, int, int, int, int],
-        torch.Tensor,
-    ]
-    sample_lattices: Callable[
-        [torch.Tensor, tuple[tuple[int, int], ...]],
         torch.Tensor,
     ]
 
@@ -106,32 +99,6 @@ def open_source(
             xy,
             document_ids,
             device,
-        )
-
-    def sample_lattices(
-        parameters: torch.Tensor,
-        shapes: tuple[tuple[int, int], ...],
-    ) -> torch.Tensor:
-        if packed_renderer_name == "triton_cuda":
-            return import_module(
-                "src.data.dragon_field_triton"
-            ).sample_lattices(
-                sheets,
-                parameters,
-                shapes,
-            )
-        return sample_packed_lattices(
-            lambda xy, document_ids: sample_points(
-                parameters,
-                xy,
-                document_ids,
-            ),
-            shapes=shapes,
-            device=device,
-            maximum_points_per_call=int(
-                _config_value(config, "maximum_sampling_points_per_call")
-            ),
-            dtype=dtype,
         )
 
     def sample_lattice(
@@ -247,10 +214,8 @@ def open_source(
         device=device,
         dtype=dtype,
         transform=transform,
-        coefficientifier=str(_config_value(config, "coefficientifier")),
         sample_points=sample_points,
         sample_lattice=sample_lattice,
-        sample_lattices=sample_lattices,
     )
 
 
@@ -294,20 +259,6 @@ def prepare(
             document_ids,
         )
 
-    if source.coefficientifier == "triton_haar3_morton":
-        field_values = source.sample_lattices(parameters, shapes)
-        return pack_bricks(
-            haar3_morton_coefficients(field_values, layouts),
-            layouts,
-            tuple(
-                parameters[index] for index in range(parameters.shape[0])
-            ),
-        )
-
-    if source.coefficientifier != "packed_lifting":
-        raise ValueError(
-            f"unknown configured coefficientifier {source.coefficientifier}"
-        )
     analyze_single = (
         analyze_haar_single_scanlines
         if source.transform == "haar"

@@ -7,13 +7,15 @@ TinyStories page renderer: whole stories, independently drawn page resolution
 and aspect ratio, font family and shape, point size, leading, horizontal
 condensation, contrast, colour, and shaped negative space.
 
-Training still consumes only coefficient documents. Current build parts are
-self-describing and store the model-required Haar hierarchy, Morton ordering,
-brick width, and page geometry. `src.data.sources.tinystories_fields` expands
-those supports directly into coefficient bricks on the accelerator. It does
-not infer a transform from the archive path and does not read JPEG, PNG, JXL,
-RGB, or any raster tensor. Dense images appear only through `src.data.export`
-for terminal evidence and OCR deployment.
+Training still consumes only coefficient documents. The runtime source chooses
+the local TinyStories mirror or the local rewrite family with equal probability,
+samples uniformly within that family, and deterministically draws page geometry,
+font, point size, leading, contrast, and colour from the sample identity.
+`src.data.sources.tinystories_renderer` runs that page program on demand and
+immediately applies the model-owned Haar hierarchy and Morton ordering. It does
+not replay a pre-rendered image or coefficient archive. Dense images returned by
+the data boundary still appear only through `src.data.export` for terminal
+evidence and OCR deployment.
 
 The transform is not a dataset choice. `model.coefficient_serialization` owns
 Haar versus any future basis, hierarchy depth, brick width, and ordering. The

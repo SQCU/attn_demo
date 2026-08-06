@@ -7,14 +7,20 @@
       {
         "remote": "runs/sit_continuous_dragon_text_haar_morton_704_ztp_shared_support_curriculum_10min",
         "controller": "runs/remote_experiments/sit_704_ztp_shared_support/{island}",
-        "phases": ["training", "final"],
+        "phases": ["initialization", "training", "final"],
         "include": ["training.jsonl", "initial.pt", "final.pt", "final_inference.pt"]
+      },
+      {
+        "remote": "figures/training_evidence/sit_continuous_dragon_text_haar_morton_704_ztp_shared_support_curriculum_10min",
+        "controller": "figures/training_evidence/sit_704_ztp_shared_support/{island}",
+        "phases": ["initial_evaluation", "evaluation", "final"]
       }
     ]
   },
   "post_training_evaluation": {
-    "enabled": false,
+    "enabled": true,
     "device": "cuda:0",
+    "profiles": ["dragon", "text"],
     "checkpoint_directory": "runs/sit_continuous_dragon_text_haar_morton_704_ztp_shared_support_curriculum_10min",
     "manifest": "figures/training_evidence/sit_continuous_dragon_text_haar_morton_704_ztp_shared_support_curriculum_10min/series.json"
   },

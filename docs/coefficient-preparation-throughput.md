@@ -39,23 +39,16 @@ row ordinals.
 
 The archive is a comparison path, not the runtime data policy. The runtime
 dragon source draws every sample from its configured sample key, evaluates the
-continuous field online, and coefficientifies that field while the model is
-processing earlier microbatches. Its fused three-level Haar/Morton tile kernel
-is also a generic coefficientifier for flat channel-sample streams: a decoded
-video frame can enter as one flat span plus its layout without becoming an
-image-shaped DNN input.
+continuous field online, and applies the model-owned packed lifting hierarchy
+while the model processes earlier microbatches. The former fused three-level
+Haar/Morton kernel was removed: it tiled every field as independent 8x8
+three-level transforms even when the declared serialization had five levels,
+so it did not implement the same coefficient field.
 
-On one RTX 5090, the fused online dragon renderer and coefficientifier reaches
-2,719 images/second. The same online Triton field renderer followed by the old
-packed lifting path reaches 264 images/second, making the runtime path 10.29x
-faster. The corresponding two-GPU training probe reaches 149.85 images/second,
-within 1.3% of the 151.76 images/second resident-archive comparison. Its terminal
-coefficient-prefetch event span is 63.3 ms, versus 65.8 ms for the archive path.
-
-`src.data.sources.live_video` applies that coefficientifier to a configurable
+`src.data.sources.live_video` applies the same packed lifting to a configurable
 decoded byte stream. A background decoder fills a retained page-locked flat
 frame ring; asynchronous host-to-device copies feed one flat accelerator span;
-the fused Haar/Morton kernel publishes coefficient documents directly. Decoder
+the shared packed Haar lifting publishes coefficient documents directly. Decoder
 command, stream dimensions, channel count, ring depth, end-of-stream policy,
 and coefficient serialization are data configuration. The trainer and DNN do
 not know whether a coefficient document originated in a procedural field, a

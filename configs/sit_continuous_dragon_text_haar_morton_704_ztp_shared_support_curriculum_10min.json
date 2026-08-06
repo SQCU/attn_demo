@@ -20,7 +20,7 @@
     "structured_statistics_every_optimizer_steps": 64
   },
   "data": {
-    "configuration": "configs/data/dragon_text_haar_reference400_multiaspect_equal.json"
+    "configuration": "configs/data/dragon_text_haar_legible_multiaspect_equal.json"
   },
   "auxiliary_losses": {
     "stochastic_routing": null
@@ -34,7 +34,7 @@
   "evaluation": {
     "output_directory": "figures/training_evidence/sit_continuous_dragon_text_haar_morton_704_ztp_shared_support_curriculum_10min",
     "intermittent": {
-      "enabled": false,
+      "enabled": true,
       "device": "cuda:0",
       "cuda_visible_devices": "1",
       "cpu_affinity": [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31],
@@ -42,9 +42,24 @@
       "profile": "live",
       "last_complete_scales": 2,
       "island_ids": [0]
+    },
+    "profiles": {
+      "live": {
+        "data_configuration": "configs/data/dragon_multiaspect_262144.json"
+      },
+      "dragon": {
+        "data_configuration": "configs/data/dragon_multiaspect_262144.json",
+        "sample_keys": [6000000, 6000001, 6000002, 6000003, 6000004, 6000005, 6000006, 6000007]
+      },
+      "text": {
+        "data_configuration": "configs/data/tinystories_haar_legible_multiaspect.json",
+        "sample_keys": [859, 735, 795, 1022, 924, 927, 892, 121]
+      }
     }
   },
   "text_rate_evaluation": {
+    "data_configuration": "configs/data/tinystories_haar_legible_multiaspect.json",
+    "sample_keys": [859, 735, 795, 1022, 924, 927, 892, 121],
     "output_directory": "figures/training_evidence/sit_continuous_dragon_text_haar_morton_704_ztp_shared_support_curriculum_10min/text_rate"
   }
 }

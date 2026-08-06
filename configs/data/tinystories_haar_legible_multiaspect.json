@@ -1,8 +1,53 @@
 {
-  "source": "src.data.sources.tinystories_fields:prepare",
+  "source": "src.data.sources.tinystories_renderer:prepare",
   "config": {
-    "parts_glob": "data/tinystories_fields_haar_legible_multiaspect/parts/part_*.npz",
     "corpus_path": "data/raw/TinyStories-train.txt",
+    "rewrite_path": "data/splits/scheherazade.jsonl",
+    "sampling_seed": 20260803,
+    "shapes_height_width": [
+      [1024, 256],
+      [768, 384],
+      [512, 512],
+      [384, 768],
+      [256, 1024]
+    ],
+    "font_path_groups": [
+      [
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
+        "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+      ],
+      [
+        "/System/Library/Fonts/Supplemental/Verdana.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+      ],
+      [
+        "/System/Library/Fonts/Supplemental/Courier New.ttf",
+        "/usr/share/fonts/truetype/liberation2/LiberationMono-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
+      ],
+      [
+        "/System/Library/Fonts/Avenir Next.ttc",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf"
+      ]
+    ],
+    "font_sizes_px": [28, 32, 36],
+    "line_spacing_ratio": 1.25,
+    "margin_fraction": 0.055,
+    "minimum_margin_px": 14,
+    "background_rgb": [
+      [250, 248, 242],
+      [238, 246, 252],
+      [247, 241, 252]
+    ],
+    "foreground_rgb": [
+      [12, 18, 25],
+      [25, 12, 31],
+      [8, 31, 24]
+    ],
+    "transform": "haar",
+    "levels": 5,
+    "cells_per_brick": 16,
     "dtype": "float32"
   }
 }
