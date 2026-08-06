@@ -181,9 +181,9 @@ def _epsilon_tree_observations(
 ]:
     """Measure target/reconstruction tree laws for each opaque mixture arm."""
 
-    telemetry_configuration = configuration["telemetry"][
+    telemetry_configuration = configuration["telemetry"].get(
         "epsilon_tree_distribution"
-    ]
+    )
     if telemetry_configuration is None:
         return {}
     target = training_context["epsilon_successor_targets"]
@@ -753,9 +753,9 @@ def train(
         device=device,
         model_dtype=dtype,
     )
-    curriculum_configuration = configuration["training"][
+    curriculum_configuration = configuration["training"].get(
         "resolution_curriculum"
-    ]
+    )
     resolution_curriculum = (
         None
         if curriculum_configuration is None
