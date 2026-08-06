@@ -37,6 +37,8 @@ class SparseFrontierSamplingTrace:
     estimator_probability: float
     ground_truth_input_events: int
     executed_events: int
+    scale_ground_truth_event_counts: tuple[int, ...]
+    scale_capacities: tuple[int, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -249,6 +251,12 @@ def sample_sparse_frontier(
             estimator_probability=probability,
             ground_truth_input_events=ground_truth_input_events,
             executed_events=executed_events,
+            scale_ground_truth_event_counts=tuple(
+                scale.event_count for scale in cursor.header.scales
+            ),
+            scale_capacities=tuple(
+                scale.capacity for scale in cursor.header.scales
+            ),
         ),
     )
 
