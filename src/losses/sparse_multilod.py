@@ -1,4 +1,4 @@
-"""Coefficient-native objectives for exact event-sparse multi-LOD SIT."""
+"""Coefficient-native objectives for exact row-sparse multi-LOD SIT."""
 
 from typing import NamedTuple
 
@@ -9,7 +9,7 @@ from src.data.sparse_frontier_sampling import SparseFrontierSamplingTrace
 
 
 class SparseMultiLODLosses(NamedTuple):
-    """Losses reduced over retained events, never over dense geometry."""
+    """Losses reduced over retained rows, never over dense geometry."""
 
     total: torch.Tensor
     coefficient: torch.Tensor
@@ -22,7 +22,7 @@ class SparseMultiLODLosses(NamedTuple):
 
 
 class SparseFrontierLosses(NamedTuple):
-    """Causal ε-ZTC estimator quality over only visited frontier events."""
+    """Causal ε-ZTC estimator quality over only visited frontier rows."""
 
     nll: torch.Tensor
     perplexity: torch.Tensor
@@ -32,22 +32,22 @@ class SparseFrontierLosses(NamedTuple):
     target_live_fraction: torch.Tensor
     estimator_selection_fraction: torch.Tensor
     mask_distribution_js: torch.Tensor
-    event_count: int
+    row_count: int
 
 
 class SparseReconstructionTreeStatistics(NamedTuple):
     """Decoded and GT sparse-tree laws without a dense support field."""
 
-    target_scale_event_counts: torch.Tensor
-    reconstructed_scale_event_counts: torch.Tensor
-    scale_event_distribution_js: torch.Tensor
-    reconstructed_to_target_event_ratio: torch.Tensor
+    target_scale_row_counts: torch.Tensor
+    reconstructed_scale_row_counts: torch.Tensor
+    scale_row_distribution_js: torch.Tensor
+    reconstructed_to_target_row_ratio: torch.Tensor
     successor_mask_distribution_js: torch.Tensor
     successor_mask_accuracy: torch.Tensor
     target_successor_mask_counts: torch.Tensor
     reconstructed_successor_mask_counts: torch.Tensor
     successor_mask_correct_count: torch.Tensor
-    successor_mask_event_count: int
+    successor_mask_row_count: int
 
 
 def _categorical_js(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
@@ -119,7 +119,7 @@ def sparse_frontier_losses(
         target_live_fraction=targets.ne(0).to(torch.float32).mean(),
         estimator_selection_fraction=selections.to(torch.float32).mean(),
         mask_distribution_js=_categorical_js(predicted_counts, target_counts),
-        event_count=targets.shape[0],
+        row_count=targets.shape[0],
     )
 
 
@@ -211,7 +211,7 @@ def sparse_reconstruction_tree_statistics(
         device=decoding.scale_values[0].device,
     )
     for trace in traces:
-        counts = trace.scale_ground_truth_event_counts[:scale_count]
+        counts = trace.scale_ground_truth_row_counts[:scale_count]
         target_scale_counts[: len(counts)] += target_scale_counts.new_tensor(
             counts
         )
@@ -236,13 +236,13 @@ def sparse_reconstruction_tree_statistics(
         minlength=16,
     ).to(torch.float32)
     return SparseReconstructionTreeStatistics(
-        target_scale_event_counts=target_scale_counts,
-        reconstructed_scale_event_counts=reconstructed_scale_counts,
-        scale_event_distribution_js=_categorical_js(
+        target_scale_row_counts=target_scale_counts,
+        reconstructed_scale_row_counts=reconstructed_scale_counts,
+        scale_row_distribution_js=_categorical_js(
             reconstructed_scale_counts,
             target_scale_counts,
         ),
-        reconstructed_to_target_event_ratio=(
+        reconstructed_to_target_row_ratio=(
             reconstructed_scale_counts.sum()
             / target_scale_counts.sum().clamp_min(1.0)
         ),
@@ -258,7 +258,7 @@ def sparse_reconstruction_tree_statistics(
         successor_mask_correct_count=predicted_masks.eq(target_masks).to(
             torch.float32
         ).sum(),
-        successor_mask_event_count=target_masks.shape[0],
+        successor_mask_row_count=target_masks.shape[0],
     )
 
 
@@ -270,10 +270,10 @@ def combine_sparse_reconstruction_tree_statistics(
     if not statistics:
         raise ValueError("at least one sparse reconstruction statistic is required")
     target_scale_counts = torch.stack(tuple(
-        value.target_scale_event_counts for value in statistics
+        value.target_scale_row_counts for value in statistics
     )).sum(dim=0)
     reconstructed_scale_counts = torch.stack(tuple(
-        value.reconstructed_scale_event_counts for value in statistics
+        value.reconstructed_scale_row_counts for value in statistics
     )).sum(dim=0)
     target_mask_counts = torch.stack(tuple(
         value.target_successor_mask_counts for value in statistics
@@ -284,15 +284,15 @@ def combine_sparse_reconstruction_tree_statistics(
     correct = torch.stack(tuple(
         value.successor_mask_correct_count for value in statistics
     )).sum()
-    event_count = sum(value.successor_mask_event_count for value in statistics)
+    row_count = sum(value.successor_mask_row_count for value in statistics)
     return SparseReconstructionTreeStatistics(
-        target_scale_event_counts=target_scale_counts,
-        reconstructed_scale_event_counts=reconstructed_scale_counts,
-        scale_event_distribution_js=_categorical_js(
+        target_scale_row_counts=target_scale_counts,
+        reconstructed_scale_row_counts=reconstructed_scale_counts,
+        scale_row_distribution_js=_categorical_js(
             reconstructed_scale_counts,
             target_scale_counts,
         ),
-        reconstructed_to_target_event_ratio=(
+        reconstructed_to_target_row_ratio=(
             reconstructed_scale_counts.sum()
             / target_scale_counts.sum().clamp_min(1.0)
         ),
@@ -300,11 +300,11 @@ def combine_sparse_reconstruction_tree_statistics(
             reconstructed_mask_counts,
             target_mask_counts,
         ),
-        successor_mask_accuracy=correct / max(event_count, 1),
+        successor_mask_accuracy=correct / max(row_count, 1),
         target_successor_mask_counts=target_mask_counts,
         reconstructed_successor_mask_counts=reconstructed_mask_counts,
         successor_mask_correct_count=correct,
-        successor_mask_event_count=event_count,
+        successor_mask_row_count=row_count,
     )
 
 
@@ -341,12 +341,12 @@ def sparse_multilod_losses(
     metadata_rvq_weight: float,
     accumulation_dtype: torch.dtype = torch.float32,
 ) -> SparseMultiLODLosses:
-    """Score exact sparse coefficient events and learned tree transport.
+    """Score exact sparse coefficient rows and learned tree transport.
 
     Exact route exceptions make decoded and target addresses identical. The
     coefficient objective can therefore compare packed rows directly, while
     route cross entropy trains those exceptions toward the six-code floor.
-    A width-at-most-144 validity field is constructed per retained event; no
+    A width-at-most-144 validity field is constructed per retained row; no
     tensor is indexed by image pixels or by a scale's dense capacity.
     """
 
@@ -355,7 +355,7 @@ def sparse_multilod_losses(
     for predicted, rows, input_scale in zip(
         decoding.scale_values,
         prepared.coefficients.scales,
-        prepared.event_tokens.scale_input_scales,
+        prepared.coefficient_tokens.scale_input_scales,
         strict=True,
     ):
         difference = (
@@ -377,23 +377,23 @@ def sparse_multilod_losses(
     scale_major = torch.cat(tuple(scale_row_losses))
     sequence_row_losses = scale_major.new_empty(scale_major.shape).index_copy(
         0,
-        torch.cat(prepared.event_tokens.scale_sequence_indices),
+        torch.cat(prepared.coefficient_tokens.scale_sequence_indices),
         scale_major,
     )
     coefficient = _document_mean(
         sequence_row_losses,
-        prepared.event_tokens.content_document_offsets,
+        prepared.coefficient_tokens.content_document_offsets,
     )
     route_nll = functional.cross_entropy(
         encoder_forward.successor_logits.to(accumulation_dtype),
         encoder_forward.successor_targets,
     )
-    event_count = max(encoder_forward.successor_targets.shape[0], 1)
+    row_count = max(encoder_forward.successor_targets.shape[0], 1)
     exception_fraction = (
         encoder_forward.encoding.route_exception_count.to(
             accumulation_dtype
         )
-        / event_count
+        / row_count
     )
     metadata_fit = encoder_forward.encoding.metadata_rvq_fit_loss.to(
         accumulation_dtype

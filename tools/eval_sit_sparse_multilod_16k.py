@@ -32,7 +32,7 @@ from src.data.sparse_multilod_autoencoding import (  # noqa: E402
 from src.losses.sparse_multilod import sparse_multilod_losses  # noqa: E402
 
 
-SCALE_EVENT_COUNTS = (16, 16, 64, 256, 512, 512, 256, 128, 64, 32, 16)
+SCALE_ROW_COUNTS = (16, 16, 64, 256, 512, 512, 256, 128, 64, 32, 16)
 SCALE_DENSE_CAPACITIES = (
     16,
     16,
@@ -50,10 +50,10 @@ SCALE_DENSE_CAPACITIES = (
 
 def _successor_masks(device: torch.device) -> tuple[torch.Tensor, ...]:
     masks = []
-    for scale, count in enumerate(SCALE_EVENT_COUNTS):
+    for scale, count in enumerate(SCALE_ROW_COUNTS):
         values = torch.zeros(count, dtype=torch.uint8, device=device)
-        if scale + 1 < len(SCALE_EVENT_COUNTS):
-            child_count = SCALE_EVENT_COUNTS[scale + 1]
+        if scale + 1 < len(SCALE_ROW_COUNTS):
+            child_count = SCALE_ROW_COUNTS[scale + 1]
             if scale == 0:
                 values[:child_count] = 1
             else:
@@ -70,14 +70,14 @@ def _document(device: torch.device) -> SparseMultiLODDocument:
     masks = _successor_masks(device)
     offsets = tuple(
         torch.tensor((0, count), dtype=torch.int64, device=device)
-        for count in SCALE_EVENT_COUNTS
+        for count in SCALE_ROW_COUNTS
     )
     ordinals = expand_sparse_tree_route(
         SparseTreeRoute(masks, offsets, (16,))
     )
     scales = []
     for scale, (count, capacity) in enumerate(
-        zip(SCALE_EVENT_COUNTS, SCALE_DENSE_CAPACITIES, strict=True)
+        zip(SCALE_ROW_COUNTS, SCALE_DENSE_CAPACITIES, strict=True)
     ):
         width = 48 if scale == 0 else 144
         scales.append(
@@ -173,7 +173,7 @@ def main() -> None:
             losses.total.backward()
     if device.type == "cuda":
         torch.cuda.synchronize(device)
-    content_events = prepared.event_tokens.event_count
+    content_rows = prepared.coefficient_tokens.row_count
     semantic_metadata_tokens = int(
         encoded.encoding.metadata_token_ids.shape[0]
     )
@@ -183,14 +183,14 @@ def main() -> None:
     print(json.dumps({
         "image_pixels": document.layout.coefficient_count,
         "dense_physical_brick_addresses": sum(SCALE_DENSE_CAPACITIES),
-        "content_events": content_events,
+        "content_rows": content_rows,
         "semantic_metadata_tokens": semantic_metadata_tokens,
         "route_code_tokens": route_code_tokens,
         "attention_sequence_rows": (
-            content_events + semantic_metadata_tokens
+            content_rows + semantic_metadata_tokens
         ),
         "pinnacle_public_tokens_excluding_exceptions": (
-            content_events
+            content_rows
             + semantic_metadata_tokens
             + route_code_tokens
         ),

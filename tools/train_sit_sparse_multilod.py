@@ -580,7 +580,7 @@ def train(
         route_exception_token_total = torch.zeros(
             (), dtype=torch.int64, device=device
         )
-        content_event_total = 0
+        content_row_total = 0
         dense_capacity_total = 0
         metadata_document_counts = []
         reconstruction_tree_parts = []
@@ -701,7 +701,7 @@ def train(
             route_exception_token_total.add_(
                 encoded.encoding.route_exception_count.detach()
             )
-            content_event_total += sampled.prepared.coefficients.event_count
+            content_row_total += sampled.prepared.coefficients.row_count
             dense_capacity_total += sampled.prepared.coefficients.dense_capacity
             if control_step:
                 metadata_document_counts.append(
@@ -800,12 +800,12 @@ def train(
                         trace.scale_capacities
                         for trace in all_frontier_traces
                     ),
-                    document_scale_ground_truth_events=tuple(
-                        trace.scale_ground_truth_event_counts
+                    document_scale_ground_truth_rows=tuple(
+                        trace.scale_ground_truth_row_counts
                         for trace in all_frontier_traces
                     ),
-                    document_scale_executed_events=tuple(
-                        tuple(scale.event_count for scale in frontier.document.scales)
+                    document_scale_executed_rows=tuple(
+                        tuple(scale.row_count for scale in frontier.document.scales)
                         for frontier in sampled_frontiers
                     ),
                     route_tokens_per_document=(
@@ -851,12 +851,12 @@ def train(
                     1 if diloco_enabled else world_size
                 ),
                 "active_scale_count": curriculum.active_scale_count,
-                "content_events": content_event_total,
+                "content_rows": content_row_total,
                 "dense_capacity": dense_capacity_total,
                 "model_microbatches": len(sampled_groups),
                 "packed_source_bytes": packed_source_bytes,
                 "target_packed_source_bytes": target_packed_source_bytes,
-                "frontier_event_count": frontier.event_count,
+                "frontier_row_count": frontier.row_count,
                 "frontier_nll": float(frontier.nll.detach()),
                 "frontier_perplexity": perplexity_value,
                 "frontier_perplexity_by_scale": scale_perplexity_values,
@@ -876,10 +876,10 @@ def train(
                 "route_tokens": route_token_total,
                 "route_exception_tokens": int(route_exception_token_total),
                 "public_route_tokens": int(route_token_total + route_exception_token_total),
-                "ground_truth_scale_event_counts": [int(value) for value in reconstruction_tree.target_scale_event_counts],
-                "reconstructed_scale_event_counts": [int(value) for value in reconstruction_tree.reconstructed_scale_event_counts],
-                "reconstruction_scale_event_distribution_js": float(reconstruction_tree.scale_event_distribution_js.detach()),
-                "reconstructed_to_target_event_ratio": float(reconstruction_tree.reconstructed_to_target_event_ratio.detach()),
+                "ground_truth_scale_row_counts": [int(value) for value in reconstruction_tree.target_scale_row_counts],
+                "reconstructed_scale_row_counts": [int(value) for value in reconstruction_tree.reconstructed_scale_row_counts],
+                "reconstruction_scale_row_distribution_js": float(reconstruction_tree.scale_row_distribution_js.detach()),
+                "reconstructed_to_target_row_ratio": float(reconstruction_tree.reconstructed_to_target_row_ratio.detach()),
                 "reconstruction_successor_mask_distribution_js": float(reconstruction_tree.successor_mask_distribution_js.detach()),
                 "reconstruction_successor_mask_accuracy": float(reconstruction_tree.successor_mask_accuracy.detach()),
                 "gradient_norm": float(gradient_norm.detach()),

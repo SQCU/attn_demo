@@ -1,4 +1,4 @@
-"""Learned global tree codes with exact event-sparse topology exceptions."""
+"""Learned global tree codes with exact row-sparse topology exceptions."""
 
 from dataclasses import dataclass
 from typing import NamedTuple
@@ -7,7 +7,7 @@ import torch
 from torch import nn
 import torch.nn.functional as functional
 
-from src.data.sparse_multilod import SparseEventTokenBatch, SparseTreeRoute
+from src.data.sparse_multilod import SparseCoefficientTokenBatch, SparseTreeRoute
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,7 +68,7 @@ class SparseTreeRouteCodec(nn.Module):
     ) -> None:
         super().__init__()
         address_width = 2 * SPARSE_INTEGER_ADDRESS_BITS
-        self.event_analysis = nn.Sequential(
+        self.row_analysis = nn.Sequential(
             nn.Linear(
                 16 + address_width,
                 config.hidden_dim,
@@ -175,11 +175,11 @@ class SparseTreeRouteCodec(nn.Module):
 
     def _descriptor(
         self,
-        tokens: SparseEventTokenBatch,
+        tokens: SparseCoefficientTokenBatch,
     ) -> torch.Tensor:
         document_ids = _document_ids(
             tokens.content_document_offsets,
-            total_count=tokens.event_count,
+            total_count=tokens.row_count,
         )
         documents = tokens.content_document_offsets.shape[0] - 1
         mask_histogram = torch.zeros(
@@ -198,7 +198,7 @@ class SparseTreeRouteCodec(nn.Module):
         counts = tokens.content_document_offsets.diff().to(
             self.codebooks.dtype
         )[:, None].clamp_min(1.0)
-        event_features = torch.cat(
+        row_features = torch.cat(
             (
                 functional.one_hot(
                     tokens.sequence_successor_masks.to(torch.int64),
@@ -219,7 +219,7 @@ class SparseTreeRouteCodec(nn.Module):
         ).index_add(
             0,
             document_ids,
-            self.event_analysis(event_features),
+            self.row_analysis(row_features),
         ) / counts.sqrt()
         return torch.cat(
             (
@@ -232,7 +232,7 @@ class SparseTreeRouteCodec(nn.Module):
 
     def _document_codes(
         self,
-        tokens: SparseEventTokenBatch,
+        tokens: SparseCoefficientTokenBatch,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         documents = tokens.content_document_offsets.shape[0] - 1
         logits = self.analysis(self._descriptor(tokens)).reshape(
@@ -278,12 +278,12 @@ class SparseTreeRouteCodec(nn.Module):
 
     def encode(
         self,
-        tokens: SparseEventTokenBatch,
+        tokens: SparseCoefficientTokenBatch,
     ) -> SparseTreeRouteEncoding:
         token_ids, document_latents = self._document_codes(tokens)
         document_ids = _document_ids(
             tokens.content_document_offsets,
-            total_count=tokens.event_count,
+            total_count=tokens.row_count,
         )
         logits = self.predict_masks(
             document_latents,

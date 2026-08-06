@@ -16,7 +16,7 @@ from .sparse_multilod import (
 )
 
 
-SPARSE_COEFFICIENT_STORE_FORMAT = "attn_demo_sparse_haar_tree_v2"
+SPARSE_COEFFICIENT_STORE_FORMAT = "attn_demo_sparse_haar_tree_v3"
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,7 +33,7 @@ class SparseCoefficientPageDirectory:
 class SparseCoefficientScaleDirectory:
     """One scale's sparse record extent and raw-array locations."""
 
-    event_count: int
+    row_count: int
     capacity: int
     value_width: int
     ordinals_path: Path
@@ -139,9 +139,9 @@ class SparseCoefficientStoreWriter:
     ) -> None:
         """Append one Morton-ordered sparse page for a single scale."""
 
-        if rows.event_count > self.maximum_page_rows:
-            for start in range(0, rows.event_count, self.maximum_page_rows):
-                stop = min(start + self.maximum_page_rows, rows.event_count)
+        if rows.row_count > self.maximum_page_rows:
+            for start in range(0, rows.row_count, self.maximum_page_rows):
+                stop = min(start + self.maximum_page_rows, rows.row_count)
                 self.append_scale_rows(
                     scale,
                     SparseCoefficientRows(
@@ -173,16 +173,16 @@ class SparseCoefficientStoreWriter:
             self._path(scale, "values.f32"),
             rows.values.to(torch.float32),
         )
-        self._scale_counts[scale] += rows.event_count
+        self._scale_counts[scale] += rows.row_count
         self._scale_capacities[scale] = rows.capacity
         self._scale_widths[scale] = rows.values.shape[-1]
-        if rows.event_count:
+        if rows.row_count:
             self._scale_pages[scale].append(
                 SparseCoefficientPageDirectory(
                     first_ordinal=int(rows.ordinals[0]),
                     last_ordinal=int(rows.ordinals[-1]),
                     row_start=row_start,
-                    row_count=rows.event_count,
+                    row_count=rows.row_count,
                 )
             )
 
@@ -198,7 +198,7 @@ class SparseCoefficientStoreWriter:
             "source_parameters": _jsonable(self.source_parameters),
             "scales": [
                 {
-                    "event_count": count,
+                    "row_count": count,
                     "capacity": self._scale_capacities[scale],
                     "value_width": self._scale_widths[scale],
                     "ordinals": f"scale_{scale:03d}.ord.i64",
@@ -340,7 +340,7 @@ def open_sparse_coefficient_store(
     root = manifest_path.parent
     scales = tuple(
         SparseCoefficientScaleDirectory(
-            event_count=int(scale["event_count"]),
+            row_count=int(scale["row_count"]),
             capacity=int(scale["capacity"]),
             value_width=int(scale["value_width"]),
             ordinals_path=root / str(scale["ordinals"]),
@@ -413,7 +413,7 @@ def _child_ordinals(
 
 
 class SparseCoefficientCursor:
-    """Load only sampled Morton events and their one-level GT labels."""
+    """Load only sampled Morton rows and their one-level GT labels."""
 
     def __init__(self, header: SparseCoefficientStoreHeader) -> None:
         self.header = header
@@ -440,7 +440,7 @@ class SparseCoefficientCursor:
         if mapped is not None:
             return mapped
         directory = self.header.scales[scale]
-        count = directory.event_count
+        count = directory.row_count
         width = directory.value_width
         mapped = _MappedSparseCoefficientScale(
             ordinals=self._map_file(
@@ -479,15 +479,15 @@ class SparseCoefficientCursor:
         *,
         device: torch.device | str,
     ) -> SparseCoefficientRows:
-        """Gather requested events, synthesizing bounded zero false positives."""
+        """Gather requested rows, synthesizing bounded zero false positives."""
 
         requested = ordinals.detach().to(device="cpu", dtype=torch.int64)
         directory = self.header.scales[scale]
         mapped = self._mapped_scale(scale)
         positions = torch.searchsorted(mapped.ordinals, requested)
-        clamped = positions.clamp(max=max(directory.event_count - 1, 0))
-        matched = positions.lt(directory.event_count)
-        if directory.event_count:
+        clamped = positions.clamp(max=max(directory.row_count - 1, 0))
+        matched = positions.lt(directory.row_count)
+        if directory.row_count:
             matched &= mapped.ordinals.index_select(0, clamped).eq(requested)
         destinations = matched.nonzero().flatten()
         file_positions = clamped.index_select(0, destinations)
@@ -530,7 +530,7 @@ class SparseCoefficientCursor:
             directory.ordinals_path,
             dtype=torch.int64,
             start=0,
-            count=directory.event_count,
+            count=directory.row_count,
         )
         return self.gather(0, ordinals, device=device)
 
@@ -591,7 +591,7 @@ class SparseDocumentCursor(SparseCoefficientCursor):
     def __init__(self, document: SparseMultiLODDocument) -> None:
         scales = tuple(
             SparseCoefficientScaleDirectory(
-                event_count=rows.event_count,
+                row_count=rows.row_count,
                 capacity=rows.capacity,
                 value_width=rows.values.shape[-1],
                 ordinals_path=Path(),
@@ -629,11 +629,11 @@ class SparseDocumentCursor(SparseCoefficientCursor):
             dtype=torch.int64,
         )
         positions = torch.searchsorted(source.ordinals, requested)
-        clamped = positions.clamp(max=max(source.event_count - 1, 0))
+        clamped = positions.clamp(max=max(source.row_count - 1, 0))
         matched = (
-            positions.lt(source.event_count)
+            positions.lt(source.row_count)
             & source.ordinals.index_select(0, clamped).eq(requested)
-        ) if source.event_count else torch.zeros_like(requested, dtype=torch.bool)
+        ) if source.row_count else torch.zeros_like(requested, dtype=torch.bool)
         matched_sources = clamped[matched]
         width = source.values.shape[-1]
         values = source.values.new_zeros(requested.shape[0], width)

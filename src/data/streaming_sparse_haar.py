@@ -1,4 +1,4 @@
-"""Bounded-memory Haar analysis into sparse multi-LOD coefficient events."""
+"""Bounded-memory Haar analysis into sparse multi-LOD coefficient rows."""
 
 from collections.abc import Callable
 from dataclasses import replace
@@ -121,7 +121,7 @@ class _DetailRowCollector:
         reference: torch.Tensor,
         row_sink: SparseScaleRowSink | None,
         maximum_buffered_rows: int,
-        track_direct_events: bool,
+        track_direct_rows: bool,
     ) -> None:
         self.height = height
         self.width = width
@@ -144,8 +144,8 @@ class _DetailRowCollector:
         self.significant: list[bool] = []
         self.successor_masks: list[int] = []
         self.pending_parent_masks: dict[int, int] = {}
-        self.direct_events: set[int] | None = (
-            set() if track_direct_events else None
+        self.direct_rows: set[int] | None = (
+            set() if track_direct_rows else None
         )
 
     def add(
@@ -323,8 +323,8 @@ class _DetailRowCollector:
                     self.pending_parent_masks.get(parent_ordinal, 0)
                     | (1 << child_slot)
                 )
-                if self.direct_events is not None:
-                    self.direct_events.add(ordinal)
+                if self.direct_rows is not None:
+                    self.direct_rows.add(ordinal)
             position = stop
             if (
                 self.row_sink is not None
@@ -396,8 +396,8 @@ class _DetailRowCollector:
                 self.pending_parent_masks.get(parent_ordinal, 0)
                 | (1 << child_slot)
             )
-            if self.direct_events is not None:
-                self.direct_events.add(self.current_ordinal)
+            if self.direct_rows is not None:
+                self.direct_rows.add(self.current_ordinal)
             if (
                 self.row_sink is not None
                 and len(self.values) >= self.maximum_buffered_rows
@@ -607,11 +607,11 @@ def _relink_in_memory_scales(
             slots = children.bitwise_and(3)
             bits = torch.ones_like(slots) << slots
         positions = torch.searchsorted(parent.ordinals, parent_ordinals)
-        matched = positions.lt(parent.event_count)
-        clamped = positions.clamp(max=max(parent.event_count - 1, 0))
+        matched = positions.lt(parent.row_count)
+        clamped = positions.clamp(max=max(parent.row_count - 1, 0))
         matched &= parent.ordinals.index_select(0, clamped).eq(parent_ordinals)
         masks = torch.zeros(
-            parent.event_count,
+            parent.row_count,
             dtype=torch.int64,
             device=parent.ordinals.device,
         ).index_add(0, clamped[matched], bits[matched])
@@ -779,7 +779,7 @@ def analyze_sparse_haar_multilod(
             reference=reference,
             row_sink=row_sink,
             maximum_buffered_rows=maximum_buffered_rows,
-            track_direct_events=scale == 1,
+            track_direct_rows=scale == 1,
         )
         collectors[scale] = collector
         child = collector
@@ -848,7 +848,7 @@ def analyze_sparse_haar_multilod(
             current_valid_cells * layout.channels
         )
         approximation_successors.append(
-            int(current_ordinal in root_detail_collector.direct_events)
+            int(current_ordinal in root_detail_collector.direct_rows)
         )
         current_ordinal = None
         current_values = None

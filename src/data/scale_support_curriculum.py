@@ -134,16 +134,16 @@ class ScaleSupportCurriculum:
         self,
         *,
         document_scale_capacities: Sequence[Sequence[int]],
-        document_scale_ground_truth_events: Sequence[Sequence[int]],
-        document_scale_executed_events: Sequence[Sequence[int]],
+        document_scale_ground_truth_rows: Sequence[Sequence[int]],
+        document_scale_executed_rows: Sequence[Sequence[int]],
         route_tokens_per_document: Sequence[int],
         semantic_metadata_tokens_per_document: Sequence[int],
     ) -> dict[str, object]:
-        """Observe an event-sparse batch using geometry-only capacities.
+        """Observe a row-sparse batch using geometry-only capacities.
 
         Dense capacity is reduced as Python integers from literal document
         geometry. Ground-truth and executed counts come from stored sparse
-        events. No coefficient-sized value tensor, support mask, or validity
+        rows. No coefficient-sized value tensor, support mask, or validity
         mask is constructed to calculate curriculum admission.
         """
 
@@ -153,11 +153,11 @@ class ScaleSupportCurriculum:
         )
         ground_truth_rows = sum(
             sum(scales[: self.active_scale_count])
-            for scales in document_scale_ground_truth_events
+            for scales in document_scale_ground_truth_rows
         )
         executed_rows = sum(
             sum(scales[: self.active_scale_count])
-            for scales in document_scale_executed_events
+            for scales in document_scale_executed_rows
         )
         observation = self.observe(
             candidate_rows=float(candidate_rows),
@@ -170,10 +170,10 @@ class ScaleSupportCurriculum:
         )
         return {
             **observation,
-            "representation": "sparse_multilod_events",
+            "representation": "sparse_multilod_rows",
             "document_count": len(document_scale_capacities),
-            "ground_truth_event_rows": ground_truth_rows,
-            "executed_event_rows": executed_rows,
+            "ground_truth_rows": ground_truth_rows,
+            "executed_rows": executed_rows,
         }
 
     def state_dict(self) -> dict[str, object]:

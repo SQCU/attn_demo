@@ -34,8 +34,8 @@ class SparseFrontierSamplingTrace:
     scale_sampled_masks: tuple[torch.Tensor, ...]
     scale_estimator_selections: tuple[torch.Tensor, ...]
     scale_estimator_probabilities: tuple[float, ...]
-    executed_events: int
-    scale_ground_truth_event_counts: tuple[int, ...]
+    executed_rows: int
+    scale_ground_truth_row_counts: tuple[int, ...]
     scale_capacities: tuple[int, ...]
 
     @property
@@ -76,7 +76,7 @@ def _sample_masks(
     generator: torch.Generator | None,
 ) -> torch.Tensor:
     if logits.ndim != 2:
-        raise ValueError("frontier logits must have shape [events, categories]")
+        raise ValueError("frontier logits must have shape [rows, categories]")
     if temperature <= 0.0:
         return logits.argmax(dim=-1).to(torch.uint8)
     probabilities = torch.softmax(logits.float() / temperature, dim=-1)
@@ -211,7 +211,7 @@ def sample_sparse_frontiers(
     samples_by_scale: list[list[torch.Tensor]] = [[] for _ in cursors]
     selections_by_scale: list[list[torch.Tensor]] = [[] for _ in cursors]
     probabilities_by_scale: list[list[float]] = [[] for _ in cursors]
-    executed_events = [0] * document_count
+    executed_rows = [0] * document_count
 
     for scale in range(maximum_scales):
         active_documents = tuple(
@@ -227,7 +227,7 @@ def sample_sparse_frontiers(
         )
         packed_rows = _pack_estimator_rows(active_rows)
         packed_logits = estimator(scale, packed_rows)
-        counts = tuple(rows.event_count for rows in active_rows)
+        counts = tuple(rows.row_count for rows in active_rows)
         if packed_logits.shape != (
             sum(counts),
             config.category_count,
@@ -262,13 +262,13 @@ def sample_sparse_frontiers(
             )
             selections = (
                 torch.zeros(
-                    rows.event_count,
+                    rows.row_count,
                     dtype=torch.bool,
                     device=rows.values.device,
                 )
                 if force_ground_truth
                 else torch.rand(
-                    rows.event_count,
+                    rows.row_count,
                     device=rows.values.device,
                     generator=generator,
                 ).lt(probability)
@@ -295,7 +295,7 @@ def sample_sparse_frontiers(
             samples_by_scale[document].append(execution_masks)
             selections_by_scale[document].append(selections)
             probabilities_by_scale[document].append(probability)
-            executed_events[document] += rows.event_count
+            executed_rows[document] += rows.row_count
             current_rows[document] = None
             if can_advance:
                 requested_parts.append(
@@ -355,9 +355,9 @@ def sample_sparse_frontiers(
                 scale_estimator_probabilities=tuple(
                     probabilities_by_scale[document]
                 ),
-                executed_events=executed_events[document],
-                scale_ground_truth_event_counts=tuple(
-                    value.event_count for value in cursor.header.scales
+                executed_rows=executed_rows[document],
+                scale_ground_truth_row_counts=tuple(
+                    value.row_count for value in cursor.header.scales
                 ),
                 scale_capacities=tuple(
                     value.capacity for value in cursor.header.scales

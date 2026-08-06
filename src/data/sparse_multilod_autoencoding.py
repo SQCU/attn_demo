@@ -1,4 +1,4 @@
-"""Data-module boundary for event-sparse spectral autoencoding."""
+"""Data-module boundary for row-sparse spectral autoencoding."""
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -32,11 +32,11 @@ from .sparse_frontier_sampling import (
 from .sparse_multilod import (
     SparseMultiLODBatch,
     SparseMultiLODDocument,
-    SparseEventTokenBatch,
+    SparseCoefficientTokenBatch,
     SparseTreeRoute,
     implicit_negative_child_ordinals,
     pack_sparse_multilod_documents,
-    prepare_sparse_event_tokens,
+    prepare_sparse_coefficient_tokens,
     sparse_tree_route_from_coefficients,
 )
 
@@ -55,7 +55,7 @@ SPARSE_SCALE_NORMALIZATION_VALUES_PER_ROW = 16
 
 
 class SparseScaleSuccessorTargets(NamedTuple):
-    """Successor supervision only for visited sparse events."""
+    """Successor supervision only for visited sparse rows."""
 
     parent_ordinals: torch.Tensor
     successor_masks: torch.Tensor
@@ -70,7 +70,7 @@ class PreparedSparseMultiLOD(NamedTuple):
     """Sparse coefficient values plus equally sparse ZTC supervision."""
 
     coefficients: SparseMultiLODBatch
-    event_tokens: SparseEventTokenBatch
+    coefficient_tokens: SparseCoefficientTokenBatch
     tree_route: SparseTreeRoute
     metadata_rows: PackedFieldMetadataRows
     metadata_rvq_rows: PackedIntegerDescriptorRows
@@ -85,7 +85,7 @@ class PreparedSampledSparseMultiLOD(NamedTuple):
 def prepare_sparse_successor_targets(
     coefficients: SparseMultiLODBatch,
 ) -> tuple[SparseScaleSuccessorTargets, ...]:
-    """Expose event masks and implicit negatives without dense destinations."""
+    """Expose row masks and implicit negatives without dense destinations."""
 
     targets = []
     for scale, rows in enumerate(coefficients.scales):
@@ -136,7 +136,7 @@ def prepare_sparse_successor_targets(
 
 def prepare_sparse_multilod_metadata(
     coefficients: SparseMultiLODBatch,
-    event_tokens: SparseEventTokenBatch,
+    coefficient_tokens: SparseCoefficientTokenBatch,
     *,
     serialization: ImageCoefficientSerialization,
     descriptor_width: int,
@@ -156,7 +156,7 @@ def prepare_sparse_multilod_metadata(
     device = coefficients.document_rms.device
     quantization = 1 << scale_normalization_fractional_bits
     quantized = torch.round(
-        event_tokens.document_scale_input_scales.log2() * quantization
+        coefficient_tokens.document_scale_input_scales.log2() * quantization
     ).to(torch.int64)
     value_parts = []
     row_offsets = [0]
@@ -300,7 +300,7 @@ def sparse_scale_input_scales_from_metadata_rows(
 
 @dataclass(frozen=True, slots=True)
 class SparseMultiLODDataModule:
-    """Prepare only source-emitted sparse coefficient events."""
+    """Prepare only source-emitted sparse coefficient rows."""
 
     source: SparseMultiLODProducer
     serialization: ImageCoefficientSerialization
@@ -332,7 +332,7 @@ class SparseMultiLODDataModule:
         """Pack already sampled sparse frontiers without reopening a source."""
 
         coefficients = pack_sparse_multilod_documents(documents)
-        event_tokens = prepare_sparse_event_tokens(
+        coefficient_tokens = prepare_sparse_coefficient_tokens(
             coefficients,
             scale_normalization_fractional_bits=(
                 self.scale_normalization_fractional_bits
@@ -340,7 +340,7 @@ class SparseMultiLODDataModule:
         )
         metadata_rows, metadata_rvq_rows = prepare_sparse_multilod_metadata(
             coefficients,
-            event_tokens,
+            coefficient_tokens,
             serialization=self.serialization,
             descriptor_width=self.metadata_descriptor_width,
             scale_normalization_fractional_bits=(
@@ -349,7 +349,7 @@ class SparseMultiLODDataModule:
         )
         return PreparedSparseMultiLOD(
             coefficients=coefficients,
-            event_tokens=event_tokens,
+            coefficient_tokens=coefficient_tokens,
             tree_route=sparse_tree_route_from_coefficients(coefficients),
             metadata_rows=metadata_rows,
             metadata_rvq_rows=metadata_rvq_rows,

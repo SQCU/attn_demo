@@ -1,4 +1,4 @@
-"""One-event/one-token SIT execution over sparse multi-LOD coefficient trees."""
+"""One-row/one-token SIT execution over sparse multi-LOD coefficient trees."""
 
 from dataclasses import dataclass
 from typing import NamedTuple
@@ -40,7 +40,7 @@ from .sparse_tree_route_codec import (
 
 
 class SparseMultiLODEncoding(NamedTuple):
-    """Public metadata, exact sparse route operands, and one latent per event."""
+    """Public metadata, exact sparse route operands, and one latent per row."""
 
     metadata_token_ids: torch.Tensor
     metadata_document_offsets: torch.Tensor
@@ -63,7 +63,7 @@ class SparseMultiLODEncoderForward(NamedTuple):
 
 
 class SparseMultiLODDecoding(NamedTuple):
-    """Coefficient events emitted at exact route-derived addresses."""
+    """Coefficient rows emitted at exact route-derived addresses."""
 
     scale_values: tuple[torch.Tensor, ...]
     scale_ordinals: tuple[torch.Tensor, ...]
@@ -187,7 +187,7 @@ class SparseFrontierEstimatorHead(nn.Module):
 
 
 class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
-    """SIT whose learned tensor shapes depend on retained events, never pixels."""
+    """SIT whose learned tensor shapes depend on retained rows, never pixels."""
 
     def __init__(
         self,
@@ -251,7 +251,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         scale: int,
         rows: SparseCoefficientRows,
     ) -> torch.Tensor:
-        """Predict only from currently visible sparse coefficient events."""
+        """Predict only from currently visible sparse coefficient rows."""
 
         projections = self.encoder.patch_embeddings
         if projections is None:
@@ -266,7 +266,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             torch.finfo(torch.float32).tiny
         ).reciprocal().to(values.dtype)
         scale_ids = torch.full(
-            (rows.event_count,),
+            (rows.row_count,),
             scale,
             dtype=torch.int64,
             device=rows.ordinals.device,
@@ -417,12 +417,12 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             codebook_fit_loss=encoded.codebook_fit_loss,
         )
 
-    def _project_events(
+    def _project_rows(
         self,
         prepared: PreparedSparseMultiLOD,
         route_document_latents: torch.Tensor,
     ) -> torch.Tensor:
-        tokens = prepared.event_tokens
+        tokens = prepared.coefficient_tokens
         projections = self.encoder.patch_embeddings
         projection_dtype = projections[0].weight.dtype
         normalized = tuple(
@@ -469,13 +469,13 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         self,
         prepared: PreparedSparseMultiLOD,
     ) -> SparseMultiLODEncoderForward:
-        tokens = prepared.event_tokens
+        tokens = prepared.coefficient_tokens
         metadata = self._tokenize_metadata(prepared)
         route = self.route_codec.encode(
             tokens,
         )
         encoded = self.encoder.forward_projected_content(
-            self._project_events(prepared, route.document_latents),
+            self._project_rows(prepared, route.document_latents),
             tokens.content_document_offsets,
             tokens.scale_sequence_indices,
             metadata,

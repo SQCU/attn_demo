@@ -1,9 +1,9 @@
-"""Event-sparse multi-scale, multi-LOD coefficient documents.
+"""Row-sparse multi-scale, multi-LOD coefficient documents.
 
 The finest addressable coefficient grid is geometry, not storage. A document
-contains only approximation rows and ancestor-closed detail events. Every
-detail event names its scale-local Morton row ordinal and carries the four-bit
-mask of child events at the next finer scale. Absence therefore consumes no
+contains only approximation rows and ancestor-closed detail rows. Every
+detail row names its scale-local Morton row ordinal and carries the four-bit
+mask of child rows at the next finer scale. Absence therefore consumes no
 coefficient row and no validity-mask element.
 """
 
@@ -20,7 +20,7 @@ class SparseCoefficientRows:
 
     ``valid_counts`` replaces a dense boolean validity tensor. For complete
     dyadic rows it is identically the row width; only a terminal partial row
-    can differ. ``significant`` is one event flag, not a mask over the dense
+    can differ. ``significant`` is one row flag, not a mask over the dense
     address space. Ancestors retained solely to reach significant descendants
     have ``significant=False`` and a nonzero ``successor_masks`` value.
     """
@@ -33,7 +33,7 @@ class SparseCoefficientRows:
     capacity: int
 
     @property
-    def event_count(self) -> int:
+    def row_count(self) -> int:
         return self.values.shape[0]
 
 
@@ -48,8 +48,8 @@ class SparseMultiLODDocument:
     source_parameters: object
 
     @property
-    def event_count(self) -> int:
-        return sum(scale.event_count for scale in self.scales)
+    def row_count(self) -> int:
+        return sum(scale.row_count for scale in self.scales)
 
     @property
     def dense_capacity(self) -> int:
@@ -69,7 +69,7 @@ class PackedSparseCoefficientScale:
     document_capacities: tuple[int, ...]
 
     @property
-    def event_count(self) -> int:
+    def row_count(self) -> int:
         return self.values.shape[0]
 
 
@@ -89,8 +89,8 @@ class SparseMultiLODBatch:
         return len(self.layouts)
 
     @property
-    def event_count(self) -> int:
-        return sum(scale.event_count for scale in self.scales)
+    def row_count(self) -> int:
+        return sum(scale.row_count for scale in self.scales)
 
     @property
     def dense_capacity(self) -> int:
@@ -98,7 +98,7 @@ class SparseMultiLODBatch:
             sum(scale.document_capacities) for scale in self.scales
         )
 
-    def document_event_counts(self) -> tuple[int, ...]:
+    def document_row_counts(self) -> tuple[int, ...]:
         counts = [0] * self.document_count
         for scale in self.scales:
             for document, count in enumerate(
@@ -113,7 +113,7 @@ class SparseMultiLODBatch:
             for document in range(self.document_count)
         )
 
-    def document_scale_event_counts(self) -> tuple[tuple[int, ...], ...]:
+    def document_scale_row_counts(self) -> tuple[tuple[int, ...], ...]:
         """Return ragged storage counts without a document-by-capacity mask."""
 
         scale_counts = tuple(
@@ -138,14 +138,14 @@ class SparseMultiLODBatch:
 
 
 @dataclass(frozen=True, slots=True)
-class SparseEventTokenBatch:
-    """One physical coefficient-tree event per DNN content token.
+class SparseCoefficientTokenBatch:
+    """One physical coefficient-tree row per DNN content token.
 
-    Values remain scale-separated because approximation events have width
-    ``channels * cells_per_brick`` while every detail event has width
+    Values remain scale-separated because approximation rows have width
+    ``channels * cells_per_brick`` while every detail row has width
     ``3 * channels * cells_per_brick``. ``scale_sequence_indices`` maps those
     rows into one document-major, scale-major causal stream. Every leading
-    dimension is bounded by retained event count ``K``.
+    dimension is bounded by retained row count ``K``.
     """
 
     scale_values: tuple[torch.Tensor, ...]
@@ -165,7 +165,7 @@ class SparseEventTokenBatch:
     document_scale_counts: tuple[int, ...]
 
     @property
-    def event_count(self) -> int:
+    def row_count(self) -> int:
         return self.sequence_ordinals.shape[0]
 
 
@@ -180,7 +180,7 @@ class SparseTreeRoute:
 
 @dataclass(frozen=True, slots=True)
 class SparseTreeExecution:
-    """Expanded event addresses and packed causal sequence geometry."""
+    """Expanded row addresses and packed causal sequence geometry."""
 
     scale_ordinals: tuple[torch.Tensor, ...]
     scale_document_offsets: tuple[torch.Tensor, ...]
@@ -206,7 +206,7 @@ def _empty_rows(
 def pack_sparse_multilod_documents(
     documents: tuple[SparseMultiLODDocument, ...],
 ) -> SparseMultiLODBatch:
-    """Pack sparse events without padding documents or scale capacities."""
+    """Pack sparse rows without padding documents or scale capacities."""
 
     scale_count = max(len(document.scales) for document in documents)
     reference_by_scale = []
@@ -229,7 +229,7 @@ def pack_sparse_multilod_documents(
             for document in documents
         )
         counts = torch.tensor(
-            tuple(row.event_count for row in rows),
+            tuple(row.row_count for row in rows),
             dtype=torch.int64,
             device=rows[0].values.device,
         )
@@ -271,7 +271,7 @@ def pack_sparse_multilod_documents(
 def _sparse_sequence_layout(
     scale_document_offsets: tuple[torch.Tensor, ...],
 ) -> tuple[torch.Tensor, tuple[torch.Tensor, ...]]:
-    """Map scale-major event storage to document-major causal positions."""
+    """Map scale-major row storage to document-major causal positions."""
 
     counts_by_scale = torch.stack(
         tuple(offsets.diff().to(torch.int64) for offsets in scale_document_offsets)
@@ -318,12 +318,12 @@ def _reorder_scale_major(
     )
 
 
-def prepare_sparse_event_tokens(
+def prepare_sparse_coefficient_tokens(
     coefficients: SparseMultiLODBatch,
     *,
     scale_normalization_fractional_bits: int,
-) -> SparseEventTokenBatch:
-    """Frame physical events without grouping or padding coefficient bricks."""
+) -> SparseCoefficientTokenBatch:
+    """Frame physical rows without grouping or padding coefficient bricks."""
 
     device = coefficients.document_rms.device
     scale_input_scales = []
@@ -337,7 +337,7 @@ def prepare_sparse_event_tokens(
                 device=device,
             ),
             counts,
-            output_size=rows.event_count,
+            output_size=rows.row_count,
         )
         values = rows.values.float()
         square_sums = torch.zeros(
@@ -375,14 +375,14 @@ def prepare_sparse_event_tokens(
     )
     scale_ids = tuple(
         torch.full(
-            (rows.event_count,),
+            (rows.row_count,),
             scale,
             dtype=torch.int64,
             device=device,
         )
         for scale, rows in enumerate(coefficients.scales)
     )
-    return SparseEventTokenBatch(
+    return SparseCoefficientTokenBatch(
         scale_values=tuple(scale.values for scale in coefficients.scales),
         scale_ordinals=tuple(scale.ordinals for scale in coefficients.scales),
         scale_successor_masks=tuple(
@@ -442,7 +442,7 @@ def sparse_tree_route_from_coefficients(
 def expand_sparse_tree_route(
     route: SparseTreeRoute,
 ) -> tuple[torch.Tensor, ...]:
-    """Recover every scale-local ordinal using work proportional to events.
+    """Recover every scale-local ordinal using work proportional to rows.
 
     Approximation roots are the compact coarsest brick range. Their low mask
     bit selects the corresponding first-detail brick. Every later mask uses
@@ -514,7 +514,7 @@ def implicit_negative_children(
 ) -> torch.Tensor:
     """Enumerate absent child slots only for visited sparse parents.
 
-    The result is bounded by four times the event count. It never scans or
+    The result is bounded by four times the row count. It never scans or
     masks the unvisited portion of ``child_capacity``.
     """
 
@@ -549,7 +549,7 @@ def implicit_negative_child_ordinals(
 __all__ = [
     "PackedSparseCoefficientScale",
     "SparseCoefficientRows",
-    "SparseEventTokenBatch",
+    "SparseCoefficientTokenBatch",
     "SparseMultiLODBatch",
     "SparseMultiLODDocument",
     "SparseTreeRoute",
@@ -558,7 +558,7 @@ __all__ = [
     "implicit_negative_child_ordinals",
     "implicit_negative_children",
     "pack_sparse_multilod_documents",
-    "prepare_sparse_event_tokens",
+    "prepare_sparse_coefficient_tokens",
     "prepare_sparse_tree_execution",
     "sparse_tree_route_from_coefficients",
 ]
