@@ -78,6 +78,11 @@ def open_source(
         device,
         crinkle_res=int(_config_value(config, "crinkle_resolution")),
         dtype=dtype,
+        crinkle_cache_path=(
+            config.get("crinkle_cache_path")
+            if isinstance(config, Mapping)
+            else getattr(config, "crinkle_cache_path", None)
+        ),
     )
 
     packed_renderer_name = str(_config_value(config, "packed_renderer"))

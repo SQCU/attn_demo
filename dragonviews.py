@@ -1,3 +1,6 @@
+import os
+from pathlib import Path
+
 import torch
 
 import dragonsdf
@@ -11,16 +14,19 @@ def sheet_to(sheet, device):
     return sheet
 
 
-def _grid_crinkle(sheet, res, device, dtype):
+def _grid_crinkle(sheet, res, device, dtype, grid=None):
     """crinkle is a fixed function of (u, v) on [0,1]^2 per sheet. Exact evaluation builds
     a [points, 2^order, 3] segment-distance tensor per call -- measured at ~2.4 GB of
     traffic per chunk per winding, the whole generator cost. Precompute it ONCE on a
     res x res grid with the exact code, then bilinear-sample. The definition keeps one
     home; this is a resolution choice, stated, not a second implementation."""
-    uu, vv = torch.meshgrid(torch.linspace(0, 1, res, device=device),
-                            torch.linspace(0, 1, res, device=device), indexing="ij")
-    grid = sheet.crinkle(torch.stack([uu.reshape(-1), vv.reshape(-1)], dim=1))
-    grid = grid.reshape(res, res).to(dtype=dtype)
+    if grid is None:
+        uu, vv = torch.meshgrid(torch.linspace(0, 1, res, device=device),
+                                torch.linspace(0, 1, res, device=device), indexing="ij")
+        grid = sheet.crinkle(torch.stack([uu.reshape(-1), vv.reshape(-1)], dim=1))
+        grid = grid.reshape(res, res).to(dtype=dtype)
+    else:
+        grid = grid.to(device=device, dtype=dtype)
     sheet.crinkle_grid = grid
 
     def fast(uv):
@@ -249,10 +255,25 @@ def sheet_pool(
     device,
     crinkle_res=1024,
     dtype=torch.float32,
+    crinkle_cache_path=None,
 ):
     """n DragonSheets with drawn (turns, amp), built once per worker, crinkle gridded."""
     g = torch.Generator().manual_seed(seed)
     out = []
+    cached_grid = None
+    cache_path = (
+        None
+        if crinkle_cache_path is None
+        else Path(crinkle_cache_path).expanduser().resolve()
+    )
+    if cache_path is not None and cache_path.exists():
+        payload = torch.load(cache_path, map_location="cpu", weights_only=True)
+        if (
+            int(payload["resolution"]) != crinkle_res
+            or str(payload["dtype"]) != str(dtype)
+        ):
+            raise ValueError("dragon crinkle cache metadata does not match the source")
+        cached_grid = payload["grid"]
     shared_crinkle = None
     shared_grid = None
     for index in range(n):
@@ -260,9 +281,29 @@ def sheet_pool(
         amp = 0.05 + 0.09 * float(torch.rand((), generator=g))
         sheet = sheet_to(DragonSheet(turns=turns, amp=amp), device)
         if index == 0:
-            sheet = _grid_crinkle(sheet, crinkle_res, device, dtype)
+            sheet = _grid_crinkle(
+                sheet,
+                crinkle_res,
+                device,
+                dtype,
+                grid=cached_grid,
+            )
             shared_crinkle = sheet.crinkle
             shared_grid = sheet.crinkle_grid
+            if cache_path is not None and cached_grid is None:
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                pending = cache_path.with_name(
+                    f"{cache_path.name}.pending-{os.getpid()}"
+                )
+                torch.save(
+                    {
+                        "resolution": crinkle_res,
+                        "dtype": str(dtype),
+                        "grid": shared_grid.detach().cpu(),
+                    },
+                    pending,
+                )
+                os.replace(pending, cache_path)
         else:
             # DragonSheet.crinkle depends only on the common dragon polyline,
             # not on the sampled turns or amplitude.  Share its exact table.
