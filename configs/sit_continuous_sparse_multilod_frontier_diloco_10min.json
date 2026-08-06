@@ -3,7 +3,7 @@
   "name": "sit_continuous_sparse_multilod_frontier_diloco_10min",
   "runtime": {
     "data_preparation_device": "cpu",
-    "cursor_prefetch_depth": 16,
+    "cursor_prefetch_depth": 8,
     "cursor_preparation_processes_per_rank": 8,
     "cursor_preparation_worker_threads": 2,
     "cpu_affinity_by_local_rank": [
@@ -62,9 +62,12 @@
     "epsilon_successor_targets": null
   },
   "training": {
-    "physical_microbatch": 1,
+    "physical_microbatch": 8,
     "minimum_accumulation_steps": 1,
     "maximum_accumulation_steps": 1,
+    "control_update_every_steps": 8,
+    "telemetry_every_steps": 16,
+    "public_codec_validation_every_steps": 64,
     "maximum_training_seconds": 600.0,
     "frontier_loss_weight": 0.1,
     "route_loss_weight": 0.1,

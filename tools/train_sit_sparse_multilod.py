@@ -357,6 +357,13 @@ def train(
     run_started = time.perf_counter()
     carried_seconds = float(state["training_seconds"])
     physical = int(training["physical_microbatch"])
+    control_interval = int(training["control_update_every_steps"])
+    telemetry_interval = int(training["telemetry_every_steps"])
+    public_validation_interval = int(
+        training["public_codec_validation_every_steps"]
+    )
+    if min(control_interval, telemetry_interval, public_validation_interval) <= 0:
+        raise ValueError("sparse runtime intervals must be positive")
     image_stride = physical * world_size
     island_id = 0 if deployment is None else int(deployment["island_id"])
     island_count = 1 if deployment is None else int(deployment["island_count"])
@@ -373,6 +380,22 @@ def train(
     )
     cursor_store_root = Path(cursor_store_temporary.name)
     cursor_job = 0
+    category_count = int(training["frontier_sampling"]["category_count"])
+    perplexity_value = float(category_count)
+    scale_perplexity_values = tuple(
+        float(value) for value in state["frontier_perplexity_ema_by_scale"]
+    )
+    estimator_probability = estimator_probability_from_perplexity(
+        float(
+            state["frontier_perplexity_ema_by_scale"][
+                curriculum.active_scale_count - 1
+            ]
+        ),
+        category_count=category_count,
+    )
+    report_started = run_started
+    report_images_seen = int(state["images_seen"])
+    report_preparation_seconds = 0.0
 
     def submit_cursor(executor, images_seen, scale_count):
         nonlocal cursor_job
@@ -412,6 +435,12 @@ def train(
     )
     while float(state["training_seconds"]) < maximum_seconds:
         step_started = time.perf_counter()
+        next_step = int(state["steps"]) + 1
+        control_step = next_step % control_interval == 0
+        report_step = next_step % telemetry_interval == 0
+        public_validation_step = (
+            next_step % public_validation_interval == 0
+        )
         current_images_seen = int(state["images_seen"])
         current_scale_count = curriculum.active_scale_count
         if (
@@ -461,10 +490,15 @@ def train(
             if destination.parent == cursor_store_root:
                 shutil.rmtree(destination)
         preparation_seconds = time.perf_counter() - preparation_started
+        report_preparation_seconds += preparation_seconds
         synchronizer.zero()
         synchronizer.begin_microbatch(final=True)
         encoded = model.encode_with_auxiliary(sampled.prepared)
-        decoded = model.decode(encoded.encoding)
+        decoded = (
+            model.decode(encoded.encoding)
+            if public_validation_step
+            else model.decode_prepared(encoded.encoding, sampled.prepared)
+        )
         reconstruction = sparse_multilod_losses(
             encoded,
             decoded,
@@ -473,10 +507,14 @@ def train(
             metadata_rvq_weight=model.config.metadata_rvq_fit_loss_weight,
         )
         frontier = sparse_frontier_losses(sampled.frontier_traces)
-        reconstruction_tree = sparse_reconstruction_tree_statistics(
-            decoded,
-            sampled.prepared,
-            sampled.frontier_traces,
+        reconstruction_tree = (
+            sparse_reconstruction_tree_statistics(
+                decoded,
+                sampled.prepared,
+                sampled.frontier_traces,
+            )
+            if report_step
+            else None
         )
         total = reconstruction.total + float(
             training["frontier_loss_weight"]
@@ -508,56 +546,55 @@ def train(
             outer = None
         synchronizer.zero()
 
-        observed_perplexity = frontier.perplexity.detach()
-        if world_size > 1:
-            distributed.all_reduce(observed_perplexity)
-            observed_perplexity.div_(world_size)
-        perplexity_value = float(observed_perplexity)
-        ema_weight = float(training["perplexity_ema_new_weight"])
-        perplexity_by_scale = frontier.perplexity_by_scale.detach()
-        if world_size > 1:
-            distributed.all_reduce(perplexity_by_scale)
-            perplexity_by_scale.div_(world_size)
-        scale_perplexity_values = tuple(
-            float(value) for value in perplexity_by_scale
-        )
         scale_ema = list(state["frontier_perplexity_ema_by_scale"])
-        for scale, value in enumerate(scale_perplexity_values):
-            scale_ema[scale] = (
-                (1.0 - ema_weight) * float(scale_ema[scale])
-                + ema_weight * value
-            )
-        state["frontier_perplexity_ema_by_scale"] = scale_ema
-        admission_scale = curriculum.active_scale_count - 1
-        estimator_probability = estimator_probability_from_perplexity(
-            float(scale_ema[admission_scale]),
-            category_count=int(
-                training["frontier_sampling"]["category_count"]
-            ),
-        )
         curriculum_observation = None
-        if estimator_probability >= float(
-            training["minimum_estimator_probability_for_scale_admission"]
-        ):
-            metadata_counts = encoded.encoding.metadata_document_offsets.diff()
-            curriculum_observation = curriculum.observe_sparse_multilod(
-                document_scale_capacities=tuple(
-                    trace.scale_capacities for trace in sampled.frontier_traces
-                ),
-                document_scale_ground_truth_events=tuple(
-                    trace.scale_ground_truth_event_counts
-                    for trace in sampled.frontier_traces
-                ),
-                document_scale_executed_events=(
-                    sampled.prepared.coefficients.document_scale_event_counts()
-                ),
-                route_tokens_per_document=(
-                    (model.sparse_config.route_codec.token_count,) * physical
-                ),
-                semantic_metadata_tokens_per_document=tuple(
-                    int(value) for value in metadata_counts
-                ),
+        if control_step:
+            observed_perplexity = frontier.perplexity.detach()
+            perplexity_by_scale = frontier.perplexity_by_scale.detach()
+            if world_size > 1:
+                distributed.all_reduce(observed_perplexity)
+                observed_perplexity.div_(world_size)
+                distributed.all_reduce(perplexity_by_scale)
+                perplexity_by_scale.div_(world_size)
+            perplexity_value = float(observed_perplexity)
+            scale_perplexity_values = tuple(
+                perplexity_by_scale.tolist()
             )
+            ema_weight = float(training["perplexity_ema_new_weight"])
+            for scale, value in enumerate(scale_perplexity_values):
+                scale_ema[scale] = (
+                    (1.0 - ema_weight) * float(scale_ema[scale])
+                    + ema_weight * value
+                )
+            state["frontier_perplexity_ema_by_scale"] = scale_ema
+            admission_scale = curriculum.active_scale_count - 1
+            estimator_probability = estimator_probability_from_perplexity(
+                float(scale_ema[admission_scale]),
+                category_count=category_count,
+            )
+            if estimator_probability >= float(
+                training["minimum_estimator_probability_for_scale_admission"]
+            ):
+                metadata_counts = tuple(
+                    encoded.encoding.metadata_document_offsets.diff().tolist()
+                )
+                curriculum_observation = curriculum.observe_sparse_multilod(
+                    document_scale_capacities=tuple(
+                        trace.scale_capacities
+                        for trace in sampled.frontier_traces
+                    ),
+                    document_scale_ground_truth_events=tuple(
+                        trace.scale_ground_truth_event_counts
+                        for trace in sampled.frontier_traces
+                    ),
+                    document_scale_executed_events=(
+                        sampled.prepared.coefficients.document_scale_event_counts()
+                    ),
+                    route_tokens_per_document=(
+                        (model.sparse_config.route_codec.token_count,) * physical
+                    ),
+                    semantic_metadata_tokens_per_document=metadata_counts,
+                )
         state["resolution_curriculum"] = curriculum.state_dict()
         state["steps"] = int(state["steps"]) + 1
         state["images_seen"] = int(state["images_seen"]) + physical * world_size
@@ -565,16 +602,24 @@ def train(
             carried_seconds + time.perf_counter() - run_started
         )
         step_seconds = time.perf_counter() - step_started
-        if telemetry is not None:
+        if telemetry is not None and report_step:
+            torch.cuda.synchronize(device)
+            report_finished = time.perf_counter()
+            report_seconds = report_finished - report_started
+            report_images = int(state["images_seen"]) - report_images_seen
+            if reconstruction_tree is None:
+                raise RuntimeError("report step omitted sparse tree statistics")
             telemetry.write(json.dumps({
                 "phase": "training",
                 "step": state["steps"],
                 "optimizer_updates": state["optimizer_updates"],
                 "images_seen": state["images_seen"],
                 "training_seconds": state["training_seconds"],
-                "step_seconds": step_seconds,
-                "preparation_seconds": preparation_seconds,
-                "images_per_second": physical * world_size / step_seconds,
+                "step_seconds": report_seconds / telemetry_interval,
+                "preparation_seconds": (
+                    report_preparation_seconds / telemetry_interval
+                ),
+                "images_per_second": report_images / report_seconds,
                 "active_scale_count": curriculum.active_scale_count,
                 "content_events": sampled.prepared.coefficients.event_count,
                 "dense_capacity": sampled.prepared.coefficients.dense_capacity,
@@ -611,6 +656,9 @@ def train(
                 "outer_update": outer,
             }, sort_keys=True) + "\n")
             telemetry.flush()
+            report_started = report_finished
+            report_images_seen = int(state["images_seen"])
+            report_preparation_seconds = 0.0
         if float(state["training_seconds"]) >= next_checkpoint:
             _save(
                 _checkpoint_path(configuration, f"step_{state['steps']:06d}.pt"),

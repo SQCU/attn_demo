@@ -14,6 +14,7 @@ from de_fault_transformer.packed_literal_prefix import (
 
 from src.data.sparse_multilod import (
     SparseCoefficientRows,
+    SparseTreeExecution,
     prepare_sparse_tree_execution,
 )
 from src.data.sparse_multilod_autoencoding import PreparedSparseMultiLOD
@@ -407,48 +408,33 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
 
     def _decoder_row_scales(
         self,
-        tree_route,
+        scale_document_offsets: tuple[torch.Tensor, ...],
+        scale_row_counts: tuple[int, ...],
         document_scale_input_scales: torch.Tensor,
     ) -> tuple[torch.Tensor, ...]:
         scales = []
-        for scale, offsets in enumerate(
-            tree_route.scale_document_offsets
-        ):
+        for scale, (offsets, row_count) in enumerate(zip(
+            scale_document_offsets,
+            scale_row_counts,
+            strict=True,
+        )):
             scales.append(
                 document_scale_input_scales[:, scale]
                 .repeat_interleave(
                     offsets.diff().to(torch.int64),
-                    output_size=tree_route.scale_successor_masks[
-                        scale
-                    ].shape[0],
+                    output_size=row_count,
                 )[:, None]
             )
         return tuple(scales)
 
-    def decode(
+    def _decode_execution(
         self,
         encoding: SparseMultiLODEncoding,
+        execution: SparseTreeExecution,
+        document_scale_input_scales: torch.Tensor,
     ) -> SparseMultiLODDecoding:
-        decoded_metadata = self.encoder.metadata_rvq.decode(
-            encoding.metadata_token_ids,
-            encoding.metadata_document_offsets,
-        )
-        (
-            document_scale_input_scales,
-            root_capacities,
-            active_scale_count,
-        ) = (
-            sparse_scale_input_scales_from_metadata_rows(
-                decoded_metadata,
-                scale_count=self.config.scale_count,
-            )
-        )
-        tree_route = self.route_codec.decode(
-            encoding.tree_route_code,
-            root_capacities=root_capacities,
-            scale_count=active_scale_count,
-        )
-        execution = prepare_sparse_tree_execution(tree_route)
+        """Decode one already-lowered sparse execution without reparsing it."""
+
         route_document_latents = self.route_codec.decode_document_latents(
             encoding.tree_route_code
         )
@@ -509,7 +495,8 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         )
         content_hidden = hidden.index_select(0, content_indices)
         row_scales = self._decoder_row_scales(
-            tree_route,
+            execution.scale_document_offsets,
+            tuple(values.shape[0] for values in execution.scale_ordinals),
             document_scale_input_scales,
         )
         normalized_values = (
@@ -540,6 +527,58 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 execution.scale_document_offsets
             ),
             states=hidden,
+        )
+
+    def decode_prepared(
+        self,
+        encoding: SparseMultiLODEncoding,
+        prepared: PreparedSparseMultiLOD,
+    ) -> SparseMultiLODDecoding:
+        """Training path over the exact sparse execution already in memory."""
+
+        tokens = prepared.event_tokens
+        execution = SparseTreeExecution(
+            scale_ordinals=tokens.scale_ordinals,
+            scale_document_offsets=tokens.scale_document_offsets,
+            content_document_offsets=tokens.content_document_offsets,
+            scale_sequence_indices=tokens.scale_sequence_indices,
+            sequence_scale_ids=tokens.sequence_scale_ids,
+            sequence_ordinals=tokens.sequence_ordinals,
+        )
+        return self._decode_execution(
+            encoding,
+            execution,
+            tokens.document_scale_input_scales,
+        )
+
+    def decode(
+        self,
+        encoding: SparseMultiLODEncoding,
+    ) -> SparseMultiLODDecoding:
+        decoded_metadata = self.encoder.metadata_rvq.decode(
+            encoding.metadata_token_ids,
+            encoding.metadata_document_offsets,
+        )
+        (
+            document_scale_input_scales,
+            root_capacities,
+            active_scale_count,
+        ) = (
+            sparse_scale_input_scales_from_metadata_rows(
+                decoded_metadata,
+                scale_count=self.config.scale_count,
+            )
+        )
+        tree_route = self.route_codec.decode(
+            encoding.tree_route_code,
+            root_capacities=root_capacities,
+            scale_count=active_scale_count,
+        )
+        execution = prepare_sparse_tree_execution(tree_route)
+        return self._decode_execution(
+            encoding,
+            execution,
+            document_scale_input_scales,
         )
 
     def forward(

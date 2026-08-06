@@ -35,7 +35,6 @@ class SparseFrontierSamplingTrace:
     scale_sampled_masks: tuple[torch.Tensor, ...]
     scale_estimator_selections: tuple[torch.Tensor, ...]
     scale_estimator_probabilities: tuple[float, ...]
-    ground_truth_input_events: int
     executed_events: int
     scale_ground_truth_event_counts: tuple[int, ...]
     scale_capacities: tuple[int, ...]
@@ -175,7 +174,6 @@ def sample_sparse_frontier(
     samples_by_scale: list[torch.Tensor] = []
     selections_by_scale: list[torch.Tensor] = []
     probabilities_by_scale: list[float] = []
-    ground_truth_input_events = 0
     executed_events = 0
 
     for scale in range(maximum_scales):
@@ -231,16 +229,18 @@ def sample_sparse_frontier(
         samples_by_scale.append(execution_masks)
         selections_by_scale.append(selections)
         probabilities_by_scale.append(probability)
-        ground_truth_input_events += int((~selections).sum())
         executed_events += rows.event_count
-        if not can_advance or not execution_masks.ne(0).any():
+        if not can_advance:
             break
-        rows = cursor.advance(
+        successor_rows = cursor.advance(
             scale,
             rows,
             execution_masks,
             device=device,
         ).successor_rows
+        if successor_rows.event_count == 0:
+            break
+        rows = successor_rows
 
     document_rms = torch.tensor(
         cursor.header.document_rms,
@@ -262,7 +262,6 @@ def sample_sparse_frontier(
             scale_sampled_masks=tuple(samples_by_scale),
             scale_estimator_selections=tuple(selections_by_scale),
             scale_estimator_probabilities=tuple(probabilities_by_scale),
-            ground_truth_input_events=ground_truth_input_events,
             executed_events=executed_events,
             scale_ground_truth_event_counts=tuple(
                 scale.event_count for scale in cursor.header.scales
