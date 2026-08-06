@@ -65,6 +65,16 @@ class SparseFrontierStep(NamedTuple):
     successor_rows: SparseCoefficientRows
 
 
+class _MappedSparseCoefficientScale(NamedTuple):
+    """Read-only views over one stored sparse scale, never its capacity."""
+
+    ordinals: torch.Tensor
+    valid_counts: torch.Tensor
+    significant: torch.Tensor
+    successor_masks: torch.Tensor
+    values: torch.Tensor
+
+
 def _layout_mapping(layout: CoefficientLayout) -> dict[str, object]:
     return {
         "height": layout.height,
@@ -383,36 +393,6 @@ def _write_range(path: Path, values: torch.Tensor, *, start: int) -> None:
         destination.write(payload)
 
 
-def _read_selected(
-    path: Path,
-    *,
-    dtype: torch.dtype,
-    positions: list[int],
-    width: int = 1,
-) -> torch.Tensor:
-    if not positions:
-        return torch.empty(0, width, dtype=dtype)
-    parts = []
-    run_start = positions[0]
-    run_stop = run_start + 1
-    for position in (*positions[1:], None):
-        if position is not None and position == run_stop:
-            run_stop += 1
-            continue
-        parts.append(
-            _read_range(
-                path,
-                dtype=dtype,
-                start=run_start * width,
-                count=(run_stop - run_start) * width,
-            ).reshape(run_stop - run_start, width)
-        )
-        if position is not None:
-            run_start = position
-            run_stop = position + 1
-    return torch.cat(tuple(parts), dim=0)
-
-
 def _child_ordinals(
     parent_scale: int,
     parent_ordinals: torch.Tensor,
@@ -437,7 +417,60 @@ class SparseCoefficientCursor:
 
     def __init__(self, header: SparseCoefficientStoreHeader) -> None:
         self.header = header
-        self._mapped_scales: set[int] = set()
+        self._mapped_scales: dict[int, _MappedSparseCoefficientScale] = {}
+
+    @staticmethod
+    def _map_file(
+        path: Path,
+        *,
+        dtype: torch.dtype,
+        size: int,
+    ) -> torch.Tensor:
+        if size == 0:
+            return torch.empty(0, dtype=dtype)
+        return torch.from_file(
+            str(path),
+            shared=False,
+            size=size,
+            dtype=dtype,
+        )
+
+    def _mapped_scale(self, scale: int) -> _MappedSparseCoefficientScale:
+        mapped = self._mapped_scales.get(scale)
+        if mapped is not None:
+            return mapped
+        directory = self.header.scales[scale]
+        count = directory.event_count
+        width = directory.value_width
+        mapped = _MappedSparseCoefficientScale(
+            ordinals=self._map_file(
+                directory.ordinals_path,
+                dtype=torch.int64,
+                size=count,
+            ),
+            valid_counts=self._map_file(
+                directory.valid_counts_path,
+                dtype=torch.int32,
+                size=count,
+            ),
+            significant=self._map_file(
+                directory.significant_path,
+                dtype=torch.uint8,
+                size=count,
+            ),
+            successor_masks=self._map_file(
+                directory.successor_masks_path,
+                dtype=torch.uint8,
+                size=count,
+            ),
+            values=self._map_file(
+                directory.values_path,
+                dtype=torch.float32,
+                size=count * width,
+            ).reshape(count, width),
+        )
+        self._mapped_scales[scale] = mapped
+        return mapped
 
     def gather(
         self,
@@ -450,43 +483,14 @@ class SparseCoefficientCursor:
 
         requested = ordinals.detach().to(device="cpu", dtype=torch.int64)
         directory = self.header.scales[scale]
-        self._mapped_scales.add(scale)
-        page_lasts = tuple(page.last_ordinal for page in directory.pages)
-        requests_by_page: dict[int, list[int]] = {}
-        for request_index, ordinal in enumerate(requested.tolist()):
-            page_index = bisect_left(page_lasts, ordinal)
-            if (
-                page_index < len(directory.pages)
-                and directory.pages[page_index].first_ordinal <= ordinal
-            ):
-                requests_by_page.setdefault(page_index, []).append(request_index)
-
-        matches: list[tuple[int, int]] = []
-        for page_index, request_indices in requests_by_page.items():
-            page = directory.pages[page_index]
-            page_ordinals = _read_range(
-                directory.ordinals_path,
-                dtype=torch.int64,
-                start=page.row_start,
-                count=page.row_count,
-            )
-            page_requests = requested[request_indices]
-            positions = torch.searchsorted(page_ordinals, page_requests)
-            clamped = positions.clamp(max=max(page.row_count - 1, 0))
-            matched = positions.lt(page.row_count) & page_ordinals.index_select(
-                0,
-                clamped,
-            ).eq(page_requests)
-            matches.extend(
-                (
-                    request_indices[local_index],
-                    page.row_start + int(clamped[local_index]),
-                )
-                for local_index in matched.nonzero().flatten().tolist()
-            )
-        matches.sort(key=lambda match: match[1])
-        destinations = [match[0] for match in matches]
-        file_positions = [match[1] for match in matches]
+        mapped = self._mapped_scale(scale)
+        positions = torch.searchsorted(mapped.ordinals, requested)
+        clamped = positions.clamp(max=max(directory.event_count - 1, 0))
+        matched = positions.lt(directory.event_count)
+        if directory.event_count:
+            matched &= mapped.ordinals.index_select(0, clamped).eq(requested)
+        destinations = matched.nonzero().flatten()
+        file_positions = clamped.index_select(0, destinations)
         width = directory.value_width
         values = torch.zeros(requested.shape[0], width, dtype=torch.float32)
         valid_counts = torch.full(
@@ -496,27 +500,19 @@ class SparseCoefficientCursor:
         )
         significant = torch.zeros(requested.shape[0], dtype=torch.bool)
         successor_masks = torch.zeros(requested.shape[0], dtype=torch.uint8)
-        values[destinations] = _read_selected(
-            directory.values_path,
-            dtype=torch.float32,
-            positions=file_positions,
-            width=width,
+        values[destinations] = mapped.values.index_select(0, file_positions)
+        valid_counts[destinations] = mapped.valid_counts.index_select(
+            0,
+            file_positions,
         )
-        valid_counts[destinations] = _read_selected(
-            directory.valid_counts_path,
-            dtype=torch.int32,
-            positions=file_positions,
-        ).flatten()
-        significant[destinations] = _read_selected(
-            directory.significant_path,
-            dtype=torch.uint8,
-            positions=file_positions,
-        ).flatten().to(torch.bool)
-        successor_masks[destinations] = _read_selected(
-            directory.successor_masks_path,
-            dtype=torch.uint8,
-            positions=file_positions,
-        ).flatten()
+        significant[destinations] = mapped.significant.index_select(
+            0,
+            file_positions,
+        ).to(torch.bool)
+        successor_masks[destinations] = mapped.successor_masks.index_select(
+            0,
+            file_positions,
+        )
         return SparseCoefficientRows(
             values=values.to(device),
             ordinals=requested.to(device),
