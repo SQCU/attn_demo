@@ -229,16 +229,19 @@ def _child_ordinals(
     parent_scale: int,
     parent_ordinals: torch.Tensor,
     successor_masks: torch.Tensor,
+    child_capacity: int,
 ) -> torch.Tensor:
     if parent_scale == 0:
-        return parent_ordinals[successor_masks.bitwise_and(1).ne(0)]
+        requested = parent_ordinals[successor_masks.bitwise_and(1).ne(0)]
+        return requested[requested.lt(child_capacity)]
     slots = torch.arange(4, dtype=torch.int64, device=parent_ordinals.device)
     live = (
         successor_masks[:, None]
         .bitwise_and(torch.ones_like(slots)[None, :] << slots)
         .ne(0)
     )
-    return (parent_ordinals[:, None] * 4 + slots[None, :])[live]
+    requested = (parent_ordinals[:, None] * 4 + slots[None, :])[live]
+    return requested[requested.lt(child_capacity)]
 
 
 class SparseCoefficientCursor:
@@ -352,6 +355,7 @@ class SparseCoefficientCursor:
             parent_scale,
             input_rows.ordinals,
             sampled_successor_masks,
+            self.header.scales[parent_scale + 1].capacity,
         )
         successor_rows = self.gather(
             parent_scale + 1,
@@ -388,12 +392,104 @@ class SparseCoefficientCursor:
         return tuple(prefix)
 
 
+class SparseDocumentCursor(SparseCoefficientCursor):
+    """Apply the same +1 frontier law to a procedural in-memory sparse tree."""
+
+    def __init__(self, document: SparseMultiLODDocument) -> None:
+        scales = tuple(
+            SparseCoefficientScaleDirectory(
+                event_count=rows.event_count,
+                capacity=rows.capacity,
+                value_width=rows.values.shape[-1],
+                ordinals_path=Path(),
+                valid_counts_path=Path(),
+                significant_path=Path(),
+                successor_masks_path=Path(),
+                values_path=Path(),
+            )
+            for rows in document.scales
+        )
+        super().__init__(
+            SparseCoefficientStoreHeader(
+                layout=document.layout,
+                document_rms=float(document.document_rms),
+                relative_epsilon=document.relative_epsilon,
+                scales=scales,
+                source_parameters=document.source_parameters,
+            )
+        )
+        self.document = document
+        self._mapped_scales = {
+            scale: rows for scale, rows in enumerate(document.scales)
+        }
+
+    def gather(
+        self,
+        scale: int,
+        ordinals: torch.Tensor,
+        *,
+        device: torch.device | str,
+    ) -> SparseCoefficientRows:
+        source = self.document.scales[scale]
+        requested = ordinals.detach().to(
+            device=source.ordinals.device,
+            dtype=torch.int64,
+        )
+        positions = torch.searchsorted(source.ordinals, requested)
+        clamped = positions.clamp(max=max(source.event_count - 1, 0))
+        matched = (
+            positions.lt(source.event_count)
+            & source.ordinals.index_select(0, clamped).eq(requested)
+        ) if source.event_count else torch.zeros_like(requested, dtype=torch.bool)
+        matched_sources = clamped[matched]
+        width = source.values.shape[-1]
+        values = source.values.new_zeros(requested.shape[0], width)
+        valid_counts = torch.full(
+            (requested.shape[0],),
+            width,
+            dtype=torch.int32,
+            device=requested.device,
+        )
+        significant = torch.zeros(
+            requested.shape[0],
+            dtype=torch.bool,
+            device=requested.device,
+        )
+        successor_masks = torch.zeros(
+            requested.shape[0],
+            dtype=torch.uint8,
+            device=requested.device,
+        )
+        values[matched] = source.values.index_select(0, matched_sources)
+        valid_counts[matched] = source.valid_counts.index_select(
+            0,
+            matched_sources,
+        )
+        significant[matched] = source.significant.index_select(
+            0,
+            matched_sources,
+        )
+        successor_masks[matched] = source.successor_masks.index_select(
+            0,
+            matched_sources,
+        )
+        return SparseCoefficientRows(
+            values=values.to(device),
+            ordinals=requested.to(device),
+            valid_counts=valid_counts.to(device),
+            significant=significant.to(device),
+            successor_masks=successor_masks.to(device),
+            capacity=source.capacity,
+        )
+
+
 __all__ = [
     "SPARSE_COEFFICIENT_STORE_FORMAT",
     "SparseCoefficientCursor",
     "SparseCoefficientScaleDirectory",
     "SparseCoefficientStoreHeader",
     "SparseCoefficientStoreWriter",
+    "SparseDocumentCursor",
     "SparseFrontierStep",
     "open_sparse_coefficient_store",
     "write_sparse_coefficient_document",
