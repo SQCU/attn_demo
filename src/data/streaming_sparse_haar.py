@@ -178,6 +178,80 @@ class _DetailRowCollector:
 
         offset = 0
         count = details.shape[0]
+        while offset < count and self.next_rank % self.cells_per_row:
+            ordinal, cell = divmod(self.next_rank, self.cells_per_row)
+            copied = min(self.cells_per_row - cell, count - offset)
+            self.current_values[:, :, cell : cell + copied].copy_(
+                details[offset : offset + copied].permute(1, 2, 0)
+            )
+            offset += copied
+            self.next_rank += copied
+            self.current_valid_cells = max(
+                self.current_valid_cells,
+                cell + copied,
+            )
+            if cell + copied == self.cells_per_row:
+                self.flush()
+
+        complete_rows = (count - offset) // self.cells_per_row
+        if complete_rows:
+            scalar_count = complete_rows * self.cells_per_row
+            values = (
+                details[offset : offset + scalar_count]
+                .reshape(
+                    complete_rows,
+                    self.cells_per_row,
+                    3,
+                    self.channels,
+                )
+                .permute(0, 2, 3, 1)
+                .contiguous()
+            )
+            first_ordinal = self.next_rank // self.cells_per_row
+            successor_masks = torch.zeros(
+                complete_rows,
+                dtype=torch.uint8,
+                device=details.device,
+            )
+            if self.child is not None:
+                matching = tuple(
+                    (ordinal, mask)
+                    for ordinal, mask in self.child.pending_parent_masks.items()
+                    if first_ordinal
+                    <= ordinal
+                    < first_ordinal + complete_rows
+                )
+                if matching:
+                    local_ordinals = torch.tensor(
+                        tuple(
+                            ordinal - first_ordinal
+                            for ordinal, _mask in matching
+                        ),
+                        dtype=torch.int64,
+                        device=details.device,
+                    )
+                    successor_masks[local_ordinals] = torch.tensor(
+                        tuple(mask for _ordinal, mask in matching),
+                        dtype=torch.uint8,
+                        device=details.device,
+                    )
+                    for ordinal, _mask in matching:
+                        del self.child.pending_parent_masks[ordinal]
+            significant = values.abs().amax(dim=(1, 2, 3)).gt(
+                self.absolute_epsilon
+            )
+            selected = (significant | successor_masks.ne(0)).nonzero().flatten()
+            if selected.numel():
+                selected_ordinals = selected + first_ordinal
+                self._append_complete_rows(
+                    values.index_select(0, selected),
+                    selected_ordinals,
+                    significant.index_select(0, selected),
+                    successor_masks.index_select(0, selected),
+                )
+            offset += scalar_count
+            self.next_rank += scalar_count
+
         while offset < count:
             ordinal, cell = divmod(self.next_rank, self.cells_per_row)
             if self.current_ordinal != ordinal:
@@ -201,6 +275,62 @@ class _DetailRowCollector:
             )
             if cell + copied == self.cells_per_row:
                 self.flush()
+
+    def _append_complete_rows(
+        self,
+        values: torch.Tensor,
+        ordinals: torch.Tensor,
+        significant: torch.Tensor,
+        successor_masks: torch.Tensor,
+    ) -> None:
+        """Append already filtered complete rows with work proportional to K."""
+
+        position = 0
+        row_count = values.shape[0]
+        while position < row_count:
+            available = (
+                row_count - position
+                if self.row_sink is None
+                else self.maximum_buffered_rows - len(self.values)
+            )
+            stop = min(row_count, position + available)
+            row_values = values[position:stop]
+            row_ordinals = tuple(
+                int(value) for value in ordinals[position:stop].tolist()
+            )
+            row_significant = tuple(
+                bool(value) for value in significant[position:stop].tolist()
+            )
+            row_successors = tuple(
+                int(value)
+                for value in successor_masks[position:stop].tolist()
+            )
+            self.values.extend(row_values.reshape(stop - position, -1).unbind())
+            self.ordinals.extend(row_ordinals)
+            self.valid_counts.extend(
+                (self.cells_per_row * self.channels * 3,)
+                * (stop - position)
+            )
+            self.significant.extend(row_significant)
+            self.successor_masks.extend(row_successors)
+            for ordinal, successor_mask in zip(
+                row_ordinals,
+                row_successors,
+                strict=True,
+            ):
+                parent_ordinal, child_slot = divmod(ordinal, 4)
+                self.pending_parent_masks[parent_ordinal] = (
+                    self.pending_parent_masks.get(parent_ordinal, 0)
+                    | (1 << child_slot)
+                )
+                if self.direct_events is not None:
+                    self.direct_events.add(ordinal)
+            position = stop
+            if (
+                self.row_sink is not None
+                and len(self.values) == self.maximum_buffered_rows
+            ):
+                self._emit_page()
 
     def _child_mask(self, ordinal: int) -> int:
         if self.child is None:
