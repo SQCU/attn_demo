@@ -258,15 +258,20 @@ class SparseTreeRouteCodec(nn.Module):
         )
         probabilities = logits.softmax(dim=-1)
         token_ids = logits.argmax(dim=-1)
-        hard = functional.one_hot(
-            token_ids,
-            self.config.codebook_size,
-        ).to(probabilities.dtype)
-        assignments = hard + probabilities - probabilities.detach()
-        document_latents = torch.einsum(
+        stages = torch.arange(
+            self.config.token_count,
+            dtype=torch.int64,
+            device=token_ids.device,
+        )[None, :]
+        hard_document_latents = self.codebooks[stages, token_ids].sum(dim=1)
+        soft_document_latents = torch.einsum(
             "bsc,sch->bh",
-            assignments,
-            self.codebooks,
+            probabilities,
+            self.codebooks.detach(),
+        )
+        document_latents = (
+            hard_document_latents
+            + (soft_document_latents - soft_document_latents.detach())
         ) * (self.config.token_count**-0.5)
         return token_ids, document_latents
 
