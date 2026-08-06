@@ -82,6 +82,7 @@ class SparseMultiLODBatch:
     document_rms: torch.Tensor
     relative_epsilon: float
     source_parameters: tuple[object, ...]
+    document_scale_counts: tuple[int, ...]
 
     @property
     def document_count(self) -> int:
@@ -161,6 +162,7 @@ class SparseEventTokenBatch:
     sequence_successor_masks: torch.Tensor
     sequence_significant: torch.Tensor
     sequence_input_scales: torch.Tensor
+    document_scale_counts: tuple[int, ...]
 
     @property
     def event_count(self) -> int:
@@ -260,6 +262,9 @@ def pack_sparse_multilod_documents(
         source_parameters=tuple(
             document.source_parameters for document in documents
         ),
+        document_scale_counts=tuple(
+            len(document.scales) for document in documents
+        ),
     )
 
 
@@ -348,6 +353,11 @@ def prepare_sparse_event_tokens(
         reciprocal_rms = (
             square_sums / valid_sums.clamp_min(1.0)
         ).sqrt().clamp_min(torch.finfo(values.dtype).tiny).reciprocal()
+        reciprocal_rms = torch.where(
+            valid_sums.gt(0),
+            reciprocal_rms,
+            torch.ones_like(reciprocal_rms),
+        )
         quantization = 1 << scale_normalization_fractional_bits
         reciprocal_rms = torch.exp2(
             torch.round(reciprocal_rms.log2() * quantization)
@@ -367,7 +377,7 @@ def prepare_sparse_event_tokens(
         torch.full(
             (rows.event_count,),
             scale,
-            dtype=torch.int16,
+            dtype=torch.int64,
             device=device,
         )
         for scale, rows in enumerate(coefficients.scales)
@@ -409,6 +419,7 @@ def prepare_sparse_event_tokens(
             tuple(scale_input_scales),
             scale_sequence_indices,
         ),
+        document_scale_counts=coefficients.document_scale_counts,
     )
 
 
@@ -475,7 +486,7 @@ def prepare_sparse_tree_execution(
         torch.full(
             (ordinals.shape[0],),
             scale,
-            dtype=torch.int16,
+            dtype=torch.int64,
             device=device,
         )
         for scale, ordinals in enumerate(scale_ordinals)

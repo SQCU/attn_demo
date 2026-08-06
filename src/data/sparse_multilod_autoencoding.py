@@ -154,7 +154,6 @@ def prepare_sparse_multilod_metadata(
     del serialization
 
     device = coefficients.document_rms.device
-    scale_count = len(coefficients.scales)
     quantization = 1 << scale_normalization_fractional_bits
     quantized = torch.round(
         event_tokens.document_scale_input_scales.log2() * quantization
@@ -163,14 +162,15 @@ def prepare_sparse_multilod_metadata(
     row_offsets = [0]
     document_row_offsets = [0]
     for document in range(coefficients.document_count):
+        document_scale_count = coefficients.document_scale_counts[document]
         for start in range(
             0,
-            scale_count,
+            document_scale_count,
             SPARSE_SCALE_NORMALIZATION_VALUES_PER_ROW,
         ):
             stop = min(
                 start + SPARSE_SCALE_NORMALIZATION_VALUES_PER_ROW,
-                scale_count,
+                document_scale_count,
             )
             header = torch.tensor(
                 (
@@ -178,7 +178,7 @@ def prepare_sparse_multilod_metadata(
                     start,
                     stop - start,
                     scale_normalization_fractional_bits,
-                    scale_count,
+                    document_scale_count,
                     coefficients.scales[0].document_capacities[document],
                 ),
                 dtype=torch.int64,
@@ -191,7 +191,11 @@ def prepare_sparse_multilod_metadata(
             row_offsets.append(row_offsets[-1] + coordinates.shape[0])
         document_row_offsets.append(
             document_row_offsets[-1]
-            + (scale_count + SPARSE_SCALE_NORMALIZATION_VALUES_PER_ROW - 1)
+            + (
+                document_scale_count
+                + SPARSE_SCALE_NORMALIZATION_VALUES_PER_ROW
+                - 1
+            )
             // SPARSE_SCALE_NORMALIZATION_VALUES_PER_ROW
         )
     rows = PackedFieldMetadataRows(
@@ -215,9 +219,7 @@ def prepare_sparse_multilod_metadata(
 
 def sparse_scale_input_scales_from_metadata_rows(
     rows: PackedIntegerDescriptorRows,
-    *,
-    scale_count: int,
-) -> tuple[torch.Tensor, tuple[int, ...], int]:
+) -> tuple[torch.Tensor, tuple[int, ...], tuple[int, ...]]:
     """Recover public log-quantized scale statistics without a side channel."""
 
     row_counts = rows.document_row_offsets.diff().to(torch.int64)
@@ -242,6 +244,20 @@ def sparse_scale_input_scales_from_metadata_rows(
         device=rows.values.device,
     )
     active = slots[None, :].lt(counts[:, None])
+    first_rows = starts.eq(0)
+    document_scale_counts_tensor = torch.zeros(
+        row_counts.shape[0],
+        dtype=torch.int64,
+        device=rows.values.device,
+    ).index_copy(
+        0,
+        selected_documents[first_rows],
+        values[first_rows, 7],
+    )
+    document_scale_counts = tuple(
+        int(value) for value in document_scale_counts_tensor
+    )
+    scale_count = max(document_scale_counts)
     destinations = (
         selected_documents[:, None] * scale_count
         + starts[:, None]
@@ -266,7 +282,6 @@ def sparse_scale_input_scales_from_metadata_rows(
         destinations,
         quantized.to(torch.float32) / divisors.to(torch.float32),
     )
-    first_rows = starts.eq(0)
     root_capacities = torch.zeros(
         row_counts.shape[0],
         dtype=torch.int64,
@@ -276,11 +291,10 @@ def sparse_scale_input_scales_from_metadata_rows(
         selected_documents[first_rows],
         values[first_rows, 8],
     )
-    active_scale_count = int(values[first_rows, 7].max())
     return (
         torch.exp2(flattened.reshape(row_counts.shape[0], scale_count)),
         tuple(int(value) for value in root_capacities),
-        active_scale_count,
+        document_scale_counts,
     )
 
 

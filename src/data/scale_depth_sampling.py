@@ -7,32 +7,28 @@ import math
 
 @dataclass(frozen=True, slots=True)
 class ScaleDepthSampling:
-    """Map spatial geometry to a bounded dyadic hierarchy depth.
+    """Map spatial geometry to its natural dyadic hierarchy depth.
 
     ``target_coarsest_dimension`` names the desired largest dimension of the
-    approximation plane. The serialization supplies the model's admitted
-    maximum; an online source request may temporarily lower that maximum so a
+    approximation plane. An online source request may temporarily lower the
+    admitted depth so a
     resolution curriculum does not construct fine-resolution documents before
     admitting their hierarchy depth.
     """
 
     target_coarsest_dimension: int
     minimum_levels: int
-    maximum_levels: int
 
     @classmethod
     def from_configuration(
         cls,
         configuration: Mapping[str, object],
-        *,
-        maximum_levels: int,
     ) -> "ScaleDepthSampling":
         return cls(
             target_coarsest_dimension=int(
                 configuration["target_coarsest_dimension"]
             ),
             minimum_levels=int(configuration["minimum_levels"]),
-            maximum_levels=maximum_levels,
         )
 
     def levels_for_shape(
@@ -46,19 +42,18 @@ class ScaleDepthSampling:
 
         ratio = max(height, width) / self.target_coarsest_dimension
         desired = max(0, math.ceil(math.log2(max(ratio, 1.0))))
-        admitted_levels = (
-            self.maximum_levels
-            if maximum_scale_count is None
-            else min(self.maximum_levels, maximum_scale_count - 1)
-        )
         dyadic_levels = min(
             _dyadic_valuation(height),
             _dyadic_valuation(width),
         )
+        admitted_levels = (
+            dyadic_levels
+            if maximum_scale_count is None
+            else min(dyadic_levels, maximum_scale_count - 1)
+        )
         return min(
             max(desired, self.minimum_levels),
             admitted_levels,
-            dyadic_levels,
         )
 
     def shape_is_admitted(

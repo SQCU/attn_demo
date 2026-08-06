@@ -32,6 +32,7 @@ from .spectral_image_tokenizer_encoder import (
     ContinuousSITEncoding,
 )
 from .sparse_tree_route_codec import (
+    SPARSE_INTEGER_ADDRESS_BITS,
     SparseTreeRouteCode,
     SparseTreeRouteCodec,
     SparseTreeRouteCodecConfig,
@@ -79,28 +80,24 @@ class SparseMultiLODOutput(NamedTuple):
 class SparseMultiLODSITConfig:
     """Open-depth address and whole-document route-code dimensions."""
 
-    ordinal_bits: int
-    scale_bits: int
     frontier_hidden_dim: int
     frontier_prior_pseudocount: float
     route_codec: SparseTreeRouteCodecConfig
 
 
 class SparseTreeAddressEmbedding(nn.Module):
-    """Bounded binary address features without a dense position table."""
+    """Exact nonnegative int64 address features without a position table."""
 
     def __init__(
         self,
         hidden_dim: int,
         *,
-        ordinal_bits: int,
-        scale_bits: int,
         device: torch.device | str,
         dtype: torch.dtype,
     ) -> None:
         super().__init__()
         self.projection = nn.Linear(
-            ordinal_bits + scale_bits,
+            2 * SPARSE_INTEGER_ADDRESS_BITS,
             hidden_dim,
             bias=False,
             device=device,
@@ -108,11 +105,19 @@ class SparseTreeAddressEmbedding(nn.Module):
         )
         self.register_buffer(
             "ordinal_shifts",
-            torch.arange(ordinal_bits, dtype=torch.int64, device=device),
+            torch.arange(
+                SPARSE_INTEGER_ADDRESS_BITS,
+                dtype=torch.int64,
+                device=device,
+            ),
         )
         self.register_buffer(
             "scale_shifts",
-            torch.arange(scale_bits, dtype=torch.int64, device=device),
+            torch.arange(
+                SPARSE_INTEGER_ADDRESS_BITS,
+                dtype=torch.int64,
+                device=device,
+            ),
         )
 
     def forward(
@@ -205,15 +210,11 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         )
         self.analysis_address_embedding = SparseTreeAddressEmbedding(
             config.hidden_dim,
-            ordinal_bits=sparse_config.ordinal_bits,
-            scale_bits=sparse_config.scale_bits,
             device=device,
             dtype=dtype,
         )
         self.synthesis_address_embedding = SparseTreeAddressEmbedding(
             config.hidden_dim,
-            ordinal_bits=sparse_config.ordinal_bits,
-            scale_bits=sparse_config.scale_bits,
             device=device,
             dtype=dtype,
         )
@@ -648,17 +649,16 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         (
             document_scale_input_scales,
             root_capacities,
-            active_scale_count,
+            document_scale_counts,
         ) = (
             sparse_scale_input_scales_from_metadata_rows(
                 decoded_metadata,
-                scale_count=self.config.scale_count,
             )
         )
         tree_route = self.route_codec.decode(
             encoding.tree_route_code,
             root_capacities=root_capacities,
-            scale_count=active_scale_count,
+            document_scale_counts=document_scale_counts,
         )
         execution = prepare_sparse_tree_execution(tree_route)
         return self._decode_execution(

@@ -199,7 +199,6 @@ def open_source(
         or (serialization is not None and not serialization.variable_depth)
         else ScaleDepthSampling.from_configuration(
             scale_depth_configuration,
-            maximum_levels=levels,
         )
     )
     return DragonSource(
