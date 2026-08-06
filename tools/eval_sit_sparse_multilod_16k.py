@@ -173,15 +173,26 @@ def main() -> None:
             losses.total.backward()
     if device.type == "cuda":
         torch.cuda.synchronize(device)
+    content_events = prepared.event_tokens.event_count
+    semantic_metadata_tokens = int(
+        encoded.encoding.metadata_token_ids.shape[0]
+    )
+    route_code_tokens = int(
+        encoded.encoding.tree_route_code.token_ids.shape[0]
+    )
     print(json.dumps({
         "image_pixels": document.layout.coefficient_count,
         "dense_physical_brick_addresses": sum(SCALE_DENSE_CAPACITIES),
-        "content_events": prepared.event_tokens.event_count,
-        "semantic_metadata_tokens": int(
-            encoded.encoding.metadata_token_ids.shape[0]
+        "content_events": content_events,
+        "semantic_metadata_tokens": semantic_metadata_tokens,
+        "route_code_tokens": route_code_tokens,
+        "attention_sequence_rows": (
+            content_events + semantic_metadata_tokens
         ),
-        "route_code_tokens": int(
-            encoded.encoding.tree_route_code.token_ids.shape[0]
+        "pinnacle_public_tokens_excluding_exceptions": (
+            content_events
+            + semantic_metadata_tokens
+            + route_code_tokens
         ),
         "route_exceptions": int(encoded.encoding.route_exception_count),
         "route_accuracy": float(losses.route_accuracy.detach()),

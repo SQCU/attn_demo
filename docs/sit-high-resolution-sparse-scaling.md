@@ -234,6 +234,52 @@ parameter count is independent of image node count, and the named run's
 20-bit Morton features cover 1,048,576 row ordinals without enlarging its six-
 token vocabulary.
 
+## Concrete 16K call admission
+
+The open-depth implementation has a durable resource evaluator at
+`tools/eval_sit_sparse_multilod_16k.py`. Its inductive document declares a
+16,384 by 16,384 RGB field, a 16 by 16 coarsest plane, ten Haar levels, and
+sixteen coefficient cells per physical brick. The corresponding dense
+geometry contains 5,592,416 possible brick addresses. That number is never a
+tensor dimension.
+
+The retained event profile used by the evaluator is
+
+```
+(16, 16, 64, 256, 512, 512, 256, 128, 64, 32, 16),
+```
+
+or `K = 1,872`. On one ws-1 accelerator, committed revision `0a4ca69`
+completed both encoder/decoder inference and a full backward pass. The
+attention document contained 1,872 content rows plus 37 semantic metadata
+rows, hence 1,909 rows. The separate whole-document route used six learned
+IDs. At the zero-exception training limit, public transport is therefore
+
+```
+K + semantic metadata + route IDs = 1,872 + 37 + 6 = 1,915 tokens.
+```
+
+The largest materialized coefficient-event axis was 512, not 5,592,416.
+Peak CUDA allocation was 297,180,672 bytes for inference and 1,092,748,800
+bytes for the backward call. The sparse-zero route initialization predicted
+74.57 percent of this deliberately simple tree's masks and required 476 exact
+exception records. That initialization statistic is not a trained sparsity
+claim; the route loss trains those exception records toward zero while exact
+records preserve the source tree during training.
+
+Normalization is also counted transport. Each scale's reciprocal RMS is
+log2-quantized into ordinary semantic-metadata rows, together with the root
+brick capacity. Synthesis reconstructs these values by decoding the public
+metadata IDs. No floating scale statistics, root capacities, scale-local
+validity masks, or dense geometry cross the public encoder/decoder boundary as
+an uncounted side channel.
+
+This evaluator establishes call representability for a ground-truth sparse
+16K tree. It intentionally does not estimate the natural-image distribution
+of `K`, claim that every 16K image fits 2,048 rows, or validate renderer and
+curriculum throughput. Those are separate data-mixture and training
+measurements.
+
 ## Measurement agenda
 
 Encoder performance is reported with compilation isolated from steady state.
