@@ -93,6 +93,8 @@ def _shift_coordinates(
 ) -> torch.Tensor:
     height, width = coordinates.shape[:2]
     shifted = torch.full_like(coordinates, -1.0)
+    if abs(row_offset) >= height or abs(column_offset) >= width:
+        return shifted
     source_row_start = max(0, -row_offset)
     source_row_stop = min(height, height - row_offset)
     source_column_start = max(0, -column_offset)
