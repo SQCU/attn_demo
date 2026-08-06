@@ -209,7 +209,20 @@ class ZTPDocumentRouteRVQ(nn.Module):
                 desired = (
                     target_logits[rows] - reconstructed_logits[rows]
                 )
-                solution = torch.linalg.lstsq(design, desired).solution
+                gram = design.transpose(0, 1) @ design
+                ridge = design.new_tensor(
+                    max(design.shape[0], 1) * 1.0e-2
+                )
+                solution = torch.linalg.solve(
+                    gram
+                    + torch.eye(
+                        gram.shape[0],
+                        device=gram.device,
+                        dtype=gram.dtype,
+                    )
+                    * ridge,
+                    design.transpose(0, 1) @ desired,
+                )
                 self.atom_codes[stage, prototype].copy_(
                     solution[:-1].transpose(0, 1)
                 )

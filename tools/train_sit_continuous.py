@@ -203,6 +203,25 @@ def _ztp_sparsity_observations(model, encoded, training_context):
     )
 
 
+def _ztp_routing_rvq_fit_loss(model, encoded, training_context):
+    """Move codec fitting from corpus topology to policy draws as trust rises."""
+
+    if not isinstance(encoded, ZTPSparseSITEncoderForward):
+        return encoded.encoding.metadata_rvq_fit_loss.new_zeros(())
+    if model.support_route is None:
+        return encoded.routing_rvq_fit_loss
+    activation = model.support_route_activation_probability.to(
+        encoded.routing_rvq_fit_loss.dtype
+    )
+    ground_truth = model.ground_truth_support_route_fit_loss(
+        training_context["epsilon_successor_targets"]
+    )
+    return (
+        activation * encoded.routing_rvq_fit_loss
+        + (1.0 - activation) * ground_truth
+    )
+
+
 def _add_tree_distribution_pairs(
     accumulated: dict[
         str,
@@ -1055,10 +1074,10 @@ def train(
         if isinstance(initial_encoded, ZTPSparseSITEncoderForward)
         else 0.0
     )
-    initial_routing_rvq_fit_loss = (
-        initial_encoded.routing_rvq_fit_loss
-        if isinstance(initial_encoded, ZTPSparseSITEncoderForward)
-        else initial_encoding.metadata_rvq_fit_loss.new_zeros(())
+    initial_routing_rvq_fit_loss = _ztp_routing_rvq_fit_loss(
+        model,
+        initial_encoded,
+        initial_training_context,
     )
     (
         initial_decoder_tensors,
@@ -1447,6 +1466,11 @@ def train(
                 training_context,
                 configuration,
             )
+            routing_rvq_fit_loss = _ztp_routing_rvq_fit_loss(
+                model,
+                encoded,
+                training_context,
+            )
             (
                 losses.total.mean()
                 + (
@@ -1462,11 +1486,7 @@ def train(
                 + metadata_rvq_fit_loss_weight
                 * encoding.metadata_rvq_fit_loss
                 + routing_rvq_fit_loss_weight
-                * (
-                    encoded.routing_rvq_fit_loss
-                    if isinstance(encoded, ZTPSparseSITEncoderForward)
-                    else encoding.metadata_rvq_fit_loss.new_zeros(())
-                )
+                * routing_rvq_fit_loss
             ).div(accumulations).backward()
             metadata_rvq_fit_total = (
                 metadata_rvq_fit_total
@@ -1475,7 +1495,7 @@ def train(
             if isinstance(encoded, ZTPSparseSITEncoderForward):
                 routing_rvq_fit_total = (
                     routing_rvq_fit_total
-                    + encoded.routing_rvq_fit_loss.detach().float()
+                    + routing_rvq_fit_loss.detach().float()
                 )
             literal_metadata_token_total += int(
                 encoding.metadata_token_ids.numel()

@@ -696,6 +696,28 @@ class ZTPCategoricalSparseContinuousSpectralImageTokenizer(
             ),
         )
 
+    def ground_truth_support_route_fit_loss(self, targets) -> torch.Tensor:
+        """Fit the six-token codec to corpus topology before trusting policy draws."""
+
+        conditions = targets.conditions[0, :, 0]
+        epsilon_index = int(
+            (
+                conditions
+                - conditions.new_tensor(
+                    self.support_route.relative_epsilon
+                ).log()
+            ).abs().argmin()
+        )
+        tokens = self.routing_codec.encode(
+            targets.mask_ids[:, epsilon_index],
+            targets.document_offsets,
+        )
+        embedding_dependency = (
+            self.routing_codec.embed_analysis(tokens.token_ids).sum()
+            + self.routing_codec.embed_synthesis(tokens.token_ids).sum()
+        ) * 0.0
+        return tokens.codebook_fit_loss + embedding_dependency
+
     def encode(
         self,
         encoder_tensors: EncoderTensorPacket,
