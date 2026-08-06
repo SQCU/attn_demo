@@ -6,10 +6,11 @@ hard or sampled 16-way decisions.  Zero decisions create no route event.
 Every nonzero event records only its gap from the preceding live Morton row
 and its exact four-bit successor mask.
 
-Several events are grouped into one finite vector.  Learned residual codebook
-atoms are snapped to that vector's binary grid, and factorized FSQ words carry
-the final exact residual.  Public token IDs therefore decode bijectively to
-the sparse route program without a vocabulary-sized residual embedding table.
+Several events are grouped into one finite vector. Learned residual codebook
+atoms are snapped to that vector's binary grid. Only nonzero factorized-FSQ
+residual words are emitted as coordinate/value exceptions. Public token IDs
+therefore decode bijectively to the sparse route program, and learned atoms
+can actually shorten the program rather than preceding a fixed-size residual.
 
 The same decoded program has two consumers.  Its reconstructed source indices
 select the coefficient or latent rows that execute, while its packed document
@@ -269,7 +270,6 @@ class ZTPMaskOperandRVQ(nn.Module):
         self.vector_bits = vector_bits
         self.residual_word_count = residual_word_count
         self.padded_bits = padded_bits
-        self.tokens_per_group = config.stage_count + residual_word_count
         self.residual_token_base = config.stage_count * config.codebook_size
         self.residual_word_radix = 1 << config.residual_word_bits
 
@@ -279,7 +279,7 @@ class ZTPMaskOperandRVQ(nn.Module):
         mask_ids: torch.Tensor,
         event_document_offsets: torch.Tensor,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        group_document_ids, group_offsets, group_ids, within_group = (
+        group_document_ids, _group_offsets, group_ids, within_group = (
             _packed_group_layout(
                 event_document_offsets,
                 self.config.events_per_group,
@@ -308,7 +308,7 @@ class ZTPMaskOperandRVQ(nn.Module):
             (group_ids, within_group),
             torch.ones_like(group_ids, dtype=torch.bool),
         )
-        return grouped.to(torch.bool), validity, group_offsets.diff()
+        return grouped.to(torch.bool), validity, group_document_ids
 
     def _rvq(
         self,
@@ -394,6 +394,151 @@ class ZTPMaskOperandRVQ(nn.Module):
             self.event_bits,
         ).to(torch.bool)
 
+    def _token_stream(
+        self,
+        stage_ids: torch.Tensor,
+        residual_words: torch.Tensor,
+        group_document_ids: torch.Tensor,
+        document_count: int,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Interleave RVQ stages with sparse exact FSQ exceptions."""
+
+        residual_group_ids, residual_word_indices = torch.where(
+            residual_words.ne(0)
+        )
+        residual_values = residual_words[
+            residual_group_ids,
+            residual_word_indices,
+        ]
+        residual_counts = torch.zeros(
+            stage_ids.shape[0],
+            dtype=torch.int64,
+            device=stage_ids.device,
+        ).index_add(
+            0,
+            residual_group_ids,
+            torch.ones_like(residual_group_ids),
+        )
+        group_token_counts = residual_counts + self.config.stage_count
+        group_token_offsets = torch.cat(
+            (
+                group_token_counts.new_zeros(1),
+                group_token_counts.cumsum(0),
+            )
+        )
+        token_ids = torch.empty(
+            stage_ids.numel() + residual_values.shape[0],
+            dtype=torch.int64,
+            device=stage_ids.device,
+        )
+        stages = torch.arange(
+            self.config.stage_count,
+            dtype=torch.int64,
+            device=stage_ids.device,
+        )
+        stage_positions = (
+            group_token_offsets[:-1, None] + stages[None, :]
+        )
+        token_ids.index_copy_(
+            0,
+            stage_positions.reshape(-1),
+            (
+                stage_ids + stages[None, :] * self.config.codebook_size
+            ).reshape(-1),
+        )
+        residual_offsets = torch.cat(
+            (residual_counts.new_zeros(1), residual_counts.cumsum(0))
+        )
+        residual_ordinals = torch.arange(
+            residual_values.shape[0],
+            dtype=torch.int64,
+            device=stage_ids.device,
+        ) - residual_offsets[:-1].index_select(0, residual_group_ids)
+        residual_positions = (
+            group_token_offsets.index_select(0, residual_group_ids)
+            + self.config.stage_count
+            + residual_ordinals
+        )
+        token_ids.index_copy_(
+            0,
+            residual_positions,
+            self.residual_token_base
+            + residual_word_indices * (self.residual_word_radix - 1)
+            + residual_values
+            - 1,
+        )
+        document_token_counts = torch.zeros(
+            document_count,
+            dtype=torch.int64,
+            device=stage_ids.device,
+        ).index_add(
+            0,
+            group_document_ids,
+            group_token_counts,
+        )
+        return token_ids, torch.cat(
+            (
+                document_token_counts.new_zeros(1),
+                document_token_counts.cumsum(0),
+            )
+        )
+
+    def encode_selection(
+        self,
+        selected_source_indices: torch.Tensor,
+        selected_document_offsets: torch.Tensor,
+        selected_mask_ids: torch.Tensor,
+        source_document_offsets: torch.Tensor,
+    ) -> PackedZTPMaskOperandTokens:
+        """Tokenize an already sampled packed nonempty ZTP subsequence."""
+
+        selected_document_ids = _packed_document_ids(
+            selected_document_offsets
+        )
+        local_ordinals = selected_source_indices - (
+            source_document_offsets[:-1].index_select(
+                0,
+                selected_document_ids,
+            )
+        )
+        previous = local_ordinals.roll(1)
+        document_starts = torch.cat(
+            (
+                torch.ones_like(
+                    selected_document_ids[:1],
+                    dtype=torch.bool,
+                ),
+                selected_document_ids[1:].ne(
+                    selected_document_ids[:-1]
+                ),
+            )
+        )
+        gaps = local_ordinals - torch.where(
+            document_starts,
+            -1,
+            previous,
+        ) - 1
+        grouped, validity, group_document_ids = self._group_program(
+            _gaps,
+            selected_mask_ids,
+            selected_document_offsets,
+        )
+        stage_ids, residual, fit_loss = self._rvq(grouped, validity)
+        token_ids, token_document_offsets = self._token_stream(
+            stage_ids,
+            self._residual_words(residual),
+            group_document_ids,
+            source_document_offsets.shape[0] - 1,
+        )
+        return PackedZTPMaskOperandTokens(
+            token_ids=token_ids,
+            token_document_offsets=token_document_offsets,
+            selected_source_indices=selected_source_indices,
+            selected_document_offsets=selected_document_offsets,
+            selected_mask_ids=selected_mask_ids,
+            codebook_fit_loss=fit_loss,
+        )
+
     def encode(
         self,
         mask_ids: torch.Tensor,
@@ -407,71 +552,79 @@ class ZTPMaskOperandRVQ(nn.Module):
             gaps,
             selected_masks,
         ) = _selected_gap_program(mask_ids, mask_document_offsets)
-        grouped, validity, group_counts = self._group_program(
-            gaps,
-            selected_masks,
+        return self.encode_selection(
+            selected_source_indices,
             selected_offsets,
-        )
-        stage_ids, residual, fit_loss = self._rvq(grouped, validity)
-        stage_tokens = stage_ids + torch.arange(
-            self.config.stage_count,
-            dtype=torch.int64,
-            device=mask_ids.device,
-        )[None, :] * self.config.codebook_size
-        residual_words = self._residual_words(residual)
-        residual_tokens = (
-            residual_words
-            + self.residual_token_base
-            + torch.arange(
-                self.residual_word_count,
-                dtype=torch.int64,
-                device=mask_ids.device,
-            )[None, :]
-            * self.residual_word_radix
-        )
-        token_matrix = torch.cat((stage_tokens, residual_tokens), dim=-1)
-        token_counts = group_counts * self.tokens_per_group
-        return PackedZTPMaskOperandTokens(
-            token_ids=token_matrix.reshape(-1),
-            token_document_offsets=torch.cat(
-                (token_counts.new_zeros(1), token_counts.cumsum(0))
-            ),
-            selected_source_indices=selected_source_indices,
-            selected_document_offsets=selected_offsets,
-            selected_mask_ids=selected_masks,
-            codebook_fit_loss=fit_loss,
+            selected_masks,
+            mask_document_offsets,
         )
 
-    def _decode_group_bits(self, token_ids: torch.Tensor) -> torch.Tensor:
-        token_matrix = token_ids.reshape(-1, self.tokens_per_group)
-        stage_tokens = token_matrix[:, : self.config.stage_count]
+    def _decode_group_bits(
+        self,
+        token_ids: torch.Tensor,
+        token_document_offsets: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        stage_token = token_ids.lt(self.residual_token_base)
+        stage_indices = torch.div(
+            token_ids,
+            self.config.codebook_size,
+            rounding_mode="floor",
+        )
+        group_starts = stage_token.logical_and(stage_indices.eq(0))
+        token_group_ids = group_starts.cumsum(0) - 1
+        token_document_ids = _packed_document_ids(token_document_offsets)
+        group_document_ids = token_document_ids[group_starts]
+        stage_ids = torch.zeros(
+            group_document_ids.shape[0],
+            self.config.stage_count,
+            dtype=torch.int64,
+            device=token_ids.device,
+        ).index_put(
+            (
+                token_group_ids[stage_token],
+                stage_indices[stage_token],
+            ),
+            token_ids[stage_token].remainder(self.config.codebook_size),
+        )
         bits = torch.zeros(
-            token_matrix.shape[0],
+            group_document_ids.shape[0],
             self.config.events_per_group,
             self.event_bits,
             dtype=torch.bool,
             device=token_ids.device,
         )
         for stage in range(self.config.stage_count):
-            atom_ids = stage_tokens[:, stage].remainder(
-                self.config.codebook_size
-            )
             bits = bits.logical_xor(
-                self.atom_logits[stage].ge(0.0).index_select(0, atom_ids)
+                self.atom_logits[stage].ge(0.0).index_select(
+                    0,
+                    stage_ids[:, stage],
+                )
             )
-        word_offsets = (
-            self.residual_token_base
-            + torch.arange(
-                self.residual_word_count,
-                dtype=torch.int64,
-                device=token_ids.device,
-            )
-            * self.residual_word_radix
+        residual_token = stage_token.logical_not()
+        residual_payload = (
+            token_ids[residual_token] - self.residual_token_base
         )
-        residual_words = token_matrix[:, self.config.stage_count :] - (
-            word_offsets[None, :]
+        residual_word_indices = torch.div(
+            residual_payload,
+            self.residual_word_radix - 1,
+            rounding_mode="floor",
         )
-        return bits.logical_xor(self._residual_bits(residual_words))
+        residual_words = torch.zeros(
+            group_document_ids.shape[0],
+            self.residual_word_count,
+            dtype=torch.int64,
+            device=token_ids.device,
+        ).index_put(
+            (
+                token_group_ids[residual_token],
+                residual_word_indices,
+            ),
+            residual_payload.remainder(self.residual_word_radix - 1) + 1,
+        )
+        return (
+            bits.logical_xor(self._residual_bits(residual_words)),
+            group_document_ids,
+        )
 
     def decode_operands(
         self,
@@ -482,21 +635,12 @@ class ZTPMaskOperandRVQ(nn.Module):
     ) -> ZTPMaskModOperands:
         """Unembed IDs into the rows selected by their own mask-mod program."""
 
-        grouped = self._decode_group_bits(token_ids)
+        grouped, group_document_ids = self._decode_group_bits(
+            token_ids,
+            token_document_offsets,
+        )
         gaps = _bits_integer(grouped[:, :, : self.config.index_bits])
         masks = _bits_integer(grouped[:, :, self.config.index_bits :])
-        group_counts = token_document_offsets.diff().to(torch.int64) // (
-            self.tokens_per_group
-        )
-        group_document_ids = torch.repeat_interleave(
-            torch.arange(
-                group_counts.shape[0],
-                dtype=torch.int64,
-                device=token_ids.device,
-            ),
-            group_counts,
-            output_size=grouped.shape[0],
-        )
         event_document_ids = group_document_ids.repeat_interleave(
             self.config.events_per_group
         )
@@ -542,54 +686,50 @@ class ZTPMaskOperandRVQ(nn.Module):
         atom_embeddings: torch.Tensor,
         residual_embeddings: torch.Tensor,
     ) -> torch.Tensor:
-        token_matrix = token_ids.reshape(-1, self.tokens_per_group)
-        stage_tokens = token_matrix[:, : self.config.stage_count]
-        stages = torch.arange(
-            self.config.stage_count,
-            dtype=torch.int64,
-            device=token_ids.device,
+        stage_token = token_ids.lt(self.residual_token_base)
+        stage_indices = torch.div(
+            token_ids[stage_token],
+            self.config.codebook_size,
+            rounding_mode="floor",
         )
-        atom_values = atom_embeddings[
-            stages[None, :],
-            stage_tokens.remainder(self.config.codebook_size),
+        values = atom_embeddings.new_empty(
+            token_ids.shape[0],
+            self.config.hidden_dim,
+        )
+        values[stage_token] = atom_embeddings[
+            stage_indices,
+            token_ids[stage_token].remainder(self.config.codebook_size),
         ]
-        word_offsets = (
-            self.residual_token_base
-            + torch.arange(
-                self.residual_word_count,
-                dtype=torch.int64,
-                device=token_ids.device,
-            )
-            * self.residual_word_radix
+        residual_token = stage_token.logical_not()
+        residual_payload = (
+            token_ids[residual_token] - self.residual_token_base
         )
-        residual_words = token_matrix[:, self.config.stage_count :] - (
-            word_offsets[None, :]
+        residual_word_indices = torch.div(
+            residual_payload,
+            self.residual_word_radix - 1,
+            rounding_mode="floor",
+        )
+        residual_words = (
+            residual_payload.remainder(self.residual_word_radix - 1) + 1
         )
         residual_bits = _integer_bits(
             residual_words,
             self.config.residual_word_bits,
-        ).reshape(token_matrix.shape[0], self.padded_bits)
-        coordinates = torch.arange(
-            self.padded_bits,
-            dtype=torch.int64,
-            device=token_ids.device,
         )
-        coordinate_values = residual_embeddings[
-            coordinates[None, :],
+        coordinates = (
+            residual_word_indices[:, None] * self.config.residual_word_bits
+            + torch.arange(
+                self.config.residual_word_bits,
+                dtype=torch.int64,
+                device=token_ids.device,
+            )[None, :]
+        )
+        residual_values = residual_embeddings[
+            coordinates,
             residual_bits,
-        ].reshape(
-            token_matrix.shape[0],
-            self.residual_word_count,
-            self.config.residual_word_bits,
-            self.config.hidden_dim,
-        )
-        residual_values = coordinate_values.sum(dim=2) * (
-            self.config.residual_word_bits**-0.5
-        )
-        return torch.cat((atom_values, residual_values), dim=1).reshape(
-            -1,
-            self.config.hidden_dim,
-        )
+        ].sum(dim=1) * (self.config.residual_word_bits**-0.5)
+        values[residual_token] = residual_values
+        return values
 
     def embed_analysis(self, token_ids: torch.Tensor) -> torch.Tensor:
         """Embed route IDs as an encoder-visible literal prefix."""

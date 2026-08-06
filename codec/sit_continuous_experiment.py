@@ -26,7 +26,9 @@ from src.data import (
     SpectralTrainingContext,
     prepare_spectral_decoder_execution,
     prepare_public_route_spectral_decoder_execution,
+    ragged_field_metadata_rows,
     reconstruct_spectral_patches,
+    spectral_decoder_geometry_from_metadata_rows,
 )
 
 
@@ -201,14 +203,27 @@ def prepare_decoder_execution(model: Codec, encoding):
 
     decoded_metadata_rows = model.decode_metadata_tokens(encoding)
     if isinstance(encoding, PublicRouteContinuousSITEncoding):
+        decoder_geometry = spectral_decoder_geometry_from_metadata_rows(
+            ragged_field_metadata_rows(decoded_metadata_rows),
+            device=encoding.content_latents.device,
+        )
+        route_operands = model.decode_routing_tokens(
+            encoding,
+            decoder_geometry.document_offsets,
+            decoder_geometry.positions,
+        )
         decoder_tensors, decoder_context = (
             prepare_public_route_spectral_decoder_execution(
                 encoding.content_latents,
-                model.decode_routing_tokens(encoding),
+                route_operands.selected_source_indices,
                 encoding.metadata_token_ids,
                 encoding.metadata_document_offsets,
                 decoded_metadata_rows,
+                decoder_geometry,
             )
+        )
+        decoder_context["public_route_successor_mask_ids"] = (
+            route_operands.successor_mask_ids
         )
     else:
         decoder_tensors, decoder_context = prepare_spectral_decoder_execution(

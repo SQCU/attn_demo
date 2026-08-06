@@ -5,12 +5,11 @@
     "codec_module": "continuous_sit_ztp_sparsity",
     "ztp_sparsity": {
       "routing_rvq": {
-        "descriptor_width": 19,
-        "codebook_sizes": [2048, 2048],
-        "active_stage_count": 2,
-        "exact_residual_radix": 16,
-        "token_id_base": 0,
-        "codebook_initial_span": 8.0,
+        "events_per_group": 16,
+        "index_bits": 10,
+        "residual_word_bits": 8,
+        "stage_count": 2,
+        "codebook_size": 2048,
         "fit_loss_weight": 0.01
       },
       "private_encoder_route": null,

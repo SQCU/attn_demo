@@ -17,21 +17,15 @@ from de_fault_transformer.packed_categorical_selection import (
     PackedRowSelection,
 )
 from de_fault_transformer.packed_literal_prefix import (
-    PackedLiteralPrefixInput,
     PackedLiteralPrefixEmbeddingResult,
     PackedLiteralPrefixLayout,
     prepare_packed_literal_prefix_layout,
-)
-from de_fault_transformer.shared_integer_rvq_prefix import (
-    SharedIntegerRVQPrefix,
-    SharedIntegerRVQPrefixConfig,
 )
 
 from src.data import (
     DecoderExecutionTensorPacket,
     EncoderTensorPacket,
     PublicRouteDecoderExecutionTensorPacket,
-    prepare_zero_tree_routing_rows,
 )
 
 from .epsilon_successor import EpsilonSuccessorPredictions
@@ -44,6 +38,12 @@ from .spectral_image_tokenizer_encoder import (
 from .ztp_rvq_prefix_decoder import (
     PublicRouteContinuousSITEncoding,
     densify_public_route_decoding,
+)
+from .ztp_mask_operand_rvq import (
+    PackedZTPMaskOperandTokens,
+    ZTPMaskOperandRVQ,
+    ZTPMaskOperandRVQConfig,
+    selected_probability_logit_bias,
 )
 
 
@@ -71,7 +71,7 @@ class ZTPSITSparsityConfig:
 
     private_encoder_route: PrivateEncoderRouteZTPSparsityConfig | None
     public_decoder_route: PublicDecoderRouteZTPSparsityConfig | None
-    routing_rvq: SharedIntegerRVQPrefixConfig
+    routing_rvq: ZTPMaskOperandRVQConfig
     routing_rvq_fit_loss_weight: float
 
 
@@ -254,13 +254,14 @@ def _prepend_metadata_to_routed_content(
 ) -> tuple[PackedLiteralPrefixEmbeddingResult, torch.Tensor]:
     """Compose ``metadata, route RVQ, continuous rows`` in every document."""
 
-    packed = metadata_embedding(
-        PackedLiteralPrefixInput(
-            literal_token_ids=metadata_token_ids,
-            literal_document_offsets=metadata_document_offsets,
-            continuous_rows=routed.values,
-            continuous_document_offsets=routed.document_offsets,
-        )
+    layout = prepare_packed_literal_prefix_layout(
+        metadata_document_offsets,
+        routed.document_offsets,
+    )
+    packed = metadata_embedding.forward_prepared(
+        metadata_token_ids,
+        routed.values,
+        layout,
     )
     route_positions = packed.continuous_positions.index_select(
         0,
@@ -281,6 +282,58 @@ def _prepend_metadata_to_routed_content(
             continuous_positions=content_positions,
         ),
         packed.literal_positions,
+    )
+
+
+def _pack_route_embeddings(
+    route_values: torch.Tensor,
+    route_document_offsets: torch.Tensor,
+    continuous_rows: torch.Tensor,
+    continuous_document_offsets: torch.Tensor,
+) -> PackedLiteralPrefixEmbeddingResult:
+    """Interleave factorized route-token embeddings with selected rows."""
+
+    layout = prepare_packed_literal_prefix_layout(
+        route_document_offsets,
+        continuous_document_offsets,
+    )
+    values = continuous_rows.new_empty(
+        route_values.shape[0] + continuous_rows.shape[0],
+        continuous_rows.shape[-1],
+    )
+    values.index_copy_(
+        0,
+        layout.literal_positions,
+        route_values.to(continuous_rows.dtype),
+    )
+    values.index_copy_(
+        0,
+        layout.continuous_positions,
+        continuous_rows,
+    )
+    return PackedLiteralPrefixEmbeddingResult(
+        values=values,
+        document_offsets=layout.document_offsets,
+        local_ordinals=layout.local_ordinals,
+        literal_positions=layout.literal_positions,
+        continuous_positions=layout.continuous_positions,
+    )
+
+
+def _sampled_route_tokens(
+    codec: ZTPMaskOperandRVQ,
+    selection: ZTPCategoricalSelection,
+    source_indices: torch.Tensor,
+    source_document_offsets: torch.Tensor,
+) -> PackedZTPMaskOperandTokens:
+    """Encode the exact nonempty categories chosen by an existing ZTP sampler."""
+
+    selected = selection.rows.source_indices
+    return codec.encode_selection(
+        source_indices.index_select(0, selected),
+        selection.rows.document_offsets,
+        selection.rows.category_ids.index_select(0, selected),
+        source_document_offsets,
     )
 
 
@@ -312,11 +365,11 @@ class ZTPCategoricalSparseContinuousSpectralImageTokenizer(
                 sparsity_config.public_decoder_route
             )
         )
-        self.routing_prefix = (
+        self.routing_codec = (
             None
             if self.private_encoder_route is None
             and self.public_decoder_route is None
-            else SharedIntegerRVQPrefix(
+            else ZTPMaskOperandRVQ(
                 sparsity_config.routing_rvq,
                 device=device,
                 dtype=dtype,
@@ -343,7 +396,7 @@ class ZTPCategoricalSparseContinuousSpectralImageTokenizer(
         public_routing_token_count = metadata_tokens.token_ids.new_zeros(())
         encoder_selection = None
         selected_source_indices = torch.arange(
-            int(content_document_offsets[-1]),
+            sum(indices.shape[0] for indices in scale_sequence_indices),
             dtype=torch.int64,
             device=content_document_offsets.device,
         )
@@ -383,16 +436,18 @@ class ZTPCategoricalSparseContinuousSpectralImageTokenizer(
                 scale_sequence_indices,
                 selected_source_indices,
             )
-            private_route_rows = prepare_zero_tree_routing_rows(
-                selected_source_indices,
-                content_document_offsets,
-                scale_sequence_indices,
-                descriptor_width=(
-                    self.routing_prefix.codec.config.descriptor_width
+            private_route_tokens = _sampled_route_tokens(
+                self.routing_codec,
+                encoder_selection,
+                torch.arange(
+                    sum(
+                        indices.shape[0]
+                        for indices in scale_sequence_indices
+                    ),
+                    dtype=torch.int64,
+                    device=content_document_offsets.device,
                 ),
-            )
-            private_route_tokens = self.routing_prefix.tokenize(
-                private_route_rows
+                content_document_offsets,
             )
             routing_fit_terms.append(private_route_tokens.codebook_fit_loss)
             encoder_routing_token_count = (
@@ -400,12 +455,19 @@ class ZTPCategoricalSparseContinuousSpectralImageTokenizer(
                     private_route_tokens.token_ids.shape[0]
                 )
             )
-            routed_content = self.routing_prefix.embed_analysis(
-                private_route_tokens,
-                content_embeddings.index_select(
-                    0,
-                    selected_source_indices,
+            selected_content = content_embeddings.index_select(
+                0,
+                selected_source_indices,
+            ) + selected_probability_logit_bias(
+                encoder_selection.rows.live_probabilities,
+                encoder_selection.rows.source_indices,
+            )[:, None].to(content_embeddings.dtype)
+            routed_content = _pack_route_embeddings(
+                self.routing_codec.embed_analysis(
+                    private_route_tokens.token_ids
                 ),
+                private_route_tokens.token_document_offsets,
+                selected_content,
                 selected_content_offsets,
             )
             packed_content, selected_metadata_positions = (
@@ -443,7 +505,10 @@ class ZTPCategoricalSparseContinuousSpectralImageTokenizer(
                 encoding = selected_encoded.encoding
             else:
                 dense_latents = selected_encoded.encoding.content_latents.new_zeros(
-                    int(content_document_offsets[-1]),
+                    sum(
+                        indices.shape[0]
+                        for indices in scale_sequence_indices
+                    ),
                     selected_encoded.encoding.content_latents.shape[-1],
                 ).index_copy(
                     0,
@@ -466,20 +531,11 @@ class ZTPCategoricalSparseContinuousSpectralImageTokenizer(
                 selected_source_indices,
                 selected_content_offsets,
             )
-            public_source_indices = selected_source_indices.index_select(
-                0,
-                public_selection.rows.source_indices,
-            )
-            public_route_rows = prepare_zero_tree_routing_rows(
-                public_source_indices,
+            public_route_tokens = _sampled_route_tokens(
+                self.routing_codec,
+                public_selection,
+                selected_source_indices,
                 content_document_offsets,
-                scale_sequence_indices,
-                descriptor_width=(
-                    self.routing_prefix.codec.config.descriptor_width
-                ),
-            )
-            public_route_tokens = self.routing_prefix.tokenize(
-                public_route_rows
             )
             routing_fit_terms.append(public_route_tokens.codebook_fit_loss)
             public_routing_token_count = (
@@ -494,12 +550,18 @@ class ZTPCategoricalSparseContinuousSpectralImageTokenizer(
                 ),
                 routing_token_ids=public_route_tokens.token_ids,
                 routing_document_offsets=(
-                    public_route_tokens.document_token_offsets
+                    public_route_tokens.token_document_offsets
                 ),
                 content_latents=(
                     selected_encoded.encoding.content_latents.index_select(
                         0,
                         public_selection.rows.source_indices,
+                    )
+                    + selected_probability_logit_bias(
+                        public_selection.rows.live_probabilities,
+                        public_selection.rows.source_indices,
+                    )[:, None].to(
+                        selected_encoded.encoding.content_latents.dtype
                     )
                 ),
                 content_document_offsets=(
@@ -539,8 +601,8 @@ class ZTPCategoricalSparseContinuousSpectralImageTokenizer(
     ):
         if self.public_decoder_route is None:
             return self.decoder(encoding, decoder_tensors)
-        routed_content = self.routing_prefix.embed_synthesis(
-            encoding.routing_token_ids,
+        routed_content = _pack_route_embeddings(
+            self.routing_codec.embed_synthesis(encoding.routing_token_ids),
             encoding.routing_document_offsets,
             self.decoder.latent_embedding(encoding.content_latents),
             encoding.content_document_offsets,
@@ -567,12 +629,16 @@ class ZTPCategoricalSparseContinuousSpectralImageTokenizer(
     def decode_routing_tokens(
         self,
         encoding: PublicRouteContinuousSITEncoding,
+        candidate_document_offsets: torch.Tensor,
+        candidate_positions: torch.Tensor,
     ):
-        """Recover the exact zero-tree row sequence from public token IDs."""
+        """Recover exact selection and mask-mod operands from public IDs."""
 
-        return self.routing_prefix.codec.decode(
+        return self.routing_codec.decode_operands(
             encoding.routing_token_ids,
             encoding.routing_document_offsets,
+            candidate_document_offsets,
+            candidate_positions,
         )
 
     def predict_epsilon_successors(

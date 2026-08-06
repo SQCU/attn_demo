@@ -38,7 +38,6 @@ from .spectral_patches import (
     spectral_patch_grids,
     spectral_patch_row_counts,
 )
-from .zero_tree_routing import decode_zero_tree_source_indices
 from .source import CoefficientProducer, open_source, prepare_batch
 from .configuration import load_data_source_configuration
 from .epsilon_successor import prepare_epsilon_successor_targets
@@ -738,12 +737,13 @@ def prepare_spectral_decoder_execution(
 
 def prepare_public_route_spectral_decoder_execution(
     content_values: torch.Tensor,
-    routing_rows: PackedIntegerDescriptorRows,
+    source_indices: torch.Tensor,
     metadata_token_ids: torch.Tensor,
     metadata_document_offsets: torch.Tensor,
     decoded_metadata_rows: PackedIntegerDescriptorRows,
+    decoder_geometry: SpectralDecoderGeometry,
 ) -> PreparedPublicRouteSpectralDecoderExecution:
-    """Decode the RVQ zero-tree prefix into sparse coefficient positions."""
+    """Prepare sparse decoder execution from decoded public route operands."""
 
     metadata_rows = ragged_field_metadata_rows(decoded_metadata_rows)
     metadata = PackedMetadataTokenPrefix(
@@ -752,17 +752,11 @@ def prepare_public_route_spectral_decoder_execution(
         descriptor_token_counts=metadata_document_offsets.diff() - 2,
         rows=metadata_rows,
     )
-    decoder_geometry = spectral_decoder_geometry_from_metadata_rows(
-        metadata_rows,
-        device=content_values.device,
-    )
-    source_indices = decode_zero_tree_source_indices(
-        routing_rows,
-        decoder_geometry.document_offsets,
-        decoder_geometry.scale_sequence_indices,
-    )
     dense_scale_ids = torch.empty(
-        int(decoder_geometry.document_offsets[-1]),
+        sum(
+            indices.shape[0]
+            for indices in decoder_geometry.scale_sequence_indices
+        ),
         dtype=torch.int64,
         device=content_values.device,
     )

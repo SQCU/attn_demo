@@ -14,10 +14,6 @@ from de_fault_transformer.integer_metadata_rvq import (
 from de_fault_transformer.causal_auxiliary_head import (
     CausalAuxiliaryHeadConfig,
 )
-from de_fault_transformer.shared_integer_rvq_prefix import (
-    SharedIntegerRVQPrefixConfig,
-)
-
 from src.dnn.modules import (
     ContinuousSITConfig,
     ContinuousSITTransformerConfig,
@@ -27,6 +23,7 @@ from src.dnn.modules import (
     StochasticSITRoutingConfig,
     PrivateEncoderRouteZTPSparsityConfig,
     PublicDecoderRouteZTPSparsityConfig,
+    ZTPMaskOperandRVQConfig,
     ZTPSITSparsityConfig,
 )
 from src.data import ImageCoefficientSerialization
@@ -385,19 +382,6 @@ def ztp_sit_sparsity_config_from_mapping(
     encoder_values = values["private_encoder_route"]
     public_values = values["public_decoder_route"]
     routing_values = values["routing_rvq"]
-    routing_codec = IntegerMetadataRVQConfig(
-        descriptor_width=int(routing_values["descriptor_width"]),
-        codebook_sizes=tuple(
-            int(value) for value in routing_values["codebook_sizes"]
-        ),
-        exact_residual_radix=int(
-            routing_values["exact_residual_radix"]
-        ),
-        token_id_base=int(routing_values["token_id_base"]),
-        codebook_initial_span=float(
-            routing_values["codebook_initial_span"]
-        ),
-    )
     return ZTPSITSparsityConfig(
         private_encoder_route=(
             None
@@ -425,13 +409,15 @@ def ztp_sit_sparsity_config_from_mapping(
                 ),
             )
         ),
-        routing_rvq=SharedIntegerRVQPrefixConfig(
-            codec=routing_codec,
-            active_stage_count=int(
-                routing_values["active_stage_count"]
+        routing_rvq=ZTPMaskOperandRVQConfig(
+            events_per_group=int(routing_values["events_per_group"]),
+            index_bits=int(routing_values["index_bits"]),
+            residual_word_bits=int(
+                routing_values["residual_word_bits"]
             ),
-            analysis_hidden_dim=int(config["hidden_dim"]),
-            synthesis_hidden_dim=int(config["hidden_dim"]),
+            stage_count=int(routing_values["stage_count"]),
+            codebook_size=int(routing_values["codebook_size"]),
+            hidden_dim=int(config["hidden_dim"]),
         ),
         routing_rvq_fit_loss_weight=float(
             routing_values["fit_loss_weight"]
