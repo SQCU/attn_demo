@@ -22,9 +22,19 @@ def compile_codec_dnn_scopes(model, configuration: dict[str, object]) -> None:
         for layer in backbone.layers:
             layer.compile(**arguments)
     if model.epsilon_successor is not None:
-        model.epsilon_successor.teacher.compile(**arguments)
+        teacher = getattr(
+            model.epsilon_successor.teacher,
+            "head",
+            model.epsilon_successor.teacher,
+        )
+        teacher.compile(**arguments)
         if model.epsilon_successor.student is not None:
-            model.epsilon_successor.student.compile(**arguments)
+            student = getattr(
+                model.epsilon_successor.student,
+                "head",
+                model.epsilon_successor.student,
+            )
+            student.compile(**arguments)
     if isinstance(model, StochasticRoutedContinuousSpectralImageTokenizer):
         if model.coefficient_support_router is not None:
             model.coefficient_support_router.head.compile(**arguments)
