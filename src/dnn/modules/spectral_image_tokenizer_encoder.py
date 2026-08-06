@@ -338,11 +338,11 @@ class ContinuousSITEncoder(nn.Module):
             return
         codebooks = self.metadata_rvq.codebooks
         unique_rows = torch.unique(
-            metadata_rvq_values.to(
+            metadata_rvq_values,
+            dim=0,
+        ).to(
                 device=codebooks[0].device,
                 dtype=codebooks[0].dtype,
-            ),
-            dim=0,
         )
         with torch.no_grad():
             for codebook in codebooks:

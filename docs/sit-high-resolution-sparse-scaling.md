@@ -156,11 +156,13 @@ rows from its initial prepared pack and zeros all remaining atoms. For every
 subsequent row it evaluates zero through two learned stages and emits the
 shortest exact stream. A stage therefore cannot increase public sequence
 length merely to receive a fit gradient. On 32 held-out TinyStories metadata
-documents, this changes the observed mean from roughly 739 tokens to 23.53
-tokens per image, with a 22--29 range: more than a 31x reduction. The common
-exact-residual-free case uses one atom per row and costs 22 tokens per image,
-or 3.67 tokens per scale. Telemetry separately reports fixed framing, selected
-stage tokens, and exact residual tokens.
+documents at the initial two-scale cap, this changes the observed mean from
+roughly 739 tokens to 23.53 tokens per image, with a 22--29 range: more than a
+31x reduction. After admitting all six scales, the same seeded vocabulary
+averages 26.03 tokens with a 22--36 range, still a 28.4x reduction. Every
+measured row chooses exactly one stage. The common exact-residual-free case
+costs 22 tokens per image, or 3.67 tokens per scale. Telemetry separately
+reports fixed framing, selected stage tokens, and exact residual tokens.
 
 ## Measurement agenda
 
