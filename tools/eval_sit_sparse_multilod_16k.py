@@ -164,7 +164,19 @@ def main() -> None:
         dtype=DTYPES[str(model_values["dtype"])],
     ).to(device)
     model.initialize_metadata_rvq_from_rows_(prepared.metadata_rvq_rows.values)
-    model.train(arguments.backward)
+    mask_counts = torch.bincount(
+        prepared.coefficient_tokens.sequence_successor_masks.to(torch.int64),
+        minlength=16,
+    )
+    model.initialize_frontier_estimator_from_mask_counts_(
+        mask_counts,
+        prepared.log_relative_epsilon,
+    )
+    model.initialize_route_codec_from_mask_counts_(mask_counts)
+    model.prepare_compiled_execution_(
+        maximum_documents=1,
+        maximum_content_rows=prepared.coefficient_tokens.row_count,
+    ).train(arguments.backward)
     if device.type == "cuda":
         torch.cuda.reset_peak_memory_stats(device)
     with torch.set_grad_enabled(arguments.backward):
