@@ -1,31 +1,29 @@
-"""Ground-truth-distribution-gated curriculum for completed spectral scales."""
+"""Ground-truth-sparsity-gated curriculum for completed spectral scales."""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+import logging
+
+
+LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(slots=True)
 class ScaleSupportCurriculum:
-    """Admit one finer scale after approaching the observed sparse law.
+    """Admit detail only after A and B reproduce the corpus zero fraction.
 
-    Ground-truth rows ``G`` and executed rows ``S`` are compared symmetrically.
-    Public route rows ``R`` and semantic metadata rows ``M`` are then charged
-    as representation overhead:
-
-        min(G, S) / (max(G, S) + R + M).
-
-    For multi-LOD documents the numerator and denominator are summed over
-    document/scale bins before division.  Consequently false-positive and
-    false-negative support cannot cancel between images or scales.  Dense
-    address capacity is intentionally absent: a larger unmaterialized zero
-    universe cannot make an inaccurate sparse representation look better.
+    For scale capacity ``C`` and occupied rows ``K``, sparsity is ``1-K/C``.
+    A sampled scale qualifies only when its expected sparsity and B's expected
+    sparsity are each at least ``admission_fraction`` times the corresponding
+    ground-truth sparsity. Comparisons remain scale-local so a sparse band
+    cannot conceal a dense prediction in another band.
     """
 
     active_scale_count: int
     admission_fraction: float
     ema_new_weight: float
     minimum_observations: int
-    ema_realized_fraction: float = 0.0
+    ema_min_sparsity_ratio: float = 0.0
     observations: int = 0
     admissions: int = 0
 
@@ -40,20 +38,14 @@ class ScaleSupportCurriculum:
             active_scale_count=int(
                 configuration["initial_completed_scale_count"]
             ),
-            admission_fraction=float(
-                configuration["admission_fraction"]
-            ),
+            admission_fraction=float(configuration["admission_fraction"]),
             ema_new_weight=float(configuration["ema_new_weight"]),
-            minimum_observations=int(
-                configuration["minimum_observations"]
-            ),
+            minimum_observations=int(configuration["minimum_observations"]),
         )
         if state is not None:
-            curriculum.active_scale_count = int(
-                state["active_scale_count"]
-            )
-            curriculum.ema_realized_fraction = float(
-                state["ema_realized_fraction"]
+            curriculum.active_scale_count = int(state["active_scale_count"])
+            curriculum.ema_min_sparsity_ratio = float(
+                state["ema_min_sparsity_ratio"]
             )
             curriculum.observations = int(state["observations"])
             curriculum.admissions = int(state["admissions"])
@@ -68,23 +60,25 @@ class ScaleSupportCurriculum:
         route_tokens: float,
         semantic_metadata_tokens: float,
     ) -> dict[str, object]:
-        matched_rows = min(ground_truth_occupied_rows, selected_rows)
-        support_envelope_rows = max(
-            ground_truth_occupied_rows,
-            selected_rows,
+        """Fixed-depth form of the same capacity-relative sparsity gate."""
+
+        capacity = max(candidate_rows, 1.0)
+        ground_truth_sparsity = 1.0 - ground_truth_occupied_rows / capacity
+        sampled_sparsity = 1.0 - selected_rows / capacity
+        sparsity_ratio = (
+            1.0
+            if ground_truth_sparsity <= 0.0
+            else sampled_sparsity / ground_truth_sparsity
         )
         public_overhead_rows = route_tokens + semantic_metadata_tokens
-        denominator = support_envelope_rows + public_overhead_rows
-        realized = 1.0 if denominator == 0.0 else matched_rows / denominator
-        admitted = self._record(realized)
+        admitted = self._record(sparsity_ratio)
         return {
-            # Retained only as historical fixed-depth accounting. It is not an
-            # input to admission and the sparse multi-LOD path does not pass it.
             "candidate_rows": candidate_rows,
             "ground_truth_occupied_rows": ground_truth_occupied_rows,
             "selected_rows": selected_rows,
-            "matched_rows": matched_rows,
-            "support_envelope_rows": support_envelope_rows,
+            "ground_truth_sparsity": ground_truth_sparsity,
+            "sampled_sparsity": sampled_sparsity,
+            "minimum_sparsity_ratio": sparsity_ratio,
             "route_tokens": route_tokens,
             "semantic_metadata_tokens": semantic_metadata_tokens,
             "public_overhead_rows": public_overhead_rows,
@@ -92,44 +86,44 @@ class ScaleSupportCurriculum:
                 (selected_rows + public_overhead_rows)
                 / max(ground_truth_occupied_rows, 1.0)
             ),
-            "realized_fraction": realized,
             "admitted_next_scale": admitted,
             **self.state_dict(),
         }
 
     def _record(
         self,
-        realized: float,
+        minimum_sparsity_ratio: float,
         *,
         observation_count: int = 1,
     ) -> bool:
         """Update the gate with a measured number of independent documents."""
 
-        realized = min(max(float(realized), 0.0), 1.0)
+        ratio = min(max(float(minimum_sparsity_ratio), 0.0), 1.0)
         if observation_count <= 0:
             raise ValueError("curriculum observation count must be positive")
         effective_new_weight = 1.0 - (
             1.0 - self.ema_new_weight
         ) ** observation_count
-        self.ema_realized_fraction = (
-            realized
+        self.ema_min_sparsity_ratio = (
+            ratio
             if self.observations == 0
             else (
                 (1.0 - effective_new_weight)
-                * self.ema_realized_fraction
-                + effective_new_weight * realized
+                * self.ema_min_sparsity_ratio
+                + effective_new_weight * ratio
             )
         )
         self.observations += observation_count
         admitted = False
         if (
             self.observations >= self.minimum_observations
-            and self.ema_realized_fraction >= self.admission_fraction
+            and ratio >= self.admission_fraction
+            and self.ema_min_sparsity_ratio >= self.admission_fraction
         ):
             self.active_scale_count += 1
             self.admissions += 1
             self.observations = 0
-            self.ema_realized_fraction = 0.0
+            self.ema_min_sparsity_ratio = 0.0
             admitted = True
         return admitted
 
@@ -137,92 +131,135 @@ class ScaleSupportCurriculum:
         self,
         *,
         document_scale_ground_truth_rows: Sequence[Sequence[int]],
-        document_scale_executed_rows: Sequence[Sequence[int]],
+        document_scale_capacities: Sequence[Sequence[int]],
+        document_scale_a_sampled_rows: Sequence[Sequence[int]],
+        document_scale_b_sampled_rows: Sequence[Sequence[int]],
         public_route_tokens_per_document: Sequence[int],
         semantic_metadata_tokens_per_document: Sequence[int],
         geometry_words_per_document: Sequence[int],
     ) -> dict[str, object]:
-        """Observe one row-sparse batch without consulting dense capacity.
+        """Measure expected zero fractions without materializing capacity."""
 
-        Each document/scale pair is one distribution bin.  Summing the binwise
-        intersection and union prevents over-execution in one bin from hiding
-        under-execution in another. All compact public route and metadata
-        transport must be included by the caller; no correction stream exists.
-        """
-
-        ground_truth_bins = tuple(
-            int(row_count)
-            for scales in document_scale_ground_truth_rows
-            for row_count in scales[: self.active_scale_count]
-        )
-        executed_bins = tuple(
-            int(row_count)
-            for scales in document_scale_executed_rows
-            for row_count in scales[: self.active_scale_count]
-        )
-        if len(ground_truth_bins) != len(executed_bins):
-            raise ValueError(
-                "ground-truth and executed sparse observations must have "
-                "the same document/scale bins"
-            )
+        document_count = len(document_scale_ground_truth_rows)
         if not (
-            len(document_scale_ground_truth_rows)
+            document_count
+            == len(document_scale_capacities)
+            == len(document_scale_a_sampled_rows)
+            == len(document_scale_b_sampled_rows)
             == len(public_route_tokens_per_document)
             == len(semantic_metadata_tokens_per_document)
             == len(geometry_words_per_document)
         ):
             raise ValueError(
-                "sparse representation accounting must have one route, "
-                "metadata, and geometry count per document"
+                "sparse curriculum observations require one value per document"
             )
-        matched_rows = sum(
-            min(ground_truth, executed)
-            for ground_truth, executed in zip(
-                ground_truth_bins,
-                executed_bins,
-                strict=True,
+        ground_truth_sparsity_by_scale = []
+        a_sampled_sparsity_by_scale = []
+        b_sampled_sparsity_by_scale = []
+        a_sparsity_ratio_by_scale = []
+        b_sparsity_ratio_by_scale = []
+        deficient_scales = []
+        for scale in range(self.active_scale_count):
+            capacity = sum(
+                int(scales[scale])
+                for scales in document_scale_capacities
+                if scale < len(scales)
             )
+            if capacity == 0:
+                continue
+            ground_truth_rows = sum(
+                int(scales[scale])
+                for scales in document_scale_ground_truth_rows
+                if scale < len(scales)
+            )
+            a_rows = sum(
+                int(scales[scale])
+                for scales in document_scale_a_sampled_rows
+                if scale < len(scales)
+            )
+            b_rows = sum(
+                int(scales[scale])
+                for scales in document_scale_b_sampled_rows
+                if scale < len(scales)
+            )
+            ground_truth_sparsity = 1.0 - ground_truth_rows / capacity
+            a_sparsity = 1.0 - a_rows / capacity
+            b_sparsity = 1.0 - b_rows / capacity
+            required = self.admission_fraction * ground_truth_sparsity
+            a_ratio = (
+                1.0
+                if ground_truth_sparsity <= 0.0
+                else a_sparsity / ground_truth_sparsity
+            )
+            b_ratio = (
+                1.0
+                if ground_truth_sparsity <= 0.0
+                else b_sparsity / ground_truth_sparsity
+            )
+            ground_truth_sparsity_by_scale.append(ground_truth_sparsity)
+            a_sampled_sparsity_by_scale.append(a_sparsity)
+            b_sampled_sparsity_by_scale.append(b_sparsity)
+            a_sparsity_ratio_by_scale.append(a_ratio)
+            b_sparsity_ratio_by_scale.append(b_ratio)
+            if a_sparsity < required or b_sparsity < required:
+                deficient_scales.append(scale)
+                LOGGER.warning(
+                    "sparse curriculum scale %d is below half-GT sparsity: "
+                    "ground_truth=%.6f required=%.6f A=%.6f B=%.6f",
+                    scale,
+                    ground_truth_sparsity,
+                    required,
+                    a_sparsity,
+                    b_sparsity,
+                )
+        all_ratios = (*a_sparsity_ratio_by_scale, *b_sparsity_ratio_by_scale)
+        minimum_sparsity_ratio = min(all_ratios, default=1.0)
+        admitted = self._record(
+            minimum_sparsity_ratio,
+            observation_count=document_count,
         )
-        support_envelope_rows = sum(
-            max(ground_truth, executed)
-            for ground_truth, executed in zip(
-                ground_truth_bins,
-                executed_bins,
-                strict=True,
-            )
+        ground_truth_rows = sum(
+            int(row)
+            for scales in document_scale_ground_truth_rows
+            for row in scales[: self.active_scale_count]
         )
-        ground_truth_rows = sum(ground_truth_bins)
-        executed_rows = sum(executed_bins)
+        a_sampled_rows = sum(
+            int(row)
+            for scales in document_scale_a_sampled_rows
+            for row in scales[: self.active_scale_count]
+        )
+        b_sampled_rows = sum(
+            int(row)
+            for scales in document_scale_b_sampled_rows
+            for row in scales[: self.active_scale_count]
+        )
         public_route_rows = sum(public_route_tokens_per_document)
         semantic_metadata_rows = sum(semantic_metadata_tokens_per_document)
         geometry_words = sum(geometry_words_per_document)
         public_overhead_rows = (
             public_route_rows + semantic_metadata_rows + geometry_words
         )
-        denominator = support_envelope_rows + public_overhead_rows
-        realized = (
-            1.0 if denominator == 0 else matched_rows / denominator
-        )
-        admitted = self._record(
-            realized,
-            observation_count=len(document_scale_ground_truth_rows),
-        )
         return {
             "representation": "sparse_multilod_rows",
-            "document_count": len(document_scale_ground_truth_rows),
+            "document_count": document_count,
             "ground_truth_rows": ground_truth_rows,
-            "executed_rows": executed_rows,
-            "matched_rows": matched_rows,
-            "support_envelope_rows": support_envelope_rows,
+            "a_sampled_rows": a_sampled_rows,
+            "b_sampled_rows": b_sampled_rows,
+            "ground_truth_sparsity_by_scale": ground_truth_sparsity_by_scale,
+            "a_sampled_sparsity_by_scale": a_sampled_sparsity_by_scale,
+            "b_sampled_sparsity_by_scale": b_sampled_sparsity_by_scale,
+            "a_sparsity_ratio_by_scale": a_sparsity_ratio_by_scale,
+            "b_sparsity_ratio_by_scale": b_sparsity_ratio_by_scale,
+            "minimum_sparsity_ratio": minimum_sparsity_ratio,
+            "deficient_scales": deficient_scales,
             "public_route_rows": public_route_rows,
             "semantic_metadata_rows": semantic_metadata_rows,
             "geometry_words": geometry_words,
             "public_overhead_rows": public_overhead_rows,
             "representation_to_ground_truth_ratio": (
-                (executed_rows + public_overhead_rows)
+                (b_sampled_rows + public_overhead_rows)
                 / max(ground_truth_rows, 1)
             ),
-            "realized_fraction": realized,
             "admitted_next_scale": admitted,
             **self.state_dict(),
         }
@@ -230,7 +267,7 @@ class ScaleSupportCurriculum:
     def state_dict(self) -> dict[str, object]:
         return {
             "active_scale_count": self.active_scale_count,
-            "ema_realized_fraction": self.ema_realized_fraction,
+            "ema_min_sparsity_ratio": self.ema_min_sparsity_ratio,
             "admission_fraction": self.admission_fraction,
             "observations": self.observations,
             "minimum_observations": self.minimum_observations,

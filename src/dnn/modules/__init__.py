@@ -48,6 +48,8 @@ from .epsilon_successor import (
     EpsilonSuccessorConfig,
     EpsilonSuccessorPredictions,
     EpsilonSuccessorPredictor,
+    EpsilonSuccessorSequence,
+    EpsilonSuccessorSequencePrediction,
 )
 from .packed_radial import (
     IntercodeIV,
@@ -118,7 +120,6 @@ from .spectral_image_tokenizer import (
     ContinuousSpectralImageTokenizer,
 )
 from .sparse_multilod_sit import (
-    SparseFrontierEstimatorHead,
     SparseMultiLODContinuousSpectralImageTokenizer,
     SparseMultiLODDecodeState,
     SparseMultiLODDecoding,
@@ -206,6 +207,8 @@ __all__ = [
     "EpsilonSuccessorConfig",
     "EpsilonSuccessorPredictions",
     "EpsilonSuccessorPredictor",
+    "EpsilonSuccessorSequence",
+    "EpsilonSuccessorSequencePrediction",
     "SharedCausalSupportRoute",
     "SharedCausalSupportRouteConfig",
     "HardIdentityQuantization",
@@ -251,7 +254,6 @@ __all__ = [
     "SparseAttentionAux",
     "SparseFFNAux",
     "SparseTokenBottleneck",
-    "SparseFrontierEstimatorHead",
     "SparseMultiLODContinuousSpectralImageTokenizer",
     "SparseMultiLODDecodeState",
     "SparseMultiLODDecoding",

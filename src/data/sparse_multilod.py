@@ -7,7 +7,7 @@ mask of child rows at the next finer scale. Absence therefore consumes no
 coefficient row and no validity-mask element.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace as dataclass_replace
 
 import torch
 
@@ -184,6 +184,142 @@ class SparseTreeExecution:
     scale_sequence_indices: tuple[torch.Tensor, ...]
     sequence_scale_ids: torch.Tensor
     sequence_ordinals: torch.Tensor
+
+
+@dataclass(frozen=True, slots=True)
+class SparseTreeTraversalState:
+    """Model-independent breadth-first frontier over sparse geometry."""
+
+    document_scale_capacities: torch.Tensor
+    root_capacities: torch.Tensor
+    scale: int
+    scale_count: int
+    ordinals: torch.Tensor
+    document_ids: torch.Tensor
+    document_row_counts: torch.Tensor
+
+
+@dataclass(frozen=True, slots=True)
+class SparseTreeTraversalScale:
+    """One selected scale emitted by model-independent tree traversal."""
+
+    scale: int
+    ordinals: torch.Tensor
+    successor_masks: torch.Tensor
+    document_offsets: torch.Tensor
+
+
+def begin_sparse_tree_traversal(
+    document_scale_capacities: torch.Tensor,
+) -> SparseTreeTraversalState:
+    """Open root rows using geometry alone, without a routing model."""
+
+    capacities = document_scale_capacities.to(dtype=torch.int64)
+    root_capacities = capacities[:, 0]
+    document_ids = torch.repeat_interleave(
+        torch.arange(
+            capacities.shape[0],
+            dtype=torch.int64,
+            device=capacities.device,
+        ),
+        root_capacities,
+    )
+    offsets = torch.cat((
+        root_capacities.new_zeros(1),
+        root_capacities.cumsum(0),
+    ))
+    ordinals = torch.arange(
+        document_ids.shape[0],
+        dtype=torch.int64,
+        device=capacities.device,
+    ) - offsets[:-1].index_select(0, document_ids)
+    return SparseTreeTraversalState(
+        document_scale_capacities=capacities,
+        root_capacities=root_capacities,
+        scale=0,
+        scale_count=capacities.shape[1],
+        ordinals=ordinals,
+        document_ids=document_ids,
+        document_row_counts=root_capacities,
+    )
+
+
+def advance_sparse_tree_traversal(
+    state: SparseTreeTraversalState,
+    masks: torch.Tensor,
+) -> tuple[SparseTreeTraversalScale, SparseTreeTraversalState]:
+    """Apply explicit successor masks without predicting or repairing them."""
+
+    scale = state.scale
+    offsets = torch.cat((
+        state.document_row_counts.new_zeros(1),
+        state.document_row_counts.cumsum(0),
+    ))
+    if scale + 1 == state.scale_count:
+        masks = torch.zeros_like(masks)
+    else:
+        child_capacities = state.document_scale_capacities[
+            :, scale + 1
+        ].index_select(0, state.document_ids)
+        if scale == 0:
+            masks = masks.bitwise_and(1).bitwise_and(
+                state.ordinals.lt(child_capacities).to(masks.dtype)
+            )
+        else:
+            slots = torch.arange(
+                4,
+                dtype=torch.int64,
+                device=state.ordinals.device,
+            )
+            child_ordinals = state.ordinals[:, None] * 4 + slots[None, :]
+            geometry_mask = (
+                child_ordinals.lt(child_capacities[:, None]).to(torch.int64)
+                << slots[None, :]
+            ).sum(dim=-1).to(masks.dtype)
+            masks = masks.bitwise_and(geometry_mask)
+    decoded = SparseTreeTraversalScale(
+        scale=scale,
+        ordinals=state.ordinals,
+        successor_masks=masks,
+        document_offsets=offsets,
+    )
+    if scale + 1 == state.scale_count:
+        return decoded, dataclass_replace(state, scale=scale + 1)
+    if scale == 0:
+        live = masks.bitwise_and(1).ne(0)
+        live_indices = torch.where(live)[0]
+        next_ordinals = state.ordinals.index_select(0, live_indices)
+        next_document_ids = state.document_ids.index_select(0, live_indices)
+        children_per_parent = live.to(torch.int64)
+    else:
+        slots = torch.arange(
+            4,
+            dtype=torch.int64,
+            device=state.ordinals.device,
+        )
+        live = masks[:, None].bitwise_and(
+            torch.ones_like(slots)[None, :] << slots
+        ).ne(0)
+        live_indices = torch.where(live.reshape(-1))[0]
+        parent_indices = live_indices.bitwise_right_shift(2)
+        next_ordinals = (
+            state.ordinals.index_select(0, parent_indices) * 4
+            + live_indices.bitwise_and(3)
+        )
+        next_document_ids = state.document_ids.index_select(0, parent_indices)
+        children_per_parent = live.sum(dim=-1).to(torch.int64)
+    next_counts = torch.zeros_like(state.document_row_counts).index_add(
+        0,
+        state.document_ids,
+        children_per_parent,
+    )
+    return decoded, dataclass_replace(
+        state,
+        scale=scale + 1,
+        ordinals=next_ordinals,
+        document_ids=next_document_ids,
+        document_row_counts=next_counts,
+    )
 
 
 def sparse_row_valid_counts(
@@ -582,6 +718,10 @@ __all__ = [
     "SparseMultiLODDocument",
     "SparseTreeRoute",
     "SparseTreeExecution",
+    "SparseTreeTraversalScale",
+    "SparseTreeTraversalState",
+    "advance_sparse_tree_traversal",
+    "begin_sparse_tree_traversal",
     "expand_sparse_tree_route",
     "pack_sparse_multilod_documents",
     "prepare_sparse_coefficient_tokens",

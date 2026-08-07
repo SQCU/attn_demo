@@ -19,6 +19,22 @@ class EpsilonSuccessorPredictions(NamedTuple):
     decoder_logits: torch.Tensor
 
 
+class EpsilonSuccessorSequence(NamedTuple):
+    """The one formal operand type shared by A, teacher, and B heads."""
+
+    states: torch.Tensor
+    document_offsets: torch.Tensor
+    positions: torch.Tensor
+    query_indices: torch.Tensor
+    conditions: torch.Tensor
+
+
+class EpsilonSuccessorSequencePrediction(NamedTuple):
+    """The one formal result type shared by A, teacher, and B heads."""
+
+    logits: torch.Tensor
+
+
 @dataclass(frozen=True, slots=True)
 class EpsilonSuccessorConfig:
     """Independent configurations for the online teacher and early student."""
@@ -107,6 +123,20 @@ class AdaptedCausalAuxiliaryHead(nn.Module):
             ),
             conditions,
         )
+
+    def forward_sequence(
+        self,
+        sequence: EpsilonSuccessorSequence,
+    ) -> EpsilonSuccessorSequencePrediction:
+        """Apply the identical packed-sequence contract at every ZTC site."""
+
+        return EpsilonSuccessorSequencePrediction(logits=self(
+            sequence.states,
+            sequence.document_offsets,
+            sequence.positions,
+            sequence.query_indices,
+            sequence.conditions,
+        ))
 
 
 class EpsilonSuccessorPredictor(nn.Module):
@@ -199,4 +229,6 @@ __all__ = [
     "EpsilonSuccessorConfig",
     "EpsilonSuccessorPredictions",
     "EpsilonSuccessorPredictor",
+    "EpsilonSuccessorSequence",
+    "EpsilonSuccessorSequencePrediction",
 ]

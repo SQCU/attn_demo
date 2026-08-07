@@ -311,7 +311,6 @@ def sparse_multilod_sit_config_from_mapping(
     values = config["sparse_multilod"]
     route = values["route_codec"]
     return SparseMultiLODSITConfig(
-        frontier_hidden_dim=int(values["frontier_hidden_dim"]),
         frontier_prior_pseudocount=float(
             values["frontier_prior_pseudocount"]
         ),

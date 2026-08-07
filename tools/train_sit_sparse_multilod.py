@@ -54,7 +54,7 @@ from src.losses import (  # noqa: E402
     sparse_multilod_losses,
     sparse_reconstruction_tree_statistics,
 )
-CHECKPOINT_FORMAT = "sit_sparse_multilod_training_v4_independent_diloco"
+CHECKPOINT_FORMAT = "sit_sparse_multilod_training_v5_sequence_ztc"
 _CURSOR_WORKER_DATA_MODULE = None
 
 
@@ -772,6 +772,10 @@ def train(
         synchronizer.zero()
         reconstruction_total = frontier.nll.detach().new_zeros(())
         reconstruction_coefficient = frontier.nll.detach().new_zeros(())
+        reconstruction_teacher_route_nll = reconstruction_coefficient.clone()
+        reconstruction_teacher_route_accuracy = (
+            reconstruction_coefficient.clone()
+        )
         reconstruction_counterfactual_codec_route_nll = (
             reconstruction_coefficient.clone()
         )
@@ -945,6 +949,14 @@ def train(
             )
             reconstruction_total.add_(
                 reconstruction.total.detach(), alpha=document_weight
+            )
+            reconstruction_teacher_route_nll.add_(
+                reconstruction.teacher_route_nll.detach(),
+                alpha=document_weight,
+            )
+            reconstruction_teacher_route_accuracy.add_(
+                reconstruction.teacher_route_accuracy.detach(),
+                alpha=document_weight,
             )
             reconstruction_counterfactual_codec_route_nll.add_(
                 reconstruction.counterfactual_codec_route_nll.detach(),
@@ -1157,55 +1169,45 @@ def train(
                     (1.0 - ema_weight) * float(scale_ema[scale])
                     + ema_weight * value
                 )
-            admission_scale = curriculum.active_scale_count - 1
             estimator_probability = estimator_probability_from_perplexity(
-                float(scale_ema[admission_scale]),
+                float(
+                    scale_ema[curriculum.active_scale_count - 1]
+                ),
                 category_count=category_count,
             )
-            counterfactual_codec_route_admission_probability = (
-                estimator_probability_from_perplexity(
-                    counterfactual_codec_route_perplexity_ema,
-                    category_count=route_category_count,
-                )
+            metadata_counts = tuple(
+                torch.cat(tuple(metadata_document_counts)).tolist()
             )
-            visited_public_policy_route_admission_probability = (
-                estimator_probability_from_perplexity(
-                    visited_public_policy_route_perplexity_ema,
-                    category_count=route_category_count,
-                )
+            public_route_counts = tuple(
+                torch.cat(tuple(public_route_document_counts)).tolist()
             )
-            if min(
-                estimator_probability,
-                counterfactual_codec_route_admission_probability,
-                visited_public_policy_route_admission_probability,
-            ) >= float(
-                training["minimum_estimator_probability_for_scale_admission"]
-            ):
-                metadata_counts = tuple(
-                    torch.cat(tuple(metadata_document_counts)).tolist()
-                )
-                public_route_counts = tuple(
-                    torch.cat(tuple(public_route_document_counts)).tolist()
-                )
-                geometry_counts = tuple(
-                    torch.cat(tuple(geometry_document_counts)).tolist()
-                )
-                curriculum_observation = curriculum.observe_sparse_multilod(
-                    document_scale_ground_truth_rows=tuple(
-                        trace.scale_ground_truth_row_counts
-                        for trace in all_frontier_traces
-                    ),
-                    document_scale_executed_rows=tuple(
-                        tuple(int(value) for value in document_counts[:, document])
-                        for document_counts in executed_scale_document_counts
-                        for document in range(document_counts.shape[1])
-                    ),
-                    public_route_tokens_per_document=public_route_counts,
-                    geometry_words_per_document=geometry_counts,
-                    semantic_metadata_tokens_per_document=metadata_counts,
-                )
-                if curriculum_observation["admitted_next_scale"]:
-                    scale_ema.append(float(category_count))
+            geometry_counts = tuple(
+                torch.cat(tuple(geometry_document_counts)).tolist()
+            )
+            curriculum_observation = curriculum.observe_sparse_multilod(
+                document_scale_ground_truth_rows=tuple(
+                    trace.scale_ground_truth_row_counts
+                    for trace in all_frontier_traces
+                ),
+                document_scale_capacities=tuple(
+                    trace.scale_ground_truth_capacities
+                    for trace in all_frontier_traces
+                ),
+                document_scale_a_sampled_rows=tuple(
+                    trace.scale_executed_row_counts
+                    for trace in all_frontier_traces
+                ),
+                document_scale_b_sampled_rows=tuple(
+                    tuple(int(value) for value in document_counts[:, document])
+                    for document_counts in executed_scale_document_counts
+                    for document in range(document_counts.shape[1])
+                ),
+                public_route_tokens_per_document=public_route_counts,
+                geometry_words_per_document=geometry_counts,
+                semantic_metadata_tokens_per_document=metadata_counts,
+            )
+            if curriculum_observation["admitted_next_scale"]:
+                scale_ema.append(float(category_count))
             state["frontier_perplexity_ema_by_scale"] = scale_ema
             state["counterfactual_codec_route_perplexity_ema"] = (
                 counterfactual_codec_route_perplexity_ema
@@ -1319,6 +1321,15 @@ def train(
                     * frontier.nll.detach()
                 ),
                 "coefficient_loss": float(reconstruction_coefficient),
+                "teacher_route_nll": float(
+                    reconstruction_teacher_route_nll
+                ),
+                "teacher_route_perplexity": float(
+                    reconstruction_teacher_route_nll.exp()
+                ),
+                "teacher_route_accuracy": float(
+                    reconstruction_teacher_route_accuracy
+                ),
                 "counterfactual_codec_route_nll": float(
                     reconstruction_counterfactual_codec_route_nll
                 ),

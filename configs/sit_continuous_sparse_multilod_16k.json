@@ -11,13 +11,57 @@
     },
     "tokens_per_scale": null,
     "cells_per_patch": null,
+    "epsilon_successor": {
+      "teacher": {
+        "hidden_dim": 512,
+        "conditioning_dim": 1,
+        "output_dim": 16,
+        "num_heads": 8,
+        "normalization_eps": 1e-06,
+        "projection_bias": true,
+        "context_length": 4096,
+        "attention_backend": "flex",
+        "rope_dims": [8],
+        "rope_kind": "standard",
+        "rope_theta": 1000000.0,
+        "rotary_dims": 16
+      },
+      "student": {
+        "hidden_dim": 128,
+        "conditioning_dim": 1,
+        "output_dim": 16,
+        "num_heads": 4,
+        "normalization_eps": 1e-06,
+        "projection_bias": true,
+        "context_length": 4096,
+        "attention_backend": "flex",
+        "rope_dims": [8],
+        "rope_kind": "standard",
+        "rope_theta": 1000000.0,
+        "rotary_dims": 16
+      },
+      "decoder": {
+        "hidden_dim": 512,
+        "conditioning_dim": 1,
+        "output_dim": 16,
+        "num_heads": 8,
+        "normalization_eps": 1e-06,
+        "projection_bias": true,
+        "context_length": 4096,
+        "attention_backend": "flex",
+        "rope_dims": [8],
+        "rope_kind": "standard",
+        "rope_theta": 1000000.0,
+        "rotary_dims": 16
+      },
+      "probe_only": false
+    },
     "metadata_rvq": {
       "descriptor_width": 64,
       "rate_adaptive_stages": true,
       "data_supported_initialization": true
     },
     "sparse_multilod": {
-      "frontier_hidden_dim": 128,
       "frontier_prior_pseudocount": 1.0,
       "scale_normalization_fractional_bits": 8,
       "route_codec": {
