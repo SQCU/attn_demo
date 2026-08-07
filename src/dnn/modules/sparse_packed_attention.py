@@ -4,6 +4,85 @@ import torch
 from torch.nn.attention.flex_attention import BlockMask
 
 
+def _sparse_transpose_block_lists(
+    counts: torch.Tensor,
+    indices: torch.Tensor,
+    *,
+    column_count: int,
+    maximum_column_rows: int,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Transpose compact block adjacency without a row-by-column grid."""
+
+    row_count, row_capacity = indices.shape
+    slots = torch.arange(
+        row_capacity,
+        dtype=torch.int64,
+        device=indices.device,
+    )
+    rows = torch.arange(
+        row_count,
+        dtype=torch.int64,
+        device=indices.device,
+    )[:, None].expand(-1, row_capacity)
+    live = slots[None, :] < counts.to(torch.int64)[:, None]
+    columns = indices.to(torch.int64)
+    sentinel_key = column_count * row_count
+    keys = torch.where(
+        live,
+        columns * row_count + rows,
+        torch.full_like(columns, sentinel_key),
+    )
+    order = keys.reshape(-1).argsort()
+    sorted_live = live.reshape(-1).index_select(0, order)
+    sorted_columns = columns.reshape(-1).index_select(0, order)
+    sorted_rows = rows.reshape(-1).index_select(0, order)
+    column_counts = torch.bincount(
+        sorted_columns[sorted_live],
+        minlength=column_count,
+    ).to(torch.int32)
+    offsets = torch.cat(
+        (column_counts.new_zeros(1), column_counts.cumsum(0))
+    )
+    live_ordinals = torch.arange(
+        sorted_live.shape[0],
+        dtype=torch.int64,
+        device=indices.device,
+    )
+    local_ordinals = live_ordinals - offsets[:-1].to(
+        torch.int64
+    ).index_select(0, sorted_columns.clamp_max(column_count - 1))
+    destinations = (
+        sorted_columns * maximum_column_rows + local_ordinals
+    )
+    list_capacity = column_count * maximum_column_rows
+    destinations = torch.where(
+        sorted_live,
+        destinations,
+        torch.full_like(destinations, list_capacity),
+    )
+    transposed_with_sentinel = torch.zeros(
+        list_capacity + 1,
+        dtype=torch.int32,
+        device=indices.device,
+    )
+    transposed_with_sentinel.scatter_(
+        0,
+        destinations,
+        torch.where(
+            sorted_live,
+            sorted_rows,
+            torch.zeros_like(sorted_rows),
+        ).to(torch.int32),
+    )
+    return (
+        column_counts,
+        transposed_with_sentinel[:list_capacity].view(
+            column_count,
+            maximum_column_rows,
+        ),
+    )
+
+
 def build_sparse_packed_local_causal_block_mask(
     *,
     document_ids: torch.Tensor,
@@ -58,7 +137,14 @@ def build_sparse_packed_local_causal_block_mask(
         distance = positions[query_index] - positions[key_index]
         return same_document & distance.ge(0) & distance.lt(local_window)
 
-    block_mask = BlockMask.from_kv_blocks(
+    query_counts, query_indices = _sparse_transpose_block_lists(
+        candidate_counts,
+        candidate_indices,
+        column_count=block_count,
+        maximum_column_rows=maximum_candidates,
+    )
+    block_mask = BlockMask(
+        seq_lengths=(row_count, row_count),
         kv_num_blocks=candidate_counts.to(torch.int32).view(
             1, 1, block_count
         ),
@@ -67,10 +153,14 @@ def build_sparse_packed_local_causal_block_mask(
         ),
         full_kv_num_blocks=None,
         full_kv_indices=None,
+        q_num_blocks=query_counts.view(1, 1, block_count),
+        q_indices=query_indices.view(
+            1, 1, block_count, maximum_candidates
+        ),
+        full_q_num_blocks=None,
+        full_q_indices=None,
         BLOCK_SIZE=(block_size, block_size),
         mask_mod=mask_mod,
-        seq_lengths=(row_count, row_count),
-        compute_q_blocks=False,
     )
     live_counts = candidate_counts.to(torch.int32)
     live_offsets = torch.cat((
@@ -241,7 +331,18 @@ def build_sparse_packed_local_causal_cross_block_mask(
         distance = query_positions[query_index] - key_positions[key_index]
         return same_document & distance.ge(0) & distance.lt(local_window)
 
-    block_mask = BlockMask.from_kv_blocks(
+    maximum_query_candidates = min(
+        query_block_count,
+        maximum_candidates,
+    )
+    query_counts, query_indices = _sparse_transpose_block_lists(
+        candidate_counts,
+        candidate_indices,
+        column_count=key_block_count,
+        maximum_column_rows=maximum_query_candidates,
+    )
+    block_mask = BlockMask(
+        seq_lengths=(query_count, key_count),
         kv_num_blocks=candidate_counts.view(1, 1, query_block_count),
         kv_indices=candidate_indices.view(
             1,
@@ -251,10 +352,17 @@ def build_sparse_packed_local_causal_cross_block_mask(
         ),
         full_kv_num_blocks=None,
         full_kv_indices=None,
+        q_num_blocks=query_counts.view(1, 1, key_block_count),
+        q_indices=query_indices.view(
+            1,
+            1,
+            key_block_count,
+            maximum_query_candidates,
+        ),
+        full_q_num_blocks=None,
+        full_q_indices=None,
         BLOCK_SIZE=(block_size, block_size),
         mask_mod=mask_mod,
-        seq_lengths=(query_count, key_count),
-        compute_q_blocks=False,
     )
     live_offsets = torch.cat(
         (
