@@ -221,6 +221,10 @@ def open_source(
                 transform=transform,
             )
     elif geometry_kind == "legacy":
+        if levels is None:
+            raise ValueError(
+                "legacy dragon geometry requires a fixed serialization depth"
+            )
         explicit_shapes = tuple(
             (int(shape[0]), int(shape[1]))
             for shape in geometry_values["shapes"]

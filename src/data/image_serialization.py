@@ -18,10 +18,15 @@ from .haar import haar_idwt2
 
 @dataclass(frozen=True, slots=True)
 class ImageCoefficientSerialization:
-    """One image basis, hierarchy limit, and physical Morton brick format."""
+    """One image basis and physical Morton brick format.
+
+    Fixed-depth codecs declare ``levels``.  Open-depth codecs declare
+    ``variable_depth`` and have no level value at all; carrying an ignored
+    integer there would turn a non-limit into an attractive accidental cap.
+    """
 
     transform: str
-    levels: int
+    levels: int | None
     cells_per_brick: int
     ordering: str
     variable_depth: bool
@@ -31,12 +36,23 @@ class ImageCoefficientSerialization:
         cls,
         values: Mapping[str, object],
     ) -> "ImageCoefficientSerialization":
+        variable_depth = bool(values.get("variable_depth", False))
+        configured_levels = values.get("levels")
+        if variable_depth != (configured_levels is None):
+            raise ValueError(
+                "open-depth serialization requires levels=null and fixed-"
+                "depth serialization requires an integer level count"
+            )
         return cls(
             transform=str(values["transform"]),
-            levels=int(values["levels"]),
+            levels=(
+                None
+                if configured_levels is None
+                else int(configured_levels)
+            ),
             cells_per_brick=int(values["cells_per_brick"]),
             ordering=str(values["ordering"]),
-            variable_depth=bool(values.get("variable_depth", False)),
+            variable_depth=variable_depth,
         )
 
 
@@ -97,7 +113,8 @@ def cast_coefficient_serialization(
                 f"{serialization.transform!r}"
             )
         if (
-            layout.levels < serialization.levels
+            serialization.levels is not None
+            and layout.levels < serialization.levels
             and not serialization.variable_depth
         ):
             raise ValueError(
@@ -109,7 +126,11 @@ def cast_coefficient_serialization(
                 "the spectral autoencoder consumes scale-major, "
                 "Morton-minor coefficient documents"
             )
-        target_levels = min(layout.levels, serialization.levels)
+        target_levels = (
+            layout.levels
+            if serialization.levels is None
+            else min(layout.levels, serialization.levels)
+        )
         if (
             layout.levels == target_levels
             and layout.cells_per_brick == serialization.cells_per_brick

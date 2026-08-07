@@ -465,6 +465,10 @@ def open_source(
                 transform="haar",
             )
     elif geometry_kind == "legacy":
+        if levels is None:
+            raise ValueError(
+                "legacy text geometry requires a fixed serialization depth"
+            )
         shapes = tuple(
             (int(height), int(width))
             for height, width in values["shapes_height_width"]
