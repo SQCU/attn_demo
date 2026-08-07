@@ -256,6 +256,13 @@ metadata IDs. No floating scale statistics, root capacities, scale-local
 validity masks, or dense geometry cross the public encoder/decoder boundary as
 an uncounted side channel.
 
+The optional scale-stop-gradient ablation uses the same storage law. Each
+scale frame has a rectangular query/source attention relation, but its mask is
+lowered directly to a local-window CSR block band. It does not construct the
+otherwise tempting `frame_query_blocks * prefix_key_blocks` presence grid.
+Its mask storage is bounded by retained query rows times the local-window block
+band, independent of the finest addressable coefficient plane.
+
 This evaluator establishes call representability for a ground-truth sparse
 16K tree. It intentionally does not estimate the natural-image distribution
 of `K`, claim that every 16K image fits 2,048 rows, or validate renderer and

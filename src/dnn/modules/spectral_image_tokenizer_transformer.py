@@ -24,7 +24,6 @@ from dc_attention import (
     DCAttentionConfig,
     DCAttentionLayer,
     ScaleFrameGradientPlan,
-    build_scale_frame_gradient_plan,
     scale_frame_gradient_isolated_attention,
 )
 
@@ -33,7 +32,80 @@ from .spectral_image_tokenizer_config import (
 )
 from .sparse_packed_attention import (
     build_sparse_packed_local_causal_block_mask,
+    build_sparse_packed_local_causal_cross_block_mask,
 )
+
+
+def _build_sparse_scale_frame_gradient_plan(
+    *,
+    persistent_indices: torch.Tensor,
+    frame_indices: tuple[torch.Tensor, ...],
+    document_ids: torch.Tensor,
+    positions: torch.Tensor,
+    local_window: int,
+) -> ScaleFrameGradientPlan:
+    """Prepare scale isolation with linear-storage rectangular masks."""
+
+    queries = []
+    sources = []
+    live_rows = []
+    query_positions = []
+    key_positions = []
+    block_masks = []
+    prior_frames = persistent_indices.new_empty((0,))
+    for frame_number, current_frame in enumerate(frame_indices):
+        query_indices = torch.sort(
+            torch.cat(
+                (
+                    persistent_indices
+                    if frame_number == 0
+                    else persistent_indices.new_empty((0,)),
+                    current_frame,
+                )
+            )
+        ).values
+        source_indices = torch.sort(
+            torch.cat((persistent_indices, prior_frames, current_frame))
+        ).values
+        live_source_indices = torch.cat(
+            (persistent_indices, current_frame)
+        )
+        live_sources = torch.zeros(
+            source_indices.shape[0],
+            dtype=torch.bool,
+            device=document_ids.device,
+        )
+        live_positions = torch.searchsorted(
+            source_indices,
+            live_source_indices,
+        )
+        live_sources.index_fill_(0, live_positions, True)
+        query_position = positions.index_select(0, query_indices)
+        key_position = positions.index_select(0, source_indices)
+        query_documents = document_ids.index_select(0, query_indices)
+        key_documents = document_ids.index_select(0, source_indices)
+        block_mask = build_sparse_packed_local_causal_cross_block_mask(
+            query_document_ids=query_documents,
+            key_document_ids=key_documents,
+            query_positions=query_position,
+            key_positions=key_position,
+            local_window=local_window,
+        )
+        queries.append(query_indices)
+        sources.append(source_indices)
+        live_rows.append(live_sources)
+        query_positions.append(query_position)
+        key_positions.append(key_position)
+        block_masks.append(block_mask)
+        prior_frames = torch.cat((prior_frames, current_frame))
+    return ScaleFrameGradientPlan(
+        query_indices=tuple(queries),
+        source_indices=tuple(sources),
+        live_sources=tuple(live_rows),
+        query_positions=tuple(query_positions),
+        key_positions=tuple(key_positions),
+        block_masks=tuple(block_masks),
+    )
 
 
 class _CoefficientTypeLinear(nn.Module):
@@ -505,7 +577,7 @@ class ApproximationDetailsTransformer(nn.Module):
         scale_frame_gradient_plan = (
             None
             if scale_frame_indices is None
-            else build_scale_frame_gradient_plan(
+            else _build_sparse_scale_frame_gradient_plan(
                 persistent_indices=persistent_indices,
                 frame_indices=scale_frame_indices,
                 document_ids=document_ids,
