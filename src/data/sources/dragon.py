@@ -25,6 +25,7 @@ from src.data.coefficients import (
     pack_packed_subbands,
 )
 from src.data.image_serialization import ImageCoefficientSerialization
+from src.data.open_image_geometry import OpenDyadicImageGeometry
 from src.data.scale_depth_sampling import ScaleDepthSampling
 from src.data.source import sample_maximum_scale_count
 
@@ -33,20 +34,12 @@ from src.data.source import sample_maximum_scale_count
 class DragonSource:
     sheets: dragonviews.DragonSheetPool
     channels: int
-    levels: int
-    scale_depth: ScaleDepthSampling | None
-    cells_per_brick: int
     sampling_seed: int
-    minimum_coefficients: int
-    maximum_coefficients: int
-    minimum_aspect_ratio: float
-    maximum_aspect_ratio: float
-    dimension_quantum: int
     maximum_sampling_points_per_call: int
-    explicit_shapes: tuple[tuple[int, int], ...]
     device: torch.device
     dtype: torch.dtype
     transform: str
+    draw_layout: Callable[[object], CoefficientLayout]
     sample_points: Callable[
         [torch.Tensor, torch.Tensor, torch.Tensor],
         torch.Tensor,
@@ -201,42 +194,131 @@ def open_source(
             scale_depth_configuration,
         )
     )
+    channels = int(_config_value(config, "channels"))
+    sampling_seed = int(_config_value(config, "sampling_seed"))
+    geometry_values = geometry if isinstance(geometry, Mapping) else vars(geometry)
+    geometry_kind = str(geometry_values.get("sampling", "legacy"))
+    if geometry_kind == "open_dyadic":
+        if scale_depth_configuration is None:
+            raise ValueError("open dyadic geometry requires scale_depth")
+        open_geometry = OpenDyadicImageGeometry.from_configuration(
+            scale_depth=scale_depth_configuration,
+            geometry=geometry_values,
+            sampling_seed=sampling_seed,
+        )
+
+        def draw_layout(sample_key: object) -> CoefficientLayout:
+            sampled = open_geometry.sample(
+                int(sample_key),
+                maximum_scale_count=sample_maximum_scale_count(sample_key),
+            )
+            return CoefficientLayout(
+                height=sampled.height,
+                width=sampled.width,
+                channels=channels,
+                levels=sampled.levels,
+                cells_per_brick=cells_per_brick,
+                transform=transform,
+            )
+    elif geometry_kind == "legacy":
+        explicit_shapes = tuple(
+            (int(shape[0]), int(shape[1]))
+            for shape in geometry_values["shapes"]
+        )
+        minimum_coefficients = int(geometry_values["minimum_coefficients"])
+        maximum_coefficients = int(geometry_values["maximum_coefficients"])
+        minimum_aspect_ratio = float(
+            geometry_values["minimum_aspect_ratio"]
+        )
+        maximum_aspect_ratio = float(
+            geometry_values["maximum_aspect_ratio"]
+        )
+        dimension_quantum = int(geometry_values["dimension_quantum"])
+
+        def draw_layout(sample_key: object) -> CoefficientLayout:
+            sample_index = int(sample_key)
+            maximum_scale_count = sample_maximum_scale_count(sample_key)
+            if explicit_shapes:
+                shapes = (
+                    explicit_shapes
+                    if scale_depth is None
+                    else tuple(
+                        shape
+                        for shape in explicit_shapes
+                        if scale_depth.shape_is_admitted(
+                            *shape,
+                            maximum_scale_count=maximum_scale_count,
+                        )
+                    )
+                )
+                if not shapes:
+                    raise ValueError(
+                        "the active scale frontier admits none of the "
+                        "configured dragon shapes"
+                    )
+                height, width = shapes[sample_index % len(shapes)]
+            else:
+                shape_generator = torch.Generator().manual_seed(
+                    _stream_seed(sampling_seed, sample_index, 0)
+                )
+                area_draw, aspect_draw = torch.rand(
+                    2,
+                    generator=shape_generator,
+                ).tolist()
+                log_area = (
+                    math.log(minimum_coefficients)
+                    + area_draw
+                    * math.log(
+                        maximum_coefficients / minimum_coefficients
+                    )
+                )
+                log_aspect = (
+                    math.log(minimum_aspect_ratio)
+                    + aspect_draw
+                    * math.log(
+                        maximum_aspect_ratio / minimum_aspect_ratio
+                    )
+                )
+                area = math.exp(log_area)
+                aspect = math.exp(log_aspect)
+                height = _quantize_dimension(
+                    math.sqrt(area / aspect),
+                    dimension_quantum,
+                )
+                width = _quantize_dimension(
+                    math.sqrt(area * aspect),
+                    dimension_quantum,
+                )
+            document_levels = (
+                levels
+                if scale_depth is None
+                else scale_depth.levels_for_shape(
+                    height,
+                    width,
+                    maximum_scale_count=maximum_scale_count,
+                )
+            )
+            return CoefficientLayout(
+                height=height,
+                width=width,
+                channels=channels,
+                levels=document_levels,
+                cells_per_brick=cells_per_brick,
+                transform=transform,
+            )
+    else:
+        raise ValueError(f"unknown dragon geometry sampling mode {geometry_kind}")
     return DragonSource(
         sheets=sheets,
-        channels=int(_config_value(config, "channels")),
-        levels=levels,
-        scale_depth=scale_depth,
-        cells_per_brick=cells_per_brick,
-        sampling_seed=int(_config_value(config, "sampling_seed")),
-        minimum_coefficients=int(
-            _config_value(geometry, "minimum_coefficients")
-        ),
-        maximum_coefficients=int(
-            _config_value(geometry, "maximum_coefficients")
-        ),
-        minimum_aspect_ratio=float(
-            _config_value(geometry, "minimum_aspect_ratio")
-        ),
-        maximum_aspect_ratio=float(
-            _config_value(geometry, "maximum_aspect_ratio")
-        ),
-        dimension_quantum=int(
-            _config_value(geometry, "dimension_quantum")
-        ),
+        channels=channels,
+        sampling_seed=sampling_seed,
         maximum_sampling_points_per_call=int(
             _config_value(config, "maximum_sampling_points_per_call")
-        ),
-        explicit_shapes=tuple(
-            (int(shape[0]), int(shape[1]))
-            for shape in (
-                geometry["shapes"]
-                if isinstance(geometry, Mapping)
-                else geometry.shapes
-            )
         ),
         device=device,
         dtype=dtype,
         transform=transform,
+        draw_layout=draw_layout,
         sample_points=sample_points,
         sample_lattice=sample_lattice,
     )
@@ -361,99 +443,7 @@ def _draw_layout(
     source: DragonSource,
     sample_key: object,
 ) -> CoefficientLayout:
-    sample_index = int(sample_key)
-    maximum_scale_count = sample_maximum_scale_count(sample_key)
-    if source.explicit_shapes:
-        shapes = (
-            source.explicit_shapes
-            if source.scale_depth is None
-            else tuple(
-                shape
-                for shape in source.explicit_shapes
-                if source.scale_depth.shape_is_admitted(
-                    *shape,
-                    maximum_scale_count=maximum_scale_count,
-                )
-            )
-        )
-        if not shapes:
-            raise ValueError(
-                "the active scale frontier admits none of the configured "
-                "dragon shapes"
-            )
-        height, width = shapes[sample_index % len(shapes)]
-        return CoefficientLayout(
-            height=height,
-            width=width,
-            channels=source.channels,
-            levels=_levels_for_shape(
-                source,
-                height,
-                width,
-                maximum_scale_count=maximum_scale_count,
-            ),
-            cells_per_brick=source.cells_per_brick,
-            transform=source.transform,
-        )
-    shape_generator = torch.Generator().manual_seed(
-        _stream_seed(source.sampling_seed, sample_index, 0)
-    )
-    area_draw, aspect_draw = torch.rand(2, generator=shape_generator).tolist()
-    log_area = (
-        math.log(source.minimum_coefficients)
-        + area_draw
-        * math.log(
-            source.maximum_coefficients / source.minimum_coefficients
-        )
-    )
-    log_aspect = (
-        math.log(source.minimum_aspect_ratio)
-        + aspect_draw
-        * math.log(
-            source.maximum_aspect_ratio / source.minimum_aspect_ratio
-        )
-    )
-    area = math.exp(log_area)
-    aspect = math.exp(log_aspect)
-    height = _quantize_dimension(
-        math.sqrt(area / aspect),
-        source.dimension_quantum,
-    )
-    width = _quantize_dimension(
-        math.sqrt(area * aspect),
-        source.dimension_quantum,
-    )
-    return CoefficientLayout(
-        height=height,
-        width=width,
-        channels=source.channels,
-        levels=_levels_for_shape(
-            source,
-            height,
-            width,
-            maximum_scale_count=maximum_scale_count,
-        ),
-        cells_per_brick=source.cells_per_brick,
-        transform=source.transform,
-    )
-
-
-def _levels_for_shape(
-    source: DragonSource,
-    height: int,
-    width: int,
-    *,
-    maximum_scale_count: int | None,
-) -> int:
-    return (
-        source.levels
-        if source.scale_depth is None
-        else source.scale_depth.levels_for_shape(
-            height,
-            width,
-            maximum_scale_count=maximum_scale_count,
-        )
-    )
+    return source.draw_layout(sample_key)
 
 
 def _quantize_dimension(value: float, quantum: int) -> int:

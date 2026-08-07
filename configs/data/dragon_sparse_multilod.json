@@ -15,32 +15,10 @@
       "minimum_levels": 4
     },
     "geometry": {
-      "shapes": [
-        [256, 256],
-        [256, 512],
-        [512, 256],
-        [512, 512],
-        [512, 1024],
-        [1024, 512],
-        [1024, 1024],
-        [1024, 2048],
-        [2048, 1024],
-        [2048, 2048],
-        [2048, 4096],
-        [4096, 2048],
-        [4096, 4096],
-        [4096, 8192],
-        [8192, 4096],
-        [8192, 8192],
-        [8192, 16384],
-        [16384, 8192],
-        [16384, 16384]
-      ],
-      "minimum_coefficients": 65536,
-      "maximum_coefficients": 268435456,
+      "sampling": "open_dyadic",
       "minimum_aspect_ratio": 0.25,
       "maximum_aspect_ratio": 4.0,
-      "dimension_quantum": 256
+      "depth_step_probability": 0.5
     },
     "relative_epsilon": 0.003,
     "maximum_sample_buffer_pixels": 65536,

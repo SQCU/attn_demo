@@ -27,6 +27,10 @@ from .coefficients import (
     unpack_subbands,
 )
 from .morton import plane_order
+from .open_image_geometry import (
+    OpenDyadicImageGeometry,
+    SampledDyadicImageGeometry,
+)
 from .dnn_inputs import (
     PackedAttentionExecution,
     PreparedFieldTokenInput,
@@ -230,6 +234,7 @@ __all__ = [
     "FieldStreamDescriptor",
     "ImageCoefficientSerialization",
     "LogUniformTokenRate",
+    "OpenDyadicImageGeometry",
     "PackedAttentionExecution",
     "PackedFieldCoefficientRows",
     "PackedFieldMetadataRows",
@@ -344,6 +349,7 @@ __all__ = [
     "prepare_sparse_multilod_metadata",
     "write_sparse_coefficient_document",
     "SampledSparseFrontier",
+    "SampledDyadicImageGeometry",
     "estimator_probability_from_perplexity",
     "sample_sparse_frontier",
     "sparse_scale_input_scales_from_metadata_rows",

@@ -4,27 +4,6 @@
     "corpus_path": "data/raw/TinyStories-train.txt",
     "rewrite_path": "data/splits/scheherazade.jsonl",
     "sampling_seed": 20260805,
-    "shapes_height_width": [
-      [256, 256],
-      [256, 512],
-      [512, 256],
-      [512, 512],
-      [512, 1024],
-      [1024, 512],
-      [1024, 1024],
-      [1024, 2048],
-      [2048, 1024],
-      [2048, 2048],
-      [2048, 4096],
-      [4096, 2048],
-      [4096, 4096],
-      [4096, 8192],
-      [8192, 4096],
-      [8192, 8192],
-      [8192, 16384],
-      [16384, 8192],
-      [16384, 16384]
-    ],
     "font_path_groups": [
       [
         "/System/Library/Fonts/Supplemental/Arial.ttf",
@@ -59,13 +38,16 @@
       [25, 12, 31],
       [8, 31, 24]
     ],
-    "transform": "haar",
-    "levels": 8,
     "scale_depth": {
       "target_coarsest_dimension": 16,
       "minimum_levels": 4
     },
-    "cells_per_brick": 16,
+    "geometry": {
+      "sampling": "open_dyadic",
+      "minimum_aspect_ratio": 0.5,
+      "maximum_aspect_ratio": 2.0,
+      "depth_step_probability": 0.5
+    },
     "dtype": "float32",
     "relative_epsilon": 0.003,
     "maximum_sample_buffer_pixels": 65536,

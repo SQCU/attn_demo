@@ -105,65 +105,57 @@ projection; neither projection count nor row width grows with hierarchy depth.
 Scale capacity remains a Python geometry integer. Absent rows have no value or
 mask allocation, and absent-child supervision is enumerated
 only beneath visited parents, so target work is at most four times the retained
-event count rather than proportional to the finest address space. The generic
+row count rather than proportional to the finest address space. The generic
 Haar analyzer holds a bounded raster tile, an `O(depth)` traversal stack, and
-the retained `K` events. Procedural sources may additionally provide a
+the retained `K` rows. Procedural sources may additionally provide a
 constant-region oracle, allowing an arbitrarily large empty subtree to be
 collapsed without visiting its leaves.
 
-## Ground-truth-support-gated resolution curriculum
+## Ground-truth-distribution-gated resolution curriculum
 
 The lazy mixed-resolution curriculum does not admit every available detail
-scale at step zero. It begins with a configured number of complete scales and
-samples ragged completed-scale counts only within that admitted prefix. Let
-`D` be the candidate rows in the admitted scales, `G` the rows whose
-ground-truth epsilon successor mask is nonempty, `S` the rows selected by the
-private A route, `R` the route-prefix tokens, and `M` the semantic metadata
-tokens. The admission statistic is
+scale at step zero. For every document/scale bin `i`, let `G_i` be the input
+tree's retained rows and `S_i` the rows actually executed after causal
+GT/estimator meta-sampling. Let `R` include both the fixed learned route IDs and
+every exact route-exception operand row, and let `M` be semantic metadata. The
+admission statistic is the sparse-support intersection over its envelope plus
+all public overhead:
 
 ```
-(D - S - R - M) / (D - G).
+sum_i min(G_i, S_i) / (sum_i max(G_i, S_i) + R + M).
 ```
 
-The next finer scale enters the sampler only after an EMA of this statistic
-reaches the configured fraction, presently `0.5`. The denominator is the input
-corpus's measured sparsity opportunity. It is not a compressed target and
-supplies no router label or model feature. The gate therefore prevents a
-hyperresolution tail from reaching the tokenizer before A can realize a
-material fraction of the sparsity already present at the current frontier.
-When a sampled frontier is ground-truth dense, its available sparsity is zero
-and the condition is vacuously satisfied; it cannot deadlock the curriculum
-before the sampler reaches a finer sparse scale. A batch containing no sample
-at the frontier is not an observation and does not advance the EMA.
+The next finer scale enters only after an EMA reaches the configured fraction
+and the frontier estimator clears its independent perplexity gate. Binwise
+intersection/union means false positives in one image or scale cannot cancel
+false negatives in another. Dense address capacity is absent from the
+equation: making an unmaterialized zero universe larger cannot improve the
+score. A compact but wrong tree and an exact tree with linear exception bloat
+both fail for their own reasons.
 
-The same frontier now applies before procedural rendering. Each configured
-shape derives its natural hierarchy from the largest spatial dimension and a
-configured target coarsest dimension. Shapes requiring more scale groups than
-the active frontier are absent from that draw, so a 4096x4096 program is not
-evaluated merely to throw away its fine bands at step zero. After a shape is
-admitted, completed-prefix sampling may still choose any shallower prefix for
-that document. Total available depth and streamed completed depth are distinct
-ragged quantities.
+The same frontier applies before procedural rendering. A shared open-dyadic
+geometry policy constructs each shape from a small approximation plane and a
+sampled hierarchy depth. Under a frontier, half the draws use the newest depth
+and geometrically fewer use each shallower depth. Without a frontier the law
+extends upward with unbounded support. Thus neither dragon nor text names a
+largest spatial resolution, and every sampled dimension is divisible by its
+complete hierarchy.
 
-Curriculum accounting consumes those same integer capacities and event counts.
-It does not materialize a candidate-row tensor to learn that a scale contains
-`D` possible rows, and it does not create ground-truth masks over those rows.
-Thus admitting a much deeper spatial address space changes geometry metadata
-immediately but changes training storage only when the source actually emits
-new epsilon-support events.
+Curriculum accounting consumes only retained row counts and transmitted rows.
+It constructs neither a candidate-row tensor nor a dense support mask. Thus
+admitting a deeper address space changes storage only when the source emits new
+epsilon-support rows.
 
 ## Epsilon-tree distribution telemetry
 
-The same coefficient-native successor law now measures the input and the
-reconstruction at every optimizer step. Per image it records occupied-row
-fraction, occupied-successor fraction, conditional live arity, deepest
-occupied scale, and scale-local occupancy. Fixed histograms make the records
-additive across ragged microbatches. Telemetry reports Jensen-Shannon
-divergence, histogram Wasserstein distance, and scale-occupancy L1 between the
-target and reconstructed distributions, both for the complete mixture and for
-each source-owned opaque mixture name. Computing these statistics reuses
-Morton patch rows and validity already present for the loss; it never exports
-a raster or constructs a dense support plane.
+The same coefficient-native successor law measures the complete input tree and
+the recursively pruned reconstruction at each report interval. It records
+per-image row counts, scale row mass, all sixteen successor-mask counts, the
+five branching arities, and deepest retained scale. Telemetry reports paired
+absolute log row-ratio error, log-row-count Wasserstein distance,
+Jensen-Shannon distances for scale mass, successor masks and branching arity,
+and normalized depth error. These measures are additive across ragged
+microbatches and never export a raster or construct a dense support plane.
 
 Semantic field metadata and route topology are reported separately. A field
 descriptor serializes a fixed graph plus arrays indexed by scale, so its token
@@ -171,34 +163,21 @@ length is `O(scale_count) = O(log tree_node_count)` for a dyadic hierarchy. An
 exact arbitrary occupied topology cannot in general have an
 `O(log tree_node_count)` code: its information content can be linear in its
 occupied nodes. The ZTP route RVQ therefore remains an entropy-bearing sparse
-program. Every training record now reports dense context rows, selected
-coefficient rows, semantic metadata tokens, route-program tokens, net sequence
-reduction, and route tokens per removed row. A sparse route has succeeded only
-when the reported net sequence reduction is positive; metadata and route
-prefixes cannot hide as uncharged overhead.
+program. Every training record reports executed coefficient rows, semantic
+metadata rows, fixed route IDs and exact exception rows separately. Curriculum
+charges their complete public sum; metadata and route prefixes cannot hide as
+uncharged overhead.
 
-The named six-scale curriculum run uses a 64-coordinate metadata descriptor.
-Its longest canonical graph row occupies 60 integers, so the document's five
-logical rows remain five physical RVQ rows instead of ten width-16 chunks.
-The former tokenizer forced two random learned atoms onto every row. Random
-nonzero atom coordinates turned the descriptor's zero padding into nonzero
-exact residuals; the literal fallback then paid a coordinate varint and signed
-value varint for nearly every artificial residual. The resulting 739 tokens
-were initialization pollution, not the metadata entropy or a sensible RVQ
-expectation.
-
-The named run now seeds the first-stage vocabulary with the unique canonical
-rows from its initial prepared pack and zeros all remaining atoms. For every
-subsequent row it evaluates zero through two learned stages and emits the
-shortest exact stream. A stage therefore cannot increase public sequence
-length merely to receive a fit gradient. On 32 held-out TinyStories metadata
-documents at the initial two-scale cap, this changes the observed mean from
-roughly 739 tokens to 23.53 tokens per image, with a 22--29 range: more than a
-31x reduction. After admitting all six scales, the same seeded vocabulary
-averages 26.03 tokens with a 22--36 range, still a 28.4x reduction. Every
-measured row chooses exactly one stage. The common exact-residual-free case
-costs 22 tokens per image, or 3.67 tokens per scale. Telemetry separately
-reports fixed framing, selected stage tokens, and exact residual tokens.
+Each image now has one 64-coordinate metadata row. Its header and cosine-series
+coordinates jointly describe root capacity, active depth and the complete
+log-normalization function. Up to 55 scales the series has one basis
+coefficient per scale; deeper trees retain the same row and use its smooth
+continuation. Two learned RVQ stages plus document/row framing cost seven
+tokens per image, independent of scale count. Recovering structural values
+from the learned high-dimensional row is intentional codec semantics: the
+producer chooses an in-channel representation and the consumer reconstructs
+from exactly those transmitted atoms. There is no privileged integer side
+channel that could disagree with the representation used by the DNN.
 
 That semantic-header measurement is separate from the epsilon-tree route. The
 first route codec grouped sixteen live-node records and consequently paid RVQ
@@ -215,9 +194,10 @@ route prefix is six tokens for a two-scale, six-scale, or future high-resolution
 image. Six 8-bit choices address a compositional 48-bit latent code space;
 scale count is not part of the sequence-length equation.
 
-Lossless transport still has an information-theoretic escape hatch. Any row
-where the projected field differs from the sampled ZTP field emits one token
-containing its Morton gap and four-bit XOR innovation. Route length is therefore
+Exact transport still has an information-theoretic escape hatch. Any row where
+the projected field differs from the sampled ZTP field emits one operand row
+containing document, scale, Morton ordinal and successor mask. Route length is
+therefore
 
 ```
 6 + exact_projection_exception_rows,
@@ -226,13 +206,12 @@ containing its Morton gap and four-bit XOR innovation. Route length is therefore
 not six times the number of scales and not proportional to occupied nodes when
 the learned whole-image projection fits. The intended trained regime is zero
 to two innovations, hence six to eight route tokens per image. That is a
-measured target rather than an assumption: A and B telemetry now splits the
-fixed RVQ stage tokens from exact residual tokens. At initialization the sparse
-zero-biased projection costs six tokens plus actual live-row innovations; it
-does not serialize random padding or every candidate row. The projection's
-parameter count is independent of image node count, and the named run's
-20-bit Morton features cover 1,048,576 row ordinals without enlarging its six-
-token vocabulary.
+measured target rather than an assumption: telemetry splits the fixed route IDs
+from exact exception rows. Both the frontier estimator and public route head
+start at the observed corpus mask prior, rather than a synthetic all-zero law.
+The projection's parameter count is independent of image node count, and full
+nonnegative int64 scale and Morton address features do not enlarge its six-token
+vocabulary.
 
 ## Concrete 16K call admission
 
@@ -243,7 +222,7 @@ sixteen coefficient cells per physical brick. The corresponding dense
 geometry contains 5,592,416 possible brick addresses. That number is never a
 tensor dimension.
 
-The retained event profile used by the evaluator is
+The retained row profile used by the evaluator is
 
 ```
 (16, 16, 64, 256, 512, 512, 256, 128, 64, 32, 16),
@@ -259,7 +238,7 @@ IDs. At the zero-exception training limit, public transport is therefore
 K + semantic metadata + route IDs = 1,872 + 37 + 6 = 1,915 tokens.
 ```
 
-The largest materialized coefficient-event axis was 512, not 5,592,416.
+The largest materialized coefficient-row axis was 512, not 5,592,416.
 Peak CUDA allocation was 297,180,672 bytes for inference and 1,092,748,800
 bytes for the backward call. The sparse-zero route initialization predicted
 74.57 percent of this deliberately simple tree's masks and required 476 exact

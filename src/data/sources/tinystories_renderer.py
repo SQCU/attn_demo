@@ -7,7 +7,7 @@ the public source value is the model-owned packed Haar coefficient document.
 """
 
 from array import array
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 import json
 import os
@@ -27,6 +27,7 @@ from src.data.coefficients import (
 )
 from src.data.haar import analyze_single_scanlines
 from src.data.image_serialization import ImageCoefficientSerialization
+from src.data.open_image_geometry import OpenDyadicImageGeometry
 from src.data.scale_depth_sampling import ScaleDepthSampling
 from src.data.source import sample_maximum_scale_count
 
@@ -217,7 +218,6 @@ class TinyStoriesRenderSource:
     raw_starts: array
     raw_stops: array
     rewrites: tuple[_Rewrite, ...]
-    shapes: tuple[tuple[int, int], ...]
     font_paths: tuple[str, ...]
     font_sizes: tuple[int, ...]
     backgrounds: tuple[tuple[int, int, int], ...]
@@ -228,9 +228,7 @@ class TinyStoriesRenderSource:
     sampling_seed: int
     device: torch.device
     dtype: torch.dtype
-    levels: int
-    scale_depth: ScaleDepthSampling | None
-    cells_per_brick: int
+    draw_layout: Callable[[object], CoefficientLayout]
 
 
 def _sanitize(text: str) -> str:
@@ -353,13 +351,22 @@ def open_source(
     values = config if isinstance(config, Mapping) else vars(config)
     corpus_path = Path(str(values["corpus_path"])).expanduser().resolve()
     descriptor, raw_starts, raw_stops = _index_corpus(corpus_path)
-    transform = str(values["transform"])
-    levels = int(values["levels"])
-    cells_per_brick = int(values["cells_per_brick"])
+    transform = (
+        str(values["transform"])
+        if serialization is None
+        else serialization.transform
+    )
+    levels = (
+        int(values["levels"])
+        if serialization is None
+        else serialization.levels
+    )
+    cells_per_brick = (
+        int(values["cells_per_brick"])
+        if serialization is None
+        else serialization.cells_per_brick
+    )
     if serialization is not None:
-        transform = serialization.transform
-        levels = serialization.levels
-        cells_per_brick = serialization.cells_per_brick
         if serialization.ordering != "scale_major_morton_minor":
             raise ValueError(
                 "TinyStories rendering requires scale_major_morton_minor ordering"
@@ -375,6 +382,86 @@ def open_source(
             scale_depth_configuration,
         )
     )
+    sampling_seed = int(values["sampling_seed"])
+    geometry_values = values.get("geometry")
+    geometry_kind = (
+        "legacy"
+        if geometry_values is None
+        else str(geometry_values.get("sampling", "legacy"))
+    )
+    if geometry_kind == "open_dyadic":
+        if scale_depth_configuration is None:
+            raise ValueError("open dyadic geometry requires scale_depth")
+        open_geometry = OpenDyadicImageGeometry.from_configuration(
+            scale_depth=scale_depth_configuration,
+            geometry=geometry_values,
+            sampling_seed=sampling_seed,
+        )
+
+        def draw_layout(sample_key: object) -> CoefficientLayout:
+            sampled = open_geometry.sample(
+                int(sample_key),
+                maximum_scale_count=sample_maximum_scale_count(sample_key),
+            )
+            return CoefficientLayout(
+                height=sampled.height,
+                width=sampled.width,
+                channels=3,
+                levels=sampled.levels,
+                cells_per_brick=cells_per_brick,
+                transform="haar",
+            )
+    elif geometry_kind == "legacy":
+        shapes = tuple(
+            (int(height), int(width))
+            for height, width in values["shapes_height_width"]
+        )
+
+        def draw_layout(sample_key: object) -> CoefficientLayout:
+            sample_identity = int(sample_key)
+            maximum_scale_count = sample_maximum_scale_count(sample_key)
+            admitted_shapes = (
+                shapes
+                if scale_depth is None
+                else tuple(
+                    shape
+                    for shape in shapes
+                    if scale_depth.shape_is_admitted(
+                        *shape,
+                        maximum_scale_count=maximum_scale_count,
+                    )
+                )
+            )
+            if not admitted_shapes:
+                raise ValueError(
+                    "the active scale frontier admits none of the configured "
+                    "TinyStories render shapes"
+                )
+            height, width = admitted_shapes[
+                _draw(sample_identity, sampling_seed, 2)
+                % len(admitted_shapes)
+            ]
+            document_levels = (
+                levels
+                if scale_depth is None
+                else scale_depth.levels_for_shape(
+                    height,
+                    width,
+                    maximum_scale_count=maximum_scale_count,
+                )
+            )
+            return CoefficientLayout(
+                height=height,
+                width=width,
+                channels=3,
+                levels=document_levels,
+                cells_per_brick=cells_per_brick,
+                transform="haar",
+            )
+    else:
+        raise ValueError(
+            f"unknown TinyStories geometry sampling mode {geometry_kind}"
+        )
     return TinyStoriesRenderSource(
         corpus_path=corpus_path,
         corpus_descriptor=descriptor,
@@ -382,10 +469,6 @@ def open_source(
         raw_stops=raw_stops,
         rewrites=_load_rewrites(
             Path(str(values["rewrite_path"])).expanduser().resolve()
-        ),
-        shapes=tuple(
-            (int(height), int(width))
-            for height, width in values["shapes_height_width"]
         ),
         font_paths=_resolve_fonts(values["font_path_groups"]),
         font_sizes=tuple(int(value) for value in values["font_sizes_px"]),
@@ -400,12 +483,10 @@ def open_source(
         line_spacing_ratio=float(values["line_spacing_ratio"]),
         margin_fraction=float(values["margin_fraction"]),
         minimum_margin=int(values["minimum_margin_px"]),
-        sampling_seed=int(values["sampling_seed"]),
+        sampling_seed=sampling_seed,
         device=device,
         dtype=getattr(torch, str(values["dtype"])),
-        levels=levels,
-        scale_depth=scale_depth,
-        cells_per_brick=cells_per_brick,
+        draw_layout=draw_layout,
     )
 
 
@@ -510,39 +591,13 @@ def prepare_region_field(
     sample_key: object,
 ) -> TinyStoriesRegionField:
     sample_identity = int(sample_key)
-    maximum_scale_count = sample_maximum_scale_count(sample_key)
     story, story_index, corpus, rewrite_id, rewrite_depth = _source_text(
         source, sample_identity
     )
-    shapes = (
-        source.shapes
-        if source.scale_depth is None
-        else tuple(
-            shape
-            for shape in source.shapes
-            if source.scale_depth.shape_is_admitted(
-                *shape,
-                maximum_scale_count=maximum_scale_count,
-            )
-        )
-    )
-    if not shapes:
-        raise ValueError(
-            "the active scale frontier admits none of the configured "
-            "TinyStories render shapes"
-        )
-    height, width = shapes[
-        _draw(sample_identity, source.sampling_seed, 2) % len(shapes)
-    ]
-    levels = (
-        source.levels
-        if source.scale_depth is None
-        else source.scale_depth.levels_for_shape(
-            height,
-            width,
-            maximum_scale_count=maximum_scale_count,
-        )
-    )
+    layout = source.draw_layout(sample_key)
+    height = layout.height
+    width = layout.width
+    levels = layout.levels
     font_path = source.font_paths[
         _draw(sample_identity, source.sampling_seed, 3) % len(source.font_paths)
     ]
@@ -585,14 +640,6 @@ def prepare_region_field(
         for row, line in enumerate(lines)
     )
     rendered_text = " ".join(lines)
-    layout = CoefficientLayout(
-        height=height,
-        width=width,
-        channels=3,
-        levels=levels,
-        cells_per_brick=source.cells_per_brick,
-        transform="haar",
-    )
     parameters = {
         "height": height,
         "width": width,
