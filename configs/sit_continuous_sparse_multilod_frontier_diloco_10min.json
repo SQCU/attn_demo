@@ -5,6 +5,9 @@
     "fullgraph": true,
     "dynamic": true
   },
+  "diloco": {
+    "outer_interval_optimizer_steps": 64
+  },
   "runtime": {
     "data_preparation_device": "cpu",
     "cursor_prefetch_depth": 8,

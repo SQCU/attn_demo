@@ -97,20 +97,30 @@ class ScaleSupportCurriculum:
             **self.state_dict(),
         }
 
-    def _record(self, realized: float) -> bool:
-        """Update the scalar online gate from one sparse-law observation."""
+    def _record(
+        self,
+        realized: float,
+        *,
+        observation_count: int = 1,
+    ) -> bool:
+        """Update the gate with a measured number of independent documents."""
 
         realized = min(max(float(realized), 0.0), 1.0)
+        if observation_count <= 0:
+            raise ValueError("curriculum observation count must be positive")
+        effective_new_weight = 1.0 - (
+            1.0 - self.ema_new_weight
+        ) ** observation_count
         self.ema_realized_fraction = (
             realized
             if self.observations == 0
             else (
-                (1.0 - self.ema_new_weight)
+                (1.0 - effective_new_weight)
                 * self.ema_realized_fraction
-                + self.ema_new_weight * realized
+                + effective_new_weight * realized
             )
         )
-        self.observations += 1
+        self.observations += observation_count
         admitted = False
         if (
             self.observations >= self.minimum_observations
@@ -193,7 +203,10 @@ class ScaleSupportCurriculum:
         realized = (
             1.0 if denominator == 0 else matched_rows / denominator
         )
-        admitted = self._record(realized)
+        admitted = self._record(
+            realized,
+            observation_count=len(document_scale_ground_truth_rows),
+        )
         return {
             "representation": "sparse_multilod_rows",
             "document_count": len(document_scale_ground_truth_rows),
