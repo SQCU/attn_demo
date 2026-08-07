@@ -144,7 +144,14 @@ class FP32MasterAdamW:
             self.ordinary_master_parameters,
             ordinary_sources,
         ):
-            master.grad = source
+            master.grad = (
+                None
+                if source is None
+                else source.to(
+                    device=master.device,
+                    dtype=master.dtype,
+                ).contiguous()
+            )
         if found_inf is not None:
             self.optimizer.found_inf = found_inf
         try:
