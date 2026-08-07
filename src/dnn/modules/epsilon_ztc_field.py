@@ -221,10 +221,14 @@ class EpsilonZTCFieldRVQ(nn.Module):
         bits = torch.bitwise_and(
             torch.bitwise_right_shift(positions[:, None], shifts[None]),
             1,
+        ).to(self.position_embeddings.dtype)
+        embeddings = self.position_embeddings[stage]
+        embedded = (
+            bits @ (embeddings[:, 1] - embeddings[:, 0])
+            + embeddings[:, 0].sum(dim=0)
         )
-        embedded = self.position_embeddings[stage][shifts[None], bits]
         return self.position_feature_networks[stage](
-            embedded.sum(dim=1) * self.index_bits**-0.5
+            embedded * self.index_bits**-0.5
         )
 
     @torch.no_grad()
