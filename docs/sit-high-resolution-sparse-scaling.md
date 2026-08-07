@@ -229,13 +229,16 @@ The retained row profile used by the evaluator is
 ```
 
 or `K = 1,872`. On one ws-1 accelerator, committed revision `0a4ca69`
-completed both encoder/decoder inference and a full backward pass. The
-attention document contained 1,872 content rows plus 37 semantic metadata
-rows, hence 1,909 rows. The separate whole-document route used six learned
-IDs. At the zero-exception training limit, public transport is therefore
+completed both encoder/decoder inference and a full backward pass. That
+historical evaluator preceded the compact one-row metadata codec. Under the
+current codec, the attention document contains 1,872 content rows plus one
+semantic metadata row, hence 1,873 rows. The public metadata stream uses two
+RVQ IDs plus five framing tokens, and the separate whole-document route uses
+six learned IDs. At the zero-exception training limit, public transport is
+therefore
 
 ```
-K + semantic metadata + route IDs = 1,872 + 37 + 6 = 1,915 tokens.
+K + metadata transport + route IDs = 1,872 + 7 + 6 = 1,885 tokens.
 ```
 
 The largest materialized coefficient-row axis was 512, not 5,592,416.

@@ -51,11 +51,6 @@ class SparseMultiLODDocument:
     def row_count(self) -> int:
         return sum(scale.row_count for scale in self.scales)
 
-    @property
-    def dense_capacity(self) -> int:
-        return sum(scale.capacity for scale in self.scales)
-
-
 @dataclass(frozen=True, slots=True)
 class PackedSparseCoefficientScale:
     """One scale packed across unrelated ragged documents."""
@@ -92,12 +87,6 @@ class SparseMultiLODBatch:
     def row_count(self) -> int:
         return sum(scale.row_count for scale in self.scales)
 
-    @property
-    def dense_capacity(self) -> int:
-        return sum(
-            sum(scale.document_capacities) for scale in self.scales
-        )
-
     def document_row_counts(self) -> tuple[int, ...]:
         counts = [0] * self.document_count
         for scale in self.scales:
@@ -106,12 +95,6 @@ class SparseMultiLODBatch:
             ):
                 counts[document] += int(count)
         return tuple(counts)
-
-    def document_dense_capacities(self) -> tuple[int, ...]:
-        return tuple(
-            sum(scale.document_capacities[document] for scale in self.scales)
-            for document in range(self.document_count)
-        )
 
     def document_scale_row_counts(self) -> tuple[tuple[int, ...], ...]:
         """Return ragged storage counts without a document-by-capacity mask."""
@@ -124,18 +107,6 @@ class SparseMultiLODBatch:
             tuple(scale[document] for scale in scale_counts)
             for document in range(self.document_count)
         )
-
-    def document_scale_capacities(self) -> tuple[tuple[int, ...], ...]:
-        """Return geometry-only scale capacities as Python integers."""
-
-        return tuple(
-            tuple(
-                scale.document_capacities[document]
-                for scale in self.scales
-            )
-            for document in range(self.document_count)
-        )
-
 
 @dataclass(frozen=True, slots=True)
 class SparseCoefficientTokenBatch:

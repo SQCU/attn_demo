@@ -1,4 +1,4 @@
-"""Continuous dragon fields analyzed into sparse multi-LOD Haar events."""
+"""Continuous dragon fields analyzed into sparse multi-LOD Haar rows."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -156,7 +156,7 @@ def prepare(
     source: DragonSparseMultiLODSource,
     sample_keys: tuple[object, ...],
 ) -> tuple[SparseMultiLODDocument, ...]:
-    """Evaluate bounded field regions and retain only sparse Haar events."""
+    """Evaluate bounded field regions and retain only sparse Haar rows."""
 
     documents = []
     for sample_key in sample_keys:
