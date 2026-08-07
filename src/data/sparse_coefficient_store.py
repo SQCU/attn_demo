@@ -646,14 +646,105 @@ class SparseResidentCoefficientCursor:
         return self.batch.scales[0].document_rows(self.document)
 
 
-def transfer_sparse_coefficient_cursors(
+class _SparsePackedCoefficientHostScale(NamedTuple):
+    values: torch.Tensor
+    document_ids: torch.Tensor
+    ordinals: torch.Tensor
+    valid_counts: torch.Tensor
+    significant: torch.Tensor
+    successor_masks: torch.Tensor
+    document_offsets: tuple[int, ...]
+    document_capacities: tuple[int, ...]
+
+
+class SparsePackedCoefficientHostBatch:
+    """CPU-coalesced O(K) sparse documents ready for one resident transfer."""
+
+    def __init__(
+        self,
+        headers: tuple[SparseCoefficientStoreHeader, ...],
+        scales: tuple[_SparsePackedCoefficientHostScale, ...],
+    ) -> None:
+        self.headers = headers
+        self.scales = scales
+
+    def pin_memory(self) -> "SparsePackedCoefficientHostBatch":
+        """Copy packed fields into page-locked storage for asynchronous H2D."""
+
+        def pinned(tensor: torch.Tensor) -> torch.Tensor:
+            return tensor if tensor.is_pinned() else tensor.pin_memory()
+
+        return SparsePackedCoefficientHostBatch(
+            self.headers,
+            tuple(
+                _SparsePackedCoefficientHostScale(
+                    values=pinned(scale.values),
+                    document_ids=pinned(scale.document_ids),
+                    ordinals=pinned(scale.ordinals),
+                    valid_counts=pinned(scale.valid_counts),
+                    significant=pinned(scale.significant),
+                    successor_masks=pinned(scale.successor_masks),
+                    document_offsets=scale.document_offsets,
+                    document_capacities=scale.document_capacities,
+                )
+                for scale in self.scales
+            ),
+        )
+
+    def resident(
+        self,
+        device: torch.device | str,
+        *,
+        non_blocking: bool = False,
+    ) -> tuple[SparseResidentCoefficientCursor, ...]:
+        """Transfer coalesced scale fields on the caller-selected CUDA stream."""
+
+        target = torch.device(device)
+        resident_scales = tuple(
+            _SparseResidentCoefficientScale(
+                values=values.to(target, non_blocking=non_blocking),
+                document_ids=document_ids.to(
+                    target, non_blocking=non_blocking
+                ),
+                ordinals=ordinals.to(target, non_blocking=non_blocking),
+                valid_counts=valid_counts.to(
+                    target, non_blocking=non_blocking
+                ),
+                significant=significant.to(
+                    device=target,
+                    dtype=torch.bool,
+                    non_blocking=non_blocking,
+                ),
+                successor_masks=successor_masks.to(
+                    target, non_blocking=non_blocking
+                ),
+                document_offsets=offsets,
+                document_capacities=capacities,
+            )
+            for (
+                values,
+                document_ids,
+                ordinals,
+                valid_counts,
+                significant,
+                successor_masks,
+                offsets,
+                capacities,
+            ) in self.scales
+        )
+        return SparseResidentCoefficientBatch(
+            self.headers,
+            resident_scales,
+        ).cursors()
+
+
+def pack_sparse_coefficient_cursors(
     cursors: Sequence[SparseCoefficientCursor],
-    device: torch.device | str,
-) -> tuple[SparseResidentCoefficientCursor, ...]:
-    """Coalesce sparse documents on CPU and transfer O(scales × fields) tensors."""
+) -> SparsePackedCoefficientHostBatch:
+    """Coalesce disk cursors on CPU and close their temporary stores."""
 
     if not cursors:
-        return ()
+        return SparsePackedCoefficientHostBatch((), ())
     headers = tuple(cursor.header for cursor in cursors)
     maximum_scale_count = max(len(header.scales) for header in headers)
     cpu_scales = []
@@ -690,56 +781,44 @@ def transfer_sparse_coefficient_cursors(
                 else:
                     offsets.append(offsets[-1])
                     capacities.append(0)
-            cpu_scales.append((
-                torch.cat(tuple(values)),
-                torch.cat(tuple(document_ids)),
-                torch.cat(tuple(ordinals)),
-                torch.cat(tuple(valid_counts)),
-                torch.cat(tuple(significant)),
-                torch.cat(tuple(successor_masks)),
-                tuple(offsets),
-                tuple(capacities),
+            cpu_scales.append(_SparsePackedCoefficientHostScale(
+                values=torch.cat(tuple(values)),
+                document_ids=torch.cat(tuple(document_ids)),
+                ordinals=torch.cat(tuple(ordinals)),
+                valid_counts=torch.cat(tuple(valid_counts)),
+                significant=torch.cat(tuple(significant)),
+                successor_masks=torch.cat(tuple(successor_masks)),
+                document_offsets=tuple(offsets),
+                document_capacities=tuple(capacities),
             ))
     finally:
         for cursor in cursors:
             cursor.close()
-    target = torch.device(device)
-    resident_scales = tuple(
-        _SparseResidentCoefficientScale(
-            values=values.to(target),
-            document_ids=document_ids.to(target),
-            ordinals=ordinals.to(target),
-            valid_counts=valid_counts.to(target),
-            significant=significant.to(device=target, dtype=torch.bool),
-            successor_masks=successor_masks.to(target),
-            document_offsets=offsets,
-            document_capacities=capacities,
-        )
-        for (
-            values,
-            document_ids,
-            ordinals,
-            valid_counts,
-            significant,
-            successor_masks,
-            offsets,
-            capacities,
-        ) in cpu_scales
-    )
-    return SparseResidentCoefficientBatch(
+    return SparsePackedCoefficientHostBatch(
         headers,
-        resident_scales,
-    ).cursors()
+        tuple(cpu_scales),
+    )
+
+
+def transfer_sparse_coefficient_cursors(
+    cursors: Sequence[SparseCoefficientCursor],
+    device: torch.device | str,
+) -> tuple[SparseResidentCoefficientCursor, ...]:
+    """CPU-pack cursor stores, then transfer their scale fields."""
+
+    return pack_sparse_coefficient_cursors(cursors).resident(device)
 
 __all__ = [
     "SPARSE_COEFFICIENT_STORE_FORMAT",
     "SparseCoefficientCursor",
     "SparseResidentCoefficientCursor",
     "SparseResidentCoefficientBatch",
+    "SparsePackedCoefficientHostBatch",
     "SparseCoefficientPageDirectory",
     "SparseCoefficientScaleDirectory",
     "SparseCoefficientStoreHeader",
     "SparseCoefficientStoreWriter",
+    "pack_sparse_coefficient_cursors",
     "transfer_sparse_coefficient_cursors",
     "open_sparse_coefficient_store",
     "write_sparse_coefficient_document",

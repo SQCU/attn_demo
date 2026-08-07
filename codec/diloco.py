@@ -495,10 +495,14 @@ def _pack_parameters(
     offsets: tuple[int, ...],
     destination: torch.Tensor,
 ) -> None:
-    for parameter, offset in zip(parameters, offsets):
-        destination.narrow(0, offset, parameter.numel()).copy_(
-            parameter.detach().reshape(-1)
-        )
+    destination_views = tuple(
+        destination.narrow(0, offset, parameter.numel())
+        for parameter, offset in zip(parameters, offsets)
+    )
+    source_views = tuple(
+        parameter.detach().reshape(-1) for parameter in parameters
+    )
+    torch._foreach_copy_(destination_views, source_views)
 
 
 def _unpack_parameters(
@@ -507,12 +511,11 @@ def _unpack_parameters(
     offsets: tuple[int, ...],
 ) -> None:
     with torch.no_grad():
-        for parameter, offset in zip(parameters, offsets):
-            parameter.copy_(
-                source.narrow(0, offset, parameter.numel()).view_as(
-                    parameter
-                )
-            )
+        source_views = tuple(
+            source.narrow(0, offset, parameter.numel()).view_as(parameter)
+            for parameter, offset in zip(parameters, offsets)
+        )
+        torch._foreach_copy_(parameters, source_views)
 
 
 class DiLoCoIsland:
@@ -547,6 +550,9 @@ class DiLoCoIsland:
             element_count,
             dtype=torch.float32,
             device=device,
+        )
+        self.local_sample_count = torch.empty(
+            (), dtype=torch.int64, device=device
         )
         self.outer_velocity = torch.zeros_like(self.local_delta)
         self.outer_update = torch.empty_like(self.base)
@@ -642,8 +648,6 @@ class DiLoCoIsland:
             had_unadopted_proposal = self.snapshot_live
             self.transport.close()
             self.shutdown_canceled_proposal = had_unadopted_proposal
-        if self.world_size > 1:
-            distributed.barrier()
         return ()
 
     def _publish(
@@ -671,18 +675,28 @@ class DiLoCoIsland:
         )
         self.local_delta.copy_(self.submitted_snapshot)
         self.local_delta.sub_(self.base)
+        self.local_sample_count.fill_(
+            example_end - self.delta_example_begin
+        )
+        self.local_delta.mul_(self.local_sample_count)
         if self.world_size > 1:
             distributed.reduce(
                 self.local_delta,
                 dst=0,
                 op=distributed.ReduceOp.SUM,
             )
-            if self.rank == 0:
-                self.local_delta.div_(self.world_size)
+            distributed.reduce(
+                self.local_sample_count,
+                dst=0,
+                op=distributed.ReduceOp.SUM,
+            )
+        if self.rank == 0:
+            self.local_delta.div_(self.local_sample_count.clamp_min(1))
         self.submitted_step_end = step_end
         self.submitted_example_end = example_end
         self.snapshot_live = True
         if self.rank == 0:
+            island_sample_count = int(self.local_sample_count.item())
             self.wire_delta.copy_(self.local_delta)
             self.transport.submit(
                 self.wire_delta,
@@ -690,7 +704,7 @@ class DiLoCoIsland:
                     base_generation=self.base_generation,
                     inner_step_begin=self.delta_step_begin,
                     inner_step_end=step_end,
-                    sample_count=example_end - self.delta_example_begin,
+                    sample_count=island_sample_count,
                     terminal=terminal,
                 ),
             )

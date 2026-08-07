@@ -1,16 +1,20 @@
 {
   "experiment_configuration": "configs/sit_continuous_dragon_text_haar_morton_chunks_704_factorized512_fsq257_balanced_compile_isolated_diloco_10min.json",
   "name": "sit_continuous_sparse_multilod_frontier_diloco_10min",
+  "compiler": {
+    "fullgraph": true,
+    "dynamic": true
+  },
   "runtime": {
     "data_preparation_device": "cpu",
     "cursor_prefetch_depth": 8,
     "cursor_preparation_processes_per_rank": 8,
-    "cursor_preparation_worker_threads": 2,
+    "cursor_preparation_worker_threads": 1,
     "cpu_affinity_by_local_rank": [
       [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
       [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
     ],
-    "intraop_threads_by_local_rank": [4, 4],
+    "intraop_threads_by_local_rank": [2, 2],
     "interop_threads": 1
   },
   "distributed": {
@@ -59,10 +63,9 @@
     "epsilon_successor_targets": null
   },
   "training": {
-    "physical_microbatch": 16,
-    "target_encoder_frontier_rows": 8192,
-    "minimum_accumulation_steps": 1,
-    "maximum_accumulation_steps": 1,
+    "physical_microbatch": 512,
+    "target_documents_per_model_call": 128,
+    "target_encoder_frontier_rows": 65536,
     "control_update_every_steps": 8,
     "telemetry_every_steps": 16,
     "maximum_training_seconds": 600.0,

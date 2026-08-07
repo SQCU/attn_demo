@@ -2,7 +2,7 @@
 
 from argparse import ArgumentParser
 from collections import deque
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from datetime import timedelta
 import json
 import multiprocessing
@@ -36,9 +36,9 @@ from src.data import (  # noqa: E402
     compare_sparse_tree_laws,
     estimator_probability_from_perplexity,
     open_sparse_multilod_autoencoding_data_module,
+    pack_sparse_coefficient_cursors,
     sparse_tree_law_from_cursors,
     sparse_tree_law_to,
-    transfer_sparse_coefficient_cursors,
 )
 from src.losses import (  # noqa: E402
     combine_sparse_reconstruction_tree_statistics,
@@ -46,7 +46,7 @@ from src.losses import (  # noqa: E402
     sparse_multilod_losses,
     sparse_reconstruction_tree_statistics,
 )
-CHECKPOINT_FORMAT = "sit_sparse_multilod_training_v3_energy_routed"
+CHECKPOINT_FORMAT = "sit_sparse_multilod_training_v4_independent_diloco"
 _CURSOR_WORKER_DATA_MODULE = None
 
 
@@ -85,7 +85,7 @@ def _prepare_sparse_cursors(
         for cursor in cursors:
             cursor.close()
         raise
-    return cursors, law
+    return pack_sparse_coefficient_cursors(cursors), law
 
 
 def _close_cursor_future(future) -> None:
@@ -93,9 +93,7 @@ def _close_cursor_future(future) -> None:
 
     if future.cancel():
         return
-    cursors, _ = future.result()
-    for cursor in cursors:
-        cursor.close()
+    future.result()
 
 
 def _distributed_context(configuration):
@@ -217,17 +215,26 @@ def _sparse_tree_telemetry(target, reconstructed, comparison, *, prefix):
     }
 
 
-def _encoder_frontier_row_target_groups(frontiers, target_rows: int):
-    """Soft-pack by sampled A-frontier rows without changing any document."""
+def _encoder_frontier_row_target_groups(
+    frontiers,
+    target_rows: int,
+    minimum_documents: int,
+):
+    """Soft-pack sparse rows while amortizing each model call over documents."""
 
-    if target_rows <= 0:
-        raise ValueError("target_encoder_frontier_rows must be positive")
+    if target_rows <= 0 or minimum_documents <= 0:
+        raise ValueError(
+            "frontier-row and model-call document targets must be positive"
+        )
     groups = []
     current = []
     current_rows = 0
     for frontier in frontiers:
         frontier_rows = frontier.document.row_count
-        if current and current_rows + frontier_rows > target_rows:
+        if (
+            len(current) >= minimum_documents
+            and current_rows + frontier_rows > target_rows
+        ):
             groups.append(tuple(current))
             current = []
             current_rows = 0
@@ -235,27 +242,35 @@ def _encoder_frontier_row_target_groups(frontiers, target_rows: int):
         current_rows += frontier_rows
     if current:
         groups.append(tuple(current))
+    if len(groups) > 1 and len(groups[-1]) < minimum_documents:
+        groups[-2:] = (groups[-2] + groups[-1],)
     return tuple(groups)
 
 
-def _save(path, model, optimizer, state, configuration, diloco, rank, world_size):
+def _rank_path(path: Path, rank: int) -> Path:
     if rank == 0:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        pending = path.with_name(f"{path.name}.pending-{os.getpid()}")
-        torch.save(
-            {
-                "format": CHECKPOINT_FORMAT,
-                "configuration": configuration,
-                "model_state": model.state_dict(),
-                "optimizer_state": optimizer.state_dict(),
-                "training_state": state,
-                "diloco_state": None if diloco is None else diloco.state_dict(),
-            },
-            pending,
-        )
-        os.replace(pending, path)
-    if world_size > 1:
-        distributed.barrier()
+        return path
+    return path.with_name(f"{path.stem}.rank{rank}{path.suffix}")
+
+
+def _save(path, model, optimizer, state, configuration, diloco, rank):
+    rank_path = _rank_path(path, rank)
+    rank_path.parent.mkdir(parents=True, exist_ok=True)
+    pending = rank_path.with_name(
+        f"{rank_path.name}.pending-{os.getpid()}"
+    )
+    torch.save(
+        {
+            "format": CHECKPOINT_FORMAT,
+            "configuration": configuration,
+            "model_state": model.state_dict(),
+            "optimizer_state": optimizer.state_dict(),
+            "training_state": state,
+            "diloco_state": None if diloco is None else diloco.state_dict(),
+        },
+        pending,
+    )
+    os.replace(pending, rank_path)
 
 
 def _checkpoint_path(configuration, name: str):
@@ -313,6 +328,7 @@ def train(
         "steps": 0,
         "optimizer_updates": 0,
         "images_seen": 0,
+        "local_images_seen": 0,
         "training_seconds": 0.0,
         "frontier_perplexity_ema_by_scale": [
             float(training["frontier_sampling"]["category_count"])
@@ -328,7 +344,11 @@ def train(
     checkpoint = (
         None
         if resume_path is None
-        else torch.load(resume_path, map_location="cpu", weights_only=False)
+        else torch.load(
+            _rank_path(resume_path, rank),
+            map_location="cpu",
+            weights_only=False,
+        )
     )
     if checkpoint is not None:
         if checkpoint.get("format") != CHECKPOINT_FORMAT:
@@ -437,14 +457,15 @@ def train(
     if diloco is not None:
         diloco.start()
 
-    telemetry_path = ROOT / str(configuration["telemetry"]["path"])
-    telemetry = None
-    if rank == 0:
-        telemetry_path.parent.mkdir(parents=True, exist_ok=True)
-        telemetry = telemetry_path.open(
-            "a" if checkpoint is not None else "w",
-            encoding="utf-8",
-        )
+    telemetry_path = _rank_path(
+        ROOT / str(configuration["telemetry"]["path"]),
+        rank,
+    )
+    telemetry_path.parent.mkdir(parents=True, exist_ok=True)
+    telemetry = telemetry_path.open(
+        "a" if checkpoint is not None else "w",
+        encoding="utf-8",
+    )
 
     maximum_seconds = float(training["maximum_training_seconds"])
     checkpoint_interval = float(
@@ -457,9 +478,18 @@ def train(
     target_encoder_frontier_rows = int(
         training["target_encoder_frontier_rows"]
     )
-    if physical <= 0 or target_encoder_frontier_rows <= 0:
+    target_documents_per_model_call = int(
+        training["target_documents_per_model_call"]
+    )
+    if (
+        physical <= 0
+        or target_encoder_frontier_rows <= 0
+        or target_documents_per_model_call <= 0
+        or target_documents_per_model_call > physical
+    ):
         raise ValueError(
-            "document batch and encoder-frontier-row target must be positive"
+            "model-call documents must be positive and no larger than the "
+            "positive physical batch"
         )
     control_interval = int(training["control_update_every_steps"])
     telemetry_interval = int(training["telemetry_every_steps"])
@@ -476,6 +506,52 @@ def train(
     if cursor_processes <= 0 or cursor_worker_threads <= 0:
         raise ValueError("cursor process and worker thread counts must be positive")
     prefetched = deque()
+    resident_prefetched = deque()
+    resident_copy_stream = torch.cuda.Stream(device=device)
+
+    def stage_resident(images_seen, scale_count, cursor_future):
+        torch.cuda.set_device(device)
+        host_batch, source_tree_law = cursor_future.result()
+        host_batch = host_batch.pin_memory()
+        with torch.cuda.device(device), torch.cuda.stream(resident_copy_stream):
+            cursors = host_batch.resident(
+                device,
+                non_blocking=True,
+            )
+            ready = torch.cuda.Event()
+            ready.record(resident_copy_stream)
+        return (
+            images_seen,
+            scale_count,
+            host_batch,
+            cursors,
+            source_tree_law,
+            ready,
+        )
+
+    def submit_resident(copy_executor, cursor_slot):
+        images_seen, scale_count, cursor_future = cursor_slot
+        return (
+            images_seen,
+            scale_count,
+            cursor_future,
+            copy_executor.submit(
+                stage_resident,
+                images_seen,
+                scale_count,
+                cursor_future,
+            ),
+        )
+
+    def close_resident(resident_slot):
+        _, _, cursor_future, resident_future = resident_slot
+        if resident_future.cancel():
+            _close_cursor_future(cursor_future)
+            return
+        _, _, _, cursors, _, ready = resident_future.result()
+        ready.synchronize()
+        for cursor in cursors:
+            cursor.close()
     category_count = int(training["frontier_sampling"]["category_count"])
     route_sampling = training["route_sampling"]
     route_category_count = int(route_sampling["category_count"])
@@ -492,8 +568,12 @@ def train(
         category_count=category_count,
     )
     report_started = run_started
-    report_images_seen = int(state["images_seen"])
+    report_images_seen = int(state["local_images_seen"])
     report_preparation_seconds = 0.0
+    report_resident_stage_wait_seconds = 0.0
+    report_resident_stage_ready_steps = 0
+    report_resident_copy_ready_steps = 0
+    report_resident_copy_samples = 0
     profiled_device_events = None
 
     def submit_cursor(executor, images_seen, scale_count):
@@ -524,6 +604,7 @@ def train(
             cursor_worker_threads,
         ),
     )
+    resident_executor = ThreadPoolExecutor(max_workers=1)
     outer_interval = (
         0
         if not diloco_enabled
@@ -533,7 +614,6 @@ def train(
         (), dtype=torch.int32, device=device
     )
     while diloco_enabled or float(state["training_seconds"]) < maximum_seconds:
-        step_started = time.perf_counter()
         next_step = int(state["steps"]) + 1
         control_step = next_step % control_interval == 0
         report_step = next_step % telemetry_interval == 0
@@ -541,11 +621,19 @@ def train(
         device_events = [] if profile_step else None
         current_images_seen = int(state["images_seen"])
         current_scale_count = curriculum.active_scale_count
-        if (
-            not prefetched
-            or prefetched[0][0] != current_images_seen
-            or prefetched[0][1] != current_scale_count
-        ):
+        resident_matches = (
+            resident_prefetched
+            and resident_prefetched[0][0] == current_images_seen
+            and resident_prefetched[0][1] == current_scale_count
+        )
+        cursor_matches = (
+            prefetched
+            and prefetched[0][0] == current_images_seen
+            and prefetched[0][1] == current_scale_count
+        )
+        if not resident_matches and not cursor_matches:
+            while resident_prefetched:
+                close_resident(resident_prefetched.popleft())
             for _images, _scales, future in prefetched:
                 _close_cursor_future(future)
             prefetched.clear()
@@ -557,11 +645,49 @@ def train(
                         current_scale_count,
                     )
                 )
-        _images, _scales, cursor_future = (
-            prefetched.popleft()
-        )
         preparation_started = time.perf_counter()
-        disk_cursors, source_tree_law = cursor_future.result()
+        if not resident_matches:
+            resident_prefetched.append(
+                submit_resident(resident_executor, prefetched.popleft())
+            )
+        _, _, _, resident_future = resident_prefetched.popleft()
+        resident_stage_ready = resident_future.done()
+        resident_stage_wait_started = time.perf_counter()
+        (
+            _images,
+            _scales,
+            host_batch,
+            cursors,
+            source_tree_law,
+            resident_ready,
+        ) = resident_future.result()
+        report_resident_stage_wait_seconds += (
+            time.perf_counter() - resident_stage_wait_started
+        )
+        report_resident_stage_ready_steps += int(resident_stage_ready)
+        if report_step:
+            report_resident_copy_ready_steps += int(resident_ready.query())
+            report_resident_copy_samples += 1
+        resident_wait_started = (
+            torch.cuda.Event(enable_timing=True)
+            if device_events is not None
+            else None
+        )
+        resident_wait_finished = (
+            torch.cuda.Event(enable_timing=True)
+            if device_events is not None
+            else None
+        )
+        if resident_wait_started is not None:
+            resident_wait_started.record()
+        torch.cuda.current_stream(device).wait_event(resident_ready)
+        if resident_wait_finished is not None:
+            resident_wait_finished.record()
+            device_events.append((
+                "resident_h2d_dependency",
+                resident_wait_started,
+                resident_wait_finished,
+            ))
         tail_images_seen = current_images_seen + prefetch_depth * image_stride
         prefetched.append(
             submit_cursor(
@@ -570,10 +696,10 @@ def train(
                 current_scale_count,
             )
         )
-        cursors = transfer_sparse_coefficient_cursors(
-            disk_cursors,
-            device,
-        )
+        if not resident_prefetched and prefetched:
+            resident_prefetched.append(
+                submit_resident(resident_executor, prefetched.popleft())
+            )
         try:
             sampled_frontiers = data_module.sample_frontiers_from_cursors(
                 cursors,
@@ -600,6 +726,7 @@ def train(
         frontier_groups = _encoder_frontier_row_target_groups(
             sampled_frontiers,
             target_encoder_frontier_rows,
+            target_documents_per_model_call,
         )
         packed_encoder_frontier_rows = max(
             sum(
@@ -907,11 +1034,6 @@ def train(
         )
         check_finiteness = control_step or outer_boundary
         if check_finiteness:
-            if world_size > 1 and diloco_enabled:
-                distributed.all_reduce(
-                    finite_since_check,
-                    op=distributed.ReduceOp.MIN,
-                )
             if not bool(finite_since_check.item()):
                 raise FloatingPointError(
                     "an optimizer window produced nonfinite gradients; all "
@@ -930,7 +1052,7 @@ def train(
             if diloco is None
             else diloco.maybe_exchange(
                 step_end=next_optimizer_update,
-                example_end=int(state["images_seen"]) + physical * world_size,
+                example_end=int(state["local_images_seen"]) + physical,
             )
         )
         if outer is not None:
@@ -1077,15 +1199,20 @@ def train(
         state["resolution_curriculum"] = curriculum.state_dict()
         state["steps"] = int(state["steps"]) + 1
         state["images_seen"] = int(state["images_seen"]) + physical * world_size
+        state["local_images_seen"] = (
+            int(state["local_images_seen"]) + physical
+        )
         state["training_seconds"] = (
             carried_seconds + time.perf_counter() - run_started
         )
-        step_seconds = time.perf_counter() - step_started
         if telemetry is not None and report_step:
             torch.cuda.synchronize(device)
+            cuda_memory = torch.cuda.memory_stats(device)
             report_finished = time.perf_counter()
             report_seconds = report_finished - report_started
-            report_images = int(state["images_seen"]) - report_images_seen
+            report_images = (
+                int(state["local_images_seen"]) - report_images_seen
+            )
             if reconstruction_tree is None:
                 raise RuntimeError("report step omitted sparse tree statistics")
             if execution_tree_law is None:
@@ -1107,12 +1234,41 @@ def train(
                 "step": state["steps"],
                 "optimizer_updates": state["optimizer_updates"],
                 "images_seen": state["images_seen"],
+                "local_images_seen": state["local_images_seen"],
+                "rank": rank,
                 "training_seconds": state["training_seconds"],
                 "step_seconds": report_seconds / telemetry_interval,
                 "preparation_seconds": (
                     report_preparation_seconds / telemetry_interval
                 ),
+                "resident_stage_wait_seconds": (
+                    report_resident_stage_wait_seconds / telemetry_interval
+                ),
+                "resident_stage_ready_fraction": (
+                    report_resident_stage_ready_steps / telemetry_interval
+                ),
+                "resident_copy_ready_fraction": (
+                    report_resident_copy_ready_steps
+                    / max(report_resident_copy_samples, 1)
+                ),
+                "cuda_allocated_bytes": int(
+                    cuda_memory.get("allocated_bytes.all.current", 0)
+                ),
+                "cuda_reserved_bytes": int(
+                    cuda_memory.get("reserved_bytes.all.current", 0)
+                ),
+                "cuda_peak_active_bytes": int(
+                    cuda_memory.get("active_bytes.all.peak", 0)
+                ),
+                "cuda_peak_reserved_bytes": int(
+                    cuda_memory.get("reserved_bytes.all.peak", 0)
+                ),
+                "cuda_allocator_retries": int(
+                    cuda_memory.get("num_alloc_retries", 0)
+                ),
+                "cuda_ooms": int(cuda_memory.get("num_ooms", 0)),
                 "images_per_second": report_images / report_seconds,
+                "local_images_per_second": report_images / report_seconds,
                 "device_stage_milliseconds": device_stage_milliseconds,
                 "inner_gradient_world_size": (
                     1 if diloco_enabled else world_size
@@ -1120,8 +1276,14 @@ def train(
                 "active_scale_count": curriculum.active_scale_count,
                 "content_rows": content_row_total,
                 "model_microbatches": len(sampled_groups),
+                "model_call_document_counts": [
+                    len(group) for group in frontier_groups
+                ],
                 "packed_encoder_frontier_rows": packed_encoder_frontier_rows,
                 "target_encoder_frontier_rows": target_encoder_frontier_rows,
+                "target_documents_per_model_call": (
+                    target_documents_per_model_call
+                ),
                 "frontier_row_count": frontier.row_count,
                 "frontier_nll": float(frontier.nll.detach()),
                 "frontier_perplexity": perplexity_value,
@@ -1245,8 +1407,12 @@ def train(
             }, sort_keys=True) + "\n")
             telemetry.flush()
             report_started = report_finished
-            report_images_seen = int(state["images_seen"])
+            report_images_seen = int(state["local_images_seen"])
             report_preparation_seconds = 0.0
+            report_resident_stage_wait_seconds = 0.0
+            report_resident_stage_ready_steps = 0
+            report_resident_copy_ready_steps = 0
+            report_resident_copy_samples = 0
             profiled_device_events = None
         if (
             diloco_enabled
@@ -1270,18 +1436,20 @@ def train(
                 configuration,
                 diloco,
                 rank,
-                world_size,
             )
             next_checkpoint += checkpoint_interval
 
+    while resident_prefetched:
+        close_resident(resident_prefetched.popleft())
     while prefetched:
         _, _, future = prefetched.popleft()
         _close_cursor_future(future)
+    resident_executor.shutdown(wait=True, cancel_futures=False)
     cursor_executor.shutdown(wait=True, cancel_futures=False)
     if diloco is not None:
         diloco.finish(
             step_end=int(state["optimizer_updates"]),
-            example_end=int(state["images_seen"]),
+            example_end=int(state["local_images_seen"]),
         )
     final_path = _checkpoint_path(configuration, "final.pt")
     _save(
@@ -1292,13 +1460,12 @@ def train(
         configuration,
         diloco,
         rank,
-        world_size,
     )
     if telemetry is not None:
         telemetry.close()
     if world_size > 1:
         distributed.destroy_process_group()
-    return final_path
+    return _rank_path(final_path, rank)
 
 
 def main() -> None:

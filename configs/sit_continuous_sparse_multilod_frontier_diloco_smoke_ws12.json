@@ -9,7 +9,7 @@
         "remote": "runs/sit_continuous_sparse_multilod_frontier_diloco_smoke_1min",
         "controller": "runs/remote_experiments/sit_sparse_multilod_frontier_diloco_smoke/{island}",
         "phases": ["training", "final"],
-        "include": ["training.jsonl"]
+        "include": ["training*.jsonl", "step_*.pt", "final*.pt"]
       }
     ]
   },

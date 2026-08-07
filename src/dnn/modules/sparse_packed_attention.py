@@ -6,6 +6,7 @@ from torch.nn.attention.flex_attention import BlockMask
 
 def build_sparse_packed_local_causal_block_mask(
     *,
+    document_offsets: torch.Tensor,
     document_ids: torch.Tensor,
     positions: torch.Tensor,
     local_window: int,
@@ -13,11 +14,11 @@ def build_sparse_packed_local_causal_block_mask(
 ) -> BlockMask:
     """Build only the block band that a local causal program can inspect.
 
-    Packed document boundaries can cut through physical blocks, so the compact
-    candidate band is deliberately a superset.  ``mask_mod`` removes cross-
-    document and pre-causal elements inside partial blocks.  Metadata storage
-    is linear in physical rows for a fixed local window and never contains a
-    square block-presence grid.
+    Each forward row begins at the first query row's same-document window;
+    each reverse row ends at the last key row's same-document window. Only
+    partial boundary blocks remain supersets for ``mask_mod`` to resolve.
+    Metadata storage is linear in physical rows for a fixed local window and
+    never contains a square block-presence grid.
     """
 
     if document_ids.ndim != 1 or positions.shape != document_ids.shape:
@@ -32,8 +33,12 @@ def build_sparse_packed_local_causal_block_mask(
         device=document_ids.device,
     )
     query_starts = query_blocks * block_size
+    query_start_positions = positions.index_select(0, query_starts)
+    first_key_rows = query_starts - query_start_positions.clamp_max(
+        local_window - 1
+    )
     first_key_blocks = torch.div(
-        (query_starts - local_window + 1).clamp_min(0),
+        first_key_rows,
         block_size,
         rounding_mode="floor",
     )
@@ -58,9 +63,26 @@ def build_sparse_packed_local_causal_block_mask(
         distance = positions[query_index] - positions[key_index]
         return same_document & distance.ge(0) & distance.lt(local_window)
 
-    query_counts = (block_count - query_blocks).clamp_max(
-        maximum_candidates
-    ).to(torch.int32)
+    key_end_rows = (
+        (query_blocks + 1) * block_size - 1
+    ).clamp_max(row_count - 1)
+    key_end_documents = document_ids.index_select(0, key_end_rows).to(
+        torch.int64
+    )
+    document_end_rows = document_offsets.to(torch.int64).index_select(
+        0,
+        key_end_documents + 1,
+    ) - 1
+    last_query_rows = torch.minimum(
+        document_end_rows,
+        key_end_rows + local_window - 1,
+    )
+    last_query_blocks = torch.div(
+        last_query_rows,
+        block_size,
+        rounding_mode="floor",
+    )
+    query_counts = (last_query_blocks - query_blocks + 1).to(torch.int32)
     query_indices = query_blocks[:, None] + candidate_slots[None, :]
     query_indices = torch.where(
         candidate_slots[None, :] < query_counts[:, None],

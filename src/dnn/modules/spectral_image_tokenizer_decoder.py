@@ -267,19 +267,17 @@ class ContinuousSITDecoder(nn.Module):
         """Run the accepted decoder from an explicit in-channel prefix."""
 
         content_state_indices = packed.continuous_positions
+        packed_scale_indices = tuple(
+            content_state_indices.index_select(0, indices)
+            for indices in scale_sequence_indices
+        )
         approximation_indices = torch.cat(
             (
                 packed.literal_positions,
-                content_state_indices.index_select(
-                    0,
-                    scale_sequence_indices[0],
-                ),
+                packed_scale_indices[0],
             )
         )
-        detail_indices = content_state_indices.index_select(
-            0,
-            torch.cat(scale_sequence_indices[1:]),
-        )
+        detail_indices = torch.cat(packed_scale_indices[1:])
         hidden = self.backbone(
             packed.values,
             packed.document_offsets,
@@ -287,18 +285,12 @@ class ContinuousSITDecoder(nn.Module):
             detail_indices,
             packed.local_ordinals,
         )
-        content_hidden = hidden.index_select(
-            0,
-            content_state_indices,
-        )
         scale_values = (
             tuple(
-                output(
-                    content_hidden.index_select(0, sequence_indices)
-                )
-                for output, sequence_indices in zip(
+                output(hidden.index_select(0, packed_indices))
+                for output, packed_indices in zip(
                     self.patch_outputs,
-                    scale_sequence_indices,
+                    packed_scale_indices,
                 )
             )
             if self.factorized_patch_outputs is None
@@ -306,18 +298,18 @@ class ContinuousSITDecoder(nn.Module):
             and self.tied_patch_outputs is None
             else (
                 self.factorized_patch_outputs(
-                    content_hidden,
+                    hidden.index_select(0, content_state_indices),
                     scale_sequence_indices,
                 )
                 if self.factorized_patch_outputs is not None
                 else (
                     self.independent_patch_outputs(
-                        content_hidden,
+                        hidden.index_select(0, content_state_indices),
                         scale_sequence_indices,
                     )
                     if self.independent_patch_outputs is not None
                     else self.tied_patch_outputs(
-                        content_hidden,
+                        hidden.index_select(0, content_state_indices),
                         scale_sequence_indices,
                     )
                 )

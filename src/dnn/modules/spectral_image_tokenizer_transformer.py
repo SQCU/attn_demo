@@ -12,6 +12,8 @@ from typing import NamedTuple
 
 import torch
 from torch import nn
+import torch.nn.functional as functional
+from torch.utils.checkpoint import checkpoint
 from de_fault_transformer.ffn import (
     GroupedGemmMoEFFN,
     ResidualDenseGELUMoEFFN,
@@ -31,6 +33,73 @@ from .spectral_image_tokenizer_config import (
 from .sparse_packed_attention import (
     build_sparse_packed_local_causal_block_mask,
 )
+
+
+class _RecomputeDenseGELUMLP(torch.autograd.Function):
+    """Exact dense MLP whose saved activation width is H rather than 8H."""
+
+    @staticmethod
+    def forward(ctx, values, up_weight, up_bias, down_weight, down_bias):
+        ctx.has_up_bias = up_bias is not None
+        ctx.has_down_bias = down_bias is not None
+        ctx.save_for_backward(
+            values,
+            up_weight,
+            down_weight,
+            *((up_bias,) if up_bias is not None else ()),
+        )
+        hidden = functional.linear(values, up_weight, up_bias)
+        return functional.linear(
+            functional.gelu(hidden),
+            down_weight,
+            down_bias,
+        )
+
+    @staticmethod
+    def backward(ctx, output_gradient):
+        values, up_weight, down_weight, *saved_bias = ctx.saved_tensors
+        up_bias = saved_bias[0] if ctx.has_up_bias else None
+        hidden = functional.linear(values, up_weight, up_bias)
+        activated = functional.gelu(hidden)
+        activated_gradient = output_gradient.matmul(down_weight)
+        hidden_gradient = torch.ops.aten.gelu_backward(
+            activated_gradient,
+            hidden,
+            approximate="none",
+        )
+        values_gradient = hidden_gradient.matmul(up_weight)
+        up_weight_gradient = hidden_gradient.transpose(0, 1).matmul(values)
+        up_bias_gradient = (
+            hidden_gradient.sum(dim=0) if ctx.has_up_bias else None
+        )
+        down_weight_gradient = output_gradient.transpose(0, 1).matmul(
+            activated
+        )
+        down_bias_gradient = (
+            output_gradient.sum(dim=0) if ctx.has_down_bias else None
+        )
+        return (
+            values_gradient,
+            up_weight_gradient,
+            up_bias_gradient,
+            down_weight_gradient,
+            down_bias_gradient,
+        )
+
+
+class _DenseGELUMLP(nn.Sequential):
+    """Checkpoint-compatible dense MLP with unchanged state-dict names."""
+
+    def forward(self, values: torch.Tensor) -> torch.Tensor:
+        up = self[0]
+        down = self[2]
+        return _RecomputeDenseGELUMLP.apply(
+            values,
+            up.weight,
+            up.bias,
+            down.weight,
+            down.bias,
+        )
 
 
 class _CoefficientTypeLinear(nn.Module):
@@ -63,26 +132,24 @@ class _CoefficientTypeLinear(nn.Module):
 
     def forward(
         self,
-        values: torch.Tensor,
-        approximation_indices: torch.Tensor,
-        detail_indices: torch.Tensor,
+        approximation_values: torch.Tensor,
+        detail_values: torch.Tensor,
+        coefficient_indices: torch.Tensor,
+        row_count: int,
     ) -> torch.Tensor:
-        indices = torch.cat((approximation_indices, detail_indices))
         projected = torch.cat(
             (
-                self.approximation(
-                    values.index_select(0, approximation_indices)
-                ),
-                self.details(values.index_select(0, detail_indices)),
+                self.approximation(approximation_values),
+                self.details(detail_values),
             )
         )
         output = projected.new_empty(
-            values.shape[0],
+            row_count,
             self.approximation.out_features,
         )
         return output.index_copy(
             0,
-            indices,
+            coefficient_indices,
             projected,
         )
 
@@ -147,26 +214,35 @@ class _CoefficientTypeLayerNorm(nn.Module):
             dtype=dtype,
         )
 
+    def forward_branches(
+        self,
+        values: torch.Tensor,
+        approximation_indices: torch.Tensor,
+        detail_indices: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Return typed rows directly; the next typed operator consumes them."""
+
+        return (
+            self.approximation(values.index_select(0, approximation_indices)),
+            self.details(values.index_select(0, detail_indices)),
+        )
+
     def forward(
         self,
         values: torch.Tensor,
         approximation_indices: torch.Tensor,
         detail_indices: torch.Tensor,
     ) -> torch.Tensor:
-        indices = torch.cat((approximation_indices, detail_indices))
-        normalized = torch.cat(
-            (
-                self.approximation(
-                    values.index_select(0, approximation_indices)
-                ),
-                self.details(values.index_select(0, detail_indices)),
-            )
+        approximation, details = self.forward_branches(
+            values,
+            approximation_indices,
+            detail_indices,
         )
-        output = torch.empty_like(values)
-        return output.index_copy(
+        indices = torch.cat((approximation_indices, detail_indices))
+        return torch.empty_like(values).index_copy(
             0,
             indices,
-            normalized,
+            torch.cat((approximation, details)),
         )
 
 
@@ -184,7 +260,7 @@ class _CoefficientTypeMLP(nn.Module):
         factory = {"device": device, "dtype": dtype}
 
         def make_mlp(intermediate_dim: int) -> nn.Sequential:
-            return nn.Sequential(
+            return _DenseGELUMLP(
                 nn.Linear(
                     config.hidden_dim,
                     intermediate_dim,
@@ -236,23 +312,21 @@ class _CoefficientTypeMLP(nn.Module):
 
     def forward(
         self,
-        values: torch.Tensor,
-        approximation_indices: torch.Tensor,
-        detail_indices: torch.Tensor,
+        approximation_values: torch.Tensor,
+        detail_values: torch.Tensor,
+        coefficient_indices: torch.Tensor,
+        row_count: int,
     ) -> torch.Tensor:
-        indices = torch.cat((approximation_indices, detail_indices))
         transformed = torch.cat(
             (
-                self.approximation(
-                    values.index_select(0, approximation_indices)
-                ),
-                self.details(values.index_select(0, detail_indices)),
+                self.approximation(approximation_values),
+                self.details(detail_values),
             )
         )
-        output = torch.empty_like(values)
+        output = transformed.new_empty(row_count, transformed.shape[-1])
         return output.index_copy(
             0,
-            indices,
+            coefficient_indices,
             transformed,
         )
 
@@ -322,6 +396,7 @@ class _ApproximationDetailsBlock(nn.Module):
         )
         self.num_heads = config.num_heads
         self.head_dim = config.hidden_dim // config.num_heads
+        self.recompute_attention = False
 
     def prepare_compiled_execution_(self) -> None:
         self.attention.prepare_compiled_execution_()
@@ -330,23 +405,30 @@ class _ApproximationDetailsBlock(nn.Module):
     def update_sparse_router_bias_(self) -> None:
         self.mlp.update_sparse_router_bias_()
 
-    def forward(
+    def enable_attention_recomputation_(self) -> None:
+        self.recompute_attention = True
+
+    def _attention_residual(
         self,
         states: torch.Tensor,
         approximation_indices: torch.Tensor,
         detail_indices: torch.Tensor,
+        coefficient_indices: torch.Tensor,
         block_mask: object,
         positions: torch.Tensor,
     ) -> torch.Tensor:
-        normalized = self.attention_norm(
-            states,
-            approximation_indices,
-            detail_indices,
+        approximation_normalized, detail_normalized = (
+            self.attention_norm.forward_branches(
+                states,
+                approximation_indices,
+                detail_indices,
+            )
         )
         qkv = self.qkv(
-            normalized,
-            approximation_indices,
-            detail_indices,
+            approximation_normalized,
+            detail_normalized,
+            coefficient_indices,
+            states.shape[0],
         ).reshape(
             states.shape[0],
             3,
@@ -369,19 +451,51 @@ class _ApproximationDetailsBlock(nn.Module):
             .permute(1, 0, 2)
             .reshape(states.shape[0], -1)
         )
-        states = states + self.attention_output(
+        return states + self.attention_output(
             attended,
             approximation_indices,
             detail_indices,
         )
-        return states + self.mlp(
-            self.mlp_norm(
+
+    def forward(
+        self,
+        states: torch.Tensor,
+        approximation_indices: torch.Tensor,
+        detail_indices: torch.Tensor,
+        coefficient_indices: torch.Tensor,
+        block_mask: object,
+        positions: torch.Tensor,
+    ) -> torch.Tensor:
+        attention_operands = (
+            states,
+            approximation_indices,
+            detail_indices,
+            coefficient_indices,
+            block_mask,
+            positions,
+        )
+        states = (
+            checkpoint(
+                self._attention_residual,
+                *attention_operands,
+                use_reentrant=False,
+                preserve_rng_state=False,
+            )
+            if self.recompute_attention and torch.is_grad_enabled()
+            else self._attention_residual(*attention_operands)
+        )
+        approximation_normalized, detail_normalized = (
+            self.mlp_norm.forward_branches(
                 states,
                 approximation_indices,
                 detail_indices,
-            ),
-            approximation_indices,
-            detail_indices,
+            )
+        )
+        return states + self.mlp(
+            approximation_normalized,
+            detail_normalized,
+            coefficient_indices,
+            states.shape[0],
         )
 
 
@@ -440,6 +554,12 @@ class ApproximationDetailsTransformer(nn.Module):
         for layer in self.layers:
             layer.update_sparse_router_bias_()
 
+    def enable_attention_recomputation_(self) -> None:
+        """Retain O(KH) layer inputs instead of Q/K/V attention activations."""
+
+        for layer in self.layers:
+            layer.enable_attention_recomputation_()
+
     def forward(
         self,
         states: torch.Tensor,
@@ -478,6 +598,7 @@ class ApproximationDetailsTransformer(nn.Module):
             output_size=positions.shape[0],
         )
         block_mask = build_sparse_packed_local_causal_block_mask(
+            document_offsets=document_offsets,
             document_ids=document_ids,
             positions=positions,
             local_window=self.config.context_length,
@@ -496,11 +617,15 @@ class ApproximationDetailsTransformer(nn.Module):
     ) -> torch.Tensor:
         """Run learned transformer layers against prepared causal geometry."""
 
+        coefficient_indices = torch.cat(
+            (approximation_indices, detail_indices)
+        )
         for layer in self.layers:
             states = layer(
                 states,
                 approximation_indices,
                 detail_indices,
+                coefficient_indices,
                 execution_layout.block_mask,
                 positions,
             )

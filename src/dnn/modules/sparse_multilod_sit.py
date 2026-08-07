@@ -30,7 +30,6 @@ from .spectral_image_tokenizer_decoder import (
 )
 from .spectral_image_tokenizer_encoder import (
     ContinuousSITEncoder,
-    ContinuousSITEncoderAuxiliaryStates,
     ContinuousSITEncoding,
 )
 from .sparse_tree_route_codec import (
@@ -102,7 +101,6 @@ class SparseMultiLODEncoderForward(NamedTuple):
     """Sparse encoding plus states and causal successor-mask predictions."""
 
     encoding: SparseMultiLODEncoding
-    auxiliary_states: ContinuousSITEncoderAuxiliaryStates
     successor_logits: torch.Tensor
     successor_targets: torch.Tensor
     policy_successor_logits: torch.Tensor
@@ -118,7 +116,6 @@ class SparseMultiLODDecoding(NamedTuple):
     scale_document_offsets: tuple[torch.Tensor, ...]
     scale_successor_masks: tuple[torch.Tensor, ...]
     scale_input_scales: tuple[torch.Tensor, ...]
-    states: torch.Tensor
 
 
 class SparseMultiLODOutput(NamedTuple):
@@ -365,6 +362,8 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         *,
         maximum_documents: int | None = None,
     ) -> "SparseMultiLODContinuousSpectralImageTokenizer":
+        self.encoder.backbone.enable_attention_recomputation_()
+        self.decoder.backbone.enable_attention_recomputation_()
         self.encoder.prepare_compiled_execution_(
             maximum_documents=maximum_documents,
         )
@@ -991,7 +990,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         )
         return SparseMultiLODEncoderForward(
             encoding=public_encoding,
-            auxiliary_states=encoded.auxiliary_states,
             successor_logits=route.successor_logits,
             successor_targets=tokens.sequence_successor_masks.to(
                 torch.int64
@@ -1073,19 +1071,17 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             )
         )
         content_indices = packed.continuous_positions
+        packed_scale_indices = tuple(
+            content_indices.index_select(0, indices)
+            for indices in execution.scale_sequence_indices
+        )
         approximation_indices = torch.cat(
             (
                 packed.literal_positions,
-                content_indices.index_select(
-                    0,
-                    execution.scale_sequence_indices[0],
-                ),
+                packed_scale_indices[0],
             )
         )
-        detail_indices = content_indices.index_select(
-            0,
-            torch.cat(execution.scale_sequence_indices[1:]),
-        )
+        detail_indices = torch.cat(packed_scale_indices[1:])
         hidden = self.decoder.backbone(
             packed.values,
             packed.document_offsets,
@@ -1093,7 +1089,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             detail_indices,
             packed.local_ordinals,
         )
-        content_hidden = hidden.index_select(0, content_indices)
         row_scales = self._decoder_row_scales(
             execution.scale_document_offsets,
             tuple(values.shape[0] for values in execution.scale_ordinals),
@@ -1101,16 +1096,13 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         )
         normalized_values = (
             self.decoder.patch_outputs[0](
-                content_hidden.index_select(
-                    0,
-                    execution.scale_sequence_indices[0],
-                )
+                hidden.index_select(0, packed_scale_indices[0])
             ),
             *tuple(
                 self.decoder.patch_outputs[1](
-                    content_hidden.index_select(0, indices)
+                    hidden.index_select(0, indices)
                 )
-                for indices in execution.scale_sequence_indices[1:]
+                for indices in packed_scale_indices[1:]
             ),
         )
         return SparseMultiLODDecoding(
@@ -1128,7 +1120,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             ),
             scale_successor_masks=route.scale_successor_masks,
             scale_input_scales=row_scales,
-            states=hidden,
         )
 
     def decode(

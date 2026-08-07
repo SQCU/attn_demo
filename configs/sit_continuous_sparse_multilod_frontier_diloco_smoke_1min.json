@@ -2,11 +2,13 @@
   "experiment_configuration": "configs/sit_continuous_sparse_multilod_frontier_diloco_10min.json",
   "name": "sit_continuous_sparse_multilod_frontier_diloco_smoke_1min",
   "diloco": {
-    "outer_interval_optimizer_steps": 16
+    "outer_interval_optimizer_steps": 8
   },
   "training": {
     "maximum_training_seconds": 60.0,
-    "target_encoder_frontier_rows": 6144
+    "physical_microbatch": 128,
+    "target_documents_per_model_call": 128,
+    "target_encoder_frontier_rows": 65536
   },
   "checkpoint": {
     "directory": "runs/sit_continuous_sparse_multilod_frontier_diloco_smoke_1min",
