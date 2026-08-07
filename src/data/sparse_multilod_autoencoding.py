@@ -327,20 +327,31 @@ class SparseMultiLODDataModule:
     scale_normalization_fractional_bits: int
     cursor_source: SparseMultiLODCursorProducer | None = None
 
+    def documents(
+        self,
+        sample_keys: Sequence[object],
+        *,
+        maximum_scale_count: int | None = None,
+    ) -> tuple[SparseMultiLODDocument, ...]:
+        """Generate sparse documents directly without a persistence detour."""
+
+        return self.source(tuple(
+            CoefficientSampleKey(
+                identity=sample_key,
+                maximum_scale_count=maximum_scale_count,
+            )
+            for sample_key in sample_keys
+        ))
+
     def prepare(
         self,
         sample_keys: Sequence[object],
         *,
         maximum_scale_count: int | None = None,
     ) -> PreparedSparseMultiLOD:
-        documents = self.source(
-            tuple(
-                CoefficientSampleKey(
-                    identity=sample_key,
-                    maximum_scale_count=maximum_scale_count,
-                )
-                for sample_key in sample_keys
-            )
+        documents = self.documents(
+            sample_keys,
+            maximum_scale_count=maximum_scale_count,
         )
         return self.prepare_documents(documents)
 

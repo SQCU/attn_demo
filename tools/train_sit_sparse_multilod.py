@@ -9,9 +9,7 @@ import multiprocessing
 import os
 from pathlib import Path
 import random
-import shutil
 import sys
-from tempfile import TemporaryDirectory
 import time
 
 import torch
@@ -34,10 +32,9 @@ from de_fault_transformer.train import OverlappedGradientAccumulator  # noqa: E4
 from src.data import (  # noqa: E402
     PreparedSampledSparseMultiLOD,
     ScaleSupportCurriculum,
-    SparseCoefficientCursor,
+    SparseDocumentCursor,
     SparseFrontierSamplingConfig,
     estimator_probability_from_perplexity,
-    open_sparse_coefficient_store,
     open_sparse_multilod_autoencoding_data_module,
 )
 from src.losses import (  # noqa: E402
@@ -71,27 +68,16 @@ def _initialize_cursor_worker(
     )
 
 
-def _prepare_cursor_store_headers(
+def _prepare_sparse_documents(
     sample_keys,
     maximum_scale_count: int,
-    destinations,
 ):
-    """Publish worker-local ephemeral cursors into parent-owned temp paths."""
+    """Generate sparse trees in worker memory for direct frontier sampling."""
 
-    cursors = _CURSOR_WORKER_DATA_MODULE.cursors(
+    return _CURSOR_WORKER_DATA_MODULE.documents(
         sample_keys,
         maximum_scale_count=maximum_scale_count,
     )
-    headers = []
-    for cursor, destination_value in zip(cursors, destinations, strict=True):
-        temporary = cursor._temporary_directory
-        source_tree = Path(temporary.name) / "tree"
-        destination = Path(destination_value)
-        os.replace(source_tree, destination)
-        headers.append(
-            open_sparse_coefficient_store(destination / "manifest.json")
-        )
-    return tuple(headers)
 
 
 def _distributed_context(configuration):
@@ -419,11 +405,6 @@ def train(
     if cursor_processes <= 0 or cursor_worker_threads <= 0:
         raise ValueError("cursor process and worker thread counts must be positive")
     prefetched = deque()
-    cursor_store_temporary = TemporaryDirectory(
-        prefix=f"attn_demo_sparse_prefetch_rank_{rank}_"
-    )
-    cursor_store_root = Path(cursor_store_temporary.name)
-    cursor_job = 0
     category_count = int(training["frontier_sampling"]["category_count"])
     perplexity_value = float(category_count)
     scale_perplexity_values = tuple(
@@ -443,7 +424,6 @@ def train(
     profiled_device_events = None
 
     def submit_cursor(executor, images_seen, scale_count):
-        nonlocal cursor_job
         keys = _sample_keys(
             configuration,
             images_seen=images_seen,
@@ -451,20 +431,13 @@ def train(
             island_id=island_id,
             island_count=island_count,
         )
-        destinations = tuple(
-            str(cursor_store_root / f"job_{cursor_job:012d}_document_{index:04d}")
-            for index in range(len(keys))
-        )
-        cursor_job += 1
         return (
             images_seen,
             scale_count,
-            destinations,
             executor.submit(
-                _prepare_cursor_store_headers,
+                _prepare_sparse_documents,
                 keys,
                 scale_count,
-                destinations,
             ),
         )
 
@@ -497,7 +470,7 @@ def train(
             or prefetched[0][0] != current_images_seen
             or prefetched[0][1] != current_scale_count
         ):
-            for _images, _scales, _destinations, future in prefetched:
+            for _images, _scales, future in prefetched:
                 future.cancel()
             prefetched.clear()
             for ahead in range(prefetch_depth):
@@ -508,13 +481,13 @@ def train(
                         current_scale_count,
                     )
                 )
-        _images, _scales, cursor_destinations, cursor_future = (
+        _images, _scales, cursor_future = (
             prefetched.popleft()
         )
         preparation_started = time.perf_counter()
         cursors = tuple(
-            SparseCoefficientCursor(header)
-            for header in cursor_future.result()
+            SparseDocumentCursor(document)
+            for document in cursor_future.result()
         )
         tail_images_seen = current_images_seen + prefetch_depth * image_stride
         prefetched.append(
@@ -556,10 +529,6 @@ def train(
             )
             for group in frontier_groups
         )
-        for destination_value in cursor_destinations:
-            destination = Path(destination_value)
-            if destination.parent == cursor_store_root:
-                shutil.rmtree(destination)
         preparation_seconds = time.perf_counter() - preparation_started
         report_preparation_seconds += preparation_seconds
         all_frontier_traces = tuple(
@@ -919,7 +888,6 @@ def train(
             next_checkpoint += checkpoint_interval
 
     cursor_executor.shutdown(wait=True, cancel_futures=True)
-    cursor_store_temporary.cleanup()
     if diloco is not None:
         diloco.finish(
             step_end=int(state["optimizer_updates"]),
