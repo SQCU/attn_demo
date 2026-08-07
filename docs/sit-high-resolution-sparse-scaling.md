@@ -280,6 +280,26 @@ continues to derive its complete structure from learned atoms. Admission of
 sampled public-route execution is an online codec-quality decision, not an
 initialization accident.
 
+### Sparse frontier smoke receipt, 2026-08-06
+
+Committed revision `1cd9314` completed a one-minute, one-accelerator training
+run with the five-scale dragon/text mixture. Across the final reports it
+processed 42--70 images/s with 7,247--8,564 executed coefficient rows per
+sixteen-image step. Preparation occupied 51--128 ms/step; ordinary reported
+encoder, decoder, backward and optimizer device stages totaled approximately
+164--199 ms/step. This replaces the structurally broken 0.5--0.6 images/s
+regime rather than tuning it, for about two orders of magnitude throughput
+recovery.
+
+At step 208, coefficient loss was 0.859. The epsilon-frontier head reached
+83.9% mask accuracy and perplexity 1.80, and the reconstructed/target retained
+row ratio was 1.067. Metadata transport was exactly 112 tokens for sixteen
+images, or seven per image. The fixed public route was 96 IDs, or six per
+image, but still required 1,672 exact exception rows. Thus data preparation and
+sparse execution have cleared the smoke gate; public-route admission has not.
+The next run must show those exceptions collapsing before learned-route
+execution replaces teacher routing.
+
 This evaluator establishes call representability for a ground-truth sparse
 16K tree. It intentionally does not estimate the natural-image distribution
 of `K`, claim that every 16K image fits 2,048 rows, or validate renderer and
