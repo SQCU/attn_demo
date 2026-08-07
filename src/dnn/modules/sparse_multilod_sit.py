@@ -1039,6 +1039,9 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             dtype=torch.int64,
             device=content_latents.device,
         )
+        document_log_epsilon = log_relative_epsilon.reshape(-1).expand(
+            document_scale_capacities.shape[0]
+        )
         while state.scale < state.scale_count:
             scale = state.scale
             ordinals_by_scale.append(state.ordinals)
@@ -1128,7 +1131,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             )
             logits = epsilon_ztc_mask_logits(
                 estimate.program.field.index_select(query_indices),
-                log_relative_epsilon.index_select(0, state.document_ids),
+                document_log_epsilon.index_select(0, state.document_ids),
             )
             target_ordinals = source_execution.scale_ordinals[scale]
             target_offsets = source_route.scale_document_offsets[scale]
