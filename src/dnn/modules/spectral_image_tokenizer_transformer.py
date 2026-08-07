@@ -25,12 +25,14 @@ from dc_attention import (
     DCAttentionLayer,
     ScaleFrameGradientPlan,
     build_scale_frame_gradient_plan,
-    build_packed_capacity_block_masks,
     scale_frame_gradient_isolated_attention,
 )
 
 from .spectral_image_tokenizer_config import (
     ContinuousSITTransformerConfig,
+)
+from .sparse_packed_attention import (
+    build_sparse_packed_local_causal_block_mask,
 )
 
 
@@ -486,21 +488,20 @@ class ApproximationDetailsTransformer(nn.Module):
     ) -> "ApproximationDetailsExecutionLayout":
         """Prepare packed causal geometry outside repeated DNN execution."""
 
-        physical_rows = torch.arange(
-            positions.shape[0],
-            device=positions.device,
-            dtype=document_offsets.dtype,
+        document_ids = torch.repeat_interleave(
+            torch.arange(
+                document_offsets.shape[0] - 1,
+                dtype=torch.int64,
+                device=positions.device,
+            ),
+            document_offsets.diff().to(torch.int64),
+            output_size=positions.shape[0],
         )
-        document_ids = torch.bucketize(
-            physical_rows,
-            document_offsets[1:].to(positions.device),
-            right=True,
+        block_mask = build_sparse_packed_local_causal_block_mask(
+            document_ids=document_ids,
+            positions=positions,
+            local_window=self.config.context_length,
         )
-        block_mask = build_packed_capacity_block_masks(
-            (None,),
-            doc_ids=document_ids,
-            device=positions.device,
-        )[0]
         scale_frame_gradient_plan = (
             None
             if scale_frame_indices is None

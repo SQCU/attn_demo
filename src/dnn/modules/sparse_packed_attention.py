@@ -1,0 +1,110 @@
+"""Linear-storage causal attention geometry for packed sparse documents."""
+
+import torch
+from torch.nn.attention.flex_attention import BlockMask
+
+
+def build_sparse_packed_local_causal_block_mask(
+    *,
+    document_ids: torch.Tensor,
+    positions: torch.Tensor,
+    local_window: int,
+    block_size: int = 128,
+) -> BlockMask:
+    """Build only the block band that a local causal program can inspect.
+
+    Packed document boundaries can cut through physical blocks, so the compact
+    candidate band is deliberately a superset.  ``mask_mod`` removes cross-
+    document and pre-causal elements inside partial blocks.  Metadata storage
+    is linear in physical rows for a fixed local window and never contains a
+    square block-presence grid.
+    """
+
+    if document_ids.ndim != 1 or positions.shape != document_ids.shape:
+        raise ValueError("packed attention rows require aligned 1D operands")
+    if local_window <= 0 or block_size <= 0:
+        raise ValueError("local window and block size must be positive")
+    row_count = int(document_ids.shape[0])
+    block_count = -(-row_count // block_size)
+    query_blocks = torch.arange(
+        block_count,
+        dtype=torch.int64,
+        device=document_ids.device,
+    )
+    query_starts = query_blocks * block_size
+    first_key_blocks = torch.div(
+        (query_starts - local_window + 1).clamp_min(0),
+        block_size,
+        rounding_mode="floor",
+    )
+    candidate_counts = query_blocks - first_key_blocks + 1
+    maximum_candidates = -(-(local_window + block_size - 1) // block_size)
+    candidate_slots = torch.arange(
+        maximum_candidates,
+        dtype=torch.int64,
+        device=document_ids.device,
+    )
+    candidate_indices = first_key_blocks[:, None] + candidate_slots[None, :]
+    candidate_indices = torch.where(
+        candidate_slots[None, :] < candidate_counts[:, None],
+        candidate_indices,
+        torch.zeros_like(candidate_indices),
+    ).to(torch.int32)
+
+    def mask_mod(_batch, _head, query_index, key_index):
+        same_document = (
+            document_ids[query_index] == document_ids[key_index]
+        )
+        distance = positions[query_index] - positions[key_index]
+        return same_document & distance.ge(0) & distance.lt(local_window)
+
+    block_mask = BlockMask.from_kv_blocks(
+        kv_num_blocks=candidate_counts.to(torch.int32).view(
+            1, 1, block_count
+        ),
+        kv_indices=candidate_indices.view(
+            1, 1, block_count, maximum_candidates
+        ),
+        full_kv_num_blocks=None,
+        full_kv_indices=None,
+        BLOCK_SIZE=(block_size, block_size),
+        mask_mod=mask_mod,
+        seq_lengths=(row_count, row_count),
+        compute_q_blocks=False,
+    )
+    live_counts = candidate_counts.to(torch.int32)
+    live_offsets = torch.cat((
+        torch.zeros(
+            1, dtype=torch.int32, device=document_ids.device
+        ),
+        live_counts.cumsum(0, dtype=torch.int32),
+    )).contiguous()
+    list_capacity = block_count * maximum_candidates
+    destinations = (
+        live_offsets[:-1].to(torch.int64)[:, None]
+        + candidate_slots[None, :]
+    )
+    occupied = candidate_slots[None, :] < candidate_counts[:, None]
+    destinations = torch.where(
+        occupied,
+        destinations,
+        torch.full_like(destinations, list_capacity),
+    )
+    live_list_with_sentinel = torch.zeros(
+        list_capacity + 1,
+        dtype=torch.int32,
+        device=document_ids.device,
+    )
+    live_list_with_sentinel.scatter_(
+        0,
+        destinations.reshape(-1),
+        candidate_indices.reshape(-1),
+    )
+    block_mask._dc_fwd_v3_live_csr_128_v1 = (  # type: ignore[attr-defined]
+        live_offsets,
+        live_list_with_sentinel[:list_capacity].contiguous(),
+    )
+    return block_mask
+
+
+__all__ = ["build_sparse_packed_local_causal_block_mask"]
