@@ -362,8 +362,8 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         *,
         maximum_documents: int | None = None,
     ) -> "SparseMultiLODContinuousSpectralImageTokenizer":
-        self.encoder.backbone.enable_attention_recomputation_()
-        self.decoder.backbone.enable_attention_recomputation_()
+        self.encoder.backbone.enable_layer_recomputation_()
+        self.decoder.backbone.enable_layer_recomputation_()
         self.encoder.prepare_compiled_execution_(
             maximum_documents=maximum_documents,
         )

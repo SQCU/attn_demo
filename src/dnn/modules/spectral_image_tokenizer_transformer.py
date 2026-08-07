@@ -396,7 +396,6 @@ class _ApproximationDetailsBlock(nn.Module):
         )
         self.num_heads = config.num_heads
         self.head_dim = config.hidden_dim // config.num_heads
-        self.recompute_attention = False
 
     def prepare_compiled_execution_(self) -> None:
         self.attention.prepare_compiled_execution_()
@@ -404,9 +403,6 @@ class _ApproximationDetailsBlock(nn.Module):
 
     def update_sparse_router_bias_(self) -> None:
         self.mlp.update_sparse_router_bias_()
-
-    def enable_attention_recomputation_(self) -> None:
-        self.recompute_attention = True
 
     def _attention_residual(
         self,
@@ -466,23 +462,13 @@ class _ApproximationDetailsBlock(nn.Module):
         block_mask: object,
         positions: torch.Tensor,
     ) -> torch.Tensor:
-        attention_operands = (
+        states = self._attention_residual(
             states,
             approximation_indices,
             detail_indices,
             coefficient_indices,
             block_mask,
             positions,
-        )
-        states = (
-            checkpoint(
-                self._attention_residual,
-                *attention_operands,
-                use_reentrant=False,
-                preserve_rng_state=False,
-            )
-            if self.recompute_attention and torch.is_grad_enabled()
-            else self._attention_residual(*attention_operands)
         )
         approximation_normalized, detail_normalized = (
             self.mlp_norm.forward_branches(
@@ -527,6 +513,7 @@ class ApproximationDetailsTransformer(nn.Module):
             dtype=dtype,
         )
         self.config = config
+        self.recompute_layers = False
 
     def prepare_compiled_execution_(
         self,
@@ -554,11 +541,10 @@ class ApproximationDetailsTransformer(nn.Module):
         for layer in self.layers:
             layer.update_sparse_router_bias_()
 
-    def enable_attention_recomputation_(self) -> None:
-        """Retain O(KH) layer inputs instead of Q/K/V attention activations."""
+    def enable_layer_recomputation_(self) -> None:
+        """Retain one O(KH) input per layer, never wide intermediates."""
 
-        for layer in self.layers:
-            layer.enable_attention_recomputation_()
+        self.recompute_layers = True
 
     def forward(
         self,
@@ -621,13 +607,23 @@ class ApproximationDetailsTransformer(nn.Module):
             (approximation_indices, detail_indices)
         )
         for layer in self.layers:
-            states = layer(
+            operands = (
                 states,
                 approximation_indices,
                 detail_indices,
                 coefficient_indices,
                 execution_layout.block_mask,
                 positions,
+            )
+            states = (
+                checkpoint(
+                    layer,
+                    *operands,
+                    use_reentrant=False,
+                    preserve_rng_state=False,
+                )
+                if self.recompute_layers and torch.is_grad_enabled()
+                else layer(*operands)
             )
         return self.output_norm(
             states,
