@@ -375,11 +375,20 @@ def sample_sparse_frontiers(
             document=SparseMultiLODDocument(
                 layout=cursor.header.layout,
                 scales=tuple(execution_scales[document]),
-                ground_truth_scale_squared_sums=tuple(
-                    scale.squared_sum for scale in cursor.header.scales
+                ground_truth_scale_squared_sums=torch.tensor(
+                    tuple(
+                        scale.squared_sum for scale in cursor.header.scales
+                    ),
+                    dtype=torch.float32,
+                    device=torch.device(device),
                 ),
-                ground_truth_scale_valid_counts=tuple(
-                    scale.valid_scalar_count for scale in cursor.header.scales
+                ground_truth_scale_valid_counts=torch.tensor(
+                    tuple(
+                        scale.valid_scalar_count
+                        for scale in cursor.header.scales
+                    ),
+                    dtype=torch.int64,
+                    device=torch.device(device),
                 ),
                 document_rms=torch.tensor(
                     cursor.header.document_rms,

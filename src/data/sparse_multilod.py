@@ -43,8 +43,8 @@ class SparseMultiLODDocument:
 
     layout: CoefficientLayout
     scales: tuple[SparseCoefficientRows, ...]
-    ground_truth_scale_squared_sums: tuple[float, ...]
-    ground_truth_scale_valid_counts: tuple[int, ...]
+    ground_truth_scale_squared_sums: torch.Tensor
+    ground_truth_scale_valid_counts: torch.Tensor
     document_rms: torch.Tensor
     relative_epsilon: float
     source_parameters: object
@@ -115,7 +115,7 @@ class SparseMultiLODBatch:
 
 def sparse_scale_statistics(
     scales: tuple[SparseCoefficientRows, ...],
-) -> tuple[tuple[float, ...], tuple[int, ...]]:
+) -> tuple[torch.Tensor, torch.Tensor]:
     """Measure each stored GT band without allocating its dense capacity."""
 
     squared_sums = []
@@ -127,11 +127,11 @@ def sparse_scale_statistics(
             dtype=torch.int64,
             device=rows.values.device,
         )[None, :].lt(rows.valid_counts.to(torch.int64)[:, None])
-        squared_sums.append(float(
+        squared_sums.append(
             rows.values.float().square().masked_fill(~valid, 0.0).sum()
-        ))
-        valid_counts.append(int(rows.valid_counts.to(torch.int64).sum()))
-    return tuple(squared_sums), tuple(valid_counts)
+        )
+        valid_counts.append(rows.valid_counts.to(torch.int64).sum())
+    return torch.stack(tuple(squared_sums)), torch.stack(tuple(valid_counts))
 
 @dataclass(frozen=True, slots=True)
 class SparseCoefficientTokenBatch:
@@ -291,24 +291,20 @@ def pack_sparse_multilod_documents(
     )
     for document_index, document in enumerate(documents):
         if (
-            len(document.ground_truth_scale_squared_sums)
+            document.ground_truth_scale_squared_sums.shape[0]
             < len(document.scales)
-            or len(document.ground_truth_scale_valid_counts)
+            or document.ground_truth_scale_valid_counts.shape[0]
             < len(document.scales)
         ):
             raise ValueError(
                 "ground-truth scale statistics must cover every admitted scale"
             )
         admitted = len(document.scales)
-        ground_truth_squared_sums[document_index, :admitted] = torch.tensor(
-            document.ground_truth_scale_squared_sums[:admitted],
-            dtype=torch.float32,
-            device=ground_truth_squared_sums.device,
+        ground_truth_squared_sums[document_index, :admitted].copy_(
+            document.ground_truth_scale_squared_sums[:admitted]
         )
-        ground_truth_valid_counts[document_index, :admitted] = torch.tensor(
-            document.ground_truth_scale_valid_counts[:admitted],
-            dtype=torch.int64,
-            device=ground_truth_valid_counts.device,
+        ground_truth_valid_counts[document_index, :admitted].copy_(
+            document.ground_truth_scale_valid_counts[:admitted]
         )
     return SparseMultiLODBatch(
         scales=tuple(packed_scales),
