@@ -144,14 +144,18 @@ class FP32MasterAdamW:
             self.ordinary_master_parameters,
             ordinary_sources,
         ):
-            master.grad = (
-                None
-                if source is None
-                else source.to(
-                    device=master.device,
-                    dtype=master.dtype,
-                ).contiguous()
-            )
+            if source is None:
+                master.grad = None
+                continue
+            gradient = master.grad
+            if (
+                gradient is None
+                or gradient.shape != master.shape
+                or gradient.stride() != master.stride()
+            ):
+                gradient = torch.empty_like(master)
+                master.grad = gradient
+            gradient.copy_(source)
         if found_inf is not None:
             self.optimizer.found_inf = found_inf
         try:
