@@ -1287,7 +1287,9 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 encoded.metadata_document_offsets
             ),
             geometry=geometry,
-            geometry_word_count=geometry.word_count,
+            geometry_word_count=(
+                geometry.word_count + prepared.log_relative_epsilon.numel()
+            ),
             log_relative_epsilon=prepared.log_relative_epsilon,
             content_latents=encoded.content_latents,
             content_document_offsets=(
