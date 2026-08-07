@@ -1,4 +1,4 @@
-"""Source-owned mixture of sparse multi-LOD coefficient event producers."""
+"""Source-owned mixture of sparse multi-LOD coefficient-row producers."""
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace

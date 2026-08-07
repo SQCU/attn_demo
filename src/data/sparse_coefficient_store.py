@@ -11,7 +11,9 @@ import torch
 
 from .coefficients import CoefficientLayout
 from .sparse_multilod import (
+    PackedSparseCoefficientScale,
     SparseCoefficientRows,
+    SparseMultiLODBatch,
     SparseMultiLODDocument,
 )
 
@@ -672,60 +674,232 @@ class SparseDocumentCursor(SparseCoefficientCursor):
         device: torch.device | str,
     ) -> SparseCoefficientRows:
         source = self._device_scale(scale, device)
-        requested = ordinals.detach().to(
-            device=source.ordinals.device,
-            dtype=torch.int64,
-        )
-        positions = torch.searchsorted(source.ordinals, requested)
-        clamped = positions.clamp(max=max(source.row_count - 1, 0))
-        matched = (
-            positions.lt(source.row_count)
-            & source.ordinals.index_select(0, clamped).eq(requested)
-        ) if source.row_count else torch.zeros_like(requested, dtype=torch.bool)
-        matched_sources = clamped[matched]
-        width = source.values.shape[-1]
-        values = source.values.new_zeros(requested.shape[0], width)
-        valid_counts = torch.full(
-            (requested.shape[0],),
-            width,
-            dtype=torch.int32,
-            device=requested.device,
-        )
-        significant = torch.zeros(
-            requested.shape[0],
-            dtype=torch.bool,
-            device=requested.device,
-        )
-        successor_masks = torch.zeros(
-            requested.shape[0],
-            dtype=torch.uint8,
-            device=requested.device,
-        )
-        values[matched] = source.values.index_select(0, matched_sources)
-        valid_counts[matched] = source.valid_counts.index_select(
-            0,
-            matched_sources,
-        )
-        significant[matched] = source.significant.index_select(
-            0,
-            matched_sources,
-        )
-        successor_masks[matched] = source.successor_masks.index_select(
-            0,
-            matched_sources,
-        )
-        return SparseCoefficientRows(
-            values=values.to(device),
-            ordinals=requested.to(device),
-            valid_counts=valid_counts.to(device),
-            significant=significant.to(device),
-            successor_masks=successor_masks.to(device),
+        return _gather_memory_rows(
+            source,
+            ordinals,
             capacity=source.capacity,
         )
 
     def roots(self, *, device: torch.device | str) -> SparseCoefficientRows:
         roots = self._device_scale(0, device)
         return self.gather(0, roots.ordinals, device=device)
+
+
+def _gather_memory_rows(
+    source: SparseCoefficientRows,
+    ordinals: torch.Tensor,
+    *,
+    capacity: int,
+) -> SparseCoefficientRows:
+    """Gather a sparse ordinal list, synthesizing only requested misses."""
+
+    requested = ordinals.detach().to(
+        device=source.ordinals.device,
+        dtype=torch.int64,
+    )
+    positions = torch.searchsorted(source.ordinals, requested)
+    clamped = positions.clamp(max=max(source.row_count - 1, 0))
+    matched = (
+        positions.lt(source.row_count)
+        & source.ordinals.index_select(0, clamped).eq(requested)
+        if source.row_count
+        else torch.zeros_like(requested, dtype=torch.bool)
+    )
+    matched_sources = clamped[matched]
+    width = source.values.shape[-1]
+    values = source.values.new_zeros(requested.shape[0], width)
+    valid_counts = torch.full(
+        (requested.shape[0],),
+        width,
+        dtype=torch.int32,
+        device=requested.device,
+    )
+    significant = torch.zeros(
+        requested.shape[0],
+        dtype=torch.bool,
+        device=requested.device,
+    )
+    successor_masks = torch.zeros(
+        requested.shape[0],
+        dtype=torch.uint8,
+        device=requested.device,
+    )
+    values[matched] = source.values.index_select(0, matched_sources)
+    valid_counts[matched] = source.valid_counts.index_select(
+        0,
+        matched_sources,
+    )
+    significant[matched] = source.significant.index_select(
+        0,
+        matched_sources,
+    )
+    successor_masks[matched] = source.successor_masks.index_select(
+        0,
+        matched_sources,
+    )
+    return SparseCoefficientRows(
+        values=values,
+        ordinals=requested,
+        valid_counts=valid_counts,
+        significant=significant,
+        successor_masks=successor_masks,
+        capacity=capacity,
+    )
+
+
+class _PackedSparseDocumentCache:
+    """One coalesced scale transfer shared by all cursors in a ragged pack."""
+
+    def __init__(self, batch: SparseMultiLODBatch) -> None:
+        self.batch = batch
+        self.scale_offsets = tuple(
+            tuple(int(value) for value in scale.document_offsets)
+            for scale in batch.scales
+        )
+        self.device_scales: dict[
+            tuple[int, str, int | None], PackedSparseCoefficientScale
+        ] = {}
+        self.non_blocking = False
+
+    def scale(
+        self,
+        scale: int,
+        device: torch.device | str,
+    ) -> PackedSparseCoefficientScale:
+        target = torch.device(device)
+        key = (scale, target.type, target.index)
+        cached = self.device_scales.get(key)
+        if cached is not None:
+            return cached
+        source = self.batch.scales[scale]
+        cached = replace(
+            source,
+            values=source.values.to(
+                target, non_blocking=self.non_blocking
+            ),
+            ordinals=source.ordinals.to(
+                target, non_blocking=self.non_blocking
+            ),
+            valid_counts=source.valid_counts.to(
+                target, non_blocking=self.non_blocking
+            ),
+            significant=source.significant.to(
+                target, non_blocking=self.non_blocking
+            ),
+            successor_masks=source.successor_masks.to(
+                target, non_blocking=self.non_blocking
+            ),
+            document_offsets=source.document_offsets.to(
+                target, non_blocking=self.non_blocking
+            ),
+        )
+        self.device_scales[key] = cached
+        return cached
+
+    def document_rows(
+        self,
+        document: int,
+        scale: int,
+        device: torch.device | str,
+    ) -> SparseCoefficientRows:
+        packed = self.scale(scale, device)
+        start, stop = self.scale_offsets[scale][document : document + 2]
+        return SparseCoefficientRows(
+            values=packed.values[start:stop],
+            ordinals=packed.ordinals[start:stop],
+            valid_counts=packed.valid_counts[start:stop],
+            significant=packed.significant[start:stop],
+            successor_masks=packed.successor_masks[start:stop],
+            capacity=packed.document_capacities[document],
+        )
+
+
+class PackedSparseDocumentCursor(SparseCoefficientCursor):
+    """One document view into a shared, lazily transferred ragged batch."""
+
+    def __init__(
+        self,
+        cache: _PackedSparseDocumentCache,
+        document: int,
+    ) -> None:
+        batch = cache.batch
+        scale_count = batch.document_scale_counts[document]
+        scales = tuple(
+            SparseCoefficientScaleDirectory(
+                row_count=(
+                    cache.scale_offsets[scale][document + 1]
+                    - cache.scale_offsets[scale][document]
+                ),
+                capacity=(
+                    batch.scales[scale].document_capacities[document]
+                ),
+                value_width=batch.scales[scale].values.shape[-1],
+                ordinals_path=Path(),
+                valid_counts_path=Path(),
+                significant_path=Path(),
+                successor_masks_path=Path(),
+                values_path=Path(),
+                pages=(),
+            )
+            for scale in range(scale_count)
+        )
+        super().__init__(SparseCoefficientStoreHeader(
+            layout=batch.layouts[document],
+            document_rms=float(batch.document_rms[document]),
+            relative_epsilon=batch.relative_epsilon,
+            scales=scales,
+            source_parameters=batch.source_parameters[document],
+        ))
+        self.cache = cache
+        self.document_index = document
+
+    def to(
+        self,
+        device: torch.device | str,
+        *,
+        non_blocking: bool = False,
+    ) -> "PackedSparseDocumentCursor":
+        self.cache.non_blocking = non_blocking
+        self.cache.scale(0, device)
+        return self
+
+    def gather(
+        self,
+        scale: int,
+        ordinals: torch.Tensor,
+        *,
+        device: torch.device | str,
+    ) -> SparseCoefficientRows:
+        source = self.cache.document_rows(
+            self.document_index,
+            scale,
+            device,
+        )
+        return _gather_memory_rows(
+            source,
+            ordinals,
+            capacity=source.capacity,
+        )
+
+    def roots(self, *, device: torch.device | str) -> SparseCoefficientRows:
+        roots = self.cache.document_rows(self.document_index, 0, device)
+        return _gather_memory_rows(
+            roots,
+            roots.ordinals,
+            capacity=roots.capacity,
+        )
+
+
+def packed_sparse_document_cursors(
+    batch: SparseMultiLODBatch,
+) -> tuple[PackedSparseDocumentCursor, ...]:
+    """Expose independent cursors over one coalesced sparse source pack."""
+
+    cache = _PackedSparseDocumentCache(batch)
+    return tuple(
+        PackedSparseDocumentCursor(cache, document)
+        for document in range(batch.document_count)
+    )
 
 
 __all__ = [
@@ -736,7 +910,9 @@ __all__ = [
     "SparseCoefficientStoreHeader",
     "SparseCoefficientStoreWriter",
     "SparseDocumentCursor",
+    "PackedSparseDocumentCursor",
     "SparseFrontierStep",
     "open_sparse_coefficient_store",
+    "packed_sparse_document_cursors",
     "write_sparse_coefficient_document",
 ]

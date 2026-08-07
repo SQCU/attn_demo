@@ -32,12 +32,13 @@ from de_fault_transformer.train import OverlappedGradientAccumulator  # noqa: E4
 from src.data import (  # noqa: E402
     PreparedSampledSparseMultiLOD,
     ScaleSupportCurriculum,
-    SparseDocumentCursor,
     SparseFrontierSamplingConfig,
     compare_sparse_tree_laws,
     estimator_probability_from_perplexity,
     open_sparse_multilod_autoencoding_data_module,
-    sparse_tree_law_from_documents,
+    packed_sparse_document_cursors,
+    pack_sparse_multilod_documents,
+    sparse_tree_law_from_batch,
     sparse_tree_law_to,
 )
 from src.losses import (  # noqa: E402
@@ -74,15 +75,17 @@ def _initialize_cursor_worker(
     )
 
 
-def _prepare_sparse_documents(
+def _prepare_sparse_batch(
     sample_keys,
     maximum_scale_count: int,
 ):
-    """Generate sparse trees in worker memory for direct frontier sampling."""
+    """Generate and coalesce sparse trees before process transport."""
 
-    return _CURSOR_WORKER_DATA_MODULE.documents(
-        sample_keys,
-        maximum_scale_count=maximum_scale_count,
+    return pack_sparse_multilod_documents(
+        _CURSOR_WORKER_DATA_MODULE.documents(
+            sample_keys,
+            maximum_scale_count=maximum_scale_count,
+        )
     )
 
 
@@ -497,7 +500,7 @@ def train(
             images_seen,
             scale_count,
             executor.submit(
-                _prepare_sparse_documents,
+                _prepare_sparse_batch,
                 keys,
                 scale_count,
             ),
@@ -550,9 +553,10 @@ def train(
             prefetched.popleft()
         )
         preparation_started = time.perf_counter()
+        source_batch = cursor_future.result()
         cursors = tuple(
-            SparseDocumentCursor(document).to(device, non_blocking=True)
-            for document in cursor_future.result()
+            cursor.to(device, non_blocking=True)
+            for cursor in packed_sparse_document_cursors(source_batch)
         )
         tail_images_seen = current_images_seen + prefetch_depth * image_stride
         prefetched.append(
@@ -574,9 +578,7 @@ def train(
         )
         ground_truth_tree_law = (
             sparse_tree_law_to(
-                sparse_tree_law_from_documents(tuple(
-                    cursor.document for cursor in cursors
-                )),
+                sparse_tree_law_from_batch(source_batch),
                 device,
                 non_blocking=True,
             )

@@ -1,4 +1,4 @@
-"""On-demand TinyStories fields analyzed into sparse multi-LOD Haar events."""
+"""On-demand TinyStories fields analyzed into sparse multi-LOD Haar rows."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass

@@ -263,6 +263,13 @@ otherwise tempting `frame_query_blocks * prefix_key_blocks` presence grid.
 Its mask storage is bounded by retained query rows times the local-window block
 band, independent of the finest addressable coefficient plane.
 
+Worker-to-trainer transport is also ragged and coalesced. A worker packs the
+independently sampled documents once by scale. All per-document cursors retain
+their own layout, offsets, capacities and source provenance, while sharing one
+lazy device cache. Reaching a scale therefore transfers each packed tensor
+field once, rather than issuing the same five transfers separately for every
+document. Unreached scales remain on the host.
+
 This evaluator establishes call representability for a ground-truth sparse
 16K tree. It intentionally does not estimate the natural-image distribution
 of `K`, claim that every 16K image fits 2,048 rows, or validate renderer and
