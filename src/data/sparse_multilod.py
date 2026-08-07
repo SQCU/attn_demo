@@ -175,7 +175,7 @@ class SparseTreeRoute:
 
     scale_successor_masks: tuple[torch.Tensor, ...]
     scale_document_offsets: tuple[torch.Tensor, ...]
-    root_capacities: tuple[int, ...]
+    root_capacities: torch.Tensor
 
 
 @dataclass(frozen=True, slots=True)
@@ -435,7 +435,11 @@ def sparse_tree_route_from_coefficients(
         scale_document_offsets=tuple(
             rows.document_offsets for rows in coefficients.scales
         ),
-        root_capacities=coefficients.scales[0].document_capacities,
+        root_capacities=torch.tensor(
+            coefficients.scales[0].document_capacities,
+            dtype=torch.int64,
+            device=coefficients.scales[0].values.device,
+        ),
     )
 
 
@@ -450,10 +454,22 @@ def expand_sparse_tree_route(
     """
 
     device = route.scale_successor_masks[0].device
-    ordinals = torch.cat(tuple(
-        torch.arange(capacity, dtype=torch.int64, device=device)
-        for capacity in route.root_capacities
+    root_row_count = route.scale_successor_masks[0].shape[0]
+    root_counts = route.root_capacities.to(torch.int64)
+    root_documents = torch.repeat_interleave(
+        torch.arange(
+            root_counts.shape[0], dtype=torch.int64, device=device
+        ),
+        root_counts,
+        output_size=root_row_count,
+    )
+    root_offsets = torch.cat((
+        root_counts.new_zeros(1),
+        root_counts.cumsum(0),
     ))
+    ordinals = torch.arange(
+        root_row_count, dtype=torch.int64, device=device
+    ) - root_offsets[:-1].index_select(0, root_documents)
     expanded_by_scale = []
     for scale, masks in enumerate(route.scale_successor_masks):
         expanded_by_scale.append(ordinals)

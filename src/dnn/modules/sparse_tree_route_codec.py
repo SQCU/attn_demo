@@ -41,7 +41,7 @@ class SparseTreeRouteDecodeState(NamedTuple):
 
     document_latents: torch.Tensor
     document_scale_counts: torch.Tensor
-    root_capacities: tuple[int, ...]
+    root_capacities: torch.Tensor
     scale: int
     scale_count: int
     ordinals: torch.Tensor
@@ -427,31 +427,33 @@ class SparseTreeRouteCodec(nn.Module):
         self,
         code: SparseTreeRouteCode,
         *,
-        root_capacities: tuple[int, ...],
-        document_scale_counts: tuple[int, ...],
+        root_capacities: torch.Tensor,
+        document_scale_counts: torch.Tensor,
+        scale_count: int,
+        root_row_count: int | None = None,
     ) -> SparseTreeRouteDecodeState:
         document_latents = self.decode_document_latents(code)
-        documents = len(root_capacities)
+        documents = root_capacities.shape[0]
         device = code.token_ids.device
-        ordinals = torch.cat(tuple(
-            torch.arange(capacity, dtype=torch.int64, device=device)
-            for capacity in root_capacities
-        ))
-        counts = torch.tensor(
-            root_capacities,
-            dtype=torch.int64,
-            device=device,
+        counts = root_capacities.to(device=device, dtype=torch.int64)
+        total_roots = (
+            int(counts.sum())
+            if root_row_count is None
+            else int(root_row_count)
         )
         document_ids = torch.repeat_interleave(
             torch.arange(documents, dtype=torch.int64, device=device),
             counts,
-            output_size=ordinals.shape[0],
+            output_size=total_roots,
         )
-        scale_count = max(document_scale_counts)
-        scale_counts = torch.tensor(
-            document_scale_counts,
+        offsets = torch.cat((counts.new_zeros(1), counts.cumsum(0)))
+        ordinals = torch.arange(
+            total_roots,
             dtype=torch.int64,
             device=device,
+        ) - offsets[:-1].index_select(0, document_ids)
+        scale_counts = document_scale_counts.to(
+            device=device, dtype=torch.int64
         )
         return SparseTreeRouteDecodeState(
             document_latents=document_latents,
@@ -550,13 +552,17 @@ class SparseTreeRouteCodec(nn.Module):
         self,
         code: SparseTreeRouteCode,
         *,
-        root_capacities: tuple[int, ...],
-        document_scale_counts: tuple[int, ...],
+        root_capacities: torch.Tensor,
+        document_scale_counts: torch.Tensor,
+        scale_count: int,
+        root_row_count: int | None = None,
     ) -> SparseTreeRoute:
         state = self.begin_decode(
             code,
             root_capacities=root_capacities,
             document_scale_counts=document_scale_counts,
+            scale_count=scale_count,
+            root_row_count=root_row_count,
         )
         masks_by_scale = []
         offsets_by_scale = []

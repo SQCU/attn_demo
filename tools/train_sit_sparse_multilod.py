@@ -46,6 +46,9 @@ from src.losses import (  # noqa: E402
     sparse_multilod_losses,
     sparse_reconstruction_tree_statistics,
 )
+from src.dnn.modules.sparse_multilod_sit import (  # noqa: E402
+    SparseMultiLODDecodeExecutionShape,
+)
 
 
 CHECKPOINT_FORMAT = "sit_sparse_multilod_training_v1"
@@ -660,7 +663,17 @@ def train(
             )
             if decoder_started is not None:
                 decoder_started.record()
-            decoded = model.decode(encoded.encoding)
+            decoded = model.decode(
+                encoded.encoding,
+                execution_shape=SparseMultiLODDecodeExecutionShape(
+                    scale_count=len(
+                        sampled.prepared.coefficients.scales
+                    ),
+                    root_row_count=(
+                        sampled.prepared.coefficients.scales[0].row_count
+                    ),
+                ),
+            )
             if decoder_finished is not None:
                 decoder_finished.record()
                 device_events.append(

@@ -87,6 +87,13 @@ class SparseMultiLODDecodeState(NamedTuple):
     scale_document_offsets: tuple[torch.Tensor, ...]
 
 
+class SparseMultiLODDecodeExecutionShape(NamedTuple):
+    """Teacher-known tensor extents, carrying no decoded semantic content."""
+
+    scale_count: int
+    root_row_count: int
+
+
 @dataclass(frozen=True, slots=True)
 class SparseMultiLODSITConfig:
     """Open-depth address and whole-document route-code dimensions."""
@@ -663,6 +670,8 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
     def decode(
         self,
         encoding: SparseMultiLODEncoding,
+        *,
+        execution_shape: SparseMultiLODDecodeExecutionShape | None = None,
     ) -> SparseMultiLODDecoding:
         decoded_metadata = self.encoder.metadata_rvq.decode(
             encoding.metadata_token_ids,
@@ -675,12 +684,23 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         ) = (
             sparse_scale_input_scales_from_metadata_rows(
                 decoded_metadata,
+                execution_scale_count=(
+                    None
+                    if execution_shape is None
+                    else execution_shape.scale_count
+                ),
             )
         )
         tree_route = self.route_codec.decode(
             encoding.tree_route_code,
             root_capacities=root_capacities,
             document_scale_counts=document_scale_counts,
+            scale_count=document_scale_input_scales.shape[1],
+            root_row_count=(
+                None
+                if execution_shape is None
+                else execution_shape.root_row_count
+            ),
         )
         execution = prepare_sparse_tree_execution(tree_route)
         return self._decode_execution(
@@ -692,6 +712,8 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
     def begin_decode(
         self,
         encoding: SparseMultiLODEncoding,
+        *,
+        execution_shape: SparseMultiLODDecodeExecutionShape | None = None,
     ) -> SparseMultiLODDecodeState:
         """Parse the learned image code and expose its first sparse frontier."""
 
@@ -703,13 +725,26 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             document_scale_input_scales,
             root_capacities,
             document_scale_counts,
-        ) = sparse_scale_input_scales_from_metadata_rows(decoded_metadata)
+        ) = sparse_scale_input_scales_from_metadata_rows(
+            decoded_metadata,
+            execution_scale_count=(
+                None
+                if execution_shape is None
+                else execution_shape.scale_count
+            ),
+        )
         return SparseMultiLODDecodeState(
             document_scale_input_scales=document_scale_input_scales,
             route=self.route_codec.begin_decode(
                 encoding.tree_route_code,
                 root_capacities=root_capacities,
                 document_scale_counts=document_scale_counts,
+                scale_count=document_scale_input_scales.shape[1],
+                root_row_count=(
+                    None
+                    if execution_shape is None
+                    else execution_shape.root_row_count
+                ),
             ),
             scale_successor_masks=(),
             scale_document_offsets=(),
@@ -799,7 +834,15 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         encoding = self.encode(prepared)
         return SparseMultiLODOutput(
             encoding=encoding,
-            decoding=self.decode(encoding),
+            decoding=self.decode(
+                encoding,
+                execution_shape=SparseMultiLODDecodeExecutionShape(
+                    scale_count=len(prepared.coefficients.scales),
+                    root_row_count=(
+                        prepared.coefficients.scales[0].row_count
+                    ),
+                ),
+            ),
         )
 
     def initialize_metadata_rvq_from_rows_(
@@ -820,6 +863,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
 __all__ = [
     "SparseMultiLODContinuousSpectralImageTokenizer",
     "SparseMultiLODDecodeState",
+    "SparseMultiLODDecodeExecutionShape",
     "SparseMultiLODDecoding",
     "SparseMultiLODEncoderForward",
     "SparseMultiLODEncoding",
