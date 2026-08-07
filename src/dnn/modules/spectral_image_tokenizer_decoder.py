@@ -127,16 +127,23 @@ class ContinuousSITDecoder(nn.Module):
         self,
         *,
         maximum_documents: int | None,
+        maximum_sequence_rows: int | None = None,
     ) -> "ContinuousSITDecoder":
         backbone = self.config.decoder_backbone
         top_k = backbone.ffn.top_k
+        if maximum_sequence_rows is not None and maximum_sequence_rows <= 0:
+            raise ValueError("maximum_sequence_rows must be positive")
         maximum_routed_rows = (
-            None
-            if maximum_documents is None
-            or self.config.tokens_per_scale is None
-            else maximum_documents
-            * sum(self.config.tokens_per_scale)
-            * top_k
+            maximum_sequence_rows * top_k
+            if maximum_sequence_rows is not None
+            else (
+                None
+                if maximum_documents is None
+                or self.config.tokens_per_scale is None
+                else maximum_documents
+                * sum(self.config.tokens_per_scale)
+                * top_k
+            )
         )
         self.backbone.prepare_compiled_execution_(
             maximum_routed_rows=maximum_routed_rows,

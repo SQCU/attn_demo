@@ -389,14 +389,29 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         self,
         *,
         maximum_documents: int | None = None,
+        maximum_content_rows: int | None = None,
     ) -> "SparseMultiLODContinuousSpectralImageTokenizer":
+        if maximum_documents is None or maximum_content_rows is None:
+            raise ValueError(
+                "open-depth sparse execution requires document and retained-"
+                "row allocation estimates"
+            )
+        metadata_tokens_per_document = (
+            self.config.metadata_rvq_stage_count + 5
+        )
+        maximum_sequence_rows = maximum_content_rows + maximum_documents * (
+            metadata_tokens_per_document
+            + self.sparse_config.route_codec.token_count
+        )
         self.encoder.backbone.enable_layer_recomputation_()
         self.decoder.backbone.enable_layer_recomputation_()
         self.encoder.prepare_compiled_execution_(
             maximum_documents=maximum_documents,
+            maximum_sequence_rows=maximum_sequence_rows,
         )
         self.decoder.prepare_compiled_execution_(
             maximum_documents=maximum_documents,
+            maximum_sequence_rows=maximum_sequence_rows,
         )
         return self
 

@@ -418,6 +418,7 @@ def train(
 
     model.prepare_compiled_execution_(
         maximum_documents=int(training["physical_microbatch"]),
+        maximum_content_rows=int(training["target_encoder_frontier_rows"]),
     ).train()
     compile_codec_dnn_scopes(model, configuration)
 
