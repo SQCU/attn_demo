@@ -38,6 +38,7 @@ from src.data import (  # noqa: E402
     estimator_probability_from_perplexity,
     open_sparse_multilod_autoencoding_data_module,
     sparse_tree_law_from_documents,
+    sparse_tree_law_to,
 )
 from src.losses import (  # noqa: E402
     combine_sparse_reconstruction_tree_statistics,
@@ -569,9 +570,13 @@ def train(
             device=device,
         )
         ground_truth_tree_law = (
-            sparse_tree_law_from_documents(tuple(
-                cursor.document for cursor in cursors
-            ))
+            sparse_tree_law_to(
+                sparse_tree_law_from_documents(tuple(
+                    cursor.document for cursor in cursors
+                )),
+                device,
+                non_blocking=True,
+            )
             if report_step
             else None
         )

@@ -124,6 +124,7 @@ from .sparse_tree_statistics import (
     compare_sparse_tree_laws,
     sparse_tree_law_from_documents,
     sparse_tree_law_from_packed_rows,
+    sparse_tree_law_to,
 )
 from .streaming_sparse_haar import (
     analyze_sparse_haar_multilod,
@@ -347,6 +348,7 @@ __all__ = [
     "compare_sparse_tree_laws",
     "sparse_tree_law_from_documents",
     "sparse_tree_law_from_packed_rows",
+    "sparse_tree_law_to",
     "sparse_tree_route_from_coefficients",
     "expand_sparse_tree_route",
     "prepare_sparse_successor_targets",

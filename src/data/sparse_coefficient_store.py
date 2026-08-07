@@ -586,7 +586,7 @@ class SparseCoefficientCursor:
 
 
 class SparseDocumentCursor(SparseCoefficientCursor):
-    """Apply the same +1 frontier law to a procedural in-memory sparse tree."""
+    """Lazily expose an in-memory sparse tree one reached scale at a time."""
 
     def __init__(self, document: SparseMultiLODDocument) -> None:
         scales = tuple(
@@ -614,6 +614,10 @@ class SparseDocumentCursor(SparseCoefficientCursor):
         )
         self.document = document
         self._mapped_scales = set()
+        self._device_scales: dict[
+            tuple[int, str, int | None], SparseCoefficientRows
+        ] = {}
+        self._non_blocking = False
 
     def to(
         self,
@@ -621,42 +625,44 @@ class SparseDocumentCursor(SparseCoefficientCursor):
         *,
         non_blocking: bool = False,
     ) -> "SparseDocumentCursor":
-        """Move only retained rows so frontier sampling stays on one device."""
+        """Stage roots only; every deeper scale remains lazy until reached."""
 
-        self.document = replace(
-            self.document,
-            scales=tuple(
-                replace(
-                    rows,
-                    values=rows.values.to(
-                        device,
-                        non_blocking=non_blocking,
-                    ),
-                    ordinals=rows.ordinals.to(
-                        device,
-                        non_blocking=non_blocking,
-                    ),
-                    valid_counts=rows.valid_counts.to(
-                        device,
-                        non_blocking=non_blocking,
-                    ),
-                    significant=rows.significant.to(
-                        device,
-                        non_blocking=non_blocking,
-                    ),
-                    successor_masks=rows.successor_masks.to(
-                        device,
-                        non_blocking=non_blocking,
-                    ),
-                )
-                for rows in self.document.scales
+        self._non_blocking = non_blocking
+        self._device_scale(0, device)
+        return self
+
+    def _device_scale(
+        self,
+        scale: int,
+        device: torch.device | str,
+    ) -> SparseCoefficientRows:
+        target = torch.device(device)
+        key = (scale, target.type, target.index)
+        cached = self._device_scales.get(key)
+        if cached is not None:
+            return cached
+        source = self.document.scales[scale]
+        cached = replace(
+            source,
+            values=source.values.to(
+                target, non_blocking=self._non_blocking
             ),
-            document_rms=self.document.document_rms.to(
-                device,
-                non_blocking=non_blocking,
+            ordinals=source.ordinals.to(
+                target, non_blocking=self._non_blocking
+            ),
+            valid_counts=source.valid_counts.to(
+                target, non_blocking=self._non_blocking
+            ),
+            significant=source.significant.to(
+                target, non_blocking=self._non_blocking
+            ),
+            successor_masks=source.successor_masks.to(
+                target, non_blocking=self._non_blocking
             ),
         )
-        return self
+        self._device_scales[key] = cached
+        self._mapped_scales.add(scale)
+        return cached
 
     def gather(
         self,
@@ -665,8 +671,7 @@ class SparseDocumentCursor(SparseCoefficientCursor):
         *,
         device: torch.device | str,
     ) -> SparseCoefficientRows:
-        source = self.document.scales[scale]
-        self._mapped_scales.add(scale)
+        source = self._device_scale(scale, device)
         requested = ordinals.detach().to(
             device=source.ordinals.device,
             dtype=torch.int64,
@@ -719,7 +724,8 @@ class SparseDocumentCursor(SparseCoefficientCursor):
         )
 
     def roots(self, *, device: torch.device | str) -> SparseCoefficientRows:
-        return self.gather(0, self.document.scales[0].ordinals, device=device)
+        roots = self._device_scale(0, device)
+        return self.gather(0, roots.ordinals, device=device)
 
 
 __all__ = [

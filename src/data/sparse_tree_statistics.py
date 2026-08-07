@@ -34,6 +34,19 @@ class SparseTreeLawComparison(NamedTuple):
     normalized_deepest_scale_absolute_error: torch.Tensor
 
 
+def sparse_tree_law_to(
+    law: SparseTreeLaw,
+    device: torch.device | str,
+    *,
+    non_blocking: bool = False,
+) -> SparseTreeLaw:
+    """Transfer only the O(depth + documents) law, never coefficient rows."""
+
+    return SparseTreeLaw(*tuple(
+        value.to(device, non_blocking=non_blocking) for value in law
+    ))
+
+
 def _categorical_js(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     left_probability = left / left.sum().clamp_min(1.0)
     right_probability = right / right.sum().clamp_min(1.0)
