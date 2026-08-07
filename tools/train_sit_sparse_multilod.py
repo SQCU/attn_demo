@@ -417,6 +417,7 @@ def train(
             if world_size > 1:
                 for codebook in model.encoder.metadata_rvq.codebooks:
                     distributed.broadcast(codebook.data, src=0)
+    del initial
 
     model.prepare_compiled_execution_(
         maximum_documents=int(training["physical_microbatch"]),
