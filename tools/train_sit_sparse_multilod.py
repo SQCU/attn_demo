@@ -1420,12 +1420,15 @@ def train(
             report_resident_copy_ready_steps = 0
             report_resident_copy_samples = 0
             profiled_device_events = None
-        if (
-            diloco_enabled
-            and int(state["steps"]) % outer_interval == 0
-        ):
+        expired_locally = (
+            float(state["training_seconds"]) >= maximum_seconds
+        )
+        if not diloco_enabled:
+            if expired_locally:
+                break
+        elif int(state["steps"]) % outer_interval == 0:
             expired = torch.tensor(
-                float(state["training_seconds"]) >= maximum_seconds,
+                expired_locally,
                 dtype=torch.int32,
                 device=device,
             )
