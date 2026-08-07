@@ -1,0 +1,13 @@
+{
+  "experiment_configuration": "configs/sit_continuous_sparse_multilod_frontier_diloco_smoke_1min.json",
+  "name": "sit_continuous_sparse_multilod_frontier_diloco_smoke_local2_gpu1",
+  "checkpoint": {
+    "directory": "runs/sit_continuous_sparse_multilod_frontier_diloco_smoke_local2_gpu1"
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_sparse_multilod_frontier_diloco_smoke_local2_gpu1/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_sparse_multilod_frontier_diloco_smoke_local2_gpu1"
+  }
+}
