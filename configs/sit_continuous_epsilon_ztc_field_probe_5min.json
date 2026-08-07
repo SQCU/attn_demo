@@ -70,5 +70,11 @@
   },
   "checkpoint": {
     "path": "runs/sit_continuous_epsilon_ztc_field_probe_5min/final.pt"
+  },
+  "evaluation": {
+    "sample_key_start": 28000000,
+    "physical_microbatch": 4,
+    "batches": 256,
+    "path": "runs/sit_continuous_epsilon_ztc_field_probe_5min/held_out.json"
   }
 }

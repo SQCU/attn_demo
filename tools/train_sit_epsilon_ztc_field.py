@@ -396,12 +396,167 @@ def train(configuration_path: Path, device_name: str) -> Path:
     return checkpoint_path
 
 
+def evaluate(
+    configuration_path: Path,
+    checkpoint_source: Path,
+    device_name: str,
+) -> Path:
+    """Measure a fitted field and its public RVQ program on held-out draws."""
+
+    configuration = load_configuration(configuration_path)
+    runtime = configuration["runtime"]
+    torch.manual_seed(int(runtime["torch_seed"]))
+    torch.cuda.manual_seed_all(int(runtime["cuda_seed"]))
+    torch.backends.cuda.matmul.allow_tf32 = bool(runtime["allow_tf32"])
+    torch.set_float32_matmul_precision(
+        str(runtime["float32_matmul_precision"])
+    )
+    device = torch.device(device_name)
+    torch.cuda.set_device(device)
+    model_values = configuration["model"]
+    dtype = DTYPES[str(model_values["dtype"])]
+    data_module = open_spectral_autoencoding_data_module(
+        model_configuration=model_values,
+        data_configuration=configuration["data"],
+        device=device,
+        model_dtype=dtype,
+    )
+    evaluation = configuration["evaluation"]
+    physical = int(evaluation["physical_microbatch"])
+    first_key = int(evaluation["sample_key_start"])
+    initial_tensors, _initial_context = data_module.prepare(
+        tuple(range(first_key, first_key + physical))
+    )
+    patch_dimensions = tuple(
+        int(values.shape[-1]) for values in initial_tensors[0]
+    )
+    model_config = continuous_sit_config_from_mapping(
+        model_values,
+        patch_dimensions,
+    )
+    encoder = ContinuousSITEncoder(
+        model_config,
+        device=device,
+        dtype=dtype,
+    )
+    predictor = EpsilonZTCFieldPredictor(
+        _field_config(configuration["epsilon_ztc_field"]),
+        input_dim=model_config.hidden_dim,
+        device=device,
+        dtype=dtype,
+    )
+    envelope = torch.load(
+        checkpoint_source,
+        map_location="cpu",
+        weights_only=False,
+    )
+    encoder.load_state_dict(envelope["encoder_state"], strict=True)
+    predictor.load_state_dict(envelope["field_state"], strict=True)
+    encoder.prepare_compiled_execution_(maximum_documents=physical).eval()
+    predictor.prepare_compiled_execution_()
+    predictor.eval()
+    generator = torch.Generator(device=device).manual_seed(
+        int(runtime["cuda_seed"]) + 2
+    )
+    field_values = configuration["epsilon_ztc_field"]
+    anchor_count = len(field_values["anchor_epsilons"])
+    batches = int(evaluation["batches"])
+    scalars: dict[str, list[torch.Tensor]] = {
+        name: []
+        for name in (
+            "total",
+            "teacher_nll",
+            "student_target_nll",
+            "teacher_accuracy",
+            "student_accuracy",
+            "teacher_unquantized_accuracy",
+            "student_unquantized_accuracy",
+            "teacher_location_mae",
+            "student_teacher_location_mae",
+            "rvq_fit_loss",
+            "teacher_rvq_entropy_bits_per_document",
+            "student_rvq_entropy_bits_per_document",
+        )
+    }
+    teacher_anchors = []
+    student_anchors = []
+    torch.cuda.synchronize(device)
+    started = time.perf_counter()
+    with torch.inference_mode():
+        for batch in range(batches):
+            key_start = first_key + physical * batch
+            tensors, context = data_module.prepare(
+                tuple(range(key_start, key_start + physical))
+            )
+            targets = _targets(
+                context,
+                float(field_values["normalization_epsilon"]),
+            )
+            encoded = encoder.forward_with_auxiliary(tensors)
+            losses = _field_losses(
+                predictor,
+                encoded,
+                targets,
+                field_values,
+                device,
+                generator,
+            )
+            for name, values in scalars.items():
+                values.append(getattr(losses, name))
+            teacher_anchors.append(
+                losses.teacher_accuracy_by_epsilon[:anchor_count]
+            )
+            student_anchors.append(
+                losses.student_accuracy_by_epsilon[:anchor_count]
+            )
+    torch.cuda.synchronize(device)
+    elapsed = time.perf_counter() - started
+    record = {
+        "checkpoint": str(checkpoint_source),
+        "sample_key_start": first_key,
+        "images": batches * physical,
+        "evaluation_seconds": elapsed,
+        "images_per_second": batches * physical / elapsed,
+        **{
+            name: float(torch.stack(tuple(values)).mean())
+            for name, values in scalars.items()
+        },
+        "anchor_epsilons": tuple(
+            float(value) for value in field_values["anchor_epsilons"]
+        ),
+        "teacher_accuracy_by_anchor_epsilon": torch.stack(
+            tuple(teacher_anchors)
+        ).mean(dim=0).tolist(),
+        "student_accuracy_by_anchor_epsilon": torch.stack(
+            tuple(student_anchors)
+        ).mean(dim=0).tolist(),
+        "rvq_tokens_per_image": int(field_values["rvq_stage_count"]),
+        "rvq_nominal_bits_per_image": (
+            int(field_values["rvq_stage_count"])
+            * math.ceil(math.log2(int(field_values["rvq_codebook_size"])))
+        ),
+    }
+    output_path = ROOT / str(evaluation["path"])
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(json.dumps(record, indent=2) + "\n")
+    print(json.dumps(record), flush=True)
+    return output_path
+
+
 def main() -> None:
     parser = ArgumentParser()
     parser.add_argument("configuration", type=Path)
     parser.add_argument("--device", default="cuda:0")
+    parser.add_argument("--evaluate-checkpoint", type=Path)
     arguments = parser.parse_args()
-    train(arguments.configuration, arguments.device)
+    if arguments.evaluate_checkpoint is None:
+        train(arguments.configuration, arguments.device)
+    else:
+        evaluate(
+            arguments.configuration,
+            arguments.evaluate_checkpoint,
+            arguments.device,
+        )
 
 
 if __name__ == "__main__":
