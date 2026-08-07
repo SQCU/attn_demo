@@ -25,6 +25,7 @@ from src.data.sparse_multilod import (  # noqa: E402
     SparseMultiLODDocument,
     SparseTreeRoute,
     expand_sparse_tree_route,
+    sparse_scale_statistics,
 )
 from src.data.sparse_multilod_autoencoding import (  # noqa: E402
     prepare_sparse_multilod_documents,
@@ -105,6 +106,8 @@ def _document(device: torch.device) -> SparseMultiLODDocument:
                 capacity=capacity,
             )
         )
+    packed_scales = tuple(scales)
+    squared_sums, valid_counts = sparse_scale_statistics(packed_scales)
     return SparseMultiLODDocument(
         layout=CoefficientLayout(
             height=16384,
@@ -114,7 +117,9 @@ def _document(device: torch.device) -> SparseMultiLODDocument:
             cells_per_brick=16,
             transform="haar",
         ),
-        scales=tuple(scales),
+        scales=packed_scales,
+        ground_truth_scale_squared_sums=squared_sums,
+        ground_truth_scale_valid_counts=valid_counts,
         document_rms=torch.tensor(0.01, device=device),
         relative_epsilon=0.003,
         source_parameters={"kind": "synthetic_16k_sparse_geometry"},
