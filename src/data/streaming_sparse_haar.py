@@ -14,6 +14,7 @@ from .coefficients import CoefficientLayout
 from .sparse_multilod import (
     SparseCoefficientRows,
     SparseMultiLODDocument,
+    sparse_scale_statistics,
 )
 from .sparse_coefficient_store import (
     SparseCoefficientCursor,
@@ -901,13 +902,17 @@ def analyze_sparse_haar_multilod(
         capacity=-(-(coarse_height * coarse_width) // cells_per_row),
     )
     scales = (approximation, *tuple(detail_rows[1:]))
+    retained_scales = (
+        scales
+        if row_sink is not None
+        else _relink_in_memory_scales(scales)
+    )
+    squared_sums, valid_counts = sparse_scale_statistics(retained_scales)
     return SparseMultiLODDocument(
         layout=layout,
-        scales=(
-            scales
-            if row_sink is not None
-            else _relink_in_memory_scales(scales)
-        ),
+        scales=retained_scales,
+        ground_truth_scale_squared_sums=squared_sums,
+        ground_truth_scale_valid_counts=valid_counts,
         document_rms=rms,
         relative_epsilon=relative_epsilon,
         source_parameters=source_parameters,

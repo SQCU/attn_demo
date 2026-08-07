@@ -10,7 +10,8 @@ from de_fault_transformer.integer_metadata_rvq import (
     straight_through_integer_atoms,
 )
 from de_fault_transformer.packed_literal_prefix import (
-    PackedLiteralPrefixInput,
+    PackedLiteralPrefixEmbeddingResult,
+    prepare_packed_literal_prefix_layout,
 )
 
 from src.data.sparse_multilod import (
@@ -143,61 +144,72 @@ class SparseMultiLODSITConfig:
     route_codec: SparseTreeRouteCodecConfig
 
 
-class SparseTreeAddressEmbedding(nn.Module):
-    """Exact nonnegative int64 address features without a position table."""
+def _pack_causal_route_prefix(
+    route_rows: torch.Tensor,
+    route_document_offsets: torch.Tensor,
+    content_rows: torch.Tensor,
+    content_document_offsets: torch.Tensor,
+) -> PackedLiteralPrefixEmbeddingResult:
+    """Place public route-code rows before the coefficients they govern."""
 
-    def __init__(
-        self,
-        hidden_dim: int,
-        *,
-        device: torch.device | str,
-        dtype: torch.dtype,
-    ) -> None:
-        super().__init__()
-        self.projection = nn.Linear(
-            2 * SPARSE_INTEGER_ADDRESS_BITS,
-            hidden_dim,
-            bias=False,
-            device=device,
-            dtype=dtype,
-        )
-        self.register_buffer(
-            "ordinal_shifts",
-            torch.arange(
-                SPARSE_INTEGER_ADDRESS_BITS,
-                dtype=torch.int64,
-                device=device,
-            ),
-        )
-        self.register_buffer(
-            "scale_shifts",
-            torch.arange(
-                SPARSE_INTEGER_ADDRESS_BITS,
-                dtype=torch.int64,
-                device=device,
-            ),
-        )
+    layout = prepare_packed_literal_prefix_layout(
+        route_document_offsets,
+        content_document_offsets,
+    )
+    values = content_rows.new_empty(
+        route_rows.shape[0] + content_rows.shape[0],
+        content_rows.shape[-1],
+    )
+    values.index_copy_(
+        0,
+        layout.literal_positions,
+        route_rows.to(content_rows.dtype),
+    )
+    values.index_copy_(0, layout.continuous_positions, content_rows)
+    return PackedLiteralPrefixEmbeddingResult(
+        values=values,
+        document_offsets=layout.document_offsets,
+        local_ordinals=layout.local_ordinals,
+        literal_positions=layout.literal_positions,
+        continuous_positions=layout.continuous_positions,
+    )
 
-    def forward(
-        self,
-        scale_ids: torch.Tensor,
-        ordinals: torch.Tensor,
-    ) -> torch.Tensor:
-        ordinal_features = (
-            ordinals[:, None]
-            .bitwise_right_shift(self.ordinal_shifts[None, :])
-            .bitwise_and(1)
-        )
-        scale_features = (
-            scale_ids.to(torch.int64)[:, None]
-            .bitwise_right_shift(self.scale_shifts[None, :])
-            .bitwise_and(1)
-        )
-        features = torch.cat(
-            (ordinal_features, scale_features),
-            dim=-1,
-        ).to(self.projection.weight.dtype)
-        return self.projection(features.mul(2.0).sub(1.0))
+
+def _prepend_metadata_prefix(
+    metadata_embedding: nn.Module,
+    metadata_token_ids: torch.Tensor,
+    metadata_document_offsets: torch.Tensor,
+    routed: PackedLiteralPrefixEmbeddingResult,
+) -> PackedLiteralPrefixEmbeddingResult:
+    """Compose ``metadata, route code, coefficients`` for every document."""
+
+    layout = prepare_packed_literal_prefix_layout(
+        metadata_document_offsets,
+        routed.document_offsets,
+    )
+    packed = metadata_embedding.forward_prepared(
+        metadata_token_ids,
+        routed.values,
+        layout,
+    )
+    route_positions = packed.continuous_positions.index_select(
+        0,
+        routed.literal_positions,
+    )
+    content_positions = packed.continuous_positions.index_select(
+        0,
+        routed.continuous_positions,
+    )
+    return PackedLiteralPrefixEmbeddingResult(
+        values=packed.values,
+        document_offsets=packed.document_offsets,
+        local_ordinals=packed.local_ordinals,
+        literal_positions=torch.cat((
+            packed.literal_positions,
+            route_positions,
+        )),
+        continuous_positions=content_positions,
+    )
 
 
 class SparseFrontierEstimatorHead(nn.Module):
@@ -266,29 +278,19 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             device=device,
             dtype=dtype,
         )
-        self.analysis_address_embedding = SparseTreeAddressEmbedding(
-            config.hidden_dim,
-            device=device,
-            dtype=dtype,
-        )
-        self.synthesis_address_embedding = SparseTreeAddressEmbedding(
-            config.hidden_dim,
-            device=device,
-            dtype=dtype,
-        )
         self.route_codec = SparseTreeRouteCodec(
             sparse_config.route_codec,
             device=device,
             dtype=dtype,
         )
-        self.analysis_route_projection = nn.Linear(
+        self.analysis_route_prefix_projection = nn.Linear(
             sparse_config.route_codec.hidden_dim,
             config.hidden_dim,
             bias=False,
             device=device,
             dtype=dtype,
         )
-        self.synthesis_route_projection = nn.Linear(
+        self.synthesis_route_prefix_projection = nn.Linear(
             sparse_config.route_codec.hidden_dim,
             config.hidden_dim,
             bias=False,
@@ -308,8 +310,9 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         self,
         scale: int,
         rows: SparseCoefficientRows,
+        document_offsets: torch.Tensor,
     ) -> torch.Tensor:
-        """Predict only from currently visible sparse coefficient rows."""
+        """Predict rows with strictly document-local scale normalization."""
 
         projections = self.encoder.patch_embeddings
         if projections is None:
@@ -318,20 +321,46 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             )
         projection = projections[0 if scale == 0 else 1]
         values = rows.values.to(projection.weight.dtype)
-        valid_scalars = rows.valid_counts.to(torch.float32).sum().clamp_min(1.0)
-        scale_rms = values.float().square().sum().div(valid_scalars).sqrt()
-        input_scale = scale_rms.clamp_min(
-            torch.finfo(torch.float32).tiny
-        ).reciprocal().to(values.dtype)
-        scale_ids = torch.full(
-            (rows.row_count,),
-            scale,
-            dtype=torch.int64,
-            device=rows.ordinals.device,
+        counts = document_offsets.diff().to(torch.int64)
+        document_ids = torch.repeat_interleave(
+            torch.arange(
+                counts.shape[0],
+                dtype=torch.int64,
+                device=values.device,
+            ),
+            counts,
+            output_size=rows.row_count,
         )
-        states = projection(values * input_scale) + self.analysis_address_embedding(
-            scale_ids,
-            rows.ordinals,
+        valid = torch.arange(
+            values.shape[-1],
+            dtype=torch.int64,
+            device=values.device,
+        )[None, :].lt(rows.valid_counts.to(torch.int64)[:, None])
+        row_square_sums = values.float().square().masked_fill(
+            ~valid,
+            0.0,
+        ).sum(dim=-1)
+        square_sums = torch.zeros(
+            counts.shape[0],
+            dtype=torch.float32,
+            device=values.device,
+        ).index_add(0, document_ids, row_square_sums)
+        valid_sums = torch.zeros_like(square_sums).index_add(
+            0,
+            document_ids,
+            rows.valid_counts.to(torch.float32),
+        )
+        input_scales = (square_sums / valid_sums.clamp_min(1.0)).sqrt()
+        input_scales = input_scales.clamp_min(
+            torch.finfo(torch.float32).tiny
+        ).reciprocal()
+        input_scales = torch.where(
+            valid_sums.gt(0),
+            input_scales,
+            torch.ones_like(input_scales),
+        ).to(values.dtype)
+        states = projection(
+            values * input_scales.index_select(0, document_ids)[:, None]
         )
         return self.frontier_estimator(states)
 
@@ -855,7 +884,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
     def _project_policy_rows(
         self,
         policy: SparseMultiLODOnPolicyTargets,
-        route_document_latents: torch.Tensor,
     ) -> torch.Tensor:
         projections = self.encoder.patch_embeddings
         projection_dtype = projections[0].weight.dtype
@@ -880,25 +908,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             torch.cat(policy.execution.scale_sequence_indices),
             projected_scale_major,
         )
-        document_ids = torch.repeat_interleave(
-            torch.arange(
-                policy.execution.content_document_offsets.shape[0] - 1,
-                dtype=torch.int64,
-                device=projected.device,
-            ),
-            policy.execution.content_document_offsets.diff().to(torch.int64),
-            output_size=projected.shape[0],
-        )
-        return (
-            projected
-            + self.analysis_address_embedding(
-                policy.execution.sequence_scale_ids,
-                policy.execution.sequence_ordinals,
-            )
-            + self.analysis_route_projection(
-                route_document_latents
-            ).index_select(0, document_ids)
-        )
+        return projected
 
     def encode_with_auxiliary(
         self,
@@ -964,26 +974,49 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             policy_execution,
             document_scale_input_scales,
         )
-        encoded = self.encoder.forward_projected_content(
-            self._project_policy_rows(policy_targets, route.document_latents),
+        coefficient_rows = self._project_policy_rows(policy_targets)
+        routed = _pack_causal_route_prefix(
+            self.analysis_route_prefix_projection(route.token_latents),
+            route.code.token_document_offsets,
+            coefficient_rows,
             policy_execution.content_document_offsets,
-            policy_execution.scale_sequence_indices,
-            metadata,
+        )
+        packed = _prepend_metadata_prefix(
+            self.encoder.metadata_embedding,
+            metadata.token_ids,
+            metadata.document_token_offsets,
+            routed,
+        )
+        hidden = self.encoder.backbone(
+            packed.values,
+            packed.document_offsets,
+            packed.local_ordinals,
+        )
+        encoded = ContinuousSITEncoding(
+            metadata_token_ids=metadata.token_ids,
+            metadata_document_offsets=metadata.document_token_offsets,
+            content_latents=self.encoder.latent_projection(
+                hidden.index_select(0, packed.continuous_positions)
+            ),
+            content_document_offsets=(
+                policy_execution.content_document_offsets
+            ),
+            metadata_rvq_fit_loss=metadata.codebook_fit_loss,
         )
         public_encoding = SparseMultiLODEncoding(
-            metadata_token_ids=encoded.encoding.metadata_token_ids,
+            metadata_token_ids=encoded.metadata_token_ids,
             metadata_document_offsets=(
-                encoded.encoding.metadata_document_offsets
+                encoded.metadata_document_offsets
             ),
             geometry=geometry,
             geometry_word_count=geometry.word_count,
-            content_latents=encoded.encoding.content_latents,
+            content_latents=encoded.content_latents,
             content_document_offsets=(
-                encoded.encoding.content_document_offsets
+                encoded.content_document_offsets
             ),
             tree_route_code=route.code,
             metadata_rvq_fit_loss=(
-                encoded.encoding.metadata_rvq_fit_loss
+                encoded.metadata_rvq_fit_loss
             ),
             route_fit_loss=route.fit_loss,
             route_accuracy=route.accuracy,
@@ -1035,40 +1068,25 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
     ) -> SparseMultiLODDecoding:
         """Decode one already-lowered sparse execution without reparsing it."""
 
-        route_document_latents = self.route_codec.decode_document_latents(
-            encoding.tree_route_code
-        )
-        route_document_ids = torch.repeat_interleave(
-            torch.arange(
-                execution.content_document_offsets.shape[0] - 1,
-                dtype=torch.int64,
-                device=encoding.content_latents.device,
-            ),
-            execution.content_document_offsets.diff().to(torch.int64),
-            output_size=encoding.content_latents.shape[0],
-        )
         content_states = self.decoder.latent_embedding(
             encoding.content_latents
-        ) + self.synthesis_address_embedding(
-            execution.sequence_scale_ids,
-            execution.sequence_ordinals,
-        ) + self.synthesis_route_projection(
-            route_document_latents
-        ).index_select(
-            0,
-            route_document_ids,
         )
-        packed = self.decoder.metadata_embedding(
-            PackedLiteralPrefixInput(
-                literal_token_ids=encoding.metadata_token_ids,
-                literal_document_offsets=(
-                    encoding.metadata_document_offsets
-                ),
-                continuous_rows=content_states,
-                continuous_document_offsets=(
-                    execution.content_document_offsets
-                ),
+        route_rows = self.synthesis_route_prefix_projection(
+            self.route_codec.decode_token_latents(
+                encoding.tree_route_code
             )
+        )
+        routed = _pack_causal_route_prefix(
+            route_rows,
+            encoding.tree_route_code.token_document_offsets,
+            content_states,
+            execution.content_document_offsets,
+        )
+        packed = _prepend_metadata_prefix(
+            self.decoder.metadata_embedding,
+            encoding.metadata_token_ids,
+            encoding.metadata_document_offsets,
+            routed,
         )
         content_indices = packed.continuous_positions
         packed_scale_indices = tuple(
@@ -1344,5 +1362,4 @@ __all__ = [
     "SparseMultiLODOutput",
     "SparseMultiLODSITConfig",
     "SparseFrontierEstimatorHead",
-    "SparseTreeAddressEmbedding",
 ]

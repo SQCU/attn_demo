@@ -13,7 +13,11 @@ from dataclasses import dataclass
 import torch
 
 from .coefficients import CoefficientLayout
-from .sparse_multilod import SparseCoefficientRows, SparseMultiLODDocument
+from .sparse_multilod import (
+    SparseCoefficientRows,
+    SparseMultiLODDocument,
+    sparse_scale_statistics,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -386,9 +390,13 @@ def analyze_constant_sparse_raster_haar_multilod(
         ),
         capacity=approximation_capacity,
     )
+    scales = (approximation, *tuple(detail_rows[1:]))
+    squared_sums, valid_counts = sparse_scale_statistics(scales)
     return SparseMultiLODDocument(
         layout=layout,
-        scales=(approximation, *tuple(detail_rows[1:])),
+        scales=scales,
+        ground_truth_scale_squared_sums=squared_sums,
+        ground_truth_scale_valid_counts=valid_counts,
         document_rms=rms,
         relative_epsilon=relative_epsilon,
         source_parameters=source_parameters,

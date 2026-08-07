@@ -19,7 +19,7 @@ from .sparse_multilod import (
 )
 
 
-SPARSE_COEFFICIENT_STORE_FORMAT = "attn_demo_sparse_haar_tree_v3"
+SPARSE_COEFFICIENT_STORE_FORMAT = "attn_demo_sparse_haar_tree_v4"
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +39,8 @@ class SparseCoefficientScaleDirectory:
     row_count: int
     capacity: int
     value_width: int
+    squared_sum: float
+    valid_scalar_count: int
     ordinals_path: Path
     valid_counts_path: Path
     significant_path: Path
@@ -113,6 +115,8 @@ class SparseCoefficientStoreWriter:
         self._scale_counts = [0] * (layout.levels + 1)
         self._scale_capacities = [0] * (layout.levels + 1)
         self._scale_widths = [0] * (layout.levels + 1)
+        self._scale_squared_sums = [0.0] * (layout.levels + 1)
+        self._scale_valid_scalar_counts = [0] * (layout.levels + 1)
         self._scale_pages: list[list[SparseCoefficientPageDirectory]] = [
             [] for _ in range(layout.levels + 1)
         ]
@@ -169,6 +173,17 @@ class SparseCoefficientStoreWriter:
         self._scale_counts[scale] += rows.row_count
         self._scale_capacities[scale] = rows.capacity
         self._scale_widths[scale] = rows.values.shape[-1]
+        valid = torch.arange(
+            rows.values.shape[-1],
+            dtype=torch.int64,
+            device=rows.values.device,
+        )[None, :].lt(rows.valid_counts.to(torch.int64)[:, None])
+        self._scale_squared_sums[scale] += float(
+            rows.values.float().square().masked_fill(~valid, 0.0).sum()
+        )
+        self._scale_valid_scalar_counts[scale] += int(
+            rows.valid_counts.to(torch.int64).sum()
+        )
         if rows.row_count:
             self._scale_pages[scale].append(
                 SparseCoefficientPageDirectory(
@@ -194,6 +209,10 @@ class SparseCoefficientStoreWriter:
                     "row_count": count,
                     "capacity": self._scale_capacities[scale],
                     "value_width": self._scale_widths[scale],
+                    "squared_sum": self._scale_squared_sums[scale],
+                    "valid_scalar_count": (
+                        self._scale_valid_scalar_counts[scale]
+                    ),
                     "ordinals": f"scale_{scale:03d}.ord.i64",
                     "valid_counts": f"scale_{scale:03d}.valid.i32",
                     "significant": f"scale_{scale:03d}.significant.u8",
@@ -330,12 +349,19 @@ def open_sparse_coefficient_store(
     """Open only the scale directory; coefficient arrays remain unmapped."""
 
     values = json.loads(manifest_path.read_text())
+    if values.get("format") != SPARSE_COEFFICIENT_STORE_FORMAT:
+        raise ValueError(
+            "sparse coefficient store format does not retain independent "
+            "ground-truth scale statistics; regenerate the source"
+        )
     root = manifest_path.parent
     scales = tuple(
         SparseCoefficientScaleDirectory(
             row_count=int(scale["row_count"]),
             capacity=int(scale["capacity"]),
             value_width=int(scale["value_width"]),
+            squared_sum=float(scale["squared_sum"]),
+            valid_scalar_count=int(scale["valid_scalar_count"]),
             ordinals_path=root / str(scale["ordinals"]),
             valid_counts_path=root / str(scale["valid_counts"]),
             significant_path=root / str(scale["significant"]),

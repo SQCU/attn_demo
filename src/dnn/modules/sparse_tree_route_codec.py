@@ -37,6 +37,7 @@ class SparseTreeRouteCode(NamedTuple):
 
 class SparseTreeRouteEncoding(NamedTuple):
     code: SparseTreeRouteCode
+    token_latents: torch.Tensor
     document_latents: torch.Tensor
     successor_logits: torch.Tensor
     fit_loss: torch.Tensor
@@ -283,7 +284,7 @@ class SparseTreeRouteCodec(nn.Module):
     def _document_codes(
         self,
         tokens: SparseCoefficientTokenBatch,
-    ) -> tuple[torch.Tensor, torch.Tensor]:
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         documents = tokens.content_document_offsets.shape[0] - 1
         logits = self.analysis(self._descriptor(tokens)).reshape(
             documents,
@@ -297,17 +298,23 @@ class SparseTreeRouteCodec(nn.Module):
             dtype=torch.int64,
             device=token_ids.device,
         )[None, :]
-        hard_document_latents = self.codebooks[stages, token_ids].sum(dim=1)
-        soft_document_latents = torch.einsum(
-            "bsc,sch->bh",
+        hard_token_latents = self.codebooks[stages, token_ids]
+        soft_token_latents = torch.einsum(
+            "bsc,sch->bsh",
             probabilities,
             self.codebooks.detach(),
         )
-        document_latents = (
-            hard_document_latents
-            + (soft_document_latents - soft_document_latents.detach())
-        ) * (self.config.token_count**-0.5)
-        return token_ids, document_latents
+        token_latents = hard_token_latents + (
+            soft_token_latents - soft_token_latents.detach()
+        )
+        document_latents = token_latents.sum(dim=1) * (
+            self.config.token_count**-0.5
+        )
+        return (
+            token_ids,
+            token_latents.reshape(-1, self.config.hidden_dim),
+            document_latents,
+        )
 
     def predict_masks(
         self,
@@ -330,7 +337,7 @@ class SparseTreeRouteCodec(nn.Module):
         self,
         tokens: SparseCoefficientTokenBatch,
     ) -> SparseTreeRouteEncoding:
-        token_ids, document_latents = self._document_codes(tokens)
+        token_ids, token_latents, document_latents = self._document_codes(tokens)
         document_ids = _document_ids(
             tokens.content_document_offsets,
             total_count=tokens.row_count,
@@ -354,6 +361,7 @@ class SparseTreeRouteCodec(nn.Module):
                 token_ids=token_ids.reshape(-1),
                 token_document_offsets=token_offsets,
             ),
+            token_latents=token_latents,
             document_latents=document_latents,
             successor_logits=logits,
             fit_loss=functional.cross_entropy(logits.float(), targets),
@@ -364,6 +372,18 @@ class SparseTreeRouteCodec(nn.Module):
         self,
         code: SparseTreeRouteCode,
     ) -> torch.Tensor:
+        return self.decode_token_latents(code).reshape(
+            -1,
+            self.config.token_count,
+            self.config.hidden_dim,
+        ).sum(dim=1) * (self.config.token_count**-0.5)
+
+    def decode_token_latents(
+        self,
+        code: SparseTreeRouteCode,
+    ) -> torch.Tensor:
+        """Embed each public route token as its own causal prefix row."""
+
         documents = code.token_document_offsets.shape[0] - 1
         ids = code.token_ids.reshape(documents, self.config.token_count)
         stages = torch.arange(
@@ -371,8 +391,9 @@ class SparseTreeRouteCodec(nn.Module):
             dtype=torch.int64,
             device=ids.device,
         )[None, :]
-        return self.codebooks[stages, ids].sum(dim=1) * (
-            self.config.token_count**-0.5
+        return self.codebooks[stages, ids].reshape(
+            -1,
+            self.config.hidden_dim,
         )
 
     def _begin_decode_from_document_latents(

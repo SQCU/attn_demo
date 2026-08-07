@@ -10,7 +10,7 @@ from .sparse_multilod import SparseCoefficientRows, SparseMultiLODDocument
 
 
 SparseFrontierEstimator = Callable[
-    [int, SparseCoefficientRows],
+    [int, SparseCoefficientRows, torch.Tensor],
     torch.Tensor,
 ]
 
@@ -36,6 +36,8 @@ class SparseFrontierSamplingTrace:
     scale_estimator_probabilities: tuple[float, ...]
     executed_rows: int
     scale_ground_truth_row_counts: tuple[int, ...]
+    scale_ground_truth_squared_sums: tuple[float, ...]
+    scale_ground_truth_valid_counts: tuple[int, ...]
 
     @property
     def estimator_probability(self) -> float:
@@ -232,8 +234,21 @@ def sample_sparse_frontiers(
             current_rows[document] for document in active_documents
         )
         packed_rows = _pack_estimator_rows(active_rows)
-        packed_logits = estimator(scale, packed_rows)
         counts = tuple(rows.row_count for rows in active_rows)
+        count_tensor = torch.tensor(
+            counts,
+            dtype=torch.int64,
+            device=packed_rows.values.device,
+        )
+        estimator_document_offsets = torch.cat((
+            count_tensor.new_zeros(1),
+            count_tensor.cumsum(0),
+        ))
+        packed_logits = estimator(
+            scale,
+            packed_rows,
+            estimator_document_offsets,
+        )
         if packed_logits.shape != (
             sum(counts),
             config.category_count,
@@ -360,6 +375,12 @@ def sample_sparse_frontiers(
             document=SparseMultiLODDocument(
                 layout=cursor.header.layout,
                 scales=tuple(execution_scales[document]),
+                ground_truth_scale_squared_sums=tuple(
+                    scale.squared_sum for scale in cursor.header.scales
+                ),
+                ground_truth_scale_valid_counts=tuple(
+                    scale.valid_scalar_count for scale in cursor.header.scales
+                ),
                 document_rms=torch.tensor(
                     cursor.header.document_rms,
                     dtype=torch.float32,
@@ -381,6 +402,12 @@ def sample_sparse_frontiers(
                 executed_rows=executed_rows[document],
                 scale_ground_truth_row_counts=tuple(
                     value.row_count for value in cursor.header.scales
+                ),
+                scale_ground_truth_squared_sums=tuple(
+                    value.squared_sum for value in cursor.header.scales
+                ),
+                scale_ground_truth_valid_counts=tuple(
+                    value.valid_scalar_count for value in cursor.header.scales
                 ),
             ),
         ))

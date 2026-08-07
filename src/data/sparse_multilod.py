@@ -43,6 +43,8 @@ class SparseMultiLODDocument:
 
     layout: CoefficientLayout
     scales: tuple[SparseCoefficientRows, ...]
+    ground_truth_scale_squared_sums: tuple[float, ...]
+    ground_truth_scale_valid_counts: tuple[int, ...]
     document_rms: torch.Tensor
     relative_epsilon: float
     source_parameters: object
@@ -75,6 +77,8 @@ class SparseMultiLODBatch:
     scales: tuple[PackedSparseCoefficientScale, ...]
     layouts: tuple[CoefficientLayout, ...]
     document_rms: torch.Tensor
+    ground_truth_scale_squared_sums: torch.Tensor
+    ground_truth_scale_valid_counts: torch.Tensor
     relative_epsilon: float
     source_parameters: tuple[object, ...]
     document_scale_counts: tuple[int, ...]
@@ -107,6 +111,27 @@ class SparseMultiLODBatch:
             tuple(scale[document] for scale in scale_counts)
             for document in range(self.document_count)
         )
+
+
+def sparse_scale_statistics(
+    scales: tuple[SparseCoefficientRows, ...],
+) -> tuple[tuple[float, ...], tuple[int, ...]]:
+    """Measure each stored GT band without allocating its dense capacity."""
+
+    squared_sums = []
+    valid_counts = []
+    for rows in scales:
+        width = rows.values.shape[-1]
+        valid = torch.arange(
+            width,
+            dtype=torch.int64,
+            device=rows.values.device,
+        )[None, :].lt(rows.valid_counts.to(torch.int64)[:, None])
+        squared_sums.append(float(
+            rows.values.float().square().masked_fill(~valid, 0.0).sum()
+        ))
+        valid_counts.append(int(rows.valid_counts.to(torch.int64).sum()))
+    return tuple(squared_sums), tuple(valid_counts)
 
 @dataclass(frozen=True, slots=True)
 class SparseCoefficientTokenBatch:
@@ -252,12 +277,47 @@ def pack_sparse_multilod_documents(
                 document_capacities=tuple(row.capacity for row in rows),
             )
         )
+    ground_truth_squared_sums = torch.zeros(
+        len(documents),
+        scale_count,
+        dtype=torch.float32,
+        device=documents[0].document_rms.device,
+    )
+    ground_truth_valid_counts = torch.zeros(
+        len(documents),
+        scale_count,
+        dtype=torch.int64,
+        device=documents[0].document_rms.device,
+    )
+    for document_index, document in enumerate(documents):
+        if (
+            len(document.ground_truth_scale_squared_sums)
+            < len(document.scales)
+            or len(document.ground_truth_scale_valid_counts)
+            < len(document.scales)
+        ):
+            raise ValueError(
+                "ground-truth scale statistics must cover every admitted scale"
+            )
+        admitted = len(document.scales)
+        ground_truth_squared_sums[document_index, :admitted] = torch.tensor(
+            document.ground_truth_scale_squared_sums[:admitted],
+            dtype=torch.float32,
+            device=ground_truth_squared_sums.device,
+        )
+        ground_truth_valid_counts[document_index, :admitted] = torch.tensor(
+            document.ground_truth_scale_valid_counts[:admitted],
+            dtype=torch.int64,
+            device=ground_truth_valid_counts.device,
+        )
     return SparseMultiLODBatch(
         scales=tuple(packed_scales),
         layouts=tuple(document.layout for document in documents),
         document_rms=torch.stack(
             tuple(document.document_rms for document in documents)
         ),
+        ground_truth_scale_squared_sums=ground_truth_squared_sums,
+        ground_truth_scale_valid_counts=ground_truth_valid_counts,
         relative_epsilon=documents[0].relative_epsilon,
         source_parameters=tuple(
             document.source_parameters for document in documents
@@ -328,7 +388,7 @@ def prepare_sparse_coefficient_tokens(
     device = coefficients.document_rms.device
     scale_input_scales = []
     document_scale_input_scales = []
-    for rows in coefficients.scales:
+    for scale, rows in enumerate(coefficients.scales):
         counts = rows.document_offsets.diff().to(torch.int64)
         document_ids = torch.repeat_interleave(
             torch.arange(
@@ -339,20 +399,15 @@ def prepare_sparse_coefficient_tokens(
             counts,
             output_size=rows.row_count,
         )
-        values = rows.values.float()
-        square_sums = torch.zeros(
-            coefficients.document_count,
-            dtype=values.dtype,
-            device=device,
-        ).index_add(0, document_ids, values.square().sum(dim=-1))
-        valid_sums = torch.zeros_like(square_sums).index_add(
-            0,
-            document_ids,
-            rows.valid_counts.to(values.dtype),
-        )
+        square_sums = coefficients.ground_truth_scale_squared_sums[:, scale]
+        valid_sums = coefficients.ground_truth_scale_valid_counts[
+            :, scale
+        ].to(square_sums.dtype)
         reciprocal_rms = (
             square_sums / valid_sums.clamp_min(1.0)
-        ).sqrt().clamp_min(torch.finfo(values.dtype).tiny).reciprocal()
+        ).sqrt().clamp_min(
+            torch.finfo(square_sums.dtype).tiny
+        ).reciprocal()
         reciprocal_rms = torch.where(
             valid_sums.gt(0),
             reciprocal_rms,

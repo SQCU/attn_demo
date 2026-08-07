@@ -126,7 +126,6 @@ from .sparse_multilod_sit import (
     SparseMultiLODEncoding,
     SparseMultiLODOutput,
     SparseMultiLODSITConfig,
-    SparseTreeAddressEmbedding,
 )
 from .sparse_tree_route_codec import (
     SparseTreeRouteCode,
@@ -260,7 +259,6 @@ __all__ = [
     "SparseMultiLODEncoding",
     "SparseMultiLODOutput",
     "SparseMultiLODSITConfig",
-    "SparseTreeAddressEmbedding",
     "SparseTreeRouteCode",
     "SparseTreeRouteCodec",
     "SparseTreeRouteCodecConfig",
