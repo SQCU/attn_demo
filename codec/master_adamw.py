@@ -105,7 +105,32 @@ class FP32MasterAdamW:
     def step(
         self,
         gradients: Iterable[torch.Tensor | None] | None = None,
+        *,
+        found_inf: torch.Tensor | None = None,
     ) -> None:
+        """Apply one optimizer attempt, optionally skipped wholly on device.
+
+        ``found_inf`` is a scalar accelerator tensor using PyTorch's fused
+        optimizer convention: zero applies the update and one skips parameter,
+        moment, weight-decay, and step-counter mutation.  Keeping that decision
+        on the accelerator avoids turning ordinary finite training steps into
+        host/device synchronization points.
+        """
+
+        if found_inf is not None:
+            if self.scalar_2of4_parameters:
+                raise RuntimeError(
+                    "device-side nonfinite skipping is not implemented for "
+                    "structured optimizer parameters"
+                )
+            if found_inf.ndim != 0 or found_inf.device.type == "cpu":
+                raise ValueError(
+                    "found_inf must be a scalar accelerator tensor"
+                )
+            if any(not bool(group["fused"]) for group in self.param_groups):
+                raise RuntimeError(
+                    "device-side nonfinite skipping requires fused AdamW"
+                )
         sources = (
             tuple(model.grad for model in self.model_parameters)
             if gradients is None
@@ -119,7 +144,13 @@ class FP32MasterAdamW:
             ordinary_sources,
         ):
             master.grad = source
-        self.optimizer.step()
+        if found_inf is not None:
+            self.optimizer.found_inf = found_inf
+        try:
+            self.optimizer.step()
+        finally:
+            if found_inf is not None:
+                del self.optimizer.found_inf
         if self.scalar_2of4_parameters:
             structured_gradients = tuple(
                 sources[index] for index in self.structured_indices

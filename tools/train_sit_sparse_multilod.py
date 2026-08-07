@@ -514,6 +514,9 @@ def train(
         if not diloco_enabled
         else int(diloco_values["outer_interval_optimizer_steps"])
     )
+    finite_since_check = torch.ones(
+        (), dtype=torch.int32, device=device
+    )
     while diloco_enabled or float(state["training_seconds"]) < maximum_seconds:
         step_started = time.perf_counter()
         next_step = int(state["steps"]) + 1
@@ -764,29 +767,43 @@ def train(
         finite_value = finite.to(torch.int32)
         if world_size > 1 and not diloco_enabled:
             distributed.all_reduce(finite_value, op=distributed.ReduceOp.MIN)
-        finite_update = bool(finite_value.item())
-        if diloco_enabled and not finite_update:
-            raise FloatingPointError(
-                "an independent DiLoCo inner learner produced nonfinite gradients"
-            )
-        if finite_update:
-            optimizer.step(synchronizer.gradients())
-            model.refresh_low_precision_training_state_()
-            model.update_sparse_router_bias_()
-            state["optimizer_updates"] = int(state["optimizer_updates"]) + 1
-            outer = (
-                None
-                if diloco is None
-                else diloco.maybe_exchange(
-                    step_end=int(state["optimizer_updates"]),
-                    example_end=int(state["images_seen"]) + physical * world_size,
+        finite_since_check.mul_(finite_value)
+        next_optimizer_update = int(state["optimizer_updates"]) + 1
+        outer_boundary = (
+            diloco_enabled
+            and next_optimizer_update % outer_interval == 0
+        )
+        check_finiteness = control_step or outer_boundary
+        if check_finiteness:
+            if world_size > 1 and diloco_enabled:
+                distributed.all_reduce(
+                    finite_since_check,
+                    op=distributed.ReduceOp.MIN,
                 )
+            if not bool(finite_since_check.item()):
+                raise FloatingPointError(
+                    "an optimizer window produced nonfinite gradients; all "
+                    "affected fused AdamW attempts were skipped on device"
+                )
+            finite_since_check.fill_(1)
+        optimizer.step(
+            synchronizer.gradients(),
+            found_inf=1 - finite_value,
+        )
+        model.refresh_low_precision_training_state_()
+        model.update_sparse_router_bias_()
+        state["optimizer_updates"] = next_optimizer_update
+        outer = (
+            None
+            if diloco is None
+            else diloco.maybe_exchange(
+                step_end=next_optimizer_update,
+                example_end=int(state["images_seen"]) + physical * world_size,
             )
-            if outer is not None:
-                optimizer.refresh_model_parameters_()
-                model.refresh_low_precision_training_state_()
-        else:
-            outer = None
+        )
+        if outer is not None:
+            optimizer.refresh_model_parameters_()
+            model.refresh_low_precision_training_state_()
         synchronizer.zero()
         if optimizer_finished is not None:
             optimizer_finished.record()
