@@ -1,12 +1,11 @@
-"""Asynchronous peer DiLoCo for independent local learner islands.
+"""Peer DiLoCo for independent local learner islands.
 
 The local process group is deliberately not the federation process group.
 Every local accelerator performs independent inner optimization.  At an outer
-boundary, local ranks reduce their parameter deltas once and the island leader
-publishes that aggregate through a separate, one-credit transport while later
-inner steps continue.  A completed outer update is adopted only between
-optimizer steps and preserves all local motion made after each rank's submitted
-snapshot.
+boundary, local ranks reduce their parameter deltas once, island leaders
+exchange those aggregates, and the Nesterov-updated shared base is dispatched
+before another inner interval starts.  There is no inner-step synchronization;
+the infrequent outer boundary is synchronous as required by DiLoCo Algorithm 1.
 
 No model, DDP wrapper, optimizer, socket operation, or adoption state machine
 is a ``torch.compile`` boundary.
@@ -544,8 +543,6 @@ class DiLoCoIsland:
             dtype=parameter_dtype,
             device=device,
         )
-        self.submitted_snapshot = torch.empty_like(self.base)
-        self.current = torch.empty_like(self.base)
         self.local_delta = torch.empty(
             element_count,
             dtype=torch.float32,
@@ -614,16 +611,16 @@ class DiLoCoIsland:
         interval = int(self.configuration["outer_interval_optimizer_steps"])
         if step_end % interval:
             return None
-        adopted = self._adopt(
-            self.transport.poll() if self.rank == 0 else None
-        )
         published = self._publish(
             step_end=step_end,
             example_end=example_end,
         )
         if not published:
             self.busy_boundaries += 1
-        return adopted
+            return None
+        return self._adopt(
+            self.transport.wait() if self.rank == 0 else None
+        )
 
     def finish(
         self,
@@ -631,18 +628,7 @@ class DiLoCoIsland:
         step_end: int,
         example_end: int,
     ) -> tuple[dict[str, object], ...]:
-        """Stop transport without performing post-budget optimization.
-
-        A queued asynchronous exchange is an optimizer proposal, not a
-        communication invariant.  Adopting it after the wall-clock loop has
-        ended changes the exported model by an unmeasured number of outer
-        optimizer steps.  In particular, the two islands can contribute
-        different partial-interval sample counts while outer momentum turns
-        those terminal fragments into a large update.  All parameter-changing
-        adoptions therefore happen only at configured training boundaries in
-        ``maybe_exchange``.  Finalization merely cancels outstanding transport
-        work and closes the peer connection.
-        """
+        """Close transport after the final completed inner/outer boundary."""
 
         if self.rank == 0:
             had_unadopted_proposal = self.snapshot_live
@@ -671,9 +657,8 @@ class DiLoCoIsland:
         _pack_parameters(
             self.parameters,
             self.offsets,
-            self.submitted_snapshot,
+            self.local_delta,
         )
-        self.local_delta.copy_(self.submitted_snapshot)
         self.local_delta.sub_(self.base)
         self.local_sample_count.fill_(
             example_end - self.delta_example_begin
@@ -756,11 +741,8 @@ class DiLoCoIsland:
             return None
         if self.world_size > 1:
             distributed.broadcast(self.outer_update, src=0)
-        _pack_parameters(self.parameters, self.offsets, self.current)
-        self.current.sub_(self.submitted_snapshot)
         self.base.add_(self.outer_update)
-        self.current.add_(self.base)
-        _unpack_parameters(self.current, self.parameters, self.offsets)
+        _unpack_parameters(self.base, self.parameters, self.offsets)
         self.base_generation += 1
         self.delta_step_begin = self.submitted_step_end
         self.delta_example_begin = self.submitted_example_end
