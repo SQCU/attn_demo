@@ -1092,8 +1092,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             approximation_indices,
             detail_indices,
             packed.local_ordinals,
-            packed.literal_positions,
-            None,
         )
         content_hidden = hidden.index_select(0, content_indices)
         row_scales = self._decoder_row_scales(
