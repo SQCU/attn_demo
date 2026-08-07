@@ -73,7 +73,11 @@ def _document(device: torch.device) -> SparseMultiLODDocument:
         for count in SCALE_ROW_COUNTS
     )
     ordinals = expand_sparse_tree_route(
-        SparseTreeRoute(masks, offsets, (16,))
+        SparseTreeRoute(
+            masks,
+            offsets,
+            torch.tensor((16,), dtype=torch.int64, device=device),
+        )
     )
     scales = []
     for scale, (count, capacity) in enumerate(
