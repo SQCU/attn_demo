@@ -75,6 +75,11 @@
       "sampling_temperature": 1.0,
       "category_count": 16
     },
+    "route_sampling": {
+      "exact_prefix_scale_count": 4,
+      "sampling_temperature": 1.0,
+      "category_count": 16
+    },
     "resolution_curriculum": {
       "initial_completed_scale_count": 5,
       "admission_fraction": 0.5,

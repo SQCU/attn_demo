@@ -130,13 +130,14 @@ class ScaleSupportCurriculum:
         document_scale_executed_rows: Sequence[Sequence[int]],
         public_route_tokens_per_document: Sequence[int],
         semantic_metadata_tokens_per_document: Sequence[int],
+        geometry_words_per_document: Sequence[int],
     ) -> dict[str, object]:
         """Observe one row-sparse batch without consulting dense capacity.
 
         Each document/scale pair is one distribution bin.  Summing the binwise
         intersection and union prevents over-execution in one bin from hiding
-        under-execution in another.  Exact route exception operands are public
-        route rows and must be included by the caller.
+        under-execution in another. All compact public route and metadata
+        transport must be included by the caller; no correction stream exists.
         """
 
         ground_truth_bins = tuple(
@@ -158,10 +159,11 @@ class ScaleSupportCurriculum:
             len(document_scale_ground_truth_rows)
             == len(public_route_tokens_per_document)
             == len(semantic_metadata_tokens_per_document)
+            == len(geometry_words_per_document)
         ):
             raise ValueError(
-                "sparse representation accounting must have one route and "
-                "metadata count per document"
+                "sparse representation accounting must have one route, "
+                "metadata, and geometry count per document"
             )
         matched_rows = sum(
             min(ground_truth, executed)
@@ -183,7 +185,10 @@ class ScaleSupportCurriculum:
         executed_rows = sum(executed_bins)
         public_route_rows = sum(public_route_tokens_per_document)
         semantic_metadata_rows = sum(semantic_metadata_tokens_per_document)
-        public_overhead_rows = public_route_rows + semantic_metadata_rows
+        geometry_words = sum(geometry_words_per_document)
+        public_overhead_rows = (
+            public_route_rows + semantic_metadata_rows + geometry_words
+        )
         denominator = support_envelope_rows + public_overhead_rows
         realized = (
             1.0 if denominator == 0 else matched_rows / denominator
@@ -198,6 +203,7 @@ class ScaleSupportCurriculum:
             "support_envelope_rows": support_envelope_rows,
             "public_route_rows": public_route_rows,
             "semantic_metadata_rows": semantic_metadata_rows,
+            "geometry_words": geometry_words,
             "public_overhead_rows": public_overhead_rows,
             "representation_to_ground_truth_ratio": (
                 (executed_rows + public_overhead_rows)

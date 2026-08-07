@@ -36,9 +36,7 @@ from src.data import (  # noqa: E402
     compare_sparse_tree_laws,
     estimator_probability_from_perplexity,
     open_sparse_multilod_autoencoding_data_module,
-    packed_sparse_document_cursors,
-    pack_sparse_multilod_documents,
-    sparse_tree_law_from_batch,
+    sparse_tree_law_from_cursors,
     sparse_tree_law_to,
 )
 from src.losses import (  # noqa: E402
@@ -47,7 +45,7 @@ from src.losses import (  # noqa: E402
     sparse_multilod_losses,
     sparse_reconstruction_tree_statistics,
 )
-CHECKPOINT_FORMAT = "sit_sparse_multilod_training_v1"
+CHECKPOINT_FORMAT = "sit_sparse_multilod_training_v2_on_policy"
 _CURSOR_WORKER_DATA_MODULE = None
 
 
@@ -70,18 +68,33 @@ def _initialize_cursor_worker(
     )
 
 
-def _prepare_sparse_batch(
+def _prepare_sparse_cursors(
     sample_keys,
     maximum_scale_count: int,
 ):
-    """Generate and coalesce sparse trees before process transport."""
+    """Return indexed sparse cursors and an O(K) route-only source law."""
 
-    return pack_sparse_multilod_documents(
-        _CURSOR_WORKER_DATA_MODULE.documents(
-            sample_keys,
-            maximum_scale_count=maximum_scale_count,
-        )
+    cursors = _CURSOR_WORKER_DATA_MODULE.cursors(
+        sample_keys,
+        maximum_scale_count=maximum_scale_count,
     )
+    try:
+        law = sparse_tree_law_from_cursors(cursors)
+    except BaseException:
+        for cursor in cursors:
+            cursor.close()
+        raise
+    return cursors, law
+
+
+def _close_cursor_future(future) -> None:
+    """Clean exact temporary stores even when a prefetch is invalidated."""
+
+    if future.cancel():
+        return
+    cursors, _ = future.result()
+    for cursor in cursors:
+        cursor.close()
 
 
 def _distributed_context(configuration):
@@ -148,56 +161,56 @@ def _mask_counts(traces, device):
     return torch.bincount(targets, minlength=16).to(device=device)
 
 
-def _sparse_tree_telemetry(target, reconstructed, comparison):
+def _sparse_tree_telemetry(target, reconstructed, comparison, *, prefix):
     """Serialize one report-only sparse-law comparison after device work."""
 
     def integer_list(values):
         return values.to(torch.int64).tolist()
 
     return {
-        "sparse_tree_document_log2_row_ratio_absolute_mean": float(
+        f"{prefix}_document_log2_row_ratio_absolute_mean": float(
             comparison.document_log2_row_ratio_absolute_mean
         ),
-        "sparse_tree_document_log2_row_count_wasserstein": float(
+        f"{prefix}_document_log2_row_count_wasserstein": float(
             comparison.document_log2_row_count_wasserstein
         ),
-        "sparse_tree_reconstructed_to_target_row_ratio": float(
+        f"{prefix}_to_ground_truth_row_ratio": float(
             comparison.reconstructed_to_target_row_ratio
         ),
-        "sparse_tree_scale_row_distribution_js": float(
+        f"{prefix}_scale_row_distribution_js": float(
             comparison.scale_row_distribution_js
         ),
-        "sparse_tree_successor_mask_distribution_js": float(
+        f"{prefix}_successor_mask_distribution_js": float(
             comparison.successor_mask_distribution_js
         ),
-        "sparse_tree_branching_arity_distribution_js": float(
+        f"{prefix}_branching_arity_distribution_js": float(
             comparison.branching_arity_distribution_js
         ),
-        "sparse_tree_normalized_deepest_scale_absolute_error": float(
+        f"{prefix}_normalized_deepest_scale_absolute_error": float(
             comparison.normalized_deepest_scale_absolute_error
         ),
-        "ground_truth_sparse_tree_scale_row_counts": integer_list(
+        f"{prefix}_ground_truth_scale_row_counts": integer_list(
             target.scale_row_counts
         ),
-        "reconstructed_sparse_tree_scale_row_counts": integer_list(
+        f"{prefix}_scale_row_counts": integer_list(
             reconstructed.scale_row_counts
         ),
-        "ground_truth_sparse_tree_successor_mask_counts": integer_list(
+        f"{prefix}_ground_truth_successor_mask_counts": integer_list(
             target.successor_mask_counts
         ),
-        "reconstructed_sparse_tree_successor_mask_counts": integer_list(
+        f"{prefix}_successor_mask_counts": integer_list(
             reconstructed.successor_mask_counts
         ),
-        "ground_truth_sparse_tree_branching_arity_counts": integer_list(
+        f"{prefix}_ground_truth_branching_arity_counts": integer_list(
             target.branching_arity_counts
         ),
-        "reconstructed_sparse_tree_branching_arity_counts": integer_list(
+        f"{prefix}_branching_arity_counts": integer_list(
             reconstructed.branching_arity_counts
         ),
-        "ground_truth_sparse_tree_document_row_counts": integer_list(
+        f"{prefix}_ground_truth_document_row_counts": integer_list(
             target.document_row_counts
         ),
-        "reconstructed_sparse_tree_document_row_counts": integer_list(
+        f"{prefix}_document_row_counts": integer_list(
             reconstructed.document_row_counts
         ),
     }
@@ -319,6 +332,12 @@ def train(
         "frontier_perplexity_ema_by_scale": [
             float(training["frontier_sampling"]["category_count"])
         ] * curriculum.active_scale_count,
+        "route_perplexity_ema": float(
+            training["route_sampling"]["category_count"]
+        ),
+        "policy_route_perplexity_ema": float(
+            training["route_sampling"]["category_count"]
+        ),
         "resolution_curriculum": curriculum.state_dict(),
     }
     checkpoint = (
@@ -327,6 +346,11 @@ def train(
         else torch.load(resume_path, map_location="cpu", weights_only=False)
     )
     if checkpoint is not None:
+        if checkpoint.get("format") != CHECKPOINT_FORMAT:
+            raise ValueError(
+                "checkpoint is not an on-policy sparse multi-LOD training "
+                "state"
+            )
         model.load_state_dict(checkpoint["model_state"], strict=True)
         state = dict(checkpoint["training_state"])
         curriculum = ScaleSupportCurriculum.from_configuration(
@@ -466,6 +490,8 @@ def train(
         raise ValueError("cursor process and worker thread counts must be positive")
     prefetched = deque()
     category_count = int(training["frontier_sampling"]["category_count"])
+    route_sampling = training["route_sampling"]
+    route_category_count = int(route_sampling["category_count"])
     perplexity_value = float(category_count)
     scale_perplexity_values = tuple(
         float(value) for value in state["frontier_perplexity_ema_by_scale"]
@@ -495,7 +521,7 @@ def train(
             images_seen,
             scale_count,
             executor.submit(
-                _prepare_sparse_batch,
+                _prepare_sparse_cursors,
                 keys,
                 scale_count,
             ),
@@ -534,7 +560,7 @@ def train(
             or prefetched[0][1] != current_scale_count
         ):
             for _images, _scales, future in prefetched:
-                future.cancel()
+                _close_cursor_future(future)
             prefetched.clear()
             for ahead in range(prefetch_depth):
                 prefetched.append(
@@ -548,11 +574,7 @@ def train(
             prefetched.popleft()
         )
         preparation_started = time.perf_counter()
-        source_batch = cursor_future.result()
-        cursors = tuple(
-            cursor.to(device, non_blocking=True)
-            for cursor in packed_sparse_document_cursors(source_batch)
-        )
+        cursors, source_tree_law = cursor_future.result()
         tail_images_seen = current_images_seen + prefetch_depth * image_stride
         prefetched.append(
             submit_cursor(
@@ -561,19 +583,23 @@ def train(
                 current_scale_count,
             )
         )
-        sampled_frontiers = data_module.sample_frontiers_from_cursors(
-            cursors,
-            model.predict_frontier_successors,
-            _sampling_configuration(configuration, current_scale_count),
-            estimator_perplexity=tuple(
-                float(value)
-                for value in state["frontier_perplexity_ema_by_scale"]
-            ),
-            device=device,
-        )
+        try:
+            sampled_frontiers = data_module.sample_frontiers_from_cursors(
+                cursors,
+                model.predict_frontier_successors,
+                _sampling_configuration(configuration, current_scale_count),
+                estimator_perplexity=tuple(
+                    float(value)
+                    for value in state["frontier_perplexity_ema_by_scale"]
+                ),
+                device=device,
+            )
+        finally:
+            for cursor in cursors:
+                cursor.close()
         ground_truth_tree_law = (
             sparse_tree_law_to(
-                sparse_tree_law_from_batch(source_batch),
+                source_tree_law,
                 device,
                 non_blocking=True,
             )
@@ -611,18 +637,40 @@ def train(
         synchronizer.zero()
         reconstruction_coefficient = frontier.nll.detach().new_zeros(())
         reconstruction_route_nll = reconstruction_coefficient.clone()
+        reconstruction_route_accuracy = reconstruction_coefficient.clone()
         reconstruction_route_perplexity = reconstruction_coefficient.clone()
-        reconstruction_route_exception_fraction = (
+        reconstruction_policy_route_nll = reconstruction_coefficient.clone()
+        reconstruction_policy_route_accuracy = reconstruction_coefficient.clone()
+        reconstruction_route_missed_support_nll = (
             reconstruction_coefficient.clone()
         )
+        reconstruction_route_excess_support_nll = (
+            reconstruction_coefficient.clone()
+        )
+        reconstruction_policy_route_missed_support_nll = (
+            reconstruction_coefficient.clone()
+        )
+        reconstruction_policy_route_excess_support_nll = (
+            reconstruction_coefficient.clone()
+        )
+        reconstruction_support_false_negative_fraction = (
+            reconstruction_coefficient.clone()
+        )
+        reconstruction_support_excess_to_target_fraction = (
+            reconstruction_coefficient.clone()
+        )
+        reconstruction_executed_to_target_row_ratio = (
+            reconstruction_coefficient.clone()
+        )
+        reconstruction_metadata_rvq_fit = reconstruction_coefficient.clone()
         metadata_token_total = 0
         route_token_total = 0
-        route_exception_token_total = torch.zeros(
-            (), dtype=torch.int64, device=device
-        )
+        geometry_word_total = 0
         content_row_total = 0
         metadata_document_counts = []
         public_route_document_counts = []
+        geometry_document_counts = []
+        executed_scale_document_counts = []
         reconstruction_tree_parts = []
         for group_index, sampled in enumerate(sampled_groups):
             final_group = group_index == len(sampled_groups) - 1
@@ -642,7 +690,20 @@ def train(
             )
             if encoder_started is not None:
                 encoder_started.record()
-            encoded = model.encode_with_auxiliary(sampled.prepared)
+            route_estimator_probability = estimator_probability_from_perplexity(
+                float(state["route_perplexity_ema"]),
+                category_count=route_category_count,
+            )
+            encoded = model.encode_with_auxiliary(
+                sampled.prepared,
+                route_estimator_probability=route_estimator_probability,
+                route_exact_prefix_scale_count=int(
+                    route_sampling["exact_prefix_scale_count"]
+                ),
+                route_sampling_temperature=float(
+                    route_sampling["sampling_temperature"]
+                ),
+            )
             if encoder_finished is not None:
                 encoder_finished.record()
                 device_events.append(
@@ -660,9 +721,9 @@ def train(
             )
             if decoder_started is not None:
                 decoder_started.record()
-            decoded = model.decode_teacher_routed(
+            decoded = model.decode_on_policy(
                 encoded.encoding,
-                sampled.prepared,
+                encoded.on_policy_targets,
             )
             if decoder_finished is not None:
                 decoder_finished.record()
@@ -694,7 +755,7 @@ def train(
                         sparse_reconstruction_tree_statistics(
                             decoded,
                             sampled.prepared,
-                            sampled.frontier_traces,
+                            encoded.on_policy_targets,
                         )
                     )
             total = reconstruction.total * document_weight
@@ -732,32 +793,76 @@ def train(
             reconstruction_route_nll.add_(
                 reconstruction.route_nll.detach(), alpha=document_weight
             )
+            reconstruction_route_accuracy.add_(
+                reconstruction.route_accuracy.detach(), alpha=document_weight
+            )
             reconstruction_route_perplexity.add_(
                 reconstruction.route_perplexity.detach(), alpha=document_weight
             )
-            reconstruction_route_exception_fraction.add_(
-                reconstruction.route_exception_fraction.detach(),
+            reconstruction_policy_route_nll.add_(
+                reconstruction.policy_route_nll.detach(),
+                alpha=document_weight,
+            )
+            reconstruction_policy_route_accuracy.add_(
+                reconstruction.policy_route_accuracy.detach(),
+                alpha=document_weight,
+            )
+            reconstruction_route_missed_support_nll.add_(
+                reconstruction.route_missed_support_nll.detach(),
+                alpha=document_weight,
+            )
+            reconstruction_route_excess_support_nll.add_(
+                reconstruction.route_excess_support_nll.detach(),
+                alpha=document_weight,
+            )
+            reconstruction_policy_route_missed_support_nll.add_(
+                reconstruction.policy_route_missed_support_nll.detach(),
+                alpha=document_weight,
+            )
+            reconstruction_policy_route_excess_support_nll.add_(
+                reconstruction.policy_route_excess_support_nll.detach(),
+                alpha=document_weight,
+            )
+            reconstruction_support_false_negative_fraction.add_(
+                reconstruction.support_false_negative_fraction.detach(),
+                alpha=document_weight,
+            )
+            reconstruction_support_excess_to_target_fraction.add_(
+                reconstruction.support_excess_to_target_fraction.detach(),
+                alpha=document_weight,
+            )
+            reconstruction_executed_to_target_row_ratio.add_(
+                reconstruction.executed_to_target_row_ratio.detach(),
+                alpha=document_weight,
+            )
+            reconstruction_metadata_rvq_fit.add_(
+                reconstruction.metadata_rvq_fit.detach(),
                 alpha=document_weight,
             )
             metadata_token_total += encoded.encoding.metadata_token_ids.numel()
             route_token_total += encoded.encoding.tree_route_code.token_ids.numel()
-            route_exception_token_total.add_(
-                encoded.encoding.route_exception_count.detach()
+            geometry_word_total += encoded.encoding.geometry_word_count
+            content_row_total += sum(
+                values.shape[0] for values in decoded.scale_values
             )
-            content_row_total += sampled.prepared.coefficients.row_count
             if control_step:
                 metadata_document_counts.append(
                     encoded.encoding.metadata_document_offsets.diff()
                 )
                 route_code = encoded.encoding.tree_route_code
-                exception_counts = torch.bincount(
-                    route_code.exception_operands[:, 0],
-                    minlength=sampled.prepared.coefficients.document_count,
-                )
                 public_route_document_counts.append(
                     route_code.token_document_offsets.diff()
-                    + exception_counts
                 )
+                documents = sampled.prepared.coefficients.document_count
+                geometry_document_counts.append(torch.full(
+                    (documents,),
+                    encoded.encoding.geometry_word_count // documents,
+                    dtype=torch.int64,
+                    device=device,
+                ))
+                executed_scale_document_counts.append(torch.stack(tuple(
+                    offsets.diff() for offsets in decoded.scale_document_offsets
+                )))
         optimizer_started = (
             torch.cuda.Event(enable_timing=True)
             if device_events is not None
@@ -827,23 +932,45 @@ def train(
             if report_step
             else None
         )
-        reconstruction_tree_law = (
+        execution_tree_law = (
             compare_sparse_tree_laws(
                 ground_truth_tree_law,
-                reconstruction_tree.reconstructed_law,
+                reconstruction_tree.executed_law,
+            )
+            if report_step
+            else None
+        )
+        decoded_coefficient_tree_law = (
+            compare_sparse_tree_laws(
+                ground_truth_tree_law,
+                reconstruction_tree.decoded_coefficient_law,
             )
             if report_step
             else None
         )
 
         scale_ema = list(state["frontier_perplexity_ema_by_scale"])
+        route_perplexity_ema = float(state["route_perplexity_ema"])
+        policy_route_perplexity_ema = float(
+            state["policy_route_perplexity_ema"]
+        )
         curriculum_observation = None
         if control_step:
             observed_perplexity = frontier.perplexity.detach()
+            observed_route_perplexity = (
+                reconstruction_route_perplexity.detach().clone()
+            )
+            observed_policy_route_nll = (
+                reconstruction_policy_route_nll.detach().clone()
+            )
             perplexity_by_scale = frontier.perplexity_by_scale.detach()
             if world_size > 1 and not diloco_enabled:
                 distributed.all_reduce(observed_perplexity)
                 observed_perplexity.div_(world_size)
+                distributed.all_reduce(observed_route_perplexity)
+                observed_route_perplexity.div_(world_size)
+                distributed.all_reduce(observed_policy_route_nll)
+                observed_policy_route_nll.div_(world_size)
                 distributed.all_reduce(perplexity_by_scale)
                 perplexity_by_scale.div_(world_size)
             perplexity_value = float(observed_perplexity)
@@ -851,6 +978,14 @@ def train(
                 perplexity_by_scale.tolist()
             )
             ema_weight = float(training["perplexity_ema_new_weight"])
+            route_perplexity_ema = (
+                (1.0 - ema_weight) * route_perplexity_ema
+                + ema_weight * float(observed_route_perplexity)
+            )
+            policy_route_perplexity_ema = (
+                (1.0 - ema_weight) * policy_route_perplexity_ema
+                + ema_weight * float(observed_policy_route_nll.exp())
+            )
             for scale, value in enumerate(scale_perplexity_values):
                 scale_ema[scale] = (
                     (1.0 - ema_weight) * float(scale_ema[scale])
@@ -861,7 +996,21 @@ def train(
                 float(scale_ema[admission_scale]),
                 category_count=category_count,
             )
-            if estimator_probability >= float(
+            route_admission_probability = estimator_probability_from_perplexity(
+                route_perplexity_ema,
+                category_count=route_category_count,
+            )
+            policy_route_admission_probability = (
+                estimator_probability_from_perplexity(
+                    policy_route_perplexity_ema,
+                    category_count=route_category_count,
+                )
+            )
+            if min(
+                estimator_probability,
+                route_admission_probability,
+                policy_route_admission_probability,
+            ) >= float(
                 training["minimum_estimator_probability_for_scale_admission"]
             ):
                 metadata_counts = tuple(
@@ -870,21 +1019,30 @@ def train(
                 public_route_counts = tuple(
                     torch.cat(tuple(public_route_document_counts)).tolist()
                 )
+                geometry_counts = tuple(
+                    torch.cat(tuple(geometry_document_counts)).tolist()
+                )
                 curriculum_observation = curriculum.observe_sparse_multilod(
                     document_scale_ground_truth_rows=tuple(
                         trace.scale_ground_truth_row_counts
                         for trace in all_frontier_traces
                     ),
                     document_scale_executed_rows=tuple(
-                        tuple(scale.row_count for scale in frontier.document.scales)
-                        for frontier in sampled_frontiers
+                        tuple(int(value) for value in document_counts[:, document])
+                        for document_counts in executed_scale_document_counts
+                        for document in range(document_counts.shape[1])
                     ),
                     public_route_tokens_per_document=public_route_counts,
+                    geometry_words_per_document=geometry_counts,
                     semantic_metadata_tokens_per_document=metadata_counts,
                 )
                 if curriculum_observation["admitted_next_scale"]:
                     scale_ema.append(float(category_count))
             state["frontier_perplexity_ema_by_scale"] = scale_ema
+            state["route_perplexity_ema"] = route_perplexity_ema
+            state["policy_route_perplexity_ema"] = (
+                policy_route_perplexity_ema
+            )
         state["resolution_curriculum"] = curriculum.state_dict()
         state["steps"] = int(state["steps"]) + 1
         state["images_seen"] = int(state["images_seen"]) + physical * world_size
@@ -899,8 +1057,12 @@ def train(
             report_images = int(state["images_seen"]) - report_images_seen
             if reconstruction_tree is None:
                 raise RuntimeError("report step omitted sparse tree statistics")
-            if reconstruction_tree_law is None:
-                raise RuntimeError("report step omitted sparse tree law")
+            if execution_tree_law is None:
+                raise RuntimeError("report step omitted execution tree law")
+            if decoded_coefficient_tree_law is None:
+                raise RuntimeError(
+                    "report step omitted decoded coefficient tree law"
+                )
             device_stage_milliseconds = None
             if profiled_device_events is not None:
                 device_stage_milliseconds = {}
@@ -943,22 +1105,50 @@ def train(
                 "estimator_selection_fraction": float(frontier.estimator_selection_fraction.detach()),
                 "coefficient_loss": float(reconstruction_coefficient),
                 "route_nll": float(reconstruction_route_nll),
+                "route_accuracy": float(reconstruction_route_accuracy),
                 "route_perplexity": float(reconstruction_route_perplexity),
-                "route_exception_fraction": float(reconstruction_route_exception_fraction),
+                "route_perplexity_ema": route_perplexity_ema,
+                "policy_route_perplexity_ema": policy_route_perplexity_ema,
+                "route_estimator_probability": route_estimator_probability,
+                "policy_route_nll": float(reconstruction_policy_route_nll),
+                "policy_route_perplexity": float(
+                    reconstruction_policy_route_nll.exp()
+                ),
+                "policy_route_accuracy": float(reconstruction_policy_route_accuracy),
+                "route_missed_support_nll": float(reconstruction_route_missed_support_nll),
+                "route_excess_support_nll": float(reconstruction_route_excess_support_nll),
+                "policy_route_missed_support_nll": float(reconstruction_policy_route_missed_support_nll),
+                "policy_route_excess_support_nll": float(reconstruction_policy_route_excess_support_nll),
+                "support_false_negative_fraction": float(reconstruction_support_false_negative_fraction),
+                "support_excess_to_target_fraction": float(reconstruction_support_excess_to_target_fraction),
+                "executed_to_target_row_ratio": float(reconstruction_executed_to_target_row_ratio),
+                "metadata_rvq_fit_loss": float(reconstruction_metadata_rvq_fit),
                 "metadata_tokens": metadata_token_total,
                 "route_tokens": route_token_total,
-                "route_exception_tokens": int(route_exception_token_total),
-                "public_route_tokens": int(route_token_total + route_exception_token_total),
-                "ground_truth_scale_row_counts": reconstruction_tree.target_scale_row_counts.to(torch.int64).tolist(),
-                "reconstructed_scale_row_counts": reconstruction_tree.reconstructed_scale_row_counts.to(torch.int64).tolist(),
-                "reconstruction_scale_row_distribution_js": float(reconstruction_tree.scale_row_distribution_js.detach()),
-                "reconstructed_to_target_row_ratio": float(reconstruction_tree.reconstructed_to_target_row_ratio.detach()),
-                "reconstruction_successor_mask_distribution_js": float(reconstruction_tree.successor_mask_distribution_js.detach()),
-                "reconstruction_successor_mask_accuracy": float(reconstruction_tree.successor_mask_accuracy.detach()),
+                "geometry_words": geometry_word_total,
+                "public_route_tokens": route_token_total,
+                "public_overhead_words": (
+                    route_token_total
+                    + geometry_word_total
+                    + metadata_token_total
+                ),
+                "sampled_target_scale_row_counts": reconstruction_tree.target_scale_row_counts.to(torch.int64).tolist(),
+                "executed_scale_row_counts": reconstruction_tree.reconstructed_scale_row_counts.to(torch.int64).tolist(),
+                "route_scale_row_distribution_js": float(reconstruction_tree.scale_row_distribution_js.detach()),
+                "executed_to_sampled_target_row_ratio": float(reconstruction_tree.reconstructed_to_target_row_ratio.detach()),
+                "route_successor_mask_distribution_js": float(reconstruction_tree.successor_mask_distribution_js.detach()),
+                "route_successor_mask_accuracy": float(reconstruction_tree.successor_mask_accuracy.detach()),
                 **_sparse_tree_telemetry(
                     ground_truth_tree_law,
-                    reconstruction_tree.reconstructed_law,
-                    reconstruction_tree_law,
+                    reconstruction_tree.executed_law,
+                    execution_tree_law,
+                    prefix="executed_sparse_tree",
+                ),
+                **_sparse_tree_telemetry(
+                    ground_truth_tree_law,
+                    reconstruction_tree.decoded_coefficient_law,
+                    decoded_coefficient_tree_law,
+                    prefix="decoded_coefficient_sparse_tree",
                 ),
                 "gradient_norm": float(gradient_norm.detach()),
                 "finite_update": bool(finite_value.item()),
@@ -996,7 +1186,10 @@ def train(
             )
             next_checkpoint += checkpoint_interval
 
-    cursor_executor.shutdown(wait=True, cancel_futures=True)
+    while prefetched:
+        _, _, future = prefetched.popleft()
+        _close_cursor_future(future)
+    cursor_executor.shutdown(wait=True, cancel_futures=False)
     if diloco is not None:
         diloco.finish(
             step_end=int(state["optimizer_updates"]),

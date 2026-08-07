@@ -27,13 +27,13 @@ from src.data.sparse_multilod import (  # noqa: E402
     expand_sparse_tree_route,
 )
 from src.data.sparse_multilod_autoencoding import (  # noqa: E402
-    SparseMultiLODDataModule,
+    prepare_sparse_multilod_documents,
 )
 from src.losses.sparse_multilod import sparse_multilod_losses  # noqa: E402
 
 
 SCALE_ROW_COUNTS = (16, 16, 64, 256, 512, 512, 256, 128, 64, 32, 16)
-SCALE_DENSE_CAPACITIES = (
+SCALE_ADDRESS_CAPACITIES = (
     16,
     16,
     64,
@@ -77,7 +77,7 @@ def _document(device: torch.device) -> SparseMultiLODDocument:
     )
     scales = []
     for scale, (count, capacity) in enumerate(
-        zip(SCALE_ROW_COUNTS, SCALE_DENSE_CAPACITIES, strict=True)
+        zip(SCALE_ROW_COUNTS, SCALE_ADDRESS_CAPACITIES, strict=True)
     ):
         width = 48 if scale == 0 else 144
         scales.append(
@@ -136,8 +136,8 @@ def main() -> None:
         model_values["coefficient_serialization"]
     )
     document = _document(device)
-    data_module = SparseMultiLODDataModule(
-        source=lambda _keys: (document,),
+    prepared = prepare_sparse_multilod_documents(
+        (document,),
         serialization=serialization,
         metadata_descriptor_width=int(
             model_values["metadata_rvq"]["descriptor_width"]
@@ -148,7 +148,6 @@ def main() -> None:
             ]
         ),
     )
-    prepared = data_module.prepare((0,))
     model = build_codec(
         model_values,
         (48, 144),
@@ -173,29 +172,42 @@ def main() -> None:
             losses.total.backward()
     if device.type == "cuda":
         torch.cuda.synchronize(device)
-    content_rows = prepared.coefficient_tokens.row_count
-    semantic_metadata_tokens = int(
+    public_content_tokens = int(encoded.encoding.content_latents.shape[0])
+    public_metadata_tokens = int(
         encoded.encoding.metadata_token_ids.shape[0]
     )
-    route_code_tokens = int(
+    public_route_tokens = int(
         encoded.encoding.tree_route_code.token_ids.shape[0]
     )
+    public_geometry_words = encoded.encoding.geometry_word_count
     print(json.dumps({
         "image_pixels": document.layout.coefficient_count,
-        "dense_physical_brick_addresses": sum(SCALE_DENSE_CAPACITIES),
-        "content_rows": content_rows,
-        "semantic_metadata_tokens": semantic_metadata_tokens,
-        "route_code_tokens": route_code_tokens,
-        "attention_sequence_rows": (
-            content_rows + semantic_metadata_tokens
+        "coefficient_address_capacity": sum(SCALE_ADDRESS_CAPACITIES),
+        "sampled_target_content_rows": (
+            prepared.coefficient_tokens.row_count
         ),
-        "pinnacle_public_tokens_excluding_exceptions": (
-            content_rows
-            + semantic_metadata_tokens
-            + route_code_tokens
+        "public_content_tokens": public_content_tokens,
+        "public_metadata_tokens": public_metadata_tokens,
+        "public_route_tokens": public_route_tokens,
+        "public_geometry_words": public_geometry_words,
+        "encoder_attention_sequence_rows": (
+            public_content_tokens + public_metadata_tokens
         ),
-        "route_exceptions": int(encoded.encoding.route_exception_count),
+        "public_learned_symbol_total": (
+            public_content_tokens
+            + public_metadata_tokens
+            + public_route_tokens
+        ),
+        "public_transport_unit_total": (
+            public_content_tokens
+            + public_metadata_tokens
+            + public_route_tokens
+            + public_geometry_words
+        ),
         "route_accuracy": float(losses.route_accuracy.detach()),
+        "policy_route_accuracy": float(
+            losses.policy_route_accuracy.detach()
+        ),
         "decoded_scale_rows": [
             values.shape[0] for values in decoded.scale_values
         ],

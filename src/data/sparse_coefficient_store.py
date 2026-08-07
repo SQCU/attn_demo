@@ -2,19 +2,19 @@
 
 from bisect import bisect_left
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, is_dataclass, replace
+from dataclasses import asdict, dataclass, is_dataclass
 import json
 from pathlib import Path
+import shutil
 from typing import NamedTuple
 
 import torch
 
 from .coefficients import CoefficientLayout
 from .sparse_multilod import (
-    PackedSparseCoefficientScale,
     SparseCoefficientRows,
-    SparseMultiLODBatch,
     SparseMultiLODDocument,
+    sparse_row_valid_counts,
 )
 
 
@@ -55,16 +55,6 @@ class SparseCoefficientStoreHeader:
     relative_epsilon: float
     scales: tuple[SparseCoefficientScaleDirectory, ...]
     source_parameters: object
-
-
-class SparseFrontierStep(NamedTuple):
-    """Exactly one observed frontier and its sampled successor expansion."""
-
-    scale: int
-    input_rows: SparseCoefficientRows
-    target_successor_masks: torch.Tensor
-    sampled_successor_masks: torch.Tensor
-    successor_rows: SparseCoefficientRows
 
 
 class _MappedSparseCoefficientScale(NamedTuple):
@@ -395,31 +385,28 @@ def _write_range(path: Path, values: torch.Tensor, *, start: int) -> None:
         destination.write(payload)
 
 
-def _child_ordinals(
-    parent_scale: int,
-    parent_ordinals: torch.Tensor,
-    successor_masks: torch.Tensor,
-    child_capacity: int,
-) -> torch.Tensor:
-    if parent_scale == 0:
-        requested = parent_ordinals[successor_masks.bitwise_and(1).ne(0)]
-        return requested[requested.lt(child_capacity)]
-    slots = torch.arange(4, dtype=torch.int64, device=parent_ordinals.device)
-    live = (
-        successor_masks[:, None]
-        .bitwise_and(torch.ones_like(slots)[None, :] << slots)
-        .ne(0)
-    )
-    requested = (parent_ordinals[:, None] * 4 + slots[None, :])[live]
-    return requested[requested.lt(child_capacity)]
-
-
 class SparseCoefficientCursor:
     """Load only sampled Morton rows and their one-level GT labels."""
 
-    def __init__(self, header: SparseCoefficientStoreHeader) -> None:
+    def __init__(
+        self,
+        header: SparseCoefficientStoreHeader,
+        *,
+        temporary_directory: Path | None = None,
+    ) -> None:
         self.header = header
+        self._temporary_directory = temporary_directory
         self._mapped_scales: dict[int, _MappedSparseCoefficientScale] = {}
+
+    def close(self) -> None:
+        """Release this cursor's exact ephemeral store, once, if it owns one."""
+
+        self._mapped_scales.clear()
+        directory = self._temporary_directory
+        if directory is None:
+            return
+        self._temporary_directory = None
+        shutil.rmtree(directory)
 
     @staticmethod
     def _map_file(
@@ -474,14 +461,54 @@ class SparseCoefficientCursor:
         self._mapped_scales[scale] = mapped
         return mapped
 
-    def gather(
+    def gather_ground_truth(
         self,
         scale: int,
         ordinals: torch.Tensor,
         *,
         device: torch.device | str,
     ) -> SparseCoefficientRows:
-        """Gather requested rows, synthesizing bounded zero false positives."""
+        """Gather rows known to exist in the ground-truth sparse tree."""
+
+        return self._gather(
+            scale,
+            ordinals,
+            device=device,
+            synthesize_policy_zeros=False,
+        )
+
+    def gather_policy(
+        self,
+        scale: int,
+        ordinals: torch.Tensor,
+        *,
+        device: torch.device | str,
+    ) -> SparseCoefficientRows:
+        """Gather an executed policy frontier, including explicit zero misses.
+
+        Missing ordinals have this meaning only after the routing policy chose
+        geometrically valid edges absent from the ground-truth epsilon tree.
+        Keeping this operation separate from ``gather_ground_truth`` prevents
+        malformed GT addresses or damaged stores from becoming zero-valued
+        training rows.
+        """
+
+        return self._gather(
+            scale,
+            ordinals,
+            device=device,
+            synthesize_policy_zeros=True,
+        )
+
+    def _gather(
+        self,
+        scale: int,
+        ordinals: torch.Tensor,
+        *,
+        device: torch.device | str,
+        synthesize_policy_zeros: bool,
+    ) -> SparseCoefficientRows:
+        """Implement strict GT lookup or explicitly named policy execution."""
 
         requested = ordinals.detach().to(device="cpu", dtype=torch.int64)
         directory = self.header.scales[scale]
@@ -491,14 +518,20 @@ class SparseCoefficientCursor:
         matched = positions.lt(directory.row_count)
         if directory.row_count:
             matched &= mapped.ordinals.index_select(0, clamped).eq(requested)
+        if not synthesize_policy_zeros and not bool(matched.all()):
+            missing = requested[~matched]
+            raise KeyError(
+                f"ground-truth scale {scale} does not contain requested "
+                f"ordinals {missing[:8].tolist()}"
+            )
         destinations = matched.nonzero().flatten()
         file_positions = clamped.index_select(0, destinations)
         width = directory.value_width
         values = torch.zeros(requested.shape[0], width, dtype=torch.float32)
-        valid_counts = torch.full(
-            (requested.shape[0],),
-            width,
-            dtype=torch.int32,
+        valid_counts = sparse_row_valid_counts(
+            self.header.layout,
+            scale,
+            requested,
         )
         significant = torch.zeros(requested.shape[0], dtype=torch.bool)
         successor_masks = torch.zeros(requested.shape[0], dtype=torch.uint8)
@@ -534,373 +567,23 @@ class SparseCoefficientCursor:
             start=0,
             count=directory.row_count,
         )
-        return self.gather(0, ordinals, device=device)
+        return self.gather_ground_truth(0, ordinals, device=device)
 
-    def advance(
-        self,
-        parent_scale: int,
-        input_rows: SparseCoefficientRows,
-        sampled_successor_masks: torch.Tensor,
-        *,
-        device: torch.device | str,
-    ) -> SparseFrontierStep:
-        """Reveal values at sampled edges and GT masks only one level beyond."""
-
-        requested = _child_ordinals(
-            parent_scale,
-            input_rows.ordinals,
-            sampled_successor_masks,
-            self.header.scales[parent_scale + 1].capacity,
-        )
-        successor_rows = self.gather(
-            parent_scale + 1,
-            requested,
-            device=device,
-        )
-        return SparseFrontierStep(
-            scale=parent_scale,
-            input_rows=input_rows,
-            target_successor_masks=input_rows.successor_masks,
-            sampled_successor_masks=sampled_successor_masks,
-            successor_rows=successor_rows,
-        )
-
-    def exact_prefix(
-        self,
-        scale_count: int,
-        *,
-        device: torch.device | str,
-    ) -> tuple[SparseCoefficientRows, ...]:
-        """Load a short GT prefix without opening any deeper coefficient scale."""
-
-        rows = self.roots(device=device)
-        prefix = [rows]
-        for parent_scale in range(scale_count - 1):
-            step = self.advance(
-                parent_scale,
-                rows,
-                rows.successor_masks,
-                device=device,
-            )
-            rows = step.successor_rows
-            prefix.append(rows)
-        return tuple(prefix)
-
-
-class SparseDocumentCursor(SparseCoefficientCursor):
-    """Lazily expose an in-memory sparse tree one reached scale at a time."""
-
-    def __init__(self, document: SparseMultiLODDocument) -> None:
-        scales = tuple(
-            SparseCoefficientScaleDirectory(
-                row_count=rows.row_count,
-                capacity=rows.capacity,
-                value_width=rows.values.shape[-1],
-                ordinals_path=Path(),
-                valid_counts_path=Path(),
-                significant_path=Path(),
-                successor_masks_path=Path(),
-                values_path=Path(),
-                pages=(),
-            )
-            for rows in document.scales
-        )
-        super().__init__(
-            SparseCoefficientStoreHeader(
-                layout=document.layout,
-                document_rms=float(document.document_rms),
-                relative_epsilon=document.relative_epsilon,
-                scales=scales,
-                source_parameters=document.source_parameters,
-            )
-        )
-        self.document = document
-        self._mapped_scales = set()
-        self._device_scales: dict[
-            tuple[int, str, int | None], SparseCoefficientRows
-        ] = {}
-        self._non_blocking = False
-
-    def to(
-        self,
-        device: torch.device | str,
-        *,
-        non_blocking: bool = False,
-    ) -> "SparseDocumentCursor":
-        """Stage roots only; every deeper scale remains lazy until reached."""
-
-        self._non_blocking = non_blocking
-        self._device_scale(0, device)
-        return self
-
-    def _device_scale(
+    def ground_truth_successor_masks(
         self,
         scale: int,
-        device: torch.device | str,
-    ) -> SparseCoefficientRows:
-        target = torch.device(device)
-        key = (scale, target.type, target.index)
-        cached = self._device_scales.get(key)
-        if cached is not None:
-            return cached
-        source = self.document.scales[scale]
-        cached = replace(
-            source,
-            values=source.values.to(
-                target, non_blocking=self._non_blocking
-            ),
-            ordinals=source.ordinals.to(
-                target, non_blocking=self._non_blocking
-            ),
-            valid_counts=source.valid_counts.to(
-                target, non_blocking=self._non_blocking
-            ),
-            significant=source.significant.to(
-                target, non_blocking=self._non_blocking
-            ),
-            successor_masks=source.successor_masks.to(
-                target, non_blocking=self._non_blocking
-            ),
-        )
-        self._device_scales[key] = cached
-        self._mapped_scales.add(scale)
-        return cached
-
-    def gather(
-        self,
-        scale: int,
-        ordinals: torch.Tensor,
         *,
-        device: torch.device | str,
-    ) -> SparseCoefficientRows:
-        source = self._device_scale(scale, device)
-        return _gather_memory_rows(
-            source,
-            ordinals,
-            capacity=source.capacity,
+        device: torch.device | str = "cpu",
+    ) -> torch.Tensor:
+        """Read one compact O(stored rows) GT route field, without values."""
+
+        directory = self.header.scales[scale]
+        masks = self._map_file(
+            directory.successor_masks_path,
+            dtype=torch.uint8,
+            size=directory.row_count,
         )
-
-    def roots(self, *, device: torch.device | str) -> SparseCoefficientRows:
-        roots = self._device_scale(0, device)
-        return self.gather(0, roots.ordinals, device=device)
-
-
-def _gather_memory_rows(
-    source: SparseCoefficientRows,
-    ordinals: torch.Tensor,
-    *,
-    capacity: int,
-) -> SparseCoefficientRows:
-    """Gather a sparse ordinal list, synthesizing only requested misses."""
-
-    requested = ordinals.detach().to(
-        device=source.ordinals.device,
-        dtype=torch.int64,
-    )
-    positions = torch.searchsorted(source.ordinals, requested)
-    clamped = positions.clamp(max=max(source.row_count - 1, 0))
-    matched = (
-        positions.lt(source.row_count)
-        & source.ordinals.index_select(0, clamped).eq(requested)
-        if source.row_count
-        else torch.zeros_like(requested, dtype=torch.bool)
-    )
-    matched_sources = clamped[matched]
-    width = source.values.shape[-1]
-    values = source.values.new_zeros(requested.shape[0], width)
-    valid_counts = torch.full(
-        (requested.shape[0],),
-        width,
-        dtype=torch.int32,
-        device=requested.device,
-    )
-    significant = torch.zeros(
-        requested.shape[0],
-        dtype=torch.bool,
-        device=requested.device,
-    )
-    successor_masks = torch.zeros(
-        requested.shape[0],
-        dtype=torch.uint8,
-        device=requested.device,
-    )
-    values[matched] = source.values.index_select(0, matched_sources)
-    valid_counts[matched] = source.valid_counts.index_select(
-        0,
-        matched_sources,
-    )
-    significant[matched] = source.significant.index_select(
-        0,
-        matched_sources,
-    )
-    successor_masks[matched] = source.successor_masks.index_select(
-        0,
-        matched_sources,
-    )
-    return SparseCoefficientRows(
-        values=values,
-        ordinals=requested,
-        valid_counts=valid_counts,
-        significant=significant,
-        successor_masks=successor_masks,
-        capacity=capacity,
-    )
-
-
-class _PackedSparseDocumentCache:
-    """One coalesced scale transfer shared by all cursors in a ragged pack."""
-
-    def __init__(self, batch: SparseMultiLODBatch) -> None:
-        self.batch = batch
-        self.scale_offsets = tuple(
-            tuple(int(value) for value in scale.document_offsets)
-            for scale in batch.scales
-        )
-        self.device_scales: dict[
-            tuple[int, str, int | None], PackedSparseCoefficientScale
-        ] = {}
-        self.non_blocking = False
-
-    def scale(
-        self,
-        scale: int,
-        device: torch.device | str,
-    ) -> PackedSparseCoefficientScale:
-        target = torch.device(device)
-        key = (scale, target.type, target.index)
-        cached = self.device_scales.get(key)
-        if cached is not None:
-            return cached
-        source = self.batch.scales[scale]
-        cached = replace(
-            source,
-            values=source.values.to(
-                target, non_blocking=self.non_blocking
-            ),
-            ordinals=source.ordinals.to(
-                target, non_blocking=self.non_blocking
-            ),
-            valid_counts=source.valid_counts.to(
-                target, non_blocking=self.non_blocking
-            ),
-            significant=source.significant.to(
-                target, non_blocking=self.non_blocking
-            ),
-            successor_masks=source.successor_masks.to(
-                target, non_blocking=self.non_blocking
-            ),
-            document_offsets=source.document_offsets.to(
-                target, non_blocking=self.non_blocking
-            ),
-        )
-        self.device_scales[key] = cached
-        return cached
-
-    def document_rows(
-        self,
-        document: int,
-        scale: int,
-        device: torch.device | str,
-    ) -> SparseCoefficientRows:
-        packed = self.scale(scale, device)
-        start, stop = self.scale_offsets[scale][document : document + 2]
-        return SparseCoefficientRows(
-            values=packed.values[start:stop],
-            ordinals=packed.ordinals[start:stop],
-            valid_counts=packed.valid_counts[start:stop],
-            significant=packed.significant[start:stop],
-            successor_masks=packed.successor_masks[start:stop],
-            capacity=packed.document_capacities[document],
-        )
-
-
-class PackedSparseDocumentCursor(SparseCoefficientCursor):
-    """One document view into a shared, lazily transferred ragged batch."""
-
-    def __init__(
-        self,
-        cache: _PackedSparseDocumentCache,
-        document: int,
-    ) -> None:
-        batch = cache.batch
-        scale_count = batch.document_scale_counts[document]
-        scales = tuple(
-            SparseCoefficientScaleDirectory(
-                row_count=(
-                    cache.scale_offsets[scale][document + 1]
-                    - cache.scale_offsets[scale][document]
-                ),
-                capacity=(
-                    batch.scales[scale].document_capacities[document]
-                ),
-                value_width=batch.scales[scale].values.shape[-1],
-                ordinals_path=Path(),
-                valid_counts_path=Path(),
-                significant_path=Path(),
-                successor_masks_path=Path(),
-                values_path=Path(),
-                pages=(),
-            )
-            for scale in range(scale_count)
-        )
-        super().__init__(SparseCoefficientStoreHeader(
-            layout=batch.layouts[document],
-            document_rms=float(batch.document_rms[document]),
-            relative_epsilon=batch.relative_epsilon,
-            scales=scales,
-            source_parameters=batch.source_parameters[document],
-        ))
-        self.cache = cache
-        self.document_index = document
-
-    def to(
-        self,
-        device: torch.device | str,
-        *,
-        non_blocking: bool = False,
-    ) -> "PackedSparseDocumentCursor":
-        self.cache.non_blocking = non_blocking
-        self.cache.scale(0, device)
-        return self
-
-    def gather(
-        self,
-        scale: int,
-        ordinals: torch.Tensor,
-        *,
-        device: torch.device | str,
-    ) -> SparseCoefficientRows:
-        source = self.cache.document_rows(
-            self.document_index,
-            scale,
-            device,
-        )
-        return _gather_memory_rows(
-            source,
-            ordinals,
-            capacity=source.capacity,
-        )
-
-    def roots(self, *, device: torch.device | str) -> SparseCoefficientRows:
-        roots = self.cache.document_rows(self.document_index, 0, device)
-        return _gather_memory_rows(
-            roots,
-            roots.ordinals,
-            capacity=roots.capacity,
-        )
-
-
-def packed_sparse_document_cursors(
-    batch: SparseMultiLODBatch,
-) -> tuple[PackedSparseDocumentCursor, ...]:
-    """Expose independent cursors over one coalesced sparse source pack."""
-
-    cache = _PackedSparseDocumentCache(batch)
-    return tuple(
-        PackedSparseDocumentCursor(cache, document)
-        for document in range(batch.document_count)
-    )
-
+        return masks.to(device)
 
 __all__ = [
     "SPARSE_COEFFICIENT_STORE_FORMAT",
@@ -909,10 +592,6 @@ __all__ = [
     "SparseCoefficientScaleDirectory",
     "SparseCoefficientStoreHeader",
     "SparseCoefficientStoreWriter",
-    "SparseDocumentCursor",
-    "PackedSparseDocumentCursor",
-    "SparseFrontierStep",
     "open_sparse_coefficient_store",
-    "packed_sparse_document_cursors",
     "write_sparse_coefficient_document",
 ]

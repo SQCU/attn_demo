@@ -7,10 +7,8 @@ import torch
 import dragonviews
 
 from src.data.image_serialization import ImageCoefficientSerialization
-from src.data.sparse_multilod import SparseMultiLODDocument
 from src.data.sparse_coefficient_store import SparseCoefficientCursor
 from src.data.streaming_sparse_haar import (
-    analyze_sparse_haar_multilod,
     analyze_sparse_haar_multilod_to_cursor,
 )
 
@@ -152,31 +150,6 @@ def _prepare_field(source: DragonSparseMultiLODSource, sample_key: object):
     return layout, parameters, sample_region
 
 
-def prepare(
-    source: DragonSparseMultiLODSource,
-    sample_keys: tuple[object, ...],
-) -> tuple[SparseMultiLODDocument, ...]:
-    """Evaluate bounded field regions and retain only sparse Haar rows."""
-
-    documents = []
-    for sample_key in sample_keys:
-        layout, parameters, sample_region = _prepare_field(source, sample_key)
-
-        documents.append(
-            analyze_sparse_haar_multilod(
-                sample_region,
-                layout=layout,
-                relative_epsilon=source.relative_epsilon,
-                cells_per_row=source.physical_cells_per_row,
-                maximum_sample_buffer_pixels=(
-                    source.maximum_sample_buffer_pixels
-                ),
-                source_parameters=parameters[0],
-            )
-        )
-    return tuple(documents)
-
-
 def prepare_cursors(
     source: DragonSparseMultiLODSource,
     sample_keys: tuple[object, ...],
@@ -207,6 +180,5 @@ def prepare_cursors(
 __all__ = [
     "DragonSparseMultiLODSource",
     "open_source",
-    "prepare",
     "prepare_cursors",
 ]

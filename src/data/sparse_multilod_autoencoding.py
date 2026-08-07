@@ -21,7 +21,6 @@ from .image_serialization import ImageCoefficientSerialization
 from .source import CoefficientSampleKey
 from .sparse_coefficient_store import (
     SparseCoefficientCursor,
-    SparseDocumentCursor,
 )
 from .sparse_frontier_sampling import (
     SampledSparseFrontier,
@@ -42,17 +41,13 @@ from .sparse_multilod import (
 )
 
 
-SparseMultiLODProducer = Callable[
-    [tuple[object, ...]],
-    tuple[SparseMultiLODDocument, ...],
-]
 SparseMultiLODCursorProducer = Callable[
     [tuple[object, ...]],
     tuple[SparseCoefficientCursor, ...],
 ]
 
 SPARSE_SCALE_NORMALIZATION_ROW_TAG = 4097
-SPARSE_SCALE_NORMALIZATION_PHYSICAL_HEADER_VALUES = 9
+SPARSE_SCALE_NORMALIZATION_PHYSICAL_HEADER_VALUES = 4
 
 
 class SparseScaleSuccessorTargets(NamedTuple):
@@ -194,14 +189,7 @@ def prepare_sparse_multilod_metadata(
             coefficients_for_document * quantization
         ).to(torch.int64)
         header = torch.tensor(
-            (
-                SPARSE_SCALE_NORMALIZATION_ROW_TAG,
-                0,
-                basis_count,
-                scale_normalization_fractional_bits,
-                document_scale_count,
-                coefficients.scales[0].document_capacities[document],
-            ),
+            (SPARSE_SCALE_NORMALIZATION_ROW_TAG,),
             dtype=torch.int64,
             device=device,
         )
@@ -231,59 +219,48 @@ def prepare_sparse_multilod_metadata(
 def sparse_scale_input_scales_from_metadata_rows(
     rows: PackedIntegerDescriptorRows,
     *,
-    execution_scale_count: int | None = None,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Recover public log-quantized scale statistics without a side channel."""
+    document_scale_counts: tuple[int, ...],
+    scale_count: int,
+    fractional_bits: int,
+) -> torch.Tensor:
+    """Interpret every learned row as a bounded normalization program.
 
-    row_counts = rows.document_row_offsets.diff().to(torch.int64)
-    document_ids = torch.repeat_interleave(
-        torch.arange(
-            row_counts.shape[0],
-            dtype=torch.int64,
-            device=rows.values.device,
-        ),
-        row_counts,
-        output_size=rows.values.shape[0],
-    )
-    selected = rows.values[:, 0].eq(SPARSE_SCALE_NORMALIZATION_ROW_TAG)
-    values = rows.values[selected]
-    selected_documents = document_ids[selected]
-    starts = values[:, 4]
-    counts = values[:, 5]
-    fractional_bits = values[:, 6]
+    Sparse multi-LOD metadata has exactly one physical RVQ row per document.
+    Exact public geometry supplies only the program domain; the learned values
+    remain free to make normalization errors that reconstruction can train.
+    """
+
+    values = rows.values
     basis_slots = torch.arange(
         rows.values.shape[1]
         - SPARSE_SCALE_NORMALIZATION_PHYSICAL_HEADER_VALUES,
         dtype=torch.int64,
         device=rows.values.device,
     )
-    first_rows = starts.eq(0)
-    document_scale_counts_tensor = torch.zeros(
-        row_counts.shape[0],
+    coefficients = values[:, 4:].to(torch.float32) / float(
+        1 << fractional_bits
+    )
+    document_basis_counts = torch.tensor(
+        tuple(
+            min(count, basis_slots.shape[0])
+            for count in document_scale_counts
+        ),
         dtype=torch.int64,
-        device=rows.values.device,
-    ).index_copy(
-        0,
-        selected_documents[first_rows],
-        values[first_rows, 7],
+        device=values.device,
     )
-    scale_count = (
-        int(document_scale_counts_tensor.max())
-        if execution_scale_count is None
-        else int(execution_scale_count)
-    )
-    coefficients = values[:, 9:].to(torch.float32) / (
-        torch.ones_like(fractional_bits) << fractional_bits
-    ).to(torch.float32)[:, None]
     coefficients = coefficients * basis_slots[None, :].lt(
-        counts[:, None]
+        document_basis_counts[:, None]
     ).to(coefficients.dtype)
     scale_slots = torch.arange(
         scale_count,
         dtype=torch.float32,
         device=rows.values.device,
     )
-    scale_counts = values[:, 7].to(torch.float32)
+    scale_counts = torch.tensor(
+        document_scale_counts,
+        dtype=torch.float32,
+        device=values.device,
+    )
     basis = torch.cos(
         math.pi
         * (scale_slots[None, :, None] + 0.5)
@@ -294,29 +271,45 @@ def sparse_scale_input_scales_from_metadata_rows(
     reconstructed = reconstructed * scale_slots[None, :].lt(
         scale_counts[:, None]
     ).to(reconstructed.dtype)
-    log_scales = torch.zeros(
-        row_counts.shape[0],
-        scale_count,
-        dtype=torch.float32,
-        device=rows.values.device,
-    ).index_copy(
-        0,
-        selected_documents,
-        reconstructed,
+    return torch.exp2(reconstructed)
+
+
+def prepare_sparse_multilod_documents(
+    documents: tuple[SparseMultiLODDocument, ...],
+    *,
+    serialization: ImageCoefficientSerialization,
+    metadata_descriptor_width: int,
+    scale_normalization_fractional_bits: int,
+) -> PreparedSparseMultiLOD:
+    """Pack already executed sparse documents without opening a data source."""
+
+    coefficients = pack_sparse_multilod_documents(documents)
+    coefficient_tokens = prepare_sparse_coefficient_tokens(
+        coefficients,
+        scale_normalization_fractional_bits=(
+            scale_normalization_fractional_bits
+        ),
     )
-    root_capacities = torch.zeros(
-        row_counts.shape[0],
-        dtype=torch.int64,
-        device=rows.values.device,
-    ).index_copy(
-        0,
-        selected_documents[first_rows],
-        values[first_rows, 8],
+    metadata_rows, metadata_rvq_rows = prepare_sparse_multilod_metadata(
+        coefficients,
+        coefficient_tokens,
+        serialization=serialization,
+        descriptor_width=metadata_descriptor_width,
+        scale_normalization_fractional_bits=(
+            scale_normalization_fractional_bits
+        ),
     )
-    return (
-        torch.exp2(log_scales),
-        root_capacities,
-        document_scale_counts_tensor,
+    return PreparedSparseMultiLOD(
+        coefficients=coefficients,
+        coefficient_tokens=coefficient_tokens,
+        tree_route=sparse_tree_route_from_coefficients(coefficients),
+        metadata_rows=metadata_rows,
+        metadata_rvq_rows=metadata_rvq_rows,
+        log_relative_epsilon=torch.tensor(
+            coefficients.relative_epsilon,
+            dtype=torch.float32,
+            device=coefficients.document_rms.device,
+        ).log(),
     )
 
 
@@ -324,39 +317,10 @@ def sparse_scale_input_scales_from_metadata_rows(
 class SparseMultiLODDataModule:
     """Prepare only source-emitted sparse coefficient rows."""
 
-    source: SparseMultiLODProducer
+    cursor_source: SparseMultiLODCursorProducer
     serialization: ImageCoefficientSerialization
     metadata_descriptor_width: int
     scale_normalization_fractional_bits: int
-    cursor_source: SparseMultiLODCursorProducer | None = None
-
-    def documents(
-        self,
-        sample_keys: Sequence[object],
-        *,
-        maximum_scale_count: int | None = None,
-    ) -> tuple[SparseMultiLODDocument, ...]:
-        """Generate sparse documents directly without a persistence detour."""
-
-        return self.source(tuple(
-            CoefficientSampleKey(
-                identity=sample_key,
-                maximum_scale_count=maximum_scale_count,
-            )
-            for sample_key in sample_keys
-        ))
-
-    def prepare(
-        self,
-        sample_keys: Sequence[object],
-        *,
-        maximum_scale_count: int | None = None,
-    ) -> PreparedSparseMultiLOD:
-        documents = self.documents(
-            sample_keys,
-            maximum_scale_count=maximum_scale_count,
-        )
-        return self.prepare_documents(documents)
 
     def prepare_documents(
         self,
@@ -364,33 +328,13 @@ class SparseMultiLODDataModule:
     ) -> PreparedSparseMultiLOD:
         """Pack already sampled sparse frontiers without reopening a source."""
 
-        coefficients = pack_sparse_multilod_documents(documents)
-        coefficient_tokens = prepare_sparse_coefficient_tokens(
-            coefficients,
-            scale_normalization_fractional_bits=(
-                self.scale_normalization_fractional_bits
-            ),
-        )
-        metadata_rows, metadata_rvq_rows = prepare_sparse_multilod_metadata(
-            coefficients,
-            coefficient_tokens,
+        return prepare_sparse_multilod_documents(
+            documents,
             serialization=self.serialization,
-            descriptor_width=self.metadata_descriptor_width,
+            metadata_descriptor_width=self.metadata_descriptor_width,
             scale_normalization_fractional_bits=(
                 self.scale_normalization_fractional_bits
             ),
-        )
-        return PreparedSparseMultiLOD(
-            coefficients=coefficients,
-            coefficient_tokens=coefficient_tokens,
-            tree_route=sparse_tree_route_from_coefficients(coefficients),
-            metadata_rows=metadata_rows,
-            metadata_rvq_rows=metadata_rvq_rows,
-            log_relative_epsilon=torch.tensor(
-                coefficients.relative_epsilon,
-                dtype=torch.float32,
-                device=coefficients.document_rms.device,
-            ).log(),
         )
 
     def cursors(
@@ -406,11 +350,7 @@ class SparseMultiLODDataModule:
             )
             for sample_key in sample_keys
         )
-        if self.cursor_source is not None:
-            return self.cursor_source(keys)
-        return tuple(
-            SparseDocumentCursor(document) for document in self.source(keys)
-        )
+        return self.cursor_source(keys)
 
     def prepare_sampled_frontiers(
         self,
@@ -428,14 +368,18 @@ class SparseMultiLODDataModule:
             sample_keys,
             maximum_scale_count=sampling.maximum_scale_count,
         )
-        return self.prepare_sampled_frontiers_from_cursors(
-            cursors,
-            estimator,
-            sampling,
-            estimator_perplexity=estimator_perplexity,
-            device=device,
-            generator=generator,
-        )
+        try:
+            return self.prepare_sampled_frontiers_from_cursors(
+                cursors,
+                estimator,
+                sampling,
+                estimator_perplexity=estimator_perplexity,
+                device=device,
+                generator=generator,
+            )
+        finally:
+            for cursor in cursors:
+                cursor.close()
 
     def prepare_sampled_frontiers_from_cursors(
         self,
@@ -499,19 +443,14 @@ def open_sparse_multilod_data_module(
 
     module_name, function_name = reference.rsplit(":", 1)
     module = import_module(module_name)
-    prepare = getattr(module, function_name)
+    prepare_cursors = getattr(module, function_name)
     state = module.open_source(
         config=config,
         device=device,
         serialization=serialization,
     )
     return SparseMultiLODDataModule(
-        source=partial(prepare, state),
-        cursor_source=(
-            partial(getattr(module, "prepare_cursors"), state)
-            if hasattr(module, "prepare_cursors")
-            else None
-        ),
+        cursor_source=partial(prepare_cursors, state),
         serialization=serialization,
         metadata_descriptor_width=metadata_descriptor_width,
         scale_normalization_fractional_bits=(
@@ -560,11 +499,11 @@ __all__ = [
     "PreparedSampledSparseMultiLOD",
     "SparseMultiLODDataModule",
     "SparseMultiLODCursorProducer",
-    "SparseMultiLODProducer",
     "SparseScaleSuccessorTargets",
     "open_sparse_multilod_data_module",
     "open_sparse_multilod_autoencoding_data_module",
     "prepare_sparse_successor_targets",
     "prepare_sparse_multilod_metadata",
+    "prepare_sparse_multilod_documents",
     "sparse_scale_input_scales_from_metadata_rows",
 ]

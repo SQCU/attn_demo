@@ -47,22 +47,25 @@ wallclock reconstruction descent.
 ## Why fixed chunks are not the final rate model
 
 Fixed-width chunks remove parameter growth but a dense coefficient document can
-still grow context in proportion to coefficient count.  The high-resolution
-study deliberately makes that problem visible.  The intended rate mechanism
-is learned support selection over the Morton coefficient tree:
+still grow context in proportion to coefficient count. The high-resolution
+study deliberately makes that problem visible. The intended rate mechanism is
+learned support selection over the Morton coefficient tree:
 
-- the ordinary encoder consumes the complete configured training prefix;
+- the A policy visits a causally sampled coefficient frontier and embeds only
+  the retained rows on that frontier;
 - the online epsilon/ZTP head predicts which successor tree sections contain
   coefficients significant at the sampled epsilon;
-- later experiments can serialize only selected live sections plus explicit
-  skip decisions;
+- the B policy reconstructs on the topology it actually predicted, including
+  its false-positive rows and omitted false-negative subtrees;
 - no dense support mask, dense destination matrix, or same-shape batch is
   materialized to represent absence.
 
-Until learned support serialization clears its reconstruction gate, dense
-Morton chunks remain the correctness reference and maximum context is an
-explicit model configuration.  Prefix truncation is a bitrate decision, never
-an instruction to reconstruct unseen target coefficients.
+An early exact prefix is a declared curriculum policy, not a correction
+channel: learned sampling grows in proportion to estimator readiness. After
+that prefix, a wrong sampled decision changes the rows seen by the encoder or
+decoder. The corresponding missed/excess route likelihood and coefficient
+error remain visible to optimization. Prefix truncation is never silently
+substituted for a routing decision.
 
 ## Public high-resolution stress distribution
 
@@ -116,13 +119,13 @@ collapsed without visiting its leaves.
 The lazy mixed-resolution curriculum does not admit every available detail
 scale at step zero. For every document/scale bin `i`, let `G_i` be the input
 tree's retained rows and `S_i` the rows actually executed after causal
-GT/estimator meta-sampling. Let `R` include both the fixed learned route IDs and
-every exact route-exception operand row, and let `M` be semantic metadata. The
+GT/estimator meta-sampling. Let `R` be the fixed learned route IDs, `M` the
+semantic metadata tokens and `H` the exact geometry-header words. The
 admission statistic is the sparse-support intersection over its envelope plus
 all public overhead:
 
 ```
-sum_i min(G_i, S_i) / (sum_i max(G_i, S_i) + R + M).
+sum_i min(G_i, S_i) / (sum_i max(G_i, S_i) + R + M + H).
 ```
 
 The next finer scale enters only after an EMA reaches the configured fraction
@@ -130,8 +133,9 @@ and the frontier estimator clears its independent perplexity gate. Binwise
 intersection/union means false positives in one image or scale cannot cancel
 false negatives in another. Dense address capacity is absent from the
 equation: making an unmaterialized zero universe larger cannot improve the
-score. A compact but wrong tree and an exact tree with linear exception bloat
-both fail for their own reasons.
+score. A compact but wrong tree fails because its sparse intersection shrinks
+and its executed false positives enlarge the union; there is no correction
+stream capable of concealing that error.
 
 The same frontier applies before procedural rendering. A shared open-dyadic
 geometry policy constructs each shape from a small approximation plane and a
@@ -157,27 +161,28 @@ Jensen-Shannon distances for scale mass, successor masks and branching arity,
 and normalized depth error. These measures are additive across ragged
 microbatches and never export a raster or construct a dense support plane.
 
-Semantic field metadata and route topology are reported separately. A field
-descriptor serializes a fixed graph plus arrays indexed by scale, so its token
-length is `O(scale_count) = O(log tree_node_count)` for a dyadic hierarchy. An
-exact arbitrary occupied topology cannot in general have an
-`O(log tree_node_count)` code: its information content can be linear in its
-occupied nodes. The ZTP route RVQ therefore remains an entropy-bearing sparse
-program. Every training record reports executed coefficient rows, semantic
-metadata rows, fixed route IDs and exact exception rows separately. Curriculum
-charges their complete public sum; metadata and route prefixes cannot hide as
-uncharged overhead.
+Semantic field metadata and route topology are reported separately. One
+high-dimensional field descriptor is projected from a fixed number of RVQ
+tokens, so its sequence length is constant even though its decoded scale
+program describes an open-depth hierarchy. An exact arbitrary occupied
+topology cannot in general have an `O(log tree_node_count)` code: its
+information content can be linear in its occupied nodes. The fixed route RVQ
+is consequently a learned distribution model, not a lossless escape hatch.
+Every training record reports executed coefficient rows, semantic metadata
+tokens and fixed route IDs separately. Curriculum charges their complete
+public sum; neither prefix can hide as uncharged overhead.
 
-Each image now has one 64-coordinate metadata row. Its header and cosine-series
-coordinates jointly describe root capacity, active depth and the complete
-log-normalization function. Up to 55 scales the series has one basis
+Each image has one 64-coordinate learned metadata row for the complete
+log-normalization function. Up to 57 scales the series has one basis
 coefficient per scale; deeper trees retain the same row and use its smooth
 continuation. Two learned RVQ stages plus document/row framing cost seven
-tokens per image, independent of scale count. Recovering structural values
-from the learned high-dimensional row is intentional codec semantics: the
-producer chooses an in-channel representation and the consumer reconstructs
-from exactly those transmitted atoms. There is no privileged integer side
-channel that could disagree with the representation used by the DNN.
+embedded tokens per image, independent of scale count. Image extent is not a
+learned policy: a separate five-word public codec header carries height, width,
+full transform depth, brick width and admitted scale count exactly. Those five
+words are charged as metadata transport but do not consume transformer context.
+They are the only values allowed to size route execution; an erroneous learned
+normalization can therefore earn reconstruction loss but cannot allocate an
+unbounded tensor.
 
 That semantic-header measurement is separate from the epsilon-tree route. The
 first route codec grouped sixteen live-node records and consequently paid RVQ
@@ -194,24 +199,16 @@ route prefix is six tokens for a two-scale, six-scale, or future high-resolution
 image. Six 8-bit choices address a compositional 48-bit latent code space;
 scale count is not part of the sequence-length equation.
 
-Exact transport still has an information-theoretic escape hatch. Any row where
-the projected field differs from the sampled ZTP field emits one operand row
-containing document, scale, Morton ordinal and successor mask. Route length is
-therefore
-
-```
-6 + exact_projection_exception_rows,
-```
-
-not six times the number of scales and not proportional to occupied nodes when
-the learned whole-image projection fits. The intended trained regime is zero
-to two innovations, hence six to eight route tokens per image. That is a
-measured target rather than an assumption: telemetry splits the fixed route IDs
-from exact exception rows. Both the frontier estimator and public route head
-start at the observed corpus mask prior, rather than a synthetic all-zero law.
-The projection's parameter count is independent of image node count, and full
-nonnegative int64 scale and Morton address features do not enlarge its six-token
-vocabulary.
+There is deliberately no exact transport escape hatch. Route length is six
+IDs per image. A projected mask error becomes the topology executed by content
+analysis and synthesis: a false positive allocates a sparse zero-target row,
+while a false negative omits the source row and charges its coefficient energy.
+Categorical and child-bit likelihoods give the route head gradients for both
+mistake classes. Both the frontier estimator and public route head start at the
+observed corpus mask prior rather than a synthetic all-zero law. The
+projection's parameter count is independent of image node count, and full
+nonnegative int64 scale and Morton address features do not enlarge its
+six-token vocabulary.
 
 ## Concrete 16K call admission
 
@@ -234,27 +231,28 @@ historical evaluator preceded the compact one-row metadata codec. Under the
 current codec, the attention document contains 1,872 content rows plus one
 semantic metadata row, hence 1,873 rows. The public metadata stream uses two
 RVQ IDs plus five framing tokens, and the separate whole-document route uses
-six learned IDs. At the zero-exception training limit, public transport is
-therefore
+six learned IDs. The embedded transformer context and learned public symbols
+are therefore
 
 ```
-K + metadata transport + route IDs = 1,872 + 7 + 6 = 1,885 tokens.
+transformer context = K + metadata embeddings = 1,872 + 7 = 1,879 rows
+learned public symbols = 1,879 + 6 route IDs = 1,885
 ```
 
-The largest materialized coefficient-row axis was 512, not 5,592,416.
-Peak CUDA allocation was 297,180,672 bytes for inference and 1,092,748,800
-bytes for the backward call. The sparse-zero route initialization predicted
-74.57 percent of this deliberately simple tree's masks and required 476 exact
-exception records. That initialization statistic is not a trained sparsity
-claim; the route loss trains those exception records toward zero while exact
-records preserve the source tree during training.
+The exact five-word geometry header is reported separately, making 1,890
+public row/word units if deliberately added as a coarse transport count. It is
+not expanded into transformer embeddings.
+
+The historical sparse call established that the largest materialized
+coefficient-row axis was 512, not 5,592,416. Its memory figures predate the
+on-policy route and must be refreshed by the current evaluator before they are
+used as performance evidence.
 
 Normalization is also counted transport. Each scale's reciprocal RMS is
-log2-quantized into ordinary semantic-metadata rows, together with the root
-brick capacity. Synthesis reconstructs these values by decoding the public
-metadata IDs. No floating scale statistics, root capacities, scale-local
-validity masks, or dense geometry cross the public encoder/decoder boundary as
-an uncounted side channel.
+log2-quantized into the ordinary semantic-metadata row. Synthesis reconstructs
+these values by decoding the public metadata IDs. Exact bounded geometry
+crosses the encoder/decoder boundary only in the explicitly counted five-word
+header; no scale-local validity mask or coefficient-capacity geometry does.
 
 The optional scale-stop-gradient ablation uses the same storage law. Each
 scale frame has a rectangular query/source attention relation, but its mask is
@@ -263,22 +261,19 @@ otherwise tempting `frame_query_blocks * prefix_key_blocks` presence grid.
 Its mask storage is bounded by retained query rows times the local-window block
 band, independent of the finest addressable coefficient plane.
 
-Worker-to-trainer transport is also ragged and coalesced. A worker packs the
-independently sampled documents once by scale. All per-document cursors retain
-their own layout, offsets, capacities and source provenance, while sharing one
-lazy device cache. Reaching a scale therefore transfers each packed tensor
-field once, rather than issuing the same five transfers separately for every
-document. Unreached scales remain on the host.
+Worker-to-trainer transport is cursor-native. Workers construct bounded sparse
+coefficient stores and return independently owned cursors. The trainer chooses
+the A frontier before packing; only rows reached by that frontier are gathered
+and transferred. Unreached scales and absent addresses therefore never enter a
+packed batch or device-sized validity mask.
 
-At the beginning of pretraining, learned structural atoms are not assumed to
-already decode an exact tree. Synthesis reconstruction therefore executes the
-sampled ground-truth route while metadata RVQ fit and public-route likelihood
-are optimized on their counterfactual transmitted representations. Decoded
-metadata still supplies synthesis normalization, so that channel cannot hide
-behind teacher values. Public inference has no teacher-route entry point and
-continues to derive its complete structure from learned atoms. Admission of
-sampled public-route execution is an online codec-quality decision, not an
-initialization accident.
+At the beginning of pretraining, the B route is meta-sampled between target and
+learned decisions in proportion to its online perplexity-derived readiness.
+That selection happens before content projection. Learned decisions are never
+repaired after selection: synthesis executes their topology and loss observes
+their omissions and additions. In parallel, metadata RVQ and route likelihood
+are optimized for the counterfactual all-learned representation. Public
+inference has only the learned-route entry point.
 
 ### Sparse frontier smoke receipt, 2026-08-06
 
@@ -294,11 +289,10 @@ recovery.
 At step 208, coefficient loss was 0.859. The epsilon-frontier head reached
 83.9% mask accuracy and perplexity 1.80, and the reconstructed/target retained
 row ratio was 1.067. Metadata transport was exactly 112 tokens for sixteen
-images, or seven per image. The fixed public route was 96 IDs, or six per
-image, but still required 1,672 exact exception rows. Thus data preparation and
-sparse execution have cleared the smoke gate; public-route admission has not.
-The next run must show those exceptions collapsing before learned-route
-execution replaces teacher routing.
+images, or seven per image. That receipt predates on-policy B execution, so it
+is evidence for the sparse renderer/frontier throughput only. It is not
+evidence that the current route loss, executed topology, or distribution
+divergence has converged; the replacement run must report those directly.
 
 This evaluator establishes call representability for a ground-truth sparse
 16K tree. It intentionally does not estimate the natural-image distribution

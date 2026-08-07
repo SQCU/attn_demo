@@ -12,7 +12,6 @@ from src.data.sparse_coefficient_store import (
     SparseCoefficientStoreHeader,
     open_sparse_coefficient_store,
 )
-from src.data.sparse_multilod import SparseMultiLODDocument
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,30 +52,8 @@ def prepare_cursors(
     )
 
 
-def prepare(
-    source: IndexedSparseCoefficientSource,
-    sample_keys: tuple[object, ...],
-) -> tuple[SparseMultiLODDocument, ...]:
-    """Compatibility path that materializes sparse events but never capacities."""
-
-    documents = []
-    for cursor in prepare_cursors(source, sample_keys):
-        rows = cursor.exact_prefix(len(cursor.header.scales), device="cpu")
-        documents.append(
-            SparseMultiLODDocument(
-                layout=cursor.header.layout,
-                scales=rows,
-                document_rms=torch.tensor(cursor.header.document_rms),
-                relative_epsilon=cursor.header.relative_epsilon,
-                source_parameters=cursor.header.source_parameters,
-            )
-        )
-    return tuple(documents)
-
-
 __all__ = [
     "IndexedSparseCoefficientSource",
     "open_source",
-    "prepare",
     "prepare_cursors",
 ]

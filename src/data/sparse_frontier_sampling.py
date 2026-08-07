@@ -197,6 +197,11 @@ def sample_sparse_frontiers(
         if isinstance(estimator_perplexity, int | float)
         else tuple(float(value) for value in estimator_perplexity)
     )
+    if len(perplexities) < maximum_scales:
+        raise ValueError(
+            "frontier policy requires one measured perplexity for every "
+            "admitted scale"
+        )
     current_rows: list[SparseCoefficientRows | None] = []
     for cursor in cursors:
         current_rows.append(cursor.roots(device=device))
@@ -237,7 +242,7 @@ def sample_sparse_frontiers(
             )
         logits_parts = packed_logits.split(counts)
         probability = estimator_probability_from_perplexity(
-            perplexities[min(scale, len(perplexities) - 1)],
+            perplexities[scale],
             category_count=config.category_count,
         )
         requested_parts = []
@@ -320,7 +325,7 @@ def sample_sparse_frontiers(
             ):
                 stop = start + count
                 if count:
-                    current_rows[document] = cursors[document].gather(
+                    current_rows[document] = cursors[document].gather_policy(
                         scale + 1,
                         packed_requests[start:stop],
                         device=device,

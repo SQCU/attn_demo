@@ -1,5 +1,5 @@
 {
-  "source": "src.data.sources.tinystories_sparse_multilod:prepare",
+  "source": "src.data.sources.tinystories_sparse_multilod:prepare_cursors",
   "config": {
     "corpus_path": "data/raw/TinyStories-train.txt",
     "rewrite_path": "data/splits/scheherazade.jsonl",
@@ -50,6 +50,7 @@
     },
     "dtype": "float32",
     "relative_epsilon": 0.003,
-    "maximum_sample_buffer_pixels": 65536
+    "maximum_sample_buffer_pixels": 65536,
+    "maximum_buffered_coefficient_rows": 1024
   }
 }

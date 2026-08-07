@@ -161,6 +161,35 @@ class SparseTreeExecution:
     sequence_ordinals: torch.Tensor
 
 
+def sparse_row_valid_counts(
+    layout: CoefficientLayout,
+    scale: int,
+    ordinals: torch.Tensor,
+) -> torch.Tensor:
+    """Derive sparse-row payload counts from geometry, never stored support.
+
+    This applies equally to ground-truth rows and policy-selected ordinals that
+    are absent from the epsilon tree. In particular, a predicted-only terminal
+    row receives its true partial payload count instead of a full-width default.
+    """
+
+    if scale == 0:
+        spatial_divisor = 1 << layout.levels
+        values_per_cell = layout.channels
+    else:
+        spatial_divisor = 1 << (layout.levels - scale + 1)
+        values_per_cell = 3 * layout.channels
+    cell_count = (
+        (layout.height // spatial_divisor)
+        * (layout.width // spatial_divisor)
+    )
+    return (
+        cell_count - ordinals * layout.cells_per_brick
+    ).clamp(min=0, max=layout.cells_per_brick).mul(values_per_cell).to(
+        torch.int32
+    )
+
+
 def _empty_rows(
     reference: SparseCoefficientRows,
 ) -> SparseCoefficientRows:
@@ -547,5 +576,6 @@ __all__ = [
     "pack_sparse_multilod_documents",
     "prepare_sparse_coefficient_tokens",
     "prepare_sparse_tree_execution",
+    "sparse_row_valid_counts",
     "sparse_tree_route_from_coefficients",
 ]

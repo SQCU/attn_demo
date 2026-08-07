@@ -5,7 +5,8 @@ from dataclasses import replace
 from functools import lru_cache
 import math
 from pathlib import Path
-from tempfile import TemporaryDirectory
+import shutil
+from tempfile import mkdtemp
 
 import torch
 
@@ -978,22 +979,27 @@ def analyze_sparse_haar_multilod_to_cursor(
 ) -> SparseCoefficientCursor:
     """Generate an ephemeral indexed tree and expose only its scale cursor."""
 
-    temporary = TemporaryDirectory(prefix="attn_demo_sparse_coefficients_")
-    manifest = analyze_sparse_haar_multilod_to_store(
-        sample_region,
-        Path(temporary.name) / "tree",
-        layout=layout,
-        relative_epsilon=relative_epsilon,
-        cells_per_row=cells_per_row,
-        maximum_sample_buffer_pixels=maximum_sample_buffer_pixels,
-        maximum_buffered_rows=maximum_buffered_rows,
-        source_parameters=source_parameters,
-        document_rms=document_rms,
-        constant_region=constant_region,
+    temporary = Path(mkdtemp(prefix="attn_demo_sparse_coefficients_"))
+    try:
+        manifest = analyze_sparse_haar_multilod_to_store(
+            sample_region,
+            temporary / "tree",
+            layout=layout,
+            relative_epsilon=relative_epsilon,
+            cells_per_row=cells_per_row,
+            maximum_sample_buffer_pixels=maximum_sample_buffer_pixels,
+            maximum_buffered_rows=maximum_buffered_rows,
+            source_parameters=source_parameters,
+            document_rms=document_rms,
+            constant_region=constant_region,
+        )
+    except BaseException:
+        shutil.rmtree(temporary)
+        raise
+    return SparseCoefficientCursor(
+        open_sparse_coefficient_store(manifest),
+        temporary_directory=temporary,
     )
-    cursor = SparseCoefficientCursor(open_sparse_coefficient_store(manifest))
-    cursor._temporary_directory = temporary
-    return cursor
 
 
 __all__ = [

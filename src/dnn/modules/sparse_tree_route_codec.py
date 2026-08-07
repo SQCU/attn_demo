@@ -1,4 +1,4 @@
-"""Learned global tree codes with exact row-sparse topology exceptions."""
+"""Learned compact codes for on-policy sparse-tree topology."""
 
 from dataclasses import dataclass
 from typing import NamedTuple
@@ -7,7 +7,11 @@ import torch
 from torch import nn
 import torch.nn.functional as functional
 
-from src.data.sparse_multilod import SparseCoefficientTokenBatch, SparseTreeRoute
+from src.data.sparse_multilod import (
+    SparseCoefficientTokenBatch,
+    SparseTreeRoute,
+    expand_sparse_tree_route,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,11 +25,10 @@ SPARSE_INTEGER_ADDRESS_BITS = torch.iinfo(torch.int64).bits - 1
 
 
 class SparseTreeRouteCode(NamedTuple):
-    """Fixed learned document codes plus exact sparse operand rows."""
+    """Fixed learned document codes; no topology correction channel."""
 
     token_ids: torch.Tensor
     token_document_offsets: torch.Tensor
-    exception_operands: torch.Tensor
 
 
 class SparseTreeRouteEncoding(NamedTuple):
@@ -40,7 +43,7 @@ class SparseTreeRouteDecodeState(NamedTuple):
     """One resumable breadth-first route frontier."""
 
     document_latents: torch.Tensor
-    document_scale_counts: torch.Tensor
+    document_scale_capacities: torch.Tensor
     root_capacities: torch.Tensor
     scale: int
     scale_count: int
@@ -56,6 +59,14 @@ class SparseTreeRouteScale(NamedTuple):
     ordinals: torch.Tensor
     successor_masks: torch.Tensor
     document_offsets: torch.Tensor
+
+
+class SparseTreeRouteSample(NamedTuple):
+    """Executed mixed policy plus supervision at every visited operand."""
+
+    route: SparseTreeRoute
+    successor_logits: torch.Tensor
+    successor_targets: torch.Tensor
 
 
 def _document_ids(
@@ -76,7 +87,7 @@ def _document_ids(
 
 
 class SparseTreeRouteCodec(nn.Module):
-    """Predict an entire route from a few codes and preserve exact exceptions."""
+    """Predict an entire route from a few learned document codes."""
 
     def __init__(
         self,
@@ -327,7 +338,6 @@ class SparseTreeRouteCodec(nn.Module):
         )
         targets = tokens.sequence_successor_masks.to(torch.int64)
         predicted = logits.argmax(dim=-1)
-        exception_indices = torch.where(predicted.ne(targets))[0]
         documents = token_ids.shape[0]
         token_offsets = torch.arange(
             documents + 1,
@@ -338,21 +348,6 @@ class SparseTreeRouteCodec(nn.Module):
             code=SparseTreeRouteCode(
                 token_ids=token_ids.reshape(-1),
                 token_document_offsets=token_offsets,
-                exception_operands=torch.stack(
-                    (
-                        document_ids.index_select(0, exception_indices),
-                        tokens.sequence_scale_ids.index_select(
-                            0,
-                            exception_indices,
-                        ).to(torch.int64),
-                        tokens.sequence_ordinals.index_select(
-                            0,
-                            exception_indices,
-                        ),
-                        targets.index_select(0, exception_indices),
-                    ),
-                    dim=-1,
-                ),
             ),
             document_latents=document_latents,
             successor_logits=logits,
@@ -375,111 +370,58 @@ class SparseTreeRouteCodec(nn.Module):
             self.config.token_count**-0.5
         )
 
-    def _apply_exceptions(
+    def _begin_decode_from_document_latents(
         self,
-        code: SparseTreeRouteCode,
-        document_ids: torch.Tensor,
-        scale: int,
-        ordinals: torch.Tensor,
-        masks: torch.Tensor,
-    ) -> torch.Tensor:
-        exception_rows = torch.where(
-            code.exception_operands[:, 1].eq(scale)
-        )[0]
-        operands = code.exception_operands.index_select(
-            0,
-            exception_rows,
-        )
-        if exception_rows.shape[0] == 0:
-            return masks
-        exception_documents = operands[:, 0]
-        exception_ordinals = operands[:, 2]
-        exception_masks = operands[:, 3].to(torch.uint8)
-        _, ordinal_ranks = torch.unique(
-            torch.cat((ordinals, exception_ordinals)),
-            sorted=True,
-            return_inverse=True,
-        )
-        ordinal_stride = ordinal_ranks.shape[0] + 1
-        keys = (
-            document_ids * ordinal_stride
-            + ordinal_ranks[: ordinals.shape[0]]
-        )
-        exception_keys = (
-            exception_documents * ordinal_stride
-            + ordinal_ranks[ordinals.shape[0] :]
-        )
-        order = exception_keys.argsort()
-        sorted_keys = exception_keys.index_select(0, order)
-        positions = torch.searchsorted(sorted_keys, keys)
-        clamped = positions.clamp(max=max(sorted_keys.shape[0] - 1, 0))
-        matched = (
-            positions.lt(sorted_keys.shape[0])
-            & sorted_keys.index_select(0, clamped).eq(keys)
-        )
-        replacements = exception_masks.index_select(
-            0,
-            order.index_select(0, clamped),
-        )
-        return torch.where(matched, replacements, masks)
-
-    def begin_decode(
-        self,
-        code: SparseTreeRouteCode,
+        document_latents: torch.Tensor,
         *,
-        root_capacities: torch.Tensor,
-        document_scale_counts: torch.Tensor,
-        scale_count: int,
-        root_row_count: int | None = None,
+        document_scale_capacities: torch.Tensor,
     ) -> SparseTreeRouteDecodeState:
-        document_latents = self.decode_document_latents(code)
-        documents = root_capacities.shape[0]
-        device = code.token_ids.device
-        counts = root_capacities.to(device=device, dtype=torch.int64)
-        total_roots = (
-            int(counts.sum())
-            if root_row_count is None
-            else int(root_row_count)
+        documents = document_scale_capacities.shape[0]
+        device = document_latents.device
+        capacities = document_scale_capacities.to(
+            device=device,
+            dtype=torch.int64,
         )
+        counts = capacities[:, 0]
         document_ids = torch.repeat_interleave(
             torch.arange(documents, dtype=torch.int64, device=device),
             counts,
-            output_size=total_roots,
         )
         offsets = torch.cat((counts.new_zeros(1), counts.cumsum(0)))
         ordinals = torch.arange(
-            total_roots,
+            document_ids.shape[0],
             dtype=torch.int64,
             device=device,
         ) - offsets[:-1].index_select(0, document_ids)
-        scale_counts = document_scale_counts.to(
-            device=device, dtype=torch.int64
-        )
         return SparseTreeRouteDecodeState(
             document_latents=document_latents,
-            document_scale_counts=scale_counts,
-            root_capacities=root_capacities,
+            document_scale_capacities=capacities,
+            root_capacities=counts,
             scale=0,
-            scale_count=scale_count,
+            scale_count=capacities.shape[1],
             ordinals=ordinals,
             document_ids=document_ids,
             document_row_counts=counts,
         )
 
-    def decode_next_scale(
+    def begin_decode(
         self,
         code: SparseTreeRouteCode,
+        *,
+        document_scale_capacities: torch.Tensor,
+    ) -> SparseTreeRouteDecodeState:
+        return self._begin_decode_from_document_latents(
+            self.decode_document_latents(code),
+            document_scale_capacities=document_scale_capacities,
+        )
+
+    def decode_next_scale(
+        self,
         state: SparseTreeRouteDecodeState,
     ) -> tuple[SparseTreeRouteScale, SparseTreeRouteDecodeState]:
         """Decode one scale and retain only its live child frontier."""
 
         scale = state.scale
-        offsets = torch.cat(
-            (
-                state.document_row_counts.new_zeros(1),
-                state.document_row_counts.cumsum(0),
-            )
-        )
         scale_ids = torch.full(
             (state.ordinals.shape[0],),
             scale,
@@ -492,21 +434,44 @@ class SparseTreeRouteCodec(nn.Module):
             scale_ids,
             state.ordinals,
         ).argmax(dim=-1).to(torch.uint8)
-        masks = self._apply_exceptions(
-            code,
-            state.document_ids,
-            scale,
-            state.ordinals,
-            masks,
+        return self._advance_decode(state, masks)
+
+    def _advance_decode(
+        self,
+        state: SparseTreeRouteDecodeState,
+        masks: torch.Tensor,
+    ) -> tuple[SparseTreeRouteScale, SparseTreeRouteDecodeState]:
+        """Advance from explicitly selected masks, without repairing them."""
+
+        scale = state.scale
+        offsets = torch.cat(
+            (
+                state.document_row_counts.new_zeros(1),
+                state.document_row_counts.cumsum(0),
+            )
         )
-        masks = torch.where(
-            state.document_scale_counts.index_select(
-                0,
-                state.document_ids,
-            ).gt(scale + 1),
-            masks,
-            torch.zeros_like(masks),
-        )
+        if scale + 1 == state.scale_count:
+            masks = torch.zeros_like(masks)
+        else:
+            child_capacities = state.document_scale_capacities[
+                :, scale + 1
+            ].index_select(0, state.document_ids)
+            if scale == 0:
+                masks = masks.bitwise_and(1).bitwise_and(
+                    state.ordinals.lt(child_capacities).to(masks.dtype)
+                )
+            else:
+                slots = torch.arange(
+                    4,
+                    dtype=torch.int64,
+                    device=state.ordinals.device,
+                )
+                child_ordinals = state.ordinals[:, None] * 4 + slots[None, :]
+                valid_bits = child_ordinals.lt(child_capacities[:, None])
+                geometry_mask = (
+                    valid_bits.to(torch.int64) << slots[None, :]
+                ).sum(dim=-1).to(masks.dtype)
+                masks = masks.bitwise_and(geometry_mask)
         decoded = SparseTreeRouteScale(
             scale=scale,
             ordinals=state.ordinals,
@@ -548,26 +513,231 @@ class SparseTreeRouteCodec(nn.Module):
             document_row_counts=next_counts,
         )
 
+    @staticmethod
+    def _target_masks_at_frontier(
+        target_route: SparseTreeRoute,
+        target_ordinals: tuple[torch.Tensor, ...],
+        state: SparseTreeRouteDecodeState,
+    ) -> torch.Tensor:
+        """Sparse-address join from a policy frontier to sampled GT masks."""
+
+        if state.scale >= len(target_ordinals):
+            return torch.zeros_like(state.ordinals, dtype=torch.uint8)
+        target_offsets = target_route.scale_document_offsets[state.scale]
+        target_counts = target_offsets.diff().to(torch.int64)
+        target_documents = torch.repeat_interleave(
+            torch.arange(
+                target_counts.shape[0],
+                dtype=torch.int64,
+                device=state.ordinals.device,
+            ),
+            target_counts,
+            output_size=target_ordinals[state.scale].shape[0],
+        )
+        query_addresses = torch.stack(
+            (state.document_ids, state.ordinals),
+            dim=-1,
+        )
+        target_addresses = torch.stack(
+            (target_documents, target_ordinals[state.scale]),
+            dim=-1,
+        )
+        unique_addresses, inverse = torch.unique(
+            torch.cat((query_addresses, target_addresses)),
+            dim=0,
+            sorted=True,
+            return_inverse=True,
+        )
+        query_count = state.ordinals.shape[0]
+        query_indices = inverse[:query_count]
+        target_indices = inverse[query_count:]
+        union_masks = torch.zeros(
+            unique_addresses.shape[0],
+            dtype=torch.uint8,
+            device=state.ordinals.device,
+        ).index_copy(
+            0,
+            target_indices,
+            target_route.scale_successor_masks[state.scale],
+        )
+        return union_masks.index_select(0, query_indices)
+
+    def sample_straight_through(
+        self,
+        document_latents: torch.Tensor,
+        target_route: SparseTreeRoute,
+        *,
+        document_scale_capacities: torch.Tensor,
+        estimator_probability: float,
+        exact_prefix_scale_count: int,
+        temperature: float,
+        generator: torch.Generator | None = None,
+    ) -> SparseTreeRouteSample:
+        """Meta-sample GT versus learned masks before content is packed.
+
+        The route head is still fitted counterfactually on every sampled
+        target row. Rows selected from the learned policy are never repaired;
+        their false positives and false negatives become the executed tree.
+        """
+
+        if not 0.0 <= estimator_probability <= 1.0:
+            raise ValueError("estimator_probability must be in [0, 1]")
+        if exact_prefix_scale_count < 0:
+            raise ValueError("exact_prefix_scale_count must be nonnegative")
+        if temperature <= 0.0:
+            raise ValueError("temperature must be positive")
+        state = self._begin_decode_from_document_latents(
+            document_latents,
+            document_scale_capacities=document_scale_capacities,
+        )
+        target_ordinals = expand_sparse_tree_route(target_route)
+        root_capacities = state.root_capacities
+        masks_by_scale = []
+        offsets_by_scale = []
+        logits_by_scale = []
+        targets_by_scale = []
+        while state.scale < state.scale_count:
+            scale_ids = torch.full(
+                (state.ordinals.shape[0],),
+                state.scale,
+                dtype=torch.int64,
+                device=state.ordinals.device,
+            )
+            logits = self.predict_masks(
+                state.document_latents,
+                state.document_ids,
+                scale_ids,
+                state.ordinals,
+            )
+            target_masks = self._target_masks_at_frontier(
+                target_route,
+                target_ordinals,
+                state,
+            )
+            logits_by_scale.append(logits)
+            targets_by_scale.append(target_masks.to(torch.int64))
+            if (
+                state.scale + 1 < exact_prefix_scale_count
+                or estimator_probability == 0.0
+            ):
+                selected_masks = target_masks
+            else:
+                probabilities = (
+                    logits.float() / temperature
+                ).softmax(dim=-1)
+                learned_masks = torch.multinomial(
+                    probabilities,
+                    1,
+                    generator=generator,
+                )[:, 0].to(torch.uint8)
+                if estimator_probability == 1.0:
+                    selected_masks = learned_masks
+                else:
+                    use_estimator = torch.rand(
+                        state.ordinals.shape[0],
+                        device=state.ordinals.device,
+                        generator=generator,
+                    ).lt(estimator_probability)
+                    selected_masks = torch.where(
+                        use_estimator,
+                        learned_masks,
+                        target_masks,
+                    )
+            decoded, state = self._advance_decode(state, selected_masks)
+            masks_by_scale.append(decoded.successor_masks)
+            offsets_by_scale.append(decoded.document_offsets)
+        return SparseTreeRouteSample(
+            route=SparseTreeRoute(
+                scale_successor_masks=tuple(masks_by_scale),
+                scale_document_offsets=tuple(offsets_by_scale),
+                root_capacities=root_capacities,
+            ),
+            successor_logits=torch.cat(tuple(logits_by_scale)),
+            successor_targets=torch.cat(tuple(targets_by_scale)),
+        )
+
     def decode(
         self,
         code: SparseTreeRouteCode,
         *,
-        root_capacities: torch.Tensor,
-        document_scale_counts: torch.Tensor,
-        scale_count: int,
-        root_row_count: int | None = None,
+        document_scale_capacities: torch.Tensor,
     ) -> SparseTreeRoute:
         state = self.begin_decode(
             code,
-            root_capacities=root_capacities,
-            document_scale_counts=document_scale_counts,
-            scale_count=scale_count,
-            root_row_count=root_row_count,
+            document_scale_capacities=document_scale_capacities,
         )
+        return self._decode_from_state(state)
+
+    def decode_straight_through(
+        self,
+        document_latents: torch.Tensor,
+        target_route: SparseTreeRoute,
+        *,
+        document_scale_capacities: torch.Tensor,
+    ) -> SparseTreeRouteSample:
+        """Execute the public route with encoder straight-through latents.
+
+        The forward values are identical to decoding the emitted token IDs.
+        The soft residual supplies gradients through latent-valued model
+        conditioning; route CE and child-bit losses train the discrete
+        topology decisions made below.
+        """
+
+        state = self._begin_decode_from_document_latents(
+            document_latents,
+            document_scale_capacities=document_scale_capacities,
+        )
+        target_ordinals = expand_sparse_tree_route(target_route)
+        root_capacities = state.root_capacities
+        masks_by_scale = []
+        offsets_by_scale = []
+        logits_by_scale = []
+        targets_by_scale = []
+        while state.scale < state.scale_count:
+            scale_ids = torch.full(
+                (state.ordinals.shape[0],),
+                state.scale,
+                dtype=torch.int64,
+                device=state.ordinals.device,
+            )
+            logits = self.predict_masks(
+                state.document_latents,
+                state.document_ids,
+                scale_ids,
+                state.ordinals,
+            )
+            target_masks = self._target_masks_at_frontier(
+                target_route,
+                target_ordinals,
+                state,
+            )
+            decoded, state = self._advance_decode(
+                state,
+                logits.argmax(dim=-1).to(torch.uint8),
+            )
+            masks_by_scale.append(decoded.successor_masks)
+            offsets_by_scale.append(decoded.document_offsets)
+            logits_by_scale.append(logits)
+            targets_by_scale.append(target_masks.to(torch.int64))
+        return SparseTreeRouteSample(
+            route=SparseTreeRoute(
+                scale_successor_masks=tuple(masks_by_scale),
+                scale_document_offsets=tuple(offsets_by_scale),
+                root_capacities=root_capacities,
+            ),
+            successor_logits=torch.cat(tuple(logits_by_scale)),
+            successor_targets=torch.cat(tuple(targets_by_scale)),
+        )
+
+    def _decode_from_state(
+        self,
+        state: SparseTreeRouteDecodeState,
+    ) -> SparseTreeRoute:
+        root_capacities = state.root_capacities
         masks_by_scale = []
         offsets_by_scale = []
         while state.scale < state.scale_count:
-            decoded, state = self.decode_next_scale(code, state)
+            decoded, state = self.decode_next_scale(state)
             masks_by_scale.append(decoded.successor_masks)
             offsets_by_scale.append(decoded.document_offsets)
         return SparseTreeRoute(
@@ -584,4 +754,5 @@ __all__ = [
     "SparseTreeRouteDecodeState",
     "SparseTreeRouteEncoding",
     "SparseTreeRouteScale",
+    "SparseTreeRouteSample",
 ]
