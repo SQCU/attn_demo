@@ -18,12 +18,13 @@ def compile_codec_dnn_scopes(model, configuration: dict[str, object]) -> None:
         "fullgraph": bool(compiler["fullgraph"]),
         "dynamic": bool(compiler["dynamic"]),
     }
-    for backbone in (
-        model.encoder.backbone,
-        model.decoder.backbone,
-    ):
-        for layer in backbone.layers:
-            layer.compile(**arguments)
+    if not isinstance(model, SparseMultiLODContinuousSpectralImageTokenizer):
+        for backbone in (
+            model.encoder.backbone,
+            model.decoder.backbone,
+        ):
+            for layer in backbone.layers:
+                layer.compile(**arguments)
     epsilon_successor = getattr(model, "epsilon_successor", None)
     if epsilon_successor is not None:
         teacher = getattr(

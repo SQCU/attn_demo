@@ -38,8 +38,11 @@ from .sparse_packed_attention import (
 class _RecomputeDenseGELUMLP(torch.autograd.Function):
     """Exact dense MLP whose saved activation width is H rather than 8H."""
 
+    chunk_rows = 8192
+
     @staticmethod
     def forward(ctx, values, up_weight, up_bias, down_weight, down_bias):
+        ctx.chunk_rows = _RecomputeDenseGELUMLP.chunk_rows
         ctx.has_up_bias = up_bias is not None
         ctx.has_down_bias = down_bias is not None
         ctx.save_for_backward(
@@ -48,42 +51,94 @@ class _RecomputeDenseGELUMLP(torch.autograd.Function):
             down_weight,
             *((up_bias,) if up_bias is not None else ()),
         )
-        hidden = functional.linear(values, up_weight, up_bias)
-        return functional.linear(
-            functional.gelu(hidden),
-            down_weight,
-            down_bias,
+        if values.shape[0] == 0:
+            return values.new_empty((0, down_weight.shape[0]))
+        return torch.cat(
+            tuple(
+                functional.linear(
+                    functional.gelu(
+                        functional.linear(
+                            values[start : start + ctx.chunk_rows],
+                            up_weight,
+                            up_bias,
+                        )
+                    ),
+                    down_weight,
+                    down_bias,
+                )
+                for start in range(0, values.shape[0], ctx.chunk_rows)
+            ),
+            dim=0,
         )
 
     @staticmethod
     def backward(ctx, output_gradient):
         values, up_weight, down_weight, *saved_bias = ctx.saved_tensors
         up_bias = saved_bias[0] if ctx.has_up_bias else None
-        hidden = functional.linear(values, up_weight, up_bias)
-        activated = functional.gelu(hidden)
-        activated_gradient = output_gradient.matmul(down_weight)
-        hidden_gradient = torch.ops.aten.gelu_backward(
-            activated_gradient,
-            hidden,
-            approximate="none",
+        values_gradient = torch.empty_like(values)
+        up_weight_gradient = torch.zeros_like(
+            up_weight,
+            dtype=torch.float32,
         )
-        values_gradient = hidden_gradient.matmul(up_weight)
-        up_weight_gradient = hidden_gradient.transpose(0, 1).matmul(values)
+        down_weight_gradient = torch.zeros_like(
+            down_weight,
+            dtype=torch.float32,
+        )
         up_bias_gradient = (
-            hidden_gradient.sum(dim=0) if ctx.has_up_bias else None
-        )
-        down_weight_gradient = output_gradient.transpose(0, 1).matmul(
-            activated
+            torch.zeros_like(up_bias, dtype=torch.float32)
+            if ctx.has_up_bias
+            else None
         )
         down_bias_gradient = (
-            output_gradient.sum(dim=0) if ctx.has_down_bias else None
+            torch.zeros(
+                down_weight.shape[0],
+                dtype=torch.float32,
+                device=down_weight.device,
+            )
+            if ctx.has_down_bias
+            else None
         )
+        for start in range(0, values.shape[0], ctx.chunk_rows):
+            stop = min(start + ctx.chunk_rows, values.shape[0])
+            chunk = values[start:stop]
+            chunk_output_gradient = output_gradient[start:stop]
+            hidden = functional.linear(chunk, up_weight, up_bias)
+            activated = functional.gelu(hidden)
+            activated_gradient = chunk_output_gradient.matmul(down_weight)
+            hidden_gradient = torch.ops.aten.gelu_backward(
+                activated_gradient,
+                hidden,
+                approximate="none",
+            )
+            values_gradient[start:stop] = hidden_gradient.matmul(up_weight)
+            up_weight_gradient.add_(
+                hidden_gradient.transpose(0, 1).matmul(chunk).float()
+            )
+            down_weight_gradient.add_(
+                chunk_output_gradient.transpose(0, 1)
+                .matmul(activated)
+                .float()
+            )
+            if up_bias_gradient is not None:
+                up_bias_gradient.add_(hidden_gradient.sum(dim=0).float())
+            if down_bias_gradient is not None:
+                down_bias_gradient.add_(
+                    chunk_output_gradient.sum(dim=0).float()
+                )
         return (
             values_gradient,
-            up_weight_gradient,
-            up_bias_gradient,
-            down_weight_gradient,
-            down_bias_gradient,
+            up_weight_gradient.to(up_weight.dtype),
+            (
+                None
+                if up_bias_gradient is None
+                else up_bias_gradient.to(up_weight.dtype)
+            ),
+            down_weight_gradient.to(down_weight.dtype),
+            (
+                None
+                if down_bias_gradient is None
+                else down_bias_gradient.to(down_weight.dtype)
+            ),
         )
 
 
