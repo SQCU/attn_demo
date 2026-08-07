@@ -132,6 +132,9 @@ from .streaming_sparse_haar import (
     rectangular_morton_rank,
     streaming_field_rms,
 )
+from .sparse_raster_haar import (
+    analyze_constant_sparse_raster_haar_multilod,
+)
 from .configuration import load_data_source_configuration
 from .token_rate import LogUniformTokenRate
 from .codec_tasks import (
@@ -331,6 +334,7 @@ __all__ = [
     "analyze_sparse_haar_multilod",
     "analyze_sparse_haar_multilod_to_cursor",
     "analyze_sparse_haar_multilod_to_store",
+    "analyze_constant_sparse_raster_haar_multilod",
     "implicit_negative_child_ordinals",
     "implicit_negative_children",
     "open_sparse_multilod_data_module",

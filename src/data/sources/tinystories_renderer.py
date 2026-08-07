@@ -152,6 +152,59 @@ class TinyStoriesRegionField:
             device=self.device,
         ).mul(1.0 / 255.0)
 
+    def sparse_pixels(
+        self,
+        maximum_sample_buffer_pixels: int,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Return exact non-background pixels with canvas-independent storage."""
+
+        background = torch.tensor(
+            self.background,
+            dtype=self.dtype,
+            device=self.device,
+        ).mul_(1.0 / 255.0)
+        if not self.draws:
+            empty = torch.empty(0, dtype=torch.int64, device=self.device)
+            return empty, empty, background.new_empty(0, 3), background
+        left = max(0, min(operation.bounds[0] for operation in self.draws))
+        top = max(0, min(operation.bounds[1] for operation in self.draws))
+        right = min(
+            self.layout.width,
+            max(operation.bounds[2] for operation in self.draws),
+        )
+        bottom = min(
+            self.layout.height,
+            max(operation.bounds[3] for operation in self.draws),
+        )
+        tile_side = max(1, int(maximum_sample_buffer_pixels**0.5))
+        row_parts = []
+        column_parts = []
+        value_parts = []
+        for tile_top in range(top, bottom, tile_side):
+            tile_height = min(tile_side, bottom - tile_top)
+            for tile_left in range(left, right, tile_side):
+                tile_width = min(tile_side, right - tile_left)
+                values = self.sample_region(
+                    tile_top,
+                    tile_left,
+                    tile_height,
+                    tile_width,
+                )
+                changed = values.ne(background).any(dim=-1).nonzero()
+                if changed.numel():
+                    row_parts.append(changed[:, 0] + tile_top)
+                    column_parts.append(changed[:, 1] + tile_left)
+                    value_parts.append(values[changed[:, 0], changed[:, 1]])
+        if not row_parts:
+            empty = torch.empty(0, dtype=torch.int64, device=self.device)
+            return empty, empty, background.new_empty(0, 3), background
+        return (
+            torch.cat(tuple(row_parts)),
+            torch.cat(tuple(column_parts)),
+            torch.cat(tuple(value_parts)),
+            background,
+        )
+
     def rms(self, maximum_sample_buffer_pixels: int) -> torch.Tensor:
         """Measure exact page RMS by rasterizing only the text envelope."""
 

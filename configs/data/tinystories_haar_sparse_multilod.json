@@ -50,7 +50,6 @@
     },
     "dtype": "float32",
     "relative_epsilon": 0.003,
-    "maximum_sample_buffer_pixels": 65536,
-    "maximum_buffered_coefficient_rows": 1024
+    "maximum_sample_buffer_pixels": 65536
   }
 }
