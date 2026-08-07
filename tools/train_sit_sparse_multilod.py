@@ -12,6 +12,14 @@ import random
 import sys
 import time
 
+# Sparse row counts deliberately change between calls.  Expandable allocator
+# segments keep those legitimate O(K) shape changes from stranding large free
+# blocks in incompatible fixed-size segments.
+os.environ.setdefault(
+    "PYTORCH_CUDA_ALLOC_CONF",
+    "expandable_segments:True",
+)
+
 import torch
 import torch.distributed as distributed
 from torch import nn
