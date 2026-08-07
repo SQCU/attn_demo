@@ -846,7 +846,7 @@ def train(
             public_policy_estimator_probability = (
                 estimator_probability_from_perplexity(
                     float(
-                        state["counterfactual_codec_route_perplexity_ema"]
+                        state["visited_public_policy_route_perplexity_ema"]
                     ),
                     category_count=route_category_count,
                 )

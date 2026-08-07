@@ -121,7 +121,6 @@ from .spectral_image_tokenizer import (
 )
 from .sparse_multilod_sit import (
     SparseMultiLODContinuousSpectralImageTokenizer,
-    SparseMultiLODDecodeState,
     SparseMultiLODDecoding,
     SparseMultiLODEncoderForward,
     SparseMultiLODEncoding,
@@ -255,7 +254,6 @@ __all__ = [
     "SparseFFNAux",
     "SparseTokenBottleneck",
     "SparseMultiLODContinuousSpectralImageTokenizer",
-    "SparseMultiLODDecodeState",
     "SparseMultiLODDecoding",
     "SparseMultiLODEncoderForward",
     "SparseMultiLODEncoding",
