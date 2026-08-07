@@ -34,8 +34,10 @@ from src.data import (  # noqa: E402
     ScaleSupportCurriculum,
     SparseDocumentCursor,
     SparseFrontierSamplingConfig,
+    compare_sparse_tree_laws,
     estimator_probability_from_perplexity,
     open_sparse_multilod_autoencoding_data_module,
+    sparse_tree_law_from_documents,
 )
 from src.losses import (  # noqa: E402
     combine_sparse_reconstruction_tree_statistics,
@@ -142,6 +144,61 @@ def _mask_counts(traces, device):
         tuple(target for trace in traces for target in trace.scale_target_masks)
     ).to(torch.int64)
     return torch.bincount(targets, minlength=16).to(device=device)
+
+
+def _sparse_tree_telemetry(target, reconstructed, comparison):
+    """Serialize one report-only sparse-law comparison after device work."""
+
+    def integer_list(values):
+        return values.to(torch.int64).tolist()
+
+    return {
+        "sparse_tree_document_log2_row_ratio_absolute_mean": float(
+            comparison.document_log2_row_ratio_absolute_mean
+        ),
+        "sparse_tree_document_log2_row_count_wasserstein": float(
+            comparison.document_log2_row_count_wasserstein
+        ),
+        "sparse_tree_reconstructed_to_target_row_ratio": float(
+            comparison.reconstructed_to_target_row_ratio
+        ),
+        "sparse_tree_scale_row_distribution_js": float(
+            comparison.scale_row_distribution_js
+        ),
+        "sparse_tree_successor_mask_distribution_js": float(
+            comparison.successor_mask_distribution_js
+        ),
+        "sparse_tree_branching_arity_distribution_js": float(
+            comparison.branching_arity_distribution_js
+        ),
+        "sparse_tree_normalized_deepest_scale_absolute_error": float(
+            comparison.normalized_deepest_scale_absolute_error
+        ),
+        "ground_truth_sparse_tree_scale_row_counts": integer_list(
+            target.scale_row_counts
+        ),
+        "reconstructed_sparse_tree_scale_row_counts": integer_list(
+            reconstructed.scale_row_counts
+        ),
+        "ground_truth_sparse_tree_successor_mask_counts": integer_list(
+            target.successor_mask_counts
+        ),
+        "reconstructed_sparse_tree_successor_mask_counts": integer_list(
+            reconstructed.successor_mask_counts
+        ),
+        "ground_truth_sparse_tree_branching_arity_counts": integer_list(
+            target.branching_arity_counts
+        ),
+        "reconstructed_sparse_tree_branching_arity_counts": integer_list(
+            reconstructed.branching_arity_counts
+        ),
+        "ground_truth_sparse_tree_document_row_counts": integer_list(
+            target.document_row_counts
+        ),
+        "reconstructed_sparse_tree_document_row_counts": integer_list(
+            reconstructed.document_row_counts
+        ),
+    }
 
 
 def _sparse_document_storage_bytes(document) -> int:
@@ -508,6 +565,13 @@ def train(
             ),
             device=device,
         )
+        ground_truth_tree_law = (
+            sparse_tree_law_from_documents(tuple(
+                cursor.document for cursor in cursors
+            ))
+            if report_step
+            else None
+        )
         frontier_groups = _source_byte_target_frontier_groups(
             sampled_frontiers,
             target_packed_source_bytes,
@@ -738,6 +802,14 @@ def train(
             if report_step
             else None
         )
+        reconstruction_tree_law = (
+            compare_sparse_tree_laws(
+                ground_truth_tree_law,
+                reconstruction_tree.reconstructed_law,
+            )
+            if report_step
+            else None
+        )
 
         scale_ema = list(state["frontier_perplexity_ema_by_scale"])
         curriculum_observation = None
@@ -802,6 +874,8 @@ def train(
             report_images = int(state["images_seen"]) - report_images_seen
             if reconstruction_tree is None:
                 raise RuntimeError("report step omitted sparse tree statistics")
+            if reconstruction_tree_law is None:
+                raise RuntimeError("report step omitted sparse tree law")
             device_stage_milliseconds = None
             if profiled_device_events is not None:
                 device_stage_milliseconds = {}
@@ -850,12 +924,17 @@ def train(
                 "route_tokens": route_token_total,
                 "route_exception_tokens": int(route_exception_token_total),
                 "public_route_tokens": int(route_token_total + route_exception_token_total),
-                "ground_truth_scale_row_counts": [int(value) for value in reconstruction_tree.target_scale_row_counts],
-                "reconstructed_scale_row_counts": [int(value) for value in reconstruction_tree.reconstructed_scale_row_counts],
+                "ground_truth_scale_row_counts": reconstruction_tree.target_scale_row_counts.to(torch.int64).tolist(),
+                "reconstructed_scale_row_counts": reconstruction_tree.reconstructed_scale_row_counts.to(torch.int64).tolist(),
                 "reconstruction_scale_row_distribution_js": float(reconstruction_tree.scale_row_distribution_js.detach()),
                 "reconstructed_to_target_row_ratio": float(reconstruction_tree.reconstructed_to_target_row_ratio.detach()),
                 "reconstruction_successor_mask_distribution_js": float(reconstruction_tree.successor_mask_distribution_js.detach()),
                 "reconstruction_successor_mask_accuracy": float(reconstruction_tree.successor_mask_accuracy.detach()),
+                **_sparse_tree_telemetry(
+                    ground_truth_tree_law,
+                    reconstruction_tree.reconstructed_law,
+                    reconstruction_tree_law,
+                ),
                 "gradient_norm": float(gradient_norm.detach()),
                 "finite_update": bool(finite_value.item()),
                 "curriculum": curriculum_observation,

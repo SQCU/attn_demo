@@ -113,6 +113,14 @@ from .sparse_frontier_sampling import (
     sample_sparse_frontier,
     sample_sparse_frontiers,
 )
+from .sparse_tree_statistics import (
+    SparseTreeLaw,
+    SparseTreeLawComparison,
+    combine_sparse_tree_laws,
+    compare_sparse_tree_laws,
+    sparse_tree_law_from_documents,
+    sparse_tree_law_from_packed_rows,
+)
 from .streaming_sparse_haar import (
     analyze_sparse_haar_multilod,
     analyze_sparse_haar_multilod_to_cursor,
@@ -304,6 +312,8 @@ __all__ = [
     "SparseMultiLODDocument",
     "SparseTreeRoute",
     "SparseTreeExecution",
+    "SparseTreeLaw",
+    "SparseTreeLawComparison",
     "SparseScaleSuccessorTargets",
     "scale_preconditioning",
     "companding_scale_rows",
@@ -324,6 +334,10 @@ __all__ = [
     "pack_sparse_multilod_documents",
     "prepare_sparse_coefficient_tokens",
     "prepare_sparse_tree_execution",
+    "combine_sparse_tree_laws",
+    "compare_sparse_tree_laws",
+    "sparse_tree_law_from_documents",
+    "sparse_tree_law_from_packed_rows",
     "sparse_tree_route_from_coefficients",
     "expand_sparse_tree_route",
     "prepare_sparse_successor_targets",

@@ -6,6 +6,11 @@ import torch
 import torch.nn.functional as functional
 
 from src.data.sparse_frontier_sampling import SparseFrontierSamplingTrace
+from src.data.sparse_tree_statistics import (
+    SparseTreeLaw,
+    combine_sparse_tree_laws,
+    sparse_tree_law_from_packed_rows,
+)
 
 
 class SparseMultiLODLosses(NamedTuple):
@@ -48,6 +53,7 @@ class SparseReconstructionTreeStatistics(NamedTuple):
     reconstructed_successor_mask_counts: torch.Tensor
     successor_mask_correct_count: torch.Tensor
     successor_mask_row_count: int
+    reconstructed_law: SparseTreeLaw
 
 
 def _categorical_js(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
@@ -259,6 +265,11 @@ def sparse_reconstruction_tree_statistics(
             torch.float32
         ).sum(),
         successor_mask_row_count=target_masks.shape[0],
+        reconstructed_law=sparse_tree_law_from_packed_rows(
+            scale_document_offsets=decoding.scale_document_offsets,
+            scale_live_rows=reconstructed_live,
+            scale_successor_masks=reconstructed_masks,
+        ),
     )
 
 
@@ -269,12 +280,20 @@ def combine_sparse_reconstruction_tree_statistics(
 
     if not statistics:
         raise ValueError("at least one sparse reconstruction statistic is required")
-    target_scale_counts = torch.stack(tuple(
-        value.target_scale_row_counts for value in statistics
-    )).sum(dim=0)
-    reconstructed_scale_counts = torch.stack(tuple(
-        value.reconstructed_scale_row_counts for value in statistics
-    )).sum(dim=0)
+    scale_count = max(
+        value.target_scale_row_counts.shape[0] for value in statistics
+    )
+    target_scale_counts = statistics[0].target_scale_row_counts.new_zeros(
+        scale_count
+    )
+    reconstructed_scale_counts = target_scale_counts.clone()
+    for value in statistics:
+        target_scale_counts[: value.target_scale_row_counts.shape[0]].add_(
+            value.target_scale_row_counts
+        )
+        reconstructed_scale_counts[
+            : value.reconstructed_scale_row_counts.shape[0]
+        ].add_(value.reconstructed_scale_row_counts)
     target_mask_counts = torch.stack(tuple(
         value.target_successor_mask_counts for value in statistics
     )).sum(dim=0)
@@ -305,6 +324,9 @@ def combine_sparse_reconstruction_tree_statistics(
         reconstructed_successor_mask_counts=reconstructed_mask_counts,
         successor_mask_correct_count=correct,
         successor_mask_row_count=row_count,
+        reconstructed_law=combine_sparse_tree_laws(tuple(
+            value.reconstructed_law for value in statistics
+        )),
     )
 
 
