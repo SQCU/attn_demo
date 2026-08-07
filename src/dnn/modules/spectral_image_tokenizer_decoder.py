@@ -286,18 +286,6 @@ class ContinuousSITDecoder(nn.Module):
             approximation_indices,
             detail_indices,
             packed.local_ordinals,
-            packed.literal_positions,
-            (
-                tuple(
-                    content_state_indices.index_select(
-                        0,
-                        sequence_indices,
-                    )
-                    for sequence_indices in scale_sequence_indices
-                )
-                if self.config.stop_gradient_across_scale_boundaries
-                else None
-            ),
         )
         content_hidden = hidden.index_select(
             0,

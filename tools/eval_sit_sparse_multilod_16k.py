@@ -208,9 +208,23 @@ def main() -> None:
             + public_route_tokens
             + public_geometry_words
         ),
-        "route_accuracy": float(losses.route_accuracy.detach()),
-        "policy_route_accuracy": float(
-            losses.policy_route_accuracy.detach()
+        "counterfactual_codec_route_accuracy": float(
+            losses.counterfactual_codec_route_accuracy.detach()
+        ),
+        "visited_public_policy_route_accuracy": float(
+            losses.visited_public_policy_route_accuracy.detach()
+        ),
+        "counterfactual_codec_route_nll": float(
+            losses.counterfactual_codec_route_nll.detach()
+        ),
+        "visited_public_policy_route_nll": float(
+            losses.visited_public_policy_route_nll.detach()
+        ),
+        "counterfactual_codec_energy_weighted_missed_support_nll": float(
+            losses.counterfactual_codec_energy_weighted_missed_support_nll.detach()
+        ),
+        "visited_public_policy_energy_weighted_missed_support_nll": float(
+            losses.visited_public_policy_energy_weighted_missed_support_nll.detach()
         ),
         "decoded_scale_rows": [
             values.shape[0] for values in decoded.scale_values

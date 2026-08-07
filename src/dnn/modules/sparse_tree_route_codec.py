@@ -7,11 +7,8 @@ import torch
 from torch import nn
 import torch.nn.functional as functional
 
-from src.data.sparse_multilod import (
-    SparseCoefficientTokenBatch,
-    SparseTreeRoute,
-    expand_sparse_tree_route,
-)
+from src.data.sparse_ordered_lookup import sparse_ordered_lookup
+from src.data.sparse_multilod import SparseCoefficientTokenBatch, SparseTreeRoute
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +62,7 @@ class SparseTreeRouteSample(NamedTuple):
     """Executed mixed policy plus supervision at every visited operand."""
 
     route: SparseTreeRoute
+    scale_ordinals: tuple[torch.Tensor, ...]
     successor_logits: torch.Tensor
     successor_targets: torch.Tensor
 
@@ -482,8 +480,13 @@ class SparseTreeRouteCodec(nn.Module):
             return decoded, state._replace(scale=scale + 1)
         if scale == 0:
             live = masks.bitwise_and(1).ne(0)
-            next_ordinals = state.ordinals[live]
-            next_document_ids = state.document_ids[live]
+            live_indices = torch.where(live)[0]
+            next_ordinals = state.ordinals.index_select(0, live_indices)
+            next_document_ids = state.document_ids.index_select(
+                0,
+                live_indices,
+            )
+            children_per_parent = live.to(torch.int64)
         else:
             slots = torch.arange(
                 4,
@@ -495,16 +498,24 @@ class SparseTreeRouteCodec(nn.Module):
                 .bitwise_and(torch.ones_like(slots)[None, :] << slots)
                 .ne(0)
             )
-            next_ordinals = (
-                state.ordinals[:, None] * 4 + slots[None, :]
-            )[live]
-            next_document_ids = state.document_ids[:, None].expand(
-                -1,
-                4,
-            )[live]
-        next_counts = torch.bincount(
-            next_document_ids,
-            minlength=state.document_row_counts.shape[0],
+            live_indices = torch.where(live.reshape(-1))[0]
+            parent_indices = live_indices.bitwise_right_shift(2)
+            live_slots = live_indices.bitwise_and(3)
+            next_ordinals = state.ordinals.index_select(
+                0,
+                parent_indices,
+            ) * 4 + live_slots
+            next_document_ids = state.document_ids.index_select(
+                0,
+                parent_indices,
+            )
+            children_per_parent = live.sum(dim=-1).to(torch.int64)
+        next_counts = torch.zeros_like(
+            state.document_row_counts,
+        ).index_add(
+            0,
+            state.document_ids,
+            children_per_parent,
         )
         return decoded, state._replace(
             scale=scale + 1,
@@ -521,7 +532,7 @@ class SparseTreeRouteCodec(nn.Module):
     ) -> torch.Tensor:
         """Sparse-address join from a policy frontier to sampled GT masks."""
 
-        if state.scale >= len(target_ordinals):
+        if target_ordinals[state.scale].shape[0] == 0:
             return torch.zeros_like(state.ordinals, dtype=torch.uint8)
         target_offsets = target_route.scale_document_offsets[state.scale]
         target_counts = target_offsets.diff().to(torch.int64)
@@ -534,38 +545,26 @@ class SparseTreeRouteCodec(nn.Module):
             target_counts,
             output_size=target_ordinals[state.scale].shape[0],
         )
-        query_addresses = torch.stack(
-            (state.document_ids, state.ordinals),
-            dim=-1,
+        target_indices, matched = sparse_ordered_lookup(
+            state.document_ids,
+            state.ordinals,
+            target_documents,
+            target_ordinals[state.scale],
         )
-        target_addresses = torch.stack(
-            (target_documents, target_ordinals[state.scale]),
-            dim=-1,
+        gathered = target_route.scale_successor_masks[
+            state.scale
+        ].index_select(0, target_indices)
+        return torch.where(
+            matched,
+            gathered,
+            torch.zeros_like(gathered),
         )
-        unique_addresses, inverse = torch.unique(
-            torch.cat((query_addresses, target_addresses)),
-            dim=0,
-            sorted=True,
-            return_inverse=True,
-        )
-        query_count = state.ordinals.shape[0]
-        query_indices = inverse[:query_count]
-        target_indices = inverse[query_count:]
-        union_masks = torch.zeros(
-            unique_addresses.shape[0],
-            dtype=torch.uint8,
-            device=state.ordinals.device,
-        ).index_copy(
-            0,
-            target_indices,
-            target_route.scale_successor_masks[state.scale],
-        )
-        return union_masks.index_select(0, query_indices)
 
     def sample_straight_through(
         self,
         document_latents: torch.Tensor,
         target_route: SparseTreeRoute,
+        target_ordinals: tuple[torch.Tensor, ...],
         *,
         document_scale_capacities: torch.Tensor,
         estimator_probability: float,
@@ -590,13 +589,14 @@ class SparseTreeRouteCodec(nn.Module):
             document_latents,
             document_scale_capacities=document_scale_capacities,
         )
-        target_ordinals = expand_sparse_tree_route(target_route)
         root_capacities = state.root_capacities
         masks_by_scale = []
         offsets_by_scale = []
+        ordinals_by_scale = []
         logits_by_scale = []
         targets_by_scale = []
         while state.scale < state.scale_count:
+            ordinals_by_scale.append(state.ordinals)
             scale_ids = torch.full(
                 (state.ordinals.shape[0],),
                 state.scale,
@@ -652,6 +652,7 @@ class SparseTreeRouteCodec(nn.Module):
                 scale_document_offsets=tuple(offsets_by_scale),
                 root_capacities=root_capacities,
             ),
+            scale_ordinals=tuple(ordinals_by_scale),
             successor_logits=torch.cat(tuple(logits_by_scale)),
             successor_targets=torch.cat(tuple(targets_by_scale)),
         )
@@ -666,12 +667,27 @@ class SparseTreeRouteCodec(nn.Module):
             code,
             document_scale_capacities=document_scale_capacities,
         )
+        return self._decode_from_state(state)[0]
+
+    def decode_with_ordinals(
+        self,
+        code: SparseTreeRouteCode,
+        *,
+        document_scale_capacities: torch.Tensor,
+    ) -> tuple[SparseTreeRoute, tuple[torch.Tensor, ...]]:
+        """Decode topology and retain traversal addresses for direct lowering."""
+
+        state = self.begin_decode(
+            code,
+            document_scale_capacities=document_scale_capacities,
+        )
         return self._decode_from_state(state)
 
     def decode_straight_through(
         self,
         document_latents: torch.Tensor,
         target_route: SparseTreeRoute,
+        target_ordinals: tuple[torch.Tensor, ...],
         *,
         document_scale_capacities: torch.Tensor,
     ) -> SparseTreeRouteSample:
@@ -687,13 +703,14 @@ class SparseTreeRouteCodec(nn.Module):
             document_latents,
             document_scale_capacities=document_scale_capacities,
         )
-        target_ordinals = expand_sparse_tree_route(target_route)
         root_capacities = state.root_capacities
         masks_by_scale = []
         offsets_by_scale = []
+        ordinals_by_scale = []
         logits_by_scale = []
         targets_by_scale = []
         while state.scale < state.scale_count:
+            ordinals_by_scale.append(state.ordinals)
             scale_ids = torch.full(
                 (state.ordinals.shape[0],),
                 state.scale,
@@ -725,6 +742,7 @@ class SparseTreeRouteCodec(nn.Module):
                 scale_document_offsets=tuple(offsets_by_scale),
                 root_capacities=root_capacities,
             ),
+            scale_ordinals=tuple(ordinals_by_scale),
             successor_logits=torch.cat(tuple(logits_by_scale)),
             successor_targets=torch.cat(tuple(targets_by_scale)),
         )
@@ -732,18 +750,23 @@ class SparseTreeRouteCodec(nn.Module):
     def _decode_from_state(
         self,
         state: SparseTreeRouteDecodeState,
-    ) -> SparseTreeRoute:
+    ) -> tuple[SparseTreeRoute, tuple[torch.Tensor, ...]]:
         root_capacities = state.root_capacities
         masks_by_scale = []
         offsets_by_scale = []
+        ordinals_by_scale = []
         while state.scale < state.scale_count:
+            ordinals_by_scale.append(state.ordinals)
             decoded, state = self.decode_next_scale(state)
             masks_by_scale.append(decoded.successor_masks)
             offsets_by_scale.append(decoded.document_offsets)
-        return SparseTreeRoute(
-            scale_successor_masks=tuple(masks_by_scale),
-            scale_document_offsets=tuple(offsets_by_scale),
-            root_capacities=root_capacities,
+        return (
+            SparseTreeRoute(
+                scale_successor_masks=tuple(masks_by_scale),
+                scale_document_offsets=tuple(offsets_by_scale),
+                root_capacities=root_capacities,
+            ),
+            tuple(ordinals_by_scale),
         )
 
 

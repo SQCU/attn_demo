@@ -67,7 +67,6 @@ class ContinuousSITEncoderExecutionLayout(NamedTuple):
     projected_positions: torch.Tensor
     approximation_indices: torch.Tensor
     detail_indices: torch.Tensor
-    scale_frame_indices: tuple[torch.Tensor, ...] | None
     backbone: ApproximationDetailsExecutionLayout
 
 
@@ -448,29 +447,15 @@ class ContinuousSITEncoder(nn.Module):
             0,
             torch.cat(scale_sequence_indices[1:]),
         )
-        scale_frame_indices = (
-            tuple(
-                metadata_layout.continuous_positions.index_select(
-                    0,
-                    sequence_indices,
-                )
-                for sequence_indices in scale_sequence_indices
-            )
-            if self.config.stop_gradient_across_scale_boundaries
-            else None
-        )
         backbone = self.backbone.prepare_execution_layout(
             document_offsets=metadata_layout.document_offsets,
             positions=metadata_layout.local_ordinals,
-            persistent_indices=metadata_layout.literal_positions,
-            scale_frame_indices=scale_frame_indices,
         )
         return ContinuousSITEncoderExecutionLayout(
             metadata=metadata_layout,
             projected_positions=torch.cat(scale_sequence_indices, dim=0),
             approximation_indices=approximation_indices,
             detail_indices=detail_indices,
-            scale_frame_indices=scale_frame_indices,
             backbone=backbone,
         )
 

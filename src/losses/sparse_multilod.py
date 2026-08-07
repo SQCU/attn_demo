@@ -6,6 +6,7 @@ import torch
 import torch.nn.functional as functional
 
 from src.data.sparse_frontier_sampling import SparseFrontierSamplingTrace
+from src.data.sparse_ordered_lookup import sparse_ordered_lookup
 from src.data.sparse_tree_statistics import (
     SparseTreeLaw,
     combine_sparse_tree_laws,
@@ -19,18 +20,19 @@ class SparseMultiLODLosses(NamedTuple):
     total: torch.Tensor
     coefficient: torch.Tensor
     coefficient_by_scale: torch.Tensor
-    route_nll: torch.Tensor
-    route_accuracy: torch.Tensor
-    route_perplexity: torch.Tensor
-    policy_route_nll: torch.Tensor
-    policy_route_accuracy: torch.Tensor
-    route_missed_support_nll: torch.Tensor
-    route_excess_support_nll: torch.Tensor
-    policy_route_missed_support_nll: torch.Tensor
-    policy_route_excess_support_nll: torch.Tensor
-    support_false_negative_fraction: torch.Tensor
-    support_excess_to_target_fraction: torch.Tensor
-    executed_to_target_row_ratio: torch.Tensor
+    counterfactual_codec_route_nll: torch.Tensor
+    counterfactual_codec_route_accuracy: torch.Tensor
+    visited_public_policy_route_nll: torch.Tensor
+    visited_public_policy_route_accuracy: torch.Tensor
+    counterfactual_codec_route_missed_support_nll: torch.Tensor
+    counterfactual_codec_route_excess_support_nll: torch.Tensor
+    visited_public_policy_route_missed_support_nll: torch.Tensor
+    visited_public_policy_route_excess_support_nll: torch.Tensor
+    counterfactual_codec_energy_weighted_missed_support_nll: torch.Tensor
+    visited_public_policy_energy_weighted_missed_support_nll: torch.Tensor
+    a_sampled_support_false_negative_fraction: torch.Tensor
+    executed_excess_to_a_sampled_target_fraction: torch.Tensor
+    executed_to_a_sampled_target_row_ratio: torch.Tensor
     metadata_rvq_fit: torch.Tensor
 
 
@@ -60,7 +62,7 @@ class SparseReconstructionTreeStatistics(NamedTuple):
     target_successor_mask_counts: torch.Tensor
     reconstructed_successor_mask_counts: torch.Tensor
     successor_mask_correct_count: torch.Tensor
-    successor_mask_row_count: int
+    successor_mask_row_count: torch.Tensor
     executed_law: SparseTreeLaw
     decoded_coefficient_law: SparseTreeLaw
 
@@ -180,7 +182,9 @@ def sparse_reconstruction_tree_statistics(
         minlength=16,
     ).to(torch.float32)
     correct = target_scale_counts.new_zeros(())
-    comparison_rows = 0
+    comparison_rows = torch.zeros(
+        (), dtype=torch.int64, device=target_scale_counts.device
+    )
     document_count = coefficients.document_count
     reference_offsets = coefficients.scales[0].document_offsets
     for scale in range(scale_count):
@@ -203,38 +207,38 @@ def sparse_reconstruction_tree_statistics(
             target_ordinals = predicted_ordinals[:0]
             target_offsets = reference_offsets.new_zeros(document_count + 1)
             target_scale_masks = predicted_scale_masks[:0]
-        predicted_indices, target_indices, union_documents = (
-            _sparse_address_union(
-                predicted_ordinals,
-                predicted_offsets,
-                target_ordinals,
-                target_offsets,
+        predicted_documents = _row_document_ids(
+            predicted_offsets, predicted_ordinals.shape[0]
+        )
+        target_documents = _row_document_ids(
+            target_offsets, target_ordinals.shape[0]
+        )
+        if target_ordinals.shape[0] == 0:
+            matched = torch.zeros_like(
+                predicted_ordinals, dtype=torch.bool
             )
+        else:
+            target_positions, matched = sparse_ordered_lookup(
+                predicted_documents,
+                predicted_ordinals,
+                target_documents,
+                target_ordinals,
+            )
+            correct.add_(
+                (
+                    predicted_scale_masks.eq(
+                        target_scale_masks.index_select(
+                            0, target_positions.clamp_min(0)
+                        )
+                    )
+                    & matched
+                ).to(torch.float32).sum()
+            )
+        comparison_rows.add_(
+            predicted_ordinals.shape[0]
+            + target_ordinals.shape[0]
+            - matched.sum()
         )
-        union_predicted_masks = torch.zeros(
-            union_documents.shape[0],
-            dtype=torch.int64,
-            device=union_documents.device,
-        ).index_copy(
-            0, predicted_indices, predicted_scale_masks.to(torch.int64)
-        )
-        union_target_masks = torch.zeros_like(union_predicted_masks).index_copy(
-            0, target_indices, target_scale_masks.to(torch.int64)
-        )
-        predicted_present = torch.zeros_like(
-            union_predicted_masks, dtype=torch.bool
-        ).index_fill(0, predicted_indices, True)
-        target_present = torch.zeros_like(predicted_present).index_fill(
-            0, target_indices, True
-        )
-        correct.add_(
-            (
-                predicted_present
-                & target_present
-                & union_predicted_masks.eq(union_target_masks)
-            ).to(torch.float32).sum()
-        )
-        comparison_rows += union_documents.shape[0]
     executed_live = tuple(
         torch.ones(
             values.shape[0], dtype=torch.bool, device=values.device
@@ -282,51 +286,28 @@ def sparse_reconstruction_tree_statistics(
             child_offsets, child_ordinals.shape[0]
         )
         child_is_live = decoded_live[parent_scale + 1]
-        live_child_ordinals = child_ordinals[child_is_live]
-        live_child_documents = child_documents[child_is_live]
         if parent_scale == 0:
-            destinations = live_child_ordinals
-            bits = torch.ones_like(destinations)
+            destinations = child_ordinals
+            bits = child_is_live.to(torch.int64)
         else:
-            destinations = live_child_ordinals.bitwise_right_shift(2)
-            bits = torch.ones_like(destinations) << (
-                live_child_ordinals.bitwise_and(3)
+            destinations = child_ordinals.bitwise_right_shift(2)
+            bits = child_is_live.to(torch.int64) << (
+                child_ordinals.bitwise_and(3)
             )
-        addresses = torch.cat((
-            torch.stack((parent_documents, parent_ordinals), dim=-1),
-            torch.stack((live_child_documents, destinations), dim=-1),
-        ))
-        _, inverse = torch.unique(
-            addresses,
-            dim=0,
-            sorted=True,
-            return_inverse=True,
-        )
-        parent_union_indices = inverse[: parent_ordinals.shape[0]]
-        child_union_indices = inverse[parent_ordinals.shape[0] :]
-        union_to_parent = torch.full(
-            (addresses.shape[0],),
-            -1,
-            dtype=torch.int64,
-            device=inverse.device,
-        ).index_copy(
-            0,
-            parent_union_indices,
-            torch.arange(
-                parent_ordinals.shape[0],
-                dtype=torch.int64,
-                device=inverse.device,
-            ),
-        )
-        parent_positions = union_to_parent.index_select(
-            0, child_union_indices
-        )
-        matched = parent_positions.ge(0)
-        mask = decoded_masks[parent_scale].to(torch.int64).index_add(
-            0,
-            parent_positions[matched],
-            bits[matched],
-        )
+        if parent_ordinals.shape[0] == 0:
+            mask = decoded_masks[parent_scale].to(torch.int64)
+        else:
+            parent_positions, matched = sparse_ordered_lookup(
+                child_documents,
+                destinations,
+                parent_documents,
+                parent_ordinals,
+            )
+            mask = decoded_masks[parent_scale].to(torch.int64).index_add(
+                0,
+                parent_positions.clamp_min(0),
+                bits * matched.to(bits.dtype),
+            )
         decoded_masks[parent_scale] = mask.to(torch.uint8)
         decoded_live[parent_scale] = (
             direct_significance[parent_scale] | mask.ne(0)
@@ -346,7 +327,9 @@ def sparse_reconstruction_tree_statistics(
             predicted_mask_counts,
             target_mask_counts,
         ),
-        successor_mask_accuracy=correct / max(comparison_rows, 1),
+        successor_mask_accuracy=(
+            correct / comparison_rows.clamp_min(1).to(correct.dtype)
+        ),
         target_successor_mask_counts=target_mask_counts,
         reconstructed_successor_mask_counts=predicted_mask_counts,
         successor_mask_correct_count=correct,
@@ -394,7 +377,9 @@ def combine_sparse_reconstruction_tree_statistics(
     correct = torch.stack(tuple(
         value.successor_mask_correct_count for value in statistics
     )).sum()
-    row_count = sum(value.successor_mask_row_count for value in statistics)
+    row_count = torch.stack(tuple(
+        value.successor_mask_row_count for value in statistics
+    )).sum()
     return SparseReconstructionTreeStatistics(
         target_scale_row_counts=target_scale_counts,
         reconstructed_scale_row_counts=reconstructed_scale_counts,
@@ -410,7 +395,9 @@ def combine_sparse_reconstruction_tree_statistics(
             reconstructed_mask_counts,
             target_mask_counts,
         ),
-        successor_mask_accuracy=correct / max(row_count, 1),
+        successor_mask_accuracy=(
+            correct / row_count.clamp_min(1).to(correct.dtype)
+        ),
         target_successor_mask_counts=target_mask_counts,
         reconstructed_successor_mask_counts=reconstructed_mask_counts,
         successor_mask_correct_count=correct,
@@ -437,43 +424,6 @@ def _row_document_ids(
         ),
         counts,
         output_size=row_count,
-    )
-
-
-def _sparse_address_union(
-    predicted_ordinals: torch.Tensor,
-    predicted_offsets: torch.Tensor,
-    target_ordinals: torch.Tensor,
-    target_offsets: torch.Tensor,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Join two packed sparse scales in O(stored rows), never capacity."""
-
-    if predicted_offsets.shape[0] != target_offsets.shape[0]:
-        raise ValueError("predicted and target packs have different documents")
-    predicted_documents = _row_document_ids(
-        predicted_offsets,
-        predicted_ordinals.shape[0],
-    )
-    target_documents = _row_document_ids(
-        target_offsets,
-        target_ordinals.shape[0],
-    )
-    addresses = torch.cat((
-        torch.stack((predicted_documents, predicted_ordinals), dim=-1),
-        torch.stack((target_documents, target_ordinals), dim=-1),
-    ))
-    unique, inverse = torch.unique(
-        addresses,
-        dim=0,
-        sorted=True,
-        return_inverse=True,
-    )
-    predicted_union_indices = inverse[: predicted_ordinals.shape[0]]
-    target_union_indices = inverse[predicted_ordinals.shape[0] :]
-    return (
-        predicted_union_indices,
-        target_union_indices,
-        unique[:, 0],
     )
 
 
@@ -505,6 +455,166 @@ def _route_bit_losses(
     )
 
 
+def _ground_truth_edge_energies(
+    prepared,
+    accumulation_dtype: torch.dtype,
+) -> tuple[torch.Tensor, ...]:
+    """Accumulate normalized coefficient energy behind every sparse GT edge.
+
+    Each retained row owns its direct normalized squared-error-to-zero energy.
+    A reverse sparse-tree reduction adds descendant energy to its parent edge.
+    The resulting ``[stored_parent_rows, 4]`` tensors remain O(K): no dense
+    coefficient capacity or child-validity mask is materialized.
+    """
+
+    coefficients = prepared.coefficients
+    row_energies = []
+    for scale, rows in enumerate(coefficients.scales):
+        document_ids = _row_document_ids(
+            rows.document_offsets,
+            rows.row_count,
+        )
+        input_scales = (
+            prepared.coefficient_tokens.document_scale_input_scales[:, scale]
+            .index_select(0, document_ids)
+            .to(accumulation_dtype)
+        )
+        normalized = rows.values.to(accumulation_dtype) * input_scales[:, None]
+        coordinates = torch.arange(
+            normalized.shape[-1],
+            dtype=torch.int64,
+            device=normalized.device,
+        )
+        valid = coordinates[None, :].lt(rows.valid_counts[:, None])
+        row_energies.append(
+            (normalized.square() * valid.to(normalized.dtype)).sum(dim=-1)
+            / rows.valid_counts.clamp_min(1).to(normalized.dtype)
+        )
+
+    subtree_energies = list(row_energies)
+    edge_energies = [
+        energy.new_zeros((energy.shape[0], 4)) for energy in row_energies
+    ]
+    for child_scale in reversed(range(1, len(coefficients.scales))):
+        parent_scale = child_scale - 1
+        parent = coefficients.scales[parent_scale]
+        child = coefficients.scales[child_scale]
+        parent_documents = _row_document_ids(
+            parent.document_offsets,
+            parent.row_count,
+        )
+        child_documents = _row_document_ids(
+            child.document_offsets,
+            child.row_count,
+        )
+        if parent_scale == 0:
+            parent_ordinals = child.ordinals
+            child_slots = torch.zeros_like(child.ordinals)
+        else:
+            parent_ordinals = child.ordinals.bitwise_right_shift(2)
+            child_slots = child.ordinals.bitwise_and(3)
+        parent_positions, _matched = sparse_ordered_lookup(
+            child_documents,
+            parent_ordinals,
+            parent_documents,
+            parent.ordinals,
+        )
+        flat_edges = subtree_energies[child_scale].new_zeros(
+            parent.row_count * 4
+        ).index_add(
+            0,
+            parent_positions * 4 + child_slots,
+            subtree_energies[child_scale],
+        )
+        edge_energies[parent_scale] = flat_edges.view(parent.row_count, 4)
+        subtree_energies[parent_scale] = (
+            subtree_energies[parent_scale]
+            + edge_energies[parent_scale].sum(dim=-1)
+        )
+    return tuple(edge_energies)
+
+
+def _counterfactual_edge_energies(
+    prepared,
+    scale_edge_energies: tuple[torch.Tensor, ...],
+) -> torch.Tensor:
+    """Reorder scale-major GT edge energies to codec-fit sequence order."""
+
+    scale_major = torch.cat(scale_edge_energies)
+    sequence_indices = torch.cat(
+        prepared.coefficient_tokens.scale_sequence_indices
+    )
+    return scale_major.new_empty(scale_major.shape).index_copy(
+        0,
+        sequence_indices,
+        scale_major,
+    )
+
+
+def _visited_policy_edge_energies(
+    prepared,
+    on_policy_targets,
+    scale_edge_energies: tuple[torch.Tensor, ...],
+) -> torch.Tensor:
+    """Join GT subtree energy onto exactly the parent rows visited by B."""
+
+    parts = []
+    for source, source_edges, query_ordinals, query_offsets in zip(
+        prepared.coefficients.scales,
+        scale_edge_energies,
+        on_policy_targets.execution.scale_ordinals,
+        on_policy_targets.execution.scale_document_offsets,
+        strict=True,
+    ):
+        query_documents = _row_document_ids(
+            query_offsets,
+            query_ordinals.shape[0],
+        )
+        if source.row_count == 0:
+            parts.append(source_edges.new_zeros((query_ordinals.shape[0], 4)))
+            continue
+        source_documents = _row_document_ids(
+            source.document_offsets,
+            source.row_count,
+        )
+        source_positions, matched = sparse_ordered_lookup(
+            query_documents,
+            query_ordinals,
+            source_documents,
+            source.ordinals,
+        )
+        gathered = source_edges.index_select(0, source_positions)
+        parts.append(torch.where(
+            matched[:, None],
+            gathered,
+            torch.zeros_like(gathered),
+        ))
+    return torch.cat(tuple(parts))
+
+
+def _energy_weighted_missed_support_nll(
+    logits: torch.Tensor,
+    edge_energies: torch.Tensor,
+    accumulation_dtype: torch.dtype,
+) -> torch.Tensor:
+    """Charge a missed edge in proportion to its GT coefficient subtree."""
+
+    probabilities = logits.to(accumulation_dtype).softmax(dim=-1)
+    masks = torch.arange(16, dtype=torch.int64, device=logits.device)
+    slots = torch.arange(4, dtype=torch.int64, device=logits.device)
+    category_bits = masks[:, None].bitwise_right_shift(
+        slots[None, :]
+    ).bitwise_and(1).to(accumulation_dtype)
+    predicted_edge_probabilities = probabilities @ category_bits
+    energies = edge_energies.to(accumulation_dtype)
+    return (
+        -predicted_edge_probabilities.clamp_min(
+            torch.finfo(accumulation_dtype).tiny
+        ).log()
+        * energies
+    ).sum() / energies.sum().clamp_min(1.0)
+
+
 def sparse_multilod_losses(
     encoder_forward,
     decoding,
@@ -520,8 +630,9 @@ def sparse_multilod_losses(
     addresses.  A missed target address is scored as an implicit-zero decode;
     an excess executed address has an explicit zero target.  The categorical
     route objective and its child-bit miss/excess terms provide gradients for
-    the discrete policy mistakes.  No exact route repair or dense support mask
-    participates.
+    the discrete policy mistakes. A sparse reverse reduction additionally
+    weights each parent-edge gradient by the normalized coefficient energy in
+    its target subtree. No exact route repair or dense support mask participates.
     """
 
     scale_losses = []
@@ -544,10 +655,7 @@ def sparse_multilod_losses(
         device=reference.device,
     )
     policy_targets = encoder_forward.on_policy_targets
-    scale_count = max(
-        len(decoding.scale_values),
-        len(prepared.coefficients.scales),
-    )
+    scale_count = len(prepared.coefficients.scales)
     for scale in range(scale_count):
         scale_document_sums = document_loss_sums.new_zeros(
             prepared.coefficients.document_count
@@ -570,12 +678,7 @@ def sparse_multilod_losses(
             target_document_scales = (
                 prepared.coefficient_tokens.document_scale_input_scales
             )
-            if scale < target_document_scales.shape[1]:
-                loss_document_scales = target_document_scales[:, scale]
-            else:
-                loss_document_scales = coefficients.document_rms.float().clamp_min(
-                    torch.finfo(torch.float32).tiny
-                ).reciprocal()
+            loss_document_scales = target_document_scales[:, scale]
             loss_input_scale = loss_document_scales.index_select(
                 0, executed_document_ids
             ).to(accumulation_dtype)[:, None]
@@ -620,9 +723,9 @@ def sparse_multilod_losses(
                 rows.values.shape[0],
             )
             missed = ~ground_truth_selected
-            missed_values = rows.values[missed].to(accumulation_dtype)
-            missed_valid_counts = rows.valid_counts[missed]
-            missed_document_ids = ground_truth_document_ids[missed]
+            missed_values = rows.values.to(accumulation_dtype)
+            missed_valid_counts = rows.valid_counts
+            missed_document_ids = ground_truth_document_ids
             missed_input_scale = document_input_scales.index_select(
                 0, missed_document_ids
             )
@@ -641,13 +744,16 @@ def sparse_multilod_losses(
             ).sum(dim=-1) / missed_valid_counts.clamp_min(1).to(
                 missed_difference.dtype
             )
+            missed_row_loss = missed_row_loss * missed.to(
+                missed_row_loss.dtype
+            )
             scale_document_sums = scale_document_sums.index_add(
                 0, missed_document_ids, missed_row_loss
             )
             scale_document_counts.index_add_(
                 0,
                 missed_document_ids,
-                torch.ones_like(missed_document_ids),
+                missed.to(missed_document_ids.dtype),
             )
             target_row_total += rows.values.shape[0]
             missed_row_total.add_(missed.sum())
@@ -672,26 +778,50 @@ def sparse_multilod_losses(
         document_loss_sums
         / document_loss_counts.to(document_loss_sums.dtype)
     ).mean()
-    route_nll = functional.cross_entropy(
+    counterfactual_route_nll = functional.cross_entropy(
         encoder_forward.successor_logits.to(accumulation_dtype),
         encoder_forward.successor_targets,
     )
-    missed_support_nll, excess_support_nll = _route_bit_losses(
-        encoder_forward.successor_logits,
-        encoder_forward.successor_targets,
-        accumulation_dtype,
+    counterfactual_missed_support_nll, counterfactual_excess_support_nll = (
+        _route_bit_losses(
+            encoder_forward.successor_logits,
+            encoder_forward.successor_targets,
+            accumulation_dtype,
+        )
     )
-    policy_route_nll = functional.cross_entropy(
+    visited_policy_route_nll = functional.cross_entropy(
         encoder_forward.policy_successor_logits.to(accumulation_dtype),
         encoder_forward.policy_successor_targets,
     )
     (
-        policy_missed_support_nll,
-        policy_excess_support_nll,
+        visited_policy_missed_support_nll,
+        visited_policy_excess_support_nll,
     ) = _route_bit_losses(
         encoder_forward.policy_successor_logits,
         encoder_forward.policy_successor_targets,
         accumulation_dtype,
+    )
+    scale_edge_energies = _ground_truth_edge_energies(
+        prepared,
+        accumulation_dtype,
+    )
+    counterfactual_energy_missed_support_nll = (
+        _energy_weighted_missed_support_nll(
+            encoder_forward.successor_logits,
+            _counterfactual_edge_energies(prepared, scale_edge_energies),
+            accumulation_dtype,
+        )
+    )
+    visited_policy_energy_missed_support_nll = (
+        _energy_weighted_missed_support_nll(
+            encoder_forward.policy_successor_logits,
+            _visited_policy_edge_energies(
+                prepared,
+                policy_targets,
+                scale_edge_energies,
+            ),
+            accumulation_dtype,
+        )
     )
     metadata_fit = encoder_forward.encoding.metadata_rvq_fit_loss.to(
         accumulation_dtype
@@ -700,41 +830,62 @@ def sparse_multilod_losses(
         total=(
             coefficient
             + float(route_weight) * (
-                0.5 * (route_nll + policy_route_nll)
+                0.5 * (
+                    counterfactual_route_nll + visited_policy_route_nll
+                )
                 + 0.25 * (
-                    missed_support_nll
-                    + excess_support_nll
-                    + policy_missed_support_nll
-                    + policy_excess_support_nll
+                    counterfactual_missed_support_nll
+                    + counterfactual_excess_support_nll
+                    + visited_policy_missed_support_nll
+                    + visited_policy_excess_support_nll
+                )
+                + 0.5 * (
+                    counterfactual_energy_missed_support_nll
+                    + visited_policy_energy_missed_support_nll
                 )
             )
             + float(metadata_rvq_weight) * metadata_fit
         ),
         coefficient=coefficient,
         coefficient_by_scale=torch.stack(tuple(scale_losses)),
-        route_nll=route_nll,
-        route_accuracy=encoder_forward.encoding.route_accuracy,
-        route_perplexity=route_nll.exp(),
-        policy_route_nll=policy_route_nll,
-        policy_route_accuracy=(
+        counterfactual_codec_route_nll=counterfactual_route_nll,
+        counterfactual_codec_route_accuracy=(
+            encoder_forward.encoding.route_accuracy
+        ),
+        visited_public_policy_route_nll=visited_policy_route_nll,
+        visited_public_policy_route_accuracy=(
             encoder_forward.policy_successor_logits.argmax(dim=-1)
             .eq(encoder_forward.policy_successor_targets)
             .to(torch.float32)
             .mean()
         ),
-        route_missed_support_nll=missed_support_nll,
-        route_excess_support_nll=excess_support_nll,
-        policy_route_missed_support_nll=policy_missed_support_nll,
-        policy_route_excess_support_nll=policy_excess_support_nll,
-        support_false_negative_fraction=(
+        counterfactual_codec_route_missed_support_nll=(
+            counterfactual_missed_support_nll
+        ),
+        counterfactual_codec_route_excess_support_nll=(
+            counterfactual_excess_support_nll
+        ),
+        visited_public_policy_route_missed_support_nll=(
+            visited_policy_missed_support_nll
+        ),
+        visited_public_policy_route_excess_support_nll=(
+            visited_policy_excess_support_nll
+        ),
+        counterfactual_codec_energy_weighted_missed_support_nll=(
+            counterfactual_energy_missed_support_nll
+        ),
+        visited_public_policy_energy_weighted_missed_support_nll=(
+            visited_policy_energy_missed_support_nll
+        ),
+        a_sampled_support_false_negative_fraction=(
             missed_row_total.to(accumulation_dtype)
             / target_row_total
         ),
-        support_excess_to_target_fraction=(
+        executed_excess_to_a_sampled_target_fraction=(
             excess_row_total.to(accumulation_dtype)
             / target_row_total
         ),
-        executed_to_target_row_ratio=coefficient.new_tensor(
+        executed_to_a_sampled_target_row_ratio=coefficient.new_tensor(
             predicted_row_total / target_row_total
         ),
         metadata_rvq_fit=metadata_fit,

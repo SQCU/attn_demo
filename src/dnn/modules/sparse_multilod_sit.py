@@ -17,9 +17,8 @@ from src.data.sparse_multilod import (
     SparseCoefficientRows,
     SparseTreeRoute,
     SparseTreeExecution,
-    prepare_sparse_tree_execution,
-    sparse_row_valid_counts,
 )
+from src.data.sparse_ordered_lookup import sparse_ordered_lookup
 from src.data.sparse_multilod_autoencoding import PreparedSparseMultiLOD
 from src.data.sparse_multilod_autoencoding import (
     sparse_scale_input_scales_from_metadata_rows,
@@ -132,6 +131,7 @@ class SparseMultiLODDecodeState(NamedTuple):
 
     document_scale_input_scales: torch.Tensor
     route: SparseTreeRouteDecodeState
+    scale_ordinals: tuple[torch.Tensor, ...]
     scale_successor_masks: tuple[torch.Tensor, ...]
     scale_document_offsets: tuple[torch.Tensor, ...]
 
@@ -603,6 +603,80 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             output_size=row_count,
         )
 
+    @staticmethod
+    def _execution_from_scale_ordinals(
+        route: SparseTreeRoute,
+        scale_ordinals: tuple[torch.Tensor, ...],
+    ) -> SparseTreeExecution:
+        """Lower already traversed addresses without expanding the tree again."""
+
+        counts_by_scale = torch.stack(tuple(
+            offsets.diff().to(torch.int64)
+            for offsets in route.scale_document_offsets
+        ))
+        document_counts = counts_by_scale.sum(dim=0)
+        content_document_offsets = torch.cat((
+            document_counts.new_zeros(1),
+            document_counts.cumsum(0),
+        ))
+        scale_prefix_counts = counts_by_scale.cumsum(dim=0) - counts_by_scale
+        document_count = document_counts.shape[0]
+        documents = torch.arange(
+            document_count,
+            dtype=torch.int64,
+            device=document_counts.device,
+        )
+        scale_sequence_indices = []
+        for scale, offsets in enumerate(route.scale_document_offsets):
+            counts = counts_by_scale[scale]
+            scale_row_count = scale_ordinals[scale].shape[0]
+            row_documents = torch.repeat_interleave(
+                documents,
+                counts,
+                output_size=scale_row_count,
+            )
+            local_rows = torch.arange(
+                scale_row_count,
+                dtype=torch.int64,
+                device=offsets.device,
+            ) - torch.repeat_interleave(
+                offsets[:-1],
+                counts,
+                output_size=scale_row_count,
+            )
+            scale_sequence_indices.append(
+                content_document_offsets.index_select(0, row_documents)
+                + scale_prefix_counts[scale].index_select(0, row_documents)
+                + local_rows
+            )
+        scale_sequence_indices_tuple = tuple(scale_sequence_indices)
+        scale_ids = tuple(
+            torch.full(
+                (ordinals.shape[0],),
+                scale,
+                dtype=torch.int64,
+                device=ordinals.device,
+            )
+            for scale, ordinals in enumerate(scale_ordinals)
+        )
+
+        def reorder(values: tuple[torch.Tensor, ...]) -> torch.Tensor:
+            scale_major = torch.cat(values)
+            return scale_major.new_empty(scale_major.shape).index_copy(
+                0,
+                torch.cat(scale_sequence_indices_tuple),
+                scale_major,
+            )
+
+        return SparseTreeExecution(
+            scale_ordinals=scale_ordinals,
+            scale_document_offsets=route.scale_document_offsets,
+            content_document_offsets=content_document_offsets,
+            scale_sequence_indices=scale_sequence_indices_tuple,
+            sequence_scale_ids=reorder(scale_ids),
+            sequence_ordinals=reorder(scale_ordinals),
+        )
+
     def _align_policy_targets(
         self,
         prepared: PreparedSparseMultiLOD,
@@ -631,6 +705,21 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         aligned_present = []
         projections = self.encoder.patch_embeddings
         document_count = prepared.coefficients.document_count
+        geometry_device = prepared.coefficients.scales[0].values.device
+        layout_geometry = torch.tensor(
+            tuple(
+                (
+                    layout.height,
+                    layout.width,
+                    layout.levels,
+                    layout.cells_per_brick,
+                    layout.channels,
+                )
+                for layout in prepared.coefficients.layouts
+            ),
+            dtype=torch.int64,
+            device=geometry_device,
+        )
         for scale in range(band_count):
             projection = projections[0 if scale == 0 else 1]
             if scale < len(execution.scale_ordinals):
@@ -657,23 +746,42 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 if scale < document_scale_input_scales.shape[1]
                 else document_scale_input_scales.new_empty((0, 1))
             )
-            valid_count_parts = []
-            for document, layout in enumerate(
-                prepared.coefficients.layouts
-            ):
-                document_ordinals = query_ordinals[
-                    query_documents.eq(document)
-                ]
-                valid_count_parts.append(
-                    torch.zeros_like(document_ordinals, dtype=torch.int32)
-                    if scale > layout.levels
-                    else sparse_row_valid_counts(
-                        layout,
-                        scale,
-                        document_ordinals,
-                    )
+            row_geometry = layout_geometry.index_select(0, query_documents)
+            row_heights = row_geometry[:, 0]
+            row_widths = row_geometry[:, 1]
+            row_levels = row_geometry[:, 2]
+            row_cells_per_brick = row_geometry[:, 3]
+            row_channels = row_geometry[:, 4]
+            valid_scale = row_levels.ge(scale)
+            spatial_shifts = (
+                row_levels
+                if scale == 0
+                else row_levels - scale + 1
+            ).clamp_min(0)
+            spatial_divisors = torch.ones_like(
+                spatial_shifts
+            ).bitwise_left_shift(spatial_shifts)
+            cell_counts = (
+                torch.div(
+                    row_heights,
+                    spatial_divisors,
+                    rounding_mode="floor",
                 )
-            query_valid_counts = torch.cat(tuple(valid_count_parts))
+                * torch.div(
+                    row_widths,
+                    spatial_divisors,
+                    rounding_mode="floor",
+                )
+            )
+            valid_cells = (
+                cell_counts - query_ordinals * row_cells_per_brick
+            ).clamp_min(0).minimum(row_cells_per_brick)
+            query_valid_counts = (
+                valid_cells
+                * row_channels
+                * (1 if scale == 0 else 3)
+                * valid_scale.to(torch.int64)
+            ).to(torch.int32)
             if scale >= len(source_scales):
                 aligned_values.append(torch.zeros(
                     (query_count, projection.in_features),
@@ -694,55 +802,46 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 source.document_offsets,
                 source.row_count,
             )
-            addresses = torch.cat((
-                torch.stack((query_documents, query_ordinals), dim=-1),
-                torch.stack((source_documents, source.ordinals), dim=-1),
+            source_indices, source_present = sparse_ordered_lookup(
+                query_documents,
+                query_ordinals,
+                source_documents,
+                source.ordinals,
+            )
+            if source.row_count == 0:
+                gathered_values = source.values.new_zeros(
+                    (query_count, source.values.shape[-1])
+                )
+                gathered_valid_counts = query_valid_counts
+            else:
+                gathered_values = source.values.index_select(
+                    0,
+                    source_indices,
+                )
+                gathered_valid_counts = source.valid_counts.to(
+                    torch.int32
+                ).index_select(0, source_indices)
+                selected_by_source[scale] = torch.zeros(
+                    source.row_count,
+                    dtype=torch.int64,
+                    device=source.values.device,
+                ).scatter_add(
+                    0,
+                    source_indices,
+                    source_present.to(torch.int64),
+                ).gt(0)
+            aligned_values.append(torch.where(
+                source_present[:, None],
+                gathered_values,
+                torch.zeros_like(gathered_values),
             ))
-            unique_addresses, inverse = torch.unique(
-                addresses,
-                dim=0,
-                sorted=True,
-                return_inverse=True,
-            )
-            query_indices = inverse[:query_count]
-            source_indices = inverse[query_count:]
-            union_count = unique_addresses.shape[0]
-            union_values = source.values.new_zeros(
-                (union_count, source.values.shape[-1])
-            ).index_copy(0, source_indices, source.values)
-            union_valid_counts = torch.zeros(
-                (union_count,),
-                dtype=torch.int32,
-                device=source.values.device,
-            ).index_copy(
-                0,
-                query_indices,
+            aligned_valid_counts.append(torch.where(
+                source_present,
+                gathered_valid_counts,
                 query_valid_counts,
-            ).index_copy(
-                0,
-                source_indices,
-                source.valid_counts.to(torch.int32),
-            )
-            source_present = torch.zeros(
-                union_count,
-                dtype=torch.bool,
-                device=source.values.device,
-            ).index_fill(0, source_indices, True)
-            query_present = torch.zeros_like(source_present).index_fill(
-                0,
-                query_indices,
-                True,
-            )
-            aligned_values.append(union_values.index_select(0, query_indices))
-            aligned_valid_counts.append(
-                union_valid_counts.index_select(0, query_indices)
-            )
+            ))
             aligned_input_scales.append(row_input_scales)
-            aligned_present.append(source_present.index_select(0, query_indices))
-            selected_by_source[scale] = query_present.index_select(
-                0,
-                source_indices,
-            )
+            aligned_present.append(source_present)
         return SparseMultiLODOnPolicyTargets(
             route=route,
             execution=execution,
@@ -839,12 +938,14 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             sampled_policy = self.route_codec.decode_straight_through(
                 route.document_latents,
                 prepared.tree_route,
+                tokens.scale_ordinals,
                 document_scale_capacities=document_scale_capacities,
             )
         else:
             sampled_policy = self.route_codec.sample_straight_through(
                 route.document_latents,
                 prepared.tree_route,
+                tokens.scale_ordinals,
                 document_scale_capacities=document_scale_capacities,
                 estimator_probability=route_estimator_probability,
                 exact_prefix_scale_count=route_exact_prefix_scale_count,
@@ -854,7 +955,10 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         policy_route = sampled_policy.route
         policy_successor_logits = sampled_policy.successor_logits
         policy_successor_targets = sampled_policy.successor_targets
-        policy_execution = prepare_sparse_tree_execution(policy_route)
+        policy_execution = self._execution_from_scale_ordinals(
+            policy_route,
+            sampled_policy.scale_ordinals,
+        )
         policy_targets = self._align_policy_targets(
             prepared,
             policy_route,
@@ -1053,11 +1157,14 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             encoding.geometry,
             device=encoding.content_latents.device,
         )
-        tree_route = self.route_codec.decode(
+        tree_route, scale_ordinals = self.route_codec.decode_with_ordinals(
             encoding.tree_route_code,
             document_scale_capacities=document_scale_capacities,
         )
-        execution = prepare_sparse_tree_execution(tree_route)
+        execution = self._execution_from_scale_ordinals(
+            tree_route,
+            scale_ordinals,
+        )
         return self._decode_execution(
             encoding,
             tree_route,
@@ -1132,6 +1239,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 encoding.tree_route_code,
                 document_scale_capacities=document_scale_capacities,
             ),
+            scale_ordinals=(),
             scale_successor_masks=(),
             scale_document_offsets=(),
         )
@@ -1188,6 +1296,10 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         )
         next_state = state._replace(
             route=route_state,
+            scale_ordinals=(
+                *state.scale_ordinals,
+                decoded_scale.ordinals,
+            ),
             scale_successor_masks=(
                 *state.scale_successor_masks,
                 decoded_scale.successor_masks,
@@ -1202,7 +1314,10 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             scale_document_offsets=next_state.scale_document_offsets,
             root_capacities=route_state.root_capacities,
         )
-        execution = prepare_sparse_tree_execution(route)
+        execution = self._execution_from_scale_ordinals(
+            route,
+            next_state.scale_ordinals,
+        )
         return (
             self._decode_execution(
                 self._prefix_encoding(encoding, execution),

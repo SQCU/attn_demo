@@ -1,6 +1,9 @@
 """Compile repeated DNN modules without tracing task or data control flow."""
 
-from src.dnn.modules import StochasticRoutedContinuousSpectralImageTokenizer
+from src.dnn.modules import (
+    SparseMultiLODContinuousSpectralImageTokenizer,
+    StochasticRoutedContinuousSpectralImageTokenizer,
+)
 
 
 def compile_codec_dnn_scopes(model, configuration: dict[str, object]) -> None:
@@ -41,6 +44,10 @@ def compile_codec_dnn_scopes(model, configuration: dict[str, object]) -> None:
             model.coefficient_support_router.head.compile(**arguments)
         if model.latent_emission_router is not None:
             model.latent_emission_router.compile(**arguments)
+    if isinstance(model, SparseMultiLODContinuousSpectralImageTokenizer):
+        model.frontier_estimator.compile(**arguments)
+        model.route_codec.analysis.compile(**arguments)
+        model.route_codec.mask_predictor.compile(**arguments)
 
 
 __all__ = ["compile_codec_dnn_scopes"]

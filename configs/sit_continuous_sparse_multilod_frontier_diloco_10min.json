@@ -60,7 +60,7 @@
   },
   "training": {
     "physical_microbatch": 16,
-    "target_packed_source_bytes": 4194304,
+    "target_encoder_frontier_rows": 8192,
     "minimum_accumulation_steps": 1,
     "maximum_accumulation_steps": 1,
     "control_update_every_steps": 8,

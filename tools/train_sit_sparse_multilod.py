@@ -38,6 +38,7 @@ from src.data import (  # noqa: E402
     open_sparse_multilod_autoencoding_data_module,
     sparse_tree_law_from_cursors,
     sparse_tree_law_to,
+    transfer_sparse_coefficient_cursors,
 )
 from src.losses import (  # noqa: E402
     combine_sparse_reconstruction_tree_statistics,
@@ -45,7 +46,7 @@ from src.losses import (  # noqa: E402
     sparse_multilod_losses,
     sparse_reconstruction_tree_statistics,
 )
-CHECKPOINT_FORMAT = "sit_sparse_multilod_training_v2_on_policy"
+CHECKPOINT_FORMAT = "sit_sparse_multilod_training_v3_energy_routed"
 _CURSOR_WORKER_DATA_MODULE = None
 
 
@@ -216,38 +217,22 @@ def _sparse_tree_telemetry(target, reconstructed, comparison, *, prefix):
     }
 
 
-def _sparse_document_storage_bytes(document) -> int:
-    return sum(
-        sum(
-            tensor.numel() * tensor.element_size()
-            for tensor in (
-                rows.values,
-                rows.ordinals,
-                rows.valid_counts,
-                rows.significant,
-                rows.successor_masks,
-            )
-        )
-        for rows in document.scales
-    )
+def _encoder_frontier_row_target_groups(frontiers, target_rows: int):
+    """Soft-pack by sampled A-frontier rows without changing any document."""
 
-
-def _source_byte_target_frontier_groups(frontiers, target_source_bytes: int):
-    """Soft-pack consecutive documents without changing any document."""
-
-    if target_source_bytes <= 0:
-        raise ValueError("target_packed_source_bytes must be positive")
+    if target_rows <= 0:
+        raise ValueError("target_encoder_frontier_rows must be positive")
     groups = []
     current = []
-    current_bytes = 0
+    current_rows = 0
     for frontier in frontiers:
-        source_bytes = _sparse_document_storage_bytes(frontier.document)
-        if current and current_bytes + source_bytes > target_source_bytes:
+        frontier_rows = frontier.document.row_count
+        if current and current_rows + frontier_rows > target_rows:
             groups.append(tuple(current))
             current = []
-            current_bytes = 0
+            current_rows = 0
         current.append(frontier)
-        current_bytes += source_bytes
+        current_rows += frontier_rows
     if current:
         groups.append(tuple(current))
     return tuple(groups)
@@ -332,10 +317,10 @@ def train(
         "frontier_perplexity_ema_by_scale": [
             float(training["frontier_sampling"]["category_count"])
         ] * curriculum.active_scale_count,
-        "route_perplexity_ema": float(
+        "counterfactual_codec_route_perplexity_ema": float(
             training["route_sampling"]["category_count"]
         ),
-        "policy_route_perplexity_ema": float(
+        "visited_public_policy_route_perplexity_ema": float(
             training["route_sampling"]["category_count"]
         ),
         "resolution_curriculum": curriculum.state_dict(),
@@ -469,11 +454,13 @@ def train(
     run_started = time.perf_counter()
     carried_seconds = float(state["training_seconds"])
     physical = int(training["physical_microbatch"])
-    target_packed_source_bytes = int(
-        training["target_packed_source_bytes"]
+    target_encoder_frontier_rows = int(
+        training["target_encoder_frontier_rows"]
     )
-    if physical <= 0 or target_packed_source_bytes <= 0:
-        raise ValueError("document batch and source-byte target must be positive")
+    if physical <= 0 or target_encoder_frontier_rows <= 0:
+        raise ValueError(
+            "document batch and encoder-frontier-row target must be positive"
+        )
     control_interval = int(training["control_update_every_steps"])
     telemetry_interval = int(training["telemetry_every_steps"])
     if min(control_interval, telemetry_interval) <= 0:
@@ -574,7 +561,7 @@ def train(
             prefetched.popleft()
         )
         preparation_started = time.perf_counter()
-        cursors, source_tree_law = cursor_future.result()
+        disk_cursors, source_tree_law = cursor_future.result()
         tail_images_seen = current_images_seen + prefetch_depth * image_stride
         prefetched.append(
             submit_cursor(
@@ -582,6 +569,10 @@ def train(
                 tail_images_seen,
                 current_scale_count,
             )
+        )
+        cursors = transfer_sparse_coefficient_cursors(
+            disk_cursors,
+            device,
         )
         try:
             sampled_frontiers = data_module.sample_frontiers_from_cursors(
@@ -606,13 +597,13 @@ def train(
             if report_step
             else None
         )
-        frontier_groups = _source_byte_target_frontier_groups(
+        frontier_groups = _encoder_frontier_row_target_groups(
             sampled_frontiers,
-            target_packed_source_bytes,
+            target_encoder_frontier_rows,
         )
-        packed_source_bytes = max(
+        packed_encoder_frontier_rows = max(
             sum(
-                _sparse_document_storage_bytes(frontier.document)
+                frontier.document.row_count
                 for frontier in group
             )
             for group in frontier_groups
@@ -635,31 +626,45 @@ def train(
         )
         frontier = sparse_frontier_losses(all_frontier_traces)
         synchronizer.zero()
+        reconstruction_total = frontier.nll.detach().new_zeros(())
         reconstruction_coefficient = frontier.nll.detach().new_zeros(())
-        reconstruction_route_nll = reconstruction_coefficient.clone()
-        reconstruction_route_accuracy = reconstruction_coefficient.clone()
-        reconstruction_route_perplexity = reconstruction_coefficient.clone()
-        reconstruction_policy_route_nll = reconstruction_coefficient.clone()
-        reconstruction_policy_route_accuracy = reconstruction_coefficient.clone()
-        reconstruction_route_missed_support_nll = (
+        reconstruction_counterfactual_codec_route_nll = (
             reconstruction_coefficient.clone()
         )
-        reconstruction_route_excess_support_nll = (
+        reconstruction_counterfactual_codec_route_accuracy = (
             reconstruction_coefficient.clone()
         )
-        reconstruction_policy_route_missed_support_nll = (
+        reconstruction_visited_public_policy_route_nll = (
             reconstruction_coefficient.clone()
         )
-        reconstruction_policy_route_excess_support_nll = (
+        reconstruction_visited_public_policy_route_accuracy = (
             reconstruction_coefficient.clone()
         )
-        reconstruction_support_false_negative_fraction = (
+        reconstruction_counterfactual_codec_route_missed_support_nll = (
             reconstruction_coefficient.clone()
         )
-        reconstruction_support_excess_to_target_fraction = (
+        reconstruction_counterfactual_codec_route_excess_support_nll = (
             reconstruction_coefficient.clone()
         )
-        reconstruction_executed_to_target_row_ratio = (
+        reconstruction_visited_public_policy_route_missed_support_nll = (
+            reconstruction_coefficient.clone()
+        )
+        reconstruction_visited_public_policy_route_excess_support_nll = (
+            reconstruction_coefficient.clone()
+        )
+        reconstruction_counterfactual_codec_energy_missed_support_nll = (
+            reconstruction_coefficient.clone()
+        )
+        reconstruction_visited_public_policy_energy_missed_support_nll = (
+            reconstruction_coefficient.clone()
+        )
+        reconstruction_a_sampled_support_false_negative_fraction = (
+            reconstruction_coefficient.clone()
+        )
+        reconstruction_executed_excess_to_a_sampled_target_fraction = (
+            reconstruction_coefficient.clone()
+        )
+        reconstruction_executed_to_a_sampled_target_row_ratio = (
             reconstruction_coefficient.clone()
         )
         reconstruction_metadata_rvq_fit = reconstruction_coefficient.clone()
@@ -690,13 +695,17 @@ def train(
             )
             if encoder_started is not None:
                 encoder_started.record()
-            route_estimator_probability = estimator_probability_from_perplexity(
-                float(state["route_perplexity_ema"]),
-                category_count=route_category_count,
+            public_policy_estimator_probability = (
+                estimator_probability_from_perplexity(
+                    float(
+                        state["counterfactual_codec_route_perplexity_ema"]
+                    ),
+                    category_count=route_category_count,
+                )
             )
             encoded = model.encode_with_auxiliary(
                 sampled.prepared,
-                route_estimator_probability=route_estimator_probability,
+                route_estimator_probability=public_policy_estimator_probability,
                 route_exact_prefix_scale_count=int(
                     route_sampling["exact_prefix_scale_count"]
                 ),
@@ -790,49 +799,59 @@ def train(
             reconstruction_coefficient.add_(
                 reconstruction.coefficient.detach(), alpha=document_weight
             )
-            reconstruction_route_nll.add_(
-                reconstruction.route_nll.detach(), alpha=document_weight
+            reconstruction_total.add_(
+                reconstruction.total.detach(), alpha=document_weight
             )
-            reconstruction_route_accuracy.add_(
-                reconstruction.route_accuracy.detach(), alpha=document_weight
-            )
-            reconstruction_route_perplexity.add_(
-                reconstruction.route_perplexity.detach(), alpha=document_weight
-            )
-            reconstruction_policy_route_nll.add_(
-                reconstruction.policy_route_nll.detach(),
+            reconstruction_counterfactual_codec_route_nll.add_(
+                reconstruction.counterfactual_codec_route_nll.detach(),
                 alpha=document_weight,
             )
-            reconstruction_policy_route_accuracy.add_(
-                reconstruction.policy_route_accuracy.detach(),
+            reconstruction_counterfactual_codec_route_accuracy.add_(
+                reconstruction.counterfactual_codec_route_accuracy.detach(),
                 alpha=document_weight,
             )
-            reconstruction_route_missed_support_nll.add_(
-                reconstruction.route_missed_support_nll.detach(),
+            reconstruction_visited_public_policy_route_nll.add_(
+                reconstruction.visited_public_policy_route_nll.detach(),
                 alpha=document_weight,
             )
-            reconstruction_route_excess_support_nll.add_(
-                reconstruction.route_excess_support_nll.detach(),
+            reconstruction_visited_public_policy_route_accuracy.add_(
+                reconstruction.visited_public_policy_route_accuracy.detach(),
                 alpha=document_weight,
             )
-            reconstruction_policy_route_missed_support_nll.add_(
-                reconstruction.policy_route_missed_support_nll.detach(),
+            reconstruction_counterfactual_codec_route_missed_support_nll.add_(
+                reconstruction.counterfactual_codec_route_missed_support_nll.detach(),
                 alpha=document_weight,
             )
-            reconstruction_policy_route_excess_support_nll.add_(
-                reconstruction.policy_route_excess_support_nll.detach(),
+            reconstruction_counterfactual_codec_route_excess_support_nll.add_(
+                reconstruction.counterfactual_codec_route_excess_support_nll.detach(),
                 alpha=document_weight,
             )
-            reconstruction_support_false_negative_fraction.add_(
-                reconstruction.support_false_negative_fraction.detach(),
+            reconstruction_visited_public_policy_route_missed_support_nll.add_(
+                reconstruction.visited_public_policy_route_missed_support_nll.detach(),
                 alpha=document_weight,
             )
-            reconstruction_support_excess_to_target_fraction.add_(
-                reconstruction.support_excess_to_target_fraction.detach(),
+            reconstruction_visited_public_policy_route_excess_support_nll.add_(
+                reconstruction.visited_public_policy_route_excess_support_nll.detach(),
                 alpha=document_weight,
             )
-            reconstruction_executed_to_target_row_ratio.add_(
-                reconstruction.executed_to_target_row_ratio.detach(),
+            reconstruction_counterfactual_codec_energy_missed_support_nll.add_(
+                reconstruction.counterfactual_codec_energy_weighted_missed_support_nll.detach(),
+                alpha=document_weight,
+            )
+            reconstruction_visited_public_policy_energy_missed_support_nll.add_(
+                reconstruction.visited_public_policy_energy_weighted_missed_support_nll.detach(),
+                alpha=document_weight,
+            )
+            reconstruction_a_sampled_support_false_negative_fraction.add_(
+                reconstruction.a_sampled_support_false_negative_fraction.detach(),
+                alpha=document_weight,
+            )
+            reconstruction_executed_excess_to_a_sampled_target_fraction.add_(
+                reconstruction.executed_excess_to_a_sampled_target_fraction.detach(),
+                alpha=document_weight,
+            )
+            reconstruction_executed_to_a_sampled_target_row_ratio.add_(
+                reconstruction.executed_to_a_sampled_target_row_ratio.detach(),
                 alpha=document_weight,
             )
             reconstruction_metadata_rvq_fit.add_(
@@ -950,27 +969,31 @@ def train(
         )
 
         scale_ema = list(state["frontier_perplexity_ema_by_scale"])
-        route_perplexity_ema = float(state["route_perplexity_ema"])
-        policy_route_perplexity_ema = float(
-            state["policy_route_perplexity_ema"]
+        counterfactual_codec_route_perplexity_ema = float(
+            state["counterfactual_codec_route_perplexity_ema"]
+        )
+        visited_public_policy_route_perplexity_ema = float(
+            state["visited_public_policy_route_perplexity_ema"]
         )
         curriculum_observation = None
         if control_step:
             observed_perplexity = frontier.perplexity.detach()
-            observed_route_perplexity = (
-                reconstruction_route_perplexity.detach().clone()
+            observed_counterfactual_codec_route_nll = (
+                reconstruction_counterfactual_codec_route_nll.detach().clone()
             )
-            observed_policy_route_nll = (
-                reconstruction_policy_route_nll.detach().clone()
+            observed_visited_public_policy_route_nll = (
+                reconstruction_visited_public_policy_route_nll.detach().clone()
             )
             perplexity_by_scale = frontier.perplexity_by_scale.detach()
             if world_size > 1 and not diloco_enabled:
                 distributed.all_reduce(observed_perplexity)
                 observed_perplexity.div_(world_size)
-                distributed.all_reduce(observed_route_perplexity)
-                observed_route_perplexity.div_(world_size)
-                distributed.all_reduce(observed_policy_route_nll)
-                observed_policy_route_nll.div_(world_size)
+                distributed.all_reduce(observed_counterfactual_codec_route_nll)
+                observed_counterfactual_codec_route_nll.div_(world_size)
+                distributed.all_reduce(
+                    observed_visited_public_policy_route_nll
+                )
+                observed_visited_public_policy_route_nll.div_(world_size)
                 distributed.all_reduce(perplexity_by_scale)
                 perplexity_by_scale.div_(world_size)
             perplexity_value = float(observed_perplexity)
@@ -978,13 +1001,17 @@ def train(
                 perplexity_by_scale.tolist()
             )
             ema_weight = float(training["perplexity_ema_new_weight"])
-            route_perplexity_ema = (
-                (1.0 - ema_weight) * route_perplexity_ema
-                + ema_weight * float(observed_route_perplexity)
+            counterfactual_codec_route_perplexity_ema = (
+                (1.0 - ema_weight)
+                * counterfactual_codec_route_perplexity_ema
+                + ema_weight
+                * float(observed_counterfactual_codec_route_nll.exp())
             )
-            policy_route_perplexity_ema = (
-                (1.0 - ema_weight) * policy_route_perplexity_ema
-                + ema_weight * float(observed_policy_route_nll.exp())
+            visited_public_policy_route_perplexity_ema = (
+                (1.0 - ema_weight)
+                * visited_public_policy_route_perplexity_ema
+                + ema_weight
+                * float(observed_visited_public_policy_route_nll.exp())
             )
             for scale, value in enumerate(scale_perplexity_values):
                 scale_ema[scale] = (
@@ -996,20 +1023,22 @@ def train(
                 float(scale_ema[admission_scale]),
                 category_count=category_count,
             )
-            route_admission_probability = estimator_probability_from_perplexity(
-                route_perplexity_ema,
-                category_count=route_category_count,
-            )
-            policy_route_admission_probability = (
+            counterfactual_codec_route_admission_probability = (
                 estimator_probability_from_perplexity(
-                    policy_route_perplexity_ema,
+                    counterfactual_codec_route_perplexity_ema,
+                    category_count=route_category_count,
+                )
+            )
+            visited_public_policy_route_admission_probability = (
+                estimator_probability_from_perplexity(
+                    visited_public_policy_route_perplexity_ema,
                     category_count=route_category_count,
                 )
             )
             if min(
                 estimator_probability,
-                route_admission_probability,
-                policy_route_admission_probability,
+                counterfactual_codec_route_admission_probability,
+                visited_public_policy_route_admission_probability,
             ) >= float(
                 training["minimum_estimator_probability_for_scale_admission"]
             ):
@@ -1039,9 +1068,11 @@ def train(
                 if curriculum_observation["admitted_next_scale"]:
                     scale_ema.append(float(category_count))
             state["frontier_perplexity_ema_by_scale"] = scale_ema
-            state["route_perplexity_ema"] = route_perplexity_ema
-            state["policy_route_perplexity_ema"] = (
-                policy_route_perplexity_ema
+            state["counterfactual_codec_route_perplexity_ema"] = (
+                counterfactual_codec_route_perplexity_ema
+            )
+            state["visited_public_policy_route_perplexity_ema"] = (
+                visited_public_policy_route_perplexity_ema
             )
         state["resolution_curriculum"] = curriculum.state_dict()
         state["steps"] = int(state["steps"]) + 1
@@ -1089,8 +1120,8 @@ def train(
                 "active_scale_count": curriculum.active_scale_count,
                 "content_rows": content_row_total,
                 "model_microbatches": len(sampled_groups),
-                "packed_source_bytes": packed_source_bytes,
-                "target_packed_source_bytes": target_packed_source_bytes,
+                "packed_encoder_frontier_rows": packed_encoder_frontier_rows,
+                "target_encoder_frontier_rows": target_encoder_frontier_rows,
                 "frontier_row_count": frontier.row_count,
                 "frontier_nll": float(frontier.nll.detach()),
                 "frontier_perplexity": perplexity_value,
@@ -1103,25 +1134,66 @@ def train(
                 "estimator_probability": estimator_probability,
                 "scale_estimator_probabilities": all_frontier_traces[0].scale_estimator_probabilities,
                 "estimator_selection_fraction": float(frontier.estimator_selection_fraction.detach()),
-                "coefficient_loss": float(reconstruction_coefficient),
-                "route_nll": float(reconstruction_route_nll),
-                "route_accuracy": float(reconstruction_route_accuracy),
-                "route_perplexity": float(reconstruction_route_perplexity),
-                "route_perplexity_ema": route_perplexity_ema,
-                "policy_route_perplexity_ema": policy_route_perplexity_ema,
-                "route_estimator_probability": route_estimator_probability,
-                "policy_route_nll": float(reconstruction_policy_route_nll),
-                "policy_route_perplexity": float(
-                    reconstruction_policy_route_nll.exp()
+                "total_loss": float(
+                    reconstruction_total
+                    + float(training["frontier_loss_weight"])
+                    * frontier.nll.detach()
                 ),
-                "policy_route_accuracy": float(reconstruction_policy_route_accuracy),
-                "route_missed_support_nll": float(reconstruction_route_missed_support_nll),
-                "route_excess_support_nll": float(reconstruction_route_excess_support_nll),
-                "policy_route_missed_support_nll": float(reconstruction_policy_route_missed_support_nll),
-                "policy_route_excess_support_nll": float(reconstruction_policy_route_excess_support_nll),
-                "support_false_negative_fraction": float(reconstruction_support_false_negative_fraction),
-                "support_excess_to_target_fraction": float(reconstruction_support_excess_to_target_fraction),
-                "executed_to_target_row_ratio": float(reconstruction_executed_to_target_row_ratio),
+                "coefficient_loss": float(reconstruction_coefficient),
+                "counterfactual_codec_route_nll": float(
+                    reconstruction_counterfactual_codec_route_nll
+                ),
+                "counterfactual_codec_route_accuracy": float(
+                    reconstruction_counterfactual_codec_route_accuracy
+                ),
+                "counterfactual_codec_route_perplexity": float(
+                    reconstruction_counterfactual_codec_route_nll.exp()
+                ),
+                "counterfactual_codec_route_perplexity_ema": (
+                    counterfactual_codec_route_perplexity_ema
+                ),
+                "visited_public_policy_route_perplexity_ema": (
+                    visited_public_policy_route_perplexity_ema
+                ),
+                "public_policy_estimator_probability": (
+                    public_policy_estimator_probability
+                ),
+                "visited_public_policy_route_nll": float(
+                    reconstruction_visited_public_policy_route_nll
+                ),
+                "visited_public_policy_route_perplexity": float(
+                    reconstruction_visited_public_policy_route_nll.exp()
+                ),
+                "visited_public_policy_route_accuracy": float(
+                    reconstruction_visited_public_policy_route_accuracy
+                ),
+                "counterfactual_codec_route_missed_support_nll": float(
+                    reconstruction_counterfactual_codec_route_missed_support_nll
+                ),
+                "counterfactual_codec_route_excess_support_nll": float(
+                    reconstruction_counterfactual_codec_route_excess_support_nll
+                ),
+                "visited_public_policy_route_missed_support_nll": float(
+                    reconstruction_visited_public_policy_route_missed_support_nll
+                ),
+                "visited_public_policy_route_excess_support_nll": float(
+                    reconstruction_visited_public_policy_route_excess_support_nll
+                ),
+                "counterfactual_codec_energy_weighted_missed_support_nll": float(
+                    reconstruction_counterfactual_codec_energy_missed_support_nll
+                ),
+                "visited_public_policy_energy_weighted_missed_support_nll": float(
+                    reconstruction_visited_public_policy_energy_missed_support_nll
+                ),
+                "a_sampled_support_false_negative_fraction": float(
+                    reconstruction_a_sampled_support_false_negative_fraction
+                ),
+                "executed_excess_to_a_sampled_target_fraction": float(
+                    reconstruction_executed_excess_to_a_sampled_target_fraction
+                ),
+                "executed_to_a_sampled_target_row_ratio": float(
+                    reconstruction_executed_to_a_sampled_target_row_ratio
+                ),
                 "metadata_rvq_fit_loss": float(reconstruction_metadata_rvq_fit),
                 "metadata_tokens": metadata_token_total,
                 "route_tokens": route_token_total,
@@ -1134,10 +1206,25 @@ def train(
                 ),
                 "sampled_target_scale_row_counts": reconstruction_tree.target_scale_row_counts.to(torch.int64).tolist(),
                 "executed_scale_row_counts": reconstruction_tree.reconstructed_scale_row_counts.to(torch.int64).tolist(),
-                "route_scale_row_distribution_js": float(reconstruction_tree.scale_row_distribution_js.detach()),
-                "executed_to_sampled_target_row_ratio": float(reconstruction_tree.reconstructed_to_target_row_ratio.detach()),
-                "route_successor_mask_distribution_js": float(reconstruction_tree.successor_mask_distribution_js.detach()),
-                "route_successor_mask_accuracy": float(reconstruction_tree.successor_mask_accuracy.detach()),
+                "executed_vs_a_sampled_target_scale_row_distribution_js": float(reconstruction_tree.scale_row_distribution_js.detach()),
+                "executed_vs_a_sampled_target_row_ratio": float(reconstruction_tree.reconstructed_to_target_row_ratio.detach()),
+                "executed_vs_a_sampled_target_successor_mask_distribution_js": float(reconstruction_tree.successor_mask_distribution_js.detach()),
+                "executed_vs_a_sampled_target_successor_mask_accuracy": float(reconstruction_tree.successor_mask_accuracy.detach()),
+                "ground_truth_sparse_rows": int(
+                    ground_truth_tree_law.scale_row_counts.sum()
+                ),
+                "executed_sparse_rows": int(
+                    reconstruction_tree.executed_law.scale_row_counts.sum()
+                ),
+                "decoded_coefficient_sparse_rows": int(
+                    reconstruction_tree.decoded_coefficient_law.scale_row_counts.sum()
+                ),
+                "executed_vs_ground_truth_scale_js": float(
+                    execution_tree_law.scale_row_distribution_js
+                ),
+                "decoded_coefficient_vs_ground_truth_scale_js": float(
+                    decoded_coefficient_tree_law.scale_row_distribution_js
+                ),
                 **_sparse_tree_telemetry(
                     ground_truth_tree_law,
                     reconstruction_tree.executed_law,

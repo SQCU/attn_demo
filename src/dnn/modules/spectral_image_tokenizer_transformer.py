@@ -23,8 +23,6 @@ from de_fault_transformer.ffn import (
 from dc_attention import (
     DCAttentionConfig,
     DCAttentionLayer,
-    ScaleFrameGradientPlan,
-    scale_frame_gradient_isolated_attention,
 )
 
 from .spectral_image_tokenizer_config import (
@@ -32,80 +30,7 @@ from .spectral_image_tokenizer_config import (
 )
 from .sparse_packed_attention import (
     build_sparse_packed_local_causal_block_mask,
-    build_sparse_packed_local_causal_cross_block_mask,
 )
-
-
-def _build_sparse_scale_frame_gradient_plan(
-    *,
-    persistent_indices: torch.Tensor,
-    frame_indices: tuple[torch.Tensor, ...],
-    document_ids: torch.Tensor,
-    positions: torch.Tensor,
-    local_window: int,
-) -> ScaleFrameGradientPlan:
-    """Prepare scale isolation with linear-storage rectangular masks."""
-
-    queries = []
-    sources = []
-    live_rows = []
-    query_positions = []
-    key_positions = []
-    block_masks = []
-    prior_frames = persistent_indices.new_empty((0,))
-    for frame_number, current_frame in enumerate(frame_indices):
-        query_indices = torch.sort(
-            torch.cat(
-                (
-                    persistent_indices
-                    if frame_number == 0
-                    else persistent_indices.new_empty((0,)),
-                    current_frame,
-                )
-            )
-        ).values
-        source_indices = torch.sort(
-            torch.cat((persistent_indices, prior_frames, current_frame))
-        ).values
-        live_source_indices = torch.cat(
-            (persistent_indices, current_frame)
-        )
-        live_sources = torch.zeros(
-            source_indices.shape[0],
-            dtype=torch.bool,
-            device=document_ids.device,
-        )
-        live_positions = torch.searchsorted(
-            source_indices,
-            live_source_indices,
-        )
-        live_sources.index_fill_(0, live_positions, True)
-        query_position = positions.index_select(0, query_indices)
-        key_position = positions.index_select(0, source_indices)
-        query_documents = document_ids.index_select(0, query_indices)
-        key_documents = document_ids.index_select(0, source_indices)
-        block_mask = build_sparse_packed_local_causal_cross_block_mask(
-            query_document_ids=query_documents,
-            key_document_ids=key_documents,
-            query_positions=query_position,
-            key_positions=key_position,
-            local_window=local_window,
-        )
-        queries.append(query_indices)
-        sources.append(source_indices)
-        live_rows.append(live_sources)
-        query_positions.append(query_position)
-        key_positions.append(key_position)
-        block_masks.append(block_mask)
-        prior_frames = torch.cat((prior_frames, current_frame))
-    return ScaleFrameGradientPlan(
-        query_indices=tuple(queries),
-        source_indices=tuple(sources),
-        live_sources=tuple(live_rows),
-        query_positions=tuple(query_positions),
-        key_positions=tuple(key_positions),
-        block_masks=tuple(block_masks),
-    )
 
 
 class _CoefficientTypeLinear(nn.Module):
@@ -412,7 +337,6 @@ class _ApproximationDetailsBlock(nn.Module):
         detail_indices: torch.Tensor,
         block_mask: object,
         positions: torch.Tensor,
-        scale_frame_gradient_plan: ScaleFrameGradientPlan | None,
     ) -> torch.Tensor:
         normalized = self.attention_norm(
             states,
@@ -433,22 +357,12 @@ class _ApproximationDetailsBlock(nn.Module):
             component.permute(1, 0, 2).unsqueeze(0)
             for component in qkv.unbind(1)
         )
-        attended = (
-            self.attention(
-                q=query,
-                k=key,
-                v=value,
-                block_mask=block_mask,
-                positions=[positions],
-            )
-            if scale_frame_gradient_plan is None
-            else scale_frame_gradient_isolated_attention(
-                self.attention,
-                query,
-                key,
-                value,
-                plan=scale_frame_gradient_plan,
-            )
+        attended = self.attention(
+            q=query,
+            k=key,
+            v=value,
+            block_mask=block_mask,
+            positions=[positions],
         )
         attended = (
             attended.squeeze(0)
@@ -533,14 +447,10 @@ class ApproximationDetailsTransformer(nn.Module):
         approximation_indices: torch.Tensor,
         detail_indices: torch.Tensor,
         positions: torch.Tensor,
-        persistent_indices: torch.Tensor,
-        scale_frame_indices: tuple[torch.Tensor, ...] | None,
     ) -> torch.Tensor:
         execution_layout = self.prepare_execution_layout(
             document_offsets=document_offsets,
             positions=positions,
-            persistent_indices=persistent_indices,
-            scale_frame_indices=scale_frame_indices,
         )
         return self.forward_prepared(
             states,
@@ -555,8 +465,6 @@ class ApproximationDetailsTransformer(nn.Module):
         *,
         document_offsets: torch.Tensor,
         positions: torch.Tensor,
-        persistent_indices: torch.Tensor,
-        scale_frame_indices: tuple[torch.Tensor, ...] | None,
     ) -> "ApproximationDetailsExecutionLayout":
         """Prepare packed causal geometry outside repeated DNN execution."""
 
@@ -574,20 +482,8 @@ class ApproximationDetailsTransformer(nn.Module):
             positions=positions,
             local_window=self.config.context_length,
         )
-        scale_frame_gradient_plan = (
-            None
-            if scale_frame_indices is None
-            else _build_sparse_scale_frame_gradient_plan(
-                persistent_indices=persistent_indices,
-                frame_indices=scale_frame_indices,
-                document_ids=document_ids,
-                positions=positions,
-                local_window=self.config.context_length,
-            )
-        )
         return ApproximationDetailsExecutionLayout(
             block_mask=block_mask,
-            scale_frame_gradient_plan=scale_frame_gradient_plan,
         )
 
     def forward_prepared(
@@ -607,7 +503,6 @@ class ApproximationDetailsTransformer(nn.Module):
                 detail_indices,
                 execution_layout.block_mask,
                 positions,
-                execution_layout.scale_frame_gradient_plan,
             )
         return self.output_norm(
             states,
@@ -620,7 +515,6 @@ class ApproximationDetailsExecutionLayout(NamedTuple):
     """Static packed attention geometry shared by all transformer layers."""
 
     block_mask: object
-    scale_frame_gradient_plan: ScaleFrameGradientPlan | None
 
 
 __all__ = [

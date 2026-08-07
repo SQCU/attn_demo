@@ -21,6 +21,8 @@ from .image_serialization import ImageCoefficientSerialization
 from .source import CoefficientSampleKey
 from .sparse_coefficient_store import (
     SparseCoefficientCursor,
+    SparseResidentCoefficientCursor,
+    transfer_sparse_coefficient_cursors,
 )
 from .sparse_frontier_sampling import (
     SampledSparseFrontier,
@@ -34,7 +36,6 @@ from .sparse_multilod import (
     SparseMultiLODDocument,
     SparseCoefficientTokenBatch,
     SparseTreeRoute,
-    implicit_negative_child_ordinals,
     pack_sparse_multilod_documents,
     prepare_sparse_coefficient_tokens,
     sparse_tree_route_from_coefficients,
@@ -48,18 +49,6 @@ SparseMultiLODCursorProducer = Callable[
 
 SPARSE_SCALE_NORMALIZATION_ROW_TAG = 4097
 SPARSE_SCALE_NORMALIZATION_PHYSICAL_HEADER_VALUES = 4
-
-
-class SparseScaleSuccessorTargets(NamedTuple):
-    """Successor supervision only for visited sparse rows."""
-
-    parent_ordinals: torch.Tensor
-    successor_masks: torch.Tensor
-    significant: torch.Tensor
-    implicit_negative_child_ordinals: torch.Tensor
-    implicit_negative_document_offsets: torch.Tensor
-    document_offsets: torch.Tensor
-    document_capacities: tuple[int, ...]
 
 
 class PreparedSparseMultiLOD(NamedTuple):
@@ -76,58 +65,6 @@ class PreparedSparseMultiLOD(NamedTuple):
 class PreparedSampledSparseMultiLOD(NamedTuple):
     prepared: PreparedSparseMultiLOD
     frontier_traces: tuple[SparseFrontierSamplingTrace, ...]
-
-
-def prepare_sparse_successor_targets(
-    coefficients: SparseMultiLODBatch,
-) -> tuple[SparseScaleSuccessorTargets, ...]:
-    """Expose row masks and implicit negatives without dense destinations."""
-
-    targets = []
-    for scale, rows in enumerate(coefficients.scales):
-        negative_parts = []
-        for document in range(coefficients.document_count):
-            start = int(rows.document_offsets[document])
-            stop = int(rows.document_offsets[document + 1])
-            document_child_capacity = (
-                0
-                if scale + 1 == len(coefficients.scales)
-                else coefficients.scales[
-                    scale + 1
-                ].document_capacities[document]
-            )
-            negative_parts.append(
-                rows.ordinals[:0]
-                if scale == 0
-                else implicit_negative_child_ordinals(
-                    rows.ordinals[start:stop],
-                    rows.successor_masks[start:stop],
-                    child_capacity=document_child_capacity,
-                )
-            )
-        targets.append(
-            SparseScaleSuccessorTargets(
-                parent_ordinals=rows.ordinals,
-                successor_masks=rows.successor_masks,
-                significant=rows.significant,
-                implicit_negative_child_ordinals=torch.cat(
-                    tuple(negative_parts)
-                ),
-                implicit_negative_document_offsets=torch.cat(
-                    (
-                        rows.document_offsets.new_zeros(1),
-                        torch.tensor(
-                            tuple(part.shape[0] for part in negative_parts),
-                            dtype=rows.document_offsets.dtype,
-                            device=rows.document_offsets.device,
-                        ).cumsum(0),
-                    )
-                ),
-                document_offsets=rows.document_offsets,
-                document_capacities=rows.document_capacities,
-            )
-        )
-    return tuple(targets)
 
 
 def prepare_sparse_multilod_metadata(
@@ -364,9 +301,13 @@ class SparseMultiLODDataModule:
     ) -> PreparedSampledSparseMultiLOD:
         """Sample cursors first, then pack only the executed coefficient rows."""
 
-        cursors = self.cursors(
+        disk_cursors = self.cursors(
             sample_keys,
             maximum_scale_count=sampling.maximum_scale_count,
+        )
+        cursors = transfer_sparse_coefficient_cursors(
+            disk_cursors,
+            device,
         )
         try:
             return self.prepare_sampled_frontiers_from_cursors(
@@ -383,7 +324,7 @@ class SparseMultiLODDataModule:
 
     def prepare_sampled_frontiers_from_cursors(
         self,
-        cursors: Sequence[SparseCoefficientCursor],
+        cursors: Sequence[SparseResidentCoefficientCursor],
         estimator: SparseFrontierEstimator,
         sampling: SparseFrontierSamplingConfig,
         *,
@@ -410,7 +351,7 @@ class SparseMultiLODDataModule:
 
     def sample_frontiers_from_cursors(
         self,
-        cursors: Sequence[SparseCoefficientCursor],
+        cursors: Sequence[SparseResidentCoefficientCursor],
         estimator: SparseFrontierEstimator,
         sampling: SparseFrontierSamplingConfig,
         *,
@@ -499,10 +440,8 @@ __all__ = [
     "PreparedSampledSparseMultiLOD",
     "SparseMultiLODDataModule",
     "SparseMultiLODCursorProducer",
-    "SparseScaleSuccessorTargets",
     "open_sparse_multilod_data_module",
     "open_sparse_multilod_autoencoding_data_module",
-    "prepare_sparse_successor_targets",
     "prepare_sparse_multilod_metadata",
     "prepare_sparse_multilod_documents",
     "sparse_scale_input_scales_from_metadata_rows",

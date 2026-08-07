@@ -300,9 +300,6 @@ def continuous_sit_config_from_mapping(
         hidden_dim=int(config["hidden_dim"]),
         latent_dim=int(config["latent_dim"]),
         projection_bias=bool(config["projection_bias"]),
-        stop_gradient_across_scale_boundaries=bool(
-            config["stop_gradient_across_scale_boundaries"]
-        ),
         projection_factorization=projection_factorization,
         independent_projection=independent_projection,
         tied_projection=tied_projection,

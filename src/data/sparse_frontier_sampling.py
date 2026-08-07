@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 
 import torch
 
-from .sparse_coefficient_store import SparseCoefficientCursor
+from .sparse_coefficient_store import SparseResidentCoefficientCursor
 from .sparse_multilod import SparseCoefficientRows, SparseMultiLODDocument
 
 
@@ -116,33 +116,35 @@ def _execution_rows(
     return replace(rows, successor_masks=sampled_masks)
 
 
-def _selected_child_ordinals(
+def _child_ordinal_candidates(
     parent_scale: int,
     parent_ordinals: torch.Tensor,
     successor_masks: torch.Tensor,
     child_capacity: int,
-) -> torch.Tensor:
-    """Lower selected edges without transferring each document separately."""
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Return fixed-capacity child addresses and their device-side live flags."""
 
     if parent_scale == 0:
-        requested = parent_ordinals[
+        return (
+            parent_ordinals,
             successor_masks.bitwise_and(1).ne(0)
-        ]
-    else:
-        slots = torch.arange(
-            4,
-            dtype=torch.int64,
-            device=parent_ordinals.device,
+            & parent_ordinals.lt(child_capacity),
         )
-        live = (
-            successor_masks[:, None]
-            .bitwise_and(torch.ones_like(slots)[None, :] << slots)
-            .ne(0)
-        )
-        requested = (
-            parent_ordinals[:, None] * 4 + slots[None, :]
-        )[live]
-    return requested[requested.lt(child_capacity)]
+    slots = torch.arange(
+        4,
+        dtype=torch.int64,
+        device=parent_ordinals.device,
+    )
+    candidates = (
+        parent_ordinals[:, None] * 4 + slots[None, :]
+    ).reshape(-1)
+    live = (
+        successor_masks[:, None]
+        .bitwise_and(torch.ones_like(slots)[None, :] << slots)
+        .ne(0)
+        .reshape(-1)
+    )
+    return candidates, live & candidates.lt(child_capacity)
 
 
 def _pack_estimator_rows(
@@ -163,7 +165,7 @@ def _pack_estimator_rows(
 
 
 def sample_sparse_frontiers(
-    cursors: Sequence[SparseCoefficientCursor],
+    cursors: Sequence[SparseResidentCoefficientCursor],
     estimator: SparseFrontierEstimator,
     config: SparseFrontierSamplingConfig,
     *,
@@ -245,8 +247,10 @@ def sample_sparse_frontiers(
             perplexities[scale],
             category_count=config.category_count,
         )
-        requested_parts = []
         advancing_documents = []
+        child_candidates = []
+        child_documents = []
+        child_live = []
         for document, rows, logits in zip(
             active_documents,
             active_rows,
@@ -302,35 +306,53 @@ def sample_sparse_frontiers(
             executed_rows[document] += rows.row_count
             current_rows[document] = None
             if can_advance:
-                requested_parts.append(
-                    _selected_child_ordinals(
-                        scale,
-                        rows.ordinals,
-                        execution_masks,
-                        cursors[document]
-                        .header.scales[scale + 1]
-                        .capacity,
-                    )
+                candidates, live = _child_ordinal_candidates(
+                    scale,
+                    rows.ordinals,
+                    execution_masks,
+                    cursors[document]
+                    .header.scales[scale + 1]
+                    .capacity,
                 )
                 advancing_documents.append(document)
+                child_candidates.append(candidates)
+                child_documents.append(
+                    torch.full_like(candidates, document)
+                )
+                child_live.append(live)
 
-        if requested_parts:
-            request_counts = tuple(part.shape[0] for part in requested_parts)
-            packed_requests = torch.cat(tuple(requested_parts)).to(torch.int64)
-            start = 0
-            for document, count in zip(
+        if advancing_documents:
+            # Eager ragged tensors need one host-visible length realization per
+            # scale. Keeping a fixed 4K active-mask frontier would recursively
+            # retain inactive children at every deeper scale; eliminating this
+            # last realization requires a custom device-counted ragged kernel.
+            request_counts_tensor = torch.stack(tuple(
+                live.to(torch.int64).sum() for live in child_live
+            ))
+            request_counts = tuple(
+                int(value) for value in request_counts_tensor.tolist()
+            )
+            packed_records = torch.stack((
+                torch.cat(tuple(child_documents)),
+                torch.cat(tuple(child_candidates)),
+            ), dim=-1)[torch.cat(tuple(child_live))]
+            gathered_rows = cursors[
+                advancing_documents[0]
+            ].batch.gather_packed_policy(
+                scale + 1,
+                packed_records[:, 1],
+                packed_records[:, 0],
                 advancing_documents,
                 request_counts,
+            )
+            for document, count, rows in zip(
+                advancing_documents,
+                request_counts,
+                gathered_rows,
                 strict=True,
             ):
-                stop = start + count
                 if count:
-                    current_rows[document] = cursors[document].gather_policy(
-                        scale + 1,
-                        packed_requests[start:stop],
-                        device=device,
-                    )
-                start = stop
+                    current_rows[document] = rows
 
     frontiers = []
     for document, cursor in enumerate(cursors):
@@ -366,7 +388,7 @@ def sample_sparse_frontiers(
 
 
 def sample_sparse_frontier(
-    cursor: SparseCoefficientCursor,
+    cursor: SparseResidentCoefficientCursor,
     estimator: SparseFrontierEstimator,
     config: SparseFrontierSamplingConfig,
     *,

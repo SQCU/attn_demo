@@ -523,45 +523,6 @@ def prepare_sparse_tree_execution(
     )
 
 
-def implicit_negative_children(
-    rows: SparseCoefficientRows,
-    *,
-    child_capacity: int,
-) -> torch.Tensor:
-    """Enumerate absent child slots only for visited sparse parents.
-
-    The result is bounded by four times the row count. It never scans or
-    masks the unvisited portion of ``child_capacity``.
-    """
-
-    return implicit_negative_child_ordinals(
-        rows.ordinals,
-        rows.successor_masks,
-        child_capacity=child_capacity,
-    )
-
-
-def implicit_negative_child_ordinals(
-    parent_ordinals: torch.Tensor,
-    successor_masks: torch.Tensor,
-    *,
-    child_capacity: int,
-) -> torch.Tensor:
-    """Enumerate absent children from packed sparse parent fields."""
-
-    child_slots = torch.arange(
-        4,
-        dtype=torch.int64,
-        device=parent_ordinals.device,
-    )
-    child_ordinals = parent_ordinals[:, None] * 4 + child_slots[None, :]
-    absent = (
-        successor_masks[:, None]
-        & (torch.ones_like(child_slots)[None, :] << child_slots)
-    ).eq(0) & child_ordinals.lt(child_capacity)
-    return child_ordinals[absent]
-
-
 __all__ = [
     "PackedSparseCoefficientScale",
     "SparseCoefficientRows",
@@ -571,8 +532,6 @@ __all__ = [
     "SparseTreeRoute",
     "SparseTreeExecution",
     "expand_sparse_tree_route",
-    "implicit_negative_child_ordinals",
-    "implicit_negative_children",
     "pack_sparse_multilod_documents",
     "prepare_sparse_coefficient_tokens",
     "prepare_sparse_tree_execution",
