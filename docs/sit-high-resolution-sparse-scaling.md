@@ -270,6 +270,16 @@ lazy device cache. Reaching a scale therefore transfers each packed tensor
 field once, rather than issuing the same five transfers separately for every
 document. Unreached scales remain on the host.
 
+At the beginning of pretraining, learned structural atoms are not assumed to
+already decode an exact tree. Synthesis reconstruction therefore executes the
+sampled ground-truth route while metadata RVQ fit and public-route likelihood
+are optimized on their counterfactual transmitted representations. Decoded
+metadata still supplies synthesis normalization, so that channel cannot hide
+behind teacher values. Public inference has no teacher-route entry point and
+continues to derive its complete structure from learned atoms. Admission of
+sampled public-route execution is an online codec-quality decision, not an
+initialization accident.
+
 This evaluator establishes call representability for a ground-truth sparse
 16K tree. It intentionally does not estimate the natural-image distribution
 of `K`, claim that every 16K image fits 2,048 rows, or validate renderer and

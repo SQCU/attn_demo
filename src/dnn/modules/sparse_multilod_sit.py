@@ -709,6 +709,38 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             document_scale_input_scales,
         )
 
+    def decode_teacher_routed(
+        self,
+        encoding: SparseMultiLODEncoding,
+        prepared: PreparedSparseMultiLOD,
+    ) -> SparseMultiLODDecoding:
+        """Train synthesis before the learned structural channel is trusted.
+
+        Coefficient addresses come from the sampled ground-truth execution
+        tree.  Normalization still comes through the decoded metadata atoms,
+        and ``encode_with_auxiliary`` still optimizes both metadata RVQ fit and
+        public route likelihood.  No teacher structure enters public decode.
+        """
+
+        decoded_metadata = self.encoder.metadata_rvq.decode(
+            encoding.metadata_token_ids,
+            encoding.metadata_document_offsets,
+        )
+        document_scale_input_scales, _, _ = (
+            sparse_scale_input_scales_from_metadata_rows(
+                decoded_metadata,
+                execution_scale_count=len(
+                    prepared.coefficients.scales
+                ),
+            )
+        )
+        execution = prepare_sparse_tree_execution(prepared.tree_route)
+        return self._decode_execution(
+            encoding,
+            execution,
+            document_scale_input_scales,
+        )
+
     def begin_decode(
         self,
         encoding: SparseMultiLODEncoding,
@@ -834,14 +866,9 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         encoding = self.encode(prepared)
         return SparseMultiLODOutput(
             encoding=encoding,
-            decoding=self.decode(
+            decoding=self.decode_teacher_routed(
                 encoding,
-                execution_shape=SparseMultiLODDecodeExecutionShape(
-                    scale_count=len(prepared.coefficients.scales),
-                    root_row_count=(
-                        prepared.coefficients.scales[0].row_count
-                    ),
-                ),
+                prepared,
             ),
         )
 
