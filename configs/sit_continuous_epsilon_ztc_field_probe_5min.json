@@ -1,0 +1,74 @@
+{
+  "experiment_configuration": "configs/sit_continuous_haar_morton_256_training.json",
+  "model_configuration": "configs/sit_continuous_model_default.json",
+  "name": "sit_continuous_epsilon_ztc_field_probe_5min",
+  "model": {
+    "epsilon_successor": null
+  },
+  "data": {
+    "configuration": "configs/data/dragon_multiaspect_262144.json",
+    "epsilon_successor_targets": null,
+    "completed_scale_sampling": null
+  },
+  "epsilon_ztc_field": {
+    "teacher": {
+      "hidden_dim": 128,
+      "num_heads": 4,
+      "normalization_eps": 0.000001,
+      "projection_bias": true,
+      "context_length": 4096,
+      "attention_backend": "flex",
+      "rope_dims": [8],
+      "rope_kind": "standard",
+      "rope_theta": 1000000.0,
+      "rotary_dims": 16,
+      "minimum_precision": 0.03125
+    },
+    "student": {
+      "hidden_dim": 64,
+      "num_heads": 4,
+      "normalization_eps": 0.000001,
+      "projection_bias": true,
+      "context_length": 4096,
+      "attention_backend": "flex",
+      "rope_dims": [8],
+      "rope_kind": "standard",
+      "rope_theta": 1000000.0,
+      "rotary_dims": 16,
+      "minimum_precision": 0.03125
+    },
+    "rvq_stage_count": 6,
+    "rvq_codebook_size": 256,
+    "rvq_document_latent_dim": 64,
+    "rvq_index_bits": 16,
+    "anchor_epsilons": [0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1.0, 3.0, 10.0],
+    "continuous_samples_per_step": 7,
+    "normalization_epsilon": 1e-8,
+    "teacher_weight": 1.0,
+    "student_distillation_weight": 1.0,
+    "rvq_fit_weight": 0.05,
+    "reference_checkpoint": null
+  },
+  "training": {
+    "maximum_training_seconds": 300.0,
+    "physical_microbatch": 4,
+    "sample_key_start": 24000000,
+    "report_every_seconds": 10.0
+  },
+  "optimizer": {
+    "encoder_learning_rate": 0.00003,
+    "field_learning_rate": 0.0003,
+    "beta1": 0.9,
+    "beta2": 0.95,
+    "epsilon": 1e-8,
+    "weight_decay": 0.0001,
+    "fused": true,
+    "maximum_gradient_norm": 1.0
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_epsilon_ztc_field_probe_5min/training.jsonl"
+  },
+  "checkpoint": {
+    "path": "runs/sit_continuous_epsilon_ztc_field_probe_5min/final.pt"
+  }
+}

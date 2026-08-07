@@ -1,0 +1,519 @@
+"""Literal continuous epsilon/ZTC fields read from causal encoder streams."""
+
+from dataclasses import dataclass
+from typing import NamedTuple
+
+import torch
+import torch.nn.functional as functional
+from torch import nn
+from de_fault_transformer.causal_auxiliary_head import (
+    CausalAuxiliaryHead,
+    CausalAuxiliaryHeadConfig,
+)
+
+
+class ContinuousEpsilonZTCField(NamedTuple):
+    """Four monotone successor survival curves encoded by real parameters."""
+
+    log_critical_epsilon: torch.Tensor
+    precision: torch.Tensor
+
+    def vectors(self) -> torch.Tensor:
+        """Return the real field coordinates consumed by the RVQ codec."""
+
+        return torch.cat(
+            (self.log_critical_epsilon, self.precision.log()),
+            dim=-1,
+        )
+
+    @classmethod
+    def from_vectors(cls, values: torch.Tensor) -> "ContinuousEpsilonZTCField":
+        return cls(
+            log_critical_epsilon=values[:, :4],
+            precision=values[:, 4:].clamp(-8.0, 8.0).exp(),
+        )
+
+    def logits(self, log_epsilon: torch.Tensor) -> torch.Tensor:
+        """Evaluate all four edge fields at arbitrary epsilon coordinates."""
+
+        coordinates = log_epsilon.to(
+            device=self.log_critical_epsilon.device,
+            dtype=self.log_critical_epsilon.dtype,
+        )
+        return (
+            self.log_critical_epsilon[:, None, :]
+            - coordinates.reshape(1, -1, 1)
+        ) * self.precision[:, None, :]
+
+
+class EpsilonZTCFieldRVQEncoding(NamedTuple):
+    """Fixed-count document IDs and their continuous field reconstruction."""
+
+    token_ids: torch.Tensor
+    token_document_offsets: torch.Tensor
+    field: ContinuousEpsilonZTCField
+    fit_loss: torch.Tensor
+    entropy_bits_per_document: torch.Tensor
+
+
+class EpsilonZTCFieldPredictions(NamedTuple):
+    """Deep encoder field and its pre-transformer self-supervised student."""
+
+    teacher_unquantized: ContinuousEpsilonZTCField
+    student_unquantized: ContinuousEpsilonZTCField
+    teacher: EpsilonZTCFieldRVQEncoding
+    student: EpsilonZTCFieldRVQEncoding
+
+
+@dataclass(frozen=True, slots=True)
+class EpsilonZTCFieldHeadConfig:
+    """One causal field readout and its positive-slope contract."""
+
+    contextualizer: CausalAuxiliaryHeadConfig
+    minimum_precision: float
+
+
+@dataclass(frozen=True, slots=True)
+class EpsilonZTCFieldPredictorConfig:
+    """Independent deep and intentionally short pre-encoder field heads."""
+
+    teacher: EpsilonZTCFieldHeadConfig
+    student: EpsilonZTCFieldHeadConfig
+    rvq_stage_count: int
+    rvq_codebook_size: int
+    rvq_document_latent_dim: int
+    rvq_index_bits: int
+
+
+class EpsilonZTCFieldRVQ(nn.Module):
+    """Quantize a complete ragged document field into a few RVQ tokens.
+
+    Each atom is a high-dimensional program.  Projecting the selected atom
+    against a nonlinear binary-ordinal basis reconstructs eight continuous
+    field coordinates at every packed row.  The public representation is
+    therefore ``stage_count`` IDs per image, not IDs per coefficient row.
+    """
+
+    def __init__(
+        self,
+        stage_count: int,
+        codebook_size: int,
+        document_latent_dim: int,
+        index_bits: int,
+        *,
+        device: torch.device | str,
+        dtype: torch.dtype,
+    ) -> None:
+        super().__init__()
+        self.atom_codes = nn.Parameter(torch.empty(
+            stage_count,
+            codebook_size,
+            8,
+            document_latent_dim,
+            device=device,
+            dtype=torch.float32,
+        ))
+        self.atom_biases = nn.Parameter(torch.zeros(
+            stage_count,
+            codebook_size,
+            8,
+            device=device,
+            dtype=torch.float32,
+        ))
+        self.base_field = nn.Parameter(torch.zeros(
+            8,
+            device=device,
+            dtype=torch.float32,
+        ))
+        self.position_embeddings = nn.Parameter(torch.empty(
+            stage_count,
+            index_bits,
+            2,
+            document_latent_dim,
+            device=device,
+            dtype=torch.float32,
+        ))
+        self.position_feature_networks = nn.ModuleList(
+            nn.Sequential(
+                nn.LayerNorm(
+                    document_latent_dim,
+                    device=device,
+                    dtype=torch.float32,
+                ),
+                nn.Linear(
+                    document_latent_dim,
+                    document_latent_dim * 2,
+                    device=device,
+                    dtype=torch.float32,
+                ),
+                nn.SiLU(),
+                nn.Linear(
+                    document_latent_dim * 2,
+                    document_latent_dim,
+                    device=device,
+                    dtype=torch.float32,
+                ),
+                nn.LayerNorm(
+                    document_latent_dim,
+                    device=device,
+                    dtype=torch.float32,
+                ),
+            )
+            for _ in range(stage_count)
+        )
+        nn.init.zeros_(self.atom_codes)
+        nn.init.zeros_(self.atom_biases)
+        nn.init.normal_(
+            self.position_embeddings,
+            mean=0.0,
+            std=document_latent_dim**-0.5,
+        )
+        self.stage_count = stage_count
+        self.codebook_size = codebook_size
+        self.index_bits = index_bits
+
+    @staticmethod
+    def _document_ids(
+        document_offsets: torch.Tensor,
+        row_count: int,
+    ) -> torch.Tensor:
+        counts = document_offsets.diff().to(torch.int64)
+        return torch.repeat_interleave(
+            torch.arange(
+                counts.shape[0],
+                dtype=torch.int64,
+                device=document_offsets.device,
+            ),
+            counts,
+            output_size=row_count,
+        )
+
+    def _position_features(
+        self,
+        positions: torch.Tensor,
+        stage: int,
+    ) -> torch.Tensor:
+        shifts = torch.arange(
+            self.index_bits,
+            dtype=torch.int64,
+            device=positions.device,
+        )
+        bits = torch.bitwise_and(
+            torch.bitwise_right_shift(positions[:, None], shifts[None]),
+            1,
+        )
+        embedded = self.position_embeddings[stage][shifts[None], bits]
+        return self.position_feature_networks[stage](
+            embedded.sum(dim=1) * self.index_bits**-0.5
+        )
+
+    def _candidate_contributions(
+        self,
+        features: torch.Tensor,
+        stage: int,
+    ) -> torch.Tensor:
+        return torch.einsum(
+            "nd,kvd->nkv",
+            features,
+            self.atom_codes[stage],
+        ) + self.atom_biases[stage][None]
+
+    def _decode_stage_ids(
+        self,
+        stage_ids: torch.Tensor,
+        document_offsets: torch.Tensor,
+        positions: torch.Tensor,
+    ) -> torch.Tensor:
+        document_ids = self._document_ids(
+            document_offsets,
+            positions.shape[0],
+        )
+        reconstructed = self.base_field[None].expand(
+            positions.shape[0],
+            8,
+        )
+        for stage in range(self.stage_count):
+            features = self._position_features(positions, stage)
+            row_ids = stage_ids[:, stage].index_select(0, document_ids)
+            reconstructed = reconstructed + (
+                torch.einsum(
+                    "nd,nvd->nv",
+                    features,
+                    self.atom_codes[stage].index_select(0, row_ids),
+                )
+                + self.atom_biases[stage].index_select(0, row_ids)
+            )
+        return reconstructed
+
+    def decode(
+        self,
+        token_ids: torch.Tensor,
+        token_document_offsets: torch.Tensor,
+        candidate_document_offsets: torch.Tensor,
+        candidate_positions: torch.Tensor,
+    ) -> ContinuousEpsilonZTCField:
+        """Reconstruct a ragged field from only fixed-count public IDs."""
+
+        document_count = token_document_offsets.shape[0] - 1
+        stage_ids = token_ids.reshape(document_count, self.stage_count)
+        return ContinuousEpsilonZTCField.from_vectors(
+            self._decode_stage_ids(
+                stage_ids,
+                candidate_document_offsets,
+                candidate_positions,
+            )
+        )
+
+    def initialize_from_targets_(
+        self,
+        log_critical_epsilon: torch.Tensor,
+        validity: torch.Tensor,
+    ) -> None:
+        row_validity = validity.any(dim=-1)
+        locations = []
+        for child in range(4):
+            observed = log_critical_epsilon[validity[:, child], child]
+            locations.append(observed.median().clamp(-12.0, 4.0))
+        location = torch.stack(tuple(locations))
+        base = torch.cat((location, location.new_full((4,), 4.0).log()))
+        with torch.no_grad():
+            self.base_field.copy_(base)
+            self.atom_codes.zero_()
+            self.atom_biases.zero_()
+            spread = log_critical_epsilon[row_validity].float().std().clamp_min(
+                1.0e-3
+            )
+            self.atom_biases.normal_(mean=0.0, std=float(spread) * 0.01)
+
+    def forward(
+        self,
+        field: ContinuousEpsilonZTCField,
+        document_offsets: torch.Tensor,
+        positions: torch.Tensor,
+    ) -> EpsilonZTCFieldRVQEncoding:
+        source = field.vectors().float()
+        document_ids = self._document_ids(
+            document_offsets,
+            source.shape[0],
+        )
+        document_count = document_offsets.shape[0] - 1
+        reconstructed = self.base_field[None].expand_as(source)
+        stage_ids = []
+        entropies = []
+        fit_terms = []
+        scale = source.detach().square().mean().clamp_min(1.0)
+        for stage in range(self.stage_count):
+            features = self._position_features(positions, stage)
+            candidates = self._candidate_contributions(features, stage)
+            row_distance = (
+                reconstructed[:, None, :] + candidates - source[:, None, :]
+            ).square().mean(dim=-1)
+            document_distance = row_distance.new_zeros(
+                document_count,
+                self.codebook_size,
+            ).index_add(0, document_ids, row_distance)
+            ids = document_distance.argmin(dim=-1)
+            row_ids = ids.index_select(0, document_ids)
+            selected = candidates[
+                torch.arange(candidates.shape[0], device=candidates.device),
+                row_ids,
+            ]
+            reconstructed = reconstructed + selected
+            stage_ids.append(ids)
+            fit_terms.append(
+                (reconstructed - source.detach()).square().mean() / scale
+            )
+            counts = torch.bincount(
+                ids,
+                minlength=self.codebook_size,
+            ).float()
+            probability = counts / counts.sum().clamp_min(1.0)
+            entropies.append(
+                -(probability * probability.clamp_min(1.0e-12).log2()).sum()
+            )
+        straight_through = reconstructed + source - source.detach()
+        token_ids = torch.stack(tuple(stage_ids), dim=-1).reshape(-1)
+        token_offsets = torch.arange(
+            document_count + 1,
+            dtype=torch.int64,
+            device=source.device,
+        ) * self.stage_count
+        return EpsilonZTCFieldRVQEncoding(
+            token_ids=token_ids,
+            token_document_offsets=token_offsets,
+            field=ContinuousEpsilonZTCField.from_vectors(straight_through),
+            fit_loss=torch.stack(tuple(fit_terms)).mean(),
+            entropy_bits_per_document=torch.stack(tuple(entropies)).sum(),
+        )
+
+
+class EpsilonZTCFieldHead(nn.Module):
+    """Emit a complete continuous field without receiving epsilon as input."""
+
+    def __init__(
+        self,
+        config: EpsilonZTCFieldHeadConfig,
+        *,
+        input_dim: int,
+        device: torch.device | str,
+        dtype: torch.dtype,
+    ) -> None:
+        super().__init__()
+        self.input_projection = (
+            nn.Identity()
+            if input_dim == config.contextualizer.hidden_dim
+            else nn.Linear(
+                input_dim,
+                config.contextualizer.hidden_dim,
+                bias=False,
+                device=device,
+                dtype=dtype,
+            )
+        )
+        self.contextualizer = CausalAuxiliaryHead(
+            config.contextualizer,
+            device=device,
+            dtype=dtype,
+        )
+        nn.init.normal_(
+            self.contextualizer.state_projection.weight,
+            mean=0.0,
+            std=0.01 * config.contextualizer.hidden_dim**-0.5,
+        )
+        nn.init.zeros_(self.contextualizer.state_projection.bias)
+        self.contextualizer.condition_projection.requires_grad_(False)
+        self.minimum_precision = float(config.minimum_precision)
+
+    def prepare_compiled_execution_(self) -> None:
+        self.contextualizer.prepare_compiled_execution_()
+
+    def initialize_from_targets_(
+        self,
+        log_critical_epsilon: torch.Tensor,
+        validity: torch.Tensor,
+    ) -> None:
+        """Center the field on observed thresholds without erasing features."""
+
+        location = torch.stack(tuple(
+            log_critical_epsilon[validity[:, child], child].median()
+            for child in range(4)
+        )).clamp(-12.0, 4.0)
+        desired_precision = max(4.0 - self.minimum_precision, 1.0e-4)
+        raw_precision = torch.log(torch.expm1(
+            location.new_tensor(desired_precision)
+        ))
+        with torch.no_grad():
+            bias = self.contextualizer.state_projection.bias
+            bias[:4].copy_(location.to(bias))
+            bias[4:].fill_(float(raw_precision))
+
+    def forward(
+        self,
+        states: torch.Tensor,
+        document_offsets: torch.Tensor,
+        positions: torch.Tensor,
+        query_indices: torch.Tensor,
+    ) -> ContinuousEpsilonZTCField:
+        contextual = self.contextualizer.contextualize(
+            self.input_projection(states),
+            document_offsets,
+            positions,
+            query_indices,
+        )
+        parameters = self.contextualizer.state_projection(contextual).float()
+        return ContinuousEpsilonZTCField(
+            log_critical_epsilon=parameters[:, :4],
+            precision=(
+                functional.softplus(parameters[:, 4:])
+                + self.minimum_precision
+            ),
+        )
+
+
+class EpsilonZTCFieldPredictor(nn.Module):
+    """Read the same literal field after and immediately before the encoder."""
+
+    def __init__(
+        self,
+        config: EpsilonZTCFieldPredictorConfig,
+        *,
+        input_dim: int,
+        device: torch.device | str,
+        dtype: torch.dtype,
+    ) -> None:
+        super().__init__()
+        self.teacher = EpsilonZTCFieldHead(
+            config.teacher,
+            input_dim=input_dim,
+            device=device,
+            dtype=dtype,
+        )
+        self.student = EpsilonZTCFieldHead(
+            config.student,
+            input_dim=input_dim,
+            device=device,
+            dtype=dtype,
+        )
+        self.rvq = EpsilonZTCFieldRVQ(
+            config.rvq_stage_count,
+            config.rvq_codebook_size,
+            config.rvq_document_latent_dim,
+            config.rvq_index_bits,
+            device=device,
+            dtype=dtype,
+        )
+
+    def initialize_from_targets_(self, targets) -> None:
+        for head in (self.teacher, self.student):
+            head.initialize_from_targets_(
+                targets.log_critical_epsilon,
+                targets.validity,
+            )
+        self.rvq.initialize_from_targets_(
+            targets.log_critical_epsilon,
+            targets.validity,
+        )
+
+    def prepare_compiled_execution_(self) -> None:
+        self.teacher.prepare_compiled_execution_()
+        self.student.prepare_compiled_execution_()
+
+    def forward(
+        self,
+        teacher_states: torch.Tensor,
+        student_states: torch.Tensor,
+        document_offsets: torch.Tensor,
+        positions: torch.Tensor,
+        query_indices: torch.Tensor,
+        field_document_offsets: torch.Tensor,
+        field_positions: torch.Tensor,
+    ) -> EpsilonZTCFieldPredictions:
+        operands = (document_offsets, positions, query_indices)
+        teacher = self.teacher(teacher_states, *operands)
+        student = self.student(student_states, *operands)
+        return EpsilonZTCFieldPredictions(
+            teacher_unquantized=teacher,
+            student_unquantized=student,
+            teacher=self.rvq(
+                teacher,
+                field_document_offsets,
+                field_positions,
+            ),
+            student=self.rvq(
+                student,
+                field_document_offsets,
+                field_positions,
+            ),
+        )
+
+
+__all__ = [
+    "ContinuousEpsilonZTCField",
+    "EpsilonZTCFieldHead",
+    "EpsilonZTCFieldHeadConfig",
+    "EpsilonZTCFieldPredictions",
+    "EpsilonZTCFieldPredictor",
+    "EpsilonZTCFieldPredictorConfig",
+    "EpsilonZTCFieldRVQ",
+    "EpsilonZTCFieldRVQEncoding",
+]

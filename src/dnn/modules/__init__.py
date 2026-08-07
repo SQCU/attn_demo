@@ -51,6 +51,16 @@ from .epsilon_successor import (
     EpsilonSuccessorSequence,
     EpsilonSuccessorSequencePrediction,
 )
+from .epsilon_ztc_field import (
+    ContinuousEpsilonZTCField,
+    EpsilonZTCFieldHead,
+    EpsilonZTCFieldHeadConfig,
+    EpsilonZTCFieldPredictions,
+    EpsilonZTCFieldPredictor,
+    EpsilonZTCFieldPredictorConfig,
+    EpsilonZTCFieldRVQ,
+    EpsilonZTCFieldRVQEncoding,
+)
 from .packed_radial import (
     IntercodeIV,
     IntercodeIVContext,

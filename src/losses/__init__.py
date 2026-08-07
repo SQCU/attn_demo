@@ -4,6 +4,11 @@ from .epsilon_successor import (
     EpsilonSuccessorLosses,
     epsilon_successor_losses,
 )
+from .epsilon_ztc_field import (
+    EpsilonZTCFieldLosses,
+    epsilon_ztc_field_losses,
+    epsilon_ztc_log_epsilon_schedule,
+)
 from .packed_reconstruction import (
     PackedReconstructionLosses,
     coefficient_reconstruction_losses,
@@ -42,6 +47,9 @@ __all__ = [
     "combine_sparse_reconstruction_tree_statistics",
     "coefficient_reconstruction_losses",
     "epsilon_successor_losses",
+    "EpsilonZTCFieldLosses",
+    "epsilon_ztc_field_losses",
+    "epsilon_ztc_log_epsilon_schedule",
     "multi_rate_reconstruction_loss",
     "multi_rate_reconstruction_losses",
     "packed_document_mean",

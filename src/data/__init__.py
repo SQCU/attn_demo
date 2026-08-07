@@ -176,6 +176,10 @@ from .epsilon_significance_field import (
     epsilon_significance_field,
     rms_at_occupancy,
 )
+from .epsilon_ztc_field import (
+    EpsilonZTCFieldTargets,
+    prepare_epsilon_ztc_field_targets,
+)
 from .epsilon_successor import (
     EpsilonSuccessorTargets,
     prepare_epsilon_successor_targets,
@@ -301,6 +305,8 @@ __all__ = [
     "EpsilonSignificanceField",
     "companding_scales_at_occupancy",
     "epsilon_significance_field",
+    "EpsilonZTCFieldTargets",
+    "prepare_epsilon_ztc_field_targets",
     "prepare_epsilon_successor_targets",
     "reconstructed_epsilon_successor_targets",
     "epsilon_tree_distribution",
