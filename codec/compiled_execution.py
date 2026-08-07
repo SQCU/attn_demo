@@ -46,7 +46,8 @@ def compile_codec_dnn_scopes(model, configuration: dict[str, object]) -> None:
         if model.latent_emission_router is not None:
             model.latent_emission_router.compile(**arguments)
     if isinstance(model, SparseMultiLODContinuousSpectralImageTokenizer):
-        model.frontier_estimator.compile(**arguments)
+        for estimator in model.epsilon_ztc_estimators:
+            estimator.head.compile(**arguments)
         model.route_codec.analysis.compile(**arguments)
         model.route_codec.mask_predictor.compile(**arguments)
 
