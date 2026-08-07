@@ -7,7 +7,7 @@
   "training": {
     "maximum_training_seconds": 60.0,
     "physical_microbatch": 128,
-    "target_documents_per_model_call": 128,
+    "target_documents_per_model_call": 16,
     "target_encoder_frontier_rows": 8192
   },
   "checkpoint": {
