@@ -21,6 +21,13 @@ class SparseTreeRouteCodecConfig:
 SPARSE_INTEGER_ADDRESS_BITS = torch.iinfo(torch.int64).bits - 1
 
 
+class _DenseGELUProjection(nn.Sequential):
+    """Project-owned compile frame with Sequential-compatible state keys."""
+
+    def forward(self, values: torch.Tensor) -> torch.Tensor:
+        return self[2](functional.gelu(self[0](values)))
+
+
 class SparseTreeRouteCode(NamedTuple):
     """Fixed learned document codes; no topology correction channel."""
 
@@ -96,7 +103,7 @@ class SparseTreeRouteCodec(nn.Module):
     ) -> None:
         super().__init__()
         address_width = 2 * SPARSE_INTEGER_ADDRESS_BITS
-        self.row_analysis = nn.Sequential(
+        self.row_analysis = _DenseGELUProjection(
             nn.Linear(
                 16 + address_width,
                 config.hidden_dim,
@@ -112,7 +119,7 @@ class SparseTreeRouteCodec(nn.Module):
             ),
         )
         descriptor_width = config.hidden_dim + 17
-        self.analysis = nn.Sequential(
+        self.analysis = _DenseGELUProjection(
             nn.Linear(
                 descriptor_width,
                 config.hidden_dim,
@@ -141,7 +148,7 @@ class SparseTreeRouteCodec(nn.Module):
             mean=0.0,
             std=config.hidden_dim**-0.5,
         )
-        self.mask_predictor = nn.Sequential(
+        self.mask_predictor = _DenseGELUProjection(
             nn.Linear(
                 config.hidden_dim + address_width,
                 config.hidden_dim,
