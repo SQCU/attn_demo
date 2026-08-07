@@ -111,6 +111,9 @@ class EpsilonZTCFieldRVQ(nn.Module):
     therefore ``stage_count`` IDs per image, not IDs per coefficient row.
     """
 
+    _maximum_search_temporary_elements = 1 << 24
+    _maximum_projection_temporary_elements = 1 << 22
+
     def __init__(
         self,
         stage_count: int,
@@ -224,16 +227,79 @@ class EpsilonZTCFieldRVQ(nn.Module):
             embedded.sum(dim=1) * self.index_bits**-0.5
         )
 
-    def _candidate_contributions(
+    @torch.no_grad()
+    def _select_stage_ids(
         self,
         features: torch.Tensor,
+        residual: torch.Tensor,
+        document_ids: torch.Tensor,
+        document_count: int,
         stage: int,
     ) -> torch.Tensor:
-        return torch.einsum(
-            "nd,kvd->nkv",
-            features,
-            self.atom_codes[stage],
-        ) + self.atom_biases[stage][None]
+        """Select document atoms without an O(rows * codebook) tensor."""
+
+        field_dim = self.atom_codes.shape[2]
+        rows_per_candidate = max(features.shape[0] * field_dim, 1)
+        chunk_size = max(
+            1,
+            min(
+                self.codebook_size,
+                self._maximum_search_temporary_elements
+                // rows_per_candidate,
+            ),
+        )
+        distances = residual.new_empty(
+            document_count,
+            self.codebook_size,
+        )
+        for start in range(0, self.codebook_size, chunk_size):
+            stop = min(start + chunk_size, self.codebook_size)
+            candidates = torch.einsum(
+                "nd,kvd->nkv",
+                features,
+                self.atom_codes[stage, start:stop],
+            ) + self.atom_biases[stage, start:stop][None]
+            row_distance = (
+                residual[:, None, :] + candidates
+            ).square().mean(dim=-1)
+            distances[:, start:stop] = row_distance.new_zeros(
+                document_count,
+                stop - start,
+            ).index_add(0, document_ids, row_distance)
+        return distances.argmin(dim=-1)
+
+    def _selected_stage_contributions(
+        self,
+        features: torch.Tensor,
+        row_ids: torch.Tensor,
+        stage: int,
+    ) -> torch.Tensor:
+        """Project selected atoms with bounded gathered-weight storage."""
+
+        if features.shape[0] == 0:
+            return features.new_empty((0, self.atom_codes.shape[2]))
+        elements_per_row = max(
+            self.atom_codes.shape[2] * self.atom_codes.shape[3],
+            1,
+        )
+        chunk_size = max(
+            1,
+            self._maximum_projection_temporary_elements
+            // elements_per_row,
+        )
+        contributions = []
+        for start in range(0, features.shape[0], chunk_size):
+            stop = min(start + chunk_size, features.shape[0])
+            ids = row_ids[start:stop]
+            contributions.append(
+                torch.einsum(
+                    "nd,nvd->nv",
+                    features[start:stop],
+                    self.atom_codes[stage].index_select(0, ids),
+                )
+                + self.atom_biases[stage].index_select(0, ids)
+            )
+        return torch.cat(contributions, dim=0)
 
     def _decode_stage_ids(
         self,
@@ -252,13 +318,10 @@ class EpsilonZTCFieldRVQ(nn.Module):
         for stage in range(self.stage_count):
             features = self._position_features(positions, stage)
             row_ids = stage_ids[:, stage].index_select(0, document_ids)
-            reconstructed = reconstructed + (
-                torch.einsum(
-                    "nd,nvd->nv",
-                    features,
-                    self.atom_codes[stage].index_select(0, row_ids),
-                )
-                + self.atom_biases[stage].index_select(0, row_ids)
+            reconstructed = reconstructed + self._selected_stage_contributions(
+                features,
+                row_ids,
+                stage,
             )
         return reconstructed
 
@@ -329,20 +392,19 @@ class EpsilonZTCFieldRVQ(nn.Module):
         scale = source.detach().square().mean().clamp_min(1.0)
         for stage in range(self.stage_count):
             features = self._position_features(positions, stage)
-            candidates = self._candidate_contributions(features, stage)
-            row_distance = (
-                reconstructed[:, None, :] + candidates - source[:, None, :]
-            ).square().mean(dim=-1)
-            document_distance = row_distance.new_zeros(
+            ids = self._select_stage_ids(
+                features.detach(),
+                reconstructed.detach() - source.detach(),
+                document_ids,
                 document_count,
-                self.codebook_size,
-            ).index_add(0, document_ids, row_distance)
-            ids = document_distance.argmin(dim=-1)
+                stage,
+            )
             row_ids = ids.index_select(0, document_ids)
-            selected = candidates[
-                torch.arange(candidates.shape[0], device=candidates.device),
+            selected = self._selected_stage_contributions(
+                features,
                 row_ids,
-            ]
+                stage,
+            )
             reconstructed = reconstructed + selected
             stage_ids.append(ids)
             fit_terms.append(
