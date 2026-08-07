@@ -336,10 +336,8 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             dtype=torch.int64,
             device=values.device,
         )[None, :].lt(rows.valid_counts.to(torch.int64)[:, None])
-        row_square_sums = values.float().square().masked_fill(
-            ~valid,
-            0.0,
-        ).sum(dim=-1)
+        valid_values = values.masked_fill(~valid, 0.0)
+        row_square_sums = valid_values.float().square().sum(dim=-1)
         square_sums = torch.zeros(
             counts.shape[0],
             dtype=torch.float32,
@@ -360,7 +358,8 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             torch.ones_like(input_scales),
         ).to(values.dtype)
         states = projection(
-            values * input_scales.index_select(0, document_ids)[:, None]
+            valid_values
+            * input_scales.index_select(0, document_ids)[:, None]
         )
         return self.frontier_estimator(states)
 
