@@ -302,6 +302,7 @@ def train(
         if world_size > 1:
             distributed.all_reduce(counts)
         model.initialize_frontier_estimator_from_mask_counts_(counts)
+        model.initialize_route_codec_from_mask_counts_(counts)
         if model.config.metadata_rvq_data_supported_initialization:
             if rank == 0:
                 model.initialize_metadata_rvq_from_rows_(
@@ -548,8 +549,8 @@ def train(
             (), dtype=torch.int64, device=device
         )
         content_row_total = 0
-        dense_capacity_total = 0
         metadata_document_counts = []
+        public_route_document_counts = []
         reconstruction_tree_parts = []
         for group_index, sampled in enumerate(sampled_groups):
             final_group = group_index == len(sampled_groups) - 1
@@ -669,10 +670,18 @@ def train(
                 encoded.encoding.route_exception_count.detach()
             )
             content_row_total += sampled.prepared.coefficients.row_count
-            dense_capacity_total += sampled.prepared.coefficients.dense_capacity
             if control_step:
                 metadata_document_counts.append(
                     encoded.encoding.metadata_document_offsets.diff()
+                )
+                route_code = encoded.encoding.tree_route_code
+                exception_counts = torch.bincount(
+                    route_code.exception_operands[:, 0],
+                    minlength=sampled.prepared.coefficients.document_count,
+                )
+                public_route_document_counts.append(
+                    route_code.token_document_offsets.diff()
+                    + exception_counts
                 )
         optimizer_started = (
             torch.cuda.Event(enable_timing=True)
@@ -761,11 +770,10 @@ def train(
                 metadata_counts = tuple(
                     torch.cat(tuple(metadata_document_counts)).tolist()
                 )
+                public_route_counts = tuple(
+                    torch.cat(tuple(public_route_document_counts)).tolist()
+                )
                 curriculum_observation = curriculum.observe_sparse_multilod(
-                    document_scale_capacities=tuple(
-                        trace.scale_capacities
-                        for trace in all_frontier_traces
-                    ),
                     document_scale_ground_truth_rows=tuple(
                         trace.scale_ground_truth_row_counts
                         for trace in all_frontier_traces
@@ -774,9 +782,7 @@ def train(
                         tuple(scale.row_count for scale in frontier.document.scales)
                         for frontier in sampled_frontiers
                     ),
-                    route_tokens_per_document=(
-                        (model.sparse_config.route_codec.token_count,) * physical
-                    ),
+                    public_route_tokens_per_document=public_route_counts,
                     semantic_metadata_tokens_per_document=metadata_counts,
                 )
                 if curriculum_observation["admitted_next_scale"]:
@@ -821,7 +827,6 @@ def train(
                 ),
                 "active_scale_count": curriculum.active_scale_count,
                 "content_rows": content_row_total,
-                "dense_capacity": dense_capacity_total,
                 "model_microbatches": len(sampled_groups),
                 "packed_source_bytes": packed_source_bytes,
                 "target_packed_source_bytes": target_packed_source_bytes,

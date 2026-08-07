@@ -36,7 +36,6 @@ class SparseFrontierSamplingTrace:
     scale_estimator_probabilities: tuple[float, ...]
     executed_rows: int
     scale_ground_truth_row_counts: tuple[int, ...]
-    scale_capacities: tuple[int, ...]
 
     @property
     def estimator_probability(self) -> float:
@@ -355,9 +354,6 @@ def sample_sparse_frontiers(
                 executed_rows=executed_rows[document],
                 scale_ground_truth_row_counts=tuple(
                     value.row_count for value in cursor.header.scales
-                ),
-                scale_capacities=tuple(
-                    value.capacity for value in cursor.header.scales
                 ),
             ),
         ))

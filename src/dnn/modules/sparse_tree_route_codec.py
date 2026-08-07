@@ -173,6 +173,21 @@ class SparseTreeRouteCodec(nn.Module):
         )
         self.config = config
 
+    def initialize_prior_(
+        self,
+        mask_counts: torch.Tensor,
+        *,
+        pseudocount: float,
+    ) -> None:
+        """Start at the best corpus-supported constant route predictor."""
+
+        probabilities = mask_counts.to(torch.float32) + float(pseudocount)
+        probabilities = probabilities / probabilities.sum()
+        with torch.no_grad():
+            self.mask_predictor[-1].bias.copy_(
+                probabilities.log().to(self.mask_predictor[-1].bias)
+            )
+
     def _address_features(
         self,
         scale_ids: torch.Tensor,

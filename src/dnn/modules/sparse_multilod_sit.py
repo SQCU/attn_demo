@@ -299,6 +299,17 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             pseudocount=self.sparse_config.frontier_prior_pseudocount,
         )
 
+    def initialize_route_codec_from_mask_counts_(
+        self,
+        mask_counts: torch.Tensor,
+    ) -> None:
+        """Install the observed sparse-tree law in the public route head."""
+
+        self.route_codec.initialize_prior_(
+            mask_counts,
+            pseudocount=self.sparse_config.frontier_prior_pseudocount,
+        )
+
     def prepare_compiled_execution_(
         self,
         *,
