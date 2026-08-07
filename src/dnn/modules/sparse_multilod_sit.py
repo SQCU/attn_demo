@@ -1075,18 +1075,9 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             content_indices.index_select(0, indices)
             for indices in execution.scale_sequence_indices
         )
-        approximation_indices = torch.cat(
-            (
-                packed.literal_positions,
-                packed_scale_indices[0],
-            )
-        )
-        detail_indices = torch.cat(packed_scale_indices[1:])
         hidden = self.decoder.backbone(
             packed.values,
             packed.document_offsets,
-            approximation_indices,
-            detail_indices,
             packed.local_ordinals,
         )
         row_scales = self._decoder_row_scales(

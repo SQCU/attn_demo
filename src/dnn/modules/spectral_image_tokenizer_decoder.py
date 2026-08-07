@@ -26,7 +26,7 @@ from src.data import DecoderExecutionTensorPacket
 from .spectral_image_tokenizer_config import ContinuousSITConfig
 from .spectral_image_tokenizer_encoder import ContinuousSITEncoding
 from .spectral_image_tokenizer_transformer import (
-    ApproximationDetailsTransformer,
+    PackedCausalTransformer,
 )
 
 
@@ -66,7 +66,7 @@ class ContinuousSITDecoder(nn.Module):
             device=device,
             dtype=dtype,
         )
-        self.backbone = ApproximationDetailsTransformer(
+        self.backbone = PackedCausalTransformer(
             config.decoder_backbone,
             device=device,
             dtype=dtype,
@@ -129,29 +129,14 @@ class ContinuousSITDecoder(nn.Module):
         maximum_documents: int | None,
     ) -> "ContinuousSITDecoder":
         backbone = self.config.decoder_backbone
-        approximation_top_k = (
-            0
-            if backbone.approximation_ffn is None
-            else backbone.approximation_ffn.top_k
-        )
-        detail_top_k = (
-            0
-            if backbone.detail_ffn is None
-            else backbone.detail_ffn.top_k
-        )
+        top_k = backbone.ffn.top_k
         maximum_routed_rows = (
             None
             if maximum_documents is None
             or self.config.tokens_per_scale is None
-            or approximation_top_k + detail_top_k == 0
-            else max(
-                maximum_documents
-                * self.config.tokens_per_scale[0]
-                * approximation_top_k,
-                maximum_documents
-                * sum(self.config.tokens_per_scale[1:])
-                * detail_top_k,
-            )
+            else maximum_documents
+            * sum(self.config.tokens_per_scale)
+            * top_k
         )
         self.backbone.prepare_compiled_execution_(
             maximum_routed_rows=maximum_routed_rows,
@@ -271,18 +256,9 @@ class ContinuousSITDecoder(nn.Module):
             content_state_indices.index_select(0, indices)
             for indices in scale_sequence_indices
         )
-        approximation_indices = torch.cat(
-            (
-                packed.literal_positions,
-                packed_scale_indices[0],
-            )
-        )
-        detail_indices = torch.cat(packed_scale_indices[1:])
         hidden = self.backbone(
             packed.values,
             packed.document_offsets,
-            approximation_indices,
-            detail_indices,
             packed.local_ordinals,
         )
         scale_values = (

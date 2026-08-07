@@ -18,7 +18,7 @@ APPROVED_RUNTIME_EXPORTS = frozenset(
         "CodexIIITokenization",
         "CodexIIITokenizer",
         "CodexIIIVocabulary",
-        "ApproximationDetailsTransformer",
+        "PackedCausalTransformer",
         "ContinuousSITConfig",
         "ContinuousSITTransformerConfig",
         "ContinuousSITDecoder",

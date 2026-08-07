@@ -43,124 +43,101 @@ def scale_token_counts(config: Mapping[str, object]) -> tuple[int, ...]:
 
 def _ffn_config_from_mapping(
     config: Mapping[str, object],
-    ffn_values: Mapping[str, object] | None,
-) -> FFNConfig | None:
-    return (
-        None
-        if ffn_values is None
-        else FFNConfig(
-            hidden_dim=int(config["hidden_dim"]),
-            ffn_dim=int(ffn_values["intermediate_dim"]),
-            activation=str(ffn_values["activation"]),
-            num_experts=int(ffn_values["num_experts"]),
-            top_k=int(ffn_values["top_k"]),
-            num_shared_experts=int(
-                ffn_values["num_shared_experts"]
-            ),
-            moe_intermediate_size=int(
-                ffn_values["expert_intermediate_dim"]
-            ),
-            scoring_func=str(ffn_values["scoring_func"]),
-            norm_topk_prob=bool(ffn_values["normalize_top_k"]),
-            router_compute_dtype=str(
-                ffn_values["router_compute_dtype"]
-            ),
-            moe_activation=str(ffn_values["moe_activation"]),
-            parallel_dense_moe=bool(
-                ffn_values["parallel_dense_moe"]
-            ),
-            residual_dense_gelu=bool(
-                ffn_values["residual_dense_gelu"]
-            ),
-            model_execution_mode=str(ffn_values["execution_mode"]),
-            portable_expert_kernel=str(
-                ffn_values["portable_expert_kernel"]
-            ),
-            portable_expert_precision=str(
-                ffn_values["portable_expert_precision"]
-            ),
-            sm120_weight_gradient_policy=str(
-                ffn_values["sm120_weight_gradient_policy"]
-            ),
-            sm120_weight_gradient_row_tiles_per_split=int(
-                ffn_values["sm120_weight_gradient_row_tiles_per_split"]
-            ),
-            sm120_weight_gradient_max_splits=int(
-                ffn_values["sm120_weight_gradient_max_splits"]
-            ),
-            sm120_weight_gradient_workspace_bytes=int(
-                ffn_values["sm120_weight_gradient_workspace_bytes"]
-            ),
-            sm120_static_fp8_weight_shadows=bool(
-                ffn_values["sm120_static_fp8_weight_shadows"]
-            ),
-        )
+    ffn_values: Mapping[str, object],
+) -> FFNConfig:
+    return FFNConfig(
+        hidden_dim=int(config["hidden_dim"]),
+        ffn_dim=int(ffn_values["intermediate_dim"]),
+        activation=str(ffn_values["activation"]),
+        num_experts=int(ffn_values["num_experts"]),
+        top_k=int(ffn_values["top_k"]),
+        num_shared_experts=int(ffn_values["num_shared_experts"]),
+        moe_intermediate_size=int(ffn_values["expert_intermediate_dim"]),
+        scoring_func=str(ffn_values["scoring_func"]),
+        norm_topk_prob=bool(ffn_values["normalize_top_k"]),
+        router_compute_dtype=str(ffn_values["router_compute_dtype"]),
+        moe_activation=str(ffn_values["moe_activation"]),
+        parallel_dense_moe=bool(ffn_values["parallel_dense_moe"]),
+        residual_dense_gelu=bool(ffn_values["residual_dense_gelu"]),
+        model_execution_mode=str(ffn_values["execution_mode"]),
+        portable_expert_kernel=str(ffn_values["portable_expert_kernel"]),
+        portable_expert_precision=str(ffn_values["portable_expert_precision"]),
+        sm120_weight_gradient_policy=str(
+            ffn_values["sm120_weight_gradient_policy"]
+        ),
+        sm120_weight_gradient_row_tiles_per_split=int(
+            ffn_values["sm120_weight_gradient_row_tiles_per_split"]
+        ),
+        sm120_weight_gradient_max_splits=int(
+            ffn_values["sm120_weight_gradient_max_splits"]
+        ),
+        sm120_weight_gradient_workspace_bytes=int(
+            ffn_values["sm120_weight_gradient_workspace_bytes"]
+        ),
+        sm120_static_fp8_weight_shadows=bool(
+            ffn_values["sm120_static_fp8_weight_shadows"]
+        ),
     )
 
 
 def _transformer_config_from_mapping(
     config: Mapping[str, object],
 ) -> ContinuousSITTransformerConfig:
-    shared_ffn_values = config["ffn"]
-    approximation_ffn_values = (
-        shared_ffn_values
-        if config["approximation_ffn"] is None
-        else config["approximation_ffn"]
-    )
-    detail_ffn_values = (
-        shared_ffn_values
-        if config["detail_ffn"] is None
-        else config["detail_ffn"]
-    )
-    approximation_ffn = _ffn_config_from_mapping(
-        config,
-        approximation_ffn_values,
-    )
-    detail_ffn = _ffn_config_from_mapping(config, detail_ffn_values)
+    fields = frozenset({
+        "num_layers",
+        "num_heads",
+        "hidden_dim",
+        "normalization_eps",
+        "projection_bias",
+        "context_length",
+        "attention_backend",
+        "rope_dims",
+        "rope_kind",
+        "rope_theta",
+        "rotary_dims",
+        "ffn",
+    })
+    unknown = tuple(sorted(set(config).difference(fields)))
+    if unknown:
+        raise ValueError(
+            "packed SIT backbone contains unsupported fields: "
+            + ", ".join(unknown)
+        )
+    missing = tuple(sorted(fields.difference(config)))
+    if missing:
+        raise ValueError(
+            "packed SIT backbone is missing required fields: "
+            + ", ".join(missing)
+        )
+    if config["ffn"] is None:
+        raise ValueError("packed SIT backbone requires sparse MoE configuration")
+    ffn_values = config["ffn"]
+    if (
+        int(ffn_values["num_experts"]) <= 1
+        or int(ffn_values["top_k"]) <= 0
+        or int(ffn_values["top_k"]) >= int(ffn_values["num_experts"])
+        or int(ffn_values["num_shared_experts"]) != 0
+        or bool(ffn_values["parallel_dense_moe"])
+        or bool(ffn_values["residual_dense_gelu"])
+    ):
+        raise ValueError(
+            "packed SIT FFN must be routed-only fine-grained sparse MoE"
+        )
     return ContinuousSITTransformerConfig(
         num_layers=int(config["num_layers"]),
         num_heads=int(config["num_heads"]),
         hidden_dim=int(config["hidden_dim"]),
-        intermediate_dim=int(config["intermediate_dim"]),
-        approximation_intermediate_dim=int(
-            config["approximation_intermediate_dim"]
-        ),
-        detail_intermediate_dim=int(config["detail_intermediate_dim"]),
         normalization_eps=float(config["normalization_eps"]),
         projection_bias=bool(config["projection_bias"]),
-        typed_attention_output=bool(config["typed_attention_output"]),
         context_length=int(config["context_length"]),
         attention_backend=str(config["attention_backend"]),
         rope_dims=tuple(int(value) for value in config["rope_dims"]),
         rope_kind=str(config["rope_kind"]),
         rope_theta=float(config["rope_theta"]),
         rotary_dims=int(config["rotary_dims"]),
-        approximation_ffn=approximation_ffn,
-        detail_ffn=detail_ffn,
-        router_bias_update_rate=(
-            0.0
-            if approximation_ffn_values is None
-            and detail_ffn_values is None
-            else float(
-                (
-                    detail_ffn_values
-                    if detail_ffn_values is not None
-                    else approximation_ffn_values
-                )["router_bias_update_rate"]
-            )
-        ),
-        quack_dynamic_scheduler=(
-            True
-            if approximation_ffn_values is None
-            and detail_ffn_values is None
-            else bool(
-                (
-                    detail_ffn_values
-                    if detail_ffn_values is not None
-                    else approximation_ffn_values
-                )["quack_dynamic_scheduler"]
-            )
-        ),
+        ffn=_ffn_config_from_mapping(config, ffn_values),
+        router_bias_update_rate=float(ffn_values["router_bias_update_rate"]),
+        quack_dynamic_scheduler=bool(ffn_values["quack_dynamic_scheduler"]),
     )
 
 

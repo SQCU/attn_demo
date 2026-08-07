@@ -6,15 +6,11 @@
     "latent_dim": 1024,
     "encoder_backbone": {
       "hidden_dim": 1024,
-      "num_heads": 16,
-      "intermediate_dim": 4096,
-      "detail_intermediate_dim": 8192
+      "num_heads": 16
     },
     "decoder_backbone": {
       "hidden_dim": 1024,
-      "num_heads": 16,
-      "intermediate_dim": 4096,
-      "detail_intermediate_dim": 8192
+      "num_heads": 16
     }
   },
   "optimizer": {

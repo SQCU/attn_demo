@@ -6,14 +6,14 @@
       "ffn": {
         "intermediate_dim": 448,
         "expert_intermediate_dim": 448,
-        "parallel_dense_moe": true
+        "parallel_dense_moe": false
       }
     },
     "decoder_backbone": {
       "ffn": {
         "intermediate_dim": 448,
         "expert_intermediate_dim": 448,
-        "parallel_dense_moe": true
+        "parallel_dense_moe": false
       }
     }
   },

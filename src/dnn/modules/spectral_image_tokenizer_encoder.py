@@ -28,8 +28,8 @@ from src.data import EncoderTensorPacket
 
 from .spectral_image_tokenizer_config import ContinuousSITConfig
 from .spectral_image_tokenizer_transformer import (
-    ApproximationDetailsExecutionLayout,
-    ApproximationDetailsTransformer,
+    PackedCausalExecutionLayout,
+    PackedCausalTransformer,
 )
 
 
@@ -65,9 +65,7 @@ class ContinuousSITEncoderExecutionLayout(NamedTuple):
 
     metadata: PackedLiteralPrefixLayout
     projected_positions: torch.Tensor
-    approximation_indices: torch.Tensor
-    detail_indices: torch.Tensor
-    backbone: ApproximationDetailsExecutionLayout
+    backbone: PackedCausalExecutionLayout
 
 
 class ContinuousSITEncoder(nn.Module):
@@ -147,7 +145,7 @@ class ContinuousSITEncoder(nn.Module):
                 dtype=dtype,
             )
         )
-        self.backbone = ApproximationDetailsTransformer(
+        self.backbone = PackedCausalTransformer(
             config.encoder_backbone,
             device=device,
             dtype=dtype,
@@ -166,29 +164,14 @@ class ContinuousSITEncoder(nn.Module):
         maximum_documents: int | None,
     ) -> "ContinuousSITEncoder":
         backbone = self.config.encoder_backbone
-        approximation_top_k = (
-            0
-            if backbone.approximation_ffn is None
-            else backbone.approximation_ffn.top_k
-        )
-        detail_top_k = (
-            0
-            if backbone.detail_ffn is None
-            else backbone.detail_ffn.top_k
-        )
+        top_k = backbone.ffn.top_k
         maximum_routed_rows = (
             None
             if maximum_documents is None
             or self.config.tokens_per_scale is None
-            or approximation_top_k + detail_top_k == 0
-            else max(
-                maximum_documents
-                * self.config.tokens_per_scale[0]
-                * approximation_top_k,
-                maximum_documents
-                * sum(self.config.tokens_per_scale[1:])
-                * detail_top_k,
-            )
+            else maximum_documents
+            * sum(self.config.tokens_per_scale)
+            * top_k
         )
         self.backbone.prepare_compiled_execution_(
             maximum_routed_rows=maximum_routed_rows,
@@ -434,19 +417,6 @@ class ContinuousSITEncoder(nn.Module):
     ) -> ContinuousSITEncoderExecutionLayout:
         """Prepare causal geometry for an already selected content stream."""
 
-        approximation_indices = torch.cat(
-            (
-                metadata_layout.literal_positions,
-                metadata_layout.continuous_positions.index_select(
-                    0,
-                    scale_sequence_indices[0],
-                ),
-            )
-        )
-        detail_indices = metadata_layout.continuous_positions.index_select(
-            0,
-            torch.cat(scale_sequence_indices[1:]),
-        )
         backbone = self.backbone.prepare_execution_layout(
             document_offsets=metadata_layout.document_offsets,
             positions=metadata_layout.local_ordinals,
@@ -454,8 +424,6 @@ class ContinuousSITEncoder(nn.Module):
         return ContinuousSITEncoderExecutionLayout(
             metadata=metadata_layout,
             projected_positions=torch.cat(scale_sequence_indices, dim=0),
-            approximation_indices=approximation_indices,
-            detail_indices=detail_indices,
             backbone=backbone,
         )
 
@@ -552,8 +520,6 @@ class ContinuousSITEncoder(nn.Module):
 
         hidden = self.backbone.forward_prepared(
             packed.values,
-            execution_layout.approximation_indices,
-            execution_layout.detail_indices,
             packed.local_ordinals,
             execution_layout.backbone,
         )

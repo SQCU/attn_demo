@@ -14,23 +14,17 @@ from codec.sit_continuous_experiment import load_configuration  # noqa: E402
 
 def _ffn_flops_per_row(backbone: dict[str, object]) -> int:
     hidden = int(backbone["hidden_dim"])
-    ffn = backbone["detail_ffn"]
+    ffn = backbone["ffn"]
     if ffn is None:
-        return 4 * hidden * int(backbone["detail_intermediate_dim"])
-    routed = (
-        int(ffn["top_k"])
-        * int(ffn["expert_intermediate_dim"])
-    )
-    shared = (
-        int(ffn["num_shared_experts"])
-        * int(ffn["expert_intermediate_dim"])
-    )
-    residual = (
-        int(ffn["intermediate_dim"])
-        if bool(ffn["residual_dense_gelu"])
-        else 0
-    )
-    return 6 * hidden * (routed + shared) + 4 * hidden * residual
+        raise ValueError("packed SIT backbone requires routed sparse MoE")
+    if (
+        int(ffn["num_shared_experts"]) != 0
+        or bool(ffn["parallel_dense_moe"])
+        or bool(ffn["residual_dense_gelu"])
+    ):
+        raise ValueError("packed SIT FFN must not contain a dense path")
+    routed = int(ffn["top_k"]) * int(ffn["expert_intermediate_dim"])
+    return 6 * hidden * routed
 
 
 def _causal_pairs(rows: float, window: int) -> float:

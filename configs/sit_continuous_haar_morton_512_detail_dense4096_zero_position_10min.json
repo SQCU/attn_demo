@@ -1,14 +1,6 @@
 {
   "experiment_configuration": "configs/sit_continuous_haar_morton_512_zero_position_bounded_marginal_gain25_10min.json",
   "name": "sit_continuous_haar_morton_causal_512_detail_dense4096_zero_position_10min",
-  "model": {
-    "encoder_backbone": {
-      "detail_intermediate_dim": 4096
-    },
-    "decoder_backbone": {
-      "detail_intermediate_dim": 4096
-    }
-  },
   "checkpoint": {
     "directory": "runs/sit_continuous_haar_morton_512_detail_dense4096_zero_position_10min"
   },

@@ -66,8 +66,9 @@ image-to-image variation.
 `src/data/spectral_autoencoding.py` can feed measured companding scales into the
 factorized-FSQ likelihood. `src/losses/spectral_support_preserving.py` also
 normalizes prefix objectives by expected RMS and evaluates band-relative and
-marginal gradient geometry. The transformer supplies distinct approximation
-and detail normalization through `_CoefficientTypeLayerNorm`.
+marginal gradient geometry. The open-depth path normalizes coefficients before
+its two embedding families, then uses one shared normalization throughout the
+transformer trunk.
 
 The zero-initialized position experiment solved another instance of the same
 problem. A default learned-position table with RMS near one overwhelmed fine
@@ -92,8 +93,10 @@ z_s = x_s / sigma_s
 x_hat_s = sigma_hat_s * decode(z_s)
 ```
 
-where the approximation has its own type, detail octaves share one normalized
-grammar, and `sigma_hat_s` is available from already decoded information. A
+where scale zero has its own embedding grammar, detail octaves share one
+normalized embedding grammar, and `sigma_hat_s` is available from already
+decoded information. This is an embedding-boundary distinction, not a reason
+to fork normalization, attention, or FFN parameters inside the transformer. A
 compact gain law is plausible:
 
 ```
@@ -115,10 +118,14 @@ parameter growth of per-scale projections forced the relevant analysis:
 
 - coefficient distributions differ primarily in scale and sparsity, not in the
   semantic grammar of every detail octave;
-- approximation coefficients are a separate type from detail coefficients;
+- scale-zero approximation coefficients need a separate embedding map because
+  their one-plane Haar grammar differs from the three-orientation detail
+  grammar;
 - detail energy is more nearly stationary after octave-aware normalization;
 - a relative octave coordinate is sufficient model input once raw magnitude is
   normalized;
+- the transformer trunk should share LayerNorm, Q/K/V, attention output, and
+  sparse MoE FFN parameters across all coefficient rows;
 - absence is a support event and should not consume a dense embedding merely
   because the finest possible raster is large; and
 - any normalization used by the encoder must have a causal decoder inverse.
@@ -271,7 +278,7 @@ quality are separate numerical questions.
 
 | Problem left by the paper | What exists here | Status |
 | --- | --- | --- |
-| Fine and coarse coefficients have different magnitude/statistics | Per-band RMS measurement, discrete-Laplace companding, band-relative loss, coefficient-type norms, zero-position evidence | Partial: mechanisms exist but representation preconditioning is not active end to end |
+| Fine and coarse coefficients have different magnitude/statistics | Per-band RMS measurement, discrete-Laplace companding, band-relative loss, scale-zero/detail embedding split, zero-position evidence | Partial: mechanisms exist but representation preconditioning is not active end to end |
 | Per-scale patch dimensions require per-scale maps | Uniform semantic coefficient rows, grouped low-rank maps, and fully tied approximation/detail projection banks | Partial: fixed tuples remain and the fully tied quality gate is unevaluated |
 | More image scales increase fixed context by `N` each | Epsilon/ZTP support selection, Morton-tree routing, and a six-to-eight-token image-level route target | Partial: corrected-data trained exception rate and net reduction are pending |
 | Natural-image high-frequency compressibility is assumed rather than measured | Target/reconstruction occupancy histograms, conditional arity, depth, Jensen-Shannon, Wasserstein, and scale-local divergence telemetry | Mechanism closed; candidate numerical result open |

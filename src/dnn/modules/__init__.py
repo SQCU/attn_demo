@@ -101,7 +101,7 @@ from .spectral_image_tokenizer_config import (
     ContinuousSITTransformerConfig,
 )
 from .spectral_image_tokenizer_transformer import (
-    ApproximationDetailsTransformer,
+    PackedCausalTransformer,
 )
 from .spectral_image_tokenizer_encoder import (
     ContinuousSITEncoder,
@@ -188,7 +188,7 @@ __all__ = [
     "CodexIIITokenization",
     "CodexIIITokenizer",
     "CodexIIIVocabulary",
-    "ApproximationDetailsTransformer",
+    "PackedCausalTransformer",
     "ContinuousSITConfig",
     "ContinuousSITTransformerConfig",
     "ContinuousSITDecoder",

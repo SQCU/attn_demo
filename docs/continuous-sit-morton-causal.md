@@ -14,12 +14,15 @@ For each coefficient document, the data module:
 
 The paper reference gives each scale its own patch embedding and output
 projection because its raw patch width differs. The resolution-extensible
-ablation instead uses fixed-width Morton chunks and ties projection parameters
-by coefficient row type, as specified in
-`docs/sit-high-resolution-sparse-scaling.md`. The transformer uses the paper's approximation/details
-parameterization: approximation and detail rows have independent Q/K/V
-projections, layer norms, and two-layer GELU MLPs, but participate in one
-self-attention sequence. The attention output projection is shared.
+representation instead uses fixed-width Morton chunks, one approximation
+embedding/unembedding pair for scale zero, and one embedding/unembedding pair
+shared by every detail octave, as specified in
+`docs/sit-high-resolution-sparse-scaling.md`. The distinction ends at that
+boundary. Per-document, per-band RMS preconditioning removes the octave-scale
+magnitude law before embedding; the transformer trunk then uses one shared
+normalization, Q/K/V projection, output projection, and sparse MoE FFN over one
+self-attention sequence. Adding an octave adds sparse rows, never transformer
+parameters.
 
 The single authorized change is attention ordering. The paper's scale-causal
 mask permits bidirectional interaction among all positions of the current

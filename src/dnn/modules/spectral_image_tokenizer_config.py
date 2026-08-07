@@ -23,20 +23,15 @@ class ContinuousSITTransformerConfig:
     num_layers: int
     num_heads: int
     hidden_dim: int
-    intermediate_dim: int
-    approximation_intermediate_dim: int
-    detail_intermediate_dim: int
     normalization_eps: float
     projection_bias: bool
-    typed_attention_output: bool
     context_length: int
     attention_backend: str
     rope_dims: tuple[int, ...]
     rope_kind: str
     rope_theta: float
     rotary_dims: int
-    approximation_ffn: FFNConfig | None
-    detail_ffn: FFNConfig | None
+    ffn: FFNConfig
     router_bias_update_rate: float
     quack_dynamic_scheduler: bool
 
