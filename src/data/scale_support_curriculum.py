@@ -182,26 +182,35 @@ class ScaleSupportCurriculum:
                 for scales in document_scale_b_sampled_rows
                 if scale < len(scales)
             )
-            ground_truth_sparsity = 1.0 - ground_truth_rows / capacity
-            a_sparsity = 1.0 - a_rows / capacity
-            b_sparsity = 1.0 - b_rows / capacity
-            required = self.admission_fraction * ground_truth_sparsity
+            ground_truth_zero_rows = capacity - ground_truth_rows
+            a_zero_rows = capacity - a_rows
+            b_zero_rows = capacity - b_rows
+            ground_truth_sparsity = ground_truth_zero_rows / capacity
+            a_sparsity = a_zero_rows / capacity
+            b_sparsity = b_zero_rows / capacity
+            required_zero_rows = (
+                self.admission_fraction * ground_truth_zero_rows
+            )
+            required = required_zero_rows / capacity
             a_ratio = (
                 1.0
-                if ground_truth_sparsity <= 0.0
-                else a_sparsity / ground_truth_sparsity
+                if ground_truth_zero_rows <= 0
+                else a_zero_rows / ground_truth_zero_rows
             )
             b_ratio = (
                 1.0
-                if ground_truth_sparsity <= 0.0
-                else b_sparsity / ground_truth_sparsity
+                if ground_truth_zero_rows <= 0
+                else b_zero_rows / ground_truth_zero_rows
             )
             ground_truth_sparsity_by_scale.append(ground_truth_sparsity)
             a_sampled_sparsity_by_scale.append(a_sparsity)
             b_sampled_sparsity_by_scale.append(b_sparsity)
             a_sparsity_ratio_by_scale.append(a_ratio)
             b_sparsity_ratio_by_scale.append(b_ratio)
-            if a_sparsity < required or b_sparsity < required:
+            if (
+                a_zero_rows < required_zero_rows
+                or b_zero_rows < required_zero_rows
+            ):
                 deficient_scales.append(scale)
                 LOGGER.warning(
                     "sparse curriculum scale %d is below half-GT sparsity: "
