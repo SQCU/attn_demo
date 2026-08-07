@@ -265,6 +265,11 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 "sparse multi-LOD execution requires one epsilon-ZTC "
                 "estimator configuration"
             )
+        if config.epsilon_successor is not None:
+            raise ValueError(
+                "sparse multi-LOD execution rejects the legacy categorical "
+                "epsilon-successor estimator"
+            )
         self.epsilon_ztc_estimators = nn.ModuleList(tuple(
             EpsilonZTCFieldEstimator(
                 config.epsilon_ztc_field,

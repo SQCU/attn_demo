@@ -60,12 +60,12 @@ learned support selection over the Morton coefficient tree:
 - no dense support mask, dense destination matrix, or same-shape batch is
   materialized to represent absence.
 
-An early exact prefix is a declared curriculum policy, not a correction
-channel: learned sampling grows in proportion to estimator readiness. After
-that prefix, a wrong sampled decision changes the rows seen by the encoder or
-decoder. The corresponding missed/excess route likelihood and coefficient
-error remain visible to optimization. Prefix truncation is never silently
-substituted for a routing decision.
+There is no early exact-prefix exception. Learned sampling grows in proportion
+to estimator readiness across every admitted scale. A selected wrong decision
+changes the rows seen by the encoder or decoder, and the corresponding
+missed/excess route likelihood and coefficient error remain visible to
+optimization. Higher-resolution detail is withheld by the explicit data
+curriculum rather than by silently substituting a ground-truth routing decision.
 
 ## Public high-resolution stress distribution
 

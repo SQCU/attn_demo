@@ -1,47 +1,322 @@
-# Continuous epsilon/ZTC field probe
+# Continuous epsilon/ZTC field contract
 
-The existing epsilon-successor heads remain intact. This probe adds a second
-representation of the same support law to answer a narrower question: can one
-prediction encode the complete threshold-indexed successor field, rather than
-receiving one epsilon coordinate and emitting one categorical mask?
+This note is the theorem and review contract for the epsilon/ZTC field used by
+the sparse multi-LOD tokenizer. It is not a probe-only proposal. The selected
+model configuration controls both analysis-side A routing and synthesis-side B
+routing.
 
-For each stored Morton row and each of its four child spans, the exact target
-is the log of the largest valid coefficient magnitude in that span divided by
-the document RMS. This is the critical epsilon at which the child changes from
-live to dead. Four critical locations therefore specify every deterministic
-ZTC mask at every positive epsilon. The learned field adds one positive
-precision per child and evaluates the monotone survival logit
+## The conjecture, stated correctly
+
+Let `x` be an image represented by an ancestor-closed Morton coefficient tree.
+For every visited row `r` and ordered child span `j`, define
 
 ```text
-(predicted log critical epsilon - requested log epsilon) * precision
+tau_x(r,j) = log(max_{c in child(r,j)} |c| / RMS(x)).
 ```
 
-The network never receives epsilon. Training evaluates the emitted field at
-all nine historical epsilon anchors (`0.001` through `10`) and at fresh
-log-uniform coordinates on every step. The late teacher reads the encoder's
-final residual sequence. A narrower one-layer causal student reads the packed
-embedding sequence before the first backbone layer and is self-supervised from
-the detached teacher probabilities. Both retain the ordinary document-causal
-sequence operation.
+Then the exact epsilon/ZTC decision is
 
-The per-row float field is a supervision and diagnostic space, not a transport
-format. A document-global residual VQ uses six stages with 256 atoms per stage.
-Each selected high-dimensional atom is projected through a nonlinear binary
-Morton-ordinal basis to reconstruct all eight real field coordinates at all
-ragged rows of that document. Thus the public program is six token IDs, or 48
-nominal bits, per image. It does not scale with dense image dimensions, scale
-count, or the number of represented coefficient rows. There are no exact
-exception rows or fallback route attached to the program.
+```text
+S_x(r,j; epsilon) = 1[tau_x(r,j) > log(epsilon)].
+```
 
-The five-minute probe logs three independently useful facts:
+On the target image distribution, a common causal estimator applied at A and B
+can learn the critical field `tau_x`, encode its image-wide regularities in a
+short RVQ program, and consequently generate ancestor-closed routes whose
+sparsity distribution converges to the ground-truth coefficient sparsity
+distribution.
 
-- unquantized deep and shallow field accuracy, measuring estimator
-  learnability;
-- decoded six-token deep and shallow field accuracy, measuring whether the
-  compact representation preserves the support law;
-- RVQ fit loss, empirical code entropy, and the nominal ratio against an
-  eight-value fp16 field materialized at every packed row.
+This entails three different claims:
 
-The ground-truth target preparation is linear in already materialized packed
-coefficient rows. It allocates neither an epsilon axis nor any absent part of a
-dense coefficient tree.
+1. The field is causally computable.
+2. Field accuracy implies route and sparsity accuracy.
+3. The field distribution admits a short code and can be found by optimization.
+
+Morton serialization nearly proves the first. The second has ordinary error
+bounds. Only the rate-distortion and SGD portions remain genuinely statistical.
+
+## Lemma 1: Morton causal serialization
+
+The header supplies image geometry, hierarchy depth, coefficient serialization,
+document scale statistics, and the mapping from parent ordinal to child
+ordinals. The coefficient stream is ordered coarse-to-fine and Morton-minor.
+It is therefore a topological ordering of the tree dependency graph.
+
+Inductively:
+
+1. Root geometry is known from the header.
+2. Every visited parent is encountered before any descendants it might admit.
+3. Its four child spans are contiguous and have deterministic ordinals.
+4. The routing decision can be evaluated before loading the next scale's child
+   blocks.
+5. Rejected children and their descendants require no values, addresses,
+   embeddings, or masks.
+6. Accepted child addresses can be generated arithmetically and remain Morton
+   ordered.
+
+Thus sparse traversal uses `O(K)` stored or visited rows even when dense
+capacity `D` is inexpressibly large. Random arrival plus a footer destroys this
+property: it requires buffering, a second pass, or an `O(D)`/`O(K)` permutation
+description before anything can be safely skipped.
+
+## Lemma 2: the critical field is a sufficient statistic
+
+A binary ZTC classifier trained at one trainer-selected `epsilon_0` observes
+only
+
+```text
+1[tau > log(epsilon_0)].
+```
+
+That discards where `tau` lies on either side of the threshold. Edges with
+`tau=1` and `tau=10` have identical labels at `log(epsilon_0)=0`, but differ at
+every requested threshold between 1 and 10. No amount of optimization at the
+single binary task distinguishes them.
+
+The continuous critical value `tau` determines every possible binary decision.
+It is therefore a sufficient representation of the complete threshold-indexed
+deterministic support law. The positive precision term adds calibrated
+uncertainty:
+
+```text
+logit(r,j; epsilon) = p_rj * (predicted_tau_rj - log(epsilon)), p_rj > 0.
+```
+
+This is analytically monotone in epsilon. Independent binary heads do not
+guarantee monotonicity or mutual consistency.
+
+## Lemma 3: the field is available to the pre-encoder
+
+The row operand contains the four contiguous coefficient spans used to define
+its target. Document RMS and scale normalization are header or prefix
+quantities. If the coefficient embedding has full column rank, and its hidden
+width is at least its fixed physical brick width, then the embedding has a left
+inverse on coefficient space. Consequently absolute value, child-span maximum,
+normalization, and `tau` remain deterministic functions of the embedding.
+
+A shallow network can constructively approximate these functions:
+
+```text
+|a| ~= GELU(a) + GELU(-a)
+max(a,b) = (a + b + |a-b|) / 2.
+```
+
+Repeated pairwise maxima recover each child-span maximum. The causal head is
+not being asked to hallucinate unseen future pixels; it learns a compact
+approximation to a statistic already present in the ordered operand. This is
+why Morton ordering provides roughly 80 percent of the realizability argument.
+
+## Lemma 4: exact fields produce exact sparse trees
+
+Assume A or B emits the exact field. The root route is known from the header
+and root field. Inductively, assume the generated route equals the ground-truth
+route through depth `d`. Every active depth-`d` row is then the correct row with
+the correct ordinal and prefix. Evaluating its exact four-child field produces
+the correct depth-`d+1` successor mask. Rejected descendants are absent on both
+sides; accepted children receive identical generated ordinals. Therefore the
+complete generated ancestor-closed tree equals the ground-truth epsilon/ZTC
+tree at every depth.
+
+Because A and B invoke the same estimator function and field-to-mask lowering,
+this proof applies identically to encoder and decoder routing. Their different
+losses do not alter the induction.
+
+## Lemma 5: approximate field error bounds sparsity error
+
+Let `u = log(epsilon)`. For any `delta > 0`, a support disagreement requires
+either
+
+```text
+|predicted_tau - tau| > delta
+```
+
+or
+
+```text
+|tau - u| <= delta.
+```
+
+Therefore
+
+```text
+P(predicted_S != S)
+  <= P(|predicted_tau - tau| > delta) + P(|tau-u| <= delta).
+```
+
+The first term is estimator error. The second is the ground-truth epsilon-margin
+mass. If the density of critical values near `u` is bounded by `C`, the margin
+contribution is at most approximately `2*C*delta`.
+
+For flat edge counts, the absolute retained-count error is bounded by the
+number of edge disagreements. Trees require a stronger weighted version: a
+false-negative parent may suppress an entire descendant subtree, so its cost
+must be weighted by descendant row count or coefficient energy:
+
+```text
+E_FN = sum_{e in false negatives} W_e.
+```
+
+This is why 95 percent raw edge accuracy can still be catastrophic. The proof
+object includes subtree-weighted false-negative error, not only average
+classification accuracy. For naturally sparse fine-scale branching, expected
+descendant amplification is bounded. The dragon's detailed regions make this
+bound less favorable locally, which is precisely why it is a useful exotic
+case.
+
+## Lemma 6: sampled continuous loss has the right population optimum
+
+Binary cross-entropy is a proper scoring rule. Sampling all historical anchors
+plus continuous log-uniform epsilon values estimates the integrated field risk:
+
+```text
+E_{x,r,j} E_{u~q(u)} BCE(p*(predicted_tau-u), 1[tau>u]).
+```
+
+Unlike single-threshold supervision, every critical location affects a range
+of sampled epsilon values, contradictory nonmonotone labels cannot arise from
+the parameterization, A and B outputs occupy the same metric space, and B
+supervision can be detached and applied to A without translating
+representations. At the realizable population optimum, the estimator reproduces
+the field up to calibrated transition precision.
+
+This does not prove that arbitrary SGD reaches the optimum. Stable optimization
+still requires corpus-supported initialization, codebook use without collapse,
+bounded gradients, and empirical descent. Serialization proves realizability
+and coherent supervision; it cannot prove a nonconvex optimizer theorem.
+
+## The genuinely statistical short-code lemma
+
+Morton ordering proves that the field can be decoded causally. It does not
+prove that every possible field fits in six tokens. Six 256-way RVQ stages
+provide 48 nominal bits and can select among `256^6 = 2^48` field programs.
+Arbitrary four-edge fields over `N` rows number roughly `2^(4N)`. A fixed
+six-token codec cannot represent them universally.
+
+The necessary distributional premise is
+
+```text
+R_D(delta) <= 48 bits,
+```
+
+where `R_D` is the rate-distortion function of image support fields under a
+subtree- or energy-weighted distortion. This is measurable through an RVQ
+stage-count/rate sweep. It is not implied by JPEG size.
+
+## Three different kinds of compression
+
+There are at least three distinct description lengths:
+
+1. File-format description length.
+2. Neural coefficient-value description length.
+3. ZTC support-field description length.
+
+They need not correlate. A tiny procedural seed can generate pseudorandom
+fine-scale support. The file is short, but unless the seed or its consequences
+are available in the causal header or prefix, a bounded neural estimator may
+find the support unpredictable. A JPEG may be short because JPEG's DCT basis,
+quantization, and entropy coder match it. That does not imply that its
+Haar/Morton critical field has a short neural code.
+
+Conversely, coefficient amplitudes may be difficult to encode in a small
+autoencoder latent while their support geometry is trivial: unpredictable
+values confined to one compact family of Morton subtrees. The neural latent
+must preserve the values; the ZTC code only describes where significant values
+occur across epsilon. The field estimator compresses the geometry of
+significance, not the image content.
+
+## Difference from mid-residual sparse attention
+
+A mid-stream sparse-attention mechanism assumes all `N` tokens already exist.
+It may reduce attention from `O(N^2)` to approximately `O(N*k)`, but ordinarily
+retains all input embeddings, `N` residual rows, Q/K/V projections, per-row
+normalization, FFN or MoE routing, activation storage, and the decoder's output
+topology. It sparsifies interaction edges.
+
+The epsilon/ZTC mechanism sparsifies represented data objects: after the
+initial causal prefix, rejected source blocks are never loaded; rejected
+coefficient rows are never embedded; the encoder backbone receives only
+selected rows; the latent sequence contains only selected rows; B creates only
+selected decoder rows; and absent output subtrees never become tensors. It
+sparsifies sequence cardinality and topology.
+
+A naive token-pruning mechanism sits between those cases: it may reduce later
+residual length, but only after paying to produce the tokens, and it usually
+lacks a decodable coefficient-tree address program. The mechanisms are
+complementary:
+
+```text
+ZTC sequence reduction
+  + sparse attention among retained rows
+  + sparse MoE FFNs.
+```
+
+Only the first solves the case where dense `N=D` cannot be materialized at all.
+
+## Configuration and execution authority
+
+The authority is one `epsilon_ztc_field` model selection:
+
+```text
+configs/sit_continuous_model_default.json
+  -> codec/sit_continuous_configuration.py:
+       epsilon_ztc_field_config_from_mapping
+  -> src/dnn/modules/spectral_image_tokenizer_config.py:
+       ContinuousSITConfig.epsilon_ztc_field
+  -> src/dnn/modules/sparse_multilod_sit.py:
+       two EpsilonZTCFieldEstimator instances built from the same config
+```
+
+Both exact sites invoke `EpsilonZTCFieldEstimator.forward` with a
+`PackedEpsilonZTCSequence` and lower its quantized continuous field through
+`epsilon_ztc_mask_logits`:
+
+- A: `predict_frontier_successors`, before the encoder backbone, over the
+  geometry-header-first coefficient embedding stream.
+- B: `_sample_epsilon_ztc_route`, over the same geometry-header-first causal
+  latent stream during both `encode_with_auxiliary` and `decode`.
+
+The estimator forward has no A/B role flag and no role-specific branch. A and B
+may own separate parameters, but their architecture, config, operand, result,
+RVQ program, and field-to-mask operation are identical. Roles exist only in
+loss construction. The five-minute probe calls the same module twice by
+replacing only `sequence.states` from embedding states to final states.
+
+Sparse multi-LOD construction requires this selection and rejects the legacy
+epsilon-successor selection. The old categorical teacher/student/decoder
+estimator is neither constructed nor reachable. There is no exact-prefix
+teacher forcing, exception row, dense validity mask, or correction stream.
+Perplexity-controlled GT/model meta-sampling remains the declared curriculum:
+when model decisions are selected, their mistakes define the visited tree and
+receive missed/excess support and coefficient gradients. Deeper detail is
+withheld by data-resolution admission, not by silently replacing early model
+decisions with ground truth.
+
+The separate fixed-count route transport is supervised as a public
+counterfactual codec, not consulted as an estimator fallback. Its errors remain
+visible and charged; it cannot correct A or B decisions.
+
+## Required empirical proof object
+
+A credible empirical proof records, for every held-out source family and
+epsilon schedule:
+
+- exact critical fields;
+- A and B decoded fields from the same estimator operation;
+- exact and predicted ancestor-closed routes;
+- field-location and calibration error;
+- epsilon-margin histograms;
+- raw and subtree-energy-weighted false negatives;
+- per-scale ground-truth and reconstructed occupancy distributions;
+- divergence between those distributions;
+- A/B disagreement;
+- RVQ rate, entropy, utilization, and rate-distortion curves;
+- total route and metadata tokens;
+- total retained encoder and decoder rows;
+- maximum physical allocation versus integer dense capacity;
+- reconstruction metrics and visual evidence;
+- training descent and codebook utilization.
+
+The induction proves exact correctness at zero field error. The margin and
+subtree measurements bound the approximate case. The allocation trace proves
+the sparse complexity class. The rate-distortion curve supplies the remaining
+corpus-dependent short-code premise.
