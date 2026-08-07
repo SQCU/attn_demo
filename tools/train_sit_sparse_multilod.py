@@ -220,30 +220,38 @@ def _encoder_frontier_row_target_groups(
     target_rows: int,
     minimum_documents: int,
 ):
-    """Soft-pack sparse rows while amortizing each model call over documents."""
+    """Choose a row-driven call count, then evenly partition documents."""
 
     if target_rows <= 0 or minimum_documents <= 0:
         raise ValueError(
             "frontier-row and model-call document targets must be positive"
         )
+    document_count = len(frontiers)
+    total_rows = sum(
+        frontier.document.row_count for frontier in frontiers
+    )
+    row_target_group_count = max(
+        1,
+        (total_rows + target_rows - 1) // target_rows,
+    )
+    maximum_full_group_count = max(
+        1,
+        document_count // minimum_documents,
+    )
+    group_count = min(
+        row_target_group_count,
+        maximum_full_group_count,
+    )
+    small_group_size, larger_group_count = divmod(
+        document_count,
+        group_count,
+    )
     groups = []
-    current = []
-    current_rows = 0
-    for frontier in frontiers:
-        frontier_rows = frontier.document.row_count
-        if (
-            len(current) >= minimum_documents
-            and current_rows + frontier_rows > target_rows
-        ):
-            groups.append(tuple(current))
-            current = []
-            current_rows = 0
-        current.append(frontier)
-        current_rows += frontier_rows
-    if current:
-        groups.append(tuple(current))
-    if len(groups) > 1 and len(groups[-1]) < minimum_documents:
-        groups[-2:] = (groups[-2] + groups[-1],)
+    begin = 0
+    for group in range(group_count):
+        end = begin + small_group_size + int(group < larger_group_count)
+        groups.append(tuple(frontiers[begin:end]))
+        begin = end
     return tuple(groups)
 
 
