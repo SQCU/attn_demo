@@ -712,13 +712,17 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             ).index_copy(0, source_indices, source.values)
             union_valid_counts = torch.zeros(
                 (union_count,),
-                dtype=source.valid_counts.dtype,
+                dtype=torch.int32,
                 device=source.values.device,
             ).index_copy(
                 0,
                 query_indices,
                 query_valid_counts,
-            ).index_copy(0, source_indices, source.valid_counts)
+            ).index_copy(
+                0,
+                source_indices,
+                source.valid_counts.to(torch.int32),
+            )
             source_present = torch.zeros(
                 union_count,
                 dtype=torch.bool,
