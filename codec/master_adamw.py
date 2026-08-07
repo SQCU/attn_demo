@@ -131,6 +131,7 @@ class FP32MasterAdamW:
                 raise RuntimeError(
                     "device-side nonfinite skipping requires fused AdamW"
                 )
+            found_inf = found_inf.to(dtype=torch.float32)
         sources = (
             tuple(model.grad for model in self.model_parameters)
             if gradients is None
