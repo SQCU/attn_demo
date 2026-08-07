@@ -296,9 +296,9 @@ def sample_sparse_frontiers(
     routing is forced through the short exact prefix.  Beyond it, each row is
     independently routed by either GT or the estimator according to estimator
     perplexity.  Only selected child ordinals are gathered; labels for the
-    deepest visible rows are therefore the sole one-level lookahead.  Packing
-    is scale-major only for the shallow estimator call; documents remain
-    independently sampled and unpadded. No storage-count budget changes a
+    deepest visible rows are therefore the sole one-level lookahead. Prefixes
+    are document-major, independently sampled, and unpadded. No storage-count
+    budget changes a
     sampled tree or suppresses a geometrically valid successor.
     """
 
