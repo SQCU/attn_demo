@@ -546,16 +546,42 @@ class DiLoCoIsland:
         self.base = torch.empty(
             element_count,
             dtype=parameter_dtype,
-            device=device,
+            device="cpu",
+            pin_memory=True,
         )
         self.local_sample_count = torch.empty(
             (), dtype=torch.int64, device=device
         )
         self.outer_velocity = (
-            torch.zeros_like(self.base) if rank == 0 else None
+            torch.zeros(
+                element_count,
+                dtype=parameter_dtype,
+                device="cpu",
+                pin_memory=True,
+            )
+            if rank == 0
+            else None
+        )
+        self.aggregate_host = (
+            torch.empty(
+                element_count,
+                dtype=parameter_dtype,
+                device="cpu",
+                pin_memory=True,
+            )
+            if rank == 0
+            else None
         )
         self.pending_local_delta: torch.Tensor | None = None
-        _pack_parameters(self.parameters, self.offsets, self.base)
+        initial_base = torch.empty(
+            element_count,
+            dtype=parameter_dtype,
+            device=device,
+        )
+        _pack_parameters(self.parameters, self.offsets, initial_base)
+        self.base.copy_(initial_base)
+        del initial_base
+        torch.cuda.empty_cache()
 
         self.base_generation = 0
         self.delta_step_begin = 0
@@ -664,7 +690,10 @@ class DiLoCoIsland:
             self.offsets,
             local_delta,
         )
-        local_delta.sub_(self.base)
+        base_device = torch.empty_like(local_delta)
+        base_device.copy_(self.base, non_blocking=True)
+        local_delta.sub_(base_device)
+        del base_device
         self.local_sample_count.fill_(
             example_end - self.delta_example_begin
         )
@@ -732,8 +761,10 @@ class DiLoCoIsland:
             learning_rate = float(
                 self.configuration["outer_learning_rate"]
             )
-            self.outer_velocity.mul_(momentum).add_(aggregate)
-            self.base.add_(aggregate, alpha=learning_rate)
+            self.aggregate_host.copy_(aggregate, non_blocking=True)
+            torch.cuda.current_stream(self.device).synchronize()
+            self.outer_velocity.mul_(momentum).add_(self.aggregate_host)
+            self.base.add_(self.aggregate_host, alpha=learning_rate)
             self.base.add_(
                 self.outer_velocity,
                 alpha=learning_rate * momentum,
@@ -745,9 +776,20 @@ class DiLoCoIsland:
             distributed.broadcast(metadata, src=0)
         if not bool(metadata[0].item()):
             return None
+        base_device = torch.empty(
+            self.base.shape,
+            dtype=self.base.dtype,
+            device=self.device,
+        )
+        if self.rank == 0:
+            base_device.copy_(self.base, non_blocking=True)
         if self.world_size > 1:
-            distributed.broadcast(self.base, src=0)
-        _unpack_parameters(self.base, self.parameters, self.offsets)
+            distributed.broadcast(base_device, src=0)
+        _unpack_parameters(base_device, self.parameters, self.offsets)
+        if self.rank != 0:
+            self.base.copy_(base_device, non_blocking=True)
+        torch.cuda.current_stream(self.device).synchronize()
+        del base_device
         self.base_generation += 1
         self.delta_step_begin = self.submitted_step_end
         self.delta_example_begin = self.submitted_example_end
