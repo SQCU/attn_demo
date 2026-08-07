@@ -312,10 +312,7 @@ def sample_sparse_frontiers(
 
         if requested_parts:
             request_counts = tuple(part.shape[0] for part in requested_parts)
-            packed_requests = torch.cat(tuple(requested_parts)).to(
-                device="cpu",
-                dtype=torch.int64,
-            )
+            packed_requests = torch.cat(tuple(requested_parts)).to(torch.int64)
             start = 0
             for document, count in zip(
                 advancing_documents,

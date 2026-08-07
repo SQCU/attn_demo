@@ -2,7 +2,7 @@
 
 from bisect import bisect_left
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, is_dataclass
+from dataclasses import asdict, dataclass, is_dataclass, replace
 import json
 from pathlib import Path
 from typing import NamedTuple
@@ -614,6 +614,49 @@ class SparseDocumentCursor(SparseCoefficientCursor):
         )
         self.document = document
         self._mapped_scales = set()
+
+    def to(
+        self,
+        device: torch.device | str,
+        *,
+        non_blocking: bool = False,
+    ) -> "SparseDocumentCursor":
+        """Move only retained rows so frontier sampling stays on one device."""
+
+        self.document = replace(
+            self.document,
+            scales=tuple(
+                replace(
+                    rows,
+                    values=rows.values.to(
+                        device,
+                        non_blocking=non_blocking,
+                    ),
+                    ordinals=rows.ordinals.to(
+                        device,
+                        non_blocking=non_blocking,
+                    ),
+                    valid_counts=rows.valid_counts.to(
+                        device,
+                        non_blocking=non_blocking,
+                    ),
+                    significant=rows.significant.to(
+                        device,
+                        non_blocking=non_blocking,
+                    ),
+                    successor_masks=rows.successor_masks.to(
+                        device,
+                        non_blocking=non_blocking,
+                    ),
+                )
+                for rows in self.document.scales
+            ),
+            document_rms=self.document.document_rms.to(
+                device,
+                non_blocking=non_blocking,
+            ),
+        )
+        return self
 
     def gather(
         self,

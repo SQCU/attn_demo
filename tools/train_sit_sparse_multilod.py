@@ -486,7 +486,7 @@ def train(
         )
         preparation_started = time.perf_counter()
         cursors = tuple(
-            SparseDocumentCursor(document)
+            SparseDocumentCursor(document).to(device, non_blocking=True)
             for document in cursor_future.result()
         )
         tail_images_seen = current_images_seen + prefetch_depth * image_stride
