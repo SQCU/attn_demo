@@ -6,6 +6,7 @@ from typing import NamedTuple
 import torch
 import torch.nn.functional as functional
 from torch import nn
+from torch.utils.checkpoint import checkpoint
 from de_fault_transformer.causal_auxiliary_head import (
     CausalAuxiliaryHead,
     CausalAuxiliaryHeadConfig,
@@ -599,22 +600,72 @@ class EpsilonZTCFieldEstimator(nn.Module):
     def prepare_compiled_execution_(self) -> None:
         self.head.prepare_compiled_execution_()
 
+    def _forward_tensors(
+        self,
+        states: torch.Tensor,
+        document_offsets: torch.Tensor,
+        positions: torch.Tensor,
+        query_indices: torch.Tensor,
+        field_document_offsets: torch.Tensor,
+        field_positions: torch.Tensor,
+    ) -> tuple[torch.Tensor, ...]:
+        field = self.head(
+            states,
+            document_offsets,
+            positions,
+            query_indices,
+        )
+        program = self.rvq(
+            field,
+            field_document_offsets,
+            field_positions,
+        )
+        return (
+            field.log_critical_epsilon,
+            field.precision,
+            program.token_ids,
+            program.token_document_offsets,
+            program.field.log_critical_epsilon,
+            program.field.precision,
+            program.fit_loss,
+            program.entropy_bits_per_document,
+        )
+
     def forward(
         self,
         sequence: PackedEpsilonZTCSequence,
     ) -> EpsilonZTCFieldEstimate:
-        field = self.head(
+        operands = (
             sequence.states,
             sequence.document_offsets,
             sequence.positions,
             sequence.query_indices,
+            sequence.field_document_offsets,
+            sequence.field_positions,
+        )
+        values = (
+            checkpoint(
+                self._forward_tensors,
+                *operands,
+                use_reentrant=False,
+            )
+            if self.training
+            else self._forward_tensors(*operands)
         )
         return EpsilonZTCFieldEstimate(
-            field=field,
-            program=self.rvq(
-                field,
-                sequence.field_document_offsets,
-                sequence.field_positions,
+            field=ContinuousEpsilonZTCField(
+                log_critical_epsilon=values[0],
+                precision=values[1],
+            ),
+            program=EpsilonZTCFieldRVQEncoding(
+                token_ids=values[2],
+                token_document_offsets=values[3],
+                field=ContinuousEpsilonZTCField(
+                    log_critical_epsilon=values[4],
+                    precision=values[5],
+                ),
+                fit_loss=values[6],
+                entropy_bits_per_document=values[7],
             ),
         )
 
