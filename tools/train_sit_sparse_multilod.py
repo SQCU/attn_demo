@@ -1257,7 +1257,8 @@ def train(
                 dtype=torch.int32,
                 device=device,
             )
-            distributed.all_reduce(expired, op=distributed.ReduceOp.MAX)
+            if world_size > 1:
+                distributed.all_reduce(expired, op=distributed.ReduceOp.MAX)
             if bool(expired.item()):
                 break
         if float(state["training_seconds"]) >= next_checkpoint:
