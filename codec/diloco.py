@@ -518,7 +518,12 @@ def _unpack_parameters(
 
 
 class DiLoCoIsland:
-    """Asynchronous outer optimizer around independent local learners."""
+    """Synchronous outer optimizer around independent local learners.
+
+    Full-model deltas are boundary-temporary.  Keeping them resident throughout
+    the inner interval would charge sparse examples for outer-optimizer memory
+    that performs no inner-loop work.
+    """
 
     def __init__(
         self,
@@ -543,16 +548,13 @@ class DiLoCoIsland:
             dtype=parameter_dtype,
             device=device,
         )
-        self.local_delta = torch.empty(
-            element_count,
-            dtype=torch.float32,
-            device=device,
-        )
         self.local_sample_count = torch.empty(
             (), dtype=torch.int64, device=device
         )
-        self.outer_velocity = torch.zeros_like(self.local_delta)
-        self.outer_update = torch.empty_like(self.base)
+        self.outer_velocity = (
+            torch.zeros_like(self.base) if rank == 0 else None
+        )
+        self.pending_local_delta: torch.Tensor | None = None
         _pack_parameters(self.parameters, self.offsets, self.base)
 
         self.base_generation = 0
@@ -571,11 +573,6 @@ class DiLoCoIsland:
             torch.bfloat16
             if configuration["wire_dtype"] == "bfloat16"
             else torch.float32
-        )
-        self.wire_delta = torch.empty(
-            element_count,
-            dtype=wire_dtype,
-            device=device,
         )
         self.transport = (
             AsyncPeerDeltaTransport(
@@ -634,6 +631,9 @@ class DiLoCoIsland:
             had_unadopted_proposal = self.snapshot_live
             self.transport.close()
             self.shutdown_canceled_proposal = had_unadopted_proposal
+        if self.pending_local_delta is not None:
+            self.pending_local_delta = None
+            torch.cuda.empty_cache()
         return ()
 
     def _publish(
@@ -654,19 +654,24 @@ class DiLoCoIsland:
             distributed.broadcast(decision, src=0)
         if not bool(decision.item()):
             return False
+        local_delta = torch.empty(
+            self.base.shape,
+            dtype=torch.float32,
+            device=self.device,
+        )
         _pack_parameters(
             self.parameters,
             self.offsets,
-            self.local_delta,
+            local_delta,
         )
-        self.local_delta.sub_(self.base)
+        local_delta.sub_(self.base)
         self.local_sample_count.fill_(
             example_end - self.delta_example_begin
         )
-        self.local_delta.mul_(self.local_sample_count)
+        local_delta.mul_(self.local_sample_count)
         if self.world_size > 1:
             distributed.reduce(
-                self.local_delta,
+                local_delta,
                 dst=0,
                 op=distributed.ReduceOp.SUM,
             )
@@ -676,15 +681,15 @@ class DiLoCoIsland:
                 op=distributed.ReduceOp.SUM,
             )
         if self.rank == 0:
-            self.local_delta.div_(self.local_sample_count.clamp_min(1))
+            local_delta.div_(self.local_sample_count.clamp_min(1))
         self.submitted_step_end = step_end
         self.submitted_example_end = example_end
         self.snapshot_live = True
+        self.pending_local_delta = local_delta
         if self.rank == 0:
             island_sample_count = int(self.local_sample_count.item())
-            self.wire_delta.copy_(self.local_delta)
             self.transport.submit(
-                self.wire_delta,
+                local_delta,
                 DiLoCoDeltaMetadata(
                     base_generation=self.base_generation,
                     inner_step_begin=self.delta_step_begin,
@@ -705,12 +710,14 @@ class DiLoCoIsland:
             dtype=torch.int64,
             device=self.device,
         )
+        aggregate = self.pending_local_delta
+        if aggregate is None:
+            raise RuntimeError("DiLoCo adoption has no published local delta")
         if self.rank == 0 and result is not None:
             torch.cuda.current_stream(self.device).wait_event(result.ready)
             local_mass = float(result.local_metadata.sample_count)
             peer_mass = float(result.peer_metadata.sample_count)
             total_mass = local_mass + peer_mass
-            aggregate = self.local_delta
             aggregate.mul_(local_mass)
             if peer_mass:
                 aggregate.add_(
@@ -726,9 +733,8 @@ class DiLoCoIsland:
                 self.configuration["outer_learning_rate"]
             )
             self.outer_velocity.mul_(momentum).add_(aggregate)
-            self.outer_update.copy_(aggregate)
-            self.outer_update.mul_(learning_rate)
-            self.outer_update.add_(
+            self.base.add_(aggregate, alpha=learning_rate)
+            self.base.add_(
                 self.outer_velocity,
                 alpha=learning_rate * momentum,
             )
@@ -740,20 +746,24 @@ class DiLoCoIsland:
         if not bool(metadata[0].item()):
             return None
         if self.world_size > 1:
-            distributed.broadcast(self.outer_update, src=0)
-        self.base.add_(self.outer_update)
+            distributed.broadcast(self.base, src=0)
         _unpack_parameters(self.base, self.parameters, self.offsets)
         self.base_generation += 1
         self.delta_step_begin = self.submitted_step_end
         self.delta_example_begin = self.submitted_example_end
         self.snapshot_live = False
         self.adoptions += 1
+        self.pending_local_delta = None
         if self.rank != 0:
+            del aggregate
+            torch.cuda.empty_cache()
             return None
         consumed = torch.cuda.Event()
         consumed.record(torch.cuda.current_stream(self.device))
         self.transport.release(consumed)
         self.exchange_seconds += result.exchange_seconds
+        del aggregate
+        torch.cuda.empty_cache()
         return {
             "base_generation": self.base_generation,
             "inner_step_begin": result.local_metadata.inner_step_begin,
@@ -778,7 +788,11 @@ class DiLoCoIsland:
     def state_dict(self) -> dict[str, object]:
         return {
             "base": self.base.detach(),
-            "outer_velocity": self.outer_velocity.detach(),
+            "outer_velocity": (
+                None
+                if self.outer_velocity is None
+                else self.outer_velocity.detach()
+            ),
             "base_generation": self.base_generation,
             "delta_step_begin": self.delta_step_begin,
             "delta_example_begin": self.delta_example_begin,
