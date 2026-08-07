@@ -32,6 +32,7 @@
       "fit_loss_weight": 0.01
     },
     "epsilon_successor": null,
+    "epsilon_ztc_field": null,
     "stochastic_routing": null,
     "ztp_sparsity": null,
     "sparse_multilod": null,

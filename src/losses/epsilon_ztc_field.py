@@ -8,21 +8,21 @@ import torch.nn.functional as functional
 
 class EpsilonZTCFieldLosses(NamedTuple):
     total: torch.Tensor
-    teacher_nll: torch.Tensor
-    student_distillation_nll: torch.Tensor
-    student_target_nll: torch.Tensor
-    teacher_accuracy: torch.Tensor
-    student_accuracy: torch.Tensor
-    teacher_unquantized_accuracy: torch.Tensor
-    student_unquantized_accuracy: torch.Tensor
-    teacher_location_mae: torch.Tensor
-    student_teacher_location_mae: torch.Tensor
+    b_target_nll: torch.Tensor
+    a_distillation_nll: torch.Tensor
+    a_target_nll: torch.Tensor
+    b_accuracy: torch.Tensor
+    a_accuracy: torch.Tensor
+    b_unquantized_accuracy: torch.Tensor
+    a_unquantized_accuracy: torch.Tensor
+    b_location_mae: torch.Tensor
+    a_b_location_mae: torch.Tensor
     rvq_fit_loss: torch.Tensor
-    teacher_rvq_entropy_bits_per_document: torch.Tensor
-    student_rvq_entropy_bits_per_document: torch.Tensor
+    b_rvq_entropy_bits_per_document: torch.Tensor
+    a_rvq_entropy_bits_per_document: torch.Tensor
     log_epsilon: torch.Tensor
-    teacher_accuracy_by_epsilon: torch.Tensor
-    student_accuracy_by_epsilon: torch.Tensor
+    b_accuracy_by_epsilon: torch.Tensor
+    a_accuracy_by_epsilon: torch.Tensor
 
 
 def epsilon_ztc_log_epsilon_schedule(
@@ -59,131 +59,131 @@ def _weighted_mean(values: torch.Tensor, validity: torch.Tensor) -> torch.Tensor
 
 
 def epsilon_ztc_field_losses(
-    predictions,
+    a_estimate,
+    b_estimate,
     targets,
     log_epsilon: torch.Tensor,
     *,
-    teacher_weight: float,
-    student_distillation_weight: float,
+    b_target_weight: float,
+    a_distillation_weight: float,
     rvq_fit_weight: float,
     accumulation_dtype: torch.dtype = torch.float32,
 ) -> EpsilonZTCFieldLosses:
-    """Fit the deep field and distill it into the pre-transformer head."""
+    """Supervise B from targets and distill B into pre-encoder A."""
 
     exact = targets.log_critical_epsilon[:, None, :].gt(
         log_epsilon[None, :, None]
     ).to(accumulation_dtype)
     valid = targets.validity[:, None, :]
-    teacher_logits = predictions.teacher.field.logits(log_epsilon).to(
+    b_logits = b_estimate.program.field.logits(log_epsilon).to(
         accumulation_dtype
     )
-    student_logits = predictions.student.field.logits(log_epsilon).to(
+    a_logits = a_estimate.program.field.logits(log_epsilon).to(
         accumulation_dtype
     )
-    teacher_unquantized_logits = predictions.teacher_unquantized.logits(
+    b_unquantized_logits = b_estimate.field.logits(
         log_epsilon
     ).to(accumulation_dtype)
-    student_unquantized_logits = predictions.student_unquantized.logits(
+    a_unquantized_logits = a_estimate.field.logits(
         log_epsilon
     ).to(accumulation_dtype)
-    teacher_events = functional.binary_cross_entropy_with_logits(
-        teacher_logits,
+    b_events = functional.binary_cross_entropy_with_logits(
+        b_logits,
         exact,
         reduction="none",
     )
-    teacher_nll = _weighted_mean(teacher_events, valid)
-    teacher_probability = teacher_logits.detach().sigmoid()
+    b_target_nll = _weighted_mean(b_events, valid)
+    b_probability = b_logits.detach().sigmoid()
     distillation_events = functional.binary_cross_entropy_with_logits(
-        student_logits,
-        teacher_probability,
+        a_logits,
+        b_probability,
         reduction="none",
     )
-    student_distillation_nll = _weighted_mean(
+    a_distillation_nll = _weighted_mean(
         distillation_events,
         valid,
     )
-    student_target_nll = _weighted_mean(
+    a_target_nll = _weighted_mean(
         functional.binary_cross_entropy_with_logits(
-            student_logits,
+            a_logits,
             exact,
             reduction="none",
         ),
         valid,
     )
-    teacher_correct = teacher_logits.ge(0).eq(exact.bool()).to(
+    b_correct = b_logits.ge(0).eq(exact.bool()).to(
         accumulation_dtype
     )
-    student_correct = student_logits.ge(0).eq(exact.bool()).to(
+    a_correct = a_logits.ge(0).eq(exact.bool()).to(
         accumulation_dtype
     )
-    teacher_unquantized_correct = teacher_unquantized_logits.ge(0).eq(
+    b_unquantized_correct = b_unquantized_logits.ge(0).eq(
         exact.bool()
     ).to(accumulation_dtype)
-    student_unquantized_correct = student_unquantized_logits.ge(0).eq(
+    a_unquantized_correct = a_unquantized_logits.ge(0).eq(
         exact.bool()
     ).to(accumulation_dtype)
     per_epsilon_denominator = (
         targets.validity.sum().clamp_min(1).to(accumulation_dtype)
     )
-    teacher_accuracy_by_epsilon = (
-        teacher_correct * valid.to(teacher_correct.dtype)
+    b_accuracy_by_epsilon = (
+        b_correct * valid.to(b_correct.dtype)
     ).sum(dim=(0, 2)) / per_epsilon_denominator
-    student_accuracy_by_epsilon = (
-        student_correct * valid.to(student_correct.dtype)
+    a_accuracy_by_epsilon = (
+        a_correct * valid.to(a_correct.dtype)
     ).sum(dim=(0, 2)) / per_epsilon_denominator
-    teacher_unquantized_accuracy = _weighted_mean(
-        teacher_unquantized_correct,
+    b_unquantized_accuracy = _weighted_mean(
+        b_unquantized_correct,
         valid,
     )
-    student_unquantized_accuracy = _weighted_mean(
-        student_unquantized_correct,
+    a_unquantized_accuracy = _weighted_mean(
+        a_unquantized_correct,
         valid,
     )
     lower = log_epsilon.min()
     upper = log_epsilon.max()
     target_location = targets.log_critical_epsilon.clamp(lower, upper)
-    teacher_location_mae = _weighted_mean(
+    b_location_mae = _weighted_mean(
         (
-            predictions.teacher.field.log_critical_epsilon - target_location
+            b_estimate.program.field.log_critical_epsilon - target_location
         ).abs(),
         targets.validity,
     )
-    student_teacher_location_mae = _weighted_mean(
+    a_b_location_mae = _weighted_mean(
         (
-            predictions.student.field.log_critical_epsilon
-            - predictions.teacher.field.log_critical_epsilon.detach()
+            a_estimate.program.field.log_critical_epsilon
+            - b_estimate.program.field.log_critical_epsilon.detach()
         ).abs(),
         targets.validity,
     )
     rvq_fit_loss = 0.5 * (
-        predictions.teacher.fit_loss + predictions.student.fit_loss
+        b_estimate.program.fit_loss + a_estimate.program.fit_loss
     )
     return EpsilonZTCFieldLosses(
         total=(
-            float(teacher_weight) * teacher_nll
-            + float(student_distillation_weight)
-            * student_distillation_nll
+            float(b_target_weight) * b_target_nll
+            + float(a_distillation_weight) * a_distillation_nll
             + float(rvq_fit_weight) * rvq_fit_loss
         ),
-        teacher_nll=teacher_nll,
-        student_distillation_nll=student_distillation_nll,
-        student_target_nll=student_target_nll,
-        teacher_accuracy=teacher_accuracy_by_epsilon.mean(),
-        student_accuracy=student_accuracy_by_epsilon.mean(),
-        teacher_unquantized_accuracy=teacher_unquantized_accuracy,
-        student_unquantized_accuracy=student_unquantized_accuracy,
-        teacher_location_mae=teacher_location_mae,
-        student_teacher_location_mae=student_teacher_location_mae,
+        b_target_nll=b_target_nll,
+        a_distillation_nll=a_distillation_nll,
+        a_target_nll=a_target_nll,
+        b_accuracy=b_accuracy_by_epsilon.mean(),
+        a_accuracy=a_accuracy_by_epsilon.mean(),
+        b_unquantized_accuracy=b_unquantized_accuracy,
+        a_unquantized_accuracy=a_unquantized_accuracy,
+        b_location_mae=b_location_mae,
+        a_b_location_mae=a_b_location_mae,
         rvq_fit_loss=rvq_fit_loss,
-        teacher_rvq_entropy_bits_per_document=(
-            predictions.teacher.entropy_bits_per_document
+        b_rvq_entropy_bits_per_document=(
+            b_estimate.program.entropy_bits_per_document
         ),
-        student_rvq_entropy_bits_per_document=(
-            predictions.student.entropy_bits_per_document
+        a_rvq_entropy_bits_per_document=(
+            a_estimate.program.entropy_bits_per_document
         ),
         log_epsilon=log_epsilon,
-        teacher_accuracy_by_epsilon=teacher_accuracy_by_epsilon,
-        student_accuracy_by_epsilon=student_accuracy_by_epsilon,
+        b_accuracy_by_epsilon=b_accuracy_by_epsilon,
+        a_accuracy_by_epsilon=a_accuracy_by_epsilon,
     )
 
 

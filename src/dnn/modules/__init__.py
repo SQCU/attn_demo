@@ -53,13 +53,13 @@ from .epsilon_successor import (
 )
 from .epsilon_ztc_field import (
     ContinuousEpsilonZTCField,
-    EpsilonZTCFieldHead,
-    EpsilonZTCFieldHeadConfig,
-    EpsilonZTCFieldPredictions,
-    EpsilonZTCFieldPredictor,
-    EpsilonZTCFieldPredictorConfig,
+    EpsilonZTCFieldEstimate,
+    EpsilonZTCFieldEstimator,
+    EpsilonZTCFieldEstimatorConfig,
     EpsilonZTCFieldRVQ,
     EpsilonZTCFieldRVQEncoding,
+    PackedEpsilonZTCSequence,
+    epsilon_ztc_mask_logits,
 )
 from .packed_radial import (
     IntercodeIV,
@@ -218,6 +218,14 @@ __all__ = [
     "EpsilonSuccessorPredictor",
     "EpsilonSuccessorSequence",
     "EpsilonSuccessorSequencePrediction",
+    "ContinuousEpsilonZTCField",
+    "EpsilonZTCFieldEstimate",
+    "EpsilonZTCFieldEstimator",
+    "EpsilonZTCFieldEstimatorConfig",
+    "EpsilonZTCFieldRVQ",
+    "EpsilonZTCFieldRVQEncoding",
+    "PackedEpsilonZTCSequence",
+    "epsilon_ztc_mask_logits",
     "SharedCausalSupportRoute",
     "SharedCausalSupportRouteConfig",
     "HardIdentityQuantization",

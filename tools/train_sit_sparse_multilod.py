@@ -154,7 +154,6 @@ def _sample_keys(
 def _sampling_configuration(configuration, active_scale_count: int):
     values = configuration["training"]["frontier_sampling"]
     return SparseFrontierSamplingConfig(
-        exact_prefix_scale_count=int(values["exact_prefix_scale_count"]),
         maximum_scale_count=active_scale_count,
         sampling_temperature=float(values["sampling_temperature"]),
         category_count=int(values["category_count"]),
@@ -405,7 +404,10 @@ def train(
         counts = _mask_counts(initial.frontier_traces, device)
         if world_size > 1:
             distributed.all_reduce(counts)
-        model.initialize_frontier_estimator_from_mask_counts_(counts)
+        model.initialize_frontier_estimator_from_mask_counts_(
+            counts,
+            initial.prepared.log_relative_epsilon,
+        )
         model.initialize_route_codec_from_mask_counts_(counts)
         if model.config.metadata_rvq_data_supported_initialization:
             if rank == 0:
@@ -772,10 +774,6 @@ def train(
         synchronizer.zero()
         reconstruction_total = frontier.nll.detach().new_zeros(())
         reconstruction_coefficient = frontier.nll.detach().new_zeros(())
-        reconstruction_teacher_route_nll = reconstruction_coefficient.clone()
-        reconstruction_teacher_route_accuracy = (
-            reconstruction_coefficient.clone()
-        )
         reconstruction_counterfactual_codec_route_nll = (
             reconstruction_coefficient.clone()
         )
@@ -854,9 +852,6 @@ def train(
             encoded = model.encode_with_auxiliary(
                 sampled.prepared,
                 route_estimator_probability=public_policy_estimator_probability,
-                route_exact_prefix_scale_count=int(
-                    route_sampling["exact_prefix_scale_count"]
-                ),
                 route_sampling_temperature=float(
                     route_sampling["sampling_temperature"]
                 ),
@@ -949,14 +944,6 @@ def train(
             )
             reconstruction_total.add_(
                 reconstruction.total.detach(), alpha=document_weight
-            )
-            reconstruction_teacher_route_nll.add_(
-                reconstruction.teacher_route_nll.detach(),
-                alpha=document_weight,
-            )
-            reconstruction_teacher_route_accuracy.add_(
-                reconstruction.teacher_route_accuracy.detach(),
-                alpha=document_weight,
             )
             reconstruction_counterfactual_codec_route_nll.add_(
                 reconstruction.counterfactual_codec_route_nll.detach(),
@@ -1321,15 +1308,6 @@ def train(
                     * frontier.nll.detach()
                 ),
                 "coefficient_loss": float(reconstruction_coefficient),
-                "teacher_route_nll": float(
-                    reconstruction_teacher_route_nll
-                ),
-                "teacher_route_perplexity": float(
-                    reconstruction_teacher_route_nll.exp()
-                ),
-                "teacher_route_accuracy": float(
-                    reconstruction_teacher_route_accuracy
-                ),
                 "counterfactual_codec_route_nll": float(
                     reconstruction_counterfactual_codec_route_nll
                 ),

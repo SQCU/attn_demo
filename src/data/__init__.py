@@ -121,7 +121,6 @@ from .sparse_frontier_sampling import (
     SparseFrontierSamplingConfig,
     SparseFrontierSamplingTrace,
     estimator_probability_from_perplexity,
-    sample_sparse_frontier,
     sample_sparse_frontiers,
 )
 from .sparse_tree_statistics import (
@@ -381,7 +380,6 @@ __all__ = [
     "SampledSparseFrontier",
     "SampledDyadicImageGeometry",
     "estimator_probability_from_perplexity",
-    "sample_sparse_frontier",
     "sparse_scale_input_scales_from_metadata_rows",
     "rectangular_morton_rank",
     "streaming_field_rms",

@@ -18,6 +18,7 @@ from src.dnn.modules import (
     ContinuousSITConfig,
     ContinuousSITTransformerConfig,
     EpsilonSuccessorConfig,
+    EpsilonZTCFieldEstimatorConfig,
     StochasticCoefficientSupportConfig,
     StochasticLatentEmissionConfig,
     StochasticSITRoutingConfig,
@@ -160,6 +161,33 @@ def _causal_auxiliary_head_config_from_mapping(
     )
 
 
+def epsilon_ztc_field_config_from_mapping(
+    config: Mapping[str, object],
+) -> EpsilonZTCFieldEstimatorConfig:
+    contextualizer = CausalAuxiliaryHeadConfig(
+        hidden_dim=int(config["hidden_dim"]),
+        conditioning_dim=1,
+        output_dim=8,
+        num_heads=int(config["num_heads"]),
+        normalization_eps=float(config["normalization_eps"]),
+        projection_bias=bool(config["projection_bias"]),
+        context_length=int(config["context_length"]),
+        attention_backend=str(config["attention_backend"]),
+        rope_dims=tuple(int(value) for value in config["rope_dims"]),
+        rope_kind=str(config["rope_kind"]),
+        rope_theta=float(config["rope_theta"]),
+        rotary_dims=int(config["rotary_dims"]),
+    )
+    return EpsilonZTCFieldEstimatorConfig(
+        contextualizer=contextualizer,
+        minimum_precision=float(config["minimum_precision"]),
+        rvq_stage_count=int(config["rvq_stage_count"]),
+        rvq_codebook_size=int(config["rvq_codebook_size"]),
+        rvq_document_latent_dim=int(config["rvq_document_latent_dim"]),
+        rvq_index_bits=int(config["rvq_index_bits"]),
+    )
+
+
 def continuous_sit_config_from_mapping(
     config: Mapping[str, object],
     patch_dimensions: tuple[int, ...],
@@ -267,6 +295,14 @@ def continuous_sit_config_from_mapping(
             probe_only=bool(epsilon_successor_values["probe_only"]),
         )
     )
+    epsilon_ztc_field_values = config["epsilon_ztc_field"]
+    epsilon_ztc_field = (
+        None
+        if epsilon_ztc_field_values is None
+        else epsilon_ztc_field_config_from_mapping(
+            epsilon_ztc_field_values
+        )
+    )
     return ContinuousSITConfig(
         scale_count=scale_count,
         coefficient_serialization=ImageCoefficientSerialization.from_mapping(
@@ -300,6 +336,7 @@ def continuous_sit_config_from_mapping(
             config["decoder_backbone"]
         ),
         epsilon_successor=epsilon_successor,
+        epsilon_ztc_field=epsilon_ztc_field,
     )
 
 

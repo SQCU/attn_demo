@@ -23,6 +23,7 @@ class SparseFrontierEstimatorSequence:
     row_groups: tuple[SparseCoefficientRows, ...]
     row_group_sequence_indices: tuple[torch.Tensor, ...]
     row_group_scales: tuple[int, ...]
+    geometry_headers: torch.Tensor
     scale_ids: torch.Tensor
     input_scales: torch.Tensor
     document_offsets: torch.Tensor
@@ -45,7 +46,6 @@ SparseFrontierEstimator = Callable[
 class SparseFrontierSamplingConfig:
     """Policy for progressively exposing one sparse document."""
 
-    exact_prefix_scale_count: int
     maximum_scale_count: int
     sampling_temperature: float
     category_count: int = 16
@@ -66,13 +66,6 @@ class SparseFrontierSamplingTrace:
     scale_ground_truth_capacities: tuple[int, ...]
     scale_ground_truth_squared_sums: tuple[float, ...]
     scale_ground_truth_valid_counts: tuple[int, ...]
-
-    @property
-    def estimator_probability(self) -> float:
-        """Compatibility summary: trust at the deepest visited scale."""
-
-        return self.scale_estimator_probabilities[-1]
-
 
 @dataclass(frozen=True, slots=True)
 class SampledSparseFrontier:
@@ -188,6 +181,7 @@ def _pack_estimator_sequence(
     row_groups = []
     row_group_sequence_indices = []
     row_group_scales = []
+    geometry_headers = []
     scale_parts_by_document = []
     input_scale_parts_by_document = []
     query_parts = []
@@ -199,6 +193,14 @@ def _pack_estimator_sequence(
         strict=True,
     ):
         prefix = (*execution_scales[document], frontier)
+        layout = cursors[document].header.layout
+        geometry_headers.append((
+            layout.height,
+            layout.width,
+            layout.levels,
+            layout.cells_per_brick,
+            len(cursors[document].header.scales),
+        ))
         prefix_count = sum(rows.row_count for rows in prefix)
         query_start = offsets[-1] + prefix_count - frontier.row_count
         document_position = offsets[-1]
@@ -272,6 +274,11 @@ def _pack_estimator_sequence(
         row_groups=tuple(row_groups),
         row_group_sequence_indices=tuple(row_group_sequence_indices),
         row_group_scales=tuple(row_group_scales),
+        geometry_headers=torch.tensor(
+            geometry_headers,
+            dtype=torch.float32,
+            device=device,
+        ),
         scale_ids=torch.cat(tuple(scale_parts_by_document)),
         input_scales=torch.cat(tuple(input_scale_parts_by_document)),
         document_offsets=document_offsets,
@@ -292,10 +299,9 @@ def sample_sparse_frontiers(
 ) -> tuple[SampledSparseFrontier, ...]:
     """Materialize independent frontiers with one estimator launch per scale.
 
-    Every visible input row is supervised with its stored successor mask.  GT
-    routing is forced through the short exact prefix.  Beyond it, each row is
-    independently routed by either GT or the estimator according to estimator
-    perplexity.  Only selected child ordinals are gathered; labels for the
+    Every visible input row is supervised with its stored successor mask. Each
+    row is independently routed by either GT or the estimator according to
+    estimator perplexity. Only selected child ordinals are gathered; labels for the
     deepest visible rows are therefore the sole one-level lookahead. Prefixes
     are document-major, independently sampled, and unpadded. No storage-count
     budget changes a
@@ -387,22 +393,11 @@ def sample_sparse_frontiers(
             )
             if scale == 0:
                 proposed = proposed.bitwise_and(1)
-            force_ground_truth = (
-                scale + 1 < config.exact_prefix_scale_count
-            )
-            selections = (
-                torch.zeros(
-                    rows.row_count,
-                    dtype=torch.bool,
-                    device=rows.values.device,
-                )
-                if force_ground_truth
-                else torch.rand(
-                    rows.row_count,
-                    device=rows.values.device,
-                    generator=generator,
-                ).lt(probability)
-            )
+            selections = torch.rand(
+                rows.row_count,
+                device=rows.values.device,
+                generator=generator,
+            ).lt(probability)
             sampled = torch.where(selections, proposed, targets)
             can_advance = (
                 scale + 1 < maximum_scales_by_document[document]
@@ -536,27 +531,6 @@ def sample_sparse_frontiers(
     return tuple(frontiers)
 
 
-def sample_sparse_frontier(
-    cursor: SparseResidentCoefficientCursor,
-    estimator: SparseFrontierEstimator,
-    config: SparseFrontierSamplingConfig,
-    *,
-    estimator_perplexity: float | Sequence[float],
-    device: torch.device | str,
-    generator: torch.Generator | None = None,
-) -> SampledSparseFrontier:
-    """Single-document compatibility wrapper over packed sampling."""
-
-    return sample_sparse_frontiers(
-        (cursor,),
-        estimator,
-        config,
-        estimator_perplexity=estimator_perplexity,
-        device=device,
-        generator=generator,
-    )[0]
-
-
 __all__ = [
     "SampledSparseFrontier",
     "SparseFrontierEstimator",
@@ -564,6 +538,5 @@ __all__ = [
     "SparseFrontierSamplingConfig",
     "SparseFrontierSamplingTrace",
     "estimator_probability_from_perplexity",
-    "sample_sparse_frontier",
     "sample_sparse_frontiers",
 ]

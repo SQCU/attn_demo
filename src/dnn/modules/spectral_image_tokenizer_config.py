@@ -14,6 +14,7 @@ from de_fault_transformer.integer_metadata_rvq import (
 from src.data.image_serialization import ImageCoefficientSerialization
 
 from .epsilon_successor import EpsilonSuccessorConfig
+from .epsilon_ztc_field import EpsilonZTCFieldEstimatorConfig
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,6 +59,7 @@ class ContinuousSITConfig:
     encoder_backbone: ContinuousSITTransformerConfig
     decoder_backbone: ContinuousSITTransformerConfig
     epsilon_successor: EpsilonSuccessorConfig | None
+    epsilon_ztc_field: EpsilonZTCFieldEstimatorConfig | None
 
     @property
     def sequence_length(self) -> int:

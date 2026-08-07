@@ -9,16 +9,12 @@ import time
 
 import torch
 from torch import nn
-from de_fault_transformer.causal_auxiliary_head import (
-    CausalAuxiliaryHeadConfig,
-)
-
-
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from codec.sit_continuous_configuration import (  # noqa: E402
     continuous_sit_config_from_mapping,
+    epsilon_ztc_field_config_from_mapping,
 )
 from codec.sit_continuous_experiment import (  # noqa: E402
     DTYPES,
@@ -30,49 +26,13 @@ from src.data import (  # noqa: E402
 )
 from src.dnn.modules import (  # noqa: E402
     ContinuousSITEncoder,
-    EpsilonZTCFieldHeadConfig,
-    EpsilonZTCFieldPredictor,
-    EpsilonZTCFieldPredictorConfig,
+    EpsilonZTCFieldEstimator,
+    PackedEpsilonZTCSequence,
 )
 from src.losses import (  # noqa: E402
     epsilon_ztc_field_losses,
     epsilon_ztc_log_epsilon_schedule,
 )
-
-
-def _causal_config(values: dict[str, object]) -> CausalAuxiliaryHeadConfig:
-    return CausalAuxiliaryHeadConfig(
-        hidden_dim=int(values["hidden_dim"]),
-        conditioning_dim=1,
-        output_dim=8,
-        num_heads=int(values["num_heads"]),
-        normalization_eps=float(values["normalization_eps"]),
-        projection_bias=bool(values["projection_bias"]),
-        context_length=int(values["context_length"]),
-        attention_backend=str(values["attention_backend"]),
-        rope_dims=tuple(int(value) for value in values["rope_dims"]),
-        rope_kind=str(values["rope_kind"]),
-        rope_theta=float(values["rope_theta"]),
-        rotary_dims=int(values["rotary_dims"]),
-    )
-
-
-def _field_config(values: dict[str, object]) -> EpsilonZTCFieldPredictorConfig:
-    def head(name: str) -> EpsilonZTCFieldHeadConfig:
-        head_values = values[name]
-        return EpsilonZTCFieldHeadConfig(
-            contextualizer=_causal_config(head_values),
-            minimum_precision=float(head_values["minimum_precision"]),
-        )
-
-    return EpsilonZTCFieldPredictorConfig(
-        teacher=head("teacher"),
-        student=head("student"),
-        rvq_stage_count=int(values["rvq_stage_count"]),
-        rvq_codebook_size=int(values["rvq_codebook_size"]),
-        rvq_document_latent_dim=int(values["rvq_document_latent_dim"]),
-        rvq_index_bits=int(values["rvq_index_bits"]),
-    )
 
 
 def _targets(context: dict[str, object], normalization_epsilon: float):
@@ -90,7 +50,7 @@ def _targets(context: dict[str, object], normalization_epsilon: float):
 
 
 def _field_losses(
-    predictor,
+    estimators,
     encoded,
     targets,
     field_values,
@@ -98,15 +58,16 @@ def _field_losses(
     generator,
 ):
     states = encoded.auxiliary_states
-    predictions = predictor(
-        states.final_states,
-        states.embedding_states,
-        states.document_offsets,
-        states.positions,
-        states.content_indices,
-        targets.document_offsets,
-        targets.positions,
+    sequence = PackedEpsilonZTCSequence(
+        states=states.embedding_states,
+        document_offsets=states.document_offsets,
+        positions=states.positions,
+        query_indices=states.content_indices,
+        field_document_offsets=targets.document_offsets,
+        field_positions=targets.positions,
     )
+    a_estimate = estimators[0](sequence)
+    b_estimate = estimators[1](sequence._replace(states=states.final_states))
     anchors = tuple(float(value) for value in field_values["anchor_epsilons"])
     log_epsilon = epsilon_ztc_log_epsilon_schedule(
         anchors,
@@ -115,12 +76,13 @@ def _field_losses(
         generator=generator,
     )
     return epsilon_ztc_field_losses(
-        predictions,
+        a_estimate,
+        b_estimate,
         targets,
         log_epsilon,
-        teacher_weight=float(field_values["teacher_weight"]),
-        student_distillation_weight=float(
-            field_values["student_distillation_weight"]
+        b_target_weight=float(field_values["b_target_weight"]),
+        a_distillation_weight=float(
+            field_values["a_distillation_weight"]
         ),
         rvq_fit_weight=float(field_values["rvq_fit_weight"]),
     )
@@ -145,31 +107,31 @@ def _record(
         "training_seconds": elapsed,
         "images_per_second": images / max(elapsed, 1.0e-9),
         "total_loss": float(losses.total.detach()),
-        "teacher_nll": float(losses.teacher_nll.detach()),
-        "student_distillation_nll": float(
-            losses.student_distillation_nll.detach()
+        "b_target_nll": float(losses.b_target_nll.detach()),
+        "a_distillation_nll": float(
+            losses.a_distillation_nll.detach()
         ),
-        "student_target_nll": float(losses.student_target_nll.detach()),
-        "teacher_accuracy": float(losses.teacher_accuracy.detach()),
-        "student_accuracy": float(losses.student_accuracy.detach()),
-        "teacher_unquantized_accuracy": float(
-            losses.teacher_unquantized_accuracy.detach()
+        "a_target_nll": float(losses.a_target_nll.detach()),
+        "b_accuracy": float(losses.b_accuracy.detach()),
+        "a_accuracy": float(losses.a_accuracy.detach()),
+        "b_unquantized_accuracy": float(
+            losses.b_unquantized_accuracy.detach()
         ),
-        "student_unquantized_accuracy": float(
-            losses.student_unquantized_accuracy.detach()
+        "a_unquantized_accuracy": float(
+            losses.a_unquantized_accuracy.detach()
         ),
-        "teacher_location_mae_log_epsilon": float(
-            losses.teacher_location_mae.detach()
+        "b_location_mae_log_epsilon": float(
+            losses.b_location_mae.detach()
         ),
-        "student_teacher_location_mae_log_epsilon": float(
-            losses.student_teacher_location_mae.detach()
+        "a_b_location_mae_log_epsilon": float(
+            losses.a_b_location_mae.detach()
         ),
         "rvq_fit_loss": float(losses.rvq_fit_loss.detach()),
-        "teacher_rvq_entropy_bits_per_image": float(
-            losses.teacher_rvq_entropy_bits_per_document.detach()
+        "b_rvq_entropy_bits_per_image": float(
+            losses.b_rvq_entropy_bits_per_document.detach()
         ),
-        "student_rvq_entropy_bits_per_image": float(
-            losses.student_rvq_entropy_bits_per_document.detach()
+        "a_rvq_entropy_bits_per_image": float(
+            losses.a_rvq_entropy_bits_per_document.detach()
         ),
         "rvq_tokens_per_image": rvq_stage_count,
         "rvq_nominal_bits_per_image": nominal_bits,
@@ -178,11 +140,11 @@ def _record(
         "dense_fp16_field_bits_per_image": dense_bits,
         "nominal_field_compression_ratio": dense_bits / nominal_bits,
         "anchor_epsilons": losses.log_epsilon[:anchors].exp().tolist(),
-        "teacher_accuracy_by_anchor_epsilon": (
-            losses.teacher_accuracy_by_epsilon[:anchors].tolist()
+        "b_accuracy_by_anchor_epsilon": (
+            losses.b_accuracy_by_epsilon[:anchors].tolist()
         ),
-        "student_accuracy_by_anchor_epsilon": (
-            losses.student_accuracy_by_epsilon[:anchors].tolist()
+        "a_accuracy_by_anchor_epsilon": (
+            losses.a_accuracy_by_epsilon[:anchors].tolist()
         ),
     }
 
@@ -224,19 +186,26 @@ def train(configuration_path: Path, device_name: str) -> Path:
         device=device,
         dtype=dtype,
     )
-    predictor = EpsilonZTCFieldPredictor(
-        _field_config(configuration["epsilon_ztc_field"]),
-        input_dim=model_config.hidden_dim,
-        device=device,
-        dtype=dtype,
+    estimator_config = epsilon_ztc_field_config_from_mapping(
+        configuration["epsilon_ztc_field"]
     )
+    estimators = nn.ModuleList(tuple(
+        EpsilonZTCFieldEstimator(
+            estimator_config,
+            input_dim=model_config.hidden_dim,
+            device=device,
+            dtype=dtype,
+        )
+        for _ in range(2)
+    ))
     if model_config.metadata_rvq_data_supported_initialization:
         encoder.initialize_metadata_rvq_from_rows_(initial_tensors[3])
     initial_targets = _targets(
         initial_context,
         float(configuration["epsilon_ztc_field"]["normalization_epsilon"]),
     )
-    predictor.initialize_from_targets_(initial_targets)
+    for estimator in estimators:
+        estimator.initialize_from_targets_(initial_targets)
     reference_path = configuration["epsilon_ztc_field"][
         "reference_checkpoint"
     ]
@@ -253,8 +222,9 @@ def train(configuration_path: Path, device_name: str) -> Path:
         }
         encoder.load_state_dict(encoder_state, strict=True)
     encoder.prepare_compiled_execution_(maximum_documents=physical).train()
-    predictor.prepare_compiled_execution_()
-    predictor.train()
+    for estimator in estimators:
+        estimator.prepare_compiled_execution_()
+    estimators.train()
     optimizer_values = configuration["optimizer"]
     optimizer = torch.optim.AdamW(
         (
@@ -263,7 +233,7 @@ def train(configuration_path: Path, device_name: str) -> Path:
                 "lr": float(optimizer_values["encoder_learning_rate"]),
             },
             {
-                "params": predictor.parameters(),
+                "params": estimators.parameters(),
                 "lr": float(optimizer_values["field_learning_rate"]),
             },
         ),
@@ -288,7 +258,7 @@ def train(configuration_path: Path, device_name: str) -> Path:
 
     encoded = encoder.forward_with_auxiliary(initial_tensors)
     initial_losses = _field_losses(
-        predictor,
+        estimators,
         encoded,
         initial_targets,
         field_values,
@@ -330,7 +300,7 @@ def train(configuration_path: Path, device_name: str) -> Path:
         optimizer.zero_grad(set_to_none=True)
         encoded = encoder.forward_with_auxiliary(encoder_tensors)
         losses = _field_losses(
-            predictor,
+            estimators,
             encoded,
             targets,
             field_values,
@@ -339,7 +309,7 @@ def train(configuration_path: Path, device_name: str) -> Path:
         )
         losses.total.backward()
         nn.utils.clip_grad_norm_(
-            tuple(encoder.parameters()) + tuple(predictor.parameters()),
+            tuple(encoder.parameters()) + tuple(estimators.parameters()),
             float(optimizer_values["maximum_gradient_norm"]),
         )
         optimizer.step()
@@ -383,11 +353,11 @@ def train(configuration_path: Path, device_name: str) -> Path:
         stream.write(json.dumps(final_record) + "\n")
     torch.save(
         {
-            "format": "sit_continuous_epsilon_ztc_field_probe_v1",
+            "format": "sit_continuous_epsilon_ztc_field_probe_v2_common_ab",
             "configuration": configuration,
             "patch_dimensions": patch_dimensions,
             "encoder_state": encoder.state_dict(),
-            "field_state": predictor.state_dict(),
+            "field_state": estimators.state_dict(),
             "final": final_record,
         },
         checkpoint_path,
@@ -439,22 +409,29 @@ def evaluate(
         device=device,
         dtype=dtype,
     )
-    predictor = EpsilonZTCFieldPredictor(
-        _field_config(configuration["epsilon_ztc_field"]),
-        input_dim=model_config.hidden_dim,
-        device=device,
-        dtype=dtype,
+    estimator_config = epsilon_ztc_field_config_from_mapping(
+        configuration["epsilon_ztc_field"]
     )
+    estimators = nn.ModuleList(tuple(
+        EpsilonZTCFieldEstimator(
+            estimator_config,
+            input_dim=model_config.hidden_dim,
+            device=device,
+            dtype=dtype,
+        )
+        for _ in range(2)
+    ))
     envelope = torch.load(
         checkpoint_source,
         map_location="cpu",
         weights_only=False,
     )
     encoder.load_state_dict(envelope["encoder_state"], strict=True)
-    predictor.load_state_dict(envelope["field_state"], strict=True)
+    estimators.load_state_dict(envelope["field_state"], strict=True)
     encoder.prepare_compiled_execution_(maximum_documents=physical).eval()
-    predictor.prepare_compiled_execution_()
-    predictor.eval()
+    for estimator in estimators:
+        estimator.prepare_compiled_execution_()
+    estimators.eval()
     generator = torch.Generator(device=device).manual_seed(
         int(runtime["cuda_seed"]) + 2
     )
@@ -465,21 +442,21 @@ def evaluate(
         name: []
         for name in (
             "total",
-            "teacher_nll",
-            "student_target_nll",
-            "teacher_accuracy",
-            "student_accuracy",
-            "teacher_unquantized_accuracy",
-            "student_unquantized_accuracy",
-            "teacher_location_mae",
-            "student_teacher_location_mae",
+            "b_target_nll",
+            "a_target_nll",
+            "b_accuracy",
+            "a_accuracy",
+            "b_unquantized_accuracy",
+            "a_unquantized_accuracy",
+            "b_location_mae",
+            "a_b_location_mae",
             "rvq_fit_loss",
-            "teacher_rvq_entropy_bits_per_document",
-            "student_rvq_entropy_bits_per_document",
+            "b_rvq_entropy_bits_per_document",
+            "a_rvq_entropy_bits_per_document",
         )
     }
-    teacher_anchors = []
-    student_anchors = []
+    b_anchors = []
+    a_anchors = []
     torch.cuda.synchronize(device)
     started = time.perf_counter()
     with torch.inference_mode():
@@ -494,7 +471,7 @@ def evaluate(
             )
             encoded = encoder.forward_with_auxiliary(tensors)
             losses = _field_losses(
-                predictor,
+                estimators,
                 encoded,
                 targets,
                 field_values,
@@ -503,11 +480,11 @@ def evaluate(
             )
             for name, values in scalars.items():
                 values.append(getattr(losses, name))
-            teacher_anchors.append(
-                losses.teacher_accuracy_by_epsilon[:anchor_count]
+            b_anchors.append(
+                losses.b_accuracy_by_epsilon[:anchor_count]
             )
-            student_anchors.append(
-                losses.student_accuracy_by_epsilon[:anchor_count]
+            a_anchors.append(
+                losses.a_accuracy_by_epsilon[:anchor_count]
             )
     torch.cuda.synchronize(device)
     elapsed = time.perf_counter() - started
@@ -524,11 +501,11 @@ def evaluate(
         "anchor_epsilons": tuple(
             float(value) for value in field_values["anchor_epsilons"]
         ),
-        "teacher_accuracy_by_anchor_epsilon": torch.stack(
-            tuple(teacher_anchors)
+        "b_accuracy_by_anchor_epsilon": torch.stack(
+            tuple(b_anchors)
         ).mean(dim=0).tolist(),
-        "student_accuracy_by_anchor_epsilon": torch.stack(
-            tuple(student_anchors)
+        "a_accuracy_by_anchor_epsilon": torch.stack(
+            tuple(a_anchors)
         ).mean(dim=0).tolist(),
         "rvq_tokens_per_image": int(field_values["rvq_stage_count"]),
         "rvq_nominal_bits_per_image": (

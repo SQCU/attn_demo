@@ -45,6 +45,16 @@ class ContinuousEpsilonZTCField(NamedTuple):
             - coordinates.reshape(1, -1, 1)
         ) * self.precision[:, None, :]
 
+    def index_select(self, indices: torch.Tensor) -> "ContinuousEpsilonZTCField":
+        """Select visited rows without changing their packed order."""
+
+        return ContinuousEpsilonZTCField(
+            log_critical_epsilon=self.log_critical_epsilon.index_select(
+                0, indices
+            ),
+            precision=self.precision.index_select(0, indices),
+        )
+
 
 class EpsilonZTCFieldRVQEncoding(NamedTuple):
     """Fixed-count document IDs and their continuous field reconstruction."""
@@ -56,33 +66,40 @@ class EpsilonZTCFieldRVQEncoding(NamedTuple):
     entropy_bits_per_document: torch.Tensor
 
 
-class EpsilonZTCFieldPredictions(NamedTuple):
-    """Deep encoder field and its pre-transformer self-supervised student."""
-
-    teacher_unquantized: ContinuousEpsilonZTCField
-    student_unquantized: ContinuousEpsilonZTCField
-    teacher: EpsilonZTCFieldRVQEncoding
-    student: EpsilonZTCFieldRVQEncoding
-
-
 @dataclass(frozen=True, slots=True)
-class EpsilonZTCFieldHeadConfig:
-    """One causal field readout and its positive-slope contract."""
+class EpsilonZTCFieldEstimatorConfig:
+    """The sole architecture and transport authority for every ε-ZTC site."""
 
     contextualizer: CausalAuxiliaryHeadConfig
     minimum_precision: float
-
-
-@dataclass(frozen=True, slots=True)
-class EpsilonZTCFieldPredictorConfig:
-    """Independent deep and intentionally short pre-encoder field heads."""
-
-    teacher: EpsilonZTCFieldHeadConfig
-    student: EpsilonZTCFieldHeadConfig
     rvq_stage_count: int
     rvq_codebook_size: int
     rvq_document_latent_dim: int
     rvq_index_bits: int
+
+
+class PackedEpsilonZTCSequence(NamedTuple):
+    """One O(K) topological Morton-prefix operand accepted at A and B.
+
+    Offsets preserve independent documents and ``query_indices`` selects only
+    visited rows from the already causal, header-first sequence.  No footer,
+    inverse permutation, dense address field, or coefficient-capacity mask is
+    part of this contract.
+    """
+
+    states: torch.Tensor
+    document_offsets: torch.Tensor
+    positions: torch.Tensor
+    query_indices: torch.Tensor
+    field_document_offsets: torch.Tensor
+    field_positions: torch.Tensor
+
+
+class EpsilonZTCFieldEstimate(NamedTuple):
+    """A continuous field and its fixed-count document-global RVQ program."""
+
+    field: ContinuousEpsilonZTCField
+    program: EpsilonZTCFieldRVQEncoding
 
 
 class EpsilonZTCFieldRVQ(nn.Module):
@@ -285,6 +302,14 @@ class EpsilonZTCFieldRVQ(nn.Module):
             )
             self.atom_biases.normal_(mean=0.0, std=float(spread) * 0.01)
 
+    def initialize_from_field_(self, field_vector: torch.Tensor) -> None:
+        """Make the short program reproduce one measured field at step zero."""
+
+        with torch.no_grad():
+            self.base_field.copy_(field_vector.to(self.base_field))
+            self.atom_codes.zero_()
+            self.atom_biases.zero_()
+
     def forward(
         self,
         field: ContinuousEpsilonZTCField,
@@ -347,12 +372,12 @@ class EpsilonZTCFieldRVQ(nn.Module):
         )
 
 
-class EpsilonZTCFieldHead(nn.Module):
+class _EpsilonZTCFieldHead(nn.Module):
     """Emit a complete continuous field without receiving epsilon as input."""
 
     def __init__(
         self,
-        config: EpsilonZTCFieldHeadConfig,
+        config: EpsilonZTCFieldEstimatorConfig,
         *,
         input_dim: int,
         device: torch.device | str,
@@ -407,6 +432,19 @@ class EpsilonZTCFieldHead(nn.Module):
             bias[:4].copy_(location.to(bias))
             bias[4:].fill_(float(raw_precision))
 
+    def initialize_from_field_(self, field_vector: torch.Tensor) -> None:
+        """Center the estimator on a corpus-supported continuous field."""
+
+        desired_precision = (
+            field_vector[4:].exp() - self.minimum_precision
+        ).clamp_min(1.0e-4)
+        raw_precision = torch.log(torch.expm1(desired_precision))
+        with torch.no_grad():
+            self.contextualizer.state_projection.weight.zero_()
+            bias = self.contextualizer.state_projection.bias
+            bias[:4].copy_(field_vector[:4].to(bias))
+            bias[4:].copy_(raw_precision.to(bias))
+
     def forward(
         self,
         states: torch.Tensor,
@@ -430,26 +468,20 @@ class EpsilonZTCFieldHead(nn.Module):
         )
 
 
-class EpsilonZTCFieldPredictor(nn.Module):
-    """Read the same literal field after and immediately before the encoder."""
+class EpsilonZTCFieldEstimator(nn.Module):
+    """Apply one literal continuous-field operation to any packed stream."""
 
     def __init__(
         self,
-        config: EpsilonZTCFieldPredictorConfig,
+        config: EpsilonZTCFieldEstimatorConfig,
         *,
         input_dim: int,
         device: torch.device | str,
         dtype: torch.dtype,
     ) -> None:
         super().__init__()
-        self.teacher = EpsilonZTCFieldHead(
-            config.teacher,
-            input_dim=input_dim,
-            device=device,
-            dtype=dtype,
-        )
-        self.student = EpsilonZTCFieldHead(
-            config.student,
+        self.head = _EpsilonZTCFieldHead(
+            config,
             input_dim=input_dim,
             device=device,
             dtype=dtype,
@@ -464,56 +496,89 @@ class EpsilonZTCFieldPredictor(nn.Module):
         )
 
     def initialize_from_targets_(self, targets) -> None:
-        for head in (self.teacher, self.student):
-            head.initialize_from_targets_(
-                targets.log_critical_epsilon,
-                targets.validity,
-            )
+        self.head.initialize_from_targets_(
+            targets.log_critical_epsilon,
+            targets.validity,
+        )
         self.rvq.initialize_from_targets_(
             targets.log_critical_epsilon,
             targets.validity,
         )
 
+    def initialize_from_mask_counts_(
+        self,
+        mask_counts: torch.Tensor,
+        log_epsilon: torch.Tensor,
+        *,
+        pseudocount: float,
+    ) -> None:
+        """Lift one observed 16-mask law into four continuous edge fields."""
+
+        probability = mask_counts.to(torch.float32) + float(pseudocount)
+        probability = probability / probability.sum()
+        mask_ids = torch.arange(16, device=probability.device)
+        child_probability = torch.stack(tuple(
+            probability[mask_ids.bitwise_and(1 << child).ne(0)].sum()
+            for child in range(4)
+        )).clamp(1.0e-4, 1.0 - 1.0e-4)
+        precision = child_probability.new_full((4,), 4.0)
+        critical = (
+            log_epsilon.float().mean()
+            + torch.logit(child_probability) / precision
+        )
+        field_vector = torch.cat((critical, precision.log()))
+        self.head.initialize_from_field_(field_vector)
+        self.rvq.initialize_from_field_(field_vector)
+
     def prepare_compiled_execution_(self) -> None:
-        self.teacher.prepare_compiled_execution_()
-        self.student.prepare_compiled_execution_()
+        self.head.prepare_compiled_execution_()
 
     def forward(
         self,
-        teacher_states: torch.Tensor,
-        student_states: torch.Tensor,
-        document_offsets: torch.Tensor,
-        positions: torch.Tensor,
-        query_indices: torch.Tensor,
-        field_document_offsets: torch.Tensor,
-        field_positions: torch.Tensor,
-    ) -> EpsilonZTCFieldPredictions:
-        operands = (document_offsets, positions, query_indices)
-        teacher = self.teacher(teacher_states, *operands)
-        student = self.student(student_states, *operands)
-        return EpsilonZTCFieldPredictions(
-            teacher_unquantized=teacher,
-            student_unquantized=student,
-            teacher=self.rvq(
-                teacher,
-                field_document_offsets,
-                field_positions,
-            ),
-            student=self.rvq(
-                student,
-                field_document_offsets,
-                field_positions,
+        sequence: PackedEpsilonZTCSequence,
+    ) -> EpsilonZTCFieldEstimate:
+        field = self.head(
+            sequence.states,
+            sequence.document_offsets,
+            sequence.positions,
+            sequence.query_indices,
+        )
+        return EpsilonZTCFieldEstimate(
+            field=field,
+            program=self.rvq(
+                field,
+                sequence.field_document_offsets,
+                sequence.field_positions,
             ),
         )
 
 
+def epsilon_ztc_mask_logits(
+    field: ContinuousEpsilonZTCField,
+    row_log_epsilon: torch.Tensor,
+) -> torch.Tensor:
+    """Evaluate four survival fields as one 16-way successor-mask law."""
+
+    edge_logits = (
+        field.log_critical_epsilon
+        - row_log_epsilon.to(field.log_critical_epsilon)[:, None]
+    ) * field.precision
+    mask_ids = torch.arange(16, dtype=torch.int64, device=edge_logits.device)
+    bits = mask_ids[:, None].bitwise_right_shift(
+        torch.arange(4, dtype=torch.int64, device=edge_logits.device)[None]
+    ).bitwise_and(1).bool()
+    live = functional.logsigmoid(edge_logits)[:, None, :]
+    dead = functional.logsigmoid(-edge_logits)[:, None, :]
+    return torch.where(bits[None], live, dead).sum(dim=-1)
+
+
 __all__ = [
     "ContinuousEpsilonZTCField",
-    "EpsilonZTCFieldHead",
-    "EpsilonZTCFieldHeadConfig",
-    "EpsilonZTCFieldPredictions",
-    "EpsilonZTCFieldPredictor",
-    "EpsilonZTCFieldPredictorConfig",
+    "EpsilonZTCFieldEstimate",
+    "EpsilonZTCFieldEstimator",
+    "EpsilonZTCFieldEstimatorConfig",
     "EpsilonZTCFieldRVQ",
     "EpsilonZTCFieldRVQEncoding",
+    "PackedEpsilonZTCSequence",
+    "epsilon_ztc_mask_logits",
 ]

@@ -20,8 +20,6 @@ class SparseMultiLODLosses(NamedTuple):
     total: torch.Tensor
     coefficient: torch.Tensor
     coefficient_by_scale: torch.Tensor
-    teacher_route_nll: torch.Tensor
-    teacher_route_accuracy: torch.Tensor
     counterfactual_codec_route_nll: torch.Tensor
     counterfactual_codec_route_accuracy: torch.Tensor
     visited_public_policy_route_nll: torch.Tensor
@@ -780,10 +778,6 @@ def sparse_multilod_losses(
         document_loss_sums
         / document_loss_counts.to(document_loss_sums.dtype)
     ).mean()
-    teacher_route_nll = functional.cross_entropy(
-        encoder_forward.teacher_successor_logits.to(accumulation_dtype),
-        encoder_forward.teacher_successor_targets,
-    )
     counterfactual_route_nll = functional.cross_entropy(
         encoder_forward.successor_logits.to(accumulation_dtype),
         encoder_forward.successor_targets,
@@ -836,8 +830,7 @@ def sparse_multilod_losses(
         total=(
             coefficient
             + float(route_weight) * (
-                teacher_route_nll
-                + 0.5 * (
+                0.5 * (
                     counterfactual_route_nll + visited_policy_route_nll
                 )
                 + 0.25 * (
@@ -855,13 +848,6 @@ def sparse_multilod_losses(
         ),
         coefficient=coefficient,
         coefficient_by_scale=torch.stack(tuple(scale_losses)),
-        teacher_route_nll=teacher_route_nll,
-        teacher_route_accuracy=(
-            encoder_forward.teacher_successor_logits.argmax(dim=-1)
-            .eq(encoder_forward.teacher_successor_targets)
-            .to(torch.float32)
-            .mean()
-        ),
         counterfactual_codec_route_nll=counterfactual_route_nll,
         counterfactual_codec_route_accuracy=(
             encoder_forward.encoding.route_accuracy

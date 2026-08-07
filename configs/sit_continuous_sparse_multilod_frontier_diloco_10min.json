@@ -42,50 +42,22 @@
     "projection_factorization": null,
     "independent_projection": null,
     "tied_projection": null,
-    "epsilon_successor": {
-      "teacher": {
-        "hidden_dim": 512,
-        "conditioning_dim": 1,
-        "output_dim": 16,
-        "num_heads": 8,
-        "normalization_eps": 1e-06,
-        "projection_bias": true,
-        "context_length": 4096,
-        "attention_backend": "flex",
-        "rope_dims": [8],
-        "rope_kind": "standard",
-        "rope_theta": 1000000.0,
-        "rotary_dims": 16
-      },
-      "student": {
-        "hidden_dim": 128,
-        "conditioning_dim": 1,
-        "output_dim": 16,
-        "num_heads": 4,
-        "normalization_eps": 1e-06,
-        "projection_bias": true,
-        "context_length": 4096,
-        "attention_backend": "flex",
-        "rope_dims": [8],
-        "rope_kind": "standard",
-        "rope_theta": 1000000.0,
-        "rotary_dims": 16
-      },
-      "decoder": {
-        "hidden_dim": 512,
-        "conditioning_dim": 1,
-        "output_dim": 16,
-        "num_heads": 8,
-        "normalization_eps": 1e-06,
-        "projection_bias": true,
-        "context_length": 4096,
-        "attention_backend": "flex",
-        "rope_dims": [8],
-        "rope_kind": "standard",
-        "rope_theta": 1000000.0,
-        "rotary_dims": 16
-      },
-      "probe_only": false
+    "epsilon_ztc_field": {
+      "hidden_dim": 128,
+      "num_heads": 4,
+      "normalization_eps": 1e-06,
+      "projection_bias": true,
+      "context_length": 4096,
+      "attention_backend": "flex",
+      "rope_dims": [8],
+      "rope_kind": "standard",
+      "rope_theta": 1000000.0,
+      "rotary_dims": 16,
+      "minimum_precision": 0.03125,
+      "rvq_stage_count": 6,
+      "rvq_codebook_size": 256,
+      "rvq_document_latent_dim": 64,
+      "rvq_index_bits": 63
     },
     "stochastic_routing": null,
     "ztp_sparsity": null,
@@ -105,8 +77,7 @@
     }
   },
   "data": {
-    "configuration": "configs/data/dragon_text_sparse_multilod_equal.json",
-    "epsilon_successor_targets": null
+    "configuration": "configs/data/dragon_text_sparse_multilod_equal.json"
   },
   "training": {
     "physical_microbatch": 512,
@@ -119,12 +90,10 @@
     "route_loss_weight": 0.1,
     "perplexity_ema_new_weight": 0.1,
     "frontier_sampling": {
-      "exact_prefix_scale_count": 4,
       "sampling_temperature": 1.0,
       "category_count": 16
     },
     "route_sampling": {
-      "exact_prefix_scale_count": 4,
       "sampling_temperature": 1.0,
       "category_count": 16
     },
