@@ -1375,6 +1375,18 @@ def train(
         )
         if optimizer_started is not None:
             optimizer_started.record()
+        gradient_reduction_started = (
+            torch.cuda.Event(enable_timing=True)
+            if device_events is not None
+            else None
+        )
+        gradient_reduction_finished = (
+            torch.cuda.Event(enable_timing=True)
+            if device_events is not None
+            else None
+        )
+        if gradient_reduction_started is not None:
+            gradient_reduction_started.record()
         synchronizer.finish()
         gradient_norm, finite = synchronizer.norm_and_finiteness()
         finite_value = finite.to(torch.int32)
@@ -1398,11 +1410,52 @@ def train(
             configuration,
             int(state["optimizer_updates"]),
         )
+        if gradient_reduction_finished is not None:
+            gradient_reduction_finished.record()
+            device_events.append((
+                "gradient_reduction_and_norm",
+                gradient_reduction_started,
+                gradient_reduction_finished,
+            ))
+        adamw_started = (
+            torch.cuda.Event(enable_timing=True)
+            if device_events is not None
+            else None
+        )
+        adamw_finished = (
+            torch.cuda.Event(enable_timing=True)
+            if device_events is not None
+            else None
+        )
+        if adamw_started is not None:
+            adamw_started.record()
         optimizer.step(
             synchronizer.gradients(),
             found_inf=1 - finite_value,
         )
+        if adamw_finished is not None:
+            adamw_finished.record()
+            device_events.append(("adamw", adamw_started, adamw_finished))
+        fp4_refresh_started = (
+            torch.cuda.Event(enable_timing=True)
+            if device_events is not None
+            else None
+        )
+        fp4_refresh_finished = (
+            torch.cuda.Event(enable_timing=True)
+            if device_events is not None
+            else None
+        )
+        if fp4_refresh_started is not None:
+            fp4_refresh_started.record()
         model.refresh_low_precision_training_state_()
+        if fp4_refresh_finished is not None:
+            fp4_refresh_finished.record()
+            device_events.append((
+                "fp4_weight_refresh",
+                fp4_refresh_started,
+                fp4_refresh_finished,
+            ))
         model.update_sparse_router_bias_()
         state["optimizer_updates"] = next_optimizer_update
         outer = (
