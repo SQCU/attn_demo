@@ -1671,6 +1671,14 @@ def train(
             geometry_counts = tuple(
                 torch.cat(tuple(geometry_document_counts)).tolist()
             )
+            control_route_overflow_rows = int(
+                torch.stack(tuple(public_route_overflow_counts))
+                .sum()
+                .detach()
+                .reshape(1)
+                .to(device="cpu")
+                .tolist()[0]
+            )
             curriculum_observation = curriculum.observe_sparse_multilod(
                 document_scale_ground_truth_rows=tuple(
                     all_frontier_traces.document_scale_ground_truth_row_counts
@@ -1689,6 +1697,7 @@ def train(
                 public_route_tokens_per_document=public_route_counts,
                 geometry_words_per_document=geometry_counts,
                 semantic_metadata_tokens_per_document=metadata_counts,
+                route_capacity_overflow_rows=control_route_overflow_rows,
             )
             if curriculum_observation["admitted_next_scale"]:
                 scale_ema.append(float(category_count))
