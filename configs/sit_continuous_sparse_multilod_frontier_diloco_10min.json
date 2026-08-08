@@ -127,8 +127,7 @@
   },
   "training": {
     "physical_microbatch": 512,
-    "target_documents_per_model_call": 128,
-    "target_encoder_frontier_rows": 98304,
+    "compiled_maximum_content_rows": 98304,
     "control_update_every_steps": 8,
     "telemetry_every_steps": 16,
     "maximum_training_seconds": 600.0,

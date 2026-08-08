@@ -15,7 +15,7 @@ from .sparse_multilod import (
 )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class SparseFrontierEstimatorSequence:
     """Document-major causal coefficient prefix and current-row queries.
 
@@ -48,7 +48,7 @@ SparseFrontierEstimator = Callable[
 ]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class SparseFrontierSamplingConfig:
     """Policy for progressively exposing one sparse document."""
 
@@ -57,7 +57,7 @@ class SparseFrontierSamplingConfig:
     category_count: int = 16
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class SparseFrontierSamplingTrace:
     """Differentiable predictions and sparse GT labels from visited rows."""
 
@@ -73,13 +73,13 @@ class SparseFrontierSamplingTrace:
     scale_ground_truth_squared_sums: tuple[float, ...]
     scale_ground_truth_valid_counts: tuple[int, ...]
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class SampledSparseFrontier:
     document: SparseMultiLODDocument
     trace: SparseFrontierSamplingTrace
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class SparseFrontierSamplingTraceBatch:
     """Scale-packed A-policy supervision; no per-document Python traces."""
 
@@ -96,17 +96,18 @@ class SparseFrontierSamplingTraceBatch:
     document_scale_ground_truth_valid_counts: tuple[tuple[int, ...], ...]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class SampledSparseFrontierBatch:
-    """One scale-packed tensor program emitted by the A sampler."""
+    """One A execution view plus its corpus sparse target."""
 
-    coefficients: SparseMultiLODBatch
-    token_layout: SparseCoefficientTokenLayout
+    execution_coefficients: SparseMultiLODBatch
+    ground_truth_coefficients: SparseMultiLODBatch
+    token_layout: SparseCoefficientTokenLayout | None
     trace: SparseFrontierSamplingTraceBatch
 
     @property
     def document_count(self) -> int:
-        return self.coefficients.document_count
+        return self.execution_coefficients.document_count
 
 
 def estimator_probability_from_perplexity(
@@ -554,7 +555,9 @@ def sample_sparse_frontiers(
             ordinals=packed_current_rows.ordinals,
             valid_counts=packed_current_rows.valid_counts,
             significant=packed_current_rows.significant,
-            successor_masks=execution_masks,
+            # Labels remain corpus topology; source execution is represented
+            # by the sparse rows and their packed addresses.
+            successor_masks=packed_current_rows.successor_masks,
             document_offsets=torch.cat((
                 full_counts.new_zeros(1),
                 full_counts.cumsum(0),
@@ -674,15 +677,38 @@ def sample_sparse_frontiers(
         dtype=torch.float32,
         device=torch.device(device),
     )
-    execution_scale_counts = tuple(
-        len(scales) for scales in execution_scales
-    )
+    while len(packed_execution_scales) < maximum_scales:
+        scale = len(packed_execution_scales)
+        reference = cursors[0].batch.scales[scale]
+        empty_counts = torch.zeros(
+            document_count,
+            dtype=torch.int64,
+            device=torch.device(device),
+        )
+        packed_execution_scales.append(PackedSparseCoefficientScale(
+            values=reference.values[:0],
+            ordinals=reference.ordinals[:0],
+            valid_counts=reference.valid_counts[:0],
+            significant=reference.significant[:0],
+            successor_masks=reference.successor_masks[:0],
+            document_offsets=torch.cat((
+                empty_counts.new_zeros(1),
+                empty_counts.cumsum(0),
+            )),
+            document_row_counts=(0,) * document_count,
+            document_capacities=tuple(
+                cursors[document].header.scales[scale].capacity
+                if scale < maximum_scales_by_document[document]
+                else 0
+                for document in range(document_count)
+            ),
+        ))
     admitted_scale_slots = torch.arange(
         len(packed_execution_scales),
         dtype=torch.int64,
         device=torch.device(device),
     )[None, :].lt(torch.tensor(
-        execution_scale_counts,
+        maximum_scales_by_document,
         dtype=torch.int64,
         device=torch.device(device),
     )[:, None])
@@ -694,8 +720,7 @@ def sample_sparse_frontiers(
         full_ground_truth_valid_counts[:, :len(packed_execution_scales)]
         * admitted_scale_slots.to(torch.int64)
     )
-    return SampledSparseFrontierBatch(
-        coefficients=SparseMultiLODBatch(
+    coefficients = SparseMultiLODBatch(
             scales=tuple(packed_execution_scales),
             layouts=tuple(cursor.header.layout for cursor in cursors),
             document_rms=document_rms,
@@ -709,8 +734,15 @@ def sample_sparse_frontiers(
             source_parameters=tuple(
                 cursor.header.source_parameters for cursor in cursors
             ),
-            document_scale_counts=execution_scale_counts,
-        ),
+            document_scale_counts=maximum_scales_by_document,
+        )
+    ground_truth_coefficients = cursors[0].batch.ground_truth_batch(
+        maximum_scale_count=maximum_scales,
+    )
+    return SampledSparseFrontierBatch(
+        execution_coefficients=coefficients,
+        ground_truth_coefficients=ground_truth_coefficients,
+        token_layout=None,
         trace=SparseFrontierSamplingTraceBatch(
             scale_logits=tuple(packed_logits_by_scale),
             scale_target_masks=tuple(packed_targets_by_scale),

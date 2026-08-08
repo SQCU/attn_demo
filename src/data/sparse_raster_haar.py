@@ -20,7 +20,7 @@ from .sparse_multilod import (
 )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class _CandidateRows:
     values: torch.Tensor
     ordinals: torch.Tensor

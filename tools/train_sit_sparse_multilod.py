@@ -216,35 +216,6 @@ def _sparse_tree_device_metrics(target, reconstructed, comparison, *, prefix):
     }
 
 
-def _encoder_frontier_row_target_group_sizes(
-    document_row_counts,
-    target_rows: int,
-    maximum_documents: int,
-):
-    """Pack whole ragged documents up to either tensor-program boundary."""
-
-    if target_rows <= 0 or maximum_documents <= 0:
-        raise ValueError(
-            "frontier-row and model-call document targets must be positive"
-        )
-    group_sizes = []
-    current_size = 0
-    current_rows = 0
-    for rows in document_row_counts:
-        if current_size and (
-            current_size == maximum_documents
-            or current_rows + rows > target_rows
-        ):
-            group_sizes.append(current_size)
-            current_size = 0
-            current_rows = 0
-        current_size += 1
-        current_rows += rows
-    if current_size:
-        group_sizes.append(current_size)
-    return tuple(group_sizes)
-
-
 def _rank_path(path: Path, rank: int) -> Path:
     if rank == 0:
         return path
@@ -319,6 +290,7 @@ def train(
         ),
     )
     training = configuration["training"]
+    physical = int(training["physical_microbatch"])
     curriculum = ScaleSupportCurriculum.from_configuration(
         training["resolution_curriculum"],
     )
@@ -331,9 +303,6 @@ def train(
         "frontier_perplexity_ema_by_scale": [
             float(training["frontier_sampling"]["category_count"])
         ] * curriculum.active_scale_count,
-        "counterfactual_codec_route_perplexity_ema": float(
-            training["route_sampling"]["category_count"]
-        ),
         "visited_public_policy_route_perplexity_ema": float(
             training["route_sampling"]["category_count"]
         ),
@@ -402,8 +371,8 @@ def train(
     del initial
 
     model.prepare_compiled_execution_(
-        maximum_documents=int(training["target_documents_per_model_call"]),
-        maximum_content_rows=int(training["target_encoder_frontier_rows"]),
+        maximum_documents=physical,
+        maximum_content_rows=int(training["compiled_maximum_content_rows"]),
     ).train()
     compile_codec_dnn_scopes(model, configuration)
     backbone_graph_repeats = int(
@@ -572,23 +541,9 @@ def train(
     next_checkpoint = float(state["training_seconds"]) + checkpoint_interval
     run_started = time.perf_counter()
     carried_seconds = float(state["training_seconds"])
-    physical = int(training["physical_microbatch"])
-    target_encoder_frontier_rows = int(
-        training["target_encoder_frontier_rows"]
+    compiled_maximum_content_rows = int(
+        training["compiled_maximum_content_rows"]
     )
-    target_documents_per_model_call = int(
-        training["target_documents_per_model_call"]
-    )
-    if (
-        physical <= 0
-        or target_encoder_frontier_rows <= 0
-        or target_documents_per_model_call <= 0
-        or target_documents_per_model_call > physical
-    ):
-        raise ValueError(
-            "model-call documents must be positive and no larger than the "
-            "positive physical batch"
-        )
     control_interval = int(training["control_update_every_steps"])
     telemetry_interval = int(training["telemetry_every_steps"])
     if min(control_interval, telemetry_interval) <= 0:
@@ -642,9 +597,8 @@ def train(
             ),
         )
 
-    def stage_document_groups(
+    def stage_document_batch(
         sampled_frontiers,
-        group_sizes,
         dependency,
         profile_device,
     ):
@@ -661,19 +615,15 @@ def train(
             )
             if device_started is not None:
                 device_started.record(document_packing_stream)
-            prepared = data_module.prepare_sampled_groups(
-                sampled_frontiers,
-                group_sizes,
-            )
-            encoder_execution_layouts = tuple(
-                model.prepare_encoder_execution_layout(group)
-                for group in prepared
+            prepared = data_module.prepare_sampled_batch(sampled_frontiers)
+            encoder_execution_layout = (
+                model.prepare_encoder_execution_layout(prepared)
             )
             finished = torch.cuda.Event(enable_timing=profile_device)
             finished.record(document_packing_stream)
         return (
             prepared,
-            encoder_execution_layouts,
+            encoder_execution_layout,
             time.perf_counter() - started,
             device_started,
             finished,
@@ -912,29 +862,14 @@ def train(
             ))
         all_frontier_traces = sampled_frontiers.trace
         frontier = sparse_frontier_losses(all_frontier_traces)
-        frontier_group_sizes = _encoder_frontier_row_target_group_sizes(
-            sampled_frontiers.coefficients.document_row_counts(),
-            target_encoder_frontier_rows,
-            target_documents_per_model_call,
-        )
-        document_row_counts = (
-            sampled_frontiers.coefficients.document_row_counts()
-        )
-        group_starts = [0]
-        for size in frontier_group_sizes:
-            group_starts.append(group_starts[-1] + size)
-        packed_encoder_frontier_rows = max(
-            sum(document_row_counts[start:stop])
-            for start, stop in zip(
-                group_starts[:-1], group_starts[1:], strict=True
-            )
+        packed_encoder_content_rows = sum(
+            sampled_frontiers.execution_coefficients.document_row_counts()
         )
         packing_dependency = torch.cuda.Event()
         packing_dependency.record()
         document_packing_future = document_packing_executor.submit(
-            stage_document_groups,
+            stage_document_batch,
             sampled_frontiers,
-            frontier_group_sizes,
             packing_dependency,
             device_events is not None,
         )
@@ -988,8 +923,8 @@ def train(
         )
         document_packing_wait_started = time.perf_counter()
         (
-            prepared_groups,
-            encoder_execution_layouts,
+            prepared_batch,
+            encoder_execution_layout,
             document_packing_seconds,
             document_packing_device_started,
             document_packing_device_finished,
@@ -1000,7 +935,8 @@ def train(
         torch.cuda.current_stream(device).wait_event(
             document_packing_device_finished
         )
-        sampled_groups = prepared_groups
+        sampled_groups = (prepared_batch,)
+        encoder_execution_layouts = (encoder_execution_layout,)
         report_document_packing_seconds += document_packing_seconds
         if document_packing_device_started is not None:
             device_events.append((
@@ -1017,43 +953,19 @@ def train(
         report_preparation_seconds += preparation_seconds
         reconstruction_total = frontier.nll.detach().new_zeros(())
         reconstruction_coefficient = frontier.nll.detach().new_zeros(())
-        reconstruction_counterfactual_codec_route_nll = (
-            reconstruction_coefficient.clone()
-        )
-        reconstruction_counterfactual_codec_route_accuracy = (
-            reconstruction_coefficient.clone()
-        )
         reconstruction_visited_public_policy_route_nll = (
             reconstruction_coefficient.clone()
         )
         reconstruction_visited_public_policy_route_accuracy = (
             reconstruction_coefficient.clone()
         )
-        reconstruction_counterfactual_codec_route_missed_support_nll = (
+        reconstruction_ground_truth_false_negative_fraction = (
             reconstruction_coefficient.clone()
         )
-        reconstruction_counterfactual_codec_route_excess_support_nll = (
+        reconstruction_executed_excess_to_ground_truth_fraction = (
             reconstruction_coefficient.clone()
         )
-        reconstruction_visited_public_policy_route_missed_support_nll = (
-            reconstruction_coefficient.clone()
-        )
-        reconstruction_visited_public_policy_route_excess_support_nll = (
-            reconstruction_coefficient.clone()
-        )
-        reconstruction_counterfactual_codec_energy_missed_support_nll = (
-            reconstruction_coefficient.clone()
-        )
-        reconstruction_visited_public_policy_energy_missed_support_nll = (
-            reconstruction_coefficient.clone()
-        )
-        reconstruction_a_sampled_support_false_negative_fraction = (
-            reconstruction_coefficient.clone()
-        )
-        reconstruction_executed_excess_to_a_sampled_target_fraction = (
-            reconstruction_coefficient.clone()
-        )
-        reconstruction_executed_to_a_sampled_target_row_ratio = (
+        reconstruction_executed_to_ground_truth_row_ratio = (
             reconstruction_coefficient.clone()
         )
         reconstruction_metadata_rvq_fit = reconstruction_coefficient.clone()
@@ -1089,7 +1001,6 @@ def train(
         geometry_document_counts = []
         executed_scale_document_counts = []
         public_route_active_row_counts = []
-        public_route_overflow_counts = []
         reconstruction_tree_parts = []
         for group_index, (sampled, encoder_execution_layout) in enumerate(zip(
             sampled_groups,
@@ -1098,7 +1009,7 @@ def train(
         )):
             final_group = group_index == len(sampled_groups) - 1
             document_weight = (
-                sampled.coefficients.document_count / physical
+                sampled.execution_coefficients.document_count / physical
             )
             synchronizer.begin_microbatch(final=final_group)
             encoder_started = (
@@ -1149,12 +1060,19 @@ def train(
                     route_sampling["sampling_temperature"]
                 ),
             )
-            public_route_active_row_counts.append(torch.stack(
-                encoded.on_policy_targets.route.scale_active_row_counts
-            ).sum())
-            public_route_overflow_counts.append(torch.stack(
-                encoded.on_policy_targets.route.scale_overflow_counts
-            ).sum())
+            public_route_active_row_counts.append(
+                torch.tensor(
+                    sum(
+                        masks.shape[0]
+                        for masks in (
+                            encoded.on_policy_targets.route
+                            .scale_successor_masks
+                        )
+                    ),
+                    dtype=torch.int64,
+                    device=device,
+                )
+            )
             if encoder_profiler is not None:
                 encoder_profiler.__exit__(None, None, None)
                 encoder_trace_path = os.environ.get(
@@ -1357,14 +1275,6 @@ def train(
             reconstruction_total.add_(
                 reconstruction.total.detach(), alpha=document_weight
             )
-            reconstruction_counterfactual_codec_route_nll.add_(
-                reconstruction.counterfactual_codec_route_nll.detach(),
-                alpha=document_weight,
-            )
-            reconstruction_counterfactual_codec_route_accuracy.add_(
-                reconstruction.counterfactual_codec_route_accuracy.detach(),
-                alpha=document_weight,
-            )
             reconstruction_visited_public_policy_route_nll.add_(
                 reconstruction.visited_public_policy_route_nll.detach(),
                 alpha=document_weight,
@@ -1373,40 +1283,16 @@ def train(
                 reconstruction.visited_public_policy_route_accuracy.detach(),
                 alpha=document_weight,
             )
-            reconstruction_counterfactual_codec_route_missed_support_nll.add_(
-                reconstruction.counterfactual_codec_route_missed_support_nll.detach(),
+            reconstruction_ground_truth_false_negative_fraction.add_(
+                reconstruction.ground_truth_false_negative_fraction.detach(),
                 alpha=document_weight,
             )
-            reconstruction_counterfactual_codec_route_excess_support_nll.add_(
-                reconstruction.counterfactual_codec_route_excess_support_nll.detach(),
+            reconstruction_executed_excess_to_ground_truth_fraction.add_(
+                reconstruction.executed_excess_to_ground_truth_fraction.detach(),
                 alpha=document_weight,
             )
-            reconstruction_visited_public_policy_route_missed_support_nll.add_(
-                reconstruction.visited_public_policy_route_missed_support_nll.detach(),
-                alpha=document_weight,
-            )
-            reconstruction_visited_public_policy_route_excess_support_nll.add_(
-                reconstruction.visited_public_policy_route_excess_support_nll.detach(),
-                alpha=document_weight,
-            )
-            reconstruction_counterfactual_codec_energy_missed_support_nll.add_(
-                reconstruction.counterfactual_codec_energy_weighted_missed_support_nll.detach(),
-                alpha=document_weight,
-            )
-            reconstruction_visited_public_policy_energy_missed_support_nll.add_(
-                reconstruction.visited_public_policy_energy_weighted_missed_support_nll.detach(),
-                alpha=document_weight,
-            )
-            reconstruction_a_sampled_support_false_negative_fraction.add_(
-                reconstruction.a_sampled_support_false_negative_fraction.detach(),
-                alpha=document_weight,
-            )
-            reconstruction_executed_excess_to_a_sampled_target_fraction.add_(
-                reconstruction.executed_excess_to_a_sampled_target_fraction.detach(),
-                alpha=document_weight,
-            )
-            reconstruction_executed_to_a_sampled_target_row_ratio.add_(
-                reconstruction.executed_to_a_sampled_target_row_ratio.detach(),
+            reconstruction_executed_to_ground_truth_row_ratio.add_(
+                reconstruction.executed_to_ground_truth_row_ratio.detach(),
                 alpha=document_weight,
             )
             reconstruction_metadata_rvq_fit.add_(
@@ -1467,7 +1353,7 @@ def train(
                 public_route_document_counts.append(
                     route_code.token_document_offsets.diff()
                 )
-                documents = sampled.coefficients.document_count
+                documents = sampled.execution_coefficients.document_count
                 geometry_document_counts.append(torch.full(
                     (documents,),
                     encoded.encoding.geometry_word_count // documents,
@@ -1571,9 +1457,6 @@ def train(
         )
 
         scale_ema = list(state["frontier_perplexity_ema_by_scale"])
-        counterfactual_codec_route_perplexity_ema = float(
-            state["counterfactual_codec_route_perplexity_ema"]
-        )
         visited_public_policy_route_perplexity_ema = float(
             state["visited_public_policy_route_perplexity_ema"]
         )
@@ -1582,9 +1465,6 @@ def train(
         curriculum_observation = None
         if control_step:
             observed_perplexity = frontier.perplexity.detach()
-            observed_counterfactual_codec_route_nll = (
-                reconstruction_counterfactual_codec_route_nll.detach().clone()
-            )
             observed_visited_public_policy_route_nll = (
                 reconstruction_visited_public_policy_route_nll.detach().clone()
             )
@@ -1592,8 +1472,6 @@ def train(
             if world_size > 1 and not diloco_enabled:
                 distributed.all_reduce(observed_perplexity)
                 observed_perplexity.div_(world_size)
-                distributed.all_reduce(observed_counterfactual_codec_route_nll)
-                observed_counterfactual_codec_route_nll.div_(world_size)
                 distributed.all_reduce(
                     observed_visited_public_policy_route_nll
                 )
@@ -1603,9 +1481,6 @@ def train(
             control_values = transfer_tensors({
                 "perplexity": observed_perplexity,
                 "scale_perplexity": perplexity_by_scale,
-                "counterfactual_route_perplexity": (
-                    observed_counterfactual_codec_route_nll.exp()
-                ),
                 "public_route_perplexity": (
                     observed_visited_public_policy_route_nll.exp()
                 ),
@@ -1614,9 +1489,6 @@ def train(
                     tuple(public_route_document_counts)
                 ),
                 "geometry_counts": torch.cat(tuple(geometry_document_counts)),
-                "route_overflow": torch.stack(
-                    tuple(public_route_overflow_counts)
-                ).sum(),
                 "executed_scale_document_counts": torch.cat(tuple(
                     counts.reshape(-1)
                     for counts in executed_scale_document_counts
@@ -1625,12 +1497,6 @@ def train(
             perplexity_value = control_values["perplexity"][0]
             scale_perplexity_values = control_values["scale_perplexity"]
             ema_weight = float(training["perplexity_ema_new_weight"])
-            counterfactual_codec_route_perplexity_ema = (
-                (1.0 - ema_weight)
-                * counterfactual_codec_route_perplexity_ema
-                + ema_weight
-                * control_values["counterfactual_route_perplexity"][0]
-            )
             visited_public_policy_route_perplexity_ema = (
                 (1.0 - ema_weight)
                 * visited_public_policy_route_perplexity_ema
@@ -1656,9 +1522,6 @@ def train(
             )
             geometry_counts = tuple(
                 int(value) for value in control_values["geometry_counts"]
-            )
-            control_route_overflow_rows = int(
-                control_values["route_overflow"][0]
             )
             executed_counts = control_values[
                 "executed_scale_document_counts"
@@ -1700,14 +1563,10 @@ def train(
                 public_route_tokens_per_document=public_route_counts,
                 geometry_words_per_document=geometry_counts,
                 semantic_metadata_tokens_per_document=metadata_counts,
-                route_capacity_overflow_rows=control_route_overflow_rows,
             )
             if curriculum_observation["admitted_next_scale"]:
                 scale_ema.append(float(category_count))
             state["frontier_perplexity_ema_by_scale"] = scale_ema
-            state["counterfactual_codec_route_perplexity_ema"] = (
-                counterfactual_codec_route_perplexity_ema
-            )
             state["visited_public_policy_route_perplexity_ema"] = (
                 visited_public_policy_route_perplexity_ema
             )
@@ -1740,9 +1599,6 @@ def train(
                 "public_route_active_rows": torch.stack(
                     tuple(public_route_active_row_counts)
                 ).sum(),
-                "public_route_overflow_rows": torch.stack(
-                    tuple(public_route_overflow_counts)
-                ).sum(),
                 "frontier_nll": frontier.nll,
                 "frontier_perplexity": frontier.perplexity,
                 "frontier_perplexity_by_scale": frontier.perplexity_by_scale,
@@ -1754,21 +1610,12 @@ def train(
                 "total_loss": reconstruction_total
                 + float(training["frontier_loss_weight"]) * frontier.nll.detach(),
                 "coefficient_loss": reconstruction_coefficient,
-                "counterfactual_codec_route_nll": reconstruction_counterfactual_codec_route_nll,
-                "counterfactual_codec_route_accuracy": reconstruction_counterfactual_codec_route_accuracy,
-                "counterfactual_codec_route_perplexity": reconstruction_counterfactual_codec_route_nll.exp(),
                 "visited_public_policy_route_nll": reconstruction_visited_public_policy_route_nll,
                 "visited_public_policy_route_perplexity": reconstruction_visited_public_policy_route_nll.exp(),
                 "visited_public_policy_route_accuracy": reconstruction_visited_public_policy_route_accuracy,
-                "counterfactual_codec_route_missed_support_nll": reconstruction_counterfactual_codec_route_missed_support_nll,
-                "counterfactual_codec_route_excess_support_nll": reconstruction_counterfactual_codec_route_excess_support_nll,
-                "visited_public_policy_route_missed_support_nll": reconstruction_visited_public_policy_route_missed_support_nll,
-                "visited_public_policy_route_excess_support_nll": reconstruction_visited_public_policy_route_excess_support_nll,
-                "counterfactual_codec_energy_weighted_missed_support_nll": reconstruction_counterfactual_codec_energy_missed_support_nll,
-                "visited_public_policy_energy_weighted_missed_support_nll": reconstruction_visited_public_policy_energy_missed_support_nll,
-                "a_sampled_support_false_negative_fraction": reconstruction_a_sampled_support_false_negative_fraction,
-                "executed_excess_to_a_sampled_target_fraction": reconstruction_executed_excess_to_a_sampled_target_fraction,
-                "executed_to_a_sampled_target_row_ratio": reconstruction_executed_to_a_sampled_target_row_ratio,
+                "ground_truth_false_negative_fraction": reconstruction_ground_truth_false_negative_fraction,
+                "executed_excess_to_ground_truth_fraction": reconstruction_executed_excess_to_ground_truth_fraction,
+                "executed_to_ground_truth_row_ratio": reconstruction_executed_to_ground_truth_row_ratio,
                 "metadata_rvq_fit_loss": reconstruction_metadata_rvq_fit,
                 "epsilon_ztc_field_rvq_fit_loss": reconstruction_route_rvq_fit,
                 "a_route_entropy_bits_per_document": a_route_entropy_bits,
@@ -1780,12 +1627,12 @@ def train(
                 "support_prefix_loss": reconstruction_support_prefix,
                 "support_band_relative_loss": reconstruction_support_band_relative,
                 "support_inactive_leakage_loss": reconstruction_support_inactive_leakage,
-                "sampled_target_scale_row_counts": reconstruction_tree.target_scale_row_counts,
+                "ground_truth_target_scale_row_counts": reconstruction_tree.target_scale_row_counts,
                 "executed_scale_row_counts": reconstruction_tree.reconstructed_scale_row_counts,
-                "executed_vs_a_sampled_target_scale_row_distribution_js": reconstruction_tree.scale_row_distribution_js,
-                "executed_vs_a_sampled_target_row_ratio": reconstruction_tree.reconstructed_to_target_row_ratio,
-                "executed_vs_a_sampled_target_successor_mask_distribution_js": reconstruction_tree.successor_mask_distribution_js,
-                "executed_vs_a_sampled_target_successor_mask_accuracy": reconstruction_tree.successor_mask_accuracy,
+                "executed_vs_ground_truth_scale_row_distribution_js": reconstruction_tree.scale_row_distribution_js,
+                "executed_vs_ground_truth_row_ratio": reconstruction_tree.reconstructed_to_target_row_ratio,
+                "executed_vs_ground_truth_successor_mask_distribution_js": reconstruction_tree.successor_mask_distribution_js,
+                "executed_vs_ground_truth_successor_mask_accuracy": reconstruction_tree.successor_mask_accuracy,
                 "ground_truth_sparse_rows": ground_truth_tree_law.scale_row_counts.sum(),
                 "executed_sparse_rows": reconstruction_tree.executed_law.scale_row_counts.sum(),
                 "decoded_coefficient_sparse_rows": reconstruction_tree.decoded_coefficient_law.scale_row_counts.sum(),
@@ -1819,9 +1666,6 @@ def train(
 
             public_route_active_rows = int(report_scalar(
                 "public_route_active_rows"
-            ))
-            public_route_overflow_rows = int(report_scalar(
-                "public_route_overflow_rows"
             ))
             perplexity_value = report_scalar("frontier_perplexity")
             scale_perplexity_values = report_values[
@@ -1899,13 +1743,11 @@ def train(
                 "active_scale_count": curriculum.active_scale_count,
                 "content_rows": content_row_total,
                 "public_route_active_rows": public_route_active_rows,
-                "public_route_overflow_rows": public_route_overflow_rows,
-                "model_microbatches": len(sampled_groups),
-                "model_call_document_counts": list(frontier_group_sizes),
-                "packed_encoder_frontier_rows": packed_encoder_frontier_rows,
-                "target_encoder_frontier_rows": target_encoder_frontier_rows,
-                "target_documents_per_model_call": (
-                    target_documents_per_model_call
+                "model_calls_per_update": 1,
+                "model_call_documents": physical,
+                "packed_encoder_content_rows": packed_encoder_content_rows,
+                "compiled_maximum_content_rows": (
+                    compiled_maximum_content_rows
                 ),
                 "frontier_row_count": frontier.row_count,
                 "frontier_nll": report_scalar("frontier_nll"),
@@ -1921,12 +1763,6 @@ def train(
                 "estimator_selection_fraction": report_scalar("estimator_selection_fraction"),
                 "total_loss": report_scalar("total_loss"),
                 "coefficient_loss": report_scalar("coefficient_loss"),
-                "counterfactual_codec_route_nll": report_scalar("counterfactual_codec_route_nll"),
-                "counterfactual_codec_route_accuracy": report_scalar("counterfactual_codec_route_accuracy"),
-                "counterfactual_codec_route_perplexity": report_scalar("counterfactual_codec_route_perplexity"),
-                "counterfactual_codec_route_perplexity_ema": (
-                    counterfactual_codec_route_perplexity_ema
-                ),
                 "visited_public_policy_route_perplexity_ema": (
                     visited_public_policy_route_perplexity_ema
                 ),
@@ -1936,15 +1772,9 @@ def train(
                 "visited_public_policy_route_nll": report_scalar("visited_public_policy_route_nll"),
                 "visited_public_policy_route_perplexity": report_scalar("visited_public_policy_route_perplexity"),
                 "visited_public_policy_route_accuracy": report_scalar("visited_public_policy_route_accuracy"),
-                "counterfactual_codec_route_missed_support_nll": report_scalar("counterfactual_codec_route_missed_support_nll"),
-                "counterfactual_codec_route_excess_support_nll": report_scalar("counterfactual_codec_route_excess_support_nll"),
-                "visited_public_policy_route_missed_support_nll": report_scalar("visited_public_policy_route_missed_support_nll"),
-                "visited_public_policy_route_excess_support_nll": report_scalar("visited_public_policy_route_excess_support_nll"),
-                "counterfactual_codec_energy_weighted_missed_support_nll": report_scalar("counterfactual_codec_energy_weighted_missed_support_nll"),
-                "visited_public_policy_energy_weighted_missed_support_nll": report_scalar("visited_public_policy_energy_weighted_missed_support_nll"),
-                "a_sampled_support_false_negative_fraction": report_scalar("a_sampled_support_false_negative_fraction"),
-                "executed_excess_to_a_sampled_target_fraction": report_scalar("executed_excess_to_a_sampled_target_fraction"),
-                "executed_to_a_sampled_target_row_ratio": report_scalar("executed_to_a_sampled_target_row_ratio"),
+                "ground_truth_false_negative_fraction": report_scalar("ground_truth_false_negative_fraction"),
+                "executed_excess_to_ground_truth_fraction": report_scalar("executed_excess_to_ground_truth_fraction"),
+                "executed_to_ground_truth_row_ratio": report_scalar("executed_to_ground_truth_row_ratio"),
                 "metadata_rvq_fit_loss": report_scalar("metadata_rvq_fit_loss"),
                 "epsilon_ztc_field_rvq_fit_loss": report_scalar("epsilon_ztc_field_rvq_fit_loss"),
                 "a_route_entropy_bits_per_document": report_scalar("a_route_entropy_bits_per_document"),
@@ -1965,12 +1795,15 @@ def train(
                     + geometry_word_total
                     + metadata_token_total
                 ),
-                "sampled_target_scale_row_counts": report_vector("sampled_target_scale_row_counts", integer=True),
+                "ground_truth_target_scale_row_counts": report_vector(
+                    "ground_truth_target_scale_row_counts",
+                    integer=True,
+                ),
                 "executed_scale_row_counts": report_vector("executed_scale_row_counts", integer=True),
-                "executed_vs_a_sampled_target_scale_row_distribution_js": report_scalar("executed_vs_a_sampled_target_scale_row_distribution_js"),
-                "executed_vs_a_sampled_target_row_ratio": report_scalar("executed_vs_a_sampled_target_row_ratio"),
-                "executed_vs_a_sampled_target_successor_mask_distribution_js": report_scalar("executed_vs_a_sampled_target_successor_mask_distribution_js"),
-                "executed_vs_a_sampled_target_successor_mask_accuracy": report_scalar("executed_vs_a_sampled_target_successor_mask_accuracy"),
+                "executed_vs_ground_truth_scale_row_distribution_js": report_scalar("executed_vs_ground_truth_scale_row_distribution_js"),
+                "executed_vs_ground_truth_row_ratio": report_scalar("executed_vs_ground_truth_row_ratio"),
+                "executed_vs_ground_truth_successor_mask_distribution_js": report_scalar("executed_vs_ground_truth_successor_mask_distribution_js"),
+                "executed_vs_ground_truth_successor_mask_accuracy": report_scalar("executed_vs_ground_truth_successor_mask_accuracy"),
                 "ground_truth_sparse_rows": int(report_scalar("ground_truth_sparse_rows")),
                 "executed_sparse_rows": int(report_scalar("executed_sparse_rows")),
                 "decoded_coefficient_sparse_rows": int(report_scalar("decoded_coefficient_sparse_rows")),

@@ -226,7 +226,7 @@ def main() -> None:
     print(json.dumps({
         "image_pixels": document.layout.coefficient_count,
         "coefficient_address_capacity": sum(SCALE_ADDRESS_CAPACITIES),
-        "sampled_target_content_rows": (
+        "ground_truth_target_content_rows": (
             prepared.coefficient_tokens.row_count
         ),
         "public_content_tokens": public_content_tokens,
@@ -247,23 +247,11 @@ def main() -> None:
             + public_route_tokens
             + public_geometry_words
         ),
-        "counterfactual_codec_route_accuracy": float(
-            losses.counterfactual_codec_route_accuracy.detach()
-        ),
         "visited_public_policy_route_accuracy": float(
             losses.visited_public_policy_route_accuracy.detach()
         ),
-        "counterfactual_codec_route_nll": float(
-            losses.counterfactual_codec_route_nll.detach()
-        ),
         "visited_public_policy_route_nll": float(
             losses.visited_public_policy_route_nll.detach()
-        ),
-        "counterfactual_codec_energy_weighted_missed_support_nll": float(
-            losses.counterfactual_codec_energy_weighted_missed_support_nll.detach()
-        ),
-        "visited_public_policy_energy_weighted_missed_support_nll": float(
-            losses.visited_public_policy_energy_weighted_missed_support_nll.detach()
         ),
         "decoded_scale_rows": [
             values.shape[0] for values in decoded.scale_values

@@ -82,7 +82,7 @@ def main() -> None:
     maximum_scale_count = int(evaluation["maximum_scale_count"])
     profiles = evaluation["profiles"]
     maximum_rows = int(
-        configuration["training"]["target_encoder_frontier_rows"]
+        configuration["training"]["compiled_maximum_content_rows"]
     )
     model.prepare_compiled_execution_(
         maximum_documents=max(
@@ -113,7 +113,9 @@ def main() -> None:
                 sampling_temperature=0.0,
                 category_count=category_count,
             ),
-            estimator_perplexity=(category_count,) * maximum_scale_count,
+            # Public evaluation executes learned A; GT topology remains an
+            # independently retained target inside the sampled batch.
+            estimator_perplexity=(1.0,) * maximum_scale_count,
             device=device,
         )
         with torch.no_grad():
@@ -142,21 +144,20 @@ def main() -> None:
                 sampled.prepared,
                 encoded.on_policy_targets,
             )
+        ground_truth = sampled.prepared.ground_truth_coefficients
         figures = []
         visual_document_count = min(
             int(evaluation.get("visual_documents_per_profile", 2)),
-            sampled.prepared.coefficients.document_count,
+            ground_truth.document_count,
         )
         tile_size = int(evaluation.get("visual_tile_size", 128))
         maximum_tiles = int(evaluation.get("visual_maximum_tiles", 256))
         for document in range(visual_document_count):
-            scale_count = sampled.prepared.coefficients.document_scale_counts[
-                document
-            ]
+            scale_count = ground_truth.document_scale_counts[document]
             input_values, input_ordinals = _document_sparse_scales(
-                tuple(scale.values for scale in sampled.prepared.coefficients.scales),
-                tuple(scale.ordinals for scale in sampled.prepared.coefficients.scales),
-                tuple(scale.document_offsets for scale in sampled.prepared.coefficients.scales),
+                tuple(scale.values for scale in ground_truth.scales),
+                tuple(scale.ordinals for scale in ground_truth.scales),
+                tuple(scale.document_offsets for scale in ground_truth.scales),
                 document,
                 scale_count,
             )
@@ -177,7 +178,7 @@ def main() -> None:
             input_pyramid = write_sparse_haar_tile_pyramid(
                 figure_root / "input",
                 name="input",
-                layout=sampled.prepared.coefficients.layouts[document],
+                layout=ground_truth.layouts[document],
                 scale_values=input_values,
                 scale_ordinals=input_ordinals,
                 available_scale_count=scale_count,
@@ -187,7 +188,7 @@ def main() -> None:
             reconstruction_pyramid = write_sparse_haar_tile_pyramid(
                 figure_root / "reconstruction",
                 name="reconstruction",
-                layout=sampled.prepared.coefficients.layouts[document],
+                layout=ground_truth.layouts[document],
                 scale_values=reconstruction_values,
                 scale_ordinals=reconstruction_ordinals,
                 available_scale_count=scale_count,
@@ -205,7 +206,7 @@ def main() -> None:
             figures.append(str(page.relative_to(output.parent)))
         results[name] = {
             "sample_keys": list(profile["sample_keys"]),
-            "document_count": sampled.prepared.coefficients.document_count,
+            "document_count": ground_truth.document_count,
             "coefficient_loss": float(losses.coefficient),
             "support_prefix_loss": float(losses.support_prefix),
             "support_band_relative_loss": float(
@@ -216,9 +217,7 @@ def main() -> None:
             ),
             "frontier_nll": float(frontier.nll),
             "frontier_accuracy": float(frontier.accuracy),
-            "a_field_route_nll": float(
-                losses.counterfactual_codec_route_nll
-            ),
+            "a_field_route_nll": float(frontier.nll),
             "b_field_route_nll": float(
                 losses.visited_public_policy_route_nll
             ),

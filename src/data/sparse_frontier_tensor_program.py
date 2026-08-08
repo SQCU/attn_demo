@@ -392,24 +392,37 @@ def sample_sparse_frontier_tensor_program(
             document_offsets=gathered.document_offsets,
         )
 
-    if sequence.geometry_headers.shape[0] == document_count:
-        content_document_offsets = sequence.document_offsets
-        scale_sequence_indices = sequence.row_group_sequence_indices
-    else:
-        content_document_offsets, scale_sequence_indices = _sequence_layout(
-            tuple(rows.document_offsets for rows in execution_scales)
+    while len(execution_scales) < maximum_scales:
+        scale = len(execution_scales)
+        reference = resident.scales[scale]
+        counts = torch.zeros(
+            document_count, dtype=torch.int64, device=target_device
         )
-    count_rows = torch.stack(tuple(counts_by_scale)).transpose(0, 1).tolist()
-    document_scale_counts = tuple(
-        sum(count > 0 for count in counts) for counts in count_rows
+        execution_scales.append(_FrontierScale(
+            values=reference.values[:0],
+            document_ids=reference.document_ids[:0],
+            ordinals=reference.ordinals[:0],
+            valid_counts=reference.valid_counts[:0],
+            significant=reference.significant[:0],
+            target_masks=reference.successor_masks[:0],
+            execution_masks=reference.successor_masks[:0],
+            document_row_counts=counts,
+            document_offsets=torch.cat((counts.new_zeros(1), counts.cumsum(0))),
+        ))
+        counts_by_scale.append(counts)
+    content_document_offsets, scale_sequence_indices = _sequence_layout(
+        tuple(rows.document_offsets for rows in execution_scales)
     )
+    count_rows = torch.stack(tuple(counts_by_scale)).transpose(0, 1).tolist()
     packed_scales = tuple(
         PackedSparseCoefficientScale(
             values=rows.values,
             ordinals=rows.ordinals,
             valid_counts=rows.valid_counts,
             significant=rows.significant,
-            successor_masks=rows.execution_masks,
+            # Keep the predictor label distinct from the sampled execution
+            # route.  A visited row always retains its corpus successor mask.
+            successor_masks=rows.target_masks,
             document_offsets=rows.document_offsets,
             document_row_counts=tuple(
                 int(count_rows[document][scale])
@@ -423,10 +436,11 @@ def sample_sparse_frontier_tensor_program(
         )
         for scale, rows in enumerate(execution_scales)
     )
+    admitted_scale_counts = maximum_scales_by_document
     admitted = torch.arange(
         len(packed_scales), dtype=torch.int64, device=target_device
     )[None, :].lt(torch.tensor(
-        document_scale_counts, dtype=torch.int64, device=target_device
+        admitted_scale_counts, dtype=torch.int64, device=target_device
     )[:, None])
     coefficients = SparseMultiLODBatch(
         scales=packed_scales,
@@ -446,7 +460,7 @@ def sample_sparse_frontier_tensor_program(
         ),
         relative_epsilon=headers[0].relative_epsilon,
         source_parameters=tuple(header.source_parameters for header in headers),
-        document_scale_counts=document_scale_counts,
+        document_scale_counts=admitted_scale_counts,
     )
     token_square_sums = coefficients.ground_truth_scale_squared_sums
     token_valid_sums = coefficients.ground_truth_scale_valid_counts.to(
@@ -477,33 +491,29 @@ def sample_sparse_frontier_tensor_program(
             for scale, rows in enumerate(execution_scales)
         ),
         document_scale_input_scales=quantized_reciprocal_rms,
-        sequence_scale_ids=(
-            sequence.scale_ids
-            if sequence.geometry_headers.shape[0] == document_count
-            else _reorder(
-                tuple(
-                    torch.full(
-                        (rows.ordinals.shape[0],),
-                        scale,
-                        dtype=torch.int64,
-                        device=rows.ordinals.device,
-                    )
-                    for scale, rows in enumerate(execution_scales)
-                ),
-                scale_sequence_indices,
-            )
+        sequence_scale_ids=_reorder(
+            tuple(
+                torch.full(
+                    (rows.ordinals.shape[0],),
+                    scale,
+                    dtype=torch.int64,
+                    device=rows.ordinals.device,
+                )
+                for scale, rows in enumerate(execution_scales)
+            ),
+            scale_sequence_indices,
         ),
-        sequence_ordinals=(
-            sequence.sequence_ordinals
-            if sequence.geometry_headers.shape[0] == document_count
-            else _reorder(
-                tuple(rows.ordinals for rows in execution_scales),
-                scale_sequence_indices,
-            )
+        sequence_ordinals=_reorder(
+            tuple(rows.ordinals for rows in execution_scales),
+            scale_sequence_indices,
         ),
     )
+    ground_truth_coefficients = resident.ground_truth_batch(
+        maximum_scale_count=maximum_scales,
+    )
     return SampledSparseFrontierBatch(
-        coefficients=coefficients,
+        execution_coefficients=coefficients,
+        ground_truth_coefficients=ground_truth_coefficients,
         token_layout=token_layout,
         trace=SparseFrontierSamplingTraceBatch(
             scale_logits=tuple(logits_by_scale),

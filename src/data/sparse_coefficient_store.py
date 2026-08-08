@@ -13,7 +13,9 @@ import torch
 from .coefficients import CoefficientLayout
 from .sparse_ordered_lookup import sparse_ordered_lookup
 from .sparse_multilod import (
+    PackedSparseCoefficientScale,
     SparseCoefficientRows,
+    SparseMultiLODBatch,
     SparseMultiLODDocument,
     sparse_row_valid_counts,
 )
@@ -22,7 +24,7 @@ from .sparse_multilod import (
 SPARSE_COEFFICIENT_STORE_FORMAT = "attn_demo_sparse_haar_tree_v5"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class SparseCoefficientPageDirectory:
     """Small Morton range index for one bounded sparse row page."""
 
@@ -32,7 +34,7 @@ class SparseCoefficientPageDirectory:
     row_count: int
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class SparseCoefficientScaleDirectory:
     """One scale's sparse record extent and raw-array locations."""
 
@@ -49,7 +51,7 @@ class SparseCoefficientScaleDirectory:
     pages: tuple[SparseCoefficientPageDirectory, ...]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class SparseCoefficientStoreHeader:
     """Self-describing geometry whose size grows only with scale count."""
 
@@ -519,7 +521,7 @@ class SparseCoefficientCursor:
         return masks
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class _SparseResidentCoefficientScale:
     """One coalesced device scale with explicit ragged document offsets."""
 
@@ -613,6 +615,85 @@ class SparseResidentCoefficientBatch:
         return tuple(
             SparseResidentCoefficientCursor(self, document)
             for document in range(len(self.headers))
+        )
+
+    def ground_truth_batch(
+        self,
+        *,
+        maximum_scale_count: int,
+    ) -> SparseMultiLODBatch:
+        """Expose resident corpus rows as the O(K) training target."""
+
+        scale_count = min(maximum_scale_count, len(self.scales))
+        document_scale_counts = tuple(
+            min(scale_count, len(header.scales)) for header in self.headers
+        )
+        packed_scales = []
+        for scale, rows in enumerate(self.scales[:scale_count]):
+            offsets = torch.tensor(
+                rows.document_offsets,
+                dtype=torch.int64,
+                device=rows.ordinals.device,
+            )
+            counts = tuple(
+                stop - start
+                for start, stop in zip(
+                    rows.document_offsets[:-1],
+                    rows.document_offsets[1:],
+                    strict=True,
+                )
+            )
+            packed_scales.append(PackedSparseCoefficientScale(
+                values=rows.values,
+                ordinals=rows.ordinals,
+                valid_counts=rows.valid_counts,
+                significant=rows.significant,
+                successor_masks=rows.successor_masks,
+                document_offsets=offsets,
+                document_row_counts=counts,
+                document_capacities=rows.document_capacities,
+            ))
+        squared_sums = torch.tensor(
+            tuple(
+                tuple(
+                    header.scales[scale].squared_sum
+                    if scale < len(header.scales)
+                    else 0.0
+                    for scale in range(scale_count)
+                )
+                for header in self.headers
+            ),
+            dtype=torch.float32,
+            device=self.scales[0].values.device,
+        )
+        valid_counts = torch.tensor(
+            tuple(
+                tuple(
+                    header.scales[scale].valid_scalar_count
+                    if scale < len(header.scales)
+                    else 0
+                    for scale in range(scale_count)
+                )
+                for header in self.headers
+            ),
+            dtype=torch.int64,
+            device=self.scales[0].values.device,
+        )
+        return SparseMultiLODBatch(
+            scales=tuple(packed_scales),
+            layouts=tuple(header.layout for header in self.headers),
+            document_rms=torch.tensor(
+                tuple(header.document_rms for header in self.headers),
+                dtype=torch.float32,
+                device=self.scales[0].values.device,
+            ),
+            ground_truth_scale_squared_sums=squared_sums,
+            ground_truth_scale_valid_counts=valid_counts,
+            relative_epsilon=float(self.headers[0].relative_epsilon),
+            source_parameters=tuple(
+                header.source_parameters for header in self.headers
+            ),
+            document_scale_counts=document_scale_counts,
         )
 
     def gather_packed_policy(

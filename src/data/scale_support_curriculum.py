@@ -137,7 +137,6 @@ class ScaleSupportCurriculum:
         public_route_tokens_per_document: Sequence[int],
         semantic_metadata_tokens_per_document: Sequence[int],
         geometry_words_per_document: Sequence[int],
-        route_capacity_overflow_rows: int,
     ) -> dict[str, object]:
         """Measure expected zero fractions without materializing capacity."""
 
@@ -224,14 +223,6 @@ class ScaleSupportCurriculum:
                 )
         all_ratios = (*a_sparsity_ratio_by_scale, *b_sparsity_ratio_by_scale)
         minimum_sparsity_ratio = min(all_ratios, default=1.0)
-        if route_capacity_overflow_rows > 0:
-            LOGGER.warning(
-                "sparse curriculum observed %d public-route rows beyond its "
-                "ground-truth sparse execution capacity; scale admission is "
-                "blocked",
-                route_capacity_overflow_rows,
-            )
-            minimum_sparsity_ratio = 0.0
         admitted = self._record(
             minimum_sparsity_ratio,
             observation_count=document_count,
@@ -270,7 +261,6 @@ class ScaleSupportCurriculum:
             "b_sparsity_ratio_by_scale": b_sparsity_ratio_by_scale,
             "minimum_sparsity_ratio": minimum_sparsity_ratio,
             "deficient_scales": deficient_scales,
-            "route_capacity_overflow_rows": route_capacity_overflow_rows,
             "public_route_rows": public_route_rows,
             "semantic_metadata_rows": semantic_metadata_rows,
             "geometry_words": geometry_words,

@@ -7,8 +7,6 @@
   "training": {
     "maximum_training_seconds": 60.0,
     "physical_microbatch": 512,
-    "target_documents_per_model_call": 128,
-    "target_encoder_frontier_rows": 98304,
     "control_update_every_steps": 4,
     "telemetry_every_steps": 2,
     "resolution_curriculum": {

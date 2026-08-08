@@ -18,7 +18,7 @@ import torch
 from .coefficients import CoefficientLayout
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class SparseHaarTilePyramid:
     name: str
     source_height: int
