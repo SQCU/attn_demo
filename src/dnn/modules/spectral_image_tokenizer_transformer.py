@@ -16,7 +16,6 @@ from de_fault_transformer.ffn import (
     allocate_quack_expert_workspace,
     make_ffn,
     prepare_sm120_grouped_training_state,
-    prepare_sm120_quack_expert_providers_,
     refresh_sm120_scaled_fp8_training_weight_shadows,
 )
 from dc_attention import (
@@ -230,12 +229,14 @@ class PackedCausalTransformer(nn.Module):
         prepare_expert_providers: bool = True,
     ) -> "PackedCausalTransformer":
         if prepare_expert_providers:
-            prepare_sm120_quack_expert_providers_(
-                self,
-                dynamic_scheduler=self.config.quack_dynamic_scheduler,
-                maximum_routed_rows=maximum_routed_rows,
+            raise RuntimeError(
+                "provider preparation is owned by the enclosing codec so its "
+                "serialized workspace has one explicit lifetime"
             )
-        prepare_sm120_grouped_training_state(self)
+        grouped_experts = tuple(
+            layer.mlp.network for layer in self.layers
+        )
+        prepare_sm120_grouped_training_state(grouped_experts)
         if maximum_sequence_rows is None:
             raise ValueError("low-precision projections require a row capacity")
         for layer in self.layers:
@@ -243,7 +244,9 @@ class PackedCausalTransformer(nn.Module):
         return self
 
     def refresh_low_precision_training_state_(self) -> None:
-        refresh_sm120_scaled_fp8_training_weight_shadows(self)
+        refresh_sm120_scaled_fp8_training_weight_shadows(tuple(
+            layer.mlp.network for layer in self.layers
+        ))
         for layer in self.layers:
             layer.qkv.refresh_low_precision_training_state_()
             layer.attention_output.refresh_low_precision_training_state_()
