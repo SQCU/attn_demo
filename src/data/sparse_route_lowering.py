@@ -137,14 +137,14 @@ def lower_counted_sparse_route(
     if not _HAS_TRITON or not scale_ordinals[0].is_cuda:
         raise RuntimeError("counted sparse route lowering requires CUDA Triton")
     row_capacities = tuple(ordinals.shape[0] for ordinals in scale_ordinals)
-    row_offsets = [0]
-    for capacity in row_capacities:
-        row_offsets.append(row_offsets[-1] + capacity)
-    scale_row_offsets = torch.tensor(
-        tuple(row_offsets),
-        dtype=torch.int64,
-        device=scale_ordinals[0].device,
-    )
+    scale_row_capacities = torch.stack(tuple(
+        scale_ordinals[0].new_full((1,), capacity)
+        for capacity in row_capacities
+    ))
+    scale_row_offsets = torch.cat((
+        scale_ordinals[0].new_zeros(1),
+        scale_row_capacities.cumsum(0).reshape(-1),
+    ))
     scale_major_ordinals = torch.cat(scale_ordinals)
     scale_major_documents = torch.cat(scale_document_ids)
     flat_sequence_indices = torch.empty_like(scale_major_ordinals)
