@@ -24,6 +24,7 @@ from src.data.sparse_multilod import (
     SparseTreeRoute,
     SparseTreeRouteSample,
     SparseTreeExecution,
+    SparseTreeTraversalState,
     advance_sparse_tree_traversal,
     begin_sparse_tree_traversal,
 )
@@ -66,6 +67,7 @@ class SparseMultiLODEncoderExecutionLayout(NamedTuple):
     field_contextualizer: CausalAuxiliaryExecutionLayout
     field_geometry_values: torch.Tensor
     document_scale_capacities: torch.Tensor
+    b_route_root: SparseTreeTraversalState
     coefficient_layout_geometry: torch.Tensor
 
 
@@ -683,6 +685,10 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             dtype=torch.int64,
             device=device,
         )
+        document_scale_capacities = self._document_scale_capacities(
+            geometry,
+            device=device,
+        )
         return SparseMultiLODEncoderExecutionLayout(
             route_prefix=route_prefix,
             metadata_prefix=metadata_prefix,
@@ -698,9 +704,9 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 )
             ),
             field_geometry_values=field_geometry_values,
-            document_scale_capacities=self._document_scale_capacities(
-                geometry,
-                device=device,
+            document_scale_capacities=document_scale_capacities,
+            b_route_root=begin_sparse_tree_traversal(
+                document_scale_capacities
             ),
             coefficient_layout_geometry=coefficient_layout_geometry,
         )
@@ -1259,13 +1265,14 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         log_relative_epsilon: torch.Tensor,
         *,
         document_scale_capacities: torch.Tensor,
+        traversal_root: SparseTreeTraversalState,
         estimator_probability: float | None,
         temperature: float,
         generator: torch.Generator | None,
     ) -> tuple[SparseTreeRouteSample, torch.Tensor]:
         """Run B sequencewise over the causal latent prefix it sparsifies."""
 
-        state = begin_sparse_tree_traversal(document_scale_capacities)
+        state = traversal_root
         root_capacities = state.root_capacities
         masks_by_scale = []
         offsets_by_scale = []
@@ -1514,6 +1521,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 source_execution,
                 prepared.log_relative_epsilon,
                 document_scale_capacities=document_scale_capacities,
+                traversal_root=execution_layout.b_route_root,
                 estimator_probability=route_estimator_probability,
                 temperature=route_sampling_temperature,
                 generator=generator,
