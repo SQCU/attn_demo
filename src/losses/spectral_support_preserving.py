@@ -243,6 +243,7 @@ def _epsilon_support_terms(
     relative_epsilons: tuple[float, ...],
     gate_temperature: float,
     denominator_epsilon: float,
+    document_rms_square: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     ids, rms_square = _ragged_context(
         expected,
@@ -250,6 +251,11 @@ def _epsilon_support_terms(
         scale_validity,
         denominator_epsilon,
     )
+    if document_rms_square is not None:
+        rms_square = document_rms_square.to(
+            device=rms_square.device,
+            dtype=rms_square.dtype,
+        ).detach() + denominator_epsilon
     documents = rms_square.shape[0]
     distortions = []
     leakages = []
@@ -373,6 +379,7 @@ def support_preserving_prefix_losses(
         ),
         gate_temperature=float(configuration["gate_temperature"]),
         denominator_epsilon=float(configuration["denominator_epsilon"]),
+        document_rms_square=training_context.get("document_rms_square"),
     )
     gain_temperature = float(configuration["marginal_gain_temperature"])
     marginal_gain = gain_temperature * F.softplus(

@@ -24,7 +24,6 @@ from src.dnn.modules import (
     StochasticSITRoutingConfig,
     SharedCausalSupportRouteConfig,
     SparseMultiLODSITConfig,
-    SparseTreeRouteCodecConfig,
     ZTPMaskOperandRVQConfig,
     ZTPSITSparsityConfig,
 )
@@ -96,6 +95,7 @@ def _transformer_config_from_mapping(
         "rope_kind",
         "rope_theta",
         "rotary_dims",
+        "projection",
         "ffn",
     })
     unknown = tuple(sorted(set(config).difference(fields)))
@@ -118,11 +118,14 @@ def _transformer_config_from_mapping(
         or int(ffn_values["top_k"]) <= 0
         or int(ffn_values["top_k"]) >= int(ffn_values["num_experts"])
         or int(ffn_values["num_shared_experts"]) != 0
+        or int(ffn_values.get("n_group", 1)) != 1
+        or int(ffn_values.get("topk_group", 1)) != 1
         or bool(ffn_values["parallel_dense_moe"])
         or bool(ffn_values["residual_dense_gelu"])
     ):
         raise ValueError(
-            "packed SIT FFN must be routed-only fine-grained sparse MoE"
+            "packed SIT FFN must be routed-only fine-grained sparse MoE "
+            "without dense group-selection masks"
         )
     return ContinuousSITTransformerConfig(
         num_layers=int(config["num_layers"]),
@@ -136,6 +139,17 @@ def _transformer_config_from_mapping(
         rope_kind=str(config["rope_kind"]),
         rope_theta=float(config["rope_theta"]),
         rotary_dims=int(config["rotary_dims"]),
+        projection=IndependentProjectionConfig(
+            backend=str(config["projection"]["backend"]),
+            bias=bool(config["projection"]["bias"]),
+            seed=int(config["projection"]["seed"]),
+            rht_seed=int(config["projection"]["rht_seed"]),
+            regularization_weight=0.0,
+            row_plan_growth_factor=float(
+                config["projection"]["row_plan_growth_factor"]
+            ),
+        ),
+        ffn_training_precision=str(ffn_values["training_precision"]),
         ffn=_ffn_config_from_mapping(config, ffn_values),
         router_bias_update_rate=float(ffn_values["router_bias_update_rate"]),
         quack_dynamic_scheduler=bool(ffn_values["quack_dynamic_scheduler"]),
@@ -346,18 +360,12 @@ def sparse_multilod_sit_config_from_mapping(
     """Construct the explicit open-depth route and address configuration."""
 
     values = config["sparse_multilod"]
-    route = values["route_codec"]
     return SparseMultiLODSITConfig(
         frontier_prior_pseudocount=float(
             values["frontier_prior_pseudocount"]
         ),
         scale_normalization_fractional_bits=int(
             values["scale_normalization_fractional_bits"]
-        ),
-        route_codec=SparseTreeRouteCodecConfig(
-            token_count=int(route["token_count"]),
-            codebook_size=int(route["codebook_size"]),
-            hidden_dim=int(route["hidden_dim"]),
         ),
     )
 

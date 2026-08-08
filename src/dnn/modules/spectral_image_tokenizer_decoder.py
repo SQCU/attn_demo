@@ -24,6 +24,7 @@ from de_fault_transformer.integer_metadata_rvq import (
 from src.data import DecoderExecutionTensorPacket
 
 from .spectral_image_tokenizer_config import ContinuousSITConfig
+from .configured_projection import ConfiguredProjection
 from .spectral_image_tokenizer_encoder import ContinuousSITEncoding
 from .spectral_image_tokenizer_transformer import (
     PackedCausalTransformer,
@@ -49,11 +50,13 @@ class ContinuousSITDecoder(nn.Module):
     ) -> None:
         super().__init__()
         factory = {"device": device, "dtype": dtype}
-        self.latent_embedding = nn.Linear(
+        self.latent_embedding = ConfiguredProjection(
             config.latent_dim,
             config.hidden_dim,
-            bias=config.projection_bias,
-            **factory,
+            config.decoder_backbone.projection,
+            seed_offset=10000,
+            device=device,
+            dtype=dtype,
         )
         metadata_layout = IntegerMetadataRVQTokenLayout.from_config(
             config.metadata_rvq
@@ -128,26 +131,34 @@ class ContinuousSITDecoder(nn.Module):
         *,
         maximum_documents: int | None,
         maximum_sequence_rows: int | None = None,
+        prepare_expert_providers: bool = True,
     ) -> "ContinuousSITDecoder":
         backbone = self.config.decoder_backbone
         top_k = backbone.ffn.top_k
         if maximum_sequence_rows is not None and maximum_sequence_rows <= 0:
             raise ValueError("maximum_sequence_rows must be positive")
+        if maximum_sequence_rows is None:
+            if maximum_documents is None or self.config.tokens_per_scale is None:
+                raise ValueError(
+                    "decoder execution preparation requires a sequence-row capacity"
+                )
+            maximum_sequence_rows = (
+                maximum_documents
+                * (
+                    sum(self.config.tokens_per_scale)
+                    + self.config.metadata_rvq_stage_count
+                    + 5
+                )
+            )
         maximum_routed_rows = (
             maximum_sequence_rows * top_k
-            if maximum_sequence_rows is not None
-            else (
-                None
-                if maximum_documents is None
-                or self.config.tokens_per_scale is None
-                else maximum_documents
-                * sum(self.config.tokens_per_scale)
-                * top_k
-            )
         )
         self.backbone.prepare_compiled_execution_(
             maximum_routed_rows=maximum_routed_rows,
+            maximum_sequence_rows=maximum_sequence_rows,
+            prepare_expert_providers=prepare_expert_providers,
         )
+        self.latent_embedding.preflight(maximum_sequence_rows)
         if (
             self.factorized_patch_outputs is not None
             and self.config.tokens_per_scale is not None
@@ -179,6 +190,7 @@ class ContinuousSITDecoder(nn.Module):
 
     def refresh_low_precision_training_state_(self) -> None:
         self.backbone.refresh_low_precision_training_state_()
+        self.latent_embedding.refresh_low_precision_training_state_()
         if self.factorized_patch_outputs is not None:
             self.factorized_patch_outputs.refresh_low_precision_training_state_()
         if self.independent_patch_outputs is not None:
@@ -259,21 +271,40 @@ class ContinuousSITDecoder(nn.Module):
         """Run the accepted decoder from an explicit in-channel prefix."""
 
         content_state_indices = packed.continuous_positions
-        packed_scale_indices = tuple(
-            content_state_indices.index_select(0, indices)
-            for indices in scale_sequence_indices
-        )
         hidden = self.backbone(
             packed.values,
             packed.document_offsets,
             packed.local_ordinals,
         )
-        scale_values = (
+        scale_values = self.project_content_rows(
+            hidden.index_select(0, content_state_indices),
+            scale_sequence_indices,
+        )
+        return ContinuousSITDecoding(
+            scale_values=scale_values,
+            states=hidden,
+        )
+
+    def project_content_rows(
+        self,
+        content_hidden: torch.Tensor,
+        type_sequence_indices: tuple[torch.Tensor, ...],
+    ) -> tuple[torch.Tensor, ...]:
+        """Apply the configured unembedding bank by coefficient type."""
+
+        if len(type_sequence_indices) != len(self.config.patch_dimensions):
+            raise ValueError(
+                "coefficient unembedding received "
+                f"{len(type_sequence_indices)} types for "
+                f"{len(self.config.patch_dimensions)} configured projections"
+            )
+        return (
             tuple(
-                output(hidden.index_select(0, packed_indices))
-                for output, packed_indices in zip(
+                output(content_hidden.index_select(0, indices))
+                for output, indices in zip(
                     self.patch_outputs,
-                    packed_scale_indices,
+                    type_sequence_indices,
+                    strict=True,
                 )
             )
             if self.factorized_patch_outputs is None
@@ -281,26 +312,22 @@ class ContinuousSITDecoder(nn.Module):
             and self.tied_patch_outputs is None
             else (
                 self.factorized_patch_outputs(
-                    hidden.index_select(0, content_state_indices),
-                    scale_sequence_indices,
+                    content_hidden,
+                    type_sequence_indices,
                 )
                 if self.factorized_patch_outputs is not None
                 else (
                     self.independent_patch_outputs(
-                        hidden.index_select(0, content_state_indices),
-                        scale_sequence_indices,
+                        content_hidden,
+                        type_sequence_indices,
                     )
                     if self.independent_patch_outputs is not None
                     else self.tied_patch_outputs(
-                        hidden.index_select(0, content_state_indices),
-                        scale_sequence_indices,
+                        content_hidden,
+                        type_sequence_indices,
                     )
                 )
             )
-        )
-        return ContinuousSITDecoding(
-            scale_values=scale_values,
-            states=hidden,
         )
 
 

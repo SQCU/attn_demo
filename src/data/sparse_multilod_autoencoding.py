@@ -14,28 +14,34 @@ from de_fault_transformer.integer_metadata_rvq import (
 
 from .field_document_metadata import (
     PackedFieldMetadataRows,
-    fixed_width_metadata_rvq_rows,
 )
 from .configuration import load_data_source_configuration
 from .image_serialization import ImageCoefficientSerialization
 from .source import CoefficientSampleKey
 from .sparse_coefficient_store import (
     SparseCoefficientCursor,
+    SparseResidentCoefficientBatch,
     SparseResidentCoefficientCursor,
     transfer_sparse_coefficient_cursors,
 )
 from .sparse_frontier_sampling import (
     SampledSparseFrontier,
+    SampledSparseFrontierBatch,
     SparseFrontierEstimator,
     SparseFrontierSamplingConfig,
-    SparseFrontierSamplingTrace,
-    sample_sparse_frontiers,
+    SparseFrontierSamplingTraceBatch,
+)
+from .sparse_frontier_tensor_program import (
+    sample_sparse_frontier_tensor_program,
 )
 from .sparse_multilod import (
+    PackedSparseCoefficientScale,
     SparseMultiLODBatch,
     SparseMultiLODDocument,
     SparseCoefficientTokenBatch,
+    SparseCoefficientTokenLayout,
     SparseTreeRoute,
+    SparseTreeExecution,
     pack_sparse_multilod_documents,
     prepare_sparse_coefficient_tokens,
     sparse_tree_route_from_coefficients,
@@ -57,6 +63,7 @@ class PreparedSparseMultiLOD(NamedTuple):
     coefficients: SparseMultiLODBatch
     coefficient_tokens: SparseCoefficientTokenBatch
     tree_route: SparseTreeRoute
+    source_execution: SparseTreeExecution
     metadata_rows: PackedFieldMetadataRows
     metadata_rvq_rows: PackedIntegerDescriptorRows
     log_relative_epsilon: torch.Tensor
@@ -64,7 +71,7 @@ class PreparedSparseMultiLOD(NamedTuple):
 
 class PreparedSampledSparseMultiLOD(NamedTuple):
     prepared: PreparedSparseMultiLOD
-    frontier_traces: tuple[SparseFrontierSamplingTrace, ...]
+    frontier_traces: SparseFrontierSamplingTraceBatch
 
 
 def prepare_sparse_multilod_metadata(
@@ -93,70 +100,86 @@ def prepare_sparse_multilod_metadata(
     maximum_basis_count = (
         descriptor_width - SPARSE_SCALE_NORMALIZATION_PHYSICAL_HEADER_VALUES
     )
-    value_parts = []
-    row_offsets = [0]
-    document_row_offsets = [0]
-    for document in range(coefficients.document_count):
-        document_scale_count = coefficients.document_scale_counts[document]
-        basis_count = min(document_scale_count, maximum_basis_count)
-        scale_ids = torch.arange(
-            document_scale_count,
-            dtype=torch.float32,
-            device=device,
-        )
-        basis_ids = torch.arange(
-            basis_count,
-            dtype=torch.float32,
-            device=device,
-        )
-        basis = torch.cos(
-            math.pi
-            * (scale_ids[:, None] + 0.5)
-            * basis_ids[None, :]
-            / document_scale_count
-        )
-        log_scales = coefficient_tokens.document_scale_input_scales[
-            document, :document_scale_count
-        ].log2().to(torch.float32)
-        coefficients_for_document = (
-            log_scales[:, None] * basis
-        ).mean(dim=0)
-        coefficients_for_document[1:].mul_(2.0)
-        quantized = torch.round(
-            coefficients_for_document * quantization
-        ).to(torch.int64)
-        header = torch.tensor(
-            (SPARSE_SCALE_NORMALIZATION_ROW_TAG,),
-            dtype=torch.int64,
-            device=device,
-        )
-        coordinates = torch.cat((header, quantized))
-        value_parts.append(coordinates)
-        row_offsets.append(row_offsets[-1] + coordinates.shape[0])
-        document_row_offsets.append(document_row_offsets[-1] + 1)
-    rows = PackedFieldMetadataRows(
-        values=torch.cat(tuple(value_parts)),
-        row_offsets=torch.tensor(
-            row_offsets,
-            dtype=torch.int64,
-            device=device,
-        ),
-        document_row_offsets=torch.tensor(
-            document_row_offsets,
-            dtype=torch.int64,
-            device=device,
-        ),
+    document_count = coefficients.document_count
+    scale_count = coefficient_tokens.document_scale_input_scales.shape[1]
+    basis_width = min(scale_count, maximum_basis_count)
+    document_scale_counts = torch.tensor(
+        coefficients.document_scale_counts,
+        dtype=torch.float32,
+        device=device,
     )
-    return rows, fixed_width_metadata_rvq_rows(
-        rows,
-        descriptor_width=descriptor_width,
+    document_basis_counts = document_scale_counts.to(torch.int64).clamp_max(
+        basis_width
+    )
+    scale_ids = torch.arange(
+        scale_count, dtype=torch.float32, device=device
+    )
+    basis_ids = torch.arange(
+        basis_width, dtype=torch.float32, device=device
+    )
+    scale_valid = scale_ids[None] < document_scale_counts[:, None]
+    basis_valid = basis_ids[None] < document_basis_counts[:, None]
+    basis = torch.cos(
+        math.pi
+        * (scale_ids[None, :, None] + 0.5)
+        * basis_ids[None, None, :]
+        / document_scale_counts[:, None, None]
+    )
+    basis = basis * scale_valid[:, :, None].to(basis.dtype)
+    log_scales = coefficient_tokens.document_scale_input_scales.log2().to(
+        torch.float32
+    )
+    series = torch.einsum("dsk,ds->dk", basis, log_scales)
+    series = series / document_scale_counts[:, None]
+    series[:, 1:] = series[:, 1:] * 2.0
+    quantized = torch.round(series * quantization).to(torch.int64)
+    quantized = quantized * basis_valid.to(torch.int64)
+    coordinates = torch.cat((
+        torch.full(
+            (document_count, 1),
+            SPARSE_SCALE_NORMALIZATION_ROW_TAG,
+            dtype=torch.int64,
+            device=device,
+        ),
+        quantized,
+    ), dim=-1)
+    coordinate_counts = document_basis_counts + 1
+    coordinate_slots = torch.arange(
+        coordinates.shape[1], dtype=torch.int64, device=device
+    )
+    coordinate_valid = coordinate_slots[None] < coordinate_counts[:, None]
+    row_offsets = torch.cat((
+        coordinate_counts.new_zeros(1),
+        coordinate_counts.cumsum(0),
+    ))
+    document_row_offsets = torch.arange(
+        document_count + 1, dtype=torch.int64, device=device
+    )
+    rows = PackedFieldMetadataRows(
+        values=coordinates[coordinate_valid],
+        row_offsets=row_offsets,
+        document_row_offsets=document_row_offsets,
+    )
+    physical_values = torch.zeros(
+        document_count,
+        descriptor_width,
+        dtype=torch.int64,
+        device=device,
+    )
+    physical_values[:, 0] = SPARSE_SCALE_NORMALIZATION_ROW_TAG
+    physical_values[:, 2] = 1
+    physical_values[:, 3] = document_basis_counts
+    physical_values[:, 4 : 4 + basis_width] = quantized
+    return rows, PackedIntegerDescriptorRows(
+        values=physical_values,
+        document_row_offsets=document_row_offsets,
     )
 
 
 def sparse_scale_input_scales_from_metadata_rows(
     rows: PackedIntegerDescriptorRows,
     *,
-    document_scale_counts: tuple[int, ...],
+    document_scale_counts: tuple[int, ...] | torch.Tensor,
     scale_count: int,
     fractional_bits: int,
 ) -> torch.Tensor:
@@ -177,14 +200,16 @@ def sparse_scale_input_scales_from_metadata_rows(
     coefficients = values[:, 4:].to(torch.float32) / float(
         1 << fractional_bits
     )
-    document_basis_counts = torch.tensor(
-        tuple(
-            min(count, basis_slots.shape[0])
-            for count in document_scale_counts
-        ),
-        dtype=torch.int64,
-        device=values.device,
+    scale_counts = (
+        document_scale_counts.to(device=values.device, dtype=torch.int64)
+        if isinstance(document_scale_counts, torch.Tensor)
+        else torch.tensor(
+            document_scale_counts,
+            dtype=torch.int64,
+            device=values.device,
+        )
     )
+    document_basis_counts = scale_counts.clamp_max(basis_slots.shape[0])
     coefficients = coefficients * basis_slots[None, :].lt(
         document_basis_counts[:, None]
     ).to(coefficients.dtype)
@@ -193,11 +218,7 @@ def sparse_scale_input_scales_from_metadata_rows(
         dtype=torch.float32,
         device=rows.values.device,
     )
-    scale_counts = torch.tensor(
-        document_scale_counts,
-        dtype=torch.float32,
-        device=values.device,
-    )
+    scale_counts = scale_counts.to(torch.float32)
     basis = torch.cos(
         math.pi
         * (scale_slots[None, :, None] + 0.5)
@@ -221,11 +242,32 @@ def prepare_sparse_multilod_documents(
     """Pack already executed sparse documents without opening a data source."""
 
     coefficients = pack_sparse_multilod_documents(documents)
+    return prepare_sparse_multilod_batch(
+        coefficients,
+        serialization=serialization,
+        metadata_descriptor_width=metadata_descriptor_width,
+        scale_normalization_fractional_bits=(
+            scale_normalization_fractional_bits
+        ),
+    )
+
+
+def prepare_sparse_multilod_batch(
+    coefficients: SparseMultiLODBatch,
+    *,
+    serialization: ImageCoefficientSerialization,
+    metadata_descriptor_width: int,
+    scale_normalization_fractional_bits: int,
+    token_layout: SparseCoefficientTokenLayout | None = None,
+) -> PreparedSparseMultiLOD:
+    """Frame an already packed sampler batch without reconstructing documents."""
+
     coefficient_tokens = prepare_sparse_coefficient_tokens(
         coefficients,
         scale_normalization_fractional_bits=(
             scale_normalization_fractional_bits
         ),
+        layout=token_layout,
     )
     metadata_rows, metadata_rvq_rows = prepare_sparse_multilod_metadata(
         coefficients,
@@ -236,10 +278,23 @@ def prepare_sparse_multilod_documents(
             scale_normalization_fractional_bits
         ),
     )
+    tree_route = sparse_tree_route_from_coefficients(coefficients)
+    source_execution = SparseTreeExecution(
+        scale_ordinals=coefficient_tokens.scale_ordinals,
+        scale_document_offsets=coefficient_tokens.scale_document_offsets,
+        content_document_offsets=(
+            coefficient_tokens.content_document_offsets
+        ),
+        scale_sequence_indices=coefficient_tokens.scale_sequence_indices,
+        sequence_index_base=coefficient_tokens.sequence_index_base,
+        sequence_scale_ids=coefficient_tokens.sequence_scale_ids,
+        sequence_ordinals=coefficient_tokens.sequence_ordinals,
+    )
     return PreparedSparseMultiLOD(
         coefficients=coefficients,
         coefficient_tokens=coefficient_tokens,
-        tree_route=sparse_tree_route_from_coefficients(coefficients),
+        tree_route=tree_route,
+        source_execution=source_execution,
         metadata_rows=metadata_rows,
         metadata_rvq_rows=metadata_rvq_rows,
         log_relative_epsilon=torch.tensor(
@@ -248,6 +303,323 @@ def prepare_sparse_multilod_documents(
             device=coefficients.document_rms.device,
         ).log(),
     )
+
+
+def _slice_offsets(
+    offsets: torch.Tensor,
+    start: int,
+    stop: int,
+    base: int,
+) -> torch.Tensor:
+    return offsets[start : stop + 1] - base
+
+
+def _slice_prepared_sparse_multilod(
+    prepared: PreparedSparseMultiLOD,
+    *,
+    document_start: int,
+    document_stop: int,
+    scale_row_prefixes: tuple[tuple[int, ...], ...],
+    content_prefix: tuple[int, ...],
+    metadata_value_prefix: tuple[int, ...],
+) -> PreparedSparseMultiLOD:
+    """Take a contiguous document view from one globally prepared batch."""
+
+    coefficients = prepared.coefficients
+    tokens = prepared.coefficient_tokens
+    scale_slices = tuple(
+        slice(prefix[document_start], prefix[document_stop])
+        for prefix in scale_row_prefixes
+    )
+    packed_scales = tuple(
+        PackedSparseCoefficientScale(
+            values=scale.values[row_slice],
+            ordinals=scale.ordinals[row_slice],
+            valid_counts=scale.valid_counts[row_slice],
+            significant=scale.significant[row_slice],
+            successor_masks=scale.successor_masks[row_slice],
+            document_offsets=_slice_offsets(
+                scale.document_offsets,
+                document_start,
+                document_stop,
+                row_slice.start,
+            ),
+            document_row_counts=scale.document_row_counts[
+                document_start:document_stop
+            ],
+            document_capacities=scale.document_capacities[
+                document_start:document_stop
+            ],
+        )
+        for scale, row_slice in zip(
+            coefficients.scales, scale_slices, strict=True
+        )
+    )
+    content_start = content_prefix[document_start]
+    content_stop = content_prefix[document_stop]
+    sliced_coefficients = SparseMultiLODBatch(
+        scales=packed_scales,
+        layouts=coefficients.layouts[document_start:document_stop],
+        document_rms=coefficients.document_rms[document_start:document_stop],
+        ground_truth_scale_squared_sums=(
+            coefficients.ground_truth_scale_squared_sums[
+                document_start:document_stop
+            ]
+        ),
+        ground_truth_scale_valid_counts=(
+            coefficients.ground_truth_scale_valid_counts[
+                document_start:document_stop
+            ]
+        ),
+        relative_epsilon=coefficients.relative_epsilon,
+        source_parameters=coefficients.source_parameters[
+            document_start:document_stop
+        ],
+        document_scale_counts=coefficients.document_scale_counts[
+            document_start:document_stop
+        ],
+    )
+    sliced_tokens = SparseCoefficientTokenBatch(
+        scale_values=tuple(
+            value[row_slice]
+            for value, row_slice in zip(
+                tokens.scale_values, scale_slices, strict=True
+            )
+        ),
+        scale_ordinals=tuple(
+            value[row_slice]
+            for value, row_slice in zip(
+                tokens.scale_ordinals, scale_slices, strict=True
+            )
+        ),
+        scale_successor_masks=tuple(
+            value[row_slice]
+            for value, row_slice in zip(
+                tokens.scale_successor_masks, scale_slices, strict=True
+            )
+        ),
+        scale_significant=tuple(
+            value[row_slice]
+            for value, row_slice in zip(
+                tokens.scale_significant, scale_slices, strict=True
+            )
+        ),
+        scale_input_scales=tuple(
+            value[row_slice]
+            for value, row_slice in zip(
+                tokens.scale_input_scales, scale_slices, strict=True
+            )
+        ),
+        document_scale_input_scales=tokens.document_scale_input_scales[
+            document_start:document_stop
+        ],
+        scale_document_offsets=tuple(
+            scale.document_offsets for scale in packed_scales
+        ),
+        content_document_offsets=_slice_offsets(
+            tokens.content_document_offsets,
+            document_start,
+            document_stop,
+            content_start,
+        ),
+        scale_sequence_indices=tuple(
+            indices[row_slice]
+            for indices, row_slice in zip(
+                tokens.scale_sequence_indices, scale_slices, strict=True
+            )
+        ),
+        sequence_index_base=content_start,
+        sequence_scale_ids=tokens.sequence_scale_ids[
+            content_start:content_stop
+        ],
+        sequence_ordinals=tokens.sequence_ordinals[
+            content_start:content_stop
+        ],
+        document_scale_counts=tokens.document_scale_counts[
+            document_start:document_stop
+        ],
+    )
+    metadata_start = metadata_value_prefix[document_start]
+    metadata_stop = metadata_value_prefix[document_stop]
+    metadata = prepared.metadata_rows
+    sliced_metadata = PackedFieldMetadataRows(
+        values=metadata.values[metadata_start:metadata_stop],
+        row_offsets=_slice_offsets(
+            metadata.row_offsets,
+            document_start,
+            document_stop,
+            metadata_start,
+        ),
+        document_row_offsets=_slice_offsets(
+            metadata.document_row_offsets,
+            document_start,
+            document_stop,
+            document_start,
+        ),
+    )
+    route = prepared.tree_route
+    sliced_route = SparseTreeRoute(
+        scale_successor_masks=tuple(
+            masks[row_slice]
+            for masks, row_slice in zip(
+                route.scale_successor_masks,
+                scale_slices,
+                strict=True,
+            )
+        ),
+        scale_document_offsets=tuple(
+            scale.document_offsets for scale in packed_scales
+        ),
+        root_capacities=route.root_capacities[
+            document_start:document_stop
+        ],
+    )
+    return PreparedSparseMultiLOD(
+        coefficients=sliced_coefficients,
+        coefficient_tokens=sliced_tokens,
+        tree_route=sliced_route,
+        source_execution=SparseTreeExecution(
+            scale_ordinals=sliced_tokens.scale_ordinals,
+            scale_document_offsets=sliced_tokens.scale_document_offsets,
+            content_document_offsets=sliced_tokens.content_document_offsets,
+            scale_sequence_indices=sliced_tokens.scale_sequence_indices,
+            sequence_index_base=sliced_tokens.sequence_index_base,
+            sequence_scale_ids=sliced_tokens.sequence_scale_ids,
+            sequence_ordinals=sliced_tokens.sequence_ordinals,
+        ),
+        metadata_rows=sliced_metadata,
+        metadata_rvq_rows=PackedIntegerDescriptorRows(
+            values=prepared.metadata_rvq_rows.values[
+                document_start:document_stop
+            ],
+            document_row_offsets=_slice_offsets(
+                prepared.metadata_rvq_rows.document_row_offsets,
+                document_start,
+                document_stop,
+                document_start,
+            ),
+        ),
+        log_relative_epsilon=prepared.log_relative_epsilon,
+    )
+
+
+def prepare_sparse_multilod_document_groups(
+    document_groups: tuple[tuple[SparseMultiLODDocument, ...], ...],
+    *,
+    serialization: ImageCoefficientSerialization,
+    metadata_descriptor_width: int,
+    scale_normalization_fractional_bits: int,
+) -> tuple[PreparedSparseMultiLOD, ...]:
+    """Prepare one outer ragged batch once, then expose zero-copy groups."""
+
+    documents = tuple(
+        document for group in document_groups for document in group
+    )
+    prepared = prepare_sparse_multilod_documents(
+        documents,
+        serialization=serialization,
+        metadata_descriptor_width=metadata_descriptor_width,
+        scale_normalization_fractional_bits=(
+            scale_normalization_fractional_bits
+        ),
+    )
+    scale_count = len(prepared.coefficients.scales)
+    scale_row_prefixes = []
+    for scale in range(scale_count):
+        prefix = [0]
+        for document in documents:
+            prefix.append(prefix[-1] + (
+                document.scales[scale].row_count
+                if scale < len(document.scales)
+                else 0
+            ))
+        scale_row_prefixes.append(tuple(prefix))
+    content_prefix = [0]
+    metadata_value_prefix = [0]
+    maximum_basis_count = (
+        metadata_descriptor_width
+        - SPARSE_SCALE_NORMALIZATION_PHYSICAL_HEADER_VALUES
+    )
+    for document in documents:
+        content_prefix.append(content_prefix[-1] + document.row_count)
+        metadata_value_prefix.append(
+            metadata_value_prefix[-1]
+            + 1
+            + min(len(document.scales), maximum_basis_count)
+        )
+    results = []
+    document_start = 0
+    for group in document_groups:
+        document_stop = document_start + len(group)
+        results.append(_slice_prepared_sparse_multilod(
+            prepared,
+            document_start=document_start,
+            document_stop=document_stop,
+            scale_row_prefixes=tuple(scale_row_prefixes),
+            content_prefix=tuple(content_prefix),
+            metadata_value_prefix=tuple(metadata_value_prefix),
+        ))
+        document_start = document_stop
+    return tuple(results)
+
+
+def prepare_sampled_sparse_multilod_groups(
+    sampled: SampledSparseFrontierBatch,
+    group_sizes: tuple[int, ...],
+    *,
+    serialization: ImageCoefficientSerialization,
+    metadata_descriptor_width: int,
+    scale_normalization_fractional_bits: int,
+) -> tuple[PreparedSparseMultiLOD, ...]:
+    """Frame sampler-owned scale packs once and expose contiguous group views."""
+
+    if sum(group_sizes) != sampled.document_count:
+        raise ValueError("frontier group sizes must cover the sampled batch")
+    prepared = prepare_sparse_multilod_batch(
+        sampled.coefficients,
+        serialization=serialization,
+        metadata_descriptor_width=metadata_descriptor_width,
+        scale_normalization_fractional_bits=(
+            scale_normalization_fractional_bits
+        ),
+        token_layout=sampled.token_layout,
+    )
+    scale_row_prefixes = []
+    for scale in sampled.coefficients.scales:
+        prefix = [0]
+        for count in scale.document_row_counts:
+            prefix.append(prefix[-1] + count)
+        scale_row_prefixes.append(tuple(prefix))
+    document_row_counts = sampled.coefficients.document_row_counts()
+    content_prefix = [0]
+    metadata_value_prefix = [0]
+    maximum_basis_count = (
+        metadata_descriptor_width
+        - SPARSE_SCALE_NORMALIZATION_PHYSICAL_HEADER_VALUES
+    )
+    for rows, scales in zip(
+        document_row_counts,
+        sampled.coefficients.document_scale_counts,
+        strict=True,
+    ):
+        content_prefix.append(content_prefix[-1] + rows)
+        metadata_value_prefix.append(
+            metadata_value_prefix[-1] + 1 + min(scales, maximum_basis_count)
+        )
+    results = []
+    document_start = 0
+    for size in group_sizes:
+        document_stop = document_start + size
+        results.append(_slice_prepared_sparse_multilod(
+            prepared,
+            document_start=document_start,
+            document_stop=document_stop,
+            scale_row_prefixes=tuple(scale_row_prefixes),
+            content_prefix=tuple(content_prefix),
+            metadata_value_prefix=tuple(metadata_value_prefix),
+        ))
+        document_start = document_stop
+    return tuple(results)
 
 
 @dataclass(frozen=True, slots=True)
@@ -267,6 +639,34 @@ class SparseMultiLODDataModule:
 
         return prepare_sparse_multilod_documents(
             documents,
+            serialization=self.serialization,
+            metadata_descriptor_width=self.metadata_descriptor_width,
+            scale_normalization_fractional_bits=(
+                self.scale_normalization_fractional_bits
+            ),
+        )
+
+    def prepare_document_groups(
+        self,
+        document_groups: tuple[tuple[SparseMultiLODDocument, ...], ...],
+    ) -> tuple[PreparedSparseMultiLOD, ...]:
+        return prepare_sparse_multilod_document_groups(
+            document_groups,
+            serialization=self.serialization,
+            metadata_descriptor_width=self.metadata_descriptor_width,
+            scale_normalization_fractional_bits=(
+                self.scale_normalization_fractional_bits
+            ),
+        )
+
+    def prepare_sampled_groups(
+        self,
+        sampled: SampledSparseFrontierBatch,
+        group_sizes: tuple[int, ...],
+    ) -> tuple[PreparedSparseMultiLOD, ...]:
+        return prepare_sampled_sparse_multilod_groups(
+            sampled,
+            group_sizes,
             serialization=self.serialization,
             metadata_descriptor_width=self.metadata_descriptor_width,
             scale_normalization_fractional_bits=(
@@ -343,10 +743,15 @@ class SparseMultiLODDataModule:
             generator=generator,
         )
         return PreparedSampledSparseMultiLOD(
-            prepared=self.prepare_documents(
-                tuple(frontier.document for frontier in sampled)
+            prepared=prepare_sparse_multilod_batch(
+                sampled.coefficients,
+                serialization=self.serialization,
+                metadata_descriptor_width=self.metadata_descriptor_width,
+                scale_normalization_fractional_bits=(
+                    self.scale_normalization_fractional_bits
+                ),
             ),
-            frontier_traces=tuple(frontier.trace for frontier in sampled),
+            frontier_traces=sampled.trace,
         )
 
     def sample_frontiers_from_cursors(
@@ -358,14 +763,41 @@ class SparseMultiLODDataModule:
         estimator_perplexity: float | Sequence[float],
         device: torch.device | str,
         generator: torch.Generator | None = None,
-    ) -> tuple[SampledSparseFrontier, ...]:
+    ) -> SampledSparseFrontierBatch:
         """Return unpacked sampled documents for live-token batch planning."""
 
-        return sample_sparse_frontiers(
-            cursors,
+        if not cursors or cursors[0].batch is None:
+            raise ValueError("frontier cursors require a resident tensor batch")
+        resident = cursors[0].batch
+        if any(cursor.batch is not resident for cursor in cursors):
+            raise ValueError("frontier cursors must share one resident batch")
+        return self.sample_frontiers_from_resident_batch(
+            resident,
             estimator,
             sampling,
             estimator_perplexity=estimator_perplexity,
+            device=device,
+            generator=generator,
+        )
+
+    def sample_frontiers_from_resident_batch(
+        self,
+        resident: SparseResidentCoefficientBatch,
+        estimator: SparseFrontierEstimator,
+        sampling: SparseFrontierSamplingConfig,
+        *,
+        estimator_perplexity: float | Sequence[float],
+        device: torch.device | str,
+        generator: torch.Generator | None = None,
+    ) -> SampledSparseFrontierBatch:
+        return sample_sparse_frontier_tensor_program(
+            resident,
+            estimator,
+            sampling,
+            estimator_perplexity=estimator_perplexity,
+            scale_normalization_fractional_bits=(
+                self.scale_normalization_fractional_bits
+            ),
             device=device,
             generator=generator,
         )
@@ -443,6 +875,7 @@ __all__ = [
     "open_sparse_multilod_data_module",
     "open_sparse_multilod_autoencoding_data_module",
     "prepare_sparse_multilod_metadata",
+    "prepare_sparse_multilod_document_groups",
     "prepare_sparse_multilod_documents",
     "sparse_scale_input_scales_from_metadata_rows",
 ]

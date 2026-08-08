@@ -65,6 +65,10 @@ def _field_losses(
         query_indices=states.content_indices,
         field_document_offsets=targets.document_offsets,
         field_positions=targets.positions,
+        contextualizer_layout=estimators[0].prepare_execution_layout(
+            states.document_offsets,
+            states.positions,
+        ),
     )
     a_estimate = estimators[0](sequence)
     b_estimate = estimators[1](sequence._replace(states=states.final_states))

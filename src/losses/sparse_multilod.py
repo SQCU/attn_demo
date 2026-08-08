@@ -1,17 +1,19 @@
 """Coefficient-native objectives for exact row-sparse multi-LOD SIT."""
 
+from collections.abc import Mapping
 from typing import NamedTuple
 
 import torch
 import torch.nn.functional as functional
 
-from src.data.sparse_frontier_sampling import SparseFrontierSamplingTrace
+from src.data.sparse_frontier_sampling import SparseFrontierSamplingTraceBatch
 from src.data.sparse_ordered_lookup import sparse_ordered_lookup
 from src.data.sparse_tree_statistics import (
     SparseTreeLaw,
     combine_sparse_tree_laws,
     sparse_tree_law_from_packed_rows,
 )
+from .spectral_support_preserving import support_preserving_prefix_losses
 
 
 class SparseMultiLODLosses(NamedTuple):
@@ -34,6 +36,10 @@ class SparseMultiLODLosses(NamedTuple):
     executed_excess_to_a_sampled_target_fraction: torch.Tensor
     executed_to_a_sampled_target_row_ratio: torch.Tensor
     metadata_rvq_fit: torch.Tensor
+    route_rvq_fit: torch.Tensor
+    support_prefix: torch.Tensor
+    support_band_relative: torch.Tensor
+    support_inactive_leakage: torch.Tensor
 
 
 class SparseFrontierLosses(NamedTuple):
@@ -90,39 +96,24 @@ def _categorical_js(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
 
 
 def sparse_frontier_losses(
-    traces: tuple[SparseFrontierSamplingTrace, ...],
+    trace: SparseFrontierSamplingTraceBatch,
     *,
     accumulation_dtype: torch.dtype = torch.float32,
 ) -> SparseFrontierLosses:
-    logits = torch.cat(
-        tuple(logits for trace in traces for logits in trace.scale_logits)
-    ).to(accumulation_dtype)
-    targets = torch.cat(
-        tuple(target for trace in traces for target in trace.scale_target_masks)
-    ).to(torch.int64)
-    selections = torch.cat(
-        tuple(
-            selection
-            for trace in traces
-            for selection in trace.scale_estimator_selections
-        )
-    )
+    logits = torch.cat(trace.scale_logits).to(accumulation_dtype)
+    targets = torch.cat(trace.scale_target_masks).to(torch.int64)
+    selections = torch.cat(trace.scale_estimator_selections)
     nll = functional.cross_entropy(logits, targets)
-    scale_count = max(len(trace.scale_logits) for trace in traces)
     perplexity_by_scale = torch.stack(tuple(
         functional.cross_entropy(
-            torch.cat(tuple(
-                trace.scale_logits[scale]
-                for trace in traces
-                if scale < len(trace.scale_logits)
-            )).to(accumulation_dtype),
-            torch.cat(tuple(
-                trace.scale_target_masks[scale]
-                for trace in traces
-                if scale < len(trace.scale_target_masks)
-            )).to(torch.int64),
+            logits_by_scale.to(accumulation_dtype),
+            targets_by_scale.to(torch.int64),
         ).exp()
-        for scale in range(scale_count)
+        for logits_by_scale, targets_by_scale in zip(
+            trace.scale_logits,
+            trace.scale_target_masks,
+            strict=True,
+        )
     ))
     predicted = logits.argmax(dim=-1)
     target_counts = torch.bincount(targets, minlength=16).to(torch.float32)
@@ -538,17 +529,10 @@ def _counterfactual_edge_energies(
     prepared,
     scale_edge_energies: tuple[torch.Tensor, ...],
 ) -> torch.Tensor:
-    """Reorder scale-major GT edge energies to codec-fit sequence order."""
+    """Keep GT edge energies in the encoder objective's scale-major order."""
 
-    scale_major = torch.cat(scale_edge_energies)
-    sequence_indices = torch.cat(
-        prepared.coefficient_tokens.scale_sequence_indices
-    )
-    return scale_major.new_empty(scale_major.shape).index_copy(
-        0,
-        sequence_indices,
-        scale_major,
-    )
+    del prepared
+    return torch.cat(scale_edge_energies)
 
 
 def _visited_policy_edge_energies(
@@ -620,6 +604,7 @@ def sparse_multilod_losses(
     decoding,
     prepared,
     *,
+    configuration: Mapping[str, object],
     route_weight: float,
     metadata_rvq_weight: float,
     accumulation_dtype: torch.dtype = torch.float32,
@@ -635,7 +620,16 @@ def sparse_multilod_losses(
     its target subtree. No exact route repair or dense support mask participates.
     """
 
-    scale_losses = []
+    if str(configuration["name"]) != (
+        "epsilon_energy_balanced_support_preserving_prefix"
+    ):
+        raise ValueError(
+            "sparse multi-LOD training requires the configured "
+            "support-preserving objective"
+        )
+    aligned_predictions = []
+    target_validity = []
+    target_valid_coefficients = []
     coefficients = prepared.coefficients
     target_row_total = 0
     predicted_row_total = 0
@@ -644,140 +638,165 @@ def sparse_multilod_losses(
         (), dtype=torch.int64, device=reference.device
     )
     excess_row_total = torch.zeros_like(missed_row_total)
-    document_loss_sums = torch.zeros(
-        prepared.coefficients.document_count,
-        dtype=accumulation_dtype,
-        device=reference.device,
-    )
-    document_loss_counts = torch.zeros(
-        prepared.coefficients.document_count,
-        dtype=torch.int64,
-        device=reference.device,
-    )
     policy_targets = encoder_forward.on_policy_targets
     scale_count = len(prepared.coefficients.scales)
     for scale in range(scale_count):
-        scale_document_sums = document_loss_sums.new_zeros(
-            prepared.coefficients.document_count
-        )
-        scale_document_counts = torch.zeros(
-            prepared.coefficients.document_count,
-            dtype=torch.int64,
-            device=reference.device,
-        )
         if scale < len(decoding.scale_values):
             predicted = decoding.scale_values[scale]
-            predicted_offsets = decoding.scale_document_offsets[scale]
-            executed_target = policy_targets.scale_values[scale]
-            executed_valid_counts = policy_targets.scale_valid_counts[scale]
             executed_present = policy_targets.scale_present[scale]
-            executed_document_ids = _row_document_ids(
-                predicted_offsets,
-                predicted.shape[0],
-            )
-            target_document_scales = (
-                prepared.coefficient_tokens.document_scale_input_scales
-            )
-            loss_document_scales = target_document_scales[:, scale]
-            loss_input_scale = loss_document_scales.index_select(
-                0, executed_document_ids
-            ).to(accumulation_dtype)[:, None]
-            difference = (
-                predicted.to(accumulation_dtype)
-                - executed_target.to(accumulation_dtype)
-            ) * loss_input_scale
-            coordinate_ids = torch.arange(
-                difference.shape[-1],
-                dtype=torch.int64,
-                device=difference.device,
-            )
-            executed_valid = coordinate_ids[None, :].lt(
-                executed_valid_counts[:, None]
-            )
-            executed_row_loss = (
-                difference.square() * executed_valid.to(difference.dtype)
-            ).sum(dim=-1) / executed_valid_counts.clamp_min(1).to(
-                difference.dtype
-            )
-            scale_document_sums = scale_document_sums.index_add(
-                0, executed_document_ids, executed_row_loss
-            )
-            scale_document_counts.index_add_(
-                0,
-                executed_document_ids,
-                torch.ones_like(executed_document_ids),
-            )
             predicted_row_total += predicted.shape[0]
             excess_row_total.add_((~executed_present).sum())
 
         if scale < len(prepared.coefficients.scales):
             rows = prepared.coefficients.scales[scale]
             ground_truth_selected = policy_targets.ground_truth_selected[scale]
-            document_input_scales = (
-                prepared.coefficient_tokens.document_scale_input_scales[
-                    :, scale
-                ].to(accumulation_dtype)
-            )
             ground_truth_document_ids = _row_document_ids(
                 rows.document_offsets,
                 rows.values.shape[0],
             )
-            missed = ~ground_truth_selected
-            missed_values = rows.values.to(accumulation_dtype)
-            missed_valid_counts = rows.valid_counts
-            missed_document_ids = ground_truth_document_ids
-            missed_input_scale = document_input_scales.index_select(
-                0, missed_document_ids
-            )
-            missed_difference = missed_values * missed_input_scale[:, None]
-            missed_coordinate_ids = torch.arange(
-                missed_difference.shape[-1],
+            coordinate_ids = torch.arange(
+                rows.values.shape[-1],
                 dtype=torch.int64,
-                device=missed_difference.device,
+                device=rows.values.device,
             )
-            missed_valid = missed_coordinate_ids[None, :].lt(
-                missed_valid_counts[:, None]
+            validity = coordinate_ids[None, :].lt(
+                rows.valid_counts.to(torch.int64)[:, None]
             )
-            missed_row_loss = (
-                missed_difference.square()
-                * missed_valid.to(missed_difference.dtype)
-            ).sum(dim=-1) / missed_valid_counts.clamp_min(1).to(
-                missed_difference.dtype
-            )
-            missed_row_loss = missed_row_loss * missed.to(
-                missed_row_loss.dtype
-            )
-            scale_document_sums = scale_document_sums.index_add(
-                0, missed_document_ids, missed_row_loss
-            )
-            scale_document_counts.index_add_(
-                0,
-                missed_document_ids,
-                missed.to(missed_document_ids.dtype),
-            )
+            target_validity.append(validity)
+            target_valid_coefficients.append(rows.valid_counts)
+            if scale < len(decoding.scale_values):
+                predicted_documents = _row_document_ids(
+                    decoding.scale_document_offsets[scale],
+                    decoding.scale_values[scale].shape[0],
+                )
+                if decoding.scale_values[scale].shape[0] == 0:
+                    aligned = torch.zeros_like(rows.values)
+                else:
+                    prediction_indices, prediction_present = (
+                        sparse_ordered_lookup(
+                            ground_truth_document_ids,
+                            rows.ordinals,
+                            predicted_documents,
+                            decoding.scale_ordinals[scale],
+                        )
+                    )
+                    gathered_prediction = decoding.scale_values[
+                        scale
+                    ].index_select(0, prediction_indices)
+                    aligned = torch.where(
+                        prediction_present[:, None],
+                        gathered_prediction,
+                        torch.zeros_like(gathered_prediction),
+                    )
+            else:
+                aligned = torch.zeros_like(rows.values)
+            aligned_predictions.append(aligned)
+            missed = ~ground_truth_selected
             target_row_total += rows.values.shape[0]
             missed_row_total.add_(missed.sum())
 
-        active_documents = scale_document_counts.gt(0)
-        scale_document_means = (
-            scale_document_sums
-            / scale_document_counts.clamp_min(1).to(
-                scale_document_sums.dtype
-            )
+    stable_scale_losses = []
+    for prediction, rows, validity in zip(
+        aligned_predictions,
+        prepared.coefficients.scales,
+        target_validity,
+        strict=True,
+    ):
+        document_ids = _row_document_ids(
+            rows.document_offsets,
+            rows.values.shape[0],
         )
-        scale_losses.append(
-            scale_document_means.sum()
-            / active_documents.sum().clamp_min(1).to(
-                scale_document_sums.dtype
-            )
+        row_square_error = (
+            (prediction.to(accumulation_dtype) - rows.values.to(
+                accumulation_dtype
+            )).square()
+            * validity.to(accumulation_dtype)
+        ).sum(dim=-1)
+        document_square_error = row_square_error.new_zeros(
+            prepared.coefficients.document_count
+        ).index_add(0, document_ids, row_square_error)
+        document_scalar_count = row_square_error.new_zeros(
+            prepared.coefficients.document_count
+        ).index_add(
+            0,
+            document_ids,
+            rows.valid_counts.to(accumulation_dtype),
         )
-        document_loss_sums = document_loss_sums + scale_document_sums
-        document_loss_counts.add_(scale_document_counts)
-
-    coefficient = (
-        document_loss_sums
-        / document_loss_counts.to(document_loss_sums.dtype)
-    ).mean()
+        active = document_scalar_count.gt(0)
+        stable_scale_losses.append(
+            ((
+                document_square_error
+                / document_scalar_count.clamp_min(1.0)
+            ) * active.to(document_square_error.dtype)).sum()
+            / active.sum().clamp_min(1).to(document_square_error.dtype)
+        )
+    scale_losses = stable_scale_losses
+    support_configuration = dict(configuration)
+    configured_scale_weights = tuple(
+        float(value) for value in configuration.get("scale_weights", (1.0,))
+    )
+    configured_leakage_weights = tuple(
+        float(value)
+        for value in configuration.get(
+            "inactive_leakage_scale_weights", (1.0,)
+        )
+    )
+    support_configuration["scale_weights"] = [
+        configured_scale_weights[
+            min(scale, len(configured_scale_weights) - 1)
+        ]
+        for scale in range(scale_count)
+    ]
+    support_configuration["inactive_leakage_scale_weights"] = [
+        configured_leakage_weights[
+            min(scale, len(configured_leakage_weights) - 1)
+        ]
+        for scale in range(scale_count)
+    ]
+    support = support_preserving_prefix_losses(
+        tuple(aligned_predictions),
+        {
+            "target_scale_values": tuple(
+                rows.values for rows in prepared.coefficients.scales
+            ),
+            "scale_document_offsets": tuple(
+                rows.document_offsets
+                for rows in prepared.coefficients.scales
+            ),
+            "scale_validity": tuple(target_validity),
+            "scale_valid_coefficients": tuple(
+                target_valid_coefficients
+            ),
+            "document_rms_square": (
+                prepared.coefficients.document_rms.float().square()
+            ),
+        },
+        configuration=support_configuration,
+        accumulation_dtype=accumulation_dtype,
+    )
+    # The support objective is reduced over the immutable GT row set. False
+    # positives are scored separately against zero and normalized by the same
+    # GT scalar count; they can never enlarge their own denominator.
+    excess_energy = reference.new_zeros((), dtype=accumulation_dtype)
+    target_scalar_count = sum(
+        rows.valid_counts.to(accumulation_dtype).sum()
+        for rows in prepared.coefficients.scales
+    ).clamp_min(1.0)
+    for scale, predicted in enumerate(decoding.scale_values):
+        present = policy_targets.scale_present[scale]
+        valid_counts = policy_targets.scale_valid_counts[scale]
+        coordinates = torch.arange(
+            predicted.shape[-1],
+            dtype=torch.int64,
+            device=predicted.device,
+        )
+        valid = coordinates[None, :].lt(valid_counts[:, None])
+        excess_energy = excess_energy + (
+            predicted.to(accumulation_dtype).square()
+            * valid.to(accumulation_dtype)
+            * (~present)[:, None].to(accumulation_dtype)
+        ).sum()
+    coefficient = support.total.mean() + excess_energy / target_scalar_count
     counterfactual_route_nll = functional.cross_entropy(
         encoder_forward.successor_logits.to(accumulation_dtype),
         encoder_forward.successor_targets,
@@ -826,6 +845,9 @@ def sparse_multilod_losses(
     metadata_fit = encoder_forward.encoding.metadata_rvq_fit_loss.to(
         accumulation_dtype
     )
+    route_fit = encoder_forward.encoding.route_fit_loss.to(
+        accumulation_dtype
+    )
     return SparseMultiLODLosses(
         total=(
             coefficient
@@ -845,6 +867,7 @@ def sparse_multilod_losses(
                 )
             )
             + float(metadata_rvq_weight) * metadata_fit
+            + float(route_weight) * route_fit
         ),
         coefficient=coefficient,
         coefficient_by_scale=torch.stack(tuple(scale_losses)),
@@ -889,6 +912,10 @@ def sparse_multilod_losses(
             predicted_row_total / target_row_total
         ),
         metadata_rvq_fit=metadata_fit,
+        route_rvq_fit=route_fit,
+        support_prefix=support.prefix.mean(),
+        support_band_relative=support.band_relative.mean(),
+        support_inactive_leakage=support.inactive_leakage.mean(),
     )
 
 

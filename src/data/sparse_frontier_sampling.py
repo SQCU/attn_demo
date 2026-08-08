@@ -8,6 +8,11 @@ import torch
 
 from .sparse_coefficient_store import SparseResidentCoefficientCursor
 from .sparse_multilod import SparseCoefficientRows, SparseMultiLODDocument
+from .sparse_multilod import (
+    PackedSparseCoefficientScale,
+    SparseCoefficientTokenLayout,
+    SparseMultiLODBatch,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,6 +30,7 @@ class SparseFrontierEstimatorSequence:
     row_group_scales: tuple[int, ...]
     geometry_headers: torch.Tensor
     scale_ids: torch.Tensor
+    sequence_ordinals: torch.Tensor
     input_scales: torch.Tensor
     document_offsets: torch.Tensor
     positions: torch.Tensor
@@ -71,6 +77,36 @@ class SparseFrontierSamplingTrace:
 class SampledSparseFrontier:
     document: SparseMultiLODDocument
     trace: SparseFrontierSamplingTrace
+
+
+@dataclass(frozen=True, slots=True)
+class SparseFrontierSamplingTraceBatch:
+    """Scale-packed A-policy supervision; no per-document Python traces."""
+
+    scale_logits: tuple[torch.Tensor, ...]
+    scale_target_masks: tuple[torch.Tensor, ...]
+    scale_sampled_masks: tuple[torch.Tensor, ...]
+    scale_estimator_selections: tuple[torch.Tensor, ...]
+    scale_estimator_probabilities: tuple[float, ...]
+    executed_rows: int
+    document_scale_executed_row_counts: tuple[tuple[int, ...], ...]
+    document_scale_ground_truth_row_counts: tuple[tuple[int, ...], ...]
+    document_scale_ground_truth_capacities: tuple[tuple[int, ...], ...]
+    document_scale_ground_truth_squared_sums: tuple[tuple[float, ...], ...]
+    document_scale_ground_truth_valid_counts: tuple[tuple[int, ...], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class SampledSparseFrontierBatch:
+    """One scale-packed tensor program emitted by the A sampler."""
+
+    coefficients: SparseMultiLODBatch
+    token_layout: SparseCoefficientTokenLayout
+    trace: SparseFrontierSamplingTraceBatch
+
+    @property
+    def document_count(self) -> int:
+        return self.coefficients.document_count
 
 
 def estimator_probability_from_perplexity(
@@ -178,14 +214,15 @@ def _pack_estimator_sequence(
 ) -> SparseFrontierEstimatorSequence:
     """Pack complete independent causal prefixes without document padding."""
 
-    row_groups = []
-    row_group_sequence_indices = []
-    row_group_scales = []
     geometry_headers = []
-    scale_parts_by_document = []
-    input_scale_parts_by_document = []
-    query_parts = []
-    condition_parts = []
+    scale_members: list[list[tuple[
+        SparseCoefficientRows,
+        int,
+        float,
+    ]]] = []
+    query_starts = []
+    query_counts = []
+    query_conditions = []
     offsets = [0]
     for document, frontier in zip(
         active_documents,
@@ -204,9 +241,9 @@ def _pack_estimator_sequence(
         prefix_count = sum(rows.row_count for rows in prefix)
         query_start = offsets[-1] + prefix_count - frontier.row_count
         document_position = offsets[-1]
-        document_scale_parts = []
-        document_input_scale_parts = []
         for scale, rows in enumerate(prefix):
+            while len(scale_members) <= scale:
+                scale_members.append([])
             statistics = cursors[document].header.scales[scale]
             reciprocal_rms = (
                 1.0
@@ -216,45 +253,86 @@ def _pack_estimator_sequence(
                     statistics.valid_scalar_count / statistics.squared_sum
                 )
             )
-            row_groups.append(rows)
-            row_group_scales.append(scale)
-            row_group_sequence_indices.append(torch.arange(
+            scale_members[scale].append((
+                rows,
                 document_position,
-                document_position + rows.row_count,
-                dtype=torch.int64,
-                device=rows.values.device,
+                reciprocal_rms,
             ))
             document_position += rows.row_count
-            document_scale_parts.append(torch.full(
-                (rows.row_count,),
-                scale,
-                dtype=torch.int64,
-                device=rows.values.device,
-            ))
-            document_input_scale_parts.append(torch.full(
-                (rows.row_count, 1),
-                reciprocal_rms,
-                dtype=torch.float32,
-                device=rows.values.device,
-            ))
-        scale_parts_by_document.append(torch.cat(tuple(document_scale_parts)))
-        input_scale_parts_by_document.append(torch.cat(
-            tuple(document_input_scale_parts)
-        ))
-        query_parts.append(torch.arange(
-            query_start,
-            query_start + frontier.row_count,
-            dtype=torch.int64,
-            device=frontier.values.device,
-        ))
-        condition_parts.append(torch.full(
-            (frontier.row_count, 1),
-            math.log(cursors[document].header.relative_epsilon),
-            dtype=torch.float32,
-            device=frontier.values.device,
-        ))
+        query_starts.append(query_start)
+        query_counts.append(frontier.row_count)
+        query_conditions.append(
+            math.log(cursors[document].header.relative_epsilon)
+        )
         offsets.append(offsets[-1] + prefix_count)
-    device = row_groups[0].values.device
+    device = current_rows[0].values.device
+
+    def packed_positions(starts: list[int], counts: list[int]) -> torch.Tensor:
+        count_tensor = torch.tensor(counts, dtype=torch.int64, device=device)
+        group_offsets = torch.cat((
+            count_tensor.new_zeros(1),
+            count_tensor.cumsum(0),
+        ))
+        total = int(sum(counts))
+        group_ids = torch.repeat_interleave(
+            torch.arange(len(counts), dtype=torch.int64, device=device),
+            count_tensor,
+            output_size=total,
+        )
+        return (
+            torch.tensor(starts, dtype=torch.int64, device=device).index_select(
+                0, group_ids
+            )
+            + torch.arange(total, dtype=torch.int64, device=device)
+            - group_offsets[:-1].index_select(0, group_ids)
+        )
+
+    row_groups = []
+    row_group_sequence_indices = []
+    row_group_scales = []
+    scale_ids = torch.empty(offsets[-1], dtype=torch.int64, device=device)
+    sequence_ordinals = torch.empty(
+        offsets[-1], dtype=torch.int64, device=device
+    )
+    input_scales = torch.empty(
+        (offsets[-1], 1), dtype=torch.float32, device=device
+    )
+    for scale, members in enumerate(scale_members):
+        rows = tuple(member[0] for member in members)
+        counts = [member.row_count for member in rows]
+        indices = packed_positions(
+            [member[1] for member in members],
+            counts,
+        )
+        packed_rows = SparseCoefficientRows(
+            values=torch.cat(tuple(member.values for member in rows)),
+            ordinals=torch.cat(tuple(member.ordinals for member in rows)),
+            valid_counts=torch.cat(tuple(
+                member.valid_counts for member in rows
+            )),
+            significant=torch.cat(tuple(
+                member.significant for member in rows
+            )),
+            successor_masks=torch.cat(tuple(
+                member.successor_masks for member in rows
+            )),
+            capacity=max(member.capacity for member in rows),
+        )
+        reciprocal_rms = torch.tensor(
+            [member[2] for member in members],
+            dtype=torch.float32,
+            device=device,
+        ).repeat_interleave(
+            torch.tensor(counts, dtype=torch.int64, device=device),
+            output_size=sum(counts),
+        )[:, None]
+        scale_ids.index_fill_(0, indices, scale)
+        sequence_ordinals.index_copy_(0, indices, packed_rows.ordinals)
+        input_scales.index_copy_(0, indices, reciprocal_rms)
+        row_groups.append(packed_rows)
+        row_group_sequence_indices.append(indices)
+        row_group_scales.append(scale)
+
     document_offsets = torch.tensor(
         offsets,
         dtype=torch.int64,
@@ -279,12 +357,20 @@ def _pack_estimator_sequence(
             dtype=torch.float32,
             device=device,
         ),
-        scale_ids=torch.cat(tuple(scale_parts_by_document)),
-        input_scales=torch.cat(tuple(input_scale_parts_by_document)),
+        scale_ids=scale_ids,
+        sequence_ordinals=sequence_ordinals,
+        input_scales=input_scales,
         document_offsets=document_offsets,
         positions=positions,
-        query_indices=torch.cat(tuple(query_parts)),
-        conditions=torch.cat(tuple(condition_parts)),
+        query_indices=packed_positions(query_starts, query_counts),
+        conditions=torch.tensor(
+            query_conditions,
+            dtype=torch.float32,
+            device=device,
+        ).repeat_interleave(
+            torch.tensor(query_counts, dtype=torch.int64, device=device),
+            output_size=sum(query_counts),
+        )[:, None],
     )
 
 
@@ -296,7 +382,7 @@ def sample_sparse_frontiers(
     estimator_perplexity: float | Sequence[float],
     device: torch.device | str,
     generator: torch.Generator | None = None,
-) -> tuple[SampledSparseFrontier, ...]:
+) -> SampledSparseFrontierBatch:
     """Materialize independent frontiers with one estimator launch per scale.
 
     Every visible input row is supervised with its stored successor mask. Each
@@ -309,7 +395,7 @@ def sample_sparse_frontiers(
     """
 
     if not cursors:
-        return ()
+        raise ValueError("frontier sampling requires at least one cursor")
     maximum_scales_by_document = tuple(
         min(config.maximum_scale_count, len(cursor.header.scales))
         for cursor in cursors
@@ -335,12 +421,13 @@ def sample_sparse_frontiers(
     execution_scales: list[list[SparseCoefficientRows]] = [
         [] for _ in cursors
     ]
-    logits_by_scale: list[list[torch.Tensor]] = [[] for _ in cursors]
-    targets_by_scale: list[list[torch.Tensor]] = [[] for _ in cursors]
-    samples_by_scale: list[list[torch.Tensor]] = [[] for _ in cursors]
-    selections_by_scale: list[list[torch.Tensor]] = [[] for _ in cursors]
-    probabilities_by_scale: list[list[float]] = [[] for _ in cursors]
+    packed_logits_by_scale = []
+    packed_targets_by_scale = []
+    packed_samples_by_scale = []
+    packed_selections_by_scale = []
+    probabilities_by_scale = []
     executed_rows = [0] * document_count
+    packed_execution_scales = []
 
     for scale in range(maximum_scales):
         active_documents = tuple(
@@ -361,6 +448,9 @@ def sample_sparse_frontiers(
             cursors,
         )
         counts = tuple(rows.row_count for rows in active_rows)
+        # A is shallow and is retired before the autoencoder graph is built.
+        # Retain its activations so backward does not execute every growing
+        # causal prefix for a second time.
         packed_logits = estimator(estimator_sequence)
         if packed_logits.shape != (
             sum(counts),
@@ -375,84 +465,171 @@ def sample_sparse_frontiers(
             perplexities[scale],
             category_count=config.category_count,
         )
+        packed_targets = torch.cat(tuple(
+            rows.successor_masks for rows in active_rows
+        )).to(torch.uint8)
+        packed_ordinals = torch.cat(tuple(
+            rows.ordinals for rows in active_rows
+        ))
+        proposed = _sample_masks(
+            packed_logits,
+            temperature=config.sampling_temperature,
+            generator=generator,
+        )
+        if scale == 0:
+            proposed = proposed.bitwise_and(1)
+        selections = torch.rand(
+            packed_logits.shape[0],
+            device=packed_logits.device,
+            generator=generator,
+        ).lt(probability)
+        sampled = torch.where(selections, proposed, packed_targets)
+        packed_logits_by_scale.append(packed_logits)
+        packed_targets_by_scale.append(packed_targets)
+        packed_samples_by_scale.append(sampled)
+        packed_selections_by_scale.append(selections)
+        probabilities_by_scale.append(probability)
+        count_tensor = torch.tensor(
+            counts,
+            dtype=torch.int64,
+            device=packed_logits.device,
+        )
+        active_document_tensor = torch.tensor(
+            active_documents,
+            dtype=torch.int64,
+            device=packed_logits.device,
+        )
+        row_documents = active_document_tensor.repeat_interleave(
+            count_tensor,
+            output_size=sum(counts),
+        )
+        can_advance_by_document = tuple(
+            scale + 1 < maximum_scales_by_document[document]
+            for document in active_documents
+        )
+        child_capacities = torch.tensor(tuple(
+            cursors[document].header.scales[scale + 1].capacity
+            if can_advance else 0
+            for document, can_advance in zip(
+                active_documents,
+                can_advance_by_document,
+                strict=True,
+            )
+        ), dtype=torch.int64, device=packed_logits.device).repeat_interleave(
+            count_tensor,
+            output_size=sum(counts),
+        )
+        if scale == 0:
+            execution_masks = (
+                sampled.bitwise_and(1)
+                * packed_ordinals.lt(child_capacities).to(sampled.dtype)
+            )
+        else:
+            slots = torch.arange(
+                4, dtype=torch.int64, device=packed_logits.device
+            )
+            children = packed_ordinals[:, None] * 4 + slots[None]
+            valid = children.lt(child_capacities[:, None])
+            valid_bits = (
+                valid.to(torch.int64)
+                * (torch.ones_like(slots) << slots)[None]
+            ).sum(dim=1)
+            execution_masks = sampled.to(torch.int64).bitwise_and(
+                valid_bits
+            ).to(torch.uint8)
+        target_parts = packed_targets.split(counts)
+        execution_parts = execution_masks.split(counts)
+        selection_parts = selections.split(counts)
+        packed_current_rows = estimator_sequence.row_groups[scale]
+        document_row_counts = [0] * document_count
+        for document, count in zip(active_documents, counts, strict=True):
+            document_row_counts[document] = count
+        full_counts = count_tensor.new_zeros(document_count).index_copy(
+            0,
+            active_document_tensor,
+            count_tensor,
+        )
+        packed_execution_scales.append(PackedSparseCoefficientScale(
+            values=packed_current_rows.values,
+            ordinals=packed_current_rows.ordinals,
+            valid_counts=packed_current_rows.valid_counts,
+            significant=packed_current_rows.significant,
+            successor_masks=execution_masks,
+            document_offsets=torch.cat((
+                full_counts.new_zeros(1),
+                full_counts.cumsum(0),
+            )),
+            document_row_counts=tuple(document_row_counts),
+            document_capacities=tuple(
+                cursors[document].header.scales[scale].capacity
+                if scale < maximum_scales_by_document[document]
+                else 0
+                for document in range(document_count)
+            ),
+        ))
         advancing_documents = []
-        child_candidates = []
-        child_documents = []
-        child_live = []
-        for document, rows, logits in zip(
+        for document, rows, logits, targets, execution, selected, can_advance in zip(
             active_documents,
             active_rows,
             logits_parts,
+            target_parts,
+            execution_parts,
+            selection_parts,
+            can_advance_by_document,
             strict=True,
         ):
-            targets = rows.successor_masks.to(torch.uint8)
-            proposed = _sample_masks(
-                logits,
-                temperature=config.sampling_temperature,
-                generator=generator,
-            )
-            if scale == 0:
-                proposed = proposed.bitwise_and(1)
-            selections = torch.rand(
-                rows.row_count,
-                device=rows.values.device,
-                generator=generator,
-            ).lt(probability)
-            sampled = torch.where(selections, proposed, targets)
-            can_advance = (
-                scale + 1 < maximum_scales_by_document[document]
-            )
-            execution_masks = (
-                _geometry_valid_masks(
-                    scale,
-                    rows.ordinals,
-                    sampled,
-                    cursors[document].header.scales[scale + 1].capacity,
-                )
-                if can_advance
-                else torch.zeros_like(sampled)
-            )
             execution_scales[document].append(
-                _execution_rows(rows, execution_masks)
+                _execution_rows(rows, execution)
             )
-            logits_by_scale[document].append(logits)
-            targets_by_scale[document].append(targets)
-            samples_by_scale[document].append(execution_masks)
-            selections_by_scale[document].append(selections)
-            probabilities_by_scale[document].append(probability)
             executed_rows[document] += rows.row_count
             current_rows[document] = None
             if can_advance:
-                candidates, live = _child_ordinal_candidates(
-                    scale,
-                    rows.ordinals,
-                    execution_masks,
-                    cursors[document]
-                    .header.scales[scale + 1]
-                    .capacity,
-                )
                 advancing_documents.append(document)
-                child_candidates.append(candidates)
-                child_documents.append(
-                    torch.full_like(candidates, document)
-                )
-                child_live.append(live)
 
         if advancing_documents:
             # Eager ragged tensors need one host-visible length realization per
             # scale. Keeping a fixed 4K active-mask frontier would recursively
             # retain inactive children at every deeper scale; eliminating this
             # last realization requires a custom device-counted ragged kernel.
-            request_counts_tensor = torch.stack(tuple(
-                live.to(torch.int64).sum() for live in child_live
-            ))
+            if scale == 0:
+                candidates = packed_ordinals
+                candidate_documents = row_documents
+                live = execution_masks.bitwise_and(1).ne(0)
+            else:
+                slots = torch.arange(
+                    4, dtype=torch.int64, device=packed_logits.device
+                )
+                candidates = (
+                    packed_ordinals[:, None] * 4 + slots[None]
+                ).reshape(-1)
+                candidate_documents = row_documents[:, None].expand(
+                    -1, 4
+                ).reshape(-1)
+                live = (
+                    execution_masks[:, None]
+                    .bitwise_and(torch.ones_like(slots)[None] << slots)
+                    .ne(0)
+                    .reshape(-1)
+                )
+            all_request_counts = torch.bincount(
+                candidate_documents[live],
+                minlength=document_count,
+            )
+            advancing_tensor = torch.tensor(
+                advancing_documents,
+                dtype=torch.int64,
+                device=packed_logits.device,
+            )
+            request_counts_tensor = all_request_counts.index_select(
+                0, advancing_tensor
+            )
             request_counts = tuple(
                 int(value) for value in request_counts_tensor.tolist()
             )
             packed_records = torch.stack((
-                torch.cat(tuple(child_documents)),
-                torch.cat(tuple(child_candidates)),
-            ), dim=-1)[torch.cat(tuple(child_live))]
+                candidate_documents[live],
+                candidates[live],
+            ), dim=-1)
             gathered_rows = cursors[
                 advancing_documents[0]
             ].batch.gather_packed_policy(
@@ -471,72 +648,110 @@ def sample_sparse_frontiers(
                 if count:
                     current_rows[document] = rows
 
-    frontiers = []
-    for document, cursor in enumerate(cursors):
-        frontiers.append(SampledSparseFrontier(
-            document=SparseMultiLODDocument(
-                layout=cursor.header.layout,
-                scales=tuple(execution_scales[document]),
-                ground_truth_scale_squared_sums=torch.tensor(
-                    tuple(
-                        scale.squared_sum for scale in cursor.header.scales
-                    ),
-                    dtype=torch.float32,
-                    device=torch.device(device),
-                ),
-                ground_truth_scale_valid_counts=torch.tensor(
-                    tuple(
-                        scale.valid_scalar_count
-                        for scale in cursor.header.scales
-                    ),
-                    dtype=torch.int64,
-                    device=torch.device(device),
-                ),
-                document_rms=torch.tensor(
-                    cursor.header.document_rms,
-                    dtype=torch.float32,
-                    device=torch.device(device),
-                ),
-                relative_epsilon=cursor.header.relative_epsilon,
-                source_parameters=cursor.header.source_parameters,
+    header_scale_count = max(len(cursor.header.scales) for cursor in cursors)
+    full_ground_truth_squared_sums = torch.tensor(
+        tuple(tuple(
+            cursor.header.scales[scale].squared_sum
+            if scale < len(cursor.header.scales)
+            else 0.0
+            for scale in range(header_scale_count)
+        ) for cursor in cursors),
+        dtype=torch.float32,
+        device=torch.device(device),
+    )
+    full_ground_truth_valid_counts = torch.tensor(
+        tuple(tuple(
+            cursor.header.scales[scale].valid_scalar_count
+            if scale < len(cursor.header.scales)
+            else 0
+            for scale in range(header_scale_count)
+        ) for cursor in cursors),
+        dtype=torch.int64,
+        device=torch.device(device),
+    )
+    document_rms = torch.tensor(
+        tuple(cursor.header.document_rms for cursor in cursors),
+        dtype=torch.float32,
+        device=torch.device(device),
+    )
+    execution_scale_counts = tuple(
+        len(scales) for scales in execution_scales
+    )
+    admitted_scale_slots = torch.arange(
+        len(packed_execution_scales),
+        dtype=torch.int64,
+        device=torch.device(device),
+    )[None, :].lt(torch.tensor(
+        execution_scale_counts,
+        dtype=torch.int64,
+        device=torch.device(device),
+    )[:, None])
+    batch_ground_truth_squared_sums = (
+        full_ground_truth_squared_sums[:, :len(packed_execution_scales)]
+        * admitted_scale_slots.to(torch.float32)
+    )
+    batch_ground_truth_valid_counts = (
+        full_ground_truth_valid_counts[:, :len(packed_execution_scales)]
+        * admitted_scale_slots.to(torch.int64)
+    )
+    return SampledSparseFrontierBatch(
+        coefficients=SparseMultiLODBatch(
+            scales=tuple(packed_execution_scales),
+            layouts=tuple(cursor.header.layout for cursor in cursors),
+            document_rms=document_rms,
+            ground_truth_scale_squared_sums=(
+                batch_ground_truth_squared_sums
             ),
-            trace=SparseFrontierSamplingTrace(
-                scale_logits=tuple(logits_by_scale[document]),
-                scale_target_masks=tuple(targets_by_scale[document]),
-                scale_sampled_masks=tuple(samples_by_scale[document]),
-                scale_estimator_selections=tuple(
-                    selections_by_scale[document]
-                ),
-                scale_estimator_probabilities=tuple(
-                    probabilities_by_scale[document]
-                ),
-                executed_rows=executed_rows[document],
-                scale_executed_row_counts=tuple(
-                    rows.row_count for rows in execution_scales[document]
-                ),
-                scale_ground_truth_row_counts=tuple(
-                    value.row_count for value in cursor.header.scales
-                ),
-                scale_ground_truth_capacities=tuple(
-                    value.capacity for value in cursor.header.scales
-                ),
-                scale_ground_truth_squared_sums=tuple(
-                    value.squared_sum for value in cursor.header.scales
-                ),
-                scale_ground_truth_valid_counts=tuple(
-                    value.valid_scalar_count for value in cursor.header.scales
-                ),
+            ground_truth_scale_valid_counts=(
+                batch_ground_truth_valid_counts
             ),
-        ))
-    return tuple(frontiers)
+            relative_epsilon=cursors[0].header.relative_epsilon,
+            source_parameters=tuple(
+                cursor.header.source_parameters for cursor in cursors
+            ),
+            document_scale_counts=execution_scale_counts,
+        ),
+        trace=SparseFrontierSamplingTraceBatch(
+            scale_logits=tuple(packed_logits_by_scale),
+            scale_target_masks=tuple(packed_targets_by_scale),
+            scale_sampled_masks=tuple(packed_samples_by_scale),
+            scale_estimator_selections=tuple(packed_selections_by_scale),
+            scale_estimator_probabilities=tuple(probabilities_by_scale),
+            executed_rows=sum(executed_rows),
+            document_scale_executed_row_counts=tuple(
+                tuple(rows.row_count for rows in scales)
+                for scales in execution_scales
+            ),
+            document_scale_ground_truth_row_counts=tuple(
+                tuple(scale.row_count for scale in cursor.header.scales)
+                for cursor in cursors
+            ),
+            document_scale_ground_truth_capacities=tuple(
+                tuple(scale.capacity for scale in cursor.header.scales)
+                for cursor in cursors
+            ),
+            document_scale_ground_truth_squared_sums=tuple(
+                tuple(scale.squared_sum for scale in cursor.header.scales)
+                for cursor in cursors
+            ),
+            document_scale_ground_truth_valid_counts=tuple(
+                tuple(
+                    scale.valid_scalar_count for scale in cursor.header.scales
+                )
+                for cursor in cursors
+            ),
+        ),
+    )
 
 
 __all__ = [
     "SampledSparseFrontier",
+    "SampledSparseFrontierBatch",
     "SparseFrontierEstimator",
     "SparseFrontierEstimatorSequence",
     "SparseFrontierSamplingConfig",
     "SparseFrontierSamplingTrace",
+    "SparseFrontierSamplingTraceBatch",
     "estimator_probability_from_perplexity",
     "sample_sparse_frontiers",
 ]

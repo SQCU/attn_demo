@@ -48,6 +48,13 @@
       "rope_kind": "standard",
       "rope_theta": 1000000.0,
       "rotary_dims": 16,
+      "projection": {
+        "backend": "torch_bf16",
+        "bias": true,
+        "seed": 81401,
+        "rht_seed": 81402,
+        "row_plan_growth_factor": 1.5
+      },
       "ffn": {
         "intermediate_dim": 2048,
         "activation": "gelu_mul",
@@ -55,6 +62,7 @@
         "top_k": 2,
         "num_shared_experts": 0,
         "expert_intermediate_dim": 704,
+        "training_precision": "bf16",
         "scoring_func": "sigmoid",
         "normalize_top_k": true,
         "router_compute_dtype": "fp32",
@@ -85,6 +93,13 @@
       "rope_kind": "standard",
       "rope_theta": 1000000.0,
       "rotary_dims": 16,
+      "projection": {
+        "backend": "torch_bf16",
+        "bias": true,
+        "seed": 82401,
+        "rht_seed": 82402,
+        "row_plan_growth_factor": 1.5
+      },
       "ffn": {
         "intermediate_dim": 2048,
         "activation": "gelu_mul",
@@ -92,6 +107,7 @@
         "top_k": 2,
         "num_shared_experts": 0,
         "expert_intermediate_dim": 704,
+        "training_precision": "bf16",
         "scoring_func": "sigmoid",
         "normalize_top_k": true,
         "router_compute_dtype": "fp32",

@@ -14,7 +14,6 @@ from .coefficients import CoefficientLayout
 from .sparse_multilod import (
     SparseCoefficientRows,
     SparseMultiLODDocument,
-    sparse_scale_statistics,
 )
 from .sparse_coefficient_store import (
     SparseCoefficientCursor,
@@ -123,6 +122,7 @@ class _DetailRowCollector:
         reference: torch.Tensor,
         row_sink: SparseScaleRowSink | None,
         maximum_buffered_rows: int,
+        maximum_pending_parent_masks: int,
         track_direct_rows: bool,
     ) -> None:
         self.height = height
@@ -135,6 +135,7 @@ class _DetailRowCollector:
         self.reference = reference
         self.row_sink = row_sink
         self.maximum_buffered_rows = maximum_buffered_rows
+        self.maximum_pending_parent_masks = maximum_pending_parent_masks
         self.capacity = -(-(height * width) // cells_per_row)
         self.current_ordinal: int | None = None
         self.current_valid_cells = 0
@@ -146,9 +147,27 @@ class _DetailRowCollector:
         self.significant: list[bool] = []
         self.successor_masks: list[int] = []
         self.pending_parent_masks: dict[int, int] = {}
+        self.full_squared_sum = reference.new_zeros((), dtype=torch.float32)
+        self.full_valid_scalar_count = 0
         self.direct_rows: set[int] | None = (
             set() if track_direct_rows else None
         )
+
+    def _record_parent(self, ordinal: int) -> None:
+        """Retain one Morton traversal frontier link, never a whole tree."""
+
+        parent_ordinal, child_slot = divmod(ordinal, 4)
+        self.pending_parent_masks[parent_ordinal] = (
+            self.pending_parent_masks.get(parent_ordinal, 0)
+            | (1 << child_slot)
+        )
+        if len(self.pending_parent_masks) > self.maximum_pending_parent_masks:
+            raise MemoryError(
+                "sparse Haar parent-link traversal frontier exceeded its "
+                f"explicit bound of {self.maximum_pending_parent_masks} rows"
+            )
+        if self.direct_rows is not None:
+            self.direct_rows.add(ordinal)
 
     def add(
         self,
@@ -157,6 +176,12 @@ class _DetailRowCollector:
         details: tuple[torch.Tensor, torch.Tensor, torch.Tensor],
     ) -> None:
         del row, column
+        self.full_squared_sum.add_(sum(
+            value.float().square().sum() for value in details
+        ))
+        self.full_valid_scalar_count += sum(
+            value.numel() for value in details
+        )
         rank = self.next_rank
         self.next_rank += 1
         ordinal, cell = divmod(rank, self.cells_per_row)
@@ -177,6 +202,9 @@ class _DetailRowCollector:
 
     def add_many(self, details: torch.Tensor) -> None:
         """Append a Morton-ordered bounded tile without scalar cell dispatch."""
+
+        self.full_squared_sum.add_(details.float().square().sum())
+        self.full_valid_scalar_count += details.numel()
 
         offset = 0
         count = details.shape[0]
@@ -315,18 +343,8 @@ class _DetailRowCollector:
             )
             self.significant.extend(row_significant)
             self.successor_masks.extend(row_successors)
-            for ordinal, successor_mask in zip(
-                row_ordinals,
-                row_successors,
-                strict=True,
-            ):
-                parent_ordinal, child_slot = divmod(ordinal, 4)
-                self.pending_parent_masks[parent_ordinal] = (
-                    self.pending_parent_masks.get(parent_ordinal, 0)
-                    | (1 << child_slot)
-                )
-                if self.direct_rows is not None:
-                    self.direct_rows.add(ordinal)
+            for ordinal in row_ordinals:
+                self._record_parent(ordinal)
             position = stop
             if (
                 self.row_sink is not None
@@ -393,13 +411,7 @@ class _DetailRowCollector:
             )
             self.significant.append(significant)
             self.successor_masks.append(successor_mask)
-            parent_ordinal, child_slot = divmod(self.current_ordinal, 4)
-            self.pending_parent_masks[parent_ordinal] = (
-                self.pending_parent_masks.get(parent_ordinal, 0)
-                | (1 << child_slot)
-            )
-            if self.direct_rows is not None:
-                self.direct_rows.add(self.current_ordinal)
+            self._record_parent(self.current_ordinal)
             if (
                 self.row_sink is not None
                 and len(self.values) >= self.maximum_buffered_rows
@@ -633,6 +645,8 @@ def streaming_field_rms(
 ) -> torch.Tensor:
     """Measure field RMS with a bounded raster input buffer."""
 
+    if maximum_sample_buffer_pixels <= 0:
+        raise ValueError("sample buffer pixel budget must be positive")
     tile_side = max(1, math.isqrt(maximum_sample_buffer_pixels))
     square_sum = None
     scalar_count = 0
@@ -655,7 +669,7 @@ def _analyze_batched_source_roots(
     block_size: int,
     collectors: tuple[_DetailRowCollector | None, ...],
     maximum_sample_buffer_pixels: int,
-) -> list[tuple[int, int, torch.Tensor]]:
+) :
     """Analyze multiple complete transform roots per bounded source request."""
 
     maximum_blocks_per_side = max(
@@ -665,7 +679,6 @@ def _analyze_batched_source_roots(
     tile_blocks = 1 << (maximum_blocks_per_side.bit_length() - 1)
     tile_rows = -(-coarse_height // tile_blocks)
     tile_columns = -(-coarse_width // tile_blocks)
-    approximation_cells = []
     for tile_row, tile_column in _rectangular_morton_coordinates(
         tile_rows,
         tile_columns,
@@ -712,7 +725,7 @@ def _analyze_batched_source_roots(
             scale=1,
             collectors=collectors,
         )
-        approximation_cells.extend(
+        yield from (
             (
                 root_top + row,
                 root_left + column,
@@ -724,7 +737,6 @@ def _analyze_batched_source_roots(
                 strict=True,
             )
         )
-    return approximation_cells
 
 
 def analyze_sparse_haar_multilod(
@@ -748,6 +760,14 @@ def analyze_sparse_haar_multilod(
     A procedural ``constant_region`` oracle can skip an arbitrarily large
     constant subtree without visiting its leaves.
     """
+
+    if maximum_sample_buffer_pixels <= 0 or maximum_buffered_rows <= 0:
+        raise ValueError("sparse raster tile and row-page budgets must be positive")
+    if layout.height <= 0 or layout.width <= 0:
+        raise ValueError("sparse raster dimensions must be positive")
+    divisor = 1 << layout.levels
+    if layout.height % divisor or layout.width % divisor:
+        raise ValueError("sparse Haar geometry must be divisible by its depth")
 
     rms = (
         streaming_field_rms(
@@ -781,7 +801,11 @@ def analyze_sparse_haar_multilod(
             reference=reference,
             row_sink=row_sink,
             maximum_buffered_rows=maximum_buffered_rows,
-            track_direct_rows=scale == 1,
+            maximum_pending_parent_masks=max(
+                maximum_buffered_rows,
+                -(-maximum_sample_buffer_pixels // cells_per_row),
+            ),
+            track_direct_rows=row_sink is None and scale == 1,
         )
         collectors[scale] = collector
         child = collector
@@ -799,37 +823,30 @@ def analyze_sparse_haar_multilod(
             maximum_sample_buffer_pixels=maximum_sample_buffer_pixels,
         )
     else:
-        approximation_cells = []
-        for row, column in _rectangular_morton_coordinates(
-            coarse_height,
-            coarse_width,
-        ):
-            approximation_cells.append(
-                (
-                    row,
-                    column,
-                    _analyze_source_node(
-                        sample_region,
-                        constant_region,
-                        top=row * block_size,
-                        left=column * block_size,
-                        size=block_size,
-                        scale=1,
-                        node_row=row,
-                        node_column=column,
-                        collectors=tuple(collectors),
-                        maximum_sample_buffer_pixels=(
-                            maximum_sample_buffer_pixels
-                        ),
+        approximation_cells = (
+            (
+                row,
+                column,
+                _analyze_source_node(
+                    sample_region,
+                    constant_region,
+                    top=row * block_size,
+                    left=column * block_size,
+                    size=block_size,
+                    scale=1,
+                    node_row=row,
+                    node_column=column,
+                    collectors=tuple(collectors),
+                    maximum_sample_buffer_pixels=(
+                        maximum_sample_buffer_pixels
                     ),
-                )
+                ),
             )
-
-    detail_rows: list[SparseCoefficientRows | None] = [None] * (
-        layout.levels + 1
-    )
-    for scale in reversed(range(1, layout.levels + 1)):
-        detail_rows[scale] = collectors[scale].finish()
+            for row, column in _rectangular_morton_coordinates(
+                coarse_height,
+                coarse_width,
+            )
+        )
 
     approximation_values = []
     approximation_ordinals = []
@@ -839,19 +856,71 @@ def analyze_sparse_haar_multilod(
     current_values = None
     current_valid_cells = 0
     root_detail_collector = collectors[1]
+    approximation_squared_sum = reference.new_zeros((), dtype=torch.float32)
+    approximation_scalar_count = 0
+    approximation_capacity = -(
+        -(coarse_height * coarse_width) // cells_per_row
+    )
+
+    def emit_approximation_page() -> None:
+        if row_sink is None or not approximation_values:
+            return
+        count = len(approximation_values)
+        row_sink(0, SparseCoefficientRows(
+            values=torch.stack(tuple(approximation_values)),
+            ordinals=torch.tensor(
+                approximation_ordinals,
+                dtype=torch.int64,
+                device=reference.device,
+            ),
+            valid_counts=torch.tensor(
+                approximation_valid_counts,
+                dtype=torch.int32,
+                device=reference.device,
+            ),
+            significant=torch.ones(
+                count,
+                dtype=torch.bool,
+                device=reference.device,
+            ),
+            # Store finalization derives these links from adjacent sparse
+            # scale pages; no tree-sized link state is retained in memory.
+            successor_masks=torch.zeros(
+                count,
+                dtype=torch.uint8,
+                device=reference.device,
+            ),
+            capacity=approximation_capacity,
+        ))
+        approximation_values.clear()
+        approximation_ordinals.clear()
+        approximation_valid_counts.clear()
+        approximation_successors.clear()
 
     def flush_approximation() -> None:
         nonlocal current_ordinal, current_values, current_valid_cells
+        nonlocal approximation_squared_sum, approximation_scalar_count
         if current_ordinal is None:
             return
+        valid_width = current_valid_cells * layout.channels
+        approximation_squared_sum.add_(
+            current_values[:, :current_valid_cells].float().square().sum()
+        )
+        approximation_scalar_count += valid_width
         approximation_values.append(current_values.reshape(-1))
         approximation_ordinals.append(current_ordinal)
-        approximation_valid_counts.append(
-            current_valid_cells * layout.channels
-        )
+        approximation_valid_counts.append(valid_width)
         approximation_successors.append(
-            int(current_ordinal in root_detail_collector.direct_rows)
+            int(
+                root_detail_collector.direct_rows is not None
+                and current_ordinal in root_detail_collector.direct_rows
+            )
         )
+        if (
+            row_sink is not None
+            and len(approximation_values) >= maximum_buffered_rows
+        ):
+            emit_approximation_page()
         current_ordinal = None
         current_values = None
         current_valid_cells = 0
@@ -877,8 +946,24 @@ def analyze_sparse_haar_multilod(
             flush_approximation()
     flush_approximation()
 
+    # ``approximation_cells`` is deliberately lazy so the coarse grid is
+    # never retained as a Python list.  Its iteration above performs the
+    # detail analysis; collectors can only be finalized afterwards.
+    detail_rows: list[SparseCoefficientRows | None] = [None] * (
+        layout.levels + 1
+    )
+    for scale in reversed(range(1, layout.levels + 1)):
+        detail_rows[scale] = collectors[scale].finish()
+
+    if row_sink is not None:
+        emit_approximation_page()
+
     approximation = SparseCoefficientRows(
-        values=torch.stack(tuple(approximation_values)),
+        values=(
+            torch.stack(tuple(approximation_values))
+            if approximation_values
+            else reference.new_empty(0, layout.channels * cells_per_row)
+        ),
         ordinals=torch.tensor(
             approximation_ordinals,
             dtype=torch.int64,
@@ -899,7 +984,7 @@ def analyze_sparse_haar_multilod(
             dtype=torch.uint8,
             device=reference.device,
         ),
-        capacity=-(-(coarse_height * coarse_width) // cells_per_row),
+        capacity=approximation_capacity,
     )
     scales = (approximation, *tuple(detail_rows[1:]))
     retained_scales = (
@@ -907,7 +992,28 @@ def analyze_sparse_haar_multilod(
         if row_sink is not None
         else _relink_in_memory_scales(scales)
     )
-    squared_sums, valid_counts = sparse_scale_statistics(retained_scales)
+    squared_sums = torch.cat((
+        approximation_squared_sum[None],
+        torch.stack(tuple(
+            collectors[scale].full_squared_sum
+            for scale in range(1, layout.levels + 1)
+        )),
+    ))
+    valid_counts = torch.cat((
+        torch.tensor(
+            (approximation_scalar_count,),
+            dtype=torch.int64,
+            device=reference.device,
+        ),
+        torch.tensor(
+            tuple(
+                collectors[scale].full_valid_scalar_count
+                for scale in range(1, layout.levels + 1)
+            ),
+            dtype=torch.int64,
+            device=reference.device,
+        ),
+    ))
     return SparseMultiLODDocument(
         layout=layout,
         scales=retained_scales,
@@ -967,6 +1073,10 @@ def analyze_sparse_haar_multilod_to_store(
     writer.append_scale_rows(0, document.scales[0])
     for scale, rows in enumerate(document.scales[1:], start=1):
         writer.append_scale_rows(scale, rows)
+    writer.set_scale_statistics(
+        document.ground_truth_scale_squared_sums,
+        document.ground_truth_scale_valid_counts,
+    )
     return writer.finalize()
 
 

@@ -63,7 +63,14 @@ def _sample_region(
     left: int,
     height: int,
     width: int,
+    maximum_sample_buffer_pixels: int,
 ) -> torch.Tensor:
+    requested = height * width
+    if requested > maximum_sample_buffer_pixels:
+        raise MemoryError(
+            "dragon sparse source request exceeds its explicit tile budget: "
+            f"{requested} > {maximum_sample_buffer_pixels} pixels"
+        )
     rows = torch.arange(
         top,
         top + height,
@@ -145,6 +152,9 @@ def _prepare_field(source: DragonSparseMultiLODSource, sample_key: object):
             left=left,
             height=height,
             width=width,
+            maximum_sample_buffer_pixels=(
+                source.maximum_sample_buffer_pixels
+            ),
         )
 
     return layout, parameters, sample_region

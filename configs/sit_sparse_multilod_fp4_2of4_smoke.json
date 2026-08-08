@@ -1,0 +1,21 @@
+{
+  "experiment_configuration": "configs/sit_continuous_sparse_multilod_frontier_diloco_smoke_1min.json",
+  "name": "sit_sparse_multilod_fp4_2of4_smoke",
+  "training": {
+    "physical_microbatch": 64,
+    "target_documents_per_model_call": 16,
+    "target_encoder_frontier_rows": 8192,
+    "telemetry_every_steps": 1,
+    "maximum_training_seconds": 30.0
+  },
+  "checkpoint": {
+    "directory": "runs/sit_sparse_multilod_fp4_2of4_smoke",
+    "save_every_training_seconds": 3600.0
+  },
+  "telemetry": {
+    "path": "runs/sit_sparse_multilod_fp4_2of4_smoke/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_sparse_multilod_fp4_2of4_smoke"
+  }
+}

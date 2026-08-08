@@ -20,7 +20,7 @@
       "maximum_aspect_ratio": 4.0,
       "depth_step_probability": 0.5
     },
-    "relative_epsilon": 0.003,
+    "relative_epsilon": 0.001,
     "maximum_sample_buffer_pixels": 65536,
     "maximum_buffered_coefficient_rows": 1024
   }

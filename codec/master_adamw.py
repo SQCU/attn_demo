@@ -118,11 +118,6 @@ class FP32MasterAdamW:
         """
 
         if found_inf is not None:
-            if self.scalar_2of4_parameters:
-                raise RuntimeError(
-                    "device-side nonfinite skipping is not implemented for "
-                    "structured optimizer parameters"
-                )
             if found_inf.ndim != 0 or found_inf.device.type == "cpu":
                 raise ValueError(
                     "found_inf must be a scalar accelerator tensor"
@@ -178,6 +173,7 @@ class FP32MasterAdamW:
                 betas=tuple(float(value) for value in group["betas"]),
                 epsilon=float(group["eps"]),
                 weight_decay=float(group["weight_decay"]),
+                found_inf=found_inf,
             )
         torch._foreach_copy_(
             self.ordinary_model_parameters,

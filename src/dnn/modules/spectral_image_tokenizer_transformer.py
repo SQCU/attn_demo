@@ -13,6 +13,7 @@ from torch import nn
 from torch.utils.checkpoint import checkpoint
 from de_fault_transformer.ffn import (
     GroupedGemmMoEFFN,
+    allocate_quack_expert_workspace,
     make_ffn,
     prepare_sm120_grouped_training_state,
     prepare_sm120_quack_expert_providers_,
@@ -26,6 +27,7 @@ from dc_attention import (
 from .spectral_image_tokenizer_config import (
     ContinuousSITTransformerConfig,
 )
+from .configured_projection import ConfiguredProjection
 from .sparse_packed_attention import (
     build_sparse_packed_local_causal_block_mask,
 )
@@ -49,6 +51,15 @@ class _PackedSequenceMLP(nn.Module):
             raise TypeError(
                 "packed SIT transformer admits grouped sparse MoE FFN only"
             )
+        if config.ffn_training_precision == "four_over_six_nvfp4":
+            self.network.enable_four_over_six_native_training_(
+                dynamic_scheduler=config.quack_dynamic_scheduler,
+            )
+        elif config.ffn_training_precision != "bf16":
+            raise ValueError(
+                "unsupported SIT FFN training precision "
+                f"{config.ffn_training_precision!r}"
+            )
         self.router_bias_update_rate = config.router_bias_update_rate
 
     def prepare_compiled_execution_(self) -> None:
@@ -56,6 +67,9 @@ class _PackedSequenceMLP(nn.Module):
 
     def update_sparse_router_bias_(self) -> None:
         self.network.update_expert_bias(self.router_bias_update_rate)
+
+    def refresh_low_precision_training_state_(self) -> None:
+        self.network.refresh_four_over_six_training_state_()
 
     def forward(self, values: torch.Tensor) -> torch.Tensor:
         return self.network(values)
@@ -68,6 +82,7 @@ class _PackedCausalBlock(nn.Module):
         self,
         config: ContinuousSITTransformerConfig,
         *,
+        layer_index: int,
         device: torch.device | str,
         dtype: torch.dtype,
     ) -> None:
@@ -78,11 +93,13 @@ class _PackedCausalBlock(nn.Module):
             eps=config.normalization_eps,
             **factory,
         )
-        self.qkv = nn.Linear(
+        self.qkv = ConfiguredProjection(
             config.hidden_dim,
             3 * config.hidden_dim,
-            bias=config.projection_bias,
-            **factory,
+            config.projection,
+            seed_offset=layer_index * 2,
+            device=device,
+            dtype=dtype,
         )
         self.attention = DCAttentionLayer(
             DCAttentionConfig(
@@ -100,11 +117,13 @@ class _PackedCausalBlock(nn.Module):
                 rotary_dims=config.rotary_dims,
             )
         ).to(device=device, dtype=dtype)
-        self.attention_output = nn.Linear(
+        self.attention_output = ConfiguredProjection(
             config.hidden_dim,
             config.hidden_dim,
-            bias=config.projection_bias,
-            **factory,
+            config.projection,
+            seed_offset=layer_index * 2 + 1,
+            device=device,
+            dtype=dtype,
         )
         self.mlp_norm = nn.LayerNorm(
             config.hidden_dim,
@@ -119,7 +138,9 @@ class _PackedCausalBlock(nn.Module):
         self.num_heads = config.num_heads
         self.head_dim = config.hidden_dim // config.num_heads
 
-    def prepare_compiled_execution_(self) -> None:
+    def prepare_compiled_execution_(self, maximum_sequence_rows: int) -> None:
+        self.qkv.preflight(maximum_sequence_rows)
+        self.attention_output.preflight(maximum_sequence_rows)
         self.attention.prepare_compiled_execution_()
         self.mlp.prepare_compiled_execution_()
 
@@ -185,10 +206,11 @@ class PackedCausalTransformer(nn.Module):
             tuple(
                 _PackedCausalBlock(
                     config,
+                    layer_index=layer_index,
                     device=device,
                     dtype=dtype,
                 )
-                for _ in range(config.num_layers)
+                for layer_index in range(config.num_layers)
             )
         )
         self.output_norm = nn.LayerNorm(
@@ -204,19 +226,28 @@ class PackedCausalTransformer(nn.Module):
         self,
         *,
         maximum_routed_rows: int | None,
+        maximum_sequence_rows: int | None,
+        prepare_expert_providers: bool = True,
     ) -> "PackedCausalTransformer":
-        prepare_sm120_quack_expert_providers_(
-            self,
-            dynamic_scheduler=self.config.quack_dynamic_scheduler,
-            maximum_routed_rows=maximum_routed_rows,
-        )
+        if prepare_expert_providers:
+            prepare_sm120_quack_expert_providers_(
+                self,
+                dynamic_scheduler=self.config.quack_dynamic_scheduler,
+                maximum_routed_rows=maximum_routed_rows,
+            )
         prepare_sm120_grouped_training_state(self)
+        if maximum_sequence_rows is None:
+            raise ValueError("low-precision projections require a row capacity")
         for layer in self.layers:
-            layer.prepare_compiled_execution_()
+            layer.prepare_compiled_execution_(maximum_sequence_rows)
         return self
 
     def refresh_low_precision_training_state_(self) -> None:
         refresh_sm120_scaled_fp8_training_weight_shadows(self)
+        for layer in self.layers:
+            layer.qkv.refresh_low_precision_training_state_()
+            layer.attention_output.refresh_low_precision_training_state_()
+            layer.mlp.refresh_low_precision_training_state_()
 
     def update_sparse_router_bias_(self) -> None:
         for layer in self.layers:
@@ -297,6 +328,47 @@ class PackedCausalTransformer(nn.Module):
         return self.output_norm(states)
 
 
+def prepare_shared_quack_training_workspace_(
+    model: nn.Module,
+    *,
+    maximum_routed_rows: int,
+    dynamic_scheduler: bool,
+) -> object | None:
+    """Give serial transformer layers one full-capacity QuACK scratch lane.
+
+    Provider construction historically retained a maximum-sized activation and
+    output slab in every transformer layer. Those slabs are scratch storage, not
+    model state, and serial layers never need them concurrently. Bind providers
+    one at a time, release each private preparation slab immediately, and then
+    allocate the library's shared serialized-lane workspace once.
+    """
+
+    modules = tuple(
+        module
+        for module in model.modules()
+        if (
+            isinstance(module, GroupedGemmMoEFFN)
+            and module.portable_expert_kernel == "sm120_quack_bf16"
+            and module._four_over_six_training_program is None
+        )
+    )
+    if not modules:
+        return None
+    for module in modules:
+        module.prepare_sm120_quack_expert_provider_(
+            dynamic_scheduler=dynamic_scheduler,
+            maximum_routed_rows=maximum_routed_rows,
+        )
+        module._sm120_quack_expert_cu_seqlens = None
+        module._sm120_quack_activation_workspace = None
+        module._sm120_quack_output_workspace = None
+    return allocate_quack_expert_workspace(
+        model,
+        portable_expert_kernel="sm120_quack_bf16",
+        maximum_routed_rows=maximum_routed_rows,
+    )
+
+
 class PackedCausalExecutionLayout(NamedTuple):
     """Static packed attention geometry shared by all transformer layers."""
 
@@ -306,4 +378,5 @@ class PackedCausalExecutionLayout(NamedTuple):
 __all__ = [
     "PackedCausalExecutionLayout",
     "PackedCausalTransformer",
+    "prepare_shared_quack_training_workspace_",
 ]

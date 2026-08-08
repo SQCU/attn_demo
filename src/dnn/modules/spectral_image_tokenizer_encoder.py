@@ -27,6 +27,7 @@ from de_fault_transformer.packed_literal_prefix import (
 from src.data import EncoderTensorPacket
 
 from .spectral_image_tokenizer_config import ContinuousSITConfig
+from .configured_projection import ConfiguredProjection
 from .spectral_image_tokenizer_transformer import (
     PackedCausalExecutionLayout,
     PackedCausalTransformer,
@@ -150,11 +151,13 @@ class ContinuousSITEncoder(nn.Module):
             device=device,
             dtype=dtype,
         )
-        self.latent_projection = nn.Linear(
+        self.latent_projection = ConfiguredProjection(
             config.hidden_dim,
             config.latent_dim,
-            bias=config.projection_bias,
-            **factory,
+            config.encoder_backbone.projection,
+            seed_offset=10000,
+            device=device,
+            dtype=dtype,
         )
         self.config = config
 
@@ -163,26 +166,34 @@ class ContinuousSITEncoder(nn.Module):
         *,
         maximum_documents: int | None,
         maximum_sequence_rows: int | None = None,
+        prepare_expert_providers: bool = True,
     ) -> "ContinuousSITEncoder":
         backbone = self.config.encoder_backbone
         top_k = backbone.ffn.top_k
         if maximum_sequence_rows is not None and maximum_sequence_rows <= 0:
             raise ValueError("maximum_sequence_rows must be positive")
+        if maximum_sequence_rows is None:
+            if maximum_documents is None or self.config.tokens_per_scale is None:
+                raise ValueError(
+                    "encoder execution preparation requires a sequence-row capacity"
+                )
+            maximum_sequence_rows = (
+                maximum_documents
+                * (
+                    sum(self.config.tokens_per_scale)
+                    + self.config.metadata_rvq_stage_count
+                    + 5
+                )
+            )
         maximum_routed_rows = (
             maximum_sequence_rows * top_k
-            if maximum_sequence_rows is not None
-            else (
-                None
-                if maximum_documents is None
-                or self.config.tokens_per_scale is None
-                else maximum_documents
-                * sum(self.config.tokens_per_scale)
-                * top_k
-            )
         )
         self.backbone.prepare_compiled_execution_(
             maximum_routed_rows=maximum_routed_rows,
+            maximum_sequence_rows=maximum_sequence_rows,
+            prepare_expert_providers=prepare_expert_providers,
         )
+        self.latent_projection.preflight(maximum_sequence_rows)
         if (
             self.factorized_patch_embeddings is not None
             and self.config.tokens_per_scale is not None
@@ -214,6 +225,7 @@ class ContinuousSITEncoder(nn.Module):
 
     def refresh_low_precision_training_state_(self) -> None:
         self.backbone.refresh_low_precision_training_state_()
+        self.latent_projection.refresh_low_precision_training_state_()
         if self.factorized_patch_embeddings is not None:
             self.factorized_patch_embeddings.refresh_low_precision_training_state_()
         if self.independent_patch_embeddings is not None:
@@ -441,12 +453,41 @@ class ContinuousSITEncoder(nn.Module):
     ) -> torch.Tensor:
         """Embed every authoritative coefficient row before optional routing."""
 
-        projected = (
+        projected = self.project_scale_values(scale_values)
+        projected_rows = torch.cat(projected, dim=0)
+        return projected_rows.new_empty(
+            projected_rows.shape[0],
+            self.config.hidden_dim,
+        ).index_copy(
+            0,
+            torch.cat(scale_sequence_indices, dim=0),
+            projected_rows,
+        )
+
+    def project_scale_values(
+        self,
+        scale_values: tuple[torch.Tensor, ...],
+    ) -> tuple[torch.Tensor, ...]:
+        """Apply the configured coefficient embedding bank by semantic type.
+
+        Sparse/open-depth callers use this boundary too.  They must not reach
+        into one concrete bank representation: dense, factorized, independent
+        2:4, and tied banks all implement the same coefficient-row operation.
+        """
+
+        if len(scale_values) != len(self.config.patch_dimensions):
+            raise ValueError(
+                "coefficient embedding received "
+                f"{len(scale_values)} types for "
+                f"{len(self.config.patch_dimensions)} configured projections"
+            )
+        return (
             tuple(
                 projection(values)
                 for projection, values in zip(
                     self.patch_embeddings,
                     scale_values,
+                    strict=True,
                 )
             )
             if self.factorized_patch_embeddings is None
@@ -462,15 +503,12 @@ class ContinuousSITEncoder(nn.Module):
                 )
             )
         )
-        projected_rows = torch.cat(projected, dim=0)
-        return projected_rows.new_empty(
-            projected_rows.shape[0],
-            self.config.hidden_dim,
-        ).index_copy(
-            0,
-            torch.cat(scale_sequence_indices, dim=0),
-            projected_rows,
-        )
+
+    @property
+    def coefficient_projection_dtype(self) -> torch.dtype:
+        """Public operand dtype of the configured coefficient embedding bank."""
+
+        return self.metadata_embedding.embedding.weight.dtype
 
     def forward_projected_content(
         self,

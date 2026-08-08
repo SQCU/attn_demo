@@ -2,11 +2,38 @@
   "experiment_configuration": "configs/sit_continuous_dragon_text_haar_morton_chunks_704_factorized512_fsq257_balanced_compile_isolated_diloco_10min.json",
   "name": "sit_continuous_sparse_multilod_frontier_diloco_10min",
   "compiler": {
-    "fullgraph": true,
+    "fullgraph": false,
     "dynamic": true
   },
   "diloco": {
     "outer_interval_optimizer_steps": 64
+  },
+  "optimizer": {
+    "learning_rate": 0.00017,
+    "onecycle_total_updates": 1050,
+    "onecycle_pct_start": 0.05,
+    "onecycle_div_factor": 10.0,
+    "onecycle_final_div_factor": 0.5
+  },
+  "loss": {
+    "name": "epsilon_energy_balanced_support_preserving_prefix",
+    "prefix_weight": 1.0,
+    "charbonnier_weight": 1.0,
+    "charbonnier_epsilon": 0.001,
+    "document_mean_weight": 0.25,
+    "document_rms_weight": 0.25,
+    "document_covariance_weight": 0.25,
+    "band_relative_weight": 0.25,
+    "relative_epsilons": [0.001, 0.003, 0.01, 0.03],
+    "gate_temperature": 0.25,
+    "denominator_epsilon": 1e-8,
+    "minimum_marginal_recovery": 0.25,
+    "marginal_gain_temperature": 0.05,
+    "marginal_gain_weight": 0.125,
+    "inactive_leakage_weight": 0.125,
+    "inactive_leakage_scale_weights": [0.0, 0.0, 0.0, 1.0],
+    "scale_weights": [1.0, 1.0, 1.0, 1.0],
+    "accumulation_dtype": "float32"
   },
   "runtime": {
     "data_preparation_device": "cpu",
@@ -40,7 +67,13 @@
     "tokens_per_scale": null,
     "cells_per_patch": null,
     "projection_factorization": null,
-    "independent_projection": null,
+    "independent_projection": {
+      "backend": "torch_bf16_scalar_2of4_ste",
+      "seed": 71341,
+      "rht_seed": 71342,
+      "row_plan_growth_factor": 1.5,
+      "regularization_weight": 0.0
+    },
     "tied_projection": null,
     "epsilon_ztc_field": {
       "hidden_dim": 128,
@@ -68,11 +101,24 @@
     },
     "sparse_multilod": {
       "frontier_prior_pseudocount": 1.0,
-      "scale_normalization_fractional_bits": 8,
-      "route_codec": {
-        "token_count": 6,
-        "codebook_size": 256,
-        "hidden_dim": 64
+      "scale_normalization_fractional_bits": 8
+    },
+    "encoder_backbone": {
+      "projection": {
+        "backend": "selfopt_nvfp4_four_over_six_cached_weight"
+      },
+      "ffn": {
+        "training_precision": "four_over_six_nvfp4",
+        "router_compute_dtype": "fp32"
+      }
+    },
+    "decoder_backbone": {
+      "projection": {
+        "backend": "selfopt_nvfp4_four_over_six_cached_weight"
+      },
+      "ffn": {
+        "training_precision": "four_over_six_nvfp4",
+        "router_compute_dtype": "fp32"
       }
     }
   },
@@ -81,8 +127,8 @@
   },
   "training": {
     "physical_microbatch": 512,
-    "target_documents_per_model_call": 16,
-    "target_encoder_frontier_rows": 8192,
+    "target_documents_per_model_call": 128,
+    "target_encoder_frontier_rows": 98304,
     "control_update_every_steps": 8,
     "telemetry_every_steps": 16,
     "maximum_training_seconds": 600.0,
@@ -112,6 +158,17 @@
     "path": "runs/sit_continuous_sparse_multilod_frontier_diloco_10min/training.jsonl"
   },
   "evaluation": {
-    "output_directory": "figures/training_evidence/sit_continuous_sparse_multilod_frontier_diloco_10min"
+    "output_directory": "figures/training_evidence/sit_continuous_sparse_multilod_frontier_diloco_10min",
+    "maximum_scale_count": 5,
+    "profiles": {
+      "dragon": {
+        "data_configuration": "configs/data/dragon_sparse_multilod.json",
+        "sample_keys": [6000000, 6000001, 6000002, 6000003, 6000004, 6000005, 6000006, 6000007]
+      },
+      "text": {
+        "data_configuration": "configs/data/tinystories_haar_sparse_multilod.json",
+        "sample_keys": [859, 735, 795, 1022, 924, 927, 892, 121]
+      }
+    }
   }
 }

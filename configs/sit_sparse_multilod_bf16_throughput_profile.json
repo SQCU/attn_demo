@@ -1,0 +1,31 @@
+{
+  "experiment_configuration": "configs/sit_sparse_multilod_fp4_throughput_profile.json",
+  "name": "sit_sparse_multilod_bf16_throughput_profile",
+  "model": {
+    "encoder_backbone": {
+      "projection": {
+        "backend": "torch_bf16"
+      },
+      "ffn": {
+        "training_precision": "bf16"
+      }
+    },
+    "decoder_backbone": {
+      "projection": {
+        "backend": "torch_bf16"
+      },
+      "ffn": {
+        "training_precision": "bf16"
+      }
+    }
+  },
+  "checkpoint": {
+    "directory": "runs/sit_sparse_multilod_bf16_throughput_profile"
+  },
+  "telemetry": {
+    "path": "runs/sit_sparse_multilod_bf16_throughput_profile/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_sparse_multilod_bf16_throughput_profile"
+  }
+}

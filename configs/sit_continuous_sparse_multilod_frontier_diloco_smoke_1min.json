@@ -6,9 +6,10 @@
   },
   "training": {
     "maximum_training_seconds": 60.0,
-    "physical_microbatch": 128,
-    "target_documents_per_model_call": 16,
-    "target_encoder_frontier_rows": 8192
+    "physical_microbatch": 512,
+    "target_documents_per_model_call": 128,
+    "target_encoder_frontier_rows": 98304,
+    "telemetry_every_steps": 1
   },
   "checkpoint": {
     "directory": "runs/sit_continuous_sparse_multilod_frontier_diloco_smoke_1min",

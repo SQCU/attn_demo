@@ -121,7 +121,7 @@ def _document(device: torch.device) -> SparseMultiLODDocument:
         ground_truth_scale_squared_sums=squared_sums,
         ground_truth_scale_valid_counts=valid_counts,
         document_rms=torch.tensor(0.01, device=device),
-        relative_epsilon=0.003,
+        relative_epsilon=0.001,
         source_parameters={"kind": "synthetic_16k_sparse_geometry"},
     )
 
@@ -172,7 +172,6 @@ def main() -> None:
         mask_counts,
         prepared.log_relative_epsilon,
     )
-    model.initialize_route_codec_from_mask_counts_(mask_counts)
     model.prepare_compiled_execution_(
         maximum_documents=1,
         maximum_content_rows=prepared.coefficient_tokens.row_count,
@@ -180,12 +179,16 @@ def main() -> None:
     if device.type == "cuda":
         torch.cuda.reset_peak_memory_stats(device)
     with torch.set_grad_enabled(arguments.backward):
-        encoded = model.encode_with_auxiliary(prepared)
+        encoded = model.encode_with_auxiliary(
+            prepared,
+            model.prepare_encoder_execution_layout(prepared),
+        )
         decoded = model.decode(encoded.encoding)
         losses = sparse_multilod_losses(
             encoded,
             decoded,
             prepared,
+            configuration=configuration["loss"],
             route_weight=1.0,
             metadata_rvq_weight=0.01,
         )
@@ -193,6 +196,25 @@ def main() -> None:
             losses.total.backward()
     if device.type == "cuda":
         torch.cuda.synchronize(device)
+    field_head_gradient_norms = None
+    field_rvq_gradient_norms = None
+    if arguments.backward:
+        field_head_gradient_norms = [
+            float(torch.sqrt(sum(
+                parameter.grad.float().square().sum()
+                for parameter in estimator.head.parameters()
+                if parameter.grad is not None
+            )))
+            for estimator in model.epsilon_ztc_estimators
+        ]
+        field_rvq_gradient_norms = [
+            float(torch.sqrt(sum(
+                parameter.grad.float().square().sum()
+                for parameter in estimator.rvq.parameters()
+                if parameter.grad is not None
+            )))
+            for estimator in model.epsilon_ztc_estimators
+        ]
     public_content_tokens = int(encoded.encoding.content_latents.shape[0])
     public_metadata_tokens = int(
         encoded.encoding.metadata_token_ids.shape[0]
@@ -251,6 +273,8 @@ def main() -> None:
         ),
         "coefficient_loss": float(losses.coefficient.detach()),
         "backward": arguments.backward,
+        "epsilon_ztc_field_head_gradient_norms": field_head_gradient_norms,
+        "epsilon_ztc_field_rvq_gradient_norms": field_rvq_gradient_norms,
         "peak_cuda_bytes": (
             torch.cuda.max_memory_allocated(device)
             if device.type == "cuda"

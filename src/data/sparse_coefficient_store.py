@@ -19,7 +19,7 @@ from .sparse_multilod import (
 )
 
 
-SPARSE_COEFFICIENT_STORE_FORMAT = "attn_demo_sparse_haar_tree_v4"
+SPARSE_COEFFICIENT_STORE_FORMAT = "attn_demo_sparse_haar_tree_v5"
 
 
 @dataclass(frozen=True, slots=True)
@@ -230,6 +230,22 @@ class SparseCoefficientStoreWriter:
         manifest_path = self.destination / "manifest.json"
         pending.replace(manifest_path)
         return manifest_path
+
+    def set_scale_statistics(
+        self,
+        squared_sums: torch.Tensor,
+        valid_scalar_counts: torch.Tensor,
+    ) -> None:
+        """Publish full streamed-band statistics independently of retention."""
+
+        if squared_sums.numel() != len(self._scale_counts):
+            raise ValueError("scale statistics do not match store geometry")
+        self._scale_squared_sums = [
+            float(value) for value in squared_sums.tolist()
+        ]
+        self._scale_valid_scalar_counts = [
+            int(value) for value in valid_scalar_counts.tolist()
+        ]
 
     def _rewrite_successor_masks(self) -> None:
         """Relink adjacent sparse pages independently of traversal timing."""
@@ -535,6 +551,19 @@ class _SparseResidentCoefficientScale:
         )
 
 
+class PackedResidentPolicyRows(NamedTuple):
+    """One device-packed frontier with global document identifiers."""
+
+    values: torch.Tensor
+    document_ids: torch.Tensor
+    ordinals: torch.Tensor
+    valid_counts: torch.Tensor
+    significant: torch.Tensor
+    successor_masks: torch.Tensor
+    document_row_counts: torch.Tensor
+    document_offsets: torch.Tensor
+
+
 class SparseResidentCoefficientBatch:
     """Scale-coalesced O(K) source rows shared by resident document cursors."""
 
@@ -545,6 +574,40 @@ class SparseResidentCoefficientBatch:
     ) -> None:
         self.headers = headers
         self.scales = scales
+        device = scales[0].ordinals.device
+        maximum_scale_count = len(scales)
+        self.scale_cell_counts = torch.tensor(tuple(tuple(
+            (
+                header.layout.height
+                // (1 << (
+                    header.layout.levels
+                    if scale == 0
+                    else header.layout.levels - scale + 1
+                ))
+            )
+            * (
+                header.layout.width
+                // (1 << (
+                    header.layout.levels
+                    if scale == 0
+                    else header.layout.levels - scale + 1
+                ))
+            )
+            if scale < len(header.scales)
+            else 0
+            for scale in range(maximum_scale_count)
+        ) for header in headers), dtype=torch.int64, device=device)
+        self.scale_values_per_cell = torch.tensor(tuple(tuple(
+            (header.layout.channels if scale == 0 else 3 * header.layout.channels)
+            if scale < len(header.scales)
+            else 0
+            for scale in range(maximum_scale_count)
+        ) for header in headers), dtype=torch.int64, device=device)
+        self.cells_per_brick = torch.tensor(
+            tuple(header.layout.cells_per_brick for header in headers),
+            dtype=torch.int64,
+            device=device,
+        )
 
     def cursors(self) -> tuple["SparseResidentCoefficientCursor", ...]:
         return tuple(
@@ -647,6 +710,90 @@ class SparseResidentCoefficientBatch:
             start = stop
         return tuple(rows)
 
+    def gather_packed_policy_rows(
+        self,
+        scale: int,
+        ordinals: torch.Tensor,
+        document_ids: torch.Tensor,
+    ) -> PackedResidentPolicyRows:
+        """Resolve a packed frontier without constructing document objects."""
+
+        source = self.scales[scale]
+        requested = ordinals.to(
+            device=source.ordinals.device,
+            dtype=torch.int64,
+        ).contiguous()
+        request_documents = document_ids.to(
+            device=source.ordinals.device,
+            dtype=torch.int64,
+        ).contiguous()
+        cell_counts = self.scale_cell_counts[:, scale].index_select(
+            0, request_documents
+        )
+        cells_per_brick = self.cells_per_brick.index_select(
+            0, request_documents
+        )
+        values_per_cell = self.scale_values_per_cell[:, scale].index_select(
+            0, request_documents
+        )
+        valid_counts = (
+            cell_counts - requested * cells_per_brick
+        ).clamp(min=0).minimum(cells_per_brick).mul(
+            values_per_cell
+        ).to(torch.int32)
+        clamped, matched = sparse_ordered_lookup(
+            request_documents,
+            requested,
+            source.document_ids,
+            source.ordinals,
+        )
+        values = source.values.new_zeros(
+            requested.shape[0], source.values.shape[-1]
+        )
+        significant = torch.zeros(
+            requested.shape[0], dtype=torch.bool, device=requested.device
+        )
+        successor_masks = torch.zeros(
+            requested.shape[0], dtype=torch.uint8, device=requested.device
+        )
+        if source.row_count:
+            values = torch.where(
+                matched[:, None],
+                source.values.index_select(0, clamped),
+                values,
+            )
+            valid_counts = torch.where(
+                matched,
+                source.valid_counts.index_select(0, clamped),
+                valid_counts,
+            )
+            significant = torch.where(
+                matched,
+                source.significant.index_select(0, clamped),
+                significant,
+            )
+            successor_masks = torch.where(
+                matched,
+                source.successor_masks.index_select(0, clamped),
+                successor_masks,
+            )
+        document_count = len(self.headers)
+        counts = torch.bincount(
+            request_documents, minlength=document_count
+        )
+        return PackedResidentPolicyRows(
+            values=values,
+            document_ids=request_documents,
+            ordinals=requested,
+            valid_counts=valid_counts,
+            significant=significant,
+            successor_masks=successor_masks,
+            document_row_counts=counts,
+            document_offsets=torch.cat((
+                counts.new_zeros(1), counts.cumsum(0)
+            )),
+        )
+
 
 class SparseResidentCoefficientCursor:
     """One document view into a scale-coalesced resident sparse source."""
@@ -717,13 +864,13 @@ class SparsePackedCoefficientHostBatch:
             ),
         )
 
-    def resident(
+    def resident_batch(
         self,
         device: torch.device | str,
         *,
         non_blocking: bool = False,
-    ) -> tuple[SparseResidentCoefficientCursor, ...]:
-        """Transfer coalesced scale fields on the caller-selected CUDA stream."""
+    ) -> SparseResidentCoefficientBatch:
+        """Transfer one coalesced tensor batch without cursor objects."""
 
         target = torch.device(device)
         resident_scales = tuple(
@@ -758,9 +905,18 @@ class SparsePackedCoefficientHostBatch:
                 capacities,
             ) in self.scales
         )
-        return SparseResidentCoefficientBatch(
-            self.headers,
-            resident_scales,
+        return SparseResidentCoefficientBatch(self.headers, resident_scales)
+
+    def resident(
+        self,
+        device: torch.device | str,
+        *,
+        non_blocking: bool = False,
+    ) -> tuple[SparseResidentCoefficientCursor, ...]:
+        """Compatibility adapter for non-training document APIs."""
+
+        return self.resident_batch(
+            device, non_blocking=non_blocking
         ).cursors()
 
 

@@ -35,15 +35,30 @@
     },
     "sparse_multilod": {
       "frontier_prior_pseudocount": 1.0,
-      "scale_normalization_fractional_bits": 8,
-      "route_codec": {
-        "token_count": 6,
-        "codebook_size": 256,
-        "hidden_dim": 64
-      }
+      "scale_normalization_fractional_bits": 8
     }
   },
   "data": {
     "configuration": "configs/data/dragon_text_sparse_multilod_equal.json"
+  },
+  "loss": {
+    "name": "epsilon_energy_balanced_support_preserving_prefix",
+    "prefix_weight": 1.0,
+    "charbonnier_weight": 1.0,
+    "charbonnier_epsilon": 0.001,
+    "document_mean_weight": 0.25,
+    "document_rms_weight": 0.25,
+    "document_covariance_weight": 0.25,
+    "band_relative_weight": 0.25,
+    "relative_epsilons": [0.001, 0.003, 0.01, 0.03],
+    "gate_temperature": 0.25,
+    "denominator_epsilon": 1e-8,
+    "minimum_marginal_recovery": 0.25,
+    "marginal_gain_temperature": 0.05,
+    "marginal_gain_weight": 0.125,
+    "inactive_leakage_weight": 0.125,
+    "inactive_leakage_scale_weights": [0.0, 0.0, 0.0, 1.0],
+    "scale_weights": [1.0, 1.0, 1.0, 1.0],
+    "accumulation_dtype": "float32"
   }
 }

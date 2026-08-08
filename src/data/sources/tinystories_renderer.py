@@ -61,13 +61,18 @@ class TinyStoriesRenderedField:
 
 @dataclass(frozen=True)
 class TinyStoriesTextDraw:
-    """One bounded text operation and its exact raster-intersection box."""
+    """One text operation and its exact raster-intersection box.
+
+    Glyph pixels are deliberately not cached here.  A cached line mask grows
+    with the canvas edge and defeats the region-source contract for very wide
+    images.  Intersecting glyphs are rasterized directly into the caller's
+    bounded tile instead.
+    """
 
     text: str
     x: int
     y: int
     bounds: tuple[int, int, int, int]
-    mask: Image.Image
 
 
 @dataclass(frozen=True)
@@ -105,25 +110,15 @@ class TinyStoriesRegionField:
         """Rasterize one bounded tile directly from the text display list."""
 
         image = Image.new("RGB", (width, height), self.background)
+        draw = ImageDraw.Draw(image)
         region = (left, top, left + width, top + height)
         for operation in self.draws:
             if self._intersects(operation.bounds, region):
-                overlap = (
-                    max(operation.bounds[0], region[0]),
-                    max(operation.bounds[1], region[1]),
-                    min(operation.bounds[2], region[2]),
-                    min(operation.bounds[3], region[3]),
-                )
-                mask = operation.mask.crop((
-                    overlap[0] - operation.bounds[0],
-                    overlap[1] - operation.bounds[1],
-                    overlap[2] - operation.bounds[0],
-                    overlap[3] - operation.bounds[1],
-                ))
-                image.paste(
-                    self.foreground,
-                    (overlap[0] - left, overlap[1] - top),
-                    mask,
+                draw.text(
+                    (operation.x - left, operation.y - top),
+                    operation.text,
+                    font=self.font,
+                    fill=self.foreground,
                 )
         return (
             torch.from_numpy(np.asarray(image).copy())
@@ -151,59 +146,6 @@ class TinyStoriesRegionField:
             dtype=self.dtype,
             device=self.device,
         ).mul(1.0 / 255.0)
-
-    def sparse_pixels(
-        self,
-        maximum_sample_buffer_pixels: int,
-    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Return exact non-background pixels with canvas-independent storage."""
-
-        background = torch.tensor(
-            self.background,
-            dtype=self.dtype,
-            device=self.device,
-        ).mul_(1.0 / 255.0)
-        if not self.draws:
-            empty = torch.empty(0, dtype=torch.int64, device=self.device)
-            return empty, empty, background.new_empty(0, 3), background
-        left = max(0, min(operation.bounds[0] for operation in self.draws))
-        top = max(0, min(operation.bounds[1] for operation in self.draws))
-        right = min(
-            self.layout.width,
-            max(operation.bounds[2] for operation in self.draws),
-        )
-        bottom = min(
-            self.layout.height,
-            max(operation.bounds[3] for operation in self.draws),
-        )
-        tile_side = max(1, int(maximum_sample_buffer_pixels**0.5))
-        row_parts = []
-        column_parts = []
-        value_parts = []
-        for tile_top in range(top, bottom, tile_side):
-            tile_height = min(tile_side, bottom - tile_top)
-            for tile_left in range(left, right, tile_side):
-                tile_width = min(tile_side, right - tile_left)
-                values = self.sample_region(
-                    tile_top,
-                    tile_left,
-                    tile_height,
-                    tile_width,
-                )
-                changed = values.ne(background).any(dim=-1).nonzero()
-                if changed.numel():
-                    row_parts.append(changed[:, 0] + tile_top)
-                    column_parts.append(changed[:, 1] + tile_left)
-                    value_parts.append(values[changed[:, 0], changed[:, 1]])
-        if not row_parts:
-            empty = torch.empty(0, dtype=torch.int64, device=self.device)
-            return empty, empty, background.new_empty(0, 3), background
-        return (
-            torch.cat(tuple(row_parts)),
-            torch.cat(tuple(column_parts)),
-            torch.cat(tuple(value_parts)),
-            background,
-        )
 
     def rms(self, maximum_sample_buffer_pixels: int) -> torch.Tensor:
         """Measure exact page RMS by rasterizing only the text envelope."""
@@ -623,23 +565,11 @@ def _text_draw_operation(
         text,
         font=font,
     ))
-    mask = Image.new(
-        "L",
-        (bounds[2] - bounds[0], bounds[3] - bounds[1]),
-        0,
-    )
-    ImageDraw.Draw(mask).text(
-        (x - bounds[0], y - bounds[1]),
-        text,
-        font=font,
-        fill=255,
-    )
     return TinyStoriesTextDraw(
         text=text,
         x=x,
         y=y,
         bounds=bounds,
-        mask=mask,
     )
 
 

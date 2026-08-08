@@ -61,9 +61,20 @@ def prepare_cursors(
     cursors = []
     for sample_key in sample_keys:
         field = prepare_region_field(source.renderer, sample_key)
+
+        def sample_region(top: int, left: int, height: int, width: int):
+            requested = height * width
+            if requested > source.maximum_sample_buffer_pixels:
+                raise MemoryError(
+                    "TinyStories sparse source request exceeds its explicit "
+                    f"tile budget: {requested} > "
+                    f"{source.maximum_sample_buffer_pixels} pixels"
+                )
+            return field.sample_region(top, left, height, width)
+
         cursors.append(
             analyze_sparse_haar_multilod_to_cursor(
-                field.sample_region,
+                sample_region,
                 layout=field.layout,
                 relative_epsilon=source.relative_epsilon,
                 cells_per_row=source.physical_cells_per_row,
