@@ -194,58 +194,25 @@ def _mask_counts(traces, device):
     return torch.bincount(targets, minlength=16).to(device=device)
 
 
-def _sparse_tree_telemetry(target, reconstructed, comparison, *, prefix):
-    """Serialize one report-only sparse-law comparison after device work."""
-
-    def integer_list(values):
-        return values.to(torch.int64).tolist()
+def _sparse_tree_device_metrics(target, reconstructed, comparison, *, prefix):
+    """Collect one sparse-law comparison without observing its device values."""
 
     return {
-        f"{prefix}_document_log2_row_ratio_absolute_mean": float(
-            comparison.document_log2_row_ratio_absolute_mean
-        ),
-        f"{prefix}_document_log2_row_count_wasserstein": float(
-            comparison.document_log2_row_count_wasserstein
-        ),
-        f"{prefix}_to_ground_truth_row_ratio": float(
-            comparison.reconstructed_to_target_row_ratio
-        ),
-        f"{prefix}_scale_row_distribution_js": float(
-            comparison.scale_row_distribution_js
-        ),
-        f"{prefix}_successor_mask_distribution_js": float(
-            comparison.successor_mask_distribution_js
-        ),
-        f"{prefix}_branching_arity_distribution_js": float(
-            comparison.branching_arity_distribution_js
-        ),
-        f"{prefix}_normalized_deepest_scale_absolute_error": float(
-            comparison.normalized_deepest_scale_absolute_error
-        ),
-        f"{prefix}_ground_truth_scale_row_counts": integer_list(
-            target.scale_row_counts
-        ),
-        f"{prefix}_scale_row_counts": integer_list(
-            reconstructed.scale_row_counts
-        ),
-        f"{prefix}_ground_truth_successor_mask_counts": integer_list(
-            target.successor_mask_counts
-        ),
-        f"{prefix}_successor_mask_counts": integer_list(
-            reconstructed.successor_mask_counts
-        ),
-        f"{prefix}_ground_truth_branching_arity_counts": integer_list(
-            target.branching_arity_counts
-        ),
-        f"{prefix}_branching_arity_counts": integer_list(
-            reconstructed.branching_arity_counts
-        ),
-        f"{prefix}_ground_truth_document_row_counts": integer_list(
-            target.document_row_counts
-        ),
-        f"{prefix}_document_row_counts": integer_list(
-            reconstructed.document_row_counts
-        ),
+        f"{prefix}_document_log2_row_ratio_absolute_mean": comparison.document_log2_row_ratio_absolute_mean,
+        f"{prefix}_document_log2_row_count_wasserstein": comparison.document_log2_row_count_wasserstein,
+        f"{prefix}_to_ground_truth_row_ratio": comparison.reconstructed_to_target_row_ratio,
+        f"{prefix}_scale_row_distribution_js": comparison.scale_row_distribution_js,
+        f"{prefix}_successor_mask_distribution_js": comparison.successor_mask_distribution_js,
+        f"{prefix}_branching_arity_distribution_js": comparison.branching_arity_distribution_js,
+        f"{prefix}_normalized_deepest_scale_absolute_error": comparison.normalized_deepest_scale_absolute_error,
+        f"{prefix}_ground_truth_scale_row_counts": target.scale_row_counts,
+        f"{prefix}_scale_row_counts": reconstructed.scale_row_counts,
+        f"{prefix}_ground_truth_successor_mask_counts": target.successor_mask_counts,
+        f"{prefix}_successor_mask_counts": reconstructed.successor_mask_counts,
+        f"{prefix}_ground_truth_branching_arity_counts": target.branching_arity_counts,
+        f"{prefix}_branching_arity_counts": reconstructed.branching_arity_counts,
+        f"{prefix}_ground_truth_document_row_counts": target.document_row_counts,
+        f"{prefix}_document_row_counts": reconstructed.document_row_counts,
     }
 
 
@@ -1755,22 +1722,6 @@ def train(
         )
         if telemetry is not None and report_step:
             torch.cuda.synchronize(device)
-            if perplexity_value is None:
-                report_frontier = transfer_tensors({
-                    "perplexity": frontier.perplexity,
-                    "scale_perplexity": frontier.perplexity_by_scale,
-                })
-                perplexity_value = report_frontier["perplexity"][0]
-                scale_perplexity_values = report_frontier[
-                    "scale_perplexity"
-                ]
-            (
-                public_route_active_rows,
-                public_route_overflow_rows,
-            ) = torch.stack((
-                torch.stack(tuple(public_route_active_row_counts)).sum(),
-                torch.stack(tuple(public_route_overflow_counts)).sum(),
-            )).to(device="cpu").tolist()
             cuda_memory = torch.cuda.memory_stats(device)
             report_finished = time.perf_counter()
             report_seconds = report_finished - report_started
@@ -1785,6 +1736,97 @@ def train(
                 raise RuntimeError(
                     "report step omitted decoded coefficient tree law"
                 )
+            report_device_values = {
+                "public_route_active_rows": torch.stack(
+                    tuple(public_route_active_row_counts)
+                ).sum(),
+                "public_route_overflow_rows": torch.stack(
+                    tuple(public_route_overflow_counts)
+                ).sum(),
+                "frontier_nll": frontier.nll,
+                "frontier_perplexity": frontier.perplexity,
+                "frontier_perplexity_by_scale": frontier.perplexity_by_scale,
+                "frontier_accuracy": frontier.accuracy,
+                "frontier_target_live_fraction": frontier.target_live_fraction,
+                "frontier_predicted_live_fraction": frontier.predicted_live_fraction,
+                "frontier_mask_distribution_js": frontier.mask_distribution_js,
+                "estimator_selection_fraction": frontier.estimator_selection_fraction,
+                "total_loss": reconstruction_total
+                + float(training["frontier_loss_weight"]) * frontier.nll.detach(),
+                "coefficient_loss": reconstruction_coefficient,
+                "counterfactual_codec_route_nll": reconstruction_counterfactual_codec_route_nll,
+                "counterfactual_codec_route_accuracy": reconstruction_counterfactual_codec_route_accuracy,
+                "counterfactual_codec_route_perplexity": reconstruction_counterfactual_codec_route_nll.exp(),
+                "visited_public_policy_route_nll": reconstruction_visited_public_policy_route_nll,
+                "visited_public_policy_route_perplexity": reconstruction_visited_public_policy_route_nll.exp(),
+                "visited_public_policy_route_accuracy": reconstruction_visited_public_policy_route_accuracy,
+                "counterfactual_codec_route_missed_support_nll": reconstruction_counterfactual_codec_route_missed_support_nll,
+                "counterfactual_codec_route_excess_support_nll": reconstruction_counterfactual_codec_route_excess_support_nll,
+                "visited_public_policy_route_missed_support_nll": reconstruction_visited_public_policy_route_missed_support_nll,
+                "visited_public_policy_route_excess_support_nll": reconstruction_visited_public_policy_route_excess_support_nll,
+                "counterfactual_codec_energy_weighted_missed_support_nll": reconstruction_counterfactual_codec_energy_missed_support_nll,
+                "visited_public_policy_energy_weighted_missed_support_nll": reconstruction_visited_public_policy_energy_missed_support_nll,
+                "a_sampled_support_false_negative_fraction": reconstruction_a_sampled_support_false_negative_fraction,
+                "executed_excess_to_a_sampled_target_fraction": reconstruction_executed_excess_to_a_sampled_target_fraction,
+                "executed_to_a_sampled_target_row_ratio": reconstruction_executed_to_a_sampled_target_row_ratio,
+                "metadata_rvq_fit_loss": reconstruction_metadata_rvq_fit,
+                "epsilon_ztc_field_rvq_fit_loss": reconstruction_route_rvq_fit,
+                "a_route_entropy_bits_per_document": a_route_entropy_bits,
+                "b_route_entropy_bits_per_document": b_route_entropy_bits,
+                "a_route_stage_perplexity": a_route_stage_perplexity,
+                "b_route_stage_perplexity": b_route_stage_perplexity,
+                "a_route_stage_codebook_utilization": a_route_stage_codebook_utilization,
+                "b_route_stage_codebook_utilization": b_route_stage_codebook_utilization,
+                "support_prefix_loss": reconstruction_support_prefix,
+                "support_band_relative_loss": reconstruction_support_band_relative,
+                "support_inactive_leakage_loss": reconstruction_support_inactive_leakage,
+                "sampled_target_scale_row_counts": reconstruction_tree.target_scale_row_counts,
+                "executed_scale_row_counts": reconstruction_tree.reconstructed_scale_row_counts,
+                "executed_vs_a_sampled_target_scale_row_distribution_js": reconstruction_tree.scale_row_distribution_js,
+                "executed_vs_a_sampled_target_row_ratio": reconstruction_tree.reconstructed_to_target_row_ratio,
+                "executed_vs_a_sampled_target_successor_mask_distribution_js": reconstruction_tree.successor_mask_distribution_js,
+                "executed_vs_a_sampled_target_successor_mask_accuracy": reconstruction_tree.successor_mask_accuracy,
+                "ground_truth_sparse_rows": ground_truth_tree_law.scale_row_counts.sum(),
+                "executed_sparse_rows": reconstruction_tree.executed_law.scale_row_counts.sum(),
+                "decoded_coefficient_sparse_rows": reconstruction_tree.decoded_coefficient_law.scale_row_counts.sum(),
+                "executed_vs_ground_truth_scale_js": execution_tree_law.scale_row_distribution_js,
+                "decoded_coefficient_vs_ground_truth_scale_js": decoded_coefficient_tree_law.scale_row_distribution_js,
+                "gradient_norm": gradient_norm,
+                "finite_update": finite_value,
+                **_sparse_tree_device_metrics(
+                    ground_truth_tree_law,
+                    reconstruction_tree.executed_law,
+                    execution_tree_law,
+                    prefix="executed_sparse_tree",
+                ),
+                **_sparse_tree_device_metrics(
+                    ground_truth_tree_law,
+                    reconstruction_tree.decoded_coefficient_law,
+                    decoded_coefficient_tree_law,
+                    prefix="decoded_coefficient_sparse_tree",
+                ),
+            }
+            report_values = transfer_tensors(report_device_values)
+
+            def report_scalar(name):
+                return report_values[name][0]
+
+            def report_vector(name, *, integer=False):
+                values = report_values[name]
+                if integer:
+                    return [int(value) for value in values]
+                return list(values)
+
+            public_route_active_rows = int(report_scalar(
+                "public_route_active_rows"
+            ))
+            public_route_overflow_rows = int(report_scalar(
+                "public_route_overflow_rows"
+            ))
+            perplexity_value = report_scalar("frontier_perplexity")
+            scale_perplexity_values = report_values[
+                "frontier_perplexity_by_scale"
+            ]
             device_stage_milliseconds = None
             if profiled_device_events is not None:
                 device_stage_milliseconds = {}
@@ -1866,32 +1908,22 @@ def train(
                     target_documents_per_model_call
                 ),
                 "frontier_row_count": frontier.row_count,
-                "frontier_nll": float(frontier.nll.detach()),
+                "frontier_nll": report_scalar("frontier_nll"),
                 "frontier_perplexity": perplexity_value,
                 "frontier_perplexity_by_scale": scale_perplexity_values,
                 "frontier_perplexity_ema_by_scale": scale_ema,
-                "frontier_accuracy": float(frontier.accuracy.detach()),
-                "frontier_target_live_fraction": float(frontier.target_live_fraction.detach()),
-                "frontier_predicted_live_fraction": float(frontier.predicted_live_fraction.detach()),
-                "frontier_mask_distribution_js": float(frontier.mask_distribution_js.detach()),
+                "frontier_accuracy": report_scalar("frontier_accuracy"),
+                "frontier_target_live_fraction": report_scalar("frontier_target_live_fraction"),
+                "frontier_predicted_live_fraction": report_scalar("frontier_predicted_live_fraction"),
+                "frontier_mask_distribution_js": report_scalar("frontier_mask_distribution_js"),
                 "estimator_probability": estimator_probability,
                 "scale_estimator_probabilities": all_frontier_traces.scale_estimator_probabilities,
-                "estimator_selection_fraction": float(frontier.estimator_selection_fraction.detach()),
-                "total_loss": float(
-                    reconstruction_total
-                    + float(training["frontier_loss_weight"])
-                    * frontier.nll.detach()
-                ),
-                "coefficient_loss": float(reconstruction_coefficient),
-                "counterfactual_codec_route_nll": float(
-                    reconstruction_counterfactual_codec_route_nll
-                ),
-                "counterfactual_codec_route_accuracy": float(
-                    reconstruction_counterfactual_codec_route_accuracy
-                ),
-                "counterfactual_codec_route_perplexity": float(
-                    reconstruction_counterfactual_codec_route_nll.exp()
-                ),
+                "estimator_selection_fraction": report_scalar("estimator_selection_fraction"),
+                "total_loss": report_scalar("total_loss"),
+                "coefficient_loss": report_scalar("coefficient_loss"),
+                "counterfactual_codec_route_nll": report_scalar("counterfactual_codec_route_nll"),
+                "counterfactual_codec_route_accuracy": report_scalar("counterfactual_codec_route_accuracy"),
+                "counterfactual_codec_route_perplexity": report_scalar("counterfactual_codec_route_perplexity"),
                 "counterfactual_codec_route_perplexity_ema": (
                     counterfactual_codec_route_perplexity_ema
                 ),
@@ -1901,73 +1933,29 @@ def train(
                 "public_policy_estimator_probability": (
                     public_policy_estimator_probability
                 ),
-                "visited_public_policy_route_nll": float(
-                    reconstruction_visited_public_policy_route_nll
-                ),
-                "visited_public_policy_route_perplexity": float(
-                    reconstruction_visited_public_policy_route_nll.exp()
-                ),
-                "visited_public_policy_route_accuracy": float(
-                    reconstruction_visited_public_policy_route_accuracy
-                ),
-                "counterfactual_codec_route_missed_support_nll": float(
-                    reconstruction_counterfactual_codec_route_missed_support_nll
-                ),
-                "counterfactual_codec_route_excess_support_nll": float(
-                    reconstruction_counterfactual_codec_route_excess_support_nll
-                ),
-                "visited_public_policy_route_missed_support_nll": float(
-                    reconstruction_visited_public_policy_route_missed_support_nll
-                ),
-                "visited_public_policy_route_excess_support_nll": float(
-                    reconstruction_visited_public_policy_route_excess_support_nll
-                ),
-                "counterfactual_codec_energy_weighted_missed_support_nll": float(
-                    reconstruction_counterfactual_codec_energy_missed_support_nll
-                ),
-                "visited_public_policy_energy_weighted_missed_support_nll": float(
-                    reconstruction_visited_public_policy_energy_missed_support_nll
-                ),
-                "a_sampled_support_false_negative_fraction": float(
-                    reconstruction_a_sampled_support_false_negative_fraction
-                ),
-                "executed_excess_to_a_sampled_target_fraction": float(
-                    reconstruction_executed_excess_to_a_sampled_target_fraction
-                ),
-                "executed_to_a_sampled_target_row_ratio": float(
-                    reconstruction_executed_to_a_sampled_target_row_ratio
-                ),
-                "metadata_rvq_fit_loss": float(reconstruction_metadata_rvq_fit),
-                "epsilon_ztc_field_rvq_fit_loss": float(
-                    reconstruction_route_rvq_fit
-                ),
-                "a_route_entropy_bits_per_document": float(
-                    a_route_entropy_bits
-                ),
-                "b_route_entropy_bits_per_document": float(
-                    b_route_entropy_bits
-                ),
-                "a_route_stage_perplexity": (
-                    a_route_stage_perplexity.tolist()
-                ),
-                "b_route_stage_perplexity": (
-                    b_route_stage_perplexity.tolist()
-                ),
-                "a_route_stage_codebook_utilization": (
-                    a_route_stage_codebook_utilization.tolist()
-                ),
-                "b_route_stage_codebook_utilization": (
-                    b_route_stage_codebook_utilization.tolist()
-                ),
-                "support_prefix_loss": float(
-                    reconstruction_support_prefix
-                ),
-                "support_band_relative_loss": float(
-                    reconstruction_support_band_relative
-                ),
-                "support_inactive_leakage_loss": float(
-                    reconstruction_support_inactive_leakage
-                ),
+                "visited_public_policy_route_nll": report_scalar("visited_public_policy_route_nll"),
+                "visited_public_policy_route_perplexity": report_scalar("visited_public_policy_route_perplexity"),
+                "visited_public_policy_route_accuracy": report_scalar("visited_public_policy_route_accuracy"),
+                "counterfactual_codec_route_missed_support_nll": report_scalar("counterfactual_codec_route_missed_support_nll"),
+                "counterfactual_codec_route_excess_support_nll": report_scalar("counterfactual_codec_route_excess_support_nll"),
+                "visited_public_policy_route_missed_support_nll": report_scalar("visited_public_policy_route_missed_support_nll"),
+                "visited_public_policy_route_excess_support_nll": report_scalar("visited_public_policy_route_excess_support_nll"),
+                "counterfactual_codec_energy_weighted_missed_support_nll": report_scalar("counterfactual_codec_energy_weighted_missed_support_nll"),
+                "visited_public_policy_energy_weighted_missed_support_nll": report_scalar("visited_public_policy_energy_weighted_missed_support_nll"),
+                "a_sampled_support_false_negative_fraction": report_scalar("a_sampled_support_false_negative_fraction"),
+                "executed_excess_to_a_sampled_target_fraction": report_scalar("executed_excess_to_a_sampled_target_fraction"),
+                "executed_to_a_sampled_target_row_ratio": report_scalar("executed_to_a_sampled_target_row_ratio"),
+                "metadata_rvq_fit_loss": report_scalar("metadata_rvq_fit_loss"),
+                "epsilon_ztc_field_rvq_fit_loss": report_scalar("epsilon_ztc_field_rvq_fit_loss"),
+                "a_route_entropy_bits_per_document": report_scalar("a_route_entropy_bits_per_document"),
+                "b_route_entropy_bits_per_document": report_scalar("b_route_entropy_bits_per_document"),
+                "a_route_stage_perplexity": report_vector("a_route_stage_perplexity"),
+                "b_route_stage_perplexity": report_vector("b_route_stage_perplexity"),
+                "a_route_stage_codebook_utilization": report_vector("a_route_stage_codebook_utilization"),
+                "b_route_stage_codebook_utilization": report_vector("b_route_stage_codebook_utilization"),
+                "support_prefix_loss": report_scalar("support_prefix_loss"),
+                "support_band_relative_loss": report_scalar("support_band_relative_loss"),
+                "support_inactive_leakage_loss": report_scalar("support_inactive_leakage_loss"),
                 "metadata_tokens": metadata_token_total,
                 "route_tokens": route_token_total,
                 "geometry_words": geometry_word_total,
@@ -1977,41 +1965,29 @@ def train(
                     + geometry_word_total
                     + metadata_token_total
                 ),
-                "sampled_target_scale_row_counts": reconstruction_tree.target_scale_row_counts.to(torch.int64).tolist(),
-                "executed_scale_row_counts": reconstruction_tree.reconstructed_scale_row_counts.to(torch.int64).tolist(),
-                "executed_vs_a_sampled_target_scale_row_distribution_js": float(reconstruction_tree.scale_row_distribution_js.detach()),
-                "executed_vs_a_sampled_target_row_ratio": float(reconstruction_tree.reconstructed_to_target_row_ratio.detach()),
-                "executed_vs_a_sampled_target_successor_mask_distribution_js": float(reconstruction_tree.successor_mask_distribution_js.detach()),
-                "executed_vs_a_sampled_target_successor_mask_accuracy": float(reconstruction_tree.successor_mask_accuracy.detach()),
-                "ground_truth_sparse_rows": int(
-                    ground_truth_tree_law.scale_row_counts.sum()
-                ),
-                "executed_sparse_rows": int(
-                    reconstruction_tree.executed_law.scale_row_counts.sum()
-                ),
-                "decoded_coefficient_sparse_rows": int(
-                    reconstruction_tree.decoded_coefficient_law.scale_row_counts.sum()
-                ),
-                "executed_vs_ground_truth_scale_js": float(
-                    execution_tree_law.scale_row_distribution_js
-                ),
-                "decoded_coefficient_vs_ground_truth_scale_js": float(
-                    decoded_coefficient_tree_law.scale_row_distribution_js
-                ),
-                **_sparse_tree_telemetry(
-                    ground_truth_tree_law,
-                    reconstruction_tree.executed_law,
-                    execution_tree_law,
-                    prefix="executed_sparse_tree",
-                ),
-                **_sparse_tree_telemetry(
-                    ground_truth_tree_law,
-                    reconstruction_tree.decoded_coefficient_law,
-                    decoded_coefficient_tree_law,
-                    prefix="decoded_coefficient_sparse_tree",
-                ),
-                "gradient_norm": float(gradient_norm.detach()),
-                "finite_update": bool(finite_value.detach().to("cpu")),
+                "sampled_target_scale_row_counts": report_vector("sampled_target_scale_row_counts", integer=True),
+                "executed_scale_row_counts": report_vector("executed_scale_row_counts", integer=True),
+                "executed_vs_a_sampled_target_scale_row_distribution_js": report_scalar("executed_vs_a_sampled_target_scale_row_distribution_js"),
+                "executed_vs_a_sampled_target_row_ratio": report_scalar("executed_vs_a_sampled_target_row_ratio"),
+                "executed_vs_a_sampled_target_successor_mask_distribution_js": report_scalar("executed_vs_a_sampled_target_successor_mask_distribution_js"),
+                "executed_vs_a_sampled_target_successor_mask_accuracy": report_scalar("executed_vs_a_sampled_target_successor_mask_accuracy"),
+                "ground_truth_sparse_rows": int(report_scalar("ground_truth_sparse_rows")),
+                "executed_sparse_rows": int(report_scalar("executed_sparse_rows")),
+                "decoded_coefficient_sparse_rows": int(report_scalar("decoded_coefficient_sparse_rows")),
+                "executed_vs_ground_truth_scale_js": report_scalar("executed_vs_ground_truth_scale_js"),
+                "decoded_coefficient_vs_ground_truth_scale_js": report_scalar("decoded_coefficient_vs_ground_truth_scale_js"),
+                **{
+                    name: (
+                        report_vector(name, integer=True)
+                        if name.endswith("_counts")
+                        else values[0]
+                    )
+                    for name, values in report_values.items()
+                    if name.startswith("executed_sparse_tree_")
+                    or name.startswith("decoded_coefficient_sparse_tree_")
+                },
+                "gradient_norm": report_scalar("gradient_norm"),
+                "finite_update": bool(report_scalar("finite_update")),
                 "curriculum": curriculum_observation,
                 "diloco": None if diloco is None else diloco.telemetry(),
                 "outer_update": outer,

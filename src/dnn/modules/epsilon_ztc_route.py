@@ -121,6 +121,8 @@ def execute_counted_epsilon_ztc_route(
             ),
         )
 
+        aligned_target_indices = None
+        aligned_target_present = None
         if straight_through_field is not None:
             source_ordinals = target_execution.scale_ordinals[scale]
             source_offsets = target_execution.scale_document_offsets[scale]
@@ -136,6 +138,8 @@ def execute_counted_epsilon_ztc_route(
                     source_ordinals,
                 )
                 source_present = source_present & active
+                aligned_target_indices = source_indices
+                aligned_target_present = source_present
                 source_sequence_indices = (
                     target_execution.scale_sequence_indices[scale]
                     .index_select(0, source_indices)
@@ -167,21 +171,25 @@ def execute_counted_epsilon_ztc_route(
             selected_masks = logits.argmax(dim=-1).to(torch.uint8)
         else:
             target_ordinals = target_execution.scale_ordinals[scale]
-            target_offsets = target_route.scale_document_offsets[scale]
-            target_documents = _row_document_ids(
-                target_offsets,
-                target_ordinals.shape[0],
-            )
             if target_ordinals.shape[0] == 0:
                 targets = torch.zeros_like(state.ordinals, dtype=torch.int64)
             else:
-                target_indices, target_present = sparse_ordered_lookup(
-                    state.document_ids,
-                    state.ordinals,
-                    target_documents,
-                    target_ordinals,
-                )
-                target_present = target_present & active
+                if aligned_target_indices is None:
+                    target_offsets = target_route.scale_document_offsets[scale]
+                    target_documents = _row_document_ids(
+                        target_offsets,
+                        target_ordinals.shape[0],
+                    )
+                    target_indices, target_present = sparse_ordered_lookup(
+                        state.document_ids,
+                        state.ordinals,
+                        target_documents,
+                        target_ordinals,
+                    )
+                    target_present = target_present & active
+                else:
+                    target_indices = aligned_target_indices
+                    target_present = aligned_target_present
                 gathered = target_route.scale_successor_masks[
                     scale
                 ].index_select(0, target_indices)
