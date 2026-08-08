@@ -1,0 +1,19 @@
+{
+  "experiment_configuration": "configs/sit_sparse_multilod_fp4_throughput_profile.json",
+  "name": "sit_sparse_multilod_fp4_pipeline_profile_batch16",
+  "training": {
+    "physical_microbatch": 16,
+    "maximum_training_seconds": 30.0,
+    "telemetry_every_steps": 1
+  },
+  "checkpoint": {
+    "directory": "runs/sit_sparse_multilod_fp4_pipeline_profile_batch16",
+    "save_every_training_seconds": 3600.0
+  },
+  "telemetry": {
+    "path": "runs/sit_sparse_multilod_fp4_pipeline_profile_batch16/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_sparse_multilod_fp4_pipeline_profile_batch16"
+  }
+}
