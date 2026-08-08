@@ -36,6 +36,7 @@ def _measure(
     dnn_only: bool,
     profile: bool,
     validate_backward: bool,
+    route_estimator_probability: float | None,
 ) -> dict[str, object]:
     configuration = load_configuration(configuration_path)
     model_values = configuration["model"]
@@ -87,7 +88,7 @@ def _measure(
         return model.encode_with_auxiliary(
             sampled,
             execution_layout,
-            route_estimator_probability=None,
+            route_estimator_probability=route_estimator_probability,
         )
 
     if validate_backward:
@@ -219,6 +220,7 @@ def main() -> None:
     parser.add_argument("--dnn-only", action="store_true")
     parser.add_argument("--profile", action="store_true")
     parser.add_argument("--validate-backward", action="store_true")
+    parser.add_argument("--route-estimator-probability", type=float)
     parser.add_argument("--output", type=Path)
     arguments = parser.parse_args()
     result = _measure(
@@ -230,6 +232,7 @@ def main() -> None:
         dnn_only=arguments.dnn_only,
         profile=arguments.profile,
         validate_backward=arguments.validate_backward,
+        route_estimator_probability=arguments.route_estimator_probability,
     )
     payload = json.dumps(result, indent=2, sort_keys=True) + "\n"
     if arguments.output is not None:
