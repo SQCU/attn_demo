@@ -93,8 +93,13 @@ def _measure(
 
     if validate_backward:
         backward_encoded = encode()
+        backward_latents = (
+            backward_encoded.encoded.content_latents
+            if dnn_only
+            else backward_encoded.encoding.content_latents
+        )
         (
-            backward_encoded.encoded.content_latents.float()
+            backward_latents.float()
             .square()
             .mean()
             .backward()
