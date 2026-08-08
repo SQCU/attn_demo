@@ -1,4 +1,4 @@
-"""Measure the complete sparse multi-LOD encoder under CUDA-graph replay."""
+"""Measure the complete sparse multi-LOD encoder at fixed sparse geometry."""
 
 from argparse import ArgumentParser
 import json
@@ -91,17 +91,14 @@ def _measure(
         encoded = encode()
         torch.cuda.synchronize(device)
         compilation_and_first_call_seconds = time.perf_counter() - compile_started
-        graph = torch.cuda.CUDAGraph()
-        with torch.cuda.graph(graph):
-            encoded = encode()
         for _ in range(warmup_iterations):
-            graph.replay()
+            encoded = encode()
         torch.cuda.synchronize(device)
         started = torch.cuda.Event(enable_timing=True)
         finished = torch.cuda.Event(enable_timing=True)
         started.record()
         for _ in range(measurement_iterations):
-            graph.replay()
+            encoded = encode()
         finished.record()
         finished.synchronize()
     milliseconds = started.elapsed_time(finished) / measurement_iterations
@@ -109,7 +106,7 @@ def _measure(
     metadata_tokens = encoded.encoding.metadata_token_ids.numel()
     route_tokens = encoded.encoding.tree_route_code.token_ids.numel()
     return {
-        "format": "sit_sparse_encoder_throughput_v1",
+        "format": "sit_sparse_encoder_fixed_geometry_eager_v1",
         "configuration": str(configuration_path),
         "commit": subprocess.check_output(
             ("git", "rev-parse", "HEAD"), cwd=ROOT, text=True
