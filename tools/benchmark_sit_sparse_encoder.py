@@ -34,6 +34,7 @@ def _measure(
     measurement_iterations: int,
     cuda_graph: bool,
     dnn_only: bool,
+    profile: bool,
 ) -> dict[str, object]:
     configuration = load_configuration(configuration_path)
     model_values = configuration["model"]
@@ -116,6 +117,25 @@ def _measure(
                 graph.replay()
         finished.record()
         finished.synchronize()
+        if profile:
+            with torch.profiler.profile(
+                activities=(
+                    torch.profiler.ProfilerActivity.CPU,
+                    torch.profiler.ProfilerActivity.CUDA,
+                ),
+                record_shapes=False,
+                profile_memory=False,
+            ) as profiler:
+                for _ in range(10):
+                    if graph is None:
+                        encoded = encode()
+                    else:
+                        graph.replay()
+                torch.cuda.synchronize(device)
+            print(profiler.key_averages().table(
+                sort_by="self_cuda_time_total",
+                row_limit=80,
+            ))
     milliseconds = started.elapsed_time(finished) / measurement_iterations
     seconds = milliseconds / 1000.0
     if dnn_only:
@@ -169,6 +189,7 @@ def main() -> None:
     parser.add_argument("--measurement-iterations", type=int, default=100)
     parser.add_argument("--cuda-graph", action="store_true")
     parser.add_argument("--dnn-only", action="store_true")
+    parser.add_argument("--profile", action="store_true")
     parser.add_argument("--output", type=Path)
     arguments = parser.parse_args()
     result = _measure(
@@ -178,6 +199,7 @@ def main() -> None:
         measurement_iterations=arguments.measurement_iterations,
         cuda_graph=arguments.cuda_graph,
         dnn_only=arguments.dnn_only,
+        profile=arguments.profile,
     )
     payload = json.dumps(result, indent=2, sort_keys=True) + "\n"
     if arguments.output is not None:
