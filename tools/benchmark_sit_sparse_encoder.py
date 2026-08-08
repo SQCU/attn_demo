@@ -1,0 +1,156 @@
+"""Measure the complete sparse multi-LOD encoder under CUDA-graph replay."""
+
+from argparse import ArgumentParser
+import json
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+import torch
+
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from codec.compiled_execution import compile_codec_dnn_scopes  # noqa: E402
+from codec.sit_continuous_experiment import (  # noqa: E402
+    DTYPES,
+    build_codec,
+    load_configuration,
+)
+from src.data import (  # noqa: E402
+    ScaleSupportCurriculum,
+    SparseFrontierSamplingConfig,
+    open_sparse_multilod_autoencoding_data_module,
+)
+
+
+def _measure(
+    configuration_path: Path,
+    *,
+    documents: int,
+    warmup_iterations: int,
+    measurement_iterations: int,
+) -> dict[str, object]:
+    configuration = load_configuration(configuration_path)
+    model_values = configuration["model"]
+    training = configuration["training"]
+    device = torch.device("cuda", torch.cuda.current_device())
+    dtype = DTYPES[str(model_values["dtype"])]
+    model = build_codec(
+        model_values,
+        (48, 144),
+        device=device,
+        dtype=dtype,
+    ).eval()
+    source = open_sparse_multilod_autoencoding_data_module(
+        model_configuration=model_values,
+        data_configuration=configuration["data"],
+        device=torch.device("cpu"),
+    )
+    active_scale_count = ScaleSupportCurriculum.from_configuration(
+        training["resolution_curriculum"]
+    ).active_scale_count
+    frontier_values = training["frontier_sampling"]
+    sampling = SparseFrontierSamplingConfig(
+        maximum_scale_count=active_scale_count,
+        sampling_temperature=float(frontier_values["sampling_temperature"]),
+        category_count=int(frontier_values["category_count"]),
+    )
+    key_start = int(training["sample_key_start"])
+    preparation_started = time.perf_counter()
+    sampled = source.prepare_sampled_frontiers(
+        tuple(key_start + index for index in range(documents)),
+        model.predict_frontier_successors,
+        sampling,
+        estimator_perplexity=float(sampling.category_count),
+        device=device,
+    ).prepared
+    preparation_seconds = time.perf_counter() - preparation_started
+    coefficient_rows = sampled.coefficient_tokens.row_count
+    model.prepare_compiled_execution_(
+        maximum_documents=documents,
+        maximum_content_rows=coefficient_rows,
+    )
+    execution_layout = model.prepare_encoder_execution_layout(sampled)
+    compile_started = time.perf_counter()
+    compile_codec_dnn_scopes(model, configuration)
+
+    def encode():
+        return model.encode_with_auxiliary(
+            sampled,
+            execution_layout,
+            route_estimator_probability=None,
+        )
+
+    with torch.inference_mode():
+        encoded = encode()
+        torch.cuda.synchronize(device)
+        compilation_and_first_call_seconds = time.perf_counter() - compile_started
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph):
+            encoded = encode()
+        for _ in range(warmup_iterations):
+            graph.replay()
+        torch.cuda.synchronize(device)
+        started = torch.cuda.Event(enable_timing=True)
+        finished = torch.cuda.Event(enable_timing=True)
+        started.record()
+        for _ in range(measurement_iterations):
+            graph.replay()
+        finished.record()
+        finished.synchronize()
+    milliseconds = started.elapsed_time(finished) / measurement_iterations
+    seconds = milliseconds / 1000.0
+    metadata_tokens = encoded.encoding.metadata_token_ids.numel()
+    route_tokens = encoded.encoding.tree_route_code.token_ids.numel()
+    return {
+        "format": "sit_sparse_encoder_throughput_v1",
+        "configuration": str(configuration_path),
+        "commit": subprocess.check_output(
+            ("git", "rev-parse", "HEAD"), cwd=ROOT, text=True
+        ).strip(),
+        "device": torch.cuda.get_device_name(device),
+        "capability": list(torch.cuda.get_device_capability(device)),
+        "torch": torch.__version__,
+        "documents": documents,
+        "active_scale_count": active_scale_count,
+        "live_coefficient_rows": coefficient_rows,
+        "metadata_tokens": metadata_tokens,
+        "route_tokens": route_tokens,
+        "data_preparation_seconds": preparation_seconds,
+        "compilation_and_first_call_seconds": compilation_and_first_call_seconds,
+        "steady_state_encoder_milliseconds": milliseconds,
+        "steady_state_documents_per_second": documents / seconds,
+        "steady_state_coefficient_rows_per_second": coefficient_rows / seconds,
+        "encoder_parameter_count": sum(
+            parameter.numel() for parameter in model.encoder.parameters()
+        ),
+    }
+
+
+def main() -> None:
+    parser = ArgumentParser()
+    parser.add_argument("--config", type=Path, required=True)
+    parser.add_argument("--documents", type=int, required=True)
+    parser.add_argument("--warmup-iterations", type=int, default=20)
+    parser.add_argument("--measurement-iterations", type=int, default=100)
+    parser.add_argument("--output", type=Path)
+    arguments = parser.parse_args()
+    result = _measure(
+        arguments.config.expanduser().resolve(),
+        documents=arguments.documents,
+        warmup_iterations=arguments.warmup_iterations,
+        measurement_iterations=arguments.measurement_iterations,
+    )
+    payload = json.dumps(result, indent=2, sort_keys=True) + "\n"
+    if arguments.output is not None:
+        output = arguments.output.expanduser().resolve()
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(payload)
+    print(payload, end="")
+
+
+if __name__ == "__main__":
+    main()
