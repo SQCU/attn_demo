@@ -127,9 +127,18 @@ def _estimator_sequence(
     scale_reciprocal_rms: torch.Tensor,
     log_relative_epsilon: torch.Tensor,
     document_count: int,
+    query_all: bool = False,
 ) -> SparseFrontierEstimatorSequence:
     current = scales[-1]
-    active_documents = torch.unique_consecutive(current.document_ids)
+    active_documents = (
+        torch.arange(
+            document_count,
+            dtype=torch.int64,
+            device=current.document_ids.device,
+        )
+        if query_all
+        else torch.unique_consecutive(current.document_ids)
+    )
     prefix = _active_prefix(scales, active_documents, document_count)
     offsets = tuple(rows.document_offsets for rows in prefix)
     document_offsets, sequence_indices = _sequence_layout(offsets)
@@ -166,6 +175,24 @@ def _estimator_sequence(
         counts,
         output_size=document_offsets[-1],
     )
+    query_indices = (
+        torch.arange(
+            positions.shape[0],
+            dtype=torch.int64,
+            device=positions.device,
+        )
+        if query_all
+        else sequence_indices[-1]
+    )
+    query_document_ids = torch.repeat_interleave(
+        torch.arange(
+            active_documents.shape[0],
+            dtype=torch.int64,
+            device=document_offsets.device,
+        ),
+        counts,
+        output_size=positions.shape[0],
+    )
     return SparseFrontierEstimatorSequence(
         row_groups=tuple(row_groups),
         row_group_sequence_indices=sequence_indices,
@@ -178,10 +205,17 @@ def _estimator_sequence(
         input_scales=_reorder(tuple(input_scales), sequence_indices),
         document_offsets=document_offsets,
         positions=positions,
-        query_indices=sequence_indices[-1],
-        conditions=log_relative_epsilon.index_select(
-            0, current.document_ids
-        )[:, None],
+        query_indices=query_indices,
+        conditions=(
+            log_relative_epsilon.index_select(
+                0,
+                active_documents.index_select(0, query_document_ids),
+            )[:, None]
+            if query_all
+            else log_relative_epsilon.index_select(
+                0, current.document_ids
+            )[:, None]
+        ),
     )
 
 
@@ -226,6 +260,13 @@ def sample_sparse_frontier_tensor_program(
     )
     if len(perplexities) < maximum_scales:
         raise ValueError("frontier policy lacks an admitted-scale perplexity")
+    estimator_probabilities = tuple(
+        estimator_probability_from_perplexity(
+            perplexities[scale],
+            category_count=config.category_count,
+        )
+        for scale in range(maximum_scales)
+    )
 
     header_scale_count = max(len(header.scales) for header in headers)
     ground_truth_squared_sums = torch.tensor(tuple(tuple(
@@ -266,12 +307,10 @@ def sample_sparse_frontier_tensor_program(
     ) for header in headers), dtype=torch.int64, device=target_device)
 
     roots = resident.scales[0]
-    root_counts = torch.tensor(tuple(
-        stop - start
-        for start, stop in zip(
-            roots.document_offsets[:-1], roots.document_offsets[1:], strict=True
-        )
-    ), dtype=torch.int64, device=target_device)
+    root_counts = torch.bincount(
+        roots.document_ids,
+        minlength=document_count,
+    )
     current = _FrontierScale(
         values=roots.values,
         document_ids=roots.document_ids,
@@ -293,7 +332,56 @@ def sample_sparse_frontier_tensor_program(
     probabilities_by_scale = []
     counts_by_scale = []
 
-    for scale in range(maximum_scales):
+    if not any(estimator_probabilities):
+        execution_scales = []
+        for scale, resident_scale in enumerate(
+            resident.scales[:maximum_scales]
+        ):
+            counts = torch.bincount(
+                resident_scale.document_ids,
+                minlength=document_count,
+            )
+            execution_scales.append(_FrontierScale(
+                values=resident_scale.values,
+                document_ids=resident_scale.document_ids,
+                ordinals=resident_scale.ordinals,
+                valid_counts=resident_scale.valid_counts,
+                significant=resident_scale.significant,
+                target_masks=resident_scale.successor_masks,
+                execution_masks=resident_scale.successor_masks,
+                document_row_counts=counts,
+                document_offsets=torch.cat((
+                    counts.new_zeros(1),
+                    counts.cumsum(0),
+                )),
+            ))
+        sequence = _estimator_sequence(
+            tuple(execution_scales),
+            geometry_headers=geometry_headers,
+            scale_reciprocal_rms=reciprocal_rms,
+            log_relative_epsilon=log_relative_epsilon,
+            document_count=document_count,
+            query_all=True,
+        )
+        packed_logits = estimator(sequence)
+        for rows, indices, probability in zip(
+            execution_scales,
+            sequence.row_group_sequence_indices,
+            estimator_probabilities,
+            strict=True,
+        ):
+            logits_by_scale.append(packed_logits.index_select(0, indices))
+            targets_by_scale.append(rows.target_masks)
+            samples_by_scale.append(rows.execution_masks)
+            selections_by_scale.append(torch.zeros(
+                rows.ordinals.shape[0],
+                dtype=torch.bool,
+                device=rows.ordinals.device,
+            ))
+            probabilities_by_scale.append(probability)
+            counts_by_scale.append(rows.document_row_counts)
+
+    for scale in range(maximum_scales if any(estimator_probabilities) else 0):
         if current.ordinals.shape[0] == 0:
             break
         sequence = _estimator_sequence(
@@ -310,9 +398,7 @@ def sample_sparse_frontier_tensor_program(
         )
         if scale == 0:
             proposed = proposed.bitwise_and(1)
-        probability = estimator_probability_from_perplexity(
-            perplexities[scale], category_count=config.category_count
-        )
+        probability = estimator_probabilities[scale]
         selections = torch.rand(
             logits.shape[0], device=logits.device, generator=generator
         ).lt(probability)
