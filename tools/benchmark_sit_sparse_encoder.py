@@ -84,7 +84,10 @@ def _measure(
             route_estimator_probability=None,
         )
 
-    with torch.inference_mode():
+    # Packed-weight integrity checks read tensor version counters, which remain
+    # available under no_grad but are intentionally absent from inference-mode
+    # tensors.
+    with torch.no_grad():
         encoded = encode()
         torch.cuda.synchronize(device)
         compilation_and_first_call_seconds = time.perf_counter() - compile_started
