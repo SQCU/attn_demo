@@ -146,6 +146,17 @@ class SparseMultiLODEncoderForward(NamedTuple):
     on_policy_targets: SparseMultiLODOnPolicyTargets
 
 
+class SparseMultiLODEncoderDNNForward(NamedTuple):
+    """Static-shape learned encoder work preceding discrete B traversal."""
+
+    metadata: PackedIntegerMetadataTokens
+    geometry: SparseMultiLODGeometryHeader
+    document_scale_input_scales: torch.Tensor
+    encoded: ContinuousSITEncoding
+    a_program: EpsilonZTCFieldRVQEncoding
+    b_program: EpsilonZTCFieldRVQEncoding
+
+
 class SparseMultiLODDecoding(NamedTuple):
     """Coefficient rows and topology emitted by the learned B route."""
 
@@ -1428,15 +1439,11 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             successor_targets=torch.cat(tuple(targets_by_scale)),
         ), sampled_content_latents
 
-    def encode_with_auxiliary(
+    def encode_dnn_with_auxiliary(
         self,
         prepared: PreparedSparseMultiLOD,
         execution_layout: SparseMultiLODEncoderExecutionLayout,
-        *,
-        route_estimator_probability: float | None = None,
-        route_sampling_temperature: float = 1.0,
-        generator: torch.Generator | None = None,
-    ) -> SparseMultiLODEncoderForward:
+    ) -> SparseMultiLODEncoderDNNForward:
         tokens = prepared.coefficient_tokens
         with torch.profiler.record_function("sparse_encoder_metadata"):
             metadata, decoded_metadata = self._tokenize_metadata(prepared)
@@ -1507,6 +1514,34 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 execution_layout,
                 estimator_index=1,
             )
+        return SparseMultiLODEncoderDNNForward(
+            metadata=metadata,
+            geometry=geometry,
+            document_scale_input_scales=document_scale_input_scales,
+            encoded=encoded,
+            a_program=a_program,
+            b_program=b_program,
+        )
+
+    def encode_with_auxiliary(
+        self,
+        prepared: PreparedSparseMultiLOD,
+        execution_layout: SparseMultiLODEncoderExecutionLayout,
+        *,
+        route_estimator_probability: float | None = None,
+        route_sampling_temperature: float = 1.0,
+        generator: torch.Generator | None = None,
+    ) -> SparseMultiLODEncoderForward:
+        dnn = self.encode_dnn_with_auxiliary(prepared, execution_layout)
+        tokens = prepared.coefficient_tokens
+        metadata = dnn.metadata
+        geometry = dnn.geometry
+        document_scale_input_scales = dnn.document_scale_input_scales
+        encoded = dnn.encoded
+        a_program = dnn.a_program
+        b_program = dnn.b_program
+        source_execution = prepared.source_execution
+        document_scale_capacities = execution_layout.document_scale_capacities
         a_route_perplexity, a_route_utilization = (
             self._route_code_statistics(a_program)
         )
@@ -1904,6 +1939,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
 __all__ = [
     "SparseMultiLODContinuousSpectralImageTokenizer",
     "SparseMultiLODDecoding",
+    "SparseMultiLODEncoderDNNForward",
     "SparseMultiLODEncoderForward",
     "SparseMultiLODEncoding",
     "SparseMultiLODEncoderExecutionLayout",

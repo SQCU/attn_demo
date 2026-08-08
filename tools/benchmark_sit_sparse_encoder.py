@@ -33,6 +33,7 @@ def _measure(
     warmup_iterations: int,
     measurement_iterations: int,
     cuda_graph: bool,
+    dnn_only: bool,
 ) -> dict[str, object]:
     configuration = load_configuration(configuration_path)
     model_values = configuration["model"]
@@ -79,6 +80,8 @@ def _measure(
     compile_codec_dnn_scopes(model, configuration)
 
     def encode():
+        if dnn_only:
+            return model.encode_dnn_with_auxiliary(sampled, execution_layout)
         return model.encode_with_auxiliary(
             sampled,
             execution_layout,
@@ -115,13 +118,25 @@ def _measure(
         finished.synchronize()
     milliseconds = started.elapsed_time(finished) / measurement_iterations
     seconds = milliseconds / 1000.0
-    metadata_tokens = encoded.encoding.metadata_token_ids.numel()
-    route_tokens = encoded.encoding.tree_route_code.token_ids.numel()
+    if dnn_only:
+        metadata_tokens = encoded.metadata.token_ids.numel()
+        route_tokens = encoded.b_program.token_ids.numel()
+    else:
+        metadata_tokens = encoded.encoding.metadata_token_ids.numel()
+        route_tokens = encoded.encoding.tree_route_code.token_ids.numel()
     return {
         "format": (
-            "sit_sparse_encoder_fixed_geometry_graph_v1"
-            if cuda_graph
-            else "sit_sparse_encoder_fixed_geometry_eager_v1"
+            (
+                "sit_sparse_encoder_dnn_graph_v1"
+                if cuda_graph
+                else "sit_sparse_encoder_dnn_eager_v1"
+            )
+            if dnn_only
+            else (
+                "sit_sparse_encoder_fixed_geometry_graph_v1"
+                if cuda_graph
+                else "sit_sparse_encoder_fixed_geometry_eager_v1"
+            )
         ),
         "configuration": str(configuration_path),
         "commit": subprocess.check_output(
@@ -153,6 +168,7 @@ def main() -> None:
     parser.add_argument("--warmup-iterations", type=int, default=20)
     parser.add_argument("--measurement-iterations", type=int, default=100)
     parser.add_argument("--cuda-graph", action="store_true")
+    parser.add_argument("--dnn-only", action="store_true")
     parser.add_argument("--output", type=Path)
     arguments = parser.parse_args()
     result = _measure(
@@ -161,6 +177,7 @@ def main() -> None:
         warmup_iterations=arguments.warmup_iterations,
         measurement_iterations=arguments.measurement_iterations,
         cuda_graph=arguments.cuda_graph,
+        dnn_only=arguments.dnn_only,
     )
     payload = json.dumps(result, indent=2, sort_keys=True) + "\n"
     if arguments.output is not None:
