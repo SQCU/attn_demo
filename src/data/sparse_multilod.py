@@ -243,9 +243,9 @@ class SparseTreeTraversalScale:
 
 def begin_sparse_tree_traversal(
     document_scale_capacities: torch.Tensor,
-    scale_row_capacities: tuple[int, ...] | None = None,
+    scale_row_capacities: tuple[int, ...],
 ) -> SparseTreeTraversalState:
-    """Open root rows using geometry alone, without a routing model."""
+    """Open a caller-bounded sparse arena without a dense-tree fallback."""
 
     capacities = document_scale_capacities.to(dtype=torch.int64)
     root_capacities = capacities[:, 0].contiguous()
@@ -266,11 +266,6 @@ def begin_sparse_tree_traversal(
         dtype=torch.int64,
         device=capacities.device,
     ) - offsets[:-1].index_select(0, document_ids)
-    if scale_row_capacities is None:
-        scale_row_capacities = (ordinals.shape[0],) + tuple(
-            ordinals.shape[0] * (4 ** max(scale - 1, 0))
-            for scale in range(1, capacities.shape[1])
-        )
     if len(scale_row_capacities) != capacities.shape[1]:
         raise ValueError("one sparse route capacity is required per scale")
     if scale_row_capacities[0] != ordinals.shape[0]:
@@ -338,55 +333,21 @@ def advance_sparse_tree_traversal(
             overflow_count=state.overflow_count.new_zeros(1),
         )
         return decoded, dataclass_replace(state, scale=scale + 1)
-    if state.ordinals.is_cuda:
-        (
-            next_ordinals_capacity,
-            next_document_ids_capacity,
-            next_counts,
-            next_row_count_device,
-            overflow_count,
-        ) = stable_sparse_successor_capacity(
-            state.ordinals,
-            state.document_ids,
-            state.document_row_counts,
-            state.row_count,
-            masks,
-            scale == 0,
-            state.scale_row_capacities[scale + 1],
-        )
-        next_ordinals = next_ordinals_capacity
-        next_document_ids = next_document_ids_capacity
-    elif scale == 0:
-        live = masks.bitwise_and(1).ne(0)
-        live_indices = torch.where(live)[0]
-        next_ordinals = state.ordinals.index_select(0, live_indices)
-        next_document_ids = state.document_ids.index_select(0, live_indices)
-        children_per_parent = live.to(torch.int64)
-    else:
-        slots = torch.arange(
-            4,
-            dtype=torch.int64,
-            device=state.ordinals.device,
-        )
-        live = masks[:, None].bitwise_and(
-            torch.ones_like(slots)[None, :] << slots
-        ).ne(0)
-        live_indices = torch.where(live.reshape(-1))[0]
-        parent_indices = live_indices.bitwise_right_shift(2)
-        next_ordinals = (
-            state.ordinals.index_select(0, parent_indices) * 4
-            + live_indices.bitwise_and(3)
-        )
-        next_document_ids = state.document_ids.index_select(0, parent_indices)
-        children_per_parent = live.sum(dim=-1).to(torch.int64)
-    if not state.ordinals.is_cuda:
-        next_counts = torch.zeros_like(state.document_row_counts).index_add(
-            0,
-            state.document_ids,
-            children_per_parent,
-        )
-        next_row_count_device = next_counts.sum().reshape(1)
-        overflow_count = next_row_count_device.new_zeros(1)
+    (
+        next_ordinals,
+        next_document_ids,
+        next_counts,
+        next_row_count_device,
+        overflow_count,
+    ) = stable_sparse_successor_capacity(
+        state.ordinals,
+        state.document_ids,
+        state.document_row_counts,
+        state.row_count,
+        masks,
+        scale == 0,
+        state.scale_row_capacities[scale + 1],
+    )
     decoded = SparseTreeTraversalScale(
         scale=scale,
         ordinals=state.ordinals,

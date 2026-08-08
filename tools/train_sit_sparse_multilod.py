@@ -31,6 +31,7 @@ sys.path.insert(0, str(ROOT))
 
 from codec.diloco import DiLoCoIsland  # noqa: E402
 from codec.compiled_execution import compile_codec_dnn_scopes  # noqa: E402
+from codec.device_metrics import transfer_tensors  # noqa: E402
 from codec.master_adamw import FP32MasterAdamW  # noqa: E402
 from codec.sit_continuous_experiment import (  # noqa: E402
     DTYPES,
@@ -1609,10 +1610,8 @@ def train(
         visited_public_policy_route_perplexity_ema = float(
             state["visited_public_policy_route_perplexity_ema"]
         )
-        perplexity_value = float(frontier.perplexity.detach())
-        scale_perplexity_values = tuple(
-            frontier.perplexity_by_scale.detach().tolist()
-        )
+        perplexity_value = None
+        scale_perplexity_values = None
         curriculum_observation = None
         if control_step:
             observed_perplexity = frontier.perplexity.detach()
@@ -1634,22 +1633,42 @@ def train(
                 observed_visited_public_policy_route_nll.div_(world_size)
                 distributed.all_reduce(perplexity_by_scale)
                 perplexity_by_scale.div_(world_size)
-            perplexity_value = float(observed_perplexity)
-            scale_perplexity_values = tuple(
-                perplexity_by_scale.tolist()
-            )
+            control_values = transfer_tensors({
+                "perplexity": observed_perplexity,
+                "scale_perplexity": perplexity_by_scale,
+                "counterfactual_route_perplexity": (
+                    observed_counterfactual_codec_route_nll.exp()
+                ),
+                "public_route_perplexity": (
+                    observed_visited_public_policy_route_nll.exp()
+                ),
+                "metadata_counts": torch.cat(tuple(metadata_document_counts)),
+                "public_route_counts": torch.cat(
+                    tuple(public_route_document_counts)
+                ),
+                "geometry_counts": torch.cat(tuple(geometry_document_counts)),
+                "route_overflow": torch.stack(
+                    tuple(public_route_overflow_counts)
+                ).sum(),
+                "executed_scale_document_counts": torch.cat(tuple(
+                    counts.reshape(-1)
+                    for counts in executed_scale_document_counts
+                )),
+            })
+            perplexity_value = control_values["perplexity"][0]
+            scale_perplexity_values = control_values["scale_perplexity"]
             ema_weight = float(training["perplexity_ema_new_weight"])
             counterfactual_codec_route_perplexity_ema = (
                 (1.0 - ema_weight)
                 * counterfactual_codec_route_perplexity_ema
                 + ema_weight
-                * float(observed_counterfactual_codec_route_nll.exp())
+                * control_values["counterfactual_route_perplexity"][0]
             )
             visited_public_policy_route_perplexity_ema = (
                 (1.0 - ema_weight)
                 * visited_public_policy_route_perplexity_ema
                 + ema_weight
-                * float(observed_visited_public_policy_route_nll.exp())
+                * control_values["public_route_perplexity"][0]
             )
             for scale, value in enumerate(scale_perplexity_values):
                 scale_ema[scale] = (
@@ -1663,22 +1682,39 @@ def train(
                 category_count=category_count,
             )
             metadata_counts = tuple(
-                torch.cat(tuple(metadata_document_counts)).tolist()
+                int(value) for value in control_values["metadata_counts"]
             )
             public_route_counts = tuple(
-                torch.cat(tuple(public_route_document_counts)).tolist()
+                int(value) for value in control_values["public_route_counts"]
             )
             geometry_counts = tuple(
-                torch.cat(tuple(geometry_document_counts)).tolist()
+                int(value) for value in control_values["geometry_counts"]
             )
             control_route_overflow_rows = int(
-                torch.stack(tuple(public_route_overflow_counts))
-                .sum()
-                .detach()
-                .reshape(1)
-                .to(device="cpu")
-                .tolist()[0]
+                control_values["route_overflow"][0]
             )
+            executed_counts = control_values[
+                "executed_scale_document_counts"
+            ]
+            executed_count_widths = tuple(
+                counts.numel() for counts in executed_scale_document_counts
+            )
+            executed_count_rows = []
+            executed_start = 0
+            for counts, width in zip(
+                executed_scale_document_counts,
+                executed_count_widths,
+                strict=True,
+            ):
+                values = executed_counts[executed_start:executed_start + width]
+                executed_count_rows.append(tuple(
+                    tuple(
+                        int(values[scale * counts.shape[1] + document])
+                        for scale in range(counts.shape[0])
+                    )
+                    for document in range(counts.shape[1])
+                ))
+                executed_start += width
             curriculum_observation = curriculum.observe_sparse_multilod(
                 document_scale_ground_truth_rows=tuple(
                     all_frontier_traces.document_scale_ground_truth_row_counts
@@ -1690,9 +1726,9 @@ def train(
                     all_frontier_traces.document_scale_executed_row_counts
                 ),
                 document_scale_b_sampled_rows=tuple(
-                    tuple(int(value) for value in document_counts[:, document])
-                    for document_counts in executed_scale_document_counts
-                    for document in range(document_counts.shape[1])
+                    document
+                    for batch in executed_count_rows
+                    for document in batch
                 ),
                 public_route_tokens_per_document=public_route_counts,
                 geometry_words_per_document=geometry_counts,
@@ -1719,6 +1755,15 @@ def train(
         )
         if telemetry is not None and report_step:
             torch.cuda.synchronize(device)
+            if perplexity_value is None:
+                report_frontier = transfer_tensors({
+                    "perplexity": frontier.perplexity,
+                    "scale_perplexity": frontier.perplexity_by_scale,
+                })
+                perplexity_value = report_frontier["perplexity"][0]
+                scale_perplexity_values = report_frontier[
+                    "scale_perplexity"
+                ]
             (
                 public_route_active_rows,
                 public_route_overflow_rows,

@@ -7,6 +7,37 @@ from collections.abc import Mapping
 import torch
 
 
+def transfer_tensors(
+    values: Mapping[str, torch.Tensor],
+) -> dict[str, tuple[float, ...]]:
+    """Transfer arbitrary named tensors through one flat host observation."""
+
+    if not values:
+        return {}
+    names = list(values)
+    flattened = []
+    lengths = []
+    device = None
+    for name in names:
+        value = values[name]
+        if not isinstance(value, torch.Tensor):
+            raise ValueError(f"{name} must be a tensor")
+        if device is None:
+            device = value.device
+        elif value.device != device:
+            raise ValueError("all packed metrics must share one device")
+        tensor = value.detach().float().reshape(-1)
+        flattened.append(tensor)
+        lengths.append(tensor.numel())
+    numbers = torch.cat(flattened).cpu().tolist()
+    result = {}
+    start = 0
+    for name, length in zip(names, lengths, strict=True):
+        result[name] = tuple(float(value) for value in numbers[start:start + length])
+        start += length
+    return result
+
+
 def transfer_scalars(
     values: Mapping[str, torch.Tensor],
 ) -> dict[str, float]:
@@ -18,22 +49,13 @@ def transfer_scalars(
     """
     if not values:
         return {}
-    names = list(values)
-    tensors = []
-    device = None
-    for name in names:
-        value = values[name]
+    for name, value in values.items():
         if not isinstance(value, torch.Tensor) or value.numel() != 1:
             raise ValueError(f"{name} must be a scalar tensor")
-        if device is None:
-            device = value.device
-        elif value.device != device:
-            raise ValueError("all packed metrics must share one device")
-        tensors.append(value.detach().float().reshape(()))
-    numbers = torch.stack(tensors).cpu().tolist()
+    transferred = transfer_tensors(values)
     return {
-        name: float(number)
-        for name, number in zip(names, numbers)
+        name: numbers[0]
+        for name, numbers in transferred.items()
     }
 
 

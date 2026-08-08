@@ -155,15 +155,18 @@ def sparse_ordered_lookup(
             source_document_ids,
             source_ordinals,
         )
-    if (
-        _HAS_TRITON
-        and query_ordinals.is_cuda
-        and source_count <= 1 << 32
-        and query_document_ids.is_contiguous()
-        and query_ordinals.is_contiguous()
-        and source_document_ids.is_contiguous()
-        and source_ordinals.is_contiguous()
-    ):
+    if query_ordinals.is_cuda:
+        if not _HAS_TRITON:
+            raise RuntimeError("CUDA sparse lookup requires its Triton kernel")
+        if source_count > 1 << 32:
+            raise ValueError("CUDA sparse lookup exceeds its 32-bit search")
+        if not all(tensor.is_contiguous() for tensor in (
+            query_document_ids,
+            query_ordinals,
+            source_document_ids,
+            source_ordinals,
+        )):
+            raise ValueError("CUDA sparse lookup requires contiguous rows")
         source_positions = torch.empty_like(
             query_ordinals,
             dtype=torch.int64,
@@ -186,6 +189,8 @@ def sparse_ordered_lookup(
             num_warps=4,
         )
         return source_positions, matched
+    # CPU lookup supports source-owned preparation and analysis only.  CUDA
+    # training never dispatches through this alternate implementation.
     return _torch_sparse_ordered_lookup(
         query_document_ids,
         query_ordinals,
