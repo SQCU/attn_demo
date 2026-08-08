@@ -653,10 +653,10 @@ def sparse_multilod_losses(
     target_valid_coefficients = []
     coefficients = prepared.coefficients
     target_row_total = 0
+    reference = coefficients.scales[0].values
     predicted_row_total = torch.zeros(
         (), dtype=torch.int64, device=reference.device
     )
-    reference = coefficients.scales[0].values
     missed_row_total = torch.zeros(
         (), dtype=torch.int64, device=reference.device
     )
