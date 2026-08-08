@@ -24,9 +24,12 @@ def stable_sparse_successor_capacity(
     ordinals: torch.Tensor,
     document_ids: torch.Tensor,
     document_row_counts: torch.Tensor,
+    active_row_count: torch.Tensor,
     successor_masks: torch.Tensor,
     root: bool,
+    output_capacity: int,
 ) -> tuple[
+    torch.Tensor,
     torch.Tensor,
     torch.Tensor,
     torch.Tensor,
@@ -38,8 +41,10 @@ def stable_sparse_successor_capacity(
         ordinals,
         document_ids,
         document_row_counts,
+        active_row_count,
         successor_masks,
         root=root,
+        output_capacity=output_capacity,
     )
 
 
@@ -48,20 +53,23 @@ def _stable_sparse_successor_capacity_fake(
     ordinals: torch.Tensor,
     document_ids: torch.Tensor,
     document_row_counts: torch.Tensor,
+    active_row_count: torch.Tensor,
     successor_masks: torch.Tensor,
     root: bool,
+    output_capacity: int,
 ) -> tuple[
     torch.Tensor,
     torch.Tensor,
     torch.Tensor,
     torch.Tensor,
+    torch.Tensor,
 ]:
-    del document_ids, successor_masks
-    capacity = ordinals.shape[0] if root else ordinals.shape[0] * 4
+    del document_ids, active_row_count, successor_masks, root
     return (
-        ordinals.new_empty(capacity),
-        ordinals.new_empty(capacity),
+        ordinals.new_empty(output_capacity),
+        ordinals.new_empty(output_capacity),
         document_row_counts.new_empty(document_row_counts.shape),
+        ordinals.new_empty(1),
         ordinals.new_empty(1),
     )
 

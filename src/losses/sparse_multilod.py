@@ -422,6 +422,7 @@ def _route_bit_losses(
     logits: torch.Tensor,
     targets: torch.Tensor,
     accumulation_dtype: torch.dtype,
+    active: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Differentiably charge false-negative and false-positive child bits."""
 
@@ -440,9 +441,17 @@ def _route_bit_losses(
     excess = -(1.0 - predicted_bits).clamp_min(tiny).log() * (
         1.0 - target_bits
     )
+    if active is not None:
+        weights = active.to(accumulation_dtype)[:, None]
+        missed = missed * weights
+        excess = excess * weights
+        target_bits = target_bits * weights
+        inverse_target_bits = (1.0 - target_bits) * weights
+    else:
+        inverse_target_bits = 1.0 - target_bits
     return (
         missed.sum() / target_bits.sum().clamp_min(1.0),
-        excess.sum() / (1.0 - target_bits).sum().clamp_min(1.0),
+        excess.sum() / inverse_target_bits.sum().clamp_min(1.0),
     )
 
 
@@ -543,15 +552,27 @@ def _visited_policy_edge_energies(
     """Join GT subtree energy onto exactly the parent rows visited by B."""
 
     parts = []
-    for source, source_edges, query_ordinals, query_offsets in zip(
+    for scale, (source, source_edges, query_ordinals, query_offsets) in enumerate(zip(
         prepared.coefficients.scales,
         scale_edge_energies,
         on_policy_targets.execution.scale_ordinals,
         on_policy_targets.execution.scale_document_offsets,
         strict=True,
-    ):
+    )):
+        active_count = (
+            on_policy_targets.execution.scale_active_row_counts[scale]
+            if on_policy_targets.execution.scale_active_row_counts
+            else query_offsets[-1:]
+        )
+        active = torch.arange(
+            query_ordinals.shape[0],
+            dtype=torch.int64,
+            device=query_ordinals.device,
+        ).lt(active_count)
+        capacity_offsets = query_offsets.clone()
+        capacity_offsets[-1] = query_ordinals.shape[0]
         query_documents = _row_document_ids(
-            query_offsets,
+            capacity_offsets,
             query_ordinals.shape[0],
         )
         if source.row_count == 0:
@@ -569,7 +590,7 @@ def _visited_policy_edge_energies(
         )
         gathered = source_edges.index_select(0, source_positions)
         parts.append(torch.where(
-            matched[:, None],
+            (matched & active)[:, None],
             gathered,
             torch.zeros_like(gathered),
         ))
@@ -632,7 +653,9 @@ def sparse_multilod_losses(
     target_valid_coefficients = []
     coefficients = prepared.coefficients
     target_row_total = 0
-    predicted_row_total = 0
+    predicted_row_total = torch.zeros(
+        (), dtype=torch.int64, device=reference.device
+    )
     reference = coefficients.scales[0].values
     missed_row_total = torch.zeros(
         (), dtype=torch.int64, device=reference.device
@@ -644,8 +667,13 @@ def sparse_multilod_losses(
         if scale < len(decoding.scale_values):
             predicted = decoding.scale_values[scale]
             executed_present = policy_targets.scale_present[scale]
-            predicted_row_total += predicted.shape[0]
-            excess_row_total.add_((~executed_present).sum())
+            executed_active = (
+                decoding.scale_active[scale]
+                if decoding.scale_active
+                else torch.ones_like(executed_present)
+            )
+            predicted_row_total.add_(executed_active.sum())
+            excess_row_total.add_((~executed_present & executed_active).sum())
 
         if scale < len(prepared.coefficients.scales):
             rows = prepared.coefficients.scales[scale]
@@ -666,7 +694,12 @@ def sparse_multilod_losses(
             target_valid_coefficients.append(rows.valid_counts)
             if scale < len(decoding.scale_values):
                 predicted_documents = _row_document_ids(
-                    decoding.scale_document_offsets[scale],
+                    torch.cat((
+                        decoding.scale_document_offsets[scale][:-1],
+                        decoding.scale_document_offsets[scale].new_full(
+                            (1,), decoding.scale_values[scale].shape[0]
+                        ),
+                    )),
                     decoding.scale_values[scale].shape[0],
                 )
                 if decoding.scale_values[scale].shape[0] == 0:
@@ -811,6 +844,13 @@ def sparse_multilod_losses(
     visited_policy_route_nll = functional.cross_entropy(
         encoder_forward.policy_successor_logits.to(accumulation_dtype),
         encoder_forward.policy_successor_targets,
+        reduction="none",
+    )
+    visited_policy_route_nll = (
+        visited_policy_route_nll
+        * encoder_forward.policy_successor_active.to(accumulation_dtype)
+    ).sum() / encoder_forward.policy_successor_active.sum().clamp_min(1).to(
+        accumulation_dtype
     )
     (
         visited_policy_missed_support_nll,
@@ -819,6 +859,7 @@ def sparse_multilod_losses(
         encoder_forward.policy_successor_logits,
         encoder_forward.policy_successor_targets,
         accumulation_dtype,
+        encoder_forward.policy_successor_active,
     )
     scale_edge_energies = _ground_truth_edge_energies(
         prepared,
@@ -877,10 +918,15 @@ def sparse_multilod_losses(
         ),
         visited_public_policy_route_nll=visited_policy_route_nll,
         visited_public_policy_route_accuracy=(
-            encoder_forward.policy_successor_logits.argmax(dim=-1)
+            (
+                encoder_forward.policy_successor_logits.argmax(dim=-1)
             .eq(encoder_forward.policy_successor_targets)
             .to(torch.float32)
-            .mean()
+                * encoder_forward.policy_successor_active.to(torch.float32)
+            ).sum()
+            / encoder_forward.policy_successor_active.sum().clamp_min(1).to(
+                torch.float32
+            )
         ),
         counterfactual_codec_route_missed_support_nll=(
             counterfactual_missed_support_nll
@@ -909,7 +955,7 @@ def sparse_multilod_losses(
             / target_row_total
         ),
         executed_to_a_sampled_target_row_ratio=coefficient.new_tensor(
-            predicted_row_total / target_row_total
+            predicted_row_total.to(accumulation_dtype) / target_row_total
         ),
         metadata_rvq_fit=metadata_fit,
         route_rvq_fit=route_fit,
