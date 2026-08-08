@@ -570,7 +570,7 @@ def _visited_policy_edge_energies(
             device=query_ordinals.device,
         ).lt(active_count)
         capacity_offsets = query_offsets.clone()
-        capacity_offsets[-1] = query_ordinals.shape[0]
+        capacity_offsets[-1].fill_(query_ordinals.shape[0])
         query_documents = _row_document_ids(
             capacity_offsets,
             query_ordinals.shape[0],

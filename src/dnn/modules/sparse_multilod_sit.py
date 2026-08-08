@@ -887,7 +887,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         total_capacity = sum(rows.shape[0] for rows in scale_ordinals)
         total_active = torch.stack(active_row_counts).sum()
         content_document_offsets = logical_content_document_offsets.clone()
-        content_document_offsets[-1] = total_capacity
+        content_document_offsets[-1].fill_(total_capacity)
         scale_prefix_counts = (
             logical_counts_by_scale.cumsum(dim=0)
             - logical_counts_by_scale
@@ -1036,7 +1036,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 device=query_ordinals.device,
             ).lt(active_row_count)
             capacity_offsets = query_offsets.clone()
-            capacity_offsets[-1] = query_count
+            capacity_offsets[-1].fill_(query_count)
             query_documents = self._row_document_ids(
                 capacity_offsets,
                 query_count,
@@ -1418,7 +1418,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 state.document_row_counts.cumsum(0),
             ))
             capacity_offsets = current_offsets.clone()
-            capacity_offsets[-1] = state.ordinals.shape[0]
+            capacity_offsets[-1].fill_(state.ordinals.shape[0])
             field = self.epsilon_ztc_estimators[1].rvq.decode(
                 program.token_ids,
                 program.token_document_offsets,
@@ -1757,7 +1757,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             strict=True,
         )):
             capacity_offsets = offsets.clone()
-            capacity_offsets[-1] = row_count
+            capacity_offsets[-1].fill_(row_count)
             scales.append(
                 document_scale_input_scales[:, scale]
                 .repeat_interleave(
