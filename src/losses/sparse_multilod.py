@@ -954,7 +954,7 @@ def sparse_multilod_losses(
             excess_row_total.to(accumulation_dtype)
             / target_row_total
         ),
-        executed_to_a_sampled_target_row_ratio=coefficient.new_tensor(
+        executed_to_a_sampled_target_row_ratio=(
             predicted_row_total.to(accumulation_dtype) / target_row_total
         ),
         metadata_rvq_fit=metadata_fit,
