@@ -153,9 +153,21 @@ def _measure(
     if dnn_only:
         metadata_tokens = encoded.metadata.token_ids.numel()
         route_tokens = encoded.b_program.token_ids.numel()
+        route_capacity_rows = None
+        route_active_rows = None
+        route_overflow_rows = None
     else:
         metadata_tokens = encoded.encoding.metadata_token_ids.numel()
         route_tokens = encoded.encoding.tree_route_code.token_ids.numel()
+        route = encoded.on_policy_targets.route
+        route_capacity_rows = sum(
+            values.shape[0]
+            for values in route.scale_successor_masks
+        )
+        route_active_rows, route_overflow_rows = torch.stack((
+            torch.stack(route.scale_active_row_counts).sum(),
+            torch.stack(route.scale_overflow_counts).sum(),
+        )).to(device="cpu").tolist()
     return {
         "format": (
             (
@@ -182,6 +194,9 @@ def _measure(
         "live_coefficient_rows": coefficient_rows,
         "metadata_tokens": metadata_tokens,
         "route_tokens": route_tokens,
+        "route_capacity_rows": route_capacity_rows,
+        "route_active_rows": route_active_rows,
+        "route_overflow_rows": route_overflow_rows,
         "data_preparation_seconds": preparation_seconds,
         "compilation_and_first_call_seconds": compilation_and_first_call_seconds,
         "steady_state_encoder_milliseconds": milliseconds,

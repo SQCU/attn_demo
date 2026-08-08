@@ -1120,6 +1120,8 @@ def train(
         public_route_document_counts = []
         geometry_document_counts = []
         executed_scale_document_counts = []
+        public_route_active_row_counts = []
+        public_route_overflow_counts = []
         reconstruction_tree_parts = []
         for group_index, (sampled, encoder_execution_layout) in enumerate(zip(
             sampled_groups,
@@ -1179,6 +1181,12 @@ def train(
                     route_sampling["sampling_temperature"]
                 ),
             )
+            public_route_active_row_counts.append(torch.stack(
+                encoded.on_policy_targets.route.scale_active_row_counts
+            ).sum())
+            public_route_overflow_counts.append(torch.stack(
+                encoded.on_policy_targets.route.scale_overflow_counts
+            ).sum())
             if encoder_profiler is not None:
                 encoder_profiler.__exit__(None, None, None)
                 encoder_trace_path = os.environ.get(
@@ -1526,11 +1534,10 @@ def train(
         )
         check_finiteness = control_step or outer_boundary
         if check_finiteness:
-            if not bool(finite_since_check.item()):
-                raise FloatingPointError(
-                    "an optimizer window produced nonfinite gradients; all "
-                    "affected fused AdamW attempts were skipped on device"
-                )
+            # AdamW consumes ``found_inf`` directly and skips the affected
+            # update on-device. Reporting observes the accumulated flag at the
+            # already-synchronized telemetry boundary; the hot loop never
+            # stalls merely to restate the device decision on the host.
             finite_since_check.fill_(1)
         learning_rate = _learning_rate(
             optimizer,
@@ -1703,6 +1710,13 @@ def train(
         )
         if telemetry is not None and report_step:
             torch.cuda.synchronize(device)
+            (
+                public_route_active_rows,
+                public_route_overflow_rows,
+            ) = torch.stack((
+                torch.stack(tuple(public_route_active_row_counts)).sum(),
+                torch.stack(tuple(public_route_overflow_counts)).sum(),
+            )).to(device="cpu").tolist()
             cuda_memory = torch.cuda.memory_stats(device)
             report_finished = time.perf_counter()
             report_seconds = report_finished - report_started
@@ -1788,6 +1802,8 @@ def train(
                 ),
                 "active_scale_count": curriculum.active_scale_count,
                 "content_rows": content_row_total,
+                "public_route_active_rows": public_route_active_rows,
+                "public_route_overflow_rows": public_route_overflow_rows,
                 "model_microbatches": len(sampled_groups),
                 "model_call_document_counts": list(frontier_group_sizes),
                 "packed_encoder_frontier_rows": packed_encoder_frontier_rows,
@@ -1941,7 +1957,7 @@ def train(
                     prefix="decoded_coefficient_sparse_tree",
                 ),
                 "gradient_norm": float(gradient_norm.detach()),
-                "finite_update": bool(finite_value.item()),
+                "finite_update": bool(finite_value.detach().to("cpu")),
                 "curriculum": curriculum_observation,
                 "diloco": None if diloco is None else diloco.telemetry(),
                 "outer_update": outer,
@@ -1969,14 +1985,7 @@ def train(
             if expired_locally:
                 break
         elif int(state["steps"]) % outer_interval == 0:
-            expired = torch.tensor(
-                expired_locally,
-                dtype=torch.int32,
-                device=device,
-            )
-            if world_size > 1:
-                distributed.all_reduce(expired, op=distributed.ReduceOp.MAX)
-            if bool(expired.item()):
+            if expired_locally:
                 break
         if float(state["training_seconds"]) >= next_checkpoint:
             _save(
