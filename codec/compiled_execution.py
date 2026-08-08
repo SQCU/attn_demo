@@ -38,6 +38,9 @@ def compile_codec_dnn_scopes(model, configuration: dict[str, object]) -> None:
                 epsilon_successor.student,
             )
             student.compile(**arguments)
+    for estimator in getattr(model, "epsilon_ztc_estimators", ()):
+        estimator.head.compile(**arguments)
+        estimator.rvq.compile(**arguments)
     if isinstance(model, StochasticRoutedContinuousSpectralImageTokenizer):
         if model.coefficient_support_router is not None:
             model.coefficient_support_router.head.compile(**arguments)

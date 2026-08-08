@@ -5,7 +5,6 @@ from typing import NamedTuple
 import math
 
 import torch
-from torch.utils.checkpoint import checkpoint
 
 from .sparse_coefficient_store import SparseResidentCoefficientBatch
 from .sparse_frontier_sampling import (
@@ -304,21 +303,7 @@ def sample_sparse_frontier_tensor_program(
             log_relative_epsilon=log_relative_epsilon,
             document_count=document_count,
         )
-        # Each finer scale has a longer causal prefix. Retaining all prefix
-        # activations makes A memory quadratic in admitted depth even though
-        # its arithmetic and stored coefficients are sparse. Non-reentrant
-        # checkpointing retains the packed operands and recomputes the shallow
-        # estimator during A backward, keeping live activation memory O(K).
-        logits = (
-            checkpoint(
-                estimator,
-                sequence,
-                use_reentrant=False,
-                preserve_rng_state=False,
-            )
-            if torch.is_grad_enabled()
-            else estimator(sequence)
-        )
+        logits = estimator(sequence)
         targets = current.target_masks.to(torch.uint8)
         proposed = _sample_masks(
             logits, config.sampling_temperature, generator
