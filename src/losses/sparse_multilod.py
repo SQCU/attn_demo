@@ -153,10 +153,16 @@ def sparse_reconstruction_tree_statistics(
         tuple(rows.row_count for rows in coefficients.scales)
     )
     reconstructed_scale_counts = target_scale_counts.new_zeros(scale_count)
-    reconstructed_scale_counts[: len(decoding.scale_values)] = (
-        target_scale_counts.new_tensor(
-            tuple(values.shape[0] for values in decoding.scale_values)
+    execution_active = (
+        decoding.scale_active
+        if decoding.scale_active
+        else tuple(
+            torch.ones(values.shape[0], dtype=torch.bool, device=values.device)
+            for values in decoding.scale_values
         )
+    )
+    reconstructed_scale_counts[: len(decoding.scale_values)] = torch.stack(
+        tuple(active.to(torch.float32).sum() for active in execution_active)
     )
     target_masks = torch.cat(tuple(
         rows.successor_masks for rows in coefficients.scales
@@ -164,14 +170,16 @@ def sparse_reconstruction_tree_statistics(
     predicted_masks = torch.cat(
         decoding.scale_successor_masks
     ).to(torch.int64)
+    predicted_active = torch.cat(execution_active)
     target_mask_counts = torch.bincount(
         target_masks,
         minlength=16,
     ).to(torch.float32)
     predicted_mask_counts = torch.bincount(
         predicted_masks,
+        weights=predicted_active.to(torch.float32),
         minlength=16,
-    ).to(torch.float32)
+    )
     correct = target_scale_counts.new_zeros(())
     comparison_rows = torch.zeros(
         (), dtype=torch.int64, device=target_scale_counts.device
@@ -183,12 +191,14 @@ def sparse_reconstruction_tree_statistics(
             predicted_ordinals = decoding.scale_ordinals[scale]
             predicted_offsets = decoding.scale_document_offsets[scale]
             predicted_scale_masks = decoding.scale_successor_masks[scale]
+            active = execution_active[scale]
         else:
             predicted_ordinals = coefficients.scales[scale].ordinals[:0]
             predicted_offsets = reference_offsets.new_zeros(document_count + 1)
             predicted_scale_masks = coefficients.scales[
                 scale
             ].successor_masks[:0]
+            active = predicted_ordinals.new_zeros(0, dtype=torch.bool)
         if scale < len(coefficients.scales):
             rows = coefficients.scales[scale]
             target_ordinals = rows.ordinals
@@ -198,8 +208,10 @@ def sparse_reconstruction_tree_statistics(
             target_ordinals = predicted_ordinals[:0]
             target_offsets = reference_offsets.new_zeros(document_count + 1)
             target_scale_masks = predicted_scale_masks[:0]
+        capacity_offsets = predicted_offsets.clone()
+        capacity_offsets[-1].fill_(predicted_ordinals.shape[0])
         predicted_documents = _row_document_ids(
-            predicted_offsets, predicted_ordinals.shape[0]
+            capacity_offsets, predicted_ordinals.shape[0]
         )
         target_documents = _row_document_ids(
             target_offsets, target_ordinals.shape[0]
@@ -223,27 +235,28 @@ def sparse_reconstruction_tree_statistics(
                         )
                     )
                     & matched
+                    & active
                 ).to(torch.float32).sum()
             )
         comparison_rows.add_(
-            predicted_ordinals.shape[0]
+            active.sum()
             + target_ordinals.shape[0]
-            - matched.sum()
+            - (matched & active).sum()
         )
-    executed_live = tuple(
-        torch.ones(
-            values.shape[0], dtype=torch.bool, device=values.device
-        )
-        for values in decoding.scale_values
-    )
+    executed_live = execution_active
     direct_significance = []
-    for values, offsets, valid_counts in zip(
+    capacity_document_offsets = []
+    for values, offsets, valid_counts, active in zip(
         decoding.scale_values,
         decoding.scale_document_offsets,
         on_policy_targets.scale_valid_counts[: len(decoding.scale_values)],
+        execution_active,
         strict=True,
     ):
-        document_ids = _row_document_ids(offsets, values.shape[0])
+        capacity_offsets = offsets.clone()
+        capacity_offsets[-1].fill_(values.shape[0])
+        capacity_document_offsets.append(capacity_offsets)
+        document_ids = _row_document_ids(capacity_offsets, values.shape[0])
         thresholds = (
             coefficients.document_rms.to(values.device)
             * coefficients.relative_epsilon
@@ -259,7 +272,7 @@ def sparse_reconstruction_tree_statistics(
             values.float().abs(),
             torch.zeros((), dtype=torch.float32, device=values.device),
         ).amax(dim=-1)
-        direct_significance.append(magnitude.gt(thresholds))
+        direct_significance.append(magnitude.gt(thresholds) & active)
     decoded_masks = [
         torch.zeros_like(masks, dtype=torch.uint8)
         for masks in decoding.scale_successor_masks
@@ -267,9 +280,9 @@ def sparse_reconstruction_tree_statistics(
     decoded_live = list(direct_significance)
     for parent_scale in reversed(range(len(decoded_live) - 1)):
         parent_ordinals = decoding.scale_ordinals[parent_scale]
-        parent_offsets = decoding.scale_document_offsets[parent_scale]
+        parent_offsets = capacity_document_offsets[parent_scale]
         child_ordinals = decoding.scale_ordinals[parent_scale + 1]
-        child_offsets = decoding.scale_document_offsets[parent_scale + 1]
+        child_offsets = capacity_document_offsets[parent_scale + 1]
         parent_documents = _row_document_ids(
             parent_offsets, parent_ordinals.shape[0]
         )
@@ -326,12 +339,12 @@ def sparse_reconstruction_tree_statistics(
         successor_mask_correct_count=correct,
         successor_mask_row_count=comparison_rows,
         executed_law=sparse_tree_law_from_packed_rows(
-            scale_document_offsets=decoding.scale_document_offsets,
+            scale_document_offsets=capacity_document_offsets,
             scale_live_rows=executed_live,
             scale_successor_masks=decoding.scale_successor_masks,
         ),
         decoded_coefficient_law=sparse_tree_law_from_packed_rows(
-            scale_document_offsets=decoding.scale_document_offsets,
+            scale_document_offsets=capacity_document_offsets,
             scale_live_rows=decoded_live,
             scale_successor_masks=decoded_masks,
         ),
