@@ -12,6 +12,8 @@ from typing import NamedTuple
 
 import torch
 
+from .sparse_tree_compaction import stable_sparse_successor_capacity
+
 from .coefficients import CoefficientLayout
 
 
@@ -305,7 +307,23 @@ def advance_sparse_tree_traversal(
     )
     if scale + 1 == state.scale_count:
         return decoded, dataclass_replace(state, scale=scale + 1)
-    if scale == 0:
+    if state.ordinals.is_cuda:
+        (
+            next_ordinals_capacity,
+            next_document_ids_capacity,
+            next_counts,
+            next_row_count_device,
+        ) = stable_sparse_successor_capacity(
+            state.ordinals,
+            state.document_ids,
+            state.document_row_counts,
+            masks,
+            scale == 0,
+        )
+        next_row_count = int(next_row_count_device.item())
+        next_ordinals = next_ordinals_capacity[:next_row_count]
+        next_document_ids = next_document_ids_capacity[:next_row_count]
+    elif scale == 0:
         live = masks.bitwise_and(1).ne(0)
         live_indices = torch.where(live)[0]
         next_ordinals = state.ordinals.index_select(0, live_indices)
@@ -328,11 +346,12 @@ def advance_sparse_tree_traversal(
         )
         next_document_ids = state.document_ids.index_select(0, parent_indices)
         children_per_parent = live.sum(dim=-1).to(torch.int64)
-    next_counts = torch.zeros_like(state.document_row_counts).index_add(
-        0,
-        state.document_ids,
-        children_per_parent,
-    )
+    if not state.ordinals.is_cuda:
+        next_counts = torch.zeros_like(state.document_row_counts).index_add(
+            0,
+            state.document_ids,
+            children_per_parent,
+        )
     return decoded, dataclass_replace(
         state,
         scale=scale + 1,
