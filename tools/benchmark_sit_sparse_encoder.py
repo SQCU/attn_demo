@@ -32,6 +32,7 @@ def _measure(
     documents: int,
     warmup_iterations: int,
     measurement_iterations: int,
+    cuda_graph: bool,
 ) -> dict[str, object]:
     configuration = load_configuration(configuration_path)
     model_values = configuration["model"]
@@ -91,14 +92,25 @@ def _measure(
         encoded = encode()
         torch.cuda.synchronize(device)
         compilation_and_first_call_seconds = time.perf_counter() - compile_started
+        graph = None
+        if cuda_graph:
+            graph = torch.cuda.CUDAGraph()
+            with torch.cuda.graph(graph):
+                encoded = encode()
         for _ in range(warmup_iterations):
-            encoded = encode()
+            if graph is None:
+                encoded = encode()
+            else:
+                graph.replay()
         torch.cuda.synchronize(device)
         started = torch.cuda.Event(enable_timing=True)
         finished = torch.cuda.Event(enable_timing=True)
         started.record()
         for _ in range(measurement_iterations):
-            encoded = encode()
+            if graph is None:
+                encoded = encode()
+            else:
+                graph.replay()
         finished.record()
         finished.synchronize()
     milliseconds = started.elapsed_time(finished) / measurement_iterations
@@ -106,7 +118,11 @@ def _measure(
     metadata_tokens = encoded.encoding.metadata_token_ids.numel()
     route_tokens = encoded.encoding.tree_route_code.token_ids.numel()
     return {
-        "format": "sit_sparse_encoder_fixed_geometry_eager_v1",
+        "format": (
+            "sit_sparse_encoder_fixed_geometry_graph_v1"
+            if cuda_graph
+            else "sit_sparse_encoder_fixed_geometry_eager_v1"
+        ),
         "configuration": str(configuration_path),
         "commit": subprocess.check_output(
             ("git", "rev-parse", "HEAD"), cwd=ROOT, text=True
@@ -136,6 +152,7 @@ def main() -> None:
     parser.add_argument("--documents", type=int, required=True)
     parser.add_argument("--warmup-iterations", type=int, default=20)
     parser.add_argument("--measurement-iterations", type=int, default=100)
+    parser.add_argument("--cuda-graph", action="store_true")
     parser.add_argument("--output", type=Path)
     arguments = parser.parse_args()
     result = _measure(
@@ -143,6 +160,7 @@ def main() -> None:
         documents=arguments.documents,
         warmup_iterations=arguments.warmup_iterations,
         measurement_iterations=arguments.measurement_iterations,
+        cuda_graph=arguments.cuda_graph,
     )
     payload = json.dumps(result, indent=2, sort_keys=True) + "\n"
     if arguments.output is not None:
