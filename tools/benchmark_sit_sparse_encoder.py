@@ -35,6 +35,7 @@ def _measure(
     cuda_graph: bool,
     dnn_only: bool,
     profile: bool,
+    validate_backward: bool,
 ) -> dict[str, object]:
     configuration = load_configuration(configuration_path)
     model_values = configuration["model"]
@@ -88,6 +89,17 @@ def _measure(
             execution_layout,
             route_estimator_probability=None,
         )
+
+    if validate_backward:
+        backward_encoded = encode()
+        (
+            backward_encoded.encoded.content_latents.float()
+            .square()
+            .mean()
+            .backward()
+        )
+        model.zero_grad(set_to_none=True)
+        torch.cuda.synchronize(device)
 
     # Packed-weight integrity checks read tensor version counters, which remain
     # available under no_grad but are intentionally absent from inference-mode
@@ -178,6 +190,7 @@ def _measure(
         "encoder_parameter_count": sum(
             parameter.numel() for parameter in model.encoder.parameters()
         ),
+        "backward_validated": validate_backward,
     }
 
 
@@ -190,6 +203,7 @@ def main() -> None:
     parser.add_argument("--cuda-graph", action="store_true")
     parser.add_argument("--dnn-only", action="store_true")
     parser.add_argument("--profile", action="store_true")
+    parser.add_argument("--validate-backward", action="store_true")
     parser.add_argument("--output", type=Path)
     arguments = parser.parse_args()
     result = _measure(
@@ -200,6 +214,7 @@ def main() -> None:
         cuda_graph=arguments.cuda_graph,
         dnn_only=arguments.dnn_only,
         profile=arguments.profile,
+        validate_backward=arguments.validate_backward,
     )
     payload = json.dumps(result, indent=2, sort_keys=True) + "\n"
     if arguments.output is not None:
