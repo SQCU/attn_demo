@@ -237,7 +237,7 @@ def begin_sparse_tree_traversal(
     """Open root rows using geometry alone, without a routing model."""
 
     capacities = document_scale_capacities.to(dtype=torch.int64)
-    root_capacities = capacities[:, 0]
+    root_capacities = capacities[:, 0].contiguous()
     document_ids = torch.repeat_interleave(
         torch.arange(
             capacities.shape[0],
