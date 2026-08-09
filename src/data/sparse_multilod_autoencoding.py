@@ -1,6 +1,6 @@
 """Data-module boundary for row-sparse spectral autoencoding."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import partial
 from importlib import import_module
@@ -16,12 +16,8 @@ from .field_document_metadata import (
     PackedFieldMetadataRows,
 )
 from .configuration import load_data_source_configuration
+from .analytic_sparse_haar import PackedSparseHaarCoefficients
 from .image_serialization import ImageCoefficientSerialization
-from .source import CoefficientSampleKey
-from .sparse_coefficient_store import (
-    SparsePackedCoefficientHostBatch,
-    pack_sparse_coefficient_documents,
-)
 from .sparse_frontier_sampling import (
     SampledSparseFrontierBatch,
 )
@@ -30,20 +26,18 @@ from .sparse_metadata_triton import (
 )
 from .sparse_multilod import (
     SparseMultiLODBatch,
-    SparseMultiLODDocument,
     SparseCoefficientTokenBatch,
     SparseCoefficientTokenLayout,
     SparseTreeRoute,
     SparseTreeExecution,
-    pack_sparse_multilod_documents,
     prepare_sparse_coefficient_tokens,
     sparse_tree_route_from_coefficients,
 )
 
 
-SparseMultiLODDocumentProducer = Callable[
-    [tuple[object, ...]],
-    tuple[SparseMultiLODDocument, ...],
+PackedSparseHaarProducer = Callable[
+    [torch.Tensor, torch.Tensor],
+    PackedSparseHaarCoefficients,
 ]
 
 SPARSE_SCALE_NORMALIZATION_ROW_TAG = 4097
@@ -173,27 +167,6 @@ def sparse_scale_input_scales_from_metadata_rows(
     return torch.exp2(reconstructed)
 
 
-def prepare_sparse_multilod_documents(
-    documents: tuple[SparseMultiLODDocument, ...],
-    *,
-    serialization: ImageCoefficientSerialization,
-    metadata_descriptor_width: int,
-    scale_normalization_fractional_bits: int,
-) -> SparseCoefficientAutoencodingBatch:
-    """Pack already executed sparse documents without opening a data source."""
-
-    coefficients = pack_sparse_multilod_documents(documents)
-    return prepare_sparse_multilod_batch(
-        coefficients,
-        serialization=serialization,
-        metadata_descriptor_width=metadata_descriptor_width,
-        scale_normalization_fractional_bits=(
-            scale_normalization_fractional_bits
-        ),
-        ground_truth_coefficients=coefficients,
-    )
-
-
 def prepare_sparse_multilod_batch(
     coefficients: SparseMultiLODBatch,
     *,
@@ -249,27 +222,12 @@ def prepare_sparse_multilod_batch(
 
 @dataclass(slots=True)
 class SparseMultiLODDataModule:
-    """Prepare only source-emitted sparse coefficient rows."""
+    """Bind device sample identities to one flat sparse tensor publication."""
 
-    document_source: SparseMultiLODDocumentProducer
+    packed_source: PackedSparseHaarProducer
     serialization: ImageCoefficientSerialization
     metadata_descriptor_width: int
     scale_normalization_fractional_bits: int
-
-    def prepare_documents(
-        self,
-        documents: tuple[SparseMultiLODDocument, ...],
-    ) -> SparseCoefficientAutoencodingBatch:
-        """Pack already sampled sparse frontiers without reopening a source."""
-
-        return prepare_sparse_multilod_documents(
-            documents,
-            serialization=self.serialization,
-            metadata_descriptor_width=self.metadata_descriptor_width,
-            scale_normalization_fractional_bits=(
-                self.scale_normalization_fractional_bits
-            ),
-        )
 
     def prepare_sampled_batch(
         self,
@@ -288,78 +246,16 @@ class SparseMultiLODDataModule:
             ground_truth_coefficients=sampled.ground_truth_coefficients,
         )
 
-    def prepare_corpus_initialization(
+    def coefficient_program(
         self,
-        sample_keys: Sequence[object],
-        *,
-        maximum_scale_count: int,
-        device: torch.device | str,
-    ) -> SparseMultiLODCorpusInitialization:
-        """Measure the admitted corpus tree without invoking an estimator."""
+        sample_ids: torch.Tensor,
+        maximum_scale_count: torch.Tensor,
+    ) -> PackedSparseHaarCoefficients:
+        """Return the source's device-resident DLPack-compatible program."""
 
-        documents = self.documents(
-            sample_keys,
-            maximum_scale_count=maximum_scale_count,
-        )
-        if not documents:
-            raise ValueError("corpus initialization requires at least one sample")
-        target = torch.device(device)
-        host_batch = pack_sparse_coefficient_documents(
-            documents,
-            pin_memory=target.type == "cuda",
-        )
-        resident = host_batch.resident_batch(target)
-        coefficients = resident.ground_truth_batch(
-            maximum_scale_count=maximum_scale_count,
-        )
-        prepared = prepare_sparse_multilod_batch(
-            coefficients,
-            serialization=self.serialization,
-            metadata_descriptor_width=self.metadata_descriptor_width,
-            scale_normalization_fractional_bits=(
-                self.scale_normalization_fractional_bits
-            ),
-            ground_truth_coefficients=coefficients,
-        )
-        masks = torch.cat(tuple(
-            scale.successor_masks for scale in coefficients.scales
-        )).to(torch.int64)
-        return SparseMultiLODCorpusInitialization(
-            successor_mask_counts=torch.bincount(masks, minlength=16),
-            log_relative_epsilon=prepared.log_relative_epsilon,
-            metadata_rvq_rows=prepared.metadata_rvq_rows,
-        )
-
-    def documents(
-        self,
-        sample_keys: Sequence[object],
-        *,
-        maximum_scale_count: int | None = None,
-    ) -> tuple[SparseMultiLODDocument, ...]:
-        keys = tuple(
-            CoefficientSampleKey(
-                identity=sample_key,
-                maximum_scale_count=maximum_scale_count,
-            )
-            for sample_key in sample_keys
-        )
-        return self.document_source(keys)
-
-    def host_batch(
-        self,
-        sample_keys: Sequence[object],
-        *,
-        maximum_scale_count: int | None = None,
-        pin_memory: bool,
-    ) -> SparsePackedCoefficientHostBatch:
-        """Publish one final tensor pack without cursor or IPC reconstruction."""
-
-        return pack_sparse_coefficient_documents(
-            self.documents(
-                sample_keys,
-                maximum_scale_count=maximum_scale_count,
-            ),
-            pin_memory=pin_memory,
+        return self.packed_source(
+            sample_ids,
+            maximum_scale_count,
         )
 
 def open_sparse_multilod_data_module(
@@ -375,14 +271,14 @@ def open_sparse_multilod_data_module(
 
     module_name, function_name = reference.rsplit(":", 1)
     module = import_module(module_name)
-    prepare_documents = getattr(module, function_name)
+    prepare_coefficients = getattr(module, function_name)
     state = module.open_source(
         config=config,
         device=device,
         serialization=serialization,
     )
     return SparseMultiLODDataModule(
-        document_source=partial(prepare_documents, state),
+        packed_source=partial(prepare_coefficients, state),
         serialization=serialization,
         metadata_descriptor_width=metadata_descriptor_width,
         scale_normalization_fractional_bits=(
@@ -430,10 +326,9 @@ __all__ = [
     "SparseCoefficientAutoencodingBatch",
     "SparseMultiLODCorpusInitialization",
     "SparseMultiLODDataModule",
-    "SparseMultiLODDocumentProducer",
+    "PackedSparseHaarProducer",
     "open_sparse_multilod_data_module",
     "open_sparse_multilod_autoencoding_data_module",
     "prepare_sparse_multilod_metadata",
-    "prepare_sparse_multilod_documents",
     "sparse_scale_input_scales_from_metadata_rows",
 ]

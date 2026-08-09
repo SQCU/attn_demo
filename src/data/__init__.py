@@ -89,10 +89,9 @@ from .sparse_multilod_autoencoding import (
     SparseCoefficientAutoencodingBatch,
     SparseMultiLODCorpusInitialization,
     SparseMultiLODDataModule,
-    SparseMultiLODDocumentProducer,
+    PackedSparseHaarProducer,
     open_sparse_multilod_data_module,
     open_sparse_multilod_autoencoding_data_module,
-    prepare_sparse_multilod_documents,
     prepare_sparse_multilod_metadata,
     sparse_scale_input_scales_from_metadata_rows,
 )
@@ -132,15 +131,6 @@ from .sparse_tree_statistics import (
     sparse_tree_law_from_documents,
     sparse_tree_law_from_packed_rows,
     sparse_tree_law_to,
-)
-from .streaming_sparse_haar import (
-    analyze_sparse_haar_multilod,
-    analyze_sparse_haar_multilod_to_store,
-    rectangular_morton_rank,
-    streaming_field_rms,
-)
-from .sparse_raster_haar import (
-    analyze_constant_sparse_raster_haar_multilod,
 )
 from .configuration import load_data_source_configuration
 from .token_rate import LogUniformTokenRate
@@ -326,7 +316,7 @@ __all__ = [
     "SparseCoefficientTokenLayout",
     "SparseMultiLODBatch",
     "SparseMultiLODDataModule",
-    "SparseMultiLODDocumentProducer",
+    "PackedSparseHaarProducer",
     "SparseMultiLODDocument",
     "sparse_row_valid_counts",
     "sparse_ordered_lookup",
@@ -346,9 +336,6 @@ __all__ = [
     "prepare_spectral_decoder_execution",
     "prepare_zero_tree_routing_rows",
     "prepare_spectral_patches",
-    "analyze_sparse_haar_multilod",
-    "analyze_sparse_haar_multilod_to_store",
-    "analyze_constant_sparse_raster_haar_multilod",
     "open_sparse_multilod_data_module",
     "open_sparse_coefficient_store",
     "open_sparse_multilod_autoencoding_data_module",
@@ -364,13 +351,10 @@ __all__ = [
     "sparse_tree_route_from_coefficients",
     "expand_sparse_tree_route",
     "prepare_sparse_multilod_metadata",
-    "prepare_sparse_multilod_documents",
     "write_sparse_coefficient_document",
     "SampledDyadicImageGeometry",
     "estimator_probability_from_perplexity",
     "sparse_scale_input_scales_from_metadata_rows",
-    "rectangular_morton_rank",
-    "streaming_field_rms",
     "reconstruct_spectral_patches",
     "scale_coefficient_reconstruction_losses",
     "scale_fsq_likelihood_losses",
