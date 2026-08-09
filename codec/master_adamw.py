@@ -142,6 +142,10 @@ class FP32MasterAdamW:
             tuple(snap_flags),
             self.fused_epilogues,
         )
+        # Construction objects carry module parameters and destination tensors
+        # only long enough to publish the fixed device descriptor bank.  The
+        # update hot path owns only tensor operands after this point.
+        self.fused_epilogues = ()
         if self.pending_fused_state is not None:
             for destination, saved in zip(
                 self.fused_state.first_moments,
