@@ -347,7 +347,7 @@ def _sparse_attention_band_kernel(
     last_query_block = last_query_row // ATTENTION_BLOCK
     query_count = last_query_block - program + 1
     tl.store(query_counts + program, query_count, mask=block_live)
-    query_live = block_live & (slots < query_count)
+    query_live = block_live & slot_in_capacity & (slots < query_count)
     tl.store(
         query_indices + matrix_base + slots,
         program + slots,
