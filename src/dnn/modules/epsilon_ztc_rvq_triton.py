@@ -6,6 +6,207 @@ import triton.language as tl
 
 
 @triton.jit
+def _radix_embedding_forward_kernel(
+    positions,
+    weight,
+    terminal_offsets,
+    output,
+    row_capacity,
+    LATENT_DIM: tl.constexpr,
+    LATENT_BLOCK: tl.constexpr,
+    RADIX_COUNT: tl.constexpr,
+    TERMINAL_COUNT: tl.constexpr,
+):
+    row = tl.program_id(0)
+    live_rows = tl.load(terminal_offsets + TERMINAL_COUNT - 1)
+    if row >= live_rows:
+        return
+    dimensions = tl.arange(0, LATENT_BLOCK)
+    live_dimensions = dimensions < LATENT_DIM
+    position = tl.load(positions + row).to(tl.int64)
+    value = tl.zeros((LATENT_BLOCK,), tl.float32)
+    for radix in tl.static_range(RADIX_COUNT):
+        digit = ((position >> (8 * radix)) & 255) + 256 * radix
+        value += tl.load(
+            weight + digit * LATENT_DIM + dimensions,
+            mask=live_dimensions,
+            other=0.0,
+        ).to(tl.float32)
+    value *= RADIX_COUNT ** -0.5
+    tl.store(
+        output + row * LATENT_DIM + dimensions,
+        value,
+        mask=live_dimensions,
+    )
+
+
+@triton.jit
+def _radix_embedding_backward_kernel(
+    output_gradient,
+    positions,
+    terminal_offsets,
+    weight_gradient,
+    LATENT_DIM: tl.constexpr,
+    LATENT_BLOCK: tl.constexpr,
+    RADIX_COUNT: tl.constexpr,
+    TERMINAL_COUNT: tl.constexpr,
+):
+    row = tl.program_id(0)
+    live_rows = tl.load(terminal_offsets + TERMINAL_COUNT - 1)
+    if row >= live_rows:
+        return
+    dimensions = tl.arange(0, LATENT_BLOCK)
+    live_dimensions = dimensions < LATENT_DIM
+    position = tl.load(positions + row).to(tl.int64)
+    gradient = tl.load(
+        output_gradient + row * LATENT_DIM + dimensions,
+        mask=live_dimensions,
+        other=0.0,
+    ).to(tl.float32) * (RADIX_COUNT ** -0.5)
+    for radix in tl.static_range(RADIX_COUNT):
+        digit = ((position >> (8 * radix)) & 255) + 256 * radix
+        tl.atomic_add(
+            weight_gradient + digit * LATENT_DIM + dimensions,
+            gradient,
+            mask=live_dimensions,
+        )
+
+
+@triton.jit
+def _live_silu_forward_kernel(
+    values,
+    terminal_offsets,
+    output,
+    row_capacity,
+    width: tl.constexpr,
+    BLOCK: tl.constexpr,
+    TERMINAL_COUNT: tl.constexpr,
+):
+    row = tl.program_id(0)
+    live_rows = tl.load(terminal_offsets + TERMINAL_COUNT - 1)
+    if row >= live_rows:
+        return
+    columns = tl.arange(0, BLOCK)
+    live = columns < width
+    value = tl.load(values + row * width + columns, mask=live, other=0.0)
+    tl.store(output + row * width + columns, value * tl.sigmoid(value), mask=live)
+
+
+@triton.jit
+def _live_silu_backward_kernel(
+    output_gradient,
+    values,
+    terminal_offsets,
+    input_gradient,
+    row_capacity,
+    width: tl.constexpr,
+    BLOCK: tl.constexpr,
+    TERMINAL_COUNT: tl.constexpr,
+):
+    row = tl.program_id(0)
+    live_rows = tl.load(terminal_offsets + TERMINAL_COUNT - 1)
+    if row >= live_rows:
+        return
+    columns = tl.arange(0, BLOCK)
+    live = columns < width
+    value = tl.load(values + row * width + columns, mask=live, other=0.0)
+    gradient = tl.load(
+        output_gradient + row * width + columns,
+        mask=live,
+        other=0.0,
+    )
+    sigmoid = tl.sigmoid(value)
+    tl.store(
+        input_gradient + row * width + columns,
+        gradient * sigmoid * (1.0 + value * (1.0 - sigmoid)),
+        mask=live,
+    )
+
+
+class _RadixEmbedding(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, positions, weight, terminal_offsets, radix_count):
+        rows = positions.shape[0]
+        latent_dim = weight.shape[1]
+        output = torch.empty(
+            rows, latent_dim, dtype=weight.dtype, device=weight.device
+        )
+        _radix_embedding_forward_kernel[(rows,)](
+            positions,
+            weight,
+            terminal_offsets,
+            output,
+            rows,
+            LATENT_DIM=latent_dim,
+            LATENT_BLOCK=triton.next_power_of_2(latent_dim),
+            RADIX_COUNT=radix_count,
+            TERMINAL_COUNT=terminal_offsets.shape[0],
+            num_warps=4,
+        )
+        ctx.save_for_backward(positions, terminal_offsets)
+        ctx.weight_shape = weight.shape
+        ctx.weight_dtype = weight.dtype
+        ctx.radix_count = radix_count
+        return output
+
+    @staticmethod
+    def backward(ctx, output_gradient):
+        positions, terminal_offsets = ctx.saved_tensors
+        weight_gradient = torch.zeros(
+            ctx.weight_shape,
+            dtype=ctx.weight_dtype,
+            device=positions.device,
+        )
+        _radix_embedding_backward_kernel[(positions.shape[0],)](
+            output_gradient.contiguous(),
+            positions,
+            terminal_offsets,
+            weight_gradient,
+            LATENT_DIM=ctx.weight_shape[1],
+            LATENT_BLOCK=triton.next_power_of_2(ctx.weight_shape[1]),
+            RADIX_COUNT=ctx.radix_count,
+            TERMINAL_COUNT=terminal_offsets.shape[0],
+            num_warps=4,
+        )
+        return None, weight_gradient, None, None
+
+
+class _LiveSiLU(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, values, terminal_offsets):
+        output = torch.empty_like(values)
+        _live_silu_forward_kernel[(values.shape[0],)](
+            values,
+            terminal_offsets,
+            output,
+            values.shape[0],
+            width=values.shape[1],
+            BLOCK=triton.next_power_of_2(values.shape[1]),
+            TERMINAL_COUNT=terminal_offsets.shape[0],
+            num_warps=4,
+        )
+        ctx.save_for_backward(values, terminal_offsets)
+        return output
+
+    @staticmethod
+    def backward(ctx, output_gradient):
+        values, terminal_offsets = ctx.saved_tensors
+        input_gradient = torch.empty_like(values)
+        _live_silu_backward_kernel[(values.shape[0],)](
+            output_gradient.contiguous(),
+            values,
+            terminal_offsets,
+            input_gradient,
+            values.shape[0],
+            width=values.shape[1],
+            BLOCK=triton.next_power_of_2(values.shape[1]),
+            TERMINAL_COUNT=terminal_offsets.shape[0],
+            num_warps=4,
+        )
+        return input_gradient, None
+
+
+@triton.jit
 def _document_moment_kernel(
     source,
     features,
@@ -60,6 +261,7 @@ def _document_moment_kernel(
 def _decode_forward_kernel(
     features,
     document_ids,
+    document_offsets,
     stage_ids,
     atom_codes,
     atom_biases,
@@ -70,9 +272,13 @@ def _decode_forward_kernel(
     LATENT_BLOCK: tl.constexpr,
     STAGE_COUNT: tl.constexpr,
     CODEBOOK_SIZE: tl.constexpr,
+    DOCUMENT_COUNT: tl.constexpr,
 ):
     row = tl.program_id(0)
     coordinate = tl.program_id(1)
+    live_rows = tl.load(document_offsets + DOCUMENT_COUNT)
+    if row >= live_rows:
+        return
     dimensions = tl.arange(0, LATENT_BLOCK)
     dimension_live = dimensions < LATENT_DIM
     document = tl.load(document_ids + row).to(tl.int64)
@@ -105,6 +311,7 @@ def _decode_forward_kernel(
 def _decode_feature_backward_kernel(
     output_gradient,
     document_ids,
+    document_offsets,
     stage_ids,
     atom_codes,
     feature_gradient,
@@ -113,8 +320,12 @@ def _decode_feature_backward_kernel(
     LATENT_BLOCK: tl.constexpr,
     STAGE_COUNT: tl.constexpr,
     CODEBOOK_SIZE: tl.constexpr,
+    DOCUMENT_COUNT: tl.constexpr,
 ):
     row = tl.program_id(0)
+    live_rows = tl.load(document_offsets + DOCUMENT_COUNT)
+    if row >= live_rows:
+        return
     dimensions = tl.arange(0, LATENT_BLOCK)
     dimension_live = dimensions < LATENT_DIM
     document = tl.load(document_ids + row).to(tl.int64)
@@ -232,10 +443,11 @@ class _DecodeStraightThrough(torch.autograd.Function):
         row_count = source.shape[0]
         latent_dim = features.shape[1]
         stage_count, codebook_size = atom_codes.shape[:2]
-        output = torch.empty_like(source, dtype=torch.float32)
+        output = torch.zeros_like(source, dtype=torch.float32)
         _decode_forward_kernel[(row_count, 8)](
             features,
             document_ids,
+            document_offsets,
             stage_ids,
             atom_codes,
             atom_biases,
@@ -246,6 +458,7 @@ class _DecodeStraightThrough(torch.autograd.Function):
             LATENT_BLOCK=triton.next_power_of_2(latent_dim),
             STAGE_COUNT=stage_count,
             CODEBOOK_SIZE=codebook_size,
+            DOCUMENT_COUNT=document_offsets.shape[0] - 1,
             num_warps=1,
         )
         ctx.save_for_backward(
@@ -272,7 +485,7 @@ class _DecodeStraightThrough(torch.autograd.Function):
         row_count, latent_dim = features.shape
         latent_block = triton.next_power_of_2(latent_dim)
         output_gradient = output_gradient.contiguous()
-        feature_gradient = torch.empty_like(features)
+        feature_gradient = torch.zeros_like(features)
         atom_gradient = torch.zeros_like(atom_codes)
         bias_gradient = torch.zeros(
             ctx.stage_count,
@@ -287,6 +500,7 @@ class _DecodeStraightThrough(torch.autograd.Function):
         _decode_feature_backward_kernel[(row_count,)](
             output_gradient,
             document_ids,
+            document_offsets,
             stage_ids,
             atom_codes,
             feature_gradient,
@@ -295,6 +509,7 @@ class _DecodeStraightThrough(torch.autograd.Function):
             LATENT_BLOCK=latent_block,
             STAGE_COUNT=ctx.stage_count,
             CODEBOOK_SIZE=ctx.codebook_size,
+            DOCUMENT_COUNT=document_offsets.shape[0] - 1,
             num_warps=4,
         )
         _decode_parameter_backward_kernel[(
@@ -384,7 +599,31 @@ def decode_incremental_straight_through(
     )
 
 
+def live_radix_position_embedding(
+    positions: torch.Tensor,
+    weight: torch.Tensor,
+    terminal_offsets: torch.Tensor,
+    radix_count: int,
+) -> torch.Tensor:
+    """Sum byte-radix embeddings without reading inactive capacity rows."""
+
+    return _RadixEmbedding.apply(
+        positions, weight, terminal_offsets, radix_count
+    )
+
+
+def live_silu(
+    values: torch.Tensor,
+    terminal_offsets: torch.Tensor,
+) -> torch.Tensor:
+    """Apply SiLU only to the device-selected live prefix."""
+
+    return _LiveSiLU.apply(values, terminal_offsets)
+
+
 __all__ = [
     "decode_incremental_straight_through",
     "incremental_document_moment_sums",
+    "live_radix_position_embedding",
+    "live_silu",
 ]

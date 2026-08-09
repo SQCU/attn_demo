@@ -11,6 +11,10 @@ from de_fault_transformer.causal_auxiliary_head import (
     CausalAuxiliaryHeadConfig,
     CausalAuxiliaryExecutionLayout,
 )
+from de_fault_transformer.factorized_projection import (
+    IndependentInputProjectionBank,
+    IndependentProjectionConfig,
+)
 
 from .sparse_packed_attention import (
     build_sparse_incremental_local_causal_block_mask,
@@ -20,6 +24,8 @@ from .rvq_route_search import residual_vq_route_ids
 from .epsilon_ztc_rvq_triton import (
     decode_incremental_straight_through,
     incremental_document_moment_sums,
+    live_radix_position_embedding,
+    live_silu,
 )
 
 
@@ -144,6 +150,13 @@ class EpsilonZTCFieldIncrementalResult(NamedTuple):
     state: EpsilonZTCFieldIncrementalState
 
 
+class EpsilonZTCFieldCapacityResult(NamedTuple):
+    """Current fixed-storage field and following document RVQ moments."""
+
+    field: ContinuousEpsilonZTCField
+    document_moment_sums: torch.Tensor
+
+
 class EpsilonZTCFieldEstimate(NamedTuple):
     """A continuous field and its fixed-count document-global RVQ program."""
 
@@ -175,6 +188,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
         codebook_size: int,
         document_latent_dim: int,
         index_bits: int,
+        projection: IndependentProjectionConfig | None = None,
         *,
         device: torch.device | str,
         dtype: torch.dtype,
@@ -208,31 +222,53 @@ class EpsilonZTCFieldRVQ(nn.Module):
             device=device,
             dtype=dtype,
         )
-        self.position_feature_network = nn.Sequential(
-            nn.LayerNorm(
-                document_latent_dim,
-                device=device,
-                dtype=dtype,
-            ),
-            nn.Linear(
-                document_latent_dim,
-                document_latent_dim * 2,
-                device=device,
-                dtype=dtype,
-            ),
-            nn.SiLU(),
-            nn.Linear(
-                document_latent_dim * 2,
-                document_latent_dim,
-                device=device,
-                dtype=dtype,
-            ),
-            nn.LayerNorm(
-                document_latent_dim,
-                device=device,
-                dtype=dtype,
-            ),
+        self.position_input_norm = nn.LayerNorm(
+            document_latent_dim,
+            device=device,
+            dtype=dtype,
         )
+        self.position_output_norm = nn.LayerNorm(
+            document_latent_dim,
+            device=device,
+            dtype=dtype,
+        )
+        self._device_live_position_projection = projection is not None
+        if projection is None:
+            self.position_hidden_projection = nn.Linear(
+                document_latent_dim,
+                document_latent_dim * 2,
+                device=device,
+                dtype=dtype,
+            )
+            self.position_output_projection = nn.Linear(
+                document_latent_dim * 2,
+                document_latent_dim,
+                device=device,
+                dtype=dtype,
+            )
+        else:
+            self.position_hidden_projection = IndependentInputProjectionBank(
+                (document_latent_dim,),
+                document_latent_dim * 2,
+                replace(
+                    projection,
+                    seed=projection.seed + 20,
+                    rht_seed=projection.rht_seed + 20,
+                ),
+                device=device,
+                dtype=dtype,
+            )
+            self.position_output_projection = IndependentInputProjectionBank(
+                (document_latent_dim * 2,),
+                document_latent_dim,
+                replace(
+                    projection,
+                    seed=projection.seed + 21,
+                    rht_seed=projection.rht_seed + 21,
+                ),
+                device=device,
+                dtype=dtype,
+            )
         self.document_source_projection = nn.Linear(
             8,
             document_latent_dim,
@@ -317,8 +353,72 @@ class EpsilonZTCFieldRVQ(nn.Module):
             device=positions.device,
         )
         embedded = self.position_embeddings(digits)
-        return self.position_feature_network(
+        normalized = self.position_input_norm(
             embedded * self.position_radix_count**-0.5
+        )
+        hidden = (
+            self.position_hidden_projection((normalized,))[0]
+            if self._device_live_position_projection
+            else self.position_hidden_projection(normalized)
+        )
+        projected = (
+            self.position_output_projection((functional.silu(hidden),))[0]
+            if self._device_live_position_projection
+            else self.position_output_projection(functional.silu(hidden))
+        )
+        return self.position_output_norm(projected)
+
+    def prepare_capacity_execution_(self, maximum_rows: int) -> None:
+        """Allocate shared projection plans for live-prefix RVQ execution."""
+
+        if not self._device_live_position_projection:
+            raise RuntimeError(
+                "RVQ capacity execution requires configured cached projections"
+            )
+        self.position_hidden_projection.preflight((maximum_rows,))
+        self.position_output_projection.preflight((maximum_rows,))
+
+    def _position_features_capacity(
+        self,
+        positions: torch.Tensor,
+        terminal_offsets: torch.Tensor,
+    ) -> torch.Tensor:
+        """Evaluate position features without touching inactive capacity rows."""
+
+        from de_fault_transformer.device_live_layer_norm import (
+            device_live_layer_norm,
+        )
+
+        if not self._device_live_position_projection:
+            raise RuntimeError(
+                "RVQ capacity execution requires configured cached projections"
+            )
+        embedded = live_radix_position_embedding(
+            positions,
+            self.position_embeddings.weight,
+            terminal_offsets,
+            self.position_radix_count,
+        )
+        normalized = device_live_layer_norm(
+            embedded,
+            self.position_input_norm.weight,
+            self.position_input_norm.bias,
+            terminal_offsets,
+            self.position_input_norm.eps,
+        )
+        hidden = self.position_hidden_projection.forward_with_terminal_offsets(
+            (normalized,), (terminal_offsets,)
+        )[0]
+        activated = live_silu(hidden, terminal_offsets)
+        projected = self.position_output_projection.forward_with_terminal_offsets(
+            (activated,), (terminal_offsets,)
+        )[0]
+        return device_live_layer_norm(
+            projected,
+            self.position_output_norm.weight,
+            self.position_output_norm.bias,
+            terminal_offsets,
+            self.position_output_norm.eps,
         )
 
     def _document_latents(
@@ -653,6 +753,53 @@ class EpsilonZTCFieldRVQ(nn.Module):
             next_moment_sums.detach(),
         )
 
+    def forward_incremental_capacity(
+        self,
+        field: ContinuousEpsilonZTCField,
+        document_ids: torch.Tensor,
+        current_document_offsets: torch.Tensor,
+        positions: torch.Tensor,
+        terminal_offsets: torch.Tensor,
+        document_content_counts: torch.Tensor,
+        document_moment_sums: torch.Tensor,
+    ) -> tuple[ContinuousEpsilonZTCField, torch.Tensor]:
+        """Run the RVQ over capacity storage and a device-live row prefix."""
+
+        source = field.vectors().float()
+        features = self._position_features_capacity(
+            positions, terminal_offsets
+        )
+        next_moment_sums = incremental_document_moment_sums(
+            source,
+            features,
+            current_document_offsets,
+            document_moment_sums,
+            self.document_source_projection.weight,
+        )
+        document_latents = self.document_projection(
+            next_moment_sums
+            / document_content_counts.to(
+                next_moment_sums.dtype
+            ).clamp_min(1.0)[:, None]
+        )
+        stage_ids = residual_vq_route_ids(
+            document_latents, self.route_codes
+        )
+        straight_through = decode_incremental_straight_through(
+            source,
+            features,
+            document_ids,
+            current_document_offsets,
+            stage_ids,
+            self.atom_codes,
+            self.atom_biases,
+            self.base_field,
+        )
+        return (
+            ContinuousEpsilonZTCField.from_vectors(straight_through),
+            next_moment_sums.detach(),
+        )
+
 
 class _EpsilonZTCFieldHead(nn.Module):
     """Emit a complete continuous field without receiving epsilon as input."""
@@ -894,6 +1041,33 @@ class _EpsilonZTCFieldHead(nn.Module):
             next_state,
         )
 
+    def forward_capacity(
+        self,
+        states: torch.Tensor,
+        positions: torch.Tensor,
+        execution_layout: CausalAuxiliaryExecutionLayout,
+        terminal_offsets: torch.Tensor,
+    ) -> ContinuousEpsilonZTCField:
+        """Evaluate fixed storage through only device-live head rows."""
+
+        contextual = self.contextualizer.contextualize_capacity_prepared(
+            states,
+            positions,
+            execution_layout,
+            terminal_offsets,
+        )
+        parameters = self.contextualizer.project_state_with_terminal_offsets(
+            contextual,
+            terminal_offsets,
+        ).float()
+        return ContinuousEpsilonZTCField(
+            log_critical_epsilon=parameters[:, :4],
+            precision=(
+                functional.softplus(parameters[:, 4:8])
+                + self.minimum_precision
+            ),
+        )
+
 
 class EpsilonZTCFieldEstimator(nn.Module):
     """Apply one literal continuous-field operation to any packed stream."""
@@ -918,6 +1092,7 @@ class EpsilonZTCFieldEstimator(nn.Module):
             config.rvq_codebook_size,
             config.rvq_document_latent_dim,
             config.rvq_index_bits,
+            projection=config.contextualizer.projection,
             device=device,
             dtype=dtype,
         )
@@ -968,6 +1143,7 @@ class EpsilonZTCFieldEstimator(nn.Module):
             maximum_documents=maximum_documents,
             maximum_content_rows=maximum_content_rows,
         )
+        self.rvq.prepare_capacity_execution_(maximum_content_rows)
 
     def _forward_tensors(
         self,
