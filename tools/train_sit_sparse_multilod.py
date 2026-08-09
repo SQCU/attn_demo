@@ -288,9 +288,6 @@ def train(
     )
     training = configuration["training"]
     physical = int(training["physical_microbatch"])
-    sample_id_slab = torch.empty(
-        physical, dtype=torch.int64, device="cpu", pin_memory=True
-    )
     curriculum = ScaleSupportCurriculum.from_configuration(
         training["resolution_curriculum"],
     )
@@ -330,24 +327,29 @@ def train(
             state=state["resolution_curriculum"],
         )
 
-    initial_sample_ids = _sample_ids(
-        configuration,
-        images_seen=int(state["images_seen"]),
-        rank=rank,
-        # DiLoCo averages parameter coordinates, so learned metadata token IDs
-        # must begin with the same meaning on every island.  Training samples
-        # remain island-sharded below; this uncounted initialization batch is
-        # deliberately corpus-identical across islands and rank-specific only
-        # within each local data-parallel group.
-        island_id=0,
-        island_count=1,
-        output=sample_id_slab,
-    )
     if checkpoint is None:
-        corpus_coefficients = data_module.coefficient_program(
-            initial_sample_ids,
-            curriculum.active_scale_count,
+        initial_staged = data_module.acquire_coefficient_program(physical)
+        if initial_staged is None:
+            raise RuntimeError("initial sparse source slots are unavailable")
+        _sample_ids(
+            configuration,
+            images_seen=int(state["images_seen"]),
+            rank=rank,
+            # DiLoCo averages parameter coordinates, so learned metadata token
+            # IDs begin with the same meaning on every island. This uncounted
+            # initialization batch is corpus-identical across islands.
+            island_id=0,
+            island_count=1,
+            output=initial_staged.sample_ids,
         )
+        data_module.stage_coefficient_program(
+            initial_staged, curriculum.active_scale_count
+        )
+        corpus_coefficients = None
+        while corpus_coefficients is None:
+            corpus_coefficients = data_module.retire_coefficient_program(
+                initial_staged
+            )
         corpus = data_module.prepare_corpus_initialization(
             corpus_coefficients,
         )
@@ -377,6 +379,9 @@ def train(
             if world_size > 1:
                 for codebook in model.encoder.metadata_rvq.codebooks:
                     distributed.broadcast(codebook.data, src=0)
+        data_module.release_coefficient_program(
+            initial_staged, torch.cuda.current_stream(device)
+        )
         del (
             corpus,
             corpus_coefficients,
@@ -458,26 +463,22 @@ def train(
     image_stride = physical * world_size
     island_id = 0 if deployment is None else int(deployment["island_id"])
     island_count = 1 if deployment is None else int(deployment["island_count"])
-    source_stream = torch.cuda.Stream(device=device)
     document_packing_stream = torch.cuda.Stream(device=device)
 
     def stage_source(images_seen: int, scale_count: int):
-        with torch.cuda.device(device), torch.cuda.stream(source_stream):
-            sample_ids = _sample_ids(
-                configuration,
-                images_seen=images_seen,
-                rank=rank,
-                island_id=island_id,
-                island_count=island_count,
-                output=sample_id_slab,
-            )
-            coefficients = data_module.coefficient_program(
-                sample_ids,
-                scale_count,
-            )
-            ready = torch.cuda.Event(enable_timing=True)
-            ready.record(source_stream)
-        return images_seen, scale_count, coefficients, ready
+        staged = data_module.acquire_coefficient_program(physical)
+        while staged is None:
+            staged = data_module.acquire_coefficient_program(physical)
+        _sample_ids(
+            configuration,
+            images_seen=images_seen,
+            rank=rank,
+            island_id=island_id,
+            island_count=island_count,
+            output=staged.sample_ids,
+        )
+        data_module.stage_coefficient_program(staged, scale_count)
+        return images_seen, scale_count, staged
 
     def stage_document_batch(
         sampled_frontiers,
@@ -682,30 +683,26 @@ def train(
         current_scale_count = curriculum.active_scale_count
         frontier_and_preparation_pipeline_started = time.perf_counter()
         if source_slot[:2] != (current_images_seen, current_scale_count):
+            discarded = None
+            while discarded is None:
+                discarded = data_module.retire_coefficient_program(
+                    source_slot[2]
+                )
+            data_module.release_coefficient_program(
+                source_slot[2], torch.cuda.current_stream(device)
+            )
             source_slot = stage_source(
                 current_images_seen, current_scale_count
             )
-        _, _, coefficient_program, source_ready = source_slot
-        source_wait_started = (
-            torch.cuda.Event(enable_timing=True)
-            if device_events is not None
-            else None
-        )
-        source_wait_finished = (
-            torch.cuda.Event(enable_timing=True)
-            if device_events is not None
-            else None
-        )
-        if source_wait_started is not None:
-            source_wait_started.record()
-        torch.cuda.current_stream(device).wait_event(source_ready)
-        if source_wait_finished is not None:
-            source_wait_finished.record()
-            device_events.append((
-                "analytic_source_dependency",
-                source_wait_started,
-                source_wait_finished,
-            ))
+        _, _, current_source_stage = source_slot
+        coefficient_program = None
+        while coefficient_program is None:
+            drain_control_observations(wait=False)
+            coefficient_program = (
+                data_module.retire_coefficient_program(
+                    current_source_stage
+                )
+            )
         source_slot = stage_source(
             current_images_seen + image_stride,
             current_scale_count,
@@ -1109,6 +1106,9 @@ def train(
                 executed_scale_document_counts.append(torch.stack(tuple(
                     offsets.diff() for offsets in decoded.scale_document_offsets
                 )))
+        data_module.release_coefficient_program(
+            current_source_stage, torch.cuda.current_stream(device)
+        )
         optimizer_started = (
             torch.cuda.Event(enable_timing=True)
             if device_events is not None
@@ -1598,6 +1598,15 @@ def train(
                 rank,
             )
             next_checkpoint += checkpoint_interval
+
+    unused_prefetch = None
+    while unused_prefetch is None:
+        unused_prefetch = data_module.retire_coefficient_program(
+            source_slot[2]
+        )
+    data_module.release_coefficient_program(
+        source_slot[2], torch.cuda.current_stream(device)
+    )
 
     # Resolve the final asynchronous observation before DiLoCo publishes its
     # last state or the final checkpoint is made authoritative.
