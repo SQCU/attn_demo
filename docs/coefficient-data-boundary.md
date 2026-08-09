@@ -1,97 +1,88 @@
-# Coefficient data source contract
+# Sparse coefficient data boundary
 
-Every codec data source is a Python import reference:
+The open-depth codec passes borrowed tensor storage, not Python image objects,
+between data preparation, coefficient traversal, token framing, and the model.
+The contract is DLPack-style in the precise ownership sense: a producer owns
+each allocation and a consumer receives tensor handles, offsets, and device
+counts that refer to the same storage. Calling `to_dlpack` and `from_dlpack`
+inside one PyTorch process would only add capsule and wrapper work, so the
+in-process ABI passes the tensors directly. An external runtime may export the
+same individual tensors through DLPack without changing the schema.
 
-```json
-{
-  "data": {
-    "source": "src.data.sources.dragon:prepare",
-    "config": {
-      "mesh_pool_size": 6,
-      "mesh_seed": 20260729,
-      "crinkle_resolution": 1024,
-      "channels": 3,
-      "levels": 4,
-      "cells_per_brick": 64,
-      "sampling_seed": 20260729,
-      "geometry": {
-        "minimum_coefficients": 4096,
-        "maximum_coefficients": 65536,
-        "minimum_aspect_ratio": 0.25,
-        "maximum_aspect_ratio": 4.0,
-        "dimension_quantum": 8
-      }
-    }
-  }
-}
-```
+## Ownership and publication
 
-The contents of `data.config` are opaque to the shared loader. Only the dragon
-source knows these names. A different source may define unrelated dimensions
-without changing `src.data`, a trainer, or the codec.
+`AnalyticSparseMultiLODSource` owns two independent slots. Each slot contains:
 
-Opening the source binds source-owned reusable state. The resulting callable
-maps an independent sample identity to one typed coefficient document.
-`prepare_batch` concatenates any collection of identities without inspecting
-or grouping their shapes:
+- one pinned sample-identity and source-staging arena;
+- one device source-program arena;
+- one growable sparse traversal workspace;
+- CUDA events for operand readiness, status retirement, and consumer release.
 
-```python
-from src.data import open_source, prepare_batch
+The caller acquires a free slot and fills its borrowed sample-id span in place.
+Staging writes source operands into that slot and launches traversal on the
+source stream. Retirement polls an event; it never synchronizes the device to
+inspect a live tensor. A successful retirement lends the slot's coefficient
+publication to the caller. Release records the consumer stream, and only that
+event authorizes slot reuse.
 
-prepare = open_source(
-    spec.data.source,
-    config=spec.data.config,
-    device=device,
-)
-documents = prepare_batch(
-    prepare,
-    independently_drawn_sample_ids,
-)
-```
+Capacity is a storage high-water mark, not a task limit. Kernels publish the
+required capacity and a status tensor. On overflow every physical access is
+bounded, downstream traversal becomes a no-op, and no coefficient publication
+is returned. The outer source grows the affected arena and replays the same
+sample identities. Truncation is not an alternate task definition.
 
-The return value is `CoefficientBatch`:
+## Flat numerical ABI
 
-- `bricks`: every document concatenated into one model-ready
-  `[total_bricks, brick_feature]` tensor;
-- `document_offsets`: half-open document spans, equivalent to packed-attention
-  `cu_seqlens`;
-- `layouts`: one public transform and shape description per span;
-- `source_parameters`: one source-owned metadata value per span for
-  definition-space evaluation, not a decoder side channel.
+The authoritative coefficient publication consists of source-owned slabs for:
 
-Local Morton rank is implicit in each document span. There is no redundant
-ordinal buffer, rectangular document axis, same-shape batch, shape bucket, or
-common-length padding.
+- coefficient values, document ids, scale ids, Morton ordinals, valid counts,
+  significance bits, and successor masks;
+- a device `logical_row_count` and status/required-capacity scalars;
+- scale offsets and scale-by-document offsets;
+- document geometry, scale capacities, scale counts, RMS, and ground-truth
+  scale statistics;
+- epsilon, source-kind, and exact source-provenance tensors.
 
-The dragon source starts from an analytic point-sampling function. It draws
-coefficient count and aspect ratio independently for each sample identity from
-its local configuration. It never constructs
-`[batch, channel, height, width]` samples. A row is sampled, immediately split
-by horizontal CDF 9/7 lifting, and only those coefficient rows are retained for
-the remaining transform.
+Offsets and the logical count are the only row-presence authority. There is no
+coefficient-capacity-sized validity mask. Numerical operations take these
+tensors as explicit arguments. Internal typed views may name a set of borrowed
+slabs, but tuple conversion, reconstruction, `.cpu()`, `.item()`, payload
+concatenation, and copying adapters are not part of the boundary.
 
-For width \(w\), height \(h\), and aspect \(a=w/h\), its normalized view plane
-is scaled by:
+`execute_packed_analytic_field` is one registered operation with explicit
+tensor arguments and caller-owned outputs. The scale traversal calls it
+without constructing per-scale query or output objects. Dragon SDF and rendered
+TinyStories differ only while their source program is produced; source kind is
+device data after that point, so traversal, coefficient publication, framing,
+and model execution have no modality branch.
 
-\[
-(x,y)\mapsto(\sqrt{a}\,x,\;y/\sqrt{a}).
-\]
+## Legitimate source construction
 
-This keeps view-plane area constant and gives equal physical sample pitch in
-both axes. A landscape or portrait document changes the camera gate around the
-same three-dimensional view; it does not stretch a square projection.
+Zero-copy responsibility boundaries do not mean that a procedural value can
+appear without being computed or that pageable corpus bytes can be consumed by
+CUDA without staging. TinyStories selection gathers chosen mmap records into a
+persistent pinned byte arena, its native layout operation writes a persistent
+pinned sparse page arena, and asynchronous DMA fills the source-owned device
+arena. Dragon parameters are drawn directly into caller-owned pinned output and
+transferred asynchronously. These are the defining source operations and one
+host-to-device transfer, not conversions between representations at module
+boundaries.
 
-Display is an explicit terminal transcode:
+Immutable Dragon field tables and TinyStories corpus/glyph tables are opened
+once. Steady-state batches reuse pinned record/page publications and coefficient
+slot publications; they are rebound only when document shape or a high-water
+allocation changes.
 
-```python
-from src.data.export import encode_png, export_array, write_png
-```
+## Model framing
 
-`export_array` returns a CPU NumPy array. `encode_png` and `write_png` return
-or write encoded display files. The inverse transform yields one temporary
-torch scanline at a time; no raster-shaped torch tensor crosses the boundary.
+`SparseMultiLODDataModule.prepare_ground_truth_batch(coefficients)` frames one
+raw ground-truth publication directly as both initial execution and estimator
+supervision. It does not construct a `SampledSparseFrontierBatch`, sample an
+alternate route, or copy coefficient storage. Learned on-policy A/B execution
+may later supply a different counted execution publication, but ground truth
+remains independently available as borrowed supervision.
 
-Arbitrary rectangular shapes are represented independently by each
-`CoefficientLayout`; Morton order is the full enclosing-code order restricted
-to existing cells. Padding exists only inside an individual document's final
-coefficient brick and is dropped by that document's inverse layout.
+Display is a terminal sparse transcode. It must consume the same counted
+coefficient representation and stream encoded output; rendering evidence is
+not permission to materialize a dense image or a dense coefficient mask in the
+training path.
