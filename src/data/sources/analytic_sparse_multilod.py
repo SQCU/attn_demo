@@ -356,14 +356,13 @@ def open_source(
         )
         artifact_float = artifact.float_values
         artifact_integer = artifact.integer_values
-        descriptor_host = torch.zeros(
+        descriptors = torch.zeros(
             KIND_COUNT,
             KIND_DESCRIPTOR_WIDTH,
             dtype=torch.int64,
-            pin_memory=True,
+            device=device,
         )
-        descriptor_host[DRAGON_KIND].copy_(artifact.descriptor.cpu())
-        descriptors = descriptor_host.to(device, non_blocking=True)
+        descriptors[DRAGON_KIND].copy_(artifact.descriptor)
         dragon_sampling_seed = int(dragon["sampling_seed"])
         dragon_sheet_count = artifact.turns.shape[0]
     reference = dragon if dragon is not None else text

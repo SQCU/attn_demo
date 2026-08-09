@@ -87,7 +87,7 @@ class TinyStoriesSparsePageSource:
         )
         integer_offsets = slot.integer_offsets[: count + 1]
         artifact_ids = slot.artifact_ids[:count]
-        operands = (
+        layout_sparse_tinystories_pages(
             records.values,
             records.offsets,
             records.family_ids,
@@ -109,15 +109,11 @@ class TinyStoriesSparsePageSource:
             self.margin_fraction,
             self.minimum_margin,
             records.capacity_overflow,
-        )
-        outputs = (
+            slot.integer_values,
             integer_offsets,
             artifact_ids,
             slot.required_integer_capacity,
             slot.capacity_overflow,
-        )
-        layout_sparse_tinystories_pages(
-            *operands, slot.integer_values, *outputs
         )
         source_bytes = records.content_identities.view(-1)
         return PackedTinyStoriesSparsePages(
