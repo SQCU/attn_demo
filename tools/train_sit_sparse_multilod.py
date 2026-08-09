@@ -846,7 +846,9 @@ def train(
         frontier_profiler = None
         if (
             os.environ.get("SIT_PROFILE_FRONTIER")
-            and next_step == 2
+            and next_step == int(
+                os.environ.get("SIT_PROFILE_FRONTIER_STEP", "2")
+            )
         ):
             frontier_profiler = torch.profiler.profile(
                 activities=(
