@@ -67,6 +67,11 @@ def bind_model_accelerator_backends(
             projection = backbone.get("projection")
             if isinstance(projection, Mapping):
                 backends.append(str(projection["backend"]))
+    epsilon_ztc_field = model_configuration.get("epsilon_ztc_field")
+    if isinstance(epsilon_ztc_field, Mapping):
+        projection = epsilon_ztc_field.get("projection")
+        if isinstance(projection, Mapping):
+            backends.append(str(projection["backend"]))
     if not backends:
         return
     target = torch.device(device)
