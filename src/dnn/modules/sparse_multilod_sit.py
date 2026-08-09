@@ -560,6 +560,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             document_ids,
             positions,
             self._field_positions(scale_ids, ordinals),
+            current_offsets,
             step.document_content_counts,
             prefix_states=header_states,
             state=state,
