@@ -1,0 +1,25 @@
+{
+  "active_scale_count": 5,
+  "backward_validated": true,
+  "capability": [
+    12,
+    0
+  ],
+  "commit": "b1e6aede7343df001f7e3009a1584c0e4a994b68",
+  "compilation_and_first_call_seconds": 7.657312077993993,
+  "configuration": "/home/user/attn_demo/configs/sit_sparse_multilod_rca_bf16_projection_fp4_ffn_blocking.json",
+  "data_preparation_seconds": 1.5347546649863943,
+  "device": "NVIDIA GeForce RTX 5090",
+  "documents": 16,
+  "encoder_parameter_count": 177085696,
+  "format": "sit_sparse_encoder_dnn_graph_v1",
+  "live_coefficient_rows": 9283,
+  "metadata_tokens": 112,
+  "route_active_rows": null,
+  "route_capacity_rows": null,
+  "route_tokens": 96,
+  "steady_state_coefficient_rows_per_second": 838591.1210921067,
+  "steady_state_documents_per_second": 1445.3795041983958,
+  "steady_state_encoder_milliseconds": 11.069757080078125,
+  "torch": "2.13.0+cu130"
+}
