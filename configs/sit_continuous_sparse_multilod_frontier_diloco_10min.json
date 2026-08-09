@@ -55,14 +55,11 @@
       "descriptor_width": 64,
       "codebook_sizes": [2048, 2048],
       "active_stage_count": 2,
-      "exact_residual_radix": 16,
       "token_id_base": 0,
       "codebook_initial_span": 8.0,
-      "rate_adaptive_stages": true,
       "data_supported_initialization": true,
       "fit_loss_weight": 0.01
     },
-    "epsilon_successor": null,
     "epsilon_ztc_field": {
       "hidden_dim": 128,
       "num_heads": 4,
