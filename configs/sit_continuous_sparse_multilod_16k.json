@@ -22,6 +22,13 @@
       "rope_kind": "standard",
       "rope_theta": 1000000.0,
       "rotary_dims": 16,
+      "projection": {
+        "backend": "selfopt_nvfp4_four_over_six_cached_weight",
+        "bias": true,
+        "seed": 91341,
+        "rht_seed": 91342,
+        "row_plan_growth_factor": 1.5
+      },
       "minimum_precision": 0.03125,
       "rvq_stage_count": 6,
       "rvq_codebook_size": 256,

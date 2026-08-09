@@ -1,6 +1,7 @@
 """Distributed training over causally sampled sparse multi-LOD frontiers."""
 
 from argparse import ArgumentParser
+from collections.abc import Mapping
 from collections import deque
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from datetime import timedelta
@@ -60,6 +61,55 @@ from src.losses import (  # noqa: E402
 )
 CHECKPOINT_FORMAT = "sit_sparse_multilod_training_v5_sequence_ztc"
 _CURSOR_WORKER_DATA_MODULE = None
+
+
+class _AsynchronousTensorObservation:
+    """One nonblocking device-to-host metric snapshot.
+
+    The host list conversion is legal only after ``ready`` reports completion
+    or an explicit outer/final boundary waits for it.  Ordinary optimizer
+    updates therefore never observe a CUDA scalar or synchronize for control
+    telemetry.
+    """
+
+    def __init__(self, values: Mapping[str, torch.Tensor]) -> None:
+        if not values:
+            raise ValueError("an asynchronous observation cannot be empty")
+        self.names = tuple(values)
+        self.host = {}
+        device = None
+        for name in self.names:
+            value = values[name]
+            if not isinstance(value, torch.Tensor):
+                raise TypeError(f"asynchronous observation {name} is not a tensor")
+            if device is None:
+                device = value.device
+            elif value.device != device:
+                raise ValueError("asynchronous observation devices must match")
+            tensor = value.detach().reshape(-1)
+            host = torch.empty(
+                tensor.shape,
+                dtype=tensor.dtype,
+                device="cpu",
+                pin_memory=True,
+            )
+            host.copy_(tensor, non_blocking=True)
+            self.host[name] = host
+        self.finished = torch.cuda.Event()
+        self.finished.record()
+
+    def ready(self) -> bool:
+        return self.finished.query()
+
+    def collect(self, *, wait: bool) -> dict[str, tuple[float, ...]] | None:
+        if wait:
+            self.finished.synchronize()
+        elif not self.ready():
+            return None
+        return {
+            name: tuple(self.host[name].tolist())
+            for name in self.names
+        }
 
 
 def _learning_rate(
@@ -338,9 +388,17 @@ def train(
     # configured projection/attention/expert operation before that first use;
     # data-supported parameter initialization below still precedes graph
     # compilation, so compiled graphs observe the initialized coordinates.
+    preflight_rows_per_document = int(
+        training["projection_preflight_content_rows_per_document"]
+    )
+    if preflight_rows_per_document <= 0:
+        raise ValueError(
+            "projection_preflight_content_rows_per_document must be positive"
+        )
+    projection_preflight_content_rows = physical * preflight_rows_per_document
     model.prepare_compiled_execution_(
         maximum_documents=physical,
-        maximum_content_rows=int(training["compiled_maximum_content_rows"]),
+        maximum_content_rows=projection_preflight_content_rows,
     ).train()
 
     initial_keys = _sample_keys(
@@ -568,9 +626,6 @@ def train(
     next_checkpoint = float(state["training_seconds"]) + checkpoint_interval
     run_started = time.perf_counter()
     carried_seconds = float(state["training_seconds"])
-    compiled_maximum_content_rows = int(
-        training["compiled_maximum_content_rows"]
-    )
     control_interval = int(training["control_update_every_steps"])
     telemetry_interval = int(training["telemetry_every_steps"])
     if min(control_interval, telemetry_interval) <= 0:
@@ -689,7 +744,119 @@ def train(
         ),
         category_count=category_count,
     )
-    report_started = run_started
+    latest_curriculum_observation = None
+    pending_control_observations = deque()
+
+    def apply_control_observation(payload, values) -> None:
+        nonlocal estimator_probability
+        nonlocal latest_curriculum_observation
+        nonlocal perplexity_value
+        nonlocal scale_perplexity_values
+
+        if not bool(values["finite_since_check"][0]):
+            raise FloatingPointError(
+                "sparse multi-LOD training produced a nonfinite gradient "
+                f"at or before optimizer update {payload['optimizer_update']}"
+            )
+        if not payload["apply_curriculum"]:
+            return
+        perplexity_value = values["perplexity"][0]
+        scale_perplexity_values = values["scale_perplexity"]
+        scale_ema = list(state["frontier_perplexity_ema_by_scale"])
+        visited_route_ema = float(
+            state["visited_public_policy_route_perplexity_ema"]
+        )
+        ema_weight = float(training["perplexity_ema_new_weight"])
+        visited_route_ema = (
+            (1.0 - ema_weight) * visited_route_ema
+            + ema_weight * values["public_route_perplexity"][0]
+        )
+        for scale, value in enumerate(scale_perplexity_values):
+            scale_ema[scale] = (
+                (1.0 - ema_weight) * float(scale_ema[scale])
+                + ema_weight * value
+            )
+        metadata_counts = tuple(
+            int(value) for value in values["metadata_counts"]
+        )
+        public_route_counts = tuple(
+            int(value) for value in values["public_route_counts"]
+        )
+        geometry_counts = tuple(
+            int(value) for value in values["geometry_counts"]
+        )
+        a_rows = values["a_executed_counts"]
+        a_scale_count = payload["a_scale_count"]
+        document_count = payload["document_count"]
+        a_document_rows = tuple(
+            tuple(
+                int(a_rows[document * a_scale_count + scale])
+                for scale in range(a_scale_count)
+            )
+            for document in range(document_count)
+        )
+        ground_truth_rows = values["a_ground_truth_rows"]
+        ground_truth_document_rows = tuple(
+            tuple(
+                int(ground_truth_rows[
+                    document * a_scale_count + scale
+                ])
+                for scale in range(a_scale_count)
+            )
+            for document in range(document_count)
+        )
+        ground_truth_capacities = values["a_ground_truth_capacities"]
+        ground_truth_document_capacities = tuple(
+            tuple(
+                int(ground_truth_capacities[
+                    document * a_scale_count + scale
+                ])
+                for scale in range(a_scale_count)
+            )
+            for document in range(document_count)
+        )
+        b_rows = values["b_executed_counts"]
+        b_document_rows = []
+        start = 0
+        for scale_count, batch_documents in payload["b_shapes"]:
+            width = scale_count * batch_documents
+            batch = b_rows[start:start + width]
+            b_document_rows.extend(tuple(
+                int(batch[scale * batch_documents + document])
+                for scale in range(scale_count)
+            ) for document in range(batch_documents))
+            start += width
+        latest_curriculum_observation = curriculum.observe_sparse_multilod(
+            document_scale_ground_truth_rows=ground_truth_document_rows,
+            document_scale_capacities=(
+                ground_truth_document_capacities
+            ),
+            document_scale_a_sampled_rows=a_document_rows,
+            document_scale_b_sampled_rows=tuple(b_document_rows),
+            public_route_tokens_per_document=public_route_counts,
+            geometry_words_per_document=geometry_counts,
+            semantic_metadata_tokens_per_document=metadata_counts,
+        )
+        if latest_curriculum_observation["admitted_next_scale"]:
+            scale_ema.append(float(category_count))
+        state["frontier_perplexity_ema_by_scale"] = scale_ema
+        state["visited_public_policy_route_perplexity_ema"] = visited_route_ema
+        estimator_probability = estimator_probability_from_perplexity(
+            float(scale_ema[curriculum.active_scale_count - 1]),
+            category_count=category_count,
+        )
+
+    def drain_control_observations(*, wait: bool) -> None:
+        while pending_control_observations:
+            observation, payload = pending_control_observations[0]
+            values = observation.collect(wait=wait)
+            if values is None:
+                return
+            pending_control_observations.popleft()
+            apply_control_observation(payload, values)
+
+    report_device_started = torch.cuda.Event(enable_timing=True)
+    report_device_started.record()
     report_images_seen = int(state["local_images_seen"])
     report_preparation_seconds = 0.0
     report_frontier_and_preparation_pipeline_seconds = 0.0
@@ -761,6 +928,7 @@ def train(
         )
         diagnostic_profiler.__enter__()
     while diloco_enabled or float(state["training_seconds"]) < maximum_seconds:
+        drain_control_observations(wait=False)
         next_step = int(state["steps"]) + 1
         control_step = next_step % control_interval == 0
         report_step = next_step % telemetry_interval == 0
@@ -897,7 +1065,6 @@ def train(
                 float(value)
                 for value in state["frontier_perplexity_ema_by_scale"]
             ),
-            device=device,
         )
         report_frontier_sampling_seconds += (
             time.perf_counter() - frontier_sampling_started
@@ -1469,18 +1636,70 @@ def train(
             diloco_enabled
             and next_optimizer_update % outer_interval == 0
         )
-        check_finiteness = control_step or outer_boundary
-        if check_finiteness:
-            # AdamW protects parameters on-device between reporting/DiLoCo
-            # boundaries, but a nonfinite gradient is a failed run, not an
-            # alternate training path.  Observe the accumulated flag before
-            # this boundary can advance optimizer or distributed state.
-            if not bool(finite_since_check.item()):
-                raise FloatingPointError(
-                    "sparse multi-LOD training produced a nonfinite gradient "
-                    f"at or before optimizer update {next_optimizer_update}"
-                )
+        if control_step or outer_boundary:
+            observed_perplexity = frontier.perplexity.detach().clone()
+            observed_route_nll = (
+                reconstruction_visited_public_policy_route_nll.detach().clone()
+            )
+            perplexity_by_scale = frontier.perplexity_by_scale.detach().clone()
+            if control_step and world_size > 1 and not diloco_enabled:
+                distributed.all_reduce(observed_perplexity)
+                observed_perplexity.div_(world_size)
+                distributed.all_reduce(observed_route_nll)
+                observed_route_nll.div_(world_size)
+                distributed.all_reduce(perplexity_by_scale)
+                perplexity_by_scale.div_(world_size)
+            control_tensors = {
+                "finite_since_check": finite_since_check,
+                "perplexity": observed_perplexity,
+                "scale_perplexity": perplexity_by_scale,
+                "public_route_perplexity": observed_route_nll.exp(),
+                "metadata_counts": torch.cat(tuple(metadata_document_counts)),
+                "public_route_counts": torch.cat(
+                    tuple(public_route_document_counts)
+                ),
+                "geometry_counts": torch.cat(tuple(geometry_document_counts)),
+                "a_executed_counts": (
+                    all_frontier_traces.document_scale_executed_row_counts
+                ),
+                "a_ground_truth_rows": (
+                    all_frontier_traces
+                    .document_scale_ground_truth_row_counts
+                ),
+                "a_ground_truth_capacities": (
+                    all_frontier_traces
+                    .document_scale_ground_truth_capacities
+                ),
+                "b_executed_counts": torch.cat(tuple(
+                    counts.reshape(-1)
+                    for counts in executed_scale_document_counts
+                )),
+            }
+            pending_control_observations.append((
+                _AsynchronousTensorObservation(control_tensors),
+                {
+                    "optimizer_update": next_optimizer_update,
+                    "apply_curriculum": control_step,
+                    "document_count": (
+                        all_frontier_traces
+                        .document_scale_executed_row_counts.shape[0]
+                    ),
+                    "a_scale_count": (
+                        all_frontier_traces
+                        .document_scale_executed_row_counts.shape[1]
+                    ),
+                    "b_shapes": tuple(
+                        tuple(counts.shape)
+                        for counts in executed_scale_document_counts
+                    ),
+                },
+            ))
             finite_since_check.fill_(1)
+            if outer_boundary:
+                # DiLoCo is already an explicit distributed boundary.  Resolve
+                # queued numerical failures before publishing any parameter
+                # delta, while ordinary control updates remain asynchronous.
+                drain_control_observations(wait=True)
         learning_rate = _learning_rate(
             optimizer,
             configuration,
@@ -1569,118 +1788,7 @@ def train(
         visited_public_policy_route_perplexity_ema = float(
             state["visited_public_policy_route_perplexity_ema"]
         )
-        perplexity_value = None
-        scale_perplexity_values = None
-        curriculum_observation = None
-        if control_step:
-            observed_perplexity = frontier.perplexity.detach()
-            observed_visited_public_policy_route_nll = (
-                reconstruction_visited_public_policy_route_nll.detach().clone()
-            )
-            perplexity_by_scale = frontier.perplexity_by_scale.detach()
-            if world_size > 1 and not diloco_enabled:
-                distributed.all_reduce(observed_perplexity)
-                observed_perplexity.div_(world_size)
-                distributed.all_reduce(
-                    observed_visited_public_policy_route_nll
-                )
-                observed_visited_public_policy_route_nll.div_(world_size)
-                distributed.all_reduce(perplexity_by_scale)
-                perplexity_by_scale.div_(world_size)
-            control_values = transfer_tensors({
-                "perplexity": observed_perplexity,
-                "scale_perplexity": perplexity_by_scale,
-                "public_route_perplexity": (
-                    observed_visited_public_policy_route_nll.exp()
-                ),
-                "metadata_counts": torch.cat(tuple(metadata_document_counts)),
-                "public_route_counts": torch.cat(
-                    tuple(public_route_document_counts)
-                ),
-                "geometry_counts": torch.cat(tuple(geometry_document_counts)),
-                "executed_scale_document_counts": torch.cat(tuple(
-                    counts.reshape(-1)
-                    for counts in executed_scale_document_counts
-                )),
-            })
-            perplexity_value = control_values["perplexity"][0]
-            scale_perplexity_values = control_values["scale_perplexity"]
-            ema_weight = float(training["perplexity_ema_new_weight"])
-            visited_public_policy_route_perplexity_ema = (
-                (1.0 - ema_weight)
-                * visited_public_policy_route_perplexity_ema
-                + ema_weight
-                * control_values["public_route_perplexity"][0]
-            )
-            for scale, value in enumerate(scale_perplexity_values):
-                scale_ema[scale] = (
-                    (1.0 - ema_weight) * float(scale_ema[scale])
-                    + ema_weight * value
-                )
-            estimator_probability = estimator_probability_from_perplexity(
-                float(
-                    scale_ema[curriculum.active_scale_count - 1]
-                ),
-                category_count=category_count,
-            )
-            metadata_counts = tuple(
-                int(value) for value in control_values["metadata_counts"]
-            )
-            public_route_counts = tuple(
-                int(value) for value in control_values["public_route_counts"]
-            )
-            geometry_counts = tuple(
-                int(value) for value in control_values["geometry_counts"]
-            )
-            executed_counts = control_values[
-                "executed_scale_document_counts"
-            ]
-            executed_count_widths = tuple(
-                counts.numel() for counts in executed_scale_document_counts
-            )
-            executed_count_rows = []
-            executed_start = 0
-            for counts, width in zip(
-                executed_scale_document_counts,
-                executed_count_widths,
-                strict=True,
-            ):
-                values = executed_counts[executed_start:executed_start + width]
-                executed_count_rows.append(tuple(
-                    tuple(
-                        int(values[scale * counts.shape[1] + document])
-                        for scale in range(counts.shape[0])
-                    )
-                    for document in range(counts.shape[1])
-                ))
-                executed_start += width
-            curriculum_observation = curriculum.observe_sparse_multilod(
-                document_scale_ground_truth_rows=tuple(
-                    all_frontier_traces.document_scale_ground_truth_row_counts
-                ),
-                document_scale_capacities=tuple(
-                    all_frontier_traces.document_scale_ground_truth_capacities
-                ),
-                document_scale_a_sampled_rows=tuple(map(
-                    tuple,
-                    all_frontier_traces
-                    .document_scale_executed_row_counts.tolist(),
-                )),
-                document_scale_b_sampled_rows=tuple(
-                    document
-                    for batch in executed_count_rows
-                    for document in batch
-                ),
-                public_route_tokens_per_document=public_route_counts,
-                geometry_words_per_document=geometry_counts,
-                semantic_metadata_tokens_per_document=metadata_counts,
-            )
-            if curriculum_observation["admitted_next_scale"]:
-                scale_ema.append(float(category_count))
-            state["frontier_perplexity_ema_by_scale"] = scale_ema
-            state["visited_public_policy_route_perplexity_ema"] = (
-                visited_public_policy_route_perplexity_ema
-            )
+        curriculum_observation = latest_curriculum_observation
         state["resolution_curriculum"] = curriculum.state_dict()
         state["steps"] = int(state["steps"]) + 1
         state["images_seen"] = int(state["images_seen"]) + physical * world_size
@@ -1691,10 +1799,9 @@ def train(
             carried_seconds + time.perf_counter() - run_started
         )
         if telemetry is not None and report_step:
-            torch.cuda.synchronize(device)
+            report_device_finished = torch.cuda.Event(enable_timing=True)
+            report_device_finished.record()
             cuda_memory = torch.cuda.memory_stats(device)
-            report_finished = time.perf_counter()
-            report_seconds = report_finished - report_started
             report_images = (
                 int(state["local_images_seen"]) - report_images_seen
             )
@@ -1765,6 +1872,20 @@ def train(
                 ),
             }
             report_values = transfer_tensors(report_device_values)
+            # The reporting transfer has already completed this stream.  Apply
+            # any now-ready control observation without another synchronization
+            # so the emitted curriculum metrics describe this report interval.
+            drain_control_observations(wait=False)
+            scale_ema = list(state["frontier_perplexity_ema_by_scale"])
+            visited_public_policy_route_perplexity_ema = float(
+                state["visited_public_policy_route_perplexity_ema"]
+            )
+            curriculum_observation = latest_curriculum_observation
+            report_seconds = (
+                report_device_started.elapsed_time(report_device_finished)
+                / 1000.0
+            )
+            report_finished = time.perf_counter()
 
             def report_scalar(name):
                 return report_values[name][0]
@@ -1892,8 +2013,11 @@ def train(
                 "model_calls_per_update": 1,
                 "model_call_documents": physical,
                 "packed_encoder_content_rows": packed_encoder_content_rows,
-                "compiled_maximum_content_rows": (
-                    compiled_maximum_content_rows
+                "projection_preflight_content_rows": (
+                    projection_preflight_content_rows
+                ),
+                "projection_preflight_content_rows_per_document": (
+                    preflight_rows_per_document
                 ),
                 "frontier_row_count": frontier.row_count,
                 "frontier_nll": report_scalar("frontier_nll"),
@@ -1972,7 +2096,8 @@ def train(
                 "outer_update": outer,
             }, sort_keys=True) + "\n")
             telemetry.flush()
-            report_started = report_finished
+            report_device_started = torch.cuda.Event(enable_timing=True)
+            report_device_started.record()
             report_images_seen = int(state["local_images_seen"])
             report_preparation_seconds = 0.0
             report_frontier_and_preparation_pipeline_seconds = 0.0
@@ -1999,6 +2124,11 @@ def train(
             if expired_locally:
                 break
         if float(state["training_seconds"]) >= next_checkpoint:
+            # Checkpoint persistence is an explicit host boundary.  Include
+            # every queued curriculum observation and fail the run on any
+            # accumulated nonfinite update before recording resumable state.
+            drain_control_observations(wait=True)
+            state["resolution_curriculum"] = curriculum.state_dict()
             _save(
                 _checkpoint_path(configuration, f"step_{state['steps']:06d}.pt"),
                 model,
@@ -2024,6 +2154,10 @@ def train(
     resident_executor.shutdown(wait=True, cancel_futures=False)
     document_packing_executor.shutdown(wait=True, cancel_futures=False)
     cursor_executor.shutdown(wait=True, cancel_futures=False)
+    # Resolve the final asynchronous observation before DiLoCo publishes its
+    # last state or the final checkpoint is made authoritative.
+    drain_control_observations(wait=True)
+    state["resolution_curriculum"] = curriculum.state_dict()
     if diloco is not None:
         diloco.finish(
             step_end=int(state["optimizer_updates"]),
