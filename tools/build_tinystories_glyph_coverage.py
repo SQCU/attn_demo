@@ -76,7 +76,7 @@ def _q6(value: float) -> int:
 
 def _reconstructed_bbox(
     text: str,
-    glyph_boxes: np.ndarray,
+    glyph_layout_boxes: np.ndarray,
     glyph_advances: np.ndarray,
     pair_advances: np.ndarray,
 ) -> tuple[int, int, int, int]:
@@ -85,22 +85,16 @@ def _reconstructed_bbox(
     right = bottom = -(1 << 30)
     codes = [ord(character) - CODEPOINT_START for character in text]
     for position, code in enumerate(codes):
-        phase = x_q6 & (PHASE_COUNT - 1)
-        x = x_q6 // PHASE_COUNT
-        offset_x, offset_y, ink_left, ink_top, ink_right, ink_bottom = (
-            glyph_boxes[code, phase]
-        )
-        if ink_right > ink_left and ink_bottom > ink_top:
-            left = min(left, x + int(offset_x))
-            top = min(top, int(offset_y))
-            right = max(right, x + int(offset_x) + int(ink_right))
-            bottom = max(bottom, int(offset_y) + int(ink_bottom))
+        x = (x_q6 + PHASE_COUNT // 2) // PHASE_COUNT
+        box_left, box_top, box_right, box_bottom = glyph_layout_boxes[code]
+        left = min(left, x + int(box_left))
+        top = min(top, int(box_top))
+        right = max(right, x + int(box_right))
+        bottom = max(bottom, int(box_bottom))
         if position + 1 < len(codes):
             x_q6 += int(pair_advances[code, codes[position + 1]])
         else:
             x_q6 += int(glyph_advances[code])
-    logical_right = (x_q6 + PHASE_COUNT // 2) // PHASE_COUNT
-    right = max(right, logical_right)
     return (left, top, right, bottom)
 
 
@@ -150,6 +144,9 @@ def main() -> None:
     pair_advances = np.empty(
         (styles, CODEPOINT_COUNT, CODEPOINT_COUNT), dtype=np.int32
     )
+    glyph_layout_boxes = np.empty(
+        (styles, CODEPOINT_COUNT, 4), dtype=np.int16
+    )
     glyph_boxes = np.empty(
         (styles, CODEPOINT_COUNT, PHASE_COUNT, 6), dtype=np.int16
     )
@@ -180,6 +177,7 @@ def main() -> None:
                 )
                 for code, character in enumerate(characters):
                     glyph_advances[style, code] = _q6(font.getlength(character))
+                    glyph_layout_boxes[style, code] = font.getbbox(character)
                     for next_code, next_character in enumerate(characters):
                         pair_advances[style, code, next_code] = _q6(
                             font.getlength(character + next_character)
@@ -218,7 +216,7 @@ def main() -> None:
                     )
                     actual = _reconstructed_bbox(
                         candidate,
-                        glyph_boxes[style],
+                        glyph_layout_boxes[style],
                         glyph_advances[style],
                         pair_advances[style],
                     )
@@ -238,6 +236,9 @@ def main() -> None:
         ),
         "pair_advances_q6": _write_array(
             destination, "pair_advances_q6", pair_advances
+        ),
+        "glyph_layout_boxes": _write_array(
+            destination, "glyph_layout_boxes", glyph_layout_boxes
         ),
         "glyph_phase_boxes": _write_array(
             destination, "glyph_phase_boxes", glyph_boxes

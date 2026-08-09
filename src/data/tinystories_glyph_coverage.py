@@ -36,6 +36,7 @@ class PackedGlyphCoverageSlabs:
     font_sizes: torch.Tensor
     glyph_advances_q6: torch.Tensor
     pair_advances_q6: torch.Tensor
+    glyph_layout_boxes: torch.Tensor
     glyph_phase_boxes: torch.Tensor
     glyph_phase_coverage_offsets: torch.Tensor
     coverage_y: torch.Tensor
@@ -53,6 +54,7 @@ class PackedGlyphCoverageSlabs:
             self.font_sizes,
             self.glyph_advances_q6,
             self.pair_advances_q6,
+            self.glyph_layout_boxes,
             self.glyph_phase_boxes,
             self.glyph_phase_coverage_offsets,
             self.coverage_y,
@@ -96,6 +98,7 @@ def open_glyph_coverage_artifact(
         font_sizes=mapped("font_sizes"),
         glyph_advances_q6=mapped("glyph_advances_q6"),
         pair_advances_q6=mapped("pair_advances_q6"),
+        glyph_layout_boxes=mapped("glyph_layout_boxes"),
         glyph_phase_boxes=mapped("glyph_phase_boxes"),
         glyph_phase_coverage_offsets=mapped(
             "glyph_phase_coverage_offsets"
