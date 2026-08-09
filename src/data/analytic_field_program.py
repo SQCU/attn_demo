@@ -46,8 +46,8 @@ class PackedAnalyticFieldQueries:
     coefficients and RMS and therefore defines a different task.
     """
 
-    row_start: torch.Tensor
-    row_count: torch.Tensor
+    row_offsets: torch.Tensor
+    scale_index: int
     row_document_ids: torch.Tensor
     row_scale_ids: torch.Tensor
     row_ordinals: torch.Tensor
@@ -99,8 +99,8 @@ _SCHEMA.define(
     "Tensor artifact_float_values, "
     "Tensor artifact_integer_values, "
     "Tensor kind_artifact_descriptors, "
-    "Tensor row_start, "
-    "Tensor row_count, "
+    "Tensor row_offsets, "
+    "int scale_index, "
     "Tensor row_document_ids, "
     "Tensor row_scale_ids, "
     "Tensor row_ordinals, "
@@ -157,8 +157,8 @@ def execute_packed_analytic_field(
         program.artifact_float_values,
         program.artifact_integer_values,
         program.kind_artifact_descriptors,
-        queries.row_start,
-        queries.row_count,
+        queries.row_offsets,
+        queries.scale_index,
         queries.row_document_ids,
         queries.row_scale_ids,
         queries.row_ordinals,

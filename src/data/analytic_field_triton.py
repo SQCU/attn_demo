@@ -494,16 +494,16 @@ def _reset_kernel(work_count, required, status):
 
 @triton.jit
 def _prepare_rms_kernel(
-    row_start_ptr,
-    row_count_ptr,
+    row_offsets,
     row_scales,
     document_square_sums,
     DOCUMENTS: tl.constexpr,
+    SCALE: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     document = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    row_start = tl.load(row_start_ptr)
-    row_count = tl.load(row_count_ptr)
+    row_start = tl.load(row_offsets + SCALE)
+    row_count = tl.load(row_offsets + SCALE + 1) - row_start
     first_scale = tl.load(row_scales + row_start, mask=row_count > 0, other=-1)
     live = (document < DOCUMENTS) & (first_scale == 0)
     tl.store(document_square_sums + document, 0.0, mask=live)
@@ -849,9 +849,505 @@ def _reduce_work_kernel(
 
 
 @triton.jit
+def _stack_read(values, stack_pointer, stack_slots):
+    return tl.sum(
+        tl.where(
+            stack_slots == stack_pointer[:, None],
+            values,
+            0,
+        ),
+        axis=1,
+    )
+
+
+@triton.jit
+def _stack_write(values, stack_pointer, stack_slots, update, active):
+    selected = active[:, None] & (
+        stack_slots == stack_pointer[:, None]
+    )
+    return tl.where(selected, update[:, None], values)
+
+
+@triton.jit
+def _evaluate_field_node(
+    kind,
+    artifact_id,
+    parameter,
+    integer_parameter,
+    artifact_float_values,
+    artifact_integer_values,
+    descriptors,
+    top,
+    left,
+    size,
+    height,
+    width,
+    active,
+):
+    is_dragon = kind == DRAGON_KIND
+    is_text = kind == TEXT_KIND
+    dragon_descriptor = descriptors + DRAGON_KIND * DESCRIPTOR_WIDTH
+    dragon_artifact_id = tl.where(is_dragon, artifact_id, 0)
+    outside = (top >= height) | (left >= width)
+    fully_inside = ((top + size) <= height) & ((left + size) <= width)
+    dragon_classification = _dragon_classify(
+        parameter,
+        dragon_artifact_id,
+        artifact_float_values,
+        artifact_integer_values,
+        dragon_descriptor,
+        top,
+        left,
+        size,
+        height,
+        width,
+        active & is_dragon,
+    )
+    clipped_bottom = tl.minimum(top + size, height)
+    clipped_right = tl.minimum(left + size, width)
+    first_key = top * width + left
+    stop_key = (clipped_bottom - 1) * width + clipped_right
+    text_may_contain = _text_range_may_contain(
+        integer_parameter,
+        first_key,
+        stop_key,
+        active & is_text,
+    )
+    classification = tl.where(
+        is_text,
+        tl.where(text_may_contain, 0, 1),
+        dragon_classification,
+    )
+    leaf = size == 1
+    resolved = outside | (fully_inside & (classification != 0)) | leaf
+    resolved_class = tl.where(
+        outside,
+        5,
+        tl.where(leaf & (classification == 0), 4, classification),
+    )
+    area = size.to(tl.float32) * size.to(tl.float32)
+    sum0 = tl.zeros(top.shape, tl.float32)
+    sum1 = tl.zeros(top.shape, tl.float32)
+    sum2 = tl.zeros(top.shape, tl.float32)
+    square0 = tl.zeros(top.shape, tl.float32)
+    square1 = tl.zeros(top.shape, tl.float32)
+    square2 = tl.zeros(top.shape, tl.float32)
+    for channel in range(CHANNELS):
+        dragon_background_sum, dragon_background_square = _background_sums(
+            parameter, top, left, size, height, width, channel
+        )
+        dragon_foreground = tl.where(
+            dragon_classification == 2,
+            tl.load(parameter + 12 + channel),
+            tl.load(parameter + 15 + channel),
+        )
+        dragon_point = _dragon_point(
+            parameter,
+            dragon_artifact_id,
+            artifact_float_values,
+            dragon_descriptor,
+            top,
+            left,
+            height,
+            width,
+            channel,
+            active & is_dragon,
+        )
+        text_background_rgb = tl.load(
+            integer_parameter, mask=active & is_text, other=0
+        ).to(tl.int64)
+        text_background = _packed_rgb_channel(
+            text_background_rgb, channel
+        )
+        text_found, text_rgb = _text_lookup(
+            integer_parameter,
+            top * width + left,
+            active & is_text,
+        )
+        text_point = tl.where(
+            text_found,
+            _packed_rgb_channel(text_rgb, channel),
+            text_background,
+        )
+        background_sum = tl.where(
+            is_text,
+            text_background * area,
+            dragon_background_sum,
+        )
+        background_square = tl.where(
+            is_text,
+            text_background * text_background * area,
+            dragon_background_square,
+        )
+        foreground = tl.where(is_text, text_point, dragon_foreground)
+        point = tl.where(is_text, text_point, dragon_point)
+        value_sum = tl.where(
+            outside,
+            0.0,
+            tl.where(
+                classification == 1,
+                background_sum,
+                tl.where(classification >= 2, foreground * area, point),
+            ),
+        )
+        square_sum = tl.where(
+            outside,
+            0.0,
+            tl.where(
+                classification == 1,
+                background_square,
+                tl.where(
+                    classification >= 2,
+                    foreground * foreground * area,
+                    point * point,
+                ),
+            ),
+        )
+        if channel == 0:
+            sum0 = value_sum
+            square0 = square_sum
+        elif channel == 1:
+            sum1 = value_sum
+            square1 = square_sum
+        else:
+            sum2 = value_sum
+            square2 = square_sum
+    return (
+        resolved,
+        resolved_class,
+        sum0,
+        sum1,
+        sum2,
+        square0,
+        square1,
+        square2,
+    )
+
+
+@triton.jit
+def _evaluate_roots_dfs_kernel(
+    document_kind_ids,
+    document_artifact_ids,
+    document_float_values,
+    document_float_offsets,
+    document_integer_values,
+    document_integer_offsets,
+    artifact_float_values,
+    artifact_integer_values,
+    descriptors,
+    row_offsets,
+    row_documents,
+    row_scales,
+    row_ordinals,
+    image_sizes,
+    levels,
+    required,
+    status,
+    work_classes,
+    work_sums,
+    work_square_sums,
+    root_indices,
+    CELLS: tl.constexpr,
+    ROW_CAPACITY: tl.constexpr,
+    ROOT_CAPACITY: tl.constexpr,
+    MAX_BITS: tl.constexpr,
+    STACK_SIZE: tl.constexpr,
+    SCALE: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    lane = tl.arange(0, BLOCK)
+    index = tl.program_id(0) * BLOCK + lane
+    row_start = tl.load(row_offsets + SCALE)
+    row_count = tl.load(row_offsets + SCALE + 1) - row_start
+    row_local = index // (CELLS * 4)
+    cell = (index // 4) % CELLS
+    slot = index % 4
+    row_index = row_start + row_local
+    row_live = row_local < row_count
+    scale = tl.load(row_scales + row_index, mask=row_live, other=0)
+    slot_live = (scale != 0) | (slot == 0)
+    active = row_live & slot_live & (row_index < ROW_CAPACITY)
+    document = tl.load(row_documents + row_index, mask=active, other=0)
+    kind = tl.load(document_kind_ids + document, mask=active, other=0)
+    supported = (kind == DRAGON_KIND) | (kind == TEXT_KIND)
+    tl.atomic_or(status, 2, mask=active & ~supported)
+    active &= supported
+    level = tl.load(levels + document, mask=active, other=0)
+    exponent = tl.where(scale <= 1, level, level - scale + 1)
+    span = 1 << exponent
+    height = tl.load(image_sizes + document * 2, mask=active, other=1)
+    width = tl.load(image_sizes + document * 2 + 1, mask=active, other=1)
+    shape_height = (height + span - 1) // span
+    shape_width = (width + span - 1) // span
+    rank = tl.load(row_ordinals + row_index, mask=active, other=0) * CELLS + cell
+    active &= rank < shape_height * shape_width
+    cell_row, cell_column = _morton_coordinates(
+        rank, shape_height, shape_width, MAX_BITS
+    )
+    half = span // 2
+    root_size = tl.where(scale == 0, span, half)
+    root_top = cell_row * span + tl.where((slot & 2) != 0, half, 0)
+    root_left = cell_column * span + tl.where((slot & 1) != 0, half, 0)
+    root_position = row_index * CELLS * 4 + cell * 4 + slot
+    fits = root_position < ROOT_CAPACITY
+    tl.atomic_or(status, 1, mask=active & ~fits)
+    tl.atomic_max(required, root_position + 1, mask=active)
+    active &= fits
+    tl.store(root_indices + root_position, root_position, mask=active)
+    stack_slots = tl.arange(0, STACK_SIZE)[None, :]
+    top_stack = tl.zeros((BLOCK, STACK_SIZE), tl.int64)
+    left_stack = tl.zeros((BLOCK, STACK_SIZE), tl.int64)
+    size_stack = tl.full((BLOCK, STACK_SIZE), 1, tl.int64)
+    child_stack = tl.zeros((BLOCK, STACK_SIZE), tl.int32)
+    sum0_stack = tl.zeros((BLOCK, STACK_SIZE), tl.float32)
+    sum1_stack = tl.zeros((BLOCK, STACK_SIZE), tl.float32)
+    sum2_stack = tl.zeros((BLOCK, STACK_SIZE), tl.float32)
+    square0_stack = tl.zeros((BLOCK, STACK_SIZE), tl.float32)
+    square1_stack = tl.zeros((BLOCK, STACK_SIZE), tl.float32)
+    square2_stack = tl.zeros((BLOCK, STACK_SIZE), tl.float32)
+    stack_pointer = tl.zeros((BLOCK,), tl.int32)
+    top_stack = _stack_write(
+        top_stack, stack_pointer, stack_slots, root_top, active
+    )
+    left_stack = _stack_write(
+        left_stack, stack_pointer, stack_slots, root_left, active
+    )
+    size_stack = _stack_write(
+        size_stack, stack_pointer, stack_slots, root_size, active
+    )
+    artifact_id = tl.load(
+        document_artifact_ids + document, mask=active, other=0
+    )
+    float_offset = tl.load(
+        document_float_offsets + document, mask=active, other=0
+    )
+    integer_offset = tl.load(
+        document_integer_offsets + document, mask=active, other=0
+    )
+    parameter = document_float_values + float_offset
+    integer_parameter = document_integer_values + integer_offset
+    root_class = tl.zeros((BLOCK,), tl.int32)
+    while tl.sum(active.to(tl.int32), axis=0) > 0:
+        top = _stack_read(top_stack, stack_pointer, stack_slots)
+        left = _stack_read(left_stack, stack_pointer, stack_slots)
+        size = _stack_read(size_stack, stack_pointer, stack_slots)
+        child = _stack_read(child_stack, stack_pointer, stack_slots)
+        entering = active & (child == 0)
+        (
+            resolved,
+            resolved_class,
+            node_sum0,
+            node_sum1,
+            node_sum2,
+            node_square0,
+            node_square1,
+            node_square2,
+        ) = _evaluate_field_node(
+            kind,
+            artifact_id,
+            parameter,
+            integer_parameter,
+            artifact_float_values,
+            artifact_integer_values,
+            descriptors,
+            top,
+            left,
+            size,
+            height,
+            width,
+            entering,
+        )
+        completed_leaf = entering & resolved
+        completed_branch = active & (child == 4)
+        completed = completed_leaf | completed_branch
+        node_sum0 = tl.where(
+            completed_branch,
+            _stack_read(sum0_stack, stack_pointer, stack_slots),
+            node_sum0,
+        )
+        node_sum1 = tl.where(
+            completed_branch,
+            _stack_read(sum1_stack, stack_pointer, stack_slots),
+            node_sum1,
+        )
+        node_sum2 = tl.where(
+            completed_branch,
+            _stack_read(sum2_stack, stack_pointer, stack_slots),
+            node_sum2,
+        )
+        node_square0 = tl.where(
+            completed_branch,
+            _stack_read(square0_stack, stack_pointer, stack_slots),
+            node_square0,
+        )
+        node_square1 = tl.where(
+            completed_branch,
+            _stack_read(square1_stack, stack_pointer, stack_slots),
+            node_square1,
+        )
+        node_square2 = tl.where(
+            completed_branch,
+            _stack_read(square2_stack, stack_pointer, stack_slots),
+            node_square2,
+        )
+        root_complete = completed & (stack_pointer == 0)
+        root_class = tl.where(
+            root_complete & completed_leaf,
+            resolved_class,
+            root_class,
+        )
+        tl.store(
+            work_classes + root_position,
+            root_class,
+            mask=root_complete,
+        )
+        tl.store(
+            work_sums + root_position * CHANNELS,
+            node_sum0,
+            mask=root_complete,
+        )
+        tl.store(
+            work_sums + root_position * CHANNELS + 1,
+            node_sum1,
+            mask=root_complete,
+        )
+        tl.store(
+            work_sums + root_position * CHANNELS + 2,
+            node_sum2,
+            mask=root_complete,
+        )
+        tl.store(
+            work_square_sums + root_position * CHANNELS,
+            node_square0,
+            mask=root_complete,
+        )
+        tl.store(
+            work_square_sums + root_position * CHANNELS + 1,
+            node_square1,
+            mask=root_complete,
+        )
+        tl.store(
+            work_square_sums + root_position * CHANNELS + 2,
+            node_square2,
+            mask=root_complete,
+        )
+        active &= ~root_complete
+        parent_pointer = stack_pointer - 1
+        return_to_parent = completed & (stack_pointer > 0)
+        sum0_stack = _stack_write(
+            sum0_stack,
+            parent_pointer,
+            stack_slots,
+            _stack_read(sum0_stack, parent_pointer, stack_slots) + node_sum0,
+            return_to_parent,
+        )
+        sum1_stack = _stack_write(
+            sum1_stack,
+            parent_pointer,
+            stack_slots,
+            _stack_read(sum1_stack, parent_pointer, stack_slots) + node_sum1,
+            return_to_parent,
+        )
+        sum2_stack = _stack_write(
+            sum2_stack,
+            parent_pointer,
+            stack_slots,
+            _stack_read(sum2_stack, parent_pointer, stack_slots) + node_sum2,
+            return_to_parent,
+        )
+        square0_stack = _stack_write(
+            square0_stack,
+            parent_pointer,
+            stack_slots,
+            _stack_read(square0_stack, parent_pointer, stack_slots)
+            + node_square0,
+            return_to_parent,
+        )
+        square1_stack = _stack_write(
+            square1_stack,
+            parent_pointer,
+            stack_slots,
+            _stack_read(square1_stack, parent_pointer, stack_slots)
+            + node_square1,
+            return_to_parent,
+        )
+        square2_stack = _stack_write(
+            square2_stack,
+            parent_pointer,
+            stack_slots,
+            _stack_read(square2_stack, parent_pointer, stack_slots)
+            + node_square2,
+            return_to_parent,
+        )
+        stack_pointer = tl.where(return_to_parent, parent_pointer, stack_pointer)
+        child = _stack_read(child_stack, stack_pointer, stack_slots)
+        split = active & ~completed & (child < 4)
+        overflow = split & (stack_pointer + 1 >= STACK_SIZE)
+        tl.atomic_or(status, 4, mask=overflow)
+        split &= ~overflow
+        active &= ~overflow
+        child_stack = _stack_write(
+            child_stack,
+            stack_pointer,
+            stack_slots,
+            child + 1,
+            split,
+        )
+        child_size = size // 2
+        child_slot = child
+        stack_pointer = tl.where(split, stack_pointer + 1, stack_pointer)
+        zeros = tl.zeros(child.shape, tl.float32)
+        sum0_stack = _stack_write(
+            sum0_stack, stack_pointer, stack_slots, zeros, split
+        )
+        sum1_stack = _stack_write(
+            sum1_stack, stack_pointer, stack_slots, zeros, split
+        )
+        sum2_stack = _stack_write(
+            sum2_stack, stack_pointer, stack_slots, zeros, split
+        )
+        square0_stack = _stack_write(
+            square0_stack, stack_pointer, stack_slots, zeros, split
+        )
+        square1_stack = _stack_write(
+            square1_stack, stack_pointer, stack_slots, zeros, split
+        )
+        square2_stack = _stack_write(
+            square2_stack, stack_pointer, stack_slots, zeros, split
+        )
+        top_stack = _stack_write(
+            top_stack,
+            stack_pointer,
+            stack_slots,
+            top + tl.where((child_slot & 2) != 0, child_size, 0),
+            split,
+        )
+        left_stack = _stack_write(
+            left_stack,
+            stack_pointer,
+            stack_slots,
+            left + tl.where((child_slot & 1) != 0, child_size, 0),
+            split,
+        )
+        size_stack = _stack_write(
+            size_stack,
+            stack_pointer,
+            stack_slots,
+            child_size,
+            split,
+        )
+        child_stack = _stack_write(
+            child_stack,
+            stack_pointer,
+            stack_slots,
+            tl.zeros(child.shape, tl.int32),
+            split,
+        )
+
+
+@triton.jit
 def _emit_rows_kernel(
-    row_start_ptr,
-    row_count_ptr,
+    row_offsets,
     row_documents,
     row_scales,
     row_ordinals,
@@ -874,11 +1370,12 @@ def _emit_rows_kernel(
     CELLS: tl.constexpr,
     ROW_WIDTH: tl.constexpr,
     ROW_CAPACITY: tl.constexpr,
+    SCALE: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     row_local = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    row_start = tl.load(row_start_ptr)
-    row_count = tl.load(row_count_ptr)
+    row_start = tl.load(row_offsets + SCALE)
+    row_count = tl.load(row_offsets + SCALE + 1) - row_start
     row_index = row_start + row_local
     live = (row_local < row_count) & (row_index < ROW_CAPACITY)
     document = tl.load(row_documents + row_index, mask=live, other=0)
@@ -1074,18 +1571,18 @@ def _emit_rows_kernel(
 
 @triton.jit
 def _finalize_rms_kernel(
-    row_start_ptr,
-    row_count_ptr,
+    row_offsets,
     row_scales,
     document_square_sums,
     image_sizes,
     document_rms,
     DOCUMENTS: tl.constexpr,
+    SCALE: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     document = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    row_start = tl.load(row_start_ptr)
-    row_count = tl.load(row_count_ptr)
+    row_start = tl.load(row_offsets + SCALE)
+    row_count = tl.load(row_offsets + SCALE + 1) - row_start
     first_scale = tl.load(row_scales + row_start, mask=row_count > 0, other=-1)
     live = (document < DOCUMENTS) & (first_scale == 0)
     height = tl.load(image_sizes + document * 2, mask=live, other=1)
@@ -1110,8 +1607,8 @@ def _execute_cuda(
     artifact_float_values,
     artifact_integer_values,
     descriptors,
-    row_start,
-    row_count,
+    row_offsets,
+    scale_index,
     row_documents,
     row_scales,
     row_ordinals,
@@ -1155,92 +1652,52 @@ def _execute_cuda(
     work_capacity = work_rows.shape[0]
     cells = root_indices.shape[0] // (row_capacity * 4)
     row_width = row_values.shape[1]
-    _reset_kernel[(1,)](work_count, required_work_capacity, status)
     document_count = image_sizes.shape[0]
     _prepare_rms_kernel[(triton.cdiv(document_count, block),)](
-        row_start,
-        row_count,
+        row_offsets,
         row_scales,
         document_square_sums,
         DOCUMENTS=document_count,
+        SCALE=scale_index,
         BLOCK=block,
     )
     initialization_capacity = row_capacity * cells * 4
-    _initialize_work_kernel[(triton.cdiv(initialization_capacity, block),)](
-        row_start,
-        row_count,
+    dfs_block = 8
+    stack_size = triton.next_power_of_2(maximum_field_depth + 1)
+    _evaluate_roots_dfs_kernel[(
+        triton.cdiv(initialization_capacity, dfs_block),
+    )](
+        document_kind_ids,
+        document_artifact_ids,
+        document_float_values,
+        document_float_offsets,
+        document_integer_values,
+        document_integer_offsets,
+        artifact_float_values,
+        artifact_integer_values,
+        descriptors,
+        row_offsets,
         row_documents,
         row_scales,
         row_ordinals,
         image_sizes,
         levels,
-        work_count,
         required_work_capacity,
         status,
-        work_rows,
-        work_cells,
-        work_slots,
-        work_depths,
-        work_tops,
-        work_lefts,
-        work_sizes,
-        work_first_children,
+        work_classes,
+        work_sums,
+        work_square_sums,
         root_indices,
         CELLS=cells,
-        WORK_CAPACITY=work_capacity,
         ROW_CAPACITY=row_capacity,
+        ROOT_CAPACITY=work_capacity,
         MAX_BITS=maximum_morton_bit_count,
-        BLOCK=block,
+        STACK_SIZE=stack_size,
+        SCALE=scale_index,
+        BLOCK=dfs_block,
     )
-    # A root of side ``2**maximum_field_depth`` creates size-one leaves at
-    # exactly ``maximum_field_depth``.  Those leaves are real operands:
-    # omitting this launch leaves their sums undefined and corrupts every
-    # unresolved boundary node above them.
-    for depth in range(maximum_field_depth + 1):
-        _expand_work_kernel[(triton.cdiv(work_capacity, block),)](
-            document_kind_ids,
-            document_artifact_ids,
-            document_float_values,
-            document_float_offsets,
-            document_integer_values,
-            document_integer_offsets,
-            artifact_float_values,
-            artifact_integer_values,
-            descriptors,
-            row_documents,
-            image_sizes,
-            work_count,
-            required_work_capacity,
-            status,
-            work_rows,
-            work_cells,
-            work_slots,
-            work_depths,
-            work_tops,
-            work_lefts,
-            work_sizes,
-            work_first_children,
-            work_classes,
-            work_sums,
-            work_square_sums,
-            DEPTH=depth,
-            WORK_CAPACITY=work_capacity,
-            BLOCK=block,
-        )
-    for depth in reversed(range(maximum_field_depth + 1)):
-        _reduce_work_kernel[(triton.cdiv(work_capacity, block),)](
-            work_count,
-            work_depths,
-            work_first_children,
-            work_sums,
-            work_square_sums,
-            DEPTH=depth,
-            WORK_CAPACITY=work_capacity,
-            BLOCK=block,
-        )
     _emit_rows_kernel[(triton.cdiv(row_capacity, block),)](
-        row_start,
-        row_count,
+        row_offsets,
         row_documents,
         row_scales,
         row_ordinals,
@@ -1263,16 +1720,17 @@ def _execute_cuda(
         CELLS=cells,
         ROW_WIDTH=row_width,
         ROW_CAPACITY=row_capacity,
+        SCALE=scale_index,
         BLOCK=block,
     )
     _finalize_rms_kernel[(triton.cdiv(document_count, block),)](
-        row_start,
-        row_count,
+        row_offsets,
         row_scales,
         document_square_sums,
         image_sizes,
         document_rms,
         DOCUMENTS=document_count,
+        SCALE=scale_index,
         BLOCK=block,
     )
 

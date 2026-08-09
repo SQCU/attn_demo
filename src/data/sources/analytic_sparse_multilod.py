@@ -741,6 +741,8 @@ def retire_batch(
     current = slot.workspace
     if status & 2:
         raise RuntimeError("analytic source program contains an unknown kind")
+    if status & 4:
+        raise RuntimeError("analytic field DFS stack is shallower than geometry")
     slot.workspace = _allocate_workspace(
         source,
         row_capacity=max(required_rows, current.row_capacity * 2),

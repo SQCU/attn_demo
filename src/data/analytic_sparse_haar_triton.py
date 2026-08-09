@@ -199,12 +199,16 @@ def _scan_blocks_kernel(
     counts,
     prefixes,
     block_sums,
-    logical_count_ptr,
+    logical_offsets,
+    OFFSET_INDEX: tl.constexpr,
     CAPACITY: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     index = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    logical_count = tl.load(logical_count_ptr)
+    logical_count = (
+        tl.load(logical_offsets + OFFSET_INDEX + 1)
+        - tl.load(logical_offsets + OFFSET_INDEX)
+    )
     live = (index < CAPACITY) & (index < logical_count)
     value = tl.load(counts + index, mask=live, other=0).to(tl.int64)
     inclusive = tl.cumsum(value, axis=0)
@@ -525,14 +529,16 @@ def _final_offsets_kernel(
 
 def _scan_counts(
     workspace: PackedAnalyticTraversalWorkspace,
-    logical_count: torch.Tensor,
+    logical_offsets: torch.Tensor,
+    offset_index: int,
 ) -> torch.Tensor:
     block_count = workspace.scan_block_sums.shape[0]
     _scan_blocks_kernel[(block_count,)](
         workspace.scan_counts,
         workspace.scan_prefixes,
         workspace.scan_block_sums,
-        logical_count,
+        logical_offsets,
+        OFFSET_INDEX=offset_index,
         CAPACITY=workspace.row_capacity,
         BLOCK=SCAN_BLOCK,
     )
@@ -629,17 +635,11 @@ def execute_sparse_haar_traversal(
     )
     outputs = _field_outputs(workspace)
     for scale in range(scales):
-        _prepare_field_range_kernel[(1,)](
-            workspace.scale_candidate_offsets,
-            workspace.field_row_start,
-            workspace.field_row_count,
-            SCALE=scale,
-        )
         execute_packed_analytic_field(
             source_program,
             PackedAnalyticFieldQueries(
-                row_start=workspace.field_row_start,
-                row_count=workspace.field_row_count,
+                row_offsets=workspace.scale_candidate_offsets,
+                scale_index=scale,
                 row_document_ids=workspace.candidate_document_ids,
                 row_scale_ids=workspace.candidate_scale_ids,
                 row_ordinals=workspace.candidate_ordinals,
@@ -681,13 +681,9 @@ def execute_sparse_haar_traversal(
             ROW_CAPACITY=workspace.row_capacity,
             BLOCK=SCAN_BLOCK,
         )
-        _prepare_field_range_kernel[(1,)](
-            workspace.scale_candidate_offsets,
-            workspace.field_row_start,
-            workspace.field_row_count,
-            SCALE=scale,
+        total_children = _scan_counts(
+            workspace, workspace.scale_candidate_offsets, scale
         )
-        total_children = _scan_counts(workspace, workspace.field_row_count)
         _emit_children_kernel[
             (triton.cdiv(workspace.row_capacity, SCAN_BLOCK),)
         ](
