@@ -26,7 +26,7 @@ from .counted_epsilon_ztc_route import (
     initialize_counted_route,
 )
 from .epsilon_ztc_mask_logits_triton import counted_epsilon_ztc_mask_logits
-from .sparse_route_join_triton import sparse_route_select_join
+from .sparse_route_join_triton import sparse_route_address_select_join
 
 
 class CountedEpsilonZTCRoute(NamedTuple):
@@ -49,7 +49,8 @@ def execute_stable_counted_epsilon_ztc_route(
     straight_through_field: ContinuousEpsilonZTCField | None,
     straight_through_execution: SparseTreeExecution | None,
     estimator_selections: torch.Tensor,
-    categorical_uniforms: torch.Tensor,
+    rng_keys: torch.Tensor,
+    rng_counter: torch.Tensor,
     sampling_temperatures: torch.Tensor,
 ) -> CountedEpsilonZTCRoute:
     """Lower one complete B tree through reusable Kcap device state."""
@@ -74,12 +75,6 @@ def execute_stable_counted_epsilon_ztc_route(
         target_ordinals = target_route.ordinals
         target_masks = target_route.successor_masks
         target_count = target_route.logical_row_count
-    source_keys = (
-        None
-        if straight_through_execution is None
-        else straight_through_execution.scale_ids * document_count
-        + straight_through_execution.document_ids
-    )
     for scale in range(scale_count):
         documents, ordinals, logical_count = counted_route_frontier(
             workspace, scale
@@ -94,12 +89,13 @@ def execute_stable_counted_epsilon_ztc_route(
             logical_count,
         )
         if straight_through_field is not None:
-            query_keys = scale * document_count + documents
-            locations = sparse_route_select_join(
-                query_keys=query_keys,
+            locations = sparse_route_address_select_join(
+                query_scale=scale,
+                query_documents=documents,
                 query_ordinals=ordinals,
                 logical_query_count=logical_count,
-                source_keys=source_keys,
+                source_scales=straight_through_execution.scale_ids,
+                source_documents=straight_through_execution.document_ids,
                 source_ordinals=straight_through_execution.ordinals,
                 logical_source_count=(
                     straight_through_execution.logical_row_count
@@ -113,11 +109,13 @@ def execute_stable_counted_epsilon_ztc_route(
                     straight_through_execution.sequence_index_base
                 ),
             )
-            precisions = sparse_route_select_join(
-                query_keys=query_keys,
+            precisions = sparse_route_address_select_join(
+                query_scale=scale,
+                query_documents=documents,
                 query_ordinals=ordinals,
                 logical_query_count=logical_count,
-                source_keys=source_keys,
+                source_scales=straight_through_execution.scale_ids,
+                source_documents=straight_through_execution.document_ids,
                 source_ordinals=straight_through_execution.ordinals,
                 logical_source_count=(
                     straight_through_execution.logical_row_count
@@ -148,7 +146,8 @@ def execute_stable_counted_epsilon_ztc_route(
             target_masks,
             target_count,
             estimator_selections,
-            categorical_uniforms[scale],
+            rng_keys,
+            rng_counter,
             sampling_temperatures,
             document_scale_capacities,
             scale=scale,

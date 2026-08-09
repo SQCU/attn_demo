@@ -46,6 +46,60 @@ def _locate(
 
 
 @triton.jit
+def _locate_address(
+    query_scale,
+    query_document,
+    query_ordinal,
+    source_scales,
+    source_documents,
+    source_ordinals,
+    source_count,
+    SOURCE_CAPACITY: tl.constexpr,
+    SEARCH_STEPS: tl.constexpr,
+):
+    """Locate a tree address without materializing packed key tensors."""
+
+    lower = tl.zeros(query_document.shape, tl.int64)
+    upper = source_count + tl.zeros(query_document.shape, tl.int64)
+    for _ in range(SEARCH_STEPS):
+        middle = (lower + upper) // 2
+        probe_live = middle < upper
+        bounded = tl.minimum(middle, SOURCE_CAPACITY - 1)
+        scale = tl.load(source_scales + bounded, mask=probe_live, other=0)
+        document = tl.load(
+            source_documents + bounded, mask=probe_live, other=0
+        )
+        ordinal = tl.load(source_ordinals + bounded, mask=probe_live, other=0)
+        before = (scale < query_scale) | (
+            (scale == query_scale)
+            & (
+                (document < query_document)
+                | (
+                    (document == query_document)
+                    & (ordinal < query_ordinal)
+                )
+            )
+        )
+        lower = tl.where(probe_live & before, middle + 1, lower)
+        upper = tl.where(probe_live & ~before, middle, upper)
+    bounded = tl.minimum(lower, SOURCE_CAPACITY - 1)
+    scale = tl.load(source_scales + bounded, mask=lower < source_count, other=-1)
+    document = tl.load(
+        source_documents + bounded, mask=lower < source_count, other=-1
+    )
+    ordinal = tl.load(
+        source_ordinals + bounded, mask=lower < source_count, other=-1
+    )
+    present = (
+        (lower < source_count)
+        & (scale == query_scale)
+        & (document == query_document)
+        & (ordinal == query_ordinal)
+    )
+    return bounded, present
+
+
+@triton.jit
 def _latent_join_kernel(
     query_keys,
     query_ordinals,
@@ -493,6 +547,301 @@ def sparse_route_select_join(
     )
 
 
+@triton.jit
+def _address_select_join_kernel(
+    query_scale,
+    query_documents,
+    query_ordinals,
+    logical_query_count,
+    source_scales,
+    source_documents,
+    source_ordinals,
+    logical_source_count,
+    source_to_sequence,
+    query_values,
+    source_values,
+    output,
+    SOURCE_INDEX_BASE: tl.constexpr,
+    QUERY_CAPACITY: tl.constexpr,
+    SOURCE_CAPACITY: tl.constexpr,
+    SOURCE_VALUE_CAPACITY: tl.constexpr,
+    WIDTH: tl.constexpr,
+    SEARCH_STEPS: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    row = tl.program_id(0)
+    columns = tl.arange(0, BLOCK)
+    row_live = row < tl.minimum(tl.load(logical_query_count), QUERY_CAPACITY)
+    document = tl.load(query_documents + row, mask=row_live, other=0)
+    ordinal = tl.load(query_ordinals + row, mask=row_live, other=0)
+    source_count = tl.minimum(tl.load(logical_source_count), SOURCE_CAPACITY)
+    source, present = _locate_address(
+        query_scale,
+        document,
+        ordinal,
+        source_scales,
+        source_documents,
+        source_ordinals,
+        source_count,
+        SOURCE_CAPACITY,
+        SEARCH_STEPS,
+    )
+    sequence = (
+        tl.load(source_to_sequence + source, mask=row_live & present, other=0)
+        - SOURCE_INDEX_BASE
+    )
+    present &= (sequence >= 0) & (sequence < SOURCE_VALUE_CAPACITY)
+    query_value = tl.load(
+        query_values + row * WIDTH + columns,
+        mask=row_live & (columns < WIDTH),
+        other=0.0,
+    )
+    source_value = tl.load(
+        source_values + sequence * WIDTH + columns,
+        mask=row_live & present & (columns < WIDTH),
+        other=0.0,
+    )
+    tl.store(
+        output + row * WIDTH + columns,
+        tl.where(present, source_value, query_value),
+        mask=row_live & (columns < WIDTH),
+    )
+
+
+@triton.jit
+def _zero_counted_rows_kernel(
+    values,
+    logical_count,
+    ROW_CAPACITY: tl.constexpr,
+    WIDTH: tl.constexpr,
+    BLOCK_ROWS: tl.constexpr,
+    BLOCK_COLUMNS: tl.constexpr,
+):
+    rows = tl.program_id(0) * BLOCK_ROWS + tl.arange(0, BLOCK_ROWS)
+    columns = (
+        tl.program_id(1) * BLOCK_COLUMNS + tl.arange(0, BLOCK_COLUMNS)
+    )
+    live = rows < tl.minimum(tl.load(logical_count), ROW_CAPACITY)
+    tl.store(
+        values + rows[:, None] * WIDTH + columns[None, :],
+        0.0,
+        mask=live[:, None] & (columns[None, :] < WIDTH),
+    )
+
+
+@triton.jit
+def _address_select_join_backward_kernel(
+    query_scale,
+    query_documents,
+    query_ordinals,
+    logical_query_count,
+    source_scales,
+    source_documents,
+    source_ordinals,
+    logical_source_count,
+    source_to_sequence,
+    output_gradient,
+    query_gradient,
+    source_gradient,
+    SOURCE_INDEX_BASE: tl.constexpr,
+    QUERY_CAPACITY: tl.constexpr,
+    SOURCE_CAPACITY: tl.constexpr,
+    SOURCE_VALUE_CAPACITY: tl.constexpr,
+    WIDTH: tl.constexpr,
+    SEARCH_STEPS: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    row = tl.program_id(0)
+    columns = tl.arange(0, BLOCK)
+    row_live = row < tl.minimum(tl.load(logical_query_count), QUERY_CAPACITY)
+    document = tl.load(query_documents + row, mask=row_live, other=0)
+    ordinal = tl.load(query_ordinals + row, mask=row_live, other=0)
+    source_count = tl.minimum(tl.load(logical_source_count), SOURCE_CAPACITY)
+    source, present = _locate_address(
+        query_scale,
+        document,
+        ordinal,
+        source_scales,
+        source_documents,
+        source_ordinals,
+        source_count,
+        SOURCE_CAPACITY,
+        SEARCH_STEPS,
+    )
+    sequence = (
+        tl.load(source_to_sequence + source, mask=row_live & present, other=0)
+        - SOURCE_INDEX_BASE
+    )
+    present &= (sequence >= 0) & (sequence < SOURCE_VALUE_CAPACITY)
+    gradient = tl.load(
+        output_gradient + row * WIDTH + columns,
+        mask=row_live & (columns < WIDTH),
+        other=0.0,
+    )
+    tl.store(
+        query_gradient + row * WIDTH + columns,
+        tl.where(present, 0.0, gradient),
+        mask=row_live & (columns < WIDTH),
+    )
+    tl.store(
+        source_gradient + sequence * WIDTH + columns,
+        gradient,
+        mask=row_live & present & (columns < WIDTH),
+    )
+
+
+class _SparseRouteAddressSelectJoin(torch.autograd.Function):
+    @staticmethod
+    def forward(
+        ctx,
+        query_scale,
+        query_documents,
+        query_ordinals,
+        logical_query_count,
+        source_scales,
+        source_documents,
+        source_ordinals,
+        logical_source_count,
+        source_to_sequence,
+        query_values,
+        source_values,
+        source_index_base,
+    ):
+        output = torch.empty_like(query_values)
+        block = triton.next_power_of_2(query_values.shape[1])
+        _address_select_join_kernel[(query_values.shape[0],)](
+            query_scale,
+            query_documents,
+            query_ordinals,
+            logical_query_count,
+            source_scales,
+            source_documents,
+            source_ordinals,
+            logical_source_count,
+            source_to_sequence,
+            query_values,
+            source_values,
+            output,
+            SOURCE_INDEX_BASE=source_index_base,
+            QUERY_CAPACITY=query_values.shape[0],
+            SOURCE_CAPACITY=source_ordinals.shape[0],
+            SOURCE_VALUE_CAPACITY=source_values.shape[0],
+            WIDTH=query_values.shape[1],
+            SEARCH_STEPS=max(1, source_ordinals.shape[0].bit_length()),
+            BLOCK=block,
+        )
+        ctx.save_for_backward(
+            query_documents,
+            query_ordinals,
+            logical_query_count,
+            source_scales,
+            source_documents,
+            source_ordinals,
+            logical_source_count,
+            source_to_sequence,
+        )
+        ctx.query_scale = query_scale
+        ctx.query_shape = query_values.shape
+        ctx.source_shape = source_values.shape
+        ctx.source_index_base = source_index_base
+        return output
+
+    @staticmethod
+    def backward(ctx, output_gradient):
+        (
+            query_documents,
+            query_ordinals,
+            logical_query_count,
+            source_scales,
+            source_documents,
+            source_ordinals,
+            logical_source_count,
+            source_to_sequence,
+        ) = ctx.saved_tensors
+        source_gradient = output_gradient.new_empty(ctx.source_shape)
+        column_block = min(64, triton.next_power_of_2(ctx.source_shape[1]))
+        _zero_counted_rows_kernel[(
+            triton.cdiv(ctx.source_shape[0], 16),
+            triton.cdiv(ctx.source_shape[1], column_block),
+        )](
+            source_gradient,
+            logical_source_count,
+            ROW_CAPACITY=ctx.source_shape[0],
+            WIDTH=ctx.source_shape[1],
+            BLOCK_ROWS=16,
+            BLOCK_COLUMNS=column_block,
+        )
+        query_gradient = output_gradient.new_empty(ctx.query_shape)
+        _address_select_join_backward_kernel[(ctx.query_shape[0],)](
+            ctx.query_scale,
+            query_documents,
+            query_ordinals,
+            logical_query_count,
+            source_scales,
+            source_documents,
+            source_ordinals,
+            logical_source_count,
+            source_to_sequence,
+            output_gradient.contiguous(),
+            query_gradient,
+            source_gradient,
+            SOURCE_INDEX_BASE=ctx.source_index_base,
+            QUERY_CAPACITY=ctx.query_shape[0],
+            SOURCE_CAPACITY=source_ordinals.shape[0],
+            SOURCE_VALUE_CAPACITY=ctx.source_shape[0],
+            WIDTH=ctx.query_shape[1],
+            SEARCH_STEPS=max(1, source_ordinals.shape[0].bit_length()),
+            BLOCK=triton.next_power_of_2(ctx.query_shape[1]),
+        )
+        return (
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            query_gradient,
+            source_gradient,
+            None,
+        )
+
+
+def sparse_route_address_select_join(
+    *,
+    query_scale: int,
+    query_documents: torch.Tensor,
+    query_ordinals: torch.Tensor,
+    logical_query_count: torch.Tensor,
+    source_scales: torch.Tensor,
+    source_documents: torch.Tensor,
+    source_ordinals: torch.Tensor,
+    logical_source_count: torch.Tensor,
+    source_to_sequence: torch.Tensor,
+    query_values: torch.Tensor,
+    source_values: torch.Tensor,
+    source_index_base: int,
+) -> torch.Tensor:
+    """Straight-through join on component tree addresses, without key arenas."""
+
+    return _SparseRouteAddressSelectJoin.apply(
+        query_scale,
+        query_documents,
+        query_ordinals,
+        logical_query_count,
+        source_scales,
+        source_documents,
+        source_ordinals,
+        logical_source_count,
+        source_to_sequence,
+        query_values,
+        source_values,
+        source_index_base,
+    )
+
+
 class SparseRouteTargetJoin(NamedTuple):
     values: torch.Tensor
     valid_counts: torch.Tensor
@@ -662,6 +1011,7 @@ def sparse_route_target_join(
 
 __all__ = [
     "SparseRouteTargetJoin",
+    "sparse_route_address_select_join",
     "sparse_route_latent_join",
     "sparse_route_select_join",
     "sparse_route_target_join",

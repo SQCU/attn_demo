@@ -274,6 +274,22 @@ def _locate_target(
 
 
 @triton.jit
+def _route_uniform(key, counter, scale, ordinal):
+    """Counter-based uniform keyed by document and exact tree address."""
+
+    value = key.to(tl.uint64) ^ counter.to(tl.uint64)
+    value ^= ordinal.to(tl.uint64) + tl.full(
+        ordinal.shape, 0x9E3779B97F4A7C15, tl.uint64
+    ) * (scale + 1)
+    value ^= value >> 30
+    value *= tl.full(value.shape, 0xBF58476D1CE4E5B9, tl.uint64)
+    value ^= value >> 27
+    value *= tl.full(value.shape, 0x94D049BB133111EB, tl.uint64)
+    value ^= value >> 31
+    return ((value >> 40) & 0xFFFFFF).to(tl.float32) * (1.0 / 16777216.0)
+
+
+@triton.jit
 def _select_publish_count_kernel(
     current_documents,
     current_ordinals,
@@ -285,7 +301,8 @@ def _select_publish_count_kernel(
     target_masks,
     target_count_ptr,
     estimator_selections,
-    categorical_uniforms,
+    rng_keys,
+    rng_counter,
     sampling_temperatures,
     document_scale_capacities,
     scale_offsets,
@@ -354,9 +371,9 @@ def _select_publish_count_kernel(
             other=-float("inf"),
         ).to(tl.float32)
         normalizer += tl.exp((value - maximum) / temperature)
-    threshold = tl.load(
-        categorical_uniforms + row, mask=live, other=0.0
-    ).to(tl.float32) * normalizer
+    key = tl.load(rng_keys + document, mask=live, other=0)
+    counter = tl.load(rng_counter)
+    threshold = _route_uniform(key, counter, SCALE, ordinal) * normalizer
     cumulative = tl.zeros(row.shape, tl.float32)
     learned = tl.full(row.shape, CATEGORY_COUNT - 1, tl.int32)
     found = tl.full(row.shape, False, tl.int1)
@@ -669,7 +686,8 @@ def advance_counted_route(
     target_masks: torch.Tensor,
     target_logical_count: torch.Tensor,
     estimator_selections: torch.Tensor,
-    categorical_uniforms: torch.Tensor,
+    rng_keys: torch.Tensor,
+    rng_counter: torch.Tensor,
     sampling_temperatures: torch.Tensor,
     document_scale_capacities: torch.Tensor,
     *,
@@ -711,7 +729,8 @@ def advance_counted_route(
         target_masks,
         target_logical_count,
         estimator_selections,
-        categorical_uniforms,
+        rng_keys,
+        rng_counter,
         sampling_temperatures,
         document_scale_capacities,
         workspace.scale_offsets,
