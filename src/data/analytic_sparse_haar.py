@@ -22,7 +22,10 @@ class PackedAnalyticFieldGeometry:
     ``levels`` is int64 ``[D]``. ``support_bounds`` is int64 ``[S, 4]`` in
     exact pixel-edge ``(top, left, bottom, right)`` coordinates and is keyed by
     int64 ``support_document_ids[S]``.  No floating coordinate is admitted
-    until the final point-evaluator operand.
+    until the final point-evaluator operand. ``source_parameter_bytes`` is one
+    uint8 slab with int64 document offsets. ``source_kind_ids`` defines how
+    each span is decoded; heterogeneous modalities never share an implicit
+    numeric parameter dtype.
     """
 
     image_sizes: torch.Tensor
@@ -31,7 +34,7 @@ class PackedAnalyticFieldGeometry:
     support_document_ids: torch.Tensor
     support_bounds: torch.Tensor
     source_kind_ids: torch.Tensor
-    source_parameter_values: torch.Tensor
+    source_parameter_bytes: torch.Tensor
     source_parameter_offsets: torch.Tensor
     maximum_scale_count: int
     maximum_spatial_bit_count: int
@@ -94,7 +97,9 @@ class PackedSparseHaarCoefficients:
     ``channels * cells_per_brick`` columns.  Remaining fields are O(D*S).
     Rows are ordered scale-major then document-major then Morton-ordinal.
     ``scale_offsets`` and ``scale_document_offsets`` contain global offsets
-    into the same K-row storage.
+    into the same K-row storage. Source provenance remains a uint8 byte slab;
+    a Dragon float parameter row may enter it through a zero-copy byte view,
+    while text and layout descriptors retain their own kind-defined encoding.
     """
 
     values: torch.Tensor
@@ -115,7 +120,7 @@ class PackedSparseHaarCoefficients:
     log_relative_epsilon: torch.Tensor
     coefficient_layout_geometry: torch.Tensor
     source_kind_ids: torch.Tensor
-    source_parameter_values: torch.Tensor
+    source_parameter_bytes: torch.Tensor
     source_parameter_offsets: torch.Tensor
     scale_ranges: tuple[tuple[int, int], ...]
     channels: int
@@ -165,7 +170,7 @@ class PackedSparseHaarCoefficients:
             self.log_relative_epsilon,
             self.coefficient_layout_geometry,
             self.source_kind_ids,
-            self.source_parameter_values,
+            self.source_parameter_bytes,
             self.source_parameter_offsets,
         )
 
@@ -746,7 +751,7 @@ def analyze_batched_analytic_sparse_haar(
         log_relative_epsilon=geometry.relative_epsilon.log(),
         coefficient_layout_geometry=coefficient_layout_geometry,
         source_kind_ids=geometry.source_kind_ids,
-        source_parameter_values=geometry.source_parameter_values,
+        source_parameter_bytes=geometry.source_parameter_bytes,
         source_parameter_offsets=geometry.source_parameter_offsets,
         scale_ranges=scale_ranges,
         channels=geometry.channels,
