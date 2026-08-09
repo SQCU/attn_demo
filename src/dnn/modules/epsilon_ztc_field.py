@@ -127,14 +127,10 @@ class EpsilonZTCFieldHeadIncrementalState(NamedTuple):
 
 
 class EpsilonZTCFieldIncrementalState(NamedTuple):
-    """Differentiable causal and continuous-field prefix for A sampling."""
+    """Differentiable causal prefix and sufficient RVQ field statistic."""
 
     head: EpsilonZTCFieldHeadIncrementalState
-    log_critical_epsilon: torch.Tensor
-    precision: torch.Tensor
-    document_ids: torch.Tensor
-    content_positions: torch.Tensor
-    field_positions: torch.Tensor
+    document_moment_sums: torch.Tensor
 
 
 class EpsilonZTCFieldIncrementalResult(NamedTuple):
@@ -336,20 +332,36 @@ class EpsilonZTCFieldRVQ(nn.Module):
         multiply by the spatial basis, and reduce only ``rows x D`` values.
         """
 
-        row_moments = (
-            self.document_source_projection(source.float())
-            * features.float()
-        )
-        moment = torch.zeros(
+        moment = self._document_moment_sums(
+            source,
+            features,
+            document_ids,
             document_lengths.shape[0],
-            row_moments.shape[-1],
-            dtype=row_moments.dtype,
-            device=row_moments.device,
-        ).index_add_(0, document_ids, row_moments)
+        )
         moment = moment / document_lengths.to(moment.dtype).clamp_min(
             1.0
         )[:, None]
         return self.document_projection(moment)
+
+    def _document_moment_sums(
+        self,
+        source: torch.Tensor,
+        features: torch.Tensor,
+        document_ids: torch.Tensor,
+        document_count: int,
+    ) -> torch.Tensor:
+        """Reduce field rows to the additive statistic used by the RVQ."""
+
+        row_moments = (
+            self.document_source_projection(source.float())
+            * features.float()
+        )
+        return torch.zeros(
+            document_count,
+            row_moments.shape[-1],
+            dtype=row_moments.dtype,
+            device=row_moments.device,
+        ).index_add_(0, document_ids, row_moments)
 
     def _quantize_document_latents(
         self,
@@ -568,6 +580,65 @@ class EpsilonZTCFieldRVQ(nn.Module):
             field=ContinuousEpsilonZTCField.from_vectors(straight_through),
             fit_loss=field_fit_loss + latent_fit_loss,
             entropy_bits_per_document=entropy_bits_per_document,
+        )
+
+    def forward_incremental(
+        self,
+        field: ContinuousEpsilonZTCField,
+        document_ids: torch.Tensor,
+        positions: torch.Tensor,
+        document_content_counts: torch.Tensor,
+        document_moment_sums: torch.Tensor | None,
+    ) -> tuple[ContinuousEpsilonZTCField, torch.Tensor]:
+        """Decode current rows from an exact additive prefix statistic.
+
+        RVQ route search deliberately consumes detached document latents, so
+        prior continuous fields can influence a later hard route only through
+        their per-document moment sum.  Retaining and reconstructing every
+        earlier row created no additional task gradient; it only repeated the
+        position basis, reorder, and program decode at every sampled scale.
+        """
+
+        source = field.vectors().float()
+        document_count = document_content_counts.shape[0]
+        with torch.profiler.record_function("epsilon_ztc_rvq_position_basis"):
+            features = self._position_features(positions)
+        with torch.profiler.record_function("epsilon_ztc_rvq_document_moment"):
+            current_moment_sums = self._document_moment_sums(
+                source,
+                features,
+                document_ids,
+                document_count,
+            )
+            next_moment_sums = (
+                current_moment_sums
+                if document_moment_sums is None
+                else document_moment_sums + current_moment_sums
+            )
+            document_latents = self.document_projection(
+                next_moment_sums
+                / document_content_counts.to(
+                    next_moment_sums.dtype
+                ).clamp_min(1.0)[:, None]
+            )
+        with torch.profiler.record_function("epsilon_ztc_rvq_quantize"):
+            stage_ids, _ = self._quantize_document_latents(document_latents)
+        with torch.profiler.record_function("epsilon_ztc_rvq_program_decode"):
+            reconstructed = (
+                self.base_field[None].expand_as(source)
+                + self._selected_program_contributions(
+                    features,
+                    document_ids,
+                    stage_ids,
+                )
+            )
+        straight_through = reconstructed + source - source.detach()
+        return (
+            ContinuousEpsilonZTCField.from_vectors(straight_through),
+            # Hard route IDs are selected from detached latents.  Keeping an
+            # autograd prefix here would retain a graph which cannot receive
+            # any later route gradient.
+            next_moment_sums.detach(),
         )
 
 
@@ -1003,7 +1074,7 @@ class EpsilonZTCFieldEstimator(nn.Module):
         prefix_states: torch.Tensor | None,
         state: EpsilonZTCFieldIncrementalState | None,
     ) -> EpsilonZTCFieldIncrementalResult:
-        """Append causal rows and run the shared RVQ over the exact prefix."""
+        """Append causal rows and update the shared RVQ sufficient statistic."""
 
         field, head_state = self.head.forward_incremental(
             states,
@@ -1013,68 +1084,19 @@ class EpsilonZTCFieldEstimator(nn.Module):
             prefix_states=prefix_states,
             state=None if state is None else state.head,
         )
-        if state is None:
-            prefix_log_critical_epsilon = field.log_critical_epsilon
-            prefix_precision = field.precision
-            prefix_documents = document_ids
-            prefix_content_positions = positions
-            prefix_field_positions = field_positions
-        else:
-            prefix_log_critical_epsilon = torch.cat((
-                state.log_critical_epsilon,
-                field.log_critical_epsilon,
-            ))
-            prefix_precision = torch.cat((state.precision, field.precision))
-            prefix_documents = torch.cat((state.document_ids, document_ids))
-            prefix_content_positions = torch.cat((
-                state.content_positions,
-                positions,
-            ))
-            prefix_field_positions = torch.cat((
-                state.field_positions,
-                field_positions,
-            ))
+        program_field, document_moment_sums = self.rvq.forward_incremental(
+            field,
+            document_ids,
+            field_positions,
+            document_content_counts,
+            None if state is None else state.document_moment_sums,
+        )
         next_state = EpsilonZTCFieldIncrementalState(
             head=head_state,
-            log_critical_epsilon=prefix_log_critical_epsilon,
-            precision=prefix_precision,
-            document_ids=prefix_documents,
-            content_positions=prefix_content_positions,
-            field_positions=prefix_field_positions,
+            document_moment_sums=document_moment_sums,
         )
-        document_offsets = torch.cat((
-            document_content_counts.new_zeros(1),
-            document_content_counts.cumsum(0),
-        ))
-        destinations = document_offsets.index_select(
-            0, prefix_documents
-        ) + prefix_content_positions
-        document_major_log_critical_epsilon = (
-            prefix_log_critical_epsilon.new_empty(
-                prefix_log_critical_epsilon.shape
-            ).index_copy(
-                0, destinations, prefix_log_critical_epsilon
-            )
-        )
-        document_major_precision = prefix_precision.new_empty(
-            prefix_precision.shape
-        ).index_copy(0, destinations, prefix_precision)
-        document_major_field_positions = prefix_field_positions.new_empty(
-            prefix_field_positions.shape
-        ).index_copy(0, destinations, prefix_field_positions)
-        program = self.rvq(
-            ContinuousEpsilonZTCField(
-                log_critical_epsilon=document_major_log_critical_epsilon,
-                precision=document_major_precision,
-            ),
-            document_offsets,
-            document_major_field_positions,
-        )
-        current_destinations = document_offsets.index_select(
-            0, document_ids
-        ) + positions
         return EpsilonZTCFieldIncrementalResult(
-            field=program.field.index_select(current_destinations),
+            field=program_field,
             state=next_state,
         )
 
