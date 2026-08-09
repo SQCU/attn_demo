@@ -637,6 +637,13 @@ def train(
             if device_started is not None:
                 device_started.record(document_packing_stream)
             prepared = data_module.prepare_sampled_batch(sampled_frontiers)
+            framing_finished = (
+                torch.cuda.Event(enable_timing=True)
+                if profile_device
+                else None
+            )
+            if framing_finished is not None:
+                framing_finished.record(document_packing_stream)
             encoder_execution_layout = (
                 model.prepare_encoder_execution_layout(prepared)
             )
@@ -647,6 +654,7 @@ def train(
             encoder_execution_layout,
             time.perf_counter() - started,
             device_started,
+            framing_finished,
             finished,
         )
 
@@ -959,6 +967,7 @@ def train(
             encoder_execution_layout,
             document_packing_seconds,
             document_packing_device_started,
+            document_framing_device_finished,
             document_packing_device_finished,
         ) = document_packing_future.result()
         document_packing_wait_seconds = (
@@ -977,6 +986,16 @@ def train(
             device_events.append((
                 "document_packing",
                 document_packing_device_started,
+                document_packing_device_finished,
+            ))
+            device_events.append((
+                "sparse_batch_framing",
+                document_packing_device_started,
+                document_framing_device_finished,
+            ))
+            device_events.append((
+                "encoder_execution_layout",
+                document_framing_device_finished,
                 document_packing_device_finished,
             ))
         preparation_seconds = (
