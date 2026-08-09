@@ -1471,10 +1471,15 @@ def train(
         )
         check_finiteness = control_step or outer_boundary
         if check_finiteness:
-            # AdamW consumes ``found_inf`` directly and skips the affected
-            # update on-device. Reporting observes the accumulated flag at the
-            # already-synchronized telemetry boundary; the hot loop never
-            # stalls merely to restate the device decision on the host.
+            # AdamW protects parameters on-device between reporting/DiLoCo
+            # boundaries, but a nonfinite gradient is a failed run, not an
+            # alternate training path.  Observe the accumulated flag before
+            # this boundary can advance optimizer or distributed state.
+            if not bool(finite_since_check.item()):
+                raise FloatingPointError(
+                    "sparse multi-LOD training produced a nonfinite gradient "
+                    f"at or before optimizer update {next_optimizer_update}"
+                )
             finite_since_check.fill_(1)
         learning_rate = _learning_rate(
             optimizer,
