@@ -12,6 +12,7 @@ from typing import NamedTuple
 
 import torch
 
+from .analytic_sparse_haar import PackedSparseHaarCoefficients
 from .coefficients import CoefficientLayout
 
 
@@ -64,7 +65,7 @@ class PackedSparseCoefficientScale:
     significant: torch.Tensor
     successor_masks: torch.Tensor
     document_offsets: torch.Tensor
-    document_capacities: tuple[int, ...]
+    document_capacities: torch.Tensor
 
     @property
     def row_count(self) -> int:
@@ -79,16 +80,13 @@ class PackedSparseCoefficientScale:
 
 @dataclass(slots=True)
 class SparseMultiLODBatch:
-    """Packed sparse coefficient trees with no dense coefficient dimension."""
+    """Tensor-geometry sparse coefficient views with no host document header."""
 
     scales: tuple[PackedSparseCoefficientScale, ...]
-    layouts: tuple[CoefficientLayout, ...]
     document_rms: torch.Tensor
     ground_truth_scale_squared_sums: torch.Tensor
     ground_truth_scale_valid_counts: torch.Tensor
     relative_epsilon: torch.Tensor
-    source_parameters: tuple[object, ...]
-    document_scale_counts: tuple[int, ...]
     document_scale_capacities_tensor: torch.Tensor
     document_scale_counts_tensor: torch.Tensor
     field_geometry_values: torch.Tensor
@@ -97,7 +95,7 @@ class SparseMultiLODBatch:
 
     @property
     def document_count(self) -> int:
-        return len(self.layouts)
+        return self.document_scale_counts_tensor.shape[0]
 
     @property
     def row_count(self) -> int:
@@ -172,7 +170,7 @@ class SparseCoefficientTokenBatch:
     sequence_index_base: int
     sequence_scale_ids: torch.Tensor
     sequence_ordinals: torch.Tensor
-    document_scale_counts: tuple[int, ...]
+    document_scale_counts: torch.Tensor
 
     @property
     def row_count(self) -> int:
@@ -337,7 +335,11 @@ def pack_sparse_multilod_documents(
                 document_offsets=torch.cat(
                     (counts.new_zeros(1), counts.cumsum(0))
                 ),
-                document_capacities=tuple(row.capacity for row in rows),
+                document_capacities=torch.tensor(
+                    tuple(row.capacity for row in rows),
+                    dtype=torch.int64,
+                    device=counts.device,
+                ),
             )
         )
     squared_sum_rows = []
@@ -384,17 +386,12 @@ def pack_sparse_multilod_documents(
     )
     return SparseMultiLODBatch(
         scales=tuple(packed_scales),
-        layouts=tuple(document.layout for document in documents),
         document_rms=torch.stack(
             tuple(document.document_rms for document in documents)
         ),
         ground_truth_scale_squared_sums=ground_truth_squared_sums,
         ground_truth_scale_valid_counts=ground_truth_valid_counts,
         relative_epsilon=relative_epsilon,
-        source_parameters=tuple(
-            document.source_parameters for document in documents
-        ),
-        document_scale_counts=document_scale_counts,
         document_scale_capacities_tensor=torch.tensor(
             tuple(tuple(
                 document.scales[scale].capacity
@@ -426,6 +423,62 @@ def pack_sparse_multilod_documents(
             for document in documents
         ), dtype=torch.int64, device=device),
         log_relative_epsilon=relative_epsilon.log(),
+    )
+
+
+def sparse_multilod_batch_from_packed_haar(
+    coefficients: PackedSparseHaarCoefficients,
+    *,
+    maximum_scale_count: int,
+) -> SparseMultiLODBatch:
+    """Lower the flat analytic publication through scale-local tensor views.
+
+    No coefficient row or geometry value is copied. The Python tuple has one
+    entry per admitted scale, never one entry per document or logical row.
+    """
+
+    if maximum_scale_count <= 0:
+        raise ValueError("sparse lowering requires an admitted scale")
+    if maximum_scale_count > len(coefficients.scale_ranges):
+        raise ValueError("sparse lowering exceeds the published scale program")
+    scale_count = maximum_scale_count
+    scales = tuple(
+        PackedSparseCoefficientScale(
+            values=view.values,
+            ordinals=view.ordinals,
+            valid_counts=view.valid_counts,
+            significant=view.significant,
+            successor_masks=view.successor_masks,
+            document_offsets=view.document_offsets,
+            document_capacities=view.document_capacities,
+        )
+        for view in (
+            coefficients.scale_view(scale) for scale in range(scale_count)
+        )
+    )
+    scale_counts = coefficients.document_scale_counts.clamp_max(scale_count)
+    field_geometry = coefficients.field_geometry
+    if scale_count != coefficients.scale_capacities.shape[1]:
+        field_geometry = torch.cat(
+            (field_geometry[:, :4], scale_counts[:, None]), dim=1
+        )
+    return SparseMultiLODBatch(
+        scales=scales,
+        document_rms=coefficients.document_rms,
+        ground_truth_scale_squared_sums=(
+            coefficients.ground_truth_scale_squared_sums[:, :scale_count]
+        ),
+        ground_truth_scale_valid_counts=(
+            coefficients.ground_truth_scale_valid_counts[:, :scale_count]
+        ),
+        relative_epsilon=coefficients.log_relative_epsilon.exp(),
+        document_scale_capacities_tensor=(
+            coefficients.scale_capacities[:, :scale_count]
+        ),
+        document_scale_counts_tensor=scale_counts,
+        field_geometry_values=field_geometry,
+        coefficient_layout_geometry=coefficients.coefficient_layout_geometry,
+        log_relative_epsilon=coefficients.log_relative_epsilon,
     )
 
 
@@ -578,7 +631,7 @@ def prepare_sparse_coefficient_tokens(
         sequence_index_base=0,
         sequence_scale_ids=sequence_scale_ids,
         sequence_ordinals=sequence_ordinals,
-        document_scale_counts=coefficients.document_scale_counts,
+        document_scale_counts=coefficients.document_scale_counts_tensor,
     )
 
 
@@ -692,6 +745,7 @@ __all__ = [
     "pack_sparse_multilod_documents",
     "prepare_sparse_coefficient_tokens",
     "prepare_sparse_tree_execution",
+    "sparse_multilod_batch_from_packed_haar",
     "sparse_row_valid_counts",
     "sparse_tree_route_from_coefficients",
 ]

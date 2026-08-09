@@ -117,7 +117,6 @@ from .sparse_coefficient_store import (
 )
 from .sparse_frontier_sampling import (
     SampledSparseFrontierBatch,
-    SparseFrontierCoefficientRows,
     SparseFrontierEstimatorSequence,
     SparseFrontierSamplingConfig,
     estimator_probability_from_perplexity,
@@ -317,7 +316,6 @@ __all__ = [
     "pack_sparse_coefficient_documents",
     "map_sparse_coefficient_document",
     "SampledSparseFrontierBatch",
-    "SparseFrontierCoefficientRows",
     "SparseFrontierEstimatorSequence",
     "SparseFrontierTensorProgram",
     "SparseFrontierSamplingConfig",

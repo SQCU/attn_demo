@@ -25,7 +25,6 @@ from de_fault_transformer.packed_literal_prefix import (
 )
 
 from src.data.sparse_multilod import (
-    SparseCoefficientRows,
     SparseTreeRoute,
     SparseTreeRouteSample,
     SparseTreeExecution,
@@ -139,25 +138,34 @@ class SparseMultiLODEncoding(NamedTuple):
 
 
 class SparseMultiLODGeometryHeader(NamedTuple):
-    """Exact counted task extents, never predicted by the DNN.
+    """Device-resident exact task extents, never predicted by the DNN."""
 
-    These five integer words per document bound sparse execution without
-    allocating any tensor over the coefficient address space.
-    """
-
-    heights: tuple[int, ...]
-    widths: tuple[int, ...]
-    full_levels: tuple[int, ...]
-    cells_per_brick: tuple[int, ...]
-    admitted_scale_counts: tuple[int, ...]
+    values: torch.Tensor
+    scale_count: int
 
     @property
-    def scale_count(self) -> int:
-        return max(self.admitted_scale_counts)
+    def heights(self) -> torch.Tensor:
+        return self.values[:, 0]
+
+    @property
+    def widths(self) -> torch.Tensor:
+        return self.values[:, 1]
+
+    @property
+    def full_levels(self) -> torch.Tensor:
+        return self.values[:, 2]
+
+    @property
+    def cells_per_brick(self) -> torch.Tensor:
+        return self.values[:, 3]
+
+    @property
+    def admitted_scale_counts(self) -> torch.Tensor:
+        return self.values[:, 4]
 
     @property
     def word_count(self) -> int:
-        return 5 * len(self.heights)
+        return self.values.numel()
 
 
 class SparseMultiLODOnPolicyTargets(NamedTuple):
@@ -830,17 +838,10 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
     def _geometry_header(
         prepared: SparseCoefficientAutoencodingBatch,
     ) -> SparseMultiLODGeometryHeader:
-        layouts = prepared.ground_truth_coefficients.layouts
+        coefficients = prepared.ground_truth_coefficients
         return SparseMultiLODGeometryHeader(
-            heights=tuple(layout.height for layout in layouts),
-            widths=tuple(layout.width for layout in layouts),
-            full_levels=tuple(layout.levels for layout in layouts),
-            cells_per_brick=tuple(
-                layout.cells_per_brick for layout in layouts
-            ),
-            admitted_scale_counts=(
-                prepared.ground_truth_coefficients.document_scale_counts
-            ),
+            values=coefficients.field_geometry_values.to(torch.int64),
+            scale_count=len(coefficients.scales),
         )
 
     @staticmethod
@@ -849,60 +850,34 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         *,
         device: torch.device,
     ) -> torch.Tensor:
-        document_count = len(geometry.heights)
-        field_lengths = (
-            len(geometry.widths),
-            len(geometry.full_levels),
-            len(geometry.cells_per_brick),
-            len(geometry.admitted_scale_counts),
+        values = geometry.values.to(device=device, dtype=torch.int64)
+        scales = torch.arange(
+            geometry.scale_count, dtype=torch.int64, device=device
         )
-        if document_count == 0 or any(
-            length != document_count for length in field_lengths
-        ):
-            raise ValueError(
-                "geometry header fields must describe the same nonempty pack"
-            )
-        capacities = []
-        for height, width, full_levels, cells_per_brick, admitted in zip(
-            geometry.heights,
-            geometry.widths,
-            geometry.full_levels,
-            geometry.cells_per_brick,
-            geometry.admitted_scale_counts,
-            strict=True,
-        ):
-            if height <= 0 or width <= 0 or cells_per_brick <= 0:
-                raise ValueError("geometry dimensions must be positive")
-            if full_levels < 0 or full_levels >= (
-                torch.iinfo(torch.int64).bits - 1
-            ):
-                raise ValueError("geometry full_levels exceeds address type")
-            if admitted <= 0 or admitted > full_levels + 1:
-                raise ValueError(
-                    "admitted_scale_count must be in [1, full_levels + 1]"
-                )
-            document_capacities = []
-            for scale in range(geometry.scale_count):
-                if scale >= admitted:
-                    document_capacities.append(0)
-                    continue
-                spatial_divisor = 1 << (
-                    full_levels
-                    if scale == 0
-                    else full_levels - scale + 1
-                )
-                cells = (
-                    (height // spatial_divisor)
-                    * (width // spatial_divisor)
-                )
-                document_capacities.append(
-                    -(-cells // cells_per_brick)
-                )
-            capacities.append(tuple(document_capacities))
-        return torch.tensor(
-            tuple(capacities),
-            dtype=torch.int64,
-            device=device,
+        levels = values[:, 2:3]
+        exponents = torch.where(
+            scales[None, :].eq(0),
+            levels,
+            levels - scales[None, :] + 1,
+        ).clamp_min(0)
+        spans = torch.ones_like(exponents).bitwise_left_shift(exponents)
+        heights = torch.div(
+            values[:, 0:1] + spans - 1, spans, rounding_mode="floor"
+        )
+        widths = torch.div(
+            values[:, 1:2] + spans - 1, spans, rounding_mode="floor"
+        )
+        cells = heights * widths
+        brick_width = values[:, 3:4]
+        capacities = torch.div(
+            cells + brick_width - 1,
+            brick_width,
+            rounding_mode="floor",
+        )
+        return torch.where(
+            scales[None, :].lt(values[:, 4:5]),
+            capacities,
+            torch.zeros_like(capacities),
         )
 
     @staticmethod

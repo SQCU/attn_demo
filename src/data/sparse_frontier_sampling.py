@@ -3,18 +3,15 @@
 from dataclasses import dataclass
 import torch
 
-from .sparse_multilod import (
-    SparseCoefficientRows,
-    SparseCoefficientTokenLayout,
-    SparseMultiLODBatch,
-)
+from .analytic_sparse_haar import SparseHaarScaleView
+from .sparse_multilod import SparseCoefficientTokenLayout, SparseMultiLODBatch
 
 
 @dataclass(slots=True)
 class SparseFrontierEstimatorSequence:
     """Document-major causal coefficient prefix and current-row queries."""
 
-    row_groups: tuple[SparseCoefficientRows, ...]
+    row_groups: tuple[SparseHaarScaleView, ...]
     row_group_sequence_indices: tuple[torch.Tensor, ...]
     row_group_scales: tuple[int, ...]
     geometry_headers: torch.Tensor
