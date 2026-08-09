@@ -49,6 +49,7 @@ class PackedSparseHaarCoefficients:
     required_work_capacity: torch.Tensor
     scale_offsets: torch.Tensor
     scale_document_offsets: torch.Tensor
+    candidate_scale_document_offsets: torch.Tensor
     scale_capacities: torch.Tensor
     document_scale_counts: torch.Tensor
     field_geometry: torch.Tensor
@@ -218,6 +219,12 @@ def allocate_analytic_traversal_workspace(
             maximum_scale_count + 1, dtype=torch.int64, device=device
         ),
         scale_document_offsets=torch.zeros(
+            maximum_scale_count,
+            document_capacity + 1,
+            dtype=torch.int64,
+            device=device,
+        ),
+        candidate_scale_document_offsets=torch.zeros(
             maximum_scale_count,
             document_capacity + 1,
             dtype=torch.int64,

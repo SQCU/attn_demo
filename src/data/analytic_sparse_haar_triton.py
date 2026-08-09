@@ -343,6 +343,236 @@ def _document_offsets_kernel(
 
 
 @triton.jit
+def _child_count(
+    ordinal,
+    bound,
+    rms,
+    relative_epsilon,
+    child_capacity,
+    live,
+    SCALE: tl.constexpr,
+):
+    expandable = live & (bound > rms * relative_epsilon)
+    capacity_count = tl.where(
+        SCALE == 0,
+        (ordinal < child_capacity).to(tl.int32),
+        tl.minimum(tl.maximum(child_capacity - ordinal * 4, 0), 4).to(
+            tl.int32
+        ),
+    )
+    return tl.where(expandable, capacity_count, 0)
+
+
+@triton.jit
+def _count_children_by_document_kernel(
+    scale_document_offsets,
+    candidate_ordinals,
+    candidate_variation,
+    document_rms,
+    relative_epsilon,
+    scale_capacities,
+    scale_document_counts,
+    SCALE: tl.constexpr,
+    SCALES: tl.constexpr,
+    DOCUMENTS: tl.constexpr,
+    DOCUMENT_CAPACITY: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    document = tl.program_id(0)
+    lane = tl.arange(0, BLOCK)
+    live_document = document < DOCUMENTS
+    offset_base = SCALE * (DOCUMENT_CAPACITY + 1)
+    start = tl.load(
+        scale_document_offsets + offset_base + document,
+        mask=live_document,
+        other=0,
+    )
+    stop = tl.load(
+        scale_document_offsets + offset_base + document + 1,
+        mask=live_document,
+        other=0,
+    )
+    child_capacity = tl.load(
+        scale_capacities + document * SCALES + SCALE + 1,
+        mask=live_document,
+        other=0,
+    )
+    rms = tl.load(document_rms + document, mask=live_document, other=0.0)
+    epsilon = tl.load(
+        relative_epsilon + document, mask=live_document, other=0.0
+    )
+    cursor = tl.zeros((), tl.int64)
+    total = tl.zeros((), tl.int64)
+    while cursor < stop - start:
+        parent = start + cursor + lane
+        live = live_document & (parent < stop)
+        ordinal = tl.load(candidate_ordinals + parent, mask=live, other=0)
+        bound = tl.load(
+            candidate_variation + parent, mask=live, other=0.0
+        )
+        counts = _child_count(
+            ordinal,
+            bound,
+            rms,
+            epsilon,
+            child_capacity,
+            live,
+            SCALE,
+        )
+        total += tl.sum(counts.to(tl.int64), axis=0)
+        cursor += BLOCK
+    tl.store(
+        scale_document_counts
+        + (SCALE + 1) * DOCUMENT_CAPACITY
+        + document,
+        total,
+        mask=live_document,
+    )
+
+
+@triton.jit
+def _prefix_child_documents_kernel(
+    scale_document_counts,
+    scale_document_offsets,
+    scale_candidate_offsets,
+    candidate_count,
+    required_rows,
+    status,
+    SCALE: tl.constexpr,
+    DOCUMENTS: tl.constexpr,
+    DOCUMENT_CAPACITY: tl.constexpr,
+    ROW_CAPACITY: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    document = tl.arange(0, BLOCK)
+    live = document < DOCUMENTS
+    count = tl.load(
+        scale_document_counts
+        + (SCALE + 1) * DOCUMENT_CAPACITY
+        + document,
+        mask=live,
+        other=0,
+    ).to(tl.int64)
+    prefix = tl.cumsum(count, axis=0) - count
+    total = tl.sum(count, axis=0)
+    base = tl.load(scale_candidate_offsets + SCALE + 1)
+    offset_base = (SCALE + 1) * (DOCUMENT_CAPACITY + 1)
+    tl.store(
+        scale_document_offsets + offset_base + document,
+        base + prefix,
+        mask=live,
+    )
+    tl.store(
+        scale_document_offsets + offset_base + DOCUMENTS,
+        base + total,
+        mask=document == 0,
+    )
+    tl.store(
+        scale_candidate_offsets + SCALE + 2,
+        base + total,
+        mask=document == 0,
+    )
+    tl.store(candidate_count, base + total, mask=document == 0)
+    tl.atomic_max(required_rows, base + total, mask=document == 0)
+    tl.atomic_or(
+        status,
+        1,
+        mask=(document == 0) & (base + total > ROW_CAPACITY),
+    )
+
+
+@triton.jit
+def _emit_children_by_document_kernel(
+    scale_document_offsets,
+    scale_capacities,
+    candidate_documents,
+    candidate_scales,
+    candidate_ordinals,
+    candidate_parents,
+    candidate_parent_slots,
+    candidate_masks,
+    candidate_keep,
+    candidate_variation,
+    document_rms,
+    relative_epsilon,
+    SCALE: tl.constexpr,
+    SCALES: tl.constexpr,
+    DOCUMENTS: tl.constexpr,
+    DOCUMENT_CAPACITY: tl.constexpr,
+    ROW_CAPACITY: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    document = tl.program_id(0)
+    lane = tl.arange(0, BLOCK)
+    live_document = document < DOCUMENTS
+    parent_offset_base = SCALE * (DOCUMENT_CAPACITY + 1)
+    child_offset_base = (SCALE + 1) * (DOCUMENT_CAPACITY + 1)
+    start = tl.load(
+        scale_document_offsets + parent_offset_base + document,
+        mask=live_document,
+        other=0,
+    )
+    stop = tl.load(
+        scale_document_offsets + parent_offset_base + document + 1,
+        mask=live_document,
+        other=0,
+    )
+    output_base = tl.load(
+        scale_document_offsets + child_offset_base + document,
+        mask=live_document,
+        other=0,
+    )
+    child_capacity = tl.load(
+        scale_capacities + document * SCALES + SCALE + 1,
+        mask=live_document,
+        other=0,
+    )
+    rms = tl.load(document_rms + document, mask=live_document, other=0.0)
+    epsilon = tl.load(
+        relative_epsilon + document, mask=live_document, other=0.0
+    )
+    cursor = tl.zeros((), tl.int64)
+    emitted = tl.zeros((), tl.int64)
+    while cursor < stop - start:
+        parent = start + cursor + lane
+        live = live_document & (parent < stop)
+        parent_ordinal = tl.load(
+            candidate_ordinals + parent, mask=live, other=0
+        )
+        bound = tl.load(
+            candidate_variation + parent, mask=live, other=0.0
+        )
+        count = _child_count(
+            parent_ordinal,
+            bound,
+            rms,
+            epsilon,
+            child_capacity,
+            live,
+            SCALE,
+        )
+        prefix = tl.cumsum(count, axis=0) - count
+        for slot in range(4):
+            child_live = live & (slot < count)
+            output = output_base + emitted + prefix + slot
+            store_live = child_live & (output < ROW_CAPACITY)
+            ordinal = tl.where(
+                SCALE == 0,
+                parent_ordinal,
+                parent_ordinal * 4 + slot,
+            )
+            tl.store(candidate_documents + output, document, mask=store_live)
+            tl.store(candidate_scales + output, SCALE + 1, mask=store_live)
+            tl.store(candidate_ordinals + output, ordinal, mask=store_live)
+            tl.store(candidate_parents + output, parent, mask=store_live)
+            tl.store(candidate_parent_slots + output, slot, mask=store_live)
+            tl.store(candidate_masks + output, 0, mask=store_live)
+            tl.store(candidate_keep + output, False, mask=store_live)
+        emitted += tl.sum(count.to(tl.int64), axis=0)
+        cursor += BLOCK
+
+
+@triton.jit
 def _initialize_reverse_kernel(
     candidate_count,
     candidate_masks,
@@ -382,6 +612,50 @@ def _retain_and_link_kernel(
     slot = tl.load(candidate_parent_slots + row, mask=keep, other=0)
     bit = tl.where(SCALE == 1, 1, 1 << slot)
     tl.atomic_or(candidate_masks + parent, bit, mask=keep & (parent >= 0))
+
+
+@triton.jit
+def _retain_and_link_by_document_kernel(
+    scale_document_offsets,
+    candidate_significant,
+    candidate_masks,
+    candidate_keep,
+    candidate_parents,
+    candidate_parent_slots,
+    SCALE: tl.constexpr,
+    DOCUMENTS: tl.constexpr,
+    DOCUMENT_CAPACITY: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    document = tl.program_id(0)
+    lane = tl.arange(0, BLOCK)
+    live_document = document < DOCUMENTS
+    offset_base = SCALE * (DOCUMENT_CAPACITY + 1)
+    start = tl.load(
+        scale_document_offsets + offset_base + document,
+        mask=live_document,
+        other=0,
+    )
+    stop = tl.load(
+        scale_document_offsets + offset_base + document + 1,
+        mask=live_document,
+        other=0,
+    )
+    cursor = tl.zeros((), tl.int64)
+    while cursor < stop - start:
+        row = start + cursor + lane
+        live = live_document & (row < stop)
+        significant = tl.load(
+            candidate_significant + row, mask=live, other=False
+        )
+        mask = tl.load(candidate_masks + row, mask=live, other=0)
+        keep = live & ((SCALE == 0) | significant | (mask != 0))
+        tl.store(candidate_keep + row, keep, mask=live)
+        parent = tl.load(candidate_parents + row, mask=keep, other=-1)
+        slot = tl.load(candidate_parent_slots + row, mask=keep, other=0)
+        bit = tl.where(SCALE == 1, 1, 1 << slot)
+        tl.atomic_or(candidate_masks + parent, bit, mask=keep & (parent >= 0))
+        cursor += BLOCK
 
 
 @triton.jit
@@ -527,6 +801,143 @@ def _final_offsets_kernel(
     tl.store(logical_row_count, scale_base, mask=document == 0)
 
 
+@triton.jit
+def _count_retained_by_scale_document_kernel(
+    candidate_scale_document_offsets,
+    candidate_keep,
+    scale_document_counts,
+    SCALES: tl.constexpr,
+    DOCUMENTS: tl.constexpr,
+    DOCUMENT_CAPACITY: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    program = tl.program_id(0)
+    scale = program // DOCUMENTS
+    document = program % DOCUMENTS
+    live_program = scale < SCALES
+    lane = tl.arange(0, BLOCK)
+    offset_base = scale * (DOCUMENT_CAPACITY + 1)
+    start = tl.load(
+        candidate_scale_document_offsets + offset_base + document,
+        mask=live_program,
+        other=0,
+    )
+    stop = tl.load(
+        candidate_scale_document_offsets + offset_base + document + 1,
+        mask=live_program,
+        other=0,
+    )
+    cursor = tl.zeros((), tl.int64)
+    total = tl.zeros((), tl.int64)
+    while cursor < stop - start:
+        row = start + cursor + lane
+        live = live_program & (row < stop)
+        keep = tl.load(candidate_keep + row, mask=live, other=False)
+        total += tl.sum(keep.to(tl.int64), axis=0)
+        cursor += BLOCK
+    tl.store(
+        scale_document_counts + scale * DOCUMENT_CAPACITY + document,
+        total,
+        mask=live_program,
+    )
+
+
+@triton.jit
+def _compact_by_scale_document_kernel(
+    candidate_scale_document_offsets,
+    output_scale_document_offsets,
+    candidate_values,
+    candidate_ordinals,
+    candidate_valid_counts,
+    candidate_significant,
+    candidate_masks,
+    candidate_keep,
+    values,
+    documents,
+    scales,
+    ordinals,
+    valid_counts,
+    significant,
+    masks,
+    scale_squared_sums,
+    SCALES: tl.constexpr,
+    DOCUMENTS: tl.constexpr,
+    DOCUMENT_CAPACITY: tl.constexpr,
+    ROW_WIDTH: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    program = tl.program_id(0)
+    scale = program // DOCUMENTS
+    document = program % DOCUMENTS
+    live_program = scale < SCALES
+    lane = tl.arange(0, BLOCK)
+    offset_base = scale * (DOCUMENT_CAPACITY + 1)
+    start = tl.load(
+        candidate_scale_document_offsets + offset_base + document,
+        mask=live_program,
+        other=0,
+    )
+    stop = tl.load(
+        candidate_scale_document_offsets + offset_base + document + 1,
+        mask=live_program,
+        other=0,
+    )
+    output_base = tl.load(
+        output_scale_document_offsets + offset_base + document,
+        mask=live_program,
+        other=0,
+    )
+    cursor = tl.zeros((), tl.int64)
+    emitted = tl.zeros((), tl.int64)
+    square_total = tl.zeros((), tl.float32)
+    while cursor < stop - start:
+        row = start + cursor + lane
+        live = live_program & (row < stop)
+        keep = tl.load(candidate_keep + row, mask=live, other=False)
+        prefix = tl.cumsum(keep.to(tl.int32), axis=0) - keep.to(tl.int32)
+        output = output_base + emitted + prefix
+        valid = tl.load(
+            candidate_valid_counts + row, mask=keep, other=0
+        )
+        tl.store(documents + output, document, mask=keep)
+        tl.store(scales + output, scale, mask=keep)
+        tl.store(
+            ordinals + output,
+            tl.load(candidate_ordinals + row, mask=keep, other=0),
+            mask=keep,
+        )
+        tl.store(valid_counts + output, valid, mask=keep)
+        tl.store(
+            significant + output,
+            tl.load(candidate_significant + row, mask=keep, other=False),
+            mask=keep,
+        )
+        tl.store(
+            masks + output,
+            tl.load(candidate_masks + row, mask=keep, other=0),
+            mask=keep,
+        )
+        lane_square = tl.zeros(lane.shape, tl.float32)
+        for column in range(ROW_WIDTH):
+            value = tl.load(
+                candidate_values + row * ROW_WIDTH + column,
+                mask=keep & (column < valid),
+                other=0.0,
+            )
+            tl.store(
+                values + output * ROW_WIDTH + column, value, mask=keep
+            )
+            lane_square += value.to(tl.float32) * value.to(tl.float32)
+        square_total += tl.sum(tl.where(keep, lane_square, 0.0), axis=0)
+        emitted += tl.sum(keep.to(tl.int64), axis=0)
+        cursor += BLOCK
+    tl.store(
+        scale_squared_sums + scale * DOCUMENT_CAPACITY + document,
+        square_total,
+        mask=live_program,
+    )
+
+
 def _scan_counts(
     workspace: PackedAnalyticTraversalWorkspace,
     logical_offsets: torch.Tensor,
@@ -601,7 +1012,7 @@ def execute_sparse_haar_traversal(
         workspace.required_work_capacity,
         workspace.status,
         workspace.scale_candidate_offsets,
-        workspace.scale_document_offsets,
+        workspace.candidate_scale_document_offsets,
         workspace.scale_capacities,
         workspace.document_scale_counts,
         workspace.ground_truth_scale_valid_counts,
@@ -617,7 +1028,7 @@ def execute_sparse_haar_traversal(
     _fill_roots_kernel[
         (documents, triton.cdiv(geometry.maximum_root_row_count, row_block))
     ](
-        workspace.scale_document_offsets,
+        workspace.candidate_scale_document_offsets,
         workspace.scale_capacities,
         workspace.candidate_document_ids,
         workspace.candidate_scale_ids,
@@ -659,36 +1070,35 @@ def execute_sparse_haar_traversal(
         )
         if scale + 1 == scales:
             continue
-        _reset_document_counts_kernel[(1,)](
-            workspace.scale_document_counts,
-            SCALE=scale + 1,
-            DOCUMENT_CAPACITY=workspace.document_capacity,
-            BLOCK=document_block,
-        )
-        _count_children_kernel[
-            (triton.cdiv(workspace.row_capacity, SCAN_BLOCK),)
-        ](
-            workspace.scale_candidate_offsets,
-            workspace.candidate_document_ids,
+        _count_children_by_document_kernel[(documents,)](
+            workspace.candidate_scale_document_offsets,
             workspace.candidate_ordinals,
             workspace.candidate_variation_bounds,
             workspace.document_rms,
             geometry.relative_epsilon,
             workspace.scale_capacities,
-            workspace.scan_counts,
+            workspace.scale_document_counts,
             SCALE=scale,
             SCALES=scales,
-            ROW_CAPACITY=workspace.row_capacity,
-            BLOCK=SCAN_BLOCK,
+            DOCUMENTS=documents,
+            DOCUMENT_CAPACITY=workspace.document_capacity,
+            BLOCK=128,
         )
-        total_children = _scan_counts(
-            workspace, workspace.scale_candidate_offsets, scale
-        )
-        _emit_children_kernel[
-            (triton.cdiv(workspace.row_capacity, SCAN_BLOCK),)
-        ](
-            workspace.scale_candidate_offsets,
+        _prefix_child_documents_kernel[(1,)](
             workspace.scale_document_counts,
+            workspace.candidate_scale_document_offsets,
+            workspace.scale_candidate_offsets,
+            workspace.candidate_count,
+            workspace.required_row_capacity,
+            workspace.status,
+            SCALE=scale,
+            DOCUMENTS=documents,
+            DOCUMENT_CAPACITY=workspace.document_capacity,
+            ROW_CAPACITY=workspace.row_capacity,
+            BLOCK=document_block,
+        )
+        _emit_children_by_document_kernel[(documents,)](
+            workspace.candidate_scale_document_offsets,
             workspace.scale_capacities,
             workspace.candidate_document_ids,
             workspace.candidate_scale_ids,
@@ -697,98 +1107,37 @@ def execute_sparse_haar_traversal(
             workspace.candidate_parent_slots,
             workspace.candidate_successor_masks,
             workspace.candidate_keep,
-            workspace.scan_counts,
-            workspace.scan_prefixes,
-            workspace.scan_block_prefixes,
-            workspace.candidate_count,
-            workspace.required_row_capacity,
-            workspace.status,
-            total_children,
+            workspace.candidate_variation_bounds,
+            workspace.document_rms,
+            geometry.relative_epsilon,
             SCALE=scale,
             SCALES=scales,
             DOCUMENTS=documents,
             DOCUMENT_CAPACITY=workspace.document_capacity,
             ROW_CAPACITY=workspace.row_capacity,
-            BLOCK=SCAN_BLOCK,
+            BLOCK=128,
         )
-        _document_offsets_kernel[(1,)](
-            workspace.scale_document_counts,
-            workspace.scale_document_offsets,
-            workspace.scale_candidate_offsets,
-            SCALE=scale + 1,
-            DOCUMENTS=documents,
-            DOCUMENT_CAPACITY=workspace.document_capacity,
-            BLOCK=document_block,
-        )
-    _initialize_reverse_kernel[
-        (triton.cdiv(workspace.row_capacity, row_block),)
-    ](
-        workspace.candidate_count,
-        workspace.candidate_successor_masks,
-        workspace.candidate_keep,
-        ROW_CAPACITY=workspace.row_capacity,
-        BLOCK=row_block,
-    )
     for scale in reversed(range(scales)):
-        _retain_and_link_kernel[
-            (triton.cdiv(workspace.row_capacity, row_block),)
-        ](
-            workspace.scale_candidate_offsets,
+        _retain_and_link_by_document_kernel[(documents,)](
+            workspace.candidate_scale_document_offsets,
             workspace.candidate_significant,
             workspace.candidate_successor_masks,
             workspace.candidate_keep,
             workspace.candidate_parent_indices,
             workspace.candidate_parent_slots,
             SCALE=scale,
-            ROW_CAPACITY=workspace.row_capacity,
-            BLOCK=row_block,
+            DOCUMENTS=documents,
+            DOCUMENT_CAPACITY=workspace.document_capacity,
+            BLOCK=128,
         )
-    _keep_counts_kernel[(triton.cdiv(workspace.row_capacity, SCAN_BLOCK),)](
-        workspace.candidate_count,
+    _count_retained_by_scale_document_kernel[(scales * documents,)](
+        workspace.candidate_scale_document_offsets,
         workspace.candidate_keep,
-        workspace.scan_counts,
-        ROW_CAPACITY=workspace.row_capacity,
-        BLOCK=SCAN_BLOCK,
-    )
-    total_retained = _scan_counts(workspace, workspace.candidate_count)
-    _reset_final_metadata_kernel[
-        (triton.cdiv(scales * workspace.document_capacity, row_block),)
-    ](
         workspace.scale_document_counts,
-        workspace.ground_truth_scale_squared_sums,
-        workspace.logical_row_count,
-        workspace.status,
         SCALES=scales,
+        DOCUMENTS=documents,
         DOCUMENT_CAPACITY=workspace.document_capacity,
-        BLOCK=row_block,
-    )
-    _compact_kernel[(triton.cdiv(workspace.row_capacity, SCAN_BLOCK),)](
-        workspace.candidate_count,
-        workspace.candidate_values,
-        workspace.candidate_document_ids,
-        workspace.candidate_scale_ids,
-        workspace.candidate_ordinals,
-        workspace.candidate_valid_counts,
-        workspace.candidate_significant,
-        workspace.candidate_successor_masks,
-        workspace.candidate_keep,
-        workspace.scan_prefixes,
-        workspace.scan_block_prefixes,
-        workspace.values,
-        workspace.document_ids,
-        workspace.scale_ids,
-        workspace.ordinals,
-        workspace.valid_counts,
-        workspace.significant,
-        workspace.successor_masks,
-        workspace.scale_document_counts,
-        workspace.ground_truth_scale_squared_sums,
-        workspace.logical_row_count,
-        SCALES=scales,
-        DOCUMENT_CAPACITY=workspace.document_capacity,
-        ROW_CAPACITY=workspace.row_capacity,
-        ROW_WIDTH=workspace.values.shape[1],
-        BLOCK=SCAN_BLOCK,
+        BLOCK=128,
     )
     _final_offsets_kernel[(1,)](
         workspace.scale_document_counts,
@@ -800,7 +1149,30 @@ def execute_sparse_haar_traversal(
         DOCUMENT_CAPACITY=workspace.document_capacity,
         BLOCK=document_block,
     )
-    del total_retained, scan_block_count
+    _compact_by_scale_document_kernel[(scales * documents,)](
+        workspace.candidate_scale_document_offsets,
+        workspace.scale_document_offsets,
+        workspace.candidate_values,
+        workspace.candidate_ordinals,
+        workspace.candidate_valid_counts,
+        workspace.candidate_significant,
+        workspace.candidate_successor_masks,
+        workspace.candidate_keep,
+        workspace.values,
+        workspace.document_ids,
+        workspace.scale_ids,
+        workspace.ordinals,
+        workspace.valid_counts,
+        workspace.significant,
+        workspace.successor_masks,
+        workspace.ground_truth_scale_squared_sums,
+        SCALES=scales,
+        DOCUMENTS=documents,
+        DOCUMENT_CAPACITY=workspace.document_capacity,
+        ROW_WIDTH=workspace.values.shape[1],
+        BLOCK=128,
+    )
+    del scan_block_count
 
 
 __all__ = ["execute_sparse_haar_traversal"]
