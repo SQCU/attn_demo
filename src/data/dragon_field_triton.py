@@ -239,6 +239,49 @@ def sample_at_packed(
     return output
 
 
+def sample_at_packed_tensors(
+    parameters: torch.Tensor,
+    xy: torch.Tensor,
+    document_ids: torch.Tensor,
+    *,
+    turns: torch.Tensor,
+    amplitudes: torch.Tensor,
+    crinkle: torch.Tensor,
+    planes: torch.Tensor,
+    winding_count: int,
+) -> torch.Tensor:
+    """Evaluate the dragon field from a tensor-only source state."""
+
+    output = torch.empty(
+        (xy.shape[0], 3), dtype=xy.dtype, device=xy.device
+    )
+    block = 256
+    _dragon_field_packed_kernel[(triton.cdiv(xy.shape[0], block),)](
+        xy,
+        document_ids,
+        xy,
+        document_ids,
+        document_ids,
+        document_ids,
+        document_ids,
+        parameters,
+        turns,
+        amplitudes,
+        crinkle,
+        planes,
+        output,
+        point_count=xy.shape[0],
+        parameter_stride=parameters.shape[1],
+        crinkle_resolution=crinkle.shape[0],
+        winding_count=winding_count,
+        plane_count=planes.shape[0],
+        block=block,
+        lattice=False,
+        num_warps=8,
+    )
+    return output
+
+
 @lru_cache(maxsize=64)
 def _lattice_block_plan(
     shapes: tuple[tuple[int, int], ...],
@@ -319,4 +362,8 @@ def sample_lattices(
     return output
 
 
-__all__ = ["sample_at_packed", "sample_lattices"]
+__all__ = [
+    "sample_at_packed",
+    "sample_at_packed_tensors",
+    "sample_lattices",
+]
