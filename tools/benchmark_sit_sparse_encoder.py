@@ -63,6 +63,17 @@ def _measure(
         sampling_temperature=float(frontier_values["sampling_temperature"]),
         category_count=int(frontier_values["category_count"]),
     )
+    preflight_rows_per_document = int(
+        training["projection_preflight_content_rows_per_document"]
+    )
+    if preflight_rows_per_document <= 0:
+        raise ValueError(
+            "projection_preflight_content_rows_per_document must be positive"
+        )
+    model.prepare_compiled_execution_(
+        maximum_documents=documents,
+        maximum_content_rows=documents * preflight_rows_per_document,
+    )
     key_start = int(training["sample_key_start"])
     preparation_started = time.perf_counter()
     sampled = source.prepare_sampled_frontiers(
@@ -74,10 +85,6 @@ def _measure(
     ).prepared
     preparation_seconds = time.perf_counter() - preparation_started
     coefficient_rows = sampled.coefficient_tokens.row_count
-    model.prepare_compiled_execution_(
-        maximum_documents=documents,
-        maximum_content_rows=coefficient_rows,
-    )
     execution_layout = model.prepare_encoder_execution_layout(sampled)
     compile_started = time.perf_counter()
     compile_codec_dnn_scopes(model, configuration)

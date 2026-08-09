@@ -165,7 +165,9 @@ def main() -> None:
     ).to(device)
     model.initialize_metadata_rvq_from_rows_(prepared.metadata_rvq_rows.values)
     mask_counts = torch.bincount(
-        prepared.coefficient_tokens.sequence_successor_masks.to(torch.int64),
+        torch.cat(
+            prepared.coefficient_tokens.scale_successor_masks,
+        ).to(torch.int64),
         minlength=16,
     )
     model.initialize_frontier_estimator_from_mask_counts_(
