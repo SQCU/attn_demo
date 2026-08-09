@@ -6,7 +6,10 @@ from pathlib import Path
 
 import torch
 
-from .tinystories_corpus_index import TinyStoriesCorpusIndex
+from .tinystories_corpus_index import (
+    TinyStoriesCorpusSlot,
+    open_tinystories_corpus_artifact,
+)
 from .tinystories_glyph_coverage import (
     PackedGlyphCoverageSlabs,
     open_glyph_coverage_artifact,
@@ -21,7 +24,6 @@ class PackedTinyStoriesSparsePages:
     integer_values: torch.Tensor
     integer_offsets: torch.Tensor
     artifact_ids: torch.Tensor
-    source_parameter_offsets: torch.Tensor
     source_parameter_bytes: torch.Tensor
     source_parameter_offsets: torch.Tensor
 
@@ -37,10 +39,11 @@ class PackedTinyStoriesSparsePages:
 
 @dataclass(slots=True)
 class _SparsePageSlot:
-    corpus: TinyStoriesCorpusIndex
+    corpus: TinyStoriesCorpusSlot
     integer_values: torch.Tensor
     integer_offsets: torch.Tensor
     artifact_ids: torch.Tensor
+    source_parameter_offsets: torch.Tensor
     required_integer_capacity: torch.Tensor
     capacity_overflow: torch.Tensor
     document_capacity: int = 0
@@ -93,7 +96,7 @@ class TinyStoriesSparsePageSource:
         operands = (
             records.values,
             records.offsets,
-            records.selections.family_ids,
+            records.family_ids,
             sample_ids,
             image_sizes,
             self.glyphs.font_sizes,
@@ -130,7 +133,7 @@ class TinyStoriesSparsePageSource:
             layout_sparse_tinystories_pages(
                 *operands, slot.integer_values, *outputs
             )
-        source_bytes = records.selections.content_identities.view(-1)
+        source_bytes = records.content_identities.view(-1)
         return PackedTinyStoriesSparsePages(
             integer_values=slot.integer_values,
             integer_offsets=integer_offsets,
@@ -147,16 +150,15 @@ def open_tinystories_sparse_page_source(
 
     values = config if isinstance(config, Mapping) else vars(config)
 
-    def open_corpus() -> TinyStoriesCorpusIndex:
-        return TinyStoriesCorpusIndex(
-            Path(str(values["corpus_index_path"])),
-            mirror_path=Path(str(values["corpus_path"])),
-            rewrite_path=Path(str(values["rewrite_path"])),
-        )
+    corpus_artifact = open_tinystories_corpus_artifact(
+        Path(str(values["corpus_index_path"])),
+        mirror_path=Path(str(values["corpus_path"])),
+        rewrite_path=Path(str(values["rewrite_path"])),
+    )
 
     def slot() -> _SparsePageSlot:
         return _SparsePageSlot(
-            corpus=open_corpus(),
+            corpus=TinyStoriesCorpusSlot(corpus_artifact),
             integer_values=torch.empty(
                 0, dtype=torch.int64, pin_memory=True
             ),
