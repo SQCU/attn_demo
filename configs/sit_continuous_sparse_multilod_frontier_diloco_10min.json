@@ -193,16 +193,12 @@
     "sample_key_start": 5000000,
     "control_update_every_steps": 8,
     "telemetry_every_steps": 16,
-    "frontier_loss_weight": 0.1,
-    "route_loss_weight": 0.1,
     "perplexity_ema_new_weight": 0.1,
-    "frontier_sampling": {
+    "policy_sampling": {
       "sampling_temperature": 1.0,
-      "category_count": 16
-    },
-    "route_sampling": {
-      "sampling_temperature": 1.0,
-      "category_count": 16
+      "category_count": 16,
+      "a_loss_weight": 0.1,
+      "b_loss_weight": 0.1
     },
     "resolution_curriculum": {
       "initial_completed_scale_count": 5,
