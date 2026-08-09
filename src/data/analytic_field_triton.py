@@ -7,8 +7,69 @@ from triton.language.extra.cuda import libdevice
 
 
 DRAGON_KIND = 1
+TEXT_KIND = 2
 DESCRIPTOR_WIDTH = 16
 CHANNELS = 3
+
+
+@triton.jit
+def _text_lookup(integer_parameter, key, active):
+    count = tl.load(integer_parameter + 1, mask=active, other=0).to(tl.int64)
+    lower = tl.zeros(key.shape, tl.int64)
+    upper = count + tl.zeros(key.shape, tl.int64)
+    for _ in tl.static_range(0, 64):
+        middle = (lower + upper) >> 1
+        candidate = tl.minimum(middle, tl.maximum(count - 1, 0))
+        candidate_key = tl.load(
+            integer_parameter + 2 + candidate * 2,
+            mask=active & (count > 0),
+            other=0,
+        ).to(tl.int64)
+        precedes = candidate_key < key
+        lower = tl.where((middle < count) & precedes, middle + 1, lower)
+        upper = tl.where((middle < count) & precedes, upper, middle)
+    candidate = tl.minimum(lower, tl.maximum(count - 1, 0))
+    candidate_key = tl.load(
+        integer_parameter + 2 + candidate * 2,
+        mask=active & (count > 0),
+        other=-1,
+    ).to(tl.int64)
+    rgb = tl.load(
+        integer_parameter + 3 + candidate * 2,
+        mask=active & (count > 0),
+        other=0,
+    ).to(tl.int64)
+    return (lower < count) & (candidate_key == key), rgb
+
+
+@triton.jit
+def _text_range_may_contain(integer_parameter, first_key, stop_key, active):
+    count = tl.load(integer_parameter + 1, mask=active, other=0).to(tl.int64)
+    lower = tl.zeros(first_key.shape, tl.int64)
+    upper = count + tl.zeros(first_key.shape, tl.int64)
+    for _ in tl.static_range(0, 64):
+        middle = (lower + upper) >> 1
+        candidate = tl.minimum(middle, tl.maximum(count - 1, 0))
+        candidate_key = tl.load(
+            integer_parameter + 2 + candidate * 2,
+            mask=active & (count > 0),
+            other=0,
+        ).to(tl.int64)
+        precedes = candidate_key < first_key
+        lower = tl.where((middle < count) & precedes, middle + 1, lower)
+        upper = tl.where((middle < count) & precedes, upper, middle)
+    candidate = tl.minimum(lower, tl.maximum(count - 1, 0))
+    candidate_key = tl.load(
+        integer_parameter + 2 + candidate * 2,
+        mask=active & (count > 0),
+        other=stop_key,
+    ).to(tl.int64)
+    return (lower < count) & (candidate_key < stop_key)
+
+
+@triton.jit
+def _packed_rgb_channel(packed, channel):
+    return ((packed >> (channel * 8)) & 255).to(tl.float32) / 255.0
 
 
 @triton.jit
@@ -405,6 +466,8 @@ def _morton_coordinates(rank, height, width, MAX_BITS: tl.constexpr):
 @triton.jit
 def _reset_kernel(work_count, required, status):
     tl.store(work_count, 0)
+    tl.store(required, 0)
+    tl.store(status, 0)
 
 
 @triton.jit
@@ -506,6 +569,8 @@ def _expand_work_kernel(
     document_artifact_ids,
     document_float_values,
     document_float_offsets,
+    document_integer_values,
+    document_integer_offsets,
     artifact_float_values,
     artifact_integer_values,
     descriptors,
@@ -539,13 +604,23 @@ def _expand_work_kernel(
     current_slot = tl.load(work_slots + task, mask=live, other=0)
     document = tl.load(row_documents + row_index, mask=live, other=0)
     kind = tl.load(document_kind_ids + document, mask=live, other=0)
-    supported = kind == DRAGON_KIND
+    is_dragon = kind == DRAGON_KIND
+    is_text = kind == TEXT_KIND
+    supported = is_dragon | is_text
     tl.atomic_or(status, 2, mask=live & ~supported)
     live &= supported
     artifact_id = tl.load(document_artifact_ids + document, mask=live, other=0)
     parameter_offset = tl.load(document_float_offsets + document, mask=live, other=0)
     parameter = document_float_values + parameter_offset
-    descriptor = descriptors + kind * DESCRIPTOR_WIDTH
+    integer_offset = tl.load(
+        document_integer_offsets + document, mask=live, other=0
+    )
+    integer_parameter = document_integer_values + integer_offset
+    # Runtime kind dispatch must never use a text descriptor to address the
+    # Dragon artifact slabs.  The Dragon result is discarded for text lanes,
+    # but Triton still evaluates the vector expression before ``tl.where``.
+    dragon_descriptor = descriptors + DRAGON_KIND * DESCRIPTOR_WIDTH
+    dragon_artifact_id = tl.where(is_dragon, artifact_id, 0)
     top = tl.load(work_tops + task, mask=live, other=0)
     left = tl.load(work_lefts + task, mask=live, other=0)
     size = tl.load(work_sizes + task, mask=live, other=1)
@@ -553,17 +628,29 @@ def _expand_work_kernel(
     width = tl.load(image_sizes + document * 2 + 1, mask=live, other=1)
     outside = (top >= height) | (left >= width)
     fully_inside = ((top + size) <= height) & ((left + size) <= width)
-    classification = _dragon_classify(
+    dragon_classification = _dragon_classify(
         parameter,
-        artifact_id,
+        dragon_artifact_id,
         artifact_float_values,
         artifact_integer_values,
-        descriptor,
+        dragon_descriptor,
         top,
         left,
         size,
         height,
         width,
+    )
+    clipped_bottom = tl.minimum(top + size, height)
+    clipped_right = tl.minimum(left + size, width)
+    first_key = top * width + left
+    stop_key = (clipped_bottom - 1) * width + clipped_right
+    text_may_contain = _text_range_may_contain(
+        integer_parameter, first_key, stop_key, live & is_text
+    )
+    classification = tl.where(
+        is_text,
+        tl.where(text_may_contain, 0, 1),
+        dragon_classification,
     )
     leaf = size == 1
     resolved = outside | (fully_inside & (classification != 0)) | leaf
@@ -579,25 +666,49 @@ def _expand_work_kernel(
     )
     area = size.to(tl.float32) * size.to(tl.float32)
     for channel in range(CHANNELS):
-        background_sum, background_square = _background_sums(
+        dragon_background_sum, dragon_background_square = _background_sums(
             parameter, top, left, size, height, width, channel
         )
-        foreground = tl.where(
-            classification == 2,
+        dragon_foreground = tl.where(
+            dragon_classification == 2,
             tl.load(parameter + 12 + channel),
             tl.load(parameter + 15 + channel),
         )
-        point = _dragon_point(
+        dragon_point = _dragon_point(
             parameter,
-            artifact_id,
+            dragon_artifact_id,
             artifact_float_values,
-            descriptor,
+            dragon_descriptor,
             top,
             left,
             height,
             width,
             channel,
         )
+        text_background_rgb = tl.load(
+            integer_parameter, mask=live & is_text, other=0
+        ).to(tl.int64)
+        text_background = _packed_rgb_channel(text_background_rgb, channel)
+        text_found, text_rgb = _text_lookup(
+            integer_parameter, top * width + left, live & is_text
+        )
+        text_point = tl.where(
+            text_found,
+            _packed_rgb_channel(text_rgb, channel),
+            text_background,
+        )
+        background_sum = tl.where(
+            is_text,
+            text_background * area,
+            dragon_background_sum,
+        )
+        background_square = tl.where(
+            is_text,
+            text_background * text_background * area,
+            dragon_background_square,
+        )
+        foreground = tl.where(is_text, text_point, dragon_foreground)
+        point = tl.where(is_text, text_point, dragon_point)
         value_sum = tl.where(
             outside,
             0.0,
@@ -729,6 +840,7 @@ def _emit_rows_kernel(
     row_variation,
     document_rms,
     document_square_sums,
+    document_kind_ids,
     document_float_values,
     document_float_offsets,
     work_classes,
@@ -746,6 +858,9 @@ def _emit_rows_kernel(
     row_index = row_start + row_local
     live = (row_local < row_count) & (row_index < ROW_CAPACITY)
     document = tl.load(row_documents + row_index, mask=live, other=0)
+    kind = tl.load(document_kind_ids + document, mask=live, other=0)
+    is_dragon = kind == DRAGON_KIND
+    is_text = kind == TEXT_KIND
     scale = tl.load(row_scales + row_index, mask=live, other=0)
     level = tl.load(levels + document, mask=live, other=0)
     exponent = tl.where(scale <= 1, level, level - scale + 1)
@@ -872,7 +987,7 @@ def _emit_rows_kernel(
             for color in range(4):
                 color_value = tl.load(
                     parameter + 12 + color * 3 + channel,
-                    mask=cell_live,
+                    mask=cell_live & is_dragon,
                     other=0.0,
                 )
                 colors_min = tl.minimum(colors_min, color_value)
@@ -882,12 +997,12 @@ def _emit_rows_kernel(
                 tl.abs(
                     tl.load(
                         parameter + 21 + channel,
-                        mask=cell_live,
+                        mask=cell_live & is_dragon,
                         other=0.0,
                     )
                     - tl.load(
                         parameter + 18 + channel,
-                        mask=cell_live,
+                        mask=cell_live & is_dragon,
                         other=0.0,
                     )
                 ),
@@ -897,12 +1012,16 @@ def _emit_rows_kernel(
         phase_span = (
             2.0
             * horizontal
-            * tl.abs(tl.load(parameter + 25, mask=cell_live, other=0.0))
+            * tl.abs(tl.load(
+                parameter + 25, mask=cell_live & is_dragon, other=0.0
+            ))
             * span.to(tl.float32)
             / tl.maximum(width.to(tl.float32) - 1.0, 1.0)
             + 2.0
             * vertical
-            * tl.abs(tl.load(parameter + 26, mask=cell_live, other=0.0))
+            * tl.abs(tl.load(
+                parameter + 26, mask=cell_live & is_dragon, other=0.0
+            ))
             * span.to(tl.float32)
             / tl.maximum(height.to(tl.float32) - 1.0, 1.0)
         )
@@ -910,11 +1029,13 @@ def _emit_rows_kernel(
             0.5 * background_delta * phase_span * span.to(tl.float32)
         )
         full_bound = (colors_max - colors_min) * span.to(tl.float32)
-        cell_bound = tl.where(
+        dragon_bound = tl.where(
             same_constant,
             0.0,
             tl.where(all_background, background_bound, full_bound),
         )
+        text_bound = tl.where(all_background, 0.0, span.to(tl.float32))
+        cell_bound = tl.where(is_text, text_bound, dragon_bound)
         variation = tl.maximum(
             variation,
             tl.where(cell_live, cell_bound, 0.0),
@@ -1002,8 +1123,6 @@ def _execute_cuda(
     del (
         document_parameter_bytes,
         document_parameter_offsets,
-        document_integer_values,
-        document_integer_offsets,
         row_bounds,
         row_spans,
     )
@@ -1059,6 +1178,8 @@ def _execute_cuda(
             document_artifact_ids,
             document_float_values,
             document_float_offsets,
+            document_integer_values,
+            document_integer_offsets,
             artifact_float_values,
             artifact_integer_values,
             descriptors,
@@ -1108,6 +1229,7 @@ def _execute_cuda(
         row_variation,
         document_rms,
         document_square_sums,
+        document_kind_ids,
         document_float_values,
         document_float_offsets,
         work_classes,
