@@ -23,7 +23,24 @@ def _packed_document_id(
     return document
 
 
-@triton.jit
+@triton.jit(
+    do_not_specialize=[
+        "content_rows",
+        "route_rows",
+        "metadata_rows",
+        "field_rows",
+        "route_literal_rows",
+        "metadata_literal_rows",
+    ],
+    do_not_specialize_on_alignment=[
+        "content_rows",
+        "route_rows",
+        "metadata_rows",
+        "field_rows",
+        "route_literal_rows",
+        "metadata_literal_rows",
+    ],
+)
 def _sparse_encoder_prefix_kernel(
     content_offsets,
     route_document_offsets,
@@ -266,7 +283,18 @@ def prepare_sparse_encoder_prefix_tensors(
     )
 
 
-@triton.jit
+@triton.jit(
+    do_not_specialize=[
+        "row_count",
+        "block_count",
+        "local_window",
+    ],
+    do_not_specialize_on_alignment=[
+        "row_count",
+        "block_count",
+        "local_window",
+    ],
+)
 def _sparse_attention_band_kernel(
     document_offsets,
     positions,

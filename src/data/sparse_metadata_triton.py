@@ -9,7 +9,18 @@ from triton.language.extra import libdevice
 _SCALE_PROGRAM_CAPACITY = 64
 
 
-@triton.jit
+@triton.jit(
+    do_not_specialize=[
+        "input_scale_stride",
+        "physical_stride",
+        "quantization",
+    ],
+    do_not_specialize_on_alignment=[
+        "input_scale_stride",
+        "physical_stride",
+        "quantization",
+    ],
+)
 def _sparse_normalization_metadata_kernel(
     input_scales,
     document_scale_counts,
@@ -22,7 +33,6 @@ def _sparse_normalization_metadata_kernel(
     quantization,
     ROW_TAG: tl.constexpr,
     DOCUMENTS: tl.constexpr,
-    SCALES: tl.constexpr,
     BASIS_WIDTH: tl.constexpr,
     DESCRIPTOR_WIDTH: tl.constexpr,
     SCALE_BLOCK: tl.constexpr,
@@ -109,7 +119,7 @@ def prepare_sparse_normalization_metadata_tensors(
     if len(document_scale_count_values) != document_count:
         raise ValueError("host scale counts do not match sparse metadata pack")
     maximum_basis_count = descriptor_width - 4
-    basis_width = min(scale_count, maximum_basis_count)
+    basis_width = maximum_basis_count
     if scale_count > _SCALE_PROGRAM_CAPACITY:
         raise ValueError(
             "scale count exceeds fixed int64 sparse metadata program ABI"
@@ -147,7 +157,6 @@ def prepare_sparse_normalization_metadata_tensors(
         1 << fractional_bits,
         ROW_TAG=row_tag,
         DOCUMENTS=document_count,
-        SCALES=scale_count,
         BASIS_WIDTH=basis_width,
         DESCRIPTOR_WIDTH=descriptor_width,
         SCALE_BLOCK=_SCALE_PROGRAM_CAPACITY,
