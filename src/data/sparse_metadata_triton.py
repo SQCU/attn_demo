@@ -32,7 +32,7 @@ def _sparse_normalization_metadata_kernel(
     scale_count = tl.load(document_scale_counts + document).to(tl.int64)
     basis_count = tl.minimum(scale_count, BASIS_WIDTH)
 
-    logical_start = tl.zeros((1,), dtype=tl.int64)
+    logical_start = document.to(tl.int64) * 0
     for prior in tl.static_range(0, DOCUMENTS):
         prior_count = tl.load(document_scale_counts + prior).to(tl.int64)
         prior_width = 1 + tl.minimum(prior_count, BASIS_WIDTH)
