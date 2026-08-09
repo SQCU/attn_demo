@@ -63,7 +63,6 @@ from .spectral_image_tokenizer_encoder import (
     ContinuousSITEncoding,
 )
 from .sparse_packed_attention import (
-    build_sparse_packed_local_causal_block_mask,
     build_sparse_packed_local_causal_block_mask_from_tensors,
 )
 from .sparse_encoder_layout_triton import (
@@ -436,6 +435,13 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         sequence_ordinals = torch.empty_like(sequence.ordinals).index_copy(
             0, sequence.source_to_sequence, sequence.ordinals
         )
+        logical_row_terminal = packed.document_offsets[-1]
+        field_mask_tensors = prepare_sparse_attention_band_tensors(
+            packed.document_offsets,
+            packed.local_ordinals,
+            logical_row_terminal,
+            local_window=self.a_epsilon_ztc_estimator.context_length,
+        )
         return PackedEpsilonZTCSequence(
             states=packed.values,
             document_offsets=packed.document_offsets,
@@ -447,9 +453,15 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 sequence_ordinals,
             ),
             contextualizer_block_mask=(
-                self.a_epsilon_ztc_estimator.build_block_mask(
-                    packed.document_offsets,
-                    packed.local_ordinals,
+                build_sparse_packed_local_causal_block_mask_from_tensors(
+                    document_offsets=packed.document_offsets,
+                    positions=packed.local_ordinals,
+                    logical_row_terminal=logical_row_terminal,
+                    local_window=(
+                        self.a_epsilon_ztc_estimator.context_length
+                    ),
+                    block_size=128,
+                    tensors=field_mask_tensors,
                 )
             ),
         )
@@ -732,17 +744,20 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         backbone_mask_tensors = prepare_sparse_attention_band_tensors(
             metadata_prefix.document_offsets,
             metadata_prefix.local_ordinals,
+            metadata_prefix.document_offsets[-1],
             local_window=self.encoder.backbone.config.context_length,
         )
         field_mask_tensors = prepare_sparse_attention_band_tensors(
             field_prefix.document_offsets,
             field_prefix.local_ordinals,
+            field_prefix.document_offsets[-1],
             local_window=self.a_epsilon_ztc_estimator.context_length,
         )
         backbone_mask = (
             build_sparse_packed_local_causal_block_mask_from_tensors(
                 document_offsets=metadata_prefix.document_offsets,
                 positions=metadata_prefix.local_ordinals,
+                logical_row_terminal=metadata_prefix.document_offsets[-1],
                 local_window=self.encoder.backbone.config.context_length,
                 block_size=128,
                 tensors=backbone_mask_tensors,
@@ -751,6 +766,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         field_mask = build_sparse_packed_local_causal_block_mask_from_tensors(
             document_offsets=field_prefix.document_offsets,
             positions=field_prefix.local_ordinals,
+            logical_row_terminal=field_prefix.document_offsets[-1],
             local_window=self.a_epsilon_ztc_estimator.context_length,
             block_size=128,
             tensors=field_mask_tensors,
@@ -1312,14 +1328,20 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             metadata_prefix_layout,
         )
         content_indices = packed.continuous_positions
-        backbone_mask = build_sparse_packed_local_causal_block_mask(
-            document_offsets=metadata_prefix_layout.document_offsets,
-            document_ids=self._row_document_ids(
-                metadata_prefix_layout.document_offsets,
-                metadata_prefix_layout.local_ordinals.shape[0],
-            ),
-            positions=metadata_prefix_layout.local_ordinals,
+        logical_row_terminal = metadata_prefix_layout.document_offsets[-1]
+        backbone_mask_tensors = prepare_sparse_attention_band_tensors(
+            metadata_prefix_layout.document_offsets,
+            metadata_prefix_layout.local_ordinals,
+            logical_row_terminal,
             local_window=self.decoder.backbone.config.context_length,
+        )
+        backbone_mask = build_sparse_packed_local_causal_block_mask_from_tensors(
+            document_offsets=metadata_prefix_layout.document_offsets,
+            positions=metadata_prefix_layout.local_ordinals,
+            logical_row_terminal=logical_row_terminal,
+            local_window=self.decoder.backbone.config.context_length,
+            block_size=128,
+            tensors=backbone_mask_tensors,
         )
         hidden = self.decoder.backbone(
             packed.values,

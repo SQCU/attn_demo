@@ -325,6 +325,7 @@ def prepare_sparse_encoder_prefix_tensors(
 def _sparse_attention_band_kernel(
     document_offsets,
     positions,
+    logical_row_terminal,
     document_ids,
     candidate_counts,
     candidate_indices,
@@ -342,7 +343,12 @@ def _sparse_attention_band_kernel(
 ):
     program = tl.program_id(0)
     rows = program * ROWS + tl.arange(0, ROWS)
-    row_live = rows < row_count
+    physical_row = rows < row_count
+    logical_terminal = tl.minimum(
+        tl.load(logical_row_terminal).to(tl.int64),
+        row_count,
+    )
+    row_live = physical_row & (rows < logical_terminal)
     row_documents = _packed_document_id(
         document_offsets,
         rows,
@@ -350,10 +356,15 @@ def _sparse_attention_band_kernel(
         DOCUMENTS,
         DOCUMENT_BITS,
     )
-    tl.store(document_ids + rows, row_documents, mask=row_live)
+    tl.store(
+        document_ids + rows,
+        tl.where(row_live, row_documents, 0),
+        mask=physical_row,
+    )
 
-    block_live = program < block_count
+    physical_block = program < block_count
     block_start = program * ATTENTION_BLOCK
+    block_live = physical_block & (block_start < logical_terminal)
     block_position = tl.load(
         positions + block_start,
         mask=block_live,
@@ -364,8 +375,16 @@ def _sparse_attention_band_kernel(
         local_window - 1,
     )
     first_key_block = first_key_row // ATTENTION_BLOCK
-    candidate_count = program - first_key_block + 1
-    tl.store(candidate_counts + program, candidate_count, mask=block_live)
+    candidate_count = tl.where(
+        block_live,
+        program - first_key_block + 1,
+        0,
+    )
+    tl.store(
+        candidate_counts + program,
+        candidate_count,
+        mask=physical_block,
+    )
 
     slots = tl.arange(0, CANDIDATE_BLOCK)
     slot_in_capacity = slots < CANDIDATE_CAPACITY
@@ -374,22 +393,18 @@ def _sparse_attention_band_kernel(
     matrix_base = program * CANDIDATE_CAPACITY
     tl.store(
         candidate_indices + matrix_base + slots,
-        candidates,
-        mask=slot_live,
-    )
-    tl.store(
-        candidate_indices + matrix_base + slots,
-        0,
-        mask=block_live & slot_in_capacity & ~slot_live,
+        tl.where(slot_live, candidates, 0),
+        mask=physical_block & slot_in_capacity,
     )
 
     key_end_row = tl.minimum(
         (program + 1) * ATTENTION_BLOCK - 1,
-        row_count - 1,
+        logical_terminal - 1,
     )
+    safe_key_end_row = tl.where(block_live, key_end_row, 0)
     key_end_document = _packed_document_id(
         document_offsets,
-        key_end_row,
+        safe_key_end_row,
         0,
         DOCUMENTS,
         DOCUMENT_BITS,
@@ -403,19 +418,19 @@ def _sparse_attention_band_kernel(
         document_end_row,
         key_end_row + local_window - 1,
     )
+    last_query_row = tl.minimum(last_query_row, logical_terminal - 1)
     last_query_block = last_query_row // ATTENTION_BLOCK
-    query_count = last_query_block - program + 1
-    tl.store(query_counts + program, query_count, mask=block_live)
+    query_count = tl.where(
+        block_live,
+        last_query_block - program + 1,
+        0,
+    )
+    tl.store(query_counts + program, query_count, mask=physical_block)
     query_live = block_live & slot_in_capacity & (slots < query_count)
     tl.store(
         query_indices + matrix_base + slots,
-        program + slots,
-        mask=query_live,
-    )
-    tl.store(
-        query_indices + matrix_base + slots,
-        0,
-        mask=block_live & slot_in_capacity & ~query_live,
+        tl.where(query_live, program + slots, 0),
+        mask=physical_block & slot_in_capacity,
     )
 
 
@@ -447,11 +462,12 @@ def _compact_attention_live_list_kernel(
 def prepare_sparse_attention_band_tensors(
     document_offsets: torch.Tensor,
     positions: torch.Tensor,
+    logical_row_terminal: torch.Tensor,
     *,
     local_window: int,
     block_size: int = 128,
 ) -> SparseAttentionBandTensors:
-    """Construct one exact linear packed BlockMask program in one launch."""
+    """Construct a counted linear BlockMask program over one Kcap slab."""
 
     row_count = positions.shape[0]
     document_count = document_offsets.shape[0] - 1
@@ -478,6 +494,7 @@ def prepare_sparse_attention_band_tensors(
     _sparse_attention_band_kernel[grid](
         document_offsets,
         positions,
+        logical_row_terminal,
         document_ids,
         candidate_counts,
         candidate_indices,

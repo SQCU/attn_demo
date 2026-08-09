@@ -149,6 +149,7 @@ def build_sparse_packed_local_causal_block_mask_from_tensors(
     *,
     document_offsets: torch.Tensor,
     positions: torch.Tensor,
+    logical_row_terminal: torch.Tensor,
     local_window: int,
     block_size: int,
     tensors: SparseAttentionBandTensors,
@@ -167,11 +168,21 @@ def build_sparse_packed_local_causal_block_mask_from_tensors(
     maximum_candidates = candidate_indices.shape[1]
 
     def mask_mod(_batch, _head, query_index, key_index):
+        within_terminal = (
+            query_index < logical_row_terminal
+        ) & (
+            key_index < logical_row_terminal
+        )
         same_document = (
             document_ids[query_index] == document_ids[key_index]
         )
         distance = positions[query_index] - positions[key_index]
-        return same_document & distance.ge(0) & distance.lt(local_window)
+        return (
+            within_terminal
+            & same_document
+            & distance.ge(0)
+            & distance.lt(local_window)
+        )
 
     block_mask = BlockMask(
         seq_lengths=(row_count, row_count),
@@ -231,6 +242,7 @@ def build_sparse_packed_local_causal_block_mask(
     return build_sparse_packed_local_causal_block_mask_from_tensors(
         document_offsets=document_offsets,
         positions=positions,
+        logical_row_terminal=document_offsets[-1],
         local_window=local_window,
         block_size=block_size,
         tensors=tensors,
