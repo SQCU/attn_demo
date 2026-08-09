@@ -73,6 +73,7 @@ def _ffn_config_from_mapping(
         sm120_static_fp8_weight_shadows=bool(
             ffn_values["sm120_static_fp8_weight_shadows"]
         ),
+        training_precision=str(ffn_values["training_precision"]),
         router_bias_update_rate=float(
             ffn_values["router_bias_update_rate"]
         ),
