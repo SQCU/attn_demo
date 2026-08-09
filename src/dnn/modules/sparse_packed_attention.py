@@ -337,6 +337,190 @@ def build_sparse_incremental_local_causal_block_mask(
         key_indices,
     )[:, :candidate_capacity]
 
+    key_blocks = torch.arange(
+        key_block_count,
+        dtype=torch.int64,
+        device=query_positions.device,
+    )
+    key_starts = key_blocks * block_size
+    key_ends = ((key_blocks + 1) * block_size - 1).clamp_max(
+        key_count - 1
+    )
+    padded_key_rows = (key_starts[:, None] + row_slots[None, :]).clamp_max(
+        key_count - 1
+    )
+    key_row_valid = row_slots[None, :] <= (
+        key_ends - key_starts
+    )[:, None]
+    block_key_documents = key_document_ids.index_select(
+        0, padded_key_rows.reshape(-1)
+    ).reshape(key_block_count, block_size)
+    block_key_positions = key_positions.index_select(
+        0, padded_key_rows.reshape(-1)
+    ).reshape(key_block_count, block_size)
+    key_run_starts = key_row_valid & torch.cat((
+        torch.ones(
+            (key_block_count, 1),
+            dtype=torch.bool,
+            device=query_positions.device,
+        ),
+        block_key_documents[:, 1:].ne(block_key_documents[:, :-1]),
+    ), dim=1)
+    key_run_counts = key_run_starts.sum(dim=1, dtype=torch.int64)
+    key_run_ids = key_run_starts.cumsum(dim=1, dtype=torch.int64) - 1
+    key_run_destinations = torch.where(
+        key_row_valid,
+        key_run_ids,
+        torch.full_like(key_run_ids, run_capacity),
+    )
+    key_run_documents = torch.zeros(
+        (key_block_count, run_capacity + 1),
+        dtype=torch.int64,
+        device=query_positions.device,
+    ).scatter_(1, key_run_destinations, block_key_documents)
+    key_run_first_positions = torch.full(
+        (key_block_count, run_capacity + 1),
+        key_count + local_window,
+        dtype=torch.int64,
+        device=query_positions.device,
+    ).scatter_reduce_(
+        1,
+        key_run_destinations,
+        block_key_positions,
+        reduce="amin",
+        include_self=True,
+    )
+    key_run_last_positions = torch.full(
+        (key_block_count, run_capacity + 1),
+        -1,
+        dtype=torch.int64,
+        device=query_positions.device,
+    ).scatter_reduce_(
+        1,
+        key_run_destinations,
+        block_key_positions,
+        reduce="amax",
+        include_self=True,
+    )
+    key_run_documents = key_run_documents[:, :run_capacity]
+    key_run_first_positions = key_run_first_positions[:, :run_capacity]
+    key_run_last_positions = key_run_last_positions[:, :run_capacity]
+    key_run_live = run_slots[None, :].lt(key_run_counts[:, None])
+    query_document_counts = torch.bincount(
+        query_document_ids,
+        minlength=key_document_offsets.shape[0] - 1,
+    )
+    query_document_offsets = torch.cat((
+        query_document_counts.new_zeros(1),
+        query_document_counts.cumsum(0),
+    ))
+    key_document_counts = key_document_offsets.diff()
+    query_start_positions = (
+        key_document_counts - query_document_counts
+    )
+    run_query_starts = query_start_positions.index_select(
+        0, key_run_documents.reshape(-1)
+    ).reshape_as(key_run_documents)
+    run_query_ends = (key_document_counts - 1).index_select(
+        0, key_run_documents.reshape(-1)
+    ).reshape_as(key_run_documents)
+    first_query_positions = torch.maximum(
+        key_run_first_positions,
+        run_query_starts,
+    )
+    last_query_positions = torch.minimum(
+        key_run_last_positions + local_window - 1,
+        run_query_ends,
+    )
+    query_bases = query_document_offsets.index_select(
+        0, key_run_documents.reshape(-1)
+    ).reshape_as(key_run_documents)
+    first_query_rows = query_bases + (
+        first_query_positions - run_query_starts
+    )
+    last_query_rows = query_bases + (
+        last_query_positions - run_query_starts
+    )
+    first_query_blocks = torch.div(
+        first_query_rows, block_size, rounding_mode="floor"
+    )
+    last_query_blocks = torch.div(
+        last_query_rows, block_size, rounding_mode="floor"
+    ).clamp_max(query_block_count - 1)
+    query_candidate_indices = (
+        first_query_blocks[:, :, None] + candidate_slots[None, None, :]
+    )
+    query_candidate_live = (
+        key_run_live[:, :, None]
+        & query_document_counts.index_select(
+            0, key_run_documents.reshape(-1)
+        ).reshape_as(key_run_documents)[:, :, None].gt(0)
+        & first_query_positions[:, :, None].le(
+            last_query_positions[:, :, None]
+        )
+        & query_candidate_indices.le(last_query_blocks[:, :, None])
+    )
+    flat_query_live = query_candidate_live.reshape(key_block_count, -1)
+    flat_query_candidates = query_candidate_indices.reshape(
+        key_block_count, -1
+    )
+    query_live_counts = flat_query_live.sum(dim=1, dtype=torch.int32)
+    query_candidate_capacity = flat_query_live.shape[1]
+    query_destinations = (
+        flat_query_live.cumsum(dim=1, dtype=torch.int64) - 1
+    )
+    query_destinations = torch.where(
+        flat_query_live,
+        query_destinations,
+        torch.full_like(query_destinations, query_candidate_capacity),
+    )
+    query_indices = torch.zeros(
+        (key_block_count, query_candidate_capacity + 1),
+        dtype=torch.int32,
+        device=query_positions.device,
+    ).scatter_(
+        1,
+        query_destinations,
+        flat_query_candidates.to(torch.int32),
+    )[:, :query_candidate_capacity]
+    query_compact_slots = torch.arange(
+        query_candidate_capacity,
+        dtype=torch.int64,
+        device=query_positions.device,
+    )
+    query_compact_live = query_compact_slots[None, :].lt(
+        query_live_counts[:, None]
+    )
+    duplicate_query_boundary = query_compact_live & torch.cat((
+        torch.zeros(
+            (key_block_count, 1),
+            dtype=torch.bool,
+            device=query_positions.device,
+        ),
+        query_indices[:, 1:].eq(query_indices[:, :-1]),
+    ), dim=1)
+    unique_query_live = query_compact_live & ~duplicate_query_boundary
+    unique_query_counts = unique_query_live.sum(dim=1, dtype=torch.int32)
+    unique_query_destinations = (
+        unique_query_live.cumsum(dim=1, dtype=torch.int64) - 1
+    )
+    unique_query_destinations = torch.where(
+        unique_query_live,
+        unique_query_destinations,
+        torch.full_like(
+            unique_query_destinations, query_candidate_capacity
+        ),
+    )
+    query_indices = torch.zeros(
+        (key_block_count, query_candidate_capacity + 1),
+        dtype=torch.int32,
+        device=query_positions.device,
+    ).scatter_(
+        1,
+        unique_query_destinations,
+        query_indices,
+    )[:, :query_candidate_capacity]
+
     def mask_mod(_batch, _head, query_index, key_index):
         same_document = (
             query_document_ids[query_index] == key_document_ids[key_index]
@@ -344,20 +528,22 @@ def build_sparse_incremental_local_causal_block_mask(
         distance = query_positions[query_index] - key_positions[key_index]
         return same_document & distance.ge(0) & distance.lt(local_window)
 
-    return BlockMask.from_kv_blocks(
+    return BlockMask(
+        seq_lengths=(query_count, key_count),
         kv_num_blocks=unique_counts.view(1, 1, query_block_count),
         kv_indices=key_indices.view(
             1, 1, query_block_count, candidate_capacity
         ),
         full_kv_num_blocks=None,
         full_kv_indices=None,
+        q_num_blocks=unique_query_counts.view(1, 1, key_block_count),
+        q_indices=query_indices.view(
+            1, 1, key_block_count, query_candidate_capacity
+        ),
+        full_q_num_blocks=None,
+        full_q_indices=None,
         BLOCK_SIZE=(block_size, block_size),
         mask_mod=mask_mod,
-        seq_lengths=(query_count, key_count),
-        # Avoid PyTorch's generic dense transpose plus argsort.  FlexAttention
-        # accepts forward-only KV block metadata and derives no square routing
-        # operand for this rectangular append call.
-        compute_q_blocks=False,
     )
 
 
