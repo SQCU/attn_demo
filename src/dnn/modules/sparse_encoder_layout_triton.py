@@ -330,7 +330,7 @@ def _sparse_attention_band_kernel(
         (program + 1) * ATTENTION_BLOCK - 1,
         row_count - 1,
     )
-    key_end_document = tl.zeros((1,), dtype=tl.int64)
+    key_end_document = program.to(tl.int64) * 0
     for index in tl.static_range(1, DOCUMENTS + 1):
         key_end_document += key_end_row >= tl.load(
             document_offsets + index
