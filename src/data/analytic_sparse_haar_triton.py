@@ -40,6 +40,7 @@ def _initialize_metadata_kernel(
     SCALES: tl.constexpr,
     CELLS: tl.constexpr,
     CHANNELS: tl.constexpr,
+    ROW_CAPACITY: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     document = tl.arange(0, BLOCK)
@@ -87,17 +88,25 @@ def _initialize_metadata_kernel(
     root_total = tl.sum(root_capacity, axis=0)
     tl.store(
         scale_document_offsets + document,
-        root_prefix,
+        tl.minimum(root_prefix, ROW_CAPACITY),
         mask=live,
     )
     tl.store(
         scale_document_offsets + DOCUMENTS,
-        root_total,
+        tl.minimum(root_total, ROW_CAPACITY),
         mask=document == 0,
     )
     tl.store(scale_candidate_offsets, 0, mask=document == 0)
-    tl.store(scale_candidate_offsets + 1, root_total, mask=document == 0)
-    tl.store(candidate_count, root_total, mask=document == 0)
+    tl.store(
+        scale_candidate_offsets + 1,
+        tl.minimum(root_total, ROW_CAPACITY),
+        mask=document == 0,
+    )
+    tl.store(
+        candidate_count,
+        tl.minimum(root_total, ROW_CAPACITY),
+        mask=document == 0,
+    )
     tl.store(required_rows, root_total, mask=document == 0)
     tl.store(required_work, 0, mask=document == 0)
     tl.store(status, 0, mask=document == 0)
@@ -167,15 +176,17 @@ def _count_children_by_document_kernel(
     relative_epsilon,
     scale_capacities,
     scale_document_counts,
+    status,
     SCALE: tl.constexpr,
     SCALES: tl.constexpr,
     DOCUMENTS: tl.constexpr,
     DOCUMENT_CAPACITY: tl.constexpr,
+    ROW_CAPACITY: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     document = tl.program_id(0)
     lane = tl.arange(0, BLOCK)
-    live_document = document < DOCUMENTS
+    live_document = (document < DOCUMENTS) & (tl.load(status) == 0)
     offset_base = SCALE * (DOCUMENT_CAPACITY + 1)
     start = tl.load(
         scale_document_offsets + offset_base + document,
@@ -187,6 +198,8 @@ def _count_children_by_document_kernel(
         mask=live_document,
         other=0,
     )
+    start = tl.minimum(start, ROW_CAPACITY)
+    stop = tl.minimum(tl.maximum(stop, start), ROW_CAPACITY)
     child_capacity = tl.load(
         scale_capacities + document * SCALES + SCALE + 1,
         mask=live_document,
@@ -241,38 +254,49 @@ def _prefix_child_documents_kernel(
 ):
     document = tl.arange(0, BLOCK)
     live = document < DOCUMENTS
+    healthy = tl.load(status) == 0
     count = tl.load(
         scale_document_counts
         + (SCALE + 1) * DOCUMENT_CAPACITY
         + document,
-        mask=live,
+        mask=live & healthy,
         other=0,
     ).to(tl.int64)
     prefix = tl.cumsum(count, axis=0) - count
     total = tl.sum(count, axis=0)
-    base = tl.load(scale_candidate_offsets + SCALE + 1)
+    base = tl.minimum(
+        tl.load(scale_candidate_offsets + SCALE + 1), ROW_CAPACITY
+    )
     offset_base = (SCALE + 1) * (DOCUMENT_CAPACITY + 1)
     tl.store(
         scale_document_offsets + offset_base + document,
-        base + prefix,
+        tl.minimum(base + prefix, ROW_CAPACITY),
         mask=live,
     )
     tl.store(
         scale_document_offsets + offset_base + DOCUMENTS,
-        base + total,
+        tl.minimum(base + total, ROW_CAPACITY),
         mask=document == 0,
     )
     tl.store(
         scale_candidate_offsets + SCALE + 2,
-        base + total,
+        tl.minimum(base + total, ROW_CAPACITY),
         mask=document == 0,
     )
-    tl.store(candidate_count, base + total, mask=document == 0)
-    tl.atomic_max(required_rows, base + total, mask=document == 0)
+    tl.store(
+        candidate_count,
+        tl.minimum(base + total, ROW_CAPACITY),
+        mask=document == 0,
+    )
+    tl.atomic_max(
+        required_rows,
+        base + total,
+        mask=(document == 0) & healthy,
+    )
     tl.atomic_or(
         status,
         1,
-        mask=(document == 0) & (base + total > ROW_CAPACITY),
+        mask=(document == 0) & healthy & (base + total > ROW_CAPACITY),
     )
 
 
@@ -290,6 +314,7 @@ def _emit_children_by_document_kernel(
     candidate_variation,
     document_rms,
     relative_epsilon,
+    status,
     SCALE: tl.constexpr,
     SCALES: tl.constexpr,
     DOCUMENTS: tl.constexpr,
@@ -299,7 +324,7 @@ def _emit_children_by_document_kernel(
 ):
     document = tl.program_id(0)
     lane = tl.arange(0, BLOCK)
-    live_document = document < DOCUMENTS
+    live_document = (document < DOCUMENTS) & (tl.load(status) == 0)
     parent_offset_base = SCALE * (DOCUMENT_CAPACITY + 1)
     child_offset_base = (SCALE + 1) * (DOCUMENT_CAPACITY + 1)
     start = tl.load(
@@ -312,6 +337,8 @@ def _emit_children_by_document_kernel(
         mask=live_document,
         other=0,
     )
+    start = tl.minimum(start, ROW_CAPACITY)
+    stop = tl.minimum(tl.maximum(stop, start), ROW_CAPACITY)
     output_base = tl.load(
         scale_document_offsets + child_offset_base + document,
         mask=live_document,
@@ -375,14 +402,16 @@ def _retain_and_link_by_document_kernel(
     candidate_keep,
     candidate_parents,
     candidate_parent_slots,
+    status,
     SCALE: tl.constexpr,
     DOCUMENTS: tl.constexpr,
     DOCUMENT_CAPACITY: tl.constexpr,
+    ROW_CAPACITY: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     document = tl.program_id(0)
     lane = tl.arange(0, BLOCK)
-    live_document = document < DOCUMENTS
+    live_document = (document < DOCUMENTS) & (tl.load(status) == 0)
     offset_base = SCALE * (DOCUMENT_CAPACITY + 1)
     start = tl.load(
         scale_document_offsets + offset_base + document,
@@ -394,6 +423,8 @@ def _retain_and_link_by_document_kernel(
         mask=live_document,
         other=0,
     )
+    start = tl.minimum(start, ROW_CAPACITY)
+    stop = tl.minimum(tl.maximum(stop, start), ROW_CAPACITY)
     cursor = tl.zeros((), tl.int64)
     while cursor < stop - start:
         row = start + cursor + lane
@@ -407,7 +438,11 @@ def _retain_and_link_by_document_kernel(
         parent = tl.load(candidate_parents + row, mask=keep, other=-1)
         slot = tl.load(candidate_parent_slots + row, mask=keep, other=0)
         bit = tl.where(SCALE == 1, 1, 1 << slot)
-        tl.atomic_or(candidate_masks + parent, bit, mask=keep & (parent >= 0))
+        tl.atomic_or(
+            candidate_masks + parent,
+            bit,
+            mask=keep & (parent >= 0) & (parent < ROW_CAPACITY),
+        )
         cursor += BLOCK
 
 
@@ -417,6 +452,7 @@ def _final_offsets_kernel(
     scale_offsets,
     scale_document_offsets,
     logical_row_count,
+    status,
     SCALES: tl.constexpr,
     DOCUMENTS: tl.constexpr,
     DOCUMENT_CAPACITY: tl.constexpr,
@@ -425,7 +461,7 @@ def _final_offsets_kernel(
     document = tl.arange(0, BLOCK)
     scale_base = tl.zeros(document.shape, tl.int64)
     for scale in range(SCALES):
-        live = document < DOCUMENTS
+        live = (document < DOCUMENTS) & (tl.load(status) == 0)
         count = tl.load(
             scale_document_counts + scale * DOCUMENT_CAPACITY + document,
             mask=live,
@@ -454,15 +490,17 @@ def _count_retained_by_scale_document_kernel(
     candidate_scale_document_offsets,
     candidate_keep,
     scale_document_counts,
+    status,
     SCALES: tl.constexpr,
     DOCUMENTS: tl.constexpr,
     DOCUMENT_CAPACITY: tl.constexpr,
+    ROW_CAPACITY: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     program = tl.program_id(0)
     scale = program // DOCUMENTS
     document = program % DOCUMENTS
-    live_program = scale < SCALES
+    live_program = (scale < SCALES) & (tl.load(status) == 0)
     lane = tl.arange(0, BLOCK)
     offset_base = scale * (DOCUMENT_CAPACITY + 1)
     start = tl.load(
@@ -475,6 +513,8 @@ def _count_retained_by_scale_document_kernel(
         mask=live_program,
         other=0,
     )
+    start = tl.minimum(start, ROW_CAPACITY)
+    stop = tl.minimum(tl.maximum(stop, start), ROW_CAPACITY)
     cursor = tl.zeros((), tl.int64)
     total = tl.zeros((), tl.int64)
     while cursor < stop - start:
@@ -508,16 +548,18 @@ def _compact_by_scale_document_kernel(
     significant,
     masks,
     scale_squared_sums,
+    status,
     SCALES: tl.constexpr,
     DOCUMENTS: tl.constexpr,
     DOCUMENT_CAPACITY: tl.constexpr,
     ROW_WIDTH: tl.constexpr,
+    ROW_CAPACITY: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     program = tl.program_id(0)
     scale = program // DOCUMENTS
     document = program % DOCUMENTS
-    live_program = scale < SCALES
+    live_program = (scale < SCALES) & (tl.load(status) == 0)
     lane = tl.arange(0, BLOCK)
     offset_base = scale * (DOCUMENT_CAPACITY + 1)
     start = tl.load(
@@ -530,6 +572,8 @@ def _compact_by_scale_document_kernel(
         mask=live_program,
         other=0,
     )
+    start = tl.minimum(start, ROW_CAPACITY)
+    stop = tl.minimum(tl.maximum(stop, start), ROW_CAPACITY)
     output_base = tl.load(
         output_scale_document_offsets + offset_base + document,
         mask=live_program,
@@ -547,23 +591,24 @@ def _compact_by_scale_document_kernel(
         valid = tl.load(
             candidate_valid_counts + row, mask=keep, other=0
         )
-        tl.store(documents + output, document, mask=keep)
-        tl.store(scales + output, scale, mask=keep)
+        output_live = keep & (output < ROW_CAPACITY)
+        tl.store(documents + output, document, mask=output_live)
+        tl.store(scales + output, scale, mask=output_live)
         tl.store(
             ordinals + output,
             tl.load(candidate_ordinals + row, mask=keep, other=0),
-            mask=keep,
+            mask=output_live,
         )
-        tl.store(valid_counts + output, valid, mask=keep)
+        tl.store(valid_counts + output, valid, mask=output_live)
         tl.store(
             significant + output,
             tl.load(candidate_significant + row, mask=keep, other=False),
-            mask=keep,
+            mask=output_live,
         )
         tl.store(
             masks + output,
             tl.load(candidate_masks + row, mask=keep, other=0),
-            mask=keep,
+            mask=output_live,
         )
         lane_square = tl.zeros(lane.shape, tl.float32)
         for column in range(ROW_WIDTH):
@@ -573,7 +618,9 @@ def _compact_by_scale_document_kernel(
                 other=0.0,
             )
             tl.store(
-                values + output * ROW_WIDTH + column, value, mask=keep
+                values + output * ROW_WIDTH + column,
+                value,
+                mask=output_live,
             )
             lane_square += value.to(tl.float32) * value.to(tl.float32)
         square_total += tl.sum(tl.where(keep, lane_square, 0.0), axis=0)
@@ -635,6 +682,7 @@ def execute_sparse_haar_traversal(
         SCALES=scales,
         CELLS=geometry.cells_per_brick,
         CHANNELS=geometry.channels,
+        ROW_CAPACITY=workspace.row_capacity,
         BLOCK=document_block,
     )
     _fill_roots_kernel[
@@ -690,10 +738,12 @@ def execute_sparse_haar_traversal(
             geometry.relative_epsilon,
             workspace.scale_capacities,
             workspace.scale_document_counts,
+            workspace.status,
             SCALE=scale,
             SCALES=scales,
             DOCUMENTS=documents,
             DOCUMENT_CAPACITY=workspace.document_capacity,
+            ROW_CAPACITY=workspace.row_capacity,
             BLOCK=128,
         )
         _prefix_child_documents_kernel[(1,)](
@@ -722,6 +772,7 @@ def execute_sparse_haar_traversal(
             workspace.candidate_variation_bounds,
             workspace.document_rms,
             geometry.relative_epsilon,
+            workspace.status,
             SCALE=scale,
             SCALES=scales,
             DOCUMENTS=documents,
@@ -737,18 +788,22 @@ def execute_sparse_haar_traversal(
             workspace.candidate_keep,
             workspace.candidate_parent_indices,
             workspace.candidate_parent_slots,
+            workspace.status,
             SCALE=scale,
             DOCUMENTS=documents,
             DOCUMENT_CAPACITY=workspace.document_capacity,
+            ROW_CAPACITY=workspace.row_capacity,
             BLOCK=128,
         )
     _count_retained_by_scale_document_kernel[(scales * documents,)](
         workspace.candidate_scale_document_offsets,
         workspace.candidate_keep,
         workspace.scale_document_counts,
+        workspace.status,
         SCALES=scales,
         DOCUMENTS=documents,
         DOCUMENT_CAPACITY=workspace.document_capacity,
+        ROW_CAPACITY=workspace.row_capacity,
         BLOCK=128,
     )
     _final_offsets_kernel[(1,)](
@@ -756,6 +811,7 @@ def execute_sparse_haar_traversal(
         workspace.scale_offsets,
         workspace.scale_document_offsets,
         workspace.logical_row_count,
+        workspace.status,
         SCALES=scales,
         DOCUMENTS=documents,
         DOCUMENT_CAPACITY=workspace.document_capacity,
@@ -778,10 +834,12 @@ def execute_sparse_haar_traversal(
         workspace.significant,
         workspace.successor_masks,
         workspace.ground_truth_scale_squared_sums,
+        workspace.status,
         SCALES=scales,
         DOCUMENTS=documents,
         DOCUMENT_CAPACITY=workspace.document_capacity,
         ROW_WIDTH=workspace.values.shape[1],
+        ROW_CAPACITY=workspace.row_capacity,
         BLOCK=128,
     )
 

@@ -492,15 +492,26 @@ def _prepare_rms_kernel(
     row_offsets,
     row_scales,
     document_square_sums,
+    status,
     DOCUMENTS: tl.constexpr,
+    ROW_CAPACITY: tl.constexpr,
     SCALE: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     document = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
     row_start = tl.load(row_offsets + SCALE)
     row_count = tl.load(row_offsets + SCALE + 1) - row_start
-    first_scale = tl.load(row_scales + row_start, mask=row_count > 0, other=-1)
-    live = (document < DOCUMENTS) & (first_scale == 0)
+    healthy = tl.load(status) == 0
+    first_scale = tl.load(
+        row_scales + row_start,
+        mask=healthy & (row_count > 0) & (row_start < ROW_CAPACITY),
+        other=-1,
+    )
+    live = (
+        (document < DOCUMENTS)
+        & (first_scale == 0)
+        & healthy
+    )
     tl.store(document_square_sums + document, 0.0, mask=live)
 
 
@@ -719,10 +730,20 @@ def _evaluate_roots_dfs_kernel(
     cell = (index // 4) % CELLS
     slot = index % 4
     row_index = row_start + row_local
-    row_live = row_local < row_count
+    healthy = tl.load(status) == 0
+    row_live = (
+        (row_local < row_count)
+        & (row_index < ROW_CAPACITY)
+        & healthy
+    )
     scale = tl.load(row_scales + row_index, mask=row_live, other=0)
     slot_live = (scale != 0) | (slot == 0)
-    active = row_live & slot_live & (row_index < ROW_CAPACITY)
+    active = (
+        row_live
+        & slot_live
+        & (row_index < ROW_CAPACITY)
+        & healthy
+    )
     document = tl.load(row_documents + row_index, mask=active, other=0)
     kind = tl.load(document_kind_ids + document, mask=active, other=0)
     supported = (kind == DRAGON_KIND) | (kind == TEXT_KIND)
@@ -1023,6 +1044,7 @@ def _emit_rows_kernel(
     work_sums,
     work_square_sums,
     root_indices,
+    status,
     CELLS: tl.constexpr,
     ROW_WIDTH: tl.constexpr,
     ROW_CAPACITY: tl.constexpr,
@@ -1033,7 +1055,11 @@ def _emit_rows_kernel(
     row_start = tl.load(row_offsets + SCALE)
     row_count = tl.load(row_offsets + SCALE + 1) - row_start
     row_index = row_start + row_local
-    live = (row_local < row_count) & (row_index < ROW_CAPACITY)
+    live = (
+        (row_local < row_count)
+        & (row_index < ROW_CAPACITY)
+        & (tl.load(status) == 0)
+    )
     document = tl.load(row_documents + row_index, mask=live, other=0)
     kind = tl.load(document_kind_ids + document, mask=live, other=0)
     is_dragon = kind == DRAGON_KIND
@@ -1232,15 +1258,26 @@ def _finalize_rms_kernel(
     document_square_sums,
     image_sizes,
     document_rms,
+    status,
     DOCUMENTS: tl.constexpr,
+    ROW_CAPACITY: tl.constexpr,
     SCALE: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     document = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
     row_start = tl.load(row_offsets + SCALE)
     row_count = tl.load(row_offsets + SCALE + 1) - row_start
-    first_scale = tl.load(row_scales + row_start, mask=row_count > 0, other=-1)
-    live = (document < DOCUMENTS) & (first_scale == 0)
+    healthy = tl.load(status) == 0
+    first_scale = tl.load(
+        row_scales + row_start,
+        mask=healthy & (row_count > 0) & (row_start < ROW_CAPACITY),
+        other=-1,
+    )
+    live = (
+        (document < DOCUMENTS)
+        & (first_scale == 0)
+        & healthy
+    )
     height = tl.load(image_sizes + document * 2, mask=live, other=1)
     width = tl.load(image_sizes + document * 2 + 1, mask=live, other=1)
     square_sum = tl.load(document_square_sums + document, mask=live, other=0.0)
@@ -1304,7 +1341,9 @@ def _execute_cuda(
         row_offsets,
         row_scales,
         document_square_sums,
+        status,
         DOCUMENTS=document_count,
+        ROW_CAPACITY=row_capacity,
         SCALE=scale_index,
         BLOCK=block,
     )
@@ -1364,6 +1403,7 @@ def _execute_cuda(
         work_sums,
         work_square_sums,
         root_indices,
+        status,
         CELLS=cells,
         ROW_WIDTH=row_width,
         ROW_CAPACITY=row_capacity,
@@ -1376,7 +1416,9 @@ def _execute_cuda(
         document_square_sums,
         image_sizes,
         document_rms,
+        status,
         DOCUMENTS=document_count,
+        ROW_CAPACITY=row_capacity,
         SCALE=scale_index,
         BLOCK=block,
     )
