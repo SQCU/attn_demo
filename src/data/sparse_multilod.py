@@ -13,47 +13,7 @@ from typing import NamedTuple
 import torch
 
 from .analytic_sparse_haar import PackedSparseHaarCoefficients
-from .coefficients import CoefficientLayout
 
-
-@dataclass(slots=True)
-class SparseCoefficientRows:
-    """Occupied or routing-required rows from one coefficient scale.
-
-    ``valid_counts`` replaces a dense boolean validity tensor. For complete
-    dyadic rows it is identically the row width; only a terminal partial row
-    can differ. ``significant`` is one row flag, not a mask over the dense
-    address space. Ancestors retained solely to reach significant descendants
-    have ``significant=False`` and a nonzero ``successor_masks`` value.
-    """
-
-    values: torch.Tensor
-    ordinals: torch.Tensor
-    valid_counts: torch.Tensor
-    significant: torch.Tensor
-    successor_masks: torch.Tensor
-    capacity: int
-
-    @property
-    def row_count(self) -> int:
-        return self.values.shape[0]
-
-
-@dataclass(slots=True)
-class SparseMultiLODDocument:
-    """One exact epsilon-support coefficient tree and its public geometry."""
-
-    layout: CoefficientLayout
-    scales: tuple[SparseCoefficientRows, ...]
-    ground_truth_scale_squared_sums: torch.Tensor
-    ground_truth_scale_valid_counts: torch.Tensor
-    document_rms: torch.Tensor
-    relative_epsilon: float
-    source_parameters: object
-
-    @property
-    def row_count(self) -> int:
-        return sum(scale.row_count for scale in self.scales)
 
 @dataclass(slots=True)
 class PackedSparseCoefficientScale:
@@ -73,8 +33,6 @@ class PackedSparseCoefficientScale:
 
     @property
     def document_row_counts(self) -> torch.Tensor:
-        """Device-resident ragged counts derived from canonical offsets."""
-
         return self.document_offsets.diff()
 
 
@@ -107,33 +65,10 @@ class SparseMultiLODBatch:
         )).sum(dim=0)
 
     def document_scale_row_counts(self) -> torch.Tensor:
-        """Return ragged storage counts without a document-by-capacity mask."""
-
         return torch.stack(tuple(
-            scale.document_row_counts
-            for scale in self.scales
+            scale.document_row_counts for scale in self.scales
         )).transpose(0, 1)
 
-
-def sparse_scale_statistics(
-    scales: tuple[SparseCoefficientRows, ...],
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Measure each stored GT band without allocating its dense capacity."""
-
-    squared_sums = []
-    valid_counts = []
-    for rows in scales:
-        width = rows.values.shape[-1]
-        valid = torch.arange(
-            width,
-            dtype=torch.int64,
-            device=rows.values.device,
-        )[None, :].lt(rows.valid_counts.to(torch.int64)[:, None])
-        squared_sums.append(
-            rows.values.float().square().masked_fill(~valid, 0.0).sum()
-        )
-        valid_counts.append(rows.valid_counts.to(torch.int64).sum())
-    return torch.stack(tuple(squared_sums)), torch.stack(tuple(valid_counts))
 
 @dataclass(slots=True)
 class SparseCoefficientTokenLayout:
@@ -149,14 +84,7 @@ class SparseCoefficientTokenLayout:
 
 @dataclass(slots=True)
 class SparseCoefficientTokenBatch:
-    """One physical coefficient-tree row per DNN content token.
-
-    Values remain scale-separated because approximation rows have width
-    ``channels * cells_per_brick`` while every detail row has width
-    ``3 * channels * cells_per_brick``. ``scale_sequence_indices`` maps those
-    rows into one document-major, scale-major causal stream. Every leading
-    dimension is bounded by retained row count ``K``.
-    """
+    """One physical coefficient-tree row per DNN content token."""
 
     scale_values: tuple[torch.Tensor, ...]
     scale_ordinals: tuple[torch.Tensor, ...]
@@ -206,224 +134,6 @@ class SparseTreeRouteSample(NamedTuple):
     scale_ordinals: tuple[torch.Tensor, ...]
     successor_logits: torch.Tensor
     successor_targets: torch.Tensor
-
-
-def sparse_row_valid_counts(
-    layout: CoefficientLayout,
-    scale: int,
-    ordinals: torch.Tensor,
-) -> torch.Tensor:
-    """Derive sparse-row payload counts from geometry, never stored support.
-
-    This applies equally to ground-truth rows and policy-selected ordinals that
-    are absent from the epsilon tree. In particular, a predicted-only terminal
-    row receives its true partial payload count instead of a full-width default.
-    """
-
-    if scale == 0:
-        spatial_divisor = 1 << layout.levels
-        values_per_cell = layout.channels
-    else:
-        spatial_divisor = 1 << (layout.levels - scale + 1)
-        values_per_cell = 3 * layout.channels
-    cell_count = (
-        (layout.height // spatial_divisor)
-        * (layout.width // spatial_divisor)
-    )
-    return (
-        cell_count - ordinals * layout.cells_per_brick
-    ).clamp(min=0, max=layout.cells_per_brick).mul(values_per_cell).to(
-        torch.int32
-    )
-
-
-def _empty_rows(
-    reference: SparseCoefficientRows,
-) -> SparseCoefficientRows:
-    return SparseCoefficientRows(
-        values=reference.values[:0],
-        ordinals=reference.ordinals[:0],
-        valid_counts=reference.valid_counts[:0],
-        significant=reference.significant[:0],
-        successor_masks=reference.successor_masks[:0],
-        capacity=0,
-    )
-
-
-def _coalesce_row_tensors(
-    tensors: tuple[torch.Tensor, ...],
-) -> torch.Tensor:
-    """Return a spanning view when ragged document rows share one storage."""
-
-    first = next((tensor for tensor in tensors if tensor.shape[0]), None)
-    if first is None:
-        return tensors[0][:0]
-    last = next(tensor for tensor in reversed(tensors) if tensor.shape[0])
-    total_rows = sum(tensor.shape[0] for tensor in tensors)
-    row_width = first.numel() // first.shape[0]
-    can_span = (
-        first.is_contiguous()
-        and last.is_contiguous()
-        and first.shape[1:] == last.shape[1:]
-        and first.untyped_storage().data_ptr()
-        == last.untyped_storage().data_ptr()
-        and last.storage_offset()
-        == first.storage_offset()
-        + (total_rows - last.shape[0]) * row_width
-    )
-    if not can_span:
-        return torch.cat(tensors)
-    return torch.as_strided(
-        first,
-        size=(sum(tensor.shape[0] for tensor in tensors), *first.shape[1:]),
-        stride=first.stride(),
-        storage_offset=first.storage_offset(),
-    )
-
-
-def pack_sparse_multilod_documents(
-    documents: tuple[SparseMultiLODDocument, ...],
-) -> SparseMultiLODBatch:
-    """Pack sparse rows without padding documents or scale capacities."""
-
-    if not documents:
-        raise ValueError("sparse packing requires at least one document")
-    if any(not document.scales for document in documents):
-        raise ValueError("every sparse document requires an approximation scale")
-    scale_count = max(len(document.scales) for document in documents)
-    reference_by_scale = []
-    for scale in range(scale_count):
-        reference_by_scale.append(
-            next(
-                document.scales[scale]
-                for document in documents
-                if scale < len(document.scales)
-            )
-        )
-    packed_scales = []
-    for scale in range(scale_count):
-        rows = tuple(
-            (
-                document.scales[scale]
-                if scale < len(document.scales)
-                else _empty_rows(reference_by_scale[scale])
-            )
-            for document in documents
-        )
-        counts = torch.tensor(
-            tuple(row.row_count for row in rows),
-            dtype=torch.int64,
-            device=rows[0].values.device,
-        )
-        packed_scales.append(
-            PackedSparseCoefficientScale(
-                values=_coalesce_row_tensors(tuple(
-                    row.values for row in rows
-                )),
-                ordinals=_coalesce_row_tensors(tuple(
-                    row.ordinals for row in rows
-                )),
-                valid_counts=_coalesce_row_tensors(tuple(
-                    row.valid_counts for row in rows
-                )),
-                significant=_coalesce_row_tensors(tuple(
-                    row.significant for row in rows
-                )),
-                successor_masks=_coalesce_row_tensors(tuple(
-                    row.successor_masks for row in rows
-                )),
-                document_offsets=torch.cat(
-                    (counts.new_zeros(1), counts.cumsum(0))
-                ),
-                document_capacities=torch.tensor(
-                    tuple(row.capacity for row in rows),
-                    dtype=torch.int64,
-                    device=counts.device,
-                ),
-            )
-        )
-    squared_sum_rows = []
-    valid_count_rows = []
-    for document in documents:
-        if (
-            document.ground_truth_scale_squared_sums.shape[0]
-            < len(document.scales)
-            or document.ground_truth_scale_valid_counts.shape[0]
-            < len(document.scales)
-        ):
-            raise ValueError(
-                "ground-truth scale statistics must cover every admitted scale"
-            )
-        admitted = len(document.scales)
-        squared = document.ground_truth_scale_squared_sums[:admitted]
-        valid = document.ground_truth_scale_valid_counts[:admitted]
-        if admitted < scale_count:
-            squared = torch.cat((
-                squared,
-                squared.new_zeros(scale_count - admitted),
-            ))
-            valid = torch.cat((
-                valid,
-                valid.new_zeros(scale_count - admitted),
-            ))
-        squared_sum_rows.append(squared)
-        valid_count_rows.append(valid)
-    ground_truth_squared_sums = torch.stack(tuple(squared_sum_rows))
-    ground_truth_valid_counts = torch.stack(tuple(valid_count_rows))
-    device = ground_truth_squared_sums.device
-    document_scale_counts = tuple(
-        len(document.scales) for document in documents
-    )
-    document_scale_counts_tensor = torch.tensor(
-        document_scale_counts,
-        dtype=torch.int64,
-        device=device,
-    )
-    relative_epsilon = torch.tensor(
-        tuple(document.relative_epsilon for document in documents),
-        dtype=torch.float32,
-        device=device,
-    )
-    return SparseMultiLODBatch(
-        scales=tuple(packed_scales),
-        document_rms=torch.stack(
-            tuple(document.document_rms for document in documents)
-        ),
-        ground_truth_scale_squared_sums=ground_truth_squared_sums,
-        ground_truth_scale_valid_counts=ground_truth_valid_counts,
-        relative_epsilon=relative_epsilon,
-        document_scale_capacities_tensor=torch.tensor(
-            tuple(tuple(
-                document.scales[scale].capacity
-                if scale < len(document.scales) else 0
-                for scale in range(scale_count)
-            ) for document in documents),
-            dtype=torch.int64,
-            device=device,
-        ),
-        document_scale_counts_tensor=document_scale_counts_tensor,
-        field_geometry_values=torch.tensor(tuple(
-            (
-                document.layout.height,
-                document.layout.width,
-                document.layout.levels,
-                document.layout.cells_per_brick,
-                len(document.scales),
-            )
-            for document in documents
-        ), dtype=torch.float32, device=device),
-        coefficient_layout_geometry=torch.tensor(tuple(
-            (
-                document.layout.height,
-                document.layout.width,
-                document.layout.levels,
-                document.layout.cells_per_brick,
-                document.layout.channels,
-            )
-            for document in documents
-        ), dtype=torch.int64, device=device),
-        log_relative_epsilon=relative_epsilon.log(),
-    )
 
 
 def sparse_multilod_batch_from_packed_haar(
@@ -734,18 +444,14 @@ def prepare_sparse_tree_execution(
 
 __all__ = [
     "PackedSparseCoefficientScale",
-    "SparseCoefficientRows",
     "SparseCoefficientTokenBatch",
     "SparseCoefficientTokenLayout",
     "SparseMultiLODBatch",
-    "SparseMultiLODDocument",
     "SparseTreeRoute",
     "SparseTreeExecution",
     "expand_sparse_tree_route",
-    "pack_sparse_multilod_documents",
     "prepare_sparse_coefficient_tokens",
     "prepare_sparse_tree_execution",
     "sparse_multilod_batch_from_packed_haar",
-    "sparse_row_valid_counts",
     "sparse_tree_route_from_coefficients",
 ]
