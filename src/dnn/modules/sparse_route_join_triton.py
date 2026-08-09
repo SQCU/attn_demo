@@ -335,11 +335,13 @@ def _target_join_kernel(
     valid_cells = tl.minimum(
         tl.maximum(cells - ordinal * cells_per_brick, 0), cells_per_brick
     )
-    fallback_valid = valid_cells * channels * tl.where(scale == 0, 1, 3)
+    absent_source_valid = (
+        valid_cells * channels * tl.where(scale == 0, 1, 3)
+    )
     source_valid = tl.load(
         source_valid_counts + source, mask=row_live & present, other=0
     )
-    valid = tl.where(present, source_valid, fallback_valid)
+    valid = tl.where(present, source_valid, absent_source_valid)
     value = tl.load(
         source_values + source * ROW_WIDTH + columns,
         mask=row_live & present & (columns < source_valid),

@@ -12,6 +12,7 @@ def _program_forward_kernel(
     stage_ids,
     atom_codes,
     atom_biases,
+    logical_row_count,
     output,
     LATENT_DIM: tl.constexpr,
     LATENT_BLOCK: tl.constexpr,
@@ -22,10 +23,11 @@ def _program_forward_kernel(
     coordinate = tl.program_id(1)
     dimensions = tl.arange(0, LATENT_BLOCK)
     dimension_live = dimensions < LATENT_DIM
-    document = tl.load(document_ids + row).to(tl.int64)
+    live = row < tl.load(logical_row_count)
+    document = tl.load(document_ids + row, mask=live, other=0).to(tl.int64)
     feature = tl.load(
         features + row * LATENT_DIM + dimensions,
-        mask=dimension_live,
+        mask=live & dimension_live,
         other=0.0,
     ).to(tl.float32)
     value = 0.0
@@ -45,7 +47,7 @@ def _program_forward_kernel(
         value += tl.load(
             atom_biases + (stage * CODEBOOK_SIZE + code) * 8 + coordinate
         ).to(tl.float32)
-    tl.store(output + row * 8 + coordinate, value)
+    tl.store(output + row * 8 + coordinate, tl.where(live, value, 0.0))
 
 
 @triton.jit
@@ -54,6 +56,7 @@ def _program_feature_backward_kernel(
     document_ids,
     stage_ids,
     atom_codes,
+    logical_row_count,
     feature_gradient,
     LATENT_DIM: tl.constexpr,
     LATENT_BLOCK: tl.constexpr,
@@ -63,7 +66,8 @@ def _program_feature_backward_kernel(
     row = tl.program_id(0)
     dimensions = tl.arange(0, LATENT_BLOCK)
     dimension_live = dimensions < LATENT_DIM
-    document = tl.load(document_ids + row).to(tl.int64)
+    live = row < tl.load(logical_row_count)
+    document = tl.load(document_ids + row, mask=live, other=0).to(tl.int64)
     gradient = tl.zeros((LATENT_BLOCK,), tl.float32)
     for stage in tl.static_range(STAGE_COUNT):
         code = tl.load(
@@ -79,13 +83,13 @@ def _program_feature_backward_kernel(
             )
             atom = tl.load(
                 atom_codes + atom_offset + dimensions,
-                mask=dimension_live,
+                mask=live & dimension_live,
                 other=0.0,
             ).to(tl.float32)
             gradient += output_value_gradient * atom
     tl.store(
         feature_gradient + row * LATENT_DIM + dimensions,
-        gradient,
+        tl.where(live, gradient, 0.0),
         mask=dimension_live,
     )
 
@@ -153,6 +157,7 @@ class _SparseProgramProjection(torch.autograd.Function):
         stage_ids: torch.Tensor,
         atom_codes: torch.Tensor,
         atom_biases: torch.Tensor,
+        logical_row_count: torch.Tensor,
     ) -> torch.Tensor:
         row_count, latent_dim = features.shape
         stage_count, codebook_size = atom_codes.shape[:2]
@@ -167,6 +172,7 @@ class _SparseProgramProjection(torch.autograd.Function):
             stage_ids,
             atom_codes,
             atom_biases,
+            logical_row_count,
             output,
             LATENT_DIM=latent_dim,
             LATENT_BLOCK=triton.next_power_of_2(latent_dim),
@@ -180,6 +186,7 @@ class _SparseProgramProjection(torch.autograd.Function):
             document_offsets,
             stage_ids,
             atom_codes,
+            logical_row_count,
         )
         ctx.stage_count = stage_count
         ctx.codebook_size = codebook_size
@@ -193,6 +200,7 @@ class _SparseProgramProjection(torch.autograd.Function):
             document_offsets,
             stage_ids,
             atom_codes,
+            logical_row_count,
         ) = ctx.saved_tensors
         row_count, latent_dim = features.shape
         latent_block = triton.next_power_of_2(latent_dim)
@@ -211,6 +219,7 @@ class _SparseProgramProjection(torch.autograd.Function):
             document_ids,
             stage_ids,
             atom_codes,
+            logical_row_count,
             feature_gradient,
             LATENT_DIM=latent_dim,
             LATENT_BLOCK=latent_block,
@@ -243,6 +252,7 @@ class _SparseProgramProjection(torch.autograd.Function):
             None,
             atom_gradient,
             bias_gradient,
+            None,
         )
 
 
@@ -253,11 +263,14 @@ def sparse_epsilon_ztc_program_contributions(
     stage_ids: torch.Tensor,
     atom_codes: torch.Tensor,
     atom_biases: torch.Tensor,
+    logical_row_count: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Project selected document programs over retained rows in one launch."""
 
     if features.shape[0] == 0:
         return features.new_empty((0, 8), dtype=torch.float32)
+    if logical_row_count is None:
+        logical_row_count = document_offsets[-1]
     return _SparseProgramProjection.apply(
         features,
         document_ids,
@@ -265,6 +278,7 @@ def sparse_epsilon_ztc_program_contributions(
         stage_ids,
         atom_codes,
         atom_biases,
+        logical_row_count,
     )
 
 
