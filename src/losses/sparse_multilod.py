@@ -13,7 +13,7 @@ from src.data.sparse_tree_statistics import (
     combine_sparse_tree_laws,
     sparse_tree_law_from_packed_rows,
 )
-from .spectral_support_preserving import support_preserving_prefix_losses
+from .sparse_coefficient_triton import counted_coefficient_statistics
 from .sparse_frontier_triton import counted_frontier_statistics
 
 
@@ -429,118 +429,143 @@ def sparse_multilod_losses(
             "sparse multi-LOD training requires the configured "
             "support-preserving objective"
         )
-    aligned_predictions = []
-    target_validity = []
-    target_valid_coefficients = []
     coefficients = prepared.ground_truth_coefficients
-    target_row_total = 0
-    reference = coefficients.scales[0].values
-    predicted_row_total = torch.zeros(
-        (), dtype=torch.int64, device=reference.device
-    )
-    missed_row_total = torch.zeros(
-        (), dtype=torch.int64, device=reference.device
-    )
-    excess_row_total = torch.zeros_like(missed_row_total)
     policy_targets = encoder_forward.on_policy_targets
-    scale_count = len(prepared.ground_truth_coefficients.scales)
-    for scale in range(scale_count):
-        if scale < len(decoding.scale_values):
-            predicted = decoding.scale_values[scale]
-            executed_present = policy_targets.scale_present[scale]
-            predicted_row_total.add_(executed_present.numel())
-            excess_row_total.add_((~executed_present).sum())
+    scale_count = coefficients.scale_offsets.shape[0] - 1
+    document_count = coefficients.document_scale_counts.shape[0]
+    target_keys = (
+        coefficients.scale_ids * document_count + coefficients.document_ids
+    )
+    prediction_keys = (
+        decoding.scale_ids * document_count + decoding.document_ids
+    )
+    prediction_positions, prediction_present = sparse_ordered_lookup(
+        target_keys,
+        coefficients.ordinals,
+        prediction_keys,
+        decoding.ordinals,
+        logical_query_count=coefficients.logical_row_count,
+        logical_source_count=decoding.logical_row_count,
+    )
+    relative_epsilons = torch.as_tensor(
+        configuration["relative_epsilons"],
+        dtype=torch.float32,
+        device=decoding.values.device,
+    )
+    statistics = counted_coefficient_statistics(
+        prediction=decoding.values,
+        prediction_scale_ids=decoding.scale_ids,
+        prediction_valid_counts=policy_targets.valid_counts,
+        prediction_target_present=policy_targets.present,
+        logical_prediction_rows=decoding.logical_row_count,
+        target=coefficients.values,
+        target_scale_ids=coefficients.scale_ids,
+        target_document_ids=coefficients.document_ids,
+        target_valid_counts=coefficients.valid_counts,
+        prediction_positions=prediction_positions,
+        prediction_present=prediction_present,
+        logical_target_rows=coefficients.logical_row_count,
+        document_rms_square=coefficients.document_rms.float().square(),
+        relative_epsilons=relative_epsilons,
+        scale_count=scale_count,
+        charbonnier_epsilon=float(configuration["charbonnier_epsilon"]),
+        gate_temperature=float(configuration["gate_temperature"]),
+        denominator_epsilon=float(configuration["denominator_epsilon"]),
+    )
+    scale_statistics = statistics.scale_document.to(accumulation_dtype)
+    scalar_counts = statistics.scalar_counts.to(accumulation_dtype)
+    active_documents = scalar_counts.gt(0).to(accumulation_dtype)
+    active_document_counts = active_documents.sum(1).clamp_min(1.0)
+    scale_losses = (
+        scale_statistics[:, :, 5]
+        / scalar_counts.clamp_min(1.0)
+        * active_documents
+    ).sum(1) / active_document_counts
 
-        if scale < len(prepared.ground_truth_coefficients.scales):
-            rows = prepared.ground_truth_coefficients.scales[scale]
-            ground_truth_selected = policy_targets.ground_truth_selected[scale]
-            ground_truth_document_ids = _row_document_ids(
-                rows.document_offsets,
-                rows.values.shape[0],
-            )
-            coordinate_ids = torch.arange(
-                rows.values.shape[-1],
-                dtype=torch.int64,
-                device=rows.values.device,
-            )
-            validity = coordinate_ids[None, :].lt(
-                rows.valid_counts.to(torch.int64)[:, None]
-            )
-            target_validity.append(validity)
-            target_valid_coefficients.append(rows.valid_counts)
-            if scale < len(decoding.scale_values):
-                predicted_documents = _row_document_ids(
-                    torch.cat((
-                        decoding.scale_document_offsets[scale][:-1],
-                        decoding.scale_document_offsets[scale].new_full(
-                            (1,), decoding.scale_values[scale].shape[0]
-                        ),
-                    )),
-                    decoding.scale_values[scale].shape[0],
-                )
-                if decoding.scale_values[scale].shape[0] == 0:
-                    aligned = torch.zeros_like(rows.values)
-                else:
-                    prediction_indices, prediction_present = (
-                        sparse_ordered_lookup(
-                            ground_truth_document_ids,
-                            rows.ordinals,
-                            predicted_documents,
-                            decoding.scale_ordinals[scale],
-                        )
-                    )
-                    gathered_prediction = decoding.scale_values[
-                        scale
-                    ].index_select(0, prediction_indices)
-                    aligned = torch.where(
-                        prediction_present[:, None],
-                        gathered_prediction,
-                        torch.zeros_like(gathered_prediction),
-                    )
-            else:
-                aligned = torch.zeros_like(rows.values)
-            aligned_predictions.append(aligned)
-            missed = ~ground_truth_selected
-            target_row_total += rows.values.shape[0]
-            missed_row_total.add_(missed.sum())
+    full_scalar_counts = scalar_counts.sum(0).clamp_min(1.0)
+    cumulative = scale_statistics.cumsum(0)
+    prefix_statistics = scale_statistics + (
+        cumulative - scale_statistics
+    ).detach()
+    (
+        charbonnier_sum,
+        predicted_sum,
+        predicted_square_sum,
+        expected_sum,
+        expected_square_sum,
+        _square_error_sum,
+    ) = prefix_statistics.unbind(-1)
+    predicted_mean = predicted_sum / full_scalar_counts
+    expected_mean = expected_sum / full_scalar_counts
+    predicted_square_mean = predicted_square_sum / full_scalar_counts
+    expected_square_mean = expected_square_sum / full_scalar_counts
+    denominator_epsilon = float(configuration["denominator_epsilon"])
+    charbonnier_epsilon = float(configuration["charbonnier_epsilon"])
+    expected_rms_square = expected_square_mean + charbonnier_epsilon**2
+    expected_rms = expected_rms_square.sqrt()
+    predicted_rms = (
+        predicted_square_mean + charbonnier_epsilon**2
+    ).sqrt()
+    predicted_covariance = (
+        predicted_square_mean - predicted_mean.square()
+    ).clamp_min(0)
+    expected_covariance = (
+        expected_square_mean - expected_mean.square()
+    ).clamp_min(0)
 
-    stable_scale_losses = []
-    for prediction, rows, validity in zip(
-        aligned_predictions,
-        prepared.ground_truth_coefficients.scales,
-        target_validity,
-        strict=True,
-    ):
-        document_ids = _row_document_ids(
-            rows.document_offsets,
-            rows.values.shape[0],
+    def active_mean(values: torch.Tensor) -> torch.Tensor:
+        return (values * active_documents).sum(1) / active_document_counts
+
+    prefix = active_mean(
+        charbonnier_sum / full_scalar_counts / expected_rms
+    )
+    prefix_mean = active_mean(
+        (predicted_mean - expected_mean).square() / expected_rms_square
+    )
+    prefix_rms = active_mean(
+        (predicted_rms - expected_rms).square() / expected_rms_square
+    )
+    prefix_covariance = active_mean(
+        (predicted_covariance - expected_covariance).square()
+        / (expected_covariance.square() + charbonnier_epsilon**2)
+    )
+    prefix_total = (
+        float(configuration["charbonnier_weight"]) * prefix
+        + float(configuration["document_mean_weight"]) * prefix_mean
+        + float(configuration["document_rms_weight"]) * prefix_rms
+        + float(configuration["document_covariance_weight"])
+        * prefix_covariance
+    )
+
+    target_energy, error_energy, inactive_mass, leakage_energy = (
+        statistics.epsilon_support.to(accumulation_dtype).unbind(-1)
+    )
+    relative = error_energy / (target_energy.detach() + denominator_epsilon)
+    gradient_balanced = error_energy / (
+        target_energy.detach() + denominator_epsilon
+    ).sqrt()
+    distortion = gradient_balanced + (relative - gradient_balanced).detach()
+    rms_square = coefficients.document_rms.float().square()[None, :, None]
+    null_energy = (
+        rms_square * inactive_mass + denominator_epsilon
+    ).detach()
+    leakage_relative = leakage_energy / null_energy
+    bounded_leakage_gradient = (2.0**0.5) * leakage_energy / (
+        null_energy + leakage_energy.detach()
+    ).sqrt()
+    leakage = bounded_leakage_gradient + (
+        leakage_relative - bounded_leakage_gradient
+    ).detach()
+    band_relative = active_mean(distortion.mean(2))
+    inactive_leakage = active_mean(leakage.mean(2))
+    gain_temperature = float(configuration["marginal_gain_temperature"])
+    marginal_gain = gain_temperature * functional.softplus(
+        (
+            band_relative
+            - (1.0 - float(configuration["minimum_marginal_recovery"]))
         )
-        row_square_error = (
-            (prediction.to(accumulation_dtype) - rows.values.to(
-                accumulation_dtype
-            )).square()
-            * validity.to(accumulation_dtype)
-        ).sum(dim=-1)
-        document_square_error = row_square_error.new_zeros(
-            prepared.ground_truth_coefficients.document_count
-        ).index_add(0, document_ids, row_square_error)
-        document_scalar_count = row_square_error.new_zeros(
-            prepared.ground_truth_coefficients.document_count
-        ).index_add(
-            0,
-            document_ids,
-            rows.valid_counts.to(accumulation_dtype),
-        )
-        active = document_scalar_count.gt(0)
-        stable_scale_losses.append(
-            ((
-                document_square_error
-                / document_scalar_count.clamp_min(1.0)
-            ) * active.to(document_square_error.dtype)).sum()
-            / active.sum().clamp_min(1).to(document_square_error.dtype)
-        )
-    scale_losses = stable_scale_losses
-    support_configuration = dict(configuration)
+        / gain_temperature
+    )
     configured_scale_weights = tuple(
         float(value) for value in configuration["scale_weights"]
     )
@@ -548,67 +573,49 @@ def sparse_multilod_losses(
         float(value)
         for value in configuration["inactive_leakage_scale_weights"]
     )
-    support_configuration["scale_weights"] = [
+    scale_weights = torch.as_tensor([
         configured_scale_weights[
             min(scale, len(configured_scale_weights) - 1)
         ]
         for scale in range(scale_count)
-    ]
-    support_configuration["inactive_leakage_scale_weights"] = [
+    ], device=decoding.values.device, dtype=accumulation_dtype)
+    leakage_scale_weights = torch.as_tensor([
         configured_leakage_weights[
             min(scale, len(configured_leakage_weights) - 1)
         ]
         for scale in range(scale_count)
-    ]
-    support = support_preserving_prefix_losses(
-        tuple(aligned_predictions),
-        {
-            "target_scale_values": tuple(
-                rows.values
-                for rows in prepared.ground_truth_coefficients.scales
-            ),
-            "scale_document_offsets": tuple(
-                rows.document_offsets
-                for rows in prepared.ground_truth_coefficients.scales
-            ),
-            "scale_validity": tuple(target_validity),
-            "scale_valid_coefficients": tuple(
-                target_valid_coefficients
-            ),
-            "document_rms_square": (
-                prepared.ground_truth_coefficients.document_rms.float().square()
-            ),
-        },
-        configuration=support_configuration,
-        accumulation_dtype=accumulation_dtype,
+    ], device=decoding.values.device, dtype=accumulation_dtype)
+    active_scales = scalar_counts.sum(1).gt(0).to(accumulation_dtype)
+    unweighted = (
+        float(configuration["prefix_weight"]) * prefix_total
+        + float(configuration["band_relative_weight"]) * band_relative
+        + float(configuration["marginal_gain_weight"]) * marginal_gain
+        + float(configuration["inactive_leakage_weight"])
+        * inactive_leakage
+        * leakage_scale_weights
     )
-    # The support objective is reduced over the corpus GT row set. False
-    # positives are scored separately against zero and normalized by the same
-    # GT scalar count; they can never enlarge their own denominator.
-    excess_energy = reference.new_zeros((), dtype=accumulation_dtype)
-    target_scalar_count = sum(
-        rows.valid_counts.to(accumulation_dtype).sum()
-        for rows in prepared.ground_truth_coefficients.scales
-    ).clamp_min(1.0)
-    for scale, predicted in enumerate(decoding.scale_values):
-        present = policy_targets.scale_present[scale]
-        valid_counts = policy_targets.scale_valid_counts[scale]
-        coordinates = torch.arange(
-            predicted.shape[-1],
-            dtype=torch.int64,
-            device=predicted.device,
-        )
-        valid = coordinates[None, :].lt(valid_counts[:, None])
-        excess_energy = excess_energy + (
-            predicted.to(accumulation_dtype).square()
-            * valid.to(accumulation_dtype)
-            * (~present)[:, None].to(accumulation_dtype)
-        ).sum()
-    coefficient = support.total.mean() + excess_energy / target_scalar_count
-    visited_policy_route_nll = functional.cross_entropy(
+    support_total = (
+        unweighted
+        * scale_weights
+        * active_scales
+        * scale_count
+        / (scale_weights * active_scales).sum().clamp_min(1.0)
+    )
+    target_scalar_count = scalar_counts.sum().clamp_min(1.0)
+    coefficient = (
+        support_total.mean()
+        + statistics.excess_square_by_scale.sum() / target_scalar_count
+    )
+    policy_route = counted_frontier_statistics(
         encoder_forward.policy_successor_logits.to(accumulation_dtype),
         encoder_forward.policy_successor_targets,
+        torch.zeros_like(
+            encoder_forward.policy_successor_targets, dtype=torch.bool
+        ),
+        policy_targets.route.scale_offsets,
+        policy_targets.execution.logical_row_count,
     )
+    visited_policy_route_nll = policy_route.nll
     metadata_fit = encoder_forward.encoding.metadata_rvq_fit_loss.to(
         accumulation_dtype
     )
@@ -623,30 +630,32 @@ def sparse_multilod_losses(
             + float(route_weight) * route_fit
         ),
         coefficient=coefficient,
-        coefficient_by_scale=torch.stack(tuple(scale_losses)),
+        coefficient_by_scale=scale_losses,
         visited_public_policy_route_nll=visited_policy_route_nll,
-        visited_public_policy_route_accuracy=(
-            encoder_forward.policy_successor_logits.argmax(dim=-1)
-            .eq(encoder_forward.policy_successor_targets)
-            .to(torch.float32)
-            .mean()
-        ),
+        visited_public_policy_route_accuracy=policy_route.accuracy,
         ground_truth_false_negative_fraction=(
-            missed_row_total.to(accumulation_dtype)
-            / target_row_total
+            (
+                coefficients.logical_row_count
+                - policy_targets.selected_ground_truth_row_count
+            ).to(accumulation_dtype)
+            / coefficients.logical_row_count.to(accumulation_dtype).clamp_min(1.0)
         ),
         executed_excess_to_ground_truth_fraction=(
-            excess_row_total.to(accumulation_dtype)
-            / target_row_total
+            (
+                decoding.logical_row_count
+                - policy_targets.selected_ground_truth_row_count
+            ).to(accumulation_dtype)
+            / coefficients.logical_row_count.to(accumulation_dtype).clamp_min(1.0)
         ),
         executed_to_ground_truth_row_ratio=(
-            predicted_row_total.to(accumulation_dtype) / target_row_total
+            decoding.logical_row_count.to(accumulation_dtype)
+            / coefficients.logical_row_count.to(accumulation_dtype).clamp_min(1.0)
         ),
         metadata_rvq_fit=metadata_fit,
         route_rvq_fit=route_fit,
-        support_prefix=support.prefix.mean(),
-        support_band_relative=support.band_relative.mean(),
-        support_inactive_leakage=support.inactive_leakage.mean(),
+        support_prefix=prefix.mean(),
+        support_band_relative=band_relative.mean(),
+        support_inactive_leakage=inactive_leakage.mean(),
     )
 
 

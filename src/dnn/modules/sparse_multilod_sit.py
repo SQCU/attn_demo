@@ -220,6 +220,7 @@ class SparseMultiLODDecoding(NamedTuple):
     document_ids: torch.Tensor
     scale_ids: torch.Tensor
     ordinals: torch.Tensor
+    logical_row_count: torch.Tensor
     scale_offsets: torch.Tensor
     scale_document_offsets: torch.Tensor
     successor_masks: torch.Tensor
@@ -1393,6 +1394,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             document_ids=execution.document_ids,
             scale_ids=execution.scale_ids,
             ordinals=execution.ordinals,
+            logical_row_count=execution.logical_row_count,
             scale_offsets=execution.scale_offsets,
             scale_document_offsets=execution.scale_document_offsets,
             successor_masks=route.successor_masks,
