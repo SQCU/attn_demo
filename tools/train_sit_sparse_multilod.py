@@ -339,9 +339,7 @@ def train(
     data_module = open_sparse_multilod_autoencoding_data_module(
         model_configuration=model_values,
         data_configuration=configuration["data"],
-        device=torch.device(
-            str(runtime.get("data_preparation_device", device.type))
-        ),
+        device=torch.device(str(runtime["data_preparation_device"])),
     )
     training = configuration["training"]
     physical = int(training["physical_microbatch"])
@@ -633,7 +631,7 @@ def train(
     image_stride = physical * world_size
     island_id = 0 if deployment is None else int(deployment["island_id"])
     island_count = 1 if deployment is None else int(deployment["island_count"])
-    prefetch_depth = int(runtime.get("cursor_prefetch_depth", 1))
+    prefetch_depth = int(runtime["cursor_prefetch_depth"])
     if prefetch_depth <= 0:
         raise ValueError("cursor_prefetch_depth must be positive")
     cursor_processes = int(runtime["cursor_preparation_processes_per_rank"])
