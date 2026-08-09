@@ -1238,7 +1238,10 @@ class SparsePackedCoefficientHostBatch:
             # packing arena merely to satisfy a private transfer wrapper.
             resident_arenas = ()
             transfer_scales = self.scales
-            resident_metadata = self.metadata
+            resident_metadata = _SparseCoefficientBatchTensorMetadata(*(
+                tensor.to(target, non_blocking=non_blocking)
+                for tensor in self.metadata
+            ))
         else:
             raise RuntimeError(
                 "CUDA resident transfer requires one pinned sparse arena; "
