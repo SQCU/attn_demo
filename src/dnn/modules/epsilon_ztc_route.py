@@ -68,8 +68,6 @@ def execute_counted_epsilon_ztc_route(
     document_scale_capacities: torch.Tensor,
     target_route: SparseTreeRoute | None,
     target_scale_ordinals: tuple[torch.Tensor, ...] | None,
-    execution_support_route: SparseTreeRoute | None,
-    execution_support: SparseTreeExecution | None,
     straight_through_field: ContinuousEpsilonZTCField | None,
     straight_through_execution: SparseTreeExecution | None,
     estimator_probability: float | None,
@@ -78,42 +76,33 @@ def execute_counted_epsilon_ztc_route(
 ) -> CountedEpsilonZTCRoute:
     """Decode one field program into its exact sparse selected-row sequence.
 
-    Training may supply target masks for on-policy meta-sampling, an A-support
-    domain, and a numerically identical straight-through field for gradients.
-    Raw B decisions and their GT targets are recorded before intersecting the
-    execution with A support.  An unavailable latent is therefore never
-    materialized, repaired, or assigned a synthetic value.
+    Training may supply target masks for on-policy meta-sampling and a
+    straight-through field over A-observed rows. B always executes its raw
+    sampled tree, exactly as public decode does. Rows outside A use the RVQ
+    field counterfactual and receive the formal additive-identity latent at
+    the caller; no exception or post-route repair changes B's decision.
     """
 
     document_count = document_scale_capacities.shape[0]
     scale_count = document_scale_capacities.shape[1]
-    if execution_support is None:
-        root_capacities = document_scale_capacities[:, 0].to(torch.int64)
-        document_ids = torch.repeat_interleave(
-            torch.arange(
-                document_count,
-                dtype=torch.int64,
-                device=document_scale_capacities.device,
-            ),
-            root_capacities,
-        )
-        root_offsets = torch.cat((
-            root_capacities.new_zeros(1),
-            root_capacities.cumsum(0),
-        ))
-        ordinals = torch.arange(
-            document_ids.shape[0],
+    root_capacities = document_scale_capacities[:, 0].to(torch.int64)
+    document_ids = torch.repeat_interleave(
+        torch.arange(
+            document_count,
             dtype=torch.int64,
             device=document_scale_capacities.device,
-        ) - root_offsets[:-1].index_select(0, document_ids)
-    else:
-        root_offsets = execution_support.scale_document_offsets[0]
-        root_capacities = root_offsets.diff().to(torch.int64)
-        ordinals = execution_support.scale_ordinals[0]
-        document_ids = _row_document_ids(
-            root_offsets,
-            ordinals.shape[0],
-        )
+        ),
+        root_capacities,
+    )
+    root_offsets = torch.cat((
+        root_capacities.new_zeros(1),
+        root_capacities.cumsum(0),
+    ))
+    ordinals = torch.arange(
+        document_ids.shape[0],
+        dtype=torch.int64,
+        device=document_scale_capacities.device,
+    ) - root_offsets[:-1].index_select(0, document_ids)
     document_row_counts = root_capacities
     masks_by_scale = []
     offsets_by_scale = []
@@ -150,7 +139,7 @@ def execute_counted_epsilon_ztc_route(
                 source_offsets,
                 source_ordinals.shape[0],
             )
-            source_indices, _ = sparse_ordered_lookup(
+            source_indices, source_present = sparse_ordered_lookup(
                 document_ids,
                 ordinals,
                 source_documents,
@@ -161,8 +150,20 @@ def execute_counted_epsilon_ztc_route(
                 .index_select(0, source_indices)
                 - straight_through_execution.sequence_index_base
             )
-            field = straight_through_field.index_select(
+            source_field = straight_through_field.index_select(
                 source_sequence_indices
+            )
+            field = ContinuousEpsilonZTCField(
+                log_critical_epsilon=torch.where(
+                    source_present[:, None],
+                    source_field.log_critical_epsilon,
+                    field.log_critical_epsilon,
+                ),
+                precision=torch.where(
+                    source_present[:, None],
+                    source_field.precision,
+                    field.precision,
+                ),
             )
 
         logits = epsilon_ztc_mask_logits(
@@ -221,25 +222,6 @@ def execute_counted_epsilon_ztc_route(
                     targets.to(torch.uint8),
                 )
         targets_by_scale.append(targets)
-        if execution_support_route is not None:
-            support_ordinals = execution_support.scale_ordinals[scale]
-            support_offsets = execution_support.scale_document_offsets[scale]
-            support_documents = _row_document_ids(
-                support_offsets,
-                support_ordinals.shape[0],
-            )
-            support_indices, _ = sparse_ordered_lookup(
-                document_ids,
-                ordinals,
-                support_documents,
-                support_ordinals,
-            )
-            support_masks = execution_support_route.scale_successor_masks[
-                scale
-            ].index_select(0, support_indices)
-            selected_masks = selected_masks.bitwise_and(
-                support_masks.to(selected_masks.dtype)
-            )
         if scale + 1 == scale_count:
             selected_masks = torch.zeros_like(selected_masks)
         else:

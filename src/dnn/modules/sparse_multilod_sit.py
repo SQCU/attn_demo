@@ -144,7 +144,9 @@ class SparseMultiLODOnPolicyTargets(NamedTuple):
     ``scale_present`` distinguishes coefficient rows found in the sampled
     ground-truth tree from policy false positives, whose coefficient target is
     exactly zero. ``ground_truth_selected`` identifies false negatives without
-    allocating any tensor over unvisited coefficient capacity.
+    allocating any tensor over unvisited coefficient capacity. ``content_latents``
+    follows B's raw execution exactly; a B row absent from A carries the formal
+    additive-identity latent and remains an ordinary reconstruction operand.
     """
 
     route: SparseTreeRoute
@@ -1239,7 +1241,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         program: EpsilonZTCFieldRVQEncoding,
         target_route: SparseTreeRoute,
         target_scale_ordinals: tuple[torch.Tensor, ...],
-        source_route: SparseTreeRoute,
         source_execution: SparseTreeExecution,
         log_relative_epsilon: torch.Tensor,
         *,
@@ -1248,7 +1249,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         temperature: float,
         generator: torch.Generator | None,
     ) -> tuple[SparseTreeRouteSample, torch.Tensor, SparseTreeExecution]:
-        """Run B sequencewise over the causal latent prefix it sparsifies."""
+        """Run raw B and bind every selected row to A value or identity."""
         counted = execute_counted_epsilon_ztc_route(
             rvq=self.epsilon_ztc_estimators[1].rvq,
             code=program.code,
@@ -1256,8 +1257,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             document_scale_capacities=document_scale_capacities,
             target_route=target_route,
             target_scale_ordinals=target_scale_ordinals,
-            execution_support_route=source_route,
-            execution_support=source_execution,
             straight_through_field=program.field,
             straight_through_execution=source_execution,
             estimator_probability=estimator_probability,
@@ -1276,20 +1275,39 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 source_offsets,
                 source_ordinals.shape[0],
             )
-            source_indices, _ = sparse_ordered_lookup(
-                documents,
-                ordinals,
-                source_documents,
-                source_ordinals,
-            )
-            source_sequence_indices = source_execution.scale_sequence_indices[
-                scale
-            ].index_select(0, source_indices) - (
-                source_execution.sequence_index_base
-            )
-            frontier_latents = content_latents.index_select(
-                0,
-                source_sequence_indices,
+            if source_ordinals.shape[0] == 0:
+                source_present = torch.zeros_like(
+                    ordinals,
+                    dtype=torch.bool,
+                )
+                gathered = content_latents.new_zeros(
+                    (ordinals.shape[0], content_latents.shape[-1])
+                )
+            else:
+                source_indices, source_present = sparse_ordered_lookup(
+                    documents,
+                    ordinals,
+                    source_documents,
+                    source_ordinals,
+                )
+                source_sequence_indices = (
+                    source_execution.scale_sequence_indices[scale]
+                    .index_select(0, source_indices)
+                    - source_execution.sequence_index_base
+                )
+                gathered = content_latents.index_select(
+                    0,
+                    source_sequence_indices,
+                )
+            # B owns every row in its sampled tree. When A did not transmit
+            # that address, the row's latent operand is the additive identity.
+            # This is the forward value of missing encoder information, not an
+            # exception token or a route repair; B's decision and losses remain
+            # unchanged and the decoder trains on the resulting mistake.
+            frontier_latents = torch.where(
+                source_present[:, None],
+                gathered,
+                torch.zeros_like(gathered),
             )
             latents_by_scale.append(frontier_latents)
         scale_major_latents = torch.cat(tuple(latents_by_scale))
@@ -1409,11 +1427,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         a_program = dnn.a_program
         b_program = dnn.b_program
         source_execution = prepared.source_execution
-        source_route = SparseTreeRoute(
-            scale_successor_masks=tokens.scale_successor_masks,
-            scale_document_offsets=tokens.scale_document_offsets,
-            root_capacities=tokens.scale_document_offsets[0].diff(),
-        )
         document_scale_capacities = execution_layout.document_scale_capacities
         a_route_perplexity, a_route_utilization = (
             self._route_code_statistics(a_program)
@@ -1430,7 +1443,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                     scale.ordinals
                     for scale in prepared.ground_truth_coefficients.scales
                 ),
-                source_route,
                 source_execution,
                 prepared.log_relative_epsilon,
                 document_scale_capacities=document_scale_capacities,
@@ -1646,8 +1658,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             document_scale_capacities=document_scale_capacities,
             target_route=None,
             target_scale_ordinals=None,
-            execution_support_route=None,
-            execution_support=None,
             straight_through_field=None,
             straight_through_execution=None,
             estimator_probability=None,
