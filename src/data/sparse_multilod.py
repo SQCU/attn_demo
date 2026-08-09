@@ -86,14 +86,14 @@ class SparseMultiLODBatch:
     document_rms: torch.Tensor
     ground_truth_scale_squared_sums: torch.Tensor
     ground_truth_scale_valid_counts: torch.Tensor
-    relative_epsilon: float
+    relative_epsilon: torch.Tensor
     source_parameters: tuple[object, ...]
     document_scale_counts: tuple[int, ...]
-    document_scale_capacities_tensor: torch.Tensor | None = None
-    document_scale_counts_tensor: torch.Tensor | None = None
-    field_geometry_values: torch.Tensor | None = None
-    coefficient_layout_geometry: torch.Tensor | None = None
-    log_relative_epsilon: torch.Tensor | None = None
+    document_scale_capacities_tensor: torch.Tensor
+    document_scale_counts_tensor: torch.Tensor
+    field_geometry_values: torch.Tensor
+    coefficient_layout_geometry: torch.Tensor
+    log_relative_epsilon: torch.Tensor
 
     @property
     def document_count(self) -> int:
@@ -288,6 +288,10 @@ def pack_sparse_multilod_documents(
 ) -> SparseMultiLODBatch:
     """Pack sparse rows without padding documents or scale capacities."""
 
+    if not documents:
+        raise ValueError("sparse packing requires at least one document")
+    if any(not document.scales for document in documents):
+        raise ValueError("every sparse document requires an approximation scale")
     scale_count = max(len(document.scales) for document in documents)
     reference_by_scale = []
     for scale in range(scale_count):
@@ -364,6 +368,20 @@ def pack_sparse_multilod_documents(
         valid_count_rows.append(valid)
     ground_truth_squared_sums = torch.stack(tuple(squared_sum_rows))
     ground_truth_valid_counts = torch.stack(tuple(valid_count_rows))
+    device = ground_truth_squared_sums.device
+    document_scale_counts = tuple(
+        len(document.scales) for document in documents
+    )
+    document_scale_counts_tensor = torch.tensor(
+        document_scale_counts,
+        dtype=torch.int64,
+        device=device,
+    )
+    relative_epsilon = torch.tensor(
+        tuple(document.relative_epsilon for document in documents),
+        dtype=torch.float32,
+        device=device,
+    )
     return SparseMultiLODBatch(
         scales=tuple(packed_scales),
         layouts=tuple(document.layout for document in documents),
@@ -372,13 +390,42 @@ def pack_sparse_multilod_documents(
         ),
         ground_truth_scale_squared_sums=ground_truth_squared_sums,
         ground_truth_scale_valid_counts=ground_truth_valid_counts,
-        relative_epsilon=documents[0].relative_epsilon,
+        relative_epsilon=relative_epsilon,
         source_parameters=tuple(
             document.source_parameters for document in documents
         ),
-        document_scale_counts=tuple(
-            len(document.scales) for document in documents
+        document_scale_counts=document_scale_counts,
+        document_scale_capacities_tensor=torch.tensor(
+            tuple(tuple(
+                document.scales[scale].capacity
+                if scale < len(document.scales) else 0
+                for scale in range(scale_count)
+            ) for document in documents),
+            dtype=torch.int64,
+            device=device,
         ),
+        document_scale_counts_tensor=document_scale_counts_tensor,
+        field_geometry_values=torch.tensor(tuple(
+            (
+                document.layout.height,
+                document.layout.width,
+                document.layout.levels,
+                document.layout.cells_per_brick,
+                len(document.scales),
+            )
+            for document in documents
+        ), dtype=torch.float32, device=device),
+        coefficient_layout_geometry=torch.tensor(tuple(
+            (
+                document.layout.height,
+                document.layout.width,
+                document.layout.levels,
+                document.layout.cells_per_brick,
+                document.layout.channels,
+            )
+            for document in documents
+        ), dtype=torch.int64, device=device),
+        log_relative_epsilon=relative_epsilon.log(),
     )
 
 
@@ -547,15 +594,7 @@ def sparse_tree_route_from_coefficients(
         scale_document_offsets=tuple(
             rows.document_offsets for rows in coefficients.scales
         ),
-        root_capacities=(
-            coefficients.document_scale_capacities_tensor[:, 0]
-            if coefficients.document_scale_capacities_tensor is not None
-            else torch.tensor(
-                coefficients.scales[0].document_capacities,
-                dtype=torch.int64,
-                device=coefficients.scales[0].values.device,
-            )
-        ),
+        root_capacities=coefficients.document_scale_capacities_tensor[:, 0],
     )
 
 

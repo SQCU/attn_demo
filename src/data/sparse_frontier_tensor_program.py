@@ -2,7 +2,6 @@
 
 from collections.abc import Sequence
 from typing import NamedTuple
-import math
 
 import torch
 
@@ -194,19 +193,23 @@ def sample_sparse_frontier_tensor_program(
     *,
     estimator_perplexity: float | Sequence[float],
     scale_normalization_fractional_bits: int,
-    device: torch.device | str,
     generator: torch.Generator | None = None,
 ) -> SampledSparseFrontierBatch:
     """Run A as one ragged tensor program, with no document object hot loop."""
 
-    headers = resident.headers
-    document_count = len(headers)
-    target_device = torch.device(device)
-    maximum_scales_by_document = tuple(
-        min(config.maximum_scale_count, len(header.scales))
-        for header in headers
+    if config.maximum_scale_count <= 0:
+        raise ValueError("frontier policy must admit at least one scale")
+    if not resident.headers or not resident.scales:
+        raise ValueError("frontier sampling requires resident source rows")
+    maximum_scales = min(config.maximum_scale_count, len(resident.scales))
+    ground_truth_coefficients = resident.ground_truth_batch(
+        maximum_scale_count=maximum_scales,
     )
-    maximum_scales = max(maximum_scales_by_document)
+    document_count = ground_truth_coefficients.document_count
+    target_device = ground_truth_coefficients.document_rms.device
+    maximum_scales_by_document = (
+        ground_truth_coefficients.document_scale_counts
+    )
     perplexities = (
         (float(estimator_perplexity),) * maximum_scales
         if isinstance(estimator_perplexity, int | float)
@@ -222,17 +225,12 @@ def sample_sparse_frontier_tensor_program(
         for scale in range(maximum_scales)
     )
 
-    header_scale_count = max(len(header.scales) for header in headers)
-    ground_truth_squared_sums = torch.tensor(tuple(tuple(
-        header.scales[scale].squared_sum
-        if scale < len(header.scales) else 0.0
-        for scale in range(header_scale_count)
-    ) for header in headers), dtype=torch.float32, device=target_device)
-    ground_truth_valid_counts = torch.tensor(tuple(tuple(
-        header.scales[scale].valid_scalar_count
-        if scale < len(header.scales) else 0
-        for scale in range(header_scale_count)
-    ) for header in headers), dtype=torch.int64, device=target_device)
+    ground_truth_squared_sums = (
+        ground_truth_coefficients.ground_truth_scale_squared_sums
+    )
+    ground_truth_valid_counts = (
+        ground_truth_coefficients.ground_truth_scale_valid_counts
+    )
     reciprocal_rms = torch.where(
         ground_truth_valid_counts.gt(0) & ground_truth_squared_sums.gt(0),
         (
@@ -243,22 +241,13 @@ def sample_sparse_frontier_tensor_program(
         ).sqrt(),
         torch.ones_like(ground_truth_squared_sums),
     )
-    geometry_headers = torch.tensor(tuple((
-        header.layout.height,
-        header.layout.width,
-        header.layout.levels,
-        header.layout.cells_per_brick,
-        len(header.scales),
-    ) for header in headers), dtype=torch.float32, device=target_device)
-    log_relative_epsilon = torch.tensor(
-        tuple(math.log(header.relative_epsilon) for header in headers),
-        dtype=torch.float32,
-        device=target_device,
+    geometry_headers = ground_truth_coefficients.field_geometry_values
+    log_relative_epsilon = (
+        ground_truth_coefficients.log_relative_epsilon
     )
-    scale_capacities = torch.tensor(tuple(tuple(
-        header.scales[scale].capacity if scale < len(header.scales) else 0
-        for scale in range(header_scale_count)
-    ) for header in headers), dtype=torch.int64, device=target_device)
+    scale_capacities = (
+        ground_truth_coefficients.document_scale_capacities_tensor
+    )
 
     roots = resident.scales[0]
     root_counts = torch.bincount(
@@ -303,6 +292,12 @@ def sample_sparse_frontier_tensor_program(
             else estimator.append(sequence, estimator_state)
         )
         logits = estimator_step.logits
+        expected_shape = (current.ordinals.shape[0], config.category_count)
+        if logits.shape != expected_shape:
+            raise ValueError(
+                "frontier estimator returned shape "
+                f"{tuple(logits.shape)}, expected {expected_shape}"
+            )
         estimator_state = estimator_step.state
         targets = current.target_masks.to(torch.uint8)
         proposed = _sample_masks(
@@ -382,6 +377,15 @@ def sample_sparse_frontier_tensor_program(
         query_all=True,
     )
     teacher_logits = estimator.teacher(teacher_sequence)
+    expected_teacher_shape = (
+        teacher_sequence.row_count,
+        config.category_count,
+    )
+    if teacher_logits.shape != expected_teacher_shape:
+        raise ValueError(
+            "frontier teacher returned shape "
+            f"{tuple(teacher_logits.shape)}, expected {expected_teacher_shape}"
+        )
     logits_by_scale = [
         teacher_logits.index_select(0, indices)
         for indices in teacher_sequence.row_group_sequence_indices
@@ -420,39 +424,31 @@ def sample_sparse_frontier_tensor_program(
             # route.  A visited row always retains its corpus successor mask.
             successor_masks=rows.target_masks,
             document_offsets=rows.document_offsets,
-            document_capacities=tuple(
-                headers[document].scales[scale].capacity
-                if scale < len(headers[document].scales) else 0
-                for document in range(document_count)
+            document_capacities=(
+                ground_truth_coefficients.scales[scale]
+                .document_capacities
             ),
         )
         for scale, rows in enumerate(execution_scales)
     )
-    admitted_scale_counts = maximum_scales_by_document
-    admitted = torch.arange(
-        len(packed_scales), dtype=torch.int64, device=target_device
-    )[None, :].lt(torch.tensor(
-        admitted_scale_counts, dtype=torch.int64, device=target_device
-    )[:, None])
     coefficients = SparseMultiLODBatch(
         scales=packed_scales,
-        layouts=tuple(header.layout for header in headers),
-        document_rms=torch.tensor(
-            tuple(header.document_rms for header in headers),
-            dtype=torch.float32,
-            device=target_device,
+        layouts=ground_truth_coefficients.layouts,
+        document_rms=ground_truth_coefficients.document_rms,
+        ground_truth_scale_squared_sums=ground_truth_squared_sums,
+        ground_truth_scale_valid_counts=ground_truth_valid_counts,
+        relative_epsilon=ground_truth_coefficients.relative_epsilon,
+        source_parameters=ground_truth_coefficients.source_parameters,
+        document_scale_counts=maximum_scales_by_document,
+        document_scale_capacities_tensor=scale_capacities,
+        document_scale_counts_tensor=(
+            ground_truth_coefficients.document_scale_counts_tensor
         ),
-        ground_truth_scale_squared_sums=(
-            ground_truth_squared_sums[:, :len(packed_scales)]
-            * admitted.to(torch.float32)
+        field_geometry_values=geometry_headers,
+        coefficient_layout_geometry=(
+            ground_truth_coefficients.coefficient_layout_geometry
         ),
-        ground_truth_scale_valid_counts=(
-            ground_truth_valid_counts[:, :len(packed_scales)]
-            * admitted.to(torch.int64)
-        ),
-        relative_epsilon=headers[0].relative_epsilon,
-        source_parameters=tuple(header.source_parameters for header in headers),
-        document_scale_counts=admitted_scale_counts,
+        log_relative_epsilon=log_relative_epsilon,
     )
     token_square_sums = coefficients.ground_truth_scale_squared_sums
     token_valid_sums = coefficients.ground_truth_scale_valid_counts.to(
@@ -500,9 +496,6 @@ def sample_sparse_frontier_tensor_program(
             scale_sequence_indices,
         ),
     )
-    ground_truth_coefficients = resident.ground_truth_batch(
-        maximum_scale_count=maximum_scales,
-    )
     return SampledSparseFrontierBatch(
         execution_coefficients=coefficients,
         ground_truth_coefficients=ground_truth_coefficients,
@@ -517,18 +510,17 @@ def sample_sparse_frontier_tensor_program(
                 rows.ordinals.shape[0] for rows in execution_scales
             ),
             document_scale_executed_row_counts=count_rows,
-            document_scale_ground_truth_row_counts=tuple(tuple(
-                scale.row_count for scale in header.scales
-            ) for header in headers),
-            document_scale_ground_truth_capacities=tuple(tuple(
-                scale.capacity for scale in header.scales
-            ) for header in headers),
-            document_scale_ground_truth_squared_sums=tuple(tuple(
-                scale.squared_sum for scale in header.scales
-            ) for header in headers),
-            document_scale_ground_truth_valid_counts=tuple(tuple(
-                scale.valid_scalar_count for scale in header.scales
-            ) for header in headers),
+            document_scale_ground_truth_row_counts=torch.stack(tuple(
+                scale.document_row_counts
+                for scale in ground_truth_coefficients.scales
+            )).transpose(0, 1),
+            document_scale_ground_truth_capacities=scale_capacities,
+            document_scale_ground_truth_squared_sums=(
+                ground_truth_squared_sums
+            ),
+            document_scale_ground_truth_valid_counts=(
+                ground_truth_valid_counts
+            ),
         ),
     )
 

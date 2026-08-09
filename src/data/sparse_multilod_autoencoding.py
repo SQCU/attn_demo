@@ -21,11 +21,9 @@ from .source import CoefficientSampleKey
 from .sparse_coefficient_store import (
     SparseCoefficientCursor,
     SparseResidentCoefficientBatch,
-    SparseResidentCoefficientCursor,
-    transfer_sparse_coefficient_cursors,
+    pack_sparse_coefficient_cursors,
 )
 from .sparse_frontier_sampling import (
-    SampledSparseFrontier,
     SampledSparseFrontierBatch,
     SparseFrontierEstimator,
     SparseFrontierSamplingConfig,
@@ -100,12 +98,6 @@ def prepare_sparse_multilod_metadata(
     del serialization
 
     document_scale_counts = coefficients.document_scale_counts_tensor
-    if document_scale_counts is None:
-        document_scale_counts = torch.tensor(
-            coefficients.document_scale_counts,
-            dtype=torch.int64,
-            device=coefficients.document_rms.device,
-        )
     (
         logical_values,
         row_offsets,
@@ -203,6 +195,7 @@ def prepare_sparse_multilod_documents(
         scale_normalization_fractional_bits=(
             scale_normalization_fractional_bits
         ),
+        ground_truth_coefficients=coefficients,
     )
 
 
@@ -212,8 +205,8 @@ def prepare_sparse_multilod_batch(
     serialization: ImageCoefficientSerialization,
     metadata_descriptor_width: int,
     scale_normalization_fractional_bits: int,
+    ground_truth_coefficients: SparseMultiLODBatch,
     token_layout: SparseCoefficientTokenLayout | None = None,
-    ground_truth_coefficients: SparseMultiLODBatch | None = None,
 ) -> PreparedSparseMultiLOD:
     """Frame an already packed sampler batch without reconstructing documents."""
 
@@ -233,11 +226,7 @@ def prepare_sparse_multilod_batch(
             scale_normalization_fractional_bits
         ),
     )
-    ground_truth = (
-        coefficients
-        if ground_truth_coefficients is None
-        else ground_truth_coefficients
-    )
+    ground_truth = ground_truth_coefficients
     source_execution = SparseTreeExecution(
         scale_ordinals=coefficient_tokens.scale_ordinals,
         scale_document_offsets=coefficient_tokens.scale_document_offsets,
@@ -259,15 +248,7 @@ def prepare_sparse_multilod_batch(
         source_execution=source_execution,
         metadata_rows=metadata_rows,
         metadata_rvq_rows=metadata_rvq_rows,
-        log_relative_epsilon=(
-            ground_truth.log_relative_epsilon
-            if ground_truth.log_relative_epsilon is not None
-            else torch.tensor(
-                coefficients.relative_epsilon,
-                dtype=torch.float32,
-                device=coefficients.document_rms.device,
-            ).log()
-        ),
+        log_relative_epsilon=ground_truth.log_relative_epsilon,
     )
 
 
@@ -335,11 +316,34 @@ def _slice_prepared_sparse_multilod(
                 document_start:document_stop
             ]
         ),
-        relative_epsilon=coefficients.relative_epsilon,
+        relative_epsilon=coefficients.relative_epsilon[
+            document_start:document_stop
+        ],
         source_parameters=coefficients.source_parameters[
             document_start:document_stop
         ],
         document_scale_counts=coefficients.document_scale_counts[
+            document_start:document_stop
+        ],
+        document_scale_capacities_tensor=(
+            coefficients.document_scale_capacities_tensor[
+                document_start:document_stop
+            ]
+        ),
+        document_scale_counts_tensor=(
+            coefficients.document_scale_counts_tensor[
+                document_start:document_stop
+            ]
+        ),
+        field_geometry_values=coefficients.field_geometry_values[
+            document_start:document_stop
+        ],
+        coefficient_layout_geometry=(
+            coefficients.coefficient_layout_geometry[
+                document_start:document_stop
+            ]
+        ),
+        log_relative_epsilon=coefficients.log_relative_epsilon[
             document_start:document_stop
         ],
     )
@@ -385,11 +389,34 @@ def _slice_prepared_sparse_multilod(
                 document_start:document_stop
             ]
         ),
-        relative_epsilon=ground_truth.relative_epsilon,
+        relative_epsilon=ground_truth.relative_epsilon[
+            document_start:document_stop
+        ],
         source_parameters=ground_truth.source_parameters[
             document_start:document_stop
         ],
         document_scale_counts=ground_truth.document_scale_counts[
+            document_start:document_stop
+        ],
+        document_scale_capacities_tensor=(
+            ground_truth.document_scale_capacities_tensor[
+                document_start:document_stop
+            ]
+        ),
+        document_scale_counts_tensor=(
+            ground_truth.document_scale_counts_tensor[
+                document_start:document_stop
+            ]
+        ),
+        field_geometry_values=ground_truth.field_geometry_values[
+            document_start:document_stop
+        ],
+        coefficient_layout_geometry=(
+            ground_truth.coefficient_layout_geometry[
+                document_start:document_stop
+            ]
+        ),
+        log_relative_epsilon=ground_truth.log_relative_epsilon[
             document_start:document_stop
         ],
     )
@@ -668,82 +695,23 @@ class SparseMultiLODDataModule:
             sample_keys,
             maximum_scale_count=sampling.maximum_scale_count,
         )
-        cursors = transfer_sparse_coefficient_cursors(
-            disk_cursors,
-            device,
-        )
-        try:
-            return self.prepare_sampled_frontiers_from_cursors(
-                cursors,
-                estimator,
-                sampling,
-                estimator_perplexity=estimator_perplexity,
-                device=device,
-                generator=generator,
-            )
-        finally:
-            for cursor in cursors:
-                cursor.close()
-
-    def prepare_sampled_frontiers_from_cursors(
-        self,
-        cursors: Sequence[SparseResidentCoefficientCursor],
-        estimator: SparseFrontierEstimator,
-        sampling: SparseFrontierSamplingConfig,
-        *,
-        estimator_perplexity: float | Sequence[float],
-        device: torch.device | str,
-        generator: torch.Generator | None = None,
-    ) -> PreparedSampledSparseMultiLOD:
-        """Sample already coefficientified cursors into a model-ready pack."""
-
-        sampled = self.sample_frontiers_from_cursors(
-            cursors,
-            estimator,
-            sampling,
-            estimator_perplexity=estimator_perplexity,
-            device=device,
-            generator=generator,
-        )
-        return PreparedSampledSparseMultiLOD(
-            prepared=prepare_sparse_multilod_batch(
-                sampled.execution_coefficients,
-                serialization=self.serialization,
-                metadata_descriptor_width=self.metadata_descriptor_width,
-                scale_normalization_fractional_bits=(
-                    self.scale_normalization_fractional_bits
-                ),
-                ground_truth_coefficients=(
-                    sampled.ground_truth_coefficients
-                ),
-            ),
-            frontier_traces=sampled.trace,
-        )
-
-    def sample_frontiers_from_cursors(
-        self,
-        cursors: Sequence[SparseResidentCoefficientCursor],
-        estimator: SparseFrontierEstimator,
-        sampling: SparseFrontierSamplingConfig,
-        *,
-        estimator_perplexity: float | Sequence[float],
-        device: torch.device | str,
-        generator: torch.Generator | None = None,
-    ) -> SampledSparseFrontierBatch:
-        """Return unpacked sampled documents for live-token batch planning."""
-
-        if not cursors or cursors[0].batch is None:
-            raise ValueError("frontier cursors require a resident tensor batch")
-        resident = cursors[0].batch
-        if any(cursor.batch is not resident for cursor in cursors):
-            raise ValueError("frontier cursors must share one resident batch")
-        return self.sample_frontiers_from_resident_batch(
+        if not disk_cursors:
+            raise ValueError("frontier preparation requires at least one sample")
+        host_batch = pack_sparse_coefficient_cursors(disk_cursors)
+        target = torch.device(device)
+        if target.type == "cuda":
+            host_batch = host_batch.pin_memory()
+        resident = host_batch.resident_batch(target)
+        sampled = self.sample_frontiers_from_resident_batch(
             resident,
             estimator,
             sampling,
             estimator_perplexity=estimator_perplexity,
-            device=device,
             generator=generator,
+        )
+        return PreparedSampledSparseMultiLOD(
+            prepared=self.prepare_sampled_batch(sampled),
+            frontier_traces=sampled.trace,
         )
 
     def sample_frontiers_from_resident_batch(
@@ -753,7 +721,6 @@ class SparseMultiLODDataModule:
         sampling: SparseFrontierSamplingConfig,
         *,
         estimator_perplexity: float | Sequence[float],
-        device: torch.device | str,
         generator: torch.Generator | None = None,
     ) -> SampledSparseFrontierBatch:
         return sample_sparse_frontier_tensor_program(
@@ -764,7 +731,6 @@ class SparseMultiLODDataModule:
             scale_normalization_fractional_bits=(
                 self.scale_normalization_fractional_bits
             ),
-            device=device,
             generator=generator,
         )
 

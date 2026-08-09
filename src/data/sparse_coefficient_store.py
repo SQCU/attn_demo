@@ -632,12 +632,6 @@ class SparseResidentCoefficientBatch:
         )
         self._ground_truth_batches: dict[int, SparseMultiLODBatch] = {}
 
-    def cursors(self) -> tuple["SparseResidentCoefficientCursor", ...]:
-        return tuple(
-            SparseResidentCoefficientCursor(self, document)
-            for document in range(len(self.headers))
-        )
-
     def ground_truth_batch(
         self,
         *,
@@ -645,6 +639,10 @@ class SparseResidentCoefficientBatch:
     ) -> SparseMultiLODBatch:
         """Expose resident corpus rows as the O(K) training target."""
 
+        if maximum_scale_count <= 0:
+            raise ValueError("ground-truth batches require an admitted scale")
+        if not self.scales:
+            raise ValueError("resident coefficient batches require source rows")
         scale_count = min(maximum_scale_count, len(self.scales))
         if scale_count in self._ground_truth_batches:
             return self._ground_truth_batches[scale_count]
@@ -668,7 +666,7 @@ class SparseResidentCoefficientBatch:
             ground_truth_scale_valid_counts=(
                 self.ground_truth_scale_valid_counts[:, :scale_count]
             ),
-            relative_epsilon=float(self.headers[0].relative_epsilon),
+            relative_epsilon=self.log_relative_epsilon.exp(),
             source_parameters=self.source_parameters,
             document_scale_counts=tuple(
                 min(scale_count, count)
@@ -865,30 +863,6 @@ class SparseResidentCoefficientBatch:
         )
 
 
-class SparseResidentCoefficientCursor:
-    """One document view into a scale-coalesced resident sparse source."""
-
-    def __init__(
-        self,
-        batch: SparseResidentCoefficientBatch,
-        document: int,
-    ) -> None:
-        self.batch: SparseResidentCoefficientBatch | None = batch
-        self.document = document
-        self.header = batch.headers[document]
-
-    def close(self) -> None:
-        """Release this cursor's reference to the shared resident source."""
-
-        self.batch = None
-
-    def roots(self, *, device: torch.device | str) -> SparseCoefficientRows:
-        """Return a view of the resident approximation forest."""
-
-        del device
-        return self.batch.scales[0].document_rows(self.document)
-
-
 class _SparsePackedCoefficientHostScale(NamedTuple):
     values: torch.Tensor
     document_ids: torch.Tensor
@@ -1059,7 +1033,7 @@ def _coefficient_batch_tensor_metadata(
             for header in headers
         ), dtype=torch.int64),
         log_relative_epsilon=torch.tensor(
-            0.0 if not headers else math.log(headers[0].relative_epsilon),
+            tuple(math.log(header.relative_epsilon) for header in headers),
             dtype=torch.float32,
         ),
     )
@@ -1260,13 +1234,15 @@ class SparsePackedCoefficientHostBatch:
                 resident_arenas,
                 self._arena_metadata_layout,
             )
-        else:
+        elif target.type == "cpu":
             resident_arenas = ()
             transfer_scales = self.scales
-            resident_metadata = _SparseCoefficientBatchTensorMetadata(*(
-                tensor.to(target, non_blocking=non_blocking)
-                for tensor in self.metadata
-            ))
+            resident_metadata = self.metadata
+        else:
+            raise RuntimeError(
+                "CUDA resident transfer requires one pinned sparse arena; "
+                "call pin_memory() before resident_batch()"
+            )
         resident_scales = tuple(
             _SparseResidentCoefficientScale(
                 values=values.to(target, non_blocking=non_blocking),
@@ -1314,18 +1290,6 @@ class SparsePackedCoefficientHostBatch:
         )
         resident._arena_storage = resident_arenas
         return resident
-
-    def resident(
-        self,
-        device: torch.device | str,
-        *,
-        non_blocking: bool = False,
-    ) -> tuple[SparseResidentCoefficientCursor, ...]:
-        """Compatibility adapter for non-training document APIs."""
-
-        return self.resident_batch(
-            device, non_blocking=non_blocking
-        ).cursors()
 
 
 def pack_sparse_coefficient_cursors(
@@ -1396,18 +1360,9 @@ def pack_sparse_coefficient_cursors(
     )
 
 
-def transfer_sparse_coefficient_cursors(
-    cursors: Sequence[SparseCoefficientCursor],
-    device: torch.device | str,
-) -> tuple[SparseResidentCoefficientCursor, ...]:
-    """CPU-pack cursor stores, then transfer their scale fields."""
-
-    return pack_sparse_coefficient_cursors(cursors).resident(device)
-
 __all__ = [
     "SPARSE_COEFFICIENT_STORE_FORMAT",
     "SparseCoefficientCursor",
-    "SparseResidentCoefficientCursor",
     "SparseResidentCoefficientBatch",
     "SparsePackedCoefficientHostBatch",
     "SparseCoefficientPageDirectory",
@@ -1415,7 +1370,6 @@ __all__ = [
     "SparseCoefficientStoreHeader",
     "SparseCoefficientStoreWriter",
     "pack_sparse_coefficient_cursors",
-    "transfer_sparse_coefficient_cursors",
     "open_sparse_coefficient_store",
     "write_sparse_coefficient_document",
 ]
