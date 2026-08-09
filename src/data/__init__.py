@@ -97,14 +97,6 @@ from .sparse_frontier_sampling import (
     SparseFrontierSamplingConfig,
     estimator_probability_from_perplexity,
 )
-from .sparse_frontier_tensor_program import (
-    SparseFrontierTensorProgram,
-    advance_sparse_frontier,
-    begin_sparse_frontier,
-    finalize_sparse_frontier,
-    frontier_query,
-    frontier_teacher_sequence,
-)
 from .sparse_tree_statistics import (
     SparseTreeLaw,
     SparseTreeLawComparison,
@@ -283,7 +275,6 @@ __all__ = [
     "ScaleDepthSampling",
     "SampledSparseFrontierBatch",
     "SparseFrontierEstimatorSequence",
-    "SparseFrontierTensorProgram",
     "SparseFrontierSamplingConfig",
     "SparseCoefficientTokenBatch",
     "SparseCoefficientTokenLayout",
@@ -296,13 +287,8 @@ __all__ = [
     "SparseTreeExecution",
     "SparseTreeLaw",
     "SparseTreeLawComparison",
-    "advance_sparse_frontier",
-    "begin_sparse_frontier",
     "scale_preconditioning",
     "companding_scale_rows",
-    "finalize_sparse_frontier",
-    "frontier_query",
-    "frontier_teacher_sequence",
     "prepare_morton_prefix_autoencoding",
     "prepare_spectral_morton_chunks",
     "prepare_spectral_decoder_execution",
