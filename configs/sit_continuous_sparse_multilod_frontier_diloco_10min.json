@@ -210,6 +210,9 @@
     "resolution_curriculum": {
       "initial_completed_scale_count": 5,
       "admission_fraction": 0.5,
+      "minimum_occupied_row_similarity": 0.5,
+      "maximum_occupancy_js": 0.05,
+      "maximum_public_overhead_to_ground_truth_ratio": 0.5,
       "ema_new_weight": 0.1,
       "minimum_observations": 32
     }

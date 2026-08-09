@@ -3,6 +3,7 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import logging
+import math
 
 
 LOGGER = logging.getLogger(__name__)
@@ -10,20 +11,30 @@ LOGGER = logging.getLogger(__name__)
 
 @dataclass(slots=True)
 class ScaleSupportCurriculum:
-    """Admit detail only after A and B reproduce the corpus zero fraction.
+    """Admit detail only after A and B reproduce the corpus occupancy law.
 
     For scale capacity ``C`` and occupied rows ``K``, sparsity is ``1-K/C``.
-    A sampled scale qualifies only when its expected sparsity and B's expected
-    sparsity are each at least ``admission_fraction`` times the corresponding
-    ground-truth sparsity. Comparisons remain scale-local so a sparse band
-    cannot conceal a dense prediction in another band.
+    The original sparsity floor is literal: A and B must each retain at least
+    ``admission_fraction`` of the corresponding ground-truth zero fraction.
+    They must additionally be close to the ground-truth occupied-row count in
+    both directions and their Bernoulli occupancy laws must have sufficiently
+    small Jensen-Shannon divergence. Comparisons remain scale-local so neither
+    a collapsed over-sparse band nor a dense band can conceal an error in
+    another band. Compact routing, metadata, and geometry must also fit their
+    configured ground-truth-relative overhead budget.
     """
 
     active_scale_count: int
     admission_fraction: float
+    minimum_occupied_row_similarity: float
+    maximum_occupancy_js: float
+    maximum_public_overhead_to_ground_truth_ratio: float
     ema_new_weight: float
     minimum_observations: int
     ema_min_sparsity_ratio: float = 0.0
+    ema_min_occupied_row_similarity: float = 0.0
+    ema_max_occupancy_js: float = 0.0
+    ema_public_overhead_to_ground_truth_ratio: float = 0.0
     observations: int = 0
     admissions: int = 0
 
@@ -39,13 +50,44 @@ class ScaleSupportCurriculum:
                 configuration["initial_completed_scale_count"]
             ),
             admission_fraction=float(configuration["admission_fraction"]),
+            minimum_occupied_row_similarity=float(
+                configuration["minimum_occupied_row_similarity"]
+            ),
+            maximum_occupancy_js=float(configuration["maximum_occupancy_js"]),
+            maximum_public_overhead_to_ground_truth_ratio=float(
+                configuration[
+                    "maximum_public_overhead_to_ground_truth_ratio"
+                ]
+            ),
             ema_new_weight=float(configuration["ema_new_weight"]),
             minimum_observations=int(configuration["minimum_observations"]),
         )
+        if not 0.0 < curriculum.admission_fraction <= 1.0:
+            raise ValueError("admission_fraction must lie in (0, 1]")
+        if not 0.0 < curriculum.minimum_occupied_row_similarity <= 1.0:
+            raise ValueError(
+                "minimum_occupied_row_similarity must lie in (0, 1]"
+            )
+        if not 0.0 <= curriculum.maximum_occupancy_js <= 1.0:
+            raise ValueError("maximum_occupancy_js must lie in [0, 1]")
+        if curriculum.maximum_public_overhead_to_ground_truth_ratio < 0.0:
+            raise ValueError(
+                "maximum_public_overhead_to_ground_truth_ratio must be "
+                "nonnegative"
+            )
         if state is not None:
             curriculum.active_scale_count = int(state["active_scale_count"])
             curriculum.ema_min_sparsity_ratio = float(
                 state["ema_min_sparsity_ratio"]
+            )
+            curriculum.ema_min_occupied_row_similarity = float(
+                state["ema_min_occupied_row_similarity"]
+            )
+            curriculum.ema_max_occupancy_js = float(
+                state["ema_max_occupancy_js"]
+            )
+            curriculum.ema_public_overhead_to_ground_truth_ratio = float(
+                state["ema_public_overhead_to_ground_truth_ratio"]
             )
             curriculum.observations = int(state["observations"])
             curriculum.admissions = int(state["admissions"])
@@ -63,15 +105,35 @@ class ScaleSupportCurriculum:
         """Fixed-depth form of the same capacity-relative sparsity gate."""
 
         capacity = max(candidate_rows, 1.0)
-        ground_truth_sparsity = 1.0 - ground_truth_occupied_rows / capacity
-        sampled_sparsity = 1.0 - selected_rows / capacity
+        ground_truth_occupancy = ground_truth_occupied_rows / capacity
+        sampled_occupancy = selected_rows / capacity
+        ground_truth_sparsity = 1.0 - ground_truth_occupancy
+        sampled_sparsity = 1.0 - sampled_occupancy
         sparsity_ratio = (
             1.0
             if ground_truth_sparsity <= 0.0
             else sampled_sparsity / ground_truth_sparsity
         )
+        occupied_row_similarity = self._count_similarity(
+            ground_truth_occupied_rows, selected_rows
+        )
+        occupancy_js = self._bernoulli_js(
+            ground_truth_occupancy, sampled_occupancy
+        )
         public_overhead_rows = route_tokens + semantic_metadata_tokens
-        admitted = self._record(sparsity_ratio)
+        representation_ratio = (
+            (selected_rows + public_overhead_rows)
+            / max(ground_truth_occupied_rows, 1.0)
+        )
+        public_overhead_ratio = (
+            public_overhead_rows / max(ground_truth_occupied_rows, 1.0)
+        )
+        admitted = self._record(
+            sparsity_ratio,
+            occupied_row_similarity,
+            occupancy_js,
+            public_overhead_ratio,
+        )
         return {
             "candidate_rows": candidate_rows,
             "ground_truth_occupied_rows": ground_truth_occupied_rows,
@@ -79,51 +141,126 @@ class ScaleSupportCurriculum:
             "ground_truth_sparsity": ground_truth_sparsity,
             "sampled_sparsity": sampled_sparsity,
             "minimum_sparsity_ratio": sparsity_ratio,
+            "minimum_occupied_row_similarity": occupied_row_similarity,
+            "maximum_occupancy_js": occupancy_js,
             "route_tokens": route_tokens,
             "semantic_metadata_tokens": semantic_metadata_tokens,
             "public_overhead_rows": public_overhead_rows,
-            "representation_to_ground_truth_ratio": (
-                (selected_rows + public_overhead_rows)
-                / max(ground_truth_occupied_rows, 1.0)
-            ),
+            "public_overhead_to_ground_truth_ratio": public_overhead_ratio,
+            "representation_to_ground_truth_ratio": representation_ratio,
             "admitted_next_scale": admitted,
             **self.state_dict(),
         }
 
+    @staticmethod
+    def _count_similarity(target: float, observed: float) -> float:
+        """Return a symmetric occupied-row ratio in ``[0, 1]``."""
+
+        if target == 0.0 and observed == 0.0:
+            return 1.0
+        if target <= 0.0 or observed <= 0.0:
+            return 0.0
+        return min(target / observed, observed / target)
+
+    @staticmethod
+    def _bernoulli_js(target: float, observed: float) -> float:
+        """Return normalized JS divergence between two occupancy laws."""
+
+        def entropy(probability: float) -> float:
+            complement = 1.0 - probability
+            result = 0.0
+            if probability > 0.0:
+                result -= probability * math.log(probability)
+            if complement > 0.0:
+                result -= complement * math.log(complement)
+            return result
+
+        midpoint = 0.5 * (target + observed)
+        return (
+            entropy(midpoint) - 0.5 * (entropy(target) + entropy(observed))
+        ) / math.log(2.0)
+
     def _record(
         self,
         minimum_sparsity_ratio: float,
+        minimum_occupied_row_similarity: float,
+        maximum_occupancy_js: float,
+        public_overhead_to_ground_truth_ratio: float,
         *,
         observation_count: int = 1,
     ) -> bool:
         """Update the gate with a measured number of independent documents."""
 
-        ratio = min(max(float(minimum_sparsity_ratio), 0.0), 1.0)
+        sparsity_ratio = min(max(float(minimum_sparsity_ratio), 0.0), 1.0)
+        similarity = min(
+            max(float(minimum_occupied_row_similarity), 0.0), 1.0
+        )
+        divergence = min(max(float(maximum_occupancy_js), 0.0), 1.0)
+        public_overhead_ratio = max(
+            float(public_overhead_to_ground_truth_ratio), 0.0
+        )
         if observation_count <= 0:
             raise ValueError("curriculum observation count must be positive")
         effective_new_weight = 1.0 - (
             1.0 - self.ema_new_weight
         ) ** observation_count
         self.ema_min_sparsity_ratio = (
-            ratio
+            sparsity_ratio
+            if self.observations == 0
+            else (
+                (1.0 - effective_new_weight) * self.ema_min_sparsity_ratio
+                + effective_new_weight * sparsity_ratio
+            )
+        )
+        self.ema_min_occupied_row_similarity = (
+            similarity
             if self.observations == 0
             else (
                 (1.0 - effective_new_weight)
-                * self.ema_min_sparsity_ratio
-                + effective_new_weight * ratio
+                * self.ema_min_occupied_row_similarity
+                + effective_new_weight * similarity
+            )
+        )
+        self.ema_max_occupancy_js = (
+            divergence
+            if self.observations == 0
+            else (
+                (1.0 - effective_new_weight) * self.ema_max_occupancy_js
+                + effective_new_weight * divergence
+            )
+        )
+        self.ema_public_overhead_to_ground_truth_ratio = (
+            public_overhead_ratio
+            if self.observations == 0
+            else (
+                (1.0 - effective_new_weight)
+                * self.ema_public_overhead_to_ground_truth_ratio
+                + effective_new_weight * public_overhead_ratio
             )
         )
         self.observations += observation_count
         admitted = False
         if (
             self.observations >= self.minimum_observations
-            and ratio >= self.admission_fraction
+            and sparsity_ratio >= self.admission_fraction
             and self.ema_min_sparsity_ratio >= self.admission_fraction
+            and similarity >= self.minimum_occupied_row_similarity
+            and self.ema_min_occupied_row_similarity
+            >= self.minimum_occupied_row_similarity
+            and divergence <= self.maximum_occupancy_js
+            and self.ema_max_occupancy_js <= self.maximum_occupancy_js
+            and public_overhead_ratio
+            <= self.maximum_public_overhead_to_ground_truth_ratio
+            and self.ema_public_overhead_to_ground_truth_ratio
+            <= self.maximum_public_overhead_to_ground_truth_ratio
         ):
             self.active_scale_count += 1
             self.admissions += 1
             self.observations = 0
             self.ema_min_sparsity_ratio = 0.0
+            self.ema_min_occupied_row_similarity = 0.0
+            self.ema_max_occupancy_js = 0.0
+            self.ema_public_overhead_to_ground_truth_ratio = 0.0
             admitted = True
         return admitted
 
@@ -158,6 +295,10 @@ class ScaleSupportCurriculum:
         b_sampled_sparsity_by_scale = []
         a_sparsity_ratio_by_scale = []
         b_sparsity_ratio_by_scale = []
+        a_occupied_row_similarity_by_scale = []
+        b_occupied_row_similarity_by_scale = []
+        a_occupancy_js_by_scale = []
+        b_occupancy_js_by_scale = []
         deficient_scales = []
         for scale in range(self.active_scale_count):
             capacity = sum(
@@ -188,45 +329,57 @@ class ScaleSupportCurriculum:
             ground_truth_sparsity = ground_truth_zero_rows / capacity
             a_sparsity = a_zero_rows / capacity
             b_sparsity = b_zero_rows / capacity
-            required_zero_rows = (
-                self.admission_fraction * ground_truth_zero_rows
-            )
-            required = required_zero_rows / capacity
-            a_ratio = (
+            a_sparsity_ratio = (
                 1.0
-                if ground_truth_zero_rows <= 0
-                else a_zero_rows / ground_truth_zero_rows
+                if ground_truth_sparsity <= 0.0
+                else a_sparsity / ground_truth_sparsity
             )
-            b_ratio = (
+            b_sparsity_ratio = (
                 1.0
-                if ground_truth_zero_rows <= 0
-                else b_zero_rows / ground_truth_zero_rows
+                if ground_truth_sparsity <= 0.0
+                else b_sparsity / ground_truth_sparsity
             )
+            ground_truth_occupancy = ground_truth_rows / capacity
+            a_occupancy = a_rows / capacity
+            b_occupancy = b_rows / capacity
+            a_similarity = self._count_similarity(ground_truth_rows, a_rows)
+            b_similarity = self._count_similarity(ground_truth_rows, b_rows)
+            a_js = self._bernoulli_js(ground_truth_occupancy, a_occupancy)
+            b_js = self._bernoulli_js(ground_truth_occupancy, b_occupancy)
             ground_truth_sparsity_by_scale.append(ground_truth_sparsity)
             a_sampled_sparsity_by_scale.append(a_sparsity)
             b_sampled_sparsity_by_scale.append(b_sparsity)
-            a_sparsity_ratio_by_scale.append(a_ratio)
-            b_sparsity_ratio_by_scale.append(b_ratio)
+            a_sparsity_ratio_by_scale.append(a_sparsity_ratio)
+            b_sparsity_ratio_by_scale.append(b_sparsity_ratio)
+            a_occupied_row_similarity_by_scale.append(a_similarity)
+            b_occupied_row_similarity_by_scale.append(b_similarity)
+            a_occupancy_js_by_scale.append(a_js)
+            b_occupancy_js_by_scale.append(b_js)
             if (
-                a_zero_rows < required_zero_rows
-                or b_zero_rows < required_zero_rows
+                min(a_sparsity_ratio, b_sparsity_ratio)
+                < self.admission_fraction
+                or min(a_similarity, b_similarity)
+                < self.minimum_occupied_row_similarity
+                or max(a_js, b_js) > self.maximum_occupancy_js
             ):
                 deficient_scales.append(scale)
                 LOGGER.warning(
-                    "sparse curriculum scale %d is below half-GT sparsity: "
-                    "ground_truth=%.6f required=%.6f A=%.6f B=%.6f",
+                    "sparse curriculum scale %d is not GT-commensurate: "
+                    "GT_occupancy=%.6f A_occupancy=%.6f B_occupancy=%.6f "
+                    "A_sparsity_ratio=%.6f B_sparsity_ratio=%.6f "
+                    "A_similarity=%.6f B_similarity=%.6f A_JS=%.6f B_JS=%.6f",
                     scale,
-                    ground_truth_sparsity,
-                    required,
-                    a_sparsity,
-                    b_sparsity,
+                    ground_truth_occupancy,
+                    a_occupancy,
+                    b_occupancy,
+                    a_sparsity_ratio,
+                    b_sparsity_ratio,
+                    a_similarity,
+                    b_similarity,
+                    a_js,
+                    b_js,
                 )
-        all_ratios = (*a_sparsity_ratio_by_scale, *b_sparsity_ratio_by_scale)
-        minimum_sparsity_ratio = min(all_ratios, default=1.0)
-        admitted = self._record(
-            minimum_sparsity_ratio,
-            observation_count=document_count,
-        )
+
         ground_truth_rows = sum(
             int(row)
             for scales in document_scale_ground_truth_rows
@@ -248,6 +401,44 @@ class ScaleSupportCurriculum:
         public_overhead_rows = (
             public_route_rows + semantic_metadata_rows + geometry_words
         )
+        representation_to_ground_truth_ratio = (
+            (b_sampled_rows + public_overhead_rows)
+            / max(ground_truth_rows, 1)
+        )
+        public_overhead_to_ground_truth_ratio = (
+            public_overhead_rows / max(ground_truth_rows, 1)
+        )
+        all_sparsity_ratios = (
+            *a_sparsity_ratio_by_scale,
+            *b_sparsity_ratio_by_scale,
+        )
+        all_similarities = (
+            *a_occupied_row_similarity_by_scale,
+            *b_occupied_row_similarity_by_scale,
+        )
+        all_divergences = (*a_occupancy_js_by_scale, *b_occupancy_js_by_scale)
+        minimum_sparsity_ratio = min(all_sparsity_ratios, default=1.0)
+        minimum_occupied_row_similarity = min(all_similarities, default=1.0)
+        maximum_occupancy_js = max(all_divergences, default=0.0)
+        admitted = self._record(
+            minimum_sparsity_ratio,
+            minimum_occupied_row_similarity,
+            maximum_occupancy_js,
+            public_overhead_to_ground_truth_ratio,
+            observation_count=document_count,
+        )
+        if (
+            public_overhead_to_ground_truth_ratio
+            > self.maximum_public_overhead_to_ground_truth_ratio
+        ):
+            LOGGER.warning(
+                "sparse curriculum public overhead exceeds its GT-relative "
+                "budget: actual=%.6f maximum=%.6f overhead=%d GT_rows=%d",
+                public_overhead_to_ground_truth_ratio,
+                self.maximum_public_overhead_to_ground_truth_ratio,
+                public_overhead_rows,
+                ground_truth_rows,
+            )
         return {
             "representation": "sparse_multilod_rows",
             "document_count": document_count,
@@ -260,14 +451,28 @@ class ScaleSupportCurriculum:
             "a_sparsity_ratio_by_scale": a_sparsity_ratio_by_scale,
             "b_sparsity_ratio_by_scale": b_sparsity_ratio_by_scale,
             "minimum_sparsity_ratio": minimum_sparsity_ratio,
+            "a_occupied_row_similarity_by_scale": (
+                a_occupied_row_similarity_by_scale
+            ),
+            "b_occupied_row_similarity_by_scale": (
+                b_occupied_row_similarity_by_scale
+            ),
+            "a_occupancy_js_by_scale": a_occupancy_js_by_scale,
+            "b_occupancy_js_by_scale": b_occupancy_js_by_scale,
+            "minimum_occupied_row_similarity": (
+                minimum_occupied_row_similarity
+            ),
+            "maximum_occupancy_js": maximum_occupancy_js,
             "deficient_scales": deficient_scales,
             "public_route_rows": public_route_rows,
             "semantic_metadata_rows": semantic_metadata_rows,
             "geometry_words": geometry_words,
             "public_overhead_rows": public_overhead_rows,
+            "public_overhead_to_ground_truth_ratio": (
+                public_overhead_to_ground_truth_ratio
+            ),
             "representation_to_ground_truth_ratio": (
-                (b_sampled_rows + public_overhead_rows)
-                / max(ground_truth_rows, 1)
+                representation_to_ground_truth_ratio
             ),
             "admitted_next_scale": admitted,
             **self.state_dict(),
@@ -277,7 +482,21 @@ class ScaleSupportCurriculum:
         return {
             "active_scale_count": self.active_scale_count,
             "ema_min_sparsity_ratio": self.ema_min_sparsity_ratio,
+            "ema_min_occupied_row_similarity": (
+                self.ema_min_occupied_row_similarity
+            ),
+            "ema_max_occupancy_js": self.ema_max_occupancy_js,
+            "ema_public_overhead_to_ground_truth_ratio": (
+                self.ema_public_overhead_to_ground_truth_ratio
+            ),
             "admission_fraction": self.admission_fraction,
+            "minimum_required_occupied_row_similarity": (
+                self.minimum_occupied_row_similarity
+            ),
+            "maximum_allowed_occupancy_js": self.maximum_occupancy_js,
+            "maximum_public_overhead_to_ground_truth_ratio": (
+                self.maximum_public_overhead_to_ground_truth_ratio
+            ),
             "observations": self.observations,
             "minimum_observations": self.minimum_observations,
             "admissions": self.admissions,
