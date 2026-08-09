@@ -31,20 +31,6 @@ class PackedTinyStoriesSparsePages:
     required_integer_capacity: torch.Tensor
     integer_capacity_overflow: torch.Tensor
 
-    def dlpack_tensors(self) -> tuple[torch.Tensor, ...]:
-        return (
-            self.integer_values,
-            self.integer_offsets,
-            self.artifact_ids,
-            self.source_parameter_bytes,
-            self.source_parameter_offsets,
-            self.required_record_byte_capacity,
-            self.record_capacity_overflow,
-            self.required_integer_capacity,
-            self.integer_capacity_overflow,
-        )
-
-
 @dataclass(slots=True)
 class _SparsePageSlot:
     corpus: TinyStoriesCorpusSlot

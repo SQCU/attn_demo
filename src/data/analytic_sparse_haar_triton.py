@@ -4,16 +4,8 @@ import torch
 import triton
 import triton.language as tl
 
-from .analytic_field_program import (
-    PackedAnalyticFieldOutputs,
-    PackedAnalyticFieldQueries,
-    PackedAnalyticSourceProgram,
-    execute_packed_analytic_field,
-)
-from .analytic_sparse_haar import (
-    PackedAnalyticFieldGeometry,
-    PackedAnalyticTraversalWorkspace,
-)
+from .analytic_field_program import execute_packed_analytic_field
+from .analytic_sparse_haar import PackedAnalyticTraversalWorkspace
 from . import analytic_field_triton as _analytic_field_cuda  # noqa: F401
 
 
@@ -633,39 +625,39 @@ def _compact_by_scale_document_kernel(
     )
 
 
-def _field_outputs(
-    workspace: PackedAnalyticTraversalWorkspace,
-) -> PackedAnalyticFieldOutputs:
-    return PackedAnalyticFieldOutputs(
-        row_values=workspace.candidate_values,
-        row_valid_counts=workspace.candidate_valid_counts,
-        row_significant=workspace.candidate_significant,
-        row_variation_upper_bounds=workspace.candidate_variation_bounds,
-        document_rms=workspace.document_rms,
-        document_square_sums=workspace.document_square_sums,
-        required_work_capacity=workspace.required_work_capacity,
-        status=workspace.status,
-        work_classes=workspace.work_classes,
-        work_sums=workspace.work_sums,
-        work_square_sums=workspace.work_square_sums,
-        root_work_indices=workspace.root_work_indices,
-    )
-
-
 def execute_sparse_haar_traversal(
-    geometry: PackedAnalyticFieldGeometry,
-    source_program: PackedAnalyticSourceProgram,
+    image_sizes: torch.Tensor,
+    levels: torch.Tensor,
+    relative_epsilon: torch.Tensor,
+    document_kind_ids: torch.Tensor,
+    document_artifact_ids: torch.Tensor,
+    document_parameter_bytes: torch.Tensor,
+    document_parameter_offsets: torch.Tensor,
+    document_float_values: torch.Tensor,
+    document_float_offsets: torch.Tensor,
+    document_integer_values: torch.Tensor,
+    document_integer_offsets: torch.Tensor,
+    artifact_float_values: torch.Tensor,
+    artifact_integer_values: torch.Tensor,
+    kind_artifact_descriptors: torch.Tensor,
     workspace: PackedAnalyticTraversalWorkspace,
+    *,
+    maximum_scale_count: int,
+    maximum_morton_bit_count: int,
+    maximum_field_depth: int,
+    maximum_root_row_count: int,
+    channels: int,
+    cells_per_brick: int,
 ) -> None:
-    """Launch one fixed counted traversal; no host reads logical queue state."""
+    """Launch a counted traversal over explicit borrowed tensor operands."""
 
-    documents = geometry.image_sizes.shape[0]
-    scales = geometry.maximum_scale_count
+    documents = image_sizes.shape[0]
+    scales = maximum_scale_count
     document_block = triton.next_power_of_2(workspace.document_capacity)
     row_block = 128
     _initialize_metadata_kernel[(1,)](
-        geometry.image_sizes,
-        geometry.levels,
+        image_sizes,
+        levels,
         workspace.candidate_count,
         workspace.required_row_capacity,
         workspace.required_work_capacity,
@@ -680,13 +672,13 @@ def execute_sparse_haar_traversal(
         DOCUMENTS=documents,
         DOCUMENT_CAPACITY=workspace.document_capacity,
         SCALES=scales,
-        CELLS=geometry.cells_per_brick,
-        CHANNELS=geometry.channels,
+        CELLS=cells_per_brick,
+        CHANNELS=channels,
         ROW_CAPACITY=workspace.row_capacity,
         BLOCK=document_block,
     )
     _fill_roots_kernel[
-        (documents, triton.cdiv(geometry.maximum_root_row_count, row_block))
+        (documents, triton.cdiv(maximum_root_row_count, row_block))
     ](
         workspace.candidate_scale_document_offsets,
         workspace.scale_capacities,
@@ -700,33 +692,51 @@ def execute_sparse_haar_traversal(
         workspace.status,
         DOCUMENTS=documents,
         SCALES=scales,
-        MAXIMUM_ROOT_ROWS=geometry.maximum_root_row_count,
+        MAXIMUM_ROOT_ROWS=maximum_root_row_count,
         ROW_CAPACITY=workspace.row_capacity,
         BLOCK=row_block,
     )
-    outputs = _field_outputs(workspace)
     for scale in range(scales):
         execute_packed_analytic_field(
-            source_program,
-            PackedAnalyticFieldQueries(
-                row_offsets=workspace.scale_candidate_offsets,
-                scale_index=scale,
-                row_document_ids=workspace.candidate_document_ids,
-                row_scale_ids=workspace.candidate_scale_ids,
-                row_ordinals=workspace.candidate_ordinals,
-                row_bounds=workspace.candidate_parent_indices,
-                row_spans=workspace.candidate_parent_indices,
-                image_sizes=geometry.image_sizes,
-                levels=geometry.levels,
-                relative_epsilon=geometry.relative_epsilon,
-            ),
-            outputs,
-            maximum_morton_bit_count=geometry.maximum_morton_bit_count,
-            maximum_field_depth=(
-                geometry.maximum_field_depth
+            document_kind_ids,
+            document_artifact_ids,
+            document_parameter_bytes,
+            document_parameter_offsets,
+            document_float_values,
+            document_float_offsets,
+            document_integer_values,
+            document_integer_offsets,
+            artifact_float_values,
+            artifact_integer_values,
+            kind_artifact_descriptors,
+            workspace.scale_candidate_offsets,
+            scale,
+            workspace.candidate_document_ids,
+            workspace.candidate_scale_ids,
+            workspace.candidate_ordinals,
+            workspace.candidate_parent_indices,
+            workspace.candidate_parent_indices,
+            image_sizes,
+            levels,
+            relative_epsilon,
+            maximum_morton_bit_count,
+            (
+                maximum_field_depth
                 if scale == 0
-                else max(geometry.maximum_field_depth - scale, 0)
+                else max(maximum_field_depth - scale, 0)
             ),
+            workspace.candidate_values,
+            workspace.candidate_valid_counts,
+            workspace.candidate_significant,
+            workspace.candidate_variation_bounds,
+            workspace.document_rms,
+            workspace.document_square_sums,
+            workspace.required_work_capacity,
+            workspace.status,
+            workspace.work_classes,
+            workspace.work_sums,
+            workspace.work_square_sums,
+            workspace.root_work_indices,
         )
         if scale + 1 == scales:
             continue
@@ -735,7 +745,7 @@ def execute_sparse_haar_traversal(
             workspace.candidate_ordinals,
             workspace.candidate_variation_bounds,
             workspace.document_rms,
-            geometry.relative_epsilon,
+            relative_epsilon,
             workspace.scale_capacities,
             workspace.scale_document_counts,
             workspace.status,
@@ -771,7 +781,7 @@ def execute_sparse_haar_traversal(
             workspace.candidate_keep,
             workspace.candidate_variation_bounds,
             workspace.document_rms,
-            geometry.relative_epsilon,
+            relative_epsilon,
             workspace.status,
             SCALE=scale,
             SCALES=scales,

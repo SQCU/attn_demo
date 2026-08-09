@@ -40,20 +40,6 @@ class PackedTinyStoriesRecordBatch:
     required_byte_capacity: torch.Tensor
     capacity_overflow: torch.Tensor
 
-    def dlpack_tensors(self) -> tuple[torch.Tensor, ...]:
-        return (
-            self.values,
-            self.offsets,
-            self.family_ids,
-            self.family_indices,
-            self.rewrite_variants,
-            self.rewrite_depths,
-            self.content_identities,
-            self.required_byte_capacity,
-            self.capacity_overflow,
-        )
-
-
 @dataclass(frozen=True, slots=True)
 class TinyStoriesCorpusArtifact:
     """Identity-verified mmap tensors shared by every staging slot."""

@@ -49,20 +49,6 @@ class PackedGlyphCoverageSlabs:
     phase_count: int
     artifact_identity: str
 
-    def dlpack_tensors(self) -> tuple[torch.Tensor, ...]:
-        return (
-            self.font_sizes,
-            self.glyph_advances_q6,
-            self.pair_advances_q6,
-            self.glyph_layout_boxes,
-            self.glyph_phase_boxes,
-            self.glyph_phase_coverage_offsets,
-            self.coverage_y,
-            self.coverage_x,
-            self.coverage_alpha,
-        )
-
-
 def open_glyph_coverage_artifact(
     manifest_path: Path,
 ) -> PackedGlyphCoverageSlabs:

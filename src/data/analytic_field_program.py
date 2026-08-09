@@ -37,45 +37,6 @@ class PackedAnalyticSourceProgram:
     kind_artifact_descriptors: torch.Tensor
 
 
-@dataclass(frozen=True, slots=True)
-class PackedAnalyticFieldQueries:
-    """Dyadic coefficient rows and document-energy queries in packed tensors.
-
-    A source kernel emits the exact discrete pixel-center Haar row used by the
-    endorsed codec. Point quadrature is deliberately absent: it changes both
-    coefficients and RMS and therefore defines a different task.
-    """
-
-    row_offsets: torch.Tensor
-    scale_index: int
-    row_document_ids: torch.Tensor
-    row_scale_ids: torch.Tensor
-    row_ordinals: torch.Tensor
-    row_bounds: torch.Tensor
-    row_spans: torch.Tensor
-    image_sizes: torch.Tensor
-    levels: torch.Tensor
-    relative_epsilon: torch.Tensor
-
-
-@dataclass(frozen=True, slots=True)
-class PackedAnalyticFieldOutputs:
-    """Caller-owned result and adaptive work buffers with stable addresses."""
-
-    row_values: torch.Tensor
-    row_valid_counts: torch.Tensor
-    row_significant: torch.Tensor
-    row_variation_upper_bounds: torch.Tensor
-    document_rms: torch.Tensor
-    document_square_sums: torch.Tensor
-    required_work_capacity: torch.Tensor
-    status: torch.Tensor
-    work_classes: torch.Tensor
-    work_sums: torch.Tensor
-    work_square_sums: torch.Tensor
-    root_work_indices: torch.Tensor
-
-
 _SCHEMA = torch.library.Library("attn_demo", "FRAGMENT")
 _SCHEMA.define(
     "execute_packed_analytic_field("
@@ -118,57 +79,84 @@ _SCHEMA.define(
 
 
 def execute_packed_analytic_field(
-    program: PackedAnalyticSourceProgram,
-    queries: PackedAnalyticFieldQueries,
-    outputs: PackedAnalyticFieldOutputs,
-    *,
+    document_kind_ids: torch.Tensor,
+    document_artifact_ids: torch.Tensor,
+    document_parameter_bytes: torch.Tensor,
+    document_parameter_offsets: torch.Tensor,
+    document_float_values: torch.Tensor,
+    document_float_offsets: torch.Tensor,
+    document_integer_values: torch.Tensor,
+    document_integer_offsets: torch.Tensor,
+    artifact_float_values: torch.Tensor,
+    artifact_integer_values: torch.Tensor,
+    kind_artifact_descriptors: torch.Tensor,
+    row_offsets: torch.Tensor,
+    scale_index: int,
+    row_document_ids: torch.Tensor,
+    row_scale_ids: torch.Tensor,
+    row_ordinals: torch.Tensor,
+    row_bounds: torch.Tensor,
+    row_spans: torch.Tensor,
+    image_sizes: torch.Tensor,
+    levels: torch.Tensor,
+    relative_epsilon: torch.Tensor,
     maximum_morton_bit_count: int,
     maximum_field_depth: int,
+    row_values: torch.Tensor,
+    row_valid_counts: torch.Tensor,
+    row_significant: torch.Tensor,
+    row_variation_upper_bounds: torch.Tensor,
+    document_rms: torch.Tensor,
+    document_square_sums: torch.Tensor,
+    required_work_capacity: torch.Tensor,
+    status: torch.Tensor,
+    work_classes: torch.Tensor,
+    work_sums: torch.Tensor,
+    work_square_sums: torch.Tensor,
+    root_work_indices: torch.Tensor,
 ) -> None:
-    """Run the registered CUDA field program without a host-side dispatch."""
+    """Run one registered field op over borrowed slabs and offsets."""
 
     torch.ops.attn_demo.execute_packed_analytic_field(
-        program.document_kind_ids,
-        program.document_artifact_ids,
-        program.document_parameter_bytes,
-        program.document_parameter_offsets,
-        program.document_float_values,
-        program.document_float_offsets,
-        program.document_integer_values,
-        program.document_integer_offsets,
-        program.artifact_float_values,
-        program.artifact_integer_values,
-        program.kind_artifact_descriptors,
-        queries.row_offsets,
-        queries.scale_index,
-        queries.row_document_ids,
-        queries.row_scale_ids,
-        queries.row_ordinals,
-        queries.row_bounds,
-        queries.row_spans,
-        queries.image_sizes,
-        queries.levels,
-        queries.relative_epsilon,
+        document_kind_ids,
+        document_artifact_ids,
+        document_parameter_bytes,
+        document_parameter_offsets,
+        document_float_values,
+        document_float_offsets,
+        document_integer_values,
+        document_integer_offsets,
+        artifact_float_values,
+        artifact_integer_values,
+        kind_artifact_descriptors,
+        row_offsets,
+        scale_index,
+        row_document_ids,
+        row_scale_ids,
+        row_ordinals,
+        row_bounds,
+        row_spans,
+        image_sizes,
+        levels,
+        relative_epsilon,
         maximum_morton_bit_count,
         maximum_field_depth,
-        outputs.row_values,
-        outputs.row_valid_counts,
-        outputs.row_significant,
-        outputs.row_variation_upper_bounds,
-        outputs.document_rms,
-        outputs.document_square_sums,
-        outputs.required_work_capacity,
-        outputs.status,
-        outputs.work_classes,
-        outputs.work_sums,
-        outputs.work_square_sums,
-        outputs.root_work_indices,
+        row_values,
+        row_valid_counts,
+        row_significant,
+        row_variation_upper_bounds,
+        document_rms,
+        document_square_sums,
+        required_work_capacity,
+        status,
+        work_classes,
+        work_sums,
+        work_square_sums,
+        root_work_indices,
     )
 
 
 __all__ = [
-    "PackedAnalyticFieldOutputs",
-    "PackedAnalyticFieldQueries",
     "PackedAnalyticSourceProgram",
     "execute_packed_analytic_field",
 ]

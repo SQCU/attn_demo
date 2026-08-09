@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+import math
 
 import torch
 
@@ -11,7 +12,10 @@ from src.data.analytic_sparse_haar import (
     PackedAnalyticTraversalWorkspace,
     PackedSparseHaarCoefficients,
     allocate_analytic_traversal_workspace,
-    analyze_batched_analytic_sparse_haar,
+    bind_sparse_haar_publication,
+)
+from src.data.analytic_sparse_haar_triton import (
+    execute_sparse_haar_traversal,
 )
 from src.data.configuration import load_data_source_configuration
 from src.data.dragon_draw_params_aot import (
@@ -65,6 +69,7 @@ class _SourceSlot:
     device_documents: torch.Tensor
     device_support_bounds: torch.Tensor
     device_relative_epsilon: torch.Tensor
+    device_log_relative_epsilon: torch.Tensor
     host_status: torch.Tensor
     host_required_row_capacity: torch.Tensor
     host_required_work_capacity: torch.Tensor
@@ -294,6 +299,9 @@ def _empty_slot(
             documents, 4, dtype=torch.int64, device=device
         ),
         device_relative_epsilon=torch.empty(
+            documents, dtype=torch.float32, device=device
+        ),
+        device_log_relative_epsilon=torch.empty(
             documents, dtype=torch.float32, device=device
         ),
         host_status=torch.empty((), dtype=torch.int32, pin_memory=True),
@@ -601,6 +609,9 @@ def _stage_operands(
         bounds[:, :2].zero_()
         bounds[:, 2:].copy_(device_sizes)
         slot.device_relative_epsilon[:count].fill_(source.relative_epsilon)
+        slot.device_log_relative_epsilon[:count].fill_(
+            math.log(source.relative_epsilon)
+        )
         maximum_root_rows = (
             source.target_coarsest_dimension**2
             + source.cells_per_brick
@@ -610,6 +621,9 @@ def _stage_operands(
             image_sizes=device_sizes,
             levels=device_levels,
             relative_epsilon=slot.device_relative_epsilon[:count],
+            log_relative_epsilon=(
+                slot.device_log_relative_epsilon[:count]
+            ),
             support_document_ids=slot.device_documents[:count],
             support_bounds=bounds,
             source_kind_ids=device_kinds,
@@ -644,6 +658,9 @@ def _stage_operands(
         )
         staged.geometry = geometry
         staged.program = program
+        staged.coefficients = bind_sparse_haar_publication(
+            geometry, slot.workspace
+        )
         staged.pages = pages
         slot.operand_event.record(source.stream)
         staged.phase = 1
@@ -654,9 +671,31 @@ def _launch_traversal(
     staged: StagedAnalyticSparseBatch,
 ) -> None:
     slot = source.slots[staged.slot_index]
+    geometry = staged.geometry
+    program = staged.program
     with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
-        staged.coefficients = analyze_batched_analytic_sparse_haar(
-            staged.geometry, staged.program, slot.workspace
+        execute_sparse_haar_traversal(
+            geometry.image_sizes,
+            geometry.levels,
+            geometry.relative_epsilon,
+            program.document_kind_ids,
+            program.document_artifact_ids,
+            program.document_parameter_bytes,
+            program.document_parameter_offsets,
+            program.document_float_values,
+            program.document_float_offsets,
+            program.document_integer_values,
+            program.document_integer_offsets,
+            program.artifact_float_values,
+            program.artifact_integer_values,
+            program.kind_artifact_descriptors,
+            slot.workspace,
+            maximum_scale_count=geometry.maximum_scale_count,
+            maximum_morton_bit_count=geometry.maximum_morton_bit_count,
+            maximum_field_depth=geometry.maximum_field_depth,
+            maximum_root_row_count=geometry.maximum_root_row_count,
+            channels=geometry.channels,
+            cells_per_brick=geometry.cells_per_brick,
         )
         slot.host_status.copy_(slot.workspace.status, non_blocking=True)
         slot.host_required_row_capacity.copy_(
@@ -750,19 +789,10 @@ def retire_batch(
         document_capacity=current.document_capacity,
         scale_capacity=current.maximum_scale_count,
     )
-    with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
-        staged.coefficients = analyze_batched_analytic_sparse_haar(
-            staged.geometry, staged.program, slot.workspace
-        )
-        slot.host_status.copy_(slot.workspace.status, non_blocking=True)
-        slot.host_required_row_capacity.copy_(
-            slot.workspace.required_row_capacity, non_blocking=True
-        )
-        slot.host_required_work_capacity.copy_(
-            slot.workspace.required_work_capacity, non_blocking=True
-        )
-        slot.status_event.record(source.stream)
-    staged.awaiting_status = True
+    staged.coefficients = bind_sparse_haar_publication(
+        staged.geometry, slot.workspace
+    )
+    _launch_traversal(source, staged)
     return None
 
 
