@@ -46,6 +46,169 @@ def _packed_sparse_tree_law_kernel(
     tl.atomic_add(document_row_counts + document, 1.0, mask=live)
     tl.atomic_max(document_deepest_scales + document, scale, mask=live)
 
+
+@triton.jit
+def _decoded_direct_significance_kernel(
+    values,
+    document_ids,
+    valid_counts,
+    logical_row_count,
+    document_rms,
+    log_relative_epsilon,
+    decoded_states,
+    ROW_WIDTH: tl.constexpr,
+    ROW_BLOCK: tl.constexpr,
+):
+    row = tl.program_id(0)
+    logical = tl.load(logical_row_count).to(tl.int64)
+    row_live = row < logical
+    coordinates = tl.arange(0, ROW_BLOCK)
+    valid_count = tl.load(valid_counts + row, mask=row_live, other=0).to(
+        tl.int64
+    )
+    valid = row_live & (coordinates < valid_count) & (coordinates < ROW_WIDTH)
+    row_values = tl.load(
+        values + row * ROW_WIDTH + coordinates, mask=valid, other=0.0
+    ).to(tl.float32)
+    document = tl.load(document_ids + row, mask=row_live, other=0).to(tl.int64)
+    threshold = tl.load(document_rms + document, mask=row_live, other=0.0).to(
+        tl.float32
+    ) * tl.exp(
+        tl.load(log_relative_epsilon + document, mask=row_live, other=0.0).to(
+            tl.float32
+        )
+    )
+    significant = tl.max(tl.where(valid, tl.abs(row_values), 0.0), axis=0) > (
+        threshold
+    )
+    tl.store(decoded_states + row, tl.where(row_live & significant, 16, 0))
+
+
+@triton.jit
+def _decoded_parent_closure_kernel(
+    scale_ids,
+    document_ids,
+    ordinals,
+    logical_row_count,
+    decoded_states,
+    CHILD_SCALE: tl.constexpr,
+    ROW_CAPACITY: tl.constexpr,
+    SEARCH_STEPS: tl.constexpr,
+):
+    row = tl.program_id(0)
+    logical = tl.load(logical_row_count).to(tl.int64)
+    in_bounds = row < ROW_CAPACITY
+    child = in_bounds & (row < logical) & (
+        tl.load(scale_ids + row, mask=in_bounds & (row < logical), other=0)
+        == CHILD_SCALE
+    )
+    state = tl.load(decoded_states + row, mask=child, other=0).to(tl.int32)
+    live_child = child & ((state & 16) != 0)
+    document = tl.load(document_ids + row, mask=live_child, other=0).to(tl.int64)
+    ordinal = tl.load(ordinals + row, mask=live_child, other=0).to(tl.int64)
+    parent_scale = CHILD_SCALE - 1
+    parent_ordinal = tl.where(CHILD_SCALE == 1, ordinal, ordinal >> 2)
+    child_bit = tl.where(CHILD_SCALE == 1, 1, 1 << (ordinal & 3))
+    lower = 0
+    upper = logical
+    for _ in tl.static_range(SEARCH_STEPS):
+        middle = (lower + upper) >> 1
+        candidate = tl.maximum(0, tl.minimum(middle, logical - 1))
+        candidate_scale = tl.load(
+            scale_ids + candidate, mask=live_child & (logical > 0), other=0
+        ).to(tl.int64)
+        candidate_document = tl.load(
+            document_ids + candidate, mask=live_child & (logical > 0), other=0
+        ).to(tl.int64)
+        candidate_ordinal = tl.load(
+            ordinals + candidate, mask=live_child & (logical > 0), other=0
+        ).to(tl.int64)
+        precedes = (candidate_scale < parent_scale) | (
+            (candidate_scale == parent_scale)
+            & (
+                (candidate_document < document)
+                | (
+                    (candidate_document == document)
+                    & (candidate_ordinal < parent_ordinal)
+                )
+            )
+        )
+        lower = tl.where(live_child & precedes, middle + 1, lower)
+        upper = tl.where(live_child & ~precedes, middle, upper)
+    parent = tl.maximum(0, tl.minimum(lower, logical - 1))
+    matched = live_child & (lower < logical) & (
+        tl.load(scale_ids + parent, mask=live_child, other=-1) == parent_scale
+    ) & (
+        tl.load(document_ids + parent, mask=live_child, other=-1) == document
+    ) & (
+        tl.load(ordinals + parent, mask=live_child, other=-1) == parent_ordinal
+    )
+    tl.atomic_or(decoded_states + parent, child_bit | 16, mask=matched)
+
+
+@triton.jit
+def _decoded_sparse_tree_law_kernel(
+    logical_row_count,
+    scale_ids,
+    document_ids,
+    decoded_states,
+    scale_row_counts,
+    successor_mask_counts,
+    branching_arity_counts,
+    document_row_counts,
+    document_deepest_scales,
+    ROW_CAPACITY: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    logical = tl.load(logical_row_count)
+    in_bounds = row < ROW_CAPACITY
+    state = tl.load(
+        decoded_states + row, mask=in_bounds & (row < logical), other=0
+    ).to(tl.int64)
+    live = in_bounds & (row < logical) & ((state & 16) != 0)
+    scale = tl.load(scale_ids + row, mask=live, other=0).to(tl.int64)
+    document = tl.load(document_ids + row, mask=live, other=0).to(tl.int64)
+    mask = state & 15
+    arity = (
+        ((mask & 1) != 0).to(tl.int64)
+        + ((mask & 2) != 0).to(tl.int64)
+        + ((mask & 4) != 0).to(tl.int64)
+        + ((mask & 8) != 0).to(tl.int64)
+    )
+    tl.atomic_add(scale_row_counts + scale, 1.0, mask=live)
+    tl.atomic_add(successor_mask_counts + mask, 1.0, mask=live)
+    tl.atomic_add(branching_arity_counts + arity, 1.0, mask=live)
+    tl.atomic_add(document_row_counts + document, 1.0, mask=live)
+    tl.atomic_max(document_deepest_scales + document, scale, mask=live)
+
+
+@triton.jit
+def _successor_comparison_kernel(
+    predicted_masks,
+    target_masks,
+    target_positions,
+    target_present,
+    logical_prediction_rows,
+    correct_count,
+    matched_count,
+    ROW_CAPACITY: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    logical = tl.load(logical_prediction_rows)
+    live = (row < logical) & (row < ROW_CAPACITY)
+    present = tl.load(target_present + row, mask=live, other=0).to(tl.int1)
+    position = tl.load(target_positions + row, mask=live, other=0).to(tl.int64)
+    predicted = tl.load(predicted_masks + row, mask=live, other=0)
+    target = tl.load(target_masks + position, mask=live & present, other=0)
+    tl.atomic_add(matched_count, present.to(tl.int64), mask=live)
+    tl.atomic_add(
+        correct_count,
+        (present & (predicted == target)).to(tl.int64),
+        mask=live,
+    )
+
 class SparseTreeLaw(NamedTuple):
     """Additive sparse-tree measures plus one row count per document."""
 
@@ -73,9 +236,22 @@ def sparse_tree_law_from_packed(
 ) -> SparseTreeLaw:
     """Reduce one capacity-backed publication up to its device row count."""
 
-    device = coefficients.values.device
-    scale_count = coefficients.scale_capacities.shape[1]
-    document_count = coefficients.document_scale_counts.shape[0]
+    return sparse_tree_law_from_flat_rows(
+        scale_ids=coefficients.scale_ids,
+        document_ids=coefficients.document_ids,
+        successor_masks=coefficients.successor_masks,
+        logical_row_count=coefficients.logical_row_count,
+        scale_count=coefficients.scale_capacities.shape[1],
+        document_count=coefficients.document_scale_counts.shape[0],
+    )
+
+
+def _empty_sparse_tree_law(
+    *,
+    scale_count: int,
+    document_count: int,
+    device: torch.device,
+) -> SparseTreeLaw:
     scale_row_counts = torch.zeros(
         scale_count, dtype=torch.float32, device=device
     )
@@ -87,28 +263,53 @@ def sparse_tree_law_from_packed(
     document_deepest_scales = torch.zeros(
         document_count, dtype=torch.int32, device=device
     )
-    row_capacity = coefficients.values.shape[0]
-    block = 256
-    _packed_sparse_tree_law_kernel[(triton.cdiv(row_capacity, block),)](
-        coefficients.logical_row_count,
-        coefficients.scale_ids,
-        coefficients.document_ids,
-        coefficients.successor_masks,
-        scale_row_counts,
-        successor_mask_counts,
-        branching_arity_counts,
-        document_row_counts,
-        document_deepest_scales,
-        ROW_CAPACITY=row_capacity,
-        BLOCK=block,
-        num_warps=4,
-    )
     return SparseTreeLaw(
         scale_row_counts=scale_row_counts,
         successor_mask_counts=successor_mask_counts,
         branching_arity_counts=branching_arity_counts,
         document_row_counts=document_row_counts,
-        document_deepest_scales=document_deepest_scales.to(torch.float32),
+        document_deepest_scales=document_deepest_scales,
+    )
+
+
+def sparse_tree_law_from_flat_rows(
+    *,
+    scale_ids: torch.Tensor,
+    document_ids: torch.Tensor,
+    successor_masks: torch.Tensor,
+    logical_row_count: torch.Tensor,
+    scale_count: int,
+    document_count: int,
+) -> SparseTreeLaw:
+    """Reduce one already-flat sparse route without adapting its storage."""
+
+    law = _empty_sparse_tree_law(
+        scale_count=scale_count,
+        document_count=document_count,
+        device=scale_ids.device,
+    )
+    row_capacity = scale_ids.shape[0]
+    block = 256
+    _packed_sparse_tree_law_kernel[(triton.cdiv(row_capacity, block),)](
+        logical_row_count,
+        scale_ids,
+        document_ids,
+        successor_masks,
+        law.scale_row_counts,
+        law.successor_mask_counts,
+        law.branching_arity_counts,
+        law.document_row_counts,
+        law.document_deepest_scales,
+        ROW_CAPACITY=row_capacity,
+        BLOCK=block,
+        num_warps=4,
+    )
+    return SparseTreeLaw(
+        scale_row_counts=law.scale_row_counts,
+        successor_mask_counts=law.successor_mask_counts,
+        branching_arity_counts=law.branching_arity_counts,
+        document_row_counts=law.document_row_counts,
+        document_deepest_scales=law.document_deepest_scales.to(torch.float32),
     )
 
 
@@ -151,89 +352,106 @@ def _categorical_js(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     return 0.5 * (left_term.sum() + right_term.sum())
 
 
-def sparse_tree_law_from_packed_rows(
+def sparse_tree_law_from_decoded_coefficients(
     *,
-    scale_document_offsets: Sequence[torch.Tensor],
-    scale_live_rows: Sequence[torch.Tensor],
-    scale_successor_masks: Sequence[torch.Tensor],
+    values: torch.Tensor,
+    document_ids: torch.Tensor,
+    scale_ids: torch.Tensor,
+    ordinals: torch.Tensor,
+    valid_counts: torch.Tensor,
+    logical_row_count: torch.Tensor,
+    document_rms: torch.Tensor,
+    log_relative_epsilon: torch.Tensor,
+    scale_count: int,
 ) -> SparseTreeLaw:
-    """Measure a decoded tree after recursively pruning dead output rows."""
+    """Recover the ancestor-closed ε-significant law from flat B rows."""
 
-    if not scale_document_offsets:
-        raise ValueError("at least one decoded sparse scale is required")
-    document_count = scale_document_offsets[0].shape[0] - 1
-    device = scale_document_offsets[0].device
-    scale_row_counts = torch.zeros(
-        len(scale_document_offsets),
-        dtype=torch.float32,
-        device=device,
+    row_capacity, row_width = values.shape
+    row_block = triton.next_power_of_2(row_width)
+    decoded_states = torch.empty(
+        row_capacity, dtype=torch.int32, device=values.device
     )
-    successor_mask_counts = torch.zeros(
-        16,
-        dtype=torch.float32,
-        device=device,
+    _decoded_direct_significance_kernel[(row_capacity,)](
+        values,
+        document_ids,
+        valid_counts,
+        logical_row_count,
+        document_rms,
+        log_relative_epsilon,
+        decoded_states,
+        ROW_WIDTH=row_width,
+        ROW_BLOCK=row_block,
+        num_warps=1,
     )
-    branching_arity_counts = torch.zeros(
-        5,
-        dtype=torch.float32,
-        device=device,
-    )
-    document_row_counts = torch.zeros(
-        document_count,
-        dtype=torch.float32,
-        device=device,
-    )
-    document_deepest_scales = torch.zeros_like(document_row_counts)
-    document_ids = torch.arange(
-        document_count,
-        dtype=torch.int64,
-        device=device,
-    )
-    popcounts = torch.tensor(
-        tuple(mask.bit_count() for mask in range(16)),
-        dtype=torch.int64,
-        device=device,
-    )
-    for scale, (offsets, live, masks) in enumerate(zip(
-        scale_document_offsets,
-        scale_live_rows,
-        scale_successor_masks,
-        strict=True,
-    )):
-        row_documents = torch.repeat_interleave(
+    for child_scale in reversed(range(1, scale_count)):
+        _decoded_parent_closure_kernel[(row_capacity,)](
+            scale_ids,
             document_ids,
-            offsets.diff().to(torch.int64),
-            output_size=live.shape[0],
+            ordinals,
+            logical_row_count,
+            decoded_states,
+            CHILD_SCALE=child_scale,
+            ROW_CAPACITY=row_capacity,
+            SEARCH_STEPS=32,
+            num_warps=1,
         )
-        live_counts = torch.zeros_like(document_row_counts).index_add(
-            0,
-            row_documents,
-            live.to(torch.float32),
-        )
-        document_row_counts.add_(live_counts)
-        document_deepest_scales.copy_(torch.where(
-            live_counts.gt(0.0),
-            document_deepest_scales.new_full((), scale),
-            document_deepest_scales,
-        ))
-        live_masks = masks[live].to(torch.int64)
-        scale_row_counts[scale] = live.to(torch.float32).sum()
-        successor_mask_counts.add_(
-            torch.bincount(live_masks, minlength=16).to(torch.float32)
-        )
-        branching_arity_counts.add_(
-            torch.bincount(
-                popcounts.index_select(0, live_masks),
-                minlength=5,
-            ).to(torch.float32)
-        )
-    return SparseTreeLaw(
-        scale_row_counts=scale_row_counts,
-        successor_mask_counts=successor_mask_counts,
-        branching_arity_counts=branching_arity_counts,
-        document_row_counts=document_row_counts,
-        document_deepest_scales=document_deepest_scales,
+    document_count = document_rms.shape[0]
+    law = _empty_sparse_tree_law(
+        scale_count=scale_count,
+        document_count=document_count,
+        device=values.device,
     )
+    block = 256
+    _decoded_sparse_tree_law_kernel[(triton.cdiv(row_capacity, block),)](
+        logical_row_count,
+        scale_ids,
+        document_ids,
+        decoded_states,
+        law.scale_row_counts,
+        law.successor_mask_counts,
+        law.branching_arity_counts,
+        law.document_row_counts,
+        law.document_deepest_scales,
+        ROW_CAPACITY=row_capacity,
+        BLOCK=block,
+        num_warps=4,
+    )
+    return SparseTreeLaw(
+        scale_row_counts=law.scale_row_counts,
+        successor_mask_counts=law.successor_mask_counts,
+        branching_arity_counts=law.branching_arity_counts,
+        document_row_counts=law.document_row_counts,
+        document_deepest_scales=law.document_deepest_scales.to(torch.float32),
+    )
+
+
+def sparse_successor_match_counts(
+    *,
+    predicted_masks: torch.Tensor,
+    target_masks: torch.Tensor,
+    target_positions: torch.Tensor,
+    target_present: torch.Tensor,
+    logical_prediction_rows: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Count exact topology matches over a precomputed flat sparse join."""
+
+    correct = torch.zeros((), dtype=torch.int64, device=predicted_masks.device)
+    matched = torch.zeros_like(correct)
+    row_capacity = predicted_masks.shape[0]
+    block = 256
+    _successor_comparison_kernel[(triton.cdiv(row_capacity, block),)](
+        predicted_masks,
+        target_masks,
+        target_positions,
+        target_present,
+        logical_prediction_rows,
+        correct,
+        matched,
+        ROW_CAPACITY=row_capacity,
+        BLOCK=block,
+        num_warps=4,
+    )
+    return correct, matched
 
 
 def combine_sparse_tree_laws(
@@ -333,6 +551,8 @@ __all__ = [
     "SparseTreeLawComparison",
     "combine_sparse_tree_laws",
     "compare_sparse_tree_laws",
+    "sparse_successor_match_counts",
+    "sparse_tree_law_from_decoded_coefficients",
+    "sparse_tree_law_from_flat_rows",
     "sparse_tree_law_from_packed",
-    "sparse_tree_law_from_packed_rows",
 ]
