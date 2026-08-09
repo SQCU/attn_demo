@@ -37,6 +37,8 @@ class PackedTinyStoriesRecordBatch:
     rewrite_variants: torch.Tensor
     rewrite_depths: torch.Tensor
     content_identities: torch.Tensor
+    required_byte_capacity: torch.Tensor
+    capacity_overflow: torch.Tensor
 
     def dlpack_tensors(self) -> tuple[torch.Tensor, ...]:
         return (
@@ -47,6 +49,8 @@ class PackedTinyStoriesRecordBatch:
             self.rewrite_variants,
             self.rewrite_depths,
             self.content_identities,
+            self.required_byte_capacity,
+            self.capacity_overflow,
         )
 
 
@@ -141,15 +145,6 @@ class TinyStoriesCorpusSlot:
             self._capacity_overflow,
         )
         select_and_gather_tinystories(*operands)
-        if bool(self._capacity_overflow[0]):
-            required = int(self._required_bytes[0])
-            capacity = max(required, self._byte_arena.shape[0] * 2)
-            self._byte_arena = torch.empty(
-                capacity, dtype=torch.uint8, pin_memory=True
-            )
-            select_and_gather_tinystories(
-                *operands[:10], self._byte_arena, *operands[11:]
-            )
         return PackedTinyStoriesRecordBatch(
             values=self._byte_arena,
             offsets=offsets,
@@ -158,6 +153,16 @@ class TinyStoriesCorpusSlot:
             rewrite_variants=variants,
             rewrite_depths=depths,
             content_identities=identities,
+            required_byte_capacity=self._required_bytes,
+            capacity_overflow=self._capacity_overflow,
+        )
+
+    def grow_byte_arena(self, required_capacity: int) -> None:
+        """Grow only after outer asynchronous capacity retirement."""
+
+        capacity = max(required_capacity, self._byte_arena.shape[0] * 2)
+        self._byte_arena = torch.empty(
+            capacity, dtype=torch.uint8, pin_memory=True
         )
 
 

@@ -26,6 +26,7 @@ from src.data.source_sampling_aot import (
     load_source_sampling_artifact,
 )
 from src.data.tinystories_sparse_page_program import (
+    PackedTinyStoriesSparsePages,
     TinyStoriesSparsePageSource,
     open_tinystories_sparse_page_source,
 )
@@ -66,6 +67,7 @@ class _SourceSlot:
     host_required_row_capacity: torch.Tensor
     host_required_work_capacity: torch.Tensor
     status_event: torch.cuda.Event
+    operand_event: torch.cuda.Event
     reuse_event: torch.cuda.Event
     document_capacity: int
     integer_capacity: int
@@ -84,6 +86,8 @@ class StagedAnalyticSparseBatch:
     program: PackedAnalyticSourceProgram | None = None
     coefficients: PackedSparseHaarCoefficients | None = None
     awaiting_status: bool = False
+    phase: int = 0
+    pages: PackedTinyStoriesSparsePages | None = None
 
 
 @dataclass(slots=True)
@@ -101,6 +105,7 @@ class AnalyticSparseMultiLODSource:
     geometry_float_parameters: torch.Tensor
     assignment_seed: int
     mixture: bool
+    has_dragon: bool
     dragon_sampling_seed: int
     dragon_sheet_count: int
     target_coarsest_dimension: int
@@ -134,7 +139,12 @@ def _kind_values(
 ]:
     modality = str(values["modality"])
     if modality != "mixture":
-        kind = DRAGON_KIND if modality == "dragon_sdf" else TEXT_KIND
+        if modality == "dragon_sdf":
+            kind = DRAGON_KIND
+        elif modality == "tinystories_glyph_fields":
+            kind = TEXT_KIND
+        else:
+            raise ValueError(f"unsupported analytic source kind: {modality}")
         return (
             values if kind == DRAGON_KIND else None,
             values if kind == TEXT_KIND else None,
@@ -231,18 +241,20 @@ def _empty_slot(
         document_capacity=documents,
         scale_capacity=source.initial_scale_capacity,
     )
+    dragon_parameters = torch.zeros(
+        documents,
+        DRAGON_PARAMETER_WIDTH,
+        dtype=torch.float32,
+        pin_memory=True,
+    )
+    dragon_parameters[:, 1] = 1.0
     return _SourceSlot(
         sample_ids=torch.empty(documents, **host_i64),
         kind_ids=torch.empty(documents, **host_i64),
         local_ids=torch.empty(documents, **host_i64),
         image_sizes=torch.empty(documents, 2, **host_i64),
         levels=torch.empty(documents, **host_i64),
-        dragon_parameters=torch.empty(
-            documents,
-            DRAGON_PARAMETER_WIDTH,
-            dtype=torch.float32,
-            pin_memory=True,
-        ),
+        dragon_parameters=dragon_parameters,
         workspace=workspace,
         device_kind_ids=torch.empty(documents, dtype=torch.int64, device=device),
         device_image_sizes=torch.empty(
@@ -287,6 +299,7 @@ def _empty_slot(
             (), dtype=torch.int64, pin_memory=True
         ),
         status_event=torch.cuda.Event(blocking=False),
+        operand_event=torch.cuda.Event(blocking=False),
         reuse_event=torch.cuda.Event(blocking=False),
         document_capacity=documents,
         integer_capacity=0,
@@ -305,7 +318,8 @@ def open_source(
     values = _mapping(config)
     dragon, text, kinds, weights, assignment_seed, mixture = _kind_values(values)
     load_source_sampling_artifact()
-    load_dragon_draw_params_artifact()
+    if dragon is not None:
+        load_dragon_draw_params_artifact()
     text_pages = (
         None if text is None else open_tinystories_sparse_page_source(text)
     )
@@ -375,6 +389,7 @@ def open_source(
         geometry_float_parameters=geometry_float,
         assignment_seed=assignment_seed,
         mixture=mixture,
+        has_dragon=dragon is not None,
         dragon_sampling_seed=dragon_sampling_seed,
         dragon_sheet_count=dragon_sheet_count,
         target_coarsest_dimension=target_coarsest_dimension,
@@ -444,6 +459,8 @@ def acquire_batch(
         staged.program = None
         staged.coefficients = None
         staged.awaiting_status = False
+        staged.phase = 0
+        staged.pages = None
         return staged
     return None
 
@@ -461,7 +478,7 @@ def _reserve_integer_values(
     )
 
 
-def _launch(
+def _stage_operands(
     source: AnalyticSparseMultiLODSource,
     staged: StagedAnalyticSparseBatch,
 ) -> None:
@@ -491,12 +508,13 @@ def _launch(
         levels,
         maximum_scale_count=scale_count,
     )
-    draw_dragon_params_out(
-        local_ids,
-        parameters,
-        sheet_count=source.dragon_sheet_count,
-        sampling_seed=source.dragon_sampling_seed,
-    )
+    if source.has_dragon:
+        draw_dragon_params_out(
+            local_ids,
+            parameters,
+            sheet_count=source.dragon_sheet_count,
+            sampling_seed=source.dragon_sampling_seed,
+        )
     pages = (
         None
         if source.text_pages is None
@@ -506,8 +524,8 @@ def _launch(
             sizes,
         )
     )
-    integer_count = 0 if pages is None else int(pages.integer_offsets[count])
-    _reserve_integer_values(slot, max(integer_count, 1), source.device)
+    integer_capacity = 1 if pages is None else pages.integer_values.shape[0]
+    _reserve_integer_values(slot, integer_capacity, source.device)
     with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
         device_kinds = slot.device_kind_ids[:count]
         device_sizes = slot.device_image_sizes[:count]
@@ -526,8 +544,8 @@ def _launch(
             )
             slot.device_text_identity_records[:count].zero_()
         else:
-            slot.device_integer_values[:integer_count].copy_(
-                pages.integer_values[:integer_count], non_blocking=True
+            slot.device_integer_values[:integer_capacity].copy_(
+                pages.integer_values, non_blocking=True
             )
             device_offsets.copy_(pages.integer_offsets, non_blocking=True)
             slot.device_artifact_ids[:count].copy_(
@@ -603,8 +621,19 @@ def _launch(
         )
         staged.geometry = geometry
         staged.program = program
+        staged.pages = pages
+        slot.operand_event.record(source.stream)
+        staged.phase = 1
+
+
+def _launch_traversal(
+    source: AnalyticSparseMultiLODSource,
+    staged: StagedAnalyticSparseBatch,
+) -> None:
+    slot = source.slots[staged.slot_index]
+    with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
         staged.coefficients = analyze_batched_analytic_sparse_haar(
-            geometry, program, slot.workspace
+            staged.geometry, staged.program, slot.workspace
         )
         slot.host_status.copy_(slot.workspace.status, non_blocking=True)
         slot.host_required_row_capacity.copy_(
@@ -614,7 +643,8 @@ def _launch(
             slot.workspace.required_work_capacity, non_blocking=True
         )
         slot.status_event.record(source.stream)
-        staged.awaiting_status = True
+    staged.awaiting_status = True
+    staged.phase = 2
 
 
 def stage_batch(
@@ -642,7 +672,7 @@ def stage_batch(
                 slot.workspace.maximum_scale_count * 2,
             ),
         )
-    _launch(source, staged)
+    _stage_operands(source, staged)
 
 
 def retire_batch(
@@ -652,6 +682,31 @@ def retire_batch(
     """Publish success or grow and replay failed capacity without truncation."""
 
     slot = source.slots[staged.slot_index]
+    if staged.phase == 1:
+        if not slot.operand_event.query():
+            return None
+        pages = staged.pages
+        if pages is not None:
+            record_overflow = bool(pages.record_capacity_overflow)
+            integer_overflow = bool(pages.integer_capacity_overflow)
+            if record_overflow or integer_overflow:
+                source.text_pages.grow_slot(
+                    staged.slot_index,
+                    required_record_bytes=(
+                        int(pages.required_record_byte_capacity)
+                        if record_overflow
+                        else 0
+                    ),
+                    required_integer_values=(
+                        int(pages.required_integer_capacity)
+                        if integer_overflow and not record_overflow
+                        else 0
+                    ),
+                )
+                _stage_operands(source, staged)
+                return None
+        _launch_traversal(source, staged)
+        return None
     if not staged.awaiting_status or not slot.status_event.query():
         return None
     staged.awaiting_status = False

@@ -26,6 +26,10 @@ class PackedTinyStoriesSparsePages:
     artifact_ids: torch.Tensor
     source_parameter_bytes: torch.Tensor
     source_parameter_offsets: torch.Tensor
+    required_record_byte_capacity: torch.Tensor
+    record_capacity_overflow: torch.Tensor
+    required_integer_capacity: torch.Tensor
+    integer_capacity_overflow: torch.Tensor
 
     def dlpack_tensors(self) -> tuple[torch.Tensor, ...]:
         return (
@@ -34,6 +38,10 @@ class PackedTinyStoriesSparsePages:
             self.artifact_ids,
             self.source_parameter_bytes,
             self.source_parameter_offsets,
+            self.required_record_byte_capacity,
+            self.record_capacity_overflow,
+            self.required_integer_capacity,
+            self.integer_capacity_overflow,
         )
 
 
@@ -114,6 +122,7 @@ class TinyStoriesSparsePageSource:
             self.line_spacing_ratio,
             self.margin_fraction,
             self.minimum_margin,
+            records.capacity_overflow,
         )
         outputs = (
             integer_offsets,
@@ -124,15 +133,6 @@ class TinyStoriesSparsePageSource:
         layout_sparse_tinystories_pages(
             *operands, slot.integer_values, *outputs
         )
-        if bool(slot.capacity_overflow[0]):
-            required = int(slot.required_integer_capacity[0])
-            capacity = max(required, slot.integer_values.shape[0] * 2)
-            slot.integer_values = torch.empty(
-                capacity, dtype=torch.int64, pin_memory=True
-            )
-            layout_sparse_tinystories_pages(
-                *operands, slot.integer_values, *outputs
-            )
         source_bytes = records.content_identities.view(-1)
         return PackedTinyStoriesSparsePages(
             integer_values=slot.integer_values,
@@ -140,7 +140,31 @@ class TinyStoriesSparsePageSource:
             artifact_ids=artifact_ids,
             source_parameter_bytes=source_bytes,
             source_parameter_offsets=slot.source_parameter_offsets[: count + 1],
+            required_record_byte_capacity=records.required_byte_capacity,
+            record_capacity_overflow=records.capacity_overflow,
+            required_integer_capacity=slot.required_integer_capacity,
+            integer_capacity_overflow=slot.capacity_overflow,
         )
+
+    def grow_slot(
+        self,
+        slot_index: int,
+        *,
+        required_record_bytes: int,
+        required_integer_values: int,
+    ) -> None:
+        """Apply one retired high-water increase before exact replay."""
+
+        slot = self.slots[slot_index]
+        if required_record_bytes > 0:
+            slot.corpus.grow_byte_arena(required_record_bytes)
+        if required_integer_values > 0:
+            capacity = max(
+                required_integer_values, slot.integer_values.shape[0] * 2
+            )
+            slot.integer_values = torch.empty(
+                capacity, dtype=torch.int64, pin_memory=True
+            )
 
 
 def open_tinystories_sparse_page_source(
@@ -158,9 +182,16 @@ def open_tinystories_sparse_page_source(
 
     def slot() -> _SparsePageSlot:
         return _SparsePageSlot(
-            corpus=TinyStoriesCorpusSlot(corpus_artifact),
+            corpus=TinyStoriesCorpusSlot(
+                corpus_artifact,
+                initial_byte_capacity=int(
+                    values["initial_record_byte_capacity"]
+                ),
+            ),
             integer_values=torch.empty(
-                0, dtype=torch.int64, pin_memory=True
+                int(values["initial_page_integer_capacity"]),
+                dtype=torch.int64,
+                pin_memory=True,
             ),
             integer_offsets=torch.empty(
                 0, dtype=torch.int64, pin_memory=True

@@ -231,12 +231,23 @@ void layout_sparse_pages(
     double line_spacing_ratio,
     double margin_fraction,
     int64_t minimum_margin,
+    const at::Tensor& record_capacity_overflow,
     at::Tensor& output_integer_values,
     at::Tensor& output_integer_offsets,
     at::Tensor& output_artifact_ids,
     at::Tensor& required_integer_capacity,
     at::Tensor& capacity_overflow) {
   const int64_t documents = sample_ids.numel();
+  if (record_capacity_overflow.const_data_ptr<bool>()[0]) {
+    auto* integer_offsets = output_integer_offsets.mutable_data_ptr<int64_t>();
+    for (int64_t document = 0; document <= documents; ++document) {
+      integer_offsets[document] = 0;
+    }
+    output_artifact_ids.zero_();
+    required_integer_capacity.mutable_data_ptr<int64_t>()[0] = 0;
+    capacity_overflow.mutable_data_ptr<bool>()[0] = true;
+    return;
+  }
   const auto* bytes = record_bytes.const_data_ptr<uint8_t>();
   const auto* offsets = record_offsets.const_data_ptr<int64_t>();
   const auto* families = family_ids.const_data_ptr<int64_t>();
@@ -380,7 +391,7 @@ void layout_sparse_pages(
 }  // namespace
 
 TORCH_LIBRARY_FRAGMENT(attn_demo_tinystories, library) {
-  library.def("layout_sparse_pages(Tensor record_bytes, Tensor record_offsets, Tensor family_ids, Tensor sample_ids, Tensor image_sizes, Tensor font_sizes, Tensor glyph_advances_q6, Tensor pair_advances_q6, Tensor glyph_layout_boxes, Tensor glyph_phase_boxes, Tensor glyph_phase_coverage_offsets, Tensor coverage_y, Tensor coverage_x, Tensor coverage_alpha, Tensor background_rgb, Tensor foreground_rgb, int sampling_seed, float line_spacing_ratio, float margin_fraction, int minimum_margin, Tensor(a!) output_integer_values, Tensor(b!) output_integer_offsets, Tensor(c!) output_artifact_ids, Tensor(d!) required_integer_capacity, Tensor(e!) capacity_overflow) -> ()");
+  library.def("layout_sparse_pages(Tensor record_bytes, Tensor record_offsets, Tensor family_ids, Tensor sample_ids, Tensor image_sizes, Tensor font_sizes, Tensor glyph_advances_q6, Tensor pair_advances_q6, Tensor glyph_layout_boxes, Tensor glyph_phase_boxes, Tensor glyph_phase_coverage_offsets, Tensor coverage_y, Tensor coverage_x, Tensor coverage_alpha, Tensor background_rgb, Tensor foreground_rgb, int sampling_seed, float line_spacing_ratio, float margin_fraction, int minimum_margin, Tensor record_capacity_overflow, Tensor(a!) output_integer_values, Tensor(b!) output_integer_offsets, Tensor(c!) output_artifact_ids, Tensor(d!) required_integer_capacity, Tensor(e!) capacity_overflow) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_tinystories, CPU, library) {
