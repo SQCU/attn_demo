@@ -30,6 +30,7 @@ from .sparse_multilod import (
     prepare_sparse_coefficient_tokens,
     sparse_tree_route_from_coefficients,
 )
+from .sparse_tree_statistics import sparse_tree_law_from_packed
 from .sources.analytic_sparse_multilod import (
     AnalyticSparseMultiLODSource,
     StagedAnalyticSparseBatch,
@@ -303,9 +304,10 @@ class SparseMultiLODDataModule:
             )
         )
         return SparseMultiLODCorpusInitialization(
-            successor_mask_counts=torch.bincount(
-                coefficients.successor_masks.to(torch.int64),
-                minlength=16,
+            successor_mask_counts=(
+                sparse_tree_law_from_packed(
+                    coefficients
+                ).successor_mask_counts
             ),
             log_relative_epsilon=coefficients.log_relative_epsilon,
             metadata_rvq_rows=PackedIntegerDescriptorRows(
