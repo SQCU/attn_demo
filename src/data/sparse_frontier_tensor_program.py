@@ -6,11 +6,13 @@ from typing import NamedTuple
 
 import torch
 
-from .analytic_sparse_haar import PackedSparseHaarCoefficients
+from .analytic_sparse_haar import (
+    PackedSparseHaarCoefficients,
+    SparseHaarScaleView,
+)
 from .sparse_ordered_lookup import sparse_ordered_lookup
 from .sparse_frontier_sampling import (
     SampledSparseFrontierBatch,
-    SparseFrontierCoefficientRows,
     SparseFrontierEstimatorSequence,
     SparseFrontierSamplingConfig,
     SparseFrontierSamplingTraceBatch,
@@ -34,6 +36,7 @@ class _FrontierScale(NamedTuple):
     execution_masks: torch.Tensor
     document_row_counts: torch.Tensor
     document_offsets: torch.Tensor
+    document_capacities: torch.Tensor
 
 
 class _SequenceLayout(NamedTuple):
@@ -106,12 +109,15 @@ def _estimator_sequence(
     document_offsets = sequence_layout.document_offsets
     scale_sequence_indices = sequence_layout.scale_sequence_indices
     row_groups = tuple(
-        SparseFrontierCoefficientRows(
+        SparseHaarScaleView(
             values=rows.values,
+            document_ids=rows.document_ids,
             ordinals=rows.ordinals,
             valid_counts=rows.valid_counts,
             significant=rows.significant,
             successor_masks=rows.execution_masks,
+            document_offsets=rows.document_offsets,
+            document_capacities=rows.document_capacities,
         )
         for rows in scales
     )
@@ -256,6 +262,7 @@ def _gather_packed_policy_rows(
         execution_masks=successor_masks,
         document_row_counts=counts,
         document_offsets=torch.cat((counts.new_zeros(1), counts.cumsum(0))),
+        document_capacities=source.document_capacities,
     )
 
 
@@ -367,9 +374,8 @@ def begin_sparse_frontier(
         target_masks=roots.successor_masks,
         execution_masks=roots.successor_masks,
         document_row_counts=root_counts,
-        document_offsets=torch.cat((
-            root_counts.new_zeros(1), root_counts.cumsum(0)
-        )),
+        document_offsets=roots.document_offsets,
+        document_capacities=roots.document_capacities,
     )
     program = SparseFrontierTensorProgram(
         coefficients=coefficients,
@@ -507,6 +513,7 @@ def advance_sparse_frontier(
                 execution_masks=gathered.execution_masks,
                 document_row_counts=gathered.document_row_counts,
                 document_offsets=gathered.document_offsets,
+                document_capacities=gathered.document_capacities,
             )
     return replace(
         program,
@@ -595,6 +602,7 @@ def finalize_sparse_frontier(
             execution_masks=reference.successor_masks[:0],
             document_row_counts=counts,
             document_offsets=torch.cat((counts.new_zeros(1), counts.cumsum(0))),
+            document_capacities=reference.document_capacities,
         ))
         counts_by_scale.append(counts)
     sequence_layout = _sequence_layout(
