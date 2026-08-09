@@ -148,40 +148,72 @@ def _decode_feature_backward_kernel(
 def _decode_parameter_backward_kernel(
     output_gradient,
     features,
-    document_ids,
+    document_offsets,
     stage_ids,
     atom_gradient,
     bias_gradient,
-    base_gradient,
-    row_count,
     LATENT_DIM: tl.constexpr,
     LATENT_BLOCK: tl.constexpr,
+    ROW_BLOCK: tl.constexpr,
     STAGE_COUNT: tl.constexpr,
     CODEBOOK_SIZE: tl.constexpr,
 ):
-    row = tl.program_id(0)
-    coordinate = tl.program_id(1)
+    document = tl.program_id(0)
+    stage = tl.program_id(1)
+    coordinate = tl.program_id(2)
     dimensions = tl.arange(0, LATENT_BLOCK)
     dimension_live = dimensions < LATENT_DIM
-    document = tl.load(document_ids + row).to(tl.int64)
-    gradient = tl.load(output_gradient + row * 8 + coordinate).to(tl.float32)
-    feature = tl.load(
-        features + row * LATENT_DIM + dimensions,
-        mask=dimension_live,
-        other=0.0,
-    ).to(tl.float32)
-    tl.atomic_add(base_gradient + coordinate, gradient)
-    for stage in tl.static_range(STAGE_COUNT):
-        code = tl.load(
-            stage_ids + document * STAGE_COUNT + stage
-        ).to(tl.int64)
-        parameter = (stage * CODEBOOK_SIZE + code) * 8 + coordinate
-        tl.atomic_add(bias_gradient + parameter, gradient)
-        tl.atomic_add(
-            atom_gradient + parameter * LATENT_DIM + dimensions,
-            gradient * feature,
-            mask=dimension_live,
+    start = tl.load(document_offsets + document).to(tl.int64)
+    stop = tl.load(document_offsets + document + 1).to(tl.int64)
+    atom_value_gradient = tl.zeros((LATENT_BLOCK,), tl.float32)
+    bias_value_gradient = 0.0
+    for row_start in range(start, stop, ROW_BLOCK):
+        rows = row_start + tl.arange(0, ROW_BLOCK)
+        row_live = rows < stop
+        gradient = tl.load(
+            output_gradient + rows * 8 + coordinate,
+            mask=row_live,
+            other=0.0,
+        ).to(tl.float32)
+        feature = tl.load(
+            features + rows[:, None] * LATENT_DIM + dimensions[None, :],
+            mask=row_live[:, None] & dimension_live[None, :],
+            other=0.0,
+        ).to(tl.float32)
+        atom_value_gradient += tl.sum(
+            gradient[:, None] * feature,
+            axis=0,
         )
+        bias_value_gradient += tl.sum(gradient, axis=0)
+    code = tl.load(
+        stage_ids + document * STAGE_COUNT + stage
+    ).to(tl.int64)
+    parameter = (stage * CODEBOOK_SIZE + code) * 8 + coordinate
+    tl.atomic_add(bias_gradient + parameter, bias_value_gradient)
+    tl.atomic_add(
+        atom_gradient + parameter * LATENT_DIM + dimensions,
+        atom_value_gradient,
+        mask=dimension_live,
+    )
+
+
+@triton.jit
+def _decode_base_backward_kernel(
+    output_gradient,
+    base_gradient,
+    row_count,
+    ROW_BLOCK: tl.constexpr,
+):
+    coordinate = tl.program_id(0)
+    value = 0.0
+    for row_start in range(0, row_count, ROW_BLOCK):
+        rows = row_start + tl.arange(0, ROW_BLOCK)
+        value += tl.sum(tl.load(
+            output_gradient + rows * 8 + coordinate,
+            mask=rows < row_count,
+            other=0.0,
+        ).to(tl.float32), axis=0)
+    tl.store(base_gradient + coordinate, value)
 
 
 class _DecodeStraightThrough(torch.autograd.Function):
@@ -191,6 +223,7 @@ class _DecodeStraightThrough(torch.autograd.Function):
         source: torch.Tensor,
         features: torch.Tensor,
         document_ids: torch.Tensor,
+        document_offsets: torch.Tensor,
         stage_ids: torch.Tensor,
         atom_codes: torch.Tensor,
         atom_biases: torch.Tensor,
@@ -215,7 +248,13 @@ class _DecodeStraightThrough(torch.autograd.Function):
             CODEBOOK_SIZE=codebook_size,
             num_warps=1,
         )
-        ctx.save_for_backward(features, document_ids, stage_ids, atom_codes)
+        ctx.save_for_backward(
+            features,
+            document_ids,
+            document_offsets,
+            stage_ids,
+            atom_codes,
+        )
         ctx.source_dtype = source.dtype
         ctx.stage_count = stage_count
         ctx.codebook_size = codebook_size
@@ -223,7 +262,13 @@ class _DecodeStraightThrough(torch.autograd.Function):
 
     @staticmethod
     def backward(ctx, output_gradient: torch.Tensor):
-        features, document_ids, stage_ids, atom_codes = ctx.saved_tensors
+        (
+            features,
+            document_ids,
+            document_offsets,
+            stage_ids,
+            atom_codes,
+        ) = ctx.saved_tensors
         row_count, latent_dim = features.shape
         latent_block = triton.next_power_of_2(latent_dim)
         output_gradient = output_gradient.contiguous()
@@ -252,24 +297,35 @@ class _DecodeStraightThrough(torch.autograd.Function):
             CODEBOOK_SIZE=ctx.codebook_size,
             num_warps=4,
         )
-        _decode_parameter_backward_kernel[(row_count, 8)](
+        _decode_parameter_backward_kernel[(
+            document_offsets.shape[0] - 1,
+            ctx.stage_count,
+            8,
+        )](
             output_gradient,
             features,
-            document_ids,
+            document_offsets,
             stage_ids,
             atom_gradient,
             bias_gradient,
-            base_gradient,
-            row_count,
             LATENT_DIM=latent_dim,
             LATENT_BLOCK=latent_block,
+            ROW_BLOCK=16,
             STAGE_COUNT=ctx.stage_count,
             CODEBOOK_SIZE=ctx.codebook_size,
+            num_warps=4,
+        )
+        _decode_base_backward_kernel[(8,)](
+            output_gradient,
+            base_gradient,
+            row_count,
+            ROW_BLOCK=128,
             num_warps=4,
         )
         return (
             output_gradient.to(ctx.source_dtype),
             feature_gradient,
+            None,
             None,
             None,
             atom_gradient,
@@ -308,6 +364,7 @@ def decode_incremental_straight_through(
     source: torch.Tensor,
     features: torch.Tensor,
     document_ids: torch.Tensor,
+    document_offsets: torch.Tensor,
     stage_ids: torch.Tensor,
     atom_codes: torch.Tensor,
     atom_biases: torch.Tensor,
@@ -319,6 +376,7 @@ def decode_incremental_straight_through(
         source,
         features,
         document_ids,
+        document_offsets,
         stage_ids,
         atom_codes,
         atom_biases,

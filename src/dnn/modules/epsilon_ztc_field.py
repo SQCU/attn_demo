@@ -639,6 +639,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
                 source,
                 features,
                 document_ids,
+                current_document_offsets,
                 stage_ids,
                 self.atom_codes,
                 self.atom_biases,
