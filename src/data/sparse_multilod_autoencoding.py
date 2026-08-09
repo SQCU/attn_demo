@@ -21,7 +21,7 @@ from .sparse_metadata_triton import (
 )
 from .sparse_multilod import (
     SparseCoefficientTokenBatch,
-    SparseCoefficientTokenLayout,
+    SparseCoefficientTokenWorkspace,
     SparseTreeRoute,
     SparseTreeExecution,
     prepare_sparse_coefficient_tokens,
@@ -161,21 +161,21 @@ def sparse_scale_input_scales_from_metadata_rows(
 
 def prepare_sparse_multilod_batch(
     coefficients: PackedSparseHaarCoefficients,
+    token_workspace: SparseCoefficientTokenWorkspace,
     *,
     serialization: ImageCoefficientSerialization,
     metadata_descriptor_width: int,
     scale_normalization_fractional_bits: int,
     ground_truth_coefficients: PackedSparseHaarCoefficients,
-    token_layout: SparseCoefficientTokenLayout | None = None,
 ) -> SparseCoefficientAutoencodingBatch:
     """Frame an already packed sampler batch without reconstructing documents."""
 
     coefficient_tokens = prepare_sparse_coefficient_tokens(
         coefficients,
+        token_workspace,
         scale_normalization_fractional_bits=(
             scale_normalization_fractional_bits
         ),
-        layout=token_layout,
     )
     metadata_rows, metadata_rvq_rows = prepare_sparse_multilod_metadata(
         coefficients,
@@ -228,8 +228,7 @@ class SparseMultiLODDataModule:
     def prepare_ground_truth_batch(
         self,
         coefficients: PackedSparseHaarCoefficients,
-        *,
-        token_layout: SparseCoefficientTokenLayout | None = None,
+        token_workspace: SparseCoefficientTokenWorkspace,
     ) -> SparseCoefficientAutoencodingBatch:
         """Frame one GT publication as both execution and supervision.
 
@@ -239,12 +238,12 @@ class SparseMultiLODDataModule:
 
         return prepare_sparse_multilod_batch(
             coefficients,
+            token_workspace,
             serialization=self.serialization,
             metadata_descriptor_width=self.metadata_descriptor_width,
             scale_normalization_fractional_bits=(
                 self.scale_normalization_fractional_bits
             ),
-            token_layout=token_layout,
             ground_truth_coefficients=coefficients,
         )
 

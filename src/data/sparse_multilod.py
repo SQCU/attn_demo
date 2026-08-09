@@ -1,25 +1,16 @@
 """Flat sparse coefficient token and learned-route tensor programs."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from typing import NamedTuple
 
 import torch
 import triton
 import triton.language as tl
+from triton.language.extra import libdevice
 
 from .analytic_sparse_haar import PackedSparseHaarCoefficients
-
-
-@dataclass(slots=True)
-class SparseCoefficientTokenLayout:
-    """Flat source-to-document-major placement and normalization tensors."""
-
-    content_document_offsets: torch.Tensor
-    source_to_sequence: torch.Tensor
-    input_scales: torch.Tensor
-    document_scale_input_scales: torch.Tensor
-    sequence_scale_ids: torch.Tensor
-    sequence_ordinals: torch.Tensor
 
 
 @dataclass(slots=True)
@@ -47,6 +38,26 @@ class SparseCoefficientTokenBatch:
     @property
     def row_count(self) -> int:
         return self.values.shape[0]
+
+
+@dataclass(slots=True)
+class SparseCoefficientTokenWorkspace:
+    """Caller-owned counted placement and normalization arenas."""
+
+    row_capacity: int
+    document_capacity: int
+    scale_capacity: int
+    content_document_offsets: torch.Tensor
+    scale_document_prefixes: torch.Tensor
+    input_scales: torch.Tensor
+    document_scale_input_scales: torch.Tensor
+    source_to_sequence: torch.Tensor
+    sequence_scale_ids: torch.Tensor
+    sequence_ordinals: torch.Tensor
+    publication: SparseCoefficientTokenBatch | None = None
+    publication_source_values: torch.Tensor | None = None
+    publication_document_count: int = 0
+    publication_scale_count: int = 0
 
 
 @dataclass(slots=True)
@@ -88,6 +99,97 @@ class SparseTreeRouteSample(NamedTuple):
     successor_targets: torch.Tensor
 
 
+@triton.jit
+def _prepare_sparse_coefficient_document_layout_kernel(
+    scale_document_offsets,
+    scale_squared_sums,
+    scale_valid_counts,
+    content_document_offsets,
+    scale_document_prefixes,
+    document_scale_input_scales,
+    OFFSET_SCALE_STRIDE: tl.constexpr,
+    STAT_DOCUMENT_STRIDE: tl.constexpr,
+    PREFIX_SCALE_STRIDE: tl.constexpr,
+    SCALE_INPUT_DOCUMENT_STRIDE: tl.constexpr,
+    DOCUMENTS: tl.constexpr,
+    SCALES: tl.constexpr,
+    FRACTIONAL_BITS: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    document = tl.arange(0, BLOCK)
+    live = document < DOCUMENTS
+    document_count = tl.zeros(document.shape, tl.int64)
+    scale_prefix = tl.zeros(document.shape, tl.int64)
+    quantization = float(1 << FRACTIONAL_BITS)
+    for scale in range(SCALES):
+        start = tl.load(
+            scale_document_offsets
+            + scale * OFFSET_SCALE_STRIDE
+            + document,
+            mask=live,
+            other=0,
+        )
+        stop = tl.load(
+            scale_document_offsets
+            + scale * OFFSET_SCALE_STRIDE
+            + document
+            + 1,
+            mask=live,
+            other=0,
+        )
+        count = stop - start
+        tl.store(
+            scale_document_prefixes
+            + scale * PREFIX_SCALE_STRIDE
+            + document,
+            scale_prefix,
+            mask=live,
+        )
+        scale_prefix += count
+        document_count += count
+        squared = tl.load(
+            scale_squared_sums
+            + document * STAT_DOCUMENT_STRIDE
+            + scale,
+            mask=live,
+            other=0.0,
+        ).to(tl.float32)
+        valid = tl.load(
+            scale_valid_counts
+            + document * STAT_DOCUMENT_STRIDE
+            + scale,
+            mask=live,
+            other=0,
+        ).to(tl.float32)
+        has_scale = live & (valid > 0.0) & (squared > 0.0)
+        reciprocal_rms = tl.sqrt(
+            valid / tl.maximum(squared, 1.1754943508222875e-38)
+        )
+        quantized_log2 = (
+            libdevice.rint(tl.log2(reciprocal_rms) * quantization)
+            / quantization
+        )
+        input_scale = tl.where(has_scale, tl.exp2(quantized_log2), 1.0)
+        tl.store(
+            document_scale_input_scales
+            + document * SCALE_INPUT_DOCUMENT_STRIDE
+            + scale,
+            input_scale,
+            mask=live,
+        )
+    document_prefix = tl.cumsum(document_count, axis=0) - document_count
+    tl.store(
+        content_document_offsets + document,
+        document_prefix,
+        mask=live,
+    )
+    tl.store(
+        content_document_offsets + DOCUMENTS,
+        tl.sum(document_count, axis=0),
+        mask=document == 0,
+    )
+
+
 @triton.jit(
     do_not_specialize=["row_capacity"],
     do_not_specialize_on_alignment=["row_capacity"],
@@ -107,6 +209,7 @@ def _prepare_sparse_coefficient_token_rows_kernel(
     sequence_ordinals,
     row_capacity,
     scale_document_stride,
+    scale_prefix_stride,
     document_scale_stride,
     DOCUMENTS: tl.constexpr,
     BLOCK: tl.constexpr,
@@ -125,7 +228,7 @@ def _prepare_sparse_coefficient_token_rows_kernel(
     sequence = (
         tl.load(content_document_offsets + document, mask=live, other=0)
         + tl.load(
-            scale_document_prefix + scale * DOCUMENTS + document,
+            scale_document_prefix + scale * scale_prefix_stride + document,
             mask=live,
             other=0,
         )
@@ -142,92 +245,173 @@ def _prepare_sparse_coefficient_token_rows_kernel(
     tl.store(sequence_ordinals + sequence, ordinal, mask=live)
 
 
+def allocate_sparse_coefficient_token_workspace(
+    reference: torch.Tensor,
+    *,
+    row_capacity: int,
+    document_capacity: int,
+    scale_capacity: int,
+) -> SparseCoefficientTokenWorkspace:
+    """Allocate one reusable counted coefficient-token arena."""
+
+    device = reference.device
+    return SparseCoefficientTokenWorkspace(
+        row_capacity=row_capacity,
+        document_capacity=document_capacity,
+        scale_capacity=scale_capacity,
+        content_document_offsets=torch.empty(
+            document_capacity + 1,
+            dtype=torch.int64,
+            device=device,
+        ),
+        scale_document_prefixes=torch.empty(
+            scale_capacity,
+            document_capacity,
+            dtype=torch.int64,
+            device=device,
+        ),
+        input_scales=torch.empty(
+            row_capacity,
+            1,
+            dtype=torch.float32,
+            device=device,
+        ),
+        document_scale_input_scales=torch.empty(
+            document_capacity,
+            scale_capacity,
+            dtype=torch.float32,
+            device=device,
+        ),
+        source_to_sequence=torch.empty(
+            row_capacity,
+            dtype=torch.int64,
+            device=device,
+        ),
+        sequence_scale_ids=torch.empty(
+            row_capacity,
+            dtype=torch.int64,
+            device=device,
+        ),
+        sequence_ordinals=torch.empty(
+            row_capacity,
+            dtype=torch.int64,
+            device=device,
+        ),
+    )
+
+
+def _bind_sparse_coefficient_token_publication(
+    coefficients: PackedSparseHaarCoefficients,
+    workspace: SparseCoefficientTokenWorkspace,
+    document_count: int,
+    scale_count: int,
+) -> SparseCoefficientTokenBatch:
+    publication = workspace.publication
+    if (
+        publication is None
+        or workspace.publication_source_values is not coefficients.values
+        or workspace.publication_document_count != document_count
+        or workspace.publication_scale_count != scale_count
+    ):
+        publication = SparseCoefficientTokenBatch(
+            values=coefficients.values,
+            document_ids=coefficients.document_ids,
+            scale_ids=coefficients.scale_ids,
+            ordinals=coefficients.ordinals,
+            valid_counts=coefficients.valid_counts,
+            significant=coefficients.significant,
+            successor_masks=coefficients.successor_masks,
+            logical_row_count=coefficients.logical_row_count,
+            input_scales=workspace.input_scales,
+            document_scale_input_scales=(
+                workspace.document_scale_input_scales[
+                    :document_count, :scale_count
+                ]
+            ),
+            scale_document_offsets=coefficients.scale_document_offsets,
+            content_document_offsets=(
+                workspace.content_document_offsets[: document_count + 1]
+            ),
+            source_to_sequence=workspace.source_to_sequence,
+            sequence_index_base=0,
+            sequence_scale_ids=workspace.sequence_scale_ids,
+            sequence_ordinals=workspace.sequence_ordinals,
+            document_scale_counts=coefficients.document_scale_counts,
+        )
+        workspace.publication = publication
+        workspace.publication_source_values = coefficients.values
+        workspace.publication_document_count = document_count
+        workspace.publication_scale_count = scale_count
+    return publication
+
+
 def prepare_sparse_coefficient_tokens(
     coefficients: PackedSparseHaarCoefficients,
+    workspace: SparseCoefficientTokenWorkspace,
     *,
     scale_normalization_fractional_bits: int,
-    layout: SparseCoefficientTokenLayout | None = None,
 ) -> SparseCoefficientTokenBatch:
-    """Prepare one flat packed source in work proportional to retained rows."""
+    """Fill one caller-owned counted token arena without eager intermediates."""
 
-    device = coefficients.values.device
     row_count = coefficients.values.shape[0]
     document_count = coefficients.document_scale_counts.shape[0]
-    if layout is None:
-        squared = coefficients.ground_truth_scale_squared_sums
-        valid = coefficients.ground_truth_scale_valid_counts.to(squared.dtype)
-        reciprocal_rms = torch.where(
-            valid.gt(0) & squared.gt(0),
-            (valid / squared.clamp_min(torch.finfo(squared.dtype).tiny)).sqrt(),
-            torch.ones_like(squared),
+    scale_count = coefficients.ground_truth_scale_squared_sums.shape[1]
+    if (
+        row_count > workspace.row_capacity
+        or document_count > workspace.document_capacity
+        or scale_count > workspace.scale_capacity
+    ):
+        raise RuntimeError(
+            "sparse coefficient token workspace requires outer high-water growth"
         )
-        quantization = 1 << scale_normalization_fractional_bits
-        document_scale_input_scales = torch.exp2(
-            torch.round(reciprocal_rms.log2() * quantization) / quantization
-        ).contiguous()
-        scale_document_counts = coefficients.scale_document_offsets.diff(1)
-        document_counts = scale_document_counts.sum(0)
-        content_document_offsets = torch.cat(
-            (document_counts.new_zeros(1), document_counts.cumsum(0))
-        )
-        scale_document_prefix = (
-            scale_document_counts.cumsum(0) - scale_document_counts
-        ).contiguous()
-        input_scales = torch.empty(
-            row_count,
-            1,
-            dtype=document_scale_input_scales.dtype,
-            device=device,
-        )
-        source_to_sequence = torch.empty_like(coefficients.document_ids)
-        sequence_scale_ids = torch.empty_like(coefficients.scale_ids)
-        sequence_ordinals = torch.empty_like(coefficients.ordinals)
-        _prepare_sparse_coefficient_token_rows_kernel[
-            (triton.cdiv(row_count, 256),)
-        ](
-            coefficients.document_ids,
-            coefficients.scale_ids,
-            coefficients.ordinals,
-            coefficients.logical_row_count,
-            coefficients.scale_document_offsets,
-            content_document_offsets,
-            scale_document_prefix,
-            document_scale_input_scales,
-            input_scales,
-            source_to_sequence,
-            sequence_scale_ids,
-            sequence_ordinals,
-            row_count,
-            coefficients.scale_document_offsets.stride(0),
-            document_scale_input_scales.stride(0),
-            DOCUMENTS=document_count,
-            BLOCK=256,
-        )
-    else:
-        content_document_offsets = layout.content_document_offsets
-        source_to_sequence = layout.source_to_sequence
-        input_scales = layout.input_scales
-        document_scale_input_scales = layout.document_scale_input_scales
-        sequence_scale_ids = layout.sequence_scale_ids
-        sequence_ordinals = layout.sequence_ordinals
-    return SparseCoefficientTokenBatch(
-        values=coefficients.values,
-        document_ids=coefficients.document_ids,
-        scale_ids=coefficients.scale_ids,
-        ordinals=coefficients.ordinals,
-        valid_counts=coefficients.valid_counts,
-        significant=coefficients.significant,
-        successor_masks=coefficients.successor_masks,
-        logical_row_count=coefficients.logical_row_count,
-        input_scales=input_scales,
-        document_scale_input_scales=document_scale_input_scales,
-        scale_document_offsets=coefficients.scale_document_offsets,
-        content_document_offsets=content_document_offsets,
-        source_to_sequence=source_to_sequence,
-        sequence_index_base=0,
-        sequence_scale_ids=sequence_scale_ids,
-        sequence_ordinals=sequence_ordinals,
-        document_scale_counts=coefficients.document_scale_counts,
+    document_block = triton.next_power_of_2(workspace.document_capacity)
+    _prepare_sparse_coefficient_document_layout_kernel[(1,)](
+        coefficients.scale_document_offsets,
+        coefficients.ground_truth_scale_squared_sums,
+        coefficients.ground_truth_scale_valid_counts,
+        workspace.content_document_offsets,
+        workspace.scale_document_prefixes,
+        workspace.document_scale_input_scales,
+        OFFSET_SCALE_STRIDE=coefficients.scale_document_offsets.stride(0),
+        STAT_DOCUMENT_STRIDE=(
+            coefficients.ground_truth_scale_squared_sums.stride(0)
+        ),
+        PREFIX_SCALE_STRIDE=workspace.scale_document_prefixes.stride(0),
+        SCALE_INPUT_DOCUMENT_STRIDE=(
+            workspace.document_scale_input_scales.stride(0)
+        ),
+        DOCUMENTS=document_count,
+        SCALES=scale_count,
+        FRACTIONAL_BITS=scale_normalization_fractional_bits,
+        BLOCK=document_block,
+    )
+    _prepare_sparse_coefficient_token_rows_kernel[
+        (triton.cdiv(workspace.row_capacity, 256),)
+    ](
+        coefficients.document_ids,
+        coefficients.scale_ids,
+        coefficients.ordinals,
+        coefficients.logical_row_count,
+        coefficients.scale_document_offsets,
+        workspace.content_document_offsets,
+        workspace.scale_document_prefixes,
+        workspace.document_scale_input_scales,
+        workspace.input_scales,
+        workspace.source_to_sequence,
+        workspace.sequence_scale_ids,
+        workspace.sequence_ordinals,
+        workspace.row_capacity,
+        coefficients.scale_document_offsets.stride(0),
+        workspace.scale_document_prefixes.stride(0),
+        workspace.document_scale_input_scales.stride(0),
+        DOCUMENTS=document_count,
+        BLOCK=256,
+    )
+    return _bind_sparse_coefficient_token_publication(
+        coefficients,
+        workspace,
+        document_count,
+        scale_count,
     )
 
 
@@ -250,10 +434,11 @@ def sparse_tree_route_from_coefficients(
 
 __all__ = [
     "SparseCoefficientTokenBatch",
-    "SparseCoefficientTokenLayout",
+    "SparseCoefficientTokenWorkspace",
     "SparseTreeRoute",
     "SparseTreeExecution",
     "SparseTreeRouteSample",
+    "allocate_sparse_coefficient_token_workspace",
     "prepare_sparse_coefficient_tokens",
     "sparse_tree_route_from_coefficients",
 ]

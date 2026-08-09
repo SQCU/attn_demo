@@ -4,7 +4,6 @@ from dataclasses import dataclass
 import torch
 
 from .analytic_sparse_haar import PackedSparseHaarCoefficients
-from .sparse_multilod import SparseCoefficientTokenLayout
 
 
 @dataclass(slots=True)
@@ -64,7 +63,6 @@ class SampledSparseFrontierBatch:
 
     execution_coefficients: PackedSparseHaarCoefficients
     ground_truth_coefficients: PackedSparseHaarCoefficients
-    token_layout: SparseCoefficientTokenLayout | None
     trace: SparseFrontierSamplingTraceBatch
 
     @property

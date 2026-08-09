@@ -75,9 +75,17 @@ allocation changes.
 
 ## Model framing
 
-`SparseMultiLODDataModule.prepare_ground_truth_batch(coefficients)` frames one
-raw ground-truth publication directly as both initial execution and estimator
-supervision. It does not construct a `SampledSparseFrontierBatch`, sample an
+The caller allocates one `SparseCoefficientTokenWorkspace` per independently
+live source slot. `SparseMultiLODDataModule.prepare_ground_truth_batch(
+coefficients, token_workspace)` fills that counted Kcap arena and frames the raw
+ground-truth publication directly as both initial execution and estimator
+supervision. One document-layout kernel writes quantized scale normalization,
+scale prefixes, and document terminals; one row kernel writes the two required
+source/sequence address maps under the device logical row count. There is no
+eager concatenation, contiguous conversion, repeat-interleave map, mask, or
+per-call tensor allocation.
+
+The method does not construct a `SampledSparseFrontierBatch`, sample an
 alternate route, or copy coefficient storage. Learned on-policy A/B execution
 may later supply a different counted execution publication, but ground truth
 remains independently available as borrowed supervision.

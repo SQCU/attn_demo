@@ -70,9 +70,10 @@ from .source import (
 from .scale_depth_sampling import ScaleDepthSampling
 from .sparse_multilod import (
     SparseCoefficientTokenBatch,
-    SparseCoefficientTokenLayout,
+    SparseCoefficientTokenWorkspace,
     SparseTreeRoute,
     SparseTreeExecution,
+    allocate_sparse_coefficient_token_workspace,
     prepare_sparse_coefficient_tokens,
     sparse_tree_route_from_coefficients,
 )
@@ -276,7 +277,8 @@ __all__ = [
     "SparseFrontierEstimatorSequence",
     "SparseFrontierSamplingConfig",
     "SparseCoefficientTokenBatch",
-    "SparseCoefficientTokenLayout",
+    "SparseCoefficientTokenWorkspace",
+    "allocate_sparse_coefficient_token_workspace",
     "SparseMultiLODDataModule",
     "PackedAnalyticFieldGeometry",
     "PackedSparseHaarCoefficients",
