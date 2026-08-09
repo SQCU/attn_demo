@@ -62,14 +62,15 @@ from .spectral_image_tokenizer_transformer import (
 )
 
 
-def _prepare_counted_literal_prefix_layout(
+@torch.compile(fullgraph=True, dynamic=True)
+def _counted_literal_prefix_tensors(
     literal_document_offsets: torch.Tensor,
     continuous_document_offsets: torch.Tensor,
     *,
     literal_row_count: int,
     continuous_row_count: int,
-) -> PackedLiteralPrefixLayout:
-    """Build one ragged prefix layout without scalar device-to-host reads."""
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Fuse ragged CSR prefix indices without scalar device-to-host reads."""
 
     literal_offsets = literal_document_offsets.to(dtype=torch.int64)
     continuous_offsets = continuous_document_offsets.to(
@@ -117,14 +118,35 @@ def _prepare_counted_literal_prefix_layout(
         document_offsets[1:],
         right=True,
     )
-    return PackedLiteralPrefixLayout(
-        document_offsets=document_offsets,
-        local_ordinals=(
+    return (
+        document_offsets,
+        (
             physical_positions
             - document_offsets.index_select(0, packed_document_ids)
         ),
-        literal_positions=literal_positions,
-        continuous_positions=continuous_positions,
+        literal_positions,
+        continuous_positions,
+    )
+
+
+def _prepare_counted_literal_prefix_layout(
+    literal_document_offsets: torch.Tensor,
+    continuous_document_offsets: torch.Tensor,
+    *,
+    literal_row_count: int,
+    continuous_row_count: int,
+) -> PackedLiteralPrefixLayout:
+    tensors = _counted_literal_prefix_tensors(
+        literal_document_offsets,
+        continuous_document_offsets,
+        literal_row_count=literal_row_count,
+        continuous_row_count=continuous_row_count,
+    )
+    return PackedLiteralPrefixLayout(
+        document_offsets=tensors[0],
+        local_ordinals=tensors[1],
+        literal_positions=tensors[2],
+        continuous_positions=tensors[3],
     )
 
 
@@ -687,7 +709,10 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             )
         )
         for estimator in self.epsilon_ztc_estimators:
-            estimator.prepare_compiled_execution_()
+            estimator.prepare_compiled_execution_(
+                maximum_documents=maximum_documents,
+                maximum_content_rows=maximum_content_rows,
+            )
         return self
 
     def _tokenize_metadata(

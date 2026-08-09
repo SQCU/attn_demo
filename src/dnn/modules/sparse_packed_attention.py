@@ -4,28 +4,24 @@ import torch
 from torch.nn.attention.flex_attention import BlockMask
 
 
-def build_sparse_packed_local_causal_block_mask(
-    *,
+@torch.compile(fullgraph=True, dynamic=True)
+def _sparse_packed_local_causal_block_tensors(
     document_offsets: torch.Tensor,
     document_ids: torch.Tensor,
     positions: torch.Tensor,
     local_window: int,
-    block_size: int = 128,
-) -> BlockMask:
-    """Build only the block band that a local causal program can inspect.
+    block_size: int,
+) -> tuple[
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+]:
+    """Fuse linear attention-band metadata into a bounded kernel program."""
 
-    Each forward row begins at the first query row's same-document window;
-    each reverse row ends at the last key row's same-document window. Only
-    partial boundary blocks remain supersets for ``mask_mod`` to resolve.
-    Metadata storage is linear in physical rows for a fixed local window and
-    never contains a square block-presence grid.
-    """
-
-    if document_ids.ndim != 1 or positions.shape != document_ids.shape:
-        raise ValueError("packed attention rows require aligned 1D operands")
-    if local_window <= 0 or block_size <= 0:
-        raise ValueError("local window and block size must be positive")
-    row_count = int(document_ids.shape[0])
+    row_count = document_ids.shape[0]
     block_count = -(-row_count // block_size)
     query_blocks = torch.arange(
         block_count,
@@ -55,14 +51,6 @@ def build_sparse_packed_local_causal_block_mask(
         candidate_indices,
         torch.zeros_like(candidate_indices),
     ).to(torch.int32)
-
-    def mask_mod(_batch, _head, query_index, key_index):
-        same_document = (
-            document_ids[query_index] == document_ids[key_index]
-        )
-        distance = positions[query_index] - positions[key_index]
-        return same_document & distance.ge(0) & distance.lt(local_window)
-
     key_end_rows = (
         (query_blocks + 1) * block_size - 1
     ).clamp_max(row_count - 1)
@@ -89,30 +77,9 @@ def build_sparse_packed_local_causal_block_mask(
         query_indices,
         torch.zeros_like(query_indices),
     ).to(torch.int32)
-    block_mask = BlockMask(
-        seq_lengths=(row_count, row_count),
-        kv_num_blocks=candidate_counts.to(torch.int32).view(
-            1, 1, block_count
-        ),
-        kv_indices=candidate_indices.view(
-            1, 1, block_count, maximum_candidates
-        ),
-        full_kv_num_blocks=None,
-        full_kv_indices=None,
-        q_num_blocks=query_counts.view(1, 1, block_count),
-        q_indices=query_indices.view(
-            1, 1, block_count, maximum_candidates
-        ),
-        full_q_num_blocks=None,
-        full_q_indices=None,
-        BLOCK_SIZE=(block_size, block_size),
-        mask_mod=mask_mod,
-    )
     live_counts = candidate_counts.to(torch.int32)
     live_offsets = torch.cat((
-        torch.zeros(
-            1, dtype=torch.int32, device=document_ids.device
-        ),
+        live_counts.new_zeros(1),
         live_counts.cumsum(0, dtype=torch.int32),
     )).contiguous()
     list_capacity = block_count * maximum_candidates
@@ -136,9 +103,84 @@ def build_sparse_packed_local_causal_block_mask(
         destinations.reshape(-1),
         candidate_indices.reshape(-1),
     )
-    block_mask._dc_fwd_v3_live_csr_128_v1 = (  # type: ignore[attr-defined]
+    return (
+        candidate_counts.to(torch.int32),
+        candidate_indices,
+        query_counts,
+        query_indices,
         live_offsets,
         live_list_with_sentinel[:list_capacity].contiguous(),
+    )
+
+
+def build_sparse_packed_local_causal_block_mask(
+    *,
+    document_offsets: torch.Tensor,
+    document_ids: torch.Tensor,
+    positions: torch.Tensor,
+    local_window: int,
+    block_size: int = 128,
+) -> BlockMask:
+    """Build only the block band that a local causal program can inspect.
+
+    Each forward row begins at the first query row's same-document window;
+    each reverse row ends at the last key row's same-document window. Only
+    partial boundary blocks remain supersets for ``mask_mod`` to resolve.
+    Metadata storage is linear in physical rows for a fixed local window and
+    never contains a square block-presence grid.
+    """
+
+    if document_ids.ndim != 1 or positions.shape != document_ids.shape:
+        raise ValueError("packed attention rows require aligned 1D operands")
+    if local_window <= 0 or block_size <= 0:
+        raise ValueError("local window and block size must be positive")
+    row_count = int(document_ids.shape[0])
+    (
+        candidate_counts,
+        candidate_indices,
+        query_counts,
+        query_indices,
+        live_offsets,
+        live_list,
+    ) = _sparse_packed_local_causal_block_tensors(
+        document_offsets,
+        document_ids,
+        positions,
+        local_window,
+        block_size,
+    )
+    block_count = candidate_counts.shape[0]
+    maximum_candidates = candidate_indices.shape[1]
+
+    def mask_mod(_batch, _head, query_index, key_index):
+        same_document = (
+            document_ids[query_index] == document_ids[key_index]
+        )
+        distance = positions[query_index] - positions[key_index]
+        return same_document & distance.ge(0) & distance.lt(local_window)
+
+    block_mask = BlockMask(
+        seq_lengths=(row_count, row_count),
+        kv_num_blocks=candidate_counts.view(
+            1, 1, block_count
+        ),
+        kv_indices=candidate_indices.view(
+            1, 1, block_count, maximum_candidates
+        ),
+        full_kv_num_blocks=None,
+        full_kv_indices=None,
+        q_num_blocks=query_counts.view(1, 1, block_count),
+        q_indices=query_indices.view(
+            1, 1, block_count, maximum_candidates
+        ),
+        full_q_num_blocks=None,
+        full_q_indices=None,
+        BLOCK_SIZE=(block_size, block_size),
+        mask_mod=mask_mod,
+    )
+    block_mask._dc_fwd_v3_live_csr_128_v1 = (  # type: ignore[attr-defined]
+        live_offsets,
+        live_list,
     )
     return block_mask
 
@@ -152,6 +194,7 @@ def build_sparse_incremental_local_causal_block_mask(
     key_positions: torch.Tensor,
     local_window: int,
     block_size: int = 128,
+    block_capacity: int | None = None,
 ) -> BlockMask:
     """Build a rectangular block band for append-only document queries.
 
@@ -176,6 +219,10 @@ def build_sparse_incremental_local_causal_block_mask(
     key_count = int(key_positions.shape[0])
     query_block_count = -(-query_count // block_size)
     key_block_count = -(-key_count // block_size)
+    if block_capacity is not None and (
+        query_block_count > block_capacity or key_block_count > block_capacity
+    ):
+        raise ValueError("incremental attention exceeds prepared block capacity")
     query_blocks = torch.arange(
         query_block_count,
         dtype=torch.int64,
@@ -528,17 +575,42 @@ def build_sparse_incremental_local_causal_block_mask(
         distance = query_positions[query_index] - key_positions[key_index]
         return same_document & distance.ge(0) & distance.lt(local_window)
 
+    descriptor_query_blocks = (
+        query_block_count if block_capacity is None else block_capacity
+    )
+    descriptor_key_blocks = (
+        key_block_count if block_capacity is None else block_capacity
+    )
+    if block_capacity is not None:
+        padded_unique_counts = unique_counts.new_zeros(block_capacity)
+        padded_unique_counts[:query_block_count] = unique_counts
+        padded_key_indices = key_indices.new_zeros(
+            (block_capacity, candidate_capacity)
+        )
+        padded_key_indices[:query_block_count] = key_indices
+        unique_counts = padded_unique_counts
+        key_indices = padded_key_indices
+        padded_unique_query_counts = unique_query_counts.new_zeros(
+            block_capacity
+        )
+        padded_unique_query_counts[:key_block_count] = unique_query_counts
+        padded_query_indices = query_indices.new_zeros(
+            (block_capacity, query_candidate_capacity)
+        )
+        padded_query_indices[:key_block_count] = query_indices
+        unique_query_counts = padded_unique_query_counts
+        query_indices = padded_query_indices
     return BlockMask(
         seq_lengths=(query_count, key_count),
-        kv_num_blocks=unique_counts.view(1, 1, query_block_count),
+        kv_num_blocks=unique_counts.view(1, 1, descriptor_query_blocks),
         kv_indices=key_indices.view(
-            1, 1, query_block_count, candidate_capacity
+            1, 1, descriptor_query_blocks, candidate_capacity
         ),
         full_kv_num_blocks=None,
         full_kv_indices=None,
-        q_num_blocks=unique_query_counts.view(1, 1, key_block_count),
+        q_num_blocks=unique_query_counts.view(1, 1, descriptor_key_blocks),
         q_indices=query_indices.view(
-            1, 1, key_block_count, query_candidate_capacity
+            1, 1, descriptor_key_blocks, query_candidate_capacity
         ),
         full_q_num_blocks=None,
         full_q_indices=None,

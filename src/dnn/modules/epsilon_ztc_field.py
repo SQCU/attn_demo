@@ -608,8 +608,16 @@ class _EpsilonZTCFieldHead(nn.Module):
         self.contextualizer.condition_projection.requires_grad_(False)
         self.minimum_precision = float(config.minimum_precision)
         self.context_length = int(config.contextualizer.context_length)
+        self.incremental_block_capacity = None
 
-    def prepare_compiled_execution_(self) -> None:
+    def prepare_compiled_execution_(
+        self,
+        *,
+        maximum_documents: int,
+        maximum_content_rows: int,
+    ) -> None:
+        maximum_incremental_rows = maximum_documents + maximum_content_rows
+        self.incremental_block_capacity = -(-maximum_incremental_rows // 128)
         self.contextualizer.prepare_execution_operands_()
 
     def initialize_from_targets_(
@@ -763,7 +771,28 @@ class _EpsilonZTCFieldHead(nn.Module):
             key_document_ids=document_major_documents,
             key_positions=document_major_positions,
             local_window=self.context_length,
+            block_capacity=self.incremental_block_capacity,
         )
+        if self.incremental_block_capacity is not None:
+            maximum_rows = self.incremental_block_capacity * 128
+            torch._dynamo.mark_dynamic(  # type: ignore[attr-defined]
+                query, 2, min=1, max=maximum_rows
+            )
+            torch._dynamo.mark_dynamic(  # type: ignore[attr-defined]
+                document_major_key, 2, min=1, max=maximum_rows
+            )
+            torch._dynamo.mark_dynamic(  # type: ignore[attr-defined]
+                document_major_value, 2, min=1, max=maximum_rows
+            )
+            for operand in (
+                document_ids,
+                query_positions,
+                document_major_documents,
+                document_major_positions,
+            ):
+                torch._dynamo.mark_dynamic(  # type: ignore[attr-defined]
+                    operand, 0, min=1, max=maximum_rows
+                )
         attended = self.contextualizer.attention(
             q=query,
             k=document_major_key,
@@ -856,8 +885,16 @@ class EpsilonZTCFieldEstimator(nn.Module):
         self.head.initialize_from_field_(field_vector)
         self.rvq.initialize_from_field_(field_vector)
 
-    def prepare_compiled_execution_(self) -> None:
-        self.head.prepare_compiled_execution_()
+    def prepare_compiled_execution_(
+        self,
+        *,
+        maximum_documents: int,
+        maximum_content_rows: int,
+    ) -> None:
+        self.head.prepare_compiled_execution_(
+            maximum_documents=maximum_documents,
+            maximum_content_rows=maximum_content_rows,
+        )
 
     def _forward_tensors(
         self,
