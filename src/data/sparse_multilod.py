@@ -84,6 +84,10 @@ class SparseMultiLODBatch:
     relative_epsilon: float
     source_parameters: tuple[object, ...]
     document_scale_counts: tuple[int, ...]
+    document_scale_capacities_tensor: torch.Tensor | None = None
+    field_geometry_values: torch.Tensor | None = None
+    coefficient_layout_geometry: torch.Tensor | None = None
+    log_relative_epsilon: torch.Tensor | None = None
 
     @property
     def document_count(self) -> int:
@@ -546,10 +550,14 @@ def sparse_tree_route_from_coefficients(
         scale_document_offsets=tuple(
             rows.document_offsets for rows in coefficients.scales
         ),
-        root_capacities=torch.tensor(
-            coefficients.scales[0].document_capacities,
-            dtype=torch.int64,
-            device=coefficients.scales[0].values.device,
+        root_capacities=(
+            coefficients.document_scale_capacities_tensor[:, 0]
+            if coefficients.document_scale_capacities_tensor is not None
+            else torch.tensor(
+                coefficients.scales[0].document_capacities,
+                dtype=torch.int64,
+                device=coefficients.scales[0].values.device,
+            )
         ),
     )
 

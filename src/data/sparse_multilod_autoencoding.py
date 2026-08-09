@@ -75,6 +75,49 @@ class PreparedSampledSparseMultiLOD(NamedTuple):
     frontier_traces: SparseFrontierSamplingTraceBatch
 
 
+@torch.compile(fullgraph=True, dynamic=True)
+def _scale_normalization_metadata_tensor_program(
+    document_scale_input_scales: torch.Tensor,
+    document_scale_counts: torch.Tensor,
+    *,
+    basis_width: int,
+    quantization: int,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Fuse the per-image normalization program fit into one device graph."""
+
+    scale_count = document_scale_input_scales.shape[1]
+    document_basis_counts = document_scale_counts.to(
+        torch.int64
+    ).clamp_max(basis_width)
+    scale_ids = torch.arange(
+        scale_count,
+        dtype=torch.float32,
+        device=document_scale_input_scales.device,
+    )
+    basis_ids = torch.arange(
+        basis_width,
+        dtype=torch.float32,
+        device=document_scale_input_scales.device,
+    )
+    scale_valid = scale_ids[None] < document_scale_counts[:, None]
+    basis_valid = basis_ids[None] < document_basis_counts[:, None]
+    basis = torch.cos(
+        math.pi
+        * (scale_ids[None, :, None] + 0.5)
+        * basis_ids[None, None, :]
+        / document_scale_counts[:, None, None]
+    )
+    basis = basis * scale_valid[:, :, None].to(basis.dtype)
+    log_scales = document_scale_input_scales.log2().to(torch.float32)
+    series = torch.einsum("dsk,ds->dk", basis, log_scales)
+    series = series / document_scale_counts[:, None]
+    series = series * (
+        basis_ids.ne(0).to(series.dtype) + 1.0
+    )[None]
+    quantized = torch.round(series * quantization).to(torch.int64)
+    return quantized * basis_valid.to(torch.int64), document_basis_counts
+
+
 def prepare_sparse_multilod_metadata(
     coefficients: SparseMultiLODBatch,
     coefficient_tokens: SparseCoefficientTokenBatch,
@@ -109,32 +152,14 @@ def prepare_sparse_multilod_metadata(
         dtype=torch.float32,
         device=device,
     )
-    document_basis_counts = document_scale_counts.to(torch.int64).clamp_max(
-        basis_width
+    quantized, document_basis_counts = (
+        _scale_normalization_metadata_tensor_program(
+            coefficient_tokens.document_scale_input_scales,
+            document_scale_counts,
+            basis_width=basis_width,
+            quantization=quantization,
+        )
     )
-    scale_ids = torch.arange(
-        scale_count, dtype=torch.float32, device=device
-    )
-    basis_ids = torch.arange(
-        basis_width, dtype=torch.float32, device=device
-    )
-    scale_valid = scale_ids[None] < document_scale_counts[:, None]
-    basis_valid = basis_ids[None] < document_basis_counts[:, None]
-    basis = torch.cos(
-        math.pi
-        * (scale_ids[None, :, None] + 0.5)
-        * basis_ids[None, None, :]
-        / document_scale_counts[:, None, None]
-    )
-    basis = basis * scale_valid[:, :, None].to(basis.dtype)
-    log_scales = coefficient_tokens.document_scale_input_scales.log2().to(
-        torch.float32
-    )
-    series = torch.einsum("dsk,ds->dk", basis, log_scales)
-    series = series / document_scale_counts[:, None]
-    series[:, 1:] = series[:, 1:] * 2.0
-    quantized = torch.round(series * quantization).to(torch.int64)
-    quantized = quantized * basis_valid.to(torch.int64)
     coordinates = torch.cat((
         torch.full(
             (document_count, 1),
@@ -306,11 +331,15 @@ def prepare_sparse_multilod_batch(
         source_execution=source_execution,
         metadata_rows=metadata_rows,
         metadata_rvq_rows=metadata_rvq_rows,
-        log_relative_epsilon=torch.tensor(
-            coefficients.relative_epsilon,
-            dtype=torch.float32,
-            device=coefficients.document_rms.device,
-        ).log(),
+        log_relative_epsilon=(
+            ground_truth.log_relative_epsilon
+            if ground_truth.log_relative_epsilon is not None
+            else torch.tensor(
+                coefficients.relative_epsilon,
+                dtype=torch.float32,
+                device=coefficients.document_rms.device,
+            ).log()
+        ),
     )
 
 

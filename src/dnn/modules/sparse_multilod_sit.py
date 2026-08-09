@@ -61,7 +61,8 @@ from .spectral_image_tokenizer_transformer import (
     prepare_shared_quack_training_workspace_,
 )
 from .sparse_packed_attention import (
-    build_dual_sparse_packed_local_causal_block_masks,
+    _sparse_packed_local_causal_block_mask_from_tensors,
+    _sparse_packed_local_causal_block_tensor_program,
 )
 
 
@@ -132,15 +133,18 @@ def _counted_literal_prefix_tensor_program(
 
 
 @torch.compile(fullgraph=True, dynamic=True)
-def _sparse_encoder_prefix_tensors(
+def _sparse_encoder_layout_tensors(
     content_document_offsets: torch.Tensor,
     *,
     document_count: int,
     content_row_count: int,
     route_stage_count: int,
     metadata_stage_count: int,
+    backbone_local_window: int,
+    field_local_window: int,
+    block_size: int,
 ) -> tuple[torch.Tensor, ...]:
-    """Fuse all three sparse encoder prefix layouts in one tensor program."""
+    """Fuse sparse prefixes and both attention bands in one tensor graph."""
 
     document_range = torch.arange(
         document_count + 1,
@@ -167,7 +171,47 @@ def _sparse_encoder_prefix_tensors(
         literal_row_count=document_count,
         continuous_row_count=content_row_count,
     )
-    return (*route, *metadata, *field)
+
+    def document_ids(
+        offsets: torch.Tensor,
+        positions: torch.Tensor,
+    ) -> torch.Tensor:
+        counts = offsets.diff().to(torch.int64)
+        return torch.repeat_interleave(
+            torch.arange(
+                counts.shape[0],
+                dtype=torch.int64,
+                device=offsets.device,
+            ),
+            counts,
+            output_size=positions.shape[0],
+        )
+
+    backbone_document_ids = document_ids(metadata[0], metadata[1])
+    field_document_ids = document_ids(field[0], field[1])
+    backbone_mask = _sparse_packed_local_causal_block_tensor_program(
+        metadata[0],
+        backbone_document_ids,
+        metadata[1],
+        backbone_local_window,
+        block_size,
+    )
+    field_mask = _sparse_packed_local_causal_block_tensor_program(
+        field[0],
+        field_document_ids,
+        field[1],
+        field_local_window,
+        block_size,
+    )
+    return (
+        *route,
+        *metadata,
+        *field,
+        backbone_document_ids,
+        field_document_ids,
+        *backbone_mask,
+        *field_mask,
+    )
 
 
 def _literal_prefix_layout(
@@ -917,7 +961,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         document_count = prepared.ground_truth_coefficients.document_count
         device = prepared.coefficient_tokens.content_document_offsets.device
         content_row_count = prepared.coefficient_tokens.row_count
-        prefix_tensors = _sparse_encoder_prefix_tensors(
+        layout_tensors = _sparse_encoder_layout_tensors(
             prepared.coefficient_tokens.content_document_offsets,
             document_count=document_count,
             content_row_count=content_row_count,
@@ -925,55 +969,77 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 self.config.epsilon_ztc_field.rvq_stage_count
             ),
             metadata_stage_count=self.config.metadata_rvq_stage_count,
+            backbone_local_window=(
+                self.encoder.backbone.config.context_length
+            ),
+            field_local_window=(
+                self.epsilon_ztc_estimators[0].context_length
+            ),
+            block_size=128,
         )
-        route_prefix = _literal_prefix_layout(prefix_tensors, 0)
-        metadata_prefix = _literal_prefix_layout(prefix_tensors, 4)
-        field_prefix = _literal_prefix_layout(prefix_tensors, 8)
-        backbone_mask, field_mask = (
-            build_dual_sparse_packed_local_causal_block_masks(
-                first_document_offsets=metadata_prefix.document_offsets,
-                first_positions=metadata_prefix.local_ordinals,
-                second_document_offsets=field_prefix.document_offsets,
-                second_positions=field_prefix.local_ordinals,
-                first_local_window=(
-                    self.encoder.backbone.config.context_length
-                ),
-                second_local_window=(
-                    self.epsilon_ztc_estimators[0].context_length
-                ),
+        route_prefix = _literal_prefix_layout(layout_tensors, 0)
+        metadata_prefix = _literal_prefix_layout(layout_tensors, 4)
+        field_prefix = _literal_prefix_layout(layout_tensors, 8)
+        backbone_mask = (
+            _sparse_packed_local_causal_block_mask_from_tensors(
+                document_offsets=metadata_prefix.document_offsets,
+                document_ids=layout_tensors[12],
+                positions=metadata_prefix.local_ordinals,
+                local_window=self.encoder.backbone.config.context_length,
+                block_size=128,
+                tensors=layout_tensors[14:20],
             )
         )
+        field_mask = _sparse_packed_local_causal_block_mask_from_tensors(
+            document_offsets=field_prefix.document_offsets,
+            document_ids=layout_tensors[13],
+            positions=field_prefix.local_ordinals,
+            local_window=self.epsilon_ztc_estimators[0].context_length,
+            block_size=128,
+            tensors=layout_tensors[20:26],
+        )
         geometry = self._geometry_header(prepared)
-        field_geometry_values = torch.tensor(
-            tuple(zip(
-                geometry.heights,
-                geometry.widths,
-                geometry.full_levels,
-                geometry.cells_per_brick,
-                geometry.admitted_scale_counts,
-                strict=True,
-            )),
-            dtype=torch.float32,
-            device=device,
+        ground_truth = prepared.ground_truth_coefficients
+        field_geometry_values = ground_truth.field_geometry_values
+        if field_geometry_values is None:
+            field_geometry_values = torch.tensor(
+                tuple(zip(
+                    geometry.heights,
+                    geometry.widths,
+                    geometry.full_levels,
+                    geometry.cells_per_brick,
+                    geometry.admitted_scale_counts,
+                    strict=True,
+                )),
+                dtype=torch.float32,
+                device=device,
+            )
+        coefficient_layout_geometry = (
+            ground_truth.coefficient_layout_geometry
         )
-        coefficient_layout_geometry = torch.tensor(
-            tuple(
-                (
-                    layout.height,
-                    layout.width,
-                    layout.levels,
-                    layout.cells_per_brick,
-                    layout.channels,
-                )
-                for layout in prepared.ground_truth_coefficients.layouts
-            ),
-            dtype=torch.int64,
-            device=device,
+        if coefficient_layout_geometry is None:
+            coefficient_layout_geometry = torch.tensor(
+                tuple(
+                    (
+                        layout.height,
+                        layout.width,
+                        layout.levels,
+                        layout.cells_per_brick,
+                        layout.channels,
+                    )
+                    for layout in ground_truth.layouts
+                ),
+                dtype=torch.int64,
+                device=device,
+            )
+        document_scale_capacities = (
+            ground_truth.document_scale_capacities_tensor
         )
-        document_scale_capacities = self._document_scale_capacities(
-            geometry,
-            device=device,
-        )
+        if document_scale_capacities is None:
+            document_scale_capacities = self._document_scale_capacities(
+                geometry,
+                device=device,
+            )
         return SparseMultiLODEncoderExecutionLayout(
             route_prefix=route_prefix,
             metadata_prefix=metadata_prefix,

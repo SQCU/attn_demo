@@ -4,6 +4,7 @@ from bisect import bisect_left
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, is_dataclass
 import json
+import math
 from pathlib import Path
 import shutil
 from typing import NamedTuple
@@ -576,6 +577,9 @@ class _SparseCoefficientBatchTensorMetadata(NamedTuple):
     scale_values_per_cell: torch.Tensor
     cells_per_brick: torch.Tensor
     scale_capacities: torch.Tensor
+    field_geometry_values: torch.Tensor
+    coefficient_layout_geometry: torch.Tensor
+    log_relative_epsilon: torch.Tensor
 
 
 class SparseResidentCoefficientBatch:
@@ -607,6 +611,11 @@ class SparseResidentCoefficientBatch:
         self.scale_values_per_cell = metadata.scale_values_per_cell
         self.cells_per_brick = metadata.cells_per_brick
         self.scale_capacities = metadata.scale_capacities
+        self.field_geometry_values = metadata.field_geometry_values
+        self.coefficient_layout_geometry = (
+            metadata.coefficient_layout_geometry
+        )
+        self.log_relative_epsilon = metadata.log_relative_epsilon
         self._packed_ground_truth_scales = tuple(
             PackedSparseCoefficientScale(
                 values=rows.values,
@@ -645,6 +654,12 @@ class SparseResidentCoefficientBatch:
         scale_count = min(maximum_scale_count, len(self.scales))
         if scale_count in self._ground_truth_batches:
             return self._ground_truth_batches[scale_count]
+        field_geometry_values = self.field_geometry_values
+        if scale_count != len(self.scales):
+            field_geometry_values = field_geometry_values.clone()
+            field_geometry_values[:, 4] = field_geometry_values[
+                :, 4
+            ].clamp_max(scale_count)
         batch = SparseMultiLODBatch(
             scales=self._packed_ground_truth_scales[:scale_count],
             layouts=self.layouts,
@@ -661,6 +676,12 @@ class SparseResidentCoefficientBatch:
                 min(scale_count, count)
                 for count in self.document_scale_counts
             ),
+            document_scale_capacities_tensor=(
+                self.scale_capacities[:, :scale_count]
+            ),
+            field_geometry_values=field_geometry_values,
+            coefficient_layout_geometry=self.coefficient_layout_geometry,
+            log_relative_epsilon=self.log_relative_epsilon,
         )
         self._ground_truth_batches[scale_count] = batch
         return batch
@@ -908,6 +929,9 @@ class _SparseCoefficientBatchArenaMetadata(NamedTuple):
     scale_values_per_cell: _TensorArenaSlice
     cells_per_brick: _TensorArenaSlice
     scale_capacities: _TensorArenaSlice
+    field_geometry_values: _TensorArenaSlice
+    coefficient_layout_geometry: _TensorArenaSlice
+    log_relative_epsilon: _TensorArenaSlice
 
 
 _HOST_ARENA_FIELDS = (
@@ -922,13 +946,19 @@ _HOST_ARENA_FIELDS = (
     ("significant", "successor_masks"),
 )
 _HOST_ARENA_METADATA_FIELDS = (
-    ("document_rms", "ground_truth_scale_squared_sums"),
+    (
+        "document_rms",
+        "ground_truth_scale_squared_sums",
+        "field_geometry_values",
+        "log_relative_epsilon",
+    ),
     (
         "ground_truth_scale_valid_counts",
         "scale_cell_counts",
         "scale_values_per_cell",
         "cells_per_brick",
         "scale_capacities",
+        "coefficient_layout_geometry",
     ),
     (),
     (),
@@ -1003,6 +1033,30 @@ def _coefficient_batch_tensor_metadata(
             else 0
             for scale in range(maximum_scale_count)
         ) for header in headers), dtype=torch.int64),
+        field_geometry_values=torch.tensor(tuple(
+            (
+                header.layout.height,
+                header.layout.width,
+                header.layout.levels,
+                header.layout.cells_per_brick,
+                len(header.scales),
+            )
+            for header in headers
+        ), dtype=torch.float32),
+        coefficient_layout_geometry=torch.tensor(tuple(
+            (
+                header.layout.height,
+                header.layout.width,
+                header.layout.levels,
+                header.layout.cells_per_brick,
+                header.layout.channels,
+            )
+            for header in headers
+        ), dtype=torch.int64),
+        log_relative_epsilon=torch.tensor(
+            0.0 if not headers else math.log(headers[0].relative_epsilon),
+            dtype=torch.float32,
+        ),
     )
 
 
