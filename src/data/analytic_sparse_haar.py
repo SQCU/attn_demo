@@ -49,7 +49,6 @@ class PackedSparseHaarCoefficients:
     required_work_capacity: torch.Tensor
     scale_offsets: torch.Tensor
     scale_document_offsets: torch.Tensor
-    candidate_scale_document_offsets: torch.Tensor
     scale_capacities: torch.Tensor
     document_scale_counts: torch.Tensor
     field_geometry: torch.Tensor
@@ -126,6 +125,7 @@ class PackedAnalyticTraversalWorkspace:
     scale_candidate_offsets: torch.Tensor
     scale_offsets: torch.Tensor
     scale_document_offsets: torch.Tensor
+    candidate_scale_document_offsets: torch.Tensor
     scale_document_counts: torch.Tensor
     scale_capacities: torch.Tensor
     document_scale_counts: torch.Tensor
