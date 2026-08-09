@@ -6,9 +6,11 @@ from typing import NamedTuple
 
 import torch
 
-from .sparse_coefficient_store import SparseResidentCoefficientBatch
+from .analytic_sparse_haar import PackedSparseHaarCoefficients
+from .sparse_ordered_lookup import sparse_ordered_lookup
 from .sparse_frontier_sampling import (
     SampledSparseFrontierBatch,
+    SparseFrontierCoefficientRows,
     SparseFrontierEstimatorSequence,
     SparseFrontierSamplingConfig,
     SparseFrontierSamplingTraceBatch,
@@ -17,8 +19,8 @@ from .sparse_frontier_sampling import (
 from .sparse_multilod import (
     PackedSparseCoefficientScale,
     SparseCoefficientTokenLayout,
-    SparseCoefficientRows,
     SparseMultiLODBatch,
+    sparse_multilod_batch_from_packed_haar,
 )
 
 
@@ -104,13 +106,12 @@ def _estimator_sequence(
     document_offsets = sequence_layout.document_offsets
     scale_sequence_indices = sequence_layout.scale_sequence_indices
     row_groups = tuple(
-        SparseCoefficientRows(
+        SparseFrontierCoefficientRows(
             values=rows.values,
             ordinals=rows.ordinals,
             valid_counts=rows.valid_counts,
             significant=rows.significant,
             successor_masks=rows.execution_masks,
-            capacity=0,
         )
         for rows in scales
     )
@@ -193,16 +194,81 @@ def _sample_masks(
     ).squeeze(-1).to(torch.uint8)
 
 
+def _gather_packed_policy_rows(
+    coefficients: PackedSparseHaarCoefficients,
+    scale: int,
+    ordinals: torch.Tensor,
+    document_ids: torch.Tensor,
+) -> _FrontierScale:
+    """Gather requested rows directly from one flat coefficient publication."""
+
+    source = coefficients.scale_view(scale)
+    per_cell = coefficients.channels if scale == 0 else 3 * coefficients.channels
+    cell_counts = torch.div(
+        coefficients.ground_truth_scale_valid_counts[:, scale],
+        per_cell,
+        rounding_mode="floor",
+    ).index_select(0, document_ids)
+    valid_counts = (
+        cell_counts - ordinals * coefficients.cells_per_brick
+    ).clamp(min=0, max=coefficients.cells_per_brick).mul(per_cell).to(
+        torch.int32
+    )
+    clamped, matched = sparse_ordered_lookup(
+        document_ids,
+        ordinals,
+        source.document_ids,
+        source.ordinals,
+    )
+    values = source.values.new_zeros(ordinals.shape[0], source.values.shape[1])
+    significant = torch.zeros_like(ordinals, dtype=torch.bool)
+    successor_masks = torch.zeros_like(ordinals, dtype=torch.uint8)
+    if source.ordinals.shape[0]:
+        values = torch.where(
+            matched[:, None], source.values.index_select(0, clamped), values
+        )
+        valid_counts = torch.where(
+            matched,
+            source.valid_counts.index_select(0, clamped),
+            valid_counts,
+        )
+        significant = torch.where(
+            matched,
+            source.significant.index_select(0, clamped),
+            significant,
+        )
+        successor_masks = torch.where(
+            matched,
+            source.successor_masks.index_select(0, clamped),
+            successor_masks,
+        )
+    counts = torch.bincount(
+        document_ids,
+        minlength=coefficients.document_scale_counts.shape[0],
+    )
+    return _FrontierScale(
+        values=values,
+        document_ids=document_ids,
+        ordinals=ordinals,
+        valid_counts=valid_counts,
+        significant=significant,
+        target_masks=successor_masks,
+        execution_masks=successor_masks,
+        document_row_counts=counts,
+        document_offsets=torch.cat((counts.new_zeros(1), counts.cumsum(0))),
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class SparseFrontierTensorProgram:
     """Tensor-only state for one trainer-driven causal frontier traversal."""
 
-    resident: SparseResidentCoefficientBatch
+    coefficients: PackedSparseHaarCoefficients
     config: SparseFrontierSamplingConfig
     scale_normalization_fractional_bits: int
     maximum_scales: int
     ground_truth_coefficients: SparseMultiLODBatch
-    maximum_scales_by_document: tuple[int, ...]
+    maximum_scales_by_document: torch.Tensor
     reciprocal_rms: torch.Tensor
     geometry_headers: torch.Tensor
     log_relative_epsilon: torch.Tensor
@@ -227,7 +293,7 @@ class SparseFrontierTensorProgram:
 
 
 def begin_sparse_frontier(
-    resident: SparseResidentCoefficientBatch,
+    coefficients: PackedSparseHaarCoefficients,
     config: SparseFrontierSamplingConfig,
     *,
     estimator_perplexity: float | Sequence[float],
@@ -237,16 +303,19 @@ def begin_sparse_frontier(
 
     if config.maximum_scale_count <= 0:
         raise ValueError("frontier policy must admit at least one scale")
-    if not resident.headers or not resident.scales:
-        raise ValueError("frontier sampling requires resident source rows")
-    maximum_scales = min(config.maximum_scale_count, len(resident.scales))
-    ground_truth_coefficients = resident.ground_truth_batch(
+    maximum_scales = min(
+        config.maximum_scale_count, len(coefficients.scale_ranges)
+    )
+    if maximum_scales <= 0:
+        raise ValueError("frontier sampling requires an approximation scale")
+    ground_truth_coefficients = sparse_multilod_batch_from_packed_haar(
+        coefficients,
         maximum_scale_count=maximum_scales,
     )
     document_count = ground_truth_coefficients.document_count
     target_device = ground_truth_coefficients.document_rms.device
     maximum_scales_by_document = (
-        ground_truth_coefficients.document_scale_counts
+        ground_truth_coefficients.document_scale_counts_tensor
     )
     perplexities = (
         (float(estimator_perplexity),) * maximum_scales
@@ -287,11 +356,8 @@ def begin_sparse_frontier(
         ground_truth_coefficients.document_scale_capacities_tensor
     )
 
-    roots = resident.scales[0]
-    root_counts = torch.bincount(
-        roots.document_ids,
-        minlength=document_count,
-    )
+    roots = coefficients.scale_view(0)
+    root_counts = roots.document_offsets.diff()
     current = _FrontierScale(
         values=roots.values,
         document_ids=roots.document_ids,
@@ -306,7 +372,7 @@ def begin_sparse_frontier(
         )),
     )
     program = SparseFrontierTensorProgram(
-        resident=resident,
+        coefficients=coefficients,
         config=config,
         scale_normalization_fractional_bits=(
             scale_normalization_fractional_bits
@@ -424,7 +490,8 @@ def advance_sparse_frontier(
                 -1,
                 4,
             )[live]
-        gathered = program.resident.gather_packed_policy_rows(
+        gathered = _gather_packed_policy_rows(
+            program.coefficients,
             scale + 1,
             candidates,
             candidate_documents,
@@ -436,8 +503,8 @@ def advance_sparse_frontier(
                 ordinals=gathered.ordinals,
                 valid_counts=gathered.valid_counts,
                 significant=gathered.significant,
-                target_masks=gathered.successor_masks,
-                execution_masks=gathered.successor_masks,
+                target_masks=gathered.target_masks,
+                execution_masks=gathered.execution_masks,
                 document_row_counts=gathered.document_row_counts,
                 document_offsets=gathered.document_offsets,
             )
@@ -483,7 +550,7 @@ def finalize_sparse_frontier(
 ) -> SampledSparseFrontierBatch:
     """Attach model logits and materialize the sampled O(K) execution batch."""
 
-    resident = program.resident
+    source_coefficients = program.coefficients
     config = program.config
     maximum_scales = program.maximum_scales
     ground_truth_coefficients = program.ground_truth_coefficients
@@ -514,7 +581,7 @@ def finalize_sparse_frontier(
 
     while len(execution_scales) < maximum_scales:
         scale = len(execution_scales)
-        reference = resident.scales[scale]
+        reference = source_coefficients.scale_view(scale)
         counts = torch.zeros(
             document_count, dtype=torch.int64, device=target_device
         )
@@ -556,13 +623,10 @@ def finalize_sparse_frontier(
     )
     coefficients = SparseMultiLODBatch(
         scales=packed_scales,
-        layouts=ground_truth_coefficients.layouts,
         document_rms=ground_truth_coefficients.document_rms,
         ground_truth_scale_squared_sums=ground_truth_squared_sums,
         ground_truth_scale_valid_counts=ground_truth_valid_counts,
         relative_epsilon=ground_truth_coefficients.relative_epsilon,
-        source_parameters=ground_truth_coefficients.source_parameters,
-        document_scale_counts=maximum_scales_by_document,
         document_scale_capacities_tensor=scale_capacities,
         document_scale_counts_tensor=(
             ground_truth_coefficients.document_scale_counts_tensor

@@ -103,7 +103,6 @@ def prepare_sparse_normalization_metadata_tensors(
     document_scale_input_scales: torch.Tensor,
     document_scale_counts: torch.Tensor,
     *,
-    document_scale_count_values: tuple[int, ...],
     descriptor_width: int,
     row_tag: int,
     fractional_bits: int,
@@ -118,18 +117,13 @@ def prepare_sparse_normalization_metadata_tensors(
     document_count, scale_count = document_scale_input_scales.shape
     if scale_count <= 0 or document_count <= 0:
         raise ValueError("sparse metadata requires documents and scales")
-    if len(document_scale_count_values) != document_count:
-        raise ValueError("host scale counts do not match sparse metadata pack")
     maximum_basis_count = descriptor_width - 4
     basis_width = maximum_basis_count
     scale_block = triton.next_power_of_2(scale_count)
     basis_block = triton.next_power_of_2(max(1, basis_width))
-    logical_count = sum(
-        1 + min(count, basis_width)
-        for count in document_scale_count_values
-    )
+    logical_count = document_count * (1 + basis_width)
     device = document_scale_input_scales.device
-    logical_values = torch.empty(
+    logical_values = torch.zeros(
         logical_count, dtype=torch.int64, device=device
     )
     row_offsets = torch.empty(

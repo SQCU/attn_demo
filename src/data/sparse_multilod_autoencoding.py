@@ -98,7 +98,6 @@ def prepare_sparse_multilod_metadata(
     ) = prepare_sparse_normalization_metadata_tensors(
         coefficient_tokens.document_scale_input_scales,
         document_scale_counts,
-        document_scale_count_values=coefficients.document_scale_counts,
         descriptor_width=descriptor_width,
         row_tag=SPARSE_SCALE_NORMALIZATION_ROW_TAG,
         fractional_bits=scale_normalization_fractional_bits,
@@ -117,7 +116,7 @@ def prepare_sparse_multilod_metadata(
 def sparse_scale_input_scales_from_metadata_rows(
     rows: PackedIntegerDescriptorRows,
     *,
-    document_scale_counts: tuple[int, ...] | torch.Tensor,
+    document_scale_counts: torch.Tensor,
     scale_count: int,
     fractional_bits: int,
 ) -> torch.Tensor:
@@ -138,14 +137,8 @@ def sparse_scale_input_scales_from_metadata_rows(
     coefficients = values[:, 4:].to(torch.float32) / float(
         1 << fractional_bits
     )
-    scale_counts = (
-        document_scale_counts.to(device=values.device, dtype=torch.int64)
-        if isinstance(document_scale_counts, torch.Tensor)
-        else torch.tensor(
-            document_scale_counts,
-            dtype=torch.int64,
-            device=values.device,
-        )
+    scale_counts = document_scale_counts.to(
+        device=values.device, dtype=torch.int64
     )
     document_basis_counts = scale_counts.clamp_max(basis_slots.shape[0])
     coefficients = coefficients * basis_slots[None, :].lt(
@@ -259,6 +252,44 @@ class SparseMultiLODDataModule:
         return self.packed_source(
             sample_ids,
             maximum_scale_count=maximum_scale_count,
+        )
+
+    def prepare_corpus_initialization(
+        self,
+        coefficients: PackedSparseHaarCoefficients,
+    ) -> SparseMultiLODCorpusInitialization:
+        """Derive initialization statistics from the flat resident program."""
+
+        squared = coefficients.ground_truth_scale_squared_sums
+        valid = coefficients.ground_truth_scale_valid_counts.to(
+            squared.dtype
+        )
+        input_scales = torch.where(
+            valid.gt(0) & squared.gt(0),
+            (valid / squared.clamp_min(
+                torch.finfo(squared.dtype).tiny
+            )).sqrt(),
+            torch.ones_like(squared),
+        )
+        _logical, _rows, document_rows, physical = (
+            prepare_sparse_normalization_metadata_tensors(
+                input_scales,
+                coefficients.document_scale_counts,
+                descriptor_width=self.metadata_descriptor_width,
+                row_tag=SPARSE_SCALE_NORMALIZATION_ROW_TAG,
+                fractional_bits=self.scale_normalization_fractional_bits,
+            )
+        )
+        return SparseMultiLODCorpusInitialization(
+            successor_mask_counts=torch.bincount(
+                coefficients.successor_masks.to(torch.int64),
+                minlength=16,
+            ),
+            log_relative_epsilon=coefficients.log_relative_epsilon,
+            metadata_rvq_rows=PackedIntegerDescriptorRows(
+                values=physical,
+                document_row_offsets=document_rows,
+            ),
         )
 
 def open_sparse_multilod_data_module(

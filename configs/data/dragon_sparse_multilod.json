@@ -5,7 +5,6 @@
     "mesh_seed": 20260805,
     "crinkle_resolution": 1024,
     "crinkle_cache_path": "/tmp/attn_demo_dragon_crinkle_order10_v1_1024_f32.pt",
-    "maximum_sampling_points_per_call": 1048576,
     "channels": 3,
     "sampling_seed": 20260805,
     "dtype": "float32",
@@ -20,8 +19,6 @@
       "maximum_aspect_ratio": 4.0,
       "depth_step_probability": 0.5
     },
-    "relative_epsilon": 0.001,
-    "maximum_sample_buffer_pixels": 65536,
-    "maximum_buffered_coefficient_rows": 1024
+    "relative_epsilon": 0.001
   }
 }

@@ -6,8 +6,8 @@ import torch
 
 from src.data import (
     SampledSparseFrontierBatch,
+    PackedSparseHaarCoefficients,
     SparseFrontierSamplingConfig,
-    SparseResidentCoefficientBatch,
     advance_sparse_frontier,
     begin_sparse_frontier,
     finalize_sparse_frontier,
@@ -18,7 +18,7 @@ from src.dnn.modules import SparseMultiLODContinuousSpectralImageTokenizer
 
 
 def sample_sparse_frontier(
-    resident: SparseResidentCoefficientBatch,
+    coefficients: PackedSparseHaarCoefficients,
     model: SparseMultiLODContinuousSpectralImageTokenizer,
     sampling: SparseFrontierSamplingConfig,
     *,
@@ -28,7 +28,7 @@ def sample_sparse_frontier(
     """Compose ordinary A-head calls with the pure sparse frontier program."""
 
     program = begin_sparse_frontier(
-        resident,
+        coefficients,
         sampling,
         estimator_perplexity=estimator_perplexity,
         scale_normalization_fractional_bits=(

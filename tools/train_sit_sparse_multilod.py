@@ -3,7 +3,6 @@
 from argparse import ArgumentParser
 from collections.abc import Mapping
 from collections import deque
-from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 import json
 import math
@@ -11,7 +10,6 @@ import os
 from pathlib import Path
 import random
 import sys
-import threading
 import time
 from typing import cast
 
@@ -47,9 +45,7 @@ from src.data import (  # noqa: E402
     compare_sparse_tree_laws,
     estimator_probability_from_perplexity,
     open_sparse_multilod_autoencoding_data_module,
-    pack_sparse_coefficient_documents,
-    sparse_tree_law_from_documents,
-    sparse_tree_law_to,
+    sparse_tree_law_from_batch,
 )
 from src.dnn.modules import (  # noqa: E402
     SparseMultiLODContinuousSpectralImageTokenizer,
@@ -61,7 +57,6 @@ from src.losses import (  # noqa: E402
     sparse_reconstruction_tree_statistics,
 )
 CHECKPOINT_FORMAT = "sit_sparse_multilod_training_v5_sequence_ztc"
-_SOURCE_WORKER = threading.local()
 
 
 class _AsynchronousTensorObservation:
@@ -141,43 +136,6 @@ def _learning_rate(
     return result
 
 
-def _initialize_source_worker(
-    model_configuration,
-    data_configuration,
-) -> None:
-    """Open one persistent CPU source for an in-process preparation lane."""
-
-    _SOURCE_WORKER.data_module = (
-        open_sparse_multilod_autoencoding_data_module(
-            model_configuration=model_configuration,
-            data_configuration=data_configuration,
-            device=torch.device("cpu"),
-        )
-    )
-
-
-def _prepare_sparse_host_batch(
-    sample_keys,
-    maximum_scale_count: int,
-):
-    """Publish final pinned tensors and an O(K) route-only source law."""
-
-    documents = _SOURCE_WORKER.data_module.documents(
-        sample_keys,
-        maximum_scale_count=maximum_scale_count,
-    )
-    law = sparse_tree_law_from_documents(documents)
-    return pack_sparse_coefficient_documents(documents, pin_memory=True), law
-
-
-def _close_source_future(future) -> None:
-    """Release one unused in-process tensor publication."""
-
-    if future.cancel():
-        return
-    future.result()
-
-
 def _distributed_context(configuration):
     values = configuration["distributed"]
     rank = int(os.environ.get("RANK", values["single_process_rank"]))
@@ -206,22 +164,21 @@ def _deployment(path: Path | None, island_name: str | None):
     return dict(values["islands"][island_name])
 
 
-def _sample_keys(
+def _sample_ids(
     configuration,
     *,
     images_seen: int,
     rank: int,
     island_id: int,
     island_count: int,
-):
+    output: torch.Tensor,
+) -> torch.Tensor:
     training = configuration["training"]
     physical = int(training["physical_microbatch"])
     first = images_seen + rank * physical
-    return tuple(
-        int(training["sample_key_start"])
-        + (first + lane) * island_count
-        + island_id
-        for lane in range(physical)
+    torch.arange(physical, out=output)
+    return output.add_(first).mul_(island_count).add_(
+        int(training["sample_key_start"]) + island_id
     )
 
 
@@ -328,10 +285,13 @@ def train(
     data_module = open_sparse_multilod_autoencoding_data_module(
         model_configuration=model_values,
         data_configuration=configuration["data"],
-        device=torch.device(str(runtime["data_preparation_device"])),
+        device=device,
     )
     training = configuration["training"]
     physical = int(training["physical_microbatch"])
+    sample_id_slab = torch.empty(
+        physical, dtype=torch.int64, device="cpu", pin_memory=True
+    )
     curriculum = ScaleSupportCurriculum.from_configuration(
         training["resolution_curriculum"],
     )
@@ -371,7 +331,7 @@ def train(
             state=state["resolution_curriculum"],
         )
 
-    initial_keys = _sample_keys(
+    initial_sample_ids = _sample_ids(
         configuration,
         images_seen=int(state["images_seen"]),
         rank=rank,
@@ -382,12 +342,15 @@ def train(
         # within each local data-parallel group.
         island_id=0,
         island_count=1,
+        output=sample_id_slab,
     )
     if checkpoint is None:
+        corpus_coefficients = data_module.coefficient_program(
+            initial_sample_ids,
+            curriculum.active_scale_count,
+        )
         corpus = data_module.prepare_corpus_initialization(
-            initial_keys,
-            maximum_scale_count=curriculum.active_scale_count,
-            device=device,
+            corpus_coefficients,
         )
         counts = corpus.successor_mask_counts
         epsilon_statistics = torch.stack((
@@ -415,7 +378,13 @@ def train(
             if world_size > 1:
                 for codebook in model.encoder.metadata_rvq.codebooks:
                     distributed.broadcast(codebook.data, src=0)
-        del corpus, counts, epsilon_statistics, mean_log_relative_epsilon
+        del (
+            corpus,
+            corpus_coefficients,
+            counts,
+            epsilon_statistics,
+            mean_log_relative_epsilon,
+        )
 
     diloco_values = configuration["diloco"]
     diloco_enabled = (
@@ -471,15 +440,13 @@ def train(
     warmup_perplexity = (
         float(warmup_sampling.category_count) - 1.0e-3
     )
-    warmup_host = data_module.host_batch(
-        initial_keys,
-        maximum_scale_count=warmup_sampling.maximum_scale_count,
-        pin_memory=True,
+    warmup_coefficients = data_module.coefficient_program(
+        initial_sample_ids,
+        warmup_sampling.maximum_scale_count,
     )
-    warmup_resident = warmup_host.resident_batch(device)
     with torch.random.fork_rng(devices=(device.index or 0,)):
         warmup = sample_sparse_frontier(
-            warmup_resident,
+            warmup_coefficients,
             model,
             warmup_sampling,
             estimator_perplexity=(warmup_perplexity,) * (
@@ -488,7 +455,7 @@ def train(
         )
         sparse_frontier_losses(warmup.trace).nll.backward()
     model.zero_grad(set_to_none=True)
-    del warmup, warmup_resident, warmup_host
+    del warmup, warmup_coefficients
 
     if diloco is not None:
         diloco.start()
@@ -517,59 +484,32 @@ def train(
     image_stride = physical * world_size
     island_id = 0 if deployment is None else int(deployment["island_id"])
     island_count = 1 if deployment is None else int(deployment["island_count"])
-    prefetch_depth = int(runtime["source_prefetch_depth"])
-    if prefetch_depth <= 0:
-        raise ValueError("source_prefetch_depth must be positive")
-    source_lanes = int(runtime["source_preparation_lanes_per_rank"])
-    if source_lanes <= 0:
-        raise ValueError("source preparation lanes must be positive")
-    prefetched = deque()
-    resident_prefetched = deque()
-    resident_copy_stream = torch.cuda.Stream(device=device)
+    source_stream = torch.cuda.Stream(device=device)
     document_packing_stream = torch.cuda.Stream(device=device)
 
-    def stage_resident(images_seen, scale_count, source_future):
-        torch.cuda.set_device(device)
-        host_batch, source_tree_law = source_future.result()
-        with torch.cuda.device(device), torch.cuda.stream(resident_copy_stream):
-            copy_started = torch.cuda.Event(enable_timing=True)
-            copy_started.record(resident_copy_stream)
-            resident_batch = host_batch.resident_batch(
-                device,
-                non_blocking=True,
+    def stage_source(images_seen: int, scale_count: int):
+        with torch.cuda.device(device), torch.cuda.stream(source_stream):
+            sample_ids = _sample_ids(
+                configuration,
+                images_seen=images_seen,
+                rank=rank,
+                island_id=island_id,
+                island_count=island_count,
+                output=sample_id_slab,
+            )
+            coefficients = data_module.coefficient_program(
+                sample_ids,
+                scale_count,
             )
             ready = torch.cuda.Event(enable_timing=True)
-            ready.record(resident_copy_stream)
-        return (
-            images_seen,
-            scale_count,
-            host_batch,
-            resident_batch,
-            source_tree_law,
-            copy_started,
-            ready,
-        )
-
-    def submit_resident(copy_executor, source_slot):
-        images_seen, scale_count, source_future = source_slot
-        return (
-            images_seen,
-            scale_count,
-            source_future,
-            copy_executor.submit(
-                stage_resident,
-                images_seen,
-                scale_count,
-                source_future,
-            ),
-        )
+            ready.record(source_stream)
+        return images_seen, scale_count, coefficients, ready
 
     def stage_document_batch(
         sampled_frontiers,
         dependency,
         profile_device,
     ):
-        torch.cuda.set_device(device)
         started = time.perf_counter()
         with torch.cuda.device(device), torch.cuda.stream(
             document_packing_stream
@@ -604,13 +544,6 @@ def train(
             finished,
         )
 
-    def close_resident(resident_slot):
-        _, _, source_future, resident_future = resident_slot
-        if resident_future.cancel():
-            _close_source_future(source_future)
-            return
-        _, _, _, _resident_batch, _, _, ready = resident_future.result()
-        ready.synchronize()
     category_count = int(training["frontier_sampling"]["category_count"])
     route_sampling = training["route_sampling"]
     route_category_count = int(route_sampling["category_count"])
@@ -746,42 +679,9 @@ def train(
     report_frontier_backward_seconds = 0.0
     report_document_packing_seconds = 0.0
     report_document_packing_wait_seconds = 0.0
-    report_resident_stage_wait_seconds = 0.0
-    report_resident_stage_ready_steps = 0
-    report_resident_copy_ready_steps = 0
-    report_resident_copy_samples = 0
     profiled_device_events = None
     profiled_device_memory_bytes = None
-    profiled_resident_transfer_bytes = None
 
-    def submit_source_batch(executor, images_seen, scale_count):
-        keys = _sample_keys(
-            configuration,
-            images_seen=images_seen,
-            rank=rank,
-            island_id=island_id,
-            island_count=island_count,
-        )
-        return (
-            images_seen,
-            scale_count,
-            executor.submit(
-                _prepare_sparse_host_batch,
-                keys,
-                scale_count,
-            ),
-        )
-
-    source_executor = ThreadPoolExecutor(
-        max_workers=source_lanes,
-        initializer=_initialize_source_worker,
-        initargs=(
-            model_values,
-            configuration["data"],
-        ),
-    )
-    resident_executor = ThreadPoolExecutor(max_workers=1)
-    document_packing_executor = ThreadPoolExecutor(max_workers=1)
     outer_interval = (
         0
         if not diloco_enabled
@@ -789,6 +689,9 @@ def train(
     )
     finite_since_check = torch.ones(
         (), dtype=torch.int32, device=device
+    )
+    source_slot = stage_source(
+        int(state["images_seen"]), curriculum.active_scale_count
     )
     while diloco_enabled or float(state["training_seconds"]) < maximum_seconds:
         drain_control_observations(wait=False)
@@ -804,92 +707,36 @@ def train(
         )
         current_images_seen = int(state["images_seen"])
         current_scale_count = curriculum.active_scale_count
-        resident_matches = (
-            resident_prefetched
-            and resident_prefetched[0][0] == current_images_seen
-            and resident_prefetched[0][1] == current_scale_count
-        )
-        source_matches = (
-            prefetched
-            and prefetched[0][0] == current_images_seen
-            and prefetched[0][1] == current_scale_count
-        )
-        if not resident_matches and not source_matches:
-            while resident_prefetched:
-                close_resident(resident_prefetched.popleft())
-            for _images, _scales, future in prefetched:
-                _close_source_future(future)
-            prefetched.clear()
-            for ahead in range(prefetch_depth):
-                prefetched.append(
-                    submit_source_batch(
-                        source_executor,
-                        current_images_seen + ahead * image_stride,
-                        current_scale_count,
-                    )
-                )
         frontier_and_preparation_pipeline_started = time.perf_counter()
-        if not resident_matches:
-            resident_prefetched.append(
-                submit_resident(resident_executor, prefetched.popleft())
+        if source_slot[:2] != (current_images_seen, current_scale_count):
+            source_slot = stage_source(
+                current_images_seen, current_scale_count
             )
-        _, _, _, resident_future = resident_prefetched.popleft()
-        resident_stage_ready = resident_future.done()
-        resident_stage_wait_started = time.perf_counter()
-        (
-            _images,
-            _scales,
-            host_batch,
-            resident_batch,
-            source_tree_law,
-            resident_copy_started,
-            resident_ready,
-        ) = resident_future.result()
-        resident_stage_wait_seconds = (
-            time.perf_counter() - resident_stage_wait_started
-        )
-        report_resident_stage_wait_seconds += resident_stage_wait_seconds
-        report_resident_stage_ready_steps += int(resident_stage_ready)
-        if report_step:
-            report_resident_copy_ready_steps += int(resident_ready.query())
-            report_resident_copy_samples += 1
-        resident_wait_started = (
+        _, _, coefficient_program, source_ready = source_slot
+        source_wait_started = (
             torch.cuda.Event(enable_timing=True)
             if device_events is not None
             else None
         )
-        resident_wait_finished = (
+        source_wait_finished = (
             torch.cuda.Event(enable_timing=True)
             if device_events is not None
             else None
         )
-        if resident_wait_started is not None:
-            resident_wait_started.record()
-        torch.cuda.current_stream(device).wait_event(resident_ready)
-        if resident_wait_finished is not None:
-            resident_wait_finished.record()
+        if source_wait_started is not None:
+            source_wait_started.record()
+        torch.cuda.current_stream(device).wait_event(source_ready)
+        if source_wait_finished is not None:
+            source_wait_finished.record()
             device_events.append((
-                "resident_h2d_dependency",
-                resident_wait_started,
-                resident_wait_finished,
+                "analytic_source_dependency",
+                source_wait_started,
+                source_wait_finished,
             ))
-            device_events.append((
-                "resident_h2d_copy",
-                resident_copy_started,
-                resident_ready,
-            ))
-        tail_images_seen = current_images_seen + prefetch_depth * image_stride
-        prefetched.append(
-            submit_source_batch(
-                source_executor,
-                tail_images_seen,
-                current_scale_count,
-            )
+        source_slot = stage_source(
+            current_images_seen + image_stride,
+            current_scale_count,
         )
-        if not resident_prefetched and prefetched:
-            resident_prefetched.append(
-                submit_resident(resident_executor, prefetched.popleft())
-            )
         synchronizer.zero()
         frontier_sampling_started = time.perf_counter()
         frontier_sampling_device_started = (
@@ -905,7 +752,7 @@ def train(
         if frontier_sampling_device_started is not None:
             frontier_sampling_device_started.record()
         sampled_frontiers = sample_sparse_frontier(
-            resident_batch,
+            coefficient_program,
             model,
             _sampling_configuration(configuration, current_scale_count),
             estimator_perplexity=tuple(
@@ -930,11 +777,8 @@ def train(
         )
         packing_dependency = torch.cuda.Event()
         packing_dependency.record()
-        document_packing_future = document_packing_executor.submit(
-            stage_document_batch,
-            sampled_frontiers,
-            packing_dependency,
-            device_events is not None,
+        document_packing_result = stage_document_batch(
+            sampled_frontiers, packing_dependency, device_events is not None
         )
         # The sampled A-policy graph is independent of the subsequent packed
         # autoencoder call. Retiring it now preserves the exact summed
@@ -970,10 +814,8 @@ def train(
                 frontier_backward_device_finished,
             ))
         ground_truth_tree_law = (
-            sparse_tree_law_to(
-                source_tree_law,
-                device,
-                non_blocking=True,
+            sparse_tree_law_from_batch(
+                sampled_frontiers.ground_truth_coefficients,
             )
             if report_step
             else None
@@ -986,7 +828,7 @@ def train(
             document_packing_device_started,
             document_framing_device_finished,
             document_packing_device_finished,
-        ) = document_packing_future.result()
+        ) = document_packing_result
         document_packing_wait_seconds = (
             time.perf_counter() - document_packing_wait_started
         )
@@ -1015,9 +857,7 @@ def train(
                 document_framing_device_finished,
                 document_packing_device_finished,
             ))
-        preparation_seconds = (
-            resident_stage_wait_seconds + document_packing_wait_seconds
-        )
+        preparation_seconds = document_packing_wait_seconds
         frontier_and_preparation_pipeline_seconds = (
             time.perf_counter() - frontier_and_preparation_pipeline_started
         )
@@ -1472,7 +1312,6 @@ def train(
                 ("gradient_and_optimizer", optimizer_started, optimizer_finished)
             )
             profiled_device_events = device_events
-            profiled_resident_transfer_bytes = host_batch.storage_bytes
             if device_memory_bytes is not None:
                 device_memory_bytes["after_optimizer"] = (
                     torch.cuda.memory_allocated(device)
@@ -1633,24 +1472,6 @@ def train(
                         device_stage_milliseconds.get(name, 0.0)
                         + started.elapsed_time(finished)
                     )
-            resident_h2d_milliseconds = (
-                None
-                if device_stage_milliseconds is None
-                else device_stage_milliseconds.get("resident_h2d_copy")
-            )
-            resident_h2d_bandwidth_gigabytes_per_second = (
-                None
-                if (
-                    resident_h2d_milliseconds is None
-                    or resident_h2d_milliseconds <= 0.0
-                    or profiled_resident_transfer_bytes is None
-                )
-                else (
-                    profiled_resident_transfer_bytes
-                    / resident_h2d_milliseconds
-                    / 1.0e6
-                )
-            )
             telemetry.write(json.dumps({
                 "phase": "training",
                 "step": state["steps"],
@@ -1681,16 +1502,6 @@ def train(
                     report_document_packing_wait_seconds
                     / telemetry_interval
                 ),
-                "resident_stage_wait_seconds": (
-                    report_resident_stage_wait_seconds / telemetry_interval
-                ),
-                "resident_stage_ready_fraction": (
-                    report_resident_stage_ready_steps / telemetry_interval
-                ),
-                "resident_copy_ready_fraction": (
-                    report_resident_copy_ready_steps
-                    / max(report_resident_copy_samples, 1)
-                ),
                 "cuda_allocated_bytes": int(
                     cuda_memory.get("allocated_bytes.all.current", 0)
                 ),
@@ -1716,12 +1527,6 @@ def train(
                     else device_stage_milliseconds.get(
                         "document_packing", 0.0
                     ) / 1000.0
-                ),
-                "resident_transfer_bytes": (
-                    profiled_resident_transfer_bytes
-                ),
-                "resident_h2d_bandwidth_gigabytes_per_second": (
-                    resident_h2d_bandwidth_gigabytes_per_second
                 ),
                 "device_stage_allocated_bytes": (
                     profiled_device_memory_bytes
@@ -1821,13 +1626,8 @@ def train(
             report_frontier_backward_seconds = 0.0
             report_document_packing_seconds = 0.0
             report_document_packing_wait_seconds = 0.0
-            report_resident_stage_wait_seconds = 0.0
-            report_resident_stage_ready_steps = 0
-            report_resident_copy_ready_steps = 0
-            report_resident_copy_samples = 0
             profiled_device_events = None
             profiled_device_memory_bytes = None
-            profiled_resident_transfer_bytes = None
         expired_locally = (
             float(state["training_seconds"]) >= maximum_seconds
         )
@@ -1854,14 +1654,6 @@ def train(
             )
             next_checkpoint += checkpoint_interval
 
-    while resident_prefetched:
-        close_resident(resident_prefetched.popleft())
-    while prefetched:
-        _, _, future = prefetched.popleft()
-        _close_source_future(future)
-    resident_executor.shutdown(wait=True, cancel_futures=False)
-    document_packing_executor.shutdown(wait=True, cancel_futures=False)
-    source_executor.shutdown(wait=True, cancel_futures=False)
     # Resolve the final asynchronous observation before DiLoCo publishes its
     # last state or the final checkpoint is made authoritative.
     drain_control_observations(wait=True)

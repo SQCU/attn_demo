@@ -82,9 +82,16 @@ from .sparse_multilod import (
     prepare_sparse_coefficient_tokens,
     prepare_sparse_tree_execution,
     sparse_row_valid_counts,
+    sparse_multilod_batch_from_packed_haar,
     sparse_tree_route_from_coefficients,
 )
 from .sparse_ordered_lookup import sparse_ordered_lookup
+from .analytic_sparse_haar import (
+    PackedAnalyticFieldGeometry,
+    PackedSparseHaarCoefficients,
+    SparseHaarScaleView,
+    analyze_batched_analytic_sparse_haar,
+)
 from .sparse_multilod_autoencoding import (
     SparseCoefficientAutoencodingBatch,
     SparseMultiLODCorpusInitialization,
@@ -110,6 +117,7 @@ from .sparse_coefficient_store import (
 )
 from .sparse_frontier_sampling import (
     SampledSparseFrontierBatch,
+    SparseFrontierCoefficientRows,
     SparseFrontierEstimatorSequence,
     SparseFrontierSamplingConfig,
     estimator_probability_from_perplexity,
@@ -309,14 +317,20 @@ __all__ = [
     "pack_sparse_coefficient_documents",
     "map_sparse_coefficient_document",
     "SampledSparseFrontierBatch",
+    "SparseFrontierCoefficientRows",
     "SparseFrontierEstimatorSequence",
     "SparseFrontierTensorProgram",
     "SparseFrontierSamplingConfig",
     "SparseCoefficientTokenBatch",
     "SparseCoefficientTokenLayout",
     "SparseMultiLODBatch",
+    "sparse_multilod_batch_from_packed_haar",
     "SparseMultiLODDataModule",
     "PackedSparseHaarProducer",
+    "PackedAnalyticFieldGeometry",
+    "PackedSparseHaarCoefficients",
+    "SparseHaarScaleView",
+    "analyze_batched_analytic_sparse_haar",
     "SparseMultiLODDocument",
     "sparse_row_valid_counts",
     "sparse_ordered_lookup",

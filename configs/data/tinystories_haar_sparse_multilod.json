@@ -1,7 +1,8 @@
 {
-  "source": "src.data.sources.tinystories_sparse_multilod:prepare_documents",
   "config": {
+    "modality": "tinystories_glyph_fields",
     "corpus_path": "data/raw/TinyStories-train.txt",
+    "corpus_index_path": "data/indexes/tinystories_train_byte_spans_v1/manifest.json",
     "rewrite_path": "data/splits/scheherazade.jsonl",
     "sampling_seed": 20260805,
     "font_path_groups": [
@@ -49,8 +50,6 @@
       "depth_step_probability": 0.5
     },
     "dtype": "float32",
-    "relative_epsilon": 0.001,
-    "maximum_sample_buffer_pixels": 65536,
-    "maximum_buffered_coefficient_rows": 1024
+    "relative_epsilon": 0.001
   }
 }
