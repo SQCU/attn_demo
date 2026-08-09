@@ -174,10 +174,7 @@ def main() -> None:
         mask_counts,
         prepared.log_relative_epsilon,
     )
-    model.prepare_compiled_execution_(
-        maximum_documents=1,
-        maximum_content_rows=prepared.coefficient_tokens.row_count,
-    ).train(arguments.backward)
+    model.train(arguments.backward)
     if device.type == "cuda":
         torch.cuda.reset_peak_memory_stats(device)
     with torch.set_grad_enabled(arguments.backward):
@@ -201,13 +198,17 @@ def main() -> None:
     field_head_gradient_norms = None
     field_rvq_gradient_norms = None
     if arguments.backward:
+        estimators = (
+            model.a_epsilon_ztc_estimator,
+            model.b_epsilon_ztc_estimator,
+        )
         field_head_gradient_norms = [
             float(torch.sqrt(sum(
                 parameter.grad.float().square().sum()
                 for parameter in estimator.head.parameters()
                 if parameter.grad is not None
             )))
-            for estimator in model.epsilon_ztc_estimators
+            for estimator in estimators
         ]
         field_rvq_gradient_norms = [
             float(torch.sqrt(sum(
@@ -215,7 +216,7 @@ def main() -> None:
                 for parameter in estimator.rvq.parameters()
                 if parameter.grad is not None
             )))
-            for estimator in model.epsilon_ztc_estimators
+            for estimator in estimators
         ]
     public_content_tokens = int(encoded.encoding.content_latents.shape[0])
     public_metadata_tokens = int(

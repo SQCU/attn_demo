@@ -6,8 +6,8 @@ import torch
 from torch import nn
 from de_fault_transformer.factorized_projection import (
     FactorizedProjectionRegularization,
-    Scalar2Of4OptimizerParameter,
 )
+from de_fault_transformer.human_sand_execution import HumanSandExecutionWorkspace
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
 from src.data import DecoderExecutionTensorPacket, EncoderTensorPacket
@@ -52,13 +52,16 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         dtype: torch.dtype,
     ) -> None:
         super().__init__()
+        self.human_sand_execution_workspace = HumanSandExecutionWorkspace()
         self.encoder = ContinuousSITEncoder(
             config,
+            human_sand_workspace=self.human_sand_execution_workspace,
             device=device,
             dtype=dtype,
         )
         self.decoder = ContinuousSITDecoder(
             config,
+            human_sand_workspace=self.human_sand_execution_workspace,
             device=device,
             dtype=dtype,
         )
@@ -68,34 +71,12 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             else EpsilonSuccessorPredictor(
                 config.epsilon_successor,
                 input_dim=config.hidden_dim,
+                human_sand_workspace=self.human_sand_execution_workspace,
                 device=device,
                 dtype=dtype,
             )
         )
         self.config = config
-
-    def prepare_compiled_execution_(
-        self,
-        *,
-        maximum_documents: int | None = None,
-    ) -> "ContinuousSpectralImageTokenizer":
-        self.encoder.prepare_compiled_execution_(
-            maximum_documents=maximum_documents,
-        )
-        self.decoder.prepare_compiled_execution_(
-            maximum_documents=maximum_documents,
-        )
-        if self.epsilon_successor is not None:
-            self.epsilon_successor.prepare_compiled_execution_()
-        return self
-
-    def update_sparse_router_bias_(self) -> None:
-        self.encoder.update_sparse_router_bias_()
-        self.decoder.update_sparse_router_bias_()
-
-    def refresh_low_precision_training_state_(self) -> None:
-        self.encoder.refresh_low_precision_training_state_()
-        self.decoder.refresh_low_precision_training_state_()
 
     def initialize_metadata_rvq_from_rows_(
         self,
@@ -117,32 +98,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             strips=0.5 * (encoder.strips + decoder.strips),
             bases=0.5 * (encoder.bases + decoder.bases),
         )
-
-    def scalar_2of4_optimizer_parameters(
-        self,
-    ) -> tuple[Scalar2Of4OptimizerParameter, ...]:
-        return tuple(
-            Scalar2Of4OptimizerParameter(
-                parameter=specification.parameter,
-                weight=0.5 * specification.weight,
-                component=specification.component,
-                snap_to_support=specification.snap_to_support,
-            )
-            for specification in (
-                self.encoder.scalar_2of4_optimizer_parameters()
-                + self.decoder.scalar_2of4_optimizer_parameters()
-            )
-        )
-
-    def fused_optimizer_epilogues(self):
-        epilogues = []
-        for module in self.modules():
-            if module is self:
-                continue
-            producer = getattr(module, "fused_optimizer_epilogues", None)
-            if producer is not None:
-                epilogues.extend(producer())
-        return tuple(epilogues)
 
     def encode(
         self,
@@ -178,13 +133,13 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         return self.epsilon_successor(
             observe(states.final_states),
             observe(states.embedding_states),
-            states.document_offsets,
             states.positions,
             states.content_indices,
+            states.block_mask,
             observe(decoding.states),
-            decoder_document_offsets,
             decoder_positions,
             decoder_content_indices,
+            decoding.block_mask,
             conditions,
         )
 

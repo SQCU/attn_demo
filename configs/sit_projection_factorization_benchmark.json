@@ -12,7 +12,5 @@
   "physical_documents": 4,
   "warmup_iterations": 8,
   "measurement_iterations": 32,
-  "refresh_measurement_iterations": 8,
-  "gradient_accumulations": [2, 4, 8],
   "output": "figures/training_evidence/sit_projection_factorization_benchmark/measurements.json"
 }

@@ -4,16 +4,15 @@ from typing import NamedTuple
 
 import torch
 from torch import nn
+from torch.nn.attention.flex_attention import BlockMask
 from de_fault_transformer.factorized_projection import (
+    ConfiguredProjection,
     FactorizedProjectionRegularization,
     IndependentInputProjectionBank,
-    Scalar2Of4OptimizerParameter,
     SharedBasisInputProjectionBank,
     TiedInputProjectionBank,
 )
-from de_fault_transformer.human_sand_execution import (
-    HumanSandExecutionWorkspace,
-)
+from de_fault_transformer.human_sand_execution import HumanSandExecutionWorkspace
 from de_fault_transformer.integer_metadata_rvq import (
     IntegerMetadataRVQ,
     PackedIntegerDescriptorRows,
@@ -30,11 +29,8 @@ from de_fault_transformer.packed_literal_prefix import (
 from src.data import EncoderTensorPacket
 
 from .spectral_image_tokenizer_config import ContinuousSITConfig
-from .configured_projection import ConfiguredProjection
-from .spectral_image_tokenizer_transformer import (
-    PackedCausalExecutionLayout,
-    PackedCausalTransformer,
-)
+from .spectral_image_tokenizer_transformer import PackedCausalTransformer
+from .sparse_packed_attention import build_sparse_packed_local_causal_block_mask
 
 
 class ContinuousSITEncoding(NamedTuple):
@@ -55,6 +51,7 @@ class ContinuousSITEncoderAuxiliaryStates(NamedTuple):
     document_offsets: torch.Tensor
     positions: torch.Tensor
     content_indices: torch.Tensor
+    block_mask: BlockMask
 
 
 class ContinuousSITEncoderForward(NamedTuple):
@@ -69,7 +66,7 @@ class ContinuousSITEncoderExecutionLayout(NamedTuple):
 
     metadata: PackedLiteralPrefixLayout
     projected_positions: torch.Tensor
-    backbone: PackedCausalExecutionLayout
+    backbone: BlockMask
 
 
 class ContinuousSITEncoder(nn.Module):
@@ -79,6 +76,7 @@ class ContinuousSITEncoder(nn.Module):
         self,
         config: ContinuousSITConfig,
         *,
+        human_sand_workspace: HumanSandExecutionWorkspace,
         device: torch.device | str,
         dtype: torch.dtype,
     ) -> None:
@@ -151,6 +149,7 @@ class ContinuousSITEncoder(nn.Module):
         )
         self.backbone = PackedCausalTransformer(
             config.encoder_backbone,
+            human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )
@@ -159,87 +158,11 @@ class ContinuousSITEncoder(nn.Module):
             config.latent_dim,
             config.encoder_backbone.projection,
             seed_offset=10000,
+            human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )
         self.config = config
-
-    def prepare_compiled_execution_(
-        self,
-        *,
-        maximum_documents: int | None,
-        maximum_sequence_rows: int | None = None,
-        prepare_expert_providers: bool = True,
-        human_sand_workspace: HumanSandExecutionWorkspace | None = None,
-    ) -> "ContinuousSITEncoder":
-        backbone = self.config.encoder_backbone
-        top_k = backbone.ffn.top_k
-        if maximum_sequence_rows is not None and maximum_sequence_rows <= 0:
-            raise ValueError("maximum_sequence_rows must be positive")
-        if maximum_sequence_rows is None:
-            if maximum_documents is None or self.config.tokens_per_scale is None:
-                raise ValueError(
-                    "encoder execution preparation requires a sequence-row capacity"
-                )
-            maximum_sequence_rows = (
-                maximum_documents
-                * (
-                    sum(self.config.tokens_per_scale)
-                    + self.config.metadata_rvq_stage_count
-                    + 5
-                )
-            )
-        maximum_routed_rows = (
-            maximum_sequence_rows * top_k
-        )
-        self.backbone.prepare_compiled_execution_(
-            maximum_routed_rows=maximum_routed_rows,
-            maximum_sequence_rows=maximum_sequence_rows,
-            prepare_expert_providers=prepare_expert_providers,
-            human_sand_workspace=human_sand_workspace,
-        )
-        self.latent_projection.preflight(
-            maximum_sequence_rows,
-            human_sand_workspace=human_sand_workspace,
-        )
-        if (
-            self.factorized_patch_embeddings is not None
-            and self.config.tokens_per_scale is not None
-        ):
-            self.factorized_patch_embeddings.preflight(tuple(
-                maximum_documents * tokens
-                for tokens in self.config.tokens_per_scale
-            ))
-        if (
-            self.independent_patch_embeddings is not None
-            and self.config.tokens_per_scale is not None
-        ):
-            self.independent_patch_embeddings.preflight(tuple(
-                maximum_documents * tokens
-                for tokens in self.config.tokens_per_scale
-            ))
-        if (
-            self.tied_patch_embeddings is not None
-            and self.config.tokens_per_scale is not None
-        ):
-            self.tied_patch_embeddings.preflight(tuple(
-                maximum_documents * tokens
-                for tokens in self.config.tokens_per_scale
-            ))
-        return self
-
-    def update_sparse_router_bias_(self) -> None:
-        self.backbone.update_sparse_router_bias_()
-
-    def refresh_low_precision_training_state_(self) -> None:
-        self.backbone.refresh_low_precision_training_state_()
-        self.latent_projection.refresh_low_precision_training_state_()
-        if self.factorized_patch_embeddings is not None:
-            self.factorized_patch_embeddings.refresh_low_precision_training_state_()
-        if self.independent_patch_embeddings is not None:
-            self.independent_patch_embeddings.refresh_low_precision_training_state_()
-        if self.tied_patch_embeddings is not None:
-            self.tied_patch_embeddings.refresh_low_precision_training_state_()
 
     def projection_regularization(
         self,
@@ -259,23 +182,6 @@ class ContinuousSITEncoder(nn.Module):
             strips=zero,
             bases=zero,
         )
-
-    def scalar_2of4_optimizer_parameters(
-        self,
-    ) -> tuple[Scalar2Of4OptimizerParameter, ...]:
-        if self.factorized_patch_embeddings is not None:
-            return (
-                self.factorized_patch_embeddings
-                .scalar_2of4_optimizer_parameters()
-            )
-        if self.independent_patch_embeddings is not None:
-            return (
-                self.independent_patch_embeddings
-                .scalar_2of4_optimizer_parameters()
-            )
-        if self.tied_patch_embeddings is not None:
-            return self.tied_patch_embeddings.scalar_2of4_optimizer_parameters()
-        return ()
 
     def forward(
         self,
@@ -444,9 +350,21 @@ class ContinuousSITEncoder(nn.Module):
     ) -> ContinuousSITEncoderExecutionLayout:
         """Prepare causal geometry for an already selected content stream."""
 
-        backbone = self.backbone.prepare_execution_layout(
+        document_counts = metadata_layout.document_offsets.diff().to(torch.int64)
+        document_ids = torch.repeat_interleave(
+            torch.arange(
+                document_counts.shape[0],
+                dtype=torch.int64,
+                device=metadata_layout.local_ordinals.device,
+            ),
+            document_counts,
+            output_size=metadata_layout.local_ordinals.shape[0],
+        )
+        backbone = build_sparse_packed_local_causal_block_mask(
             document_offsets=metadata_layout.document_offsets,
+            document_ids=document_ids,
             positions=metadata_layout.local_ordinals,
+            local_window=self.backbone.config.context_length,
         )
         return ContinuousSITEncoderExecutionLayout(
             metadata=metadata_layout,
@@ -571,7 +489,7 @@ class ContinuousSITEncoder(nn.Module):
     ) -> ContinuousSITEncoderForward:
         """Run the accepted trunk on an explicitly in-channel prefix."""
 
-        hidden = self.backbone.forward_prepared(
+        hidden = self.backbone(
             packed.values,
             packed.local_ordinals,
             execution_layout.backbone,
@@ -595,6 +513,7 @@ class ContinuousSITEncoder(nn.Module):
                 document_offsets=packed.document_offsets,
                 positions=packed.local_ordinals,
                 content_indices=packed.continuous_positions,
+                block_mask=execution_layout.backbone,
             ),
         )
 

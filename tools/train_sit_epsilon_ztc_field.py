@@ -9,6 +9,9 @@ import time
 
 import torch
 from torch import nn
+from de_fault_transformer.human_sand_execution import HumanSandExecutionWorkspace
+from de_fault_transformer.optimizer import FP32MasterAdamW
+from de_fault_transformer.train import OverlappedGradientAccumulator
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
@@ -35,6 +38,21 @@ from src.losses import (  # noqa: E402
 )
 
 
+class _EpsilonZTCProbeModel(nn.Module):
+    """One ordinary parameter owner with named encoder, A, and B modules."""
+
+    def __init__(
+        self,
+        encoder: ContinuousSITEncoder,
+        a_estimator: EpsilonZTCFieldEstimator,
+        b_estimator: EpsilonZTCFieldEstimator,
+    ) -> None:
+        super().__init__()
+        self.encoder = encoder
+        self.a_estimator = a_estimator
+        self.b_estimator = b_estimator
+
+
 def _targets(context: dict[str, object], normalization_epsilon: float):
     return prepare_epsilon_ztc_field_targets(
         context["target"],
@@ -50,7 +68,8 @@ def _targets(context: dict[str, object], normalization_epsilon: float):
 
 
 def _field_losses(
-    estimators,
+    a_estimator: EpsilonZTCFieldEstimator,
+    b_estimator: EpsilonZTCFieldEstimator,
     encoded,
     targets,
     field_values,
@@ -65,13 +84,13 @@ def _field_losses(
         query_indices=states.content_indices,
         field_document_offsets=targets.document_offsets,
         field_positions=targets.positions,
-        contextualizer_layout=estimators[0].prepare_execution_layout(
+        contextualizer_block_mask=a_estimator.build_block_mask(
             states.document_offsets,
             states.positions,
         ),
     )
-    a_estimate = estimators[0](sequence)
-    b_estimate = estimators[1](sequence._replace(states=states.final_states))
+    a_estimate = a_estimator(sequence)
+    b_estimate = b_estimator(sequence._replace(states=states.final_states))
     anchors = tuple(float(value) for value in field_values["anchor_epsilons"])
     log_epsilon = epsilon_ztc_log_epsilon_schedule(
         anchors,
@@ -185,30 +204,37 @@ def train(configuration_path: Path, device_name: str) -> Path:
         model_values,
         patch_dimensions,
     )
+    human_sand_workspace = HumanSandExecutionWorkspace()
     encoder = ContinuousSITEncoder(
         model_config,
+        human_sand_workspace=human_sand_workspace,
         device=device,
         dtype=dtype,
     )
     estimator_config = epsilon_ztc_field_config_from_mapping(
         configuration["epsilon_ztc_field"]
     )
-    estimators = nn.ModuleList(tuple(
-        EpsilonZTCFieldEstimator(
-            estimator_config,
-            input_dim=model_config.hidden_dim,
-            device=device,
-            dtype=dtype,
-        )
-        for _ in range(2)
-    ))
+    a_estimator = EpsilonZTCFieldEstimator(
+        estimator_config,
+        input_dim=model_config.hidden_dim,
+        human_sand_workspace=human_sand_workspace,
+        device=device,
+        dtype=dtype,
+    )
+    b_estimator = EpsilonZTCFieldEstimator(
+        estimator_config,
+        input_dim=model_config.hidden_dim,
+        human_sand_workspace=human_sand_workspace,
+        device=device,
+        dtype=dtype,
+    )
     if model_config.metadata_rvq_data_supported_initialization:
         encoder.initialize_metadata_rvq_from_rows_(initial_tensors[3])
     initial_targets = _targets(
         initial_context,
         float(configuration["epsilon_ztc_field"]["normalization_epsilon"]),
     )
-    for estimator in estimators:
+    for estimator in (a_estimator, b_estimator):
         estimator.initialize_from_targets_(initial_targets)
     reference_path = configuration["epsilon_ztc_field"][
         "reference_checkpoint"
@@ -225,29 +251,45 @@ def train(configuration_path: Path, device_name: str) -> Path:
             if name.startswith("encoder.")
         }
         encoder.load_state_dict(encoder_state, strict=True)
-    encoder.prepare_compiled_execution_(maximum_documents=physical).train()
-    for estimator in estimators:
-        estimator.prepare_compiled_execution_()
-    estimators.train()
+    encoder.train()
+    a_estimator.train()
+    b_estimator.train()
+    probe_model = _EpsilonZTCProbeModel(
+        encoder,
+        a_estimator,
+        b_estimator,
+    )
+    synchronizer = OverlappedGradientAccumulator(
+        probe_model.parameters(),
+        world_size=1,
+        reduction_dtype=torch.float32,
+        overlap_final_backward=False,
+        bucket_bytes=32 * 1024 * 1024,
+    )
     optimizer_values = configuration["optimizer"]
-    optimizer = torch.optim.AdamW(
-        (
+    optimizer = FP32MasterAdamW(
+        probe_model,
+        synchronizer.gradients(),
+        parameter_groups=(
             {
                 "params": encoder.parameters(),
                 "lr": float(optimizer_values["encoder_learning_rate"]),
             },
             {
-                "params": estimators.parameters(),
+                "params": (
+                    tuple(a_estimator.parameters())
+                    + tuple(b_estimator.parameters())
+                ),
                 "lr": float(optimizer_values["field_learning_rate"]),
             },
         ),
+        lr=float(optimizer_values["field_learning_rate"]),
         betas=(
             float(optimizer_values["beta1"]),
             float(optimizer_values["beta2"]),
         ),
         eps=float(optimizer_values["epsilon"]),
         weight_decay=float(optimizer_values["weight_decay"]),
-        fused=bool(optimizer_values["fused"]),
     )
     generator = torch.Generator(device=device).manual_seed(
         int(runtime["cuda_seed"]) + 1
@@ -262,7 +304,8 @@ def train(configuration_path: Path, device_name: str) -> Path:
 
     encoded = encoder.forward_with_auxiliary(initial_tensors)
     initial_losses = _field_losses(
-        estimators,
+        a_estimator,
+        b_estimator,
         encoded,
         initial_targets,
         field_values,
@@ -301,10 +344,11 @@ def train(configuration_path: Path, device_name: str) -> Path:
             context,
             float(field_values["normalization_epsilon"]),
         )
-        optimizer.zero_grad(set_to_none=True)
+        synchronizer.zero()
         encoded = encoder.forward_with_auxiliary(encoder_tensors)
         losses = _field_losses(
-            estimators,
+            a_estimator,
+            b_estimator,
             encoded,
             targets,
             field_values,
@@ -312,12 +356,18 @@ def train(configuration_path: Path, device_name: str) -> Path:
             generator,
         )
         losses.total.backward()
-        nn.utils.clip_grad_norm_(
-            tuple(encoder.parameters()) + tuple(estimators.parameters()),
-            float(optimizer_values["maximum_gradient_norm"]),
-        )
-        optimizer.step()
-        encoder.update_sparse_router_bias_()
+        synchronizer.accumulate()
+        synchronizer.finish()
+        gradient_norm, finite = synchronizer.norm_and_finiteness()
+        gradient_scale = (
+            gradient_norm.new_tensor(
+                float(optimizer_values["maximum_gradient_norm"])
+            )
+            / gradient_norm.clamp_min(1.0e-12)
+        ).clamp_max(1.0)
+        torch._foreach_mul_(synchronizer.gradients(), gradient_scale)
+        finite_value = finite.to(torch.int32)
+        optimizer.step(found_inf=1 - finite_value)
         step += 1
         images += physical
         now = time.perf_counter()
@@ -361,7 +411,8 @@ def train(configuration_path: Path, device_name: str) -> Path:
             "configuration": configuration,
             "patch_dimensions": patch_dimensions,
             "encoder_state": encoder.state_dict(),
-            "field_state": estimators.state_dict(),
+            "a_field_state": a_estimator.state_dict(),
+            "b_field_state": b_estimator.state_dict(),
             "final": final_record,
         },
         checkpoint_path,
@@ -408,34 +459,41 @@ def evaluate(
         model_values,
         patch_dimensions,
     )
+    human_sand_workspace = HumanSandExecutionWorkspace()
     encoder = ContinuousSITEncoder(
         model_config,
+        human_sand_workspace=human_sand_workspace,
         device=device,
         dtype=dtype,
     )
     estimator_config = epsilon_ztc_field_config_from_mapping(
         configuration["epsilon_ztc_field"]
     )
-    estimators = nn.ModuleList(tuple(
-        EpsilonZTCFieldEstimator(
-            estimator_config,
-            input_dim=model_config.hidden_dim,
-            device=device,
-            dtype=dtype,
-        )
-        for _ in range(2)
-    ))
+    a_estimator = EpsilonZTCFieldEstimator(
+        estimator_config,
+        input_dim=model_config.hidden_dim,
+        human_sand_workspace=human_sand_workspace,
+        device=device,
+        dtype=dtype,
+    )
+    b_estimator = EpsilonZTCFieldEstimator(
+        estimator_config,
+        input_dim=model_config.hidden_dim,
+        human_sand_workspace=human_sand_workspace,
+        device=device,
+        dtype=dtype,
+    )
     envelope = torch.load(
         checkpoint_source,
         map_location="cpu",
         weights_only=False,
     )
     encoder.load_state_dict(envelope["encoder_state"], strict=True)
-    estimators.load_state_dict(envelope["field_state"], strict=True)
-    encoder.prepare_compiled_execution_(maximum_documents=physical).eval()
-    for estimator in estimators:
-        estimator.prepare_compiled_execution_()
-    estimators.eval()
+    a_estimator.load_state_dict(envelope["a_field_state"], strict=True)
+    b_estimator.load_state_dict(envelope["b_field_state"], strict=True)
+    encoder.eval()
+    a_estimator.eval()
+    b_estimator.eval()
     generator = torch.Generator(device=device).manual_seed(
         int(runtime["cuda_seed"]) + 2
     )
@@ -475,7 +533,8 @@ def evaluate(
             )
             encoded = encoder.forward_with_auxiliary(tensors)
             losses = _field_losses(
-                estimators,
+                a_estimator,
+                b_estimator,
                 encoded,
                 targets,
                 field_values,

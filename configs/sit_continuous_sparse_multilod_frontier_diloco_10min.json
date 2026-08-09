@@ -82,6 +82,7 @@
       "projection_bias": true,
       "context_length": 4096,
       "attention_backend": "flex",
+      "native_kernel_target": null,
       "rope_dims": [8],
       "rope_kind": "standard",
       "rope_theta": 1000000.0,
@@ -99,8 +100,6 @@
       "rvq_document_latent_dim": 64,
       "rvq_index_bits": 63
     },
-    "stochastic_routing": null,
-    "ztp_sparsity": null,
     "metadata_rvq": {
       "descriptor_width": 64,
       "rate_adaptive_stages": true,
@@ -134,7 +133,6 @@
   },
   "training": {
     "physical_microbatch": 512,
-    "projection_preflight_content_rows_per_document": 2048,
     "control_update_every_steps": 8,
     "telemetry_every_steps": 16,
     "maximum_training_seconds": 600.0,

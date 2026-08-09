@@ -4,20 +4,16 @@ from argparse import ArgumentParser
 from collections import deque
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import timedelta
-from dataclasses import replace
 import hashlib
 import json
 import math
 import os
 from pathlib import Path
-import random
 import sys
 import time
 
-import numpy as np
 import torch
 import torch.distributed as distributed
-from torch import nn
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,7 +26,7 @@ from codec.critical_batch import (  # noqa: E402
     OnlineCriticalBatchEstimator,
     gradient_pair_statistics,
 )
-from codec.compiled_execution import compile_codec_dnn_scopes  # noqa: E402
+from codec.compiled_execution import compile_codec_model  # noqa: E402
 from codec.async_inference_checkpoint import (  # noqa: E402
     AsyncInferenceCheckpointWriter,
     checkpoint_evaluation_callback,
@@ -38,9 +34,9 @@ from codec.async_inference_checkpoint import (  # noqa: E402
 from de_fault_transformer.train import (  # noqa: E402
     OverlappedGradientAccumulator,
 )
+from de_fault_transformer.optimizer import FP32MasterAdamW  # noqa: E402
 from codec.diloco import DiLoCoIsland  # noqa: E402
 from codec.gradient_geometry import gradient_geometry_report  # noqa: E402
-from codec.master_adamw import FP32MasterAdamW  # noqa: E402
 from codec.sit_continuous_experiment import (  # noqa: E402
     CHECKPOINT_FORMAT,
     DTYPES,
@@ -51,7 +47,6 @@ from codec.sit_continuous_experiment import (  # noqa: E402
 from src.data import (  # noqa: E402
     EpsilonTreeDistribution,
     ScaleFSQLikelihoodLosses,
-    ScaleSupportCurriculum,
     SpectralAutoencodingDataModule,
     add_epsilon_tree_distributions,
     compare_epsilon_tree_distributions,
@@ -61,165 +56,7 @@ from src.data import (  # noqa: E402
     spectral_reconstruction_loss_components,
     spectral_reconstruction_losses,
 )
-from src.losses import (  # noqa: E402
-    epsilon_successor_losses,
-    stochastic_sit_routing_losses,
-)
-from src.dnn.modules import (  # noqa: E402
-    ZTPCategoricalSparseContinuousSpectralImageTokenizer,
-    ZTPSparseSITEncoderForward,
-)
-
-
-def _stochastic_routing_loss(
-    encoded,
-    training_context,
-    configuration,
-):
-    """Apply the configured routing objective to a routed codec result."""
-
-    routing_configuration = configuration["auxiliary_losses"][
-        "stochastic_routing"
-    ]
-    if routing_configuration is None:
-        return None
-    return stochastic_sit_routing_losses(
-        encoded.routing,
-        training_context["epsilon_successor_targets"],
-        coefficient_target_epsilon_index=int(
-            routing_configuration["coefficient_target_epsilon_index"]
-        ),
-        coefficient_support_nll_weight=float(
-            routing_configuration["coefficient_support_nll_weight"]
-        ),
-        coefficient_compute_price=float(
-            routing_configuration["coefficient_compute_price"]
-        ),
-        latent_rate_price=float(
-            routing_configuration["latent_rate_price"]
-        ),
-        accumulation_dtype=DTYPES[
-            str(routing_configuration["accumulation_dtype"])
-        ],
-    )
-
-
-def _categorical_distribution_js(
-    left: torch.Tensor,
-    right: torch.Tensor,
-) -> torch.Tensor:
-    """Jensen-Shannon divergence between two categorical count vectors."""
-
-    left_probability = left / left.sum().clamp_min(1.0)
-    right_probability = right / right.sum().clamp_min(1.0)
-    midpoint = (left_probability + right_probability) * 0.5
-    return 0.5 * (
-        (
-            left_probability
-            * (
-                left_probability.clamp_min(1.0e-12).log()
-                - midpoint.clamp_min(1.0e-12).log()
-            )
-        ).sum()
-        + (
-            right_probability
-            * (
-                right_probability.clamp_min(1.0e-12).log()
-                - midpoint.clamp_min(1.0e-12).log()
-            )
-        ).sum()
-    )
-
-
-def _ztp_sparsity_observations(model, encoded, training_context):
-    """Return shared support-route telemetry without introducing a new loss."""
-
-    if not isinstance(encoded, ZTPSparseSITEncoderForward):
-        return None
-    observations = encoded.sparsity
-    route = observations.shared_support_route
-    if route is None:
-        return None
-    targets = training_context["epsilon_successor_targets"]
-    conditions = targets.conditions[0, :, 0]
-    epsilon_index = int(
-        (
-            conditions
-            - conditions.new_tensor(
-                model.support_route.relative_epsilon
-            ).log()
-        ).abs().argmin()
-    )
-    valid = targets.validity[:, epsilon_index]
-    valid_count = valid.sum().to(torch.float32).clamp_min(1.0)
-    selected = route.rows.source_indices
-    selected_valid = valid.index_select(0, selected)
-    selected_categories = route.rows.category_ids
-    projected_counts = valid_count.new_zeros(16)
-    projected_counts[0] = valid_count - selected_valid.sum()
-    projected_counts.scatter_add_(
-        0,
-        selected_categories,
-        selected_valid.to(projected_counts.dtype),
-    )
-    target_counts = projected_counts.new_zeros(16).scatter_add(
-        0,
-        targets.mask_ids[:, epsilon_index],
-        valid.to(projected_counts.dtype),
-    )
-    projected_live_fraction = selected_valid.sum() / valid_count
-    target_live_fraction = (
-        valid & targets.mask_ids[:, epsilon_index].ne(0)
-    ).sum() / valid_count
-    return (
-        torch.stack(
-            (
-                route.rows.expected_retention,
-                route.rows.realized_retention,
-                route.rows.source_indices.new_tensor(
-                    route.rows.source_indices.shape[0],
-                    dtype=torch.float32,
-                ),
-                route.rows.live_probabilities.new_tensor(
-                    route.rows.live_probabilities.shape[0],
-                    dtype=torch.float32,
-                ),
-                observations.routing_tokens.to(torch.float32),
-                observations.routing_stage_tokens_per_image.to(
-                    torch.float32
-                ),
-                observations.routing_residual_tokens_per_image.to(
-                    torch.float32
-                ),
-                observations.sparse_route_executed.to(torch.float32),
-                projected_live_fraction,
-                target_live_fraction,
-                _categorical_distribution_js(
-                    projected_counts,
-                    target_counts,
-                ),
-            )
-        ).detach().float()
-    )
-
-
-def _ztp_routing_rvq_fit_loss(model, encoded, training_context):
-    """Move codec fitting from corpus topology to policy draws as trust rises."""
-
-    if not isinstance(encoded, ZTPSparseSITEncoderForward):
-        return encoded.encoding.metadata_rvq_fit_loss.new_zeros(())
-    if model.support_route is None:
-        return encoded.routing_rvq_fit_loss
-    activation = model.support_route_activation_probability.to(
-        encoded.routing_rvq_fit_loss.dtype
-    )
-    ground_truth = model.ground_truth_support_route_fit_loss(
-        training_context["epsilon_successor_targets"]
-    )
-    return (
-        activation * encoded.routing_rvq_fit_loss
-        + (1.0 - activation) * ground_truth
-    )
+from src.losses import epsilon_successor_losses  # noqa: E402
 
 
 def _add_tree_distribution_pairs(
@@ -376,49 +213,6 @@ def _serialize_tree_comparison(
     }
 
 
-def _route_sequence_accounting(
-    observation: torch.Tensor | None,
-    *,
-    semantic_metadata_tokens: float,
-    documents: int,
-) -> dict[str, float] | None:
-    """Report whether route metadata removes more rows than it introduces."""
-
-    if observation is None:
-        return None
-    selected_rows = float(observation[2])
-    candidate_rows = float(observation[3])
-    route_tokens = float(observation[4])
-    dense_context = candidate_rows + semantic_metadata_tokens
-    sparse_context = (
-        selected_rows + route_tokens + semantic_metadata_tokens
-    )
-    removed_rows = candidate_rows - selected_rows
-    net_reduction = dense_context - sparse_context
-    rows_per_document = candidate_rows / max(documents, 1)
-    metadata_per_document = semantic_metadata_tokens / max(documents, 1)
-    return {
-        "candidate_coefficient_rows": candidate_rows,
-        "selected_coefficient_rows": selected_rows,
-        "removed_coefficient_rows": removed_rows,
-        "semantic_metadata_tokens": semantic_metadata_tokens,
-        "route_program_tokens": route_tokens,
-        "dense_context_rows": dense_context,
-        "sparse_context_rows": sparse_context,
-        "net_sequence_reduction_rows": net_reduction,
-        "net_sequence_reduction_fraction": (
-            net_reduction / max(dense_context, 1.0)
-        ),
-        "route_tokens_per_removed_row": (
-            route_tokens / max(removed_rows, 1.0)
-        ),
-        "metadata_tokens_per_log2_candidate_node": (
-            metadata_per_document / max(math.log2(rows_per_document + 1.0), 1.0)
-        ),
-        "sequence_reduction_is_positive": net_reduction > 0.0,
-    }
-
-
 def _metadata_token_partition(model, token_ids: torch.Tensor) -> dict[str, int]:
     """Separate fixed framing, selected RVQ stages, and exact residuals."""
 
@@ -441,59 +235,6 @@ def _metadata_token_partition(model, token_ids: torch.Tensor) -> dict[str, int]:
         "stages": stage_count,
         "exact_residual": residual_count,
     }
-
-
-def _curriculum_observation(
-    encoded,
-    training_context: dict[str, object],
-    curriculum: ScaleSupportCurriculum | None,
-    *,
-    relative_epsilon: float,
-) -> torch.Tensor | None:
-    """Measure admitted context against its actual sparse support."""
-
-    if curriculum is None or not isinstance(encoded, ZTPSparseSITEncoderForward):
-        return None
-    selection = encoded.sparsity.shared_support_route
-    if selection is None:
-        return None
-    targets = training_context["epsilon_successor_targets"]
-    conditions = targets.conditions[0, :, 0]
-    epsilon_index = int(
-        (
-            conditions
-            - conditions.new_tensor(relative_epsilon).log()
-        ).abs().argmin()
-    )
-    rows = targets.validity[:, epsilon_index] & targets.rate_ids.lt(
-        curriculum.active_scale_count
-    )
-    candidate_rows = rows.sum().to(torch.float32)
-    ground_truth_rows = (
-        rows & targets.mask_ids[:, epsilon_index].ne(0)
-    ).sum().to(torch.float32)
-    selected_source_indices = selection.rows.source_indices
-    counterfactual_selected_rows = rows.index_select(
-        0,
-        selected_source_indices,
-    ).sum().to(torch.float32)
-    executed = encoded.sparsity.sparse_route_executed.to(torch.float32)
-    selected_rows = (
-        executed * counterfactual_selected_rows
-        + (1.0 - executed) * candidate_rows
-    )
-    return torch.stack(
-        (
-            candidate_rows,
-            ground_truth_rows,
-            selected_rows,
-            encoded.sparsity.routing_tokens.to(torch.float32),
-            encoded.encoding.metadata_token_ids.new_tensor(
-                encoded.encoding.metadata_token_ids.shape[0],
-                dtype=torch.float32,
-            ),
-        )
-    )
 
 
 def _compiler_counters() -> dict[str, dict[str, int]]:
@@ -658,8 +399,6 @@ class _SpectralPrefetchQueue:
     def submit(
         self,
         keys: tuple[int, ...],
-        *,
-        maximum_completed_scale_count: int | None,
     ) -> None:
         stream = self.streams[self.submissions % len(self.streams)]
         self.futures.append(
@@ -667,7 +406,6 @@ class _SpectralPrefetchQueue:
                 self._prepare,
                 keys,
                 stream,
-                maximum_completed_scale_count,
             )
         )
         self.submissions += 1
@@ -676,19 +414,13 @@ class _SpectralPrefetchQueue:
         self,
         keys: tuple[int, ...],
         stream: torch.cuda.Stream,
-        maximum_completed_scale_count: int | None,
     ):
         torch.cuda.set_device(self.device)
         started = torch.cuda.Event(enable_timing=True)
         finished = torch.cuda.Event(enable_timing=True)
         with torch.cuda.stream(stream):
             started.record()
-            task = self.data_module.prepare(
-                keys,
-                maximum_completed_scale_count=(
-                    maximum_completed_scale_count
-                ),
-            )
+            task = self.data_module.prepare(keys)
             finished.record()
         return (task, keys), started, finished
 
@@ -831,8 +563,6 @@ def train(
     island_id = int(deployment["island_id"]) if diloco_enabled else 0
     island_count = int(deployment["island_count"]) if diloco_enabled else 1
     runtime = configuration["runtime"]
-    random.seed(int(runtime["python_seed"]) + rank)
-    np.random.seed(int(runtime["numpy_seed"]) + rank)
     torch.manual_seed(int(runtime["torch_seed"]))
     torch.cuda.manual_seed(int(runtime["cuda_seed"]))
     torch.backends.cuda.matmul.allow_tf32 = bool(runtime["allow_tf32"])
@@ -853,29 +583,6 @@ def train(
         device=device,
         model_dtype=dtype,
     )
-    curriculum_configuration = configuration["training"].get(
-        "resolution_curriculum"
-    )
-    resolution_curriculum = (
-        None
-        if curriculum_configuration is None
-        else ScaleSupportCurriculum.from_configuration(
-            curriculum_configuration,
-            scale_count=int(model_values["scale_count"]),
-            state=(
-                None
-                if checkpoint is None
-                else checkpoint["training_state"].get(
-                    "resolution_curriculum"
-                )
-            ),
-        )
-    )
-    maximum_completed_scale_count = (
-        None
-        if resolution_curriculum is None
-        else resolution_curriculum.active_scale_count
-    )
     initial_image_offset = (
         0
         if checkpoint is None
@@ -890,10 +597,7 @@ def train(
         island_id=island_id,
         island_count=island_count,
     )
-    initial_prepared = data_module.prepare(
-        initial_keys,
-        maximum_completed_scale_count=maximum_completed_scale_count,
-    )
+    initial_prepared = data_module.prepare(initial_keys)
     initial_encoder_tensors, initial_training_context = initial_prepared
     patch_dimensions = tuple(
         int(values.shape[-1])
@@ -916,38 +620,6 @@ def train(
         if world_size > 1:
             for codebook in model.encoder.metadata_rvq.codebooks:
                 distributed.broadcast(codebook.data, src=0)
-    if (
-        checkpoint is None
-        and isinstance(
-            model,
-            ZTPCategoricalSparseContinuousSpectralImageTokenizer,
-        )
-        and model.support_route is not None
-    ):
-        if rank == 0:
-            calibration_module = replace(
-                data_module,
-                completed_scale_sampling=None,
-            )
-            _calibration_tensors, calibration_context = (
-                calibration_module.prepare(
-                    initial_keys,
-                    maximum_completed_scale_count=int(
-                        model_values["scale_count"]
-                    ),
-                )
-            )
-            model.initialize_support_route_from_targets_(
-                calibration_context["epsilon_successor_targets"]
-            )
-        if world_size > 1:
-            for parameter in (
-                *model.epsilon_successor.teacher.parameters(),
-                *model.epsilon_successor.student.parameters(),
-                *model.epsilon_successor.decoder.parameters(),
-                *model.routing_codec.parameters(),
-            ):
-                distributed.broadcast(parameter.data, src=0)
     critical = _critical_configuration(configuration)
     estimator = OnlineCriticalBatchEstimator(critical)
     state = {
@@ -962,17 +634,30 @@ def train(
             raise RuntimeError("checkpoint configuration differs")
         model.load_state_dict(checkpoint["model_state"], strict=True)
     physical = int(configuration["training"]["physical_microbatch"])
-    model.prepare_compiled_execution_(
-        maximum_documents=physical,
-    ).train()
     torch._dynamo.utils.counters.clear()
-    compile_codec_dnn_scopes(model, configuration)
-    optimizer = FP32MasterAdamW(
+    compile_codec_model(model, configuration)
+    gradient_reduction_configuration = configuration["distributed"][
+        "gradient_reduction"
+    ]
+    synchronizer = OverlappedGradientAccumulator(
         model.parameters(),
-        scalar_2of4_parameters=(
-            model.scalar_2of4_optimizer_parameters()
-        ),
-        fused_epilogues=model.fused_optimizer_epilogues(),
+        world_size=world_size,
+        reduction_dtype=DTYPES[
+            str(gradient_reduction_configuration["dtype"])
+        ],
+        overlap_final_backward={
+            "blocking_allreduce": False,
+            "final_backward_bucket_allreduce": True,
+        }[str(gradient_reduction_configuration["mode"])],
+        bucket_bytes=int(
+            gradient_reduction_configuration["bucket_megabytes"]
+        )
+        * 1024
+        * 1024,
+    )
+    optimizer = FP32MasterAdamW(
+        model,
+        synchronizer.gradients(),
         lr=float(configuration["optimizer"]["learning_rate"]),
         betas=(
             float(configuration["optimizer"]["beta1"]),
@@ -987,14 +672,9 @@ def train(
             checkpoint["critical_batch_state"]
         )
         state = dict(checkpoint["training_state"])
-    if resolution_curriculum is not None:
-        state["resolution_curriculum"] = (
-            resolution_curriculum.state_dict()
-        )
-    diloco_parameters = nn.ParameterList(optimizer.master_parameters)
     diloco = (
         DiLoCoIsland(
-            diloco_parameters,
+            optimizer.master_parameters,
             rank=rank,
             world_size=world_size,
             device=device,
@@ -1027,26 +707,6 @@ def train(
         )
         return initial_path
 
-    gradient_reduction_configuration = configuration["distributed"][
-        "gradient_reduction"
-    ]
-    synchronizer = OverlappedGradientAccumulator(
-        model.parameters(),
-        world_size=world_size,
-        reduction_dtype=DTYPES[
-            str(gradient_reduction_configuration["dtype"])
-        ],
-        overlap_final_backward={
-            "blocking_allreduce": False,
-            "final_backward_bucket_allreduce": True,
-        }[str(gradient_reduction_configuration["mode"])],
-        bucket_bytes=int(
-            gradient_reduction_configuration["bucket_megabytes"]
-        )
-        * 1024
-        * 1024,
-    )
-    optimizer.prepare_fused_execution_(synchronizer.gradients())
     sketch = GradientCoordinateSketch(
         model.parameters(),
         coordinates=critical.sketch_coordinates,
@@ -1067,16 +727,6 @@ def train(
     initial_metadata_token_partition = _metadata_token_partition(
         model,
         initial_encoding.metadata_token_ids,
-    )
-    routing_rvq_fit_loss_weight = (
-        model.routing_rvq_fit_loss_weight
-        if isinstance(initial_encoded, ZTPSparseSITEncoderForward)
-        else 0.0
-    )
-    initial_routing_rvq_fit_loss = _ztp_routing_rvq_fit_loss(
-        model,
-        initial_encoded,
-        initial_training_context,
     )
     (
         initial_decoder_tensors,
@@ -1134,11 +784,6 @@ def train(
                 )
             ],
         )
-    initial_stochastic_routing_losses = _stochastic_routing_loss(
-        initial_encoded,
-        initial_training_context,
-        configuration,
-    )
     (
         losses.total.mean()
         + (
@@ -1146,15 +791,8 @@ def train(
             if initial_epsilon_successor_losses is None
             else initial_epsilon_successor_losses.total
         )
-        + (
-            0.0
-            if initial_stochastic_routing_losses is None
-            else initial_stochastic_routing_losses.total
-        )
         + metadata_rvq_fit_loss_weight
         * initial_encoding.metadata_rvq_fit_loss
-        + routing_rvq_fit_loss_weight
-        * initial_routing_rvq_fit_loss
     ).backward()
     synchronizer.zero()
     torch.cuda.synchronize(device)
@@ -1222,17 +860,6 @@ def train(
                     "metadata_rvq_fit_loss_weight": (
                         metadata_rvq_fit_loss_weight
                     ),
-                    "initial_routing_rvq_fit_loss": float(
-                        initial_routing_rvq_fit_loss.detach()
-                    ),
-                    "routing_rvq_fit_loss_weight": (
-                        routing_rvq_fit_loss_weight
-                    ),
-                    "resolution_curriculum": (
-                        None
-                        if resolution_curriculum is None
-                        else resolution_curriculum.state_dict()
-                    ),
                     "kernel_warmup_seconds": warmup_seconds,
                     "compilation": {
                         "included_in_training_seconds": False,
@@ -1266,11 +893,6 @@ def train(
                 world_size=world_size,
                 island_id=island_id,
                 island_count=island_count,
-            ),
-            maximum_completed_scale_count=(
-                None
-                if resolution_curriculum is None
-                else resolution_curriculum.active_scale_count
             ),
         )
         next_prefetch_image_offset += physical * world_size
@@ -1367,11 +989,6 @@ def train(
             dtype=torch.float32,
             device=device,
         )
-        routing_rvq_fit_total = torch.zeros(
-            (),
-            dtype=torch.float32,
-            device=device,
-        )
         literal_metadata_token_total = 0
         metadata_descriptor_row_total = 0
         metadata_framing_token_total = 0
@@ -1379,10 +996,7 @@ def train(
         metadata_exact_residual_token_total = 0
         epsilon_successor_totals = None
         epsilon_successor_gap_by_rate_totals = None
-        stochastic_routing_totals = None
-        ztp_sparsity_totals = None
         epsilon_tree_distribution_totals = {}
-        curriculum_observation_total = None
 
         for microbatch in range(accumulations):
             prepared, sample_keys = cached
@@ -1394,11 +1008,6 @@ def train(
             model_started = torch.cuda.Event(enable_timing=True)
             model_finished = torch.cuda.Event(enable_timing=True)
             model_started.record()
-            if isinstance(
-                model,
-                ZTPCategoricalSparseContinuousSpectralImageTokenizer,
-            ):
-                model.sample_support_route_execution_(random.random())
             encoded = model.encode_with_auxiliary(encoder_tensors)
             encoding = encoded.encoding
             decoder_tensors, _decoder_context = (
@@ -1460,16 +1069,6 @@ def train(
                         )
                     ],
                 )
-            routing_losses = _stochastic_routing_loss(
-                encoded,
-                training_context,
-                configuration,
-            )
-            routing_rvq_fit_loss = _ztp_routing_rvq_fit_loss(
-                model,
-                encoded,
-                training_context,
-            )
             (
                 losses.total.mean()
                 + (
@@ -1477,25 +1076,13 @@ def train(
                     if successor_losses is None
                     else successor_losses.total
                 )
-                + (
-                    0.0
-                    if routing_losses is None
-                    else routing_losses.total
-                )
                 + metadata_rvq_fit_loss_weight
                 * encoding.metadata_rvq_fit_loss
-                + routing_rvq_fit_loss_weight
-                * routing_rvq_fit_loss
             ).div(accumulations).backward()
             metadata_rvq_fit_total = (
                 metadata_rvq_fit_total
                 + encoding.metadata_rvq_fit_loss.detach().float()
             )
-            if isinstance(encoded, ZTPSparseSITEncoderForward):
-                routing_rvq_fit_total = (
-                    routing_rvq_fit_total
-                    + routing_rvq_fit_loss.detach().float()
-                )
             literal_metadata_token_total += int(
                 encoding.metadata_token_ids.numel()
             )
@@ -1543,26 +1130,6 @@ def train(
                     else epsilon_successor_gap_by_rate_totals
                     + successor_losses.information_gap_by_rate.detach().float()
                 )
-            if routing_losses is not None:
-                routing_values = torch.stack(
-                    tuple(routing_losses)
-                ).detach().float()
-                stochastic_routing_totals = (
-                    routing_values
-                    if stochastic_routing_totals is None
-                    else stochastic_routing_totals + routing_values
-                )
-            ztp_values = _ztp_sparsity_observations(
-                model,
-                encoded,
-                training_context,
-            )
-            if ztp_values is not None:
-                ztp_sparsity_totals = (
-                    ztp_values
-                    if ztp_sparsity_totals is None
-                    else ztp_sparsity_totals + ztp_values
-                )
             _add_tree_distribution_pairs(
                 epsilon_tree_distribution_totals,
                 _epsilon_tree_observations(
@@ -1571,22 +1138,6 @@ def train(
                     configuration,
                 ),
             )
-            if resolution_curriculum is not None:
-                curriculum_values = _curriculum_observation(
-                    encoded,
-                    training_context,
-                    resolution_curriculum,
-                    relative_epsilon=float(
-                        curriculum_configuration["relative_epsilon"]
-                    ),
-                )
-                if curriculum_values is not None:
-                    curriculum_observation_total = (
-                        curriculum_values
-                        if curriculum_observation_total is None
-                        else curriculum_observation_total
-                        + curriculum_values
-                    )
             synchronizer.accumulate()
             if microbatch == 0:
                 first_gradient = sketch.read(synchronizer.gradients())
@@ -1610,11 +1161,6 @@ def train(
                     world_size=world_size,
                     island_id=island_id,
                     island_count=island_count,
-                ),
-                maximum_completed_scale_count=(
-                    None
-                    if resolution_curriculum is None
-                    else resolution_curriculum.active_scale_count
                 ),
             )
             next_prefetch_image_offset += physical * world_size
@@ -1706,14 +1252,13 @@ def train(
         )
         global_batch = accumulations * physical * world_size
         if finite_update:
-            optimizer.step(synchronizer.gradients())
-            model.update_sparse_router_bias_()
+            optimizer.step()
             state["optimizer_updates"] = int(state["optimizer_updates"]) + 1
             if (
                 int(state["optimizer_updates"]) - 1
             ) % structured_statistics_interval == 0:
                 structured_statistics = optimizer.structured_statistics()
-            outer_update = (
+            adoption = (
                 diloco.maybe_exchange(
                     step_end=int(state["optimizer_updates"]),
                     example_end=int(state["images_seen"]) + global_batch,
@@ -1721,9 +1266,11 @@ def train(
                 if diloco is not None
                 else None
             )
-            if outer_update is not None:
-                optimizer.refresh_model_parameters_()
+            if adoption is not None:
+                optimizer.apply_master_deltas_(adoption.parameter_deltas)
+            outer_update = None if adoption is None else adoption.telemetry
         else:
+            adoption = None
             outer_update = None
         if pair is not None:
             observations.append(pair, rate_bins=0, clipped=False)
@@ -1756,72 +1303,15 @@ def train(
         mean_metadata_rvq_fit_loss = (
             metadata_rvq_fit_total / accumulations
         )
-        mean_routing_rvq_fit_loss = (
-            routing_rvq_fit_total / accumulations
-        )
         mean_epsilon_successor = (
             None
             if epsilon_successor_totals is None
             else epsilon_successor_totals / accumulations
         )
-        if (
-            mean_epsilon_successor is not None
-            and isinstance(
-                model,
-                ZTPCategoricalSparseContinuousSpectralImageTokenizer,
-            )
-        ):
-            support_perplexity = mean_epsilon_successor[7].clone()
-            if world_size > 1:
-                distributed.all_reduce(support_perplexity)
-                support_perplexity.div_(world_size)
-            model.update_support_route_activation_(
-                float(support_perplexity)
-            )
         mean_epsilon_successor_gap_by_rate = (
             None
             if epsilon_successor_gap_by_rate_totals is None
             else epsilon_successor_gap_by_rate_totals / accumulations
-        )
-        mean_stochastic_routing = (
-            None
-            if stochastic_routing_totals is None
-            else stochastic_routing_totals / accumulations
-        )
-        mean_ztp_sparsity = (
-            None
-            if ztp_sparsity_totals is None
-            else ztp_sparsity_totals / accumulations
-        )
-        resolution_curriculum_observation = None
-        if curriculum_observation_total is not None:
-            if world_size > 1:
-                distributed.all_reduce(curriculum_observation_total)
-            resolution_curriculum_observation = (
-                resolution_curriculum.observe(
-                    candidate_rows=float(curriculum_observation_total[0]),
-                    ground_truth_occupied_rows=float(
-                        curriculum_observation_total[1]
-                    ),
-                    selected_rows=float(curriculum_observation_total[2]),
-                    route_tokens=float(
-                        curriculum_observation_total[3]
-                    ),
-                    semantic_metadata_tokens=float(
-                        curriculum_observation_total[4]
-                    ),
-                )
-            )
-            state["resolution_curriculum"] = (
-                resolution_curriculum.state_dict()
-            )
-        mean_semantic_metadata_tokens = (
-            literal_metadata_token_total / accumulations
-        )
-        route_sequence_accounting = _route_sequence_accounting(
-            mean_ztp_sparsity,
-            semantic_metadata_tokens=mean_semantic_metadata_tokens,
-            documents=physical,
         )
         if rank == 0:
             telemetry.write(
@@ -1838,15 +1328,8 @@ def train(
                                 if mean_epsilon_successor is None
                                 else mean_epsilon_successor[0]
                             )
-                            + (
-                                0.0
-                                if mean_stochastic_routing is None
-                                else mean_stochastic_routing[0]
-                            )
                             + metadata_rvq_fit_loss_weight
                             * mean_metadata_rvq_fit_loss
-                            + routing_rvq_fit_loss_weight
-                            * mean_routing_rvq_fit_loss
                         ),
                         "scale_loss": {
                             str(index): {
@@ -1900,14 +1383,6 @@ def train(
                             "complexity_contract": (
                                 "O(serialized scale count) = "
                                 "O(log coefficient-tree node count)"
-                            ),
-                        },
-                        "routing_rvq": {
-                            "fit_loss": float(mean_routing_rvq_fit_loss),
-                            "fit_loss_weight": routing_rvq_fit_loss_weight,
-                            "weighted_fit_loss": float(
-                                routing_rvq_fit_loss_weight
-                                * mean_routing_rvq_fit_loss
                             ),
                         },
                         "epsilon_successor": (
@@ -1974,81 +1449,6 @@ def train(
                                 ],
                             }
                         ),
-                        "stochastic_routing": (
-                            None
-                            if mean_stochastic_routing is None
-                            else {
-                                "weighted_total": float(
-                                    mean_stochastic_routing[0]
-                                ),
-                                "coefficient_support_nll": float(
-                                    mean_stochastic_routing[1]
-                                ),
-                                "coefficient_expected_retention": float(
-                                    mean_stochastic_routing[2]
-                                ),
-                                "coefficient_sampled_retention": float(
-                                    mean_stochastic_routing[3]
-                                ),
-                                "latent_expected_retention": float(
-                                    mean_stochastic_routing[4]
-                                ),
-                                "latent_sampled_retention": float(
-                                    mean_stochastic_routing[5]
-                                ),
-                            }
-                        ),
-                        "ztp_sparsity": {
-                            "shared_support_route": (
-                                None
-                                if mean_ztp_sparsity is None
-                                else {
-                                    "expected_retention": float(
-                                        mean_ztp_sparsity[0]
-                                    ),
-                                    "realized_retention": float(
-                                        mean_ztp_sparsity[1]
-                                    ),
-                                    "selected_rows": float(
-                                        mean_ztp_sparsity[2]
-                                    ),
-                                    "candidate_rows": float(
-                                        mean_ztp_sparsity[3]
-                                    ),
-                                    "routing_prefix_tokens": float(
-                                        mean_ztp_sparsity[4]
-                                    ),
-                                    "routing_rvq_stage_tokens_per_image": float(
-                                        mean_ztp_sparsity[5]
-                                    ),
-                                    "routing_exact_residual_tokens_per_image": float(
-                                        mean_ztp_sparsity[6]
-                                    ),
-                                    "sparse_route_execution_fraction": float(
-                                        mean_ztp_sparsity[7]
-                                    ),
-                                    "meta_sampling_probability": float(
-                                        model.support_route_activation_probability
-                                    ),
-                                    "projected_live_fraction": float(
-                                        mean_ztp_sparsity[8]
-                                    ),
-                                    "target_live_fraction": float(
-                                        mean_ztp_sparsity[9]
-                                    ),
-                                    "projected_live_fraction_error": float(
-                                        mean_ztp_sparsity[8]
-                                        - mean_ztp_sparsity[9]
-                                    ),
-                                    "projected_mask_distribution_js": float(
-                                        mean_ztp_sparsity[10]
-                                    ),
-                                    "sequence_accounting": (
-                                        route_sequence_accounting
-                                    ),
-                                }
-                            ),
-                        },
                         "epsilon_tree_distribution": (
                             None
                             if not epsilon_tree_distribution_totals
@@ -2072,19 +1472,6 @@ def train(
                                         epsilon_tree_distribution_totals.items()
                                     )
                                 },
-                            }
-                        ),
-                        "resolution_curriculum": (
-                            None
-                            if resolution_curriculum is None
-                            else {
-                                **resolution_curriculum.state_dict(),
-                                "latest_observation": (
-                                    resolution_curriculum_observation
-                                ),
-                                "prefetch_admission_lag_microbatches": (
-                                    prefetch_depth
-                                ),
                             }
                         ),
                         **(

@@ -6,14 +6,14 @@ from typing import NamedTuple
 import torch
 import torch.nn.functional as functional
 from torch import nn
+from torch.nn.attention.flex_attention import BlockMask
 from de_fault_transformer.causal_auxiliary_head import (
     CausalAuxiliaryHeadConfig,
-    CausalAuxiliaryExecutionLayout,
     CausalSampleableCache,
     CausalSampleableHead,
 )
 from de_fault_transformer.factorized_projection import (
-    IndependentInputProjectionBank,
+    ConfiguredProjection,
     IndependentProjectionConfig,
 )
 from de_fault_transformer.human_sand_execution import (
@@ -124,7 +124,7 @@ class PackedEpsilonZTCSequence(NamedTuple):
     query_indices: torch.Tensor
     field_document_offsets: torch.Tensor
     field_positions: torch.Tensor
-    contextualizer_layout: CausalAuxiliaryExecutionLayout
+    contextualizer_block_mask: BlockMask
 
 
 class EpsilonZTCFieldEstimate(NamedTuple):
@@ -139,6 +139,13 @@ class EpsilonZTCFieldSample(NamedTuple):
 
     field: ContinuousEpsilonZTCField
     cache: CausalSampleableCache
+
+
+class EpsilonZTCDocumentQuantization(NamedTuple):
+    """Selected document-program IDs and their latent fit objective."""
+
+    stage_ids: torch.Tensor
+    fit_loss: torch.Tensor
 
 
 class EpsilonZTCFieldRVQ(nn.Module):
@@ -158,14 +165,11 @@ class EpsilonZTCFieldRVQ(nn.Module):
         index_bits: int,
         projection: IndependentProjectionConfig,
         *,
+        human_sand_workspace: HumanSandExecutionWorkspace,
         device: torch.device | str,
         dtype: torch.dtype,
     ) -> None:
         super().__init__()
-        if projection is None:
-            raise ValueError(
-                "epsilon-ZTC RVQ requires an explicit projection backend"
-            )
         self.atom_codes = nn.Parameter(torch.empty(
             stage_count,
             codebook_size,
@@ -204,30 +208,34 @@ class EpsilonZTCFieldRVQ(nn.Module):
             device=device,
             dtype=dtype,
         )
-        self.position_hidden_projection = IndependentInputProjectionBank(
-            (document_latent_dim,),
+        self.position_hidden_projection = ConfiguredProjection(
+            document_latent_dim,
             document_latent_dim * 2,
             replace(
                 projection,
                 seed=projection.seed + 20,
                 rht_seed=projection.rht_seed + 20,
             ),
+            seed_offset=0,
+            human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )
-        self.position_output_projection = IndependentInputProjectionBank(
-            (document_latent_dim * 2,),
+        self.position_output_projection = ConfiguredProjection(
+            document_latent_dim * 2,
             document_latent_dim,
             replace(
                 projection,
                 seed=projection.seed + 21,
                 rht_seed=projection.rht_seed + 21,
             ),
+            seed_offset=0,
+            human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )
-        self.document_source_projection = IndependentInputProjectionBank(
-            (8,),
+        self.document_source_projection = ConfiguredProjection(
+            8,
             document_latent_dim,
             replace(
                 projection,
@@ -235,6 +243,8 @@ class EpsilonZTCFieldRVQ(nn.Module):
                 seed=projection.seed + 22,
                 rht_seed=projection.rht_seed + 22,
             ),
+            seed_offset=0,
+            human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )
@@ -243,14 +253,16 @@ class EpsilonZTCFieldRVQ(nn.Module):
             device=device,
             dtype=dtype,
         )
-        self.document_projection = IndependentInputProjectionBank(
-            (document_latent_dim,),
+        self.document_projection = ConfiguredProjection(
+            document_latent_dim,
             document_latent_dim,
             replace(
                 projection,
                 seed=projection.seed + 23,
                 rht_seed=projection.rht_seed + 23,
             ),
+            seed_offset=0,
+            human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )
@@ -266,8 +278,12 @@ class EpsilonZTCFieldRVQ(nn.Module):
             device=device,
             dtype=torch.float32,
         ))
-        nn.init.zeros_(self.atom_codes)
-        nn.init.zeros_(self.atom_biases)
+        nn.init.normal_(
+            self.atom_codes,
+            mean=0.0,
+            std=0.01 * document_latent_dim**-0.5,
+        )
+        nn.init.normal_(self.atom_biases, mean=0.0, std=0.01)
         nn.init.normal_(
             self.position_embeddings.weight,
             mean=0.0,
@@ -330,37 +346,9 @@ class EpsilonZTCFieldRVQ(nn.Module):
         normalized = self.position_input_norm(
             embedded * (2 * self.position_radix_count)**-0.5
         )
-        hidden = self.position_hidden_projection((normalized,))[0]
-        projected = self.position_output_projection((
-            functional.silu(hidden),
-        ))[0]
+        hidden = self.position_hidden_projection(normalized)
+        projected = self.position_output_projection(functional.silu(hidden))
         return self.position_output_norm(projected)
-
-    def prepare_execution_(
-        self,
-        maximum_documents: int,
-        maximum_rows: int,
-        *,
-        human_sand_workspace: HumanSandExecutionWorkspace,
-    ) -> None:
-        """Pack the ordinary full-prefix position projections once."""
-
-        self.position_hidden_projection.preflight(
-            (maximum_rows,),
-            human_sand_workspace=human_sand_workspace,
-        )
-        self.position_output_projection.preflight(
-            (maximum_rows,),
-            human_sand_workspace=human_sand_workspace,
-        )
-        self.document_source_projection.preflight(
-            (maximum_rows,),
-            human_sand_workspace=human_sand_workspace,
-        )
-        self.document_projection.preflight(
-            (maximum_documents,),
-            human_sand_workspace=human_sand_workspace,
-        )
 
     def _document_latents(
         self,
@@ -389,7 +377,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
         normalized = self.document_input_norm(
             moment.to(self.position_embeddings.weight.dtype)
         )
-        projected = self.document_projection((normalized,))[0]
+        projected = self.document_projection(normalized)
         return self.document_output_norm(projected).float()
 
     def _document_moment_sums(
@@ -401,9 +389,9 @@ class EpsilonZTCFieldRVQ(nn.Module):
     ) -> torch.Tensor:
         """Reduce field rows to the additive statistic used by the RVQ."""
 
-        projected_source = self.document_source_projection((
-            source.to(self.position_embeddings.weight.dtype),
-        ))[0]
+        projected_source = self.document_source_projection(
+            source.to(self.position_embeddings.weight.dtype)
+        )
         row_moments = projected_source.float() * features.float()
         return torch.zeros(
             document_count,
@@ -415,7 +403,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
     def _quantize_document_latents(
         self,
         latents: torch.Tensor,
-    ) -> tuple[torch.Tensor, torch.Tensor]:
+    ) -> EpsilonZTCDocumentQuantization:
         """Apply six cheap residual VQ decisions in document-latent space."""
 
         stage_ids = residual_vq_route_ids(latents, self.route_codes)
@@ -434,9 +422,9 @@ class EpsilonZTCFieldRVQ(nn.Module):
         ), dim=1)
         residuals = latents[:, None] - preceding
         scale = latents.detach().square().mean().clamp_min(1.0)
-        return (
-            stage_ids,
-            (
+        return EpsilonZTCDocumentQuantization(
+            stage_ids=stage_ids,
+            fit_loss=(
                 (selected - residuals.detach()).square().mean()
                 + 0.25
                 * (selected.detach() - residuals).square().mean()
@@ -512,8 +500,6 @@ class EpsilonZTCFieldRVQ(nn.Module):
         base = torch.cat((location, location.new_full((4,), 4.0).log()))
         with torch.no_grad():
             self.base_field.copy_(base)
-            self.atom_codes.zero_()
-            self.atom_biases.zero_()
             spread = log_critical_epsilon[row_validity].float().std().clamp_min(
                 1.0e-3
             )
@@ -525,8 +511,6 @@ class EpsilonZTCFieldRVQ(nn.Module):
 
         with torch.no_grad():
             self.base_field.copy_(field_vector.to(self.base_field))
-            self.atom_codes.zero_()
-            self.atom_biases.zero_()
 
     def forward(
         self,
@@ -542,50 +526,45 @@ class EpsilonZTCFieldRVQ(nn.Module):
         document_count = document_offsets.shape[0] - 1
         reconstructed = self.base_field[None].expand_as(source)
         scale = source.detach().square().mean().clamp_min(1.0)
-        with torch.profiler.record_function("epsilon_ztc_rvq_position_basis"):
-            features = self._position_features(positions)
-        with torch.profiler.record_function("epsilon_ztc_rvq_document_moment"):
-            document_latents = self._document_latents(
-                source,
+        features = self._position_features(positions)
+        document_latents = self._document_latents(
+            source,
+            features,
+            document_ids,
+            document_offsets.diff(),
+        )
+        quantized = self._quantize_document_latents(document_latents)
+        stage_ids = quantized.stage_ids
+        stage_offsets = self.codebook_size * torch.arange(
+            self.stage_count,
+            dtype=torch.int64,
+            device=stage_ids.device,
+        )
+        flat_stage_ids = (stage_ids + stage_offsets).reshape(-1)
+        counts = torch.zeros(
+            self.stage_count * self.codebook_size,
+            dtype=torch.float32,
+            device=stage_ids.device,
+        ).scatter_add_(
+            0,
+            flat_stage_ids,
+            torch.ones_like(flat_stage_ids, dtype=torch.float32),
+        ).reshape(self.stage_count, self.codebook_size)
+        probability = counts / counts.sum(dim=-1, keepdim=True).clamp_min(
+            1.0
+        )
+        entropy_bits_per_document = -(
+            probability * probability.clamp_min(1.0e-12).log2()
+        ).sum()
+        reconstructed = (
+            reconstructed
+            + self._selected_program_contributions(
                 features,
                 document_ids,
-                document_offsets.diff(),
+                document_offsets,
+                stage_ids,
             )
-        with torch.profiler.record_function("epsilon_ztc_rvq_quantize"):
-            stage_ids, latent_fit_loss = self._quantize_document_latents(
-                document_latents
-            )
-            stage_offsets = self.codebook_size * torch.arange(
-                self.stage_count,
-                dtype=torch.int64,
-                device=stage_ids.device,
-            )
-            flat_stage_ids = (stage_ids + stage_offsets).reshape(-1)
-            counts = torch.zeros(
-                self.stage_count * self.codebook_size,
-                dtype=torch.float32,
-                device=stage_ids.device,
-            ).scatter_add_(
-                0,
-                flat_stage_ids,
-                torch.ones_like(flat_stage_ids, dtype=torch.float32),
-            ).reshape(self.stage_count, self.codebook_size)
-            probability = counts / counts.sum(dim=-1, keepdim=True).clamp_min(
-                1.0
-            )
-            entropy_bits_per_document = -(
-                probability * probability.clamp_min(1.0e-12).log2()
-            ).sum()
-        with torch.profiler.record_function("epsilon_ztc_rvq_program_decode"):
-            reconstructed = (
-                reconstructed
-                + self._selected_program_contributions(
-                    features,
-                    document_ids,
-                    document_offsets,
-                    stage_ids,
-                )
-            )
+        )
         field_fit_loss = (
             (reconstructed - source.detach()).square().mean()
             + 0.25
@@ -605,7 +584,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
             token_ids=token_ids,
             token_document_offsets=token_offsets,
             field=ContinuousEpsilonZTCField.from_vectors(straight_through),
-            fit_loss=field_fit_loss + latent_fit_loss,
+            fit_loss=field_fit_loss + quantized.fit_loss,
             entropy_bits_per_document=entropy_bits_per_document,
         )
 
@@ -618,12 +597,14 @@ class _EpsilonZTCFieldHead(nn.Module):
         config: EpsilonZTCFieldEstimatorConfig,
         *,
         input_dim: int,
+        human_sand_workspace: HumanSandExecutionWorkspace,
         device: torch.device | str,
         dtype: torch.dtype,
     ) -> None:
         super().__init__()
         self.contextualizer = CausalSampleableHead(
             replace(config.contextualizer, input_dim=input_dim),
+            human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )
@@ -635,21 +616,6 @@ class _EpsilonZTCFieldHead(nn.Module):
         nn.init.zeros_(self.contextualizer.state_projection.bias)
         self.minimum_precision = float(config.minimum_precision)
         self.context_length = int(config.contextualizer.context_length)
-
-    def prepare_compiled_execution_(
-        self,
-        *,
-        maximum_documents: int,
-        maximum_content_rows: int,
-        human_sand_workspace: HumanSandExecutionWorkspace,
-    ) -> None:
-        # Cached projections allocate their execution plans once at the full
-        # document-prefix plus content capacity. Runtime terminals still keep
-        # inactive rows out of projection, normalization, and attention work.
-        self.contextualizer.prepare_execution_operands_(
-            maximum_documents + maximum_content_rows,
-            human_sand_workspace=human_sand_workspace,
-        )
 
     def initialize_from_targets_(
         self,
@@ -682,7 +648,6 @@ class _EpsilonZTCFieldHead(nn.Module):
         ).clamp_min(1.0e-4)
         raw_precision = torch.log(torch.expm1(desired_precision))
         with torch.no_grad():
-            self.contextualizer.state_projection.weight.zero_()
             bias = self.contextualizer.state_projection.bias
             bias[:4].copy_(field_vector[:4].to(bias))
             bias[4:8].copy_(raw_precision.to(bias))
@@ -694,13 +659,13 @@ class _EpsilonZTCFieldHead(nn.Module):
         document_offsets: torch.Tensor,
         positions: torch.Tensor,
         query_indices: torch.Tensor,
-        execution_layout: CausalAuxiliaryExecutionLayout,
+        block_mask: BlockMask,
     ) -> ContinuousEpsilonZTCField:
-        contextual = self.contextualizer.contextualize_prepared(
+        contextual = self.contextualizer.contextualize_masked(
             states,
             positions,
             query_indices,
-            execution_layout,
+            block_mask,
         )
         return self._field_from_contextual(contextual)
 
@@ -724,14 +689,14 @@ class _EpsilonZTCFieldHead(nn.Module):
         document_offsets: torch.Tensor,
         positions: torch.Tensor,
         query_indices: torch.Tensor,
-        execution_layout: CausalAuxiliaryExecutionLayout,
+        block_mask: BlockMask,
     ) -> EpsilonZTCFieldSample:
         sampled = self.contextualizer.sample_prefill(
             states,
             document_offsets,
             positions,
             query_indices,
-            execution_layout,
+            block_mask,
         )
         return EpsilonZTCFieldSample(
             field=self._field_from_contextual(sampled.contextual),
@@ -765,6 +730,7 @@ class EpsilonZTCFieldEstimator(nn.Module):
         config: EpsilonZTCFieldEstimatorConfig,
         *,
         input_dim: int,
+        human_sand_workspace: HumanSandExecutionWorkspace,
         device: torch.device | str,
         dtype: torch.dtype,
     ) -> None:
@@ -772,15 +738,16 @@ class EpsilonZTCFieldEstimator(nn.Module):
         self.head = _EpsilonZTCFieldHead(
             config,
             input_dim=input_dim,
+            human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )
         self.rvq = EpsilonZTCFieldRVQ(
             config.rvq_stage_count,
-            config.rvq_codebook_size,
             config.rvq_document_latent_dim,
             config.rvq_index_bits,
             projection=config.contextualizer.projection,
+            human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )
@@ -824,38 +791,19 @@ class EpsilonZTCFieldEstimator(nn.Module):
         self.head.initialize_from_field_(field_vector)
         self.rvq.initialize_from_field_(field_vector)
 
-    def prepare_compiled_execution_(
-        self,
-        *,
-        maximum_documents: int,
-        maximum_content_rows: int,
-        human_sand_workspace: HumanSandExecutionWorkspace,
-    ) -> None:
-        self.head.prepare_compiled_execution_(
-            maximum_documents=maximum_documents,
-            maximum_content_rows=maximum_content_rows,
-            human_sand_workspace=human_sand_workspace,
-        )
-        self.rvq.prepare_execution_(
-            maximum_documents,
-            maximum_content_rows,
-            human_sand_workspace=human_sand_workspace,
-        )
-
     def estimate_field(
         self,
         sequence: PackedEpsilonZTCSequence,
     ) -> ContinuousEpsilonZTCField:
         """Estimate the direct policy field without fitting its RVQ codec."""
 
-        with torch.profiler.record_function("epsilon_ztc_field_head"):
-            return self.head(
-                sequence.states,
-                sequence.document_offsets,
-                sequence.positions,
-                sequence.query_indices,
-                sequence.contextualizer_layout,
-            )
+        return self.head(
+            sequence.states,
+            sequence.document_offsets,
+            sequence.positions,
+            sequence.query_indices,
+            sequence.contextualizer_block_mask,
+        )
 
     def forward(
         self,
@@ -865,12 +813,11 @@ class EpsilonZTCFieldEstimator(nn.Module):
         # it during backward doubled its attention and RVQ work while saving a
         # negligible fraction of the backbone activation footprint.
         field = self.estimate_field(sequence)
-        with torch.profiler.record_function("epsilon_ztc_field_rvq"):
-            program = self.rvq(
-                field,
-                sequence.field_document_offsets,
-                sequence.field_positions,
-            )
+        program = self.rvq(
+            field,
+            sequence.field_document_offsets,
+            sequence.field_positions,
+        )
         return EpsilonZTCFieldEstimate(
             field=field,
             program=program,
@@ -888,7 +835,7 @@ class EpsilonZTCFieldEstimator(nn.Module):
             sequence.document_offsets,
             sequence.positions,
             sequence.query_indices,
-            sequence.contextualizer_layout,
+            sequence.contextualizer_block_mask,
         )
 
     @torch.no_grad()
@@ -908,12 +855,12 @@ class EpsilonZTCFieldEstimator(nn.Module):
             cache,
         )
 
-    def prepare_execution_layout(
+    def build_block_mask(
         self,
         document_offsets: torch.Tensor,
         positions: torch.Tensor,
-    ) -> CausalAuxiliaryExecutionLayout:
-        """Prepare linear-storage geometry for the common A/B field head.
+    ) -> BlockMask:
+        """Build linear-storage geometry for the common A/B field head.
 
         The generic auxiliary-head builder discovers a block-sparse mask from
         arbitrary tensor predicates.  That is useful as a reference path, but
@@ -932,13 +879,11 @@ class EpsilonZTCFieldEstimator(nn.Module):
             document_counts,
             output_size=positions.shape[0],
         )
-        return CausalAuxiliaryExecutionLayout(
-            block_mask=build_sparse_packed_local_causal_block_mask(
-                document_offsets=document_offsets,
-                document_ids=document_ids,
-                positions=positions,
-                local_window=self.context_length,
-            ),
+        return build_sparse_packed_local_causal_block_mask(
+            document_offsets=document_offsets,
+            document_ids=document_ids,
+            positions=positions,
+            local_window=self.context_length,
         )
 
 
@@ -963,6 +908,7 @@ def epsilon_ztc_mask_logits(
 
 __all__ = [
     "ContinuousEpsilonZTCField",
+    "EpsilonZTCDocumentQuantization",
     "EpsilonZTCFieldEstimate",
     "EpsilonZTCFieldEstimator",
     "EpsilonZTCFieldEstimatorConfig",

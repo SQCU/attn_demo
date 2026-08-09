@@ -13,7 +13,7 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from codec.compiled_execution import compile_codec_dnn_scopes  # noqa: E402
+from codec.compiled_execution import compile_codec_model  # noqa: E402
 from codec.sit_continuous_experiment import (  # noqa: E402
     DTYPES,
     build_codec,
@@ -55,9 +55,8 @@ def _measure(
         device=device,
         dtype=dtype,
     ).eval()
-    model.prepare_compiled_execution_(maximum_documents=documents)
     compile_started = time.perf_counter()
-    compile_codec_dnn_scopes(model, configuration)
+    compile_codec_model(model, configuration)
 
     with torch.inference_mode():
         metadata_started = torch.cuda.Event(enable_timing=True)

@@ -19,13 +19,7 @@ from src.dnn.modules import (
     ContinuousSITTransformerConfig,
     EpsilonSuccessorConfig,
     EpsilonZTCFieldEstimatorConfig,
-    StochasticCoefficientSupportConfig,
-    StochasticLatentEmissionConfig,
-    StochasticSITRoutingConfig,
-    SharedCausalSupportRouteConfig,
     SparseMultiLODSITConfig,
-    ZTPMaskOperandRVQConfig,
-    ZTPSITSparsityConfig,
 )
 from src.data import ImageCoefficientSerialization
 
@@ -52,6 +46,8 @@ def _ffn_config_from_mapping(
         num_experts=int(ffn_values["num_experts"]),
         top_k=int(ffn_values["top_k"]),
         num_shared_experts=int(ffn_values["num_shared_experts"]),
+        n_group=int(ffn_values["n_group"]),
+        topk_group=int(ffn_values["topk_group"]),
         moe_intermediate_size=int(ffn_values["expert_intermediate_dim"]),
         scoring_func=str(ffn_values["scoring_func"]),
         norm_topk_prob=bool(ffn_values["normalize_top_k"]),
@@ -118,8 +114,8 @@ def _transformer_config_from_mapping(
         or int(ffn_values["top_k"]) <= 0
         or int(ffn_values["top_k"]) >= int(ffn_values["num_experts"])
         or int(ffn_values["num_shared_experts"]) != 0
-        or int(ffn_values.get("n_group", 1)) != 1
-        or int(ffn_values.get("topk_group", 1)) != 1
+        or int(ffn_values["n_group"]) != 1
+        or int(ffn_values["topk_group"]) != 1
         or bool(ffn_values["parallel_dense_moe"])
         or bool(ffn_values["residual_dense_gelu"])
     ):
@@ -178,20 +174,16 @@ def _causal_auxiliary_head_config_from_mapping(
 def epsilon_ztc_field_config_from_mapping(
     config: Mapping[str, object],
 ) -> EpsilonZTCFieldEstimatorConfig:
-    projection_values = config.get("projection")
-    projection = (
-        None
-        if projection_values is None
-        else IndependentProjectionConfig(
-            backend=str(projection_values["backend"]),
-            bias=bool(projection_values["bias"]),
-            seed=int(projection_values["seed"]),
-            rht_seed=int(projection_values["rht_seed"]),
-            regularization_weight=0.0,
-            row_plan_growth_factor=float(
-                projection_values["row_plan_growth_factor"]
-            ),
-        )
+    projection_values = config["projection"]
+    projection = IndependentProjectionConfig(
+        backend=str(projection_values["backend"]),
+        bias=bool(projection_values["bias"]),
+        seed=int(projection_values["seed"]),
+        rht_seed=int(projection_values["rht_seed"]),
+        regularization_weight=0.0,
+        row_plan_growth_factor=float(
+            projection_values["row_plan_growth_factor"]
+        ),
     )
     contextualizer = CausalAuxiliaryHeadConfig(
         hidden_dim=int(config["hidden_dim"]),
@@ -209,7 +201,7 @@ def epsilon_ztc_field_config_from_mapping(
         projection=projection,
         native_kernel_target=(
             None
-            if config.get("native_kernel_target") is None
+            if config["native_kernel_target"] is None
             else str(config["native_kernel_target"])
         ),
     )
@@ -391,103 +383,8 @@ def sparse_multilod_sit_config_from_mapping(
     )
 
 
-def stochastic_sit_routing_config_from_mapping(
-    config: Mapping[str, object],
-) -> StochasticSITRoutingConfig:
-    """Construct the opt-in routing attachments for a successor codec."""
-
-    routing_values = config["stochastic_routing"]
-    coefficient_values = routing_values["coefficient_support"]
-    latent_values = routing_values["latent_emission"]
-    epsilon_successor_values = config["epsilon_successor"]
-    coefficient_support = (
-        None
-        if coefficient_values is None
-        else StochasticCoefficientSupportConfig(
-            head=_causal_auxiliary_head_config_from_mapping(
-                epsilon_successor_values["student"]
-            ),
-            relative_epsilon=float(
-                coefficient_values["relative_epsilon"]
-            ),
-            target_epsilon_index=int(
-                coefficient_values["target_epsilon_index"]
-            ),
-            temperature=float(coefficient_values["temperature"]),
-            initial_full_mask_probability=float(
-                coefficient_values["initial_full_mask_probability"]
-            ),
-            scale_cells_per_patch=tuple(
-                int(value) for value in config["cells_per_patch"]
-            ),
-        )
-    )
-    latent_emission = (
-        None
-        if latent_values is None
-        else StochasticLatentEmissionConfig(
-            temperature=float(latent_values["temperature"]),
-            initial_retention_probability=float(
-                latent_values["initial_retention_probability"]
-            ),
-            normalization_epsilon=float(
-                latent_values["normalization_epsilon"]
-            ),
-        )
-    )
-    return StochasticSITRoutingConfig(
-        coefficient_support=coefficient_support,
-        latent_emission=latent_emission,
-    )
-
-
-def ztp_sit_sparsity_config_from_mapping(
-    config: Mapping[str, object],
-) -> ZTPSITSparsityConfig:
-    """Construct one causal support law shared by encoder and decoder."""
-
-    values = config["ztp_sparsity"]
-    support_values = values["shared_support_route"]
-    routing_values = values["routing_rvq"]
-    return ZTPSITSparsityConfig(
-        shared_support_route=(
-            None
-            if support_values is None
-            else SharedCausalSupportRouteConfig(
-                relative_epsilon=float(
-                    support_values["relative_epsilon"]
-                ),
-                decision=str(support_values["decision"]),
-                empty_category_id=int(
-                    support_values["empty_category_id"]
-                ),
-            )
-        ),
-        routing_rvq=ZTPMaskOperandRVQConfig(
-            events_per_group=int(routing_values["events_per_group"]),
-            index_bits=int(routing_values["index_bits"]),
-            residual_word_bits=int(
-                routing_values["residual_word_bits"]
-            ),
-            stage_count=int(routing_values["stage_count"]),
-            codebook_size=int(routing_values["codebook_size"]),
-            hidden_dim=int(config["hidden_dim"]),
-            layout=str(routing_values["layout"]),
-            document_latent_dim=int(
-                routing_values["document_latent_dim"]
-            ),
-            exact_residuals=bool(routing_values["exact_residuals"]),
-        ),
-        routing_rvq_fit_loss_weight=float(
-            routing_values["fit_loss_weight"]
-        ),
-    )
-
-
 __all__ = [
     "continuous_sit_config_from_mapping",
     "scale_token_counts",
     "sparse_multilod_sit_config_from_mapping",
-    "stochastic_sit_routing_config_from_mapping",
-    "ztp_sit_sparsity_config_from_mapping",
 ]

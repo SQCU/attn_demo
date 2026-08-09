@@ -1,9 +1,6 @@
 """Causal GT/estimator meta-sampling contracts for sparse tensor programs."""
 
-from collections.abc import Callable
 from dataclasses import dataclass
-from typing import NamedTuple
-
 import torch
 
 from .sparse_multilod import (
@@ -32,27 +29,6 @@ class SparseFrontierEstimatorSequence:
     @property
     def row_count(self) -> int:
         return self.scale_ids.shape[0]
-
-
-class SparseFrontierEstimatorStep(NamedTuple):
-    """One no-grad causal query and its tensor-only continuation state."""
-
-    logits: torch.Tensor
-    state: object
-
-
-class SparseFrontierEstimator(NamedTuple):
-    """Sampling and teacher forcing through one parameterized causal head."""
-
-    prefill: Callable[
-        [SparseFrontierEstimatorSequence],
-        SparseFrontierEstimatorStep,
-    ]
-    append: Callable[
-        [SparseFrontierEstimatorSequence, object],
-        SparseFrontierEstimatorStep,
-    ]
-    teacher: Callable[[SparseFrontierEstimatorSequence], torch.Tensor]
 
 
 @dataclass(slots=True)
@@ -115,9 +91,7 @@ def estimator_probability_from_perplexity(
 
 __all__ = [
     "SampledSparseFrontierBatch",
-    "SparseFrontierEstimator",
     "SparseFrontierEstimatorSequence",
-    "SparseFrontierEstimatorStep",
     "SparseFrontierSamplingConfig",
     "SparseFrontierSamplingTraceBatch",
     "estimator_probability_from_perplexity",

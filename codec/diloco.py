@@ -13,6 +13,7 @@ is a ``torch.compile`` boundary.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 import socket
 import struct
@@ -48,6 +49,14 @@ class PeerDelta:
     local_metadata: DiLoCoDeltaMetadata
     peer_metadata: DiLoCoDeltaMetadata
     exchange_seconds: float
+
+
+@dataclass(frozen=True, slots=True)
+class DiLoCoAdoption:
+    """One outer optimizer delta plus leader-only telemetry."""
+
+    parameter_deltas: tuple[torch.Tensor, ...]
+    telemetry: dict[str, object] | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -478,9 +487,9 @@ class AsyncPeerDeltaTransport:
 
 
 def _parameter_layout(
-    model: torch.nn.Module,
+    parameters: Iterable[torch.nn.Parameter],
 ) -> tuple[tuple[torch.nn.Parameter, ...], tuple[int, ...], int]:
-    parameters = tuple(model.parameters())
+    parameters = tuple(parameters)
     offsets = []
     element_count = 0
     for parameter in parameters:
@@ -504,17 +513,15 @@ def _pack_parameters(
     torch._foreach_copy_(destination_views, source_views)
 
 
-def _unpack_parameters(
+def _parameter_views(
     source: torch.Tensor,
     parameters: tuple[torch.nn.Parameter, ...],
     offsets: tuple[int, ...],
-) -> None:
-    with torch.no_grad():
-        source_views = tuple(
-            source.narrow(0, offset, parameter.numel()).view_as(parameter)
-            for parameter, offset in zip(parameters, offsets)
-        )
-        torch._foreach_copy_(parameters, source_views)
+) -> tuple[torch.Tensor, ...]:
+    return tuple(
+        source.narrow(0, offset, parameter.numel()).view_as(parameter)
+        for parameter, offset in zip(parameters, offsets, strict=True)
+    )
 
 
 class DiLoCoIsland:
@@ -527,7 +534,7 @@ class DiLoCoIsland:
 
     def __init__(
         self,
-        model: torch.nn.Module,
+        parameters: Iterable[torch.nn.Parameter],
         *,
         rank: int,
         world_size: int,
@@ -540,7 +547,7 @@ class DiLoCoIsland:
         self.device = device
         self.configuration = configuration
         self.parameters, self.offsets, element_count = _parameter_layout(
-            model
+            parameters
         )
         parameter_dtype = self.parameters[0].dtype
         self.base = torch.empty(
@@ -562,16 +569,6 @@ class DiLoCoIsland:
             if rank == 0
             else None
         )
-        self.aggregate_host = (
-            torch.empty(
-                element_count,
-                dtype=parameter_dtype,
-                device="cpu",
-                pin_memory=True,
-            )
-            if rank == 0
-            else None
-        )
         self.pending_local_delta: torch.Tensor | None = None
         initial_base = torch.empty(
             element_count,
@@ -581,7 +578,6 @@ class DiLoCoIsland:
         _pack_parameters(self.parameters, self.offsets, initial_base)
         self.base.copy_(initial_base)
         del initial_base
-        torch.cuda.empty_cache()
 
         self.base_generation = 0
         self.delta_step_begin = 0
@@ -630,7 +626,7 @@ class DiLoCoIsland:
         *,
         step_end: int,
         example_end: int,
-    ) -> dict[str, object] | None:
+    ) -> DiLoCoAdoption | None:
         interval = int(self.configuration["outer_interval_optimizer_steps"])
         if step_end % interval:
             return None
@@ -659,7 +655,6 @@ class DiLoCoIsland:
             self.shutdown_canceled_proposal = had_unadopted_proposal
         if self.pending_local_delta is not None:
             self.pending_local_delta = None
-            torch.cuda.empty_cache()
         return ()
 
     def _publish(
@@ -733,16 +728,18 @@ class DiLoCoIsland:
     def _adopt(
         self,
         result: PeerDelta | None,
-    ) -> dict[str, object] | None:
-        metadata = torch.zeros(
-            3,
-            dtype=torch.int64,
-            device=self.device,
-        )
+    ) -> DiLoCoAdoption | None:
         aggregate = self.pending_local_delta
         if aggregate is None:
             raise RuntimeError("DiLoCo adoption has no published local delta")
-        if self.rank == 0 and result is not None:
+        base_device = torch.empty(
+            self.base.shape,
+            dtype=self.base.dtype,
+            device=self.device,
+        )
+        if self.rank == 0:
+            if result is None:
+                raise RuntimeError("DiLoCo leader adoption requires a peer delta")
             torch.cuda.current_stream(self.device).wait_event(result.ready)
             local_mass = float(result.local_metadata.sample_count)
             peer_mass = float(result.peer_metadata.sample_count)
@@ -761,34 +758,40 @@ class DiLoCoIsland:
             learning_rate = float(
                 self.configuration["outer_learning_rate"]
             )
-            self.aggregate_host.copy_(aggregate, non_blocking=True)
-            torch.cuda.current_stream(self.device).synchronize()
-            self.outer_velocity.mul_(momentum).add_(self.aggregate_host)
-            self.base.add_(self.aggregate_host, alpha=learning_rate)
-            self.base.add_(
+            outer_velocity_device = torch.empty_like(base_device)
+            base_device.copy_(self.base, non_blocking=True)
+            outer_velocity_device.copy_(
                 self.outer_velocity,
+                non_blocking=True,
+            )
+            outer_velocity_device.mul_(momentum).add_(aggregate)
+            base_device.add_(aggregate, alpha=learning_rate)
+            base_device.add_(
+                outer_velocity_device,
                 alpha=learning_rate * momentum,
             )
-            metadata[0] = 1
-            metadata[1] = result.local_metadata.inner_step_end
-            metadata[2] = result.local_metadata.sample_count
-        if self.world_size > 1:
-            distributed.broadcast(metadata, src=0)
-        if not bool(metadata[0].item()):
-            return None
-        base_device = torch.empty(
-            self.base.shape,
-            dtype=self.base.dtype,
-            device=self.device,
-        )
-        if self.rank == 0:
-            base_device.copy_(self.base, non_blocking=True)
+            self.base.copy_(base_device, non_blocking=True)
+            self.outer_velocity.copy_(
+                outer_velocity_device,
+                non_blocking=True,
+            )
+            del outer_velocity_device
         if self.world_size > 1:
             distributed.broadcast(base_device, src=0)
-        _unpack_parameters(base_device, self.parameters, self.offsets)
         if self.rank != 0:
             self.base.copy_(base_device, non_blocking=True)
-        torch.cuda.current_stream(self.device).synchronize()
+        current_parameters = torch.empty_like(base_device)
+        _pack_parameters(
+            self.parameters,
+            self.offsets,
+            current_parameters,
+        )
+        current_parameters.neg_().add_(base_device)
+        parameter_deltas = _parameter_views(
+            current_parameters,
+            self.parameters,
+            self.offsets,
+        )
         del base_device
         self.base_generation += 1
         self.delta_step_begin = self.submitted_step_end
@@ -796,24 +799,25 @@ class DiLoCoIsland:
         self.snapshot_live = False
         self.adoptions += 1
         self.pending_local_delta = None
-        if self.rank != 0:
-            del aggregate
-            torch.cuda.empty_cache()
-            return None
-        consumed = torch.cuda.Event()
-        consumed.record(torch.cuda.current_stream(self.device))
-        self.transport.release(consumed)
-        self.exchange_seconds += result.exchange_seconds
+        telemetry = None
+        if self.rank == 0:
+            consumed = torch.cuda.Event()
+            consumed.record(torch.cuda.current_stream(self.device))
+            self.transport.release(consumed)
+            self.exchange_seconds += result.exchange_seconds
+            telemetry = {
+                "base_generation": self.base_generation,
+                "inner_step_begin": result.local_metadata.inner_step_begin,
+                "inner_step_end": result.local_metadata.inner_step_end,
+                "local_sample_count": result.local_metadata.sample_count,
+                "peer_sample_count": result.peer_metadata.sample_count,
+                "exchange_seconds": result.exchange_seconds,
+            }
         del aggregate
-        torch.cuda.empty_cache()
-        return {
-            "base_generation": self.base_generation,
-            "inner_step_begin": result.local_metadata.inner_step_begin,
-            "inner_step_end": result.local_metadata.inner_step_end,
-            "local_sample_count": result.local_metadata.sample_count,
-            "peer_sample_count": result.peer_metadata.sample_count,
-            "exchange_seconds": result.exchange_seconds,
-        }
+        return DiLoCoAdoption(
+            parameter_deltas=parameter_deltas,
+            telemetry=telemetry,
+        )
 
     def telemetry(self) -> dict[str, object]:
         return {
@@ -859,12 +863,13 @@ class DiLoCoIsland:
         self.busy_boundaries = int(state["busy_boundaries"])
         self.exchange_seconds = float(state["exchange_seconds"])
         self.shutdown_canceled_proposal = bool(
-            state.get("shutdown_canceled_proposal", False)
+            state["shutdown_canceled_proposal"]
         )
 
 
 __all__ = [
     "AsyncPeerDeltaTransport",
+    "DiLoCoAdoption",
     "DiLoCoDeltaMetadata",
     "DiLoCoIsland",
     "PeerDelta",

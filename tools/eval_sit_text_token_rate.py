@@ -262,7 +262,7 @@ def evaluate(
     )
     if envelope is not None:
         model.load_state_dict(envelope["model_state"], strict=True)
-    model.prepare_compiled_execution_(maximum_documents=1).eval()
+    model.eval()
 
     tokenizer_name = str(text_evaluation["text_tokenizer"])
     tokenizer = tiktoken.get_encoding(tokenizer_name)

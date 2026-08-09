@@ -139,43 +139,6 @@ from .sparse_multilod_sit import (
     SparseMultiLODOutput,
     SparseMultiLODSITConfig,
 )
-from .stochastic_sit_routing import (
-    StochasticCoefficientSupportConfig,
-    StochasticCoefficientSupportRouter,
-    StochasticCoefficientSupportRouting,
-    StochasticLatentEmissionConfig,
-    StochasticLatentEmissionRouter,
-    StochasticLatentEmissionRouting,
-    StochasticRoutedContinuousSpectralImageTokenizer,
-    StochasticSITEncoderForward,
-    StochasticSITRouting,
-    StochasticSITRoutingConfig,
-)
-from .ztp_rvq_prefix_decoder import (
-    PublicRouteContinuousSITDecoding,
-    PublicRouteContinuousSITEncoding,
-    densify_public_route_decoding,
-)
-from .ztp_sit_sparsity import (
-    SharedCausalSupportRoute,
-    SharedCausalSupportRouteConfig,
-    ZTPCategoricalSelection,
-    ZTPCategoricalSparseContinuousSpectralImageTokenizer,
-    ZTPSITSparsityConfig,
-    ZTPSITSparsityObservations,
-    ZTPSparseSITEncoderForward,
-)
-from .ztp_mask_operand_rvq import (
-    PackedZTPMaskOperandTokens,
-    ZTPMaskModOperands,
-    ZTPMaskOperandRVQ,
-    ZTPMaskOperandRVQConfig,
-    selected_probability_logit_bias,
-    ztp_causal_mask_mod,
-)
-from .ztp_document_route_rvq import ZTPDocumentRouteRVQ
-
-
 # These concise names describe the semantic boundary used by new codec
 # compositions. The implementation names remain public for direct inspection.
 RouterOutput = VariableSupportRouting
@@ -221,8 +184,6 @@ __all__ = [
     "EpsilonZTCFieldRVQEncoding",
     "PackedEpsilonZTCSequence",
     "epsilon_ztc_mask_logits",
-    "SharedCausalSupportRoute",
-    "SharedCausalSupportRouteConfig",
     "HardIdentityQuantization",
     "HouseholderMatrixTile",
     "HouseholderTilePlan",
@@ -248,11 +209,7 @@ __all__ = [
     "LogSNRCatPatchAutoencoder",
     "LogSNRCatSubspaceSparsity",
     "PackedPatchField",
-    "PackedZTPMaskOperandTokens",
     "PrefixZeroUnpack",
-    "PublicRouteContinuousSITDecoding",
-    "PublicRouteContinuousSITEncoding",
-    "densify_public_route_decoding",
     "PackedDeltaReadout",
     "RMSPostNorm",
     "CausalSourceRelativeRMSGate",
@@ -274,16 +231,6 @@ __all__ = [
     "SparseMultiLODOutput",
     "SparseMultiLODSITConfig",
     "StreamingHouseholder",
-    "StochasticCoefficientSupportConfig",
-    "StochasticCoefficientSupportRouter",
-    "StochasticCoefficientSupportRouting",
-    "StochasticLatentEmissionConfig",
-    "StochasticLatentEmissionRouter",
-    "StochasticLatentEmissionRouting",
-    "StochasticRoutedContinuousSpectralImageTokenizer",
-    "StochasticSITEncoderForward",
-    "StochasticSITRouting",
-    "StochasticSITRoutingConfig",
     "TopKRouting",
     "TiedOrthogonalFiniteScalarQuantizer",
     "UpdateOutput",
@@ -304,15 +251,4 @@ __all__ = [
     "patches_to_coefficients",
     "topk_straight_through",
     "variable_topk_straight_through",
-    "ZTPCategoricalSelection",
-    "ZTPCategoricalSparseContinuousSpectralImageTokenizer",
-    "ZTPSITSparsityConfig",
-    "ZTPSITSparsityObservations",
-    "ZTPSparseSITEncoderForward",
-    "ZTPMaskModOperands",
-    "ZTPMaskOperandRVQ",
-    "ZTPMaskOperandRVQConfig",
-    "ZTPDocumentRouteRVQ",
-    "selected_probability_logit_bias",
-    "ztp_causal_mask_mod",
 ]

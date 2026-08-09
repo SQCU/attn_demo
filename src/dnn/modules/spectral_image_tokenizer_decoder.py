@@ -4,16 +4,15 @@ from typing import NamedTuple
 
 import torch
 from torch import nn
+from torch.nn.attention.flex_attention import BlockMask
 from de_fault_transformer.factorized_projection import (
+    ConfiguredLatentEmbedding,
     FactorizedProjectionRegularization,
     IndependentOutputProjectionBank,
-    Scalar2Of4OptimizerParameter,
     SharedBasisOutputProjectionBank,
     TiedOutputProjectionBank,
 )
-from de_fault_transformer.human_sand_execution import (
-    HumanSandExecutionWorkspace,
-)
+from de_fault_transformer.human_sand_execution import HumanSandExecutionWorkspace
 from de_fault_transformer.packed_literal_prefix import (
     PackedLiteralPrefixEmbedding,
     PackedLiteralPrefixEmbeddingConfig,
@@ -27,11 +26,11 @@ from de_fault_transformer.integer_metadata_rvq import (
 from src.data import DecoderExecutionTensorPacket
 
 from .spectral_image_tokenizer_config import ContinuousSITConfig
-from .configured_projection import ConfiguredLatentEmbedding
 from .spectral_image_tokenizer_encoder import ContinuousSITEncoding
 from .spectral_image_tokenizer_transformer import (
     PackedCausalTransformer,
 )
+from .sparse_packed_attention import build_sparse_packed_local_causal_block_mask
 
 
 class ContinuousSITDecoding(NamedTuple):
@@ -39,6 +38,7 @@ class ContinuousSITDecoding(NamedTuple):
 
     scale_values: tuple[torch.Tensor, ...]
     states: torch.Tensor
+    block_mask: BlockMask
 
 
 class ContinuousSITDecoder(nn.Module):
@@ -48,6 +48,7 @@ class ContinuousSITDecoder(nn.Module):
         self,
         config: ContinuousSITConfig,
         *,
+        human_sand_workspace: HumanSandExecutionWorkspace,
         device: torch.device | str,
         dtype: torch.dtype,
     ) -> None:
@@ -58,6 +59,7 @@ class ContinuousSITDecoder(nn.Module):
             config.hidden_dim,
             config.decoder_backbone.projection,
             seed_offset=10000,
+            human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )
@@ -74,6 +76,7 @@ class ContinuousSITDecoder(nn.Module):
         )
         self.backbone = PackedCausalTransformer(
             config.decoder_backbone,
+            human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )
@@ -129,83 +132,6 @@ class ContinuousSITDecoder(nn.Module):
         )
         self.config = config
 
-    def prepare_compiled_execution_(
-        self,
-        *,
-        maximum_documents: int | None,
-        maximum_sequence_rows: int | None = None,
-        prepare_expert_providers: bool = True,
-        human_sand_workspace: HumanSandExecutionWorkspace | None = None,
-    ) -> "ContinuousSITDecoder":
-        backbone = self.config.decoder_backbone
-        top_k = backbone.ffn.top_k
-        if maximum_sequence_rows is not None and maximum_sequence_rows <= 0:
-            raise ValueError("maximum_sequence_rows must be positive")
-        if maximum_sequence_rows is None:
-            if maximum_documents is None or self.config.tokens_per_scale is None:
-                raise ValueError(
-                    "decoder execution preparation requires a sequence-row capacity"
-                )
-            maximum_sequence_rows = (
-                maximum_documents
-                * (
-                    sum(self.config.tokens_per_scale)
-                    + self.config.metadata_rvq_stage_count
-                    + 5
-                )
-            )
-        maximum_routed_rows = (
-            maximum_sequence_rows * top_k
-        )
-        self.backbone.prepare_compiled_execution_(
-            maximum_routed_rows=maximum_routed_rows,
-            maximum_sequence_rows=maximum_sequence_rows,
-            prepare_expert_providers=prepare_expert_providers,
-            human_sand_workspace=human_sand_workspace,
-        )
-        self.latent_embedding.preflight(
-            maximum_sequence_rows,
-            human_sand_workspace=human_sand_workspace,
-        )
-        if (
-            self.factorized_patch_outputs is not None
-            and self.config.tokens_per_scale is not None
-        ):
-            self.factorized_patch_outputs.preflight(tuple(
-                maximum_documents * tokens
-                for tokens in self.config.tokens_per_scale
-            ))
-        if (
-            self.independent_patch_outputs is not None
-            and self.config.tokens_per_scale is not None
-        ):
-            self.independent_patch_outputs.preflight(tuple(
-                maximum_documents * tokens
-                for tokens in self.config.tokens_per_scale
-            ))
-        if (
-            self.tied_patch_outputs is not None
-            and self.config.tokens_per_scale is not None
-        ):
-            self.tied_patch_outputs.preflight(tuple(
-                maximum_documents * tokens
-                for tokens in self.config.tokens_per_scale
-            ))
-        return self
-
-    def update_sparse_router_bias_(self) -> None:
-        self.backbone.update_sparse_router_bias_()
-
-    def refresh_low_precision_training_state_(self) -> None:
-        self.backbone.refresh_low_precision_training_state_()
-        self.latent_embedding.refresh_low_precision_training_state_()
-        if self.factorized_patch_outputs is not None:
-            self.factorized_patch_outputs.refresh_low_precision_training_state_()
-        if self.independent_patch_outputs is not None:
-            self.independent_patch_outputs.refresh_low_precision_training_state_()
-        if self.tied_patch_outputs is not None:
-            self.tied_patch_outputs.refresh_low_precision_training_state_()
-
     def projection_regularization(
         self,
     ) -> FactorizedProjectionRegularization:
@@ -224,23 +150,6 @@ class ContinuousSITDecoder(nn.Module):
             strips=zero,
             bases=zero,
         )
-
-    def scalar_2of4_optimizer_parameters(
-        self,
-    ) -> tuple[Scalar2Of4OptimizerParameter, ...]:
-        if self.factorized_patch_outputs is not None:
-            return (
-                self.factorized_patch_outputs
-                .scalar_2of4_optimizer_parameters()
-            )
-        if self.independent_patch_outputs is not None:
-            return (
-                self.independent_patch_outputs
-                .scalar_2of4_optimizer_parameters()
-            )
-        if self.tied_patch_outputs is not None:
-            return self.tied_patch_outputs.scalar_2of4_optimizer_parameters()
-        return ()
 
     def forward(
         self,
@@ -279,10 +188,26 @@ class ContinuousSITDecoder(nn.Module):
         """Run the accepted decoder from an explicit in-channel prefix."""
 
         content_state_indices = packed.continuous_positions
+        document_counts = packed.document_offsets.diff().to(torch.int64)
+        document_ids = torch.repeat_interleave(
+            torch.arange(
+                document_counts.shape[0],
+                dtype=torch.int64,
+                device=packed.values.device,
+            ),
+            document_counts,
+            output_size=packed.values.shape[0],
+        )
+        block_mask = build_sparse_packed_local_causal_block_mask(
+            document_offsets=packed.document_offsets,
+            document_ids=document_ids,
+            positions=packed.local_ordinals,
+            local_window=self.backbone.config.context_length,
+        )
         hidden = self.backbone(
             packed.values,
-            packed.document_offsets,
             packed.local_ordinals,
+            block_mask,
         )
         scale_values = self.project_content_rows(
             hidden.index_select(0, content_state_indices),
@@ -291,6 +216,7 @@ class ContinuousSITDecoder(nn.Module):
         return ContinuousSITDecoding(
             scale_values=scale_values,
             states=hidden,
+            block_mask=block_mask,
         )
 
     def project_content_rows(

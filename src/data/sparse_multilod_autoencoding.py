@@ -25,12 +25,7 @@ from .sparse_coefficient_store import (
 )
 from .sparse_frontier_sampling import (
     SampledSparseFrontierBatch,
-    SparseFrontierEstimator,
-    SparseFrontierSamplingConfig,
     SparseFrontierSamplingTraceBatch,
-)
-from .sparse_frontier_tensor_program import (
-    sample_sparse_frontier_tensor_program,
 )
 from .sparse_metadata_triton import (
     prepare_sparse_normalization_metadata_tensors,
@@ -74,6 +69,14 @@ class PreparedSparseMultiLOD(NamedTuple):
 class PreparedSampledSparseMultiLOD(NamedTuple):
     prepared: PreparedSparseMultiLOD
     frontier_traces: SparseFrontierSamplingTraceBatch
+
+
+class SparseMultiLODCorpusInitialization(NamedTuple):
+    """Corpus statistics needed before the first sparse model execution."""
+
+    successor_mask_counts: torch.Tensor
+    log_relative_epsilon: torch.Tensor
+    metadata_rvq_rows: PackedIntegerDescriptorRows
 
 
 def prepare_sparse_multilod_metadata(
@@ -664,6 +667,47 @@ class SparseMultiLODDataModule:
             ground_truth_coefficients=sampled.ground_truth_coefficients,
         )
 
+    def prepare_corpus_initialization(
+        self,
+        sample_keys: Sequence[object],
+        *,
+        maximum_scale_count: int,
+        device: torch.device | str,
+    ) -> SparseMultiLODCorpusInitialization:
+        """Measure the admitted corpus tree without invoking an estimator."""
+
+        disk_cursors = self.cursors(
+            sample_keys,
+            maximum_scale_count=maximum_scale_count,
+        )
+        if not disk_cursors:
+            raise ValueError("corpus initialization requires at least one sample")
+        host_batch = pack_sparse_coefficient_cursors(disk_cursors)
+        target = torch.device(device)
+        if target.type == "cuda":
+            host_batch = host_batch.pin_memory()
+        resident = host_batch.resident_batch(target)
+        coefficients = resident.ground_truth_batch(
+            maximum_scale_count=maximum_scale_count,
+        )
+        prepared = prepare_sparse_multilod_batch(
+            coefficients,
+            serialization=self.serialization,
+            metadata_descriptor_width=self.metadata_descriptor_width,
+            scale_normalization_fractional_bits=(
+                self.scale_normalization_fractional_bits
+            ),
+            ground_truth_coefficients=coefficients,
+        )
+        masks = torch.cat(tuple(
+            scale.successor_masks for scale in coefficients.scales
+        )).to(torch.int64)
+        return SparseMultiLODCorpusInitialization(
+            successor_mask_counts=torch.bincount(masks, minlength=16),
+            log_relative_epsilon=prepared.log_relative_epsilon,
+            metadata_rvq_rows=prepared.metadata_rvq_rows,
+        )
+
     def cursors(
         self,
         sample_keys: Sequence[object],
@@ -678,62 +722,6 @@ class SparseMultiLODDataModule:
             for sample_key in sample_keys
         )
         return self.cursor_source(keys)
-
-    def prepare_sampled_frontiers(
-        self,
-        sample_keys: Sequence[object],
-        estimator: SparseFrontierEstimator,
-        sampling: SparseFrontierSamplingConfig,
-        *,
-        estimator_perplexity: float | Sequence[float],
-        device: torch.device | str,
-        generator: torch.Generator | None = None,
-    ) -> PreparedSampledSparseMultiLOD:
-        """Sample cursors first, then pack only the executed coefficient rows."""
-
-        disk_cursors = self.cursors(
-            sample_keys,
-            maximum_scale_count=sampling.maximum_scale_count,
-        )
-        if not disk_cursors:
-            raise ValueError("frontier preparation requires at least one sample")
-        host_batch = pack_sparse_coefficient_cursors(disk_cursors)
-        target = torch.device(device)
-        if target.type == "cuda":
-            host_batch = host_batch.pin_memory()
-        resident = host_batch.resident_batch(target)
-        sampled = self.sample_frontiers_from_resident_batch(
-            resident,
-            estimator,
-            sampling,
-            estimator_perplexity=estimator_perplexity,
-            generator=generator,
-        )
-        return PreparedSampledSparseMultiLOD(
-            prepared=self.prepare_sampled_batch(sampled),
-            frontier_traces=sampled.trace,
-        )
-
-    def sample_frontiers_from_resident_batch(
-        self,
-        resident: SparseResidentCoefficientBatch,
-        estimator: SparseFrontierEstimator,
-        sampling: SparseFrontierSamplingConfig,
-        *,
-        estimator_perplexity: float | Sequence[float],
-        generator: torch.Generator | None = None,
-    ) -> SampledSparseFrontierBatch:
-        return sample_sparse_frontier_tensor_program(
-            resident,
-            estimator,
-            sampling,
-            estimator_perplexity=estimator_perplexity,
-            scale_normalization_fractional_bits=(
-                self.scale_normalization_fractional_bits
-            ),
-            generator=generator,
-        )
-
 
 def open_sparse_multilod_data_module(
     reference: str,
@@ -802,6 +790,7 @@ def open_sparse_multilod_autoencoding_data_module(
 __all__ = [
     "PreparedSparseMultiLOD",
     "PreparedSampledSparseMultiLOD",
+    "SparseMultiLODCorpusInitialization",
     "SparseMultiLODDataModule",
     "SparseMultiLODCursorProducer",
     "open_sparse_multilod_data_module",

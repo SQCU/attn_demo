@@ -5,10 +5,12 @@ from typing import NamedTuple
 
 import torch
 from torch import nn
+from torch.nn.attention.flex_attention import BlockMask
 from de_fault_transformer.causal_auxiliary_head import (
     CausalAuxiliaryHead,
     CausalAuxiliaryHeadConfig,
 )
+from de_fault_transformer.human_sand_execution import HumanSandExecutionWorkspace
 
 
 class EpsilonSuccessorPredictions(NamedTuple):
@@ -23,10 +25,10 @@ class EpsilonSuccessorSequence(NamedTuple):
     """The one formal operand type shared by A, teacher, and B heads."""
 
     states: torch.Tensor
-    document_offsets: torch.Tensor
     positions: torch.Tensor
     query_indices: torch.Tensor
     conditions: torch.Tensor
+    block_mask: BlockMask
 
 
 class EpsilonSuccessorSequencePrediction(NamedTuple):
@@ -53,6 +55,7 @@ class AdaptedCausalAuxiliaryHead(nn.Module):
         config: CausalAuxiliaryHeadConfig,
         *,
         input_dim: int,
+        human_sand_workspace: HumanSandExecutionWorkspace,
         device: torch.device | str,
         dtype: torch.dtype,
     ) -> None:
@@ -70,6 +73,7 @@ class AdaptedCausalAuxiliaryHead(nn.Module):
         )
         self.head = CausalAuxiliaryHead(
             config,
+            human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )
@@ -82,21 +86,18 @@ class AdaptedCausalAuxiliaryHead(nn.Module):
     def condition_projection(self) -> nn.Linear:
         return self.head.condition_projection
 
-    def prepare_compiled_execution_(self) -> None:
-        self.head.prepare_compiled_execution_()
-
     def contextualize(
         self,
         states: torch.Tensor,
-        document_offsets: torch.Tensor,
         positions: torch.Tensor,
         query_indices: torch.Tensor,
+        block_mask: BlockMask,
     ) -> torch.Tensor:
-        return self.head.contextualize(
+        return self.head.contextualize_masked(
             self.input_projection(states),
-            document_offsets,
             positions,
             query_indices,
+            block_mask,
         )
 
     def classify(
@@ -109,17 +110,17 @@ class AdaptedCausalAuxiliaryHead(nn.Module):
     def forward(
         self,
         states: torch.Tensor,
-        document_offsets: torch.Tensor,
         positions: torch.Tensor,
         query_indices: torch.Tensor,
         conditions: torch.Tensor,
+        block_mask: BlockMask,
     ) -> torch.Tensor:
         return self.classify(
             self.contextualize(
                 states,
-                document_offsets,
                 positions,
                 query_indices,
+                block_mask,
             ),
             conditions,
         )
@@ -132,10 +133,10 @@ class AdaptedCausalAuxiliaryHead(nn.Module):
 
         return EpsilonSuccessorSequencePrediction(logits=self(
             sequence.states,
-            sequence.document_offsets,
             sequence.positions,
             sequence.query_indices,
             sequence.conditions,
+            sequence.block_mask,
         ))
 
 
@@ -147,6 +148,7 @@ class EpsilonSuccessorPredictor(nn.Module):
         config: EpsilonSuccessorConfig,
         *,
         input_dim: int,
+        human_sand_workspace: HumanSandExecutionWorkspace,
         device: torch.device | str,
         dtype: torch.dtype,
     ) -> None:
@@ -154,6 +156,7 @@ class EpsilonSuccessorPredictor(nn.Module):
         self.teacher = AdaptedCausalAuxiliaryHead(
             config.teacher,
             input_dim=input_dim,
+            human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )
@@ -163,6 +166,7 @@ class EpsilonSuccessorPredictor(nn.Module):
             else AdaptedCausalAuxiliaryHead(
                 config.student,
                 input_dim=input_dim,
+                human_sand_workspace=human_sand_workspace,
                 device=device,
                 dtype=dtype,
             )
@@ -170,53 +174,48 @@ class EpsilonSuccessorPredictor(nn.Module):
         self.decoder = AdaptedCausalAuxiliaryHead(
             config.decoder,
             input_dim=input_dim,
+            human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )
-
-    def prepare_compiled_execution_(self) -> None:
-        self.teacher.prepare_compiled_execution_()
-        if self.student is not None:
-            self.student.prepare_compiled_execution_()
-        self.decoder.prepare_compiled_execution_()
 
     def forward(
         self,
         teacher_states: torch.Tensor,
         student_states: torch.Tensor,
-        encoder_document_offsets: torch.Tensor,
         encoder_positions: torch.Tensor,
         encoder_query_indices: torch.Tensor,
+        encoder_block_mask: BlockMask,
         decoder_states: torch.Tensor,
-        decoder_document_offsets: torch.Tensor,
         decoder_positions: torch.Tensor,
         decoder_query_indices: torch.Tensor,
+        decoder_block_mask: BlockMask,
         conditions: torch.Tensor,
     ) -> EpsilonSuccessorPredictions:
         teacher_logits = self.teacher(
             teacher_states,
-            encoder_document_offsets,
             encoder_positions,
             encoder_query_indices,
             conditions,
+            encoder_block_mask,
         )
         student_logits = (
             None
             if self.student is None
             else self.student(
                 student_states,
-                encoder_document_offsets,
                 encoder_positions,
                 encoder_query_indices,
                 conditions,
+                encoder_block_mask,
             )
         )
         decoder_logits = self.decoder(
             decoder_states,
-            decoder_document_offsets,
             decoder_positions,
             decoder_query_indices,
             conditions,
+            decoder_block_mask,
         )
         return EpsilonSuccessorPredictions(
             teacher_logits=teacher_logits,

@@ -13,6 +13,7 @@ from pathlib import Path
 import random
 import sys
 import time
+from typing import cast
 
 # Sparse row counts deliberately change between calls.  Expandable allocator
 # segments keep those legitimate O(K) shape changes from stranding large free
@@ -24,24 +25,21 @@ os.environ.setdefault(
 
 import torch
 import torch.distributed as distributed
-from torch import nn
 
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from codec.diloco import DiLoCoIsland  # noqa: E402
-from codec.compiled_execution import (  # noqa: E402
-    compile_codec_dnn_scopes,
-    configure_codec_symbolic_shapes,
-)
+from codec.compiled_execution import compile_codec_model  # noqa: E402
 from codec.device_metrics import transfer_tensors  # noqa: E402
-from codec.master_adamw import FP32MasterAdamW  # noqa: E402
+from codec.epsilon_ztc_frontier import sample_sparse_frontier  # noqa: E402
 from codec.sit_continuous_experiment import (  # noqa: E402
     DTYPES,
     build_codec,
     load_configuration,
 )
+from de_fault_transformer.optimizer import FP32MasterAdamW  # noqa: E402
 from de_fault_transformer.train import OverlappedGradientAccumulator  # noqa: E402
 from src.data import (  # noqa: E402
     ScaleSupportCurriculum,
@@ -52,6 +50,9 @@ from src.data import (  # noqa: E402
     pack_sparse_coefficient_cursors,
     sparse_tree_law_from_cursors,
     sparse_tree_law_to,
+)
+from src.dnn.modules import (  # noqa: E402
+    SparseMultiLODContinuousSpectralImageTokenizer,
 )
 from src.losses import (  # noqa: E402
     combine_sparse_reconstruction_tree_statistics,
@@ -242,11 +243,6 @@ def _sampling_configuration(configuration, active_scale_count: int):
     )
 
 
-def _mask_counts(traces, device):
-    targets = torch.cat(traces.scale_target_masks).to(torch.int64)
-    return torch.bincount(targets, minlength=16).to(device=device)
-
-
 def _sparse_tree_device_metrics(target, reconstructed, comparison, *, prefix):
     """Collect one sparse-law comparison without observing its device values."""
 
@@ -307,7 +303,6 @@ def train(
     island_name: str | None,
 ) -> Path:
     configuration = load_configuration(configuration_path)
-    configure_codec_symbolic_shapes(configuration)
     runtime = configuration["runtime"]
     deployment = _deployment(deployment_path, island_name)
     rank, world_size, local_rank, device = _distributed_context(configuration)
@@ -330,11 +325,14 @@ def train(
 
     model_values = configuration["model"]
     dtype = DTYPES[str(model_values["dtype"])]
-    model = build_codec(
-        model_values,
-        (48, 144),
-        device=device,
-        dtype=dtype,
+    model = cast(
+        SparseMultiLODContinuousSpectralImageTokenizer,
+        build_codec(
+            model_values,
+            (48, 144),
+            device=device,
+            dtype=dtype,
+        ),
     ).to(device).train()
     data_module = open_sparse_multilod_autoencoding_data_module(
         model_configuration=model_values,
@@ -382,23 +380,6 @@ def train(
             state=state["resolution_curriculum"],
         )
 
-    # The initialization draw is a real estimator forward.  Prepare every
-    # configured projection/attention/expert operation before that first use;
-    # data-supported parameter initialization below still precedes graph
-    # compilation, so compiled graphs observe the initialized coordinates.
-    preflight_rows_per_document = int(
-        training["projection_preflight_content_rows_per_document"]
-    )
-    if preflight_rows_per_document <= 0:
-        raise ValueError(
-            "projection_preflight_content_rows_per_document must be positive"
-        )
-    projection_preflight_content_rows = physical * preflight_rows_per_document
-    model.prepare_compiled_execution_(
-        maximum_documents=physical,
-        maximum_content_rows=projection_preflight_content_rows,
-    ).train()
-
     initial_keys = _sample_keys(
         configuration,
         images_seen=int(state["images_seen"]),
@@ -411,166 +392,40 @@ def train(
         island_id=0,
         island_count=1,
     )
-    initial = data_module.prepare_sampled_frontiers(
-        initial_keys,
-        model.frontier_estimator(),
-        _sampling_configuration(configuration, curriculum.active_scale_count),
-        estimator_perplexity=tuple(
-            float(value)
-            for value in state["frontier_perplexity_ema_by_scale"]
-        ),
-        device=device,
-    )
     if checkpoint is None:
-        counts = _mask_counts(initial.frontier_traces, device)
+        corpus = data_module.prepare_corpus_initialization(
+            initial_keys,
+            maximum_scale_count=curriculum.active_scale_count,
+            device=device,
+        )
+        counts = corpus.successor_mask_counts
+        epsilon_statistics = torch.stack((
+            corpus.log_relative_epsilon.float().sum(),
+            corpus.log_relative_epsilon.new_tensor(
+                corpus.log_relative_epsilon.numel(),
+                dtype=torch.float32,
+            ),
+        ))
         if world_size > 1:
             distributed.all_reduce(counts)
+            distributed.all_reduce(epsilon_statistics)
+        mean_log_relative_epsilon = (
+            epsilon_statistics[0] / epsilon_statistics[1].clamp_min(1.0)
+        )
         model.initialize_frontier_estimator_from_mask_counts_(
             counts,
-            initial.prepared.log_relative_epsilon,
+            mean_log_relative_epsilon,
         )
         if model.config.metadata_rvq_data_supported_initialization:
             if rank == 0:
                 model.initialize_metadata_rvq_from_rows_(
-                    initial.prepared.metadata_rvq_rows.values
+                    corpus.metadata_rvq_rows.values
                 )
             if world_size > 1:
                 for codebook in model.encoder.metadata_rvq.codebooks:
                     distributed.broadcast(codebook.data, src=0)
+        del corpus, counts, epsilon_statistics, mean_log_relative_epsilon
 
-    compile_codec_dnn_scopes(model, configuration)
-    preflight_sampling = _sampling_configuration(
-        configuration,
-        curriculum.active_scale_count,
-    )
-    preflight_perplexity = (
-        float(preflight_sampling.category_count) - 1.0e-3
-    )
-    with torch.random.fork_rng(devices=(device.index or 0,)):
-        preflight = data_module.prepare_sampled_frontiers(
-            initial_keys,
-            model.frontier_estimator(),
-            preflight_sampling,
-            estimator_perplexity=(preflight_perplexity,) * (
-                curriculum.active_scale_count
-            ),
-            device=device,
-        )
-        sparse_frontier_losses(preflight.frontier_traces).nll.backward()
-    model.zero_grad(set_to_none=True)
-    del preflight, initial
-    backbone_graph_repeats = int(
-        os.environ.get("SIT_CUDAGRAPH_BACKBONE_PROFILE", "0")
-    )
-    if backbone_graph_repeats > 0:
-        backbone = model.encoder.backbone
-        eager_backbone_forward = backbone.forward_prepared
-        backbone_graph_profiled = False
-
-        def profile_backbone_graph(states, positions, execution_layout):
-            nonlocal backbone_graph_profiled
-            result = eager_backbone_forward(
-                states,
-                positions,
-                execution_layout,
-            )
-            if backbone_graph_profiled:
-                return result
-            backbone_graph_profiled = True
-            capture_stream = torch.cuda.Stream(device=device)
-            capture_stream.wait_stream(torch.cuda.current_stream(device))
-            with torch.no_grad(), torch.cuda.stream(capture_stream):
-                for _ in range(3):
-                    graph_result = eager_backbone_forward(
-                        states,
-                        positions,
-                        execution_layout,
-                    )
-            capture_stream.synchronize()
-            if int(os.environ.get("SIT_TORCH_PROFILE_BACKBONE", "0")) > 0:
-                with torch.profiler.profile(
-                    activities=(
-                        torch.profiler.ProfilerActivity.CPU,
-                        torch.profiler.ProfilerActivity.CUDA,
-                    ),
-                    record_shapes=True,
-                ) as backbone_profile:
-                    with torch.no_grad():
-                        eager_backbone_forward(
-                            states,
-                            positions,
-                            execution_layout,
-                        )
-                torch.cuda.synchronize(device)
-                print(
-                    backbone_profile.key_averages(
-                        group_by_input_shape=True,
-                    ).table(
-                        sort_by="self_cuda_time_total",
-                        row_limit=40,
-                    )
-                )
-            eager_started = torch.cuda.Event(enable_timing=True)
-            eager_finished = torch.cuda.Event(enable_timing=True)
-            eager_started.record()
-            with torch.no_grad():
-                for _ in range(backbone_graph_repeats):
-                    graph_result = eager_backbone_forward(
-                        states,
-                        positions,
-                        execution_layout,
-                    )
-            eager_finished.record()
-            eager_finished.synchronize()
-            print(
-                "SIT eager whole-backbone profile: "
-                f"{eager_started.elapsed_time(eager_finished) / backbone_graph_repeats:.3f} "
-                "ms/call"
-            )
-            backbone_graph = torch.cuda.CUDAGraph()
-            with torch.no_grad(), torch.cuda.graph(
-                backbone_graph,
-                stream=capture_stream,
-            ):
-                graph_result = eager_backbone_forward(
-                    states,
-                    positions,
-                    execution_layout,
-                )
-            graph_started = torch.cuda.Event(enable_timing=True)
-            graph_finished = torch.cuda.Event(enable_timing=True)
-            graph_started.record()
-            for _ in range(backbone_graph_repeats):
-                backbone_graph.replay()
-            graph_finished.record()
-            graph_finished.synchronize()
-            print(
-                "SIT whole-backbone CUDA graph replay: "
-                f"{graph_started.elapsed_time(graph_finished) / backbone_graph_repeats:.3f} "
-                "ms/call"
-            )
-            del graph_result, backbone_graph
-            return result
-
-        backbone.forward_prepared = profile_backbone_graph
-
-    optimizer_values = configuration["optimizer"]
-    optimizer = FP32MasterAdamW(
-        model.parameters(),
-        scalar_2of4_parameters=(
-            model.scalar_2of4_optimizer_parameters()
-        ),
-        fused_epilogues=model.fused_optimizer_epilogues(),
-        lr=float(optimizer_values["learning_rate"]),
-        betas=(
-            float(optimizer_values["beta1"]),
-            float(optimizer_values["beta2"]),
-        ),
-        eps=float(optimizer_values["epsilon"]),
-        weight_decay=float(optimizer_values["weight_decay"]),
-    )
-    if checkpoint is not None:
-        optimizer.load_state_dict(checkpoint["optimizer_state"])
     diloco_values = configuration["diloco"]
     diloco_enabled = (
         deployment is not None
@@ -588,11 +443,23 @@ def train(
         }[str(reduction["mode"])],
         bucket_bytes=int(reduction["bucket_megabytes"]) * 1024 * 1024,
     )
-    optimizer.prepare_fused_execution_(synchronizer.gradients())
-
+    optimizer_values = configuration["optimizer"]
+    optimizer = FP32MasterAdamW(
+        model,
+        synchronizer.gradients(),
+        lr=float(optimizer_values["learning_rate"]),
+        betas=(
+            float(optimizer_values["beta1"]),
+            float(optimizer_values["beta2"]),
+        ),
+        eps=float(optimizer_values["epsilon"]),
+        weight_decay=float(optimizer_values["weight_decay"]),
+    )
+    if checkpoint is not None:
+        optimizer.load_state_dict(checkpoint["optimizer_state"])
     diloco = (
         DiLoCoIsland(
-            nn.ParameterList(optimizer.master_parameters),
+            optimizer.master_parameters,
             rank=rank,
             world_size=world_size,
             device=device,
@@ -604,6 +471,33 @@ def train(
     )
     if diloco is not None and checkpoint is not None:
         diloco.load_state_dict(checkpoint["diloco_state"])
+
+    compile_codec_model(model, configuration)
+    warmup_sampling = _sampling_configuration(
+        configuration,
+        curriculum.active_scale_count,
+    )
+    warmup_perplexity = (
+        float(warmup_sampling.category_count) - 1.0e-3
+    )
+    warmup_host = pack_sparse_coefficient_cursors(data_module.cursors(
+        initial_keys,
+        maximum_scale_count=warmup_sampling.maximum_scale_count,
+    )).pin_memory()
+    warmup_resident = warmup_host.resident_batch(device)
+    with torch.random.fork_rng(devices=(device.index or 0,)):
+        warmup = sample_sparse_frontier(
+            warmup_resident,
+            model,
+            warmup_sampling,
+            estimator_perplexity=(warmup_perplexity,) * (
+                curriculum.active_scale_count
+            ),
+        )
+        sparse_frontier_losses(warmup.trace).nll.backward()
+    model.zero_grad(set_to_none=True)
+    del warmup, warmup_resident, warmup_host
+
     if diloco is not None:
         diloco.start()
 
@@ -908,23 +802,6 @@ def train(
     finite_since_check = torch.ones(
         (), dtype=torch.int32, device=device
     )
-    diagnostic_profiler = None
-    if os.environ.get("SIT_PROFILE_OPERATORS"):
-        diagnostic_profiler = torch.profiler.profile(
-            activities=(
-                torch.profiler.ProfilerActivity.CPU,
-                torch.profiler.ProfilerActivity.CUDA,
-            ),
-            schedule=torch.profiler.schedule(
-                wait=1,
-                warmup=0,
-                active=1,
-                repeat=1,
-            ),
-            record_shapes=False,
-            profile_memory=False,
-        )
-        diagnostic_profiler.__enter__()
     while diloco_enabled or float(state["training_seconds"]) < maximum_seconds:
         drain_control_observations(wait=False)
         next_step = int(state["steps"]) + 1
@@ -1026,22 +903,6 @@ def train(
                 submit_resident(resident_executor, prefetched.popleft())
             )
         synchronizer.zero()
-        frontier_profiler = None
-        if (
-            os.environ.get("SIT_PROFILE_FRONTIER")
-            and next_step == int(
-                os.environ.get("SIT_PROFILE_FRONTIER_STEP", "2")
-            )
-        ):
-            frontier_profiler = torch.profiler.profile(
-                activities=(
-                    torch.profiler.ProfilerActivity.CPU,
-                    torch.profiler.ProfilerActivity.CUDA,
-                ),
-                record_shapes=False,
-                profile_memory=False,
-            )
-            frontier_profiler.__enter__()
         frontier_sampling_started = time.perf_counter()
         frontier_sampling_device_started = (
             torch.cuda.Event(enable_timing=True)
@@ -1055,9 +916,9 @@ def train(
         )
         if frontier_sampling_device_started is not None:
             frontier_sampling_device_started.record()
-        sampled_frontiers = data_module.sample_frontiers_from_resident_batch(
+        sampled_frontiers = sample_sparse_frontier(
             resident_batch,
-            model.frontier_estimator(),
+            model,
             _sampling_configuration(configuration, current_scale_count),
             estimator_perplexity=tuple(
                 float(value)
@@ -1110,12 +971,6 @@ def train(
             float(training["frontier_loss_weight"]) * frontier.nll
         ).backward()
         synchronizer.accumulate()
-        if frontier_profiler is not None:
-            frontier_profiler.__exit__(None, None, None)
-            print(frontier_profiler.key_averages().table(
-                sort_by="self_cuda_time_total",
-                row_limit=80,
-            ))
         report_frontier_backward_seconds += (
             time.perf_counter() - frontier_backward_started
         )
@@ -1268,26 +1123,6 @@ def train(
                     category_count=route_category_count,
                 )
             )
-            encoder_profiler = None
-            if (
-                os.environ.get("SIT_PROFILE_ENCODER")
-                and next_step == 2
-                and group_index == 0
-            ):
-                encoder_profiler = torch.profiler.profile(
-                    activities=(
-                        torch.profiler.ProfilerActivity.CPU,
-                        torch.profiler.ProfilerActivity.CUDA,
-                    ),
-                    record_shapes=bool(
-                        os.environ.get("SIT_PROFILE_ENCODER_SHAPES")
-                    ),
-                    profile_memory=False,
-                    with_stack=bool(
-                        os.environ.get("SIT_PROFILE_ENCODER_STACKS")
-                    ),
-                )
-                encoder_profiler.__enter__()
             encoded = model.encode_with_auxiliary(
                 sampled,
                 encoder_execution_layout,
@@ -1309,102 +1144,6 @@ def train(
                     device=device,
                 )
             )
-            if encoder_profiler is not None:
-                encoder_profiler.__exit__(None, None, None)
-                encoder_trace_path = os.environ.get(
-                    "SIT_PROFILE_ENCODER_TRACE"
-                )
-                if encoder_trace_path:
-                    encoder_profiler.export_chrome_trace(
-                        encoder_trace_path
-                    )
-                print(encoder_profiler.key_averages().table(
-                    sort_by="self_cuda_time_total",
-                    row_limit=120,
-                ))
-                if os.environ.get("SIT_PROFILE_ENCODER_SHAPES"):
-                    print(encoder_profiler.key_averages(
-                        group_by_input_shape=True,
-                    ).table(
-                        sort_by="self_cuda_time_total",
-                        row_limit=100,
-                    ))
-                print(encoder_profiler.key_averages(
-                    group_by_stack_n=(
-                        8
-                        if os.environ.get("SIT_PROFILE_ENCODER_STACKS")
-                        else 0
-                    ),
-                ).table(
-                    sort_by="self_cpu_time_total",
-                    row_limit=80,
-                ))
-                if os.environ.get("SIT_PROFILE_ENCODER_STACKS"):
-                    synchronization_stacks = {}
-                    for event in encoder_profiler.events():
-                        if event.name != "cudaStreamSynchronize":
-                            continue
-                        stack = tuple(event.stack)
-                        count, microseconds = synchronization_stacks.get(
-                            stack,
-                            (0, 0.0),
-                        )
-                        synchronization_stacks[stack] = (
-                            count + 1,
-                            microseconds + float(event.self_cpu_time_total),
-                        )
-                    print("Encoder CUDA stream synchronization callsites:")
-                    for stack, (count, microseconds) in sorted(
-                        synchronization_stacks.items(),
-                        key=lambda item: item[1][1],
-                        reverse=True,
-                    ):
-                        print(
-                            f"count={count} cpu_ms={microseconds / 1000.0:.3f}"
-                        )
-                        print("\n".join(stack[:16]))
-            encoder_repeat_count = int(
-                os.environ.get("SIT_REPEAT_ENCODER_PROFILE", "0")
-            )
-            if (
-                encoder_repeat_count > 0
-                and next_step == 2
-                and group_index == 0
-            ):
-                with torch.no_grad():
-                    for _ in range(2):
-                        diagnostic_encoded = model.encode_with_auxiliary(
-                            sampled,
-                            encoder_execution_layout,
-                            route_estimator_probability=(
-                                public_policy_estimator_probability
-                            ),
-                            route_sampling_temperature=float(
-                                route_sampling["sampling_temperature"]
-                            ),
-                        )
-                    repeat_started = torch.cuda.Event(enable_timing=True)
-                    repeat_finished = torch.cuda.Event(enable_timing=True)
-                    repeat_started.record()
-                    for _ in range(encoder_repeat_count):
-                        diagnostic_encoded = model.encode_with_auxiliary(
-                            sampled,
-                            encoder_execution_layout,
-                            route_estimator_probability=(
-                                public_policy_estimator_probability
-                            ),
-                            route_sampling_temperature=float(
-                                route_sampling["sampling_temperature"]
-                            ),
-                        )
-                    repeat_finished.record()
-                    repeat_finished.synchronize()
-                print(
-                    "SIT repeated encoder profile: "
-                    f"{repeat_started.elapsed_time(repeat_finished) / encoder_repeat_count:.3f} "
-                    "ms/call"
-                )
-                del diagnostic_encoded
             if device_memory_bytes is not None:
                 device_memory_bytes["after_encoder"] = max(
                     device_memory_bytes.get("after_encoder", 0),
@@ -1722,16 +1461,12 @@ def train(
         )
         if adamw_started is not None:
             adamw_started.record()
-        optimizer.step(
-            synchronizer.gradients(),
-            found_inf=1 - finite_value,
-        )
+        optimizer.step(found_inf=1 - finite_value)
         if adamw_finished is not None:
             adamw_finished.record()
             device_events.append(("adamw", adamw_started, adamw_finished))
-        model.update_sparse_router_bias_()
         state["optimizer_updates"] = next_optimizer_update
-        outer = (
+        adoption = (
             None
             if diloco is None
             else diloco.maybe_exchange(
@@ -1739,8 +1474,9 @@ def train(
                 example_end=int(state["local_images_seen"]) + physical,
             )
         )
-        if outer is not None:
-            optimizer.refresh_model_parameters_()
+        if adoption is not None:
+            optimizer.apply_master_deltas_(adoption.parameter_deltas)
+        outer = None if adoption is None else adoption.telemetry
         synchronizer.zero()
         if optimizer_finished is not None:
             optimizer_finished.record()
@@ -2011,12 +1747,6 @@ def train(
                 "model_calls_per_update": 1,
                 "model_call_documents": physical,
                 "packed_encoder_content_rows": packed_encoder_content_rows,
-                "projection_preflight_content_rows": (
-                    projection_preflight_content_rows
-                ),
-                "projection_preflight_content_rows_per_document": (
-                    preflight_rows_per_document
-                ),
                 "frontier_row_count": frontier.row_count,
                 "frontier_nll": report_scalar("frontier_nll"),
                 "frontier_perplexity": perplexity_value,
@@ -2110,8 +1840,6 @@ def train(
             profiled_device_events = None
             profiled_device_memory_bytes = None
             profiled_resident_transfer_bytes = None
-        if diagnostic_profiler is not None:
-            diagnostic_profiler.step()
         expired_locally = (
             float(state["training_seconds"]) >= maximum_seconds
         )
@@ -2138,12 +1866,6 @@ def train(
             )
             next_checkpoint += checkpoint_interval
 
-    if diagnostic_profiler is not None:
-        diagnostic_profiler.__exit__(None, None, None)
-        print(diagnostic_profiler.key_averages().table(
-            sort_by="self_cuda_time_total",
-            row_limit=40,
-        ))
     while resident_prefetched:
         close_resident(resident_prefetched.popleft())
     while prefetched:

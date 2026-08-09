@@ -1,7 +1,22 @@
 """Linear-storage causal attention geometry for packed sparse documents."""
 
+from typing import NamedTuple
+
 import torch
 from torch.nn.attention.flex_attention import BlockMask
+from dc_attention import retain_block_mask_live_csr
+
+
+class SparseAttentionBandTensors(NamedTuple):
+    """Exact O(K) operands for one packed local-causal BlockMask."""
+
+    document_ids: torch.Tensor
+    candidate_counts: torch.Tensor
+    candidate_indices: torch.Tensor
+    query_counts: torch.Tensor
+    query_indices: torch.Tensor
+    live_offsets: torch.Tensor
+    live_list: torch.Tensor
 
 
 def _sparse_packed_local_causal_block_tensor_program(
@@ -119,27 +134,27 @@ def _sparse_packed_local_causal_block_tensors(
     positions: torch.Tensor,
     local_window: int,
     block_size: int,
-) -> tuple[torch.Tensor, ...]:
-    return _sparse_packed_local_causal_block_tensor_program(
+) -> SparseAttentionBandTensors:
+    band = _sparse_packed_local_causal_block_tensor_program(
         document_offsets,
         document_ids,
         positions,
         local_window,
         block_size,
     )
+    return SparseAttentionBandTensors(document_ids, *band)
 
 
-def _sparse_packed_local_causal_block_mask_from_tensors(
+def build_sparse_packed_local_causal_block_mask_from_tensors(
     *,
     document_offsets: torch.Tensor,
-    document_ids: torch.Tensor,
     positions: torch.Tensor,
     local_window: int,
     block_size: int,
-    tensors: tuple[torch.Tensor, ...],
+    tensors: SparseAttentionBandTensors,
 ) -> BlockMask:
-    row_count = int(document_ids.shape[0])
     (
+        document_ids,
         candidate_counts,
         candidate_indices,
         query_counts,
@@ -147,6 +162,7 @@ def _sparse_packed_local_causal_block_mask_from_tensors(
         live_offsets,
         live_list,
     ) = tensors
+    row_count = int(document_ids.shape[0])
     block_count = candidate_counts.shape[0]
     maximum_candidates = candidate_indices.shape[1]
 
@@ -174,9 +190,12 @@ def _sparse_packed_local_causal_block_mask_from_tensors(
         BLOCK_SIZE=(block_size, block_size),
         mask_mod=mask_mod,
     )
-    block_mask._dc_fwd_v3_live_csr_128_v1 = (  # type: ignore[attr-defined]
+    retain_block_mask_live_csr(
+        block_mask,
         live_offsets,
         live_list,
+        block_m=block_size,
+        block_n=block_size,
     )
     return block_mask
 
@@ -209,9 +228,8 @@ def build_sparse_packed_local_causal_block_mask(
         local_window,
         block_size,
     )
-    return _sparse_packed_local_causal_block_mask_from_tensors(
+    return build_sparse_packed_local_causal_block_mask_from_tensors(
         document_offsets=document_offsets,
-        document_ids=document_ids,
         positions=positions,
         local_window=local_window,
         block_size=block_size,
@@ -219,4 +237,8 @@ def build_sparse_packed_local_causal_block_mask(
     )
 
 
-__all__ = ["build_sparse_packed_local_causal_block_mask"]
+__all__ = [
+    "SparseAttentionBandTensors",
+    "build_sparse_packed_local_causal_block_mask",
+    "build_sparse_packed_local_causal_block_mask_from_tensors",
+]

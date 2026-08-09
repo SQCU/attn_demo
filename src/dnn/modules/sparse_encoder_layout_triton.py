@@ -1,8 +1,21 @@
 """Direct O(K) sparse encoder prefix geometry without scan launch chains."""
 
+from typing import NamedTuple
+
 import torch
 import triton
 import triton.language as tl
+from de_fault_transformer.packed_literal_prefix import PackedLiteralPrefixLayout
+
+from .sparse_packed_attention import SparseAttentionBandTensors
+
+
+class SparseEncoderPrefixLayouts(NamedTuple):
+    """Named route, metadata, and field prefix layouts for one sparse pack."""
+
+    route: PackedLiteralPrefixLayout
+    metadata: PackedLiteralPrefixLayout
+    field: PackedLiteralPrefixLayout
 
 
 @triton.jit
@@ -204,7 +217,7 @@ def prepare_sparse_encoder_prefix_tensors(
     content_row_count: int,
     route_rows_per_document: int,
     metadata_rows_per_document: int,
-) -> tuple[torch.Tensor, ...]:
+) -> SparseEncoderPrefixLayouts:
     """Materialize all exact ragged prefix indices with one CUDA launch."""
 
     document_count = content_document_offsets.shape[0] - 1
@@ -264,19 +277,25 @@ def prepare_sparse_encoder_prefix_tensors(
         METADATA_ROWS_PER_DOCUMENT=metadata_rows_per_document,
         BLOCK=256,
     )
-    return (
-        route_document_offsets,
-        route_local_ordinals,
-        route_literal_positions,
-        route_continuous_positions,
-        metadata_document_offsets,
-        metadata_local_ordinals,
-        metadata_literal_positions,
-        metadata_continuous_positions,
-        field_document_offsets,
-        field_local_ordinals,
-        field_literal_positions,
-        field_continuous_positions,
+    return SparseEncoderPrefixLayouts(
+        route=PackedLiteralPrefixLayout(
+            route_document_offsets,
+            route_local_ordinals,
+            route_literal_positions,
+            route_continuous_positions,
+        ),
+        metadata=PackedLiteralPrefixLayout(
+            metadata_document_offsets,
+            metadata_local_ordinals,
+            metadata_literal_positions,
+            metadata_continuous_positions,
+        ),
+        field=PackedLiteralPrefixLayout(
+            field_document_offsets,
+            field_local_ordinals,
+            field_literal_positions,
+            field_continuous_positions,
+        ),
     )
 
 
@@ -387,7 +406,7 @@ def prepare_sparse_attention_band_tensors(
     *,
     local_window: int,
     block_size: int = 128,
-) -> tuple[torch.Tensor, ...]:
+) -> SparseAttentionBandTensors:
     """Construct one exact linear packed BlockMask program in one launch."""
 
     row_count = positions.shape[0]
@@ -458,7 +477,7 @@ def prepare_sparse_attention_band_tensors(
         destinations.reshape(-1),
         candidate_indices.reshape(-1),
     )[:list_capacity].contiguous()
-    return (
+    return SparseAttentionBandTensors(
         document_ids,
         candidate_counts,
         candidate_indices,
@@ -470,6 +489,7 @@ def prepare_sparse_attention_band_tensors(
 
 
 __all__ = [
+    "SparseEncoderPrefixLayouts",
     "prepare_sparse_attention_band_tensors",
     "prepare_sparse_encoder_prefix_tensors",
 ]

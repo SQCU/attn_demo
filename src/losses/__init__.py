@@ -30,17 +30,12 @@ from .sparse_multilod import (
     sparse_multilod_losses,
     sparse_reconstruction_tree_statistics,
 )
-from .stochastic_sit_routing import (
-    StochasticSITRoutingLosses,
-    stochastic_sit_routing_losses,
-)
 
 
 __all__ = [
     "EpsilonSuccessorLosses",
     "PackedReconstructionLosses",
     "SupportPreservingPrefixLosses",
-    "StochasticSITRoutingLosses",
     "SparseFrontierLosses",
     "SparseReconstructionTreeStatistics",
     "SparseMultiLODLosses",
@@ -58,5 +53,4 @@ __all__ = [
     "sparse_multilod_losses",
     "sparse_reconstruction_tree_statistics",
     "support_preserving_prefix_losses",
-    "stochastic_sit_routing_losses",
 ]

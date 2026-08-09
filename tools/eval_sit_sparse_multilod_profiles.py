@@ -16,9 +16,11 @@ from codec.sit_continuous_experiment import (  # noqa: E402
     build_codec,
     load_configuration,
 )
+from codec.epsilon_ztc_frontier import sample_sparse_frontier  # noqa: E402
 from src.data import (  # noqa: E402
     SparseFrontierSamplingConfig,
     open_sparse_multilod_autoencoding_data_module,
+    pack_sparse_coefficient_cursors,
 )
 from src.losses import (  # noqa: E402
     sparse_frontier_losses,
@@ -81,15 +83,7 @@ def main() -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
     maximum_scale_count = int(evaluation["maximum_scale_count"])
     profiles = evaluation["profiles"]
-    maximum_rows = int(
-        configuration["training"]["compiled_maximum_content_rows"]
-    )
-    model.prepare_compiled_execution_(
-        maximum_documents=max(
-            len(profile["sample_keys"]) for profile in profiles.values()
-        ),
-        maximum_content_rows=maximum_rows,
-    ).eval()
+    model.eval()
 
     results = {}
     for name, profile in profiles.items():
@@ -105,23 +99,29 @@ def main() -> None:
                 "category_count"
             ]
         )
-        sampled = data_module.prepare_sampled_frontiers(
-            tuple(profile["sample_keys"]),
-            model.frontier_estimator(),
-            SparseFrontierSamplingConfig(
-                maximum_scale_count=maximum_scale_count,
-                sampling_temperature=0.0,
-                category_count=category_count,
-            ),
+        keys = tuple(profile["sample_keys"])
+        sampling = SparseFrontierSamplingConfig(
+            maximum_scale_count=maximum_scale_count,
+            sampling_temperature=0.0,
+            category_count=category_count,
+        )
+        resident = pack_sparse_coefficient_cursors(data_module.cursors(
+            keys,
+            maximum_scale_count=maximum_scale_count,
+        )).pin_memory().resident_batch(device)
+        sampled = sample_sparse_frontier(
+            resident,
+            model,
+            sampling,
             # Public evaluation executes learned A; GT topology remains an
             # independently retained target inside the sampled batch.
             estimator_perplexity=(1.0,) * maximum_scale_count,
-            device=device,
         )
+        prepared = data_module.prepare_sampled_batch(sampled)
         with torch.no_grad():
             encoded = model.encode_with_auxiliary(
-                sampled.prepared,
-                model.prepare_encoder_execution_layout(sampled.prepared),
+                prepared,
+                model.prepare_encoder_execution_layout(prepared),
                 route_estimator_probability=None,
                 route_sampling_temperature=0.0,
             )
@@ -129,7 +129,7 @@ def main() -> None:
             losses = sparse_multilod_losses(
                 encoded,
                 decoded,
-                sampled.prepared,
+                prepared,
                 configuration=configuration["loss"],
                 route_weight=float(
                     configuration["training"]["route_loss_weight"]
@@ -138,13 +138,13 @@ def main() -> None:
                     model.config.metadata_rvq_fit_loss_weight
                 ),
             )
-            frontier = sparse_frontier_losses(sampled.frontier_traces)
+            frontier = sparse_frontier_losses(sampled.trace)
             tree = sparse_reconstruction_tree_statistics(
                 decoded,
-                sampled.prepared,
+                prepared,
                 encoded.on_policy_targets,
             )
-        ground_truth = sampled.prepared.ground_truth_coefficients
+        ground_truth = prepared.ground_truth_coefficients
         figures = []
         visual_document_count = min(
             int(evaluation.get("visual_documents_per_profile", 2)),

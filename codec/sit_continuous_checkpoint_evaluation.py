@@ -25,7 +25,6 @@ from src.data import (
     reconstruct_spectral_patches,
 )
 from src.data.export import export_array
-from src.dnn.modules import StochasticSITEncoderForward
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -80,9 +79,7 @@ def evaluate_checkpoint(
         dtype=dtype,
     )
     model.load_state_dict(envelope["model_state"], strict=True)
-    model.prepare_compiled_execution_(
-        maximum_documents=references.document_count,
-    ).eval()
+    model.eval()
 
     all_rates = tuple(range(1, len(model.config.tokens_per_scale) + 1))
     rates = (
@@ -188,43 +185,6 @@ def evaluate_checkpoint(
     )
     reported_configuration = dict(configuration)
     reported_configuration["evaluation"] = evaluation
-    stochastic_routing = (
-        None
-        if not isinstance(encoded, StochasticSITEncoderForward)
-        else {
-            "coefficient_expected_retention": (
-                None
-                if encoded.routing.coefficient_support is None
-                else float(
-                    encoded.routing.coefficient_support
-                    .expected_child_retention
-                )
-            ),
-            "coefficient_hard_retention": (
-                None
-                if encoded.routing.coefficient_support is None
-                else float(
-                    encoded.routing.coefficient_support
-                    .sampled_child_retention
-                )
-            ),
-            "latent_expected_retention": (
-                None
-                if encoded.routing.latent_emission is None
-                else float(
-                    encoded.routing.latent_emission.expected_retention
-                )
-            ),
-            "latent_hard_retention": (
-                None
-                if encoded.routing.latent_emission is None
-                else float(
-                    encoded.routing.latent_emission.sampled_retention
-                )
-            ),
-            "geometry_is_physically_compacted": False,
-        }
-    )
     report = {
         "format": REPORT_FORMAT,
         "checkpoint": str(path),
@@ -260,7 +220,6 @@ def evaluate_checkpoint(
             tuple(int(value) for value in envelope["patch_dimensions"]),
             rows_per_scale,
         ),
-        "stochastic_routing": stochastic_routing,
         "continuous_rates": [
             {
                 "complete_scales": rate,

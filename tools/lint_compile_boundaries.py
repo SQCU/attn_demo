@@ -14,7 +14,7 @@ ALLOWED_MODULE_COMPILE = {
     ("tools/train_sit_continuous.py", "_compile_model_scopes", "layer"),
 }
 ALLOWED_MODULE_COMPILE_FUNCTIONS = {
-    ("codec/compiled_execution.py", "compile_codec_dnn_scopes"),
+    ("codec/compiled_execution.py", "compile_codec_model"),
 }
 
 

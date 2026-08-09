@@ -13,7 +13,8 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from codec.compiled_execution import compile_codec_dnn_scopes  # noqa: E402
+from codec.compiled_execution import compile_codec_model  # noqa: E402
+from codec.epsilon_ztc_frontier import sample_sparse_frontier  # noqa: E402
 from codec.sit_continuous_experiment import (  # noqa: E402
     DTYPES,
     build_codec,
@@ -23,6 +24,7 @@ from src.data import (  # noqa: E402
     ScaleSupportCurriculum,
     SparseFrontierSamplingConfig,
     open_sparse_multilod_autoencoding_data_module,
+    pack_sparse_coefficient_cursors,
 )
 
 
@@ -63,31 +65,25 @@ def _measure(
         sampling_temperature=float(frontier_values["sampling_temperature"]),
         category_count=int(frontier_values["category_count"]),
     )
-    preflight_rows_per_document = int(
-        training["projection_preflight_content_rows_per_document"]
-    )
-    if preflight_rows_per_document <= 0:
-        raise ValueError(
-            "projection_preflight_content_rows_per_document must be positive"
-        )
-    model.prepare_compiled_execution_(
-        maximum_documents=documents,
-        maximum_content_rows=documents * preflight_rows_per_document,
-    )
     key_start = int(training["sample_key_start"])
     preparation_started = time.perf_counter()
-    sampled = source.prepare_sampled_frontiers(
-        tuple(key_start + index for index in range(documents)),
-        model.frontier_estimator(),
+    keys = tuple(key_start + index for index in range(documents))
+    resident = pack_sparse_coefficient_cursors(source.cursors(
+        keys,
+        maximum_scale_count=active_scale_count,
+    )).pin_memory().resident_batch(device)
+    sampled_frontier = sample_sparse_frontier(
+        resident,
+        model,
         sampling,
         estimator_perplexity=float(sampling.category_count),
-        device=device,
-    ).prepared
+    )
+    sampled = source.prepare_sampled_batch(sampled_frontier)
     preparation_seconds = time.perf_counter() - preparation_started
     coefficient_rows = sampled.coefficient_tokens.row_count
     execution_layout = model.prepare_encoder_execution_layout(sampled)
     compile_started = time.perf_counter()
-    compile_codec_dnn_scopes(model, configuration)
+    compile_codec_model(model, configuration)
 
     def encode():
         if dnn_only:

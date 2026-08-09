@@ -9,10 +9,6 @@ import torch
 from de_fault_transformer.integer_metadata_rvq import (
     PackedIntegerDescriptorRows,
 )
-from de_fault_transformer.packed_literal_prefix import (
-    prepare_packed_literal_prefix_layout,
-)
-
 from .coefficients import CoefficientBatch, CoefficientLayout
 from .dnn_inputs import prepare_field_token_input
 from .field_document_metadata import (
@@ -95,31 +91,6 @@ PreparedSpectralDecoderExecution = tuple[
     DecoderExecutionTensorPacket,
     SpectralTrainingContext,
 ]
-PublicRouteDecoderExecutionTensorPacket = tuple[
-    tuple[torch.Tensor, ...],
-    tuple[torch.Tensor, ...],
-    tuple[torch.Tensor, ...],
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
-]
-"""Decoder tensors for an RVQ-prefixed sparse public route.
-
-The exact order is ``(selected_scale_sequence_indices,
-selected_scale_output_indices, dense_scale_sequence_indices,
-support_document_offsets, support_positions, support_prefix_positions,
-support_content_positions, selected_content_positions)``. Execution geometry
-is deterministically decoded from the public ZTP RVQ prefix and literal field
-metadata.
-"""
-PreparedPublicRouteSpectralDecoderExecution = tuple[
-    PublicRouteDecoderExecutionTensorPacket,
-    SpectralTrainingContext,
-]
-
-
 SPECTRAL_FIELD_DOCUMENT_FORMAT = 1
 SPECTRAL_FIELD_SCHEMA_VERSION = 1
 SPECTRAL_CARTESIAN_DOMAIN = 1
@@ -768,82 +739,6 @@ def prepare_spectral_decoder_execution(
     )
 
 
-def prepare_public_route_spectral_decoder_execution(
-    content_values: torch.Tensor,
-    source_indices: torch.Tensor,
-    selected_content_positions: torch.Tensor,
-    metadata_token_ids: torch.Tensor,
-    metadata_document_offsets: torch.Tensor,
-    decoded_metadata_rows: PackedIntegerDescriptorRows,
-    decoder_geometry: SpectralDecoderGeometry,
-) -> PreparedPublicRouteSpectralDecoderExecution:
-    """Prepare sparse decoder execution from decoded public route operands."""
-
-    metadata_rows = ragged_field_metadata_rows(decoded_metadata_rows)
-    metadata = PackedMetadataTokenPrefix(
-        token_ids=metadata_token_ids,
-        document_offsets=metadata_document_offsets,
-        descriptor_token_counts=metadata_document_offsets.diff() - 2,
-        rows=metadata_rows,
-    )
-    dense_scale_ids = torch.empty(
-        sum(
-            indices.shape[0]
-            for indices in decoder_geometry.scale_sequence_indices
-        ),
-        dtype=torch.int64,
-        device=content_values.device,
-    )
-    dense_scale_output_indices = torch.empty_like(dense_scale_ids)
-    for scale, sequence_indices in enumerate(
-        decoder_geometry.scale_sequence_indices
-    ):
-        dense_scale_ids.index_fill_(0, sequence_indices, scale)
-        dense_scale_output_indices.index_copy_(
-            0,
-            sequence_indices,
-            torch.arange(
-                sequence_indices.shape[0],
-                dtype=torch.int64,
-                device=content_values.device,
-            ),
-        )
-    selected_scale_ids = dense_scale_ids.index_select(0, source_indices)
-    selected_scale_sequence_indices = tuple(
-        torch.where(selected_scale_ids.eq(scale))[0]
-        for scale in range(len(decoder_geometry.scale_sequence_indices))
-    )
-    selected_scale_output_indices = tuple(
-        dense_scale_output_indices.index_select(
-            0,
-            source_indices.index_select(0, sequence_indices),
-        )
-        for sequence_indices in selected_scale_sequence_indices
-    )
-    support_layout = prepare_packed_literal_prefix_layout(
-        metadata_document_offsets,
-        decoder_geometry.document_offsets,
-    )
-    return (
-        (
-            selected_scale_sequence_indices,
-            selected_scale_output_indices,
-            decoder_geometry.scale_sequence_indices,
-            support_layout.document_offsets,
-            support_layout.local_ordinals,
-            support_layout.literal_positions,
-            support_layout.continuous_positions,
-            selected_content_positions,
-        ),
-        {
-            "metadata_rows": metadata_rows,
-            "metadata_prefix": metadata,
-            "decoder_geometry": decoder_geometry,
-            "public_route_source_indices": source_indices,
-        },
-    )
-
-
 def _prepare_spectral_autoencoding(
     coefficients: CoefficientBatch,
     *,
@@ -1105,8 +1000,6 @@ def open_spectral_autoencoding_data_module(
 __all__ = [
     "DecoderExecutionTensorPacket",
     "EncoderTensorPacket",
-    "PreparedPublicRouteSpectralDecoderExecution",
-    "PublicRouteDecoderExecutionTensorPacket",
     "PreparedSpectralAutoencoding",
     "PreparedSpectralDecoderExecution",
     "ScaleCoefficientLosses",
@@ -1119,7 +1012,6 @@ __all__ = [
     "scale_coefficient_reconstruction_losses",
     "scale_fsq_likelihood_losses",
     "prepare_spectral_decoder_execution",
-    "prepare_public_route_spectral_decoder_execution",
     "serialization_from_model_configuration",
     "spectral_decoder_geometry_from_metadata_rows",
     "spectral_reconstruction_losses",

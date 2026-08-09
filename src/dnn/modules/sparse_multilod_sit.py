@@ -5,8 +5,9 @@ from typing import NamedTuple
 
 import torch
 from torch import nn
+from torch.nn.attention.flex_attention import BlockMask
+from de_fault_transformer.factorized_projection import ConfiguredProjection
 from de_fault_transformer.causal_auxiliary_head import (
-    CausalAuxiliaryExecutionLayout,
     CausalSampleableCache,
 )
 from de_fault_transformer.integer_metadata_rvq import (
@@ -35,13 +36,10 @@ from src.data.sparse_multilod_autoencoding import (
     sparse_scale_input_scales_from_metadata_rows,
 )
 from src.data.sparse_frontier_sampling import (
-    SparseFrontierEstimator,
     SparseFrontierEstimatorSequence,
-    SparseFrontierEstimatorStep,
 )
 
 from .epsilon_ztc_field import (
-    EpsilonZTCFieldEstimate,
     EpsilonZTCFieldRVQCode,
     EpsilonZTCFieldRVQEncoding,
     EpsilonZTCFieldEstimator,
@@ -52,7 +50,6 @@ from .epsilon_ztc_route import (
     epsilon_ztc_field_positions,
     execute_counted_epsilon_ztc_route,
 )
-from .configured_projection import ConfiguredProjection
 from .spectral_image_tokenizer_config import ContinuousSITConfig
 from .spectral_image_tokenizer_decoder import (
     ContinuousSITDecoder,
@@ -61,42 +58,61 @@ from .spectral_image_tokenizer_encoder import (
     ContinuousSITEncoder,
     ContinuousSITEncoding,
 )
-from .spectral_image_tokenizer_transformer import (
-    PackedCausalExecutionLayout,
-    prepare_shared_quack_training_workspace_,
-)
 from .sparse_packed_attention import (
-    _sparse_packed_local_causal_block_mask_from_tensors,
+    build_sparse_packed_local_causal_block_mask,
+    build_sparse_packed_local_causal_block_mask_from_tensors,
 )
 from .sparse_encoder_layout_triton import (
     prepare_sparse_attention_band_tensors,
     prepare_sparse_encoder_prefix_tensors,
 )
-
-
-def _literal_prefix_layout(
-    tensors: tuple[torch.Tensor, ...],
-    start: int,
-) -> PackedLiteralPrefixLayout:
-    return PackedLiteralPrefixLayout(
-        document_offsets=tensors[start],
-        local_ordinals=tensors[start + 1],
-        literal_positions=tensors[start + 2],
-        continuous_positions=tensors[start + 3],
-    )
-
-
 class SparseMultiLODEncoderExecutionLayout(NamedTuple):
     """Background-authored prefix placement and causal attention geometry."""
 
     route_prefix: PackedLiteralPrefixLayout
     metadata_prefix: PackedLiteralPrefixLayout
-    backbone: PackedCausalExecutionLayout
+    backbone: BlockMask
     field_prefix: PackedLiteralPrefixLayout
-    field_contextualizer: CausalAuxiliaryExecutionLayout
+    field_block_mask: BlockMask
     field_geometry_values: torch.Tensor
     document_scale_capacities: torch.Tensor
     coefficient_layout_geometry: torch.Tensor
+
+
+class SparseFrontierPrediction(NamedTuple):
+    """A-head successor logits and their explicit causal continuation."""
+
+    logits: torch.Tensor
+    cache: CausalSampleableCache
+
+
+class SparseMetadataTokenization(NamedTuple):
+    """Public metadata tokens and the descriptor rows they reconstruct."""
+
+    tokens: PackedIntegerMetadataTokens
+    decoded_rows: PackedIntegerDescriptorRows
+
+
+class SparseRouteCodeStatistics(NamedTuple):
+    """Per-stage occupancy statistics for one public route program."""
+
+    perplexity: torch.Tensor
+    codebook_utilization: torch.Tensor
+
+
+class SampledEpsilonZTCRoute(NamedTuple):
+    """B policy, its sparse latent operand, and exact execution topology."""
+
+    policy: SparseTreeRouteSample
+    content_latents: torch.Tensor
+    execution: SparseTreeExecution
+
+
+class DecodedEpsilonZTCRoute(NamedTuple):
+    """Topology decoded from a public route program."""
+
+    route: SparseTreeRoute
+    execution: SparseTreeExecution
 
 
 class SparseMultiLODEncoding(NamedTuple):
@@ -290,11 +306,13 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         self.human_sand_execution_workspace = HumanSandExecutionWorkspace()
         self.encoder = ContinuousSITEncoder(
             config,
+            human_sand_workspace=self.human_sand_execution_workspace,
             device=device,
             dtype=dtype,
         )
         self.decoder = ContinuousSITDecoder(
             config,
+            human_sand_workspace=self.human_sand_execution_workspace,
             device=device,
             dtype=dtype,
         )
@@ -303,6 +321,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             config.hidden_dim,
             config.encoder_backbone.projection,
             seed_offset=30000,
+            human_sand_workspace=self.human_sand_execution_workspace,
             device=device,
             dtype=dtype,
         )
@@ -316,15 +335,20 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 "sparse multi-LOD execution rejects the legacy categorical "
                 "epsilon-successor estimator"
             )
-        self.epsilon_ztc_estimators = nn.ModuleList(tuple(
-            EpsilonZTCFieldEstimator(
-                config.epsilon_ztc_field,
-                input_dim=config.hidden_dim,
-                device=device,
-                dtype=dtype,
-            )
-            for _ in range(2)
-        ))
+        self.a_epsilon_ztc_estimator = EpsilonZTCFieldEstimator(
+            config.epsilon_ztc_field,
+            input_dim=config.hidden_dim,
+            human_sand_workspace=self.human_sand_execution_workspace,
+            device=device,
+            dtype=dtype,
+        )
+        self.b_epsilon_ztc_estimator = EpsilonZTCFieldEstimator(
+            config.epsilon_ztc_field,
+            input_dim=config.hidden_dim,
+            human_sand_workspace=self.human_sand_execution_workspace,
+            device=device,
+            dtype=dtype,
+        )
         field_config = config.epsilon_ztc_field
         self.route_token_embedding = nn.Embedding(
             field_config.rvq_stage_count * field_config.rvq_codebook_size,
@@ -334,15 +358,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         )
         self.config = config
         self.sparse_config = sparse_config
-
-    def _run_epsilon_ztc_estimator(
-        self,
-        estimator_index: int,
-        sequence: PackedEpsilonZTCSequence,
-    ) -> EpsilonZTCFieldEstimate:
-        """Run A or B through the same packed-sequence model boundary."""
-
-        return self.epsilon_ztc_estimators[estimator_index](sequence)
 
     def _project_frontier_rows(
         self,
@@ -445,8 +460,8 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 sequence.scale_ids,
                 sequence.sequence_ordinals,
             ),
-            contextualizer_layout=(
-                self.epsilon_ztc_estimators[0].prepare_execution_layout(
+            contextualizer_block_mask=(
+                self.a_epsilon_ztc_estimator.build_block_mask(
                     packed.document_offsets,
                     packed.local_ordinals,
                 )
@@ -460,41 +475,31 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         """Teacher-force the same direct field used by causal A rollout."""
 
         states = self._project_frontier_rows(sequence)
-        estimate = self._run_epsilon_ztc_estimator(
-            0,
-            self._packed_frontier_prefill(sequence, states),
+        field = self.a_epsilon_ztc_estimator.estimate_field(
+            self._packed_frontier_prefill(sequence, states)
         )
         return epsilon_ztc_mask_logits(
-            estimate.field.index_select(sequence.query_indices),
+            field.index_select(sequence.query_indices),
             sequence.conditions[:, 0],
-        )
-
-    def frontier_estimator(self) -> SparseFrontierEstimator:
-        """Expose the one A head as rollout and teacher-forcing references."""
-
-        return SparseFrontierEstimator(
-            prefill=self.sample_frontier_prefill,
-            append=self.sample_frontier_append,
-            teacher=self.predict_frontier_successors,
         )
 
     @torch.no_grad()
     def sample_frontier_prefill(
         self,
         sequence: SparseFrontierEstimatorSequence,
-    ) -> SparseFrontierEstimatorStep:
+    ) -> SparseFrontierPrediction:
         """Begin A rollout without RVQ fitting or an autograd graph."""
 
         states = self._project_frontier_rows(sequence)
-        sampled = self.epsilon_ztc_estimators[0].sample_prefill(
+        sampled = self.a_epsilon_ztc_estimator.sample_prefill(
             self._packed_frontier_prefill(sequence, states)
         )
-        return SparseFrontierEstimatorStep(
+        return SparseFrontierPrediction(
             logits=epsilon_ztc_mask_logits(
                 sampled.field.index_select(sequence.query_indices),
                 sequence.conditions[:, 0],
             ),
-            state=sampled.cache,
+            cache=sampled.cache,
         )
 
     @torch.no_grad()
@@ -502,7 +507,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         self,
         sequence: SparseFrontierEstimatorSequence,
         state: CausalSampleableCache,
-    ) -> SparseFrontierEstimatorStep:
+    ) -> SparseFrontierPrediction:
         """Append only the newly selected Morton frontier to A's cache."""
 
         states = self._project_frontier_rows(sequence)
@@ -519,18 +524,18 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         positions = sequence.positions + state.next_positions.index_select(
             0, document_ids
         )
-        sampled = self.epsilon_ztc_estimators[0].sample_append(
+        sampled = self.a_epsilon_ztc_estimator.sample_append(
             states,
             sequence.document_offsets,
             positions,
             state,
         )
-        return SparseFrontierEstimatorStep(
+        return SparseFrontierPrediction(
             logits=epsilon_ztc_mask_logits(
                 sampled.field.index_select(sequence.query_indices),
                 sequence.conditions[:, 0],
             ),
-            state=sampled.cache,
+            cache=sampled.cache,
         )
 
     def initialize_frontier_estimator_from_mask_counts_(
@@ -540,83 +545,20 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
     ) -> None:
         """Install the observed sparse-tree mask law before meta-sampling."""
 
-        for estimator in self.epsilon_ztc_estimators:
+        for estimator in (
+            self.a_epsilon_ztc_estimator,
+            self.b_epsilon_ztc_estimator,
+        ):
             estimator.initialize_from_mask_counts_(
                 mask_counts,
                 log_relative_epsilon,
                 pseudocount=self.sparse_config.frontier_prior_pseudocount,
             )
 
-    def prepare_compiled_execution_(
-        self,
-        *,
-        maximum_documents: int | None = None,
-        maximum_content_rows: int | None = None,
-    ) -> "SparseMultiLODContinuousSpectralImageTokenizer":
-        if maximum_documents is None or maximum_content_rows is None:
-            raise ValueError(
-                "open-depth sparse execution requires document and retained-"
-                "row allocation estimates"
-            )
-        metadata_tokens_per_document = (
-            self.config.metadata_rvq_stage_count + 5
-        )
-        maximum_sequence_rows = maximum_content_rows + maximum_documents * (
-            metadata_tokens_per_document
-            + self.config.epsilon_ztc_field.rvq_stage_count
-        )
-        self.encoder.backbone.enable_layer_recomputation_()
-        self.decoder.backbone.enable_layer_recomputation_()
-        self.encoder.prepare_compiled_execution_(
-            maximum_documents=maximum_documents,
-            maximum_sequence_rows=maximum_sequence_rows,
-            prepare_expert_providers=False,
-            human_sand_workspace=self.human_sand_execution_workspace,
-        )
-        self.decoder.prepare_compiled_execution_(
-            maximum_documents=maximum_documents,
-            maximum_sequence_rows=maximum_sequence_rows,
-            prepare_expert_providers=False,
-            human_sand_workspace=self.human_sand_execution_workspace,
-        )
-        self.sparsity_geometry_projection.preflight(
-            maximum_documents,
-            human_sand_workspace=self.human_sand_execution_workspace,
-        )
-        encoder_top_k = self.config.encoder_backbone.ffn.top_k
-        decoder_top_k = self.config.decoder_backbone.ffn.top_k
-        if encoder_top_k != decoder_top_k:
-            raise ValueError(
-                "one shared QuACK lane requires matching encoder/decoder top-k"
-            )
-        if (
-            self.config.encoder_backbone.quack_dynamic_scheduler
-            != self.config.decoder_backbone.quack_dynamic_scheduler
-        ):
-            raise ValueError(
-                "one shared QuACK lane requires one scheduler configuration"
-            )
-        self._quack_training_workspace = (
-            prepare_shared_quack_training_workspace_(
-                self,
-                maximum_routed_rows=maximum_sequence_rows * encoder_top_k,
-                dynamic_scheduler=(
-                    self.config.encoder_backbone.quack_dynamic_scheduler
-                ),
-            )
-        )
-        for estimator in self.epsilon_ztc_estimators:
-            estimator.prepare_compiled_execution_(
-                maximum_documents=maximum_documents,
-                maximum_content_rows=maximum_content_rows,
-                human_sand_workspace=self.human_sand_execution_workspace,
-            )
-        return self
-
     def _tokenize_metadata(
         self,
         prepared: PreparedSparseMultiLOD,
-    ) -> tuple[PackedIntegerMetadataTokens, PackedIntegerDescriptorRows]:
+    ) -> SparseMetadataTokenization:
         """Emit a fixed learned RVQ prefix without residual correction."""
 
         rows = prepared.metadata_rvq_rows
@@ -749,9 +691,12 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             ),
             codebook_fit_loss=codebook_fit_loss,
         )
-        return metadata, PackedIntegerDescriptorRows(
-            values=decoded_values,
-            document_row_offsets=rows.document_row_offsets,
+        return SparseMetadataTokenization(
+            tokens=metadata,
+            decoded_rows=PackedIntegerDescriptorRows(
+                values=decoded_values,
+                document_row_offsets=rows.document_row_offsets,
+            ),
         )
 
     def _metadata_document_token_offsets(
@@ -783,7 +728,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         document_count = prepared.ground_truth_coefficients.document_count
         device = prepared.coefficient_tokens.content_document_offsets.device
         content_row_count = prepared.coefficient_tokens.row_count
-        prefix_tensors = prepare_sparse_encoder_prefix_tensors(
+        prefixes = prepare_sparse_encoder_prefix_tensors(
             prepared.coefficient_tokens.content_document_offsets,
             content_row_count=content_row_count,
             route_rows_per_document=(
@@ -793,9 +738,9 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 self.config.metadata_rvq_stage_count + 5
             ),
         )
-        route_prefix = _literal_prefix_layout(prefix_tensors, 0)
-        metadata_prefix = _literal_prefix_layout(prefix_tensors, 4)
-        field_prefix = _literal_prefix_layout(prefix_tensors, 8)
+        route_prefix = prefixes.route
+        metadata_prefix = prefixes.metadata
+        field_prefix = prefixes.field
         backbone_mask_tensors = prepare_sparse_attention_band_tensors(
             metadata_prefix.document_offsets,
             metadata_prefix.local_ordinals,
@@ -804,25 +749,23 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         field_mask_tensors = prepare_sparse_attention_band_tensors(
             field_prefix.document_offsets,
             field_prefix.local_ordinals,
-            local_window=self.epsilon_ztc_estimators[0].context_length,
+            local_window=self.a_epsilon_ztc_estimator.context_length,
         )
         backbone_mask = (
-            _sparse_packed_local_causal_block_mask_from_tensors(
+            build_sparse_packed_local_causal_block_mask_from_tensors(
                 document_offsets=metadata_prefix.document_offsets,
-                document_ids=backbone_mask_tensors[0],
                 positions=metadata_prefix.local_ordinals,
                 local_window=self.encoder.backbone.config.context_length,
                 block_size=128,
-                tensors=backbone_mask_tensors[1:7],
+                tensors=backbone_mask_tensors,
             )
         )
-        field_mask = _sparse_packed_local_causal_block_mask_from_tensors(
+        field_mask = build_sparse_packed_local_causal_block_mask_from_tensors(
             document_offsets=field_prefix.document_offsets,
-            document_ids=field_mask_tensors[0],
             positions=field_prefix.local_ordinals,
-            local_window=self.epsilon_ztc_estimators[0].context_length,
+            local_window=self.a_epsilon_ztc_estimator.context_length,
             block_size=128,
-            tensors=field_mask_tensors[1:7],
+            tensors=field_mask_tensors,
         )
         geometry = self._geometry_header(prepared)
         ground_truth = prepared.ground_truth_coefficients
@@ -836,11 +779,9 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         return SparseMultiLODEncoderExecutionLayout(
             route_prefix=route_prefix,
             metadata_prefix=metadata_prefix,
-            backbone=PackedCausalExecutionLayout(block_mask=backbone_mask),
+            backbone=backbone_mask,
             field_prefix=field_prefix,
-            field_contextualizer=CausalAuxiliaryExecutionLayout(
-                block_mask=field_mask,
-            ),
+            field_block_mask=field_mask,
             field_geometry_values=field_geometry_values,
             document_scale_capacities=document_scale_capacities,
             coefficient_layout_geometry=coefficient_layout_geometry,
@@ -849,7 +790,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
     def _route_code_statistics(
         self,
         program: EpsilonZTCFieldRVQEncoding,
-    ) -> tuple[torch.Tensor, torch.Tensor]:
+    ) -> SparseRouteCodeStatistics:
         """Return per-stage perplexity and occupied codebook fraction."""
 
         field_config = self.config.epsilon_ztc_field
@@ -878,8 +819,9 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             utilizations.append(
                 counts.ne(0).to(torch.float32).mean()
             )
-        return torch.stack(tuple(perplexities)), torch.stack(
-            tuple(utilizations)
+        return SparseRouteCodeStatistics(
+            perplexity=torch.stack(tuple(perplexities)),
+            codebook_utilization=torch.stack(tuple(utilizations)),
         )
 
     @staticmethod
@@ -1205,12 +1147,11 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
 
     def _estimate_epsilon_ztc_program(
         self,
+        estimator: EpsilonZTCFieldEstimator,
         states: torch.Tensor,
         execution: SparseTreeExecution,
         geometry: SparseMultiLODGeometryHeader,
         encoder_execution_layout: SparseMultiLODEncoderExecutionLayout,
-        *,
-        estimator_index: int,
     ) -> EpsilonZTCFieldRVQEncoding:
         """Apply the common field module once to one complete sparse stream."""
 
@@ -1229,8 +1170,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             states,
             encoder_execution_layout.field_prefix,
         )
-        estimate = self._run_epsilon_ztc_estimator(
-            estimator_index,
+        estimate = estimator(
             PackedEpsilonZTCSequence(
                 states=packed.values,
                 document_offsets=packed.document_offsets,
@@ -1241,8 +1181,8 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                     execution.sequence_scale_ids,
                     execution.sequence_ordinals,
                 ),
-                contextualizer_layout=(
-                    encoder_execution_layout.field_contextualizer
+                contextualizer_block_mask=(
+                    encoder_execution_layout.field_block_mask
                 ),
             )
         )
@@ -1261,10 +1201,10 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         estimator_probability: float | None,
         temperature: float,
         generator: torch.Generator | None,
-    ) -> tuple[SparseTreeRouteSample, torch.Tensor, SparseTreeExecution]:
+    ) -> SampledEpsilonZTCRoute:
         """Run raw B and bind every selected row to A value or identity."""
         counted = execute_counted_epsilon_ztc_route(
-            rvq=self.epsilon_ztc_estimators[1].rvq,
+            rvq=self.b_epsilon_ztc_estimator.rvq,
             code=program.code,
             log_relative_epsilon=log_relative_epsilon,
             document_scale_capacities=document_scale_capacities,
@@ -1331,12 +1271,16 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             torch.cat(counted.execution.scale_sequence_indices),
             scale_major_latents,
         )
-        return SparseTreeRouteSample(
-            route=counted.route,
-            scale_ordinals=counted.execution.scale_ordinals,
-            successor_logits=counted.successor_logits,
-            successor_targets=counted.successor_targets,
-        ), sampled_content_latents, counted.execution
+        return SampledEpsilonZTCRoute(
+            policy=SparseTreeRouteSample(
+                route=counted.route,
+                scale_ordinals=counted.execution.scale_ordinals,
+                successor_logits=counted.successor_logits,
+                successor_targets=counted.successor_targets,
+            ),
+            content_latents=sampled_content_latents,
+            execution=counted.execution,
+        )
 
     def encode_dnn_with_auxiliary(
         self,
@@ -1344,75 +1288,65 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         execution_layout: SparseMultiLODEncoderExecutionLayout,
     ) -> SparseMultiLODEncoderDNNForward:
         tokens = prepared.coefficient_tokens
-        with torch.profiler.record_function("sparse_encoder_metadata"):
-            metadata, decoded_metadata = self._tokenize_metadata(prepared)
-            geometry = self._geometry_header(prepared)
-            document_scale_capacities = (
-                execution_layout.document_scale_capacities
-            )
-            document_scale_input_scales = (
-                sparse_scale_input_scales_from_metadata_rows(
-                    decoded_metadata,
-                    document_scale_counts=(
-                        execution_layout.field_geometry_values[:, 4]
-                    ),
-                    scale_count=geometry.scale_count,
-                    fractional_bits=(
-                        self.sparse_config.scale_normalization_fractional_bits
-                    ),
-                )
-            )
-        with torch.profiler.record_function("sparse_encoder_projection"):
-            coefficient_rows = self._project_coefficient_tokens(tokens)
-        source_execution = prepared.source_execution
-        with torch.profiler.record_function("sparse_encoder_a_field"):
-            a_program = self._estimate_epsilon_ztc_program(
-                coefficient_rows,
-                source_execution,
-                geometry,
-                execution_layout,
-                estimator_index=0,
-            )
-        with torch.profiler.record_function("sparse_encoder_prefix_pack"):
-            routed = _pack_causal_route_prefix(
-                self._route_token_rows(a_program.code),
-                a_program.token_document_offsets,
-                coefficient_rows,
-                execution_layout.route_prefix,
-            )
-            packed = _prepend_metadata_prefix(
-                self.encoder.metadata_embedding,
-                metadata.token_ids,
-                metadata.document_token_offsets,
-                routed,
-                execution_layout.metadata_prefix,
-            )
-        with torch.profiler.record_function("sparse_encoder_backbone"):
-            hidden = self.encoder.backbone.forward_prepared(
-                packed.values,
-                packed.local_ordinals,
-                execution_layout.backbone,
-            )
-            content_hidden = hidden.index_select(
-                0, packed.continuous_positions
-            )
-            encoded = ContinuousSITEncoding(
-                metadata_token_ids=metadata.token_ids,
-                metadata_document_offsets=metadata.document_token_offsets,
-                content_latents=self.encoder.latent_projection(
-                    content_hidden
+        metadata_result = self._tokenize_metadata(prepared)
+        metadata = metadata_result.tokens
+        decoded_metadata = metadata_result.decoded_rows
+        geometry = self._geometry_header(prepared)
+        document_scale_capacities = execution_layout.document_scale_capacities
+        document_scale_input_scales = (
+            sparse_scale_input_scales_from_metadata_rows(
+                decoded_metadata,
+                document_scale_counts=(
+                    execution_layout.field_geometry_values[:, 4]
                 ),
-                content_document_offsets=tokens.content_document_offsets,
-                metadata_rvq_fit_loss=metadata.codebook_fit_loss,
+                scale_count=geometry.scale_count,
+                fractional_bits=(
+                    self.sparse_config.scale_normalization_fractional_bits
+                ),
             )
-        with torch.profiler.record_function("sparse_encoder_b_field"):
-            b_program = self._estimate_epsilon_ztc_program(
-                self.decoder.latent_embedding(encoded.content_latents),
-                source_execution,
-                geometry,
-                execution_layout,
-                estimator_index=1,
-            )
+        )
+        coefficient_rows = self._project_coefficient_tokens(tokens)
+        source_execution = prepared.source_execution
+        a_program = self._estimate_epsilon_ztc_program(
+            self.a_epsilon_ztc_estimator,
+            coefficient_rows,
+            source_execution,
+            geometry,
+            execution_layout,
+        )
+        routed = _pack_causal_route_prefix(
+            self._route_token_rows(a_program.code),
+            a_program.token_document_offsets,
+            coefficient_rows,
+            execution_layout.route_prefix,
+        )
+        packed = _prepend_metadata_prefix(
+            self.encoder.metadata_embedding,
+            metadata.token_ids,
+            metadata.document_token_offsets,
+            routed,
+            execution_layout.metadata_prefix,
+        )
+        hidden = self.encoder.backbone(
+            packed.values,
+            packed.local_ordinals,
+            execution_layout.backbone,
+        )
+        content_hidden = hidden.index_select(0, packed.continuous_positions)
+        encoded = ContinuousSITEncoding(
+            metadata_token_ids=metadata.token_ids,
+            metadata_document_offsets=metadata.document_token_offsets,
+            content_latents=self.encoder.latent_projection(content_hidden),
+            content_document_offsets=tokens.content_document_offsets,
+            metadata_rvq_fit_loss=metadata.codebook_fit_loss,
+        )
+        b_program = self._estimate_epsilon_ztc_program(
+            self.b_epsilon_ztc_estimator,
+            self.decoder.latent_embedding(encoded.content_latents),
+            source_execution,
+            geometry,
+            execution_layout,
+        )
         return SparseMultiLODEncoderDNNForward(
             metadata=metadata,
             geometry=geometry,
@@ -1441,29 +1375,26 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         b_program = dnn.b_program
         source_execution = prepared.source_execution
         document_scale_capacities = execution_layout.document_scale_capacities
-        a_route_perplexity, a_route_utilization = (
-            self._route_code_statistics(a_program)
+        a_route_statistics = self._route_code_statistics(a_program)
+        b_route_statistics = self._route_code_statistics(b_program)
+        sampled = self._sample_epsilon_ztc_route(
+            encoded.content_latents,
+            b_program,
+            prepared.ground_truth_tree_route,
+            tuple(
+                scale.ordinals
+                for scale in prepared.ground_truth_coefficients.scales
+            ),
+            source_execution,
+            prepared.log_relative_epsilon,
+            document_scale_capacities=document_scale_capacities,
+            estimator_probability=route_estimator_probability,
+            temperature=route_sampling_temperature,
+            generator=generator,
         )
-        b_route_perplexity, b_route_utilization = (
-            self._route_code_statistics(b_program)
-        )
-        sampled_policy, sampled_content_latents, policy_execution = (
-            self._sample_epsilon_ztc_route(
-                encoded.content_latents,
-                b_program,
-                prepared.ground_truth_tree_route,
-                tuple(
-                    scale.ordinals
-                    for scale in prepared.ground_truth_coefficients.scales
-                ),
-                source_execution,
-                prepared.log_relative_epsilon,
-                document_scale_capacities=document_scale_capacities,
-                estimator_probability=route_estimator_probability,
-                temperature=route_sampling_temperature,
-                generator=generator,
-            )
-        )
+        sampled_policy = sampled.policy
+        sampled_content_latents = sampled.content_latents
+        policy_execution = sampled.execution
         policy_route = sampled_policy.route
         policy_targets = self._align_policy_targets(
             prepared,
@@ -1529,10 +1460,14 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             b_route_entropy_bits_per_document=(
                 b_program.entropy_bits_per_document
             ),
-            a_route_stage_perplexity=a_route_perplexity,
-            b_route_stage_perplexity=b_route_perplexity,
-            a_route_stage_codebook_utilization=a_route_utilization,
-            b_route_stage_codebook_utilization=b_route_utilization,
+            a_route_stage_perplexity=a_route_statistics.perplexity,
+            b_route_stage_perplexity=b_route_statistics.perplexity,
+            a_route_stage_codebook_utilization=(
+                a_route_statistics.codebook_utilization
+            ),
+            b_route_stage_codebook_utilization=(
+                b_route_statistics.codebook_utilization
+            ),
         )
         return SparseMultiLODEncoderForward(
             encoding=public_encoding,
@@ -1609,14 +1544,19 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             metadata_prefix_layout,
         )
         content_indices = packed.continuous_positions
-        backbone_layout = self.decoder.backbone.prepare_execution_layout(
+        backbone_mask = build_sparse_packed_local_causal_block_mask(
             document_offsets=metadata_prefix_layout.document_offsets,
+            document_ids=self._row_document_ids(
+                metadata_prefix_layout.document_offsets,
+                metadata_prefix_layout.local_ordinals.shape[0],
+            ),
             positions=metadata_prefix_layout.local_ordinals,
+            local_window=self.decoder.backbone.config.context_length,
         )
-        hidden = self.decoder.backbone.forward_prepared(
+        hidden = self.decoder.backbone(
             packed.values,
             packed.local_ordinals,
-            backbone_layout,
+            backbone_mask,
         )
         row_scales = self._decoder_row_scales(
             execution.scale_document_offsets,
@@ -1661,11 +1601,11 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         code: EpsilonZTCFieldRVQCode,
         log_relative_epsilon: torch.Tensor,
         document_scale_capacities: torch.Tensor,
-    ) -> tuple[SparseTreeRoute, SparseTreeExecution]:
+    ) -> DecodedEpsilonZTCRoute:
         """Invoke the same counted route operation used by training B."""
 
         counted = execute_counted_epsilon_ztc_route(
-            rvq=self.epsilon_ztc_estimators[1].rvq,
+            rvq=self.b_epsilon_ztc_estimator.rvq,
             code=code,
             log_relative_epsilon=log_relative_epsilon,
             document_scale_capacities=document_scale_capacities,
@@ -1677,7 +1617,10 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             temperature=1.0,
             generator=None,
         )
-        return counted.route, counted.execution
+        return DecodedEpsilonZTCRoute(
+            route=counted.route,
+            execution=counted.execution,
+        )
 
     def decode(
         self,
@@ -1703,15 +1646,15 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             encoding.geometry,
             device=encoding.content_latents.device,
         )
-        source_route, source_execution = self._decode_epsilon_ztc_route(
+        source = self._decode_epsilon_ztc_route(
             encoding.tree_route_code,
             encoding.log_relative_epsilon,
             document_scale_capacities,
         )
         return self._decode_execution(
             encoding,
-            source_route,
-            source_execution,
+            source.route,
+            source.execution,
             document_scale_input_scales,
         )
 
@@ -1773,35 +1716,12 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
     ) -> None:
         self.encoder.initialize_metadata_rvq_from_rows_(metadata_rvq_values)
 
-    def update_sparse_router_bias_(self) -> None:
-        self.encoder.update_sparse_router_bias_()
-        self.decoder.update_sparse_router_bias_()
-
-    def refresh_low_precision_training_state_(self) -> None:
-        self.encoder.refresh_low_precision_training_state_()
-        self.decoder.refresh_low_precision_training_state_()
-
-    def scalar_2of4_optimizer_parameters(self):
-        """Expose the boundary embedding support contract to the optimizer."""
-
-        return tuple(
-            specification
-            for owner in (self.encoder, self.decoder)
-            for specification in owner.scalar_2of4_optimizer_parameters()
-        )
-
-    def fused_optimizer_epilogues(self):
-        epilogues = []
-        for module in self.modules():
-            if module is self:
-                continue
-            producer = getattr(module, "fused_optimizer_epilogues", None)
-            if producer is not None:
-                epilogues.extend(producer())
-        return tuple(epilogues)
-
 
 __all__ = [
+    "DecodedEpsilonZTCRoute",
+    "SampledEpsilonZTCRoute",
+    "SparseFrontierPrediction",
+    "SparseMetadataTokenization",
     "SparseMultiLODContinuousSpectralImageTokenizer",
     "SparseMultiLODDecoding",
     "SparseMultiLODEncoderDNNForward",
@@ -1812,4 +1732,5 @@ __all__ = [
     "SparseMultiLODOnPolicyTargets",
     "SparseMultiLODOutput",
     "SparseMultiLODSITConfig",
+    "SparseRouteCodeStatistics",
 ]

@@ -550,13 +550,11 @@ def sparse_multilod_losses(
     scale_losses = stable_scale_losses
     support_configuration = dict(configuration)
     configured_scale_weights = tuple(
-        float(value) for value in configuration.get("scale_weights", (1.0,))
+        float(value) for value in configuration["scale_weights"]
     )
     configured_leakage_weights = tuple(
         float(value)
-        for value in configuration.get(
-            "inactive_leakage_scale_weights", (1.0,)
-        )
+        for value in configuration["inactive_leakage_scale_weights"]
     )
     support_configuration["scale_weights"] = [
         configured_scale_weights[

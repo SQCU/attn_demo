@@ -1,6 +1,7 @@
 """Device-packed causal frontier sampling without per-document objects."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from typing import NamedTuple
 
 import torch
@@ -8,7 +9,6 @@ import torch
 from .sparse_coefficient_store import SparseResidentCoefficientBatch
 from .sparse_frontier_sampling import (
     SampledSparseFrontierBatch,
-    SparseFrontierEstimator,
     SparseFrontierEstimatorSequence,
     SparseFrontierSamplingConfig,
     SparseFrontierSamplingTraceBatch,
@@ -34,10 +34,15 @@ class _FrontierScale(NamedTuple):
     document_offsets: torch.Tensor
 
 
+class _SequenceLayout(NamedTuple):
+    document_offsets: torch.Tensor
+    scale_sequence_indices: tuple[torch.Tensor, ...]
+
+
 def _sequence_layout(
     offsets_by_scale: tuple[torch.Tensor, ...],
     row_counts: tuple[int, ...],
-) -> tuple[torch.Tensor, tuple[torch.Tensor, ...]]:
+) -> _SequenceLayout:
     counts = torch.stack(tuple(offsets.diff() for offsets in offsets_by_scale))
     document_counts = counts.sum(dim=0)
     document_offsets = torch.cat((
@@ -68,7 +73,7 @@ def _sequence_layout(
             + scale_prefixes[scale].index_select(0, row_documents)
             + local_rows
         )
-    return document_offsets, tuple(indices)
+    return _SequenceLayout(document_offsets, tuple(indices))
 
 
 def _reorder(
@@ -93,9 +98,11 @@ def _estimator_sequence(
     """Pack the complete sampled causal prefix for one frontier decision."""
 
     row_counts = tuple(rows.ordinals.shape[0] for rows in scales)
-    document_offsets, scale_sequence_indices = _sequence_layout(
+    sequence_layout = _sequence_layout(
         tuple(rows.document_offsets for rows in scales), row_counts
     )
+    document_offsets = sequence_layout.document_offsets
+    scale_sequence_indices = sequence_layout.scale_sequence_indices
     row_groups = tuple(
         SparseCoefficientRows(
             values=rows.values,
@@ -186,16 +193,47 @@ def _sample_masks(
     ).squeeze(-1).to(torch.uint8)
 
 
-def sample_sparse_frontier_tensor_program(
+@dataclass(frozen=True, slots=True)
+class SparseFrontierTensorProgram:
+    """Tensor-only state for one trainer-driven causal frontier traversal."""
+
+    resident: SparseResidentCoefficientBatch
+    config: SparseFrontierSamplingConfig
+    scale_normalization_fractional_bits: int
+    maximum_scales: int
+    ground_truth_coefficients: SparseMultiLODBatch
+    maximum_scales_by_document: tuple[int, ...]
+    reciprocal_rms: torch.Tensor
+    geometry_headers: torch.Tensor
+    log_relative_epsilon: torch.Tensor
+    scale_capacities: torch.Tensor
+    ground_truth_squared_sums: torch.Tensor
+    ground_truth_valid_counts: torch.Tensor
+    estimator_probabilities: tuple[float, ...]
+    document_count: int
+    target_device: torch.device
+    current: _FrontierScale | None
+    scale: int
+    execution_scales: tuple[_FrontierScale, ...]
+    targets_by_scale: tuple[torch.Tensor, ...]
+    samples_by_scale: tuple[torch.Tensor, ...]
+    selections_by_scale: tuple[torch.Tensor, ...]
+    probabilities_by_scale: tuple[float, ...]
+    counts_by_scale: tuple[torch.Tensor, ...]
+
+    @property
+    def complete(self) -> bool:
+        return self.current is None
+
+
+def begin_sparse_frontier(
     resident: SparseResidentCoefficientBatch,
-    estimator: SparseFrontierEstimator,
     config: SparseFrontierSamplingConfig,
     *,
     estimator_perplexity: float | Sequence[float],
     scale_normalization_fractional_bits: int,
-    generator: torch.Generator | None = None,
-) -> SampledSparseFrontierBatch:
-    """Run A as one ragged tensor program, with no document object hot loop."""
+) -> SparseFrontierTensorProgram:
+    """Prepare the tensor-only state preceding the first model query."""
 
     if config.maximum_scale_count <= 0:
         raise ValueError("frontier policy must admit at least one scale")
@@ -267,80 +305,109 @@ def sample_sparse_frontier_tensor_program(
             root_counts.new_zeros(1), root_counts.cumsum(0)
         )),
     )
-    execution_scales = []
-    logits_by_scale = []
-    targets_by_scale = []
-    samples_by_scale = []
-    selections_by_scale = []
-    probabilities_by_scale = []
-    counts_by_scale = []
-    estimator_state = None
+    program = SparseFrontierTensorProgram(
+        resident=resident,
+        config=config,
+        scale_normalization_fractional_bits=(
+            scale_normalization_fractional_bits
+        ),
+        maximum_scales=maximum_scales,
+        ground_truth_coefficients=ground_truth_coefficients,
+        maximum_scales_by_document=maximum_scales_by_document,
+        reciprocal_rms=reciprocal_rms,
+        geometry_headers=geometry_headers,
+        log_relative_epsilon=log_relative_epsilon,
+        scale_capacities=scale_capacities,
+        ground_truth_squared_sums=ground_truth_squared_sums,
+        ground_truth_valid_counts=ground_truth_valid_counts,
+        estimator_probabilities=estimator_probabilities,
+        document_count=document_count,
+        target_device=target_device,
+        current=current,
+        scale=0,
+        execution_scales=(),
+        targets_by_scale=(),
+        samples_by_scale=(),
+        selections_by_scale=(),
+        probabilities_by_scale=(),
+        counts_by_scale=(),
+    )
+    return program
 
-    for scale in range(maximum_scales):
-        if current.ordinals.shape[0] == 0:
-            break
-        sequence = _estimator_sequence(
-            (current,),
-            geometry_headers=geometry_headers,
-            scale_reciprocal_rms=reciprocal_rms,
-            log_relative_epsilon=log_relative_epsilon,
-            scale_offset=scale,
+
+def frontier_query(
+    program: SparseFrontierTensorProgram,
+) -> SparseFrontierEstimatorSequence:
+    """Describe the current frontier rows for one ordinary model call."""
+
+    return _estimator_sequence(
+        (program.current,),
+        geometry_headers=program.geometry_headers,
+        scale_reciprocal_rms=program.reciprocal_rms,
+        log_relative_epsilon=program.log_relative_epsilon,
+        scale_offset=program.scale,
+    )
+
+
+def advance_sparse_frontier(
+    program: SparseFrontierTensorProgram,
+    logits: torch.Tensor,
+    *,
+    generator: torch.Generator | None = None,
+) -> SparseFrontierTensorProgram:
+    """Apply one model decision as a pure tensor-state transition."""
+
+    current = program.current
+    scale = program.scale
+    expected_shape = (
+        current.ordinals.shape[0],
+        program.config.category_count,
+    )
+    if logits.shape != expected_shape:
+        raise ValueError(
+            "frontier estimator returned shape "
+            f"{tuple(logits.shape)}, expected {expected_shape}"
         )
-        estimator_step = (
-            estimator.prefill(sequence)
-            if estimator_state is None
-            else estimator.append(sequence, estimator_state)
+    targets = current.target_masks.to(torch.uint8)
+    proposed = _sample_masks(
+        logits,
+        program.config.sampling_temperature,
+        generator,
+    )
+    if scale == 0:
+        proposed = proposed.bitwise_and(1)
+    probability = program.estimator_probabilities[scale]
+    selections = torch.rand(
+        logits.shape[0],
+        device=logits.device,
+        generator=generator,
+    ).lt(probability)
+    sampled = torch.where(selections, proposed, targets)
+    can_advance = scale + 1 < program.maximum_scales
+    child_capacities = (
+        program.scale_capacities[:, scale + 1].index_select(
+            0,
+            current.document_ids,
         )
-        logits = estimator_step.logits
-        expected_shape = (current.ordinals.shape[0], config.category_count)
-        if logits.shape != expected_shape:
-            raise ValueError(
-                "frontier estimator returned shape "
-                f"{tuple(logits.shape)}, expected {expected_shape}"
-            )
-        estimator_state = estimator_step.state
-        targets = current.target_masks.to(torch.uint8)
-        proposed = _sample_masks(
-            logits, config.sampling_temperature, generator
-        )
-        if scale == 0:
-            proposed = proposed.bitwise_and(1)
-        probability = estimator_probabilities[scale]
-        selections = torch.rand(
-            logits.shape[0], device=logits.device, generator=generator
-        ).lt(probability)
-        sampled = torch.where(selections, proposed, targets)
-        can_advance = scale + 1 < maximum_scales
-        child_capacities = (
-            scale_capacities[:, scale + 1].index_select(
-                0, current.document_ids
-            )
-            if can_advance
-            else torch.zeros_like(current.ordinals)
-        )
-        if scale == 0:
-            execution_masks = sampled.bitwise_and(1) * current.ordinals.lt(
-                child_capacities
-            ).to(sampled.dtype)
-        else:
-            slots = torch.arange(4, dtype=torch.int64, device=logits.device)
-            children = current.ordinals[:, None] * 4 + slots[None, :]
-            valid_bits = (
-                children.lt(child_capacities[:, None]).to(torch.int64)
-                * (torch.ones_like(slots) << slots)[None, :]
-            ).sum(dim=1)
-            execution_masks = sampled.to(torch.int64).bitwise_and(
-                valid_bits
-            ).to(torch.uint8)
-        executed = current._replace(execution_masks=execution_masks)
-        execution_scales.append(executed)
-        targets_by_scale.append(targets)
-        samples_by_scale.append(execution_masks)
-        selections_by_scale.append(selections)
-        probabilities_by_scale.append(probability)
-        counts_by_scale.append(current.document_row_counts)
-        if not can_advance:
-            break
+        if can_advance
+        else torch.zeros_like(current.ordinals)
+    )
+    if scale == 0:
+        execution_masks = sampled.bitwise_and(1) * current.ordinals.lt(
+            child_capacities
+        ).to(sampled.dtype)
+    else:
+        slots = torch.arange(4, dtype=torch.int64, device=logits.device)
+        children = current.ordinals[:, None] * 4 + slots[None, :]
+        valid_bits = (
+            children.lt(child_capacities[:, None]).to(torch.int64)
+            * (torch.ones_like(slots) << slots)[None, :]
+        ).sum(dim=1)
+        execution_masks = sampled.to(torch.int64).bitwise_and(
+            valid_bits
+        ).to(torch.uint8)
+    next_current = None
+    if can_advance:
         if scale == 0:
             live = execution_masks.bitwise_and(1).ne(0)
             candidates = current.ordinals[live]
@@ -350,33 +417,87 @@ def sample_sparse_frontier_tensor_program(
             live = execution_masks[:, None].bitwise_and(
                 torch.ones_like(slots)[None, :] << slots
             ).ne(0)
-            candidates = (current.ordinals[:, None] * 4 + slots[None, :])[live]
-            candidate_documents = current.document_ids[:, None].expand(
-                -1, 4
+            candidates = (
+                current.ordinals[:, None] * 4 + slots[None, :]
             )[live]
-        gathered = resident.gather_packed_policy_rows(
-            scale + 1, candidates, candidate_documents
+            candidate_documents = current.document_ids[:, None].expand(
+                -1,
+                4,
+            )[live]
+        gathered = program.resident.gather_packed_policy_rows(
+            scale + 1,
+            candidates,
+            candidate_documents,
         )
-        current = _FrontierScale(
-            values=gathered.values,
-            document_ids=gathered.document_ids,
-            ordinals=gathered.ordinals,
-            valid_counts=gathered.valid_counts,
-            significant=gathered.significant,
-            target_masks=gathered.successor_masks,
-            execution_masks=gathered.successor_masks,
-            document_row_counts=gathered.document_row_counts,
-            document_offsets=gathered.document_offsets,
-        )
+        if gathered.ordinals.shape[0] != 0:
+            next_current = _FrontierScale(
+                values=gathered.values,
+                document_ids=gathered.document_ids,
+                ordinals=gathered.ordinals,
+                valid_counts=gathered.valid_counts,
+                significant=gathered.significant,
+                target_masks=gathered.successor_masks,
+                execution_masks=gathered.successor_masks,
+                document_row_counts=gathered.document_row_counts,
+                document_offsets=gathered.document_offsets,
+            )
+    return replace(
+        program,
+        current=next_current,
+        scale=scale + 1,
+        execution_scales=(
+            *program.execution_scales,
+            current._replace(execution_masks=execution_masks),
+        ),
+        targets_by_scale=(*program.targets_by_scale, targets),
+        samples_by_scale=(*program.samples_by_scale, execution_masks),
+        selections_by_scale=(*program.selections_by_scale, selections),
+        probabilities_by_scale=(
+            *program.probabilities_by_scale,
+            probability,
+        ),
+        counts_by_scale=(
+            *program.counts_by_scale,
+            current.document_row_counts,
+        ),
+    )
 
-    teacher_sequence = _estimator_sequence(
-        tuple(execution_scales),
-        geometry_headers=geometry_headers,
-        scale_reciprocal_rms=reciprocal_rms,
-        log_relative_epsilon=log_relative_epsilon,
+
+def frontier_teacher_sequence(
+    program: SparseFrontierTensorProgram,
+) -> SparseFrontierEstimatorSequence:
+    """Pack visited rows for the trainer's differentiable head-only call."""
+
+    return _estimator_sequence(
+        tuple(program.execution_scales),
+        geometry_headers=program.geometry_headers,
+        scale_reciprocal_rms=program.reciprocal_rms,
+        log_relative_epsilon=program.log_relative_epsilon,
         query_all=True,
     )
-    teacher_logits = estimator.teacher(teacher_sequence)
+
+
+def finalize_sparse_frontier(
+    program: SparseFrontierTensorProgram,
+    teacher_logits: torch.Tensor,
+) -> SampledSparseFrontierBatch:
+    """Attach model logits and materialize the sampled O(K) execution batch."""
+
+    resident = program.resident
+    config = program.config
+    maximum_scales = program.maximum_scales
+    ground_truth_coefficients = program.ground_truth_coefficients
+    maximum_scales_by_document = program.maximum_scales_by_document
+    geometry_headers = program.geometry_headers
+    log_relative_epsilon = program.log_relative_epsilon
+    scale_capacities = program.scale_capacities
+    ground_truth_squared_sums = program.ground_truth_squared_sums
+    ground_truth_valid_counts = program.ground_truth_valid_counts
+    document_count = program.document_count
+    target_device = program.target_device
+    execution_scales = list(program.execution_scales)
+    counts_by_scale = list(program.counts_by_scale)
+    teacher_sequence = frontier_teacher_sequence(program)
     expected_teacher_shape = (
         teacher_sequence.row_count,
         config.category_count,
@@ -409,10 +530,12 @@ def sample_sparse_frontier_tensor_program(
             document_offsets=torch.cat((counts.new_zeros(1), counts.cumsum(0))),
         ))
         counts_by_scale.append(counts)
-    content_document_offsets, scale_sequence_indices = _sequence_layout(
+    sequence_layout = _sequence_layout(
         tuple(rows.document_offsets for rows in execution_scales),
         tuple(rows.ordinals.shape[0] for rows in execution_scales),
     )
+    content_document_offsets = sequence_layout.document_offsets
+    scale_sequence_indices = sequence_layout.scale_sequence_indices
     count_rows = torch.stack(tuple(counts_by_scale)).transpose(0, 1)
     packed_scales = tuple(
         PackedSparseCoefficientScale(
@@ -464,7 +587,7 @@ def sample_sparse_frontier_tensor_program(
         token_reciprocal_rms,
         torch.ones_like(token_reciprocal_rms),
     )
-    quantization = 1 << scale_normalization_fractional_bits
+    quantization = 1 << program.scale_normalization_fractional_bits
     quantized_reciprocal_rms = torch.exp2(
         torch.round(token_reciprocal_rms.log2() * quantization)
         / quantization
@@ -502,10 +625,10 @@ def sample_sparse_frontier_tensor_program(
         token_layout=token_layout,
         trace=SparseFrontierSamplingTraceBatch(
             scale_logits=tuple(logits_by_scale),
-            scale_target_masks=tuple(targets_by_scale),
-            scale_sampled_masks=tuple(samples_by_scale),
-            scale_estimator_selections=tuple(selections_by_scale),
-            scale_estimator_probabilities=tuple(probabilities_by_scale),
+            scale_target_masks=tuple(program.targets_by_scale),
+            scale_sampled_masks=tuple(program.samples_by_scale),
+            scale_estimator_selections=tuple(program.selections_by_scale),
+            scale_estimator_probabilities=tuple(program.probabilities_by_scale),
             executed_rows=sum(
                 rows.ordinals.shape[0] for rows in execution_scales
             ),
@@ -525,4 +648,11 @@ def sample_sparse_frontier_tensor_program(
     )
 
 
-__all__ = ["sample_sparse_frontier_tensor_program"]
+__all__ = [
+    "SparseFrontierTensorProgram",
+    "advance_sparse_frontier",
+    "begin_sparse_frontier",
+    "finalize_sparse_frontier",
+    "frontier_query",
+    "frontier_teacher_sequence",
+]

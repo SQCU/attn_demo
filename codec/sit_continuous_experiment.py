@@ -11,23 +11,20 @@ from codec.sit_continuous import Codec
 from codec.sit_continuous_configuration import (
     continuous_sit_config_from_mapping,
     sparse_multilod_sit_config_from_mapping,
-    stochastic_sit_routing_config_from_mapping,
-    ztp_sit_sparsity_config_from_mapping,
 )
 from src.dnn.modules import (
+    ContinuousSITEncoderForward,
+    ContinuousSITEncoding,
     ContinuousSITOutput,
     SparseMultiLODContinuousSpectralImageTokenizer,
-    StochasticRoutedContinuousSpectralImageTokenizer,
-    PublicRouteContinuousSITEncoding,
-    ZTPCategoricalSparseContinuousSpectralImageTokenizer,
 )
 from src.data import (
     CoefficientBatch,
     PreparedSpectralAutoencoding,
+    PreparedSpectralDecoderExecution,
     SpectralDecoderGeometry,
     SpectralTrainingContext,
     prepare_spectral_decoder_execution,
-    prepare_public_route_spectral_decoder_execution,
     ragged_field_metadata_rows,
     reconstruct_spectral_patches,
     spectral_decoder_geometry_from_metadata_rows,
@@ -40,6 +37,17 @@ DTYPES = {
     "bfloat16": torch.bfloat16,
 }
 CHECKPOINT_FORMAT = "sit_continuous_training_v2_literal_metadata"
+
+ReconstructionCodec = Codec
+BuiltCodec = ReconstructionCodec | SparseMultiLODContinuousSpectralImageTokenizer
+ReconstructionEncoding = ContinuousSITEncoding
+ReconstructionEncoderForward = ContinuousSITEncoderForward
+PreparedReconstructionDecoderExecution = PreparedSpectralDecoderExecution
+PreparedReconstruction = tuple[
+    ReconstructionEncoderForward,
+    ContinuousSITOutput,
+    SpectralTrainingContext,
+]
 
 
 def bind_model_accelerator_backends(
@@ -62,14 +70,14 @@ def bind_model_accelerator_backends(
     elif isinstance(tied, Mapping):
         backends.append(str(tied["backend"]))
     for backbone_name in ("encoder_backbone", "decoder_backbone"):
-        backbone = model_configuration.get(backbone_name)
+        backbone = model_configuration[backbone_name]
         if isinstance(backbone, Mapping):
-            projection = backbone.get("projection")
+            projection = backbone["projection"]
             if isinstance(projection, Mapping):
                 backends.append(str(projection["backend"]))
-    epsilon_ztc_field = model_configuration.get("epsilon_ztc_field")
+    epsilon_ztc_field = model_configuration["epsilon_ztc_field"]
     if isinstance(epsilon_ztc_field, Mapping):
-        projection = epsilon_ztc_field.get("projection")
+        projection = epsilon_ztc_field["projection"]
         if isinstance(projection, Mapping):
             backends.append(str(projection["backend"]))
     if not backends:
@@ -146,7 +154,7 @@ def build_codec(
     *,
     device: torch.device | str,
     dtype: torch.dtype,
-) -> Codec:
+) -> BuiltCodec:
     bind_model_accelerator_backends(model_configuration, device)
     codec_module = str(model_configuration["codec_module"])
     if codec_module == "continuous_sit_sparse_multilod":
@@ -167,22 +175,6 @@ def build_codec(
             device=device,
             dtype=dtype,
         )
-    if codec_module == "continuous_sit_stochastic_routing":
-        return StochasticRoutedContinuousSpectralImageTokenizer(
-            sit_config,
-            stochastic_sit_routing_config_from_mapping(
-                model_configuration
-            ),
-            device=device,
-            dtype=dtype,
-        )
-    if codec_module == "continuous_sit_ztp_sparsity":
-        return ZTPCategoricalSparseContinuousSpectralImageTokenizer(
-            sit_config,
-            ztp_sit_sparsity_config_from_mapping(model_configuration),
-            device=device,
-            dtype=dtype,
-        )
     if codec_module == "continuous_sit_sparse_multilod":
         return SparseMultiLODContinuousSpectralImageTokenizer(
             sit_config,
@@ -194,7 +186,7 @@ def build_codec(
 
 
 def reconstruct_task(
-    model: Codec,
+    model: ReconstructionCodec,
     prepared: PreparedSpectralAutoencoding,
 ) -> tuple[ContinuousSITOutput, SpectralTrainingContext]:
     """Run SIT across its literal-token decoder boundary.
@@ -212,9 +204,9 @@ def reconstruct_task(
 
 
 def reconstruct_task_with_auxiliary(
-    model: Codec,
+    model: ReconstructionCodec,
     prepared: PreparedSpectralAutoencoding,
-):
+) -> PreparedReconstruction:
     """Run the shared task while retaining optional encoder observations."""
 
     encoder_tensors, _ = prepared
@@ -227,41 +219,19 @@ def reconstruct_task_with_auxiliary(
     return encoded, model(encoding, decoder_tensors), decoder_context
 
 
-def prepare_decoder_execution(model: Codec, encoding):
+def prepare_decoder_execution(
+    model: ReconstructionCodec,
+    encoding: ReconstructionEncoding,
+) -> PreparedReconstructionDecoderExecution:
     """Decode the public stream into its configured decoder tensor packet."""
 
     decoded_metadata_rows = model.decode_metadata_tokens(encoding)
-    if isinstance(encoding, PublicRouteContinuousSITEncoding):
-        decoder_geometry = spectral_decoder_geometry_from_metadata_rows(
-            ragged_field_metadata_rows(decoded_metadata_rows),
-            device=encoding.content_latents.device,
-        )
-        route_operands = model.decode_routing_tokens(
-            encoding,
-            decoder_geometry.document_offsets,
-            decoder_geometry.positions,
-        )
-        decoder_tensors, decoder_context = (
-            prepare_public_route_spectral_decoder_execution(
-                encoding.content_latents,
-                route_operands.selected_source_indices,
-                route_operands.positions,
-                encoding.metadata_token_ids,
-                encoding.metadata_document_offsets,
-                decoded_metadata_rows,
-                decoder_geometry,
-            )
-        )
-        decoder_context["public_route_successor_mask_ids"] = (
-            route_operands.successor_mask_ids
-        )
-    else:
-        decoder_tensors, decoder_context = prepare_spectral_decoder_execution(
-            encoding.content_latents,
-            encoding.metadata_token_ids,
-            encoding.metadata_document_offsets,
-            decoded_metadata_rows,
-        )
+    decoder_tensors, decoder_context = prepare_spectral_decoder_execution(
+        encoding.content_latents,
+        encoding.metadata_token_ids,
+        encoding.metadata_document_offsets,
+        decoded_metadata_rows,
+    )
     return decoder_tensors, decoder_context
 
 
@@ -274,7 +244,7 @@ def target_coefficients(
 
 
 def literal_metadata_transport(
-    model: Codec,
+    model: ReconstructionCodec,
     metadata_document_offsets: torch.Tensor,
 ) -> dict[str, object]:
     """Describe the fixed-width packing cost of public metadata token IDs."""
