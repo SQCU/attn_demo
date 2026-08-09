@@ -55,9 +55,8 @@ def execute_counted_epsilon_ztc_route(
     target_route: SparseTreeRoute | None,
     straight_through_field: ContinuousEpsilonZTCField | None,
     straight_through_execution: SparseTreeExecution | None,
-    estimator_probability: float | None,
-    temperature: float,
-    generator: torch.Generator | None,
+    estimator_selections: torch.Tensor | None,
+    sampling_temperature: torch.Tensor,
 ) -> CountedEpsilonZTCRoute:
     """Decode one field program into its exact sparse selected-row sequence.
 
@@ -193,24 +192,18 @@ def execute_counted_epsilon_ztc_route(
             targets = torch.where(
                 target_present, gathered, torch.zeros_like(gathered)
             ).to(torch.int64)
-            if estimator_probability is None:
+            if estimator_selections is None:
                 selected_masks = logits.argmax(dim=-1).to(torch.uint8)
-            elif logits.shape[0] == 0:
-                selected_masks = torch.empty_like(
-                    targets,
-                    dtype=torch.uint8,
-                )
             else:
-                learned_masks = torch.multinomial(
-                    (logits.float() / temperature).softmax(dim=-1),
-                    1,
-                    generator=generator,
-                )[:, 0].to(torch.uint8)
-                use_estimator = torch.rand(
-                    ordinals.shape[0],
-                    device=ordinals.device,
-                    generator=generator,
-                ).lt(estimator_probability)
+                row_temperature = sampling_temperature.reshape(-1).index_select(
+                    0, document_ids
+                )
+                learned_masks = (
+                    logits.float() / row_temperature[:, None]
+                ).argmax(dim=-1).to(torch.uint8)
+                use_estimator = estimator_selections.reshape(-1).index_select(
+                    0, document_ids
+                ).to(torch.bool)
                 selected_masks = torch.where(
                     use_estimator,
                     learned_masks,

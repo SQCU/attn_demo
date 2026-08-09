@@ -29,7 +29,6 @@ from src.data.sparse_multilod import (
     SparseTreeRouteSample,
     SparseTreeExecution,
 )
-from src.data.sparse_ordered_lookup import sparse_ordered_lookup
 from src.data.sparse_multilod_autoencoding import (
     SparseCoefficientAutoencodingBatch,
 )
@@ -50,6 +49,10 @@ from .epsilon_ztc_field import (
 from .epsilon_ztc_route import (
     epsilon_ztc_field_positions,
     execute_counted_epsilon_ztc_route,
+)
+from .sparse_route_join_triton import (
+    sparse_route_latent_join,
+    sparse_route_target_join,
 )
 from .spectral_image_tokenizer_config import ContinuousSITConfig
 from .spectral_image_tokenizer_decoder import (
@@ -883,72 +886,34 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         """Join all B rows to GT by one packed (scale, document, ordinal) key."""
 
         target = prepared.ground_truth_coefficients
-        document_count = target.document_scale_counts.shape[0]
         query_documents = execution.document_ids
         query_scales = execution.scale_ids
         query_ordinals = execution.ordinals
-        query_geometry = layout_geometry.index_select(0, query_documents)
-        levels = query_geometry[:, 2]
-        shifts = torch.where(
-            query_scales.eq(0), levels, levels - query_scales + 1
-        ).clamp_min(0)
-        divisors = torch.ones_like(shifts).bitwise_left_shift(shifts)
-        heights = torch.div(
-            query_geometry[:, 0] + divisors - 1,
-            divisors,
-            rounding_mode="floor",
-        )
-        widths = torch.div(
-            query_geometry[:, 1] + divisors - 1,
-            divisors,
-            rounding_mode="floor",
-        )
-        cells_per_brick = query_geometry[:, 3]
-        valid_cells = (
-            heights * widths - query_ordinals * cells_per_brick
-        ).clamp_min(0).minimum(cells_per_brick)
-        query_valid_counts = (
-            valid_cells
-            * query_geometry[:, 4]
-            * torch.where(
-                query_scales.eq(0),
-                torch.ones_like(query_scales),
-                torch.full_like(query_scales, 3),
-            )
-        ).to(torch.int32)
+        document_count = target.document_scale_counts.shape[0]
         query_keys = query_scales * document_count + query_documents
         target_keys = target.scale_ids * document_count + target.document_ids
-        target_indices, target_present = sparse_ordered_lookup(
-            query_keys,
-            query_ordinals,
-            target_keys,
-            target.ordinals,
+        joined = sparse_route_target_join(
+            query_keys=query_keys,
+            query_documents=query_documents,
+            query_scales=query_scales,
+            query_ordinals=query_ordinals,
             logical_query_count=execution.logical_row_count,
+            source_keys=target_keys,
+            source_ordinals=target.ordinals,
             logical_source_count=target.logical_row_count,
+            source_values=target.values,
+            source_valid_counts=target.valid_counts,
+            layout_geometry=layout_geometry,
+            document_scale_input_scales=document_scale_input_scales,
         )
-        gathered_values = target.values.index_select(0, target_indices)
-        gathered_valid_counts = target.valid_counts.index_select(
-            0, target_indices
-        ).to(torch.int32)
-        row_input_scales = document_scale_input_scales[
-            query_documents, query_scales
-        ][:, None]
         return SparseMultiLODOnPolicyTargets(
             route=route,
             execution=execution,
-            values=torch.where(
-                target_present[:, None],
-                gathered_values,
-                torch.zeros_like(gathered_values),
-            ),
-            valid_counts=torch.where(
-                target_present, gathered_valid_counts, query_valid_counts
-            ),
-            input_scales=row_input_scales,
-            present=target_present,
-            selected_ground_truth_row_count=(
-                target_present.to(torch.int64).sum()
-            ),
+            values=joined.values,
+            valid_counts=joined.valid_counts,
+            input_scales=joined.input_scales,
+            present=joined.present,
+            selected_ground_truth_row_count=joined.selected_count,
             document_scale_input_scales=document_scale_input_scales,
             content_latents=policy_content_latents,
         )
@@ -1065,9 +1030,8 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         log_relative_epsilon: torch.Tensor,
         *,
         document_scale_capacities: torch.Tensor,
-        estimator_probability: float | None,
-        temperature: float,
-        generator: torch.Generator | None,
+        estimator_selections: torch.Tensor | None,
+        sampling_temperature: torch.Tensor,
     ) -> SampledEpsilonZTCRoute:
         """Run raw B and bind every selected row to A value or identity."""
         counted = execute_counted_epsilon_ztc_route(
@@ -1078,9 +1042,8 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             target_route=target_route,
             straight_through_field=program.field,
             straight_through_execution=source_execution,
-            estimator_probability=estimator_probability,
-            temperature=temperature,
-            generator=generator,
+            estimator_selections=estimator_selections,
+            sampling_temperature=sampling_temperature,
         )
         document_count = document_scale_capacities.shape[0]
         query_keys = (
@@ -1091,32 +1054,20 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             source_execution.scale_ids * document_count
             + source_execution.document_ids
         )
-        source_indices, source_present = sparse_ordered_lookup(
-            query_keys,
-            counted.execution.ordinals,
-            source_keys,
-            source_execution.ordinals,
+        scale_major_latents = sparse_route_latent_join(
+            query_keys=query_keys,
+            query_ordinals=counted.execution.ordinals,
             logical_query_count=counted.execution.logical_row_count,
+            source_keys=source_keys,
+            source_ordinals=source_execution.ordinals,
             logical_source_count=source_execution.logical_row_count,
+            source_to_sequence=source_execution.source_to_sequence,
+            source_latents=content_latents,
+            source_index_base=source_execution.sequence_index_base,
         )
-        source_sequence_indices = (
-            source_execution.source_to_sequence.index_select(
-                0, source_indices
-            )
-            - source_execution.sequence_index_base
-        )
-        source_sequence_indices = torch.where(
-            source_present,
-            source_sequence_indices,
-            torch.zeros_like(source_sequence_indices),
-        )
-        gathered = content_latents.index_select(0, source_sequence_indices)
-        # A missing a B-selected address is the model's ordinary on-policy
-        # mistake: B receives the additive-identity latent and the losses see
-        # the unmodified B topology.
-        scale_major_latents = torch.where(
-            source_present[:, None], gathered, torch.zeros_like(gathered)
-        )
+        # A missing a B-selected address remains the exact additive-identity
+        # latent. The fused join neither repairs B nor hides that route from
+        # the coefficient and topology losses.
         sampled_content_latents = scale_major_latents.new_empty(
             scale_major_latents.shape
         ).index_copy(
@@ -1213,9 +1164,8 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         prepared: SparseCoefficientAutoencodingBatch,
         execution_layout: SparseMultiLODEncoderExecutionLayout,
         *,
-        route_estimator_probability: float | None = None,
-        route_sampling_temperature: float = 1.0,
-        generator: torch.Generator | None = None,
+        route_estimator_selections: torch.Tensor | None,
+        route_sampling_temperature: torch.Tensor,
     ) -> SparseMultiLODEncoderForward:
         dnn = self.encode_dnn_with_auxiliary(prepared, execution_layout)
         tokens = prepared.coefficient_tokens
@@ -1236,9 +1186,8 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             source_execution,
             prepared.log_relative_epsilon,
             document_scale_capacities=document_scale_capacities,
-            estimator_probability=route_estimator_probability,
-            temperature=route_sampling_temperature,
-            generator=generator,
+            estimator_selections=route_estimator_selections,
+            sampling_temperature=route_sampling_temperature,
         )
         sampled_policy = sampled.policy
         sampled_content_latents = sampled.content_latents
@@ -1422,9 +1371,10 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             target_route=None,
             straight_through_field=None,
             straight_through_execution=None,
-            estimator_probability=None,
-            temperature=1.0,
-            generator=None,
+            estimator_selections=None,
+            sampling_temperature=log_relative_epsilon.new_ones(
+                log_relative_epsilon.shape[0]
+            ),
         )
         return DecodedEpsilonZTCRoute(
             route=counted.route,
