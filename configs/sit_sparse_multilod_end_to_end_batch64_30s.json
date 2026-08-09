@@ -1,0 +1,19 @@
+{
+  "experiment_configuration": "configs/sit_continuous_sparse_multilod_frontier_diloco_batch128_bandwidth_1min.json",
+  "name": "sit_sparse_multilod_end_to_end_batch64_30s",
+  "training": {
+    "physical_microbatch": 64,
+    "telemetry_every_steps": 1,
+    "maximum_training_seconds": 30.0
+  },
+  "checkpoint": {
+    "directory": "runs/sit_sparse_multilod_end_to_end_batch64_30s",
+    "save_every_training_seconds": 3600.0
+  },
+  "telemetry": {
+    "path": "runs/sit_sparse_multilod_end_to_end_batch64_30s/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_sparse_multilod_end_to_end_batch64_30s"
+  }
+}
