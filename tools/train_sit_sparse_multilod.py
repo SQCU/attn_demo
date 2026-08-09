@@ -334,6 +334,15 @@ def train(
             state=state["resolution_curriculum"],
         )
 
+    # The initialization draw is a real estimator forward.  Prepare every
+    # configured projection/attention/expert operation before that first use;
+    # data-supported parameter initialization below still precedes graph
+    # compilation, so compiled graphs observe the initialized coordinates.
+    model.prepare_compiled_execution_(
+        maximum_documents=physical,
+        maximum_content_rows=int(training["compiled_maximum_content_rows"]),
+    ).train()
+
     initial_keys = _sample_keys(
         configuration,
         images_seen=int(state["images_seen"]),
@@ -373,10 +382,6 @@ def train(
                 for codebook in model.encoder.metadata_rvq.codebooks:
                     distributed.broadcast(codebook.data, src=0)
 
-    model.prepare_compiled_execution_(
-        maximum_documents=physical,
-        maximum_content_rows=int(training["compiled_maximum_content_rows"]),
-    ).train()
     compile_codec_dnn_scopes(model, configuration)
     preflight_sampling = _sampling_configuration(
         configuration,
