@@ -135,27 +135,12 @@ class PackedAnalyticTraversalWorkspace:
     document_square_sums: torch.Tensor
     ground_truth_scale_squared_sums: torch.Tensor
     ground_truth_scale_valid_counts: torch.Tensor
-    field_row_start: torch.Tensor
-    field_row_count: torch.Tensor
-    field_work_count: torch.Tensor
     required_work_capacity: torch.Tensor
     status: torch.Tensor
-    work_row_indices: torch.Tensor
-    work_cell_indices: torch.Tensor
-    work_slots: torch.Tensor
-    work_depths: torch.Tensor
-    work_tops: torch.Tensor
-    work_lefts: torch.Tensor
-    work_sizes: torch.Tensor
-    work_first_children: torch.Tensor
     work_classes: torch.Tensor
     work_sums: torch.Tensor
     work_square_sums: torch.Tensor
     root_work_indices: torch.Tensor
-    scan_counts: torch.Tensor
-    scan_prefixes: torch.Tensor
-    scan_block_sums: torch.Tensor
-    scan_block_prefixes: torch.Tensor
 
 
 def allocate_analytic_traversal_workspace(
@@ -174,7 +159,6 @@ def allocate_analytic_traversal_workspace(
     f32 = reference.dtype
     row_shape = (row_capacity,)
     scale_shape = (maximum_scale_count, document_capacity)
-    block_count = (row_capacity + 1023) // 1024
 
     def rows(dtype: torch.dtype) -> torch.Tensor:
         return torch.empty(row_shape, dtype=dtype, device=device)
@@ -260,37 +244,10 @@ def allocate_analytic_traversal_workspace(
         ground_truth_scale_valid_counts=torch.zeros(
             scale_shape, dtype=torch.int64, device=device
         ),
-        field_row_start=torch.zeros((), dtype=torch.int64, device=device),
-        field_row_count=torch.zeros((), dtype=torch.int64, device=device),
-        field_work_count=torch.zeros((), dtype=torch.int64, device=device),
         required_work_capacity=torch.zeros(
             (), dtype=torch.int64, device=device
         ),
         status=torch.zeros((), dtype=torch.int32, device=device),
-        work_row_indices=torch.empty(
-            work_capacity, dtype=torch.int64, device=device
-        ),
-        work_cell_indices=torch.empty(
-            work_capacity, dtype=torch.int32, device=device
-        ),
-        work_slots=torch.empty(
-            work_capacity, dtype=torch.uint8, device=device
-        ),
-        work_depths=torch.empty(
-            work_capacity, dtype=torch.int32, device=device
-        ),
-        work_tops=torch.empty(
-            work_capacity, dtype=torch.int64, device=device
-        ),
-        work_lefts=torch.empty(
-            work_capacity, dtype=torch.int64, device=device
-        ),
-        work_sizes=torch.empty(
-            work_capacity, dtype=torch.int64, device=device
-        ),
-        work_first_children=torch.empty(
-            work_capacity, dtype=torch.int64, device=device
-        ),
         work_classes=torch.empty(
             work_capacity, dtype=torch.uint8, device=device
         ),
@@ -304,18 +261,6 @@ def allocate_analytic_traversal_workspace(
             row_capacity * cells_per_brick * 4,
             dtype=torch.int64,
             device=device,
-        ),
-        scan_counts=torch.empty(
-            row_capacity, dtype=torch.int32, device=device
-        ),
-        scan_prefixes=torch.empty(
-            row_capacity, dtype=torch.int64, device=device
-        ),
-        scan_block_sums=torch.empty(
-            block_count, dtype=torch.int64, device=device
-        ),
-        scan_block_prefixes=torch.empty(
-            block_count, dtype=torch.int64, device=device
         ),
     )
 

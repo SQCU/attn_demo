@@ -68,17 +68,8 @@ class PackedAnalyticFieldOutputs:
     row_variation_upper_bounds: torch.Tensor
     document_rms: torch.Tensor
     document_square_sums: torch.Tensor
-    work_count: torch.Tensor
     required_work_capacity: torch.Tensor
     status: torch.Tensor
-    work_row_indices: torch.Tensor
-    work_cell_indices: torch.Tensor
-    work_slots: torch.Tensor
-    work_depths: torch.Tensor
-    work_tops: torch.Tensor
-    work_lefts: torch.Tensor
-    work_sizes: torch.Tensor
-    work_first_children: torch.Tensor
     work_classes: torch.Tensor
     work_sums: torch.Tensor
     work_square_sums: torch.Tensor
@@ -117,21 +108,12 @@ _SCHEMA.define(
     "Tensor(d!) row_variation_upper_bounds, "
     "Tensor(e!) document_rms, "
     "Tensor(f!) document_square_sums, "
-    "Tensor(g!) work_count, "
-    "Tensor(h!) required_work_capacity, "
-    "Tensor(i!) status, "
-    "Tensor(j!) work_row_indices, "
-    "Tensor(k!) work_cell_indices, "
-    "Tensor(l!) work_slots, "
-    "Tensor(m!) work_depths, "
-    "Tensor(n!) work_tops, "
-    "Tensor(o!) work_lefts, "
-    "Tensor(p!) work_sizes, "
-    "Tensor(q!) work_first_children, "
-    "Tensor(r!) work_classes, "
-    "Tensor(s!) work_sums, "
-    "Tensor(t!) work_square_sums, "
-    "Tensor(u!) root_work_indices) -> ()"
+    "Tensor(g!) required_work_capacity, "
+    "Tensor(h!) status, "
+    "Tensor(i!) work_classes, "
+    "Tensor(j!) work_sums, "
+    "Tensor(k!) work_square_sums, "
+    "Tensor(l!) root_work_indices) -> ()"
 )
 
 
@@ -175,17 +157,8 @@ def execute_packed_analytic_field(
         outputs.row_variation_upper_bounds,
         outputs.document_rms,
         outputs.document_square_sums,
-        outputs.work_count,
         outputs.required_work_capacity,
         outputs.status,
-        outputs.work_row_indices,
-        outputs.work_cell_indices,
-        outputs.work_slots,
-        outputs.work_depths,
-        outputs.work_tops,
-        outputs.work_lefts,
-        outputs.work_sizes,
-        outputs.work_first_children,
         outputs.work_classes,
         outputs.work_sums,
         outputs.work_square_sums,
