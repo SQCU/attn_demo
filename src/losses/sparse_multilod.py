@@ -7,7 +7,7 @@ import torch
 import torch.nn.functional as functional
 
 from src.data.sparse_frontier_sampling import SparseFrontierSamplingTraceBatch
-from src.data.sparse_ordered_lookup import sparse_ordered_lookup
+from src.data.sparse_ordered_lookup import sparse_scale_ordered_lookup
 from src.data.sparse_tree_statistics import (
     SparseTreeLaw,
     combine_sparse_tree_laws,
@@ -148,12 +148,12 @@ def sparse_reconstruction_tree_statistics(
         log_relative_epsilon=coefficients.log_relative_epsilon,
         scale_count=scale_count,
     )
-    predicted_keys = decoding.scale_ids * document_count + decoding.document_ids
-    target_keys = coefficients.scale_ids * document_count + coefficients.document_ids
-    target_positions, target_present = sparse_ordered_lookup(
-        predicted_keys,
+    target_positions, target_present = sparse_scale_ordered_lookup(
+        decoding.scale_ids,
+        decoding.document_ids,
         decoding.ordinals,
-        target_keys,
+        coefficients.scale_ids,
+        coefficients.document_ids,
         coefficients.ordinals,
         logical_query_count=decoding.logical_row_count,
         logical_source_count=coefficients.logical_row_count,
@@ -291,17 +291,12 @@ def sparse_multilod_losses(
     coefficients = prepared.ground_truth_coefficients
     policy_targets = encoder_forward.on_policy_targets
     scale_count = coefficients.scale_offsets.shape[0] - 1
-    document_count = coefficients.document_scale_counts.shape[0]
-    target_keys = (
-        coefficients.scale_ids * document_count + coefficients.document_ids
-    )
-    prediction_keys = (
-        decoding.scale_ids * document_count + decoding.document_ids
-    )
-    prediction_positions, prediction_present = sparse_ordered_lookup(
-        target_keys,
+    prediction_positions, prediction_present = sparse_scale_ordered_lookup(
+        coefficients.scale_ids,
+        coefficients.document_ids,
         coefficients.ordinals,
-        prediction_keys,
+        decoding.scale_ids,
+        decoding.document_ids,
         decoding.ordinals,
         logical_query_count=coefficients.logical_row_count,
         logical_source_count=decoding.logical_row_count,
