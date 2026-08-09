@@ -84,15 +84,13 @@ def execute_stable_counted_epsilon_ztc_route(
         documents, ordinals, logical_count = counted_route_frontier(
             workspace, scale
         )
-        positions = epsilon_ztc_field_positions(
-            torch.full_like(ordinals, scale), ordinals
-        )
         field = rvq.decode_counted(
             code.token_ids,
             code.token_document_offsets,
             documents,
             workspace.current_document_offsets,
-            positions,
+            scale,
+            ordinals,
             logical_count,
         )
         if straight_through_field is not None:

@@ -19,6 +19,11 @@ from de_fault_transformer.factorized_projection import (
 from de_fault_transformer.human_sand_execution import (
     HumanSandExecutionWorkspace,
 )
+from de_fault_transformer.counted_terminal import (
+    counted_bias,
+    counted_layer_norm,
+    counted_silu,
+)
 
 from src.data.epsilon_ztc_field import EpsilonZTCFieldTargets
 
@@ -26,6 +31,9 @@ from .sparse_packed_attention import build_sparse_packed_local_causal_block_mask
 from .rvq_route_search import residual_vq_route_ids
 from .epsilon_ztc_sparse_projection import (
     sparse_epsilon_ztc_program_contributions,
+)
+from .epsilon_ztc_position_embedding_triton import (
+    counted_epsilon_ztc_position_embedding,
 )
 
 
@@ -350,6 +358,44 @@ class EpsilonZTCFieldRVQ(nn.Module):
         projected = self.position_output_projection(functional.silu(hidden))
         return self.position_output_norm(projected)
 
+    def _position_features_counted(
+        self,
+        scale: int,
+        ordinals: torch.Tensor,
+        logical_row_count: torch.Tensor,
+    ) -> torch.Tensor:
+        """Evaluate the position MLP only for device-published rows."""
+
+        embedded = counted_epsilon_ztc_position_embedding(
+            scale,
+            ordinals,
+            self.position_embeddings.weight,
+            logical_row_count,
+            radix_count=self.position_radix_count,
+        )
+        normalized = counted_layer_norm(
+            embedded,
+            self.position_input_norm.weight,
+            self.position_input_norm.bias,
+            self.position_input_norm.eps,
+            logical_row_count,
+        )
+        hidden = self.position_hidden_projection.forward_with_terminal_offset(
+            normalized,
+            logical_row_count,
+        )
+        projected = self.position_output_projection.forward_with_terminal_offset(
+            counted_silu(hidden, logical_row_count),
+            logical_row_count,
+        )
+        return counted_layer_norm(
+            projected,
+            self.position_output_norm.weight,
+            self.position_output_norm.bias,
+            self.position_output_norm.eps,
+            logical_row_count,
+        )
+
     def _document_latents(
         self,
         source: torch.Tensor,
@@ -472,19 +518,28 @@ class EpsilonZTCFieldRVQ(nn.Module):
         stage_ids: torch.Tensor,
         document_ids: torch.Tensor,
         document_offsets: torch.Tensor,
-        positions: torch.Tensor,
+        scale: int,
+        ordinals: torch.Tensor,
         logical_row_count: torch.Tensor,
     ) -> torch.Tensor:
         """Decode a Kcap field while the device count owns row presence."""
 
-        features = self._position_features(positions)
-        return self.base_field[None] + sparse_epsilon_ztc_program_contributions(
-            features,
-            document_ids,
-            document_offsets,
-            stage_ids,
-            self.atom_codes,
-            self.atom_biases,
+        features = self._position_features_counted(
+            scale,
+            ordinals,
+            logical_row_count,
+        )
+        return counted_bias(
+            sparse_epsilon_ztc_program_contributions(
+                features,
+                document_ids,
+                document_offsets,
+                stage_ids,
+                self.atom_codes,
+                self.atom_biases,
+                logical_row_count,
+            ),
+            self.base_field,
             logical_row_count,
         )
 
@@ -513,7 +568,8 @@ class EpsilonZTCFieldRVQ(nn.Module):
         token_document_offsets: torch.Tensor,
         candidate_document_ids: torch.Tensor,
         candidate_document_offsets: torch.Tensor,
-        candidate_positions: torch.Tensor,
+        candidate_scale: int,
+        candidate_ordinals: torch.Tensor,
         logical_row_count: torch.Tensor,
     ) -> ContinuousEpsilonZTCField:
         """Reconstruct into stable storage without shape-valued expansion."""
@@ -525,7 +581,8 @@ class EpsilonZTCFieldRVQ(nn.Module):
                 stage_ids,
                 candidate_document_ids,
                 candidate_document_offsets,
-                candidate_positions,
+                candidate_scale,
+                candidate_ordinals,
                 logical_row_count,
             )
         )
