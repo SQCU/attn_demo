@@ -29,7 +29,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from codec.diloco import DiLoCoIsland  # noqa: E402
-from codec.compiled_execution import compile_codec_model  # noqa: E402
 from codec.device_metrics import transfer_tensors  # noqa: E402
 from codec.epsilon_ztc_frontier import sample_sparse_frontier  # noqa: E402
 from codec.sit_continuous_experiment import (  # noqa: E402
@@ -431,8 +430,6 @@ def train(
     )
     if diloco is not None and checkpoint is not None:
         diloco.load_state_dict(checkpoint["diloco_state"])
-
-    compile_codec_model(model, configuration)
 
     if diloco is not None:
         diloco.start()
