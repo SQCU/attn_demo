@@ -3,20 +3,23 @@
 from dataclasses import dataclass
 import torch
 
-from .analytic_sparse_haar import SparseHaarScaleView
-from .sparse_multilod import SparseCoefficientTokenLayout, SparseMultiLODBatch
+from .analytic_sparse_haar import PackedSparseHaarCoefficients
+from .sparse_multilod import SparseCoefficientTokenLayout
 
 
 @dataclass(slots=True)
 class SparseFrontierEstimatorSequence:
     """Document-major causal coefficient prefix and current-row queries."""
 
-    row_groups: tuple[SparseHaarScaleView, ...]
-    row_group_sequence_indices: tuple[torch.Tensor, ...]
-    row_group_scales: tuple[int, ...]
-    geometry_headers: torch.Tensor
+    values: torch.Tensor
+    document_ids: torch.Tensor
     scale_ids: torch.Tensor
-    sequence_ordinals: torch.Tensor
+    ordinals: torch.Tensor
+    valid_counts: torch.Tensor
+    significant: torch.Tensor
+    successor_masks: torch.Tensor
+    source_to_sequence: torch.Tensor
+    geometry_headers: torch.Tensor
     input_scales: torch.Tensor
     document_offsets: torch.Tensor
     positions: torch.Tensor
@@ -58,14 +61,14 @@ class SparseFrontierSamplingTraceBatch:
 class SampledSparseFrontierBatch:
     """One A execution view plus its independent sparse corpus target."""
 
-    execution_coefficients: SparseMultiLODBatch
-    ground_truth_coefficients: SparseMultiLODBatch
+    execution_coefficients: PackedSparseHaarCoefficients
+    ground_truth_coefficients: PackedSparseHaarCoefficients
     token_layout: SparseCoefficientTokenLayout | None
     trace: SparseFrontierSamplingTraceBatch
 
     @property
     def document_count(self) -> int:
-        return self.execution_coefficients.document_count
+        return self.execution_coefficients.document_scale_counts.shape[0]
 
 
 def estimator_probability_from_perplexity(

@@ -6,11 +6,8 @@ from typing import NamedTuple
 
 import torch
 
-from .analytic_sparse_haar import (
-    PackedSparseHaarCoefficients,
-    SparseHaarScaleView,
-)
-from .sparse_ordered_lookup import sparse_ordered_lookup
+from .analytic_sparse_haar import PackedSparseHaarCoefficients
+from .sparse_ordered_lookup import sparse_scale_ordered_lookup
 from .sparse_frontier_sampling import (
     SampledSparseFrontierBatch,
     SparseFrontierEstimatorSequence,
@@ -18,12 +15,7 @@ from .sparse_frontier_sampling import (
     SparseFrontierSamplingTraceBatch,
     estimator_probability_from_perplexity,
 )
-from .sparse_multilod import (
-    PackedSparseCoefficientScale,
-    SparseCoefficientTokenLayout,
-    SparseMultiLODBatch,
-    sparse_multilod_batch_from_packed_haar,
-)
+from .sparse_multilod import SparseCoefficientTokenLayout
 
 
 class _FrontierScale(NamedTuple):
@@ -108,19 +100,6 @@ def _estimator_sequence(
     )
     document_offsets = sequence_layout.document_offsets
     scale_sequence_indices = sequence_layout.scale_sequence_indices
-    row_groups = tuple(
-        SparseHaarScaleView(
-            values=rows.values,
-            document_ids=rows.document_ids,
-            ordinals=rows.ordinals,
-            valid_counts=rows.valid_counts,
-            significant=rows.significant,
-            successor_masks=rows.execution_masks,
-            document_offsets=rows.document_offsets,
-            document_capacities=rows.document_capacities,
-        )
-        for rows in scales
-    )
     content_counts = document_offsets.diff()
     row_count = sum(row_counts)
     positions = torch.arange(
@@ -133,32 +112,26 @@ def _estimator_sequence(
         output_size=row_count,
     )
     return SparseFrontierEstimatorSequence(
-        row_groups=row_groups,
-        row_group_sequence_indices=scale_sequence_indices,
-        row_group_scales=tuple(
-            range(scale_offset, scale_offset + len(scales))
-        ),
+        values=torch.cat(tuple(rows.values for rows in scales)),
+        document_ids=torch.cat(tuple(rows.document_ids for rows in scales)),
+        scale_ids=torch.cat(tuple(
+            torch.full_like(rows.ordinals, scale)
+            for scale, rows in enumerate(scales, start=scale_offset)
+        )),
+        ordinals=torch.cat(tuple(rows.ordinals for rows in scales)),
+        valid_counts=torch.cat(tuple(rows.valid_counts for rows in scales)),
+        significant=torch.cat(tuple(rows.significant for rows in scales)),
+        successor_masks=torch.cat(tuple(
+            rows.execution_masks for rows in scales
+        )),
+        source_to_sequence=torch.cat(scale_sequence_indices),
         geometry_headers=geometry_headers,
-        scale_ids=_reorder(
-            tuple(
-                torch.full_like(rows.ordinals, scale)
-                for scale, rows in enumerate(scales, start=scale_offset)
-            ),
-            scale_sequence_indices,
-        ),
-        sequence_ordinals=_reorder(
-            tuple(rows.ordinals for rows in scales),
-            scale_sequence_indices,
-        ),
-        input_scales=_reorder(
-            tuple(
-                scale_reciprocal_rms[:, scale].index_select(
-                    0, rows.document_ids
-                )[:, None]
-                for scale, rows in enumerate(scales, start=scale_offset)
-            ),
-            scale_sequence_indices,
-        ),
+        input_scales=torch.cat(tuple(
+            scale_reciprocal_rms[:, scale].index_select(
+                0, rows.document_ids
+            )[:, None]
+            for scale, rows in enumerate(scales, start=scale_offset)
+        )),
         document_offsets=document_offsets,
         positions=positions,
         query_indices=(
@@ -208,7 +181,6 @@ def _gather_packed_policy_rows(
 ) -> _FrontierScale:
     """Gather requested rows directly from one flat coefficient publication."""
 
-    source = coefficients.scale_view(scale)
     per_cell = coefficients.channels if scale == 0 else 3 * coefficients.channels
     cell_counts = torch.div(
         coefficients.ground_truth_scale_valid_counts[:, scale],
@@ -220,32 +192,39 @@ def _gather_packed_policy_rows(
     ).clamp(min=0, max=coefficients.cells_per_brick).mul(per_cell).to(
         torch.int32
     )
-    clamped, matched = sparse_ordered_lookup(
+    query_scale_ids = torch.full_like(document_ids, scale)
+    clamped, matched = sparse_scale_ordered_lookup(
+        query_scale_ids,
         document_ids,
         ordinals,
-        source.document_ids,
-        source.ordinals,
+        coefficients.scale_ids,
+        coefficients.document_ids,
+        coefficients.ordinals,
     )
-    values = source.values.new_zeros(ordinals.shape[0], source.values.shape[1])
+    values = coefficients.values.new_zeros(
+        ordinals.shape[0], coefficients.values.shape[1]
+    )
     significant = torch.zeros_like(ordinals, dtype=torch.bool)
     successor_masks = torch.zeros_like(ordinals, dtype=torch.uint8)
-    if source.ordinals.shape[0]:
+    if coefficients.ordinals.shape[0]:
         values = torch.where(
-            matched[:, None], source.values.index_select(0, clamped), values
+            matched[:, None],
+            coefficients.values.index_select(0, clamped),
+            values,
         )
         valid_counts = torch.where(
             matched,
-            source.valid_counts.index_select(0, clamped),
+            coefficients.valid_counts.index_select(0, clamped),
             valid_counts,
         )
         significant = torch.where(
             matched,
-            source.significant.index_select(0, clamped),
+            coefficients.significant.index_select(0, clamped),
             significant,
         )
         successor_masks = torch.where(
             matched,
-            source.successor_masks.index_select(0, clamped),
+            coefficients.successor_masks.index_select(0, clamped),
             successor_masks,
         )
     counts = torch.bincount(
@@ -262,7 +241,7 @@ def _gather_packed_policy_rows(
         execution_masks=successor_masks,
         document_row_counts=counts,
         document_offsets=torch.cat((counts.new_zeros(1), counts.cumsum(0))),
-        document_capacities=source.document_capacities,
+        document_capacities=coefficients.scale_capacities[:, scale],
     )
 
 
@@ -274,7 +253,7 @@ class SparseFrontierTensorProgram:
     config: SparseFrontierSamplingConfig
     scale_normalization_fractional_bits: int
     maximum_scales: int
-    ground_truth_coefficients: SparseMultiLODBatch
+    ground_truth_coefficients: PackedSparseHaarCoefficients
     maximum_scales_by_document: torch.Tensor
     reciprocal_rms: torch.Tensor
     geometry_headers: torch.Tensor
@@ -311,19 +290,14 @@ def begin_sparse_frontier(
     if config.maximum_scale_count <= 0:
         raise ValueError("frontier policy must admit at least one scale")
     maximum_scales = min(
-        config.maximum_scale_count, len(coefficients.scale_ranges)
+        config.maximum_scale_count, coefficients.scale_capacities.shape[1]
     )
     if maximum_scales <= 0:
         raise ValueError("frontier sampling requires an approximation scale")
-    ground_truth_coefficients = sparse_multilod_batch_from_packed_haar(
-        coefficients,
-        maximum_scale_count=maximum_scales,
-    )
-    document_count = ground_truth_coefficients.document_count
+    ground_truth_coefficients = coefficients
+    document_count = ground_truth_coefficients.document_scale_counts.shape[0]
     target_device = ground_truth_coefficients.document_rms.device
-    maximum_scales_by_document = (
-        ground_truth_coefficients.document_scale_counts_tensor
-    )
+    maximum_scales_by_document = ground_truth_coefficients.document_scale_counts
     perplexities = (
         (float(estimator_perplexity),) * maximum_scales
         if isinstance(estimator_perplexity, int | float)
@@ -355,27 +329,24 @@ def begin_sparse_frontier(
         ).sqrt(),
         torch.ones_like(ground_truth_squared_sums),
     )
-    geometry_headers = ground_truth_coefficients.field_geometry_values
+    geometry_headers = ground_truth_coefficients.field_geometry
     log_relative_epsilon = (
         ground_truth_coefficients.log_relative_epsilon
     )
     scale_capacities = (
-        ground_truth_coefficients.document_scale_capacities_tensor
+        ground_truth_coefficients.scale_capacities
     )
 
-    roots = coefficients.scale_view(0)
-    root_counts = roots.document_offsets.diff()
-    current = _FrontierScale(
-        values=roots.values,
-        document_ids=roots.document_ids,
-        ordinals=roots.ordinals,
-        valid_counts=roots.valid_counts,
-        significant=roots.significant,
-        target_masks=roots.successor_masks,
-        execution_masks=roots.successor_masks,
-        document_row_counts=root_counts,
-        document_offsets=roots.document_offsets,
-        document_capacities=roots.document_capacities,
+    root_counts = coefficients.scale_capacities[:, 0]
+    root_offsets = torch.cat((root_counts.new_zeros(1), root_counts.cumsum(0)))
+    root_documents = torch.repeat_interleave(
+        torch.arange(document_count, device=target_device), root_counts
+    )
+    root_ordinals = torch.arange(
+        root_documents.shape[0], dtype=torch.int64, device=target_device
+    ) - torch.repeat_interleave(root_offsets[:-1], root_counts)
+    current = _gather_packed_policy_rows(
+        coefficients, 0, root_ordinals, root_documents
     )
     program = SparseFrontierTensorProgram(
         coefficients=coefficients,
@@ -583,26 +554,27 @@ def finalize_sparse_frontier(
         )
     logits_by_scale = [
         teacher_logits.index_select(0, indices)
-        for indices in teacher_sequence.row_group_sequence_indices
+        for indices in teacher_sequence.source_to_sequence.split(
+            tuple(rows.ordinals.shape[0] for rows in execution_scales)
+        )
     ]
 
     while len(execution_scales) < maximum_scales:
         scale = len(execution_scales)
-        reference = source_coefficients.scale_view(scale)
         counts = torch.zeros(
             document_count, dtype=torch.int64, device=target_device
         )
         execution_scales.append(_FrontierScale(
-            values=reference.values[:0],
-            document_ids=reference.document_ids[:0],
-            ordinals=reference.ordinals[:0],
-            valid_counts=reference.valid_counts[:0],
-            significant=reference.significant[:0],
-            target_masks=reference.successor_masks[:0],
-            execution_masks=reference.successor_masks[:0],
+            values=source_coefficients.values[:0],
+            document_ids=source_coefficients.document_ids[:0],
+            ordinals=source_coefficients.ordinals[:0],
+            valid_counts=source_coefficients.valid_counts[:0],
+            significant=source_coefficients.significant[:0],
+            target_masks=source_coefficients.successor_masks[:0],
+            execution_masks=source_coefficients.successor_masks[:0],
             document_row_counts=counts,
             document_offsets=torch.cat((counts.new_zeros(1), counts.cumsum(0))),
-            document_capacities=reference.document_capacities,
+            document_capacities=source_coefficients.scale_capacities[:, scale],
         ))
         counts_by_scale.append(counts)
     sequence_layout = _sequence_layout(
@@ -612,38 +584,51 @@ def finalize_sparse_frontier(
     content_document_offsets = sequence_layout.document_offsets
     scale_sequence_indices = sequence_layout.scale_sequence_indices
     count_rows = torch.stack(tuple(counts_by_scale)).transpose(0, 1)
-    packed_scales = tuple(
-        PackedSparseCoefficientScale(
-            values=rows.values,
-            ordinals=rows.ordinals,
-            valid_counts=rows.valid_counts,
-            significant=rows.significant,
-            # Keep the predictor label distinct from the sampled execution
-            # route.  A visited row always retains its corpus successor mask.
-            successor_masks=rows.target_masks,
-            document_offsets=rows.document_offsets,
-            document_capacities=(
-                ground_truth_coefficients.scales[scale]
-                .document_capacities
-            ),
-        )
+    scale_totals = torch.stack(tuple(
+        rows.document_row_counts.sum() for rows in execution_scales
+    ))
+    scale_offsets = torch.cat((
+        scale_totals.new_zeros(1), scale_totals.cumsum(0)
+    ))
+    scale_document_offsets = torch.stack(tuple(
+        rows.document_offsets + scale_offsets[scale]
         for scale, rows in enumerate(execution_scales)
-    )
-    coefficients = SparseMultiLODBatch(
-        scales=packed_scales,
+    ))
+    coefficients = PackedSparseHaarCoefficients(
+        values=torch.cat(tuple(rows.values for rows in execution_scales)),
+        document_ids=torch.cat(tuple(
+            rows.document_ids for rows in execution_scales
+        )),
+        scale_ids=torch.cat(tuple(
+            torch.full_like(rows.ordinals, scale)
+            for scale, rows in enumerate(execution_scales)
+        )),
+        ordinals=torch.cat(tuple(rows.ordinals for rows in execution_scales)),
+        valid_counts=torch.cat(tuple(
+            rows.valid_counts for rows in execution_scales
+        )),
+        significant=torch.cat(tuple(
+            rows.significant for rows in execution_scales
+        )),
+        successor_masks=torch.cat(tuple(
+            rows.target_masks for rows in execution_scales
+        )),
+        logical_row_count=scale_offsets[-1:],
+        scale_offsets=scale_offsets,
+        scale_document_offsets=scale_document_offsets,
+        scale_capacities=ground_truth_coefficients.scale_capacities,
+        document_scale_counts=ground_truth_coefficients.document_scale_counts,
+        field_geometry=ground_truth_coefficients.field_geometry,
         document_rms=ground_truth_coefficients.document_rms,
         ground_truth_scale_squared_sums=ground_truth_squared_sums,
         ground_truth_scale_valid_counts=ground_truth_valid_counts,
-        relative_epsilon=ground_truth_coefficients.relative_epsilon,
-        document_scale_capacities_tensor=scale_capacities,
-        document_scale_counts_tensor=(
-            ground_truth_coefficients.document_scale_counts_tensor
-        ),
-        field_geometry_values=geometry_headers,
-        coefficient_layout_geometry=(
-            ground_truth_coefficients.coefficient_layout_geometry
-        ),
         log_relative_epsilon=log_relative_epsilon,
+        coefficient_layout_geometry=ground_truth_coefficients.coefficient_layout_geometry,
+        source_kind_ids=ground_truth_coefficients.source_kind_ids,
+        source_parameter_bytes=ground_truth_coefficients.source_parameter_bytes,
+        source_parameter_offsets=ground_truth_coefficients.source_parameter_offsets,
+        channels=ground_truth_coefficients.channels,
+        cells_per_brick=ground_truth_coefficients.cells_per_brick,
     )
     token_square_sums = coefficients.ground_truth_scale_squared_sums
     token_valid_sums = coefficients.ground_truth_scale_valid_counts.to(
@@ -666,13 +651,13 @@ def finalize_sparse_frontier(
     )
     token_layout = SparseCoefficientTokenLayout(
         content_document_offsets=content_document_offsets,
-        scale_sequence_indices=scale_sequence_indices,
-        scale_input_scales=tuple(
+        source_to_sequence=torch.cat(scale_sequence_indices),
+        input_scales=torch.cat(tuple(
             quantized_reciprocal_rms[:, scale].index_select(
                 0, rows.document_ids
             )[:, None]
             for scale, rows in enumerate(execution_scales)
-        ),
+        )),
         document_scale_input_scales=quantized_reciprocal_rms,
         sequence_scale_ids=_reorder(
             tuple(
@@ -706,8 +691,8 @@ def finalize_sparse_frontier(
             ),
             document_scale_executed_row_counts=count_rows,
             document_scale_ground_truth_row_counts=torch.stack(tuple(
-                scale.document_row_counts
-                for scale in ground_truth_coefficients.scales
+                ground_truth_coefficients.scale_document_offsets[scale].diff()
+                for scale in range(maximum_scales)
             )).transpose(0, 1),
             document_scale_ground_truth_capacities=scale_capacities,
             document_scale_ground_truth_squared_sums=(

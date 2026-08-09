@@ -23,7 +23,6 @@ from .sparse_metadata_triton import (
     prepare_sparse_normalization_metadata_tensors,
 )
 from .sparse_multilod import (
-    SparseMultiLODBatch,
     SparseCoefficientTokenBatch,
     SparseCoefficientTokenLayout,
     SparseTreeRoute,
@@ -45,8 +44,8 @@ SPARSE_SCALE_NORMALIZATION_PHYSICAL_HEADER_VALUES = 4
 class SparseCoefficientAutoencodingBatch(NamedTuple):
     """A execution operands plus the sparse corpus target."""
 
-    execution_coefficients: SparseMultiLODBatch
-    ground_truth_coefficients: SparseMultiLODBatch
+    execution_coefficients: PackedSparseHaarCoefficients
+    ground_truth_coefficients: PackedSparseHaarCoefficients
     coefficient_tokens: SparseCoefficientTokenBatch
     ground_truth_tree_route: SparseTreeRoute
     source_execution: SparseTreeExecution
@@ -64,7 +63,7 @@ class SparseMultiLODCorpusInitialization(NamedTuple):
 
 
 def prepare_sparse_multilod_metadata(
-    coefficients: SparseMultiLODBatch,
+    coefficients: PackedSparseHaarCoefficients,
     coefficient_tokens: SparseCoefficientTokenBatch,
     *,
     serialization: ImageCoefficientSerialization,
@@ -84,7 +83,7 @@ def prepare_sparse_multilod_metadata(
 
     del serialization
 
-    document_scale_counts = coefficients.document_scale_counts_tensor
+    document_scale_counts = coefficients.document_scale_counts
     (
         logical_values,
         row_offsets,
@@ -159,12 +158,12 @@ def sparse_scale_input_scales_from_metadata_rows(
 
 
 def prepare_sparse_multilod_batch(
-    coefficients: SparseMultiLODBatch,
+    coefficients: PackedSparseHaarCoefficients,
     *,
     serialization: ImageCoefficientSerialization,
     metadata_descriptor_width: int,
     scale_normalization_fractional_bits: int,
-    ground_truth_coefficients: SparseMultiLODBatch,
+    ground_truth_coefficients: PackedSparseHaarCoefficients,
     token_layout: SparseCoefficientTokenLayout | None = None,
 ) -> SparseCoefficientAutoencodingBatch:
     """Frame an already packed sampler batch without reconstructing documents."""
@@ -187,12 +186,15 @@ def prepare_sparse_multilod_batch(
     )
     ground_truth = ground_truth_coefficients
     source_execution = SparseTreeExecution(
-        scale_ordinals=coefficient_tokens.scale_ordinals,
+        document_ids=coefficient_tokens.document_ids,
+        scale_ids=coefficient_tokens.scale_ids,
+        ordinals=coefficient_tokens.ordinals,
+        scale_offsets=coefficients.scale_offsets,
         scale_document_offsets=coefficient_tokens.scale_document_offsets,
         content_document_offsets=(
             coefficient_tokens.content_document_offsets
         ),
-        scale_sequence_indices=coefficient_tokens.scale_sequence_indices,
+        source_to_sequence=coefficient_tokens.source_to_sequence,
         sequence_index_base=coefficient_tokens.sequence_index_base,
         sequence_scale_ids=coefficient_tokens.sequence_scale_ids,
         sequence_ordinals=coefficient_tokens.sequence_ordinals,
