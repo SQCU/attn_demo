@@ -626,14 +626,6 @@ class SparseResidentCoefficientBatch:
                 significant=rows.significant,
                 successor_masks=rows.successor_masks,
                 document_offsets=rows.document_offsets_tensor,
-                document_row_counts=tuple(
-                    stop - start
-                    for start, stop in zip(
-                        rows.document_offsets[:-1],
-                        rows.document_offsets[1:],
-                        strict=True,
-                    )
-                ),
                 document_capacities=rows.document_capacities,
             )
             for rows in scales

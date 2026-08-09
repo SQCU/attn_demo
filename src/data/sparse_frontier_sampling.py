@@ -89,7 +89,7 @@ class SparseFrontierSamplingTraceBatch:
     scale_estimator_selections: tuple[torch.Tensor, ...]
     scale_estimator_probabilities: tuple[float, ...]
     executed_rows: int
-    document_scale_executed_row_counts: tuple[tuple[int, ...], ...]
+    document_scale_executed_row_counts: torch.Tensor
     document_scale_ground_truth_row_counts: tuple[tuple[int, ...], ...]
     document_scale_ground_truth_capacities: tuple[tuple[int, ...], ...]
     document_scale_ground_truth_squared_sums: tuple[tuple[float, ...], ...]
@@ -542,9 +542,6 @@ def sample_sparse_frontiers(
         execution_parts = execution_masks.split(counts)
         selection_parts = selections.split(counts)
         packed_current_rows = estimator_sequence.row_groups[scale]
-        document_row_counts = [0] * document_count
-        for document, count in zip(active_documents, counts, strict=True):
-            document_row_counts[document] = count
         full_counts = count_tensor.new_zeros(document_count).index_copy(
             0,
             active_document_tensor,
@@ -562,7 +559,6 @@ def sample_sparse_frontiers(
                 full_counts.new_zeros(1),
                 full_counts.cumsum(0),
             )),
-            document_row_counts=tuple(document_row_counts),
             document_capacities=tuple(
                 cursors[document].header.scales[scale].capacity
                 if scale < maximum_scales_by_document[document]
@@ -695,7 +691,6 @@ def sample_sparse_frontiers(
                 empty_counts.new_zeros(1),
                 empty_counts.cumsum(0),
             )),
-            document_row_counts=(0,) * document_count,
             document_capacities=tuple(
                 cursors[document].header.scales[scale].capacity
                 if scale < maximum_scales_by_document[document]
@@ -750,10 +745,10 @@ def sample_sparse_frontiers(
             scale_estimator_selections=tuple(packed_selections_by_scale),
             scale_estimator_probabilities=tuple(probabilities_by_scale),
             executed_rows=sum(executed_rows),
-            document_scale_executed_row_counts=tuple(
-                tuple(rows.row_count for rows in scales)
-                for scales in execution_scales
-            ),
+            document_scale_executed_row_counts=torch.stack(tuple(
+                scale.document_row_counts
+                for scale in packed_execution_scales
+            )).transpose(0, 1),
             document_scale_ground_truth_row_counts=tuple(
                 tuple(scale.row_count for scale in cursor.header.scales)
                 for cursor in cursors

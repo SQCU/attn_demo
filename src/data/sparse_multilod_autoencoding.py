@@ -311,9 +311,6 @@ def _slice_prepared_sparse_multilod(
                 document_stop,
                 row_slice.start,
             ),
-            document_row_counts=scale.document_row_counts[
-                document_start:document_stop
-            ],
             document_capacities=scale.document_capacities[
                 document_start:document_stop
             ],
@@ -364,9 +361,6 @@ def _slice_prepared_sparse_multilod(
                 document_stop,
                 row_slice.start,
             ),
-            document_row_counts=scale.document_row_counts[
-                document_start:document_stop
-            ],
             document_capacities=scale.document_capacities[
                 document_start:document_stop
             ],

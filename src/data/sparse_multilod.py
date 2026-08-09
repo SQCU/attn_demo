@@ -64,12 +64,17 @@ class PackedSparseCoefficientScale:
     significant: torch.Tensor
     successor_masks: torch.Tensor
     document_offsets: torch.Tensor
-    document_row_counts: tuple[int, ...]
     document_capacities: tuple[int, ...]
 
     @property
     def row_count(self) -> int:
         return self.values.shape[0]
+
+    @property
+    def document_row_counts(self) -> torch.Tensor:
+        """Device-resident ragged counts derived from canonical offsets."""
+
+        return self.document_offsets.diff()
 
 
 @dataclass(slots=True)
@@ -98,24 +103,18 @@ class SparseMultiLODBatch:
     def row_count(self) -> int:
         return sum(scale.row_count for scale in self.scales)
 
-    def document_row_counts(self) -> tuple[int, ...]:
-        counts = [0] * self.document_count
-        for scale in self.scales:
-            for document, count in enumerate(scale.document_row_counts):
-                counts[document] += count
-        return tuple(counts)
+    def document_row_counts(self) -> torch.Tensor:
+        return torch.stack(tuple(
+            scale.document_row_counts for scale in self.scales
+        )).sum(dim=0)
 
-    def document_scale_row_counts(self) -> tuple[tuple[int, ...], ...]:
+    def document_scale_row_counts(self) -> torch.Tensor:
         """Return ragged storage counts without a document-by-capacity mask."""
 
-        scale_counts = tuple(
+        return torch.stack(tuple(
             scale.document_row_counts
             for scale in self.scales
-        )
-        return tuple(
-            tuple(scale[document] for scale in scale_counts)
-            for document in range(self.document_count)
-        )
+        )).transpose(0, 1)
 
 
 def sparse_scale_statistics(
@@ -333,9 +332,6 @@ def pack_sparse_multilod_documents(
                 )),
                 document_offsets=torch.cat(
                     (counts.new_zeros(1), counts.cumsum(0))
-                ),
-                document_row_counts=tuple(
-                    row.row_count for row in rows
                 ),
                 document_capacities=tuple(row.capacity for row in rows),
             )

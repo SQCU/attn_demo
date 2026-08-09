@@ -367,7 +367,7 @@ def sample_sparse_frontier_tensor_program(
         tuple(rows.document_offsets for rows in execution_scales),
         tuple(rows.ordinals.shape[0] for rows in execution_scales),
     )
-    count_rows = torch.stack(tuple(counts_by_scale)).transpose(0, 1).tolist()
+    count_rows = torch.stack(tuple(counts_by_scale)).transpose(0, 1)
     packed_scales = tuple(
         PackedSparseCoefficientScale(
             values=rows.values,
@@ -378,10 +378,6 @@ def sample_sparse_frontier_tensor_program(
             # route.  A visited row always retains its corpus successor mask.
             successor_masks=rows.target_masks,
             document_offsets=rows.document_offsets,
-            document_row_counts=tuple(
-                int(count_rows[document][scale])
-                for document in range(document_count)
-            ),
             document_capacities=tuple(
                 headers[document].scales[scale].capacity
                 if scale < len(headers[document].scales) else 0
@@ -475,10 +471,10 @@ def sample_sparse_frontier_tensor_program(
             scale_sampled_masks=tuple(samples_by_scale),
             scale_estimator_selections=tuple(selections_by_scale),
             scale_estimator_probabilities=tuple(probabilities_by_scale),
-            executed_rows=sum(sum(row) for row in count_rows),
-            document_scale_executed_row_counts=tuple(
-                tuple(int(value) for value in row) for row in count_rows
+            executed_rows=sum(
+                rows.ordinals.shape[0] for rows in execution_scales
             ),
+            document_scale_executed_row_counts=count_rows,
             document_scale_ground_truth_row_counts=tuple(tuple(
                 scale.row_count for scale in header.scales
             ) for header in headers),

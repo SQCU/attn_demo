@@ -911,8 +911,8 @@ def train(
             ))
         all_frontier_traces = sampled_frontiers.trace
         frontier = sparse_frontier_losses(all_frontier_traces)
-        packed_encoder_content_rows = sum(
-            sampled_frontiers.execution_coefficients.document_row_counts()
+        packed_encoder_content_rows = (
+            sampled_frontiers.execution_coefficients.row_count
         )
         packing_dependency = torch.cuda.Event()
         packing_dependency.record()
@@ -1661,9 +1661,11 @@ def train(
                 document_scale_capacities=tuple(
                     all_frontier_traces.document_scale_ground_truth_capacities
                 ),
-                document_scale_a_sampled_rows=tuple(
-                    all_frontier_traces.document_scale_executed_row_counts
-                ),
+                document_scale_a_sampled_rows=tuple(map(
+                    tuple,
+                    all_frontier_traces
+                    .document_scale_executed_row_counts.tolist(),
+                )),
                 document_scale_b_sampled_rows=tuple(
                     document
                     for batch in executed_count_rows
