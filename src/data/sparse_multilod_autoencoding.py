@@ -3,7 +3,6 @@
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import partial
-from importlib import import_module
 import math
 from typing import NamedTuple, cast
 
@@ -32,6 +31,10 @@ from .sparse_multilod import (
     SparseTreeExecution,
     prepare_sparse_coefficient_tokens,
     sparse_tree_route_from_coefficients,
+)
+from .sources.analytic_sparse_multilod import (
+    open_source as open_analytic_sparse_source,
+    prepare_batch as prepare_analytic_sparse_batch,
 )
 
 
@@ -255,11 +258,10 @@ class SparseMultiLODDataModule:
 
         return self.packed_source(
             sample_ids,
-            maximum_scale_count,
+            maximum_scale_count=maximum_scale_count,
         )
 
 def open_sparse_multilod_data_module(
-    reference: str,
     *,
     config: object,
     device: torch.device,
@@ -269,16 +271,13 @@ def open_sparse_multilod_data_module(
 ) -> SparseMultiLODDataModule:
     """Bind one sparse coefficient producer without a dense adapter."""
 
-    module_name, function_name = reference.rsplit(":", 1)
-    module = import_module(module_name)
-    prepare_coefficients = getattr(module, function_name)
-    state = module.open_source(
+    state = open_analytic_sparse_source(
         config=config,
         device=device,
         serialization=serialization,
     )
     return SparseMultiLODDataModule(
-        packed_source=partial(prepare_coefficients, state),
+        packed_source=partial(prepare_analytic_sparse_batch, state),
         serialization=serialization,
         metadata_descriptor_width=metadata_descriptor_width,
         scale_normalization_fractional_bits=(
@@ -307,7 +306,6 @@ def open_sparse_multilod_autoencoding_data_module(
         model_configuration["sparse_multilod"],
     )
     return open_sparse_multilod_data_module(
-        str(source_configuration["source"]),
         config=source_configuration["config"],
         device=device,
         serialization=ImageCoefficientSerialization.from_mapping(

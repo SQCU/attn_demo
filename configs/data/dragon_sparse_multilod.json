@@ -1,6 +1,6 @@
 {
-  "source": "src.data.sources.dragon_sparse_multilod:prepare_documents",
   "config": {
+    "modality": "dragon_sdf",
     "mesh_pool_size": 12,
     "mesh_seed": 20260805,
     "crinkle_resolution": 1024,
