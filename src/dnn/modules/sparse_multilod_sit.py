@@ -35,6 +35,7 @@ from src.data.sparse_frontier_sampling import (
 )
 
 from .epsilon_ztc_field import (
+    EpsilonZTCFieldEstimate,
     EpsilonZTCFieldRVQCode,
     EpsilonZTCFieldRVQEncoding,
     EpsilonZTCFieldEstimator,
@@ -323,6 +324,15 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         self.config = config
         self.sparse_config = sparse_config
 
+    def _run_epsilon_ztc_estimator(
+        self,
+        estimator_index: int,
+        sequence: PackedEpsilonZTCSequence,
+    ) -> EpsilonZTCFieldEstimate:
+        """Run A or B through the same packed-sequence model boundary."""
+
+        return self.epsilon_ztc_estimators[estimator_index](sequence)
+
     def predict_frontier_successors(
         self,
         sequence: SparseFrontierEstimatorSequence,
@@ -406,23 +416,26 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 sequence.document_offsets,
             ),
         )
-        estimate = self.epsilon_ztc_estimators[0](PackedEpsilonZTCSequence(
-            states=packed.values,
-            document_offsets=packed.document_offsets,
-            positions=packed.local_ordinals,
-            query_indices=packed.continuous_positions,
-            field_document_offsets=sequence.document_offsets,
-            field_positions=self._field_positions(
-                sequence.scale_ids,
-                sequence.sequence_ordinals,
+        estimate = self._run_epsilon_ztc_estimator(
+            0,
+            PackedEpsilonZTCSequence(
+                states=packed.values,
+                document_offsets=packed.document_offsets,
+                positions=packed.local_ordinals,
+                query_indices=packed.continuous_positions,
+                field_document_offsets=sequence.document_offsets,
+                field_positions=self._field_positions(
+                    sequence.scale_ids,
+                    sequence.sequence_ordinals,
+                ),
+                contextualizer_layout=(
+                    self.epsilon_ztc_estimators[0].prepare_execution_layout(
+                        packed.document_offsets,
+                        packed.local_ordinals,
+                    )
+                ),
             ),
-            contextualizer_layout=(
-                self.epsilon_ztc_estimators[0].prepare_execution_layout(
-                    packed.document_offsets,
-                    packed.local_ordinals,
-                )
-            ),
-        ))
+        )
         return epsilon_ztc_mask_logits(
             estimate.program.field.index_select(sequence.query_indices),
             sequence.conditions[:, 0],
@@ -1198,7 +1211,8 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             states,
             encoder_execution_layout.field_prefix,
         )
-        estimate = self.epsilon_ztc_estimators[estimator_index](
+        estimate = self._run_epsilon_ztc_estimator(
+            estimator_index,
             PackedEpsilonZTCSequence(
                 states=packed.values,
                 document_offsets=packed.document_offsets,
