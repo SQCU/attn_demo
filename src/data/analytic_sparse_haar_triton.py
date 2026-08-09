@@ -32,6 +32,7 @@ def _initialize_metadata_kernel(
     scale_document_offsets,
     scale_capacities,
     document_scale_counts,
+    scale_valid_counts,
     field_geometry,
     coefficient_geometry,
     DOCUMENTS: tl.constexpr,
@@ -62,13 +63,22 @@ def _initialize_metadata_kernel(
     for scale in range(SCALES):
         active = live & (scale < admitted)
         exponent = tl.where(scale <= 1, level, level - scale + 1)
-        span = 1 << exponent
+        # Inactive scale slots still execute vector arithmetic.  Keep their
+        # placeholder shift defined; ``active`` remains the sole admission
+        # authority for the stored count and capacity.
+        span = 1 << tl.maximum(exponent, 0)
         cells = ((height + span - 1) // span) * ((width + span - 1) // span)
         capacity = (cells + CELLS - 1) // CELLS
         capacity = tl.where(active, capacity, 0)
         tl.store(
             scale_capacities + document * SCALES + scale,
             capacity,
+            mask=live,
+        )
+        scalar_count = cells * tl.where(scale == 0, CHANNELS, 3 * CHANNELS)
+        tl.store(
+            scale_valid_counts + scale * DOCUMENT_CAPACITY + document,
+            tl.where(active, scalar_count, 0),
             mask=live,
         )
         if scale == 0:
@@ -389,7 +399,6 @@ def _keep_counts_kernel(
 def _reset_final_metadata_kernel(
     scale_document_counts,
     scale_squared_sums,
-    scale_valid_counts,
     logical_row_count,
     status,
     SCALES: tl.constexpr,
@@ -401,7 +410,6 @@ def _reset_final_metadata_kernel(
     live = index < count
     tl.store(scale_document_counts + index, 0, mask=live)
     tl.store(scale_squared_sums + index, 0.0, mask=live)
-    tl.store(scale_valid_counts + index, 0, mask=live)
     tl.store(logical_row_count, 0, mask=index == 0)
 
 
@@ -427,7 +435,6 @@ def _compact_kernel(
     masks,
     scale_document_counts,
     scale_squared_sums,
-    scale_valid_counts,
     logical_row_count,
     SCALES: tl.constexpr,
     DOCUMENT_CAPACITY: tl.constexpr,
@@ -476,7 +483,6 @@ def _compact_kernel(
     statistic = scale * DOCUMENT_CAPACITY + document
     tl.atomic_add(scale_document_counts + statistic, 1, mask=keep)
     tl.atomic_add(scale_squared_sums + statistic, square_sum, mask=keep)
-    tl.atomic_add(scale_valid_counts + statistic, valid, mask=keep)
 
 
 @triton.jit
@@ -592,6 +598,7 @@ def execute_sparse_haar_traversal(
         workspace.scale_document_offsets,
         workspace.scale_capacities,
         workspace.document_scale_counts,
+        workspace.ground_truth_scale_valid_counts,
         workspace.field_geometry,
         workspace.coefficient_layout_geometry,
         DOCUMENTS=documents,
@@ -753,7 +760,6 @@ def execute_sparse_haar_traversal(
     ](
         workspace.scale_document_counts,
         workspace.ground_truth_scale_squared_sums,
-        workspace.ground_truth_scale_valid_counts,
         workspace.logical_row_count,
         workspace.status,
         SCALES=scales,
@@ -781,7 +787,6 @@ def execute_sparse_haar_traversal(
         workspace.successor_masks,
         workspace.scale_document_counts,
         workspace.ground_truth_scale_squared_sums,
-        workspace.ground_truth_scale_valid_counts,
         workspace.logical_row_count,
         SCALES=scales,
         DOCUMENT_CAPACITY=workspace.document_capacity,
