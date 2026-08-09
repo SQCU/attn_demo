@@ -7,9 +7,10 @@ import torch
 import torch.nn.functional as functional
 from torch import nn
 from de_fault_transformer.causal_auxiliary_head import (
-    CausalAuxiliaryHead,
     CausalAuxiliaryHeadConfig,
     CausalAuxiliaryExecutionLayout,
+    CausalSampleableCache,
+    CausalSampleableHead,
 )
 from de_fault_transformer.factorized_projection import (
     IndependentInputProjectionBank,
@@ -123,6 +124,13 @@ class EpsilonZTCFieldEstimate(NamedTuple):
 
     field: ContinuousEpsilonZTCField
     program: EpsilonZTCFieldRVQEncoding
+
+
+class EpsilonZTCFieldSample(NamedTuple):
+    """Direct continuous-field queries and their reusable causal state."""
+
+    field: ContinuousEpsilonZTCField
+    cache: CausalSampleableCache
 
 
 class EpsilonZTCFieldRVQ(nn.Module):
@@ -613,7 +621,7 @@ class _EpsilonZTCFieldHead(nn.Module):
         dtype: torch.dtype,
     ) -> None:
         super().__init__()
-        self.contextualizer = CausalAuxiliaryHead(
+        self.contextualizer = CausalSampleableHead(
             replace(config.contextualizer, input_dim=input_dim),
             device=device,
             dtype=dtype,
@@ -690,6 +698,12 @@ class _EpsilonZTCFieldHead(nn.Module):
             query_indices,
             execution_layout,
         )
+        return self._field_from_contextual(contextual)
+
+    def _field_from_contextual(
+        self,
+        contextual: torch.Tensor,
+    ) -> ContinuousEpsilonZTCField:
         parameters = self.contextualizer.project_state(contextual).float()
         return ContinuousEpsilonZTCField(
             log_critical_epsilon=parameters[:, :4],
@@ -697,6 +711,46 @@ class _EpsilonZTCFieldHead(nn.Module):
                 functional.softplus(parameters[:, 4:])
                 + self.minimum_precision
             ),
+        )
+
+    @torch.no_grad()
+    def sample_prefill(
+        self,
+        states: torch.Tensor,
+        document_offsets: torch.Tensor,
+        positions: torch.Tensor,
+        query_indices: torch.Tensor,
+        execution_layout: CausalAuxiliaryExecutionLayout,
+    ) -> EpsilonZTCFieldSample:
+        sampled = self.contextualizer.sample_prefill(
+            states,
+            document_offsets,
+            positions,
+            query_indices,
+            execution_layout,
+        )
+        return EpsilonZTCFieldSample(
+            field=self._field_from_contextual(sampled.contextual),
+            cache=sampled.cache,
+        )
+
+    @torch.no_grad()
+    def sample_append(
+        self,
+        states: torch.Tensor,
+        document_offsets: torch.Tensor,
+        positions: torch.Tensor,
+        cache: CausalSampleableCache,
+    ) -> EpsilonZTCFieldSample:
+        sampled = self.contextualizer.sample_append(
+            states,
+            document_offsets,
+            positions,
+            cache,
+        )
+        return EpsilonZTCFieldSample(
+            field=self._field_from_contextual(sampled.contextual),
+            cache=sampled.cache,
         )
 
 class EpsilonZTCFieldEstimator(nn.Module):
@@ -844,6 +898,38 @@ class EpsilonZTCFieldEstimator(nn.Module):
             ),
         )
 
+    @torch.no_grad()
+    def sample_prefill(
+        self,
+        sequence: PackedEpsilonZTCSequence,
+    ) -> EpsilonZTCFieldSample:
+        """Query direct field values without fitting a transport program."""
+
+        return self.head.sample_prefill(
+            sequence.states,
+            sequence.document_offsets,
+            sequence.positions,
+            sequence.query_indices,
+            sequence.contextualizer_layout,
+        )
+
+    @torch.no_grad()
+    def sample_append(
+        self,
+        states: torch.Tensor,
+        document_offsets: torch.Tensor,
+        positions: torch.Tensor,
+        cache: CausalSampleableCache,
+    ) -> EpsilonZTCFieldSample:
+        """Append direct field queries through the shared cached head."""
+
+        return self.head.sample_append(
+            states,
+            document_offsets,
+            positions,
+            cache,
+        )
+
     def prepare_execution_layout(
         self,
         document_offsets: torch.Tensor,
@@ -905,6 +991,7 @@ __all__ = [
     "EpsilonZTCFieldRVQ",
     "EpsilonZTCFieldRVQCode",
     "EpsilonZTCFieldRVQEncoding",
+    "EpsilonZTCFieldSample",
     "PackedEpsilonZTCSequence",
     "epsilon_ztc_mask_logits",
 ]

@@ -357,7 +357,7 @@ def train(
     )
     initial = data_module.prepare_sampled_frontiers(
         initial_keys,
-        model.predict_frontier_successors,
+        model.frontier_estimator(),
         _sampling_configuration(configuration, curriculum.active_scale_count),
         estimator_perplexity=tuple(
             float(value)
@@ -393,7 +393,7 @@ def train(
     with torch.random.fork_rng(devices=(device.index or 0,)):
         preflight = data_module.prepare_sampled_frontiers(
             initial_keys,
-            model.predict_frontier_successors,
+            model.frontier_estimator(),
             preflight_sampling,
             estimator_perplexity=(preflight_perplexity,) * (
                 curriculum.active_scale_count
@@ -891,7 +891,7 @@ def train(
             frontier_sampling_device_started.record()
         sampled_frontiers = data_module.sample_frontiers_from_resident_batch(
             resident_batch,
-            model.predict_frontier_successors,
+            model.frontier_estimator(),
             _sampling_configuration(configuration, current_scale_count),
             estimator_perplexity=tuple(
                 float(value)

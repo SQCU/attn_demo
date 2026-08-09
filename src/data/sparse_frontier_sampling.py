@@ -3,6 +3,7 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 import math
+from typing import NamedTuple
 
 import torch
 
@@ -42,10 +43,25 @@ class SparseFrontierEstimatorSequence:
         return self.scale_ids.shape[0]
 
 
-SparseFrontierEstimator = Callable[
-    [SparseFrontierEstimatorSequence],
-    torch.Tensor,
-]
+class SparseFrontierEstimatorStep(NamedTuple):
+    """One no-grad causal query and its tensor-only continuation state."""
+
+    logits: torch.Tensor
+    state: object
+
+
+class SparseFrontierEstimator(NamedTuple):
+    """Sampling and teacher forcing through one parameterized causal head."""
+
+    prefill: Callable[
+        [SparseFrontierEstimatorSequence],
+        SparseFrontierEstimatorStep,
+    ]
+    append: Callable[
+        [SparseFrontierEstimatorSequence, object],
+        SparseFrontierEstimatorStep,
+    ]
+    teacher: Callable[[SparseFrontierEstimatorSequence], torch.Tensor]
 
 
 @dataclass(slots=True)
@@ -776,6 +792,7 @@ __all__ = [
     "SampledSparseFrontierBatch",
     "SparseFrontierEstimator",
     "SparseFrontierEstimatorSequence",
+    "SparseFrontierEstimatorStep",
     "SparseFrontierSamplingConfig",
     "SparseFrontierSamplingTrace",
     "SparseFrontierSamplingTraceBatch",

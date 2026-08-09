@@ -107,7 +107,7 @@ def main() -> None:
         )
         sampled = data_module.prepare_sampled_frontiers(
             tuple(profile["sample_keys"]),
-            model.predict_frontier_successors,
+            model.frontier_estimator(),
             SparseFrontierSamplingConfig(
                 maximum_scale_count=maximum_scale_count,
                 sampling_temperature=0.0,

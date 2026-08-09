@@ -88,6 +88,8 @@ def _estimator_sequence(
     geometry_headers: torch.Tensor,
     scale_reciprocal_rms: torch.Tensor,
     log_relative_epsilon: torch.Tensor,
+    scale_offset: int = 0,
+    query_all: bool = False,
 ) -> SparseFrontierEstimatorSequence:
     """Pack the complete sampled causal prefix for one frontier decision."""
 
@@ -120,12 +122,14 @@ def _estimator_sequence(
     return SparseFrontierEstimatorSequence(
         row_groups=row_groups,
         row_group_sequence_indices=scale_sequence_indices,
-        row_group_scales=tuple(range(len(scales))),
+        row_group_scales=tuple(
+            range(scale_offset, scale_offset + len(scales))
+        ),
         geometry_headers=geometry_headers,
         scale_ids=_reorder(
             tuple(
                 torch.full_like(rows.ordinals, scale)
-                for scale, rows in enumerate(scales)
+                for scale, rows in enumerate(scales, start=scale_offset)
             ),
             scale_sequence_indices,
         ),
@@ -138,15 +142,33 @@ def _estimator_sequence(
                 scale_reciprocal_rms[:, scale].index_select(
                     0, rows.document_ids
                 )[:, None]
-                for scale, rows in enumerate(scales)
+                for scale, rows in enumerate(scales, start=scale_offset)
             ),
             scale_sequence_indices,
         ),
         document_offsets=document_offsets,
         positions=positions,
-        query_indices=scale_sequence_indices[-1],
-        conditions=log_relative_epsilon.index_select(
-            0, scales[-1].document_ids
+        query_indices=(
+            torch.arange(
+                row_count,
+                dtype=torch.int64,
+                device=document_offsets.device,
+            )
+            if query_all
+            else scale_sequence_indices[-1]
+        ),
+        conditions=(
+            _reorder(
+                tuple(
+                    log_relative_epsilon.index_select(0, rows.document_ids)
+                    for rows in scales
+                ),
+                scale_sequence_indices,
+            )
+            if query_all
+            else log_relative_epsilon.index_select(
+                0, scales[-1].document_ids
+            )
         )[:, None],
     )
 
@@ -263,17 +285,25 @@ def sample_sparse_frontier_tensor_program(
     selections_by_scale = []
     probabilities_by_scale = []
     counts_by_scale = []
+    estimator_state = None
 
     for scale in range(maximum_scales):
         if current.ordinals.shape[0] == 0:
             break
         sequence = _estimator_sequence(
-            (*execution_scales, current),
+            (current,),
             geometry_headers=geometry_headers,
             scale_reciprocal_rms=reciprocal_rms,
             log_relative_epsilon=log_relative_epsilon,
+            scale_offset=scale,
         )
-        logits = estimator(sequence)
+        estimator_step = (
+            estimator.prefill(sequence)
+            if estimator_state is None
+            else estimator.append(sequence, estimator_state)
+        )
+        logits = estimator_step.logits
+        estimator_state = estimator_step.state
         targets = current.target_masks.to(torch.uint8)
         proposed = _sample_masks(
             logits, config.sampling_temperature, generator
@@ -309,7 +339,6 @@ def sample_sparse_frontier_tensor_program(
             ).to(torch.uint8)
         executed = current._replace(execution_masks=execution_masks)
         execution_scales.append(executed)
-        logits_by_scale.append(logits)
         targets_by_scale.append(targets)
         samples_by_scale.append(execution_masks)
         selections_by_scale.append(selections)
@@ -344,6 +373,19 @@ def sample_sparse_frontier_tensor_program(
             document_row_counts=gathered.document_row_counts,
             document_offsets=gathered.document_offsets,
         )
+
+    teacher_sequence = _estimator_sequence(
+        tuple(execution_scales),
+        geometry_headers=geometry_headers,
+        scale_reciprocal_rms=reciprocal_rms,
+        log_relative_epsilon=log_relative_epsilon,
+        query_all=True,
+    )
+    teacher_logits = estimator.teacher(teacher_sequence)
+    logits_by_scale = [
+        teacher_logits.index_select(0, indices)
+        for indices in teacher_sequence.row_group_sequence_indices
+    ]
 
     while len(execution_scales) < maximum_scales:
         scale = len(execution_scales)

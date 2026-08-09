@@ -7,6 +7,7 @@ import torch
 from torch import nn
 from de_fault_transformer.causal_auxiliary_head import (
     CausalAuxiliaryExecutionLayout,
+    CausalSampleableCache,
 )
 from de_fault_transformer.integer_metadata_rvq import (
     PackedIntegerDescriptorRows,
@@ -31,7 +32,9 @@ from src.data.sparse_multilod_autoencoding import (
     sparse_scale_input_scales_from_metadata_rows,
 )
 from src.data.sparse_frontier_sampling import (
+    SparseFrontierEstimator,
     SparseFrontierEstimatorSequence,
+    SparseFrontierEstimatorStep,
 )
 
 from .epsilon_ztc_field import (
@@ -333,11 +336,11 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
 
         return self.epsilon_ztc_estimators[estimator_index](sequence)
 
-    def predict_frontier_successors(
+    def _project_frontier_rows(
         self,
         sequence: SparseFrontierEstimatorSequence,
     ) -> torch.Tensor:
-        """Run A on the complete coarse-to-fine causal coefficient prefix."""
+        """Apply the two statistically justified coefficient embeddings."""
 
         device = sequence.scale_ids.device
         projection_dtype = self.encoder.coefficient_projection_dtype
@@ -395,10 +398,18 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             )
             type_values.append(normalized)
             type_indices.append(sequence_indices)
-        states = self.encoder.project_content_rows(
+        return self.encoder.project_content_rows(
             tuple(type_values),
             tuple(type_indices),
         )
+
+    def _packed_frontier_prefill(
+        self,
+        sequence: SparseFrontierEstimatorSequence,
+        states: torch.Tensor,
+    ) -> PackedEpsilonZTCSequence:
+        """Prepend one geometry row and bind the common field-head operand."""
+
         header_states = self.sparsity_geometry_projection(
             sequence.geometry_headers.add(1.0).log2().to(states.dtype)
         )
@@ -416,29 +427,102 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 sequence.document_offsets,
             ),
         )
+        return PackedEpsilonZTCSequence(
+            states=packed.values,
+            document_offsets=packed.document_offsets,
+            positions=packed.local_ordinals,
+            query_indices=packed.continuous_positions,
+            field_document_offsets=sequence.document_offsets,
+            field_positions=self._field_positions(
+                sequence.scale_ids,
+                sequence.sequence_ordinals,
+            ),
+            contextualizer_layout=(
+                self.epsilon_ztc_estimators[0].prepare_execution_layout(
+                    packed.document_offsets,
+                    packed.local_ordinals,
+                )
+            ),
+        )
+
+    def predict_frontier_successors(
+        self,
+        sequence: SparseFrontierEstimatorSequence,
+    ) -> torch.Tensor:
+        """Teacher-force A once over one complete sampled trajectory."""
+
+        states = self._project_frontier_rows(sequence)
         estimate = self._run_epsilon_ztc_estimator(
             0,
-            PackedEpsilonZTCSequence(
-                states=packed.values,
-                document_offsets=packed.document_offsets,
-                positions=packed.local_ordinals,
-                query_indices=packed.continuous_positions,
-                field_document_offsets=sequence.document_offsets,
-                field_positions=self._field_positions(
-                    sequence.scale_ids,
-                    sequence.sequence_ordinals,
-                ),
-                contextualizer_layout=(
-                    self.epsilon_ztc_estimators[0].prepare_execution_layout(
-                        packed.document_offsets,
-                        packed.local_ordinals,
-                    )
-                ),
-            ),
+            self._packed_frontier_prefill(sequence, states),
         )
         return epsilon_ztc_mask_logits(
             estimate.program.field.index_select(sequence.query_indices),
             sequence.conditions[:, 0],
+        )
+
+    def frontier_estimator(self) -> SparseFrontierEstimator:
+        """Expose the one A head as rollout and teacher-forcing references."""
+
+        return SparseFrontierEstimator(
+            prefill=self.sample_frontier_prefill,
+            append=self.sample_frontier_append,
+            teacher=self.predict_frontier_successors,
+        )
+
+    @torch.no_grad()
+    def sample_frontier_prefill(
+        self,
+        sequence: SparseFrontierEstimatorSequence,
+    ) -> SparseFrontierEstimatorStep:
+        """Begin A rollout without RVQ fitting or an autograd graph."""
+
+        states = self._project_frontier_rows(sequence)
+        sampled = self.epsilon_ztc_estimators[0].sample_prefill(
+            self._packed_frontier_prefill(sequence, states)
+        )
+        return SparseFrontierEstimatorStep(
+            logits=epsilon_ztc_mask_logits(
+                sampled.field.index_select(sequence.query_indices),
+                sequence.conditions[:, 0],
+            ),
+            state=sampled.cache,
+        )
+
+    @torch.no_grad()
+    def sample_frontier_append(
+        self,
+        sequence: SparseFrontierEstimatorSequence,
+        state: CausalSampleableCache,
+    ) -> SparseFrontierEstimatorStep:
+        """Append only the newly selected Morton frontier to A's cache."""
+
+        states = self._project_frontier_rows(sequence)
+        document_counts = sequence.document_offsets.diff().to(torch.int64)
+        document_ids = torch.repeat_interleave(
+            torch.arange(
+                document_counts.shape[0],
+                dtype=torch.int64,
+                device=states.device,
+            ),
+            document_counts,
+            output_size=states.shape[0],
+        )
+        positions = sequence.positions + state.next_positions.index_select(
+            0, document_ids
+        )
+        sampled = self.epsilon_ztc_estimators[0].sample_append(
+            states,
+            sequence.document_offsets,
+            positions,
+            state,
+        )
+        return SparseFrontierEstimatorStep(
+            logits=epsilon_ztc_mask_logits(
+                sampled.field.index_select(sequence.query_indices),
+                sequence.conditions[:, 0],
+            ),
+            state=sampled.cache,
         )
 
     def initialize_frontier_estimator_from_mask_counts_(

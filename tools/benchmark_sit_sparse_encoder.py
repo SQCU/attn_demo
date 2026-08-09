@@ -67,7 +67,7 @@ def _measure(
     preparation_started = time.perf_counter()
     sampled = source.prepare_sampled_frontiers(
         tuple(key_start + index for index in range(documents)),
-        model.predict_frontier_successors,
+        model.frontier_estimator(),
         sampling,
         estimator_perplexity=float(sampling.category_count),
         device=device,
