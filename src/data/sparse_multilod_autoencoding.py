@@ -51,7 +51,7 @@ SPARSE_SCALE_NORMALIZATION_ROW_TAG = 4097
 SPARSE_SCALE_NORMALIZATION_PHYSICAL_HEADER_VALUES = 4
 
 
-class PreparedSparseMultiLOD(NamedTuple):
+class SparseCoefficientAutoencodingBatch(NamedTuple):
     """A execution operands plus the sparse corpus target."""
 
     execution_coefficients: SparseMultiLODBatch
@@ -180,7 +180,7 @@ def prepare_sparse_multilod_documents(
     serialization: ImageCoefficientSerialization,
     metadata_descriptor_width: int,
     scale_normalization_fractional_bits: int,
-) -> PreparedSparseMultiLOD:
+) -> SparseCoefficientAutoencodingBatch:
     """Pack already executed sparse documents without opening a data source."""
 
     coefficients = pack_sparse_multilod_documents(documents)
@@ -203,7 +203,7 @@ def prepare_sparse_multilod_batch(
     scale_normalization_fractional_bits: int,
     ground_truth_coefficients: SparseMultiLODBatch,
     token_layout: SparseCoefficientTokenLayout | None = None,
-) -> PreparedSparseMultiLOD:
+) -> SparseCoefficientAutoencodingBatch:
     """Frame an already packed sampler batch without reconstructing documents."""
 
     coefficient_tokens = prepare_sparse_coefficient_tokens(
@@ -234,7 +234,7 @@ def prepare_sparse_multilod_batch(
         sequence_scale_ids=coefficient_tokens.sequence_scale_ids,
         sequence_ordinals=coefficient_tokens.sequence_ordinals,
     )
-    return PreparedSparseMultiLOD(
+    return SparseCoefficientAutoencodingBatch(
         execution_coefficients=coefficients,
         ground_truth_coefficients=ground_truth,
         coefficient_tokens=coefficient_tokens,
@@ -260,7 +260,7 @@ class SparseMultiLODDataModule:
     def prepare_documents(
         self,
         documents: tuple[SparseMultiLODDocument, ...],
-    ) -> PreparedSparseMultiLOD:
+    ) -> SparseCoefficientAutoencodingBatch:
         """Pack already sampled sparse frontiers without reopening a source."""
 
         return prepare_sparse_multilod_documents(
@@ -275,7 +275,7 @@ class SparseMultiLODDataModule:
     def prepare_sampled_batch(
         self,
         sampled: SampledSparseFrontierBatch,
-    ) -> PreparedSparseMultiLOD:
+    ) -> SparseCoefficientAutoencodingBatch:
         """Frame one configured physical microbatch as one ragged sequence."""
 
         return prepare_sparse_multilod_batch(
@@ -410,7 +410,7 @@ def open_sparse_multilod_autoencoding_data_module(
 
 
 __all__ = [
-    "PreparedSparseMultiLOD",
+    "SparseCoefficientAutoencodingBatch",
     "SparseMultiLODCorpusInitialization",
     "SparseMultiLODDataModule",
     "SparseMultiLODCursorProducer",

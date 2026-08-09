@@ -31,7 +31,9 @@ from src.data.sparse_multilod import (
     SparseTreeExecution,
 )
 from src.data.sparse_ordered_lookup import sparse_ordered_lookup
-from src.data.sparse_multilod_autoencoding import PreparedSparseMultiLOD
+from src.data.sparse_multilod_autoencoding import (
+    SparseCoefficientAutoencodingBatch,
+)
 from src.data.sparse_multilod_autoencoding import (
     sparse_scale_input_scales_from_metadata_rows,
 )
@@ -557,7 +559,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
 
     def _tokenize_metadata(
         self,
-        prepared: PreparedSparseMultiLOD,
+        prepared: SparseCoefficientAutoencodingBatch,
     ) -> SparseMetadataTokenization:
         """Emit a fixed learned RVQ prefix without residual correction."""
 
@@ -701,7 +703,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
 
     def _metadata_document_token_offsets(
         self,
-        prepared: PreparedSparseMultiLOD,
+        prepared: SparseCoefficientAutoencodingBatch,
     ) -> torch.Tensor:
         """Derive public metadata framing offsets without tokenizing values."""
 
@@ -721,7 +723,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
 
     def prepare_encoder_execution_layout(
         self,
-        prepared: PreparedSparseMultiLOD,
+        prepared: SparseCoefficientAutoencodingBatch,
     ) -> SparseMultiLODEncoderExecutionLayout:
         """Prepare all source-prefix and attention geometry off the NFE path."""
 
@@ -826,7 +828,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
 
     @staticmethod
     def _geometry_header(
-        prepared: PreparedSparseMultiLOD,
+        prepared: SparseCoefficientAutoencodingBatch,
     ) -> SparseMultiLODGeometryHeader:
         layouts = prepared.ground_truth_coefficients.layouts
         return SparseMultiLODGeometryHeader(
@@ -921,7 +923,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
 
     def _align_policy_targets(
         self,
-        prepared: PreparedSparseMultiLOD,
+        prepared: SparseCoefficientAutoencodingBatch,
         route: SparseTreeRoute,
         execution: SparseTreeExecution,
         document_scale_input_scales: torch.Tensor,
@@ -1284,7 +1286,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
 
     def encode_dnn_with_auxiliary(
         self,
-        prepared: PreparedSparseMultiLOD,
+        prepared: SparseCoefficientAutoencodingBatch,
         execution_layout: SparseMultiLODEncoderExecutionLayout,
     ) -> SparseMultiLODEncoderDNNForward:
         tokens = prepared.coefficient_tokens
@@ -1358,7 +1360,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
 
     def encode_with_auxiliary(
         self,
-        prepared: PreparedSparseMultiLOD,
+        prepared: SparseCoefficientAutoencodingBatch,
         execution_layout: SparseMultiLODEncoderExecutionLayout,
         *,
         route_estimator_probability: float | None = None,
@@ -1480,7 +1482,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
 
     def encode(
         self,
-        prepared: PreparedSparseMultiLOD,
+        prepared: SparseCoefficientAutoencodingBatch,
         execution_layout: SparseMultiLODEncoderExecutionLayout,
     ) -> SparseMultiLODEncoding:
         return self.encode_with_auxiliary(
@@ -1698,7 +1700,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
 
     def forward(
         self,
-        prepared: PreparedSparseMultiLOD,
+        prepared: SparseCoefficientAutoencodingBatch,
         execution_layout: SparseMultiLODEncoderExecutionLayout,
     ) -> SparseMultiLODOutput:
         encoder_forward = self.encode_with_auxiliary(

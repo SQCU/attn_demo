@@ -86,7 +86,7 @@ from .sparse_multilod import (
 )
 from .sparse_ordered_lookup import sparse_ordered_lookup
 from .sparse_multilod_autoencoding import (
-    PreparedSparseMultiLOD,
+    SparseCoefficientAutoencodingBatch,
     SparseMultiLODCorpusInitialization,
     SparseMultiLODDataModule,
     SparseMultiLODCursorProducer,
@@ -257,7 +257,7 @@ __all__ = [
     "PackedSpectralPatches",
     "PackedSparseCoefficientScale",
     "PreparedSpectralAutoencoding",
-    "PreparedSparseMultiLOD",
+    "SparseCoefficientAutoencodingBatch",
     "SparseMultiLODCorpusInitialization",
     "PreparedSpectralDecoderExecution",
     "PreparedFieldTokenInput",
