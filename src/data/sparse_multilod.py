@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 import torch
+import triton
+import triton.language as tl
 
 from .analytic_sparse_haar import PackedSparseHaarCoefficients
 
@@ -86,6 +88,60 @@ class SparseTreeRouteSample(NamedTuple):
     successor_targets: torch.Tensor
 
 
+@triton.jit(
+    do_not_specialize=["row_capacity"],
+    do_not_specialize_on_alignment=["row_capacity"],
+)
+def _prepare_sparse_coefficient_token_rows_kernel(
+    document_ids,
+    scale_ids,
+    ordinals,
+    logical_row_count,
+    scale_document_offsets,
+    content_document_offsets,
+    scale_document_prefix,
+    document_scale_input_scales,
+    input_scales,
+    source_to_sequence,
+    sequence_scale_ids,
+    sequence_ordinals,
+    row_capacity,
+    scale_document_stride,
+    document_scale_stride,
+    DOCUMENTS: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live = (row < row_capacity) & (row < tl.load(logical_row_count))
+    document = tl.load(document_ids + row, mask=live, other=0).to(tl.int64)
+    scale = tl.load(scale_ids + row, mask=live, other=0).to(tl.int64)
+    ordinal = tl.load(ordinals + row, mask=live, other=0)
+    scale_document_index = scale * scale_document_stride + document
+    local = row - tl.load(
+        scale_document_offsets + scale_document_index,
+        mask=live,
+        other=0,
+    ).to(tl.int64)
+    sequence = (
+        tl.load(content_document_offsets + document, mask=live, other=0)
+        + tl.load(
+            scale_document_prefix + scale * DOCUMENTS + document,
+            mask=live,
+            other=0,
+        )
+        + local
+    ).to(tl.int64)
+    scale_value = tl.load(
+        document_scale_input_scales + document * document_scale_stride + scale,
+        mask=live,
+        other=1.0,
+    )
+    tl.store(input_scales + row, scale_value, mask=live)
+    tl.store(source_to_sequence + row, sequence, mask=live)
+    tl.store(sequence_scale_ids + sequence, scale, mask=live)
+    tl.store(sequence_ordinals + sequence, ordinal, mask=live)
+
+
 def prepare_sparse_coefficient_tokens(
     coefficients: PackedSparseHaarCoefficients,
     *,
@@ -108,10 +164,7 @@ def prepare_sparse_coefficient_tokens(
         quantization = 1 << scale_normalization_fractional_bits
         document_scale_input_scales = torch.exp2(
             torch.round(reciprocal_rms.log2() * quantization) / quantization
-        )
-        input_scales = document_scale_input_scales[
-            coefficients.document_ids, coefficients.scale_ids
-        ][:, None]
+        ).contiguous()
         scale_document_counts = coefficients.scale_document_offsets.diff(1)
         document_counts = scale_document_counts.sum(0)
         content_document_offsets = torch.cat(
@@ -119,30 +172,36 @@ def prepare_sparse_coefficient_tokens(
         )
         scale_document_prefix = (
             scale_document_counts.cumsum(0) - scale_document_counts
+        ).contiguous()
+        input_scales = torch.empty(
+            row_count,
+            1,
+            dtype=document_scale_input_scales.dtype,
+            device=device,
         )
-        local_rows = torch.arange(
-            row_count, dtype=torch.int64, device=device
-        ) - coefficients.scale_document_offsets[
-            coefficients.scale_ids, coefficients.document_ids
-        ]
-        source_to_sequence = (
-            content_document_offsets.index_select(
-                0, coefficients.document_ids
-            )
-            + scale_document_prefix[
-                coefficients.scale_ids, coefficients.document_ids
-            ]
-            + local_rows
-        )
-        sequence_scale_ids = torch.empty_like(
-            coefficients.scale_ids
-        ).index_copy(
-            0, source_to_sequence, coefficients.scale_ids
-        )
-        sequence_ordinals = torch.empty_like(
-            coefficients.ordinals
-        ).index_copy(
-            0, source_to_sequence, coefficients.ordinals
+        source_to_sequence = torch.empty_like(coefficients.document_ids)
+        sequence_scale_ids = torch.empty_like(coefficients.scale_ids)
+        sequence_ordinals = torch.empty_like(coefficients.ordinals)
+        _prepare_sparse_coefficient_token_rows_kernel[
+            (triton.cdiv(row_count, 256),)
+        ](
+            coefficients.document_ids,
+            coefficients.scale_ids,
+            coefficients.ordinals,
+            coefficients.logical_row_count,
+            coefficients.scale_document_offsets,
+            content_document_offsets,
+            scale_document_prefix,
+            document_scale_input_scales,
+            input_scales,
+            source_to_sequence,
+            sequence_scale_ids,
+            sequence_ordinals,
+            row_count,
+            coefficients.scale_document_offsets.stride(0),
+            document_scale_input_scales.stride(0),
+            DOCUMENTS=document_count,
+            BLOCK=256,
         )
     else:
         content_document_offsets = layout.content_document_offsets
