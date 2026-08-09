@@ -5,26 +5,34 @@ from argparse import ArgumentParser
 import hashlib
 import json
 from pathlib import Path
-import sys
+import re
 
 import numpy as np
 from PIL import ImageFont, __version__ as pillow_version, features
-
-
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-from src.data.tinystories_corpus_index import sanitize_tinystories_text  # noqa: E402
-from src.data.tinystories_glyph_coverage import (  # noqa: E402
-    TINYSTORIES_GLYPH_COVERAGE_FORMAT,
-)
-
 
 CODEPOINT_START = 32
 CODEPOINT_COUNT = 95
 PHASE_COUNT = 64
 STORY_SEPARATOR = b"<|endoftext|>"
+TINYSTORIES_GLYPH_COVERAGE_FORMAT = (
+    "attn_demo_tinystories_sparse_glyph_coverage_v1"
+)
+
+
+def _sanitize(text: str) -> str:
+    text = (
+        text.replace("\u201c", '"')
+        .replace("\u201d", '"')
+        .replace("\u2018", "'")
+        .replace("\u2019", "'")
+        .replace("\u2014", "-")
+        .replace("\u2013", "-")
+    )
+    printable = "".join(
+        character if 32 <= ord(character) < 127 else " "
+        for character in text
+    )
+    return re.sub(r"\s+", " ", printable).strip()
 
 
 def _sha256(path: Path) -> str:
@@ -102,7 +110,7 @@ def _validation_candidates(paths: tuple[Path, ...], limit: int) -> tuple[str, ..
                     boundary = pending.find(STORY_SEPARATOR)
                     if boundary < 0:
                         break
-                    text = sanitize_tinystories_text(
+                    text = _sanitize(
                         pending[:boundary].decode("utf-8", errors="replace")
                     )
                     del pending[: boundary + len(STORY_SEPARATOR)]
