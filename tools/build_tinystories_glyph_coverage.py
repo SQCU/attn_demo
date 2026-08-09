@@ -48,6 +48,16 @@ def _write_array(destination: Path, name: str, value: np.ndarray) -> dict:
     }
 
 
+def _describe_raw(path: Path, dtype: np.dtype, shape: tuple[int, ...]) -> dict:
+    return {
+        "file": path.name,
+        "dtype": dtype.name,
+        "shape": list(shape),
+        "byte_size": path.stat().st_size,
+        "sha256": _sha256(path),
+    }
+
+
 def _q6(value: float) -> int:
     scaled = value * PHASE_COUNT
     rounded = round(scaled)
@@ -131,64 +141,75 @@ def main() -> None:
         (styles, CODEPOINT_COUNT, PHASE_COUNT, 4), dtype=np.int16
     )
     coverage_offsets = [0]
-    coverage_y = []
-    coverage_x = []
-    coverage_alpha = []
+    coverage_count = 0
+    coverage_y_path = destination / "coverage_y.int16"
+    coverage_x_path = destination / "coverage_x.int16"
+    coverage_alpha_path = destination / "coverage_alpha.uint8"
     validation = _validation_candidates(
         tuple(path.expanduser().resolve() for path in arguments.validation_corpus),
         arguments.validation_count,
     )
 
-    for face, font_path in enumerate(fonts):
-        for size_index, size in enumerate(sizes):
-            style = face * len(sizes) + size_index
-            font = ImageFont.truetype(
-                str(font_path), size, layout_engine=layout_engine
-            )
-            characters = tuple(
-                chr(CODEPOINT_START + index)
-                for index in range(CODEPOINT_COUNT)
-            )
-            for code, character in enumerate(characters):
-                glyph_advances[style, code] = _q6(font.getlength(character))
-                for next_code, next_character in enumerate(characters):
-                    pair_advances[style, code, next_code] = _q6(
-                        font.getlength(character + next_character)
-                        - font.getlength(next_character)
-                    )
-                for phase in range(PHASE_COUNT):
-                    mask, (offset_x, offset_y) = font.getmask2(
-                        character,
-                        mode="L",
-                        start=(phase / PHASE_COUNT, 0.0),
-                    )
-                    width, height = mask.size
-                    glyph_boxes[style, code, phase] = (
-                        offset_x,
-                        offset_y,
-                        width,
-                        height,
-                    )
-                    values = np.asarray(mask, dtype=np.uint8).reshape(height, width)
-                    ys, xs = np.nonzero(values)
-                    coverage_y.extend(ys.tolist())
-                    coverage_x.extend(xs.tolist())
-                    coverage_alpha.extend(values[ys, xs].tolist())
-                    coverage_offsets.append(len(coverage_alpha))
-            for candidate in validation:
-                expected = tuple(int(value) for value in font.getbbox(candidate))
-                actual = _reconstructed_bbox(
-                    candidate,
-                    glyph_boxes[style],
-                    glyph_advances[style],
-                    pair_advances[style],
+    with (
+        coverage_y_path.open("xb") as coverage_y_stream,
+        coverage_x_path.open("xb") as coverage_x_stream,
+        coverage_alpha_path.open("xb") as coverage_alpha_stream,
+    ):
+        for face, font_path in enumerate(fonts):
+            for size_index, size in enumerate(sizes):
+                style = face * len(sizes) + size_index
+                font = ImageFont.truetype(
+                    str(font_path), size, layout_engine=layout_engine
                 )
-                if actual != expected:
-                    raise RuntimeError(
-                        "pair-shaping reconstruction disagrees with Pillow "
-                        f"for {font_path}:{size} {candidate!r}: "
-                        f"{actual} != {expected}"
+                characters = tuple(
+                    chr(CODEPOINT_START + index)
+                    for index in range(CODEPOINT_COUNT)
+                )
+                for code, character in enumerate(characters):
+                    glyph_advances[style, code] = _q6(font.getlength(character))
+                    for next_code, next_character in enumerate(characters):
+                        pair_advances[style, code, next_code] = _q6(
+                            font.getlength(character + next_character)
+                            - font.getlength(next_character)
+                        )
+                    for phase in range(PHASE_COUNT):
+                        mask, (offset_x, offset_y) = font.getmask2(
+                            character,
+                            mode="L",
+                            start=(phase / PHASE_COUNT, 0.0),
+                        )
+                        width, height = mask.size
+                        glyph_boxes[style, code, phase] = (
+                            offset_x,
+                            offset_y,
+                            width,
+                            height,
+                        )
+                        values = np.asarray(mask, dtype=np.uint8).reshape(
+                            height, width
+                        )
+                        ys, xs = np.nonzero(values)
+                        ys.astype(np.int16, copy=False).tofile(coverage_y_stream)
+                        xs.astype(np.int16, copy=False).tofile(coverage_x_stream)
+                        values[ys, xs].tofile(coverage_alpha_stream)
+                        coverage_count += ys.shape[0]
+                        coverage_offsets.append(coverage_count)
+                for candidate in validation:
+                    expected = tuple(
+                        int(value) for value in font.getbbox(candidate)
                     )
+                    actual = _reconstructed_bbox(
+                        candidate,
+                        glyph_boxes[style],
+                        glyph_advances[style],
+                        pair_advances[style],
+                    )
+                    if actual != expected:
+                        raise RuntimeError(
+                            "pair-shaping reconstruction disagrees with Pillow "
+                            f"for {font_path}:{size} {candidate!r}: "
+                            f"{actual} != {expected}"
+                        )
 
     arrays = {
         "font_sizes": _write_array(
@@ -208,16 +229,14 @@ def main() -> None:
             "glyph_phase_coverage_offsets",
             np.asarray(coverage_offsets, dtype=np.int64),
         ),
-        "coverage_y": _write_array(
-            destination, "coverage_y", np.asarray(coverage_y, dtype=np.int16)
+        "coverage_y": _describe_raw(
+            coverage_y_path, np.dtype(np.int16), (coverage_count,)
         ),
-        "coverage_x": _write_array(
-            destination, "coverage_x", np.asarray(coverage_x, dtype=np.int16)
+        "coverage_x": _describe_raw(
+            coverage_x_path, np.dtype(np.int16), (coverage_count,)
         ),
-        "coverage_alpha": _write_array(
-            destination,
-            "coverage_alpha",
-            np.asarray(coverage_alpha, dtype=np.uint8),
+        "coverage_alpha": _describe_raw(
+            coverage_alpha_path, np.dtype(np.uint8), (coverage_count,)
         ),
     }
     identity = hashlib.sha256()
