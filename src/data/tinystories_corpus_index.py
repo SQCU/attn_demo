@@ -77,6 +77,8 @@ class TinyStoriesCorpusSlot:
         )
         self._required_bytes = torch.empty(1, dtype=torch.int64, pin_memory=True)
         self._capacity_overflow = torch.empty(1, dtype=torch.bool, pin_memory=True)
+        self._publication: PackedTinyStoriesRecordBatch | None = None
+        self._publication_count = 0
 
     def _reserve_descriptors(self, count: int) -> None:
         if count <= self._descriptor_capacity:
@@ -93,6 +95,7 @@ class TinyStoriesCorpusSlot:
         self._offset_storage = torch.empty(
             capacity + 1, dtype=torch.int64, pin_memory=True
         )
+        self._publication = None
 
     def read(
         self,
@@ -104,12 +107,23 @@ class TinyStoriesCorpusSlot:
 
         count = sample_ids.shape[0]
         self._reserve_descriptors(count)
-        families, indices, variants, depths, identities = (
-            value[:count] for value in self._descriptor_storage
-        )
-        offsets = self._offset_storage[: count + 1]
+        publication = self._publication
+        if publication is None or self._publication_count != count:
+            publication = PackedTinyStoriesRecordBatch(
+                values=self._byte_arena,
+                offsets=self._offset_storage[: count + 1],
+                family_ids=self._descriptor_storage[0][:count],
+                family_indices=self._descriptor_storage[1][:count],
+                rewrite_variants=self._descriptor_storage[2][:count],
+                rewrite_depths=self._descriptor_storage[3][:count],
+                content_identities=self._descriptor_storage[4][:count],
+                required_byte_capacity=self._required_bytes,
+                capacity_overflow=self._capacity_overflow,
+            )
+            self._publication = publication
+            self._publication_count = count
         mirror, rewrite = self._artifact.families
-        operands = (
+        select_and_gather_tinystories(
             self._artifact.source_bytes[0],
             self._artifact.source_bytes[1],
             mirror[0],
@@ -120,28 +134,17 @@ class TinyStoriesCorpusSlot:
             rewrite[3],
             sample_ids,
             sampling_seed,
-            self._byte_arena,
-            offsets,
-            families,
-            indices,
-            variants,
-            depths,
-            identities,
-            self._required_bytes,
-            self._capacity_overflow,
+            publication.values,
+            publication.offsets,
+            publication.family_ids,
+            publication.family_indices,
+            publication.rewrite_variants,
+            publication.rewrite_depths,
+            publication.content_identities,
+            publication.required_byte_capacity,
+            publication.capacity_overflow,
         )
-        select_and_gather_tinystories(*operands)
-        return PackedTinyStoriesRecordBatch(
-            values=self._byte_arena,
-            offsets=offsets,
-            family_ids=families,
-            family_indices=indices,
-            rewrite_variants=variants,
-            rewrite_depths=depths,
-            content_identities=identities,
-            required_byte_capacity=self._required_bytes,
-            capacity_overflow=self._capacity_overflow,
-        )
+        return publication
 
     def grow_byte_arena(self, required_capacity: int) -> None:
         """Grow only after outer asynchronous capacity retirement."""
@@ -150,6 +153,7 @@ class TinyStoriesCorpusSlot:
         self._byte_arena = torch.empty(
             capacity, dtype=torch.uint8, pin_memory=True
         )
+        self._publication = None
 
 
 _FAMILY_NAMES = ("mirror", "rewrite")

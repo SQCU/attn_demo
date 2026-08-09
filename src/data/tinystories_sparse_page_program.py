@@ -41,6 +41,8 @@ class _SparsePageSlot:
     required_integer_capacity: torch.Tensor
     capacity_overflow: torch.Tensor
     document_capacity: int = 0
+    publication: PackedTinyStoriesSparsePages | None = None
+    publication_count: int = 0
 
     def reserve_documents(self, count: int) -> None:
         if count <= self.document_capacity:
@@ -56,6 +58,7 @@ class _SparsePageSlot:
         self.source_parameter_offsets = torch.arange(
             capacity + 1, dtype=torch.int64, pin_memory=True
         ).mul_(32)
+        self.publication = None
 
 
 @dataclass(slots=True)
@@ -85,8 +88,27 @@ class TinyStoriesSparsePageSource:
         records = slot.corpus.read(
             sample_ids, sampling_seed=self.sampling_seed
         )
-        integer_offsets = slot.integer_offsets[: count + 1]
-        artifact_ids = slot.artifact_ids[:count]
+        publication = slot.publication
+        if publication is None or slot.publication_count != count:
+            publication = PackedTinyStoriesSparsePages(
+                integer_values=slot.integer_values,
+                integer_offsets=slot.integer_offsets[: count + 1],
+                artifact_ids=slot.artifact_ids[:count],
+                source_parameter_bytes=(
+                    records.content_identities.view(-1)
+                ),
+                source_parameter_offsets=(
+                    slot.source_parameter_offsets[: count + 1]
+                ),
+                required_record_byte_capacity=(
+                    records.required_byte_capacity
+                ),
+                record_capacity_overflow=records.capacity_overflow,
+                required_integer_capacity=slot.required_integer_capacity,
+                integer_capacity_overflow=slot.capacity_overflow,
+            )
+            slot.publication = publication
+            slot.publication_count = count
         layout_sparse_tinystories_pages(
             records.values,
             records.offsets,
@@ -109,24 +131,13 @@ class TinyStoriesSparsePageSource:
             self.margin_fraction,
             self.minimum_margin,
             records.capacity_overflow,
-            slot.integer_values,
-            integer_offsets,
-            artifact_ids,
-            slot.required_integer_capacity,
-            slot.capacity_overflow,
+            publication.integer_values,
+            publication.integer_offsets,
+            publication.artifact_ids,
+            publication.required_integer_capacity,
+            publication.integer_capacity_overflow,
         )
-        source_bytes = records.content_identities.view(-1)
-        return PackedTinyStoriesSparsePages(
-            integer_values=slot.integer_values,
-            integer_offsets=integer_offsets,
-            artifact_ids=artifact_ids,
-            source_parameter_bytes=source_bytes,
-            source_parameter_offsets=slot.source_parameter_offsets[: count + 1],
-            required_record_byte_capacity=records.required_byte_capacity,
-            record_capacity_overflow=records.capacity_overflow,
-            required_integer_capacity=slot.required_integer_capacity,
-            integer_capacity_overflow=slot.capacity_overflow,
-        )
+        return publication
 
     def grow_slot(
         self,
@@ -140,6 +151,7 @@ class TinyStoriesSparsePageSource:
         slot = self.slots[slot_index]
         if required_record_bytes > 0:
             slot.corpus.grow_byte_arena(required_record_bytes)
+            slot.publication = None
         if required_integer_values > 0:
             capacity = max(
                 required_integer_values, slot.integer_values.shape[0] * 2
@@ -147,6 +159,7 @@ class TinyStoriesSparsePageSource:
             slot.integer_values = torch.empty(
                 capacity, dtype=torch.int64, pin_memory=True
             )
+            slot.publication = None
 
 
 def open_tinystories_sparse_page_source(
