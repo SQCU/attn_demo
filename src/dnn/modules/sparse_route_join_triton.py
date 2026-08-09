@@ -852,12 +852,12 @@ class SparseRouteTargetJoin(NamedTuple):
 
 @triton.jit
 def _target_join_kernel(
-    query_keys,
     query_documents,
     query_scales,
     query_ordinals,
     logical_query_count,
-    source_keys,
+    source_documents,
+    source_scales,
     source_ordinals,
     logical_source_count,
     source_values,
@@ -879,17 +879,18 @@ def _target_join_kernel(
     row = tl.program_id(0)
     columns = tl.arange(0, BLOCK)
     row_live = row < tl.load(logical_query_count)
-    query_key = tl.load(query_keys + row, mask=row_live, other=0)
     document = tl.load(query_documents + row, mask=row_live, other=0)
     scale = tl.load(query_scales + row, mask=row_live, other=0)
     ordinal = tl.load(query_ordinals + row, mask=row_live, other=0)
     source_count = tl.minimum(
         tl.load(logical_source_count), SOURCE_CAPACITY
     )
-    source, present = _locate(
-        query_key,
+    source, present = _locate_address(
+        scale,
+        document,
         ordinal,
-        source_keys,
+        source_scales,
+        source_documents,
         source_ordinals,
         source_count,
         SOURCE_CAPACITY,
@@ -924,27 +925,27 @@ def _target_join_kernel(
     tl.store(
         output_values + row * ROW_WIDTH + columns,
         value,
-        mask=(row < QUERY_CAPACITY) & (columns < ROW_WIDTH),
+        mask=row_live & (columns < ROW_WIDTH),
     )
-    tl.store(output_valid_counts + row, valid, mask=row < QUERY_CAPACITY)
-    tl.store(output_present + row, present, mask=row < QUERY_CAPACITY)
+    tl.store(output_valid_counts + row, valid, mask=row_live)
+    tl.store(output_present + row, present, mask=row_live)
     input_scale = tl.load(
         document_scale_input_scales + document * SCALE_COUNT + scale,
         mask=row_live,
         other=1.0,
     )
-    tl.store(output_input_scales + row, input_scale, mask=row < QUERY_CAPACITY)
+    tl.store(output_input_scales + row, input_scale, mask=row_live)
     tl.atomic_add(selected_count, 1, mask=row_live & present)
 
 
 def sparse_route_target_join(
     *,
-    query_keys: torch.Tensor,
     query_documents: torch.Tensor,
     query_scales: torch.Tensor,
     query_ordinals: torch.Tensor,
     logical_query_count: torch.Tensor,
-    source_keys: torch.Tensor,
+    source_documents: torch.Tensor,
+    source_scales: torch.Tensor,
     source_ordinals: torch.Tensor,
     logical_source_count: torch.Tensor,
     source_values: torch.Tensor,
@@ -954,7 +955,7 @@ def sparse_route_target_join(
 ) -> SparseRouteTargetJoin:
     """Join B rows to GT and derive absent-row geometry in one counted pass."""
 
-    query_capacity = query_keys.shape[0]
+    query_capacity = query_ordinals.shape[0]
     values = torch.empty(
         query_capacity,
         source_values.shape[1],
@@ -962,26 +963,28 @@ def sparse_route_target_join(
         device=source_values.device,
     )
     valid_counts = torch.empty(
-        query_capacity, dtype=torch.int32, device=query_keys.device
+        query_capacity, dtype=torch.int32, device=query_ordinals.device
     )
     input_scales = torch.empty(
         query_capacity,
         1,
         dtype=document_scale_input_scales.dtype,
-        device=query_keys.device,
+        device=query_ordinals.device,
     )
     present = torch.empty(
-        query_capacity, dtype=torch.bool, device=query_keys.device
+        query_capacity, dtype=torch.bool, device=query_ordinals.device
     )
-    selected_count = torch.zeros((), dtype=torch.int64, device=query_keys.device)
+    selected_count = torch.zeros(
+        (), dtype=torch.int64, device=query_ordinals.device
+    )
     block = triton.next_power_of_2(source_values.shape[1])
     _target_join_kernel[(query_capacity,)](
-        query_keys,
         query_documents,
         query_scales,
         query_ordinals,
         logical_query_count,
-        source_keys,
+        source_documents,
+        source_scales,
         source_ordinals,
         logical_source_count,
         source_values,
@@ -995,9 +998,9 @@ def sparse_route_target_join(
         selected_count,
         SCALE_COUNT=document_scale_input_scales.shape[1],
         QUERY_CAPACITY=query_capacity,
-        SOURCE_CAPACITY=source_keys.shape[0],
+        SOURCE_CAPACITY=source_ordinals.shape[0],
         ROW_WIDTH=source_values.shape[1],
-        SEARCH_STEPS=max(1, source_keys.shape[0].bit_length()),
+        SEARCH_STEPS=max(1, source_ordinals.shape[0].bit_length()),
         BLOCK=block,
     )
     return SparseRouteTargetJoin(

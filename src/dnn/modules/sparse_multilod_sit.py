@@ -347,11 +347,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 "sparse multi-LOD execution requires one epsilon-ZTC "
                 "estimator configuration"
             )
-        if config.epsilon_successor is not None:
-            raise ValueError(
-                "sparse multi-LOD execution rejects the legacy categorical "
-                "epsilon-successor estimator"
-            )
         self.a_epsilon_ztc_estimator = EpsilonZTCFieldEstimator(
             config.epsilon_ztc_field,
             input_dim=config.hidden_dim,
@@ -899,16 +894,13 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         query_documents = execution.document_ids
         query_scales = execution.scale_ids
         query_ordinals = execution.ordinals
-        document_count = target.document_scale_counts.shape[0]
-        query_keys = query_scales * document_count + query_documents
-        target_keys = target.scale_ids * document_count + target.document_ids
         joined = sparse_route_target_join(
-            query_keys=query_keys,
             query_documents=query_documents,
             query_scales=query_scales,
             query_ordinals=query_ordinals,
             logical_query_count=execution.logical_row_count,
-            source_keys=target_keys,
+            source_documents=target.document_ids,
+            source_scales=target.scale_ids,
             source_ordinals=target.ordinals,
             logical_source_count=target.logical_row_count,
             source_values=target.values,

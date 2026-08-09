@@ -30,6 +30,11 @@ from src.data import EncoderTensorPacket
 
 from .spectral_image_tokenizer_config import ContinuousSITConfig
 from .spectral_image_tokenizer_transformer import PackedCausalTransformer
+from .counted_coefficient_operands_triton import (
+    CountedCoefficientProjectionWorkspace,
+    prepare_counted_coefficient_projection_operands,
+    scatter_counted_projected_rows,
+)
 from .sparse_packed_attention import build_sparse_packed_local_causal_block_mask
 
 
@@ -435,6 +440,44 @@ class ContinuousSITEncoder(nn.Module):
         """Public operand dtype of the configured coefficient embedding bank."""
 
         return self.metadata_embedding.embedding.weight.dtype
+
+    def project_counted_sparse_rows(
+        self,
+        workspace: CountedCoefficientProjectionWorkspace,
+        *,
+        values: torch.Tensor,
+        valid_counts: torch.Tensor,
+        input_scales: torch.Tensor,
+        source_to_sequence: torch.Tensor,
+        scale_offsets: torch.Tensor,
+        logical_row_count: torch.Tensor,
+        source_index_base: int = 0,
+    ) -> torch.Tensor:
+        """Project the two contiguous scale classes under device terminals."""
+
+        operands, terminals = prepare_counted_coefficient_projection_operands(
+            workspace,
+            values=values,
+            valid_counts=valid_counts,
+            input_scales=input_scales,
+            scale_offsets=scale_offsets,
+            logical_row_count=logical_row_count,
+        )
+        coarse, detail = (
+            self.independent_patch_embeddings.forward_with_terminal_offsets(
+                operands,
+                terminals,
+            )
+        )
+        return scatter_counted_projected_rows(
+            coarse,
+            detail,
+            source_to_sequence=source_to_sequence,
+            scale_offsets=scale_offsets,
+            detail_count=workspace.detail_count,
+            logical_row_count=logical_row_count,
+            source_index_base=source_index_base,
+        )
 
     def forward_projected_content(
         self,
