@@ -679,7 +679,17 @@ class _EpsilonZTCFieldHead(nn.Module):
         self.contextualizer.condition_projection.requires_grad_(False)
         self.minimum_precision = float(config.minimum_precision)
         self.context_length = int(config.contextualizer.context_length)
-        self.incremental_block_capacity = None
+        if config.contextualizer.attention_backend == "flex":
+            # A single explicit tile policy prevents Inductor from guarding
+            # separate short- and long-sequence kernel selections.  These are
+            # live sparse rows, so sequence length remains a runtime operand.
+            self.contextualizer.attention._flex_kernel_options = {
+                "BLOCK_M": 16,
+                "BLOCK_N": 64,
+                "PRESCALE_QK": False,
+                "ROWS_GUARANTEED_SAFE": True,
+                "BLOCKS_ARE_CONTIGUOUS": True,
+            }
 
     def prepare_compiled_execution_(
         self,
@@ -687,8 +697,9 @@ class _EpsilonZTCFieldHead(nn.Module):
         maximum_documents: int,
         maximum_content_rows: int,
     ) -> None:
-        maximum_incremental_rows = maximum_documents + maximum_content_rows
-        self.incremental_block_capacity = -(-maximum_incremental_rows // 128)
+        # FlexAttention is compiled with dynamic sequence dimensions.  Keep
+        # its operands live-row sized; a maximum-row arena would turn sparse
+        # routing into repeated coefficient-independent padding and copies.
         self.contextualizer.prepare_execution_operands_()
 
     def initialize_from_targets_(
@@ -785,120 +796,81 @@ class _EpsilonZTCFieldHead(nn.Module):
             qkv_documents = document_ids
             qkv_positions = positions + 1
             query_start = 0
-        qkv = self.contextualizer.qkv(
-            self.contextualizer.input_norm(qkv_input)
-        ).reshape(
-            qkv_input.shape[0],
-            3,
-            self.contextualizer.num_heads,
-            self.contextualizer.head_dim,
-        )
-        query, key, value = tuple(
-            component.permute(1, 0, 2).unsqueeze(0)
-            for component in qkv.unbind(1)
-        )
-        query = query[:, :, query_start:]
-        if state is not None:
-            key = torch.cat((state.key, key), dim=2)
-            value = torch.cat((state.value, value), dim=2)
-            key_documents = torch.cat(
-                (state.document_ids, qkv_documents), dim=0
+        with torch.profiler.record_function("epsilon_ztc_head_qkv"):
+            qkv = self.contextualizer.qkv(
+                self.contextualizer.input_norm(qkv_input)
+            ).reshape(
+                qkv_input.shape[0],
+                3,
+                self.contextualizer.num_heads,
+                self.contextualizer.head_dim,
             )
-            key_positions = torch.cat((state.positions, qkv_positions), dim=0)
-        else:
-            key_documents = qkv_documents
-            key_positions = qkv_positions
+            query, key, value = tuple(
+                component.permute(1, 0, 2).unsqueeze(0).contiguous()
+                for component in qkv.unbind(1)
+            )
+            query = query[:, :, query_start:].contiguous()
+        with torch.profiler.record_function("epsilon_ztc_head_prefix_append"):
+            if state is not None:
+                key = torch.cat((state.key, key), dim=2).contiguous()
+                value = torch.cat((state.value, value), dim=2).contiguous()
+                key_documents = torch.cat(
+                    (state.document_ids, qkv_documents), dim=0
+                )
+                key_positions = torch.cat(
+                    (state.positions, qkv_positions), dim=0
+                )
+            else:
+                key_documents = qkv_documents
+                key_positions = qkv_positions
         next_state = EpsilonZTCFieldHeadIncrementalState(
             key=key,
             value=value,
             document_ids=key_documents,
             positions=key_positions,
         )
-        key_counts = document_content_counts.to(torch.int64) + 1
-        key_offsets = torch.cat((
-            key_counts.new_zeros(1),
-            key_counts.cumsum(0),
-        ))
-        key_destinations = key_offsets.index_select(
-            0, key_documents
-        ) + key_positions
-        document_major_key = key.new_empty(key.shape).index_copy(
-            2, key_destinations, key
-        )
-        document_major_value = value.new_empty(value.shape).index_copy(
-            2, key_destinations, value
-        )
-        document_major_documents = key_documents.new_empty(
-            key_documents.shape
-        ).index_copy(0, key_destinations, key_documents)
-        document_major_positions = key_positions.new_empty(
-            key_positions.shape
-        ).index_copy(0, key_destinations, key_positions)
+        with torch.profiler.record_function("epsilon_ztc_head_document_major"):
+            key_counts = document_content_counts.to(torch.int64) + 1
+            key_offsets = torch.cat((
+                key_counts.new_zeros(1),
+                key_counts.cumsum(0),
+            ))
+            key_destinations = key_offsets.index_select(
+                0, key_documents
+            ) + key_positions
+            document_major_key = key.new_empty(key.shape).index_copy(
+                2, key_destinations, key
+            )
+            document_major_value = value.new_empty(value.shape).index_copy(
+                2, key_destinations, value
+            )
+            document_major_documents = key_documents.new_empty(
+                key_documents.shape
+            ).index_copy(0, key_destinations, key_documents)
+            document_major_positions = key_positions.new_empty(
+                key_positions.shape
+            ).index_copy(0, key_destinations, key_positions)
         query_positions = positions + 1
-        if self.incremental_block_capacity is None:
-            attention_query = query
-            attention_key = document_major_key
-            attention_value = document_major_value
-            attention_query_documents = document_ids
-            attention_query_positions = query_positions
-            attention_key_documents = document_major_documents
-            attention_key_positions = document_major_positions
-        else:
-            attention_capacity = self.incremental_block_capacity * 128
-            attention_query = functional.pad(
-                query,
-                (0, 0, 0, attention_capacity - query.shape[2]),
-            ).contiguous()
-            attention_key = functional.pad(
-                document_major_key,
-                (0, 0, 0, attention_capacity - document_major_key.shape[2]),
-            ).contiguous()
-            attention_value = functional.pad(
-                document_major_value,
-                (0, 0, 0, attention_capacity - document_major_value.shape[2]),
-            ).contiguous()
-            attention_query_documents = functional.pad(
-                document_ids,
-                (0, attention_capacity - document_ids.shape[0]),
-                value=-1,
+        with torch.profiler.record_function("epsilon_ztc_head_block_mask"):
+            block_mask = build_sparse_incremental_local_causal_block_mask(
+                query_document_ids=document_ids,
+                query_positions=query_positions,
+                key_document_offsets=key_offsets,
+                key_document_ids=document_major_documents,
+                key_positions=document_major_positions,
+                local_window=self.context_length,
             )
-            attention_query_positions = functional.pad(
-                query_positions,
-                (0, attention_capacity - query_positions.shape[0]),
+        with torch.profiler.record_function("epsilon_ztc_head_attention"):
+            for operand in (query, document_major_key, document_major_value):
+                torch._dynamo.mark_dynamic(operand, 2)
+            attended = self.contextualizer.attention(
+                q=query,
+                k=document_major_key,
+                v=document_major_value,
+                block_mask=block_mask,
+                positions=[query_positions],
+                kv_positions=[document_major_positions],
             )
-            attention_key_documents = functional.pad(
-                document_major_documents,
-                (
-                    0,
-                    attention_capacity - document_major_documents.shape[0],
-                ),
-                value=-1,
-            )
-            attention_key_positions = functional.pad(
-                document_major_positions,
-                (0, attention_capacity - document_major_positions.shape[0]),
-            )
-        block_mask = build_sparse_incremental_local_causal_block_mask(
-            query_document_ids=document_ids,
-            query_positions=query_positions,
-            key_document_offsets=key_offsets,
-            key_document_ids=document_major_documents,
-            key_positions=document_major_positions,
-            local_window=self.context_length,
-            block_capacity=self.incremental_block_capacity,
-            mask_query_document_ids=attention_query_documents,
-            mask_query_positions=attention_query_positions,
-            mask_key_document_ids=attention_key_documents,
-            mask_key_positions=attention_key_positions,
-        )
-        attended = self.contextualizer.attention(
-            q=attention_query,
-            k=attention_key,
-            v=attention_value,
-            block_mask=block_mask,
-            positions=[attention_query_positions],
-            kv_positions=[attention_key_positions],
-        )[:, :, :projected.shape[0]]
         attended = (
             attended.squeeze(0)
             .permute(1, 0, 2)

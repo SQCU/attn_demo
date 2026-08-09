@@ -34,6 +34,9 @@ from .sparse_frontier_sampling import (
 from .sparse_frontier_tensor_program import (
     sample_sparse_frontier_tensor_program,
 )
+from .sparse_metadata_triton import (
+    prepare_sparse_normalization_metadata_tensors,
+)
 from .sparse_multilod import (
     PackedSparseCoefficientScale,
     SparseMultiLODBatch,
@@ -75,49 +78,6 @@ class PreparedSampledSparseMultiLOD(NamedTuple):
     frontier_traces: SparseFrontierSamplingTraceBatch
 
 
-@torch.compile(fullgraph=True, dynamic=True)
-def _scale_normalization_metadata_tensor_program(
-    document_scale_input_scales: torch.Tensor,
-    document_scale_counts: torch.Tensor,
-    *,
-    basis_width: int,
-    quantization: int,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Fuse the per-image normalization program fit into one device graph."""
-
-    scale_count = document_scale_input_scales.shape[1]
-    document_basis_counts = document_scale_counts.to(
-        torch.int64
-    ).clamp_max(basis_width)
-    scale_ids = torch.arange(
-        scale_count,
-        dtype=torch.float32,
-        device=document_scale_input_scales.device,
-    )
-    basis_ids = torch.arange(
-        basis_width,
-        dtype=torch.float32,
-        device=document_scale_input_scales.device,
-    )
-    scale_valid = scale_ids[None] < document_scale_counts[:, None]
-    basis_valid = basis_ids[None] < document_basis_counts[:, None]
-    basis = torch.cos(
-        math.pi
-        * (scale_ids[None, :, None] + 0.5)
-        * basis_ids[None, None, :]
-        / document_scale_counts[:, None, None]
-    )
-    basis = basis * scale_valid[:, :, None].to(basis.dtype)
-    log_scales = document_scale_input_scales.log2().to(torch.float32)
-    series = torch.einsum("dsk,ds->dk", basis, log_scales)
-    series = series / document_scale_counts[:, None]
-    series = series * (
-        basis_ids.ne(0).to(series.dtype) + 1.0
-    )[None]
-    quantized = torch.round(series * quantization).to(torch.int64)
-    return quantized * basis_valid.to(torch.int64), document_basis_counts
-
-
 def prepare_sparse_multilod_metadata(
     coefficients: SparseMultiLODBatch,
     coefficient_tokens: SparseCoefficientTokenBatch,
@@ -139,63 +99,31 @@ def prepare_sparse_multilod_metadata(
 
     del serialization
 
-    device = coefficients.document_rms.device
-    quantization = 1 << scale_normalization_fractional_bits
-    maximum_basis_count = (
-        descriptor_width - SPARSE_SCALE_NORMALIZATION_PHYSICAL_HEADER_VALUES
-    )
-    document_count = coefficients.document_count
-    scale_count = coefficient_tokens.document_scale_input_scales.shape[1]
-    basis_width = min(scale_count, maximum_basis_count)
-    document_scale_counts = torch.tensor(
-        coefficients.document_scale_counts,
-        dtype=torch.float32,
-        device=device,
-    )
-    quantized, document_basis_counts = (
-        _scale_normalization_metadata_tensor_program(
-            coefficient_tokens.document_scale_input_scales,
-            document_scale_counts,
-            basis_width=basis_width,
-            quantization=quantization,
-        )
-    )
-    coordinates = torch.cat((
-        torch.full(
-            (document_count, 1),
-            SPARSE_SCALE_NORMALIZATION_ROW_TAG,
+    document_scale_counts = coefficients.document_scale_counts_tensor
+    if document_scale_counts is None:
+        document_scale_counts = torch.tensor(
+            coefficients.document_scale_counts,
             dtype=torch.int64,
-            device=device,
-        ),
-        quantized,
-    ), dim=-1)
-    coordinate_counts = document_basis_counts + 1
-    coordinate_slots = torch.arange(
-        coordinates.shape[1], dtype=torch.int64, device=device
-    )
-    coordinate_valid = coordinate_slots[None] < coordinate_counts[:, None]
-    row_offsets = torch.cat((
-        coordinate_counts.new_zeros(1),
-        coordinate_counts.cumsum(0),
-    ))
-    document_row_offsets = torch.arange(
-        document_count + 1, dtype=torch.int64, device=device
+            device=coefficients.document_rms.device,
+        )
+    (
+        logical_values,
+        row_offsets,
+        document_row_offsets,
+        physical_values,
+    ) = prepare_sparse_normalization_metadata_tensors(
+        coefficient_tokens.document_scale_input_scales,
+        document_scale_counts,
+        document_scale_count_values=coefficients.document_scale_counts,
+        descriptor_width=descriptor_width,
+        row_tag=SPARSE_SCALE_NORMALIZATION_ROW_TAG,
+        fractional_bits=scale_normalization_fractional_bits,
     )
     rows = PackedFieldMetadataRows(
-        values=coordinates[coordinate_valid],
+        values=logical_values,
         row_offsets=row_offsets,
         document_row_offsets=document_row_offsets,
     )
-    physical_values = torch.zeros(
-        document_count,
-        descriptor_width,
-        dtype=torch.int64,
-        device=device,
-    )
-    physical_values[:, 0] = SPARSE_SCALE_NORMALIZATION_ROW_TAG
-    physical_values[:, 2] = 1
-    physical_values[:, 3] = document_basis_counts
-    physical_values[:, 4 : 4 + basis_width] = quantized
     return rows, PackedIntegerDescriptorRows(
         values=physical_values,
         document_row_offsets=document_row_offsets,

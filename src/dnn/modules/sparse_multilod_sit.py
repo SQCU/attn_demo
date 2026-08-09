@@ -62,156 +62,11 @@ from .spectral_image_tokenizer_transformer import (
 )
 from .sparse_packed_attention import (
     _sparse_packed_local_causal_block_mask_from_tensors,
-    _sparse_packed_local_causal_block_tensor_program,
 )
-
-
-def _counted_literal_prefix_tensor_program(
-    literal_document_offsets: torch.Tensor,
-    continuous_document_offsets: torch.Tensor,
-    *,
-    literal_row_count: int,
-    continuous_row_count: int,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Fuse ragged CSR prefix indices without scalar device-to-host reads."""
-
-    literal_offsets = literal_document_offsets.to(dtype=torch.int64)
-    continuous_offsets = continuous_document_offsets.to(
-        device=literal_offsets.device,
-        dtype=torch.int64,
-    )
-    document_count = literal_offsets.shape[0] - 1
-    document_ids = torch.arange(
-        document_count,
-        dtype=torch.int64,
-        device=literal_offsets.device,
-    )
-    literal_lengths = literal_offsets.diff()
-    continuous_lengths = continuous_offsets.diff()
-    literal_document_ids = torch.repeat_interleave(
-        document_ids,
-        literal_lengths,
-        output_size=literal_row_count,
-    )
-    continuous_document_ids = torch.repeat_interleave(
-        document_ids,
-        continuous_lengths,
-        output_size=continuous_row_count,
-    )
-    literal_positions = (
-        torch.arange(literal_row_count, device=literal_offsets.device)
-        + continuous_offsets.index_select(0, literal_document_ids)
-    )
-    continuous_positions = (
-        torch.arange(continuous_row_count, device=literal_offsets.device)
-        + literal_offsets.index_select(0, continuous_document_ids + 1)
-    )
-    document_offsets = torch.cat((
-        literal_offsets.new_zeros(1),
-        (literal_lengths + continuous_lengths).cumsum(0),
-    ))
-    total_rows = literal_row_count + continuous_row_count
-    physical_positions = torch.arange(
-        total_rows,
-        dtype=torch.int64,
-        device=literal_offsets.device,
-    )
-    packed_document_ids = torch.bucketize(
-        physical_positions,
-        document_offsets[1:],
-        right=True,
-    )
-    return (
-        document_offsets,
-        (
-            physical_positions
-            - document_offsets.index_select(0, packed_document_ids)
-        ),
-        literal_positions,
-        continuous_positions,
-    )
-
-
-@torch.compile(fullgraph=True, dynamic=True)
-def _sparse_encoder_layout_tensors(
-    content_document_offsets: torch.Tensor,
-    *,
-    document_count: int,
-    content_row_count: int,
-    route_stage_count: int,
-    metadata_stage_count: int,
-    backbone_local_window: int,
-    field_local_window: int,
-    block_size: int,
-) -> tuple[torch.Tensor, ...]:
-    """Fuse sparse prefixes and both attention bands in one tensor graph."""
-
-    document_range = torch.arange(
-        document_count + 1,
-        dtype=torch.int64,
-        device=content_document_offsets.device,
-    )
-    route_row_count = document_count * route_stage_count
-    route = _counted_literal_prefix_tensor_program(
-        document_range * route_stage_count,
-        content_document_offsets,
-        literal_row_count=route_row_count,
-        continuous_row_count=content_row_count,
-    )
-    metadata_row_count = document_count * (metadata_stage_count + 5)
-    metadata = _counted_literal_prefix_tensor_program(
-        document_range * (metadata_stage_count + 5),
-        route[0],
-        literal_row_count=metadata_row_count,
-        continuous_row_count=route_row_count + content_row_count,
-    )
-    field = _counted_literal_prefix_tensor_program(
-        document_range,
-        content_document_offsets,
-        literal_row_count=document_count,
-        continuous_row_count=content_row_count,
-    )
-
-    def document_ids(
-        offsets: torch.Tensor,
-        positions: torch.Tensor,
-    ) -> torch.Tensor:
-        counts = offsets.diff().to(torch.int64)
-        return torch.repeat_interleave(
-            torch.arange(
-                counts.shape[0],
-                dtype=torch.int64,
-                device=offsets.device,
-            ),
-            counts,
-            output_size=positions.shape[0],
-        )
-
-    backbone_document_ids = document_ids(metadata[0], metadata[1])
-    field_document_ids = document_ids(field[0], field[1])
-    backbone_mask = _sparse_packed_local_causal_block_tensor_program(
-        metadata[0],
-        backbone_document_ids,
-        metadata[1],
-        backbone_local_window,
-        block_size,
-    )
-    field_mask = _sparse_packed_local_causal_block_tensor_program(
-        field[0],
-        field_document_ids,
-        field[1],
-        field_local_window,
-        block_size,
-    )
-    return (
-        *route,
-        *metadata,
-        *field,
-        backbone_document_ids,
-        field_document_ids,
-        *backbone_mask,
-        *field_mask,
-    )
+from .sparse_encoder_layout_triton import (
+    prepare_sparse_attention_band_tensors,
+    prepare_sparse_encoder_prefix_tensors,
+)
 
 
 def _literal_prefix_layout(
@@ -961,42 +816,46 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         document_count = prepared.ground_truth_coefficients.document_count
         device = prepared.coefficient_tokens.content_document_offsets.device
         content_row_count = prepared.coefficient_tokens.row_count
-        layout_tensors = _sparse_encoder_layout_tensors(
+        prefix_tensors = prepare_sparse_encoder_prefix_tensors(
             prepared.coefficient_tokens.content_document_offsets,
-            document_count=document_count,
             content_row_count=content_row_count,
-            route_stage_count=(
+            route_rows_per_document=(
                 self.config.epsilon_ztc_field.rvq_stage_count
             ),
-            metadata_stage_count=self.config.metadata_rvq_stage_count,
-            backbone_local_window=(
-                self.encoder.backbone.config.context_length
+            metadata_rows_per_document=(
+                self.config.metadata_rvq_stage_count + 5
             ),
-            field_local_window=(
-                self.epsilon_ztc_estimators[0].context_length
-            ),
-            block_size=128,
         )
-        route_prefix = _literal_prefix_layout(layout_tensors, 0)
-        metadata_prefix = _literal_prefix_layout(layout_tensors, 4)
-        field_prefix = _literal_prefix_layout(layout_tensors, 8)
+        route_prefix = _literal_prefix_layout(prefix_tensors, 0)
+        metadata_prefix = _literal_prefix_layout(prefix_tensors, 4)
+        field_prefix = _literal_prefix_layout(prefix_tensors, 8)
+        backbone_mask_tensors = prepare_sparse_attention_band_tensors(
+            metadata_prefix.document_offsets,
+            metadata_prefix.local_ordinals,
+            local_window=self.encoder.backbone.config.context_length,
+        )
+        field_mask_tensors = prepare_sparse_attention_band_tensors(
+            field_prefix.document_offsets,
+            field_prefix.local_ordinals,
+            local_window=self.epsilon_ztc_estimators[0].context_length,
+        )
         backbone_mask = (
             _sparse_packed_local_causal_block_mask_from_tensors(
                 document_offsets=metadata_prefix.document_offsets,
-                document_ids=layout_tensors[12],
+                document_ids=backbone_mask_tensors[0],
                 positions=metadata_prefix.local_ordinals,
                 local_window=self.encoder.backbone.config.context_length,
                 block_size=128,
-                tensors=layout_tensors[14:20],
+                tensors=backbone_mask_tensors[1:7],
             )
         )
         field_mask = _sparse_packed_local_causal_block_mask_from_tensors(
             document_offsets=field_prefix.document_offsets,
-            document_ids=layout_tensors[13],
+            document_ids=field_mask_tensors[0],
             positions=field_prefix.local_ordinals,
             local_window=self.epsilon_ztc_estimators[0].context_length,
             block_size=128,
-            tensors=layout_tensors[20:26],
+            tensors=field_mask_tensors[1:7],
         )
         geometry = self._geometry_header(prepared)
         ground_truth = prepared.ground_truth_coefficients

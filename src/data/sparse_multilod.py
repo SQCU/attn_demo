@@ -85,6 +85,7 @@ class SparseMultiLODBatch:
     source_parameters: tuple[object, ...]
     document_scale_counts: tuple[int, ...]
     document_scale_capacities_tensor: torch.Tensor | None = None
+    document_scale_counts_tensor: torch.Tensor | None = None
     field_geometry_values: torch.Tensor | None = None
     coefficient_layout_geometry: torch.Tensor | None = None
     log_relative_epsilon: torch.Tensor | None = None

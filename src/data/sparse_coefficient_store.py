@@ -577,6 +577,7 @@ class _SparseCoefficientBatchTensorMetadata(NamedTuple):
     scale_values_per_cell: torch.Tensor
     cells_per_brick: torch.Tensor
     scale_capacities: torch.Tensor
+    document_scale_counts: torch.Tensor
     field_geometry_values: torch.Tensor
     coefficient_layout_geometry: torch.Tensor
     log_relative_epsilon: torch.Tensor
@@ -611,6 +612,7 @@ class SparseResidentCoefficientBatch:
         self.scale_values_per_cell = metadata.scale_values_per_cell
         self.cells_per_brick = metadata.cells_per_brick
         self.scale_capacities = metadata.scale_capacities
+        self.document_scale_counts_tensor = metadata.document_scale_counts
         self.field_geometry_values = metadata.field_geometry_values
         self.coefficient_layout_geometry = (
             metadata.coefficient_layout_geometry
@@ -655,11 +657,15 @@ class SparseResidentCoefficientBatch:
         if scale_count in self._ground_truth_batches:
             return self._ground_truth_batches[scale_count]
         field_geometry_values = self.field_geometry_values
+        document_scale_counts_tensor = self.document_scale_counts_tensor
         if scale_count != len(self.scales):
             field_geometry_values = field_geometry_values.clone()
             field_geometry_values[:, 4] = field_geometry_values[
                 :, 4
             ].clamp_max(scale_count)
+            document_scale_counts_tensor = (
+                document_scale_counts_tensor.clamp_max(scale_count)
+            )
         batch = SparseMultiLODBatch(
             scales=self._packed_ground_truth_scales[:scale_count],
             layouts=self.layouts,
@@ -679,6 +685,7 @@ class SparseResidentCoefficientBatch:
             document_scale_capacities_tensor=(
                 self.scale_capacities[:, :scale_count]
             ),
+            document_scale_counts_tensor=document_scale_counts_tensor,
             field_geometry_values=field_geometry_values,
             coefficient_layout_geometry=self.coefficient_layout_geometry,
             log_relative_epsilon=self.log_relative_epsilon,
@@ -929,6 +936,7 @@ class _SparseCoefficientBatchArenaMetadata(NamedTuple):
     scale_values_per_cell: _TensorArenaSlice
     cells_per_brick: _TensorArenaSlice
     scale_capacities: _TensorArenaSlice
+    document_scale_counts: _TensorArenaSlice
     field_geometry_values: _TensorArenaSlice
     coefficient_layout_geometry: _TensorArenaSlice
     log_relative_epsilon: _TensorArenaSlice
@@ -958,6 +966,7 @@ _HOST_ARENA_METADATA_FIELDS = (
         "scale_values_per_cell",
         "cells_per_brick",
         "scale_capacities",
+        "document_scale_counts",
         "coefficient_layout_geometry",
     ),
     (),
@@ -1033,6 +1042,10 @@ def _coefficient_batch_tensor_metadata(
             else 0
             for scale in range(maximum_scale_count)
         ) for header in headers), dtype=torch.int64),
+        document_scale_counts=torch.tensor(
+            tuple(len(header.scales) for header in headers),
+            dtype=torch.int64,
+        ),
         field_geometry_values=torch.tensor(tuple(
             (
                 header.layout.height,
