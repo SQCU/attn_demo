@@ -74,10 +74,14 @@ and inherited branches do not bypass the rule.
 ## Coefficient data authority
 
 `src.data.CoefficientBatch` is the fixed-depth correctness-reference type.
-Open-depth execution uses `src.data.SparseMultiLODBatch`; it may not be adapted
-back through a dense `CoefficientBatch`, coefficient-sized validity mask, or
-coefficient-sized support tensor. Codec source configuration resolves one
-imported producer, and that producer owns content sampling only. For SIT,
+Open-depth execution uses the flat, capacity-backed
+`src.data.PackedSparseHaarCoefficients` tensor ABI with one device logical row
+count; it may not be adapted back through a dense `CoefficientBatch`, a
+per-scale Python object graph, a coefficient-capacity validity mask, or a
+coefficient-capacity support tensor. A high-water Kcap arena is storage, never
+task semantics: kernels consume its device logical count and overflow causes an
+outer-boundary grow-and-replay. Codec source configuration resolves one packed
+producer, and that producer owns content sampling only. For SIT,
 `model.coefficient_serialization`, `model.tokens_per_scale`, and
 `model.cells_per_patch` are the sole authority for basis, hierarchy, ordering,
 and model-row chunking. A fixed-depth trainer obtains tasks through
@@ -85,10 +89,11 @@ and model-row chunking. A fixed-depth trainer obtains tasks through
 them through `src.data.open_sparse_multilod_data_module`. Neither may separately
 open the source, select a serialization, or patchify coefficients.
 
-Sparse multi-LOD geometry is represented by Python integer scale capacities.
-Storage is only `(scale-local physical Morton-brick ordinal, coefficient brick,
-valid scalar count, significant-row flag, successor mask)` for visited
-ancestor-closed rows. The physical brick width comes from the model-owned
+Sparse multi-LOD logical geometry uses int64 tensor operands and O(D*S)
+document/scale offsets. Row storage is only `(document, scale, scale-local
+physical Morton-brick ordinal, coefficient brick, valid scalar count,
+significant-row flag, successor mask)` for visited ancestor-closed rows. The
+physical brick width comes from the model-owned
 serialization and is constant across scales, preserving the four-child law.
 One retained physical brick row is one content token. The data module may not
 coalesce unrelated occupied bricks into wider embedding rows: that makes token
@@ -96,8 +101,9 @@ count depend on accidental packing and destroys the direct correspondence
 between ground-truth tree sparsity and sequence sparsity. Approximation rows
 share one projection and all detail-scale rows share a second projection.
 Negative successor supervision enumerates absent child slots of visited
-parents and is therefore bounded by four times stored rows. Never enumerate
-the unvisited address space to construct values, labels, or masks.
+parents and is therefore bounded by four times logical stored rows. Never
+enumerate the unvisited address space or the unused tail of a Kcap arena to
+construct values, labels, or masks.
 
 Coefficient archives are self-describing source artifacts. Archive-native
 transform metadata may establish whether an artifact is compatible with a
