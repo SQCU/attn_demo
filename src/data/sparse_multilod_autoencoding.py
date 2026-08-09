@@ -1,8 +1,7 @@
 """Data-module boundary for row-sparse spectral autoencoding."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
-from functools import partial
 import math
 from typing import NamedTuple, cast
 
@@ -33,15 +32,11 @@ from .sparse_multilod import (
     sparse_tree_route_from_coefficients,
 )
 from .sources.analytic_sparse_multilod import (
+    AnalyticSparseMultiLODSource,
     open_source as open_analytic_sparse_source,
     prepare_batch as prepare_analytic_sparse_batch,
 )
 
-
-PackedSparseHaarProducer = Callable[
-    [torch.Tensor, int],
-    PackedSparseHaarCoefficients,
-]
 
 SPARSE_SCALE_NORMALIZATION_ROW_TAG = 4097
 SPARSE_SCALE_NORMALIZATION_PHYSICAL_HEADER_VALUES = 4
@@ -220,7 +215,7 @@ def prepare_sparse_multilod_batch(
 class SparseMultiLODDataModule:
     """Bind device sample identities to one flat sparse tensor publication."""
 
-    packed_source: PackedSparseHaarProducer
+    source: AnalyticSparseMultiLODSource
     serialization: ImageCoefficientSerialization
     metadata_descriptor_width: int
     scale_normalization_fractional_bits: int
@@ -249,7 +244,8 @@ class SparseMultiLODDataModule:
     ) -> PackedSparseHaarCoefficients:
         """Return the source's device-resident DLPack-compatible program."""
 
-        return self.packed_source(
+        return prepare_analytic_sparse_batch(
+            self.source,
             sample_ids,
             maximum_scale_count=maximum_scale_count,
         )
@@ -308,7 +304,7 @@ def open_sparse_multilod_data_module(
         serialization=serialization,
     )
     return SparseMultiLODDataModule(
-        packed_source=partial(prepare_analytic_sparse_batch, state),
+        source=state,
         serialization=serialization,
         metadata_descriptor_width=metadata_descriptor_width,
         scale_normalization_fractional_bits=(
@@ -355,7 +351,6 @@ __all__ = [
     "SparseCoefficientAutoencodingBatch",
     "SparseMultiLODCorpusInitialization",
     "SparseMultiLODDataModule",
-    "PackedSparseHaarProducer",
     "open_sparse_multilod_data_module",
     "open_sparse_multilod_autoencoding_data_module",
     "prepare_sparse_multilod_metadata",
