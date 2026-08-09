@@ -145,32 +145,10 @@ class DragonAnalyticBatch:
         self,
         geometry: PackedAnalyticFieldGeometry,
     ) -> torch.Tensor:
-        # This fixed 16x16 Gauss-midpoint field quadrature is part of the
-        # coefficient-source definition.  Its cost is O(documents), never
-        # image area, and it measures the rendered field rather than using a
-        # color-range upper bound as a different epsilon normalization.
-        side = 16
-        axis = (
-            torch.arange(
-                side,
-                dtype=self.parameters.dtype,
-                device=geometry.image_sizes.device,
-            )
-            + 0.5
-        ) / side
-        rows, columns = torch.meshgrid(axis, axis, indexing="ij")
-        points = torch.stack((rows.flatten(), columns.flatten()), dim=1)
-        documents = torch.arange(
-            geometry.image_sizes.shape[0], device=geometry.image_sizes.device
+        del geometry
+        raise RuntimeError(
+            "Dragon RMS requires certified adaptive analytic energy integration"
         )
-        document_ids = documents[:, None].expand(-1, side * side).reshape(-1)
-        values = self.evaluate_points(AnalyticFieldPointBatch(
-            document_ids=document_ids,
-            coordinates=points[None].expand(
-                documents.shape[0], -1, -1
-            ).reshape(-1, 2),
-        )).reshape(documents.shape[0], side * side, self.source.channels)
-        return values.float().square().mean((1, 2)).sqrt()
 
 
 def open_source(
