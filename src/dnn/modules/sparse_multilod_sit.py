@@ -457,7 +457,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         self,
         sequence: SparseFrontierEstimatorSequence,
     ) -> torch.Tensor:
-        """Teacher-force A once over one complete sampled trajectory."""
+        """Teacher-force the same direct field used by causal A rollout."""
 
         states = self._project_frontier_rows(sequence)
         estimate = self._run_epsilon_ztc_estimator(
@@ -465,7 +465,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             self._packed_frontier_prefill(sequence, states),
         )
         return epsilon_ztc_mask_logits(
-            estimate.program.field.index_select(sequence.query_indices),
+            estimate.field.index_select(sequence.query_indices),
             sequence.conditions[:, 0],
         )
 
