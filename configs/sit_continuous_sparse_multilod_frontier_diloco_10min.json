@@ -134,7 +134,7 @@
   },
   "training": {
     "physical_microbatch": 512,
-    "projection_preflight_content_rows_per_document": 192,
+    "projection_preflight_content_rows_per_document": 2048,
     "control_update_every_steps": 8,
     "telemetry_every_steps": 16,
     "maximum_training_seconds": 600.0,
