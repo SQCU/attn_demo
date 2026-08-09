@@ -1105,6 +1105,11 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             )
             - source_execution.sequence_index_base
         )
+        source_sequence_indices = torch.where(
+            source_present,
+            source_sequence_indices,
+            torch.zeros_like(source_sequence_indices),
+        )
         gathered = content_latents.index_select(0, source_sequence_indices)
         # A missing a B-selected address is the model's ordinary on-policy
         # mistake: B receives the additive-identity latent and the losses see
