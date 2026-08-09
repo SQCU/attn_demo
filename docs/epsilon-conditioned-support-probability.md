@@ -1,12 +1,10 @@
 # Epsilon-conditioned coefficient-support probability
 
-This note distinguishes three probability spaces that appear in MPSAE and
-defines a possible two-sided coefficient-support objective. It is a research
-proposal, not a silent change to the V1 baseline. In particular, the current
-V1 specification says that sparse output routing receives supervision through
-end-to-end reconstruction rather than target-derived support labels. Admitting
-the objective below into a baseline therefore requires an explicit
-configuration and comparison.
+This note distinguishes three probability spaces that appear in coefficient
+codecs and derives the epsilon-conditioned support objective. The fixed-depth
+dense codec remains the reference baseline. The separately named sparse
+multi-LOD codec makes this objective part of its task definition; it is not a
+fallback or an implicit mutation of the reference codec.
 
 ## Three probability spaces
 
@@ -291,13 +289,12 @@ recovered immediately from the embedding stream. Dataset changes simply
 change the examples supplying both losses. They never select or transfer a
 different fitted policy.
 
-The first A/B experiment still projects every candidate coefficient row before
-the shallow student makes this decision. Preventing dead descendants from being
-read or projected would require a distinct streaming Morton traversal and fused
-early-stop projection kernel. That counterfactual is intentionally deferred in
-[`counterfactual-streaming-morton-embedding.md`](counterfactual-streaming-morton-embedding.md)
-so sparse acquisition cannot be confused with the implemented encoder-backbone
-context sparsity.
+The sparse multi-LOD codec now receives coefficient-native retained rows and
+projects only the sampled execution. It does not first materialize a dense
+candidate coefficient or embedding tensor. A still more aggressive codec could
+make learned stop decisions while parsing raw serialized bytes; that distinct
+counterfactual is documented in
+[`counterfactual-streaming-morton-embedding.md`](counterfactual-streaming-morton-embedding.md).
 
 ## Measuring the field after tokenization
 
@@ -509,100 +506,34 @@ non-tautological use is the rate-conditioned information gap between a causal
 coefficient-prefix predictor and a token-prefix decoder, together with direct
 measurement of the sparse effects produced by individual tokens.
 
-## Implemented reusable auxiliary
+## Implemented sparse objective
 
-The implementation is no longer owned by MPSAE and does not define a codec,
-router, or token boundary. DFT supplies a generic packed causal auxiliary head
-whose operands are residual states, document offsets, sequence positions,
-selected query rows, and caller-defined conditioning tensors. It applies one
-ordinary causal self-attention layer and a shared affine classification
-projection. No coefficient or epsilon semantics exist in that DNN module.
+The sparse multi-LOD codec evaluates one 16-way successor-mask law at two
+causal observation sites. The encoder-side observation is available before the
+expensive backbone. The public route observation is decoded from the compact
+image-level RVQ program and determines the topology used by synthesis. They
+have the same target grammar; there is no independent teacher/student task and
+no role-specific data definition.
 
-The implemented auxiliary protocol exposes three causally aligned estimates:
+Every visited row receives categorical mask NLL. Per-document on-device
+meta-sampling chooses whether the forward traversal follows the ground-truth
+mask or the model mask according to estimator readiness. The compact public
+route is optimized on its prediction even when ground truth is selected for
+execution, so early curriculum does not suppress its counterfactual gradient.
 
-- the final encoder residual predicts the 16-way successor mask;
-- an optional encoder-embedding student distills that online estimate for a
-  future early-exit policy;
-- the decoder residual predicts the same target from the transmitted content
-  prefix.
+When the learned route is selected, it is authoritative. A false positive
+creates an ordinary sparse operand with a zero coefficient target. A false
+negative omits target coefficient energy and is charged by missed-support and
+reconstruction terms. No exact exception, teacher-forced continuation, or
+post-route repair can replace either error with ground truth.
 
-For completed scale rate \(r\), training records
+The data boundary carries flat retained coefficient rows, device logical row
+counts, scale/document offsets, exact scale/Morton coordinates, and the public
+geometry header. Counted joins align the source and sampled route. Neither
+training nor evaluation constructs a raster, dense support plane, padded
+descendant table, or coefficient-sized validity mask.
 
-\[
-\Delta H_{\epsilon,r}
-=
-H(G_\epsilon\mid D_{\le r},H)
--
-\operatorname{stopgrad}
-H(G_\epsilon\mid E_{\le r},H).
-\]
-
-The decoder term and this stopped encoder-to-decoder information gap are
-separately weighted. The latter cannot improve itself by degrading the encoder
-estimate. Neither estimate currently changes which coefficient rows are
-embedded or emitted; routed pruning remains a later, explicit ablation.
-
-The spectral data module supplies the task semantics. Every packed Morton
-coefficient chunk is treated as one local quadtree node. Its four contiguous
-Morton subspans are the ordered successors. For document RMS \(s_X\), relative
-threshold \(\epsilon_j\), row \(i\), and child \(c\), the observed bit is
-
-\[
-b_{ijc}
-=
-\mathbf 1
-\left[
-\max_{k\in\operatorname{child}(i,c)} |x_k|
->
-s_X\epsilon_j
-\right].
-\]
-
-The four ordered bits become one categorical target
-
-\[
-m_{ij}
-=
-\sum_{c=0}^{3} 2^c b_{ijc}
-\in\{0,\ldots,15\}.
-\]
-
-These targets are scattered into the exact packed content-row order already
-used by the encoder. The adjacent training context carries mask IDs,
-validity, log-relative-epsilon conditions, document offsets, and positions.
-It carries no raster, dense support plane, or padded descendant table.
-
-The authoritative attachment reads final encoder residual states. An optional
-second instance reads the encoder's packed input-embedding states and has the
-identical output contract. The teacher is trained by categorical mask NLL:
-
-\[
-\mathcal L_{\mathrm{deep}}
-=
--\log q_{\mathrm{deep}}(m_{ij}),
-\]
-
-and the early student is trained by
-
-\[
-\mathcal L_{\mathrm{early}}
-=
-D_{\mathrm{KL}}
-\left(
-\operatorname{sg}(q_{\mathrm{deep}})
-\;\|\;
-q_{\mathrm{early}}
-\right).
-\]
-
-The loss lives in `src/losses`, independently of either model. SIT is one
-configured consumer in
-`sit_continuous_dragon_haar_morton_1472_epsilon_ztp_10min.json`; another model
-can attach the same head and import the same loss without importing SIT or any
-MPSAE source.
-
-This first attachment is diagnostic and auxiliary. It does not yet delete
-input rows, emit public frontier events, route sparse decoder writes, or claim
-a decoder-side information-gap measurement. Those changes remain separate
-named interventions after the online teacher and early student demonstrate
-calibrated support prediction without reconstruction regression.
+The generic fixed-depth epsilon-successor auxiliary remains available to the
+dense reference codec. Sparse multi-LOD construction explicitly rejects it;
+the sparse task uses the continuous epsilon-ZTC field and its single 16-way
+successor-mask likelihood.
