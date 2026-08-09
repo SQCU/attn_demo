@@ -36,7 +36,7 @@ from .sparse_multilod import (
 
 
 PackedSparseHaarProducer = Callable[
-    [torch.Tensor, torch.Tensor],
+    [torch.Tensor, int],
     PackedSparseHaarCoefficients,
 ]
 
@@ -249,7 +249,7 @@ class SparseMultiLODDataModule:
     def coefficient_program(
         self,
         sample_ids: torch.Tensor,
-        maximum_scale_count: torch.Tensor,
+        maximum_scale_count: int,
     ) -> PackedSparseHaarCoefficients:
         """Return the source's device-resident DLPack-compatible program."""
 
