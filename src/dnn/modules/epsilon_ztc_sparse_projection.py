@@ -1,0 +1,271 @@
+"""Bounded sparse projection for document-global epsilon-ZTC programs."""
+
+import torch
+import triton
+import triton.language as tl
+
+
+@triton.jit
+def _program_forward_kernel(
+    features,
+    document_ids,
+    stage_ids,
+    atom_codes,
+    atom_biases,
+    output,
+    LATENT_DIM: tl.constexpr,
+    LATENT_BLOCK: tl.constexpr,
+    STAGE_COUNT: tl.constexpr,
+    CODEBOOK_SIZE: tl.constexpr,
+):
+    row = tl.program_id(0)
+    coordinate = tl.program_id(1)
+    dimensions = tl.arange(0, LATENT_BLOCK)
+    dimension_live = dimensions < LATENT_DIM
+    document = tl.load(document_ids + row).to(tl.int64)
+    feature = tl.load(
+        features + row * LATENT_DIM + dimensions,
+        mask=dimension_live,
+        other=0.0,
+    ).to(tl.float32)
+    value = 0.0
+    for stage in tl.static_range(STAGE_COUNT):
+        code = tl.load(
+            stage_ids + document * STAGE_COUNT + stage
+        ).to(tl.int64)
+        atom_offset = (
+            ((stage * CODEBOOK_SIZE + code) * 8 + coordinate) * LATENT_DIM
+        )
+        atom = tl.load(
+            atom_codes + atom_offset + dimensions,
+            mask=dimension_live,
+            other=0.0,
+        ).to(tl.float32)
+        value += tl.sum(feature * atom, axis=0)
+        value += tl.load(
+            atom_biases + (stage * CODEBOOK_SIZE + code) * 8 + coordinate
+        ).to(tl.float32)
+    tl.store(output + row * 8 + coordinate, value)
+
+
+@triton.jit
+def _program_feature_backward_kernel(
+    output_gradient,
+    document_ids,
+    stage_ids,
+    atom_codes,
+    feature_gradient,
+    LATENT_DIM: tl.constexpr,
+    LATENT_BLOCK: tl.constexpr,
+    STAGE_COUNT: tl.constexpr,
+    CODEBOOK_SIZE: tl.constexpr,
+):
+    row = tl.program_id(0)
+    dimensions = tl.arange(0, LATENT_BLOCK)
+    dimension_live = dimensions < LATENT_DIM
+    document = tl.load(document_ids + row).to(tl.int64)
+    gradient = tl.zeros((LATENT_BLOCK,), tl.float32)
+    for stage in tl.static_range(STAGE_COUNT):
+        code = tl.load(
+            stage_ids + document * STAGE_COUNT + stage
+        ).to(tl.int64)
+        for coordinate in tl.static_range(8):
+            output_value_gradient = tl.load(
+                output_gradient + row * 8 + coordinate
+            ).to(tl.float32)
+            atom_offset = (
+                ((stage * CODEBOOK_SIZE + code) * 8 + coordinate)
+                * LATENT_DIM
+            )
+            atom = tl.load(
+                atom_codes + atom_offset + dimensions,
+                mask=dimension_live,
+                other=0.0,
+            ).to(tl.float32)
+            gradient += output_value_gradient * atom
+    tl.store(
+        feature_gradient + row * LATENT_DIM + dimensions,
+        gradient,
+        mask=dimension_live,
+    )
+
+
+@triton.jit
+def _program_parameter_backward_kernel(
+    output_gradient,
+    features,
+    document_offsets,
+    stage_ids,
+    atom_gradient,
+    bias_gradient,
+    LATENT_DIM: tl.constexpr,
+    LATENT_BLOCK: tl.constexpr,
+    ROW_BLOCK: tl.constexpr,
+    STAGE_COUNT: tl.constexpr,
+    CODEBOOK_SIZE: tl.constexpr,
+):
+    document = tl.program_id(0)
+    stage = tl.program_id(1)
+    coordinate = tl.program_id(2)
+    dimensions = tl.arange(0, LATENT_BLOCK)
+    dimension_live = dimensions < LATENT_DIM
+    start = tl.load(document_offsets + document).to(tl.int64)
+    stop = tl.load(document_offsets + document + 1).to(tl.int64)
+    atom_value_gradient = tl.zeros((LATENT_BLOCK,), tl.float32)
+    bias_value_gradient = 0.0
+    for row_start in range(start, stop, ROW_BLOCK):
+        rows = row_start + tl.arange(0, ROW_BLOCK)
+        row_live = rows < stop
+        gradient = tl.load(
+            output_gradient + rows * 8 + coordinate,
+            mask=row_live,
+            other=0.0,
+        ).to(tl.float32)
+        feature = tl.load(
+            features + rows[:, None] * LATENT_DIM + dimensions[None, :],
+            mask=row_live[:, None] & dimension_live[None, :],
+            other=0.0,
+        ).to(tl.float32)
+        atom_value_gradient += tl.sum(
+            gradient[:, None] * feature,
+            axis=0,
+        )
+        bias_value_gradient += tl.sum(gradient, axis=0)
+    code = tl.load(
+        stage_ids + document * STAGE_COUNT + stage
+    ).to(tl.int64)
+    parameter = (stage * CODEBOOK_SIZE + code) * 8 + coordinate
+    tl.atomic_add(bias_gradient + parameter, bias_value_gradient)
+    tl.atomic_add(
+        atom_gradient + parameter * LATENT_DIM + dimensions,
+        atom_value_gradient,
+        mask=dimension_live,
+    )
+
+
+class _SparseProgramProjection(torch.autograd.Function):
+    @staticmethod
+    def forward(
+        ctx,
+        features: torch.Tensor,
+        document_ids: torch.Tensor,
+        document_offsets: torch.Tensor,
+        stage_ids: torch.Tensor,
+        atom_codes: torch.Tensor,
+        atom_biases: torch.Tensor,
+    ) -> torch.Tensor:
+        row_count, latent_dim = features.shape
+        stage_count, codebook_size = atom_codes.shape[:2]
+        output = torch.empty(
+            (row_count, 8),
+            dtype=torch.float32,
+            device=features.device,
+        )
+        _program_forward_kernel[(row_count, 8)](
+            features,
+            document_ids,
+            stage_ids,
+            atom_codes,
+            atom_biases,
+            output,
+            LATENT_DIM=latent_dim,
+            LATENT_BLOCK=triton.next_power_of_2(latent_dim),
+            STAGE_COUNT=stage_count,
+            CODEBOOK_SIZE=codebook_size,
+            num_warps=1,
+        )
+        ctx.save_for_backward(
+            features,
+            document_ids,
+            document_offsets,
+            stage_ids,
+            atom_codes,
+        )
+        ctx.stage_count = stage_count
+        ctx.codebook_size = codebook_size
+        return output
+
+    @staticmethod
+    def backward(ctx, output_gradient: torch.Tensor):
+        (
+            features,
+            document_ids,
+            document_offsets,
+            stage_ids,
+            atom_codes,
+        ) = ctx.saved_tensors
+        row_count, latent_dim = features.shape
+        latent_block = triton.next_power_of_2(latent_dim)
+        output_gradient = output_gradient.contiguous()
+        feature_gradient = torch.empty_like(features)
+        atom_gradient = torch.zeros_like(atom_codes)
+        bias_gradient = torch.zeros(
+            ctx.stage_count,
+            ctx.codebook_size,
+            8,
+            dtype=torch.float32,
+            device=features.device,
+        )
+        _program_feature_backward_kernel[(row_count,)](
+            output_gradient,
+            document_ids,
+            stage_ids,
+            atom_codes,
+            feature_gradient,
+            LATENT_DIM=latent_dim,
+            LATENT_BLOCK=latent_block,
+            STAGE_COUNT=ctx.stage_count,
+            CODEBOOK_SIZE=ctx.codebook_size,
+            num_warps=4,
+        )
+        _program_parameter_backward_kernel[(
+            document_offsets.shape[0] - 1,
+            ctx.stage_count,
+            8,
+        )](
+            output_gradient,
+            features,
+            document_offsets,
+            stage_ids,
+            atom_gradient,
+            bias_gradient,
+            LATENT_DIM=latent_dim,
+            LATENT_BLOCK=latent_block,
+            ROW_BLOCK=16,
+            STAGE_COUNT=ctx.stage_count,
+            CODEBOOK_SIZE=ctx.codebook_size,
+            num_warps=4,
+        )
+        return (
+            feature_gradient,
+            None,
+            None,
+            None,
+            atom_gradient,
+            bias_gradient,
+        )
+
+
+def sparse_epsilon_ztc_program_contributions(
+    features: torch.Tensor,
+    document_ids: torch.Tensor,
+    document_offsets: torch.Tensor,
+    stage_ids: torch.Tensor,
+    atom_codes: torch.Tensor,
+    atom_biases: torch.Tensor,
+) -> torch.Tensor:
+    """Project selected document programs over retained rows in one launch."""
+
+    if features.shape[0] == 0:
+        return features.new_empty((0, 8), dtype=torch.float32)
+    return _SparseProgramProjection.apply(
+        features,
+        document_ids,
+        document_offsets,
+        stage_ids,
+        atom_codes,
+        atom_biases,
+    )
+
+
+__all__ = ["sparse_epsilon_ztc_program_contributions"]

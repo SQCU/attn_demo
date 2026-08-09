@@ -19,6 +19,9 @@ from de_fault_transformer.factorized_projection import (
 
 from .sparse_packed_attention import build_sparse_packed_local_causal_block_mask
 from .rvq_route_search import residual_vq_route_ids
+from .epsilon_ztc_sparse_projection import (
+    sparse_epsilon_ztc_program_contributions,
+)
 
 
 class ContinuousEpsilonZTCField(NamedTuple):
@@ -142,27 +145,22 @@ class EpsilonZTCFieldRVQ(nn.Module):
     therefore ``stage_count`` IDs per image, not IDs per coefficient row.
     """
 
-    # One modern accelerator call should consume the retained sparse rows as
-    # one routed operand.  The former 64/16 MiB ceilings fragmented a normal
-    # batch into thousands of index-select, copy, and tiny GEMM launches; they
-    # did not bound coefficient capacity or persistent model state.  These
-    # temporaries are short-lived and scale with retained rows, never with the
-    # dense image address space.
-    _maximum_search_temporary_elements = 1 << 24
-    _maximum_projection_temporary_elements = 1 << 24
-
     def __init__(
         self,
         stage_count: int,
         codebook_size: int,
         document_latent_dim: int,
         index_bits: int,
-        projection: IndependentProjectionConfig | None = None,
+        projection: IndependentProjectionConfig,
         *,
         device: torch.device | str,
         dtype: torch.dtype,
     ) -> None:
         super().__init__()
+        if projection is None:
+            raise ValueError(
+                "epsilon-ZTC RVQ requires an explicit projection backend"
+            )
         self.atom_codes = nn.Parameter(torch.empty(
             stage_count,
             codebook_size,
@@ -185,7 +183,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
         ))
         self.position_radix_count = (index_bits + 7) // 8
         self.position_embeddings = nn.EmbeddingBag(
-            self.position_radix_count * 256,
+            2 * self.position_radix_count * 256,
             document_latent_dim,
             mode="sum",
             device=device,
@@ -201,67 +199,60 @@ class EpsilonZTCFieldRVQ(nn.Module):
             device=device,
             dtype=dtype,
         )
-        self._device_live_position_projection = projection is not None
-        if projection is None:
-            self.position_hidden_projection = nn.Linear(
-                document_latent_dim,
-                document_latent_dim * 2,
-                device=device,
-                dtype=dtype,
-            )
-            self.position_output_projection = nn.Linear(
-                document_latent_dim * 2,
-                document_latent_dim,
-                device=device,
-                dtype=dtype,
-            )
-        else:
-            self.position_hidden_projection = IndependentInputProjectionBank(
-                (document_latent_dim,),
-                document_latent_dim * 2,
-                replace(
-                    projection,
-                    seed=projection.seed + 20,
-                    rht_seed=projection.rht_seed + 20,
-                ),
-                device=device,
-                dtype=dtype,
-            )
-            self.position_output_projection = IndependentInputProjectionBank(
-                (document_latent_dim * 2,),
-                document_latent_dim,
-                replace(
-                    projection,
-                    seed=projection.seed + 21,
-                    rht_seed=projection.rht_seed + 21,
-                ),
-                device=device,
-                dtype=dtype,
-            )
-        self.document_source_projection = nn.Linear(
-            8,
-            document_latent_dim,
-            bias=False,
+        self.position_hidden_projection = IndependentInputProjectionBank(
+            (document_latent_dim,),
+            document_latent_dim * 2,
+            replace(
+                projection,
+                seed=projection.seed + 20,
+                rht_seed=projection.rht_seed + 20,
+            ),
             device=device,
-            dtype=torch.float32,
+            dtype=dtype,
         )
-        self.document_projection = nn.Sequential(
-            nn.LayerNorm(
-                document_latent_dim,
-                device=device,
-                dtype=torch.float32,
+        self.position_output_projection = IndependentInputProjectionBank(
+            (document_latent_dim * 2,),
+            document_latent_dim,
+            replace(
+                projection,
+                seed=projection.seed + 21,
+                rht_seed=projection.rht_seed + 21,
             ),
-            nn.Linear(
-                document_latent_dim,
-                document_latent_dim,
-                device=device,
-                dtype=torch.float32,
+            device=device,
+            dtype=dtype,
+        )
+        self.document_source_projection = IndependentInputProjectionBank(
+            (8,),
+            document_latent_dim,
+            replace(
+                projection,
+                bias=False,
+                seed=projection.seed + 22,
+                rht_seed=projection.rht_seed + 22,
             ),
-            nn.LayerNorm(
-                document_latent_dim,
-                device=device,
-                dtype=torch.float32,
+            device=device,
+            dtype=dtype,
+        )
+        self.document_input_norm = nn.LayerNorm(
+            document_latent_dim,
+            device=device,
+            dtype=dtype,
+        )
+        self.document_projection = IndependentInputProjectionBank(
+            (document_latent_dim,),
+            document_latent_dim,
+            replace(
+                projection,
+                seed=projection.seed + 23,
+                rht_seed=projection.rht_seed + 23,
             ),
+            device=device,
+            dtype=dtype,
+        )
+        self.document_output_norm = nn.LayerNorm(
+            document_latent_dim,
+            device=device,
+            dtype=dtype,
         )
         self.route_codes = nn.Parameter(torch.empty(
             stage_count,
@@ -306,43 +297,51 @@ class EpsilonZTCFieldRVQ(nn.Module):
         self,
         positions: torch.Tensor,
     ) -> torch.Tensor:
-        """Evaluate the shared spatial basis used by every residual stage."""
+        """Evaluate the shared basis over exact ``(scale, Morton)`` pairs."""
 
         shifts = 8 * torch.arange(
             self.position_radix_count,
             dtype=torch.int64,
             device=positions.device,
         )
+        coordinate_offsets = (
+            torch.arange(2, dtype=torch.int64, device=positions.device)
+            * self.position_radix_count
+            * 256
+        )
         digits = torch.bitwise_and(
-            torch.bitwise_right_shift(positions[:, None], shifts[None]),
+            torch.bitwise_right_shift(
+                positions[:, :, None],
+                shifts[None, None, :],
+            ),
             255,
-        ) + 256 * torch.arange(
+        ) + coordinate_offsets[None, :, None] + 256 * torch.arange(
             self.position_radix_count,
             dtype=torch.int64,
             device=positions.device,
-        )
+        )[None, None, :]
+        digits = digits.flatten(1)
         embedded = self.position_embeddings(digits)
         normalized = self.position_input_norm(
-            embedded * self.position_radix_count**-0.5
+            embedded * (2 * self.position_radix_count)**-0.5
         )
-        hidden = (
-            self.position_hidden_projection((normalized,))[0]
-            if self._device_live_position_projection
-            else self.position_hidden_projection(normalized)
-        )
-        projected = (
-            self.position_output_projection((functional.silu(hidden),))[0]
-            if self._device_live_position_projection
-            else self.position_output_projection(functional.silu(hidden))
-        )
+        hidden = self.position_hidden_projection((normalized,))[0]
+        projected = self.position_output_projection((
+            functional.silu(hidden),
+        ))[0]
         return self.position_output_norm(projected)
 
-    def prepare_execution_(self, maximum_rows: int) -> None:
+    def prepare_execution_(
+        self,
+        maximum_documents: int,
+        maximum_rows: int,
+    ) -> None:
         """Pack the ordinary full-prefix position projections once."""
 
-        if self._device_live_position_projection:
-            self.position_hidden_projection.preflight((maximum_rows,))
-            self.position_output_projection.preflight((maximum_rows,))
+        self.position_hidden_projection.preflight((maximum_rows,))
+        self.position_output_projection.preflight((maximum_rows,))
+        self.document_source_projection.preflight((maximum_rows,))
+        self.document_projection.preflight((maximum_documents,))
 
     def _document_latents(
         self,
@@ -368,7 +367,11 @@ class EpsilonZTCFieldRVQ(nn.Module):
         moment = moment / document_lengths.to(moment.dtype).clamp_min(
             1.0
         )[:, None]
-        return self.document_projection(moment)
+        normalized = self.document_input_norm(
+            moment.to(self.position_embeddings.weight.dtype)
+        )
+        projected = self.document_projection((normalized,))[0]
+        return self.document_output_norm(projected).float()
 
     def _document_moment_sums(
         self,
@@ -379,10 +382,10 @@ class EpsilonZTCFieldRVQ(nn.Module):
     ) -> torch.Tensor:
         """Reduce field rows to the additive statistic used by the RVQ."""
 
-        row_moments = (
-            self.document_source_projection(source.float())
-            * features.float()
-        )
+        projected_source = self.document_source_projection((
+            source.to(self.position_embeddings.weight.dtype),
+        ))[0]
+        row_moments = projected_source.float() * features.float()
         return torch.zeros(
             document_count,
             row_moments.shape[-1],
@@ -425,47 +428,19 @@ class EpsilonZTCFieldRVQ(nn.Module):
         self,
         features: torch.Tensor,
         document_ids: torch.Tensor,
+        document_offsets: torch.Tensor,
         stage_ids: torch.Tensor,
     ) -> torch.Tensor:
-        """Sum document atoms first, then project all RVQ stages in one pass."""
+        """Project every retained row without gathered row-by-atom tensors."""
 
-        if features.shape[0] == 0:
-            return features.new_empty((0, self.atom_codes.shape[2]))
-        stages = torch.arange(
-            self.stage_count,
-            dtype=torch.int64,
-            device=stage_ids.device,
-        )[:, None]
-        document_atoms = self.atom_codes[
-            stages,
-            stage_ids.transpose(0, 1),
-        ].sum(dim=0)
-        document_biases = self.atom_biases[
-            stages,
-            stage_ids.transpose(0, 1),
-        ].sum(dim=0)
-        elements_per_row = max(
-            self.atom_codes.shape[2] * self.atom_codes.shape[3],
-            1,
+        return sparse_epsilon_ztc_program_contributions(
+            features,
+            document_ids,
+            document_offsets,
+            stage_ids,
+            self.atom_codes,
+            self.atom_biases,
         )
-        chunk_size = max(
-            1,
-            self._maximum_projection_temporary_elements
-            // elements_per_row,
-        )
-        contributions = []
-        for start in range(0, features.shape[0], chunk_size):
-            stop = min(start + chunk_size, features.shape[0])
-            ids = document_ids[start:stop]
-            contributions.append(
-                torch.einsum(
-                    "nd,nvd->nv",
-                    features[start:stop].float(),
-                    document_atoms.index_select(0, ids),
-                )
-                + document_biases.index_select(0, ids)
-            )
-        return torch.cat(contributions, dim=0)
 
     def _decode_stage_ids(
         self,
@@ -481,6 +456,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
         return self.base_field[None] + self._selected_program_contributions(
             features,
             document_ids,
+            document_offsets,
             stage_ids,
         )
 
@@ -586,6 +562,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
                 + self._selected_program_contributions(
                     features,
                     document_ids,
+                    document_offsets,
                     stage_ids,
                 )
             )
@@ -608,6 +585,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
             fit_loss=field_fit_loss + latent_fit_loss,
             entropy_bits_per_document=entropy_bits_per_document,
         )
+
 
 class _EpsilonZTCFieldHead(nn.Module):
     """Emit a complete continuous field without receiving epsilon as input."""
@@ -827,7 +805,10 @@ class EpsilonZTCFieldEstimator(nn.Module):
             maximum_documents=maximum_documents,
             maximum_content_rows=maximum_content_rows,
         )
-        self.rvq.prepare_execution_(maximum_content_rows)
+        self.rvq.prepare_execution_(
+            maximum_documents,
+            maximum_content_rows,
+        )
 
     def _forward_tensors(
         self,

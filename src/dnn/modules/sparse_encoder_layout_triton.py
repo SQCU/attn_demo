@@ -5,9 +5,6 @@ import triton
 import triton.language as tl
 
 
-_ATTENTION_BLOCK_SCAN_CAPACITY = 1024
-
-
 @triton.jit
 def _packed_document_id(
     content_offsets,
@@ -303,8 +300,6 @@ def _sparse_attention_band_kernel(
     candidate_indices,
     query_counts,
     query_indices,
-    live_offsets,
-    live_list,
     row_count,
     block_count,
     local_window,
@@ -312,7 +307,6 @@ def _sparse_attention_band_kernel(
     ATTENTION_BLOCK: tl.constexpr,
     CANDIDATE_CAPACITY: tl.constexpr,
     CANDIDATE_BLOCK: tl.constexpr,
-    SCAN: tl.constexpr,
     ROWS: tl.constexpr,
 ):
     program = tl.program_id(0)
@@ -387,34 +381,6 @@ def _sparse_attention_band_kernel(
         mask=block_live & slot_in_capacity & ~query_live,
     )
 
-    prior_blocks = tl.arange(0, SCAN)
-    prior_live = prior_blocks < program
-    prior_starts = prior_blocks * ATTENTION_BLOCK
-    prior_positions = tl.load(
-        positions + prior_starts,
-        mask=prior_live,
-        other=0,
-    ).to(tl.int64)
-    prior_first_rows = prior_starts - tl.minimum(
-        prior_positions,
-        local_window - 1,
-    )
-    prior_first_blocks = prior_first_rows // ATTENTION_BLOCK
-    prior_counts = prior_blocks - prior_first_blocks + 1
-    live_offset = tl.sum(tl.where(prior_live, prior_counts, 0), axis=0)
-    tl.store(live_offsets + program, live_offset, mask=block_live)
-    tl.store(
-        live_offsets + block_count,
-        live_offset + candidate_count,
-        mask=block_live & (program == block_count - 1),
-    )
-    tl.store(
-        live_list + live_offset + slots,
-        candidates,
-        mask=slot_live,
-    )
-
-
 def prepare_sparse_attention_band_tensors(
     document_offsets: torch.Tensor,
     positions: torch.Tensor,
@@ -427,10 +393,6 @@ def prepare_sparse_attention_band_tensors(
     row_count = positions.shape[0]
     document_count = document_offsets.shape[0] - 1
     block_count = triton.cdiv(row_count, block_size)
-    if block_count > _ATTENTION_BLOCK_SCAN_CAPACITY:
-        raise ValueError(
-            "packed attention block count exceeds fixed sparse scan ABI"
-        )
     candidate_capacity = triton.cdiv(
         local_window + block_size - 1,
         block_size,
@@ -449,14 +411,6 @@ def prepare_sparse_attention_band_tensors(
     )
     query_counts = torch.empty_like(candidate_counts)
     query_indices = torch.empty_like(candidate_indices)
-    live_offsets = torch.empty(
-        block_count + 1, dtype=torch.int32, device=device
-    )
-    live_list = torch.empty(
-        block_count * candidate_capacity,
-        dtype=torch.int32,
-        device=device,
-    )
     grid = (max(triton.cdiv(row_count, 256), block_count),)
     _sparse_attention_band_kernel[grid](
         document_offsets,
@@ -466,8 +420,6 @@ def prepare_sparse_attention_band_tensors(
         candidate_indices,
         query_counts,
         query_indices,
-        live_offsets,
-        live_list,
         row_count,
         block_count,
         local_window,
@@ -475,9 +427,37 @@ def prepare_sparse_attention_band_tensors(
         ATTENTION_BLOCK=block_size,
         CANDIDATE_CAPACITY=candidate_capacity,
         CANDIDATE_BLOCK=triton.next_power_of_2(candidate_capacity),
-        SCAN=_ATTENTION_BLOCK_SCAN_CAPACITY,
         ROWS=256,
     )
+    live_offsets = torch.cat((
+        candidate_counts.new_zeros(1),
+        candidate_counts.cumsum(0, dtype=torch.int32),
+    )).contiguous()
+    candidate_slots = torch.arange(
+        candidate_capacity,
+        dtype=torch.int64,
+        device=device,
+    )
+    list_capacity = block_count * candidate_capacity
+    destinations = (
+        live_offsets[:-1].to(torch.int64)[:, None]
+        + candidate_slots[None, :]
+    )
+    occupied = candidate_slots[None, :].lt(candidate_counts[:, None])
+    destinations = torch.where(
+        occupied,
+        destinations,
+        torch.full_like(destinations, list_capacity),
+    )
+    live_list = torch.zeros(
+        list_capacity + 1,
+        dtype=torch.int32,
+        device=device,
+    ).scatter_(
+        0,
+        destinations.reshape(-1),
+        candidate_indices.reshape(-1),
+    )[:list_capacity].contiguous()
     return (
         document_ids,
         candidate_counts,
