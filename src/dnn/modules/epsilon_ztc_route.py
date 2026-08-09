@@ -137,36 +137,37 @@ def execute_counted_epsilon_ztc_route(
             source_offsets = (
                 straight_through_execution.scale_document_offsets[scale]
             )
-            source_documents = _row_document_ids(
-                source_offsets,
-                source_ordinals.shape[0],
-            )
-            source_indices, source_present = sparse_ordered_lookup(
-                document_ids,
-                ordinals,
-                source_documents,
-                source_ordinals,
-            )
-            source_sequence_indices = (
-                straight_through_execution.scale_sequence_indices[scale]
-                .index_select(0, source_indices)
-                - straight_through_execution.sequence_index_base
-            )
-            source_field = straight_through_field.index_select(
-                source_sequence_indices
-            )
-            field = ContinuousEpsilonZTCField(
-                log_critical_epsilon=torch.where(
-                    source_present[:, None],
-                    source_field.log_critical_epsilon,
-                    field.log_critical_epsilon,
-                ),
-                precision=torch.where(
-                    source_present[:, None],
-                    source_field.precision,
-                    field.precision,
-                ),
-            )
+            if source_ordinals.shape[0] != 0:
+                source_documents = _row_document_ids(
+                    source_offsets,
+                    source_ordinals.shape[0],
+                )
+                source_indices, source_present = sparse_ordered_lookup(
+                    document_ids,
+                    ordinals,
+                    source_documents,
+                    source_ordinals,
+                )
+                source_sequence_indices = (
+                    straight_through_execution.scale_sequence_indices[scale]
+                    .index_select(0, source_indices)
+                    - straight_through_execution.sequence_index_base
+                )
+                source_field = straight_through_field.index_select(
+                    source_sequence_indices
+                )
+                field = ContinuousEpsilonZTCField(
+                    log_critical_epsilon=torch.where(
+                        source_present[:, None],
+                        source_field.log_critical_epsilon,
+                        field.log_critical_epsilon,
+                    ),
+                    precision=torch.where(
+                        source_present[:, None],
+                        source_field.precision,
+                        field.precision,
+                    ),
+                )
 
         logits = epsilon_ztc_mask_logits(
             field,
