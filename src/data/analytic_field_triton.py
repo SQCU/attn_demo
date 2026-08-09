@@ -546,6 +546,8 @@ def _expand_work_kernel(
     size = tl.load(work_sizes + task, mask=live, other=1)
     height = tl.load(image_sizes + document * 2, mask=live, other=1)
     width = tl.load(image_sizes + document * 2 + 1, mask=live, other=1)
+    outside = (top >= height) | (left >= width)
+    fully_inside = ((top + size) <= height) & ((left + size) <= width)
     classification = _dragon_classify(
         parameter,
         artifact_id,
@@ -559,10 +561,15 @@ def _expand_work_kernel(
         width,
     )
     leaf = size == 1
-    resolved = (classification != 0) | leaf
+    resolved = outside | (fully_inside & (classification != 0)) | leaf
+    resolved_class = tl.where(
+        outside,
+        5,
+        tl.where(leaf & (classification == 0), 4, classification),
+    )
     tl.store(
         work_classes + task,
-        tl.where(leaf & (classification == 0), 4, classification),
+        resolved_class,
         mask=live,
     )
     area = size.to(tl.float32) * size.to(tl.float32)
@@ -587,17 +594,25 @@ def _expand_work_kernel(
             channel,
         )
         value_sum = tl.where(
-            classification == 1,
-            background_sum,
-            tl.where(classification >= 2, foreground * area, point),
+            outside,
+            0.0,
+            tl.where(
+                classification == 1,
+                background_sum,
+                tl.where(classification >= 2, foreground * area, point),
+            ),
         )
         square_sum = tl.where(
-            classification == 1,
-            background_square,
+            outside,
+            0.0,
             tl.where(
-                classification >= 2,
-                foreground * foreground * area,
-                point * point,
+                classification == 1,
+                background_square,
+                tl.where(
+                    classification >= 2,
+                    foreground * foreground * area,
+                    point * point,
+                ),
             ),
         )
         tl.store(
@@ -1013,7 +1028,11 @@ def _execute_cuda(
         MAX_BITS=maximum_spatial_depth,
         BLOCK=block,
     )
-    for depth in range(maximum_spatial_depth):
+    # A root of side ``2**maximum_spatial_depth`` creates size-one leaves at
+    # exactly ``maximum_spatial_depth``.  Those leaves are real operands:
+    # omitting this launch leaves their sums undefined and corrupts every
+    # unresolved boundary node above them.
+    for depth in range(maximum_spatial_depth + 1):
         _expand_work_kernel[(triton.cdiv(work_capacity, block),)](
             document_kind_ids,
             document_artifact_ids,
@@ -1042,7 +1061,7 @@ def _execute_cuda(
             WORK_CAPACITY=work_capacity,
             BLOCK=block,
         )
-    for depth in reversed(range(maximum_spatial_depth)):
+    for depth in reversed(range(maximum_spatial_depth + 1)):
         _reduce_work_kernel[(triton.cdiv(work_capacity, block),)](
             work_count,
             work_depths,
