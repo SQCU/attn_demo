@@ -3,8 +3,11 @@
   "name": "sit_sparse_multilod_rca_bf16_projection_fp4_ffn_batch128_bandwidth",
   "training": {
     "physical_microbatch": 128,
-    "maximum_training_seconds": 120.0,
-    "telemetry_every_steps": 1
+    "maximum_training_seconds": 60.0,
+    "telemetry_every_steps": 1,
+    "resolution_curriculum": {
+      "minimum_observations": 1000000000
+    }
   },
   "checkpoint": {
     "directory": "runs/sit_sparse_multilod_rca_bf16_projection_fp4_ffn_batch128_bandwidth",
