@@ -231,9 +231,12 @@ def prepare_batch(
         source_parameter_bytes=parameter_bytes,
         source_parameter_offsets=byte_offsets,
         maximum_scale_count=maximum_scale_count,
-        maximum_spatial_bit_count=(
-            source.target_coarsest_dimension.bit_length()
-            + maximum_scale_count
+        maximum_morton_bit_count=(
+            (source.target_coarsest_dimension - 1).bit_length()
+            + max(maximum_scale_count - 2, 0)
+        ),
+        maximum_field_depth=max(
+            source.minimum_levels, maximum_scale_count - 1
         ),
         maximum_root_row_count=maximum_root_rows,
         channels=source.channels,

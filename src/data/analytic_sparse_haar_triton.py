@@ -643,7 +643,12 @@ def execute_sparse_haar_traversal(
                 relative_epsilon=geometry.relative_epsilon,
             ),
             outputs,
-            maximum_spatial_depth=geometry.maximum_spatial_bit_count,
+            maximum_morton_bit_count=geometry.maximum_morton_bit_count,
+            maximum_field_depth=(
+                geometry.maximum_field_depth
+                if scale == 0
+                else max(geometry.maximum_field_depth - scale, 0)
+            ),
         )
         if scale + 1 == scales:
             continue

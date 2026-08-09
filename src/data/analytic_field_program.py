@@ -109,7 +109,8 @@ _SCHEMA.define(
     "Tensor image_sizes, "
     "Tensor levels, "
     "Tensor relative_epsilon, "
-    "int maximum_spatial_depth, "
+    "int maximum_morton_bit_count, "
+    "int maximum_field_depth, "
     "Tensor(a!) row_values, "
     "Tensor(b!) row_valid_counts, "
     "Tensor(c!) row_significant, "
@@ -139,7 +140,8 @@ def execute_packed_analytic_field(
     queries: PackedAnalyticFieldQueries,
     outputs: PackedAnalyticFieldOutputs,
     *,
-    maximum_spatial_depth: int,
+    maximum_morton_bit_count: int,
+    maximum_field_depth: int,
 ) -> None:
     """Run the registered CUDA field program without a host-side dispatch."""
 
@@ -165,7 +167,8 @@ def execute_packed_analytic_field(
         queries.image_sizes,
         queries.levels,
         queries.relative_epsilon,
-        maximum_spatial_depth,
+        maximum_morton_bit_count,
+        maximum_field_depth,
         outputs.row_values,
         outputs.row_valid_counts,
         outputs.row_significant,

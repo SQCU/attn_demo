@@ -20,7 +20,8 @@ class PackedAnalyticFieldGeometry:
     source_parameter_bytes: torch.Tensor
     source_parameter_offsets: torch.Tensor
     maximum_scale_count: int
-    maximum_spatial_bit_count: int
+    maximum_morton_bit_count: int
+    maximum_field_depth: int
     maximum_root_row_count: int
     channels: int
     cells_per_brick: int

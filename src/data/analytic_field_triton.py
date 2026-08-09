@@ -975,7 +975,8 @@ def _execute_cuda(
     image_sizes,
     levels,
     relative_epsilon,
-    maximum_spatial_depth,
+    maximum_morton_bit_count,
+    maximum_field_depth,
     row_values,
     row_valid_counts,
     row_significant,
@@ -1045,14 +1046,14 @@ def _execute_cuda(
         CELLS=cells,
         WORK_CAPACITY=work_capacity,
         ROW_CAPACITY=row_capacity,
-        MAX_BITS=maximum_spatial_depth,
+        MAX_BITS=maximum_morton_bit_count,
         BLOCK=block,
     )
-    # A root of side ``2**maximum_spatial_depth`` creates size-one leaves at
-    # exactly ``maximum_spatial_depth``.  Those leaves are real operands:
+    # A root of side ``2**maximum_field_depth`` creates size-one leaves at
+    # exactly ``maximum_field_depth``.  Those leaves are real operands:
     # omitting this launch leaves their sums undefined and corrupts every
     # unresolved boundary node above them.
-    for depth in range(maximum_spatial_depth + 1):
+    for depth in range(maximum_field_depth + 1):
         _expand_work_kernel[(triton.cdiv(work_capacity, block),)](
             document_kind_ids,
             document_artifact_ids,
@@ -1081,7 +1082,7 @@ def _execute_cuda(
             WORK_CAPACITY=work_capacity,
             BLOCK=block,
         )
-    for depth in reversed(range(maximum_spatial_depth + 1)):
+    for depth in reversed(range(maximum_field_depth + 1)):
         _reduce_work_kernel[(triton.cdiv(work_capacity, block),)](
             work_count,
             work_depths,
