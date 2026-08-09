@@ -75,10 +75,13 @@ def _measure(
         keys,
         maximum_scale_count=active_scale_count,
     )
+    source_preparation_seconds = time.perf_counter() - preparation_started
+    packing_started = time.perf_counter()
     host_batch = pack_sparse_coefficient_documents(
         source_documents,
         pin_memory=True,
     )
+    publication_packing_seconds = time.perf_counter() - packing_started
     published_tensors = []
     for packed_scale in host_batch.scales:
         published_tensors.extend((
@@ -99,7 +102,11 @@ def _measure(
     temporary_after = tuple(Path("/tmp").glob(
         "attn_demo_sparse_coefficients_*"
     ))
+    resident_started = time.perf_counter()
     resident = host_batch.resident_batch(device)
+    torch.cuda.synchronize(device)
+    resident_transfer_seconds = time.perf_counter() - resident_started
+    frontier_started = time.perf_counter()
     sampled_frontier = sample_sparse_frontier(
         resident,
         model,
@@ -107,6 +114,8 @@ def _measure(
         estimator_perplexity=float(sampling.category_count),
     )
     sampled = source.prepare_sampled_batch(sampled_frontier)
+    torch.cuda.synchronize(device)
+    frontier_preparation_seconds = time.perf_counter() - frontier_started
     preparation_seconds = time.perf_counter() - preparation_started
     coefficient_rows = sampled.coefficient_tokens.row_count
     execution_layout = model.prepare_encoder_execution_layout(sampled)
@@ -230,6 +239,10 @@ def _measure(
         "route_capacity_rows": route_capacity_rows,
         "route_active_rows": route_active_rows,
         "data_preparation_seconds": preparation_seconds,
+        "source_preparation_seconds": source_preparation_seconds,
+        "publication_packing_seconds": publication_packing_seconds,
+        "resident_transfer_seconds": resident_transfer_seconds,
+        "frontier_preparation_seconds": frontier_preparation_seconds,
         "collector_to_publication_cpu_writes": sum(
             5 for _scale in host_batch.scales
         ),
