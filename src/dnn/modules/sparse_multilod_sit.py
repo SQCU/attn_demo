@@ -619,12 +619,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             + self.encoder.metadata_rvq.stage_offsets[None, :stage_count],
             torch.full(
                 (row_count, 1),
-                layout.exact_begin,
-                dtype=torch.int64,
-                device=rows.values.device,
-            ),
-            torch.full(
-                (row_count, 1),
                 layout.row_end,
                 dtype=torch.int64,
                 device=rows.values.device,
@@ -706,7 +700,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         document_row_offsets = (
             prepared.metadata_rvq_rows.document_row_offsets.to(torch.int64)
         )
-        tokens_per_row = self.config.metadata_rvq_stage_count + 3
+        tokens_per_row = self.config.metadata_rvq_stage_count + 2
         document_count = document_row_offsets.shape[0] - 1
         return (
             document_row_offsets * tokens_per_row
@@ -735,7 +729,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 self.config.epsilon_ztc_field.rvq_stage_count
             ),
             metadata_rows_per_document=(
-                self.config.metadata_rvq_stage_count + 5
+                self.config.metadata_rvq_stage_count + 4
             ),
         )
         route_prefix = prefixes.route
@@ -1242,7 +1236,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             geometry_word_count=(
                 geometry.word_count
                 + prepared.log_relative_epsilon.numel()
-                + geometry.scale_count
             ),
             log_relative_epsilon=prepared.log_relative_epsilon,
             content_latents=sampled_content_latents,
