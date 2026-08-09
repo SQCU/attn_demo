@@ -45,7 +45,7 @@ from src.data import (  # noqa: E402
     compare_sparse_tree_laws,
     estimator_probability_from_perplexity,
     open_sparse_multilod_autoencoding_data_module,
-    sparse_tree_law_from_batch,
+    sparse_tree_law_from_packed,
 )
 from src.dnn.modules import (  # noqa: E402
     SparseMultiLODContinuousSpectralImageTokenizer,
@@ -814,7 +814,7 @@ def train(
                 frontier_backward_device_finished,
             ))
         ground_truth_tree_law = (
-            sparse_tree_law_from_batch(
+            sparse_tree_law_from_packed(
                 sampled_frontiers.ground_truth_coefficients,
             )
             if report_step
@@ -1375,6 +1375,10 @@ def train(
                     "report step omitted decoded coefficient tree law"
                 )
             report_device_values = {
+                "frontier_row_count": frontier.row_count,
+                "scale_estimator_probabilities": (
+                    all_frontier_traces.estimator_probabilities
+                ),
                 "public_route_active_rows": torch.stack(
                     tuple(public_route_active_row_counts)
                 ).sum(),
@@ -1540,7 +1544,7 @@ def train(
                 "model_calls_per_update": 1,
                 "model_call_documents": physical,
                 "packed_encoder_content_rows": packed_encoder_content_rows,
-                "frontier_row_count": frontier.row_count,
+                "frontier_row_count": int(report_scalar("frontier_row_count")),
                 "frontier_nll": report_scalar("frontier_nll"),
                 "frontier_perplexity": perplexity_value,
                 "frontier_perplexity_by_scale": scale_perplexity_values,
@@ -1550,7 +1554,9 @@ def train(
                 "frontier_predicted_live_fraction": report_scalar("frontier_predicted_live_fraction"),
                 "frontier_mask_distribution_js": report_scalar("frontier_mask_distribution_js"),
                 "estimator_probability": estimator_probability,
-                "scale_estimator_probabilities": all_frontier_traces.scale_estimator_probabilities,
+                "scale_estimator_probabilities": report_vector(
+                    "scale_estimator_probabilities"
+                ),
                 "estimator_selection_fraction": report_scalar("estimator_selection_fraction"),
                 "total_loss": report_scalar("total_loss"),
                 "coefficient_loss": report_scalar("coefficient_loss"),

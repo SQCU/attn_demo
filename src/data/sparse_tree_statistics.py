@@ -8,6 +8,43 @@ from collections.abc import Sequence
 from typing import NamedTuple
 
 import torch
+import triton
+import triton.language as tl
+
+from .analytic_sparse_haar import PackedSparseHaarCoefficients
+
+
+@triton.jit
+def _packed_sparse_tree_law_kernel(
+    logical_row_count,
+    scale_ids,
+    document_ids,
+    successor_masks,
+    scale_row_counts,
+    successor_mask_counts,
+    branching_arity_counts,
+    document_row_counts,
+    document_deepest_scales,
+    ROW_CAPACITY: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    logical = tl.load(logical_row_count)
+    live = (row < logical) & (row < ROW_CAPACITY)
+    scale = tl.load(scale_ids + row, mask=live, other=0).to(tl.int64)
+    document = tl.load(document_ids + row, mask=live, other=0).to(tl.int64)
+    mask = tl.load(successor_masks + row, mask=live, other=0).to(tl.int64)
+    arity = (
+        ((mask & 1) != 0).to(tl.int64)
+        + ((mask & 2) != 0).to(tl.int64)
+        + ((mask & 4) != 0).to(tl.int64)
+        + ((mask & 8) != 0).to(tl.int64)
+    )
+    tl.atomic_add(scale_row_counts + scale, 1.0, mask=live)
+    tl.atomic_add(successor_mask_counts + mask, 1.0, mask=live)
+    tl.atomic_add(branching_arity_counts + arity, 1.0, mask=live)
+    tl.atomic_add(document_row_counts + document, 1.0, mask=live)
+    tl.atomic_max(document_deepest_scales + document, scale, mask=live)
 
 class SparseTreeLaw(NamedTuple):
     """Additive sparse-tree measures plus one row count per document."""
@@ -29,6 +66,50 @@ class SparseTreeLawComparison(NamedTuple):
     successor_mask_distribution_js: torch.Tensor
     branching_arity_distribution_js: torch.Tensor
     normalized_deepest_scale_absolute_error: torch.Tensor
+
+
+def sparse_tree_law_from_packed(
+    coefficients: PackedSparseHaarCoefficients,
+) -> SparseTreeLaw:
+    """Reduce one capacity-backed publication up to its device row count."""
+
+    device = coefficients.values.device
+    scale_count = coefficients.scale_capacities.shape[1]
+    document_count = coefficients.document_scale_counts.shape[0]
+    scale_row_counts = torch.zeros(
+        scale_count, dtype=torch.float32, device=device
+    )
+    successor_mask_counts = torch.zeros(16, dtype=torch.float32, device=device)
+    branching_arity_counts = torch.zeros(5, dtype=torch.float32, device=device)
+    document_row_counts = torch.zeros(
+        document_count, dtype=torch.float32, device=device
+    )
+    document_deepest_scales = torch.zeros(
+        document_count, dtype=torch.int32, device=device
+    )
+    row_capacity = coefficients.values.shape[0]
+    block = 256
+    _packed_sparse_tree_law_kernel[(triton.cdiv(row_capacity, block),)](
+        coefficients.logical_row_count,
+        coefficients.scale_ids,
+        coefficients.document_ids,
+        coefficients.successor_masks,
+        scale_row_counts,
+        successor_mask_counts,
+        branching_arity_counts,
+        document_row_counts,
+        document_deepest_scales,
+        ROW_CAPACITY=row_capacity,
+        BLOCK=block,
+        num_warps=4,
+    )
+    return SparseTreeLaw(
+        scale_row_counts=scale_row_counts,
+        successor_mask_counts=successor_mask_counts,
+        branching_arity_counts=branching_arity_counts,
+        document_row_counts=document_row_counts,
+        document_deepest_scales=document_deepest_scales.to(torch.float32),
+    )
 
 
 def sparse_tree_law_to(
@@ -252,5 +333,6 @@ __all__ = [
     "SparseTreeLawComparison",
     "combine_sparse_tree_laws",
     "compare_sparse_tree_laws",
+    "sparse_tree_law_from_packed",
     "sparse_tree_law_from_packed_rows",
 ]

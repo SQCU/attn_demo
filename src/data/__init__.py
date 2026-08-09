@@ -110,6 +110,7 @@ from .sparse_tree_statistics import (
     SparseTreeLawComparison,
     combine_sparse_tree_laws,
     compare_sparse_tree_laws,
+    sparse_tree_law_from_packed,
     sparse_tree_law_from_packed_rows,
     sparse_tree_law_to,
 )
@@ -310,6 +311,7 @@ __all__ = [
     "prepare_sparse_coefficient_tokens",
     "combine_sparse_tree_laws",
     "compare_sparse_tree_laws",
+    "sparse_tree_law_from_packed",
     "sparse_tree_law_from_packed_rows",
     "sparse_tree_law_to",
     "sparse_tree_route_from_coefficients",
