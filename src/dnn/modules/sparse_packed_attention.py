@@ -325,6 +325,10 @@ def build_sparse_incremental_local_causal_block_mask(
     local_window: int,
     block_size: int = 128,
     block_capacity: int | None = None,
+    mask_query_document_ids: torch.Tensor | None = None,
+    mask_query_positions: torch.Tensor | None = None,
+    mask_key_document_ids: torch.Tensor | None = None,
+    mask_key_positions: torch.Tensor | None = None,
 ) -> BlockMask:
     """Build a rectangular block band for append-only document queries.
 
@@ -353,6 +357,24 @@ def build_sparse_incremental_local_causal_block_mask(
         query_block_count > block_capacity or key_block_count > block_capacity
     ):
         raise ValueError("incremental attention exceeds prepared block capacity")
+    mask_query_document_ids = (
+        query_document_ids
+        if mask_query_document_ids is None
+        else mask_query_document_ids
+    )
+    mask_query_positions = (
+        query_positions
+        if mask_query_positions is None
+        else mask_query_positions
+    )
+    mask_key_document_ids = (
+        key_document_ids
+        if mask_key_document_ids is None
+        else mask_key_document_ids
+    )
+    mask_key_positions = (
+        key_positions if mask_key_positions is None else mask_key_positions
+    )
     query_blocks = torch.arange(
         query_block_count,
         dtype=torch.int64,
@@ -700,9 +722,12 @@ def build_sparse_incremental_local_causal_block_mask(
 
     def mask_mod(_batch, _head, query_index, key_index):
         same_document = (
-            query_document_ids[query_index] == key_document_ids[key_index]
+            mask_query_document_ids[query_index]
+            == mask_key_document_ids[key_index]
         )
-        distance = query_positions[query_index] - key_positions[key_index]
+        distance = (
+            mask_query_positions[query_index] - mask_key_positions[key_index]
+        )
         return same_document & distance.ge(0) & distance.lt(local_window)
 
     descriptor_query_blocks = (
@@ -731,7 +756,11 @@ def build_sparse_incremental_local_causal_block_mask(
         unique_query_counts = padded_unique_query_counts
         query_indices = padded_query_indices
     return BlockMask(
-        seq_lengths=(query_count, key_count),
+        seq_lengths=(
+            (query_count, key_count)
+            if block_capacity is None
+            else (block_capacity * block_size,) * 2
+        ),
         kv_num_blocks=unique_counts.view(1, 1, descriptor_query_blocks),
         kv_indices=key_indices.view(
             1, 1, descriptor_query_blocks, candidate_capacity

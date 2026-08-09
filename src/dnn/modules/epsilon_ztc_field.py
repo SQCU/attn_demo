@@ -764,6 +764,49 @@ class _EpsilonZTCFieldHead(nn.Module):
             key_positions.shape
         ).index_copy(0, key_destinations, key_positions)
         query_positions = positions + 1
+        if self.incremental_block_capacity is None:
+            attention_query = query
+            attention_key = document_major_key
+            attention_value = document_major_value
+            attention_query_documents = document_ids
+            attention_query_positions = query_positions
+            attention_key_documents = document_major_documents
+            attention_key_positions = document_major_positions
+        else:
+            attention_capacity = self.incremental_block_capacity * 128
+            attention_query = functional.pad(
+                query,
+                (0, 0, 0, attention_capacity - query.shape[2]),
+            ).contiguous()
+            attention_key = functional.pad(
+                document_major_key,
+                (0, 0, 0, attention_capacity - document_major_key.shape[2]),
+            ).contiguous()
+            attention_value = functional.pad(
+                document_major_value,
+                (0, 0, 0, attention_capacity - document_major_value.shape[2]),
+            ).contiguous()
+            attention_query_documents = functional.pad(
+                document_ids,
+                (0, attention_capacity - document_ids.shape[0]),
+                value=-1,
+            )
+            attention_query_positions = functional.pad(
+                query_positions,
+                (0, attention_capacity - query_positions.shape[0]),
+            )
+            attention_key_documents = functional.pad(
+                document_major_documents,
+                (
+                    0,
+                    attention_capacity - document_major_documents.shape[0],
+                ),
+                value=-1,
+            )
+            attention_key_positions = functional.pad(
+                document_major_positions,
+                (0, attention_capacity - document_major_positions.shape[0]),
+            )
         block_mask = build_sparse_incremental_local_causal_block_mask(
             query_document_ids=document_ids,
             query_positions=query_positions,
@@ -772,35 +815,19 @@ class _EpsilonZTCFieldHead(nn.Module):
             key_positions=document_major_positions,
             local_window=self.context_length,
             block_capacity=self.incremental_block_capacity,
+            mask_query_document_ids=attention_query_documents,
+            mask_query_positions=attention_query_positions,
+            mask_key_document_ids=attention_key_documents,
+            mask_key_positions=attention_key_positions,
         )
-        if self.incremental_block_capacity is not None:
-            maximum_rows = self.incremental_block_capacity * 128
-            torch._dynamo.mark_dynamic(  # type: ignore[attr-defined]
-                query, 2, min=1, max=maximum_rows
-            )
-            torch._dynamo.mark_dynamic(  # type: ignore[attr-defined]
-                document_major_key, 2, min=1, max=maximum_rows
-            )
-            torch._dynamo.mark_dynamic(  # type: ignore[attr-defined]
-                document_major_value, 2, min=1, max=maximum_rows
-            )
-            for operand in (
-                document_ids,
-                query_positions,
-                document_major_documents,
-                document_major_positions,
-            ):
-                torch._dynamo.mark_dynamic(  # type: ignore[attr-defined]
-                    operand, 0, min=1, max=maximum_rows
-                )
         attended = self.contextualizer.attention(
-            q=query,
-            k=document_major_key,
-            v=document_major_value,
+            q=attention_query,
+            k=attention_key,
+            v=attention_value,
             block_mask=block_mask,
-            positions=[query_positions],
-            kv_positions=[document_major_positions],
-        )
+            positions=[attention_query_positions],
+            kv_positions=[attention_key_positions],
+        )[:, :, :projected.shape[0]]
         attended = (
             attended.squeeze(0)
             .permute(1, 0, 2)
