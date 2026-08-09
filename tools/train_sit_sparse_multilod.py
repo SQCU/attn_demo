@@ -833,6 +833,21 @@ def train(
         reconstruction_support_inactive_leakage = (
             reconstruction_coefficient.clone()
         )
+        normalized_target_mean_by_scale = torch.zeros(
+            current_scale_count, dtype=torch.float32, device=device
+        )
+        normalized_target_rms_by_scale = torch.zeros_like(
+            normalized_target_mean_by_scale
+        )
+        normalized_target_std_by_scale = torch.zeros_like(
+            normalized_target_mean_by_scale
+        )
+        normalization_log2_scale_rmse_by_scale = torch.zeros_like(
+            normalized_target_mean_by_scale
+        )
+        normalized_detail_moment_dispersion = (
+            reconstruction_coefficient.clone()
+        )
         route_stage_count = model.config.epsilon_ztc_field.rvq_stage_count
         a_route_entropy_bits = reconstruction_coefficient.clone()
         b_route_entropy_bits = reconstruction_coefficient.clone()
@@ -1056,6 +1071,26 @@ def train(
             )
             reconstruction_support_inactive_leakage.add_(
                 reconstruction.support_inactive_leakage.detach(),
+                alpha=document_weight,
+            )
+            normalized_target_mean_by_scale.add_(
+                reconstruction.normalized_target_mean_by_scale.detach(),
+                alpha=document_weight,
+            )
+            normalized_target_rms_by_scale.add_(
+                reconstruction.normalized_target_rms_by_scale.detach(),
+                alpha=document_weight,
+            )
+            normalized_target_std_by_scale.add_(
+                reconstruction.normalized_target_std_by_scale.detach(),
+                alpha=document_weight,
+            )
+            normalization_log2_scale_rmse_by_scale.add_(
+                reconstruction.normalization_log2_scale_rmse_by_scale.detach(),
+                alpha=document_weight,
+            )
+            normalized_detail_moment_dispersion.add_(
+                reconstruction.normalized_detail_moment_dispersion.detach(),
                 alpha=document_weight,
             )
             a_route_entropy_bits.add_(
@@ -1353,6 +1388,11 @@ def train(
                 "support_prefix_loss": reconstruction_support_prefix,
                 "support_band_relative_loss": reconstruction_support_band_relative,
                 "support_inactive_leakage_loss": reconstruction_support_inactive_leakage,
+                "normalized_target_mean_by_scale": normalized_target_mean_by_scale,
+                "normalized_target_rms_by_scale": normalized_target_rms_by_scale,
+                "normalized_target_std_by_scale": normalized_target_std_by_scale,
+                "normalization_log2_scale_rmse_by_scale": normalization_log2_scale_rmse_by_scale,
+                "normalized_detail_moment_dispersion": normalized_detail_moment_dispersion,
                 "ground_truth_target_scale_row_counts": reconstruction_tree.target_scale_row_counts,
                 "executed_scale_row_counts": reconstruction_tree.reconstructed_scale_row_counts,
                 "executed_vs_ground_truth_scale_row_distribution_js": reconstruction_tree.scale_row_distribution_js,
@@ -1523,6 +1563,11 @@ def train(
                 "support_prefix_loss": report_scalar("support_prefix_loss"),
                 "support_band_relative_loss": report_scalar("support_band_relative_loss"),
                 "support_inactive_leakage_loss": report_scalar("support_inactive_leakage_loss"),
+                "normalized_target_mean_by_scale": report_vector("normalized_target_mean_by_scale"),
+                "normalized_target_rms_by_scale": report_vector("normalized_target_rms_by_scale"),
+                "normalized_target_std_by_scale": report_vector("normalized_target_std_by_scale"),
+                "normalization_log2_scale_rmse_by_scale": report_vector("normalization_log2_scale_rmse_by_scale"),
+                "normalized_detail_moment_dispersion": report_scalar("normalized_detail_moment_dispersion"),
                 "metadata_tokens": metadata_token_total,
                 "route_tokens": route_token_total,
                 "geometry_words": geometry_word_total,

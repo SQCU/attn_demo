@@ -36,6 +36,11 @@ class SparseMultiLODLosses(NamedTuple):
     support_prefix: torch.Tensor
     support_band_relative: torch.Tensor
     support_inactive_leakage: torch.Tensor
+    normalized_target_mean_by_scale: torch.Tensor
+    normalized_target_rms_by_scale: torch.Tensor
+    normalized_target_std_by_scale: torch.Tensor
+    normalization_log2_scale_rmse_by_scale: torch.Tensor
+    normalized_detail_moment_dispersion: torch.Tensor
 
 
 class SparseFrontierLosses(NamedTuple):
@@ -328,6 +333,71 @@ def sparse_multilod_losses(
     )
     scale_statistics = statistics.scale_document.to(accumulation_dtype)
     scalar_counts = statistics.scalar_counts.to(accumulation_dtype)
+    raw_scale_scalar_counts = scalar_counts.sum(1)
+    scale_scalar_counts = raw_scale_scalar_counts.clamp_min(1.0)
+    decoded_input_scales = (
+        policy_targets.document_scale_input_scales.transpose(0, 1)
+        .to(accumulation_dtype)
+    )
+    normalized_target_mean_by_scale = (
+        scale_statistics[:, :, 3] * decoded_input_scales
+    ).sum(1) / scale_scalar_counts
+    normalized_target_rms_by_scale = (
+        (
+            scale_statistics[:, :, 4]
+            * decoded_input_scales.square()
+        ).sum(1)
+        / scale_scalar_counts
+    ).sqrt()
+    normalized_target_std_by_scale = (
+        normalized_target_rms_by_scale.square()
+        - normalized_target_mean_by_scale.square()
+    ).clamp_min(0.0).sqrt()
+    exact_squared = coefficients.ground_truth_scale_squared_sums.transpose(
+        0, 1
+    ).to(accumulation_dtype)
+    exact_valid = coefficients.ground_truth_scale_valid_counts.transpose(
+        0, 1
+    ).to(accumulation_dtype)
+    exact_input_scales = torch.where(
+        exact_valid.gt(0) & exact_squared.gt(0),
+        (exact_valid / exact_squared.clamp_min(
+            torch.finfo(accumulation_dtype).tiny
+        )).sqrt(),
+        torch.ones_like(exact_squared),
+    )
+    scale_is_observed = exact_valid.gt(0).to(accumulation_dtype)
+    normalization_log2_scale_rmse_by_scale = (
+        (
+            (
+                decoded_input_scales.log2()
+                - exact_input_scales.log2()
+            ).square()
+            * scale_is_observed
+        ).sum(1)
+        / scale_is_observed.sum(1).clamp_min(1.0)
+    ).sqrt()
+    active_detail_scales = (
+        raw_scale_scalar_counts.gt(0)
+        & torch.arange(scale_count, device=scalar_counts.device).gt(0)
+    ).to(accumulation_dtype)
+    detail_scale_count = active_detail_scales.sum().clamp_min(1.0)
+    detail_mean_center = (
+        normalized_target_mean_by_scale * active_detail_scales
+    ).sum() / detail_scale_count
+    detail_log_rms = normalized_target_rms_by_scale.clamp_min(
+        torch.finfo(accumulation_dtype).tiny
+    ).log2()
+    detail_log_rms_center = (
+        detail_log_rms * active_detail_scales
+    ).sum() / detail_scale_count
+    normalized_detail_moment_dispersion = (
+        (
+            (normalized_target_mean_by_scale - detail_mean_center).square()
+            + (detail_log_rms - detail_log_rms_center).square()
+        )
+        * active_detail_scales
+    ).sum().div(detail_scale_count).sqrt()
     active_documents = scalar_counts.gt(0).to(accumulation_dtype)
     active_document_counts = active_documents.sum(1).clamp_min(1.0)
     scale_losses = (
@@ -510,6 +580,15 @@ def sparse_multilod_losses(
         support_prefix=prefix.mean(),
         support_band_relative=band_relative.mean(),
         support_inactive_leakage=inactive_leakage.mean(),
+        normalized_target_mean_by_scale=normalized_target_mean_by_scale,
+        normalized_target_rms_by_scale=normalized_target_rms_by_scale,
+        normalized_target_std_by_scale=normalized_target_std_by_scale,
+        normalization_log2_scale_rmse_by_scale=(
+            normalization_log2_scale_rmse_by_scale
+        ),
+        normalized_detail_moment_dispersion=(
+            normalized_detail_moment_dispersion
+        ),
     )
 
 
