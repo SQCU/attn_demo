@@ -687,8 +687,6 @@ class _EpsilonZTCFieldHead(nn.Module):
                 "BLOCK_M": 16,
                 "BLOCK_N": 64,
                 "PRESCALE_QK": False,
-                "ROWS_GUARANTEED_SAFE": True,
-                "BLOCKS_ARE_CONTIGUOUS": True,
             }
 
     def prepare_compiled_execution_(
