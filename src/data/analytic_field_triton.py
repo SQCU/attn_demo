@@ -405,8 +405,6 @@ def _morton_coordinates(rank, height, width, MAX_BITS: tl.constexpr):
 @triton.jit
 def _reset_kernel(work_count, required, status):
     tl.store(work_count, 0)
-    tl.store(required, 0)
-    tl.store(status, 0)
 
 
 @triton.jit
@@ -482,7 +480,7 @@ def _initialize_work_kernel(
     task_top = cell_row * span + tl.where((slot & 2) != 0, half, 0)
     task_left = cell_column * span + tl.where((slot & 1) != 0, half, 0)
     allocated = tl.atomic_add(work_count, 1, mask=cell_live)
-    tl.atomic_add(required, 1, mask=cell_live)
+    tl.atomic_max(required, allocated + 1, mask=cell_live)
     store_live = cell_live & (allocated < WORK_CAPACITY)
     tl.atomic_or(status, 1, mask=cell_live & ~store_live)
     tl.store(work_rows + allocated, row_index, mask=store_live)
@@ -614,7 +612,7 @@ def _expand_work_kernel(
         )
     split = live & ~resolved
     first_child = tl.atomic_add(work_count, 4, mask=split)
-    tl.atomic_add(required, 4, mask=split)
+    tl.atomic_max(required, first_child + 4, mask=split)
     tl.store(work_first_children + task, first_child, mask=split)
     fits = first_child + 3 < WORK_CAPACITY
     tl.atomic_or(status, 1, mask=split & ~fits)
@@ -971,12 +969,13 @@ def _execute_cuda(
     cells = root_indices.shape[0] // (row_capacity * 4)
     row_width = row_values.shape[1]
     _reset_kernel[(1,)](work_count, required_work_capacity, status)
-    _prepare_rms_kernel[(triton.cdiv(document_rms.shape[0], block),)](
+    document_count = image_sizes.shape[0]
+    _prepare_rms_kernel[(triton.cdiv(document_count, block),)](
         row_start,
         row_count,
         row_scales,
         document_square_sums,
-        DOCUMENTS=document_rms.shape[0],
+        DOCUMENTS=document_count,
         BLOCK=block,
     )
     initialization_capacity = row_capacity * cells * 4
@@ -1072,14 +1071,14 @@ def _execute_cuda(
         ROW_CAPACITY=row_capacity,
         BLOCK=block,
     )
-    _finalize_rms_kernel[(triton.cdiv(document_rms.shape[0], block),)](
+    _finalize_rms_kernel[(triton.cdiv(document_count, block),)](
         row_start,
         row_count,
         row_scales,
         document_square_sums,
         image_sizes,
         document_rms,
-        DOCUMENTS=document_rms.shape[0],
+        DOCUMENTS=document_count,
         BLOCK=block,
     )
 

@@ -9,6 +9,12 @@
     "sampling_seed": 20260805,
     "dtype": "float32",
     "packed_renderer": "triton_cuda",
+    "workspace": {
+      "initial_row_capacity": 4096,
+      "initial_work_capacity": 262144,
+      "initial_document_capacity": 32,
+      "initial_scale_capacity": 16
+    },
     "scale_depth": {
       "target_coarsest_dimension": 16,
       "minimum_levels": 4

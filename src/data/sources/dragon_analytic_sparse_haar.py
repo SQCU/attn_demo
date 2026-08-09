@@ -1,42 +1,40 @@
-"""Tensor-only Dragon source for the adaptive analytic sparse Haar engine."""
+"""Dragon tensors for the common counted analytic sparse Haar source."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
 
 import torch
 
+from src.data.analytic_field_program import PackedAnalyticSourceProgram
 from src.data.analytic_sparse_haar import (
-    AnalyticDyadicRowBatch,
-    AnalyticFieldPointBatch,
     PackedAnalyticFieldGeometry,
     PackedAnalyticTraversalWorkspace,
     PackedSparseHaarCoefficients,
     allocate_analytic_traversal_workspace,
     analyze_batched_analytic_sparse_haar,
-    fixed_gauss_legendre_two_point,
 )
 from src.data.dragon_draw_params_aot import (
     draw_dragon_params,
     load_dragon_draw_params_artifact,
 )
+from src.data.dragon_field_artifact import load_dragon_field_artifact
+from src.data.image_serialization import ImageCoefficientSerialization
 from src.data.source_sampling_aot import (
     draw_open_dyadic_geometry,
     load_source_sampling_artifact,
 )
-from src.data.dragon_field_triton import sample_at_packed_tensors
-from src.data.dragon_field_artifact import load_dragon_field_artifact
-from src.data.image_serialization import ImageCoefficientSerialization
 
 
 DRAGON_SOURCE_KIND_ID = 1
+KIND_DESCRIPTOR_WIDTH = 16
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class DragonAnalyticSparseHaarSource:
+    artifact_float_values: torch.Tensor
+    artifact_integer_values: torch.Tensor
+    kind_artifact_descriptors: torch.Tensor
     turns: torch.Tensor
-    amplitudes: torch.Tensor
-    crinkle: torch.Tensor
-    planes: torch.Tensor
     sampling_seed: int
     target_coarsest_dimension: int
     minimum_levels: int
@@ -46,115 +44,28 @@ class DragonAnalyticSparseHaarSource:
     relative_epsilon: float
     channels: int
     cells_per_brick: int
-    winding_count: int
     workspace: PackedAnalyticTraversalWorkspace
 
 
-@dataclass(frozen=True, slots=True)
-class DragonAnalyticBatch:
-    source: DragonAnalyticSparseHaarSource
-    geometry: PackedAnalyticFieldGeometry
-    parameters: torch.Tensor
-
-    def evaluate_points(self, points: AnalyticFieldPointBatch) -> torch.Tensor:
-        sizes = self.geometry.image_sizes.index_select(
-            0, points.document_ids
-        ).to(points.coordinates.dtype)
-        aspect = sizes[:, 1] / sizes[:, 0]
-        xy = torch.stack((
-            (-1.0 + 2.0 * points.coordinates[:, 1]) * aspect.sqrt(),
-            (-1.0 + 2.0 * points.coordinates[:, 0]) / aspect.sqrt(),
-        ), dim=1)
-        return sample_at_packed_tensors(
-            self.parameters,
-            xy,
-            points.document_ids,
-            turns=self.source.turns,
-            amplitudes=self.source.amplitudes,
-            crinkle=self.source.crinkle,
-            planes=self.source.planes,
-            winding_count=self.source.winding_count,
-        )
-
-    def bound_variation(self, rows: AnalyticDyadicRowBatch) -> torch.Tensor:
-        parameters = self.parameters.index_select(0, rows.document_ids)
-        sizes = self.geometry.image_sizes.index_select(
-            0, rows.document_ids
-        ).to(parameters.dtype)
-        aspect = sizes[:, 1] / sizes[:, 0]
-        horizontal = aspect.sqrt()
-        vertical = aspect.rsqrt()
-        top, left, bottom, right = rows.bounds.to(parameters.dtype).unbind(1)
-        xs = torch.stack((
-            (-1.0 + 2.0 * left / sizes[:, 1]) * horizontal,
-            (-1.0 + 2.0 * right / sizes[:, 1]) * horizontal,
-        ), 1)
-        ys = torch.stack((
-            (-1.0 + 2.0 * top / sizes[:, 0]) * vertical,
-            (-1.0 + 2.0 * bottom / sizes[:, 0]) * vertical,
-        ), 1)
-        x = xs[:, (0, 1, 0, 1)]
-        y = ys[:, (0, 0, 1, 1)]
-        angle = parameters[:, 6, None]
-        sine, cosine = angle.sin(), angle.cos()
-        plane_x = (
-            x * cosine * parameters[:, 7, None]
-            + y * (-sine * parameters[:, 7, None] + parameters[:, 9, None])
-            + parameters[:, 10, None]
-        )
-        plane_y = (
-            x * sine * parameters[:, 8, None]
-            + y * cosine * parameters[:, 8, None]
-            + parameters[:, 11, None]
-        )
-        quaternion = parameters[:, 1:5]
-        quaternion = quaternion / quaternion.square().sum(1, keepdim=True).sqrt()
-        qw, qx, qy, qz = quaternion.unbind(1)
-        r00 = 1.0 - 2.0 * (qy * qy + qz * qz)
-        r01 = 2.0 * (qx * qy - qw * qz)
-        r02 = 2.0 * (qx * qz + qw * qy)
-        r10 = 2.0 * (qx * qy + qw * qz)
-        r11 = 1.0 - 2.0 * (qx * qx + qz * qz)
-        r12 = 2.0 * (qy * qz - qw * qx)
-        r20 = 2.0 * (qx * qz - qw * qy)
-        r21 = 2.0 * (qy * qz + qw * qx)
-        r22 = 1.0 - 2.0 * (qx * qx + qy * qy)
-        offset = parameters[:, 5, None]
-        px = plane_x * r00[:, None] + plane_y * r01[:, None] + offset * r02[:, None]
-        py = plane_x * r10[:, None] + plane_y * r11[:, None] + offset * r12[:, None]
-        pz = plane_x * r20[:, None] + plane_y * r21[:, None] + offset * r22[:, None]
-        projections = (
-            torch.stack((px, py, pz), -1)[:, :, None, :]
-            * self.source.planes[None, None, :, :]
-        ).sum(-1)
-        definitely_background = projections.amin(1).gt(
-            0.7946544722917661
-        ).any(1)
-        colors = parameters[:, 12:24].reshape(-1, 4, 3)
-        full_range = (colors.amax(1) - colors.amin(1)).amax(1)
-        background_delta = (colors[:, 3] - colors[:, 2]).abs()
-        phase_dx = 2.0 * horizontal * parameters[:, 25].abs()
-        phase_dy = 2.0 * vertical * parameters[:, 26].abs()
-        normalized_dx = (right - left) / sizes[:, 1]
-        normalized_dy = (bottom - top) / sizes[:, 0]
-        background_range = (
-            background_delta
-            * 0.5
-            * (phase_dx * normalized_dx + phase_dy * normalized_dy)[:, None]
-        ).amax(1).minimum(full_range)
-        coefficient_range = torch.where(
-            definitely_background, background_range, full_range
-        )
-        return coefficient_range * rows.spans.to(coefficient_range.dtype)
-
-    def measure_rms(
-        self,
-        geometry: PackedAnalyticFieldGeometry,
-    ) -> torch.Tensor:
-        del geometry
-        raise RuntimeError(
-            "Dragon RMS requires certified adaptive analytic energy integration"
-        )
+def _allocate_workspace(
+    source_reference: torch.Tensor,
+    *,
+    row_capacity: int,
+    work_capacity: int,
+    document_capacity: int,
+    maximum_scale_count: int,
+    channels: int,
+    cells_per_brick: int,
+) -> PackedAnalyticTraversalWorkspace:
+    return allocate_analytic_traversal_workspace(
+        source_reference,
+        row_capacity=row_capacity,
+        work_capacity=work_capacity,
+        document_capacity=document_capacity,
+        maximum_scale_count=maximum_scale_count,
+        physical_row_width=3 * channels * cells_per_brick,
+        cells_per_brick=cells_per_brick,
+    )
 
 
 def open_source(
@@ -178,20 +89,33 @@ def open_source(
         dtype=str(values["dtype"]),
         device=device,
     )
-    physical_width = 3 * int(values["channels"]) * serialization.cells_per_brick
-    initial_rows = 4096
-    workspace = allocate_analytic_traversal_workspace(
+    descriptor_host = torch.zeros(
+        DRAGON_SOURCE_KIND_ID + 1,
+        KIND_DESCRIPTOR_WIDTH,
+        dtype=torch.int64,
+        pin_memory=True,
+    )
+    descriptor_host[DRAGON_SOURCE_KIND_ID].copy_(artifact.descriptor.cpu())
+    descriptors = descriptor_host.to(device, non_blocking=True)
+    channels = int(values["channels"])
+    cells_per_brick = serialization.cells_per_brick
+    workspace_values = values["workspace"]
+    workspace = _allocate_workspace(
         artifact.turns,
-        row_capacity=initial_rows,
-        point_capacity=initial_rows * serialization.cells_per_brick * 16,
-        maximum_scale_count=64,
-        physical_row_width=physical_width,
+        row_capacity=int(workspace_values["initial_row_capacity"]),
+        work_capacity=int(workspace_values["initial_work_capacity"]),
+        document_capacity=int(workspace_values["initial_document_capacity"]),
+        maximum_scale_count=int(
+            workspace_values["initial_scale_capacity"]
+        ),
+        channels=channels,
+        cells_per_brick=cells_per_brick,
     )
     return DragonAnalyticSparseHaarSource(
+        artifact_float_values=artifact.float_values,
+        artifact_integer_values=artifact.integer_values,
+        kind_artifact_descriptors=descriptors,
         turns=artifact.turns,
-        amplitudes=artifact.amplitudes,
-        crinkle=artifact.crinkle,
-        planes=artifact.planes,
         sampling_seed=int(values["sampling_seed"]),
         target_coarsest_dimension=int(
             scale_depth["target_coarsest_dimension"]
@@ -201,10 +125,36 @@ def open_source(
         maximum_aspect_ratio=float(geometry["maximum_aspect_ratio"]),
         depth_step_probability=float(geometry["depth_step_probability"]),
         relative_epsilon=float(values["relative_epsilon"]),
-        channels=int(values["channels"]),
-        cells_per_brick=serialization.cells_per_brick,
-        winding_count=artifact.winding_count,
+        channels=channels,
+        cells_per_brick=cells_per_brick,
         workspace=workspace,
+    )
+
+
+def _grow_static_axes(
+    source: DragonAnalyticSparseHaarSource,
+    *,
+    document_count: int,
+    maximum_scale_count: int,
+) -> None:
+    current = source.workspace
+    if (
+        document_count <= current.document_capacity
+        and maximum_scale_count <= current.maximum_scale_count
+    ):
+        return
+    source.workspace = _allocate_workspace(
+        source.turns,
+        row_capacity=current.row_capacity,
+        work_capacity=current.work_capacity,
+        document_capacity=max(
+            document_count, current.document_capacity * 2
+        ),
+        maximum_scale_count=max(
+            maximum_scale_count, current.maximum_scale_count * 2
+        ),
+        channels=source.channels,
+        cells_per_brick=source.cells_per_brick,
     )
 
 
@@ -214,8 +164,14 @@ def prepare_batch(
     *,
     maximum_scale_count: int,
 ) -> PackedSparseHaarCoefficients:
-    """Execute one tensor-native Dragon batch through the analytic engine."""
+    """Draw exact operands and launch the common source-kind device program."""
 
+    document_count = sample_ids.shape[0]
+    _grow_static_axes(
+        source,
+        document_count=document_count,
+        maximum_scale_count=maximum_scale_count,
+    )
     pinned_parameters = draw_dragon_params(
         sample_ids,
         sheet_count=source.turns.shape[0],
@@ -235,14 +191,31 @@ def prepare_batch(
     parameters = pinned_parameters.to(device, non_blocking=True)
     sizes = pinned_sizes.to(device, non_blocking=True)
     levels = pinned_levels.to(device, non_blocking=True)
-    documents = torch.arange(sample_ids.shape[0], device=device)
+    documents = torch.arange(document_count, dtype=torch.int64, device=device)
+    parameter_values = parameters.reshape(-1)
+    parameter_stride = parameters.shape[1]
     parameter_bytes = parameters.contiguous().view(torch.uint8).reshape(-1)
-    byte_stride = parameters.shape[1] * parameters.element_size()
+    byte_stride = parameter_stride * parameters.element_size()
+    parameter_offsets = torch.arange(
+        document_count + 1, dtype=torch.int64, device=device
+    ) * parameter_stride
+    byte_offsets = torch.arange(
+        document_count + 1, dtype=torch.int64, device=device
+    ) * byte_stride
+    empty_integer_values = torch.empty(0, dtype=torch.int64, device=device)
+    empty_integer_offsets = torch.zeros(
+        document_count + 1, dtype=torch.int64, device=device
+    )
+    maximum_root_rows = (
+        source.target_coarsest_dimension**2
+        + source.cells_per_brick
+        - 1
+    ) // source.cells_per_brick
     geometry = PackedAnalyticFieldGeometry(
         image_sizes=sizes,
         levels=levels,
         relative_epsilon=torch.full(
-            (sample_ids.shape[0],),
+            (document_count,),
             source.relative_epsilon,
             dtype=parameters.dtype,
             device=device,
@@ -256,30 +229,37 @@ def prepare_batch(
         ), 1),
         source_kind_ids=torch.full_like(documents, DRAGON_SOURCE_KIND_ID),
         source_parameter_bytes=parameter_bytes,
-        source_parameter_offsets=(
-            torch.arange(documents.shape[0] + 1, device=device) * byte_stride
-        ),
+        source_parameter_offsets=byte_offsets,
         maximum_scale_count=maximum_scale_count,
         maximum_spatial_bit_count=(
             source.target_coarsest_dimension.bit_length()
-            + maximum_scale_count - 1
+            + maximum_scale_count
         ),
+        maximum_root_row_count=maximum_root_rows,
         channels=source.channels,
         cells_per_brick=source.cells_per_brick,
     )
-    batch = DragonAnalyticBatch(source, geometry, parameters)
+    program = PackedAnalyticSourceProgram(
+        document_kind_ids=geometry.source_kind_ids,
+        document_artifact_ids=parameters[:, 0].to(torch.int64),
+        document_parameter_bytes=parameter_bytes,
+        document_parameter_offsets=byte_offsets,
+        document_float_values=parameter_values,
+        document_float_offsets=parameter_offsets,
+        document_integer_values=empty_integer_values,
+        document_integer_offsets=empty_integer_offsets,
+        artifact_float_values=source.artifact_float_values,
+        artifact_integer_values=source.artifact_integer_values,
+        kind_artifact_descriptors=source.kind_artifact_descriptors,
+    )
     return analyze_batched_analytic_sparse_haar(
         geometry,
+        program,
         source.workspace,
-        batch.evaluate_points,
-        batch.bound_variation,
-        batch.measure_rms,
-        fixed_gauss_legendre_two_point(source.turns),
     )
 
 
 __all__ = [
-    "DragonAnalyticBatch",
     "DragonAnalyticSparseHaarSource",
     "open_source",
     "prepare_batch",
