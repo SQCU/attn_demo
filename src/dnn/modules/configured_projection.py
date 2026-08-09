@@ -61,7 +61,6 @@ class ConfiguredProjection(nn.Module):
 
     def preflight(self, maximum_rows: int) -> None:
         self.operation.preflight((maximum_rows,))
-        self.operation.refresh_low_precision_training_state_()
 
     def refresh_low_precision_training_state_(self) -> None:
         self.operation.refresh_low_precision_training_state_()
