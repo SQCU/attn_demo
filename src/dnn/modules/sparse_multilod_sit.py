@@ -60,10 +60,12 @@ from .spectral_image_tokenizer_transformer import (
     PackedCausalExecutionLayout,
     prepare_shared_quack_training_workspace_,
 )
+from .sparse_packed_attention import (
+    build_dual_sparse_packed_local_causal_block_masks,
+)
 
 
-@torch.compile(fullgraph=True, dynamic=True)
-def _counted_literal_prefix_tensors(
+def _counted_literal_prefix_tensor_program(
     literal_document_offsets: torch.Tensor,
     continuous_document_offsets: torch.Tensor,
     *,
@@ -129,24 +131,54 @@ def _counted_literal_prefix_tensors(
     )
 
 
-def _prepare_counted_literal_prefix_layout(
-    literal_document_offsets: torch.Tensor,
-    continuous_document_offsets: torch.Tensor,
+@torch.compile(fullgraph=True, dynamic=True)
+def _sparse_encoder_prefix_tensors(
+    content_document_offsets: torch.Tensor,
     *,
-    literal_row_count: int,
-    continuous_row_count: int,
-) -> PackedLiteralPrefixLayout:
-    tensors = _counted_literal_prefix_tensors(
-        literal_document_offsets,
-        continuous_document_offsets,
-        literal_row_count=literal_row_count,
-        continuous_row_count=continuous_row_count,
+    document_count: int,
+    content_row_count: int,
+    route_stage_count: int,
+    metadata_stage_count: int,
+) -> tuple[torch.Tensor, ...]:
+    """Fuse all three sparse encoder prefix layouts in one tensor program."""
+
+    document_range = torch.arange(
+        document_count + 1,
+        dtype=torch.int64,
+        device=content_document_offsets.device,
     )
+    route_row_count = document_count * route_stage_count
+    route = _counted_literal_prefix_tensor_program(
+        document_range * route_stage_count,
+        content_document_offsets,
+        literal_row_count=route_row_count,
+        continuous_row_count=content_row_count,
+    )
+    metadata_row_count = document_count * (metadata_stage_count + 5)
+    metadata = _counted_literal_prefix_tensor_program(
+        document_range * (metadata_stage_count + 5),
+        route[0],
+        literal_row_count=metadata_row_count,
+        continuous_row_count=route_row_count + content_row_count,
+    )
+    field = _counted_literal_prefix_tensor_program(
+        document_range,
+        content_document_offsets,
+        literal_row_count=document_count,
+        continuous_row_count=content_row_count,
+    )
+    return (*route, *metadata, *field)
+
+
+def _literal_prefix_layout(
+    tensors: tuple[torch.Tensor, ...],
+    start: int,
+) -> PackedLiteralPrefixLayout:
     return PackedLiteralPrefixLayout(
-        document_offsets=tensors[0],
-        local_ordinals=tensors[1],
-        literal_positions=tensors[2],
-        continuous_positions=tensors[3],
+        document_offsets=tensors[start],
+        local_ordinals=tensors[start + 1],
+        literal_positions=tensors[start + 2],
+        continuous_positions=tensors[start + 3],
     )
 
 
@@ -884,42 +916,32 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
 
         document_count = prepared.ground_truth_coefficients.document_count
         device = prepared.coefficient_tokens.content_document_offsets.device
-        route_document_offsets = torch.arange(
-            document_count + 1,
-            dtype=torch.int64,
-            device=device,
-        ) * self.config.epsilon_ztc_field.rvq_stage_count
         content_row_count = prepared.coefficient_tokens.row_count
-        route_row_count = (
-            document_count * self.config.epsilon_ztc_field.rvq_stage_count
-        )
-        route_prefix = _prepare_counted_literal_prefix_layout(
-            route_document_offsets,
+        prefix_tensors = _sparse_encoder_prefix_tensors(
             prepared.coefficient_tokens.content_document_offsets,
-            literal_row_count=route_row_count,
-            continuous_row_count=content_row_count,
-        )
-        metadata_document_offsets = self._metadata_document_token_offsets(
-            prepared
-        )
-        metadata_row_count = (
-            document_count * (self.config.metadata_rvq_stage_count + 5)
-        )
-        metadata_prefix = _prepare_counted_literal_prefix_layout(
-            metadata_document_offsets,
-            route_prefix.document_offsets,
-            literal_row_count=metadata_row_count,
-            continuous_row_count=route_row_count + content_row_count,
-        )
-        field_prefix = _prepare_counted_literal_prefix_layout(
-            torch.arange(
-                document_count + 1,
-                dtype=torch.int64,
-                device=device,
+            document_count=document_count,
+            content_row_count=content_row_count,
+            route_stage_count=(
+                self.config.epsilon_ztc_field.rvq_stage_count
             ),
-            prepared.source_execution.content_document_offsets,
-            literal_row_count=document_count,
-            continuous_row_count=content_row_count,
+            metadata_stage_count=self.config.metadata_rvq_stage_count,
+        )
+        route_prefix = _literal_prefix_layout(prefix_tensors, 0)
+        metadata_prefix = _literal_prefix_layout(prefix_tensors, 4)
+        field_prefix = _literal_prefix_layout(prefix_tensors, 8)
+        backbone_mask, field_mask = (
+            build_dual_sparse_packed_local_causal_block_masks(
+                first_document_offsets=metadata_prefix.document_offsets,
+                first_positions=metadata_prefix.local_ordinals,
+                second_document_offsets=field_prefix.document_offsets,
+                second_positions=field_prefix.local_ordinals,
+                first_local_window=(
+                    self.encoder.backbone.config.context_length
+                ),
+                second_local_window=(
+                    self.epsilon_ztc_estimators[0].context_length
+                ),
+            )
         )
         geometry = self._geometry_header(prepared)
         field_geometry_values = torch.tensor(
@@ -955,16 +977,10 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         return SparseMultiLODEncoderExecutionLayout(
             route_prefix=route_prefix,
             metadata_prefix=metadata_prefix,
-            backbone=self.encoder.backbone.prepare_execution_layout(
-                document_offsets=metadata_prefix.document_offsets,
-                positions=metadata_prefix.local_ordinals,
-            ),
+            backbone=PackedCausalExecutionLayout(block_mask=backbone_mask),
             field_prefix=field_prefix,
-            field_contextualizer=(
-                self.epsilon_ztc_estimators[0].prepare_execution_layout(
-                    field_prefix.document_offsets,
-                    field_prefix.local_ordinals,
-                )
+            field_contextualizer=CausalAuxiliaryExecutionLayout(
+                block_mask=field_mask,
             ),
             field_geometry_values=field_geometry_values,
             document_scale_capacities=document_scale_capacities,

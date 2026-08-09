@@ -4,8 +4,7 @@ import torch
 from torch.nn.attention.flex_attention import BlockMask
 
 
-@torch.compile(fullgraph=True, dynamic=True)
-def _sparse_packed_local_causal_block_tensors(
+def _sparse_packed_local_causal_block_tensor_program(
     document_offsets: torch.Tensor,
     document_ids: torch.Tensor,
     positions: torch.Tensor,
@@ -113,6 +112,127 @@ def _sparse_packed_local_causal_block_tensors(
     )
 
 
+@torch.compile(fullgraph=True, dynamic=True)
+def _sparse_packed_local_causal_block_tensors(
+    document_offsets: torch.Tensor,
+    document_ids: torch.Tensor,
+    positions: torch.Tensor,
+    local_window: int,
+    block_size: int,
+) -> tuple[torch.Tensor, ...]:
+    return _sparse_packed_local_causal_block_tensor_program(
+        document_offsets,
+        document_ids,
+        positions,
+        local_window,
+        block_size,
+    )
+
+
+@torch.compile(fullgraph=True, dynamic=True)
+def _dual_sparse_packed_local_causal_block_tensors(
+    first_document_offsets: torch.Tensor,
+    first_positions: torch.Tensor,
+    second_document_offsets: torch.Tensor,
+    second_positions: torch.Tensor,
+    first_local_window: int,
+    second_local_window: int,
+    block_size: int,
+) -> tuple[torch.Tensor, ...]:
+    """Fuse both encoder attention-band layouts into one tensor program."""
+
+    def document_ids(
+        offsets: torch.Tensor,
+        positions: torch.Tensor,
+    ) -> torch.Tensor:
+        counts = offsets.diff().to(torch.int64)
+        return torch.repeat_interleave(
+            torch.arange(
+                counts.shape[0],
+                dtype=torch.int64,
+                device=offsets.device,
+            ),
+            counts,
+            output_size=positions.shape[0],
+        )
+
+    first_document_ids = document_ids(
+        first_document_offsets,
+        first_positions,
+    )
+    second_document_ids = document_ids(
+        second_document_offsets,
+        second_positions,
+    )
+    first = _sparse_packed_local_causal_block_tensor_program(
+        first_document_offsets,
+        first_document_ids,
+        first_positions,
+        first_local_window,
+        block_size,
+    )
+    second = _sparse_packed_local_causal_block_tensor_program(
+        second_document_offsets,
+        second_document_ids,
+        second_positions,
+        second_local_window,
+        block_size,
+    )
+    return (first_document_ids, second_document_ids, *first, *second)
+
+
+def _sparse_packed_local_causal_block_mask_from_tensors(
+    *,
+    document_offsets: torch.Tensor,
+    document_ids: torch.Tensor,
+    positions: torch.Tensor,
+    local_window: int,
+    block_size: int,
+    tensors: tuple[torch.Tensor, ...],
+) -> BlockMask:
+    row_count = int(document_ids.shape[0])
+    (
+        candidate_counts,
+        candidate_indices,
+        query_counts,
+        query_indices,
+        live_offsets,
+        live_list,
+    ) = tensors
+    block_count = candidate_counts.shape[0]
+    maximum_candidates = candidate_indices.shape[1]
+
+    def mask_mod(_batch, _head, query_index, key_index):
+        same_document = (
+            document_ids[query_index] == document_ids[key_index]
+        )
+        distance = positions[query_index] - positions[key_index]
+        return same_document & distance.ge(0) & distance.lt(local_window)
+
+    block_mask = BlockMask(
+        seq_lengths=(row_count, row_count),
+        kv_num_blocks=candidate_counts.view(1, 1, block_count),
+        kv_indices=candidate_indices.view(
+            1, 1, block_count, maximum_candidates
+        ),
+        full_kv_num_blocks=None,
+        full_kv_indices=None,
+        q_num_blocks=query_counts.view(1, 1, block_count),
+        q_indices=query_indices.view(
+            1, 1, block_count, maximum_candidates
+        ),
+        full_q_num_blocks=None,
+        full_q_indices=None,
+        BLOCK_SIZE=(block_size, block_size),
+        mask_mod=mask_mod,
+    )
+    block_mask._dc_fwd_v3_live_csr_128_v1 = (  # type: ignore[attr-defined]
+        live_offsets,
+        live_list,
+    )
+    return block_mask
+
+
 def build_sparse_packed_local_causal_block_mask(
     *,
     document_offsets: torch.Tensor,
@@ -134,55 +254,65 @@ def build_sparse_packed_local_causal_block_mask(
         raise ValueError("packed attention rows require aligned 1D operands")
     if local_window <= 0 or block_size <= 0:
         raise ValueError("local window and block size must be positive")
-    row_count = int(document_ids.shape[0])
-    (
-        candidate_counts,
-        candidate_indices,
-        query_counts,
-        query_indices,
-        live_offsets,
-        live_list,
-    ) = _sparse_packed_local_causal_block_tensors(
+    tensors = _sparse_packed_local_causal_block_tensors(
         document_offsets,
         document_ids,
         positions,
         local_window,
         block_size,
     )
-    block_count = candidate_counts.shape[0]
-    maximum_candidates = candidate_indices.shape[1]
-
-    def mask_mod(_batch, _head, query_index, key_index):
-        same_document = (
-            document_ids[query_index] == document_ids[key_index]
-        )
-        distance = positions[query_index] - positions[key_index]
-        return same_document & distance.ge(0) & distance.lt(local_window)
-
-    block_mask = BlockMask(
-        seq_lengths=(row_count, row_count),
-        kv_num_blocks=candidate_counts.view(
-            1, 1, block_count
-        ),
-        kv_indices=candidate_indices.view(
-            1, 1, block_count, maximum_candidates
-        ),
-        full_kv_num_blocks=None,
-        full_kv_indices=None,
-        q_num_blocks=query_counts.view(1, 1, block_count),
-        q_indices=query_indices.view(
-            1, 1, block_count, maximum_candidates
-        ),
-        full_q_num_blocks=None,
-        full_q_indices=None,
-        BLOCK_SIZE=(block_size, block_size),
-        mask_mod=mask_mod,
+    return _sparse_packed_local_causal_block_mask_from_tensors(
+        document_offsets=document_offsets,
+        document_ids=document_ids,
+        positions=positions,
+        local_window=local_window,
+        block_size=block_size,
+        tensors=tensors,
     )
-    block_mask._dc_fwd_v3_live_csr_128_v1 = (  # type: ignore[attr-defined]
-        live_offsets,
-        live_list,
+
+
+def build_dual_sparse_packed_local_causal_block_masks(
+    *,
+    first_document_offsets: torch.Tensor,
+    first_positions: torch.Tensor,
+    second_document_offsets: torch.Tensor,
+    second_positions: torch.Tensor,
+    first_local_window: int,
+    second_local_window: int,
+    block_size: int = 128,
+) -> tuple[BlockMask, BlockMask]:
+    """Build both training masks from one compiled, exact tensor program."""
+
+    tensors = _dual_sparse_packed_local_causal_block_tensors(
+        first_document_offsets,
+        first_positions,
+        second_document_offsets,
+        second_positions,
+        first_local_window,
+        second_local_window,
+        block_size,
     )
-    return block_mask
+    first_document_ids, second_document_ids = tensors[:2]
+    first_tensors = tensors[2:8]
+    second_tensors = tensors[8:14]
+    return (
+        _sparse_packed_local_causal_block_mask_from_tensors(
+            document_offsets=first_document_offsets,
+            document_ids=first_document_ids,
+            positions=first_positions,
+            local_window=first_local_window,
+            block_size=block_size,
+            tensors=first_tensors,
+        ),
+        _sparse_packed_local_causal_block_mask_from_tensors(
+            document_offsets=second_document_offsets,
+            document_ids=second_document_ids,
+            positions=second_positions,
+            local_window=second_local_window,
+            block_size=block_size,
+            tensors=second_tensors,
+        ),
+    )
 
 
 def build_sparse_incremental_local_causal_block_mask(

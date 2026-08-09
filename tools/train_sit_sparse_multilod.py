@@ -368,13 +368,32 @@ def train(
             if world_size > 1:
                 for codebook in model.encoder.metadata_rvq.codebooks:
                     distributed.broadcast(codebook.data, src=0)
-    del initial
 
     model.prepare_compiled_execution_(
         maximum_documents=physical,
         maximum_content_rows=int(training["compiled_maximum_content_rows"]),
     ).train()
     compile_codec_dnn_scopes(model, configuration)
+    preflight_sampling = _sampling_configuration(
+        configuration,
+        curriculum.active_scale_count,
+    )
+    preflight_perplexity = (
+        float(preflight_sampling.category_count) - 1.0e-3
+    )
+    with torch.random.fork_rng(devices=(device.index or 0,)):
+        preflight = data_module.prepare_sampled_frontiers(
+            initial_keys,
+            model.predict_frontier_successors,
+            preflight_sampling,
+            estimator_perplexity=(preflight_perplexity,) * (
+                curriculum.active_scale_count
+            ),
+            device=device,
+        )
+        sparse_frontier_losses(preflight.frontier_traces).nll.backward()
+    model.zero_grad(set_to_none=True)
+    del preflight, initial
     backbone_graph_repeats = int(
         os.environ.get("SIT_CUDAGRAPH_BACKBONE_PROFILE", "0")
     )
