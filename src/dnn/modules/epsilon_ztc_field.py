@@ -744,6 +744,7 @@ class EpsilonZTCFieldEstimator(nn.Module):
         )
         self.rvq = EpsilonZTCFieldRVQ(
             config.rvq_stage_count,
+            config.rvq_codebook_size,
             config.rvq_document_latent_dim,
             config.rvq_index_bits,
             projection=config.contextualizer.projection,
