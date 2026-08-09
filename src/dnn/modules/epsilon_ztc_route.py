@@ -192,7 +192,7 @@ def execute_stable_counted_epsilon_ztc_route(
         route=route,
         execution=execution,
         successor_logits=workspace.route_logits,
-        successor_targets=workspace.route_target_masks.to(torch.int64),
+        successor_targets=workspace.route_target_masks,
     )
 
 

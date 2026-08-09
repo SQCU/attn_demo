@@ -7,9 +7,6 @@ import torch
 from torch import nn
 from torch.nn.attention.flex_attention import BlockMask
 from de_fault_transformer.factorized_projection import ConfiguredProjection
-from de_fault_transformer.causal_auxiliary_head import (
-    CausalSampleableCache,
-)
 from de_fault_transformer.integer_metadata_rvq import (
     PackedIntegerDescriptorRows,
     PackedIntegerMetadataTokens,
@@ -23,6 +20,7 @@ from de_fault_transformer.packed_literal_prefix import (
     PackedLiteralPrefixLayout,
     prepare_packed_literal_prefix_layout,
 )
+from de_fault_transformer.counted_terminal import counted_prefix_interleave
 
 from src.data.sparse_multilod import (
     SparseTreeRoute,
@@ -35,9 +33,6 @@ from src.data.sparse_multilod_autoencoding import (
 from src.data.sparse_multilod_autoencoding import (
     sparse_scale_input_scales_from_metadata_rows,
 )
-from src.data.sparse_frontier_sampling import (
-    SparseFrontierEstimatorSequence,
-)
 
 from .epsilon_ztc_field import (
     EpsilonZTCFieldRVQCode,
@@ -49,6 +44,15 @@ from .epsilon_ztc_field import (
 from .epsilon_ztc_route import (
     epsilon_ztc_field_positions,
     execute_counted_epsilon_ztc_route,
+    execute_stable_counted_epsilon_ztc_route,
+)
+from .counted_epsilon_ztc_route import (
+    CountedEpsilonZTCRouteWorkspace,
+    allocate_counted_epsilon_ztc_route_workspace,
+)
+from .counted_coefficient_operands_triton import (
+    CountedCoefficientProjectionWorkspace,
+    allocate_counted_coefficient_projection_workspace,
 )
 from .sparse_route_join_triton import (
     sparse_route_latent_join,
@@ -80,13 +84,6 @@ class SparseMultiLODEncoderExecutionLayout(NamedTuple):
     field_geometry_values: torch.Tensor
     document_scale_capacities: torch.Tensor
     coefficient_layout_geometry: torch.Tensor
-
-
-class SparseFrontierPrediction(NamedTuple):
-    """A-head successor logits and their explicit causal continuation."""
-
-    logits: torch.Tensor
-    cache: CausalSampleableCache
 
 
 class SparseMetadataTokenization(NamedTuple):
@@ -234,6 +231,36 @@ class SparseMultiLODOutput(NamedTuple):
     decoding: SparseMultiLODDecoding
 
 
+class CountedRouteSupervision(NamedTuple):
+    """One sampled policy and its direct GT categorical supervision."""
+
+    logits: torch.Tensor
+    targets: torch.Tensor
+    document_ids: torch.Tensor
+    logical_row_count: torch.Tensor
+    scale_offsets: torch.Tensor
+
+
+class SparseMultiLODForward(NamedTuple):
+    """The sole public A-to-encoder-to-B-to-decoder operation result."""
+
+    encoding: SparseMultiLODEncoding
+    decoding: SparseMultiLODDecoding
+    a_route: CountedRouteSupervision
+    b_route: CountedRouteSupervision
+    on_policy_targets: SparseMultiLODOnPolicyTargets
+
+
+@dataclass(slots=True)
+class SparseMultiLODExecutionWorkspace:
+    """Caller-owned stable arenas reused by one complete model operation."""
+
+    a_route: CountedEpsilonZTCRouteWorkspace
+    b_route: CountedEpsilonZTCRouteWorkspace
+    ground_truth_projection: CountedCoefficientProjectionWorkspace
+    a_projection: CountedCoefficientProjectionWorkspace
+
+
 
 @dataclass(slots=True)
 class SparseMultiLODSITConfig:
@@ -248,21 +275,19 @@ def _pack_causal_route_prefix(
     route_document_offsets: torch.Tensor,
     content_rows: torch.Tensor,
     layout: PackedLiteralPrefixLayout,
+    content_terminal: torch.Tensor,
 ) -> PackedLiteralPrefixEmbeddingResult:
     """Place public route-code rows before the coefficients they govern."""
 
     if route_document_offsets.shape != layout.document_offsets.shape:
         raise ValueError("route prefix layout has the wrong document count")
-    values = content_rows.new_empty(
-        route_rows.shape[0] + content_rows.shape[0],
-        content_rows.shape[-1],
-    )
-    values.index_copy_(
-        0,
-        layout.literal_positions,
+    values = counted_prefix_interleave(
         route_rows.to(content_rows.dtype),
+        content_rows,
+        layout.literal_positions,
+        layout.continuous_positions,
+        content_terminal,
     )
-    values.index_copy_(0, layout.continuous_positions, content_rows)
     return PackedLiteralPrefixEmbeddingResult(
         values=values,
         document_offsets=layout.document_offsets,
@@ -278,15 +303,17 @@ def _prepend_metadata_prefix(
     metadata_document_offsets: torch.Tensor,
     routed: PackedLiteralPrefixEmbeddingResult,
     layout: PackedLiteralPrefixLayout,
+    routed_terminal: torch.Tensor,
 ) -> PackedLiteralPrefixEmbeddingResult:
     """Compose ``metadata, route code, coefficients`` for every document."""
 
     if metadata_document_offsets.shape != layout.document_offsets.shape:
         raise ValueError("metadata prefix layout has the wrong document count")
-    packed = metadata_embedding.forward_prepared(
+    packed = metadata_embedding.forward_prepared_counted(
         metadata_token_ids,
         routed.values,
         layout,
+        routed_terminal,
     )
     route_positions = packed.continuous_positions.index_select(
         0,
@@ -371,164 +398,47 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         self.config = config
         self.sparse_config = sparse_config
 
-    def _project_frontier_rows(
+    def allocate_execution_workspace(
         self,
-        sequence: SparseFrontierEstimatorSequence,
-    ) -> torch.Tensor:
-        """Apply the two statistically justified coefficient embeddings."""
+        reference: torch.Tensor,
+        *,
+        row_capacity: int,
+        document_capacity: int,
+        scale_capacity: int,
+    ) -> SparseMultiLODExecutionWorkspace:
+        """Allocate one reusable high-water arena for the complete NFE."""
 
-        projection_dtype = self.encoder.coefficient_projection_dtype
-        values = sequence.values.to(projection_dtype)
-        valid = torch.arange(
-            values.shape[-1], dtype=torch.int64, device=values.device
-        )[None, :].lt(sequence.valid_counts[:, None])
-        normalized = values.masked_fill(~valid, 0.0) * (
-            sequence.input_scales.to(projection_dtype)
+        route_arguments = dict(
+            row_capacity=row_capacity,
+            document_capacity=document_capacity,
+            scale_capacity=scale_capacity,
+            category_count=16,
         )
-        approximation = sequence.scale_ids.eq(0)
-        detail = ~approximation
-        return self.encoder.project_content_rows(
-            (
-                normalized[
-                    approximation, : self.config.patch_dimensions[0]
-                ],
-                normalized[detail, : self.config.patch_dimensions[1]],
+        projection_arguments = dict(
+            row_capacity=row_capacity,
+            coarse_width=self.config.patch_dimensions[0],
+            detail_width=self.config.patch_dimensions[1],
+            dtype=self.encoder.coefficient_projection_dtype,
+        )
+        return SparseMultiLODExecutionWorkspace(
+            a_route=allocate_counted_epsilon_ztc_route_workspace(
+                reference,
+                **route_arguments,
             ),
-            (
-                sequence.source_to_sequence[approximation],
-                sequence.source_to_sequence[detail],
+            b_route=allocate_counted_epsilon_ztc_route_workspace(
+                reference,
+                **route_arguments,
             ),
-        )
-
-    def _packed_frontier_prefill(
-        self,
-        sequence: SparseFrontierEstimatorSequence,
-        states: torch.Tensor,
-    ) -> PackedEpsilonZTCSequence:
-        """Prepend one geometry row and bind the common field-head operand."""
-
-        header_states = self.sparsity_geometry_projection(
-            sequence.geometry_headers.add(1.0).log2().to(states.dtype)
-        )
-        header_offsets = torch.arange(
-            sequence.geometry_headers.shape[0] + 1,
-            dtype=torch.int64,
-            device=states.device,
-        )
-        packed = _pack_causal_route_prefix(
-            header_states,
-            header_offsets,
-            states,
-            prepare_packed_literal_prefix_layout(
-                header_offsets,
-                sequence.document_offsets,
-            ),
-        )
-        sequence_scale_ids = torch.empty_like(sequence.scale_ids).index_copy(
-            0, sequence.source_to_sequence, sequence.scale_ids
-        )
-        sequence_ordinals = torch.empty_like(sequence.ordinals).index_copy(
-            0, sequence.source_to_sequence, sequence.ordinals
-        )
-        logical_row_terminal = packed.document_offsets[-1]
-        field_mask_tensors = prepare_sparse_attention_band_tensors(
-            packed.document_offsets,
-            packed.local_ordinals,
-            logical_row_terminal,
-            local_window=self.a_epsilon_ztc_estimator.context_length,
-        )
-        return PackedEpsilonZTCSequence(
-            states=packed.values,
-            document_offsets=packed.document_offsets,
-            positions=packed.local_ordinals,
-            query_indices=packed.continuous_positions,
-            field_document_offsets=sequence.document_offsets,
-            field_positions=self._field_positions(
-                sequence_scale_ids,
-                sequence_ordinals,
-            ),
-            contextualizer_block_mask=(
-                build_sparse_packed_local_causal_block_mask_from_tensors(
-                    document_offsets=packed.document_offsets,
-                    positions=packed.local_ordinals,
-                    logical_row_terminal=logical_row_terminal,
-                    local_window=(
-                        self.a_epsilon_ztc_estimator.context_length
-                    ),
-                    block_size=128,
-                    tensors=field_mask_tensors,
+            ground_truth_projection=(
+                allocate_counted_coefficient_projection_workspace(
+                    reference,
+                    **projection_arguments,
                 )
             ),
-        )
-
-    def predict_frontier_successors(
-        self,
-        sequence: SparseFrontierEstimatorSequence,
-    ) -> torch.Tensor:
-        """Teacher-force the same direct field used by causal A rollout."""
-
-        states = self._project_frontier_rows(sequence)
-        field = self.a_epsilon_ztc_estimator.estimate_field(
-            self._packed_frontier_prefill(sequence, states)
-        )
-        return epsilon_ztc_mask_logits(
-            field.index_select(sequence.query_indices),
-            sequence.conditions[:, 0],
-        )
-
-    @torch.no_grad()
-    def sample_frontier_prefill(
-        self,
-        sequence: SparseFrontierEstimatorSequence,
-    ) -> SparseFrontierPrediction:
-        """Begin A rollout without RVQ fitting or an autograd graph."""
-
-        states = self._project_frontier_rows(sequence)
-        sampled = self.a_epsilon_ztc_estimator.sample_prefill(
-            self._packed_frontier_prefill(sequence, states)
-        )
-        return SparseFrontierPrediction(
-            logits=epsilon_ztc_mask_logits(
-                sampled.field.index_select(sequence.query_indices),
-                sequence.conditions[:, 0],
+            a_projection=allocate_counted_coefficient_projection_workspace(
+                reference,
+                **projection_arguments,
             ),
-            cache=sampled.cache,
-        )
-
-    @torch.no_grad()
-    def sample_frontier_append(
-        self,
-        sequence: SparseFrontierEstimatorSequence,
-        state: CausalSampleableCache,
-    ) -> SparseFrontierPrediction:
-        """Append only the newly selected Morton frontier to A's cache."""
-
-        states = self._project_frontier_rows(sequence)
-        document_counts = sequence.document_offsets.diff().to(torch.int64)
-        document_ids = torch.repeat_interleave(
-            torch.arange(
-                document_counts.shape[0],
-                dtype=torch.int64,
-                device=states.device,
-            ),
-            document_counts,
-            output_size=states.shape[0],
-        )
-        positions = sequence.positions + state.next_positions.index_select(
-            0, document_ids
-        )
-        sampled = self.a_epsilon_ztc_estimator.sample_append(
-            states,
-            sequence.document_offsets,
-            positions,
-            state,
-        )
-        return SparseFrontierPrediction(
-            logits=epsilon_ztc_mask_logits(
-                sampled.field.index_select(sequence.query_indices),
-                sequence.conditions[:, 0],
-            ),
-            cache=sampled.cache,
         )
 
     def initialize_frontier_estimator_from_mask_counts_(
@@ -1004,6 +914,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             header_offsets,
             states,
             encoder_execution_layout.field_prefix,
+            execution.logical_row_count,
         )
         estimate = estimator(
             PackedEpsilonZTCSequence(
@@ -1124,6 +1035,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             a_program.token_document_offsets,
             coefficient_rows,
             execution_layout.route_prefix,
+            source_execution.logical_row_count,
         )
         packed = _prepend_metadata_prefix(
             self.encoder.metadata_embedding,
@@ -1131,6 +1043,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             metadata.document_token_offsets,
             routed,
             execution_layout.metadata_prefix,
+            source_execution.logical_row_count + a_program.token_ids.numel(),
         )
         hidden = self.encoder.backbone(
             packed.values,
@@ -1300,6 +1213,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             encoding.tree_route_code.token_document_offsets,
             content_states,
             route_prefix_layout,
+            execution.logical_row_count,
         )
         metadata_prefix_layout = prepare_packed_literal_prefix_layout(
             encoding.metadata_document_offsets,
@@ -1311,6 +1225,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             encoding.metadata_document_offsets,
             routed,
             metadata_prefix_layout,
+            execution.logical_row_count + route_rows.shape[0],
         )
         content_indices = packed.continuous_positions
         logical_row_terminal = metadata_prefix_layout.document_offsets[-1]
@@ -1486,7 +1401,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
 __all__ = [
     "DecodedEpsilonZTCRoute",
     "SampledEpsilonZTCRoute",
-    "SparseFrontierPrediction",
+    "CountedRouteSupervision",
     "SparseMetadataTokenization",
     "SparseMultiLODContinuousSpectralImageTokenizer",
     "SparseMultiLODDecoding",
@@ -1495,6 +1410,8 @@ __all__ = [
     "SparseMultiLODEncoding",
     "SparseMultiLODEncoderExecutionLayout",
     "SparseMultiLODGeometryHeader",
+    "SparseMultiLODForward",
+    "SparseMultiLODExecutionWorkspace",
     "SparseMultiLODOnPolicyTargets",
     "SparseMultiLODOutput",
     "SparseMultiLODSITConfig",
