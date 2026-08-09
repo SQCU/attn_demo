@@ -24,13 +24,18 @@ def _packed_document_id(
     row,
     EXTRA_ROWS_PER_DOCUMENT: tl.constexpr,
     DOCUMENTS: tl.constexpr,
+    DOCUMENT_BITS: tl.constexpr,
 ):
-    document = tl.zeros(row.shape, dtype=tl.int64)
-    for index in tl.static_range(1, DOCUMENTS + 1):
-        end = tl.load(content_offsets + index).to(tl.int64)
-        end += index * EXTRA_ROWS_PER_DOCUMENT
-        document += row >= end
-    return document
+    lower = tl.zeros(row.shape, dtype=tl.int64)
+    upper = tl.full(row.shape, DOCUMENTS, dtype=tl.int64)
+    for _ in tl.static_range(0, DOCUMENT_BITS):
+        midpoint = (lower + upper + 1) // 2
+        boundary = tl.load(content_offsets + midpoint).to(tl.int64)
+        boundary += midpoint * EXTRA_ROWS_PER_DOCUMENT
+        at_or_after = row >= boundary
+        lower = tl.where(at_or_after, midpoint, lower)
+        upper = tl.where(at_or_after, upper, midpoint - 1)
+    return lower
 
 
 @triton.jit(
@@ -72,6 +77,7 @@ def _sparse_encoder_prefix_kernel(
     route_literal_rows,
     metadata_literal_rows,
     DOCUMENTS: tl.constexpr,
+    DOCUMENT_BITS: tl.constexpr,
     ROUTE_ROWS_PER_DOCUMENT: tl.constexpr,
     METADATA_ROWS_PER_DOCUMENT: tl.constexpr,
     BLOCK: tl.constexpr,
@@ -101,6 +107,7 @@ def _sparse_encoder_prefix_kernel(
         row,
         ROUTE_ROWS_PER_DOCUMENT,
         DOCUMENTS,
+        DOCUMENT_BITS,
     )
     route_start = tl.load(
         content_offsets + route_document,
@@ -133,6 +140,7 @@ def _sparse_encoder_prefix_kernel(
         row,
         0,
         DOCUMENTS,
+        DOCUMENT_BITS,
     )
     tl.store(
         route_continuous_positions + row,
@@ -146,6 +154,7 @@ def _sparse_encoder_prefix_kernel(
         row,
         ROUTE_ROWS_PER_DOCUMENT + METADATA_ROWS_PER_DOCUMENT,
         DOCUMENTS,
+        DOCUMENT_BITS,
     )
     metadata_start = tl.load(
         content_offsets + metadata_document,
@@ -188,6 +197,7 @@ def _sparse_encoder_prefix_kernel(
         row,
         1,
         DOCUMENTS,
+        DOCUMENT_BITS,
     )
     field_start = tl.load(
         content_offsets + field_document,
@@ -273,6 +283,7 @@ def prepare_sparse_encoder_prefix_tensors(
         route_literal_rows,
         metadata_literal_rows,
         DOCUMENTS=document_count,
+        DOCUMENT_BITS=max(1, document_count.bit_length()),
         ROUTE_ROWS_PER_DOCUMENT=route_rows_per_document,
         METADATA_ROWS_PER_DOCUMENT=metadata_rows_per_document,
         BLOCK=256,
@@ -323,6 +334,7 @@ def _sparse_attention_band_kernel(
     block_count,
     local_window,
     DOCUMENTS: tl.constexpr,
+    DOCUMENT_BITS: tl.constexpr,
     ATTENTION_BLOCK: tl.constexpr,
     CANDIDATE_CAPACITY: tl.constexpr,
     CANDIDATE_BLOCK: tl.constexpr,
@@ -331,9 +343,13 @@ def _sparse_attention_band_kernel(
     program = tl.program_id(0)
     rows = program * ROWS + tl.arange(0, ROWS)
     row_live = rows < row_count
-    row_documents = tl.zeros((ROWS,), dtype=tl.int64)
-    for index in tl.static_range(1, DOCUMENTS + 1):
-        row_documents += rows >= tl.load(document_offsets + index)
+    row_documents = _packed_document_id(
+        document_offsets,
+        rows,
+        0,
+        DOCUMENTS,
+        DOCUMENT_BITS,
+    )
     tl.store(document_ids + rows, row_documents, mask=row_live)
 
     block_live = program < block_count
@@ -371,11 +387,13 @@ def _sparse_attention_band_kernel(
         (program + 1) * ATTENTION_BLOCK - 1,
         row_count - 1,
     )
-    key_end_document = program.to(tl.int64) * 0
-    for index in tl.static_range(1, DOCUMENTS + 1):
-        key_end_document += key_end_row >= tl.load(
-            document_offsets + index
-        )
+    key_end_document = _packed_document_id(
+        document_offsets,
+        key_end_row,
+        0,
+        DOCUMENTS,
+        DOCUMENT_BITS,
+    )
     document_end_row = tl.load(
         document_offsets + key_end_document + 1,
         mask=block_live,
@@ -443,6 +461,7 @@ def prepare_sparse_attention_band_tensors(
         block_count,
         local_window,
         DOCUMENTS=document_count,
+        DOCUMENT_BITS=max(1, document_count.bit_length()),
         ATTENTION_BLOCK=block_size,
         CANDIDATE_CAPACITY=candidate_capacity,
         CANDIDATE_BLOCK=triton.next_power_of_2(candidate_capacity),

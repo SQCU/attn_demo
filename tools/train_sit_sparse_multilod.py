@@ -433,29 +433,6 @@ def train(
         diloco.load_state_dict(checkpoint["diloco_state"])
 
     compile_codec_model(model, configuration)
-    warmup_sampling = _sampling_configuration(
-        configuration,
-        curriculum.active_scale_count,
-    )
-    warmup_perplexity = (
-        float(warmup_sampling.category_count) - 1.0e-3
-    )
-    warmup_coefficients = data_module.coefficient_program(
-        initial_sample_ids,
-        warmup_sampling.maximum_scale_count,
-    )
-    with torch.random.fork_rng(devices=(device.index or 0,)):
-        warmup = sample_sparse_frontier(
-            warmup_coefficients,
-            model,
-            warmup_sampling,
-            estimator_perplexity=(warmup_perplexity,) * (
-                curriculum.active_scale_count
-            ),
-        )
-        sparse_frontier_losses(warmup.trace).nll.backward()
-    model.zero_grad(set_to_none=True)
-    del warmup, warmup_coefficients
 
     if diloco is not None:
         diloco.start()
@@ -676,7 +653,6 @@ def train(
     report_preparation_seconds = 0.0
     report_frontier_and_preparation_pipeline_seconds = 0.0
     report_frontier_sampling_seconds = 0.0
-    report_frontier_backward_seconds = 0.0
     report_document_packing_seconds = 0.0
     report_document_packing_wait_seconds = 0.0
     profiled_device_events = None
@@ -780,39 +756,6 @@ def train(
         document_packing_result = stage_document_batch(
             sampled_frontiers, packing_dependency, device_events is not None
         )
-        # The sampled A-policy graph is independent of the subsequent packed
-        # autoencoder call. Retiring it now preserves the exact summed
-        # gradient while preventing both graphs from occupying the device at
-        # once. The synchronizer's FP accumulation buffers carry these
-        # gradients into the final model-call reduction.
-        synchronizer.begin_microbatch(final=False)
-        frontier_backward_started = time.perf_counter()
-        frontier_backward_device_started = (
-            torch.cuda.Event(enable_timing=True)
-            if device_events is not None
-            else None
-        )
-        frontier_backward_device_finished = (
-            torch.cuda.Event(enable_timing=True)
-            if device_events is not None
-            else None
-        )
-        if frontier_backward_device_started is not None:
-            frontier_backward_device_started.record()
-        (
-            float(training["frontier_loss_weight"]) * frontier.nll
-        ).backward()
-        synchronizer.accumulate()
-        report_frontier_backward_seconds += (
-            time.perf_counter() - frontier_backward_started
-        )
-        if frontier_backward_device_finished is not None:
-            frontier_backward_device_finished.record()
-            device_events.append((
-                "frontier_backward",
-                frontier_backward_device_started,
-                frontier_backward_device_finished,
-            ))
         ground_truth_tree_law = (
             sparse_tree_law_from_packed(
                 sampled_frontiers.ground_truth_coefficients,
@@ -1042,7 +985,10 @@ def train(
                             encoded.on_policy_targets,
                         )
                     )
-            total = reconstruction.total * document_weight
+            total = (
+                reconstruction.total
+                + float(training["frontier_loss_weight"]) * frontier.nll
+            ) * document_weight
             if losses_finished is not None:
                 losses_finished.record()
                 device_events.append(
@@ -1496,9 +1442,6 @@ def train(
                 "frontier_sampling_host_seconds": (
                     report_frontier_sampling_seconds / telemetry_interval
                 ),
-                "frontier_backward_host_seconds": (
-                    report_frontier_backward_seconds / telemetry_interval
-                ),
                 "document_packing_host_seconds": (
                     report_document_packing_seconds / telemetry_interval
                 ),
@@ -1629,7 +1572,6 @@ def train(
             report_preparation_seconds = 0.0
             report_frontier_and_preparation_pipeline_seconds = 0.0
             report_frontier_sampling_seconds = 0.0
-            report_frontier_backward_seconds = 0.0
             report_document_packing_seconds = 0.0
             report_document_packing_wait_seconds = 0.0
             profiled_device_events = None
