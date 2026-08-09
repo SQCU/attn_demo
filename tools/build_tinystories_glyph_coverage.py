@@ -87,15 +87,20 @@ def _reconstructed_bbox(
     for position, code in enumerate(codes):
         phase = x_q6 & (PHASE_COUNT - 1)
         x = x_q6 // PHASE_COUNT
-        offset_x, offset_y, width, height = glyph_boxes[code, phase]
-        left = min(left, x + int(offset_x))
-        top = min(top, int(offset_y))
-        right = max(right, x + int(offset_x) + int(width))
-        bottom = max(bottom, int(offset_y) + int(height))
+        offset_x, offset_y, ink_left, ink_top, ink_right, ink_bottom = (
+            glyph_boxes[code, phase]
+        )
+        if ink_right > ink_left and ink_bottom > ink_top:
+            left = min(left, x + int(offset_x))
+            top = min(top, int(offset_y))
+            right = max(right, x + int(offset_x) + int(ink_right))
+            bottom = max(bottom, int(offset_y) + int(ink_bottom))
         if position + 1 < len(codes):
             x_q6 += int(pair_advances[code, codes[position + 1]])
         else:
             x_q6 += int(glyph_advances[code])
+    logical_right = (x_q6 + PHASE_COUNT // 2) // PHASE_COUNT
+    right = max(right, logical_right)
     return (left, top, right, bottom)
 
 
@@ -146,7 +151,7 @@ def main() -> None:
         (styles, CODEPOINT_COUNT, CODEPOINT_COUNT), dtype=np.int32
     )
     glyph_boxes = np.empty(
-        (styles, CODEPOINT_COUNT, PHASE_COUNT, 4), dtype=np.int16
+        (styles, CODEPOINT_COUNT, PHASE_COUNT, 6), dtype=np.int16
     )
     coverage_offsets = [0]
     coverage_count = 0
@@ -187,16 +192,21 @@ def main() -> None:
                             start=(phase / PHASE_COUNT, 0.0),
                         )
                         width, height = mask.size
-                        glyph_boxes[style, code, phase] = (
-                            offset_x,
-                            offset_y,
-                            width,
-                            height,
-                        )
                         values = np.asarray(mask, dtype=np.uint8).reshape(
                             height, width
                         )
                         ys, xs = np.nonzero(values)
+                        if ys.shape[0]:
+                            ink_box = (
+                                xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+                            )
+                        else:
+                            ink_box = (0, 0, 0, 0)
+                        glyph_boxes[style, code, phase] = (
+                            offset_x,
+                            offset_y,
+                            *ink_box,
+                        )
                         ys.astype(np.int16, copy=False).tofile(coverage_y_stream)
                         xs.astype(np.int16, copy=False).tofile(coverage_x_stream)
                         values[ys, xs].tofile(coverage_alpha_stream)
