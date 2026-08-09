@@ -610,7 +610,6 @@ class _EpsilonZTCFieldHead(nn.Module):
             std=0.01 * config.contextualizer.hidden_dim**-0.5,
         )
         nn.init.zeros_(self.contextualizer.state_projection.bias)
-        self.contextualizer.condition_projection.requires_grad_(False)
         self.minimum_precision = float(config.minimum_precision)
         self.context_length = int(config.contextualizer.context_length)
 
