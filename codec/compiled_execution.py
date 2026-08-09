@@ -29,16 +29,9 @@ def compile_codec_dnn_scopes(model, configuration: dict[str, object]) -> None:
     compiler = configuration["compiler"]
     if not bool(compiler["enabled"]):
         return
-    options = dict(compiler["options"])
-    if bool(compiler["dynamic"]):
-        # Sparse MoE routes legitimately cross 16,383 rows.  Inductor's
-        # default stable-sort lowering selects int16 indices below that value
-        # and guards the selection, forcing a new graph at the boundary.
-        # Decomposed sort uses int32 indices for every live-row extent.
-        options.setdefault("triton.decompose_sort_ops", True)
     arguments = {
         "backend": str(compiler["backend"]),
-        "options": options,
+        "options": dict(compiler["options"]),
         "fullgraph": bool(compiler["fullgraph"]),
         "dynamic": bool(compiler["dynamic"]),
     }
