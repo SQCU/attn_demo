@@ -18,6 +18,9 @@ from de_fault_transformer.ffn import (
     prepare_sm120_grouped_training_state,
     refresh_sm120_scaled_fp8_training_weight_shadows,
 )
+from de_fault_transformer.human_sand_execution import (
+    HumanSandExecutionWorkspace,
+)
 from dc_attention import (
     DCAttentionConfig,
     DCAttentionLayer,
@@ -136,9 +139,20 @@ class _PackedCausalBlock(nn.Module):
         self.num_heads = config.num_heads
         self.head_dim = config.hidden_dim // config.num_heads
 
-    def prepare_compiled_execution_(self, maximum_sequence_rows: int) -> None:
-        self.qkv.preflight(maximum_sequence_rows)
-        self.attention_output.preflight(maximum_sequence_rows)
+    def prepare_compiled_execution_(
+        self,
+        maximum_sequence_rows: int,
+        *,
+        human_sand_workspace: HumanSandExecutionWorkspace | None,
+    ) -> None:
+        self.qkv.preflight(
+            maximum_sequence_rows,
+            human_sand_workspace=human_sand_workspace,
+        )
+        self.attention_output.preflight(
+            maximum_sequence_rows,
+            human_sand_workspace=human_sand_workspace,
+        )
         self.attention.prepare_compiled_execution_()
         self.mlp.prepare_compiled_execution_()
 
@@ -226,6 +240,7 @@ class PackedCausalTransformer(nn.Module):
         maximum_routed_rows: int | None,
         maximum_sequence_rows: int | None,
         prepare_expert_providers: bool = True,
+        human_sand_workspace: HumanSandExecutionWorkspace | None = None,
     ) -> "PackedCausalTransformer":
         if prepare_expert_providers:
             raise RuntimeError(
@@ -239,12 +254,16 @@ class PackedCausalTransformer(nn.Module):
             for grouped_expert in grouped_experts:
                 grouped_expert.enable_four_over_six_native_training_(
                     maximum_routed_rows=maximum_routed_rows,
+                    human_sand_workspace=human_sand_workspace,
                 )
         prepare_sm120_grouped_training_state(grouped_experts)
         if maximum_sequence_rows is None:
             raise ValueError("low-precision projections require a row capacity")
         for layer in self.layers:
-            layer.prepare_compiled_execution_(maximum_sequence_rows)
+            layer.prepare_compiled_execution_(
+                maximum_sequence_rows,
+                human_sand_workspace=human_sand_workspace,
+            )
         return self
 
     def refresh_low_precision_training_state_(self) -> None:

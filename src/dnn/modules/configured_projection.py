@@ -6,6 +6,9 @@ from de_fault_transformer.factorized_projection import (
     IndependentInputProjectionBank,
     IndependentProjectionConfig,
 )
+from de_fault_transformer.human_sand_execution import (
+    HumanSandExecutionWorkspace,
+)
 
 
 class ConfiguredProjection(nn.Module):
@@ -59,8 +62,16 @@ class ConfiguredProjection(nn.Module):
 
         return self.operation.operations[0].weight
 
-    def preflight(self, maximum_rows: int) -> None:
-        self.operation.preflight((maximum_rows,))
+    def preflight(
+        self,
+        maximum_rows: int,
+        *,
+        human_sand_workspace: HumanSandExecutionWorkspace | None = None,
+    ) -> None:
+        self.operation.preflight(
+            (maximum_rows,),
+            human_sand_workspace=human_sand_workspace,
+        )
 
     def refresh_low_precision_training_state_(self) -> None:
         self.operation.refresh_low_precision_training_state_()

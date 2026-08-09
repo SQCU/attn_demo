@@ -195,7 +195,7 @@ def epsilon_ztc_field_config_from_mapping(
     )
     contextualizer = CausalAuxiliaryHeadConfig(
         hidden_dim=int(config["hidden_dim"]),
-        conditioning_dim=1,
+        conditioning_dim=None,
         output_dim=8,
         num_heads=int(config["num_heads"]),
         normalization_eps=float(config["normalization_eps"]),

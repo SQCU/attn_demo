@@ -14,6 +14,9 @@ from de_fault_transformer.integer_metadata_rvq import (
     PackedIntegerMetadataTokens,
     straight_through_integer_atoms,
 )
+from de_fault_transformer.human_sand_execution import (
+    HumanSandExecutionWorkspace,
+)
 from de_fault_transformer.packed_literal_prefix import (
     PackedLiteralPrefixEmbeddingResult,
     PackedLiteralPrefixLayout,
@@ -49,6 +52,7 @@ from .epsilon_ztc_route import (
     epsilon_ztc_field_positions,
     execute_counted_epsilon_ztc_route,
 )
+from .configured_projection import ConfiguredProjection
 from .spectral_image_tokenizer_config import ContinuousSITConfig
 from .spectral_image_tokenizer_decoder import (
     ContinuousSITDecoder,
@@ -283,6 +287,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         dtype: torch.dtype,
     ) -> None:
         super().__init__()
+        self.human_sand_execution_workspace = HumanSandExecutionWorkspace()
         self.encoder = ContinuousSITEncoder(
             config,
             device=device,
@@ -293,10 +298,11 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             device=device,
             dtype=dtype,
         )
-        self.sparsity_geometry_projection = nn.Linear(
+        self.sparsity_geometry_projection = ConfiguredProjection(
             5,
             config.hidden_dim,
-            bias=config.projection_bias,
+            config.encoder_backbone.projection,
+            seed_offset=30000,
             device=device,
             dtype=dtype,
         )
@@ -565,11 +571,17 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             maximum_documents=maximum_documents,
             maximum_sequence_rows=maximum_sequence_rows,
             prepare_expert_providers=False,
+            human_sand_workspace=self.human_sand_execution_workspace,
         )
         self.decoder.prepare_compiled_execution_(
             maximum_documents=maximum_documents,
             maximum_sequence_rows=maximum_sequence_rows,
             prepare_expert_providers=False,
+            human_sand_workspace=self.human_sand_execution_workspace,
+        )
+        self.sparsity_geometry_projection.preflight(
+            maximum_documents,
+            human_sand_workspace=self.human_sand_execution_workspace,
         )
         encoder_top_k = self.config.encoder_backbone.ffn.top_k
         decoder_top_k = self.config.decoder_backbone.ffn.top_k
@@ -597,6 +609,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             estimator.prepare_compiled_execution_(
                 maximum_documents=maximum_documents,
                 maximum_content_rows=maximum_content_rows,
+                human_sand_workspace=self.human_sand_execution_workspace,
             )
         return self
 

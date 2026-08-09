@@ -16,6 +16,9 @@ from de_fault_transformer.factorized_projection import (
     IndependentInputProjectionBank,
     IndependentProjectionConfig,
 )
+from de_fault_transformer.human_sand_execution import (
+    HumanSandExecutionWorkspace,
+)
 
 from .sparse_packed_attention import build_sparse_packed_local_causal_block_mask
 from .rvq_route_search import residual_vq_route_ids
@@ -335,13 +338,27 @@ class EpsilonZTCFieldRVQ(nn.Module):
         self,
         maximum_documents: int,
         maximum_rows: int,
+        *,
+        human_sand_workspace: HumanSandExecutionWorkspace,
     ) -> None:
         """Pack the ordinary full-prefix position projections once."""
 
-        self.position_hidden_projection.preflight((maximum_rows,))
-        self.position_output_projection.preflight((maximum_rows,))
-        self.document_source_projection.preflight((maximum_rows,))
-        self.document_projection.preflight((maximum_documents,))
+        self.position_hidden_projection.preflight(
+            (maximum_rows,),
+            human_sand_workspace=human_sand_workspace,
+        )
+        self.position_output_projection.preflight(
+            (maximum_rows,),
+            human_sand_workspace=human_sand_workspace,
+        )
+        self.document_source_projection.preflight(
+            (maximum_rows,),
+            human_sand_workspace=human_sand_workspace,
+        )
+        self.document_projection.preflight(
+            (maximum_documents,),
+            human_sand_workspace=human_sand_workspace,
+        )
 
     def _document_latents(
         self,
@@ -618,12 +635,14 @@ class _EpsilonZTCFieldHead(nn.Module):
         *,
         maximum_documents: int,
         maximum_content_rows: int,
+        human_sand_workspace: HumanSandExecutionWorkspace,
     ) -> None:
         # Cached projections allocate their execution plans once at the full
         # document-prefix plus content capacity. Runtime terminals still keep
         # inactive rows out of projection, normalization, and attention work.
         self.contextualizer.prepare_execution_operands_(
-            maximum_documents + maximum_content_rows
+            maximum_documents + maximum_content_rows,
+            human_sand_workspace=human_sand_workspace,
         )
 
     def initialize_from_targets_(
@@ -799,14 +818,17 @@ class EpsilonZTCFieldEstimator(nn.Module):
         *,
         maximum_documents: int,
         maximum_content_rows: int,
+        human_sand_workspace: HumanSandExecutionWorkspace,
     ) -> None:
         self.head.prepare_compiled_execution_(
             maximum_documents=maximum_documents,
             maximum_content_rows=maximum_content_rows,
+            human_sand_workspace=human_sand_workspace,
         )
         self.rvq.prepare_execution_(
             maximum_documents,
             maximum_content_rows,
+            human_sand_workspace=human_sand_workspace,
         )
 
     def _forward_tensors(

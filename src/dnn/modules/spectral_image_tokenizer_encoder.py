@@ -11,6 +11,9 @@ from de_fault_transformer.factorized_projection import (
     SharedBasisInputProjectionBank,
     TiedInputProjectionBank,
 )
+from de_fault_transformer.human_sand_execution import (
+    HumanSandExecutionWorkspace,
+)
 from de_fault_transformer.integer_metadata_rvq import (
     IntegerMetadataRVQ,
     PackedIntegerDescriptorRows,
@@ -167,6 +170,7 @@ class ContinuousSITEncoder(nn.Module):
         maximum_documents: int | None,
         maximum_sequence_rows: int | None = None,
         prepare_expert_providers: bool = True,
+        human_sand_workspace: HumanSandExecutionWorkspace | None = None,
     ) -> "ContinuousSITEncoder":
         backbone = self.config.encoder_backbone
         top_k = backbone.ffn.top_k
@@ -192,8 +196,12 @@ class ContinuousSITEncoder(nn.Module):
             maximum_routed_rows=maximum_routed_rows,
             maximum_sequence_rows=maximum_sequence_rows,
             prepare_expert_providers=prepare_expert_providers,
+            human_sand_workspace=human_sand_workspace,
         )
-        self.latent_projection.preflight(maximum_sequence_rows)
+        self.latent_projection.preflight(
+            maximum_sequence_rows,
+            human_sand_workspace=human_sand_workspace,
+        )
         if (
             self.factorized_patch_embeddings is not None
             and self.config.tokens_per_scale is not None
