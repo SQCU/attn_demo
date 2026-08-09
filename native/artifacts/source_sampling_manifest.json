@@ -1,4 +1,9 @@
 {
-  "artifacts": {},
+  "artifacts": {
+    "darwin-arm64-torch2.13.0-cpu-cxx11abi1": {
+      "path": "source_sampling-darwin-arm64-torch2.13.0-cpu-cxx11abi1.so",
+      "sha256": "b7e8d1694a15d49ab9f79277b44aa51ed17154faf0562af744f3586d43d9d7ca"
+    }
+  },
   "format": "attn_demo_source_sampling_aot_v1"
 }

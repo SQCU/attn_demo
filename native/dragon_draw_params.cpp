@@ -19,16 +19,26 @@ uint64_t stream_seed(uint64_t base, uint64_t sample, uint64_t stream) {
 
 void draw_one(at::Tensor row, int64_t sheet_count, uint64_t seed) {
   auto generator = at::detail::createCPUGenerator(seed);
-  at::randint_out(row.narrow(0, 0, 1), sheet_count, {1}, generator);
-  at::randn_out(row.narrow(0, 1, 4), {4}, generator);
-  at::rand_out(row.narrow(0, 5, 1), {1}, generator).mul_(0.5).sub_(0.25);
-  at::rand_out(row.narrow(0, 6, 1), {1}, generator).mul_(2.0 * M_PI);
-  at::rand_out(row.narrow(0, 7, 2), {2}, generator).mul_(0.9).sub_(0.45).exp_();
-  at::rand_out(row.narrow(0, 9, 1), {1}, generator).mul_(0.5).sub_(0.25);
-  at::rand_out(row.narrow(0, 10, 2), {2}, generator).mul_(0.7).sub_(0.35);
-  at::rand_out(row.narrow(0, 12, 12), {12}, generator);
-  at::rand_out(row.narrow(0, 24, 1), {1}, generator).mul_(2.0 * M_PI);
-  at::randn_out(row.narrow(0, 25, 2), {2}, generator);
+  auto sheet = row.narrow(0, 0, 1);
+  auto quaternion = row.narrow(0, 1, 4);
+  auto offset = row.narrow(0, 5, 1);
+  auto angle = row.narrow(0, 6, 1);
+  auto scale = row.narrow(0, 7, 2);
+  auto shear = row.narrow(0, 9, 1);
+  auto translation = row.narrow(0, 10, 2);
+  auto colors = row.narrow(0, 12, 12);
+  auto phase = row.narrow(0, 24, 1);
+  auto frequency = row.narrow(0, 25, 2);
+  at::randint_out(sheet, sheet_count, {1}, generator);
+  at::randn_out(quaternion, {4}, generator);
+  at::rand_out(offset, {1}, generator).mul_(0.5).sub_(0.25);
+  at::rand_out(angle, {1}, generator).mul_(2.0 * M_PI);
+  at::rand_out(scale, {2}, generator).mul_(0.9).sub_(0.45).exp_();
+  at::rand_out(shear, {1}, generator).mul_(0.5).sub_(0.25);
+  at::rand_out(translation, {2}, generator).mul_(0.7).sub_(0.35);
+  at::rand_out(colors, {12}, generator);
+  at::rand_out(phase, {1}, generator).mul_(2.0 * M_PI);
+  at::randn_out(frequency, {2}, generator);
 }
 
 void dragon_draw_params_out(
