@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Explicitly build offsets and identities for authoritative TinyStories bytes."""
+"""Stream an offsets-only index over authoritative TinyStories bytes."""
 
 from argparse import ArgumentParser
+from contextlib import ExitStack
 import hashlib
 import json
 from pathlib import Path
+import struct
 import sys
-
-import numpy as np
+from typing import BinaryIO
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,10 +23,57 @@ from src.data.tinystories_corpus_index import (  # noqa: E402
 
 STORY_SEPARATOR = b"<|endoftext|>"
 MINIMUM_STORY_BYTES = 20
+I64_PAIR = struct.Struct("<qq")
+I32 = struct.Struct("<i")
 
 
-def _write_array(path: Path, values: object, dtype: str) -> None:
-    np.asarray(values, dtype=dtype).tofile(path)
+class _FamilyWriter:
+    """Four fixed-width streams; memory is independent of entry count."""
+
+    def __init__(self, destination: Path, name: str, stack: ExitStack) -> None:
+        self.name = name
+        self._filenames = {
+            "spans": f"{name}.spans.i64",
+            "identities": f"{name}.identities.u8",
+            "variants": f"{name}.variants.i32",
+            "depths": f"{name}.depths.i32",
+        }
+        self._streams: dict[str, BinaryIO] = {
+            field: stack.enter_context((destination / filename).open("xb"))
+            for field, filename in self._filenames.items()
+        }
+        self._digests = {
+            field: hashlib.sha256() for field in self._filenames
+        }
+        self._byte_sizes = {field: 0 for field in self._filenames}
+        self.entry_count = 0
+
+    def _write(self, field: str, payload: bytes) -> None:
+        self._streams[field].write(payload)
+        self._digests[field].update(payload)
+        self._byte_sizes[field] += len(payload)
+
+    def write(
+        self,
+        start: int,
+        stop: int,
+        identity: bytes,
+        variant: int,
+        depth: int,
+    ) -> None:
+        self._write("spans", I64_PAIR.pack(start, stop))
+        self._write("identities", identity)
+        self._write("variants", I32.pack(variant))
+        self._write("depths", I32.pack(depth))
+        self.entry_count += 1
+
+    def manifest(self) -> dict[str, object]:
+        artifacts: dict[str, object] = {"entry_count": self.entry_count}
+        for field, filename in self._filenames.items():
+            artifacts[f"{field}_file"] = filename
+            artifacts[f"{field}_byte_size"] = self._byte_sizes[field]
+            artifacts[f"{field}_sha256"] = self._digests[field].hexdigest()
+        return artifacts
 
 
 def _canonical_identity(raw_text: bytes) -> bytes | None:
@@ -37,9 +85,7 @@ def _canonical_identity(raw_text: bytes) -> bytes | None:
     return hashlib.sha256(canonical).digest()
 
 
-def _build_mirror(source: Path) -> tuple[list[tuple[int, int]], list[bytes], int, str]:
-    spans: list[tuple[int, int]] = []
-    identities: list[bytes] = []
+def _build_mirror(source: Path, output: _FamilyWriter) -> tuple[int, str]:
     digest = hashlib.sha256()
     pending = bytearray()
     pending_start = 0
@@ -50,28 +96,30 @@ def _build_mirror(source: Path) -> tuple[list[tuple[int, int]], list[bytes], int
             while (boundary := pending.find(STORY_SEPARATOR)) >= 0:
                 identity = _canonical_identity(bytes(pending[:boundary]))
                 if identity is not None:
-                    spans.append((pending_start, pending_start + boundary))
-                    identities.append(identity)
+                    output.write(
+                        pending_start,
+                        pending_start + boundary,
+                        identity,
+                        -1,
+                        -1,
+                    )
                 consumed = boundary + len(STORY_SEPARATOR)
                 del pending[:consumed]
                 pending_start += consumed
         if pending:
             identity = _canonical_identity(bytes(pending))
             if identity is not None:
-                spans.append((pending_start, pending_start + len(pending)))
-                identities.append(identity)
-    return spans, identities, source.stat().st_size, digest.hexdigest()
+                output.write(
+                    pending_start,
+                    pending_start + len(pending),
+                    identity,
+                    -1,
+                    -1,
+                )
+    return source.stat().st_size, digest.hexdigest()
 
 
-def _build_rewrites(
-    source: Path,
-) -> tuple[
-    list[tuple[int, int]], list[bytes], list[int], list[int], int, str
-]:
-    spans: list[tuple[int, int]] = []
-    identities: list[bytes] = []
-    variants: list[int] = []
-    depths: list[int] = []
+def _build_rewrites(source: Path, output: _FamilyWriter) -> tuple[int, str]:
     digest = hashlib.sha256()
     line_start = 0
     with source.open("rb", buffering=0) as stream:
@@ -85,44 +133,15 @@ def _build_rewrites(
                         str(level["text"]).encode("utf-8")
                     )
                     if identity is not None:
-                        spans.append((line_start, line_stop))
-                        identities.append(identity)
-                        variants.append(variant)
-                        depths.append(int(level["depth"]))
+                        output.write(
+                            line_start,
+                            line_stop,
+                            identity,
+                            variant,
+                            int(level["depth"]),
+                        )
             line_start = line_stop
-    return (
-        spans,
-        identities,
-        variants,
-        depths,
-        source.stat().st_size,
-        digest.hexdigest(),
-    )
-
-
-def _write_family(
-    destination: Path,
-    name: str,
-    spans: list[tuple[int, int]],
-    identities: list[bytes],
-    variants: list[int],
-    depths: list[int],
-) -> dict[str, object]:
-    filenames = {
-        "spans_file": f"{name}.spans.i64",
-        "identities_file": f"{name}.identities.u8",
-        "variants_file": f"{name}.variants.i32",
-        "depths_file": f"{name}.depths.i32",
-    }
-    _write_array(destination / filenames["spans_file"], spans, "<i8")
-    _write_array(
-        destination / filenames["identities_file"],
-        [tuple(identity) for identity in identities],
-        "u1",
-    )
-    _write_array(destination / filenames["variants_file"], variants, "<i4")
-    _write_array(destination / filenames["depths_file"], depths, "<i4")
-    return {"entry_count": len(spans), **filenames}
+    return source.stat().st_size, digest.hexdigest()
 
 
 def main() -> None:
@@ -136,51 +155,32 @@ def main() -> None:
     destination = arguments.destination.expanduser().resolve()
     destination.mkdir(parents=True, exist_ok=False)
 
-    mirror_spans, mirror_ids, mirror_size, mirror_sha = _build_mirror(mirror)
-    (
-        rewrite_spans,
-        rewrite_ids,
-        rewrite_variants,
-        rewrite_depths,
-        rewrite_size,
-        rewrite_sha,
-    ) = _build_rewrites(rewrites)
-    if not mirror_spans or not rewrite_spans:
-        raise ValueError("TinyStories index requires nonempty mirror and rewrite families")
-
-    mirror_manifest = _write_family(
-        destination,
-        "mirror",
-        mirror_spans,
-        mirror_ids,
-        [-1] * len(mirror_spans),
-        [-1] * len(mirror_spans),
-    )
-    rewrite_manifest = _write_family(
-        destination,
-        "rewrite",
-        rewrite_spans,
-        rewrite_ids,
-        rewrite_variants,
-        rewrite_depths,
-    )
-    manifest = {
-        "format": TINYSTORIES_CORPUS_INDEX_FORMAT,
-        "family_sampling": "uniform_then_uniform_within_family",
-        "mirror": {
-            **mirror_manifest,
-            "source_byte_size": mirror_size,
-            "source_sha256": mirror_sha,
-            "content_identity": "sha256_canonical_text",
-        },
-        "rewrite": {
-            **rewrite_manifest,
-            "source_byte_size": rewrite_size,
-            "source_sha256": rewrite_sha,
-            "content_identity": "sha256_canonical_selected_level_text",
-            "span_semantics": "full_jsonl_record_plus_rewrite_variant",
-        },
-    }
+    with ExitStack() as stack:
+        mirror_output = _FamilyWriter(destination, "mirror", stack)
+        rewrite_output = _FamilyWriter(destination, "rewrite", stack)
+        mirror_size, mirror_sha = _build_mirror(mirror, mirror_output)
+        rewrite_size, rewrite_sha = _build_rewrites(rewrites, rewrite_output)
+        if mirror_output.entry_count == 0 or rewrite_output.entry_count == 0:
+            raise ValueError(
+                "TinyStories index requires nonempty mirror and rewrite families"
+            )
+        manifest = {
+            "format": TINYSTORIES_CORPUS_INDEX_FORMAT,
+            "family_sampling": "uniform_then_uniform_within_family",
+            "mirror": {
+                **mirror_output.manifest(),
+                "source_byte_size": mirror_size,
+                "source_sha256": mirror_sha,
+                "content_identity": "sha256_canonical_text",
+            },
+            "rewrite": {
+                **rewrite_output.manifest(),
+                "source_byte_size": rewrite_size,
+                "source_sha256": rewrite_sha,
+                "content_identity": "sha256_canonical_selected_level_text",
+                "span_semantics": "full_jsonl_record_plus_rewrite_variant",
+            },
+        }
     (destination / "manifest.json").write_text(
         json.dumps(manifest, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
