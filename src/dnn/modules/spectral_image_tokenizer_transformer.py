@@ -48,13 +48,13 @@ class _PackedSequenceMLP(nn.Module):
             raise TypeError(
                 "packed SIT transformer admits grouped sparse MoE FFN only"
             )
-        if config.ffn_training_precision not in (
+        if config.ffn.training_precision not in (
             "bf16",
             "four_over_six_nvfp4",
         ):
             raise ValueError(
                 "unsupported SIT FFN training precision "
-                f"{config.ffn_training_precision!r}"
+                f"{config.ffn.training_precision!r}"
             )
     def forward(self, values: torch.Tensor) -> torch.Tensor:
         return self.network(values)

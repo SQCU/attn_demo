@@ -33,10 +33,7 @@ class ContinuousSITTransformerConfig:
     rope_theta: float
     rotary_dims: int
     projection: IndependentProjectionConfig
-    ffn_training_precision: str
     ffn: FFNConfig
-    router_bias_update_rate: float
-    quack_dynamic_scheduler: bool
 
 
 @dataclass(frozen=True, slots=True)

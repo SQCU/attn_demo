@@ -73,6 +73,12 @@ def _ffn_config_from_mapping(
         sm120_static_fp8_weight_shadows=bool(
             ffn_values["sm120_static_fp8_weight_shadows"]
         ),
+        router_bias_update_rate=float(
+            ffn_values["router_bias_update_rate"]
+        ),
+        quack_dynamic_scheduler=bool(
+            ffn_values["quack_dynamic_scheduler"]
+        ),
     )
 
 
@@ -145,10 +151,7 @@ def _transformer_config_from_mapping(
                 config["projection"]["row_plan_growth_factor"]
             ),
         ),
-        ffn_training_precision=str(ffn_values["training_precision"]),
         ffn=_ffn_config_from_mapping(config, ffn_values),
-        router_bias_update_rate=float(ffn_values["router_bias_update_rate"]),
-        quack_dynamic_scheduler=bool(ffn_values["quack_dynamic_scheduler"]),
     )
 
 
