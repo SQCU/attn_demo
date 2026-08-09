@@ -43,6 +43,9 @@ class PackedSparseHaarCoefficients:
     significant: torch.Tensor
     successor_masks: torch.Tensor
     logical_row_count: torch.Tensor
+    status: torch.Tensor
+    required_row_capacity: torch.Tensor
+    required_work_capacity: torch.Tensor
     scale_offsets: torch.Tensor
     scale_document_offsets: torch.Tensor
     scale_capacities: torch.Tensor
@@ -69,6 +72,9 @@ class PackedSparseHaarCoefficients:
             self.significant,
             self.successor_masks,
             self.logical_row_count,
+            self.status,
+            self.required_row_capacity,
+            self.required_work_capacity,
             self.scale_offsets,
             self.scale_document_offsets,
             self.scale_capacities,
@@ -327,6 +333,9 @@ def analyze_batched_analytic_sparse_haar(
         significant=workspace.significant,
         successor_masks=workspace.successor_masks,
         logical_row_count=workspace.logical_row_count,
+        status=workspace.status,
+        required_row_capacity=workspace.required_row_capacity,
+        required_work_capacity=workspace.required_work_capacity,
         scale_offsets=workspace.scale_offsets[: scales + 1],
         scale_document_offsets=workspace.scale_document_offsets[
             :scales, : documents + 1

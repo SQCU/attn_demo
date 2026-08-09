@@ -805,22 +805,30 @@ def _emit_rows_kernel(
                     maximum,
                     tl.where(detail_live, tl.abs(detail), 0.0),
                 )
-        class0 = tl.load(work_classes + first, mask=detail_live, other=0)
+        class0 = tl.load(work_classes + first, mask=cell_live, other=0)
         class1 = tl.load(work_classes + ur_root, mask=detail_live, other=0)
         class2 = tl.load(work_classes + ll_root, mask=detail_live, other=0)
         class3 = tl.load(work_classes + lr_root, mask=detail_live, other=0)
         same_constant = (
-            (class0 >= 2)
-            & (class0 <= 3)
-            & (class0 == class1)
-            & (class0 == class2)
-            & (class0 == class3)
+            ((scale == 0) & (class0 >= 2) & (class0 <= 3))
+            | (
+                (scale != 0)
+                & (class0 >= 2)
+                & (class0 <= 3)
+                & (class0 == class1)
+                & (class0 == class2)
+                & (class0 == class3)
+            )
         )
         all_background = (
-            (class0 == 1)
-            & (class1 == 1)
-            & (class2 == 1)
-            & (class3 == 1)
+            ((scale == 0) & (class0 == 1))
+            | (
+                (scale != 0)
+                & (class0 == 1)
+                & (class1 == 1)
+                & (class2 == 1)
+                & (class3 == 1)
+            )
         )
         colors_min = tl.full(row_local.shape, float("inf"), tl.float32)
         colors_max = tl.full(row_local.shape, -float("inf"), tl.float32)
@@ -829,7 +837,7 @@ def _emit_rows_kernel(
             for color in range(4):
                 color_value = tl.load(
                     parameter + 12 + color * 3 + channel,
-                    mask=detail_live,
+                    mask=cell_live,
                     other=0.0,
                 )
                 colors_min = tl.minimum(colors_min, color_value)
@@ -839,12 +847,12 @@ def _emit_rows_kernel(
                 tl.abs(
                     tl.load(
                         parameter + 21 + channel,
-                        mask=detail_live,
+                        mask=cell_live,
                         other=0.0,
                     )
                     - tl.load(
                         parameter + 18 + channel,
-                        mask=detail_live,
+                        mask=cell_live,
                         other=0.0,
                     )
                 ),
@@ -854,12 +862,12 @@ def _emit_rows_kernel(
         phase_span = (
             2.0
             * horizontal
-            * tl.abs(tl.load(parameter + 25, mask=detail_live, other=0.0))
+            * tl.abs(tl.load(parameter + 25, mask=cell_live, other=0.0))
             * span.to(tl.float32)
             / tl.maximum(width.to(tl.float32) - 1.0, 1.0)
             + 2.0
             * vertical
-            * tl.abs(tl.load(parameter + 26, mask=detail_live, other=0.0))
+            * tl.abs(tl.load(parameter + 26, mask=cell_live, other=0.0))
             * span.to(tl.float32)
             / tl.maximum(height.to(tl.float32) - 1.0, 1.0)
         )
@@ -874,7 +882,7 @@ def _emit_rows_kernel(
         )
         variation = tl.maximum(
             variation,
-            tl.where(detail_live, cell_bound, 0.0),
+            tl.where(cell_live, cell_bound, 0.0),
         )
     per_cell = tl.where(scale == 0, CHANNELS, 3 * CHANNELS)
     tl.store(row_valid_counts + row_index, valid_cells * per_cell, mask=live)
