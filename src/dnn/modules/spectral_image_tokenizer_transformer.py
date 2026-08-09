@@ -50,11 +50,10 @@ class _PackedSequenceMLP(nn.Module):
             raise TypeError(
                 "packed SIT transformer admits grouped sparse MoE FFN only"
             )
-        if config.ffn_training_precision == "four_over_six_nvfp4":
-            self.network.enable_four_over_six_native_training_(
-                dynamic_scheduler=config.quack_dynamic_scheduler,
-            )
-        elif config.ffn_training_precision != "bf16":
+        if config.ffn_training_precision not in (
+            "bf16",
+            "four_over_six_nvfp4",
+        ):
             raise ValueError(
                 "unsupported SIT FFN training precision "
                 f"{config.ffn_training_precision!r}"
@@ -236,6 +235,11 @@ class PackedCausalTransformer(nn.Module):
         grouped_experts = tuple(
             layer.mlp.network for layer in self.layers
         )
+        if self.config.ffn_training_precision == "four_over_six_nvfp4":
+            for grouped_expert in grouped_experts:
+                grouped_expert.enable_four_over_six_native_training_(
+                    maximum_routed_rows=maximum_routed_rows,
+                )
         prepare_sm120_grouped_training_state(grouped_experts)
         if maximum_sequence_rows is None:
             raise ValueError("low-precision projections require a row capacity")
