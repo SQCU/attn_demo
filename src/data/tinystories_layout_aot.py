@@ -1,4 +1,4 @@
-"""Explicit loader and tensor ABI for the packed TinyStories layout op."""
+"""Explicit loader and tensor ABI for native TinyStories corpus gather."""
 
 import hashlib
 import json
@@ -35,8 +35,8 @@ def load_tinystories_layout_artifact() -> Path:
     return artifact
 
 
-def packed_tinystories_layout(*operands, **parameters):
-    return torch.ops.attn_demo_tinystories.packed_layout(
+def select_and_gather_tinystories(*operands, **parameters) -> None:
+    torch.ops.attn_demo_tinystories.select_and_gather(
         *operands, **parameters
     )
 
@@ -44,5 +44,5 @@ def packed_tinystories_layout(*operands, **parameters):
 __all__ = [
     "artifact_key",
     "load_tinystories_layout_artifact",
-    "packed_tinystories_layout",
+    "select_and_gather_tinystories",
 ]

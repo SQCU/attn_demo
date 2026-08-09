@@ -1,11 +1,17 @@
-"""Strict mmap span index for the two authoritative TinyStories corpora."""
+"""Identity-verified mmap index and persistent pinned TinyStories gather ABI."""
 
 from dataclasses import dataclass
+import hashlib
 import json
 from pathlib import Path
 import re
 
 import torch
+
+from src.data.tinystories_layout_aot import (
+    load_tinystories_layout_artifact,
+    select_and_gather_tinystories,
+)
 
 
 TINYSTORIES_CORPUS_INDEX_FORMAT = "attn_demo_tinystories_corpus_index_v3"
@@ -29,26 +35,28 @@ def sanitize_tinystories_text(text: str) -> str:
     return re.sub(r"\s+", " ", printable).strip()
 
 
-@dataclass(frozen=True, slots=True)
-class TinyStoriesByteSpanBatch:
-    """Family-major descriptors; document_ids restore request order."""
+def _stream_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb", buffering=0) as stream:
+        while block := stream.read(1 << 24):
+            digest.update(block)
+    return digest.hexdigest()
 
-    document_ids: torch.Tensor
+
+@dataclass(frozen=True, slots=True)
+class TinyStoriesSelectionBatch:
+    """Tensor-only selection result in the original document order."""
+
     family_ids: torch.Tensor
     family_indices: torch.Tensor
-    starts: torch.Tensor
-    stops: torch.Tensor
     rewrite_variants: torch.Tensor
     rewrite_depths: torch.Tensor
     content_identities: torch.Tensor
 
     def dlpack_tensors(self) -> tuple[torch.Tensor, ...]:
         return (
-            self.document_ids,
             self.family_ids,
             self.family_indices,
-            self.starts,
-            self.stops,
             self.rewrite_variants,
             self.rewrite_depths,
             self.content_identities,
@@ -57,26 +65,34 @@ class TinyStoriesByteSpanBatch:
 
 @dataclass(frozen=True, slots=True)
 class PackedTinyStoriesRecordBatch:
-    """One view of the reader-owned persistent pinned byte arena."""
+    """Borrowed view of one reader-owned persistent pinned ragged arena."""
 
     values: torch.Tensor
     offsets: torch.Tensor
-    spans: TinyStoriesByteSpanBatch
+    selections: TinyStoriesSelectionBatch
 
     def dlpack_tensors(self) -> tuple[torch.Tensor, ...]:
-        return (self.values, self.offsets, *self.spans.dlpack_tensors())
+        return (self.values, self.offsets, *self.selections.dlpack_tensors())
 
 
 class TinyStoriesCorpusIndex:
-    """Required index reader with no build, scan, parse, or payload fallback.
+    """One native selection/gather over exact local corpus bytes.
 
-    Descriptors are stable-sorted by family so each read performs exactly one
-    vectorized gather from each authoritative corpus into disjoint ranges of
-    one final pinned ragged byte arena. Returned tensors borrow reader-owned
-    storage and remain valid until a subsequent call reuses that storage.
+    Source and index files are memory mapped. The native operation selects a
+    corpus family and record from each sample id, computes all ragged offsets,
+    and copies independent records in parallel into one persistent pinned byte
+    arena. The arena is resized only at this outer source boundary and returned
+    whole; offsets carry the logical payload length without a Python scalar or
+    payload-sized indexing tensor in the steady-state data path.
     """
 
     _FAMILY_NAMES = ("mirror", "rewrite")
+    _INDEX_FIELDS = (
+        ("spans", torch.int64, 2),
+        ("identities", torch.uint8, 32),
+        ("variants", torch.int32, 1),
+        ("depths", torch.int32, 1),
+    )
 
     def __init__(
         self,
@@ -84,6 +100,7 @@ class TinyStoriesCorpusIndex:
         *,
         mirror_path: Path,
         rewrite_path: Path,
+        initial_byte_capacity: int = 0,
     ) -> None:
         manifest_path = manifest_path.expanduser().resolve()
         if not manifest_path.is_file():
@@ -98,10 +115,6 @@ class TinyStoriesCorpusIndex:
             mirror_path.expanduser().resolve(),
             rewrite_path.expanduser().resolve(),
         )
-        self._source_bytes: tuple[torch.Tensor, ...] = ()
-        self._families: tuple[
-            tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor], ...
-        ] = ()
         source_bytes = []
         families = []
         for name, path in zip(self._FAMILY_NAMES, paths, strict=True):
@@ -111,6 +124,8 @@ class TinyStoriesCorpusIndex:
             byte_size = int(values["source_byte_size"])
             if not path.is_file() or path.stat().st_size != byte_size:
                 raise RuntimeError(f"TinyStories {name} index is stale")
+            if _stream_sha256(path) != str(values["source_sha256"]):
+                raise RuntimeError(f"TinyStories {name} source identity disagrees")
             source_bytes.append(
                 torch.from_file(
                     str(path), shared=False, size=byte_size, dtype=torch.uint8
@@ -119,192 +134,133 @@ class TinyStoriesCorpusIndex:
             count = int(values["entry_count"])
             if count <= 0:
                 raise RuntimeError("TinyStories index requires both families")
-            families.append(
-                (
-                    self._mapped(
-                        root / str(values["spans_file"]),
-                        count * 2,
-                        torch.int64,
-                    ).view(count, 2),
-                    self._mapped(
-                        root / str(values["identities_file"]),
-                        count * 32,
-                        torch.uint8,
-                    ).view(count, 32),
-                    self._mapped(
-                        root / str(values["variants_file"]),
-                        count,
-                        torch.int32,
-                    ),
-                    self._mapped(
-                        root / str(values["depths_file"]),
-                        count,
-                        torch.int32,
-                    ),
+            fields = []
+            for field, dtype, width in self._INDEX_FIELDS:
+                indexed_path = root / str(values[f"{field}_file"])
+                element_count = count * width
+                mapped = self._mapped_verified(
+                    indexed_path,
+                    element_count,
+                    dtype,
+                    int(values[f"{field}_byte_size"]),
+                    str(values[f"{field}_sha256"]),
                 )
-            )
+                fields.append(mapped.view(count, width) if width != 1 else mapped)
+            families.append(tuple(fields))
         self._source_bytes = tuple(source_bytes)
         self._families = tuple(families)
         self._descriptor_capacity = 0
         self._descriptor_storage: tuple[torch.Tensor, ...] = ()
-        self._offset_storage = torch.empty(
-            0, dtype=torch.int64, pin_memory=True
+        self._offset_storage = torch.empty(0, dtype=torch.int64, pin_memory=True)
+        self._byte_arena = torch.empty(
+            initial_byte_capacity, dtype=torch.uint8, pin_memory=True
         )
-        self._byte_arena = torch.empty(0, dtype=torch.uint8, pin_memory=True)
+        self._required_bytes = torch.empty(1, dtype=torch.int64, pin_memory=True)
+        self._capacity_overflow = torch.empty(1, dtype=torch.bool, pin_memory=True)
+        load_tinystories_layout_artifact()
 
     @staticmethod
-    def _mapped(path: Path, size: int, dtype: torch.dtype) -> torch.Tensor:
-        element_size = torch.empty((), dtype=dtype).element_size()
-        expected_bytes = size * element_size
-        if not path.is_file() or path.stat().st_size != expected_bytes:
+    def _mapped_verified(
+        path: Path,
+        size: int,
+        dtype: torch.dtype,
+        byte_size: int,
+        sha256: str,
+    ) -> torch.Tensor:
+        expected_bytes = size * torch.empty((), dtype=dtype).element_size()
+        if (
+            not path.is_file()
+            or byte_size != expected_bytes
+            or path.stat().st_size != expected_bytes
+        ):
             raise RuntimeError(f"TinyStories index tensor has wrong size: {path}")
+        if _stream_sha256(path) != sha256:
+            raise RuntimeError(f"TinyStories index tensor identity disagrees: {path}")
         return torch.from_file(str(path), shared=False, size=size, dtype=dtype)
 
     def _reserve_descriptors(self, count: int) -> None:
         if count <= self._descriptor_capacity:
             return
-        self._descriptor_capacity = count
+        capacity = max(count, self._descriptor_capacity * 2)
+        self._descriptor_capacity = capacity
         self._descriptor_storage = (
-            *(
-                torch.empty(count, dtype=torch.int64, pin_memory=True)
-                for _ in range(5)
-            ),
-            *(
-                torch.empty(count, dtype=torch.int32, pin_memory=True)
-                for _ in range(2)
-            ),
-            torch.empty(count, 32, dtype=torch.uint8, pin_memory=True),
+            torch.empty(capacity, dtype=torch.int64, pin_memory=True),
+            torch.empty(capacity, dtype=torch.int64, pin_memory=True),
+            torch.empty(capacity, dtype=torch.int32, pin_memory=True),
+            torch.empty(capacity, dtype=torch.int32, pin_memory=True),
+            torch.empty(capacity, 32, dtype=torch.uint8, pin_memory=True),
         )
         self._offset_storage = torch.empty(
-            count + 1, dtype=torch.int64, pin_memory=True
+            capacity + 1, dtype=torch.int64, pin_memory=True
         )
 
     @property
     def family_counts(self) -> tuple[int, int]:
         return tuple(family[0].shape[0] for family in self._families)
 
-    def describe(
+    def read(
         self,
-        family_ids: torch.Tensor,
-        selections: torch.Tensor,
-    ) -> TinyStoriesByteSpanBatch:
-        if (
-            family_ids.device.type != "cpu"
-            or selections.device.type != "cpu"
-            or family_ids.dtype != torch.int64
-            or selections.dtype != torch.int64
-            or family_ids.shape != selections.shape
-            or family_ids.ndim != 1
-        ):
-            raise ValueError("TinyStories descriptors require paired CPU int64 rows")
-        if family_ids.numel() and not bool(
-            family_ids.ge(0).logical_and(family_ids.lt(2)).all()
-        ):
-            raise ValueError("TinyStories family ids must be zero or one")
-        count = family_ids.shape[0]
-        if count == 0:
-            raise ValueError("TinyStories batches must contain at least one document")
-        self._reserve_descriptors(count)
-        order = torch.argsort(family_ids, stable=True)
-        ordered_family = family_ids.index_select(0, order)
-        ordered_selections = selections.index_select(0, order)
-        fields = tuple(value[:count] for value in self._descriptor_storage)
-        documents, families, indices, starts, stops, variants, depths, identities = (
-            fields
-        )
-        documents.copy_(order)
-        families.copy_(ordered_family)
-        variants.fill_(-1)
-        depths.fill_(-1)
-        family_zero_count = int(ordered_family.eq(0).sum())
-        boundaries = (0, family_zero_count, count)
-        for family, (source_spans, source_ids, source_variants, source_depths) in (
-            enumerate(self._families)
-        ):
-            begin, end = boundaries[family : family + 2]
-            family_count = end - begin
-            if family_count == 0:
-                continue
-            target = slice(begin, end)
-            selected_indices = ordered_selections[target].remainder(
-                source_spans.shape[0]
-            )
-            indices[target].copy_(selected_indices)
-            torch.index_select(
-                source_spans[:, 0], 0, selected_indices, out=starts[target]
-            )
-            torch.index_select(
-                source_spans[:, 1], 0, selected_indices, out=stops[target]
-            )
-            torch.index_select(
-                source_ids, 0, selected_indices, out=identities[target]
-            )
-            torch.index_select(
-                source_variants, 0, selected_indices, out=variants[target]
-            )
-            torch.index_select(
-                source_depths, 0, selected_indices, out=depths[target]
-            )
-        return TinyStoriesByteSpanBatch(
-            document_ids=documents,
-            family_ids=families,
-            family_indices=indices,
-            starts=starts,
-            stops=stops,
-            rewrite_variants=variants,
-            rewrite_depths=depths,
-            content_identities=identities,
-        )
+        sample_ids: torch.Tensor,
+        *,
+        sampling_seed: int,
+    ) -> PackedTinyStoriesRecordBatch:
+        """Select and gather one ragged batch without payload-sized indices."""
 
-    def read(self, spans: TinyStoriesByteSpanBatch) -> PackedTinyStoriesRecordBatch:
-        count = spans.starts.shape[0]
-        if count > self._descriptor_capacity:
-            raise ValueError("span descriptors are not owned by this reader")
-        lengths = spans.stops - spans.starts
+        count = sample_ids.shape[0]
+        self._reserve_descriptors(count)
+        families, indices, variants, depths, identities = (
+            value[:count] for value in self._descriptor_storage
+        )
         offsets = self._offset_storage[: count + 1]
-        offsets[0] = 0
-        torch.cumsum(lengths, 0, out=offsets[1:])
-        total = int(offsets[-1])
-        if self._byte_arena.shape[0] < total:
-            self._byte_arena = torch.empty(total, dtype=torch.uint8, pin_memory=True)
-        family_zero_count = int(spans.family_ids.eq(0).sum())
-        boundaries = (0, family_zero_count, count)
-        for family, source in enumerate(self._source_bytes):
-            begin, end = boundaries[family : family + 2]
-            family_count = end - begin
-            if family_count == 0:
-                continue
-            family_lengths = lengths[begin:end]
-            relative_document = torch.repeat_interleave(
-                torch.arange(family_count, dtype=torch.int64), family_lengths
+        mirror, rewrite = self._families
+        operands = (
+            self._source_bytes[0],
+            self._source_bytes[1],
+            mirror[0],
+            rewrite[0],
+            mirror[1],
+            rewrite[1],
+            rewrite[2],
+            rewrite[3],
+            sample_ids,
+            sampling_seed,
+            self._byte_arena,
+            offsets,
+            families,
+            indices,
+            variants,
+            depths,
+            identities,
+            self._required_bytes,
+            self._capacity_overflow,
+        )
+        select_and_gather_tinystories(*operands)
+        if bool(self._capacity_overflow[0]):
+            required = int(self._required_bytes[0])
+            capacity = max(required, self._byte_arena.shape[0] * 2)
+            self._byte_arena = torch.empty(
+                capacity, dtype=torch.uint8, pin_memory=True
             )
-            family_offsets = torch.empty(
-                family_count + 1, dtype=torch.int64
+            select_and_gather_tinystories(
+                *operands[:10], self._byte_arena, *operands[11:]
             )
-            family_offsets[0] = 0
-            torch.cumsum(family_lengths, 0, out=family_offsets[1:])
-            local = torch.arange(relative_document.shape[0], dtype=torch.int64)
-            local.sub_(
-                family_offsets[:-1].index_select(0, relative_document)
-            )
-            source_indices = spans.starts[begin:end].index_select(
-                0, relative_document
-            )
-            source_indices.add_(local)
-            output_begin = int(offsets[begin])
-            target = self._byte_arena.narrow(
-                0, output_begin, source_indices.shape[0]
-            )
-            torch.index_select(source, 0, source_indices, out=target)
         return PackedTinyStoriesRecordBatch(
-            values=self._byte_arena[:total], offsets=offsets, spans=spans
+            values=self._byte_arena,
+            offsets=offsets,
+            selections=TinyStoriesSelectionBatch(
+                family_ids=families,
+                family_indices=indices,
+                rewrite_variants=variants,
+                rewrite_depths=depths,
+                content_identities=identities,
+            ),
         )
 
 
 __all__ = [
     "PackedTinyStoriesRecordBatch",
     "TINYSTORIES_CORPUS_INDEX_FORMAT",
-    "TinyStoriesByteSpanBatch",
     "TinyStoriesCorpusIndex",
+    "TinyStoriesSelectionBatch",
     "sanitize_tinystories_text",
 ]
