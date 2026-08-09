@@ -533,6 +533,8 @@ class _SparseResidentCoefficientScale:
     successor_masks: torch.Tensor
     document_offsets: tuple[int, ...]
     document_capacities: tuple[int, ...]
+    document_offsets_tensor: torch.Tensor
+    document_capacities_tensor: torch.Tensor
 
     @property
     def row_count(self) -> int:
@@ -566,6 +568,16 @@ class PackedResidentPolicyRows(NamedTuple):
     document_offsets: torch.Tensor
 
 
+class _SparseCoefficientBatchTensorMetadata(NamedTuple):
+    document_rms: torch.Tensor
+    ground_truth_scale_squared_sums: torch.Tensor
+    ground_truth_scale_valid_counts: torch.Tensor
+    scale_cell_counts: torch.Tensor
+    scale_values_per_cell: torch.Tensor
+    cells_per_brick: torch.Tensor
+    scale_capacities: torch.Tensor
+
+
 class SparseResidentCoefficientBatch:
     """Scale-coalesced O(K) source rows shared by resident document cursors."""
 
@@ -573,43 +585,49 @@ class SparseResidentCoefficientBatch:
         self,
         headers: tuple[SparseCoefficientStoreHeader, ...],
         scales: tuple[_SparseResidentCoefficientScale, ...],
+        metadata: _SparseCoefficientBatchTensorMetadata,
     ) -> None:
         self.headers = headers
         self.scales = scales
-        device = scales[0].ordinals.device
-        maximum_scale_count = len(scales)
-        self.scale_cell_counts = torch.tensor(tuple(tuple(
-            (
-                header.layout.height
-                // (1 << (
-                    header.layout.levels
-                    if scale == 0
-                    else header.layout.levels - scale + 1
-                ))
-            )
-            * (
-                header.layout.width
-                // (1 << (
-                    header.layout.levels
-                    if scale == 0
-                    else header.layout.levels - scale + 1
-                ))
-            )
-            if scale < len(header.scales)
-            else 0
-            for scale in range(maximum_scale_count)
-        ) for header in headers), dtype=torch.int64, device=device)
-        self.scale_values_per_cell = torch.tensor(tuple(tuple(
-            (header.layout.channels if scale == 0 else 3 * header.layout.channels)
-            if scale < len(header.scales)
-            else 0
-            for scale in range(maximum_scale_count)
-        ) for header in headers), dtype=torch.int64, device=device)
-        self.cells_per_brick = torch.tensor(
-            tuple(header.layout.cells_per_brick for header in headers),
-            dtype=torch.int64,
-            device=device,
+        self.document_scale_counts = tuple(
+            len(header.scales) for header in headers
         )
+        self.layouts = tuple(header.layout for header in headers)
+        self.source_parameters = tuple(
+            header.source_parameters for header in headers
+        )
+        self.document_rms = metadata.document_rms
+        self.ground_truth_scale_squared_sums = (
+            metadata.ground_truth_scale_squared_sums
+        )
+        self.ground_truth_scale_valid_counts = (
+            metadata.ground_truth_scale_valid_counts
+        )
+        self.scale_cell_counts = metadata.scale_cell_counts
+        self.scale_values_per_cell = metadata.scale_values_per_cell
+        self.cells_per_brick = metadata.cells_per_brick
+        self.scale_capacities = metadata.scale_capacities
+        self._packed_ground_truth_scales = tuple(
+            PackedSparseCoefficientScale(
+                values=rows.values,
+                ordinals=rows.ordinals,
+                valid_counts=rows.valid_counts,
+                significant=rows.significant,
+                successor_masks=rows.successor_masks,
+                document_offsets=rows.document_offsets_tensor,
+                document_row_counts=tuple(
+                    stop - start
+                    for start, stop in zip(
+                        rows.document_offsets[:-1],
+                        rows.document_offsets[1:],
+                        strict=True,
+                    )
+                ),
+                document_capacities=rows.document_capacities,
+            )
+            for rows in scales
+        )
+        self._ground_truth_batches: dict[int, SparseMultiLODBatch] = {}
 
     def cursors(self) -> tuple["SparseResidentCoefficientCursor", ...]:
         return tuple(
@@ -625,76 +643,27 @@ class SparseResidentCoefficientBatch:
         """Expose resident corpus rows as the O(K) training target."""
 
         scale_count = min(maximum_scale_count, len(self.scales))
-        document_scale_counts = tuple(
-            min(scale_count, len(header.scales)) for header in self.headers
-        )
-        packed_scales = []
-        for scale, rows in enumerate(self.scales[:scale_count]):
-            offsets = torch.tensor(
-                rows.document_offsets,
-                dtype=torch.int64,
-                device=rows.ordinals.device,
-            )
-            counts = tuple(
-                stop - start
-                for start, stop in zip(
-                    rows.document_offsets[:-1],
-                    rows.document_offsets[1:],
-                    strict=True,
-                )
-            )
-            packed_scales.append(PackedSparseCoefficientScale(
-                values=rows.values,
-                ordinals=rows.ordinals,
-                valid_counts=rows.valid_counts,
-                significant=rows.significant,
-                successor_masks=rows.successor_masks,
-                document_offsets=offsets,
-                document_row_counts=counts,
-                document_capacities=rows.document_capacities,
-            ))
-        squared_sums = torch.tensor(
-            tuple(
-                tuple(
-                    header.scales[scale].squared_sum
-                    if scale < len(header.scales)
-                    else 0.0
-                    for scale in range(scale_count)
-                )
-                for header in self.headers
+        if scale_count in self._ground_truth_batches:
+            return self._ground_truth_batches[scale_count]
+        batch = SparseMultiLODBatch(
+            scales=self._packed_ground_truth_scales[:scale_count],
+            layouts=self.layouts,
+            document_rms=self.document_rms,
+            ground_truth_scale_squared_sums=(
+                self.ground_truth_scale_squared_sums[:, :scale_count]
             ),
-            dtype=torch.float32,
-            device=self.scales[0].values.device,
-        )
-        valid_counts = torch.tensor(
-            tuple(
-                tuple(
-                    header.scales[scale].valid_scalar_count
-                    if scale < len(header.scales)
-                    else 0
-                    for scale in range(scale_count)
-                )
-                for header in self.headers
+            ground_truth_scale_valid_counts=(
+                self.ground_truth_scale_valid_counts[:, :scale_count]
             ),
-            dtype=torch.int64,
-            device=self.scales[0].values.device,
-        )
-        return SparseMultiLODBatch(
-            scales=tuple(packed_scales),
-            layouts=tuple(header.layout for header in self.headers),
-            document_rms=torch.tensor(
-                tuple(header.document_rms for header in self.headers),
-                dtype=torch.float32,
-                device=self.scales[0].values.device,
-            ),
-            ground_truth_scale_squared_sums=squared_sums,
-            ground_truth_scale_valid_counts=valid_counts,
             relative_epsilon=float(self.headers[0].relative_epsilon),
-            source_parameters=tuple(
-                header.source_parameters for header in self.headers
+            source_parameters=self.source_parameters,
+            document_scale_counts=tuple(
+                min(scale_count, count)
+                for count in self.document_scale_counts
             ),
-            document_scale_counts=document_scale_counts,
         )
+        self._ground_truth_batches[scale_count] = batch
+        return batch
 
     def gather_packed_policy(
         self,
@@ -907,8 +876,134 @@ class _SparsePackedCoefficientHostScale(NamedTuple):
     valid_counts: torch.Tensor
     significant: torch.Tensor
     successor_masks: torch.Tensor
+    document_offsets_tensor: torch.Tensor
+    document_capacities_tensor: torch.Tensor
     document_offsets: tuple[int, ...]
     document_capacities: tuple[int, ...]
+
+
+class _TensorArenaSlice(NamedTuple):
+    arena: int
+    start: int
+    length: int
+    shape: tuple[int, ...]
+
+
+class _SparsePackedCoefficientArenaScale(NamedTuple):
+    values: _TensorArenaSlice
+    document_ids: _TensorArenaSlice
+    ordinals: _TensorArenaSlice
+    valid_counts: _TensorArenaSlice
+    significant: _TensorArenaSlice
+    successor_masks: _TensorArenaSlice
+    document_offsets_tensor: _TensorArenaSlice
+    document_capacities_tensor: _TensorArenaSlice
+
+
+class _SparseCoefficientBatchArenaMetadata(NamedTuple):
+    document_rms: _TensorArenaSlice
+    ground_truth_scale_squared_sums: _TensorArenaSlice
+    ground_truth_scale_valid_counts: _TensorArenaSlice
+    scale_cell_counts: _TensorArenaSlice
+    scale_values_per_cell: _TensorArenaSlice
+    cells_per_brick: _TensorArenaSlice
+    scale_capacities: _TensorArenaSlice
+
+
+_HOST_ARENA_FIELDS = (
+    ("values",),
+    (
+        "document_ids",
+        "ordinals",
+        "document_offsets_tensor",
+        "document_capacities_tensor",
+    ),
+    ("valid_counts",),
+    ("significant", "successor_masks"),
+)
+_HOST_ARENA_METADATA_FIELDS = (
+    ("document_rms", "ground_truth_scale_squared_sums"),
+    (
+        "ground_truth_scale_valid_counts",
+        "scale_cell_counts",
+        "scale_values_per_cell",
+        "cells_per_brick",
+        "scale_capacities",
+    ),
+    (),
+    (),
+)
+
+
+def _coefficient_batch_tensor_metadata(
+    headers: tuple[SparseCoefficientStoreHeader, ...],
+    maximum_scale_count: int,
+) -> _SparseCoefficientBatchTensorMetadata:
+    return _SparseCoefficientBatchTensorMetadata(
+        document_rms=torch.tensor(
+            tuple(header.document_rms for header in headers),
+            dtype=torch.float32,
+        ),
+        ground_truth_scale_squared_sums=torch.tensor(
+            tuple(tuple(
+                header.scales[scale].squared_sum
+                if scale < len(header.scales)
+                else 0.0
+                for scale in range(maximum_scale_count)
+            ) for header in headers),
+            dtype=torch.float32,
+        ),
+        ground_truth_scale_valid_counts=torch.tensor(
+            tuple(tuple(
+                header.scales[scale].valid_scalar_count
+                if scale < len(header.scales)
+                else 0
+                for scale in range(maximum_scale_count)
+            ) for header in headers),
+            dtype=torch.int64,
+        ),
+        scale_cell_counts=torch.tensor(tuple(tuple(
+            (
+                header.layout.height
+                // (1 << (
+                    header.layout.levels
+                    if scale == 0
+                    else header.layout.levels - scale + 1
+                ))
+            )
+            * (
+                header.layout.width
+                // (1 << (
+                    header.layout.levels
+                    if scale == 0
+                    else header.layout.levels - scale + 1
+                ))
+            )
+            if scale < len(header.scales)
+            else 0
+            for scale in range(maximum_scale_count)
+        ) for header in headers), dtype=torch.int64),
+        scale_values_per_cell=torch.tensor(tuple(tuple(
+            (
+                header.layout.channels
+                if scale == 0
+                else 3 * header.layout.channels
+            )
+            if scale < len(header.scales)
+            else 0
+            for scale in range(maximum_scale_count)
+        ) for header in headers), dtype=torch.int64),
+        cells_per_brick=torch.tensor(
+            tuple(header.layout.cells_per_brick for header in headers),
+            dtype=torch.int64,
+        ),
+        scale_capacities=torch.tensor(tuple(tuple(
+            header.scales[scale].capacity
+            if scale < len(header.scales)
+            else 0
+            for scale in range(maximum_scale_count)
+        ) for header in headers), dtype=torch.int64),
+    )
 
 
 class SparsePackedCoefficientHostBatch:
@@ -918,31 +1013,171 @@ class SparsePackedCoefficientHostBatch:
         self,
         headers: tuple[SparseCoefficientStoreHeader, ...],
         scales: tuple[_SparsePackedCoefficientHostScale, ...],
+        *,
+        arena_storage: tuple[torch.Tensor, ...] = (),
+        arena_layouts: tuple[
+            _SparsePackedCoefficientArenaScale, ...
+        ] = (),
+        metadata: _SparseCoefficientBatchTensorMetadata | None = None,
+        arena_metadata_layout: (
+            _SparseCoefficientBatchArenaMetadata | None
+        ) = None,
     ) -> None:
         self.headers = headers
         self.scales = scales
+        self.metadata = (
+            _coefficient_batch_tensor_metadata(headers, len(scales))
+            if metadata is None
+            else metadata
+        )
+        self._arena_storage = arena_storage
+        self._arena_layouts = arena_layouts
+        self._arena_metadata_layout = arena_metadata_layout
+
+    @staticmethod
+    def _views_from_arenas(
+        arenas: tuple[torch.Tensor, ...],
+        layouts: tuple[_SparsePackedCoefficientArenaScale, ...],
+        structural_scales: tuple[_SparsePackedCoefficientHostScale, ...],
+    ) -> tuple[_SparsePackedCoefficientHostScale, ...]:
+        def view(segment: _TensorArenaSlice) -> torch.Tensor:
+            return arenas[segment.arena].narrow(
+                0, segment.start, segment.length
+            ).view(segment.shape)
+
+        return tuple(
+            _SparsePackedCoefficientHostScale(
+                values=view(layout.values),
+                document_ids=view(layout.document_ids),
+                ordinals=view(layout.ordinals),
+                valid_counts=view(layout.valid_counts),
+                significant=view(layout.significant),
+                successor_masks=view(layout.successor_masks),
+                document_offsets_tensor=view(
+                    layout.document_offsets_tensor
+                ),
+                document_capacities_tensor=view(
+                    layout.document_capacities_tensor
+                ),
+                document_offsets=structural.document_offsets,
+                document_capacities=structural.document_capacities,
+            )
+            for layout, structural in zip(
+                layouts, structural_scales, strict=True
+            )
+        )
+
+    @staticmethod
+    def _metadata_views_from_arenas(
+        arenas: tuple[torch.Tensor, ...],
+        layout: _SparseCoefficientBatchArenaMetadata,
+    ) -> _SparseCoefficientBatchTensorMetadata:
+        def view(segment: _TensorArenaSlice) -> torch.Tensor:
+            return arenas[segment.arena].narrow(
+                0, segment.start, segment.length
+            ).view(segment.shape)
+
+        return _SparseCoefficientBatchTensorMetadata(*(
+            view(segment) for segment in layout
+        ))
+
+    @property
+    def storage_bytes(self) -> int:
+        """Physical sparse payload bytes transferred to one resident device."""
+
+        if self._arena_storage:
+            return sum(
+                arena.numel() * arena.element_size()
+                for arena in self._arena_storage
+            )
+        scale_bytes = sum(
+            tensor.numel() * tensor.element_size()
+            for scale in self.scales
+            for tensor in scale[:8]
+        )
+        return scale_bytes + sum(
+            tensor.numel() * tensor.element_size()
+            for tensor in self.metadata
+        )
 
     def pin_memory(self) -> "SparsePackedCoefficientHostBatch":
         """Copy packed fields into page-locked storage for asynchronous H2D."""
 
-        def pinned(tensor: torch.Tensor) -> torch.Tensor:
-            return tensor if tensor.is_pinned() else tensor.pin_memory()
-
+        if not self.scales:
+            return self
+        if self._arena_storage and all(
+            arena.is_pinned() for arena in self._arena_storage
+        ):
+            return self
+        layouts: list[dict[str, _TensorArenaSlice]] = [
+            {} for _ in self.scales
+        ]
+        metadata_layout: dict[str, _TensorArenaSlice] = {}
+        arenas = []
+        for arena_index, (fields, metadata_fields) in enumerate(zip(
+            _HOST_ARENA_FIELDS,
+            _HOST_ARENA_METADATA_FIELDS,
+            strict=True,
+        )):
+            references = tuple(
+                getattr(scale, field)
+                for scale in self.scales
+                for field in fields
+            ) + tuple(
+                getattr(self.metadata, field) for field in metadata_fields
+            )
+            total = sum(tensor.numel() for tensor in references)
+            arena = torch.empty(
+                total,
+                dtype=references[0].dtype,
+                pin_memory=True,
+            )
+            start = 0
+            for scale_index, scale in enumerate(self.scales):
+                for field in fields:
+                    source = getattr(scale, field)
+                    length = source.numel()
+                    arena.narrow(0, start, length).copy_(
+                        source.reshape(-1)
+                    )
+                    layouts[scale_index][field] = _TensorArenaSlice(
+                        arena=arena_index,
+                        start=start,
+                        length=length,
+                        shape=tuple(source.shape),
+                    )
+                    start += length
+            for field in metadata_fields:
+                source = getattr(self.metadata, field)
+                length = source.numel()
+                arena.narrow(0, start, length).copy_(source.reshape(-1))
+                metadata_layout[field] = _TensorArenaSlice(
+                    arena=arena_index,
+                    start=start,
+                    length=length,
+                    shape=tuple(source.shape),
+                )
+                start += length
+            arenas.append(arena)
+        arena_storage = tuple(arenas)
+        arena_layouts = tuple(
+            _SparsePackedCoefficientArenaScale(**layout)
+            for layout in layouts
+        )
+        arena_metadata_layout = _SparseCoefficientBatchArenaMetadata(
+            **metadata_layout
+        )
         return SparsePackedCoefficientHostBatch(
             self.headers,
-            tuple(
-                _SparsePackedCoefficientHostScale(
-                    values=pinned(scale.values),
-                    document_ids=pinned(scale.document_ids),
-                    ordinals=pinned(scale.ordinals),
-                    valid_counts=pinned(scale.valid_counts),
-                    significant=pinned(scale.significant),
-                    successor_masks=pinned(scale.successor_masks),
-                    document_offsets=scale.document_offsets,
-                    document_capacities=scale.document_capacities,
-                )
-                for scale in self.scales
+            self._views_from_arenas(
+                arena_storage, arena_layouts, self.scales
             ),
+            arena_storage=arena_storage,
+            arena_layouts=arena_layouts,
+            metadata=self._metadata_views_from_arenas(
+                arena_storage, arena_metadata_layout
+            ),
+            arena_metadata_layout=arena_metadata_layout,
         )
 
     def resident_batch(
@@ -954,6 +1189,25 @@ class SparsePackedCoefficientHostBatch:
         """Transfer one coalesced tensor batch without cursor objects."""
 
         target = torch.device(device)
+        if self._arena_storage:
+            resident_arenas = tuple(
+                arena.to(target, non_blocking=non_blocking)
+                for arena in self._arena_storage
+            )
+            transfer_scales = self._views_from_arenas(
+                resident_arenas, self._arena_layouts, self.scales
+            )
+            resident_metadata = self._metadata_views_from_arenas(
+                resident_arenas,
+                self._arena_metadata_layout,
+            )
+        else:
+            resident_arenas = ()
+            transfer_scales = self.scales
+            resident_metadata = _SparseCoefficientBatchTensorMetadata(*(
+                tensor.to(target, non_blocking=non_blocking)
+                for tensor in self.metadata
+            ))
         resident_scales = tuple(
             _SparseResidentCoefficientScale(
                 values=values.to(target, non_blocking=non_blocking),
@@ -974,6 +1228,12 @@ class SparsePackedCoefficientHostBatch:
                 ),
                 document_offsets=offsets,
                 document_capacities=capacities,
+                document_offsets_tensor=offsets_tensor.to(
+                    target, non_blocking=non_blocking
+                ),
+                document_capacities_tensor=capacities_tensor.to(
+                    target, non_blocking=non_blocking
+                ),
             )
             for (
                 values,
@@ -982,11 +1242,19 @@ class SparsePackedCoefficientHostBatch:
                 valid_counts,
                 significant,
                 successor_masks,
+                offsets_tensor,
+                capacities_tensor,
                 offsets,
                 capacities,
-            ) in self.scales
+            ) in transfer_scales
         )
-        return SparseResidentCoefficientBatch(self.headers, resident_scales)
+        resident = SparseResidentCoefficientBatch(
+            self.headers,
+            resident_scales,
+            resident_metadata,
+        )
+        resident._arena_storage = resident_arenas
+        return resident
 
     def resident(
         self,
@@ -1051,6 +1319,12 @@ def pack_sparse_coefficient_cursors(
                 valid_counts=torch.cat(tuple(valid_counts)),
                 significant=torch.cat(tuple(significant)),
                 successor_masks=torch.cat(tuple(successor_masks)),
+                document_offsets_tensor=torch.tensor(
+                    offsets, dtype=torch.int64
+                ),
+                document_capacities_tensor=torch.tensor(
+                    capacities, dtype=torch.int64
+                ),
                 document_offsets=tuple(offsets),
                 document_capacities=tuple(capacities),
             ))

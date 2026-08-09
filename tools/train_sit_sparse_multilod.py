@@ -567,11 +567,13 @@ def train(
         host_batch, source_tree_law = cursor_future.result()
         host_batch = host_batch.pin_memory()
         with torch.cuda.device(device), torch.cuda.stream(resident_copy_stream):
+            copy_started = torch.cuda.Event(enable_timing=True)
+            copy_started.record(resident_copy_stream)
             resident_batch = host_batch.resident_batch(
                 device,
                 non_blocking=True,
             )
-            ready = torch.cuda.Event()
+            ready = torch.cuda.Event(enable_timing=True)
             ready.record(resident_copy_stream)
         return (
             images_seen,
@@ -579,6 +581,7 @@ def train(
             host_batch,
             resident_batch,
             source_tree_law,
+            copy_started,
             ready,
         )
 
@@ -633,7 +636,7 @@ def train(
         if resident_future.cancel():
             _close_cursor_future(cursor_future)
             return
-        _, _, _, _resident_batch, _, ready = resident_future.result()
+        _, _, _, _resident_batch, _, _, ready = resident_future.result()
         ready.synchronize()
     category_count = int(training["frontier_sampling"]["category_count"])
     route_sampling = training["route_sampling"]
@@ -653,6 +656,7 @@ def train(
     report_started = run_started
     report_images_seen = int(state["local_images_seen"])
     report_preparation_seconds = 0.0
+    report_frontier_and_preparation_pipeline_seconds = 0.0
     report_frontier_sampling_seconds = 0.0
     report_frontier_backward_seconds = 0.0
     report_document_packing_seconds = 0.0
@@ -663,6 +667,7 @@ def train(
     report_resident_copy_samples = 0
     profiled_device_events = None
     profiled_device_memory_bytes = None
+    profiled_resident_transfer_bytes = None
 
     def submit_cursor(executor, images_seen, scale_count):
         keys = _sample_keys(
@@ -756,7 +761,7 @@ def train(
                         current_scale_count,
                     )
                 )
-        preparation_started = time.perf_counter()
+        frontier_and_preparation_pipeline_started = time.perf_counter()
         if not resident_matches:
             resident_prefetched.append(
                 submit_resident(resident_executor, prefetched.popleft())
@@ -770,11 +775,13 @@ def train(
             host_batch,
             resident_batch,
             source_tree_law,
+            resident_copy_started,
             resident_ready,
         ) = resident_future.result()
-        report_resident_stage_wait_seconds += (
+        resident_stage_wait_seconds = (
             time.perf_counter() - resident_stage_wait_started
         )
+        report_resident_stage_wait_seconds += resident_stage_wait_seconds
         report_resident_stage_ready_steps += int(resident_stage_ready)
         if report_step:
             report_resident_copy_ready_steps += int(resident_ready.query())
@@ -798,6 +805,11 @@ def train(
                 "resident_h2d_dependency",
                 resident_wait_started,
                 resident_wait_finished,
+            ))
+            device_events.append((
+                "resident_h2d_copy",
+                resident_copy_started,
+                resident_ready,
             ))
         tail_images_seen = current_images_seen + prefetch_depth * image_stride
         prefetched.append(
@@ -928,8 +940,11 @@ def train(
             document_packing_device_started,
             document_packing_device_finished,
         ) = document_packing_future.result()
-        report_document_packing_wait_seconds += (
+        document_packing_wait_seconds = (
             time.perf_counter() - document_packing_wait_started
+        )
+        report_document_packing_wait_seconds += (
+            document_packing_wait_seconds
         )
         torch.cuda.current_stream(device).wait_event(
             document_packing_device_finished
@@ -943,13 +958,21 @@ def train(
                 document_packing_device_started,
                 document_packing_device_finished,
             ))
-        preparation_seconds = time.perf_counter() - preparation_started
+        preparation_seconds = (
+            resident_stage_wait_seconds + document_packing_wait_seconds
+        )
+        frontier_and_preparation_pipeline_seconds = (
+            time.perf_counter() - frontier_and_preparation_pipeline_started
+        )
         if device_memory_bytes is not None:
             device_memory_bytes["after_sparse_preparation"] = (
                 torch.cuda.memory_allocated(device)
             )
             torch.cuda.reset_peak_memory_stats(device)
         report_preparation_seconds += preparation_seconds
+        report_frontier_and_preparation_pipeline_seconds += (
+            frontier_and_preparation_pipeline_seconds
+        )
         reconstruction_total = frontier.nll.detach().new_zeros(())
         reconstruction_coefficient = frontier.nll.detach().new_zeros(())
         reconstruction_visited_public_policy_route_nll = (
@@ -1454,6 +1477,7 @@ def train(
                 ("gradient_and_optimizer", optimizer_started, optimizer_finished)
             )
             profiled_device_events = device_events
+            profiled_resident_transfer_bytes = host_batch.storage_bytes
             if device_memory_bytes is not None:
                 device_memory_bytes["after_optimizer"] = (
                     torch.cuda.memory_allocated(device)
@@ -1710,6 +1734,24 @@ def train(
                         device_stage_milliseconds.get(name, 0.0)
                         + started.elapsed_time(finished)
                     )
+            resident_h2d_milliseconds = (
+                None
+                if device_stage_milliseconds is None
+                else device_stage_milliseconds.get("resident_h2d_copy")
+            )
+            resident_h2d_bandwidth_gigabytes_per_second = (
+                None
+                if (
+                    resident_h2d_milliseconds is None
+                    or resident_h2d_milliseconds <= 0.0
+                    or profiled_resident_transfer_bytes is None
+                )
+                else (
+                    profiled_resident_transfer_bytes
+                    / resident_h2d_milliseconds
+                    / 1.0e6
+                )
+            )
             telemetry.write(json.dumps({
                 "phase": "training",
                 "step": state["steps"],
@@ -1722,6 +1764,10 @@ def train(
                 "step_seconds": report_seconds / telemetry_interval,
                 "preparation_seconds": (
                     report_preparation_seconds / telemetry_interval
+                ),
+                "frontier_and_preparation_pipeline_seconds": (
+                    report_frontier_and_preparation_pipeline_seconds
+                    / telemetry_interval
                 ),
                 "frontier_sampling_host_seconds": (
                     report_frontier_sampling_seconds / telemetry_interval
@@ -1765,6 +1811,19 @@ def train(
                 "images_per_second": report_images / report_seconds,
                 "local_images_per_second": report_images / report_seconds,
                 "device_stage_milliseconds": device_stage_milliseconds,
+                "data_presentation_device_seconds": (
+                    None
+                    if device_stage_milliseconds is None
+                    else device_stage_milliseconds.get(
+                        "document_packing", 0.0
+                    ) / 1000.0
+                ),
+                "resident_transfer_bytes": (
+                    profiled_resident_transfer_bytes
+                ),
+                "resident_h2d_bandwidth_gigabytes_per_second": (
+                    resident_h2d_bandwidth_gigabytes_per_second
+                ),
                 "device_stage_allocated_bytes": (
                     profiled_device_memory_bytes
                 ),
@@ -1860,6 +1919,7 @@ def train(
             report_started = report_finished
             report_images_seen = int(state["local_images_seen"])
             report_preparation_seconds = 0.0
+            report_frontier_and_preparation_pipeline_seconds = 0.0
             report_frontier_sampling_seconds = 0.0
             report_frontier_backward_seconds = 0.0
             report_document_packing_seconds = 0.0
@@ -1870,6 +1930,7 @@ def train(
             report_resident_copy_samples = 0
             profiled_device_events = None
             profiled_device_memory_bytes = None
+            profiled_resident_transfer_bytes = None
         if diagnostic_profiler is not None:
             diagnostic_profiler.step()
         expired_locally = (

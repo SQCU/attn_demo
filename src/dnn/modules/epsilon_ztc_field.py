@@ -13,6 +13,7 @@ from de_fault_transformer.causal_auxiliary_head import (
 )
 
 from .sparse_packed_attention import (
+    build_sparse_incremental_local_causal_block_mask,
     build_sparse_packed_local_causal_block_mask,
 )
 from .rvq_route_search import residual_vq_route_ids
@@ -114,6 +115,33 @@ class PackedEpsilonZTCSequence(NamedTuple):
     field_document_offsets: torch.Tensor
     field_positions: torch.Tensor
     contextualizer_layout: CausalAuxiliaryExecutionLayout
+
+
+class EpsilonZTCFieldHeadIncrementalState(NamedTuple):
+    """Append-only projected K/V rows in scale arrival order."""
+
+    key: torch.Tensor
+    value: torch.Tensor
+    document_ids: torch.Tensor
+    positions: torch.Tensor
+
+
+class EpsilonZTCFieldIncrementalState(NamedTuple):
+    """Differentiable causal and continuous-field prefix for A sampling."""
+
+    head: EpsilonZTCFieldHeadIncrementalState
+    log_critical_epsilon: torch.Tensor
+    precision: torch.Tensor
+    document_ids: torch.Tensor
+    content_positions: torch.Tensor
+    field_positions: torch.Tensor
+
+
+class EpsilonZTCFieldIncrementalResult(NamedTuple):
+    """Current-row reconstructed field and the following append state."""
+
+    field: ContinuousEpsilonZTCField
+    state: EpsilonZTCFieldIncrementalState
 
 
 class EpsilonZTCFieldEstimate(NamedTuple):
@@ -579,6 +607,7 @@ class _EpsilonZTCFieldHead(nn.Module):
         nn.init.zeros_(self.contextualizer.state_projection.bias)
         self.contextualizer.condition_projection.requires_grad_(False)
         self.minimum_precision = float(config.minimum_precision)
+        self.context_length = int(config.contextualizer.context_length)
 
     def prepare_compiled_execution_(self) -> None:
         self.contextualizer.prepare_execution_operands_()
@@ -637,6 +666,130 @@ class _EpsilonZTCFieldHead(nn.Module):
                 functional.softplus(parameters[:, 4:])
                 + self.minimum_precision
             ),
+        )
+
+    def forward_incremental(
+        self,
+        states: torch.Tensor,
+        document_ids: torch.Tensor,
+        positions: torch.Tensor,
+        document_content_counts: torch.Tensor,
+        *,
+        prefix_states: torch.Tensor | None,
+        state: EpsilonZTCFieldHeadIncrementalState | None,
+    ) -> tuple[
+        ContinuousEpsilonZTCField,
+        EpsilonZTCFieldHeadIncrementalState,
+    ]:
+        """Evaluate only appended queries against the exact causal prefix."""
+
+        projected = self.input_projection(states)
+        if state is None:
+            if prefix_states is None:
+                raise ValueError("initial incremental field call requires a prefix")
+            document_count = document_content_counts.shape[0]
+            prefix_documents = torch.arange(
+                document_count,
+                dtype=torch.int64,
+                device=document_ids.device,
+            )
+            prefix_positions = torch.zeros_like(prefix_documents)
+            projected_prefix = self.input_projection(prefix_states)
+            qkv_input = torch.cat((projected_prefix, projected), dim=0)
+            qkv_documents = torch.cat((prefix_documents, document_ids), dim=0)
+            qkv_positions = torch.cat((prefix_positions, positions + 1), dim=0)
+            query_start = projected_prefix.shape[0]
+        else:
+            if prefix_states is not None:
+                raise ValueError("incremental prefix can only be installed once")
+            qkv_input = projected
+            qkv_documents = document_ids
+            qkv_positions = positions + 1
+            query_start = 0
+        qkv = self.contextualizer.qkv(
+            self.contextualizer.input_norm(qkv_input)
+        ).reshape(
+            qkv_input.shape[0],
+            3,
+            self.contextualizer.num_heads,
+            self.contextualizer.head_dim,
+        )
+        query, key, value = tuple(
+            component.permute(1, 0, 2).unsqueeze(0)
+            for component in qkv.unbind(1)
+        )
+        query = query[:, :, query_start:]
+        if state is not None:
+            key = torch.cat((state.key, key), dim=2)
+            value = torch.cat((state.value, value), dim=2)
+            key_documents = torch.cat(
+                (state.document_ids, qkv_documents), dim=0
+            )
+            key_positions = torch.cat((state.positions, qkv_positions), dim=0)
+        else:
+            key_documents = qkv_documents
+            key_positions = qkv_positions
+        next_state = EpsilonZTCFieldHeadIncrementalState(
+            key=key,
+            value=value,
+            document_ids=key_documents,
+            positions=key_positions,
+        )
+        key_counts = document_content_counts.to(torch.int64) + 1
+        key_offsets = torch.cat((
+            key_counts.new_zeros(1),
+            key_counts.cumsum(0),
+        ))
+        key_destinations = key_offsets.index_select(
+            0, key_documents
+        ) + key_positions
+        document_major_key = key.new_empty(key.shape).index_copy(
+            2, key_destinations, key
+        )
+        document_major_value = value.new_empty(value.shape).index_copy(
+            2, key_destinations, value
+        )
+        document_major_documents = key_documents.new_empty(
+            key_documents.shape
+        ).index_copy(0, key_destinations, key_documents)
+        document_major_positions = key_positions.new_empty(
+            key_positions.shape
+        ).index_copy(0, key_destinations, key_positions)
+        query_positions = positions + 1
+        block_mask = build_sparse_incremental_local_causal_block_mask(
+            query_document_ids=document_ids,
+            query_positions=query_positions,
+            key_document_offsets=key_offsets,
+            key_document_ids=document_major_documents,
+            key_positions=document_major_positions,
+            local_window=self.context_length,
+        )
+        attended = self.contextualizer.attention(
+            q=query,
+            k=document_major_key,
+            v=document_major_value,
+            block_mask=block_mask,
+            positions=[query_positions],
+            kv_positions=[document_major_positions],
+        )
+        attended = (
+            attended.squeeze(0)
+            .permute(1, 0, 2)
+            .reshape(projected.shape[0], -1)
+        )
+        contextual = self.contextualizer.output_norm(
+            projected + self.contextualizer.attention_output(attended)
+        )
+        parameters = self.contextualizer.state_projection(contextual).float()
+        return (
+            ContinuousEpsilonZTCField(
+                log_critical_epsilon=parameters[:, :4],
+                precision=(
+                    functional.softplus(parameters[:, 4:])
+                    + self.minimum_precision
+                ),
+            ),
+            next_state,
         )
 
 
@@ -773,6 +926,92 @@ class EpsilonZTCFieldEstimator(nn.Module):
                 fit_loss=values[6],
                 entropy_bits_per_document=values[7],
             ),
+        )
+
+    def forward_incremental(
+        self,
+        states: torch.Tensor,
+        document_ids: torch.Tensor,
+        positions: torch.Tensor,
+        field_positions: torch.Tensor,
+        document_content_counts: torch.Tensor,
+        *,
+        prefix_states: torch.Tensor | None,
+        state: EpsilonZTCFieldIncrementalState | None,
+    ) -> EpsilonZTCFieldIncrementalResult:
+        """Append causal rows and run the shared RVQ over the exact prefix."""
+
+        field, head_state = self.head.forward_incremental(
+            states,
+            document_ids,
+            positions,
+            document_content_counts,
+            prefix_states=prefix_states,
+            state=None if state is None else state.head,
+        )
+        if state is None:
+            prefix_log_critical_epsilon = field.log_critical_epsilon
+            prefix_precision = field.precision
+            prefix_documents = document_ids
+            prefix_content_positions = positions
+            prefix_field_positions = field_positions
+        else:
+            prefix_log_critical_epsilon = torch.cat((
+                state.log_critical_epsilon,
+                field.log_critical_epsilon,
+            ))
+            prefix_precision = torch.cat((state.precision, field.precision))
+            prefix_documents = torch.cat((state.document_ids, document_ids))
+            prefix_content_positions = torch.cat((
+                state.content_positions,
+                positions,
+            ))
+            prefix_field_positions = torch.cat((
+                state.field_positions,
+                field_positions,
+            ))
+        next_state = EpsilonZTCFieldIncrementalState(
+            head=head_state,
+            log_critical_epsilon=prefix_log_critical_epsilon,
+            precision=prefix_precision,
+            document_ids=prefix_documents,
+            content_positions=prefix_content_positions,
+            field_positions=prefix_field_positions,
+        )
+        document_offsets = torch.cat((
+            document_content_counts.new_zeros(1),
+            document_content_counts.cumsum(0),
+        ))
+        destinations = document_offsets.index_select(
+            0, prefix_documents
+        ) + prefix_content_positions
+        document_major_log_critical_epsilon = (
+            prefix_log_critical_epsilon.new_empty(
+                prefix_log_critical_epsilon.shape
+            ).index_copy(
+                0, destinations, prefix_log_critical_epsilon
+            )
+        )
+        document_major_precision = prefix_precision.new_empty(
+            prefix_precision.shape
+        ).index_copy(0, destinations, prefix_precision)
+        document_major_field_positions = prefix_field_positions.new_empty(
+            prefix_field_positions.shape
+        ).index_copy(0, destinations, prefix_field_positions)
+        program = self.rvq(
+            ContinuousEpsilonZTCField(
+                log_critical_epsilon=document_major_log_critical_epsilon,
+                precision=document_major_precision,
+            ),
+            document_offsets,
+            document_major_field_positions,
+        )
+        current_destinations = document_offsets.index_select(
+            0, document_ids
+        ) + positions
+        return EpsilonZTCFieldIncrementalResult(
+            field=program.field.index_select(current_destinations),
+            state=next_state,
         )
 
     def prepare_execution_layout(
