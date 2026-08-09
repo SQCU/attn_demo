@@ -49,6 +49,25 @@ class CountedEpsilonZTCRouteWorkspace:
     required_row_capacity: torch.Tensor
 
 
+def counted_route_frontier(
+    workspace: CountedEpsilonZTCRouteWorkspace,
+    scale: int,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Return the fixed arena and device count selected by scale parity."""
+
+    if scale & 1:
+        return (
+            workspace.next_document_ids,
+            workspace.next_ordinals,
+            workspace.next_count,
+        )
+    return (
+        workspace.current_document_ids,
+        workspace.current_ordinals,
+        workspace.current_count,
+    )
+
+
 def allocate_counted_epsilon_ztc_route_workspace(
     reference: torch.Tensor,
     *,
@@ -809,5 +828,6 @@ __all__ = [
     "advance_counted_route",
     "allocate_counted_epsilon_ztc_route_workspace",
     "finalize_counted_route",
+    "counted_route_frontier",
     "initialize_counted_route",
 ]

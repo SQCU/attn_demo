@@ -467,6 +467,27 @@ class EpsilonZTCFieldRVQ(nn.Module):
             stage_ids,
         )
 
+    def _decode_stage_ids_counted(
+        self,
+        stage_ids: torch.Tensor,
+        document_ids: torch.Tensor,
+        document_offsets: torch.Tensor,
+        positions: torch.Tensor,
+        logical_row_count: torch.Tensor,
+    ) -> torch.Tensor:
+        """Decode a Kcap field while the device count owns row presence."""
+
+        features = self._position_features(positions)
+        return self.base_field[None] + sparse_epsilon_ztc_program_contributions(
+            features,
+            document_ids,
+            document_offsets,
+            stage_ids,
+            self.atom_codes,
+            self.atom_biases,
+            logical_row_count,
+        )
+
     def decode(
         self,
         token_ids: torch.Tensor,
@@ -483,6 +504,29 @@ class EpsilonZTCFieldRVQ(nn.Module):
                 stage_ids,
                 candidate_document_offsets,
                 candidate_positions,
+            )
+        )
+
+    def decode_counted(
+        self,
+        token_ids: torch.Tensor,
+        token_document_offsets: torch.Tensor,
+        candidate_document_ids: torch.Tensor,
+        candidate_document_offsets: torch.Tensor,
+        candidate_positions: torch.Tensor,
+        logical_row_count: torch.Tensor,
+    ) -> ContinuousEpsilonZTCField:
+        """Reconstruct into stable storage without shape-valued expansion."""
+
+        document_count = token_document_offsets.shape[0] - 1
+        stage_ids = token_ids.reshape(document_count, self.stage_count)
+        return ContinuousEpsilonZTCField.from_vectors(
+            self._decode_stage_ids_counted(
+                stage_ids,
+                candidate_document_ids,
+                candidate_document_offsets,
+                candidate_positions,
+                logical_row_count,
             )
         )
 

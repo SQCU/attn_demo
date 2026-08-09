@@ -18,6 +18,15 @@ from .epsilon_ztc_field import (
     EpsilonZTCFieldRVQCode,
     epsilon_ztc_mask_logits,
 )
+from .counted_epsilon_ztc_route import (
+    CountedEpsilonZTCRouteWorkspace,
+    advance_counted_route,
+    counted_route_frontier,
+    finalize_counted_route,
+    initialize_counted_route,
+)
+from .epsilon_ztc_mask_logits_triton import counted_epsilon_ztc_mask_logits
+from .sparse_route_join_triton import sparse_route_select_join
 
 
 class CountedEpsilonZTCRoute(NamedTuple):
@@ -27,6 +36,167 @@ class CountedEpsilonZTCRoute(NamedTuple):
     execution: SparseTreeExecution
     successor_logits: torch.Tensor
     successor_targets: torch.Tensor
+
+
+def execute_stable_counted_epsilon_ztc_route(
+    *,
+    workspace: CountedEpsilonZTCRouteWorkspace,
+    rvq: EpsilonZTCFieldRVQ,
+    code: EpsilonZTCFieldRVQCode,
+    log_relative_epsilon: torch.Tensor,
+    document_scale_capacities: torch.Tensor,
+    target_route: SparseTreeRoute | None,
+    straight_through_field: ContinuousEpsilonZTCField | None,
+    straight_through_execution: SparseTreeExecution | None,
+    estimator_selections: torch.Tensor,
+    categorical_uniforms: torch.Tensor,
+    sampling_temperatures: torch.Tensor,
+) -> CountedEpsilonZTCRoute:
+    """Lower one complete B tree through reusable Kcap device state."""
+
+    document_count = document_scale_capacities.shape[0]
+    scale_count = document_scale_capacities.shape[1]
+    initialize_counted_route(
+        workspace,
+        document_scale_capacities[:, 0],
+        document_count=document_count,
+        scale_count=scale_count,
+    )
+    if target_route is None:
+        target_documents = workspace.route_document_ids
+        target_scales = workspace.route_scale_ids
+        target_ordinals = workspace.route_ordinals
+        target_masks = workspace.route_target_masks
+        target_count = workspace.scale_offsets[:1]
+    else:
+        target_documents = target_route.document_ids
+        target_scales = target_route.scale_ids
+        target_ordinals = target_route.ordinals
+        target_masks = target_route.successor_masks
+        target_count = target_route.logical_row_count
+    source_keys = (
+        None
+        if straight_through_execution is None
+        else straight_through_execution.scale_ids * document_count
+        + straight_through_execution.document_ids
+    )
+    for scale in range(scale_count):
+        documents, ordinals, logical_count = counted_route_frontier(
+            workspace, scale
+        )
+        positions = epsilon_ztc_field_positions(
+            torch.full_like(ordinals, scale), ordinals
+        )
+        field = rvq.decode_counted(
+            code.token_ids,
+            code.token_document_offsets,
+            documents,
+            workspace.current_document_offsets,
+            positions,
+            logical_count,
+        )
+        if straight_through_field is not None:
+            query_keys = scale * document_count + documents
+            locations = sparse_route_select_join(
+                query_keys=query_keys,
+                query_ordinals=ordinals,
+                logical_query_count=logical_count,
+                source_keys=source_keys,
+                source_ordinals=straight_through_execution.ordinals,
+                logical_source_count=(
+                    straight_through_execution.logical_row_count
+                ),
+                source_to_sequence=(
+                    straight_through_execution.source_to_sequence
+                ),
+                query_values=field.log_critical_epsilon,
+                source_values=straight_through_field.log_critical_epsilon,
+                source_index_base=(
+                    straight_through_execution.sequence_index_base
+                ),
+            )
+            precisions = sparse_route_select_join(
+                query_keys=query_keys,
+                query_ordinals=ordinals,
+                logical_query_count=logical_count,
+                source_keys=source_keys,
+                source_ordinals=straight_through_execution.ordinals,
+                logical_source_count=(
+                    straight_through_execution.logical_row_count
+                ),
+                source_to_sequence=(
+                    straight_through_execution.source_to_sequence
+                ),
+                query_values=field.precision,
+                source_values=straight_through_field.precision,
+                source_index_base=(
+                    straight_through_execution.sequence_index_base
+                ),
+            )
+            field = ContinuousEpsilonZTCField(locations, precisions)
+        logits = counted_epsilon_ztc_mask_logits(
+            field.log_critical_epsilon,
+            field.precision,
+            documents,
+            logical_count,
+            log_relative_epsilon,
+        )
+        advance_counted_route(
+            workspace,
+            logits,
+            target_documents,
+            target_scales,
+            target_ordinals,
+            target_masks,
+            target_count,
+            estimator_selections,
+            categorical_uniforms[scale],
+            sampling_temperatures,
+            document_scale_capacities,
+            scale=scale,
+            scale_count=scale_count,
+            document_count=document_count,
+        )
+    finalize_counted_route(
+        workspace,
+        document_count=document_count,
+        scale_count=scale_count,
+    )
+    route = SparseTreeRoute(
+        successor_masks=workspace.route_successor_masks,
+        document_ids=workspace.route_document_ids,
+        scale_ids=workspace.route_scale_ids,
+        ordinals=workspace.route_ordinals,
+        logical_row_count=workspace.logical_row_count,
+        scale_offsets=workspace.scale_offsets[: scale_count + 1],
+        scale_document_offsets=workspace.scale_document_offsets[
+            :scale_count, : document_count + 1
+        ],
+        root_capacities=document_scale_capacities[:, 0],
+    )
+    execution = SparseTreeExecution(
+        document_ids=workspace.route_document_ids,
+        scale_ids=workspace.route_scale_ids,
+        ordinals=workspace.route_ordinals,
+        logical_row_count=workspace.logical_row_count,
+        scale_offsets=workspace.scale_offsets[: scale_count + 1],
+        scale_document_offsets=workspace.scale_document_offsets[
+            :scale_count, : document_count + 1
+        ],
+        content_document_offsets=workspace.content_document_offsets[
+            : document_count + 1
+        ],
+        source_to_sequence=workspace.source_to_sequence,
+        sequence_index_base=0,
+        sequence_scale_ids=workspace.sequence_scale_ids,
+        sequence_ordinals=workspace.sequence_ordinals,
+    )
+    return CountedEpsilonZTCRoute(
+        route=route,
+        execution=execution,
+        successor_logits=workspace.route_logits,
+        successor_targets=workspace.route_target_masks.to(torch.int64),
+    )
 
 
 def epsilon_ztc_field_positions(
@@ -334,4 +504,5 @@ __all__ = [
     "CountedEpsilonZTCRoute",
     "epsilon_ztc_field_positions",
     "execute_counted_epsilon_ztc_route",
+    "execute_stable_counted_epsilon_ztc_route",
 ]

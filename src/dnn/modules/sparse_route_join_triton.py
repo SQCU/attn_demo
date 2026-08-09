@@ -268,6 +268,231 @@ def sparse_route_latent_join(
     )
 
 
+@triton.jit
+def _select_join_kernel(
+    query_keys,
+    query_ordinals,
+    logical_query_count,
+    source_keys,
+    source_ordinals,
+    logical_source_count,
+    source_to_sequence,
+    query_values,
+    source_values,
+    output,
+    SOURCE_INDEX_BASE: tl.constexpr,
+    QUERY_CAPACITY: tl.constexpr,
+    SOURCE_CAPACITY: tl.constexpr,
+    SOURCE_VALUE_CAPACITY: tl.constexpr,
+    WIDTH: tl.constexpr,
+    SEARCH_STEPS: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    row = tl.program_id(0)
+    columns = tl.arange(0, BLOCK)
+    row_live = row < tl.load(logical_query_count)
+    query_key = tl.load(query_keys + row, mask=row_live, other=0)
+    query_ordinal = tl.load(query_ordinals + row, mask=row_live, other=0)
+    source_count = tl.minimum(tl.load(logical_source_count), SOURCE_CAPACITY)
+    source, present = _locate(
+        query_key,
+        query_ordinal,
+        source_keys,
+        source_ordinals,
+        source_count,
+        SOURCE_CAPACITY,
+        SEARCH_STEPS,
+    )
+    sequence = (
+        tl.load(source_to_sequence + source, mask=row_live & present, other=0)
+        - SOURCE_INDEX_BASE
+    )
+    present &= (sequence >= 0) & (sequence < SOURCE_VALUE_CAPACITY)
+    query_value = tl.load(
+        query_values + row * WIDTH + columns,
+        mask=row_live & (columns < WIDTH),
+        other=0.0,
+    )
+    source_value = tl.load(
+        source_values + sequence * WIDTH + columns,
+        mask=row_live & present & (columns < WIDTH),
+        other=0.0,
+    )
+    tl.store(
+        output + row * WIDTH + columns,
+        tl.where(present, source_value, query_value),
+        mask=(row < QUERY_CAPACITY) & (columns < WIDTH),
+    )
+
+
+@triton.jit
+def _select_join_backward_kernel(
+    query_keys,
+    query_ordinals,
+    logical_query_count,
+    source_keys,
+    source_ordinals,
+    logical_source_count,
+    source_to_sequence,
+    output_gradient,
+    query_gradient,
+    source_gradient,
+    SOURCE_INDEX_BASE: tl.constexpr,
+    QUERY_CAPACITY: tl.constexpr,
+    SOURCE_CAPACITY: tl.constexpr,
+    SOURCE_VALUE_CAPACITY: tl.constexpr,
+    WIDTH: tl.constexpr,
+    SEARCH_STEPS: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    row = tl.program_id(0)
+    columns = tl.arange(0, BLOCK)
+    row_live = row < tl.load(logical_query_count)
+    query_key = tl.load(query_keys + row, mask=row_live, other=0)
+    query_ordinal = tl.load(query_ordinals + row, mask=row_live, other=0)
+    source_count = tl.minimum(tl.load(logical_source_count), SOURCE_CAPACITY)
+    source, present = _locate(
+        query_key,
+        query_ordinal,
+        source_keys,
+        source_ordinals,
+        source_count,
+        SOURCE_CAPACITY,
+        SEARCH_STEPS,
+    )
+    sequence = (
+        tl.load(source_to_sequence + source, mask=row_live & present, other=0)
+        - SOURCE_INDEX_BASE
+    )
+    present &= (sequence >= 0) & (sequence < SOURCE_VALUE_CAPACITY)
+    gradient = tl.load(
+        output_gradient + row * WIDTH + columns,
+        mask=row_live & (columns < WIDTH),
+        other=0.0,
+    )
+    tl.store(
+        query_gradient + row * WIDTH + columns,
+        tl.where(row_live & ~present, gradient, 0.0),
+        mask=(row < QUERY_CAPACITY) & (columns < WIDTH),
+    )
+    tl.store(
+        source_gradient + sequence * WIDTH + columns,
+        gradient,
+        mask=row_live & present & (columns < WIDTH),
+    )
+
+
+class _SparseRouteSelectJoin(torch.autograd.Function):
+    @staticmethod
+    def forward(
+        ctx,
+        query_keys,
+        query_ordinals,
+        logical_query_count,
+        source_keys,
+        source_ordinals,
+        logical_source_count,
+        source_to_sequence,
+        query_values,
+        source_values,
+        source_index_base,
+    ):
+        output = torch.empty_like(query_values)
+        block = triton.next_power_of_2(query_values.shape[1])
+        _select_join_kernel[(query_keys.shape[0],)](
+            query_keys,
+            query_ordinals,
+            logical_query_count,
+            source_keys,
+            source_ordinals,
+            logical_source_count,
+            source_to_sequence,
+            query_values,
+            source_values,
+            output,
+            SOURCE_INDEX_BASE=source_index_base,
+            QUERY_CAPACITY=query_keys.shape[0],
+            SOURCE_CAPACITY=source_keys.shape[0],
+            SOURCE_VALUE_CAPACITY=source_values.shape[0],
+            WIDTH=query_values.shape[1],
+            SEARCH_STEPS=max(1, source_keys.shape[0].bit_length()),
+            BLOCK=block,
+        )
+        ctx.save_for_backward(
+            query_keys,
+            query_ordinals,
+            logical_query_count,
+            source_keys,
+            source_ordinals,
+            logical_source_count,
+            source_to_sequence,
+        )
+        ctx.query_shape = query_values.shape
+        ctx.source_shape = source_values.shape
+        ctx.source_index_base = source_index_base
+        return output
+
+    @staticmethod
+    def backward(ctx, output_gradient):
+        operands = ctx.saved_tensors
+        query_gradient = output_gradient.new_empty(ctx.query_shape)
+        source_gradient = output_gradient.new_zeros(ctx.source_shape)
+        _select_join_backward_kernel[(ctx.query_shape[0],)](
+            *operands,
+            output_gradient.contiguous(),
+            query_gradient,
+            source_gradient,
+            SOURCE_INDEX_BASE=ctx.source_index_base,
+            QUERY_CAPACITY=ctx.query_shape[0],
+            SOURCE_CAPACITY=operands[3].shape[0],
+            SOURCE_VALUE_CAPACITY=ctx.source_shape[0],
+            WIDTH=ctx.query_shape[1],
+            SEARCH_STEPS=max(1, operands[3].shape[0].bit_length()),
+            BLOCK=triton.next_power_of_2(ctx.query_shape[1]),
+        )
+        return (
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            query_gradient,
+            source_gradient,
+            None,
+        )
+
+
+def sparse_route_select_join(
+    *,
+    query_keys: torch.Tensor,
+    query_ordinals: torch.Tensor,
+    logical_query_count: torch.Tensor,
+    source_keys: torch.Tensor,
+    source_ordinals: torch.Tensor,
+    logical_source_count: torch.Tensor,
+    source_to_sequence: torch.Tensor,
+    query_values: torch.Tensor,
+    source_values: torch.Tensor,
+    source_index_base: int,
+) -> torch.Tensor:
+    """Select source rows when present and query rows otherwise, with gradient."""
+
+    return _SparseRouteSelectJoin.apply(
+        query_keys,
+        query_ordinals,
+        logical_query_count,
+        source_keys,
+        source_ordinals,
+        logical_source_count,
+        source_to_sequence,
+        query_values,
+        source_values,
+        source_index_base,
+    )
+
+
 class SparseRouteTargetJoin(NamedTuple):
     values: torch.Tensor
     valid_counts: torch.Tensor
@@ -438,5 +663,6 @@ def sparse_route_target_join(
 __all__ = [
     "SparseRouteTargetJoin",
     "sparse_route_latent_join",
+    "sparse_route_select_join",
     "sparse_route_target_join",
 ]
