@@ -2,7 +2,6 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-import math
 
 import dragonviews
 import torch
@@ -12,16 +11,9 @@ from src.data.analytic_sparse_haar import (
     AnalyticFieldPointBatch,
     PackedAnalyticFieldGeometry,
     PackedSparseHaarCoefficients,
-    analyze_batched_analytic_sparse_haar,
-    fixed_gauss_legendre_two_point,
 )
 from src.data.dragon_field_triton import sample_at_packed_tensors
 from src.data.image_serialization import ImageCoefficientSerialization
-
-
-_HASH_MASK = (1 << 63) - 1
-_HASH_MULTIPLIER = 2862933555777941757
-_HASH_INCREMENT = 3037000493
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,152 +72,32 @@ class DragonAnalyticBatch:
         self,
         geometry: PackedAnalyticFieldGeometry,
     ) -> torch.Tensor:
-        del geometry
-        return self.parameters[:, 12:24].abs().amax(1)
-
-
-def _uniform(
-    sample_ids: torch.Tensor,
-    stream: int,
-    *,
-    seed: int,
-    dtype: torch.dtype,
-) -> torch.Tensor:
-    values = (
-        sample_ids
-        ^ ((seed + (stream + 1) * _HASH_INCREMENT) & _HASH_MASK)
-    )
-    values = (
-        values * _HASH_MULTIPLIER + _HASH_INCREMENT
-    ).bitwise_and(_HASH_MASK)
-    values = values ^ values.bitwise_right_shift(29)
-    return values.to(dtype) / float(_HASH_MASK)
-
-
-def _normal(
-    sample_ids: torch.Tensor,
-    stream: int,
-    *,
-    seed: int,
-    dtype: torch.dtype,
-) -> torch.Tensor:
-    first = _uniform(sample_ids, stream, seed=seed, dtype=dtype).clamp_min(
-        torch.finfo(dtype).tiny
-    )
-    second = _uniform(sample_ids, stream + 1, seed=seed, dtype=dtype)
-    return (-2.0 * first.log()).sqrt() * torch.cos(2.0 * torch.pi * second)
-
-
-def _parameters(
-    source: DragonAnalyticSparseHaarSource,
-    sample_ids: torch.Tensor,
-) -> torch.Tensor:
-    dtype = source.turns.dtype
-    uniforms = torch.stack(tuple(
-        _uniform(
-            sample_ids, stream, seed=source.sampling_seed, dtype=dtype
+        # This fixed 16x16 Gauss-midpoint field quadrature is part of the
+        # coefficient-source definition.  Its cost is O(documents), never
+        # image area, and it measures the rendered field rather than using a
+        # color-range upper bound as a different epsilon normalization.
+        side = 16
+        axis = (
+            torch.arange(
+                side,
+                dtype=self.parameters.dtype,
+                device=geometry.image_sizes.device,
+            )
+            + 0.5
+        ) / side
+        rows, columns = torch.meshgrid(axis, axis, indexing="ij")
+        points = torch.stack((rows.flatten(), columns.flatten()), dim=1)
+        documents = torch.arange(
+            geometry.image_sizes.shape[0], device=geometry.image_sizes.device
         )
-        for stream in range(21)
-    ), dim=1)
-    quaternion = torch.stack(tuple(
-        _normal(
-            sample_ids, 32 + 2 * stream,
-            seed=source.sampling_seed,
-            dtype=dtype,
-        )
-        for stream in range(4)
-    ), dim=1)
-    graphics = torch.stack(tuple(
-        _normal(
-            sample_ids, 48 + 2 * stream,
-            seed=source.sampling_seed,
-            dtype=dtype,
-        )
-        for stream in range(2)
-    ), dim=1)
-    return torch.cat((
-        torch.floor(uniforms[:, :1] * source.turns.shape[0]),
-        quaternion,
-        0.5 * uniforms[:, 1:2] - 0.25,
-        2.0 * torch.pi * uniforms[:, 2:3],
-        torch.exp(0.9 * uniforms[:, 3:5] - 0.45),
-        0.5 * uniforms[:, 5:6] - 0.25,
-        0.7 * uniforms[:, 6:8] - 0.35,
-        uniforms[:, 8:20],
-        2.0 * torch.pi * uniforms[:, 20:21],
-        graphics,
-    ), dim=1)
-
-
-def _geometry(
-    source: DragonAnalyticSparseHaarSource,
-    sample_ids: torch.Tensor,
-    maximum_scale_count: int,
-) -> PackedAnalyticFieldGeometry:
-    dtype = source.turns.dtype
-    depth_draw = _uniform(
-        sample_ids, 64, seed=source.sampling_seed, dtype=dtype
-    )
-    steps = torch.floor(
-        torch.log1p(-depth_draw)
-        / math.log(source.depth_step_probability)
-    ).to(torch.int64)
-    maximum_levels = maximum_scale_count - 1
-    levels = torch.maximum(
-        torch.full_like(sample_ids, source.minimum_levels),
-        torch.full_like(sample_ids, maximum_levels) - steps,
-    )
-    aspect_draw = _uniform(
-        sample_ids, 65, seed=source.sampling_seed, dtype=dtype
-    )
-    aspect = torch.exp(
-        math.log(source.minimum_aspect_ratio)
-        + aspect_draw
-        * math.log(
-            source.maximum_aspect_ratio / source.minimum_aspect_ratio
-        )
-    )
-    coarsest = source.target_coarsest_dimension
-    root_heights = torch.where(
-        aspect.ge(1.0),
-        torch.round(coarsest / aspect).clamp_min(1),
-        torch.full_like(aspect, coarsest),
-    ).to(torch.int64)
-    root_widths = torch.where(
-        aspect.ge(1.0),
-        torch.full_like(aspect, coarsest),
-        torch.round(coarsest * aspect).clamp_min(1),
-    ).to(torch.int64)
-    sizes = torch.stack((
-        root_heights.bitwise_left_shift(levels),
-        root_widths.bitwise_left_shift(levels),
-    ), dim=1)
-    documents = torch.arange(sample_ids.shape[0], device=sample_ids.device)
-    support_bounds = torch.stack((
-        torch.zeros_like(documents),
-        torch.zeros_like(documents),
-        sizes[:, 0],
-        sizes[:, 1],
-    ), dim=1)
-    return PackedAnalyticFieldGeometry(
-        image_sizes=sizes,
-        levels=levels,
-        relative_epsilon=torch.full(
-            (sample_ids.shape[0],),
-            source.relative_epsilon,
-            dtype=dtype,
-            device=sample_ids.device,
-        ),
-        support_document_ids=documents,
-        support_bounds=support_bounds,
-        maximum_scale_count=maximum_scale_count,
-        maximum_spatial_bit_count=(
-            source.target_coarsest_dimension.bit_length()
-            + maximum_levels
-        ),
-        channels=source.channels,
-        cells_per_brick=source.cells_per_brick,
-    )
+        document_ids = documents[:, None].expand(-1, side * side).reshape(-1)
+        values = self.evaluate_points(AnalyticFieldPointBatch(
+            document_ids=document_ids,
+            coordinates=points[None].expand(
+                documents.shape[0], -1, -1
+            ).reshape(-1, 2),
+        )).reshape(documents.shape[0], side * side, self.source.channels)
+        return values.float().square().mean((1, 2)).sqrt()
 
 
 def open_source(
@@ -276,17 +148,10 @@ def prepare_batch(
 ) -> PackedSparseHaarCoefficients:
     """Execute one tensor-native Dragon batch through the analytic engine."""
 
-    batch = DragonAnalyticBatch(
-        source=source,
-        geometry=_geometry(source, sample_ids, maximum_scale_count),
-        parameters=_parameters(source, sample_ids),
-    )
-    return analyze_batched_analytic_sparse_haar(
-        batch.geometry,
-        batch.evaluate_points,
-        batch.bound_variation,
-        batch.measure_rms,
-        fixed_gauss_legendre_two_point(source.turns),
+    del source, sample_ids, maximum_scale_count
+    raise RuntimeError(
+        "Dragon analytic preparation requires the exact AOT batched "
+        "established-generator artifact"
     )
 
 
