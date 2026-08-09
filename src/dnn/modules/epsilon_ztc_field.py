@@ -20,6 +20,8 @@ from de_fault_transformer.human_sand_execution import (
     HumanSandExecutionWorkspace,
 )
 
+from src.data.epsilon_ztc_field import EpsilonZTCFieldTargets
+
 from .sparse_packed_attention import build_sparse_packed_local_causal_block_mask
 from .rvq_route_search import residual_vq_route_ids
 from .epsilon_ztc_sparse_projection import (
@@ -515,7 +517,8 @@ class EpsilonZTCFieldRVQ(nn.Module):
             spread = log_critical_epsilon[row_validity].float().std().clamp_min(
                 1.0e-3
             )
-            self.atom_biases.normal_(mean=0.0, std=float(spread) * 0.01)
+            self.atom_biases.normal_()
+            self.atom_biases.mul_(spread * 0.01)
 
     def initialize_from_field_(self, field_vector: torch.Tensor) -> None:
         """Make the short program reproduce one measured field at step zero."""
@@ -666,7 +669,9 @@ class _EpsilonZTCFieldHead(nn.Module):
         with torch.no_grad():
             bias = self.contextualizer.state_projection.bias
             bias[:4].copy_(location.to(bias))
-            bias[4:8].fill_(float(raw_precision))
+            bias[4:8].copy_(
+                raw_precision.to(bias).expand_as(bias[4:8])
+            )
             bias[8:].zero_()
 
     def initialize_from_field_(self, field_vector: torch.Tensor) -> None:
@@ -781,7 +786,10 @@ class EpsilonZTCFieldEstimator(nn.Module):
         )
         self.context_length = config.contextualizer.context_length
 
-    def initialize_from_targets_(self, targets) -> None:
+    def initialize_from_targets_(
+        self,
+        targets: EpsilonZTCFieldTargets,
+    ) -> None:
         self.head.initialize_from_targets_(
             targets.log_critical_epsilon,
             targets.validity,
@@ -834,73 +842,38 @@ class EpsilonZTCFieldEstimator(nn.Module):
             human_sand_workspace=human_sand_workspace,
         )
 
-    def _forward_tensors(
+    def estimate_field(
         self,
-        states: torch.Tensor,
-        document_offsets: torch.Tensor,
-        positions: torch.Tensor,
-        query_indices: torch.Tensor,
-        field_document_offsets: torch.Tensor,
-        field_positions: torch.Tensor,
-        contextualizer_layout: CausalAuxiliaryExecutionLayout,
-    ) -> tuple[torch.Tensor, ...]:
+        sequence: PackedEpsilonZTCSequence,
+    ) -> ContinuousEpsilonZTCField:
+        """Estimate the direct policy field without fitting its RVQ codec."""
+
         with torch.profiler.record_function("epsilon_ztc_field_head"):
-            field = self.head(
-                states,
-                document_offsets,
-                positions,
-                query_indices,
-                contextualizer_layout,
+            return self.head(
+                sequence.states,
+                sequence.document_offsets,
+                sequence.positions,
+                sequence.query_indices,
+                sequence.contextualizer_layout,
             )
-        with torch.profiler.record_function("epsilon_ztc_field_rvq"):
-            program = self.rvq(
-                field,
-                field_document_offsets,
-                field_positions,
-            )
-        return (
-            field.log_critical_epsilon,
-            field.precision,
-            program.token_ids,
-            program.token_document_offsets,
-            program.field.log_critical_epsilon,
-            program.field.precision,
-            program.fit_loss,
-            program.entropy_bits_per_document,
-        )
 
     def forward(
         self,
         sequence: PackedEpsilonZTCSequence,
     ) -> EpsilonZTCFieldEstimate:
-        operands = (
-            sequence.states,
-            sequence.document_offsets,
-            sequence.positions,
-            sequence.query_indices,
-            sequence.field_document_offsets,
-            sequence.field_positions,
-            sequence.contextualizer_layout,
-        )
         # This is the deliberately shallow common A/B operation.  Recomputing
         # it during backward doubled its attention and RVQ work while saving a
         # negligible fraction of the backbone activation footprint.
-        values = self._forward_tensors(*operands)
+        field = self.estimate_field(sequence)
+        with torch.profiler.record_function("epsilon_ztc_field_rvq"):
+            program = self.rvq(
+                field,
+                sequence.field_document_offsets,
+                sequence.field_positions,
+            )
         return EpsilonZTCFieldEstimate(
-            field=ContinuousEpsilonZTCField(
-                log_critical_epsilon=values[0],
-                precision=values[1],
-            ),
-            program=EpsilonZTCFieldRVQEncoding(
-                token_ids=values[2],
-                token_document_offsets=values[3],
-                field=ContinuousEpsilonZTCField(
-                    log_critical_epsilon=values[4],
-                    precision=values[5],
-                ),
-                fit_loss=values[6],
-                entropy_bits_per_document=values[7],
-            ),
+            field=field,
+            program=program,
         )
 
     @torch.no_grad()
