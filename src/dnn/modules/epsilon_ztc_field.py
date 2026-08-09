@@ -588,7 +588,10 @@ class EpsilonZTCFieldRVQ(nn.Module):
             + 0.25
             * (reconstructed.detach() - source).square().mean()
         ) / scale
-        straight_through = reconstructed + source - source.detach()
+        # The public field program owns the forward value.  Replace only its
+        # gradient with the direct estimator gradient so routing trains the
+        # policy that made the mistake, while ``fit_loss`` trains the codec.
+        straight_through = source + (reconstructed - source).detach()
         token_ids = stage_ids.reshape(-1)
         token_offsets = torch.arange(
             document_count + 1,

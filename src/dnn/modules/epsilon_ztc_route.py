@@ -76,11 +76,13 @@ def execute_counted_epsilon_ztc_route(
 ) -> CountedEpsilonZTCRoute:
     """Decode one field program into its exact sparse selected-row sequence.
 
-    Training may supply target masks for on-policy meta-sampling and a
-    straight-through field over A-observed rows. B always executes its raw
-    sampled tree, exactly as public decode does. Rows outside A use the RVQ
-    field counterfactual and receive the formal additive-identity latent at
-    the caller; no exception or post-route repair changes B's decision.
+    Training may supply target masks for on-policy meta-sampling and the
+    replacement-gradient field over A-observed rows. Its forward value is the
+    public RVQ reconstruction, so B always executes the same raw sampled tree
+    as public decode; only its gradient is replaced by the direct estimator
+    gradient. Rows outside A use the RVQ field counterfactual and receive the
+    formal additive-identity latent at the caller; no exception or post-route
+    repair changes B's decision.
     """
 
     document_count = document_scale_capacities.shape[0]
