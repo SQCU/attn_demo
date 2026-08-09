@@ -39,18 +39,20 @@ def load_dragon_draw_params_artifact() -> Path:
     return artifact
 
 
-def draw_dragon_params(
+def draw_dragon_params_out(
     sample_ids: torch.Tensor,
+    output: torch.Tensor,
     *,
     sheet_count: int,
     sampling_seed: int,
-) -> torch.Tensor:
-    """Execute the established per-identity generator consumption sequence."""
+) -> None:
+    """Fill the caller-owned arena with the established RNG sequence."""
 
-    return torch.ops.attn_demo_dragon.draw_params(
+    torch.ops.attn_demo_dragon.draw_params_out(
         sample_ids,
         sheet_count,
         sampling_seed,
+        output,
     )
 
 
@@ -58,6 +60,6 @@ __all__ = [
     "ARTIFACT_DIRECTORY",
     "MANIFEST",
     "artifact_key",
-    "draw_dragon_params",
+    "draw_dragon_params_out",
     "load_dragon_draw_params_artifact",
 ]

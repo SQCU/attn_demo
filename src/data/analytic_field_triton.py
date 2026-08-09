@@ -466,8 +466,6 @@ def _morton_coordinates(rank, height, width, MAX_BITS: tl.constexpr):
 @triton.jit
 def _reset_kernel(work_count, required, status):
     tl.store(work_count, 0)
-    tl.store(required, 0)
-    tl.store(status, 0)
 
 
 @triton.jit

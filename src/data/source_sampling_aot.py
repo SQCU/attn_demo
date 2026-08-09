@@ -39,51 +39,55 @@ def load_source_sampling_artifact() -> Path:
     return artifact
 
 
-def draw_open_dyadic_geometry(
+def draw_open_dyadic_geometry_by_kind_out(
     sample_ids: torch.Tensor,
+    kind_ids: torch.Tensor,
+    integer_parameters: torch.Tensor,
+    float_parameters: torch.Tensor,
+    sizes: torch.Tensor,
+    levels: torch.Tensor,
     *,
-    sampling_seed: int,
     maximum_scale_count: int,
-    target_coarsest_dimension: int,
-    minimum_levels: int,
-    minimum_aspect_ratio: float,
-    maximum_aspect_ratio: float,
-    depth_step_probability: float,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Execute the common exact open-dyadic identity mapping."""
+) -> None:
+    """Fill caller-owned geometry arenas without an allocated return."""
 
-    return torch.ops.attn_demo_source_sampling.open_dyadic_geometry(
+    torch.ops.attn_demo_source_sampling.open_dyadic_geometry_by_kind_out(
         sample_ids,
-        sampling_seed,
+        kind_ids,
+        integer_parameters,
+        float_parameters,
         maximum_scale_count,
-        target_coarsest_dimension,
-        minimum_levels,
-        minimum_aspect_ratio,
-        maximum_aspect_ratio,
-        depth_step_probability,
+        sizes,
+        levels,
     )
 
 
-def assign_weighted_mixture(
+def assign_source_identities_out(
     sample_ids: torch.Tensor,
     member_kind_ids: torch.Tensor,
     member_weights: torch.Tensor,
+    output_kind_ids: torch.Tensor,
+    member_local_ids: torch.Tensor,
     *,
     assignment_seed: int,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Apply the exact bijective weighted member-local identity mapping."""
+    mixture: bool,
+) -> None:
+    """Fill exact direct or weighted member-local source identities."""
 
-    return torch.ops.attn_demo_source_sampling.assign_weighted_mixture(
+    torch.ops.attn_demo_source_sampling.assign_source_identities_out(
         sample_ids,
         member_kind_ids,
         member_weights,
         assignment_seed,
+        mixture,
+        output_kind_ids,
+        member_local_ids,
     )
 
 
 __all__ = [
-    "draw_open_dyadic_geometry",
-    "assign_weighted_mixture",
+    "draw_open_dyadic_geometry_by_kind_out",
+    "assign_source_identities_out",
     "artifact_key",
     "load_source_sampling_artifact",
 ]

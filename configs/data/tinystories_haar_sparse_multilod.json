@@ -5,6 +5,7 @@
     "corpus_index_path": "data/indexes/tinystories_train_byte_spans_v1/manifest.json",
     "rewrite_path": "data/splits/scheherazade.jsonl",
     "sampling_seed": 20260805,
+    "channels": 3,
     "glyph_coverage_manifest": "data/indexes/tinystories_glyph_coverage_pillow_basic_v1/manifest.json",
     "line_spacing_ratio": 1.25,
     "margin_fraction": 0.055,
@@ -30,6 +31,12 @@
       "depth_step_probability": 0.5
     },
     "dtype": "float32",
-    "relative_epsilon": 0.001
+    "relative_epsilon": 0.001,
+    "workspace": {
+      "initial_row_capacity": 4096,
+      "initial_work_capacity": 262144,
+      "initial_document_capacity": 32,
+      "initial_scale_capacity": 16
+    }
   }
 }

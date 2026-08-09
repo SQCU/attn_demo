@@ -17,58 +17,49 @@ uint64_t stream_seed(uint64_t base, uint64_t sample, uint64_t stream) {
   return (value ^ (value >> 31)) & ((1ULL << 63) - 1ULL);
 }
 
-at::Tensor draw_one(int64_t sheet_count, uint64_t seed) {
+void draw_one(at::Tensor row, int64_t sheet_count, uint64_t seed) {
   auto generator = at::detail::createCPUGenerator(seed);
-  auto options = at::TensorOptions().dtype(at::kFloat).device(at::kCPU);
-  auto sheet = at::randint(sheet_count, {1}, generator, options);
-  auto quaternion = at::randn({4}, generator, options);
-  auto offset = at::rand({1}, generator, options).mul(0.5).sub(0.25);
-  auto angle = at::rand({1}, generator, options).mul(2.0 * M_PI);
-  auto scale = at::rand({2}, generator, options).mul(0.9).sub(0.45).exp();
-  auto shear = at::rand({1}, generator, options).mul(0.5).sub(0.25);
-  auto translation = at::rand({2}, generator, options).mul(0.7).sub(0.35);
-  auto colors = at::rand({12}, generator, options);
-  auto phase = at::rand({1}, generator, options).mul(2.0 * M_PI);
-  auto frequency = at::randn({2}, generator, options);
-  return at::cat({
-      sheet.to(at::kFloat), quaternion, offset, angle, scale, shear,
-      translation, colors, phase, frequency});
+  at::randint_out(row.narrow(0, 0, 1), sheet_count, {1}, generator);
+  at::randn_out(row.narrow(0, 1, 4), {4}, generator);
+  at::rand_out(row.narrow(0, 5, 1), {1}, generator).mul_(0.5).sub_(0.25);
+  at::rand_out(row.narrow(0, 6, 1), {1}, generator).mul_(2.0 * M_PI);
+  at::rand_out(row.narrow(0, 7, 2), {2}, generator).mul_(0.9).sub_(0.45).exp_();
+  at::rand_out(row.narrow(0, 9, 1), {1}, generator).mul_(0.5).sub_(0.25);
+  at::rand_out(row.narrow(0, 10, 2), {2}, generator).mul_(0.7).sub_(0.35);
+  at::rand_out(row.narrow(0, 12, 12), {12}, generator);
+  at::rand_out(row.narrow(0, 24, 1), {1}, generator).mul_(2.0 * M_PI);
+  at::randn_out(row.narrow(0, 25, 2), {2}, generator);
 }
 
-at::Tensor dragon_draw_params(
+void dragon_draw_params_out(
     const at::Tensor& sample_ids,
     int64_t sheet_count,
-    int64_t sampling_seed) {
+    int64_t sampling_seed,
+    at::Tensor& output) {
   TORCH_CHECK(sample_ids.device().is_cpu(), "sample_ids must be CPU-resident");
   TORCH_CHECK(sample_ids.scalar_type() == at::kLong, "sample_ids must be int64");
   TORCH_CHECK(sample_ids.dim() == 1, "sample_ids must be one-dimensional");
-  auto identities = sample_ids.contiguous();
-  const auto* values = identities.const_data_ptr<int64_t>();
-  auto output = at::empty(
-      {identities.numel(), 28},
-      at::TensorOptions()
-          .dtype(at::kFloat)
-          .device(at::kCPU)
-          .pinned_memory(true));
-  for (int64_t index = 0; index < identities.numel(); ++index) {
-    output[index].copy_(draw_one(
+  TORCH_CHECK(sample_ids.is_contiguous(), "sample_ids must be contiguous");
+  const auto* values = sample_ids.const_data_ptr<int64_t>();
+  for (int64_t index = 0; index < sample_ids.numel(); ++index) {
+    draw_one(
+        output[index],
         sheet_count,
         stream_seed(
             static_cast<uint64_t>(sampling_seed),
             static_cast<uint64_t>(values[index]),
-            1ULL)));
+            1ULL));
   }
-  return output;
 }
 
 }  // namespace
 
 TORCH_LIBRARY(attn_demo_dragon, library) {
   library.def(
-      "draw_params(Tensor sample_ids, int sheet_count, int sampling_seed) "
-      "-> Tensor");
+      "draw_params_out(Tensor sample_ids, int sheet_count, int sampling_seed, "
+      "Tensor(a!) output) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_dragon, CPU, library) {
-  library.impl("draw_params", dragon_draw_params);
+  library.impl("draw_params_out", dragon_draw_params_out);
 }

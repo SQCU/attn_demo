@@ -18,30 +18,38 @@ uint64_t geometry_draw(uint64_t identity, uint64_t seed, uint64_t stream) {
   return mix64(identity ^ seed ^ (stream * 0xD1B54A32D192ED03ULL));
 }
 
-std::tuple<at::Tensor, at::Tensor> open_dyadic_geometry(
+void open_dyadic_geometry_by_kind_out(
     const at::Tensor& sample_ids,
-    int64_t sampling_seed,
+    const at::Tensor& kind_ids,
+    const at::Tensor& integer_parameters,
+    const at::Tensor& float_parameters,
     int64_t maximum_scale_count,
-    int64_t target_coarsest_dimension,
-    int64_t minimum_levels,
-    double minimum_aspect_ratio,
-    double maximum_aspect_ratio,
-    double depth_step_probability) {
+    at::Tensor& sizes,
+    at::Tensor& levels) {
   TORCH_CHECK(sample_ids.device().is_cpu(), "sample_ids must be CPU-resident");
   TORCH_CHECK(sample_ids.scalar_type() == at::kLong, "sample_ids must be int64");
   TORCH_CHECK(sample_ids.dim() == 1, "sample_ids must be one-dimensional");
-  auto identities = sample_ids.contiguous();
-  const auto* values = identities.const_data_ptr<int64_t>();
-  auto options = at::TensorOptions()
-      .dtype(at::kLong).device(at::kCPU).pinned_memory(true);
-  auto sizes = at::empty({identities.numel(), 2}, options);
-  auto levels = at::empty({identities.numel()}, options);
+  TORCH_CHECK(sample_ids.is_contiguous(), "sample_ids must be contiguous");
+  TORCH_CHECK(kind_ids.is_contiguous(), "kind_ids must be contiguous");
+  TORCH_CHECK(integer_parameters.is_contiguous(), "integer parameters must be contiguous");
+  TORCH_CHECK(float_parameters.is_contiguous(), "float parameters must be contiguous");
+  const auto* values = sample_ids.const_data_ptr<int64_t>();
+  const auto* kinds = kind_ids.const_data_ptr<int64_t>();
+  const auto* integers = integer_parameters.const_data_ptr<int64_t>();
+  const auto* floats = float_parameters.const_data_ptr<double>();
   auto* size_values = sizes.mutable_data_ptr<int64_t>();
   auto* level_values = levels.mutable_data_ptr<int64_t>();
-  const auto threshold = static_cast<uint64_t>(
-      depth_step_probability * std::ldexp(1.0, 64));
   const auto maximum_levels = maximum_scale_count - 1;
-  for (int64_t index = 0; index < identities.numel(); ++index) {
+  for (int64_t index = 0; index < sample_ids.numel(); ++index) {
+    const int64_t kind = kinds[index];
+    const int64_t sampling_seed = integers[kind * 3];
+    const int64_t target_coarsest_dimension = integers[kind * 3 + 1];
+    const int64_t minimum_levels = integers[kind * 3 + 2];
+    const double minimum_aspect_ratio = floats[kind * 3];
+    const double maximum_aspect_ratio = floats[kind * 3 + 1];
+    const double depth_step_probability = floats[kind * 3 + 2];
+    const auto threshold = static_cast<uint64_t>(
+        depth_step_probability * std::ldexp(1.0, 64));
     const auto identity = static_cast<uint64_t>(values[index]);
     int64_t steps = 0;
     while (geometry_draw(identity, sampling_seed, steps) < threshold) {
@@ -70,14 +78,16 @@ std::tuple<at::Tensor, at::Tensor> open_dyadic_geometry(
     size_values[index * 2] = root_height << level;
     size_values[index * 2 + 1] = root_width << level;
   }
-  return {sizes, levels};
 }
 
-std::tuple<at::Tensor, at::Tensor> assign_weighted_mixture(
+void assign_source_identities_out(
     const at::Tensor& sample_ids,
     const at::Tensor& member_kind_ids,
     const at::Tensor& member_weights,
-    int64_t assignment_seed) {
+    int64_t assignment_seed,
+    bool mixture,
+    at::Tensor& output_kind_ids,
+    at::Tensor& member_local_ids) {
   const auto* identities = sample_ids.const_data_ptr<int64_t>();
   const auto* kind_ids = member_kind_ids.const_data_ptr<int64_t>();
   const auto* weights = member_weights.const_data_ptr<int64_t>();
@@ -85,13 +95,14 @@ std::tuple<at::Tensor, at::Tensor> assign_weighted_mixture(
   for (int64_t member = 0; member < member_weights.numel(); ++member) {
     total_weight += weights[member];
   }
-  auto options = at::TensorOptions()
-      .dtype(at::kLong).device(at::kCPU).pinned_memory(true);
-  auto output_kind_ids = at::empty({sample_ids.numel()}, options);
-  auto member_local_ids = at::empty({sample_ids.numel()}, options);
   auto* output_kinds = output_kind_ids.mutable_data_ptr<int64_t>();
   auto* local_ids = member_local_ids.mutable_data_ptr<int64_t>();
   for (int64_t document = 0; document < sample_ids.numel(); ++document) {
+    if (!mixture) {
+      output_kinds[document] = kind_ids[0];
+      local_ids[document] = identities[document];
+      continue;
+    }
     const uint64_t key = mix64(
         static_cast<uint64_t>(identities[document])
         ^ static_cast<uint64_t>(assignment_seed));
@@ -110,24 +121,22 @@ std::tuple<at::Tensor, at::Tensor> assign_weighted_mixture(
       member_start = member_stop;
     }
   }
-  return {output_kind_ids, member_local_ids};
 }
 
 }  // namespace
 
 TORCH_LIBRARY(attn_demo_source_sampling, library) {
   library.def(
-      "open_dyadic_geometry(Tensor sample_ids, int sampling_seed, "
-      "int maximum_scale_count, int target_coarsest_dimension, "
-      "int minimum_levels, float minimum_aspect_ratio, "
-      "float maximum_aspect_ratio, float depth_step_probability) "
-      "-> (Tensor, Tensor)");
+      "open_dyadic_geometry_by_kind_out(Tensor sample_ids, Tensor kind_ids, "
+      "Tensor integer_parameters, Tensor float_parameters, "
+      "int maximum_scale_count, Tensor(a!) sizes, Tensor(b!) levels) -> ()");
   library.def(
-      "assign_weighted_mixture(Tensor sample_ids, Tensor member_kind_ids, "
-      "Tensor member_weights, int assignment_seed) -> (Tensor, Tensor)");
+      "assign_source_identities_out(Tensor sample_ids, Tensor member_kind_ids, "
+      "Tensor member_weights, int assignment_seed, bool mixture, "
+      "Tensor(a!) output_kind_ids, Tensor(b!) member_local_ids) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_source_sampling, CPU, library) {
-  library.impl("open_dyadic_geometry", open_dyadic_geometry);
-  library.impl("assign_weighted_mixture", assign_weighted_mixture);
+  library.impl("open_dyadic_geometry_by_kind_out", open_dyadic_geometry_by_kind_out);
+  library.impl("assign_source_identities_out", assign_source_identities_out);
 }

@@ -32,8 +32,12 @@ from .sparse_multilod import (
 )
 from .sources.analytic_sparse_multilod import (
     AnalyticSparseMultiLODSource,
+    StagedAnalyticSparseBatch,
+    acquire_batch as acquire_analytic_sparse_batch,
     open_source as open_analytic_sparse_source,
-    prepare_batch as prepare_analytic_sparse_batch,
+    release_batch as release_analytic_sparse_batch,
+    retire_batch as retire_analytic_sparse_batch,
+    stage_batch as stage_analytic_sparse_batch,
 )
 
 
@@ -240,17 +244,36 @@ class SparseMultiLODDataModule:
             ground_truth_coefficients=sampled.ground_truth_coefficients,
         )
 
-    def coefficient_program(
+    def acquire_coefficient_program(
         self,
-        sample_ids: torch.Tensor,
-        maximum_scale_count: int,
-    ) -> PackedSparseHaarCoefficients:
-        """Return the source's device-resident DLPack-compatible program."""
+        document_count: int,
+    ) -> StagedAnalyticSparseBatch | None:
+        """Borrow one source-owned identity and tensor-program slot."""
 
-        return prepare_analytic_sparse_batch(
-            self.source,
-            sample_ids,
-            maximum_scale_count=maximum_scale_count,
+        return acquire_analytic_sparse_batch(self.source, document_count)
+
+    def stage_coefficient_program(
+        self,
+        staged: StagedAnalyticSparseBatch,
+        maximum_scale_count: int,
+    ) -> None:
+        stage_analytic_sparse_batch(
+            self.source, staged, maximum_scale_count
+        )
+
+    def retire_coefficient_program(
+        self,
+        staged: StagedAnalyticSparseBatch,
+    ) -> PackedSparseHaarCoefficients | None:
+        return retire_analytic_sparse_batch(self.source, staged)
+
+    def release_coefficient_program(
+        self,
+        staged: StagedAnalyticSparseBatch,
+        consumer_stream: torch.cuda.Stream,
+    ) -> None:
+        release_analytic_sparse_batch(
+            self.source, staged, consumer_stream
         )
 
     def prepare_corpus_initialization(
