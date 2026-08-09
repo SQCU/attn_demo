@@ -1,49 +1,25 @@
 {
-  "experiment_configuration": "configs/sit_continuous_dragon_text_haar_morton_chunks_704_factorized512_fsq257_balanced_compile_isolated_diloco_10min.json",
+  "model_configuration": "configs/sit_continuous_model_default.json",
   "name": "sit_continuous_sparse_multilod_frontier_diloco_10min",
-  "compiler": {
-    "fullgraph": false,
-    "dynamic": true
-  },
-  "diloco": {
-    "outer_interval_optimizer_steps": 64
-  },
-  "optimizer": {
-    "learning_rate": 0.00017,
-    "onecycle_total_updates": 1050,
-    "onecycle_pct_start": 0.05,
-    "onecycle_div_factor": 10.0,
-    "onecycle_final_div_factor": 0.5
-  },
-  "loss": {
-    "name": "epsilon_energy_balanced_support_preserving_prefix",
-    "prefix_weight": 1.0,
-    "charbonnier_weight": 1.0,
-    "charbonnier_epsilon": 0.001,
-    "document_mean_weight": 0.25,
-    "document_rms_weight": 0.25,
-    "document_covariance_weight": 0.25,
-    "band_relative_weight": 0.25,
-    "relative_epsilons": [0.001, 0.003, 0.01, 0.03],
-    "gate_temperature": 0.25,
-    "denominator_epsilon": 1e-8,
-    "minimum_marginal_recovery": 0.25,
-    "marginal_gain_temperature": 0.05,
-    "marginal_gain_weight": 0.125,
-    "inactive_leakage_weight": 0.125,
-    "inactive_leakage_scale_weights": [0.0, 0.0, 0.0, 1.0],
-    "scale_weights": [1.0, 1.0, 1.0, 1.0],
-    "accumulation_dtype": "float32"
-  },
   "runtime": {
+    "python_seed": 190127,
+    "torch_seed": 190129,
+    "cuda_seed": 190130,
+    "allow_tf32": true,
+    "float32_matmul_precision": "high",
     "cpu_affinity_by_local_rank": [
       [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
       [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
     ],
-    "intraop_threads_by_local_rank": [2, 2],
-    "interop_threads": 1
+    "intraop_threads_by_local_rank": [2, 2]
   },
   "distributed": {
+    "device_type": "cuda",
+    "backend": "nccl",
+    "timeout_seconds": 1800,
+    "single_process_rank": 0,
+    "single_process_world_size": 1,
+    "single_process_local_rank": 0,
     "gradient_reduction": {
       "dtype": "float32",
       "mode": "final_backward_bucket_allreduce",
@@ -62,6 +38,9 @@
     },
     "tokens_per_scale": null,
     "cells_per_patch": null,
+    "hidden_dim": 1024,
+    "latent_dim": 256,
+    "projection_bias": false,
     "projection_factorization": null,
     "independent_projection": {
       "backend": "torch_bf16_scalar_2of4_ste",
@@ -71,10 +50,15 @@
       "regularization_weight": 0.0
     },
     "tied_projection": null,
+    "metadata_rvq": {
+      "descriptor_width": 64,
+      "rate_adaptive_stages": true,
+      "data_supported_initialization": true
+    },
     "epsilon_ztc_field": {
       "hidden_dim": 128,
       "num_heads": 4,
-      "normalization_eps": 1e-06,
+      "normalization_eps": 0.000001,
       "projection_bias": true,
       "context_length": 4096,
       "attention_backend": "flex",
@@ -96,16 +80,14 @@
       "rvq_document_latent_dim": 64,
       "rvq_index_bits": 63
     },
-    "metadata_rvq": {
-      "descriptor_width": 64,
-      "rate_adaptive_stages": true,
-      "data_supported_initialization": true
-    },
     "sparse_multilod": {
       "frontier_prior_pseudocount": 1.0,
       "scale_normalization_fractional_bits": 8
     },
     "encoder_backbone": {
+      "hidden_dim": 1024,
+      "num_heads": 16,
+      "projection_bias": false,
       "projection": {
         "backend": "selfopt_nvfp4_four_over_six_cached_weight"
       },
@@ -115,6 +97,9 @@
       }
     },
     "decoder_backbone": {
+      "hidden_dim": 1024,
+      "num_heads": 16,
+      "projection_bias": false,
       "projection": {
         "backend": "selfopt_nvfp4_four_over_six_cached_weight"
       },
@@ -128,10 +113,11 @@
     "configuration": "configs/data/dragon_text_sparse_multilod_equal.json"
   },
   "training": {
+    "maximum_training_seconds": 600.0,
     "physical_microbatch": 512,
+    "sample_key_start": 5000000,
     "control_update_every_steps": 8,
     "telemetry_every_steps": 16,
-    "maximum_training_seconds": 600.0,
     "frontier_loss_weight": 0.1,
     "route_loss_weight": 0.1,
     "perplexity_ema_new_weight": 0.1,
@@ -149,6 +135,59 @@
       "ema_new_weight": 0.1,
       "minimum_observations": 32
     }
+  },
+  "loss": {
+    "name": "epsilon_energy_balanced_support_preserving_prefix",
+    "prefix_weight": 1.0,
+    "charbonnier_weight": 1.0,
+    "charbonnier_epsilon": 0.001,
+    "document_mean_weight": 0.25,
+    "document_rms_weight": 0.25,
+    "document_covariance_weight": 0.25,
+    "band_relative_weight": 0.25,
+    "relative_epsilons": [0.001, 0.003, 0.01, 0.03],
+    "gate_temperature": 0.25,
+    "denominator_epsilon": 1e-8,
+    "minimum_marginal_recovery": 0.25,
+    "marginal_gain_temperature": 0.05,
+    "marginal_gain_weight": 0.125,
+    "inactive_leakage_weight": 0.125,
+    "inactive_leakage_scale_weights": [0.0, 0.0, 0.0, 1.0],
+    "scale_weights": [1.0, 1.0, 1.0, 1.0],
+    "accumulation_dtype": "float32"
+  },
+  "optimizer": {
+    "learning_rate": 0.00017,
+    "beta1": 0.9,
+    "beta2": 0.95,
+    "epsilon": 1e-8,
+    "weight_decay": 0.0001,
+    "onecycle_total_updates": 1050,
+    "onecycle_pct_start": 0.05,
+    "onecycle_div_factor": 10.0,
+    "onecycle_final_div_factor": 0.5
+  },
+  "compiler": {
+    "enabled": true,
+    "backend": "inductor",
+    "fullgraph": false,
+    "dynamic": true,
+    "options": {
+      "max_autotune": false,
+      "max_autotune_gemm": false,
+      "coordinate_descent_tuning": false,
+      "triton.cudagraphs": false
+    }
+  },
+  "diloco": {
+    "enabled": true,
+    "outer_interval_optimizer_steps": 64,
+    "outer_learning_rate": 0.7,
+    "outer_momentum": 0.9,
+    "wire_dtype": "bfloat16",
+    "chunk_bytes": 8388608,
+    "socket_buffer_bytes": 16777216,
+    "timeout_seconds": 1800.0
   },
   "checkpoint": {
     "directory": "runs/sit_continuous_sparse_multilod_frontier_diloco_10min",
