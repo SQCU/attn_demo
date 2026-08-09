@@ -6,9 +6,6 @@ import triton.language as tl
 from triton.language.extra import libdevice
 
 
-_SCALE_PROGRAM_CAPACITY = 64
-
-
 @triton.jit(
     do_not_specialize=[
         "input_scale_stride",
@@ -111,7 +108,12 @@ def prepare_sparse_normalization_metadata_tensors(
     row_tag: int,
     fractional_bits: int,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Emit exact logical and physical RVQ descriptor rows in one launch."""
+    """Emit one compact cosine-program descriptor row per document.
+
+    Descriptor width fixes the number of retained cosine coefficients.  A tree
+    deeper than that basis is represented by the corresponding truncated cosine
+    approximation; it does not increase the public RVQ token count.
+    """
 
     document_count, scale_count = document_scale_input_scales.shape
     if scale_count <= 0 or document_count <= 0:
@@ -120,14 +122,8 @@ def prepare_sparse_normalization_metadata_tensors(
         raise ValueError("host scale counts do not match sparse metadata pack")
     maximum_basis_count = descriptor_width - 4
     basis_width = maximum_basis_count
-    if scale_count > _SCALE_PROGRAM_CAPACITY:
-        raise ValueError(
-            "scale count exceeds fixed int64 sparse metadata program ABI"
-        )
-    if basis_width > _SCALE_PROGRAM_CAPACITY:
-        raise ValueError(
-            "metadata basis exceeds fixed sparse metadata program ABI"
-        )
+    scale_block = triton.next_power_of_2(scale_count)
+    basis_block = triton.next_power_of_2(max(1, basis_width))
     logical_count = sum(
         1 + min(count, basis_width)
         for count in document_scale_count_values
@@ -159,8 +155,8 @@ def prepare_sparse_normalization_metadata_tensors(
         DOCUMENTS=document_count,
         BASIS_WIDTH=basis_width,
         DESCRIPTOR_WIDTH=descriptor_width,
-        SCALE_BLOCK=_SCALE_PROGRAM_CAPACITY,
-        BASIS_BLOCK=_SCALE_PROGRAM_CAPACITY,
+        SCALE_BLOCK=scale_block,
+        BASIS_BLOCK=basis_block,
     )
     return (
         logical_values,
