@@ -329,6 +329,13 @@ class EpsilonZTCFieldRVQ(nn.Module):
         )
         return self.position_output_norm(projected)
 
+    def prepare_execution_(self, maximum_rows: int) -> None:
+        """Pack the ordinary full-prefix position projections once."""
+
+        if self._device_live_position_projection:
+            self.position_hidden_projection.preflight((maximum_rows,))
+            self.position_output_projection.preflight((maximum_rows,))
+
     def _document_latents(
         self,
         source: torch.Tensor,
@@ -766,6 +773,7 @@ class EpsilonZTCFieldEstimator(nn.Module):
             maximum_documents=maximum_documents,
             maximum_content_rows=maximum_content_rows,
         )
+        self.rvq.prepare_execution_(maximum_content_rows)
 
     def _forward_tensors(
         self,
