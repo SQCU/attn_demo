@@ -17,8 +17,11 @@ from src.data.analytic_sparse_haar import (
 )
 from src.data.dragon_draw_params_aot import (
     draw_dragon_params,
-    draw_open_dyadic_geometry,
     load_dragon_draw_params_artifact,
+)
+from src.data.source_sampling_aot import (
+    draw_open_dyadic_geometry,
+    load_source_sampling_artifact,
 )
 from src.data.dragon_field_triton import sample_at_packed_tensors
 from src.data.dragon_field_artifact import load_dragon_field_artifact
@@ -166,6 +169,7 @@ def open_source(
     geometry = values["geometry"]
     scale_depth = values["scale_depth"]
     load_dragon_draw_params_artifact()
+    load_source_sampling_artifact()
     artifact = load_dragon_field_artifact(
         values["field_artifact_manifest"],
         mesh_pool_size=int(values["mesh_pool_size"]),

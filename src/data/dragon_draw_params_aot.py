@@ -54,36 +54,10 @@ def draw_dragon_params(
     )
 
 
-def draw_open_dyadic_geometry(
-    sample_ids: torch.Tensor,
-    *,
-    sampling_seed: int,
-    maximum_scale_count: int,
-    target_coarsest_dimension: int,
-    minimum_levels: int,
-    minimum_aspect_ratio: float,
-    maximum_aspect_ratio: float,
-    depth_step_probability: float,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Execute the exact established open-depth geometry identity mapping."""
-
-    return torch.ops.attn_demo_dragon.open_dyadic_geometry(
-        sample_ids,
-        sampling_seed,
-        maximum_scale_count,
-        target_coarsest_dimension,
-        minimum_levels,
-        minimum_aspect_ratio,
-        maximum_aspect_ratio,
-        depth_step_probability,
-    )
-
-
 __all__ = [
     "ARTIFACT_DIRECTORY",
     "MANIFEST",
     "artifact_key",
     "draw_dragon_params",
-    "draw_open_dyadic_geometry",
     "load_dragon_draw_params_artifact",
 ]
