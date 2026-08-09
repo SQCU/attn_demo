@@ -492,7 +492,12 @@ def _initialize_work_kernel(
     tl.store(work_sizes + allocated, task_size, mask=store_live)
     tl.store(work_first_children + allocated, -1, mask=store_live)
     root_position = row_index * CELLS * 4 + cell * 4 + slot
-    tl.store(root_indices + root_position, allocated, mask=store_live)
+    # A failed capacity attempt is replayed by the preparation boundary, but
+    # all kernels in that attempt still execute asynchronously.  Publish a
+    # bounded placeholder root so the later fixed launch schedule cannot turn
+    # the reported overflow into an out-of-bounds read.
+    safe_root = tl.minimum(allocated, WORK_CAPACITY - 1)
+    tl.store(root_indices + root_position, safe_root, mask=cell_live)
 
 
 @triton.jit
@@ -628,8 +633,12 @@ def _expand_work_kernel(
     split = live & ~resolved
     first_child = tl.atomic_add(work_count, 4, mask=split)
     tl.atomic_max(required, first_child + 4, mask=split)
-    tl.store(work_first_children + task, first_child, mask=split)
     fits = first_child + 3 < WORK_CAPACITY
+    tl.store(
+        work_first_children + task,
+        tl.where(fits, first_child, -1),
+        mask=split,
+    )
     tl.atomic_or(status, 1, mask=split & ~fits)
     half = size // 2
     for slot in range(4):
@@ -651,6 +660,17 @@ def _expand_work_kernel(
         )
         tl.store(work_sizes + child, half, mask=child_live)
         tl.store(work_first_children + child, -1, mask=child_live)
+    for channel in range(CHANNELS):
+        tl.store(
+            work_sums + task * CHANNELS + channel,
+            0.0,
+            mask=split & ~fits,
+        )
+        tl.store(
+            work_square_sums + task * CHANNELS + channel,
+            0.0,
+            mask=split & ~fits,
+        )
 
 
 @triton.jit
