@@ -147,6 +147,7 @@ def _dragon_point(
     height,
     width,
     channel,
+    active,
 ):
     horizontal = tl.sqrt(width.to(tl.float32) / height.to(tl.float32))
     vertical = 1.0 / horizontal
@@ -195,29 +196,35 @@ def _dragon_point(
     px = plane_x * r00 + plane_y * r01 + offset * r02
     py = plane_x * r10 + plane_y * r11 + offset * r12
     pz = plane_x * r20 + plane_y * r21 + offset * r22
-    plane_offset = tl.load(descriptor + 5)
+    plane_offset = tl.load(descriptor + 5, mask=active, other=0)
     inside = tl.full(px.shape, True, tl.int1)
     for plane in range(20):
         normal = artifact_float_values + plane_offset + plane * 3
         projection = (
-            px * tl.load(normal)
-            + py * tl.load(normal + 1)
-            + pz * tl.load(normal + 2)
+            px * tl.load(normal, mask=active, other=0.0)
+            + py * tl.load(normal + 1, mask=active, other=0.0)
+            + pz * tl.load(normal + 2, mask=active, other=0.0)
         )
         inside &= projection <= 0.7946544722917661
     rho = tl.sqrt(px * px + py * py)
     theta = libdevice.atan2(py, px)
     theta = tl.where(theta < 0.0, theta + 6.283185307179586, theta)
     vertical_position = tl.maximum(0.0, tl.minimum(1.0, pz / 1.70 + 0.5))
-    turns_offset = tl.load(descriptor)
-    amplitudes_offset = tl.load(descriptor + 2)
-    turns = tl.load(artifact_float_values + turns_offset + artifact_id)
-    amplitude = tl.load(
-        artifact_float_values + amplitudes_offset + artifact_id
+    turns_offset = tl.load(descriptor, mask=active, other=0)
+    amplitudes_offset = tl.load(descriptor + 2, mask=active, other=0)
+    turns = tl.load(
+        artifact_float_values + turns_offset + artifact_id,
+        mask=active,
+        other=1.0,
     )
-    crinkle_offset = tl.load(descriptor + 3)
-    resolution = tl.load(descriptor + 4)
-    winding_count = tl.load(descriptor + 9)
+    amplitude = tl.load(
+        artifact_float_values + amplitudes_offset + artifact_id,
+        mask=active,
+        other=0.0,
+    )
+    crinkle_offset = tl.load(descriptor + 3, mask=active, other=0)
+    resolution = tl.load(descriptor + 4, mask=active, other=1)
+    winding_count = tl.load(descriptor + 9, mask=active, other=0)
     best = tl.full(px.shape, float("inf"), tl.float32)
     for winding in range(5):
         u = (theta + 6.283185307179586 * winding) / (
@@ -235,12 +242,20 @@ def _dragon_point(
         cf = gv - c0
         grid = artifact_float_values + crinkle_offset
         upper = (
-            tl.load(grid + r0 * resolution + c0) * (1.0 - cf)
-            + tl.load(grid + r0 * resolution + c1) * cf
+            tl.load(
+                grid + r0 * resolution + c0, mask=active, other=0.0
+            ) * (1.0 - cf)
+            + tl.load(
+                grid + r0 * resolution + c1, mask=active, other=0.0
+            ) * cf
         )
         lower = (
-            tl.load(grid + r1 * resolution + c0) * (1.0 - cf)
-            + tl.load(grid + r1 * resolution + c1) * cf
+            tl.load(
+                grid + r1 * resolution + c0, mask=active, other=0.0
+            ) * (1.0 - cf)
+            + tl.load(
+                grid + r1 * resolution + c1, mask=active, other=0.0
+            ) * cf
         )
         crinkle = upper * (1.0 - rf) + lower * rf
         radius = 0.10 + 0.89 * bounded_u + amplitude * crinkle
@@ -279,6 +294,7 @@ def _dragon_classify(
     size,
     height,
     width,
+    active,
 ):
     horizontal = tl.sqrt(width.to(tl.float32) / height.to(tl.float32))
     vertical = 1.0 / horizontal
@@ -338,7 +354,7 @@ def _dragon_classify(
     py_max = px_max
     pz_min = px_min
     pz_max = px_max
-    plane_offset = tl.load(descriptor + 5)
+    plane_offset = tl.load(descriptor + 5, mask=active, other=0)
     for corner in range(4):
         x = tl.where((corner & 1) == 0, x0, x1)
         y = tl.where((corner & 2) == 0, y0, y1)
@@ -359,9 +375,9 @@ def _dragon_classify(
         projection_min = tl.full(top.shape, float("inf"), tl.float32)
         projection_max = tl.full(top.shape, -float("inf"), tl.float32)
         normal = artifact_float_values + plane_offset + plane * 3
-        nx = tl.load(normal)
-        ny = tl.load(normal + 1)
-        nz = tl.load(normal + 2)
+        nx = tl.load(normal, mask=active, other=0.0)
+        ny = tl.load(normal + 1, mask=active, other=0.0)
+        nz = tl.load(normal + 2, mask=active, other=0.0)
         for corner in range(4):
             x = tl.where((corner & 1) == 0, x0, x1)
             y = tl.where((corner & 2) == 0, y0, y1)
@@ -390,15 +406,23 @@ def _dragon_classify(
         tl.maximum(px_min * px_min, px_max * px_max)
         + tl.maximum(py_min * py_min, py_max * py_max)
     )
-    pyramid_offset = tl.load(descriptor + 7)
-    pyramid_levels = tl.load(descriptor + 8)
+    pyramid_offset = tl.load(descriptor + 7, mask=active, other=0)
+    pyramid_levels = tl.load(descriptor + 8, mask=active, other=1)
     top_layout = artifact_integer_values + pyramid_offset + (pyramid_levels - 1) * 3
-    lower_offset = tl.load(top_layout)
-    upper_offset = tl.load(top_layout + 1)
-    crinkle_min = tl.load(artifact_float_values + lower_offset)
-    crinkle_max = tl.load(artifact_float_values + upper_offset)
-    amplitudes_offset = tl.load(descriptor + 2)
-    amplitude = tl.load(artifact_float_values + amplitudes_offset + artifact_id)
+    lower_offset = tl.load(top_layout, mask=active, other=0)
+    upper_offset = tl.load(top_layout + 1, mask=active, other=0)
+    crinkle_min = tl.load(
+        artifact_float_values + lower_offset, mask=active, other=0.0
+    )
+    crinkle_max = tl.load(
+        artifact_float_values + upper_offset, mask=active, other=0.0
+    )
+    amplitudes_offset = tl.load(descriptor + 2, mask=active, other=0)
+    amplitude = tl.load(
+        artifact_float_values + amplitudes_offset + artifact_id,
+        mask=active,
+        other=0.0,
+    )
     radius_min = 0.10 + amplitude * crinkle_min
     radius_max = 0.99 + amplitude * crinkle_max
     radial_outside = (
@@ -637,6 +661,7 @@ def _expand_work_kernel(
         size,
         height,
         width,
+        live & is_dragon,
     )
     clipped_bottom = tl.minimum(top + size, height)
     clipped_right = tl.minimum(left + size, width)
@@ -682,6 +707,7 @@ def _expand_work_kernel(
             height,
             width,
             channel,
+            live & is_dragon,
         )
         text_background_rgb = tl.load(
             integer_parameter, mask=live & is_text, other=0

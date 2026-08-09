@@ -184,21 +184,14 @@ def _kind_values(
     )
 
 
-def _dummy_dragon_artifact(
+def _empty_field_artifact(
     device: torch.device,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    floats = torch.zeros(64, dtype=torch.float32, device=device)
-    floats[0] = 1.0
-    integers = torch.tensor((2, 2, 0), dtype=torch.int64, device=device)
+    floats = torch.empty(0, dtype=torch.float32, device=device)
+    integers = torch.empty(0, dtype=torch.int64, device=device)
     descriptor = torch.zeros(
         KIND_COUNT, KIND_DESCRIPTOR_WIDTH, dtype=torch.int64, device=device
     )
-    descriptor[DRAGON_KIND, 2] = 1
-    descriptor[DRAGON_KIND, 3] = 2
-    descriptor[DRAGON_KIND, 4] = 1
-    descriptor[DRAGON_KIND, 5] = 3
-    descriptor[DRAGON_KIND, 8] = 1
-    descriptor[DRAGON_KIND, 9] = 1
     return floats, integers, descriptor
 
 
@@ -325,7 +318,7 @@ def open_source(
     )
     if dragon is None:
         artifact_float, artifact_integer, descriptors = (
-            _dummy_dragon_artifact(device)
+            _empty_field_artifact(device)
         )
         dragon_sampling_seed = 0
         dragon_sheet_count = 1
