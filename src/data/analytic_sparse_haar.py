@@ -30,6 +30,9 @@ class PackedAnalyticFieldGeometry:
     relative_epsilon: torch.Tensor
     support_document_ids: torch.Tensor
     support_bounds: torch.Tensor
+    source_kind_ids: torch.Tensor
+    source_parameter_values: torch.Tensor
+    source_parameter_offsets: torch.Tensor
     maximum_scale_count: int
     maximum_spatial_bit_count: int
     channels: int
@@ -111,6 +114,9 @@ class PackedSparseHaarCoefficients:
     ground_truth_scale_valid_counts: torch.Tensor
     log_relative_epsilon: torch.Tensor
     coefficient_layout_geometry: torch.Tensor
+    source_kind_ids: torch.Tensor
+    source_parameter_values: torch.Tensor
+    source_parameter_offsets: torch.Tensor
     scale_ranges: tuple[tuple[int, int], ...]
     channels: int
     cells_per_brick: int
@@ -158,6 +164,9 @@ class PackedSparseHaarCoefficients:
             self.ground_truth_scale_valid_counts,
             self.log_relative_epsilon,
             self.coefficient_layout_geometry,
+            self.source_kind_ids,
+            self.source_parameter_values,
+            self.source_parameter_offsets,
         )
 
 
@@ -736,6 +745,9 @@ def analyze_batched_analytic_sparse_haar(
         ground_truth_scale_valid_counts=torch.stack(tuple(scalar_counts), 1),
         log_relative_epsilon=geometry.relative_epsilon.log(),
         coefficient_layout_geometry=coefficient_layout_geometry,
+        source_kind_ids=geometry.source_kind_ids,
+        source_parameter_values=geometry.source_parameter_values,
+        source_parameter_offsets=geometry.source_parameter_offsets,
         scale_ranges=scale_ranges,
         channels=geometry.channels,
         cells_per_brick=geometry.cells_per_brick,
