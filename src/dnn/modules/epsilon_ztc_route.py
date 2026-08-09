@@ -25,7 +25,6 @@ class CountedEpsilonZTCRoute(NamedTuple):
 
     route: SparseTreeRoute
     execution: SparseTreeExecution
-    scale_document_ids: tuple[torch.Tensor, ...]
     successor_logits: torch.Tensor
     successor_targets: torch.Tensor
 
@@ -47,19 +46,6 @@ def epsilon_ztc_field_positions(
     ), dim=-1)
 
 
-def _row_document_ids(offsets: torch.Tensor, row_count: int) -> torch.Tensor:
-    counts = offsets.diff().to(torch.int64)
-    return torch.repeat_interleave(
-        torch.arange(
-            counts.shape[0],
-            dtype=torch.int64,
-            device=offsets.device,
-        ),
-        counts,
-        output_size=row_count,
-    )
-
-
 def execute_counted_epsilon_ztc_route(
     *,
     rvq: EpsilonZTCFieldRVQ,
@@ -67,7 +53,6 @@ def execute_counted_epsilon_ztc_route(
     log_relative_epsilon: torch.Tensor,
     document_scale_capacities: torch.Tensor,
     target_route: SparseTreeRoute | None,
-    target_scale_ordinals: tuple[torch.Tensor, ...] | None,
     straight_through_field: ContinuousEpsilonZTCField | None,
     straight_through_execution: SparseTreeExecution | None,
     estimator_probability: float | None,
@@ -115,6 +100,17 @@ def execute_counted_epsilon_ztc_route(
     document_log_epsilon = log_relative_epsilon.reshape(-1).expand(
         document_count
     )
+    target_keys = (
+        None
+        if target_route is None
+        else target_route.scale_ids * document_count + target_route.document_ids
+    )
+    straight_through_keys = (
+        None
+        if straight_through_execution is None
+        else straight_through_execution.scale_ids * document_count
+        + straight_through_execution.document_ids
+    )
     for scale in range(scale_count):
         ordinals_by_scale.append(ordinals)
         documents_by_scale.append(document_ids)
@@ -133,24 +129,24 @@ def execute_counted_epsilon_ztc_route(
         )
 
         if straight_through_field is not None:
-            source_ordinals = straight_through_execution.scale_ordinals[scale]
-            source_offsets = (
-                straight_through_execution.scale_document_offsets[scale]
-            )
-            if source_ordinals.shape[0] != 0:
-                source_documents = _row_document_ids(
-                    source_offsets,
-                    source_ordinals.shape[0],
-                )
+            if straight_through_execution.ordinals.shape[0] != 0:
                 source_indices, source_present = sparse_ordered_lookup(
-                    document_ids,
+                    torch.full_like(document_ids, scale) * document_count
+                    + document_ids,
                     ordinals,
-                    source_documents,
-                    source_ordinals,
+                    straight_through_keys,
+                    straight_through_execution.ordinals,
+                    logical_query_count=ordinals.new_full(
+                        (), ordinals.shape[0]
+                    ),
+                    logical_source_count=(
+                        straight_through_execution.logical_row_count
+                    ),
                 )
                 source_sequence_indices = (
-                    straight_through_execution.scale_sequence_indices[scale]
-                    .index_select(0, source_indices)
+                    straight_through_execution.source_to_sequence.index_select(
+                        0, source_indices
+                    )
                     - straight_through_execution.sequence_index_base
                 )
                 source_field = straight_through_field.index_select(
@@ -178,29 +174,21 @@ def execute_counted_epsilon_ztc_route(
             targets = torch.zeros_like(ordinals, dtype=torch.int64)
             selected_masks = logits.argmax(dim=-1).to(torch.uint8)
         else:
-            target_ordinals = target_scale_ordinals[scale]
-            if target_ordinals.shape[0] == 0:
-                targets = torch.zeros_like(ordinals, dtype=torch.int64)
-            else:
-                target_offsets = target_route.scale_document_offsets[scale]
-                target_documents = _row_document_ids(
-                    target_offsets,
-                    target_ordinals.shape[0],
-                )
-                target_indices, target_present = sparse_ordered_lookup(
-                    document_ids,
-                    ordinals,
-                    target_documents,
-                    target_ordinals,
-                )
-                gathered = target_route.scale_successor_masks[
-                    scale
-                ].index_select(0, target_indices)
-                targets = torch.where(
-                    target_present,
-                    gathered,
-                    torch.zeros_like(gathered),
-                ).to(torch.int64)
+            target_indices, target_present = sparse_ordered_lookup(
+                torch.full_like(document_ids, scale) * document_count
+                + document_ids,
+                ordinals,
+                target_keys,
+                target_route.ordinals,
+                logical_query_count=ordinals.new_full((), ordinals.shape[0]),
+                logical_source_count=target_route.logical_row_count,
+            )
+            gathered = target_route.successor_masks.index_select(
+                0, target_indices
+            )
+            targets = torch.where(
+                target_present, gathered, torch.zeros_like(gathered)
+            ).to(torch.int64)
             if estimator_probability is None:
                 selected_masks = logits.argmax(dim=-1).to(torch.uint8)
             elif logits.shape[0] == 0:
@@ -268,11 +256,6 @@ def execute_counted_epsilon_ztc_route(
             document_ids, minlength=document_count
         )
 
-    route = SparseTreeRoute(
-        scale_successor_masks=tuple(masks_by_scale),
-        scale_document_offsets=tuple(offsets_by_scale),
-        root_capacities=root_capacities,
-    )
     counts_by_scale = torch.stack(tuple(
         offsets.diff().to(torch.int64) for offsets in offsets_by_scale
     ))
@@ -299,22 +282,45 @@ def execute_counted_epsilon_ztc_route(
             + local_rows
         )
     scale_major_ordinals = torch.cat(tuple(ordinals_by_scale))
-    flat_indices = torch.cat(tuple(scale_sequence_indices))
+    scale_major_documents = torch.cat(tuple(documents_by_scale))
+    source_to_sequence = torch.cat(tuple(scale_sequence_indices))
     sequence_ordinals = scale_major_ordinals.new_empty(
         scale_major_ordinals.shape
-    ).index_copy(0, flat_indices, scale_major_ordinals)
+    ).index_copy(0, source_to_sequence, scale_major_ordinals)
     scale_ids = torch.cat(tuple(
         torch.full_like(scale_ordinals, scale)
         for scale, scale_ordinals in enumerate(ordinals_by_scale)
     ))
     sequence_scale_ids = scale_ids.new_empty(scale_ids.shape).index_copy(
-        0, flat_indices, scale_ids
+        0, source_to_sequence, scale_ids
+    )
+    scale_row_counts = counts_by_scale.sum(1)
+    scale_offsets = torch.cat((
+        scale_row_counts.new_zeros(1), scale_row_counts.cumsum(0)
+    ))
+    scale_document_offsets = torch.stack(tuple(offsets_by_scale)) + (
+        scale_offsets[:-1, None]
+    )
+    flat_masks = torch.cat(tuple(masks_by_scale))
+    route = SparseTreeRoute(
+        successor_masks=flat_masks,
+        document_ids=scale_major_documents,
+        scale_ids=scale_ids,
+        ordinals=scale_major_ordinals,
+        logical_row_count=scale_offsets[-1],
+        scale_offsets=scale_offsets,
+        scale_document_offsets=scale_document_offsets,
+        root_capacities=root_capacities,
     )
     execution = SparseTreeExecution(
-        scale_ordinals=tuple(ordinals_by_scale),
-        scale_document_offsets=tuple(offsets_by_scale),
+        document_ids=scale_major_documents,
+        scale_ids=scale_ids,
+        ordinals=scale_major_ordinals,
+        logical_row_count=scale_offsets[-1],
+        scale_offsets=scale_offsets,
+        scale_document_offsets=scale_document_offsets,
         content_document_offsets=content_document_offsets,
-        scale_sequence_indices=tuple(scale_sequence_indices),
+        source_to_sequence=source_to_sequence,
         sequence_index_base=0,
         sequence_scale_ids=sequence_scale_ids,
         sequence_ordinals=sequence_ordinals,
@@ -322,7 +328,6 @@ def execute_counted_epsilon_ztc_route(
     return CountedEpsilonZTCRoute(
         route=route,
         execution=execution,
-        scale_document_ids=tuple(documents_by_scale),
         successor_logits=torch.cat(tuple(logits_by_scale)),
         successor_targets=torch.cat(tuple(targets_by_scale)),
     )

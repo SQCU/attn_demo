@@ -200,33 +200,34 @@ def _gather_packed_policy_rows(
         coefficients.scale_ids,
         coefficients.document_ids,
         coefficients.ordinals,
+        logical_query_count=ordinals.new_full((), ordinals.shape[0]),
+        logical_source_count=coefficients.logical_row_count,
     )
     values = coefficients.values.new_zeros(
         ordinals.shape[0], coefficients.values.shape[1]
     )
     significant = torch.zeros_like(ordinals, dtype=torch.bool)
     successor_masks = torch.zeros_like(ordinals, dtype=torch.uint8)
-    if coefficients.ordinals.shape[0]:
-        values = torch.where(
-            matched[:, None],
-            coefficients.values.index_select(0, clamped),
-            values,
-        )
-        valid_counts = torch.where(
-            matched,
-            coefficients.valid_counts.index_select(0, clamped),
-            valid_counts,
-        )
-        significant = torch.where(
-            matched,
-            coefficients.significant.index_select(0, clamped),
-            significant,
-        )
-        successor_masks = torch.where(
-            matched,
-            coefficients.successor_masks.index_select(0, clamped),
-            successor_masks,
-        )
+    values = torch.where(
+        matched[:, None],
+        coefficients.values.index_select(0, clamped),
+        values,
+    )
+    valid_counts = torch.where(
+        matched,
+        coefficients.valid_counts.index_select(0, clamped),
+        valid_counts,
+    )
+    significant = torch.where(
+        matched,
+        coefficients.significant.index_select(0, clamped),
+        significant,
+    )
+    successor_masks = torch.where(
+        matched,
+        coefficients.successor_masks.index_select(0, clamped),
+        successor_masks,
+    )
     counts = torch.bincount(
         document_ids,
         minlength=coefficients.document_scale_counts.shape[0],

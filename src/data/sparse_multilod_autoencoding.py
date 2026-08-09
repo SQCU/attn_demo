@@ -189,6 +189,7 @@ def prepare_sparse_multilod_batch(
         document_ids=coefficient_tokens.document_ids,
         scale_ids=coefficient_tokens.scale_ids,
         ordinals=coefficient_tokens.ordinals,
+        logical_row_count=coefficient_tokens.logical_row_count,
         scale_offsets=coefficients.scale_offsets,
         scale_document_offsets=coefficient_tokens.scale_document_offsets,
         content_document_offsets=(

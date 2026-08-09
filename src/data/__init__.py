@@ -69,23 +69,17 @@ from .source import (
 )
 from .scale_depth_sampling import ScaleDepthSampling
 from .sparse_multilod import (
-    PackedSparseCoefficientScale,
     SparseCoefficientTokenBatch,
     SparseCoefficientTokenLayout,
-    SparseMultiLODBatch,
     SparseTreeRoute,
     SparseTreeExecution,
-    expand_sparse_tree_route,
     prepare_sparse_coefficient_tokens,
-    prepare_sparse_tree_execution,
-    sparse_multilod_batch_from_packed_haar,
     sparse_tree_route_from_coefficients,
 )
 from .sparse_ordered_lookup import sparse_ordered_lookup
 from .analytic_sparse_haar import (
     PackedAnalyticFieldGeometry,
     PackedSparseHaarCoefficients,
-    SparseHaarScaleView,
     analyze_batched_analytic_sparse_haar,
 )
 from .sparse_multilod_autoencoding import (
@@ -116,7 +110,6 @@ from .sparse_tree_statistics import (
     SparseTreeLawComparison,
     combine_sparse_tree_laws,
     compare_sparse_tree_laws,
-    sparse_tree_law_from_batch,
     sparse_tree_law_from_packed_rows,
     sparse_tree_law_to,
 )
@@ -232,7 +225,6 @@ __all__ = [
     "PackedMetadataTokenPrefix",
     "PackedTokenPrefixes",
     "PackedSpectralPatches",
-    "PackedSparseCoefficientScale",
     "PreparedSpectralAutoencoding",
     "SparseCoefficientAutoencodingBatch",
     "SparseMultiLODCorpusInitialization",
@@ -292,12 +284,9 @@ __all__ = [
     "SparseFrontierSamplingConfig",
     "SparseCoefficientTokenBatch",
     "SparseCoefficientTokenLayout",
-    "SparseMultiLODBatch",
-    "sparse_multilod_batch_from_packed_haar",
     "SparseMultiLODDataModule",
     "PackedAnalyticFieldGeometry",
     "PackedSparseHaarCoefficients",
-    "SparseHaarScaleView",
     "analyze_batched_analytic_sparse_haar",
     "sparse_ordered_lookup",
     "SparseTreeRoute",
@@ -319,14 +308,11 @@ __all__ = [
     "open_sparse_multilod_data_module",
     "open_sparse_multilod_autoencoding_data_module",
     "prepare_sparse_coefficient_tokens",
-    "prepare_sparse_tree_execution",
     "combine_sparse_tree_laws",
     "compare_sparse_tree_laws",
-    "sparse_tree_law_from_batch",
     "sparse_tree_law_from_packed_rows",
     "sparse_tree_law_to",
     "sparse_tree_route_from_coefficients",
-    "expand_sparse_tree_route",
     "prepare_sparse_multilod_metadata",
     "write_sparse_coefficient_document",
     "SampledDyadicImageGeometry",
