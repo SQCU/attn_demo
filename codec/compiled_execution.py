@@ -1,8 +1,26 @@
 """Compile repeated DNN modules without tracing task or data control flow."""
 
+from torch.fx.experimental import _config as fx_config
+
 from src.dnn.modules import (
     StochasticRoutedContinuousSpectralImageTokenizer,
 )
+
+
+def configure_codec_symbolic_shapes(
+    configuration: dict[str, object],
+) -> None:
+    """Keep independent ragged ABI axes symbolically independent.
+
+    FlexAttention's forward and reverse block tables can have equal extents on
+    one draw and unequal extents on the next.  Dynamo's duck-shape heuristic
+    otherwise turns the accidental first-draw equality into a graph guard.
+    Disable only that heuristic, and only for dynamic codec compilation.
+    """
+
+    compiler = configuration["compiler"]
+    if bool(compiler["enabled"]) and bool(compiler["dynamic"]):
+        fx_config.use_duck_shape = False
 
 
 def compile_codec_dnn_scopes(model, configuration: dict[str, object]) -> None:
@@ -11,9 +29,16 @@ def compile_codec_dnn_scopes(model, configuration: dict[str, object]) -> None:
     compiler = configuration["compiler"]
     if not bool(compiler["enabled"]):
         return
+    options = dict(compiler["options"])
+    if bool(compiler["dynamic"]):
+        # Sparse MoE routes legitimately cross 16,383 rows.  Inductor's
+        # default stable-sort lowering selects int16 indices below that value
+        # and guards the selection, forcing a new graph at the boundary.
+        # Decomposed sort uses int32 indices for every live-row extent.
+        options.setdefault("triton.decompose_sort_ops", True)
     arguments = {
         "backend": str(compiler["backend"]),
-        "options": dict(compiler["options"]),
+        "options": options,
         "fullgraph": bool(compiler["fullgraph"]),
         "dynamic": bool(compiler["dynamic"]),
     }
@@ -47,4 +72,7 @@ def compile_codec_dnn_scopes(model, configuration: dict[str, object]) -> None:
             model.latent_emission_router.compile(**arguments)
 
 
-__all__ = ["compile_codec_dnn_scopes"]
+__all__ = [
+    "compile_codec_dnn_scopes",
+    "configure_codec_symbolic_shapes",
+]

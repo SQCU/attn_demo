@@ -30,7 +30,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from codec.diloco import DiLoCoIsland  # noqa: E402
-from codec.compiled_execution import compile_codec_dnn_scopes  # noqa: E402
+from codec.compiled_execution import (  # noqa: E402
+    compile_codec_dnn_scopes,
+    configure_codec_symbolic_shapes,
+)
 from codec.device_metrics import transfer_tensors  # noqa: E402
 from codec.master_adamw import FP32MasterAdamW  # noqa: E402
 from codec.sit_continuous_experiment import (  # noqa: E402
@@ -254,6 +257,7 @@ def train(
     island_name: str | None,
 ) -> Path:
     configuration = load_configuration(configuration_path)
+    configure_codec_symbolic_shapes(configuration)
     runtime = configuration["runtime"]
     deployment = _deployment(deployment_path, island_name)
     rank, world_size, local_rank, device = _distributed_context(configuration)

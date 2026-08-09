@@ -24,7 +24,7 @@ from de_fault_transformer.integer_metadata_rvq import (
 from src.data import DecoderExecutionTensorPacket
 
 from .spectral_image_tokenizer_config import ContinuousSITConfig
-from .configured_projection import ConfiguredProjection
+from .configured_projection import ConfiguredLatentEmbedding
 from .spectral_image_tokenizer_encoder import ContinuousSITEncoding
 from .spectral_image_tokenizer_transformer import (
     PackedCausalTransformer,
@@ -50,7 +50,7 @@ class ContinuousSITDecoder(nn.Module):
     ) -> None:
         super().__init__()
         factory = {"device": device, "dtype": dtype}
-        self.latent_embedding = ConfiguredProjection(
+        self.latent_embedding = ConfiguredLatentEmbedding(
             config.latent_dim,
             config.hidden_dim,
             config.decoder_backbone.projection,

@@ -66,4 +66,17 @@ class ConfiguredProjection(nn.Module):
         self.operation.refresh_low_precision_training_state_()
 
 
-__all__ = ["ConfiguredProjection"]
+class ConfiguredLatentEmbedding(ConfiguredProjection):
+    """Latent-to-hidden projection with an independent compile frame.
+
+    The encoder's hidden-to-latent map consumes width-H rows while this map
+    consumes width-L rows.  A distinct forward code object prevents Dynamo
+    from discovering the second fixed feature signature as a recompile of the
+    first one when both projections are compiled independently.
+    """
+
+    def forward(self, values: torch.Tensor) -> torch.Tensor:
+        return self.operation((values,))[0]
+
+
+__all__ = ["ConfiguredLatentEmbedding", "ConfiguredProjection"]

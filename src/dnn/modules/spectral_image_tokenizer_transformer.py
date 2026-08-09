@@ -158,7 +158,7 @@ class _PackedCausalBlock(nn.Module):
             self.head_dim,
         )
         query, key, value = tuple(
-            component.permute(1, 0, 2).unsqueeze(0)
+            component.permute(1, 0, 2).unsqueeze(0).contiguous()
             for component in qkv.unbind(1)
         )
         attended = self.attention(
