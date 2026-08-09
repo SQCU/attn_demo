@@ -53,6 +53,7 @@ class _SourceSlot:
     device_image_sizes: torch.Tensor
     device_levels: torch.Tensor
     device_parameters: torch.Tensor
+    device_float_offsets: torch.Tensor
     device_integer_values: torch.Tensor
     device_integer_offsets: torch.Tensor
     device_artifact_ids: torch.Tensor
@@ -60,6 +61,7 @@ class _SourceSlot:
     device_text_identity_records: torch.Tensor
     device_provenance: torch.Tensor
     device_provenance_offsets: torch.Tensor
+    device_text_provenance_offsets: torch.Tensor
     device_documents: torch.Tensor
     device_support_bounds: torch.Tensor
     device_relative_epsilon: torch.Tensor
@@ -116,6 +118,7 @@ class AnalyticSparseMultiLODSource:
     artifact_float_values: torch.Tensor
     artifact_integer_values: torch.Tensor
     kind_artifact_descriptors: torch.Tensor
+    empty_float_values: torch.Tensor
     text_pages: TinyStoriesSparsePageSource | None
     initial_row_capacity: int
     initial_work_capacity: int
@@ -257,6 +260,12 @@ def _empty_slot(
         device_parameters=torch.empty(
             documents, DRAGON_PARAMETER_WIDTH, dtype=torch.float32, device=device
         ),
+        device_float_offsets=(
+            torch.arange(documents + 1, dtype=torch.int64, device=device)
+            * DRAGON_PARAMETER_WIDTH
+            if source.has_dragon
+            else torch.zeros(documents + 1, dtype=torch.int64, device=device)
+        ),
         device_integer_values=torch.empty(0, dtype=torch.int64, device=device),
         device_integer_offsets=torch.empty(
             documents + 1, dtype=torch.int64, device=device
@@ -276,6 +285,9 @@ def _empty_slot(
         device_provenance_offsets=(
             torch.arange(documents + 1, dtype=torch.int64, device=device)
             * PROVENANCE_WIDTH
+        ),
+        device_text_provenance_offsets=(
+            torch.arange(documents + 1, dtype=torch.int64, device=device) * 32
         ),
         device_documents=torch.arange(documents, dtype=torch.int64, device=device),
         device_support_bounds=torch.empty(
@@ -393,6 +405,9 @@ def open_source(
         artifact_float_values=artifact_float,
         artifact_integer_values=artifact_integer,
         kind_artifact_descriptors=descriptors,
+        empty_float_values=torch.zeros(
+            DRAGON_PARAMETER_WIDTH, dtype=torch.float32, device=device
+        ),
         text_pages=text_pages,
         initial_row_capacity=int(workspace_values["initial_row_capacity"]),
         initial_work_capacity=int(workspace_values["initial_work_capacity"]),
@@ -410,6 +425,7 @@ def open_source(
         )
         for index, slot in enumerate(source.slots)
     )
+    source.stream.wait_stream(torch.cuda.current_stream(device))
     return source
 
 
@@ -528,14 +544,14 @@ def _stage_operands(
         device_kinds.copy_(kinds, non_blocking=True)
         device_sizes.copy_(sizes, non_blocking=True)
         device_levels.copy_(levels, non_blocking=True)
-        device_parameters.copy_(parameters, non_blocking=True)
+        if source.has_dragon:
+            device_parameters.copy_(parameters, non_blocking=True)
         if pages is None:
             device_offsets.zero_()
             slot.device_integer_values[0] = 0
             slot.device_artifact_ids[:count].copy_(
                 device_parameters[:, 0].to(torch.int64)
             )
-            slot.device_text_identity_records[:count].zero_()
         else:
             slot.device_integer_values[:integer_capacity].copy_(
                 pages.integer_values, non_blocking=True
@@ -548,20 +564,32 @@ def _stage_operands(
                 pages.source_parameter_bytes.view(count, 32),
                 non_blocking=True,
             )
-            slot.device_text_identity_records[:count].zero_()
-            slot.device_text_identity_records[:count, :32].copy_(
-                slot.device_text_identities[:count]
+            if source.mixture:
+                slot.device_text_identity_records[:count].zero_()
+                slot.device_text_identity_records[:count, :32].copy_(
+                    slot.device_text_identities[:count]
+                )
+        if source.mixture:
+            parameter_bytes = device_parameters.view(torch.uint8).view(
+                count, PROVENANCE_WIDTH
             )
-        parameter_bytes = device_parameters.view(torch.uint8).view(
-            count, PROVENANCE_WIDTH
-        )
-        torch.where(
-            device_kinds[:, None].eq(TEXT_KIND),
-            slot.device_text_identity_records[:count],
-            parameter_bytes,
-            out=slot.device_provenance[:count],
-        )
-        if pages is not None:
+            torch.where(
+                device_kinds[:, None].eq(TEXT_KIND),
+                slot.device_text_identity_records[:count],
+                parameter_bytes,
+                out=slot.device_provenance[:count],
+            )
+            provenance_values = slot.device_provenance[:count].view(-1)
+            provenance_offsets = slot.device_provenance_offsets[: count + 1]
+        elif source.has_dragon:
+            provenance_values = device_parameters.view(torch.uint8).view(-1)
+            provenance_offsets = slot.device_provenance_offsets[: count + 1]
+        else:
+            provenance_values = slot.device_text_identities[:count].view(-1)
+            provenance_offsets = (
+                slot.device_text_provenance_offsets[: count + 1]
+            )
+        if pages is not None and source.has_dragon:
             dragon_artifacts = device_parameters[:, 0].to(torch.int64)
             torch.where(
                 device_kinds.eq(TEXT_KIND),
@@ -585,8 +613,8 @@ def _stage_operands(
             support_document_ids=slot.device_documents[:count],
             support_bounds=bounds,
             source_kind_ids=device_kinds,
-            source_parameter_bytes=slot.device_provenance[:count].view(-1),
-            source_parameter_offsets=slot.device_provenance_offsets[: count + 1],
+            source_parameter_bytes=provenance_values,
+            source_parameter_offsets=provenance_offsets,
             maximum_scale_count=scale_count,
             maximum_morton_bit_count=(
                 (source.target_coarsest_dimension - 1).bit_length()
@@ -602,10 +630,12 @@ def _stage_operands(
             document_artifact_ids=slot.device_artifact_ids[:count],
             document_parameter_bytes=geometry.source_parameter_bytes,
             document_parameter_offsets=geometry.source_parameter_offsets,
-            document_float_values=device_parameters.view(-1),
-            document_float_offsets=(
-                slot.device_provenance_offsets[: count + 1] // 4
+            document_float_values=(
+                device_parameters.view(-1)
+                if source.has_dragon
+                else source.empty_float_values
             ),
+            document_float_offsets=slot.device_float_offsets[: count + 1],
             document_integer_values=slot.device_integer_values,
             document_integer_offsets=device_offsets,
             artifact_float_values=source.artifact_float_values,
