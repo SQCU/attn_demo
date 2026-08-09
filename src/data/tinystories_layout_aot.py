@@ -41,8 +41,15 @@ def select_and_gather_tinystories(*operands, **parameters) -> None:
     )
 
 
+def layout_sparse_tinystories_pages(*operands, **parameters) -> None:
+    torch.ops.attn_demo_tinystories.layout_sparse_pages(
+        *operands, **parameters
+    )
+
+
 __all__ = [
     "artifact_key",
     "load_tinystories_layout_artifact",
+    "layout_sparse_tinystories_pages",
     "select_and_gather_tinystories",
 ]

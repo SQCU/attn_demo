@@ -27,6 +27,129 @@ I64_PAIR = struct.Struct("<qq")
 I32 = struct.Struct("<i")
 
 
+def _skip_space(value: bytes, cursor: int) -> int:
+    while cursor < len(value) and value[cursor] in b" \t\r\n":
+        cursor += 1
+    return cursor
+
+
+def _string_stop(value: bytes, cursor: int) -> int:
+    cursor += 1
+    while cursor < len(value):
+        if value[cursor] == ord('"'):
+            return cursor + 1
+        if value[cursor] == ord("\\"):
+            cursor += 2
+        else:
+            cursor += 1
+    raise ValueError("unterminated JSON string")
+
+
+def _value_stop(value: bytes, cursor: int) -> int:
+    cursor = _skip_space(value, cursor)
+    if value[cursor] == ord('"'):
+        return _string_stop(value, cursor)
+    if value[cursor] == ord("{"):
+        cursor += 1
+        while True:
+            cursor = _skip_space(value, cursor)
+            if value[cursor] == ord("}"):
+                return cursor + 1
+            cursor = _string_stop(value, cursor)
+            cursor = _skip_space(value, cursor)
+            if value[cursor] != ord(":"):
+                raise ValueError("JSON object key has no value")
+            cursor = _value_stop(value, cursor + 1)
+            cursor = _skip_space(value, cursor)
+            if value[cursor] == ord("}"):
+                return cursor + 1
+            if value[cursor] != ord(","):
+                raise ValueError("JSON object members are not separated")
+            cursor += 1
+    if value[cursor] == ord("["):
+        cursor += 1
+        while True:
+            cursor = _skip_space(value, cursor)
+            if value[cursor] == ord("]"):
+                return cursor + 1
+            cursor = _value_stop(value, cursor)
+            cursor = _skip_space(value, cursor)
+            if value[cursor] == ord("]"):
+                return cursor + 1
+            if value[cursor] != ord(","):
+                raise ValueError("JSON array members are not separated")
+            cursor += 1
+    while cursor < len(value) and value[cursor] not in b",]}":
+        cursor += 1
+    return cursor
+
+
+def _object_string_member(value: bytes, cursor: int, wanted: str) -> tuple[int, int]:
+    cursor = _skip_space(value, cursor)
+    if value[cursor] != ord("{"):
+        raise ValueError("expected JSON object")
+    cursor += 1
+    while True:
+        cursor = _skip_space(value, cursor)
+        if value[cursor] == ord("}"):
+            break
+        key_start = cursor
+        key_stop = _string_stop(value, cursor)
+        key = json.loads(value[key_start:key_stop])
+        cursor = _skip_space(value, key_stop)
+        if value[cursor] != ord(":"):
+            raise ValueError("JSON object key has no value")
+        member_start = _skip_space(value, cursor + 1)
+        member_stop = _value_stop(value, member_start)
+        if key == wanted:
+            if value[member_start] != ord('"'):
+                raise ValueError(f"JSON member {wanted} is not a string")
+            return member_start + 1, member_stop - 1
+        cursor = _skip_space(value, member_stop)
+        if value[cursor] == ord("}"):
+            break
+        cursor += 1
+    raise ValueError(f"JSON object omits {wanted}")
+
+
+def _rewrite_text_spans(value: bytes) -> tuple[tuple[int, int], ...]:
+    cursor = _skip_space(value, 0)
+    if value[cursor] != ord("{"):
+        raise ValueError("rewrite record is not a JSON object")
+    cursor += 1
+    levels_start = None
+    levels_stop = None
+    while True:
+        cursor = _skip_space(value, cursor)
+        if value[cursor] == ord("}"):
+            break
+        key_start = cursor
+        key_stop = _string_stop(value, cursor)
+        key = json.loads(value[key_start:key_stop])
+        cursor = _skip_space(value, key_stop)
+        member_start = _skip_space(value, cursor + 1)
+        member_stop = _value_stop(value, member_start)
+        if key == "levels":
+            levels_start, levels_stop = member_start, member_stop
+            break
+        cursor = _skip_space(value, member_stop) + 1
+    if levels_start is None or value[levels_start] != ord("["):
+        raise ValueError("rewrite record omits levels array")
+    spans = []
+    cursor = levels_start + 1
+    while True:
+        cursor = _skip_space(value, cursor)
+        if cursor >= levels_stop - 1:
+            break
+        level_stop = _value_stop(value, cursor)
+        spans.append(_object_string_member(value, cursor, "text"))
+        cursor = _skip_space(value, level_stop)
+        if value[cursor] == ord("]"):
+            break
+        cursor += 1
+    return tuple(spans)
+
+
 class _FamilyWriter:
     """Four fixed-width streams; memory is independent of entry count."""
 
@@ -128,14 +251,19 @@ def _build_rewrites(source: Path, output: _FamilyWriter) -> tuple[int, str]:
             line_stop = line_start + len(line)
             if line.strip():
                 record = json.loads(line)
-                for variant, level in enumerate(record["levels"]):
+                text_spans = _rewrite_text_spans(line)
+                if len(text_spans) != len(record["levels"]):
+                    raise ValueError("rewrite level spans disagree with JSON values")
+                for variant, (level, text_span) in enumerate(zip(
+                    record["levels"], text_spans, strict=True
+                )):
                     identity = _canonical_identity(
                         str(level["text"]).encode("utf-8")
                     )
                     if identity is not None:
                         output.write(
-                            line_start,
-                            line_stop,
+                            line_start + text_span[0],
+                            line_start + text_span[1],
                             identity,
                             variant,
                             int(level["depth"]),
@@ -178,7 +306,7 @@ def main() -> None:
                 "source_byte_size": rewrite_size,
                 "source_sha256": rewrite_sha,
                 "content_identity": "sha256_canonical_selected_level_text",
-                "span_semantics": "full_jsonl_record_plus_rewrite_variant",
+                "span_semantics": "structural_levels_text_json_string_bytes",
             },
         }
     (destination / "manifest.json").write_text(

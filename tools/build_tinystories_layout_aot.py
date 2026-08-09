@@ -13,7 +13,10 @@ from torch.utils.cpp_extension import load
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "native" / "tinystories_packed_layout.cpp"
+SOURCES = (
+    ROOT / "native" / "tinystories_packed_layout.cpp",
+    ROOT / "native" / "tinystories_sparse_layout.cpp",
+)
 ARTIFACTS = ROOT / "native" / "artifacts"
 MANIFEST = ARTIFACTS / "tinystories_layout_manifest.json"
 
@@ -37,7 +40,7 @@ def main() -> None:
     build.mkdir(parents=True, exist_ok=True)
     module = load(
         name="attn_demo_tinystories_layout",
-        sources=(str(SOURCE),),
+        sources=tuple(str(source) for source in SOURCES),
         build_directory=str(build),
         is_python_module=False,
         verbose=True,

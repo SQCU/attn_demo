@@ -14,7 +14,7 @@ from src.data.tinystories_layout_aot import (
 )
 
 
-TINYSTORIES_CORPUS_INDEX_FORMAT = "attn_demo_tinystories_corpus_index_v3"
+TINYSTORIES_CORPUS_INDEX_FORMAT = "attn_demo_tinystories_corpus_index_v4"
 
 
 def sanitize_tinystories_text(text: str) -> str:
