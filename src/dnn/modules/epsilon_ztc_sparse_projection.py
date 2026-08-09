@@ -9,6 +9,7 @@ import triton.language as tl
 def _program_forward_kernel(
     features,
     document_ids,
+    row_base,
     stage_ids,
     atom_codes,
     atom_biases,
@@ -24,7 +25,10 @@ def _program_forward_kernel(
     dimensions = tl.arange(0, LATENT_BLOCK)
     dimension_live = dimensions < LATENT_DIM
     live = row < tl.load(logical_row_count)
-    document = tl.load(document_ids + row, mask=live, other=0).to(tl.int64)
+    base = tl.load(row_base)
+    document = tl.load(document_ids + base + row, mask=live, other=0).to(
+        tl.int64
+    )
     feature = tl.load(
         features + row * LATENT_DIM + dimensions,
         mask=live & dimension_live,
@@ -54,6 +58,7 @@ def _program_forward_kernel(
 def _program_feature_backward_kernel(
     output_gradient,
     document_ids,
+    row_base,
     stage_ids,
     atom_codes,
     logical_row_count,
@@ -67,7 +72,10 @@ def _program_feature_backward_kernel(
     dimensions = tl.arange(0, LATENT_BLOCK)
     dimension_live = dimensions < LATENT_DIM
     live = row < tl.load(logical_row_count)
-    document = tl.load(document_ids + row, mask=live, other=0).to(tl.int64)
+    base = tl.load(row_base)
+    document = tl.load(document_ids + base + row, mask=live, other=0).to(
+        tl.int64
+    )
     gradient = tl.zeros((LATENT_BLOCK,), tl.float32)
     for stage in tl.static_range(STAGE_COUNT):
         code = tl.load(
@@ -99,6 +107,7 @@ def _program_parameter_backward_kernel(
     output_gradient,
     features,
     document_offsets,
+    row_base,
     stage_ids,
     atom_gradient,
     bias_gradient,
@@ -113,8 +122,9 @@ def _program_parameter_backward_kernel(
     coordinate = tl.program_id(2)
     dimensions = tl.arange(0, LATENT_BLOCK)
     dimension_live = dimensions < LATENT_DIM
-    start = tl.load(document_offsets + document).to(tl.int64)
-    stop = tl.load(document_offsets + document + 1).to(tl.int64)
+    base = tl.load(row_base)
+    start = tl.load(document_offsets + document).to(tl.int64) - base
+    stop = tl.load(document_offsets + document + 1).to(tl.int64) - base
     atom_value_gradient = tl.zeros((LATENT_BLOCK,), tl.float32)
     bias_value_gradient = 0.0
     for row_start in range(start, stop, ROW_BLOCK):
@@ -154,6 +164,7 @@ class _SparseProgramProjection(torch.autograd.Function):
         features: torch.Tensor,
         document_ids: torch.Tensor,
         document_offsets: torch.Tensor,
+        row_base: torch.Tensor,
         stage_ids: torch.Tensor,
         atom_codes: torch.Tensor,
         atom_biases: torch.Tensor,
@@ -169,6 +180,7 @@ class _SparseProgramProjection(torch.autograd.Function):
         _program_forward_kernel[(row_count, 8)](
             features,
             document_ids,
+            row_base,
             stage_ids,
             atom_codes,
             atom_biases,
@@ -184,6 +196,7 @@ class _SparseProgramProjection(torch.autograd.Function):
             features,
             document_ids,
             document_offsets,
+            row_base,
             stage_ids,
             atom_codes,
             logical_row_count,
@@ -198,6 +211,7 @@ class _SparseProgramProjection(torch.autograd.Function):
             features,
             document_ids,
             document_offsets,
+            row_base,
             stage_ids,
             atom_codes,
             logical_row_count,
@@ -217,6 +231,7 @@ class _SparseProgramProjection(torch.autograd.Function):
         _program_feature_backward_kernel[(row_count,)](
             output_gradient,
             document_ids,
+            row_base,
             stage_ids,
             atom_codes,
             logical_row_count,
@@ -235,6 +250,7 @@ class _SparseProgramProjection(torch.autograd.Function):
             output_gradient,
             features,
             document_offsets,
+            row_base,
             stage_ids,
             atom_gradient,
             bias_gradient,
@@ -250,6 +266,7 @@ class _SparseProgramProjection(torch.autograd.Function):
             None,
             None,
             None,
+            None,
             atom_gradient,
             bias_gradient,
             None,
@@ -260,6 +277,7 @@ def sparse_epsilon_ztc_program_contributions(
     features: torch.Tensor,
     document_ids: torch.Tensor,
     document_offsets: torch.Tensor,
+    row_base: torch.Tensor,
     stage_ids: torch.Tensor,
     atom_codes: torch.Tensor,
     atom_biases: torch.Tensor,
@@ -275,6 +293,7 @@ def sparse_epsilon_ztc_program_contributions(
         features,
         document_ids,
         document_offsets,
+        row_base,
         stage_ids,
         atom_codes,
         atom_biases,

@@ -362,6 +362,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
         self,
         scale: int,
         ordinals: torch.Tensor,
+        row_base: torch.Tensor,
         logical_row_count: torch.Tensor,
     ) -> torch.Tensor:
         """Evaluate the position MLP only for device-published rows."""
@@ -369,6 +370,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
         embedded = counted_epsilon_ztc_position_embedding(
             scale,
             ordinals,
+            row_base,
             self.position_embeddings.weight,
             logical_row_count,
             radix_count=self.position_radix_count,
@@ -490,6 +492,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
             features,
             document_ids,
             document_offsets,
+            document_offsets.new_zeros(()),
             stage_ids,
             self.atom_codes,
             self.atom_biases,
@@ -520,6 +523,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
         document_offsets: torch.Tensor,
         scale: int,
         ordinals: torch.Tensor,
+        row_base: torch.Tensor,
         logical_row_count: torch.Tensor,
     ) -> torch.Tensor:
         """Decode a Kcap field while the device count owns row presence."""
@@ -527,6 +531,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
         features = self._position_features_counted(
             scale,
             ordinals,
+            row_base,
             logical_row_count,
         )
         return counted_bias(
@@ -534,6 +539,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
                 features,
                 document_ids,
                 document_offsets,
+                row_base,
                 stage_ids,
                 self.atom_codes,
                 self.atom_biases,
@@ -570,6 +576,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
         candidate_document_offsets: torch.Tensor,
         candidate_scale: int,
         candidate_ordinals: torch.Tensor,
+        candidate_row_base: torch.Tensor,
         logical_row_count: torch.Tensor,
     ) -> ContinuousEpsilonZTCField:
         """Reconstruct into stable storage without shape-valued expansion."""
@@ -583,6 +590,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
                 candidate_document_offsets,
                 candidate_scale,
                 candidate_ordinals,
+                candidate_row_base,
                 logical_row_count,
             )
         )

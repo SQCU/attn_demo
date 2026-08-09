@@ -11,6 +11,7 @@ import triton.language as tl
 def _position_embedding_forward_kernel(
     scale,
     ordinals,
+    row_base,
     weight,
     logical_count,
     output,
@@ -24,7 +25,8 @@ def _position_embedding_forward_kernel(
         return
     columns = tl.program_id(1) * BLOCK + tl.arange(0, BLOCK)
     column_live = columns < WIDTH
-    ordinal = tl.load(ordinals + row).to(tl.int64)
+    base = tl.load(row_base)
+    ordinal = tl.load(ordinals + base + row).to(tl.int64)
     accum = tl.zeros((BLOCK,), tl.float32)
     for coordinate in range(0, 2):
         value = scale if coordinate == 0 else ordinal
@@ -47,6 +49,7 @@ def _position_embedding_forward_kernel(
 def _position_embedding_backward_kernel(
     scale,
     ordinals,
+    row_base,
     gradient,
     logical_count,
     weight_gradient,
@@ -60,7 +63,8 @@ def _position_embedding_backward_kernel(
         return
     columns = tl.program_id(1) * BLOCK + tl.arange(0, BLOCK)
     column_live = columns < WIDTH
-    ordinal = tl.load(ordinals + row).to(tl.int64)
+    base = tl.load(row_base)
+    ordinal = tl.load(ordinals + base + row).to(tl.int64)
     row_gradient = tl.load(
         gradient + row * WIDTH + columns,
         mask=column_live,
@@ -80,7 +84,9 @@ def _position_embedding_backward_kernel(
 
 class _CountedPositionEmbedding(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, scale, ordinals, weight, logical_count, radix_count):
+    def forward(
+        ctx, scale, ordinals, row_base, weight, logical_count, radix_count
+    ):
         rows = ordinals.shape[0]
         width = weight.shape[1]
         block = min(256, triton.next_power_of_2(width))
@@ -89,6 +95,7 @@ class _CountedPositionEmbedding(torch.autograd.Function):
         _position_embedding_forward_kernel[grid](
             scale,
             ordinals,
+            row_base,
             weight,
             logical_count,
             output,
@@ -97,7 +104,7 @@ class _CountedPositionEmbedding(torch.autograd.Function):
             RADICES=radix_count,
             BLOCK=block,
         )
-        ctx.save_for_backward(ordinals, logical_count)
+        ctx.save_for_backward(ordinals, row_base, logical_count)
         ctx.scale = scale
         ctx.weight_shape = weight.shape
         ctx.radix_count = radix_count
@@ -105,7 +112,7 @@ class _CountedPositionEmbedding(torch.autograd.Function):
 
     @staticmethod
     def backward(ctx, gradient):
-        ordinals, logical_count = ctx.saved_tensors
+        ordinals, row_base, logical_count = ctx.saved_tensors
         rows = ordinals.shape[0]
         width = ctx.weight_shape[1]
         block = min(256, triton.next_power_of_2(width))
@@ -120,6 +127,7 @@ class _CountedPositionEmbedding(torch.autograd.Function):
         )](
             ctx.scale,
             ordinals,
+            row_base,
             gradient.contiguous(),
             logical_count,
             weight_gradient,
@@ -128,12 +136,13 @@ class _CountedPositionEmbedding(torch.autograd.Function):
             RADICES=ctx.radix_count,
             BLOCK=block,
         )
-        return None, None, weight_gradient, None, None
+        return None, None, None, weight_gradient, None, None
 
 
 def counted_epsilon_ztc_position_embedding(
     scale: int,
     ordinals: torch.Tensor,
+    row_base: torch.Tensor,
     weight: torch.Tensor,
     logical_count: torch.Tensor,
     *,
@@ -144,6 +153,7 @@ def counted_epsilon_ztc_position_embedding(
     return _CountedPositionEmbedding.apply(
         scale,
         ordinals,
+        row_base,
         weight,
         logical_count,
         radix_count,

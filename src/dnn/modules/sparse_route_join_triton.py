@@ -101,10 +101,12 @@ def _locate_address(
 
 @triton.jit
 def _latent_join_kernel(
-    query_keys,
+    query_documents,
+    query_scales,
     query_ordinals,
     logical_query_count,
-    source_keys,
+    source_documents,
+    source_scales,
     source_ordinals,
     logical_source_count,
     source_to_sequence,
@@ -121,15 +123,18 @@ def _latent_join_kernel(
     row = tl.program_id(0)
     columns = tl.arange(0, BLOCK)
     row_live = row < tl.load(logical_query_count)
-    query_key = tl.load(query_keys + row, mask=row_live, other=0)
+    query_document = tl.load(query_documents + row, mask=row_live, other=0)
+    query_scale = tl.load(query_scales + row, mask=row_live, other=0)
     query_ordinal = tl.load(query_ordinals + row, mask=row_live, other=0)
     source_count = tl.minimum(
         tl.load(logical_source_count), SOURCE_CAPACITY
     )
-    source, present = _locate(
-        query_key,
+    source, present = _locate_address(
+        query_scale,
+        query_document,
         query_ordinal,
-        source_keys,
+        source_scales,
+        source_documents,
         source_ordinals,
         source_count,
         SOURCE_CAPACITY,
@@ -148,16 +153,18 @@ def _latent_join_kernel(
     tl.store(
         output + row * WIDTH + columns,
         value,
-        mask=(row < QUERY_CAPACITY) & (columns < WIDTH),
+        mask=row_live & (columns < WIDTH),
     )
 
 
 @triton.jit
 def _latent_join_backward_kernel(
-    query_keys,
+    query_documents,
+    query_scales,
     query_ordinals,
     logical_query_count,
-    source_keys,
+    source_documents,
+    source_scales,
     source_ordinals,
     logical_source_count,
     source_to_sequence,
@@ -174,15 +181,18 @@ def _latent_join_backward_kernel(
     row = tl.program_id(0)
     columns = tl.arange(0, BLOCK)
     row_live = row < tl.load(logical_query_count)
-    query_key = tl.load(query_keys + row, mask=row_live, other=0)
+    query_document = tl.load(query_documents + row, mask=row_live, other=0)
+    query_scale = tl.load(query_scales + row, mask=row_live, other=0)
     query_ordinal = tl.load(query_ordinals + row, mask=row_live, other=0)
     source_count = tl.minimum(
         tl.load(logical_source_count), SOURCE_CAPACITY
     )
-    source, present = _locate(
-        query_key,
+    source, present = _locate_address(
+        query_scale,
+        query_document,
         query_ordinal,
-        source_keys,
+        source_scales,
+        source_documents,
         source_ordinals,
         source_count,
         SOURCE_CAPACITY,
@@ -211,10 +221,12 @@ class _SparseRouteLatentJoin(torch.autograd.Function):
     @staticmethod
     def forward(
         ctx,
-        query_keys: torch.Tensor,
+        query_documents: torch.Tensor,
+        query_scales: torch.Tensor,
         query_ordinals: torch.Tensor,
         logical_query_count: torch.Tensor,
-        source_keys: torch.Tensor,
+        source_documents: torch.Tensor,
+        source_scales: torch.Tensor,
         source_ordinals: torch.Tensor,
         logical_source_count: torch.Tensor,
         source_to_sequence: torch.Tensor,
@@ -222,36 +234,40 @@ class _SparseRouteLatentJoin(torch.autograd.Function):
         source_index_base: int,
     ) -> torch.Tensor:
         output = torch.empty(
-            query_keys.shape[0],
+            query_ordinals.shape[0],
             source_latents.shape[1],
             dtype=source_latents.dtype,
             device=source_latents.device,
         )
         block = triton.next_power_of_2(source_latents.shape[1])
-        search_steps = max(1, source_keys.shape[0].bit_length())
-        _latent_join_kernel[(query_keys.shape[0],)](
-            query_keys,
+        search_steps = max(1, source_ordinals.shape[0].bit_length())
+        _latent_join_kernel[(query_ordinals.shape[0],)](
+            query_documents,
+            query_scales,
             query_ordinals,
             logical_query_count,
-            source_keys,
+            source_documents,
+            source_scales,
             source_ordinals,
             logical_source_count,
             source_to_sequence,
             source_latents,
             output,
             SOURCE_INDEX_BASE=source_index_base,
-            QUERY_CAPACITY=query_keys.shape[0],
-            SOURCE_CAPACITY=source_keys.shape[0],
+            QUERY_CAPACITY=query_ordinals.shape[0],
+            SOURCE_CAPACITY=source_ordinals.shape[0],
             LATENT_CAPACITY=source_latents.shape[0],
             WIDTH=source_latents.shape[1],
             SEARCH_STEPS=search_steps,
             BLOCK=block,
         )
         ctx.save_for_backward(
-            query_keys,
+            query_documents,
+            query_scales,
             query_ordinals,
             logical_query_count,
-            source_keys,
+            source_documents,
+            source_scales,
             source_ordinals,
             logical_source_count,
             source_to_sequence,
@@ -263,44 +279,76 @@ class _SparseRouteLatentJoin(torch.autograd.Function):
     @staticmethod
     def backward(ctx, output_gradient: torch.Tensor):
         (
-            query_keys,
+            query_documents,
+            query_scales,
             query_ordinals,
             logical_query_count,
-            source_keys,
+            source_documents,
+            source_scales,
             source_ordinals,
             logical_source_count,
             source_to_sequence,
         ) = ctx.saved_tensors
-        source_gradient = output_gradient.new_zeros(ctx.source_latent_shape)
+        source_gradient = output_gradient.new_empty(ctx.source_latent_shape)
+        column_block = min(
+            64, triton.next_power_of_2(ctx.source_latent_shape[1])
+        )
+        _zero_counted_rows_kernel[(
+            triton.cdiv(ctx.source_latent_shape[0], 16),
+            triton.cdiv(ctx.source_latent_shape[1], column_block),
+        )](
+            source_gradient,
+            logical_source_count,
+            ROW_CAPACITY=ctx.source_latent_shape[0],
+            WIDTH=ctx.source_latent_shape[1],
+            BLOCK_ROWS=16,
+            BLOCK_COLUMNS=column_block,
+        )
         block = triton.next_power_of_2(output_gradient.shape[1])
-        search_steps = max(1, source_keys.shape[0].bit_length())
-        _latent_join_backward_kernel[(query_keys.shape[0],)](
-            query_keys,
+        search_steps = max(1, source_ordinals.shape[0].bit_length())
+        _latent_join_backward_kernel[(query_ordinals.shape[0],)](
+            query_documents,
+            query_scales,
             query_ordinals,
             logical_query_count,
-            source_keys,
+            source_documents,
+            source_scales,
             source_ordinals,
             logical_source_count,
             source_to_sequence,
             output_gradient,
             source_gradient,
             SOURCE_INDEX_BASE=ctx.source_index_base,
-            QUERY_CAPACITY=query_keys.shape[0],
-            SOURCE_CAPACITY=source_keys.shape[0],
+            QUERY_CAPACITY=query_ordinals.shape[0],
+            SOURCE_CAPACITY=source_ordinals.shape[0],
             LATENT_CAPACITY=source_gradient.shape[0],
             WIDTH=source_gradient.shape[1],
             SEARCH_STEPS=search_steps,
             BLOCK=block,
         )
-        return (None, None, None, None, None, None, None, source_gradient, None)
+        return (
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            source_gradient,
+            None,
+        )
 
 
 def sparse_route_latent_join(
     *,
-    query_keys: torch.Tensor,
+    query_documents: torch.Tensor,
+    query_scales: torch.Tensor,
     query_ordinals: torch.Tensor,
     logical_query_count: torch.Tensor,
-    source_keys: torch.Tensor,
+    source_documents: torch.Tensor,
+    source_scales: torch.Tensor,
     source_ordinals: torch.Tensor,
     logical_source_count: torch.Tensor,
     source_to_sequence: torch.Tensor,
@@ -310,10 +358,12 @@ def sparse_route_latent_join(
     """Gather A latents at B addresses; absent A rows are the exact zero."""
 
     return _SparseRouteLatentJoin.apply(
-        query_keys,
+        query_documents,
+        query_scales,
         query_ordinals,
         logical_query_count,
-        source_keys,
+        source_documents,
+        source_scales,
         source_ordinals,
         logical_source_count,
         source_to_sequence,
@@ -552,6 +602,7 @@ def _address_select_join_kernel(
     query_scale,
     query_documents,
     query_ordinals,
+    query_row_base,
     logical_query_count,
     source_scales,
     source_documents,
@@ -572,8 +623,9 @@ def _address_select_join_kernel(
     row = tl.program_id(0)
     columns = tl.arange(0, BLOCK)
     row_live = row < tl.minimum(tl.load(logical_query_count), QUERY_CAPACITY)
-    document = tl.load(query_documents + row, mask=row_live, other=0)
-    ordinal = tl.load(query_ordinals + row, mask=row_live, other=0)
+    base = tl.load(query_row_base)
+    document = tl.load(query_documents + base + row, mask=row_live, other=0)
+    ordinal = tl.load(query_ordinals + base + row, mask=row_live, other=0)
     source_count = tl.minimum(tl.load(logical_source_count), SOURCE_CAPACITY)
     source, present = _locate_address(
         query_scale,
@@ -634,6 +686,7 @@ def _address_select_join_backward_kernel(
     query_scale,
     query_documents,
     query_ordinals,
+    query_row_base,
     logical_query_count,
     source_scales,
     source_documents,
@@ -654,8 +707,9 @@ def _address_select_join_backward_kernel(
     row = tl.program_id(0)
     columns = tl.arange(0, BLOCK)
     row_live = row < tl.minimum(tl.load(logical_query_count), QUERY_CAPACITY)
-    document = tl.load(query_documents + row, mask=row_live, other=0)
-    ordinal = tl.load(query_ordinals + row, mask=row_live, other=0)
+    base = tl.load(query_row_base)
+    document = tl.load(query_documents + base + row, mask=row_live, other=0)
+    ordinal = tl.load(query_ordinals + base + row, mask=row_live, other=0)
     source_count = tl.minimum(tl.load(logical_source_count), SOURCE_CAPACITY)
     source, present = _locate_address(
         query_scale,
@@ -697,6 +751,7 @@ class _SparseRouteAddressSelectJoin(torch.autograd.Function):
         query_scale,
         query_documents,
         query_ordinals,
+        query_row_base,
         logical_query_count,
         source_scales,
         source_documents,
@@ -713,6 +768,7 @@ class _SparseRouteAddressSelectJoin(torch.autograd.Function):
             query_scale,
             query_documents,
             query_ordinals,
+            query_row_base,
             logical_query_count,
             source_scales,
             source_documents,
@@ -733,6 +789,7 @@ class _SparseRouteAddressSelectJoin(torch.autograd.Function):
         ctx.save_for_backward(
             query_documents,
             query_ordinals,
+            query_row_base,
             logical_query_count,
             source_scales,
             source_documents,
@@ -751,6 +808,7 @@ class _SparseRouteAddressSelectJoin(torch.autograd.Function):
         (
             query_documents,
             query_ordinals,
+            query_row_base,
             logical_query_count,
             source_scales,
             source_documents,
@@ -776,6 +834,7 @@ class _SparseRouteAddressSelectJoin(torch.autograd.Function):
             ctx.query_scale,
             query_documents,
             query_ordinals,
+            query_row_base,
             logical_query_count,
             source_scales,
             source_documents,
@@ -803,6 +862,7 @@ class _SparseRouteAddressSelectJoin(torch.autograd.Function):
             None,
             None,
             None,
+            None,
             query_gradient,
             source_gradient,
             None,
@@ -814,6 +874,7 @@ def sparse_route_address_select_join(
     query_scale: int,
     query_documents: torch.Tensor,
     query_ordinals: torch.Tensor,
+    query_row_base: torch.Tensor,
     logical_query_count: torch.Tensor,
     source_scales: torch.Tensor,
     source_documents: torch.Tensor,
@@ -830,6 +891,7 @@ def sparse_route_address_select_join(
         query_scale,
         query_documents,
         query_ordinals,
+        query_row_base,
         logical_query_count,
         source_scales,
         source_documents,
