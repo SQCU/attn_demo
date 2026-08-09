@@ -774,7 +774,6 @@ class EpsilonZTCFieldEstimator(nn.Module):
             maximum_content_rows=maximum_content_rows,
         )
         self.rvq.prepare_execution_(maximum_content_rows)
-        self.rvq.prepare_execution_(maximum_content_rows)
 
     def _forward_tensors(
         self,
