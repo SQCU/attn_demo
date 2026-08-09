@@ -14,6 +14,7 @@ from src.data.sparse_tree_statistics import (
     sparse_tree_law_from_packed_rows,
 )
 from .spectral_support_preserving import support_preserving_prefix_losses
+from .sparse_frontier_triton import counted_frontier_statistics
 
 
 class SparseMultiLODLosses(NamedTuple):
@@ -45,7 +46,7 @@ class SparseFrontierLosses(NamedTuple):
     target_live_fraction: torch.Tensor
     estimator_selection_fraction: torch.Tensor
     mask_distribution_js: torch.Tensor
-    row_count: int
+    row_count: torch.Tensor
 
 
 class SparseReconstructionTreeStatistics(NamedTuple):
@@ -92,34 +93,25 @@ def sparse_frontier_losses(
     *,
     accumulation_dtype: torch.dtype = torch.float32,
 ) -> SparseFrontierLosses:
-    logits = torch.cat(trace.scale_logits).to(accumulation_dtype)
-    targets = torch.cat(trace.scale_target_masks).to(torch.int64)
-    selections = torch.cat(trace.scale_estimator_selections)
-    nll = functional.cross_entropy(logits, targets)
-    perplexity_by_scale = torch.stack(tuple(
-        functional.cross_entropy(
-            logits_by_scale.to(accumulation_dtype),
-            targets_by_scale.to(torch.int64),
-        ).exp()
-        for logits_by_scale, targets_by_scale in zip(
-            trace.scale_logits,
-            trace.scale_target_masks,
-            strict=True,
-        )
-    ))
-    predicted = logits.argmax(dim=-1)
-    target_counts = torch.bincount(targets, minlength=16).to(torch.float32)
-    predicted_counts = torch.bincount(predicted, minlength=16).to(torch.float32)
+    counted = counted_frontier_statistics(
+        trace.logits.to(accumulation_dtype),
+        trace.target_masks.to(torch.int64),
+        trace.estimator_selections,
+        trace.scale_offsets,
+        trace.logical_row_count,
+    )
     return SparseFrontierLosses(
-        nll=nll,
-        perplexity=nll.exp(),
-        perplexity_by_scale=perplexity_by_scale,
-        accuracy=predicted.eq(targets).to(torch.float32).mean(),
-        predicted_live_fraction=predicted.ne(0).to(torch.float32).mean(),
-        target_live_fraction=targets.ne(0).to(torch.float32).mean(),
-        estimator_selection_fraction=selections.to(torch.float32).mean(),
-        mask_distribution_js=_categorical_js(predicted_counts, target_counts),
-        row_count=targets.shape[0],
+        nll=counted.nll,
+        perplexity=counted.nll.exp(),
+        perplexity_by_scale=counted.nll_by_scale.exp(),
+        accuracy=counted.accuracy,
+        predicted_live_fraction=counted.predicted_live_fraction,
+        target_live_fraction=counted.target_live_fraction,
+        estimator_selection_fraction=counted.estimator_selection_fraction,
+        mask_distribution_js=_categorical_js(
+            counted.predicted_mask_counts, counted.target_mask_counts
+        ),
+        row_count=trace.logical_row_count,
     )
 
 

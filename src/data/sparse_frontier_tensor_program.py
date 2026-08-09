@@ -609,6 +609,9 @@ def finalize_sparse_frontier(
             rows.target_masks for rows in execution_scales
         )),
         logical_row_count=scale_offsets[-1:],
+        status=source_coefficients.status,
+        required_row_capacity=source_coefficients.required_row_capacity,
+        required_work_capacity=source_coefficients.required_work_capacity,
         scale_offsets=scale_offsets,
         scale_document_offsets=scale_document_offsets,
         scale_capacities=ground_truth_coefficients.scale_capacities,
