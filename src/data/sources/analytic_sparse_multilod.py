@@ -92,6 +92,9 @@ class StagedAnalyticSparseBatch:
     geometry: PackedAnalyticFieldGeometry | None = None
     program: PackedAnalyticSourceProgram | None = None
     coefficients: PackedSparseHaarCoefficients | None = None
+    coefficient_workspace: PackedAnalyticTraversalWorkspace | None = None
+    coefficient_document_count: int = 0
+    coefficient_scale_count: int = 0
     awaiting_status: bool = False
     phase: int = 0
     pages: PackedTinyStoriesSparsePages | None = None
@@ -474,7 +477,6 @@ def acquire_batch(
         staged.maximum_scale_count = 0
         staged.geometry = None
         staged.program = None
-        staged.coefficients = None
         staged.awaiting_status = False
         staged.phase = 0
         staged.pages = None
@@ -658,9 +660,18 @@ def _stage_operands(
         )
         staged.geometry = geometry
         staged.program = program
-        staged.coefficients = bind_sparse_haar_publication(
-            geometry, slot.workspace
-        )
+        if (
+            staged.coefficients is None
+            or staged.coefficient_workspace is not slot.workspace
+            or staged.coefficient_document_count != count
+            or staged.coefficient_scale_count != scale_count
+        ):
+            staged.coefficients = bind_sparse_haar_publication(
+                geometry, slot.workspace
+            )
+            staged.coefficient_workspace = slot.workspace
+            staged.coefficient_document_count = count
+            staged.coefficient_scale_count = scale_count
         staged.pages = pages
         slot.operand_event.record(source.stream)
         staged.phase = 1
@@ -792,6 +803,9 @@ def retire_batch(
     staged.coefficients = bind_sparse_haar_publication(
         staged.geometry, slot.workspace
     )
+    staged.coefficient_workspace = slot.workspace
+    staged.coefficient_document_count = staged.document_count
+    staged.coefficient_scale_count = staged.maximum_scale_count
     _launch_traversal(source, staged)
     return None
 
