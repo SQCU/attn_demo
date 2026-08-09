@@ -1399,7 +1399,7 @@ def pack_sparse_coefficient_documents(
             pin_memory=pin_memory,
         )
         for document, (start, stop) in enumerate(zip(
-            offsets,
+            offsets[:-1],
             offsets[1:],
             strict=True,
         )):
