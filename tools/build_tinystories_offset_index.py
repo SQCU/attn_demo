@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.data.tinystories_corpus_index import (  # noqa: E402
+from src.tinystories_text_semantics import (  # noqa: E402
     TINYSTORIES_CORPUS_INDEX_FORMAT,
     sanitize_tinystories_text,
 )

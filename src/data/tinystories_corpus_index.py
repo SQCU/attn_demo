@@ -4,35 +4,18 @@ from dataclasses import dataclass
 import hashlib
 import json
 from pathlib import Path
-import re
 
 import torch
+
+from src.tinystories_text_semantics import (
+    TINYSTORIES_CORPUS_INDEX_FORMAT,
+    sanitize_tinystories_text,
+)
 
 from src.data.tinystories_layout_aot import (
     load_tinystories_layout_artifact,
     select_and_gather_tinystories,
 )
-
-
-TINYSTORIES_CORPUS_INDEX_FORMAT = "attn_demo_tinystories_corpus_index_v4"
-
-
-def sanitize_tinystories_text(text: str) -> str:
-    """Canonical text normalization shared by indexing and rendering."""
-
-    text = (
-        text.replace("\u201c", '"')
-        .replace("\u201d", '"')
-        .replace("\u2018", "'")
-        .replace("\u2019", "'")
-        .replace("\u2014", "-")
-        .replace("\u2013", "-")
-    )
-    printable = "".join(
-        character if 32 <= ord(character) < 127 else " "
-        for character in text
-    )
-    return re.sub(r"\s+", " ", printable).strip()
 
 
 def _stream_sha256(path: Path) -> str:
