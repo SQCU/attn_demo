@@ -3,15 +3,15 @@
 from argparse import ArgumentParser
 from collections.abc import Mapping
 from collections import deque
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 import json
 import math
-import multiprocessing
 import os
 from pathlib import Path
 import random
 import sys
+import threading
 import time
 from typing import cast
 
@@ -47,8 +47,8 @@ from src.data import (  # noqa: E402
     compare_sparse_tree_laws,
     estimator_probability_from_perplexity,
     open_sparse_multilod_autoencoding_data_module,
-    pack_sparse_coefficient_cursors,
-    sparse_tree_law_from_cursors,
+    pack_sparse_coefficient_documents,
+    sparse_tree_law_from_documents,
     sparse_tree_law_to,
 )
 from src.dnn.modules import (  # noqa: E402
@@ -61,7 +61,7 @@ from src.losses import (  # noqa: E402
     sparse_reconstruction_tree_statistics,
 )
 CHECKPOINT_FORMAT = "sit_sparse_multilod_training_v5_sequence_ztc"
-_CURSOR_WORKER_DATA_MODULE = None
+_SOURCE_WORKER = threading.local()
 
 
 class _AsynchronousTensorObservation:
@@ -141,17 +141,13 @@ def _learning_rate(
     return result
 
 
-def _initialize_cursor_worker(
+def _initialize_source_worker(
     model_configuration,
     data_configuration,
-    worker_threads: int,
 ) -> None:
-    """Open one persistent CPU coefficient source in an isolated process."""
+    """Open one persistent CPU source for an in-process preparation lane."""
 
-    global _CURSOR_WORKER_DATA_MODULE
-    torch.set_num_threads(worker_threads)
-    torch.set_num_interop_threads(1)
-    _CURSOR_WORKER_DATA_MODULE = (
+    _SOURCE_WORKER.data_module = (
         open_sparse_multilod_autoencoding_data_module(
             model_configuration=model_configuration,
             data_configuration=data_configuration,
@@ -160,27 +156,22 @@ def _initialize_cursor_worker(
     )
 
 
-def _prepare_sparse_cursors(
+def _prepare_sparse_host_batch(
     sample_keys,
     maximum_scale_count: int,
 ):
-    """Return indexed sparse cursors and an O(K) route-only source law."""
+    """Publish final pinned tensors and an O(K) route-only source law."""
 
-    cursors = _CURSOR_WORKER_DATA_MODULE.cursors(
+    documents = _SOURCE_WORKER.data_module.documents(
         sample_keys,
         maximum_scale_count=maximum_scale_count,
     )
-    try:
-        law = sparse_tree_law_from_cursors(cursors)
-    except BaseException:
-        for cursor in cursors:
-            cursor.close()
-        raise
-    return pack_sparse_coefficient_cursors(cursors), law
+    law = sparse_tree_law_from_documents(documents)
+    return pack_sparse_coefficient_documents(documents, pin_memory=True), law
 
 
-def _close_cursor_future(future) -> None:
-    """Clean exact temporary stores even when a prefetch is invalidated."""
+def _close_source_future(future) -> None:
+    """Release one unused in-process tensor publication."""
 
     if future.cancel():
         return
@@ -480,10 +471,11 @@ def train(
     warmup_perplexity = (
         float(warmup_sampling.category_count) - 1.0e-3
     )
-    warmup_host = pack_sparse_coefficient_cursors(data_module.cursors(
+    warmup_host = data_module.host_batch(
         initial_keys,
         maximum_scale_count=warmup_sampling.maximum_scale_count,
-    )).pin_memory()
+        pin_memory=True,
+    )
     warmup_resident = warmup_host.resident_batch(device)
     with torch.random.fork_rng(devices=(device.index or 0,)):
         warmup = sample_sparse_frontier(
@@ -525,22 +517,20 @@ def train(
     image_stride = physical * world_size
     island_id = 0 if deployment is None else int(deployment["island_id"])
     island_count = 1 if deployment is None else int(deployment["island_count"])
-    prefetch_depth = int(runtime["cursor_prefetch_depth"])
+    prefetch_depth = int(runtime["source_prefetch_depth"])
     if prefetch_depth <= 0:
-        raise ValueError("cursor_prefetch_depth must be positive")
-    cursor_processes = int(runtime["cursor_preparation_processes_per_rank"])
-    cursor_worker_threads = int(runtime["cursor_preparation_worker_threads"])
-    if cursor_processes <= 0 or cursor_worker_threads <= 0:
-        raise ValueError("cursor process and worker thread counts must be positive")
+        raise ValueError("source_prefetch_depth must be positive")
+    source_lanes = int(runtime["source_preparation_lanes_per_rank"])
+    if source_lanes <= 0:
+        raise ValueError("source preparation lanes must be positive")
     prefetched = deque()
     resident_prefetched = deque()
     resident_copy_stream = torch.cuda.Stream(device=device)
     document_packing_stream = torch.cuda.Stream(device=device)
 
-    def stage_resident(images_seen, scale_count, cursor_future):
+    def stage_resident(images_seen, scale_count, source_future):
         torch.cuda.set_device(device)
-        host_batch, source_tree_law = cursor_future.result()
-        host_batch = host_batch.pin_memory()
+        host_batch, source_tree_law = source_future.result()
         with torch.cuda.device(device), torch.cuda.stream(resident_copy_stream):
             copy_started = torch.cuda.Event(enable_timing=True)
             copy_started.record(resident_copy_stream)
@@ -560,17 +550,17 @@ def train(
             ready,
         )
 
-    def submit_resident(copy_executor, cursor_slot):
-        images_seen, scale_count, cursor_future = cursor_slot
+    def submit_resident(copy_executor, source_slot):
+        images_seen, scale_count, source_future = source_slot
         return (
             images_seen,
             scale_count,
-            cursor_future,
+            source_future,
             copy_executor.submit(
                 stage_resident,
                 images_seen,
                 scale_count,
-                cursor_future,
+                source_future,
             ),
         )
 
@@ -615,9 +605,9 @@ def train(
         )
 
     def close_resident(resident_slot):
-        _, _, cursor_future, resident_future = resident_slot
+        _, _, source_future, resident_future = resident_slot
         if resident_future.cancel():
-            _close_cursor_future(cursor_future)
+            _close_source_future(source_future)
             return
         _, _, _, _resident_batch, _, _, ready = resident_future.result()
         ready.synchronize()
@@ -764,7 +754,7 @@ def train(
     profiled_device_memory_bytes = None
     profiled_resident_transfer_bytes = None
 
-    def submit_cursor(executor, images_seen, scale_count):
+    def submit_source_batch(executor, images_seen, scale_count):
         keys = _sample_keys(
             configuration,
             images_seen=images_seen,
@@ -776,20 +766,18 @@ def train(
             images_seen,
             scale_count,
             executor.submit(
-                _prepare_sparse_cursors,
+                _prepare_sparse_host_batch,
                 keys,
                 scale_count,
             ),
         )
 
-    cursor_executor = ProcessPoolExecutor(
-        max_workers=cursor_processes,
-        mp_context=multiprocessing.get_context("spawn"),
-        initializer=_initialize_cursor_worker,
+    source_executor = ThreadPoolExecutor(
+        max_workers=source_lanes,
+        initializer=_initialize_source_worker,
         initargs=(
             model_values,
             configuration["data"],
-            cursor_worker_threads,
         ),
     )
     resident_executor = ThreadPoolExecutor(max_workers=1)
@@ -821,21 +809,21 @@ def train(
             and resident_prefetched[0][0] == current_images_seen
             and resident_prefetched[0][1] == current_scale_count
         )
-        cursor_matches = (
+        source_matches = (
             prefetched
             and prefetched[0][0] == current_images_seen
             and prefetched[0][1] == current_scale_count
         )
-        if not resident_matches and not cursor_matches:
+        if not resident_matches and not source_matches:
             while resident_prefetched:
                 close_resident(resident_prefetched.popleft())
             for _images, _scales, future in prefetched:
-                _close_cursor_future(future)
+                _close_source_future(future)
             prefetched.clear()
             for ahead in range(prefetch_depth):
                 prefetched.append(
-                    submit_cursor(
-                        cursor_executor,
+                    submit_source_batch(
+                        source_executor,
                         current_images_seen + ahead * image_stride,
                         current_scale_count,
                     )
@@ -892,8 +880,8 @@ def train(
             ))
         tail_images_seen = current_images_seen + prefetch_depth * image_stride
         prefetched.append(
-            submit_cursor(
-                cursor_executor,
+            submit_source_batch(
+                source_executor,
                 tail_images_seen,
                 current_scale_count,
             )
@@ -1870,10 +1858,10 @@ def train(
         close_resident(resident_prefetched.popleft())
     while prefetched:
         _, _, future = prefetched.popleft()
-        _close_cursor_future(future)
+        _close_source_future(future)
     resident_executor.shutdown(wait=True, cancel_futures=False)
     document_packing_executor.shutdown(wait=True, cancel_futures=False)
-    cursor_executor.shutdown(wait=True, cancel_futures=False)
+    source_executor.shutdown(wait=True, cancel_futures=False)
     # Resolve the final asynchronous observation before DiLoCo publishes its
     # last state or the final checkpoint is made authoritative.
     drain_control_observations(wait=True)

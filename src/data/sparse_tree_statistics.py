@@ -5,15 +5,11 @@ value is indexed by image pixels or by an unvisited coefficient address.
 """
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, NamedTuple
+from typing import NamedTuple
 
 import torch
 
 from .sparse_multilod import SparseMultiLODBatch, SparseMultiLODDocument
-
-if TYPE_CHECKING:
-    from .sparse_coefficient_store import SparseCoefficientCursor
-
 
 class SparseTreeLaw(NamedTuple):
     """Additive sparse-tree measures plus one row count per document."""
@@ -128,48 +124,6 @@ def sparse_tree_law_from_documents(
                         minlength=5,
                     ).to(torch.float32)
                 )
-    return SparseTreeLaw(
-        scale_row_counts=scale_row_counts,
-        successor_mask_counts=successor_mask_counts,
-        branching_arity_counts=branching_arity_counts,
-        document_row_counts=document_row_counts,
-        document_deepest_scales=document_deepest_scales,
-    )
-
-
-def sparse_tree_law_from_cursors(
-    cursors: Sequence["SparseCoefficientCursor"],
-) -> SparseTreeLaw:
-    """Read complete GT tree laws from compact cursor route fields only."""
-
-    if not cursors:
-        raise ValueError("at least one sparse cursor is required")
-    scale_count = max(len(cursor.header.scales) for cursor in cursors)
-    scale_row_counts = torch.zeros(scale_count, dtype=torch.float32)
-    successor_mask_counts = torch.zeros(16, dtype=torch.float32)
-    branching_arity_counts = torch.zeros(5, dtype=torch.float32)
-    document_row_counts = torch.zeros(len(cursors), dtype=torch.float32)
-    document_deepest_scales = torch.zeros_like(document_row_counts)
-    popcounts = torch.tensor(
-        tuple(mask.bit_count() for mask in range(16)),
-        dtype=torch.int64,
-    )
-    for document, cursor in enumerate(cursors):
-        for scale, directory in enumerate(cursor.header.scales):
-            row_count = directory.row_count
-            scale_row_counts[scale] += row_count
-            document_row_counts[document] += row_count
-            if not row_count:
-                continue
-            document_deepest_scales[document] = scale
-            masks = cursor.ground_truth_successor_masks(scale).to(torch.int64)
-            successor_mask_counts.add_(
-                torch.bincount(masks, minlength=16).to(torch.float32)
-            )
-            branching_arity_counts.add_(torch.bincount(
-                popcounts.index_select(0, masks),
-                minlength=5,
-            ).to(torch.float32))
     return SparseTreeLaw(
         scale_row_counts=scale_row_counts,
         successor_mask_counts=successor_mask_counts,
@@ -422,7 +376,6 @@ __all__ = [
     "combine_sparse_tree_laws",
     "compare_sparse_tree_laws",
     "sparse_tree_law_from_batch",
-    "sparse_tree_law_from_cursors",
     "sparse_tree_law_from_documents",
     "sparse_tree_law_from_packed_rows",
 ]

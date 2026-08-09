@@ -1,5 +1,5 @@
 {
-  "source": "src.data.sources.tinystories_sparse_multilod:prepare_cursors",
+  "source": "src.data.sources.tinystories_sparse_multilod:prepare_documents",
   "config": {
     "corpus_path": "data/raw/TinyStories-train.txt",
     "rewrite_path": "data/splits/scheherazade.jsonl",

@@ -6,7 +6,6 @@ from dataclasses import asdict, dataclass, is_dataclass
 import json
 import math
 from pathlib import Path
-import shutil
 from typing import NamedTuple
 
 import torch
@@ -431,95 +430,85 @@ def _write_range(path: Path, values: torch.Tensor, *, start: int) -> None:
         destination.write(payload)
 
 
-class SparseCoefficientCursor:
-    """Pickle-safe handle for sparse-store transfer and GT route statistics."""
+def _map_sparse_file(
+    path: Path,
+    *,
+    dtype: torch.dtype,
+    size: int,
+) -> torch.Tensor:
+    if size == 0:
+        return torch.empty(0, dtype=dtype)
+    return torch.from_file(
+        str(path),
+        shared=False,
+        size=size,
+        dtype=dtype,
+    )
 
-    def __init__(
-        self,
-        header: SparseCoefficientStoreHeader,
-        *,
-        temporary_directory: Path | None = None,
-    ) -> None:
-        self.header = header
-        self._temporary_directory = temporary_directory
-        self._mapped_scales: dict[int, _MappedSparseCoefficientScale] = {}
 
-    def close(self) -> None:
-        """Release this cursor's exact ephemeral store, once, if it owns one."""
+def map_sparse_coefficient_document(
+    header: SparseCoefficientStoreHeader,
+) -> SparseMultiLODDocument:
+    """Borrow one persistent sparse archive as ordinary tensor views."""
 
-        self._mapped_scales.clear()
-        directory = self._temporary_directory
-        if directory is None:
-            return
-        self._temporary_directory = None
-        shutil.rmtree(directory)
-
-    @staticmethod
-    def _map_file(
-        path: Path,
-        *,
-        dtype: torch.dtype,
-        size: int,
-    ) -> torch.Tensor:
-        if size == 0:
-            return torch.empty(0, dtype=dtype)
-        return torch.from_file(
-            str(path),
-            shared=False,
-            size=size,
-            dtype=dtype,
+    scales = tuple(
+        SparseCoefficientRows(
+            values=mapped.values,
+            ordinals=mapped.ordinals,
+            valid_counts=mapped.valid_counts,
+            significant=mapped.significant,
+            successor_masks=mapped.successor_masks,
+            capacity=directory.capacity,
         )
-
-    def _mapped_scale(self, scale: int) -> _MappedSparseCoefficientScale:
-        mapped = self._mapped_scales.get(scale)
-        if mapped is not None:
-            return mapped
-        directory = self.header.scales[scale]
-        count = directory.row_count
-        width = directory.value_width
-        mapped = _MappedSparseCoefficientScale(
-            ordinals=self._map_file(
-                directory.ordinals_path,
-                dtype=torch.int64,
-                size=count,
-            ),
-            valid_counts=self._map_file(
-                directory.valid_counts_path,
-                dtype=torch.int32,
-                size=count,
-            ),
-            significant=self._map_file(
-                directory.significant_path,
-                dtype=torch.uint8,
-                size=count,
-            ),
-            successor_masks=self._map_file(
-                directory.successor_masks_path,
-                dtype=torch.uint8,
-                size=count,
-            ),
-            values=self._map_file(
-                directory.values_path,
-                dtype=torch.float32,
-                size=count * width,
-            ).reshape(count, width),
+        for directory, mapped in (
+            (
+                directory,
+                _MappedSparseCoefficientScale(
+                    ordinals=_map_sparse_file(
+                        directory.ordinals_path,
+                        dtype=torch.int64,
+                        size=directory.row_count,
+                    ),
+                    valid_counts=_map_sparse_file(
+                        directory.valid_counts_path,
+                        dtype=torch.int32,
+                        size=directory.row_count,
+                    ),
+                    significant=_map_sparse_file(
+                        directory.significant_path,
+                        dtype=torch.uint8,
+                        size=directory.row_count,
+                    ),
+                    successor_masks=_map_sparse_file(
+                        directory.successor_masks_path,
+                        dtype=torch.uint8,
+                        size=directory.row_count,
+                    ),
+                    values=_map_sparse_file(
+                        directory.values_path,
+                        dtype=torch.float32,
+                        size=directory.row_count * directory.value_width,
+                    ).reshape(directory.row_count, directory.value_width),
+                ),
+            )
+            for directory in header.scales
         )
-        self._mapped_scales[scale] = mapped
-        return mapped
-
-    def ground_truth_successor_masks(
-        self,
-        scale: int,
-    ) -> torch.Tensor:
-        """Read one compact O(stored rows) GT route field, without values."""
-
-        directory = self.header.scales[scale]
-        masks = self._map_file(
-            directory.successor_masks_path,
-            dtype=torch.uint8,
-            size=directory.row_count,
-        )
-        return masks
+    )
+    return SparseMultiLODDocument(
+        layout=header.layout,
+        scales=scales,
+        ground_truth_scale_squared_sums=torch.tensor(
+            tuple(scale.squared_sum for scale in header.scales),
+            dtype=torch.float32,
+        ),
+        ground_truth_scale_valid_counts=torch.tensor(
+            tuple(scale.valid_scalar_count for scale in header.scales),
+            dtype=torch.int64,
+        ),
+        document_rms=torch.tensor(header.document_rms),
+        relative_epsilon=header.relative_epsilon,
+        source_parameters=header.source_parameters,
+    )
 
 
 @dataclass(slots=True)
@@ -1238,6 +1227,18 @@ class SparsePackedCoefficientHostBatch:
             resident_arenas = ()
             transfer_scales = self.scales
             resident_metadata = self.metadata
+        elif all(
+            tensor.is_pinned()
+            for scale in self.scales
+            for tensor in scale[:8]
+        ) and all(tensor.is_pinned() for tensor in self.metadata):
+            # Direct source preparation owns these final pinned tensors.  The
+            # trainer borrows their ordinary tensor views and performs the one
+            # asynchronous device transfer; it does not rebuild a second
+            # packing arena merely to satisfy a private transfer wrapper.
+            resident_arenas = ()
+            transfer_scales = self.scales
+            resident_metadata = self.metadata
         else:
             raise RuntimeError(
                 "CUDA resident transfer requires one pinned sparse arena; "
@@ -1292,84 +1293,164 @@ class SparsePackedCoefficientHostBatch:
         return resident
 
 
-def pack_sparse_coefficient_cursors(
-    cursors: Sequence[SparseCoefficientCursor],
-) -> SparsePackedCoefficientHostBatch:
-    """Coalesce disk cursors on CPU and close their temporary stores."""
+def _pin_tensor(value: torch.Tensor) -> torch.Tensor:
+    """Publish one final host tensor suitable for an asynchronous handoff."""
 
-    if not cursors:
+    return value if value.is_pinned() else value.pin_memory()
+
+
+def pack_sparse_coefficient_documents(
+    documents: Sequence[SparseMultiLODDocument],
+    *,
+    pin_memory: bool,
+) -> SparsePackedCoefficientHostBatch:
+    """Pack in-memory sparse documents directly into transfer-owned tensors.
+
+    This is the online-source counterpart to the persistent archive cursor
+    loader. It performs the one internal collector-to-publication write into
+    final scale-coalesced pinned slabs, then never recreates those slabs. It
+    never creates a filesystem store and never serializes a tensor through
+    multiprocessing. Each published field is an ordinary PyTorch tensor (and
+    therefore an ordinary DLPack producer) whose storage remains owned by the
+    returned batch until the consumer's asynchronous copy event completes.
+    Geometry remains O(documents * scales); row storage remains O(retained
+    coefficients), and device submission count is O(scales * fields), not
+    O(documents * scales * fields).
+    """
+
+    if not documents:
         return SparsePackedCoefficientHostBatch((), ())
-    headers = tuple(cursor.header for cursor in cursors)
-    maximum_scale_count = max(len(header.scales) for header in headers)
-    cpu_scales = []
-    try:
-        for scale in range(maximum_scale_count):
-            values = []
-            document_ids = []
-            ordinals = []
-            valid_counts = []
-            significant = []
-            successor_masks = []
-            offsets = [0]
-            capacities = []
-            for document, (cursor, header) in enumerate(zip(
-                cursors,
-                headers,
-                strict=True,
-            )):
-                if scale < len(header.scales):
-                    directory = header.scales[scale]
-                    mapped = cursor._mapped_scale(scale)
-                    values.append(mapped.values)
-                    document_ids.append(torch.full(
-                        (directory.row_count,),
-                        document,
-                        dtype=torch.int64,
-                    ))
-                    ordinals.append(mapped.ordinals)
-                    valid_counts.append(mapped.valid_counts)
-                    significant.append(mapped.significant)
-                    successor_masks.append(mapped.successor_masks)
-                    offsets.append(offsets[-1] + directory.row_count)
-                    capacities.append(directory.capacity)
-                else:
-                    offsets.append(offsets[-1])
-                    capacities.append(0)
-            cpu_scales.append(_SparsePackedCoefficientHostScale(
-                values=torch.cat(tuple(values)),
-                document_ids=torch.cat(tuple(document_ids)),
-                ordinals=torch.cat(tuple(ordinals)),
-                valid_counts=torch.cat(tuple(valid_counts)),
-                significant=torch.cat(tuple(significant)),
-                successor_masks=torch.cat(tuple(successor_masks)),
-                document_offsets_tensor=torch.tensor(
-                    offsets, dtype=torch.int64
+    headers = []
+    maximum_scale_count = max(len(document.scales) for document in documents)
+    for document in documents:
+        scale_directories = tuple(
+            SparseCoefficientScaleDirectory(
+                row_count=rows.row_count,
+                capacity=rows.capacity,
+                value_width=rows.values.shape[-1],
+                squared_sum=float(
+                    document.ground_truth_scale_squared_sums[scale]
                 ),
-                document_capacities_tensor=torch.tensor(
-                    capacities, dtype=torch.int64
+                valid_scalar_count=int(
+                    document.ground_truth_scale_valid_counts[scale]
                 ),
-                document_offsets=tuple(offsets),
-                document_capacities=tuple(capacities),
-            ))
-    finally:
-        for cursor in cursors:
-            cursor.close()
+                # Online documents have no backing path.  These members are
+                # cold archive metadata and are never consulted by a resident
+                # tensor batch.
+                ordinals_path=Path(),
+                valid_counts_path=Path(),
+                significant_path=Path(),
+                successor_masks_path=Path(),
+                values_path=Path(),
+                pages=(),
+            )
+            for scale, rows in enumerate(document.scales)
+        )
+        headers.append(SparseCoefficientStoreHeader(
+            layout=document.layout,
+            document_rms=float(document.document_rms),
+            relative_epsilon=document.relative_epsilon,
+            scales=scale_directories,
+            source_parameters=document.source_parameters,
+        ))
+
+    packed_scales = []
+    for scale in range(maximum_scale_count):
+        reference = next(
+            document.scales[scale]
+            for document in documents
+            if scale < len(document.scales)
+        )
+        rows_by_document = tuple(
+            document.scales[scale]
+            if scale < len(document.scales)
+            else SparseCoefficientRows(
+                values=reference.values[:0],
+                ordinals=reference.ordinals[:0],
+                valid_counts=reference.valid_counts[:0],
+                significant=reference.significant[:0],
+                successor_masks=reference.successor_masks[:0],
+                capacity=0,
+            )
+            for document in documents
+        )
+        counts = tuple(
+            rows.row_count for rows in rows_by_document
+        )
+        offsets = [0]
+        for count in counts:
+            offsets.append(offsets[-1] + count)
+        capacities = tuple(rows.capacity for rows in rows_by_document)
+        total_rows = offsets[-1]
+
+        def concatenate(field: str, dtype: torch.dtype) -> torch.Tensor:
+            sources = tuple(getattr(rows, field) for rows in rows_by_document)
+            shape = (total_rows, *sources[0].shape[1:])
+            output = torch.empty(
+                shape,
+                dtype=dtype,
+                pin_memory=pin_memory,
+            )
+            return torch.cat(sources, dim=0, out=output)
+
+        document_ids = torch.empty(
+            total_rows,
+            dtype=torch.int64,
+            pin_memory=pin_memory,
+        )
+        for document, (start, stop) in enumerate(zip(
+            offsets,
+            offsets[1:],
+            strict=True,
+        )):
+            document_ids[start:stop].fill_(document)
+        packed_scales.append(_SparsePackedCoefficientHostScale(
+            values=concatenate("values", reference.values.dtype),
+            document_ids=document_ids,
+            ordinals=concatenate("ordinals", torch.int64),
+            valid_counts=concatenate("valid_counts", torch.int32),
+            significant=concatenate("significant", torch.bool),
+            successor_masks=concatenate("successor_masks", torch.uint8),
+            document_offsets_tensor=torch.tensor(
+                offsets,
+                dtype=torch.int64,
+                pin_memory=pin_memory,
+            ),
+            document_capacities_tensor=torch.tensor(
+                capacities,
+                dtype=torch.int64,
+                pin_memory=pin_memory,
+            ),
+            document_offsets=tuple(offsets),
+            document_capacities=capacities,
+        ))
+
+    header_tuple = tuple(headers)
+    metadata = _coefficient_batch_tensor_metadata(
+        header_tuple,
+        maximum_scale_count,
+    )
+    if pin_memory:
+        metadata = _SparseCoefficientBatchTensorMetadata(*tuple(
+            _pin_tensor(tensor) for tensor in metadata
+        ))
     return SparsePackedCoefficientHostBatch(
-        headers,
-        tuple(cpu_scales),
+        header_tuple,
+        tuple(packed_scales),
+        metadata=metadata,
     )
 
 
 __all__ = [
     "SPARSE_COEFFICIENT_STORE_FORMAT",
-    "SparseCoefficientCursor",
     "SparseResidentCoefficientBatch",
     "SparsePackedCoefficientHostBatch",
     "SparseCoefficientPageDirectory",
     "SparseCoefficientScaleDirectory",
     "SparseCoefficientStoreHeader",
     "SparseCoefficientStoreWriter",
-    "pack_sparse_coefficient_cursors",
+    "pack_sparse_coefficient_documents",
+    "map_sparse_coefficient_document",
     "open_sparse_coefficient_store",
     "write_sparse_coefficient_document",
 ]

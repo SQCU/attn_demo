@@ -14,15 +14,13 @@ from src.data.source import (
     CoefficientSampleKey,
     sample_maximum_scale_count,
 )
-from src.data.sparse_coefficient_store import (
-    SparseCoefficientCursor,
-)
+from src.data.sparse_multilod import SparseMultiLODDocument
 
 from .mixture import MixtureSourceParameters, _permuted_key
 
 
-SparseCursorProducer = Callable[
-    [tuple[object, ...]], tuple[SparseCoefficientCursor, ...]
+SparseDocumentProducer = Callable[
+    [tuple[object, ...]], tuple[SparseMultiLODDocument, ...]
 ]
 
 
@@ -30,7 +28,7 @@ SparseCursorProducer = Callable[
 class SparseMixtureMember:
     name: str
     weight: int
-    cursor_producer: SparseCursorProducer
+    document_producer: SparseDocumentProducer
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,7 +62,7 @@ def open_source(
             SparseMixtureMember(
                 name=str(member["name"]),
                 weight=int(member["weight"]),
-                cursor_producer=partial(
+                document_producer=partial(
                     getattr(module, function_name), state
                 ),
             )
@@ -76,11 +74,11 @@ def open_source(
     )
 
 
-def prepare_cursors(
+def prepare_documents(
     source: SparseMultiLODSourceMixture,
     sample_keys: tuple[object, ...],
-) -> tuple[SparseCoefficientCursor, ...]:
-    """Preserve mixture order while keeping member coefficient trees indexed."""
+) -> tuple[SparseMultiLODDocument, ...]:
+    """Preserve mixture order while borrowing member-owned sparse tensors."""
 
     assignments: list[list[tuple[int, CoefficientSampleKey]]] = [
         [] for _ in source.members
@@ -110,27 +108,28 @@ def prepare_cursors(
                 break
             member_start = member_stop
 
-    cursors: list[SparseCoefficientCursor | None] = [None] * len(sample_keys)
+    documents: list[SparseMultiLODDocument | None] = [None] * len(sample_keys)
     for member, assigned in zip(source.members, assignments, strict=True):
         if not assigned:
             continue
         keys = tuple(key for _, key in assigned)
-        prepared = member.cursor_producer(keys)
-        for cursor, (output_index, _) in zip(prepared, assigned, strict=True):
-            cursor.header = replace(
-                cursor.header,
+        prepared = member.document_producer(keys)
+        for document, (output_index, _) in zip(prepared, assigned, strict=True):
+            documents[output_index] = replace(
+                document,
                 source_parameters=MixtureSourceParameters(
                     mixture_member=member.name,
-                    member_parameters=cursor.header.source_parameters,
+                    member_parameters=document.source_parameters,
                 ),
             )
-            cursors[output_index] = cursor
-    return tuple(cast(SparseCoefficientCursor, cursor) for cursor in cursors)
+    return tuple(
+        cast(SparseMultiLODDocument, document) for document in documents
+    )
 
 
 __all__ = [
     "SparseMixtureMember",
     "SparseMultiLODSourceMixture",
     "open_source",
-    "prepare_cursors",
+    "prepare_documents",
 ]

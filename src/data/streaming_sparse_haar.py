@@ -5,8 +5,6 @@ from dataclasses import replace
 from functools import lru_cache
 import math
 from pathlib import Path
-import shutil
-from tempfile import mkdtemp
 
 import torch
 
@@ -16,9 +14,7 @@ from .sparse_multilod import (
     SparseMultiLODDocument,
 )
 from .sparse_coefficient_store import (
-    SparseCoefficientCursor,
     SparseCoefficientStoreWriter,
-    open_sparse_coefficient_store,
 )
 
 
@@ -141,33 +137,102 @@ class _DetailRowCollector:
         self.current_valid_cells = 0
         self.current_values: torch.Tensor | None = None
         self.next_rank = 0
+        # Rows remain tensor chunks from analysis through publication.  The
+        # previous implementation exploded each chunk through tolist/unbind,
+        # creating one Python object per retained row before rebuilding the
+        # same tensors at the next boundary.
         self.values: list[torch.Tensor] = []
-        self.ordinals: list[int] = []
-        self.valid_counts: list[int] = []
-        self.significant: list[bool] = []
-        self.successor_masks: list[int] = []
-        self.pending_parent_masks: dict[int, int] = {}
+        self.ordinals: list[torch.Tensor] = []
+        self.valid_counts: list[torch.Tensor] = []
+        self.significant: list[torch.Tensor] = []
+        self.successor_masks: list[torch.Tensor] = []
+        self.buffered_row_count = 0
+        self.pending_parent_ordinals: list[torch.Tensor] = []
+        self.pending_parent_masks: list[torch.Tensor] = []
+        self.pending_parent_count = 0
         self.full_squared_sum = reference.new_zeros((), dtype=torch.float32)
         self.full_valid_scalar_count = 0
-        self.direct_rows: set[int] | None = (
-            set() if track_direct_rows else None
+        self.direct_row_ordinals: list[torch.Tensor] | None = (
+            [] if track_direct_rows else None
         )
 
-    def _record_parent(self, ordinal: int) -> None:
-        """Retain one Morton traversal frontier link, never a whole tree."""
+    def _record_parents(self, ordinals: torch.Tensor) -> None:
+        """Retain a tensorized Morton traversal frontier, never row objects."""
 
-        parent_ordinal, child_slot = divmod(ordinal, 4)
-        self.pending_parent_masks[parent_ordinal] = (
-            self.pending_parent_masks.get(parent_ordinal, 0)
-            | (1 << child_slot)
+        if not ordinals.numel():
+            return
+        if self.direct_row_ordinals is not None:
+            self.direct_row_ordinals.append(ordinals)
+        if self.scale == 1:
+            return
+        parent_ordinals = ordinals.bitwise_right_shift(2)
+        child_slots = ordinals.bitwise_and(3)
+        unique_parents, inverse = torch.unique_consecutive(
+            parent_ordinals,
+            return_inverse=True,
         )
-        if len(self.pending_parent_masks) > self.maximum_pending_parent_masks:
+        masks = torch.zeros(
+            unique_parents.shape[0],
+            dtype=torch.int64,
+            device=ordinals.device,
+        ).index_add_(
+            0,
+            inverse,
+            torch.ones_like(child_slots) << child_slots,
+        ).to(torch.uint8)
+        self.pending_parent_ordinals.append(unique_parents)
+        self.pending_parent_masks.append(masks)
+        self.pending_parent_count += unique_parents.shape[0]
+        if self.pending_parent_count > self.maximum_pending_parent_masks:
             raise MemoryError(
                 "sparse Haar parent-link traversal frontier exceeded its "
                 f"explicit bound of {self.maximum_pending_parent_masks} rows"
             )
-        if self.direct_rows is not None:
-            self.direct_rows.add(ordinal)
+
+    def take_parent_masks(self, first: int, count: int) -> torch.Tensor:
+        """Consume child links for one monotonically visited parent range."""
+
+        result = torch.zeros(
+            count,
+            dtype=torch.uint8,
+            device=self.reference.device,
+        )
+        if not self.pending_parent_ordinals:
+            return result
+        ordinals = torch.cat(tuple(self.pending_parent_ordinals))
+        masks = torch.cat(tuple(self.pending_parent_masks)).to(torch.int64)
+        unique, inverse = torch.unique_consecutive(
+            ordinals,
+            return_inverse=True,
+        )
+        merged = torch.zeros(
+            unique.shape[0],
+            dtype=torch.int64,
+            device=unique.device,
+        ).index_add_(0, inverse, masks)
+        selected = unique.ge(first) & unique.lt(first + count)
+        result.index_copy_(
+            0,
+            unique[selected].sub(first),
+            merged[selected].to(torch.uint8),
+        )
+        retained = unique.ge(first + count)
+        retained_ordinals = unique[retained]
+        self.pending_parent_ordinals = [retained_ordinals]
+        self.pending_parent_masks = [merged[retained].to(torch.uint8)]
+        self.pending_parent_count = retained_ordinals.shape[0]
+        return result
+
+    def consume_direct_row(self, ordinal: int) -> torch.Tensor:
+        """Consume one scale-one link into its approximation brick."""
+
+        if not self.direct_row_ordinals:
+            return torch.zeros((), dtype=torch.bool, device=self.reference.device)
+        ordinals = torch.cat(tuple(self.direct_row_ordinals))
+        matched = ordinals.eq(ordinal).any()
+        retained = ordinals.gt(ordinal)
+        self.direct_row_ordinals = [ordinals[retained]]
+        return matched
 
     def add(
         self,
@@ -238,35 +303,18 @@ class _DetailRowCollector:
                 .contiguous()
             )
             first_ordinal = self.next_rank // self.cells_per_row
-            successor_masks = torch.zeros(
-                complete_rows,
-                dtype=torch.uint8,
-                device=details.device,
-            )
-            if self.child is not None:
-                matching = tuple(
-                    (ordinal, mask)
-                    for ordinal, mask in self.child.pending_parent_masks.items()
-                    if first_ordinal
-                    <= ordinal
-                    < first_ordinal + complete_rows
+            successor_masks = (
+                torch.zeros(
+                    complete_rows,
+                    dtype=torch.uint8,
+                    device=details.device,
                 )
-                if matching:
-                    local_ordinals = torch.tensor(
-                        tuple(
-                            ordinal - first_ordinal
-                            for ordinal, _mask in matching
-                        ),
-                        dtype=torch.int64,
-                        device=details.device,
-                    )
-                    successor_masks[local_ordinals] = torch.tensor(
-                        tuple(mask for _ordinal, mask in matching),
-                        dtype=torch.uint8,
-                        device=details.device,
-                    )
-                    for ordinal, _mask in matching:
-                        del self.child.pending_parent_masks[ordinal]
+                if self.child is None
+                else self.child.take_parent_masks(
+                    first_ordinal,
+                    complete_rows,
+                )
+            )
             significant = values.abs().amax(dim=(1, 2, 3)).gt(
                 self.absolute_epsilon
             )
@@ -321,69 +369,74 @@ class _DetailRowCollector:
             available = (
                 row_count - position
                 if self.row_sink is None
-                else self.maximum_buffered_rows - len(self.values)
+                else self.maximum_buffered_rows - self.buffered_row_count
             )
+            if available == 0:
+                self._emit_page()
+                continue
             stop = min(row_count, position + available)
             row_values = values[position:stop]
-            row_ordinals = tuple(
-                int(value) for value in ordinals[position:stop].tolist()
-            )
-            row_significant = tuple(
-                bool(value) for value in significant[position:stop].tolist()
-            )
-            row_successors = tuple(
-                int(value)
-                for value in successor_masks[position:stop].tolist()
-            )
-            self.values.extend(row_values.reshape(stop - position, -1).unbind())
-            self.ordinals.extend(row_ordinals)
-            self.valid_counts.extend(
-                (self.cells_per_row * self.channels * 3,)
-                * (stop - position)
-            )
-            self.significant.extend(row_significant)
-            self.successor_masks.extend(row_successors)
-            for ordinal in row_ordinals:
-                self._record_parent(ordinal)
+            row_ordinals = ordinals[position:stop]
+            count = stop - position
+            self.values.append(row_values.reshape(count, -1))
+            self.ordinals.append(row_ordinals)
+            self.valid_counts.append(torch.full(
+                (count,),
+                self.cells_per_row * self.channels * 3,
+                dtype=torch.int32,
+                device=values.device,
+            ))
+            self.significant.append(significant[position:stop])
+            self.successor_masks.append(successor_masks[position:stop])
+            self.buffered_row_count += count
+            self._record_parents(row_ordinals)
             position = stop
             if (
                 self.row_sink is not None
-                and len(self.values) == self.maximum_buffered_rows
+                and self.buffered_row_count == self.maximum_buffered_rows
             ):
                 self._emit_page()
 
     def _child_mask(self, ordinal: int) -> int:
         if self.child is None:
             return 0
-        return self.child.pending_parent_masks.pop(ordinal, 0)
+        return int(self.child.take_parent_masks(ordinal, 1)[0])
 
     def _rows(self) -> SparseCoefficientRows:
         width = 3 * self.channels * self.cells_per_row
         return SparseCoefficientRows(
             values=(
-                torch.stack(tuple(self.values))
+                torch.cat(tuple(self.values))
                 if self.values
                 else self.reference.new_empty(0, width)
             ),
-            ordinals=torch.tensor(
-                self.ordinals,
-                dtype=torch.int64,
-                device=self.reference.device,
+            ordinals=(
+                torch.cat(tuple(self.ordinals))
+                if self.ordinals
+                else torch.empty(
+                    0, dtype=torch.int64, device=self.reference.device
+                )
             ),
-            valid_counts=torch.tensor(
-                self.valid_counts,
-                dtype=torch.int32,
-                device=self.reference.device,
+            valid_counts=(
+                torch.cat(tuple(self.valid_counts))
+                if self.valid_counts
+                else torch.empty(
+                    0, dtype=torch.int32, device=self.reference.device
+                )
             ),
-            significant=torch.tensor(
-                self.significant,
-                dtype=torch.bool,
-                device=self.reference.device,
+            significant=(
+                torch.cat(tuple(self.significant))
+                if self.significant
+                else torch.empty(
+                    0, dtype=torch.bool, device=self.reference.device
+                )
             ),
-            successor_masks=torch.tensor(
-                self.successor_masks,
-                dtype=torch.uint8,
-                device=self.reference.device,
+            successor_masks=(
+                torch.cat(tuple(self.successor_masks))
+                if self.successor_masks
+                else torch.empty(
+                    0, dtype=torch.uint8, device=self.reference.device
+                )
             ),
             capacity=self.capacity,
         )
@@ -395,26 +448,39 @@ class _DetailRowCollector:
         self.valid_counts.clear()
         self.significant.clear()
         self.successor_masks.clear()
+        self.buffered_row_count = 0
 
     def flush(self) -> None:
         if self.current_ordinal is None:
             return
         successor_mask = self._child_mask(self.current_ordinal)
-        significant = bool(
-            self.current_values.abs().amax() > self.absolute_epsilon
+        significant = self.current_values.abs().amax().gt(
+            self.absolute_epsilon
         )
-        if significant or successor_mask:
-            self.values.append(self.current_values.reshape(-1))
-            self.ordinals.append(self.current_ordinal)
-            self.valid_counts.append(
-                self.current_valid_cells * self.channels * 3
+        if bool(significant) or successor_mask:
+            self.values.append(self.current_values.reshape(1, -1))
+            ordinal = torch.tensor(
+                (self.current_ordinal,),
+                dtype=torch.int64,
+                device=self.reference.device,
             )
-            self.significant.append(significant)
-            self.successor_masks.append(successor_mask)
-            self._record_parent(self.current_ordinal)
+            self.ordinals.append(ordinal)
+            self.valid_counts.append(torch.tensor(
+                (self.current_valid_cells * self.channels * 3,),
+                dtype=torch.int32,
+                device=self.reference.device,
+            ))
+            self.significant.append(significant.reshape(1))
+            self.successor_masks.append(torch.tensor(
+                (successor_mask,),
+                dtype=torch.uint8,
+                device=self.reference.device,
+            ))
+            self.buffered_row_count += 1
+            self._record_parents(ordinal)
             if (
                 self.row_sink is not None
-                and len(self.values) >= self.maximum_buffered_rows
+                and self.buffered_row_count >= self.maximum_buffered_rows
             ):
                 self._emit_page()
         self.current_ordinal = None
@@ -425,7 +491,7 @@ class _DetailRowCollector:
         self.flush()
         if self.row_sink is None:
             return self._rows()
-        if self.values:
+        if self.buffered_row_count:
             self._emit_page()
         width = 3 * self.channels * self.cells_per_row
         return SparseCoefficientRows(
@@ -851,7 +917,7 @@ def analyze_sparse_haar_multilod(
     approximation_values = []
     approximation_ordinals = []
     approximation_valid_counts = []
-    approximation_successors = []
+    approximation_successors: list[torch.Tensor] = []
     current_ordinal = None
     current_values = None
     current_valid_cells = 0
@@ -911,10 +977,13 @@ def analyze_sparse_haar_multilod(
         approximation_ordinals.append(current_ordinal)
         approximation_valid_counts.append(valid_width)
         approximation_successors.append(
-            int(
-                root_detail_collector.direct_rows is not None
-                and current_ordinal in root_detail_collector.direct_rows
-            )
+            (
+                root_detail_collector.consume_direct_row(current_ordinal)
+                if root_detail_collector.direct_row_ordinals is not None
+                else torch.zeros(
+                    (), dtype=torch.bool, device=reference.device
+                )
+            ).to(torch.uint8).reshape(1)
         )
         if (
             row_sink is not None
@@ -979,10 +1048,12 @@ def analyze_sparse_haar_multilod(
             dtype=torch.bool,
             device=reference.device,
         ),
-        successor_masks=torch.tensor(
-            approximation_successors,
-            dtype=torch.uint8,
-            device=reference.device,
+        successor_masks=(
+            torch.cat(tuple(approximation_successors))
+            if approximation_successors
+            else torch.empty(
+                0, dtype=torch.uint8, device=reference.device
+            )
         ),
         capacity=approximation_capacity,
     )
@@ -1080,48 +1151,10 @@ def analyze_sparse_haar_multilod_to_store(
     return writer.finalize()
 
 
-def analyze_sparse_haar_multilod_to_cursor(
-    sample_region: SampleRegion,
-    *,
-    layout: CoefficientLayout,
-    relative_epsilon: float,
-    cells_per_row: int,
-    maximum_sample_buffer_pixels: int,
-    maximum_buffered_rows: int,
-    source_parameters: object = None,
-    document_rms: torch.Tensor | None = None,
-    constant_region: ConstantRegion | None = None,
-) -> SparseCoefficientCursor:
-    """Generate an ephemeral indexed tree and expose only its scale cursor."""
-
-    temporary = Path(mkdtemp(prefix="attn_demo_sparse_coefficients_"))
-    try:
-        manifest = analyze_sparse_haar_multilod_to_store(
-            sample_region,
-            temporary / "tree",
-            layout=layout,
-            relative_epsilon=relative_epsilon,
-            cells_per_row=cells_per_row,
-            maximum_sample_buffer_pixels=maximum_sample_buffer_pixels,
-            maximum_buffered_rows=maximum_buffered_rows,
-            source_parameters=source_parameters,
-            document_rms=document_rms,
-            constant_region=constant_region,
-        )
-    except BaseException:
-        shutil.rmtree(temporary)
-        raise
-    return SparseCoefficientCursor(
-        open_sparse_coefficient_store(manifest),
-        temporary_directory=temporary,
-    )
-
-
 __all__ = [
     "ConstantRegion",
     "SampleRegion",
     "analyze_sparse_haar_multilod",
-    "analyze_sparse_haar_multilod_to_cursor",
     "analyze_sparse_haar_multilod_to_store",
     "rectangular_morton_rank",
     "streaming_field_rms",

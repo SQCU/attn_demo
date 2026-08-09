@@ -8,10 +8,11 @@ import torch
 
 from src.data.image_serialization import ImageCoefficientSerialization
 from src.data.sparse_coefficient_store import (
-    SparseCoefficientCursor,
     SparseCoefficientStoreHeader,
     open_sparse_coefficient_store,
+    map_sparse_coefficient_document,
 )
+from src.data.sparse_multilod import SparseMultiLODDocument
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,12 +43,16 @@ def open_source(
     return IndexedSparseCoefficientSource(headers=headers)
 
 
-def prepare_cursors(
+def prepare_documents(
     source: IndexedSparseCoefficientSource,
     sample_keys: tuple[object, ...],
-) -> tuple[SparseCoefficientCursor, ...]:
+) -> tuple[SparseMultiLODDocument, ...]:
+    """Borrow persistent mmap tensors without copying archive payloads."""
+
     return tuple(
-        SparseCoefficientCursor(source.headers[int(key) % len(source.headers)])
+        map_sparse_coefficient_document(
+            source.headers[int(key) % len(source.headers)]
+        )
         for key in sample_keys
     )
 
@@ -55,5 +60,5 @@ def prepare_cursors(
 __all__ = [
     "IndexedSparseCoefficientSource",
     "open_source",
-    "prepare_cursors",
+    "prepare_documents",
 ]

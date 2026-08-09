@@ -1,5 +1,5 @@
 {
-  "source": "src.data.sources.sparse_multilod_mixture:prepare_cursors",
+  "source": "src.data.sources.sparse_multilod_mixture:prepare_documents",
   "config": {
     "assignment_seed": 20260805,
     "members": [

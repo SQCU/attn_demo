@@ -6,11 +6,9 @@ from dataclasses import dataclass
 import torch
 
 from src.data.image_serialization import ImageCoefficientSerialization
-from src.data.sparse_coefficient_store import (
-    SparseCoefficientCursor,
-)
+from src.data.sparse_multilod import SparseMultiLODDocument
 from src.data.streaming_sparse_haar import (
-    analyze_sparse_haar_multilod_to_cursor,
+    analyze_sparse_haar_multilod,
 )
 from .tinystories_renderer import (
     TinyStoriesRenderSource,
@@ -52,13 +50,13 @@ def open_source(
     )
 
 
-def prepare_cursors(
+def prepare_documents(
     source: TinyStoriesSparseMultiLODSource,
     sample_keys: tuple[object, ...],
-) -> tuple[SparseCoefficientCursor, ...]:
-    """Stream display-list regions into bounded indexed coefficient pages."""
+) -> tuple[SparseMultiLODDocument, ...]:
+    """Analyze bounded display-list regions into source-owned tensors."""
 
-    cursors = []
+    documents = []
     for sample_key in sample_keys:
         field = prepare_region_field(source.renderer, sample_key)
 
@@ -72,8 +70,8 @@ def prepare_cursors(
                 )
             return field.sample_region(top, left, height, width)
 
-        cursors.append(
-            analyze_sparse_haar_multilod_to_cursor(
+        documents.append(
+            analyze_sparse_haar_multilod(
                 sample_region,
                 layout=field.layout,
                 relative_epsilon=source.relative_epsilon,
@@ -91,11 +89,11 @@ def prepare_cursors(
                 constant_region=field.constant_region,
             )
         )
-    return tuple(cursors)
+    return tuple(documents)
 
 
 __all__ = [
     "TinyStoriesSparseMultiLODSource",
     "open_source",
-    "prepare_cursors",
+    "prepare_documents",
 ]

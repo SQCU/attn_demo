@@ -19,9 +19,8 @@ from .configuration import load_data_source_configuration
 from .image_serialization import ImageCoefficientSerialization
 from .source import CoefficientSampleKey
 from .sparse_coefficient_store import (
-    SparseCoefficientCursor,
-    SparseResidentCoefficientBatch,
-    pack_sparse_coefficient_cursors,
+    SparsePackedCoefficientHostBatch,
+    pack_sparse_coefficient_documents,
 )
 from .sparse_frontier_sampling import (
     SampledSparseFrontierBatch,
@@ -42,9 +41,9 @@ from .sparse_multilod import (
 )
 
 
-SparseMultiLODCursorProducer = Callable[
+SparseMultiLODDocumentProducer = Callable[
     [tuple[object, ...]],
-    tuple[SparseCoefficientCursor, ...],
+    tuple[SparseMultiLODDocument, ...],
 ]
 
 SPARSE_SCALE_NORMALIZATION_ROW_TAG = 4097
@@ -252,7 +251,7 @@ def prepare_sparse_multilod_batch(
 class SparseMultiLODDataModule:
     """Prepare only source-emitted sparse coefficient rows."""
 
-    cursor_source: SparseMultiLODCursorProducer
+    document_source: SparseMultiLODDocumentProducer
     serialization: ImageCoefficientSerialization
     metadata_descriptor_width: int
     scale_normalization_fractional_bits: int
@@ -298,16 +297,17 @@ class SparseMultiLODDataModule:
     ) -> SparseMultiLODCorpusInitialization:
         """Measure the admitted corpus tree without invoking an estimator."""
 
-        disk_cursors = self.cursors(
+        documents = self.documents(
             sample_keys,
             maximum_scale_count=maximum_scale_count,
         )
-        if not disk_cursors:
+        if not documents:
             raise ValueError("corpus initialization requires at least one sample")
-        host_batch = pack_sparse_coefficient_cursors(disk_cursors)
         target = torch.device(device)
-        if target.type == "cuda":
-            host_batch = host_batch.pin_memory()
+        host_batch = pack_sparse_coefficient_documents(
+            documents,
+            pin_memory=target.type == "cuda",
+        )
         resident = host_batch.resident_batch(target)
         coefficients = resident.ground_truth_batch(
             maximum_scale_count=maximum_scale_count,
@@ -330,12 +330,12 @@ class SparseMultiLODDataModule:
             metadata_rvq_rows=prepared.metadata_rvq_rows,
         )
 
-    def cursors(
+    def documents(
         self,
         sample_keys: Sequence[object],
         *,
         maximum_scale_count: int | None = None,
-    ) -> tuple[SparseCoefficientCursor, ...]:
+    ) -> tuple[SparseMultiLODDocument, ...]:
         keys = tuple(
             CoefficientSampleKey(
                 identity=sample_key,
@@ -343,7 +343,24 @@ class SparseMultiLODDataModule:
             )
             for sample_key in sample_keys
         )
-        return self.cursor_source(keys)
+        return self.document_source(keys)
+
+    def host_batch(
+        self,
+        sample_keys: Sequence[object],
+        *,
+        maximum_scale_count: int | None = None,
+        pin_memory: bool,
+    ) -> SparsePackedCoefficientHostBatch:
+        """Publish one final tensor pack without cursor or IPC reconstruction."""
+
+        return pack_sparse_coefficient_documents(
+            self.documents(
+                sample_keys,
+                maximum_scale_count=maximum_scale_count,
+            ),
+            pin_memory=pin_memory,
+        )
 
 def open_sparse_multilod_data_module(
     reference: str,
@@ -358,14 +375,14 @@ def open_sparse_multilod_data_module(
 
     module_name, function_name = reference.rsplit(":", 1)
     module = import_module(module_name)
-    prepare_cursors = getattr(module, function_name)
+    prepare_documents = getattr(module, function_name)
     state = module.open_source(
         config=config,
         device=device,
         serialization=serialization,
     )
     return SparseMultiLODDataModule(
-        cursor_source=partial(prepare_cursors, state),
+        document_source=partial(prepare_documents, state),
         serialization=serialization,
         metadata_descriptor_width=metadata_descriptor_width,
         scale_normalization_fractional_bits=(
@@ -413,7 +430,7 @@ __all__ = [
     "SparseCoefficientAutoencodingBatch",
     "SparseMultiLODCorpusInitialization",
     "SparseMultiLODDataModule",
-    "SparseMultiLODCursorProducer",
+    "SparseMultiLODDocumentProducer",
     "open_sparse_multilod_data_module",
     "open_sparse_multilod_autoencoding_data_module",
     "prepare_sparse_multilod_metadata",

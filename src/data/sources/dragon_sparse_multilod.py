@@ -7,9 +7,9 @@ import torch
 import dragonviews
 
 from src.data.image_serialization import ImageCoefficientSerialization
-from src.data.sparse_coefficient_store import SparseCoefficientCursor
+from src.data.sparse_multilod import SparseMultiLODDocument
 from src.data.streaming_sparse_haar import (
-    analyze_sparse_haar_multilod_to_cursor,
+    analyze_sparse_haar_multilod,
 )
 
 from .dragon import (
@@ -160,17 +160,17 @@ def _prepare_field(source: DragonSparseMultiLODSource, sample_key: object):
     return layout, parameters, sample_region
 
 
-def prepare_cursors(
+def prepare_documents(
     source: DragonSparseMultiLODSource,
     sample_keys: tuple[object, ...],
-) -> tuple[SparseCoefficientCursor, ...]:
-    """Stream procedural fields to indexed stores without retaining the tree."""
+) -> tuple[SparseMultiLODDocument, ...]:
+    """Return source-owned sparse tensors without an intermediate store."""
 
-    cursors = []
+    documents = []
     for sample_key in sample_keys:
         layout, parameters, sample_region = _prepare_field(source, sample_key)
-        cursors.append(
-            analyze_sparse_haar_multilod_to_cursor(
+        documents.append(
+            analyze_sparse_haar_multilod(
                 sample_region,
                 layout=layout,
                 relative_epsilon=source.relative_epsilon,
@@ -184,11 +184,11 @@ def prepare_cursors(
                 source_parameters=parameters[0],
             )
         )
-    return tuple(cursors)
+    return tuple(documents)
 
 
 __all__ = [
     "DragonSparseMultiLODSource",
     "open_source",
-    "prepare_cursors",
+    "prepare_documents",
 ]

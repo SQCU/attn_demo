@@ -121,7 +121,10 @@ class TinyStoriesRegionField:
                     fill=self.foreground,
                 )
         return (
-            torch.from_numpy(np.asarray(image).copy())
+            # PIL owns the immutable byte view until this expression's dtype
+            # conversion completes.  Borrow it directly instead of cloning a
+            # second uint8 raster at the renderer/data-module boundary.
+            torch.from_numpy(np.asarray(image))
             .to(device=self.device, dtype=self.dtype)
             .mul_(1.0 / 255.0)
             .view(height, width, 3)

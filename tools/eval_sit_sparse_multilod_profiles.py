@@ -20,7 +20,6 @@ from codec.epsilon_ztc_frontier import sample_sparse_frontier  # noqa: E402
 from src.data import (  # noqa: E402
     SparseFrontierSamplingConfig,
     open_sparse_multilod_autoencoding_data_module,
-    pack_sparse_coefficient_cursors,
 )
 from src.losses import (  # noqa: E402
     sparse_frontier_losses,
@@ -105,10 +104,11 @@ def main() -> None:
             sampling_temperature=0.0,
             category_count=category_count,
         )
-        resident = pack_sparse_coefficient_cursors(data_module.cursors(
+        resident = data_module.host_batch(
             keys,
             maximum_scale_count=maximum_scale_count,
-        )).pin_memory().resident_batch(device)
+            pin_memory=True,
+        ).resident_batch(device)
         sampled = sample_sparse_frontier(
             resident,
             model,

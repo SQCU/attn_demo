@@ -1,5 +1,5 @@
 {
-  "source": "src.data.sources.dragon_sparse_multilod:prepare_cursors",
+  "source": "src.data.sources.dragon_sparse_multilod:prepare_documents",
   "config": {
     "mesh_pool_size": 12,
     "mesh_seed": 20260805,

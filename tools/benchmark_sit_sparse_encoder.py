@@ -24,7 +24,7 @@ from src.data import (  # noqa: E402
     ScaleSupportCurriculum,
     SparseFrontierSamplingConfig,
     open_sparse_multilod_autoencoding_data_module,
-    pack_sparse_coefficient_cursors,
+    pack_sparse_coefficient_documents,
 )
 
 
@@ -68,10 +68,38 @@ def _measure(
     key_start = int(training["sample_key_start"])
     preparation_started = time.perf_counter()
     keys = tuple(key_start + index for index in range(documents))
-    resident = pack_sparse_coefficient_cursors(source.cursors(
+    temporary_before = tuple(Path("/tmp").glob(
+        "attn_demo_sparse_coefficients_*"
+    ))
+    source_documents = source.documents(
         keys,
         maximum_scale_count=active_scale_count,
-    )).pin_memory().resident_batch(device)
+    )
+    host_batch = pack_sparse_coefficient_documents(
+        source_documents,
+        pin_memory=True,
+    )
+    published_tensors = []
+    for packed_scale in host_batch.scales:
+        published_tensors.extend((
+            packed_scale.values,
+            packed_scale.document_ids,
+            packed_scale.ordinals,
+            packed_scale.valid_counts,
+            packed_scale.significant,
+            packed_scale.successor_masks,
+            packed_scale.document_offsets_tensor,
+            packed_scale.document_capacities_tensor,
+        ))
+    published_tensors.extend(tuple(host_batch.metadata))
+    dlpack_borrow_identity = tuple(
+        torch.from_dlpack(tensor).data_ptr() == tensor.data_ptr()
+        for tensor in published_tensors
+    )
+    temporary_after = tuple(Path("/tmp").glob(
+        "attn_demo_sparse_coefficients_*"
+    ))
+    resident = host_batch.resident_batch(device)
     sampled_frontier = sample_sparse_frontier(
         resident,
         model,
@@ -202,6 +230,18 @@ def _measure(
         "route_capacity_rows": route_capacity_rows,
         "route_active_rows": route_active_rows,
         "data_preparation_seconds": preparation_seconds,
+        "collector_to_publication_cpu_writes": sum(
+            5 for _scale in host_batch.scales
+        ),
+        "dlpack_borrow_storage_identity_fields": sum(
+            dlpack_borrow_identity
+        ),
+        "dlpack_borrow_storage_identity_total": len(
+            dlpack_borrow_identity
+        ),
+        "temporary_sparse_store_delta": len(
+            set(temporary_after) - set(temporary_before)
+        ),
         "compilation_and_first_call_seconds": compilation_and_first_call_seconds,
         "steady_state_encoder_milliseconds": milliseconds,
         "steady_state_documents_per_second": documents / seconds,
