@@ -178,6 +178,21 @@ def _causal_auxiliary_head_config_from_mapping(
 def epsilon_ztc_field_config_from_mapping(
     config: Mapping[str, object],
 ) -> EpsilonZTCFieldEstimatorConfig:
+    projection_values = config.get("projection")
+    projection = (
+        None
+        if projection_values is None
+        else IndependentProjectionConfig(
+            backend=str(projection_values["backend"]),
+            bias=bool(projection_values["bias"]),
+            seed=int(projection_values["seed"]),
+            rht_seed=int(projection_values["rht_seed"]),
+            regularization_weight=0.0,
+            row_plan_growth_factor=float(
+                projection_values["row_plan_growth_factor"]
+            ),
+        )
+    )
     contextualizer = CausalAuxiliaryHeadConfig(
         hidden_dim=int(config["hidden_dim"]),
         conditioning_dim=1,
@@ -191,6 +206,12 @@ def epsilon_ztc_field_config_from_mapping(
         rope_kind=str(config["rope_kind"]),
         rope_theta=float(config["rope_theta"]),
         rotary_dims=int(config["rotary_dims"]),
+        projection=projection,
+        native_kernel_target=(
+            None
+            if config.get("native_kernel_target") is None
+            else str(config["native_kernel_target"])
+        ),
     )
     return EpsilonZTCFieldEstimatorConfig(
         contextualizer=contextualizer,

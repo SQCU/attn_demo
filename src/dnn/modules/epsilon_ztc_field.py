@@ -1,6 +1,6 @@
 """Literal continuous epsilon/ZTC fields read from causal encoder streams."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import NamedTuple
 
 import torch
@@ -666,19 +666,8 @@ class _EpsilonZTCFieldHead(nn.Module):
         dtype: torch.dtype,
     ) -> None:
         super().__init__()
-        self.input_projection = (
-            nn.Identity()
-            if input_dim == config.contextualizer.hidden_dim
-            else nn.Linear(
-                input_dim,
-                config.contextualizer.hidden_dim,
-                bias=False,
-                device=device,
-                dtype=dtype,
-            )
-        )
         self.contextualizer = CausalAuxiliaryHead(
-            config.contextualizer,
+            replace(config.contextualizer, input_dim=input_dim),
             device=device,
             dtype=dtype,
         )
@@ -707,10 +696,12 @@ class _EpsilonZTCFieldHead(nn.Module):
         maximum_documents: int,
         maximum_content_rows: int,
     ) -> None:
-        # FlexAttention is compiled with dynamic sequence dimensions.  Keep
-        # its operands live-row sized; a maximum-row arena would turn sparse
-        # routing into repeated coefficient-independent padding and copies.
-        self.contextualizer.prepare_execution_operands_()
+        # Cached projections allocate their execution plans once at the full
+        # document-prefix plus content capacity. Runtime terminals still keep
+        # inactive rows out of projection, normalization, and attention work.
+        self.contextualizer.prepare_execution_operands_(
+            maximum_documents + maximum_content_rows
+        )
 
     def initialize_from_targets_(
         self,
@@ -730,7 +721,8 @@ class _EpsilonZTCFieldHead(nn.Module):
         with torch.no_grad():
             bias = self.contextualizer.state_projection.bias
             bias[:4].copy_(location.to(bias))
-            bias[4:].fill_(float(raw_precision))
+            bias[4:8].fill_(float(raw_precision))
+            bias[8:].zero_()
 
     def initialize_from_field_(self, field_vector: torch.Tensor) -> None:
         """Center the estimator on a corpus-supported continuous field."""
@@ -743,7 +735,8 @@ class _EpsilonZTCFieldHead(nn.Module):
             self.contextualizer.state_projection.weight.zero_()
             bias = self.contextualizer.state_projection.bias
             bias[:4].copy_(field_vector[:4].to(bias))
-            bias[4:].copy_(raw_precision.to(bias))
+            bias[4:8].copy_(raw_precision.to(bias))
+            bias[8:].zero_()
 
     def forward(
         self,
@@ -754,7 +747,7 @@ class _EpsilonZTCFieldHead(nn.Module):
         execution_layout: CausalAuxiliaryExecutionLayout,
     ) -> ContinuousEpsilonZTCField:
         contextual = self.contextualizer.contextualize_prepared(
-            self.input_projection(states),
+            states,
             positions,
             query_indices,
             execution_layout,
@@ -783,7 +776,7 @@ class _EpsilonZTCFieldHead(nn.Module):
     ]:
         """Evaluate only appended queries against the exact causal prefix."""
 
-        projected = self.input_projection(states)
+        projected = self.contextualizer.project_input(states)
         if state is None:
             if prefix_states is None:
                 raise ValueError("initial incremental field call requires a prefix")
@@ -794,7 +787,7 @@ class _EpsilonZTCFieldHead(nn.Module):
                 device=document_ids.device,
             )
             prefix_positions = torch.zeros_like(prefix_documents)
-            projected_prefix = self.input_projection(prefix_states)
+            projected_prefix = self.contextualizer.project_input(prefix_states)
             qkv_input = torch.cat((projected_prefix, projected), dim=0)
             qkv_documents = torch.cat((prefix_documents, document_ids), dim=0)
             qkv_positions = torch.cat((prefix_positions, positions + 1), dim=0)
