@@ -83,6 +83,11 @@ class PackedGlyphOutlineSlabs:
     advances: torch.Tensor
     bounds: torch.Tensor
     units_per_em: torch.Tensor
+    ascents: torch.Tensor
+    layout_advances: torch.Tensor
+    layout_bounds: torch.Tensor
+    layout_units_per_em: torch.Tensor
+    layout_ascents: torch.Tensor
 
     def dlpack_tensors(self) -> tuple[torch.Tensor, ...]:
         return (
@@ -91,6 +96,11 @@ class PackedGlyphOutlineSlabs:
             self.advances,
             self.bounds,
             self.units_per_em,
+            self.ascents,
+            self.layout_advances,
+            self.layout_bounds,
+            self.layout_units_per_em,
+            self.layout_ascents,
         )
 
 
@@ -114,6 +124,7 @@ def compile_glyph_outline_slabs(
     advances = []
     bounds = []
     units = []
+    ascents = []
     for font_path in font_paths:
         font, owner = _open_font(Path(font_path))
         try:
@@ -122,6 +133,7 @@ def compile_glyph_outline_slabs(
             metrics = font["hmtx"].metrics
             units_per_em = int(font["head"].unitsPerEm)
             units.append(units_per_em)
+            ascents.append(float(font["hhea"].ascent))
             face_advances = []
             face_bounds = []
             fallback = cmap.get(ord("?"), ".notdef")
@@ -150,6 +162,18 @@ def compile_glyph_outline_slabs(
             font.close()
             if owner is not None:
                 owner.close()
+    layout_advances = torch.tensor(
+        advances, dtype=torch.float32, pin_memory=True
+    )
+    layout_bounds = torch.tensor(
+        bounds, dtype=torch.float32, pin_memory=True
+    )
+    layout_units = torch.tensor(
+        units, dtype=torch.float32, pin_memory=True
+    )
+    layout_ascents = torch.tensor(
+        ascents, dtype=torch.float32, pin_memory=True
+    )
     return PackedGlyphOutlineSlabs(
         segment_values=torch.tensor(
             segments, dtype=torch.float32, device=device
@@ -157,9 +181,14 @@ def compile_glyph_outline_slabs(
         glyph_segment_offsets=torch.tensor(
             offsets, dtype=torch.int64, device=device
         ),
-        advances=torch.tensor(advances, dtype=torch.float32, device=device),
-        bounds=torch.tensor(bounds, dtype=torch.float32, device=device),
-        units_per_em=torch.tensor(units, dtype=torch.float32, device=device),
+        advances=layout_advances.to(device, non_blocking=True),
+        bounds=layout_bounds.to(device, non_blocking=True),
+        units_per_em=layout_units.to(device, non_blocking=True),
+        ascents=layout_ascents.to(device, non_blocking=True),
+        layout_advances=layout_advances,
+        layout_bounds=layout_bounds,
+        layout_units_per_em=layout_units,
+        layout_ascents=layout_ascents,
     )
 
 
