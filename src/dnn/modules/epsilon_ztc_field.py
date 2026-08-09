@@ -16,17 +16,8 @@ from de_fault_transformer.factorized_projection import (
     IndependentProjectionConfig,
 )
 
-from .sparse_packed_attention import (
-    build_sparse_incremental_local_causal_block_mask,
-    build_sparse_packed_local_causal_block_mask,
-)
+from .sparse_packed_attention import build_sparse_packed_local_causal_block_mask
 from .rvq_route_search import residual_vq_route_ids
-from .epsilon_ztc_rvq_triton import (
-    decode_incremental_straight_through,
-    incremental_document_moment_sums,
-    live_radix_position_embedding,
-    live_silu,
-)
 
 
 class ContinuousEpsilonZTCField(NamedTuple):
@@ -125,36 +116,6 @@ class PackedEpsilonZTCSequence(NamedTuple):
     field_document_offsets: torch.Tensor
     field_positions: torch.Tensor
     contextualizer_layout: CausalAuxiliaryExecutionLayout
-
-
-class EpsilonZTCFieldHeadIncrementalState(NamedTuple):
-    """Append-only projected K/V rows in scale arrival order."""
-
-    key: torch.Tensor
-    value: torch.Tensor
-    document_ids: torch.Tensor
-    positions: torch.Tensor
-
-
-class EpsilonZTCFieldIncrementalState(NamedTuple):
-    """Differentiable causal prefix and sufficient RVQ field statistic."""
-
-    head: EpsilonZTCFieldHeadIncrementalState
-    document_moment_sums: torch.Tensor
-
-
-class EpsilonZTCFieldIncrementalResult(NamedTuple):
-    """Current-row reconstructed field and the following append state."""
-
-    field: ContinuousEpsilonZTCField
-    state: EpsilonZTCFieldIncrementalState
-
-
-class EpsilonZTCFieldCapacityResult(NamedTuple):
-    """Current fixed-storage field and following document RVQ moments."""
-
-    field: ContinuousEpsilonZTCField
-    document_moment_sums: torch.Tensor
 
 
 class EpsilonZTCFieldEstimate(NamedTuple):
@@ -367,59 +328,6 @@ class EpsilonZTCFieldRVQ(nn.Module):
             else self.position_output_projection(functional.silu(hidden))
         )
         return self.position_output_norm(projected)
-
-    def prepare_capacity_execution_(self, maximum_rows: int) -> None:
-        """Allocate shared projection plans for live-prefix RVQ execution."""
-
-        if not self._device_live_position_projection:
-            raise RuntimeError(
-                "RVQ capacity execution requires configured cached projections"
-            )
-        self.position_hidden_projection.preflight((maximum_rows,))
-        self.position_output_projection.preflight((maximum_rows,))
-
-    def _position_features_capacity(
-        self,
-        positions: torch.Tensor,
-        terminal_offsets: torch.Tensor,
-    ) -> torch.Tensor:
-        """Evaluate position features without touching inactive capacity rows."""
-
-        from de_fault_transformer.device_live_layer_norm import (
-            device_live_layer_norm,
-        )
-
-        if not self._device_live_position_projection:
-            raise RuntimeError(
-                "RVQ capacity execution requires configured cached projections"
-            )
-        embedded = live_radix_position_embedding(
-            positions,
-            self.position_embeddings.weight,
-            terminal_offsets,
-            self.position_radix_count,
-        )
-        normalized = device_live_layer_norm(
-            embedded,
-            self.position_input_norm.weight,
-            self.position_input_norm.bias,
-            terminal_offsets,
-            self.position_input_norm.eps,
-        )
-        hidden = self.position_hidden_projection.forward_with_terminal_offsets(
-            (normalized,), (terminal_offsets,)
-        )[0]
-        activated = live_silu(hidden, terminal_offsets)
-        projected = self.position_output_projection.forward_with_terminal_offsets(
-            (activated,), (terminal_offsets,)
-        )[0]
-        return device_live_layer_norm(
-            projected,
-            self.position_output_norm.weight,
-            self.position_output_norm.bias,
-            terminal_offsets,
-            self.position_output_norm.eps,
-        )
 
     def _document_latents(
         self,
@@ -686,121 +594,6 @@ class EpsilonZTCFieldRVQ(nn.Module):
             entropy_bits_per_document=entropy_bits_per_document,
         )
 
-    def forward_incremental(
-        self,
-        field: ContinuousEpsilonZTCField,
-        document_ids: torch.Tensor,
-        current_document_offsets: torch.Tensor,
-        positions: torch.Tensor,
-        document_content_counts: torch.Tensor,
-        document_moment_sums: torch.Tensor | None,
-    ) -> tuple[ContinuousEpsilonZTCField, torch.Tensor]:
-        """Decode current rows from an exact additive prefix statistic.
-
-        RVQ route search deliberately consumes detached document latents, so
-        prior continuous fields can influence a later hard route only through
-        their per-document moment sum.  Retaining and reconstructing every
-        earlier row created no additional task gradient; it only repeated the
-        position basis, reorder, and program decode at every sampled scale.
-        """
-
-        source = field.vectors().float()
-        document_count = document_content_counts.shape[0]
-        with torch.profiler.record_function("epsilon_ztc_rvq_position_basis"):
-            features = self._position_features(positions)
-        with torch.profiler.record_function("epsilon_ztc_rvq_document_moment"):
-            if document_moment_sums is None:
-                document_moment_sums = torch.zeros(
-                    document_count,
-                    self.route_codes.shape[-1],
-                    dtype=torch.float32,
-                    device=source.device,
-                )
-            next_moment_sums = incremental_document_moment_sums(
-                source,
-                features,
-                current_document_offsets,
-                document_moment_sums,
-                self.document_source_projection.weight,
-            )
-            document_latents = self.document_projection(
-                next_moment_sums
-                / document_content_counts.to(
-                    next_moment_sums.dtype
-                ).clamp_min(1.0)[:, None]
-            )
-        with torch.profiler.record_function("epsilon_ztc_rvq_quantize"):
-            stage_ids = residual_vq_route_ids(
-                document_latents,
-                self.route_codes,
-            )
-        with torch.profiler.record_function("epsilon_ztc_rvq_program_decode"):
-            straight_through = decode_incremental_straight_through(
-                source,
-                features,
-                document_ids,
-                current_document_offsets,
-                stage_ids,
-                self.atom_codes,
-                self.atom_biases,
-                self.base_field,
-            )
-        return (
-            ContinuousEpsilonZTCField.from_vectors(straight_through),
-            # Hard route IDs are selected from detached latents.  Keeping an
-            # autograd prefix here would retain a graph which cannot receive
-            # any later route gradient.
-            next_moment_sums.detach(),
-        )
-
-    def forward_incremental_capacity(
-        self,
-        field: ContinuousEpsilonZTCField,
-        document_ids: torch.Tensor,
-        current_document_offsets: torch.Tensor,
-        positions: torch.Tensor,
-        terminal_offsets: torch.Tensor,
-        document_content_counts: torch.Tensor,
-        document_moment_sums: torch.Tensor,
-    ) -> tuple[ContinuousEpsilonZTCField, torch.Tensor]:
-        """Run the RVQ over capacity storage and a device-live row prefix."""
-
-        source = field.vectors().float()
-        features = self._position_features_capacity(
-            positions, terminal_offsets
-        )
-        next_moment_sums = incremental_document_moment_sums(
-            source,
-            features,
-            current_document_offsets,
-            document_moment_sums,
-            self.document_source_projection.weight,
-        )
-        document_latents = self.document_projection(
-            next_moment_sums
-            / document_content_counts.to(
-                next_moment_sums.dtype
-            ).clamp_min(1.0)[:, None]
-        )
-        stage_ids = residual_vq_route_ids(
-            document_latents, self.route_codes
-        )
-        straight_through = decode_incremental_straight_through(
-            source,
-            features,
-            document_ids,
-            current_document_offsets,
-            stage_ids,
-            self.atom_codes,
-            self.atom_biases,
-            self.base_field,
-        )
-        return (
-            ContinuousEpsilonZTCField.from_vectors(straight_through),
-            next_moment_sums.detach(),
-        )
-
-
 class _EpsilonZTCFieldHead(nn.Module):
     """Emit a complete continuous field without receiving epsilon as input."""
 
@@ -827,15 +620,6 @@ class _EpsilonZTCFieldHead(nn.Module):
         self.contextualizer.condition_projection.requires_grad_(False)
         self.minimum_precision = float(config.minimum_precision)
         self.context_length = int(config.contextualizer.context_length)
-        if config.contextualizer.attention_backend == "flex":
-            # A single explicit tile policy prevents Inductor from guarding
-            # separate short- and long-sequence kernel selections.  These are
-            # live sparse rows, so sequence length remains a runtime operand.
-            self.contextualizer.attention._flex_kernel_options = {
-                "BLOCK_M": 16,
-                "BLOCK_N": 64,
-                "PRESCALE_QK": False,
-            }
 
     def prepare_compiled_execution_(
         self,
@@ -899,7 +683,7 @@ class _EpsilonZTCFieldHead(nn.Module):
             query_indices,
             execution_layout,
         )
-        parameters = self.contextualizer.state_projection(contextual).float()
+        parameters = self.contextualizer.project_state(contextual).float()
         return ContinuousEpsilonZTCField(
             log_critical_epsilon=parameters[:, :4],
             precision=(
@@ -907,167 +691,6 @@ class _EpsilonZTCFieldHead(nn.Module):
                 + self.minimum_precision
             ),
         )
-
-    def forward_incremental(
-        self,
-        states: torch.Tensor,
-        document_ids: torch.Tensor,
-        positions: torch.Tensor,
-        document_content_counts: torch.Tensor,
-        *,
-        prefix_states: torch.Tensor | None,
-        state: EpsilonZTCFieldHeadIncrementalState | None,
-    ) -> tuple[
-        ContinuousEpsilonZTCField,
-        EpsilonZTCFieldHeadIncrementalState,
-    ]:
-        """Evaluate only appended queries against the exact causal prefix."""
-
-        projected = self.contextualizer.project_input(states)
-        if state is None:
-            if prefix_states is None:
-                raise ValueError("initial incremental field call requires a prefix")
-            document_count = document_content_counts.shape[0]
-            prefix_documents = torch.arange(
-                document_count,
-                dtype=torch.int64,
-                device=document_ids.device,
-            )
-            prefix_positions = torch.zeros_like(prefix_documents)
-            projected_prefix = self.contextualizer.project_input(prefix_states)
-            qkv_input = torch.cat((projected_prefix, projected), dim=0)
-            qkv_documents = torch.cat((prefix_documents, document_ids), dim=0)
-            qkv_positions = torch.cat((prefix_positions, positions + 1), dim=0)
-            query_start = projected_prefix.shape[0]
-        else:
-            if prefix_states is not None:
-                raise ValueError("incremental prefix can only be installed once")
-            qkv_input = projected
-            qkv_documents = document_ids
-            qkv_positions = positions + 1
-            query_start = 0
-        with torch.profiler.record_function("epsilon_ztc_head_qkv"):
-            qkv = self.contextualizer.qkv(
-                self.contextualizer.input_norm(qkv_input)
-            ).reshape(
-                qkv_input.shape[0],
-                3,
-                self.contextualizer.num_heads,
-                self.contextualizer.head_dim,
-            )
-            query, key, value = tuple(
-                component.permute(1, 0, 2).unsqueeze(0).contiguous()
-                for component in qkv.unbind(1)
-            )
-            query = query[:, :, query_start:].contiguous()
-        with torch.profiler.record_function("epsilon_ztc_head_prefix_append"):
-            if state is not None:
-                key = torch.cat((state.key, key), dim=2).contiguous()
-                value = torch.cat((state.value, value), dim=2).contiguous()
-                key_documents = torch.cat(
-                    (state.document_ids, qkv_documents), dim=0
-                )
-                key_positions = torch.cat(
-                    (state.positions, qkv_positions), dim=0
-                )
-            else:
-                key_documents = qkv_documents
-                key_positions = qkv_positions
-        next_state = EpsilonZTCFieldHeadIncrementalState(
-            key=key,
-            value=value,
-            document_ids=key_documents,
-            positions=key_positions,
-        )
-        with torch.profiler.record_function("epsilon_ztc_head_document_major"):
-            key_counts = document_content_counts.to(torch.int64) + 1
-            key_offsets = torch.cat((
-                key_counts.new_zeros(1),
-                key_counts.cumsum(0),
-            ))
-            key_destinations = key_offsets.index_select(
-                0, key_documents
-            ) + key_positions
-            document_major_key = key.new_empty(key.shape).index_copy(
-                2, key_destinations, key
-            )
-            document_major_value = value.new_empty(value.shape).index_copy(
-                2, key_destinations, value
-            )
-            document_major_documents = key_documents.new_empty(
-                key_documents.shape
-            ).index_copy(0, key_destinations, key_documents)
-            document_major_positions = key_positions.new_empty(
-                key_positions.shape
-            ).index_copy(0, key_destinations, key_positions)
-        query_positions = positions + 1
-        with torch.profiler.record_function("epsilon_ztc_head_block_mask"):
-            block_mask = build_sparse_incremental_local_causal_block_mask(
-                query_document_ids=document_ids,
-                query_positions=query_positions,
-                key_document_offsets=key_offsets,
-                key_document_ids=document_major_documents,
-                key_positions=document_major_positions,
-                local_window=self.context_length,
-            )
-        with torch.profiler.record_function("epsilon_ztc_head_attention"):
-            for operand in (query, document_major_key, document_major_value):
-                torch._dynamo.mark_dynamic(operand, 2)
-            attended = self.contextualizer.attention(
-                q=query,
-                k=document_major_key,
-                v=document_major_value,
-                block_mask=block_mask,
-                positions=[query_positions],
-                kv_positions=[document_major_positions],
-            )
-        attended = (
-            attended.squeeze(0)
-            .permute(1, 0, 2)
-            .reshape(projected.shape[0], -1)
-        )
-        contextual = self.contextualizer.output_norm(
-            projected + self.contextualizer.attention_output(attended)
-        )
-        parameters = self.contextualizer.state_projection(contextual).float()
-        return (
-            ContinuousEpsilonZTCField(
-                log_critical_epsilon=parameters[:, :4],
-                precision=(
-                    functional.softplus(parameters[:, 4:])
-                    + self.minimum_precision
-                ),
-            ),
-            next_state,
-        )
-
-    def forward_capacity(
-        self,
-        states: torch.Tensor,
-        positions: torch.Tensor,
-        execution_layout: CausalAuxiliaryExecutionLayout,
-        terminal_offsets: torch.Tensor,
-    ) -> ContinuousEpsilonZTCField:
-        """Evaluate fixed storage through only device-live head rows."""
-
-        contextual = self.contextualizer.contextualize_capacity_prepared(
-            states,
-            positions,
-            execution_layout,
-            terminal_offsets,
-        )
-        parameters = self.contextualizer.project_state_with_terminal_offsets(
-            contextual,
-            terminal_offsets,
-        ).float()
-        return ContinuousEpsilonZTCField(
-            log_critical_epsilon=parameters[:, :4],
-            precision=(
-                functional.softplus(parameters[:, 4:8])
-                + self.minimum_precision
-            ),
-        )
-
 
 class EpsilonZTCFieldEstimator(nn.Module):
     """Apply one literal continuous-field operation to any packed stream."""
@@ -1143,7 +766,6 @@ class EpsilonZTCFieldEstimator(nn.Module):
             maximum_documents=maximum_documents,
             maximum_content_rows=maximum_content_rows,
         )
-        self.rvq.prepare_capacity_execution_(maximum_content_rows)
 
     def _forward_tensors(
         self,
@@ -1212,45 +834,6 @@ class EpsilonZTCFieldEstimator(nn.Module):
                 fit_loss=values[6],
                 entropy_bits_per_document=values[7],
             ),
-        )
-
-    def forward_incremental(
-        self,
-        states: torch.Tensor,
-        document_ids: torch.Tensor,
-        positions: torch.Tensor,
-        field_positions: torch.Tensor,
-        current_document_offsets: torch.Tensor,
-        document_content_counts: torch.Tensor,
-        *,
-        prefix_states: torch.Tensor | None,
-        state: EpsilonZTCFieldIncrementalState | None,
-    ) -> EpsilonZTCFieldIncrementalResult:
-        """Append causal rows and update the shared RVQ sufficient statistic."""
-
-        field, head_state = self.head.forward_incremental(
-            states,
-            document_ids,
-            positions,
-            document_content_counts,
-            prefix_states=prefix_states,
-            state=None if state is None else state.head,
-        )
-        program_field, document_moment_sums = self.rvq.forward_incremental(
-            field,
-            document_ids,
-            current_document_offsets,
-            field_positions,
-            document_content_counts,
-            None if state is None else state.document_moment_sums,
-        )
-        next_state = EpsilonZTCFieldIncrementalState(
-            head=head_state,
-            document_moment_sums=document_moment_sums,
-        )
-        return EpsilonZTCFieldIncrementalResult(
-            field=program_field,
-            state=next_state,
         )
 
     def prepare_execution_layout(

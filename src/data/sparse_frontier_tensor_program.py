@@ -10,8 +10,7 @@ from .sparse_coefficient_store import SparseResidentCoefficientBatch
 from .sparse_frontier_sampling import (
     SampledSparseFrontierBatch,
     SparseFrontierEstimator,
-    SparseFrontierEstimatorStep,
-    SparseFrontierEstimatorStepResult,
+    SparseFrontierEstimatorSequence,
     SparseFrontierSamplingConfig,
     SparseFrontierSamplingTraceBatch,
     estimator_probability_from_perplexity,
@@ -38,6 +37,7 @@ class _FrontierScale(NamedTuple):
 
 def _sequence_layout(
     offsets_by_scale: tuple[torch.Tensor, ...],
+    row_counts: tuple[int, ...],
 ) -> tuple[torch.Tensor, tuple[torch.Tensor, ...]]:
     counts = torch.stack(tuple(offsets.diff() for offsets in offsets_by_scale))
     document_counts = counts.sum(dim=0)
@@ -51,13 +51,19 @@ def _sequence_layout(
         device=document_counts.device,
     )
     indices = []
-    for scale, offsets in enumerate(offsets_by_scale):
-        row_documents = torch.repeat_interleave(documents, counts[scale])
+    for scale, (offsets, row_count) in enumerate(zip(
+        offsets_by_scale, row_counts, strict=True
+    )):
+        row_documents = torch.repeat_interleave(
+            documents, counts[scale], output_size=row_count
+        )
         local_rows = torch.arange(
             row_documents.shape[0],
             dtype=torch.int64,
             device=document_counts.device,
-        ) - torch.repeat_interleave(offsets[:-1], counts[scale])
+        ) - torch.repeat_interleave(
+            offsets[:-1], counts[scale], output_size=row_count
+        )
         indices.append(
             document_offsets.index_select(0, row_documents)
             + scale_prefixes[scale].index_select(0, row_documents)
@@ -76,66 +82,72 @@ def _reorder(
     )
 
 
-def _estimator_step(
+def _estimator_sequence(
     scales: tuple[_FrontierScale, ...],
     *,
-    scale_ids: tuple[int, ...],
-    prior_document_content_counts: torch.Tensor,
     geometry_headers: torch.Tensor,
     scale_reciprocal_rms: torch.Tensor,
     log_relative_epsilon: torch.Tensor,
-) -> SparseFrontierEstimatorStep:
-    """Describe appended scale groups without rebuilding an earlier prefix."""
+) -> SparseFrontierEstimatorSequence:
+    """Pack the complete sampled causal prefix for one frontier decision."""
 
-    row_groups = []
-    row_group_documents = []
-    row_group_positions = []
-    row_group_input_scales = []
-    conditions = []
-    document_content_counts = prior_document_content_counts
-    if len(scale_ids) != len(scales):
-        raise ValueError("frontier append scales require explicit scale IDs")
-    for scale, rows in zip(scale_ids, scales, strict=True):
-        local_positions = torch.arange(
-            rows.ordinals.shape[0],
-            dtype=torch.int64,
-            device=rows.ordinals.device,
-        ) - torch.repeat_interleave(
-            rows.document_offsets[:-1],
-            rows.document_row_counts,
-            output_size=rows.ordinals.shape[0],
-        )
-        positions = document_content_counts.index_select(
-            0, rows.document_ids
-        ) + local_positions
-        row_groups.append(SparseCoefficientRows(
+    row_counts = tuple(rows.ordinals.shape[0] for rows in scales)
+    document_offsets, scale_sequence_indices = _sequence_layout(
+        tuple(rows.document_offsets for rows in scales), row_counts
+    )
+    row_groups = tuple(
+        SparseCoefficientRows(
             values=rows.values,
             ordinals=rows.ordinals,
             valid_counts=rows.valid_counts,
             significant=rows.significant,
             successor_masks=rows.execution_masks,
             capacity=0,
-        ))
-        row_group_documents.append(rows.document_ids)
-        row_group_positions.append(positions)
-        row_group_input_scales.append(
-            scale_reciprocal_rms[rows.document_ids, scale][:, None]
         )
-        conditions.append(
-            log_relative_epsilon.index_select(0, rows.document_ids)[:, None]
-        )
-        document_content_counts = (
-            document_content_counts + rows.document_row_counts
-        )
-    return SparseFrontierEstimatorStep(
-        row_groups=tuple(row_groups),
-        row_group_scales=scale_ids,
-        row_group_document_ids=tuple(row_group_documents),
-        row_group_positions=tuple(row_group_positions),
-        row_group_input_scales=tuple(row_group_input_scales),
+        for rows in scales
+    )
+    content_counts = document_offsets.diff()
+    row_count = sum(row_counts)
+    positions = torch.arange(
+        row_count,
+        dtype=torch.int64,
+        device=document_offsets.device,
+    ) - torch.repeat_interleave(
+        document_offsets[:-1],
+        content_counts,
+        output_size=row_count,
+    )
+    return SparseFrontierEstimatorSequence(
+        row_groups=row_groups,
+        row_group_sequence_indices=scale_sequence_indices,
+        row_group_scales=tuple(range(len(scales))),
         geometry_headers=geometry_headers,
-        document_content_counts=document_content_counts,
-        conditions=torch.cat(conditions),
+        scale_ids=_reorder(
+            tuple(
+                torch.full_like(rows.ordinals, scale)
+                for scale, rows in enumerate(scales)
+            ),
+            scale_sequence_indices,
+        ),
+        sequence_ordinals=_reorder(
+            tuple(rows.ordinals for rows in scales),
+            scale_sequence_indices,
+        ),
+        input_scales=_reorder(
+            tuple(
+                scale_reciprocal_rms[:, scale].index_select(
+                    0, rows.document_ids
+                )[:, None]
+                for scale, rows in enumerate(scales)
+            ),
+            scale_sequence_indices,
+        ),
+        document_offsets=document_offsets,
+        positions=positions,
+        query_indices=scale_sequence_indices[-1],
+        conditions=log_relative_epsilon.index_select(
+            0, scales[-1].document_ids
+        )[:, None],
     )
 
 
@@ -252,85 +264,16 @@ def sample_sparse_frontier_tensor_program(
     probabilities_by_scale = []
     counts_by_scale = []
 
-    if not any(estimator_probabilities):
-        execution_scales = []
-        for scale, resident_scale in enumerate(
-            resident.scales[:maximum_scales]
-        ):
-            counts = torch.bincount(
-                resident_scale.document_ids,
-                minlength=document_count,
-            )
-            execution_scales.append(_FrontierScale(
-                values=resident_scale.values,
-                document_ids=resident_scale.document_ids,
-                ordinals=resident_scale.ordinals,
-                valid_counts=resident_scale.valid_counts,
-                significant=resident_scale.significant,
-                target_masks=resident_scale.successor_masks,
-                execution_masks=resident_scale.successor_masks,
-                document_row_counts=counts,
-                document_offsets=torch.cat((
-                    counts.new_zeros(1),
-                    counts.cumsum(0),
-                )),
-            ))
-        step = _estimator_step(
-            tuple(execution_scales),
-            scale_ids=tuple(range(len(execution_scales))),
-            prior_document_content_counts=torch.zeros(
-                document_count,
-                dtype=torch.int64,
-                device=target_device,
-            ),
-            geometry_headers=geometry_headers,
-            scale_reciprocal_rms=reciprocal_rms,
-            log_relative_epsilon=log_relative_epsilon,
-        )
-        result = estimator(step, None)
-        if not isinstance(result, SparseFrontierEstimatorStepResult):
-            raise TypeError("append-only frontier estimator returned no state")
-        row_start = 0
-        for rows, probability in zip(
-            execution_scales,
-            estimator_probabilities,
-            strict=True,
-        ):
-            row_end = row_start + rows.ordinals.shape[0]
-            logits_by_scale.append(result.logits[row_start:row_end])
-            row_start = row_end
-            targets_by_scale.append(rows.target_masks)
-            samples_by_scale.append(rows.execution_masks)
-            selections_by_scale.append(torch.zeros(
-                rows.ordinals.shape[0],
-                dtype=torch.bool,
-                device=rows.ordinals.device,
-            ))
-            probabilities_by_scale.append(probability)
-            counts_by_scale.append(rows.document_row_counts)
-
-    estimator_state = None
-    executed_document_counts = torch.zeros(
-        document_count,
-        dtype=torch.int64,
-        device=target_device,
-    )
-    for scale in range(maximum_scales if any(estimator_probabilities) else 0):
+    for scale in range(maximum_scales):
         if current.ordinals.shape[0] == 0:
             break
-        step = _estimator_step(
-            (current,),
-            scale_ids=(scale,),
-            prior_document_content_counts=executed_document_counts,
+        sequence = _estimator_sequence(
+            (*execution_scales, current),
             geometry_headers=geometry_headers,
             scale_reciprocal_rms=reciprocal_rms,
             log_relative_epsilon=log_relative_epsilon,
         )
-        result = estimator(step, estimator_state)
-        if not isinstance(result, SparseFrontierEstimatorStepResult):
-            raise TypeError("append-only frontier estimator returned no state")
-        logits = result.logits
-        estimator_state = result.state
+        logits = estimator(sequence)
         targets = current.target_masks.to(torch.uint8)
         proposed = _sample_masks(
             logits, config.sampling_temperature, generator
@@ -366,9 +309,6 @@ def sample_sparse_frontier_tensor_program(
             ).to(torch.uint8)
         executed = current._replace(execution_masks=execution_masks)
         execution_scales.append(executed)
-        executed_document_counts = (
-            executed_document_counts + current.document_row_counts
-        )
         logits_by_scale.append(logits)
         targets_by_scale.append(targets)
         samples_by_scale.append(execution_masks)
@@ -424,7 +364,8 @@ def sample_sparse_frontier_tensor_program(
         ))
         counts_by_scale.append(counts)
     content_document_offsets, scale_sequence_indices = _sequence_layout(
-        tuple(rows.document_offsets for rows in execution_scales)
+        tuple(rows.document_offsets for rows in execution_scales),
+        tuple(rows.ordinals.shape[0] for rows in execution_scales),
     )
     count_rows = torch.stack(tuple(counts_by_scale)).transpose(0, 1).tolist()
     packed_scales = tuple(

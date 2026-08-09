@@ -42,35 +42,9 @@ class SparseFrontierEstimatorSequence:
         return self.scale_ids.shape[0]
 
 
-@dataclass(slots=True)
-class SparseFrontierEstimatorStep:
-    """Append-only causal rows for one on-policy frontier decision."""
-
-    row_groups: tuple[SparseCoefficientRows, ...]
-    row_group_scales: tuple[int, ...]
-    row_group_document_ids: tuple[torch.Tensor, ...]
-    row_group_positions: tuple[torch.Tensor, ...]
-    row_group_input_scales: tuple[torch.Tensor, ...]
-    geometry_headers: torch.Tensor
-    document_content_counts: torch.Tensor
-    conditions: torch.Tensor
-
-    @property
-    def row_count(self) -> int:
-        return sum(rows.row_count for rows in self.row_groups)
-
-
-@dataclass(slots=True)
-class SparseFrontierEstimatorStepResult:
-    """Current-row logits and the estimator-owned differentiable prefix."""
-
-    logits: torch.Tensor
-    state: object
-
-
 SparseFrontierEstimator = Callable[
-    ...,
-    torch.Tensor | SparseFrontierEstimatorStepResult,
+    [SparseFrontierEstimatorSequence],
+    torch.Tensor,
 ]
 
 
@@ -807,8 +781,6 @@ __all__ = [
     "SampledSparseFrontierBatch",
     "SparseFrontierEstimator",
     "SparseFrontierEstimatorSequence",
-    "SparseFrontierEstimatorStep",
-    "SparseFrontierEstimatorStepResult",
     "SparseFrontierSamplingConfig",
     "SparseFrontierSamplingTrace",
     "SparseFrontierSamplingTraceBatch",

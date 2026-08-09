@@ -32,12 +32,9 @@ from src.data.sparse_multilod_autoencoding import (
 )
 from src.data.sparse_frontier_sampling import (
     SparseFrontierEstimatorSequence,
-    SparseFrontierEstimatorStep,
-    SparseFrontierEstimatorStepResult,
 )
 
 from .epsilon_ztc_field import (
-    EpsilonZTCFieldIncrementalState,
     EpsilonZTCFieldRVQCode,
     EpsilonZTCFieldRVQEncoding,
     EpsilonZTCFieldEstimator,
@@ -328,15 +325,9 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
 
     def predict_frontier_successors(
         self,
-        sequence: SparseFrontierEstimatorSequence | SparseFrontierEstimatorStep,
-        state: EpsilonZTCFieldIncrementalState | None = None,
-    ) -> torch.Tensor | SparseFrontierEstimatorStepResult:
+        sequence: SparseFrontierEstimatorSequence,
+    ) -> torch.Tensor:
         """Run A on the complete coarse-to-fine causal coefficient prefix."""
-
-        if isinstance(sequence, SparseFrontierEstimatorStep):
-            return self._predict_frontier_successor_step(sequence, state)
-        if state is not None:
-            raise ValueError("legacy frontier sequence cannot receive append state")
 
         device = sequence.scale_ids.device
         projection_dtype = self.encoder.coefficient_projection_dtype
@@ -435,143 +426,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         return epsilon_ztc_mask_logits(
             estimate.program.field.index_select(sequence.query_indices),
             sequence.conditions[:, 0],
-        )
-
-    def _predict_frontier_successor_step(
-        self,
-        step: SparseFrontierEstimatorStep,
-        state: EpsilonZTCFieldIncrementalState | None,
-    ) -> SparseFrontierEstimatorStepResult:
-        """Project appended rows once and retain the exact causal estimator K/V."""
-
-        if not step.row_groups:
-            raise ValueError("frontier estimator step requires coefficient rows")
-        device = step.row_groups[0].values.device
-        projection_dtype = self.encoder.coefficient_projection_dtype
-        group_offsets = [0]
-        for rows in step.row_groups:
-            group_offsets.append(group_offsets[-1] + rows.row_count)
-        grouped = ([], [])
-        for group, (rows, scale, input_scale) in enumerate(zip(
-            step.row_groups,
-            step.row_group_scales,
-            step.row_group_input_scales,
-            strict=True,
-        )):
-            indices = torch.arange(
-                group_offsets[group],
-                group_offsets[group + 1],
-                dtype=torch.int64,
-                device=device,
-            )
-            grouped[0 if scale == 0 else 1].append((
-                rows,
-                indices,
-                input_scale,
-            ))
-        type_values = []
-        type_indices = []
-        for projection_index, members in enumerate(grouped):
-            if members:
-                values = torch.cat(tuple(
-                    rows.values for rows, _, _ in members
-                )).to(projection_dtype)
-                valid_counts = torch.cat(tuple(
-                    rows.valid_counts for rows, _, _ in members
-                )).to(torch.int64)
-                indices = torch.cat(tuple(
-                    member_indices for _, member_indices, _ in members
-                ))
-                input_scales = torch.cat(tuple(
-                    input_scale for _, _, input_scale in members
-                )).to(projection_dtype)
-            else:
-                values = torch.empty(
-                    (0, self.config.patch_dimensions[projection_index]),
-                    dtype=projection_dtype,
-                    device=device,
-                )
-                valid_counts = torch.empty(
-                    0, dtype=torch.int64, device=device
-                )
-                indices = torch.empty(0, dtype=torch.int64, device=device)
-                input_scales = torch.empty(
-                    (0, 1), dtype=projection_dtype, device=device
-                )
-            valid = torch.arange(
-                values.shape[-1], dtype=torch.int64, device=device
-            )[None, :].lt(valid_counts[:, None])
-            type_values.append(
-                values.masked_fill(~valid, 0.0) * input_scales
-            )
-            type_indices.append(indices)
-        states = self.encoder.project_content_rows(
-            tuple(type_values), tuple(type_indices)
-        )
-        document_ids = torch.cat(step.row_group_document_ids)
-        positions = torch.cat(step.row_group_positions)
-        scale_ids = torch.cat(tuple(
-            torch.full(
-                (rows.row_count,),
-                scale,
-                dtype=torch.int64,
-                device=device,
-            )
-            for rows, scale in zip(
-                step.row_groups, step.row_group_scales, strict=True
-            )
-        ))
-        ordinals = torch.cat(tuple(rows.ordinals for rows in step.row_groups))
-        document_count = step.document_content_counts.shape[0]
-        current_counts = torch.bincount(
-            document_ids, minlength=document_count
-        )
-        current_offsets = torch.cat((
-            current_counts.new_zeros(1), current_counts.cumsum(0)
-        ))
-        prior_counts = step.document_content_counts - current_counts
-        local_positions = positions - prior_counts.index_select(
-            0, document_ids
-        )
-        destinations = current_offsets.index_select(
-            0, document_ids
-        ) + local_positions
-
-        def _document_major(values: torch.Tensor) -> torch.Tensor:
-            return values.new_empty(values.shape).index_copy(
-                0, destinations, values
-            )
-
-        states = _document_major(states)
-        document_ids = _document_major(document_ids)
-        positions = _document_major(positions)
-        scale_ids = _document_major(scale_ids)
-        ordinals = _document_major(ordinals)
-        conditions = _document_major(step.conditions)
-        header_states = (
-            self.sparsity_geometry_projection(
-                step.geometry_headers.add(1.0).log2().to(states.dtype)
-            )
-            if state is None
-            else None
-        )
-        result = self.epsilon_ztc_estimators[0].forward_incremental(
-            states,
-            document_ids,
-            positions,
-            self._field_positions(scale_ids, ordinals),
-            current_offsets,
-            step.document_content_counts,
-            prefix_states=header_states,
-            state=state,
-        )
-        document_major_logits = epsilon_ztc_mask_logits(
-            result.field,
-            conditions[:, 0],
-        )
-        return SparseFrontierEstimatorStepResult(
-            logits=document_major_logits.index_select(0, destinations),
-            state=result.state,
         )
 
     def initialize_frontier_estimator_from_mask_counts_(
