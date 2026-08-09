@@ -476,6 +476,7 @@ def train(
         scalar_2of4_parameters=(
             model.scalar_2of4_optimizer_parameters()
         ),
+        fused_epilogues=model.fused_optimizer_epilogues(),
         lr=float(optimizer_values["learning_rate"]),
         betas=(
             float(optimizer_values["beta1"]),
@@ -483,11 +484,9 @@ def train(
         ),
         eps=float(optimizer_values["epsilon"]),
         weight_decay=float(optimizer_values["weight_decay"]),
-        fused=bool(optimizer_values["fused"]),
     )
     if checkpoint is not None:
         optimizer.load_state_dict(checkpoint["optimizer_state"])
-        model.refresh_low_precision_training_state_()
     diloco_values = configuration["diloco"]
     diloco_enabled = (
         deployment is not None
@@ -505,7 +504,7 @@ def train(
         }[str(reduction["mode"])],
         bucket_bytes=int(reduction["bucket_megabytes"]) * 1024 * 1024,
     )
-    optimizer.prepare_structured_execution_(synchronizer.gradients())
+    optimizer.prepare_fused_execution_(synchronizer.gradients())
 
     diloco = (
         DiLoCoIsland(
@@ -1436,26 +1435,6 @@ def train(
         if adamw_finished is not None:
             adamw_finished.record()
             device_events.append(("adamw", adamw_started, adamw_finished))
-        fp4_refresh_started = (
-            torch.cuda.Event(enable_timing=True)
-            if device_events is not None
-            else None
-        )
-        fp4_refresh_finished = (
-            torch.cuda.Event(enable_timing=True)
-            if device_events is not None
-            else None
-        )
-        if fp4_refresh_started is not None:
-            fp4_refresh_started.record()
-        model.refresh_low_precision_training_state_()
-        if fp4_refresh_finished is not None:
-            fp4_refresh_finished.record()
-            device_events.append((
-                "fp4_weight_refresh",
-                fp4_refresh_started,
-                fp4_refresh_finished,
-            ))
         model.update_sparse_router_bias_()
         state["optimizer_updates"] = next_optimizer_update
         outer = (
@@ -1468,7 +1447,6 @@ def train(
         )
         if outer is not None:
             optimizer.refresh_model_parameters_()
-            model.refresh_low_precision_training_state_()
         synchronizer.zero()
         if optimizer_finished is not None:
             optimizer_finished.record()

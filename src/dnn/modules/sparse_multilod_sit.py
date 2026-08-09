@@ -1703,6 +1703,16 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             for specification in owner.scalar_2of4_optimizer_parameters()
         )
 
+    def fused_optimizer_epilogues(self):
+        epilogues = []
+        for module in self.modules():
+            if module is self:
+                continue
+            producer = getattr(module, "fused_optimizer_epilogues", None)
+            if producer is not None:
+                epilogues.extend(producer())
+        return tuple(epilogues)
+
 
 __all__ = [
     "SparseMultiLODContinuousSpectralImageTokenizer",

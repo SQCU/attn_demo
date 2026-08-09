@@ -1,4 +1,4 @@
-"""Ordinary AdamW with FP32 master parameters for low-precision models."""
+"""One native FP32-master AdamW update with compiled device epilogues."""
 
 from collections.abc import Iterable, Mapping
 from typing import Any, NamedTuple
@@ -8,13 +8,13 @@ from torch import nn
 from de_fault_transformer.factorized_projection import (
     Scalar2Of4OptimizerParameter,
 )
-from de_fault_transformer.train.fused_master_adamw import (
-    FusedMasterAdamWBankState,
-    fused_fp32_master_adamw_bank_step_,
-    fused_master_adamw_bank_statistics,
-    make_fused_master_adamw_bank_state,
-    publish_fused_fp32_master_adamw_bank_,
-    warmup_fused_fp32_master_adamw_bank,
+from de_fault_transformer.train.fused_optimizer_epilogue import (
+    FusedOptimizerEpilogue,
+    FusedOptimizerEpilogueState,
+    fused_optimizer_epilogue_statistics,
+    fused_optimizer_epilogue_step_,
+    make_fused_optimizer_epilogue_state,
+    publish_fused_optimizer_epilogue_state_,
 )
 
 
@@ -42,11 +42,11 @@ class FP32MasterAdamW:
             Scalar2Of4OptimizerParameter,
             ...,
         ],
+        fused_epilogues: tuple[FusedOptimizerEpilogue, ...] = (),
         lr: float,
         betas: tuple[float, float],
         eps: float,
         weight_decay: float,
-        fused: bool,
     ) -> None:
         self.model_parameters = tuple(
             parameter for parameter in parameters if parameter.requires_grad
@@ -70,36 +70,22 @@ class FP32MasterAdamW:
         structured_index_set = frozenset(self.structured_indices)
         self.ordinary_indices = tuple(
             index
-            for index in range(len(self.master_parameters))
+            for index in range(len(self.model_parameters))
             if index not in structured_index_set
         )
-        self.ordinary_master_parameters = tuple(
-            self.master_parameters[index] for index in self.ordinary_indices
-        )
-        self.ordinary_model_parameters = tuple(
-            self.model_parameters[index] for index in self.ordinary_indices
-        )
-        self.structured_master_parameters = tuple(
-            self.master_parameters[index] for index in self.structured_indices
-        )
-        self.structured_model_parameters = tuple(
-            self.model_parameters[index] for index in self.structured_indices
-        )
-        self.optimizer = torch.optim.AdamW(
-            self.ordinary_master_parameters,
-            lr=lr,
-            betas=betas,
-            eps=eps,
-            weight_decay=weight_decay,
-            fused=fused,
-        )
-        self.structured_state: FusedMasterAdamWBankState | None = None
-        self.structured_step = 0
-        self.pending_structured_state: Mapping[str, object] | None = None
+        self.fused_epilogues = fused_epilogues
+        self.hyperparameters = {
+            "lr": lr,
+            "betas": betas,
+            "eps": eps,
+            "weight_decay": weight_decay,
+        }
+        self.fused_state: FusedOptimizerEpilogueState | None = None
+        self.pending_fused_state: Mapping[str, object] | None = None
 
     @property
     def param_groups(self) -> list[dict[str, Any]]:
-        return self.optimizer.param_groups
+        return [self.hyperparameters]
 
     @torch.no_grad()
     def step(
@@ -117,136 +103,82 @@ class FP32MasterAdamW:
         host/device synchronization points.
         """
 
-        if found_inf is not None:
-            if found_inf.ndim != 0 or found_inf.device.type == "cpu":
-                raise ValueError(
-                    "found_inf must be a scalar accelerator tensor"
-                )
-            if any(not bool(group["fused"]) for group in self.param_groups):
-                raise RuntimeError(
-                    "device-side nonfinite skipping requires fused AdamW"
-                )
-            found_inf = found_inf.to(dtype=torch.float32)
         sources = (
             tuple(model.grad for model in self.model_parameters)
             if gradients is None
             else tuple(gradients)
         )
-        ordinary_sources = tuple(
-            sources[index] for index in self.ordinary_indices
-        )
-        for master, source in zip(
-            self.ordinary_master_parameters,
-            ordinary_sources,
-        ):
-            if source is None:
-                master.grad = None
-                continue
-            gradient = master.grad
-            if (
-                gradient is None
-                or gradient.shape != master.shape
-                or gradient.stride() != master.stride()
-            ):
-                gradient = torch.empty_like(master)
-                master.grad = gradient
-            gradient.copy_(source)
-        if found_inf is not None:
-            self.optimizer.found_inf = found_inf
-        try:
-            self.optimizer.step()
-        finally:
-            if found_inf is not None:
-                del self.optimizer.found_inf
-        if self.scalar_2of4_parameters:
-            structured_gradients = tuple(
-                sources[index] for index in self.structured_indices
-            )
-            if self.structured_state is None:
-                self._bind_structured_state(structured_gradients)
-            self.structured_step += 1
-            group = self.optimizer.param_groups[0]
-            fused_fp32_master_adamw_bank_step_(
-                self.structured_state,
-                step=self.structured_step,
-                learning_rate=float(group["lr"]),
-                betas=tuple(float(value) for value in group["betas"]),
-                epsilon=float(group["eps"]),
-                weight_decay=float(group["weight_decay"]),
-                found_inf=found_inf,
-            )
-        torch._foreach_copy_(
-            self.ordinary_model_parameters,
-            self.ordinary_master_parameters,
-        )
-
-    @torch.no_grad()
-    def _bind_structured_state(
-        self,
-        gradients: tuple[torch.Tensor, ...],
-    ) -> None:
-        self.structured_state = make_fused_master_adamw_bank_state(
-            self.structured_master_parameters,
-            gradients,
-            self.structured_model_parameters,
-            tuple(
-                specification.weight
-                for specification in self.scalar_2of4_parameters
-            ),
-            tuple(
-                specification.snap_to_support
-                for specification in self.scalar_2of4_parameters
-            ),
-            collect_statistics=True,
-        )
-        if self.pending_structured_state is not None:
-            for destination, saved in zip(
-                self.structured_state.first_moments,
-                self.pending_structured_state["first_moments"],
-            ):
-                destination.copy_(saved)
-            for destination, saved in zip(
-                self.structured_state.second_moments,
-                self.pending_structured_state["second_moments"],
-            ):
-                destination.copy_(saved)
-            self.structured_state.normalization_energies.copy_(
-                self.pending_structured_state["normalization_energies"]
-            )
-            self.structured_step = int(
-                self.pending_structured_state["step"]
-            )
-            self.pending_structured_state = None
-
-    @torch.no_grad()
-    def prepare_structured_execution_(
-        self,
-        gradients: tuple[torch.Tensor, ...],
-    ) -> None:
-        if not self.scalar_2of4_parameters:
-            return
-        self._bind_structured_state(tuple(
-            gradients[index] for index in self.structured_indices
-        ))
-        group = self.optimizer.param_groups[0]
-        warmup_fused_fp32_master_adamw_bank(
-            self.structured_state,
+        if self.fused_state is None:
+            self._bind_fused_state(sources)
+        group = self.hyperparameters
+        fused_optimizer_epilogue_step_(
+            self.fused_state,
             learning_rate=float(group["lr"]),
             betas=tuple(float(value) for value in group["betas"]),
             epsilon=float(group["eps"]),
             weight_decay=float(group["weight_decay"]),
+            found_inf=found_inf,
         )
-        publish_fused_fp32_master_adamw_bank_(self.structured_state)
+
+    @torch.no_grad()
+    def _bind_fused_state(
+        self,
+        gradients: tuple[torch.Tensor, ...],
+    ) -> None:
+        regularization_weights = [0.0] * len(self.model_parameters)
+        snap_flags = [False] * len(self.model_parameters)
+        for index, specification in zip(
+            self.structured_indices,
+            self.scalar_2of4_parameters,
+            strict=True,
+        ):
+            regularization_weights[index] = specification.weight
+            snap_flags[index] = specification.snap_to_support
+        self.fused_state = make_fused_optimizer_epilogue_state(
+            self.master_parameters,
+            gradients,
+            self.model_parameters,
+            tuple(regularization_weights),
+            tuple(snap_flags),
+            self.fused_epilogues,
+        )
+        if self.pending_fused_state is not None:
+            for destination, saved in zip(
+                self.fused_state.first_moments,
+                self.pending_fused_state["first_moments"],
+            ):
+                destination.copy_(saved)
+            for destination, saved in zip(
+                self.fused_state.second_moments,
+                self.pending_fused_state["second_moments"],
+            ):
+                destination.copy_(saved)
+            self.fused_state.normalization_energies.copy_(
+                self.pending_fused_state["normalization_energies"]
+            )
+            self.fused_state.step.copy_(self.pending_fused_state["step"])
+            self.pending_fused_state = None
+
+    @torch.no_grad()
+    def prepare_fused_execution_(
+        self,
+        gradients: tuple[torch.Tensor, ...],
+    ) -> None:
+        self._bind_fused_state(tuple(gradients))
+        publish_fused_optimizer_epilogue_state_(self.fused_state)
 
     @torch.no_grad()
     def structured_statistics(self) -> StructuredAdamWStatistics | None:
-        if self.structured_state is None:
+        if self.fused_state is None or not self.scalar_2of4_parameters:
             return None
-        raw = fused_master_adamw_bank_statistics(self.structured_state)
-        normalized = raw[:, 0] / raw[:, 1].clamp_min(
+        raw = fused_optimizer_epilogue_statistics(self.fused_state)
+        selected = raw[list(self.structured_indices)]
+        normalized = selected[:, 0] / selected[:, 1].clamp_min(
             torch.finfo(torch.float32).eps
         )
-        coefficients = self.structured_state.regularization_weights
+        coefficients = self.fused_state.regularization_weights[
+            list(self.structured_indices)
+        ]
         weighted = normalized * coefficients
         strips = weighted.new_zeros(())
         bases = weighted.new_zeros(())
@@ -262,17 +194,19 @@ class FP32MasterAdamW:
             strips=strips,
             bases=bases,
             exact_support_fraction=(
-                raw[:, 2].sum()
+                selected[:, 2].sum()
                 / sum(
                     parameter.numel() // 4
-                    for parameter in self.structured_master_parameters
+                    for parameter in (
+                        self.master_parameters[index]
+                        for index in self.structured_indices
+                    )
                 )
             ),
         )
 
     @torch.no_grad()
     def zero_grad(self, *, set_to_none: bool = True) -> None:
-        self.optimizer.zero_grad(set_to_none=set_to_none)
         for parameter in self.model_parameters:
             if set_to_none:
                 parameter.grad = None
@@ -283,36 +217,34 @@ class FP32MasterAdamW:
     def refresh_model_parameters_(self) -> None:
         """Publish externally updated FP32 masters to model storage."""
 
-        torch._foreach_copy_(
-            self.model_parameters,
-            self.master_parameters,
-        )
-        if self.structured_state is not None:
-            publish_fused_fp32_master_adamw_bank_(self.structured_state)
+        if self.fused_state is None:
+            torch._foreach_copy_(self.model_parameters, self.master_parameters)
+        else:
+            publish_fused_optimizer_epilogue_state_(self.fused_state)
 
     def state_dict(self) -> dict[str, object]:
         return {
-            "format": "fp32_master_adamw_v2_scalar_2of4",
-            "optimizer": self.optimizer.state_dict(),
+            "format": "fp32_master_adamw_v3_fused_epilogue",
+            "hyperparameters": dict(self.hyperparameters),
             "master_parameters": tuple(
                 parameter.detach().clone()
                 for parameter in self.master_parameters
             ),
-            "structured_state": (
+            "fused_state": (
                 None
-                if self.structured_state is None
+                if self.fused_state is None
                 else {
-                    "step": self.structured_step,
+                    "step": self.fused_state.step.detach().clone(),
                     "first_moments": tuple(
                         value.detach().clone()
-                        for value in self.structured_state.first_moments
+                        for value in self.fused_state.first_moments
                     ),
                     "second_moments": tuple(
                         value.detach().clone()
-                        for value in self.structured_state.second_moments
+                        for value in self.fused_state.second_moments
                     ),
                     "normalization_energies": (
-                        self.structured_state.normalization_energies
+                        self.fused_state.normalization_energies
                         .detach()
                         .clone()
                     ),
@@ -323,14 +255,8 @@ class FP32MasterAdamW:
     @torch.no_grad()
     def load_state_dict(self, state: Mapping[str, object]) -> None:
         state_format = str(state["format"])
-        if (
-            state_format == "fp32_master_adamw_v1"
-            and self.scalar_2of4_parameters
-        ):
-            raise RuntimeError(
-                "scalar 2:4 optimizer parameters require a v2 optimizer state"
-            )
-        self.optimizer.load_state_dict(state["optimizer"])
+        if state_format == "fp32_master_adamw_v3_fused_epilogue":
+            self.hyperparameters.update(state["hyperparameters"])
         for model, master, saved in zip(
             self.model_parameters,
             self.master_parameters,
@@ -338,11 +264,83 @@ class FP32MasterAdamW:
         ):
             master.copy_(saved)
             model.copy_(master)
-        self.pending_structured_state = (
-            None
-            if state_format == "fp32_master_adamw_v1"
-            else state["structured_state"]
+        if state_format == "fp32_master_adamw_v3_fused_epilogue":
+            self.pending_fused_state = state["fused_state"]
+        else:
+            self.pending_fused_state = self._migrate_legacy_state(
+                state,
+                state_format=state_format,
+            )
+
+    def _migrate_legacy_state(
+        self,
+        state: Mapping[str, object],
+        *,
+        state_format: str,
+    ) -> Mapping[str, object]:
+        """Map v1/v2 Adam moments into the model-wide epilogue bank."""
+
+        first_moments = tuple(
+            torch.zeros_like(master) for master in self.master_parameters
         )
+        second_moments = tuple(
+            torch.zeros_like(master) for master in self.master_parameters
+        )
+        normalization_energies = torch.stack(tuple(
+            torch.linalg.vector_norm(master.detach()).square().clamp_min(
+                torch.finfo(torch.float32).eps
+            )
+            if index in self.structured_indices
+            else master.new_ones(())
+            for index, master in enumerate(self.master_parameters)
+        ))
+        optimizer_state = state["optimizer"]
+        group = optimizer_state["param_groups"][0]
+        for name in ("lr", "betas", "eps", "weight_decay"):
+            if name in group:
+                self.hyperparameters[name] = group[name]
+        legacy_indices = (
+            tuple(range(len(self.model_parameters)))
+            if state_format == "fp32_master_adamw_v1"
+            else self.ordinary_indices
+        )
+        saved_parameter_ids = tuple(group["params"])
+        saved_states = optimizer_state["state"]
+        step = torch.zeros(
+            (), dtype=torch.int64, device=self.master_parameters[0].device
+        )
+        for index, saved_id in zip(
+            legacy_indices,
+            saved_parameter_ids,
+            strict=True,
+        ):
+            saved = saved_states.get(saved_id)
+            if saved is None:
+                continue
+            first_moments[index].copy_(saved["exp_avg"])
+            second_moments[index].copy_(saved["exp_avg_sq"])
+            step.copy_(saved["step"])
+        if state_format == "fp32_master_adamw_v2_scalar_2of4":
+            structured = state["structured_state"]
+            if structured is not None:
+                for index, saved_first, saved_second in zip(
+                    self.structured_indices,
+                    structured["first_moments"],
+                    structured["second_moments"],
+                    strict=True,
+                ):
+                    first_moments[index].copy_(saved_first)
+                    second_moments[index].copy_(saved_second)
+                normalization_energies[list(self.structured_indices)].copy_(
+                    structured["normalization_energies"]
+                )
+                step.fill_(structured["step"])
+        return {
+            "step": step,
+            "first_moments": first_moments,
+            "second_moments": second_moments,
+            "normalization_energies": normalization_energies,
+        }
 
 
 __all__ = ["FP32MasterAdamW", "StructuredAdamWStatistics"]

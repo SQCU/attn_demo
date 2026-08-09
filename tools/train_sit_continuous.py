@@ -972,6 +972,7 @@ def train(
         scalar_2of4_parameters=(
             model.scalar_2of4_optimizer_parameters()
         ),
+        fused_epilogues=model.fused_optimizer_epilogues(),
         lr=float(configuration["optimizer"]["learning_rate"]),
         betas=(
             float(configuration["optimizer"]["beta1"]),
@@ -979,7 +980,6 @@ def train(
         ),
         eps=float(configuration["optimizer"]["epsilon"]),
         weight_decay=float(configuration["optimizer"]["weight_decay"]),
-        fused=bool(configuration["optimizer"]["fused"]),
     )
     if checkpoint is not None:
         optimizer.load_state_dict(checkpoint["optimizer_state"])
@@ -987,7 +987,6 @@ def train(
             checkpoint["critical_batch_state"]
         )
         state = dict(checkpoint["training_state"])
-        model.refresh_low_precision_training_state_()
     if resolution_curriculum is not None:
         state["resolution_curriculum"] = (
             resolution_curriculum.state_dict()
@@ -1047,7 +1046,7 @@ def train(
         * 1024
         * 1024,
     )
-    optimizer.prepare_structured_execution_(synchronizer.gradients())
+    optimizer.prepare_fused_execution_(synchronizer.gradients())
     sketch = GradientCoordinateSketch(
         model.parameters(),
         coordinates=critical.sketch_coordinates,
@@ -1708,7 +1707,6 @@ def train(
         global_batch = accumulations * physical * world_size
         if finite_update:
             optimizer.step(synchronizer.gradients())
-            model.refresh_low_precision_training_state_()
             model.update_sparse_router_bias_()
             state["optimizer_updates"] = int(state["optimizer_updates"]) + 1
             if (
@@ -1725,7 +1723,6 @@ def train(
             )
             if outer_update is not None:
                 optimizer.refresh_model_parameters_()
-                model.refresh_low_precision_training_state_()
         else:
             outer_update = None
         if pair is not None:
