@@ -64,8 +64,26 @@ def draw_open_dyadic_geometry(
     )
 
 
+def assign_weighted_mixture(
+    sample_ids: torch.Tensor,
+    member_kind_ids: torch.Tensor,
+    member_weights: torch.Tensor,
+    *,
+    assignment_seed: int,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Apply the exact bijective weighted member-local identity mapping."""
+
+    return torch.ops.attn_demo_source_sampling.assign_weighted_mixture(
+        sample_ids,
+        member_kind_ids,
+        member_weights,
+        assignment_seed,
+    )
+
+
 __all__ = [
     "draw_open_dyadic_geometry",
+    "assign_weighted_mixture",
     "artifact_key",
     "load_source_sampling_artifact",
 ]

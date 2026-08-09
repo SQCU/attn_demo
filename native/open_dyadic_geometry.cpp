@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <tuple>
 
 namespace {
 
@@ -72,6 +73,46 @@ std::tuple<at::Tensor, at::Tensor> open_dyadic_geometry(
   return {sizes, levels};
 }
 
+std::tuple<at::Tensor, at::Tensor> assign_weighted_mixture(
+    const at::Tensor& sample_ids,
+    const at::Tensor& member_kind_ids,
+    const at::Tensor& member_weights,
+    int64_t assignment_seed) {
+  const auto* identities = sample_ids.const_data_ptr<int64_t>();
+  const auto* kind_ids = member_kind_ids.const_data_ptr<int64_t>();
+  const auto* weights = member_weights.const_data_ptr<int64_t>();
+  int64_t total_weight = 0;
+  for (int64_t member = 0; member < member_weights.numel(); ++member) {
+    total_weight += weights[member];
+  }
+  auto options = at::TensorOptions()
+      .dtype(at::kLong).device(at::kCPU).pinned_memory(true);
+  auto output_kind_ids = at::empty({sample_ids.numel()}, options);
+  auto member_local_ids = at::empty({sample_ids.numel()}, options);
+  auto* output_kinds = output_kind_ids.mutable_data_ptr<int64_t>();
+  auto* local_ids = member_local_ids.mutable_data_ptr<int64_t>();
+  for (int64_t document = 0; document < sample_ids.numel(); ++document) {
+    const uint64_t key = mix64(
+        static_cast<uint64_t>(identities[document])
+        ^ static_cast<uint64_t>(assignment_seed));
+    const uint64_t cycle = key / static_cast<uint64_t>(total_weight);
+    const int64_t slot = key % static_cast<uint64_t>(total_weight);
+    int64_t member_start = 0;
+    for (int64_t member = 0; member < member_weights.numel(); ++member) {
+      const int64_t member_stop = member_start + weights[member];
+      if (slot < member_stop) {
+        output_kinds[document] = kind_ids[member];
+        local_ids[document] = static_cast<int64_t>(
+            cycle * static_cast<uint64_t>(weights[member])
+            + static_cast<uint64_t>(slot - member_start));
+        break;
+      }
+      member_start = member_stop;
+    }
+  }
+  return {output_kind_ids, member_local_ids};
+}
+
 }  // namespace
 
 TORCH_LIBRARY(attn_demo_source_sampling, library) {
@@ -81,8 +122,12 @@ TORCH_LIBRARY(attn_demo_source_sampling, library) {
       "int minimum_levels, float minimum_aspect_ratio, "
       "float maximum_aspect_ratio, float depth_step_probability) "
       "-> (Tensor, Tensor)");
+  library.def(
+      "assign_weighted_mixture(Tensor sample_ids, Tensor member_kind_ids, "
+      "Tensor member_weights, int assignment_seed) -> (Tensor, Tensor)");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_source_sampling, CPU, library) {
   library.impl("open_dyadic_geometry", open_dyadic_geometry);
+  library.impl("assign_weighted_mixture", assign_weighted_mixture);
 }
