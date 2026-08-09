@@ -5,27 +5,7 @@
     "corpus_index_path": "data/indexes/tinystories_train_byte_spans_v1/manifest.json",
     "rewrite_path": "data/splits/scheherazade.jsonl",
     "sampling_seed": 20260805,
-    "font_path_groups": [
-      [
-        "/System/Library/Fonts/Supplemental/Arial.ttf",
-        "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-      ],
-      [
-        "/System/Library/Fonts/Supplemental/Verdana.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-      ],
-      [
-        "/System/Library/Fonts/Supplemental/Courier New.ttf",
-        "/usr/share/fonts/truetype/liberation2/LiberationMono-Regular.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
-      ],
-      [
-        "/System/Library/Fonts/Avenir Next.ttc",
-        "/usr/share/fonts/truetype/dejavuSerif.ttf"
-      ]
-    ],
-    "font_sizes_px": [28, 32, 36],
+    "glyph_coverage_manifest": "data/indexes/tinystories_glyph_coverage_pillow_basic_v1/manifest.json",
     "line_spacing_ratio": 1.25,
     "margin_fraction": 0.055,
     "minimum_margin_px": 14,
