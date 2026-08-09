@@ -39,19 +39,26 @@ at::Tensor dragon_draw_params(
     const at::Tensor& sample_ids,
     int64_t sheet_count,
     int64_t sampling_seed) {
+  TORCH_CHECK(sample_ids.device().is_cpu(), "sample_ids must be CPU-resident");
+  TORCH_CHECK(sample_ids.scalar_type() == at::kLong, "sample_ids must be int64");
+  TORCH_CHECK(sample_ids.dim() == 1, "sample_ids must be one-dimensional");
   auto identities = sample_ids.contiguous();
   const auto* values = identities.const_data_ptr<int64_t>();
-  std::vector<at::Tensor> rows;
-  rows.reserve(identities.numel());
+  auto output = at::empty(
+      {identities.numel(), 28},
+      at::TensorOptions()
+          .dtype(at::kFloat)
+          .device(at::kCPU)
+          .pinned_memory(true));
   for (int64_t index = 0; index < identities.numel(); ++index) {
-    rows.push_back(draw_one(
+    output[index].copy_(draw_one(
         sheet_count,
         stream_seed(
             static_cast<uint64_t>(sampling_seed),
             static_cast<uint64_t>(values[index]),
             1ULL)));
   }
-  return at::stack(rows);
+  return output;
 }
 
 }  // namespace

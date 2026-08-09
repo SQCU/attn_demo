@@ -1,24 +1,42 @@
 """Explicit loader for the checked-in-source Dragon RNG AOT artifact."""
 
+import hashlib
+import json
 from pathlib import Path
-import sysconfig
+import platform
+import sys
 
 import torch
 
 
 ROOT = Path(__file__).resolve().parents[2]
-ARTIFACT = (
-    ROOT
-    / "native"
-    / "artifacts"
-    / f"dragon_draw_params{sysconfig.get_config_var('EXT_SUFFIX')}"
-)
+ARTIFACT_DIRECTORY = ROOT / "native" / "artifacts"
+MANIFEST = ARTIFACT_DIRECTORY / "dragon_draw_params_manifest.json"
 
 
-def load_dragon_draw_params_artifact() -> None:
+def artifact_key() -> str:
+    torch_abi = int(torch._C._GLIBCXX_USE_CXX11_ABI)
+    cuda = "cpu" if torch.version.cuda is None else f"cu{torch.version.cuda}"
+    return "-".join((
+        sys.platform,
+        platform.machine().lower(),
+        f"torch{torch.__version__.split('+', 1)[0]}",
+        cuda,
+        f"cxx11abi{torch_abi}",
+    )).replace("/", "_")
+
+
+def load_dragon_draw_params_artifact() -> Path:
     """Register the explicitly built artifact; never compile during loading."""
 
-    torch.ops.load_library(str(ARTIFACT))
+    manifest = json.loads(MANIFEST.read_text())
+    entry = manifest["artifacts"][artifact_key()]
+    artifact = ARTIFACT_DIRECTORY / str(entry["path"])
+    digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+    if digest != str(entry["sha256"]):
+        raise RuntimeError("Dragon draw artifact digest disagrees with manifest")
+    torch.ops.load_library(str(artifact))
+    return artifact
 
 
 def draw_dragon_params(
@@ -37,7 +55,9 @@ def draw_dragon_params(
 
 
 __all__ = [
-    "ARTIFACT",
+    "ARTIFACT_DIRECTORY",
+    "MANIFEST",
+    "artifact_key",
     "draw_dragon_params",
     "load_dragon_draw_params_artifact",
 ]

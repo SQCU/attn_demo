@@ -1,16 +1,33 @@
 """Build the explicit established-RNG Dragon parameter artifact."""
 
 from argparse import ArgumentParser
+import hashlib
+import json
 from pathlib import Path
+import platform
 import shutil
-import sysconfig
+import sys
 
+import torch
 from torch.utils.cpp_extension import load
 
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "native" / "dragon_draw_params.cpp"
 ARTIFACT_DIRECTORY = ROOT / "native" / "artifacts"
+MANIFEST = ARTIFACT_DIRECTORY / "dragon_draw_params_manifest.json"
+
+
+def artifact_key() -> str:
+    torch_abi = int(torch._C._GLIBCXX_USE_CXX11_ABI)
+    cuda = "cpu" if torch.version.cuda is None else f"cu{torch.version.cuda}"
+    return "-".join((
+        sys.platform,
+        platform.machine().lower(),
+        f"torch{torch.__version__.split('+', 1)[0]}",
+        cuda,
+        f"cxx11abi{torch_abi}",
+    )).replace("/", "_")
 
 
 def main() -> None:
@@ -26,10 +43,17 @@ def main() -> None:
         is_python_module=False,
         verbose=True,
     )
-    suffix = sysconfig.get_config_var("EXT_SUFFIX")
-    destination = ARTIFACT_DIRECTORY / f"dragon_draw_params{suffix}"
+    key = artifact_key()
+    destination = ARTIFACT_DIRECTORY / f"dragon_draw_params-{key}.so"
     ARTIFACT_DIRECTORY.mkdir(parents=True, exist_ok=True)
     shutil.copy2(Path(module), destination)
+    digest = hashlib.sha256(destination.read_bytes()).hexdigest()
+    manifest = json.loads(MANIFEST.read_text())
+    manifest["artifacts"][key] = {
+        "path": destination.name,
+        "sha256": digest,
+    }
+    MANIFEST.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     print(destination)
 
 
