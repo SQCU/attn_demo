@@ -582,63 +582,6 @@ class EpsilonZTCFieldRVQ(nn.Module):
             entropy_bits_per_document=entropy_bits_per_document,
         )
 
-    @torch.compile(fullgraph=True, dynamic=True)
-    def _forward_incremental_vectors(
-        self,
-        log_critical_epsilon: torch.Tensor,
-        precision: torch.Tensor,
-        document_ids: torch.Tensor,
-        positions: torch.Tensor,
-        document_content_counts: torch.Tensor,
-        document_moment_sums: torch.Tensor,
-    ) -> tuple[torch.Tensor, torch.Tensor]:
-        """Run one compiled current-scale RVQ tensor program."""
-
-        source = torch.cat((log_critical_epsilon, precision.log()), dim=-1)
-        document_count = document_content_counts.shape[0]
-        features = self._position_features(positions)
-        current_moment_sums = self._document_moment_sums(
-            source,
-            features,
-            document_ids,
-            document_count,
-        )
-        next_moment_sums = document_moment_sums + current_moment_sums
-        document_latents = self.document_projection(
-            next_moment_sums
-            / document_content_counts.to(
-                next_moment_sums.dtype
-            ).clamp_min(1.0)[:, None]
-        )
-        # The incremental API does not expose an RVQ fit loss.  Computing its
-        # selected-code residual graph here was dead work: hard route search
-        # intentionally consumes detached latents and codebooks.
-        stage_ids = residual_vq_route_ids(document_latents, self.route_codes)
-        stages = torch.arange(
-            self.stage_count,
-            dtype=torch.int64,
-            device=stage_ids.device,
-        )[:, None]
-        document_atoms = self.atom_codes[
-            stages,
-            stage_ids.transpose(0, 1),
-        ].sum(dim=0)
-        document_biases = self.atom_biases[
-            stages,
-            stage_ids.transpose(0, 1),
-        ].sum(dim=0)
-        reconstructed = (
-            self.base_field[None].expand_as(source)
-            + torch.einsum(
-                "nd,nvd->nv",
-                features.float(),
-                document_atoms.index_select(0, document_ids),
-            )
-            + document_biases.index_select(0, document_ids)
-        )
-        straight_through = reconstructed + source - source.detach()
-        return straight_through, next_moment_sums
-
     def forward_incremental(
         self,
         field: ContinuousEpsilonZTCField,
@@ -656,24 +599,40 @@ class EpsilonZTCFieldRVQ(nn.Module):
         position basis, reorder, and program decode at every sampled scale.
         """
 
-        if document_moment_sums is None:
-            document_moment_sums = torch.zeros(
-                document_content_counts.shape[0],
-                self.route_codes.shape[-1],
-                dtype=torch.float32,
-                device=document_content_counts.device,
+        source = field.vectors().float()
+        document_count = document_content_counts.shape[0]
+        with torch.profiler.record_function("epsilon_ztc_rvq_position_basis"):
+            features = self._position_features(positions)
+        with torch.profiler.record_function("epsilon_ztc_rvq_document_moment"):
+            current_moment_sums = self._document_moment_sums(
+                source,
+                features,
+                document_ids,
+                document_count,
             )
-        with torch.profiler.record_function("epsilon_ztc_rvq_incremental"):
-            straight_through, next_moment_sums = (
-                self._forward_incremental_vectors(
-                    field.log_critical_epsilon,
-                    field.precision,
+            next_moment_sums = (
+                current_moment_sums
+                if document_moment_sums is None
+                else document_moment_sums + current_moment_sums
+            )
+            document_latents = self.document_projection(
+                next_moment_sums
+                / document_content_counts.to(
+                    next_moment_sums.dtype
+                ).clamp_min(1.0)[:, None]
+            )
+        with torch.profiler.record_function("epsilon_ztc_rvq_quantize"):
+            stage_ids, _ = self._quantize_document_latents(document_latents)
+        with torch.profiler.record_function("epsilon_ztc_rvq_program_decode"):
+            reconstructed = (
+                self.base_field[None].expand_as(source)
+                + self._selected_program_contributions(
+                    features,
                     document_ids,
-                    positions,
-                    document_content_counts,
-                    document_moment_sums,
+                    stage_ids,
                 )
             )
+        straight_through = reconstructed + source - source.detach()
         return (
             ContinuousEpsilonZTCField.from_vectors(straight_through),
             # Hard route IDs are selected from detached latents.  Keeping an
