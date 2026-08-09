@@ -44,12 +44,13 @@ class SparseFrontierSamplingConfig:
 class SparseFrontierSamplingTraceBatch:
     """Scale-packed A-policy supervision and device-resident corpus laws."""
 
-    scale_logits: tuple[torch.Tensor, ...]
-    scale_target_masks: tuple[torch.Tensor, ...]
-    scale_sampled_masks: tuple[torch.Tensor, ...]
-    scale_estimator_selections: tuple[torch.Tensor, ...]
-    scale_estimator_probabilities: tuple[float, ...]
-    executed_rows: int
+    logits: torch.Tensor
+    target_masks: torch.Tensor
+    sampled_masks: torch.Tensor
+    estimator_selections: torch.Tensor
+    scale_offsets: torch.Tensor
+    estimator_probabilities: torch.Tensor
+    logical_row_count: torch.Tensor
     document_scale_executed_row_counts: torch.Tensor
     document_scale_ground_truth_row_counts: torch.Tensor
     document_scale_ground_truth_capacities: torch.Tensor

@@ -262,7 +262,7 @@ class SparseFrontierTensorProgram:
     scale_capacities: torch.Tensor
     ground_truth_squared_sums: torch.Tensor
     ground_truth_valid_counts: torch.Tensor
-    estimator_probabilities: tuple[float, ...]
+    estimator_probabilities: torch.Tensor
     document_count: int
     target_device: torch.device
     current: _FrontierScale | None
@@ -271,7 +271,6 @@ class SparseFrontierTensorProgram:
     targets_by_scale: tuple[torch.Tensor, ...]
     samples_by_scale: tuple[torch.Tensor, ...]
     selections_by_scale: tuple[torch.Tensor, ...]
-    probabilities_by_scale: tuple[float, ...]
     counts_by_scale: tuple[torch.Tensor, ...]
 
     @property
@@ -306,13 +305,13 @@ def begin_sparse_frontier(
     )
     if len(perplexities) < maximum_scales:
         raise ValueError("frontier policy lacks an admitted-scale perplexity")
-    estimator_probabilities = tuple(
+    estimator_probabilities = torch.tensor(tuple(
         estimator_probability_from_perplexity(
             perplexities[scale],
             category_count=config.category_count,
         )
         for scale in range(maximum_scales)
-    )
+    ), dtype=torch.float32, device=target_device)
 
     ground_truth_squared_sums = (
         ground_truth_coefficients.ground_truth_scale_squared_sums
@@ -373,7 +372,6 @@ def begin_sparse_frontier(
         targets_by_scale=(),
         samples_by_scale=(),
         selections_by_scale=(),
-        probabilities_by_scale=(),
         counts_by_scale=(),
     )
     return program
@@ -498,10 +496,6 @@ def advance_sparse_frontier(
         targets_by_scale=(*program.targets_by_scale, targets),
         samples_by_scale=(*program.samples_by_scale, execution_masks),
         selections_by_scale=(*program.selections_by_scale, selections),
-        probabilities_by_scale=(
-            *program.probabilities_by_scale,
-            probability,
-        ),
         counts_by_scale=(
             *program.counts_by_scale,
             current.document_row_counts,
@@ -682,14 +676,13 @@ def finalize_sparse_frontier(
         ground_truth_coefficients=ground_truth_coefficients,
         token_layout=token_layout,
         trace=SparseFrontierSamplingTraceBatch(
-            scale_logits=tuple(logits_by_scale),
-            scale_target_masks=tuple(program.targets_by_scale),
-            scale_sampled_masks=tuple(program.samples_by_scale),
-            scale_estimator_selections=tuple(program.selections_by_scale),
-            scale_estimator_probabilities=tuple(program.probabilities_by_scale),
-            executed_rows=sum(
-                rows.ordinals.shape[0] for rows in execution_scales
-            ),
+            logits=torch.cat(tuple(logits_by_scale)),
+            target_masks=torch.cat(program.targets_by_scale),
+            sampled_masks=torch.cat(program.samples_by_scale),
+            estimator_selections=torch.cat(program.selections_by_scale),
+            scale_offsets=scale_offsets,
+            estimator_probabilities=program.estimator_probabilities,
+            logical_row_count=scale_offsets[-1:],
             document_scale_executed_row_counts=count_rows,
             document_scale_ground_truth_row_counts=torch.stack(tuple(
                 ground_truth_coefficients.scale_document_offsets[scale].diff()
