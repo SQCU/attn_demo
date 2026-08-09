@@ -1,0 +1,14 @@
+{
+  "experiment_configuration": "configs/sit_sparse_multilod_rca_bf16_projection_fp4_ffn_blocking.json",
+  "name": "sit_sparse_multilod_rca_bf16_projection_fp4_ffn_trace",
+  "checkpoint": {
+    "directory": "runs/sit_sparse_multilod_rca_bf16_projection_fp4_ffn_trace",
+    "save_every_training_seconds": 3600.0
+  },
+  "telemetry": {
+    "path": "runs/sit_sparse_multilod_rca_bf16_projection_fp4_ffn_trace/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_sparse_multilod_rca_bf16_projection_fp4_ffn_trace"
+  }
+}
