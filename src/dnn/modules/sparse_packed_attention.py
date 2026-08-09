@@ -305,6 +305,37 @@ def build_sparse_incremental_local_causal_block_mask(
         flat_candidates.to(torch.int32),
     )
     key_indices = key_indices_with_sentinel[:, :candidate_capacity]
+    compact_slots = torch.arange(
+        candidate_capacity,
+        dtype=torch.int64,
+        device=query_positions.device,
+    )
+    compact_live = compact_slots[None, :].lt(live_counts[:, None])
+    duplicate_boundary = compact_live & torch.cat((
+        torch.zeros(
+            (query_block_count, 1),
+            dtype=torch.bool,
+            device=query_positions.device,
+        ),
+        key_indices[:, 1:].eq(key_indices[:, :-1]),
+    ), dim=1)
+    unique_live = compact_live & ~duplicate_boundary
+    unique_counts = unique_live.sum(dim=1, dtype=torch.int32)
+    unique_destinations = unique_live.cumsum(dim=1, dtype=torch.int64) - 1
+    unique_destinations = torch.where(
+        unique_live,
+        unique_destinations,
+        torch.full_like(unique_destinations, candidate_capacity),
+    )
+    key_indices = torch.zeros(
+        (query_block_count, candidate_capacity + 1),
+        dtype=torch.int32,
+        device=query_positions.device,
+    ).scatter_(
+        1,
+        unique_destinations,
+        key_indices,
+    )[:, :candidate_capacity]
 
     def mask_mod(_batch, _head, query_index, key_index):
         same_document = (
@@ -314,7 +345,7 @@ def build_sparse_incremental_local_causal_block_mask(
         return same_document & distance.ge(0) & distance.lt(local_window)
 
     return BlockMask.from_kv_blocks(
-        kv_num_blocks=live_counts.view(1, 1, query_block_count),
+        kv_num_blocks=unique_counts.view(1, 1, query_block_count),
         kv_indices=key_indices.view(
             1, 1, query_block_count, candidate_capacity
         ),
