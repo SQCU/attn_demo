@@ -1,7 +1,7 @@
 """Device-dispatched source program for mixed analytic image fields.
 
-The sparse Haar traversal supplies point and region queries in one packed
-address space.  Source kinds are data, not Python control flow: a CUDA
+The sparse Haar traversal supplies coefficient-row and region queries in one
+packed address space. Source kinds are data, not Python control flow: a CUDA
 implementation reads ``document_kind_ids`` and interprets each document's
 parameter byte span and artifact descriptor in-device.  The operation owns no
 output allocation, so its caller can use stable high-water workspace pointers
@@ -35,10 +35,13 @@ class PackedAnalyticSourceProgram:
 
 @dataclass(frozen=True, slots=True)
 class PackedAnalyticFieldQueries:
-    """Point, dyadic-region, and document-energy queries in packed tensors."""
+    """Dyadic coefficient rows and document-energy queries in packed tensors.
 
-    point_document_ids: torch.Tensor
-    point_coordinates: torch.Tensor
+    A source kernel emits the exact discrete pixel-center Haar row used by the
+    endorsed codec. Point quadrature is deliberately absent: it changes both
+    coefficients and RMS and therefore defines a different task.
+    """
+
     row_document_ids: torch.Tensor
     row_scale_ids: torch.Tensor
     row_ordinals: torch.Tensor
@@ -52,7 +55,8 @@ class PackedAnalyticFieldQueries:
 class PackedAnalyticFieldOutputs:
     """Caller-owned result buffers with stable workspace addresses."""
 
-    point_values: torch.Tensor
+    row_values: torch.Tensor
+    row_valid_counts: torch.Tensor
     row_variation_upper_bounds: torch.Tensor
     document_rms: torch.Tensor
 
@@ -67,8 +71,6 @@ _SCHEMA.define(
     "Tensor artifact_float_values, "
     "Tensor artifact_integer_values, "
     "Tensor kind_artifact_descriptors, "
-    "Tensor point_document_ids, "
-    "Tensor point_coordinates, "
     "Tensor row_document_ids, "
     "Tensor row_scale_ids, "
     "Tensor row_ordinals, "
@@ -76,9 +78,10 @@ _SCHEMA.define(
     "Tensor row_spans, "
     "Tensor image_sizes, "
     "Tensor levels, "
-    "Tensor(a!) point_values, "
-    "Tensor(b!) row_variation_upper_bounds, "
-    "Tensor(c!) document_rms) -> ()"
+    "Tensor(a!) row_values, "
+    "Tensor(b!) row_valid_counts, "
+    "Tensor(c!) row_variation_upper_bounds, "
+    "Tensor(d!) document_rms) -> ()"
 )
 
 
@@ -97,8 +100,6 @@ def execute_packed_analytic_field(
         program.artifact_float_values,
         program.artifact_integer_values,
         program.kind_artifact_descriptors,
-        queries.point_document_ids,
-        queries.point_coordinates,
         queries.row_document_ids,
         queries.row_scale_ids,
         queries.row_ordinals,
@@ -106,7 +107,8 @@ def execute_packed_analytic_field(
         queries.row_spans,
         queries.image_sizes,
         queries.levels,
-        outputs.point_values,
+        outputs.row_values,
+        outputs.row_valid_counts,
         outputs.row_variation_upper_bounds,
         outputs.document_rms,
     )

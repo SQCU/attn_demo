@@ -4,7 +4,7 @@
     "mesh_pool_size": 12,
     "mesh_seed": 20260805,
     "crinkle_resolution": 1024,
-    "crinkle_cache_path": "/tmp/attn_demo_dragon_crinkle_order10_v1_1024_f32.pt",
+    "field_artifact_manifest": "native/artifacts/dragon_field_manifest.json",
     "channels": 3,
     "sampling_seed": 20260805,
     "dtype": "float32",

@@ -3,14 +3,15 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-import dragonviews
 import torch
 
 from src.data.analytic_sparse_haar import (
     AnalyticDyadicRowBatch,
     AnalyticFieldPointBatch,
     PackedAnalyticFieldGeometry,
+    PackedAnalyticTraversalWorkspace,
     PackedSparseHaarCoefficients,
+    allocate_analytic_traversal_workspace,
     analyze_batched_analytic_sparse_haar,
     fixed_gauss_legendre_two_point,
 )
@@ -20,6 +21,7 @@ from src.data.dragon_draw_params_aot import (
     load_dragon_draw_params_artifact,
 )
 from src.data.dragon_field_triton import sample_at_packed_tensors
+from src.data.dragon_field_artifact import load_dragon_field_artifact
 from src.data.image_serialization import ImageCoefficientSerialization
 
 
@@ -42,6 +44,7 @@ class DragonAnalyticSparseHaarSource:
     channels: int
     cells_per_brick: int
     winding_count: int
+    workspace: PackedAnalyticTraversalWorkspace
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,20 +166,28 @@ def open_source(
     geometry = values["geometry"]
     scale_depth = values["scale_depth"]
     load_dragon_draw_params_artifact()
-    dtype = getattr(torch, str(values["dtype"]))
-    sheets = dragonviews.sheet_pool(
-        int(values["mesh_pool_size"]),
-        int(values["mesh_seed"]),
-        device,
-        crinkle_res=int(values["crinkle_resolution"]),
-        dtype=dtype,
-        crinkle_cache_path=values["crinkle_cache_path"],
+    artifact = load_dragon_field_artifact(
+        values["field_artifact_manifest"],
+        mesh_pool_size=int(values["mesh_pool_size"]),
+        mesh_seed=int(values["mesh_seed"]),
+        crinkle_resolution=int(values["crinkle_resolution"]),
+        dtype=str(values["dtype"]),
+        device=device,
+    )
+    physical_width = 3 * int(values["channels"]) * serialization.cells_per_brick
+    initial_rows = 4096
+    workspace = allocate_analytic_traversal_workspace(
+        artifact.turns,
+        row_capacity=initial_rows,
+        point_capacity=initial_rows * serialization.cells_per_brick * 16,
+        maximum_scale_count=64,
+        physical_row_width=physical_width,
     )
     return DragonAnalyticSparseHaarSource(
-        turns=sheets.turns,
-        amplitudes=sheets.amplitudes,
-        crinkle=sheets[0].crinkle_grid,
-        planes=sheets.planes,
+        turns=artifact.turns,
+        amplitudes=artifact.amplitudes,
+        crinkle=artifact.crinkle,
+        planes=artifact.planes,
         sampling_seed=int(values["sampling_seed"]),
         target_coarsest_dimension=int(
             scale_depth["target_coarsest_dimension"]
@@ -188,7 +199,8 @@ def open_source(
         relative_epsilon=float(values["relative_epsilon"]),
         channels=int(values["channels"]),
         cells_per_brick=serialization.cells_per_brick,
-        winding_count=sheets.windings,
+        winding_count=artifact.winding_count,
+        workspace=workspace,
     )
 
 
@@ -254,6 +266,7 @@ def prepare_batch(
     batch = DragonAnalyticBatch(source, geometry, parameters)
     return analyze_batched_analytic_sparse_haar(
         geometry,
+        source.workspace,
         batch.evaluate_points,
         batch.bound_variation,
         batch.measure_rms,
