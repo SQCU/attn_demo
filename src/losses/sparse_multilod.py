@@ -353,18 +353,12 @@ def sparse_multilod_losses(
         normalized_target_rms_by_scale.square()
         - normalized_target_mean_by_scale.square()
     ).clamp_min(0.0).sqrt()
-    exact_squared = coefficients.ground_truth_scale_squared_sums.transpose(
-        0, 1
-    ).to(accumulation_dtype)
     exact_valid = coefficients.ground_truth_scale_valid_counts.transpose(
         0, 1
     ).to(accumulation_dtype)
-    exact_input_scales = torch.where(
-        exact_valid.gt(0) & exact_squared.gt(0),
-        (exact_valid / exact_squared.clamp_min(
-            torch.finfo(accumulation_dtype).tiny
-        )).sqrt(),
-        torch.ones_like(exact_squared),
+    exact_input_scales = (
+        prepared.coefficient_tokens.document_scale_input_scales.transpose(0, 1)
+        .to(accumulation_dtype)
     )
     scale_is_observed = exact_valid.gt(0).to(accumulation_dtype)
     normalization_log2_scale_rmse_by_scale = (
