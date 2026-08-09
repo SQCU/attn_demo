@@ -80,7 +80,6 @@ from .sparse_ordered_lookup import sparse_ordered_lookup
 from .analytic_sparse_haar import (
     PackedAnalyticFieldGeometry,
     PackedSparseHaarCoefficients,
-    analyze_batched_analytic_sparse_haar,
 )
 from .sparse_multilod_autoencoding import (
     SparseCoefficientAutoencodingBatch,
@@ -281,7 +280,6 @@ __all__ = [
     "SparseMultiLODDataModule",
     "PackedAnalyticFieldGeometry",
     "PackedSparseHaarCoefficients",
-    "analyze_batched_analytic_sparse_haar",
     "sparse_ordered_lookup",
     "SparseTreeRoute",
     "SparseTreeExecution",

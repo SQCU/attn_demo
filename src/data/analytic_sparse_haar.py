@@ -4,8 +4,6 @@ from dataclasses import dataclass
 
 import torch
 
-from .analytic_field_program import PackedAnalyticSourceProgram
-
 
 @dataclass(frozen=True, slots=True)
 class PackedAnalyticFieldGeometry:
@@ -283,46 +281,10 @@ def bind_sparse_haar_publication(
     )
 
 
-def analyze_batched_analytic_sparse_haar(
-    geometry: PackedAnalyticFieldGeometry,
-    source_program: PackedAnalyticSourceProgram,
-    workspace: PackedAnalyticTraversalWorkspace,
-) -> PackedSparseHaarCoefficients:
-    """Compatibility entry point over the explicit borrowed-tensor kernel."""
-
-    from .analytic_sparse_haar_triton import execute_sparse_haar_traversal
-
-    execute_sparse_haar_traversal(
-        geometry.image_sizes,
-        geometry.levels,
-        geometry.relative_epsilon,
-        source_program.document_kind_ids,
-        source_program.document_artifact_ids,
-        source_program.document_parameter_bytes,
-        source_program.document_parameter_offsets,
-        source_program.document_float_values,
-        source_program.document_float_offsets,
-        source_program.document_integer_values,
-        source_program.document_integer_offsets,
-        source_program.artifact_float_values,
-        source_program.artifact_integer_values,
-        source_program.kind_artifact_descriptors,
-        workspace,
-        maximum_scale_count=geometry.maximum_scale_count,
-        maximum_morton_bit_count=geometry.maximum_morton_bit_count,
-        maximum_field_depth=geometry.maximum_field_depth,
-        maximum_root_row_count=geometry.maximum_root_row_count,
-        channels=geometry.channels,
-        cells_per_brick=geometry.cells_per_brick,
-    )
-    return bind_sparse_haar_publication(geometry, workspace)
-
-
 __all__ = [
     "PackedAnalyticFieldGeometry",
     "PackedAnalyticTraversalWorkspace",
     "PackedSparseHaarCoefficients",
     "allocate_analytic_traversal_workspace",
-    "analyze_batched_analytic_sparse_haar",
     "bind_sparse_haar_publication",
 ]
