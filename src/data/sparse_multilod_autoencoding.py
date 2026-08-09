@@ -16,9 +16,6 @@ from .field_document_metadata import (
 from .configuration import load_data_source_configuration
 from .analytic_sparse_haar import PackedSparseHaarCoefficients
 from .image_serialization import ImageCoefficientSerialization
-from .sparse_frontier_sampling import (
-    SampledSparseFrontierBatch,
-)
 from .sparse_metadata_triton import (
     prepare_sparse_normalization_metadata_tensors,
 )
@@ -228,21 +225,27 @@ class SparseMultiLODDataModule:
     metadata_descriptor_width: int
     scale_normalization_fractional_bits: int
 
-    def prepare_sampled_batch(
+    def prepare_ground_truth_batch(
         self,
-        sampled: SampledSparseFrontierBatch,
+        coefficients: PackedSparseHaarCoefficients,
+        *,
+        token_layout: SparseCoefficientTokenLayout | None = None,
     ) -> SparseCoefficientAutoencodingBatch:
-        """Frame one configured physical microbatch as one ragged sequence."""
+        """Frame one GT publication as both execution and supervision.
+
+        The returned batch borrows the source publication's tensor slabs.  It
+        neither samples an alternate route nor copies coefficient storage.
+        """
 
         return prepare_sparse_multilod_batch(
-            sampled.execution_coefficients,
+            coefficients,
             serialization=self.serialization,
             metadata_descriptor_width=self.metadata_descriptor_width,
             scale_normalization_fractional_bits=(
                 self.scale_normalization_fractional_bits
             ),
-            token_layout=sampled.token_layout,
-            ground_truth_coefficients=sampled.ground_truth_coefficients,
+            token_layout=token_layout,
+            ground_truth_coefficients=coefficients,
         )
 
     def acquire_coefficient_program(
