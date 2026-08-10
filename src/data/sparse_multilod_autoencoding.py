@@ -32,11 +32,12 @@ from .sparse_tree_statistics import sparse_tree_law_from_packed
 from .sources.analytic_sparse_multilod import (
     AnalyticSparseMultiLODSource,
     StagedAnalyticSparseBatch,
-    acquire_batch as acquire_analytic_sparse_batch,
     open_source as open_analytic_sparse_source,
-    release_batch as release_analytic_sparse_batch,
-    retire_batch as retire_analytic_sparse_batch,
-    stage_batch as stage_analytic_sparse_batch,
+)
+from .sources.sparse_ztc_chain import (
+    SparseZTCChainSource,
+    StagedSparseZTCChainBatch,
+    open_source as open_sparse_ztc_chain_source,
 )
 
 
@@ -198,7 +199,7 @@ def prepare_sparse_multilod_batch(
 class SparseMultiLODDataModule:
     """Bind device sample identities to one flat sparse tensor publication."""
 
-    source: AnalyticSparseMultiLODSource
+    source: AnalyticSparseMultiLODSource | SparseZTCChainSource
     serialization: ImageCoefficientSerialization
     metadata_descriptor_width: int
     scale_normalization_fractional_bits: int
@@ -228,34 +229,30 @@ class SparseMultiLODDataModule:
     def acquire_coefficient_program(
         self,
         document_count: int,
-    ) -> StagedAnalyticSparseBatch | None:
+    ) -> StagedAnalyticSparseBatch | StagedSparseZTCChainBatch | None:
         """Borrow one source-owned identity and tensor-program slot."""
 
-        return acquire_analytic_sparse_batch(self.source, document_count)
+        return self.source.acquire_batch(document_count)
 
     def stage_coefficient_program(
         self,
-        staged: StagedAnalyticSparseBatch,
+        staged: StagedAnalyticSparseBatch | StagedSparseZTCChainBatch,
         maximum_scale_count: int,
     ) -> None:
-        stage_analytic_sparse_batch(
-            self.source, staged, maximum_scale_count
-        )
+        self.source.stage_batch(staged, maximum_scale_count)
 
     def retire_coefficient_program(
         self,
-        staged: StagedAnalyticSparseBatch,
+        staged: StagedAnalyticSparseBatch | StagedSparseZTCChainBatch,
     ) -> PackedSparseHaarCoefficients | None:
-        return retire_analytic_sparse_batch(self.source, staged)
+        return self.source.retire_batch(staged)
 
     def release_coefficient_program(
         self,
-        staged: StagedAnalyticSparseBatch,
+        staged: StagedAnalyticSparseBatch | StagedSparseZTCChainBatch,
         consumer_stream: torch.cuda.Stream,
     ) -> None:
-        release_analytic_sparse_batch(
-            self.source, staged, consumer_stream
-        )
+        self.source.release_batch(staged, consumer_stream)
 
     def prepare_corpus_initialization(
         self,
@@ -308,10 +305,14 @@ def open_sparse_multilod_data_module(
 ) -> SparseMultiLODDataModule:
     """Bind one sparse coefficient producer without a dense adapter."""
 
-    state = open_analytic_sparse_source(
-        config=config,
-        device=device,
-        serialization=serialization,
+    values = config if isinstance(config, Mapping) else vars(config)
+    open_source = (
+        open_sparse_ztc_chain_source
+        if str(values["modality"]) == "sparse_ztc_chain"
+        else open_analytic_sparse_source
+    )
+    state = open_source(
+        config=config, device=device, serialization=serialization
     )
     return SparseMultiLODDataModule(
         source=state,

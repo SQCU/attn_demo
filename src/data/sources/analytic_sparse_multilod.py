@@ -144,6 +144,30 @@ class AnalyticSparseMultiLODSource:
     initial_document_capacity: int
     initial_scale_capacity: int
 
+    def acquire_batch(
+        self, document_count: int
+    ) -> StagedAnalyticSparseBatch | None:
+        return acquire_batch(self, document_count)
+
+    def stage_batch(
+        self,
+        staged: StagedAnalyticSparseBatch,
+        maximum_scale_count: int,
+    ) -> None:
+        stage_batch(self, staged, maximum_scale_count)
+
+    def retire_batch(
+        self, staged: StagedAnalyticSparseBatch
+    ) -> PackedSparseHaarCoefficients | None:
+        return retire_batch(self, staged)
+
+    def release_batch(
+        self,
+        staged: StagedAnalyticSparseBatch,
+        consumer_stream: torch.cuda.Stream,
+    ) -> None:
+        release_batch(self, staged, consumer_stream)
+
 
 def _mapping(values: object) -> Mapping[str, object]:
     return values if isinstance(values, Mapping) else vars(values)

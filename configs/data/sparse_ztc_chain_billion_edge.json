@@ -1,0 +1,9 @@
+{
+  "config": {
+    "modality": "sparse_ztc_chain",
+    "edge_power": 30,
+    "coarsest_power": 4,
+    "channels": 3,
+    "initial_document_capacity": 128
+  }
+}

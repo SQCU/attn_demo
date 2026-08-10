@@ -1,0 +1,55 @@
+{
+  "name": "sit_sparse_extreme_train_eval",
+  "experiment_configuration": "configs/sit_continuous_sparse_multilod_diloco_10min.json",
+  "model": {
+    "epsilon_ztc_field": {
+      "projection": {
+        "backend": "torch_bf16"
+      }
+    },
+    "encoder_backbone": {
+      "projection": {
+        "backend": "torch_bf16"
+      },
+      "ffn": {
+        "training_precision": "configured"
+      }
+    },
+    "decoder_backbone": {
+      "projection": {
+        "backend": "torch_bf16"
+      },
+      "ffn": {
+        "training_precision": "configured"
+      }
+    }
+  },
+  "data": {
+    "configuration": "configs/data/sparse_ztc_chain_billion_edge.json"
+  },
+  "training": {
+    "maximum_training_seconds": 0.01,
+    "physical_microbatch": 1,
+    "control_update_every_steps": 1,
+    "telemetry_every_steps": 1,
+    "resolution_curriculum": {
+      "initial_completed_scale_count": 27,
+      "admission_fraction": 0.5,
+      "minimum_occupied_row_similarity": 0.5,
+      "maximum_occupancy_js": 0.05,
+      "maximum_public_overhead_to_ground_truth_ratio": 0.5,
+      "ema_new_weight": 0.1,
+      "minimum_observations": 32
+    }
+  },
+  "diloco": {
+    "enabled": false
+  },
+  "checkpoint": {
+    "directory": "runs/sit_sparse_extreme_train_eval",
+    "save_every_training_seconds": 3600.0
+  },
+  "telemetry": {
+    "path": "runs/sit_sparse_extreme_train_eval/training.jsonl"
+  }
+}
