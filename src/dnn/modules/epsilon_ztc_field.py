@@ -398,8 +398,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
             address_row_base,
             self.position_embeddings.weight,
             logical_row_count,
-            workspace.position_embeddings,
-            workspace.position_weight_gradient,
+            workspace,
             radix_count=self.position_radix_count,
         )
         normalized = counted_layer_norm(
@@ -427,8 +426,6 @@ class EpsilonZTCFieldRVQ(nn.Module):
         return copy_counted_epsilon_ztc_features(
             features,
             logical_row_count,
-            workspace.position_features,
-            workspace.position_feature_gradient,
         )
 
     def _document_latents(
@@ -497,8 +494,6 @@ class EpsilonZTCFieldRVQ(nn.Module):
                 copy_counted_epsilon_ztc_features(
                     source,
                     logical_row_count,
-                    workspace.source_projection_input,
-                    workspace.source_projection_input_gradient,
                 ),
                 logical_row_count,
             )
@@ -509,9 +504,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
             features,
             document_ids,
             logical_row_count,
-            workspace.document_moment_sums,
-            workspace.document_source_gradient,
-            workspace.document_feature_gradient,
+            workspace,
             document_count=document_count,
         )
         lengths = document_offsets.diff().to(moment.dtype).clamp_min(1.0)
@@ -841,9 +834,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
             field.log_critical_epsilon,
             field.precision,
             logical_row_count,
-            workspace.source_vectors,
-            workspace.field_location_gradient,
-            workspace.field_precision_gradient,
+            workspace,
         )
         features = self._position_features_counted_sequence(
             positions,
@@ -899,8 +890,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
                 precision=counted_epsilon_ztc_public_precision(
                     public,
                     logical_row_count,
-                    workspace.public_precision,
-                    workspace.public_vector_gradient,
+                    workspace,
                 ),
             ),
             fit_loss=field_fit_loss + quantized.fit_loss,

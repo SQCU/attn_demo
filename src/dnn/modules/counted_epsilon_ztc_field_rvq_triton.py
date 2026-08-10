@@ -502,10 +502,9 @@ class _CountedFieldVectors(torch.autograd.Function):
         location,
         precision,
         logical_row_count,
-        output,
-        location_gradient,
-        precision_gradient,
+        workspace,
     ):
+        output = workspace.source_vectors
         _field_vectors_forward_kernel[
             (_rvq_program_count(output.shape[0], 128),)
         ](
@@ -516,23 +515,18 @@ class _CountedFieldVectors(torch.autograd.Function):
             ROW_CAPACITY=output.shape[0],
             BLOCK=128,
         )
-        ctx.mark_dirty(output)
         ctx.save_for_backward(
             precision,
             logical_row_count,
-            location_gradient,
-            precision_gradient,
         )
+        ctx.workspace = workspace
         return output
 
     @staticmethod
     def backward(ctx, output_gradient):
-        (
-            precision,
-            logical_row_count,
-            location_gradient,
-            precision_gradient,
-        ) = ctx.saved_tensors
+        precision, logical_row_count = ctx.saved_tensors
+        location_gradient = ctx.workspace.field_location_gradient
+        precision_gradient = ctx.workspace.field_precision_gradient
         location_gradient.zero_()
         precision_gradient.zero_()
         _field_vectors_backward_kernel[
@@ -553,8 +547,6 @@ class _CountedFieldVectors(torch.autograd.Function):
             precision_gradient,
             None,
             None,
-            None,
-            None,
         )
 
 
@@ -562,9 +554,7 @@ def counted_epsilon_ztc_field_vectors(
     location: torch.Tensor,
     precision: torch.Tensor,
     logical_row_count: torch.Tensor,
-    output: torch.Tensor,
-    location_gradient: torch.Tensor,
-    precision_gradient: torch.Tensor,
+    workspace: CountedEpsilonZTCFieldRVQWorkspace,
 ) -> torch.Tensor:
     """Form the eight codec coordinates for only device-published rows."""
 
@@ -572,9 +562,7 @@ def counted_epsilon_ztc_field_vectors(
         location,
         precision,
         logical_row_count,
-        output,
-        location_gradient,
-        precision_gradient,
+        workspace,
     )
 
 
@@ -678,10 +666,11 @@ class _CountedPositionEmbedding(torch.autograd.Function):
         address_row_base,
         weight,
         logical_row_count,
-        output,
-        weight_gradient,
+        workspace,
         radix_count,
     ):
+        output = workspace.position_embeddings
+        weight_gradient = workspace.position_weight_gradient
         width = weight.shape[1]
         block = min(256, triton.next_power_of_2(width))
         _position_embedding_forward_kernel[
@@ -701,7 +690,6 @@ class _CountedPositionEmbedding(torch.autograd.Function):
             RADICES=radix_count,
             BLOCK=block,
         )
-        ctx.mark_dirty(output)
         ctx.save_for_backward(
             scale_ids,
             ordinals,
@@ -745,7 +733,7 @@ class _CountedPositionEmbedding(torch.autograd.Function):
             GRADIENT_COLUMN_STRIDE=output_gradient.stride(1),
             BLOCK=block,
         )
-        return None, None, None, weight_gradient, None, None, None, None
+        return None, None, None, weight_gradient, None, None, None
 
 
 def counted_epsilon_ztc_field_position_embedding(
@@ -754,8 +742,7 @@ def counted_epsilon_ztc_field_position_embedding(
     address_row_base: torch.Tensor,
     weight: torch.Tensor,
     logical_row_count: torch.Tensor,
-    output: torch.Tensor,
-    weight_gradient: torch.Tensor,
+    workspace: CountedEpsilonZTCFieldRVQWorkspace,
     *,
     radix_count: int,
 ) -> torch.Tensor:
@@ -767,8 +754,7 @@ def counted_epsilon_ztc_field_position_embedding(
         address_row_base,
         weight,
         logical_row_count,
-        output,
-        weight_gradient,
+        workspace,
         radix_count,
     )
 
@@ -849,7 +835,8 @@ def _copy_counted_backward_kernel(
 
 class _CopyCounted(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, source, logical_row_count, destination, input_gradient):
+    def forward(ctx, source, logical_row_count):
+        destination = torch.empty_like(source)
         grid = (
             _rvq_program_count(source.shape[0], 16),
             triton.cdiv(source.shape[1], 64),
@@ -863,15 +850,14 @@ class _CopyCounted(torch.autograd.Function):
             BLOCK_ROWS=16,
             BLOCK_COLUMNS=64,
         )
-        ctx.mark_dirty(destination)
-        ctx.save_for_backward(logical_row_count, input_gradient)
+        ctx.save_for_backward(logical_row_count)
         ctx.shape = source.shape
         return destination
 
     @staticmethod
     def backward(ctx, output_gradient):
-        logical_row_count, input_gradient = ctx.saved_tensors
-        input_gradient.zero_()
+        (logical_row_count,) = ctx.saved_tensors
+        input_gradient = torch.empty_like(output_gradient)
         _copy_counted_backward_kernel[(
             _rvq_program_count(ctx.shape[0], 16),
             triton.cdiv(ctx.shape[1], 64),
@@ -886,22 +872,18 @@ class _CopyCounted(torch.autograd.Function):
             BLOCK_ROWS=16,
             BLOCK_COLUMNS=64,
         )
-        return input_gradient, None, None, None
+        return input_gradient, None
 
 
 def copy_counted_epsilon_ztc_features(
     source: torch.Tensor,
     logical_row_count: torch.Tensor,
-    destination: torch.Tensor,
-    input_gradient: torch.Tensor,
 ) -> torch.Tensor:
-    """Publish a differentiable counted result in caller-owned storage."""
+    """Publish a functional counted result without an aliased autograd input."""
 
     return _CopyCounted.apply(
         source,
         logical_row_count,
-        destination,
-        input_gradient,
     )
 
 
@@ -1045,11 +1027,12 @@ class _CountedDocumentMoments(torch.autograd.Function):
         features,
         document_ids,
         logical_row_count,
-        output,
-        source_gradient,
-        feature_gradient,
+        workspace,
         document_count,
     ):
+        output = workspace.document_moment_sums
+        source_gradient = workspace.document_source_gradient
+        feature_gradient = workspace.document_feature_gradient
         width = source.shape[1]
         _zero_moments_kernel[
             (
@@ -1080,15 +1063,13 @@ class _CountedDocumentMoments(torch.autograd.Function):
             BLOCK_ROWS=8,
             BLOCK_COLUMNS=32,
         )
-        ctx.mark_dirty(output)
         ctx.save_for_backward(
             source,
             features,
             document_ids,
             logical_row_count,
-            source_gradient,
-            feature_gradient,
         )
+        ctx.workspace = workspace
         ctx.document_count = document_count
         return output
 
@@ -1099,9 +1080,9 @@ class _CountedDocumentMoments(torch.autograd.Function):
             features,
             document_ids,
             logical_row_count,
-            source_gradient,
-            feature_gradient,
         ) = ctx.saved_tensors
+        source_gradient = ctx.workspace.document_source_gradient
+        feature_gradient = ctx.workspace.document_feature_gradient
         width = source.shape[1]
         source_gradient.zero_()
         feature_gradient.zero_()
@@ -1133,8 +1114,6 @@ class _CountedDocumentMoments(torch.autograd.Function):
             None,
             None,
             None,
-            None,
-            None,
         )
 
 
@@ -1143,9 +1122,7 @@ def counted_epsilon_ztc_document_moments(
     features: torch.Tensor,
     document_ids: torch.Tensor,
     logical_row_count: torch.Tensor,
-    output: torch.Tensor,
-    source_gradient: torch.Tensor,
-    feature_gradient: torch.Tensor,
+    workspace: CountedEpsilonZTCFieldRVQWorkspace,
     *,
     document_count: int,
 ) -> torch.Tensor:
@@ -1156,9 +1133,7 @@ def counted_epsilon_ztc_document_moments(
         features,
         document_ids,
         logical_row_count,
-        output,
-        source_gradient,
-        feature_gradient,
+        workspace,
         document_count,
     )
     return moments[:document_count]
@@ -1470,7 +1445,9 @@ def _public_precision_backward_kernel(
 
 class _CountedPublicPrecision(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, vectors, logical_row_count, output, vectors_gradient):
+    def forward(ctx, vectors, logical_row_count, workspace):
+        output = workspace.public_precision
+        vectors_gradient = workspace.public_vector_gradient
         _public_precision_forward_kernel[
             (_rvq_program_count(vectors.shape[0], 128),)
         ](
@@ -1480,18 +1457,18 @@ class _CountedPublicPrecision(torch.autograd.Function):
             ROW_CAPACITY=vectors.shape[0],
             BLOCK=128,
         )
-        ctx.mark_dirty(output)
         ctx.save_for_backward(
             vectors,
             output,
             logical_row_count,
-            vectors_gradient,
         )
+        ctx.workspace = workspace
         return output
 
     @staticmethod
     def backward(ctx, output_gradient):
-        vectors, output, logical_row_count, vectors_gradient = ctx.saved_tensors
+        vectors, output, logical_row_count = ctx.saved_tensors
+        vectors_gradient = ctx.workspace.public_vector_gradient
         vectors_gradient.zero_()
         _public_precision_backward_kernel[
             (_rvq_program_count(vectors.shape[0], 128),)
@@ -1508,22 +1485,20 @@ class _CountedPublicPrecision(torch.autograd.Function):
         )
         # The location half receives its independent gradient through the
         # public-vector view; this operation owns only the log-precision half.
-        return vectors_gradient, None, None, None
+        return vectors_gradient, None, None
 
 
 def counted_epsilon_ztc_public_precision(
     vectors: torch.Tensor,
     logical_row_count: torch.Tensor,
-    output: torch.Tensor,
-    vectors_gradient: torch.Tensor,
+    workspace: CountedEpsilonZTCFieldRVQWorkspace,
 ) -> torch.Tensor:
     """Exponentiate only live public log-precision coordinates."""
 
     return _CountedPublicPrecision.apply(
         vectors,
         logical_row_count,
-        output,
-        vectors_gradient,
+        workspace,
     )
 
 

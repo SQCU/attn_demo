@@ -256,15 +256,15 @@ class _CountedProjectionScatter(torch.autograd.Function):
         detail_count,
         logical_count,
         source_index_base,
-        output,
-        coarse_gradient,
-        detail_gradient,
+        workspace,
     ):
+        output = workspace.projected_output
+        coarse_gradient = workspace.coarse_gradient
+        detail_gradient = workspace.detail_gradient
         if output.shape != coarse.shape:
             raise ValueError("projection output workspace has the wrong shape")
         if coarse_gradient.shape != coarse.shape or detail_gradient.shape != coarse.shape:
             raise ValueError("projection gradient workspace has the wrong shape")
-        ctx.mark_dirty(output)
         row_programs = min(triton.cdiv(output.shape[0], 16), 128)
         grid = (
             row_programs,
@@ -338,8 +338,6 @@ class _CountedProjectionScatter(torch.autograd.Function):
             None,
             None,
             None,
-            None,
-            None,
         )
 
 
@@ -364,9 +362,7 @@ def scatter_counted_projected_rows(
         detail_count,
         logical_row_count,
         source_index_base,
-        workspace.projected_output,
-        workspace.coarse_gradient,
-        workspace.detail_gradient,
+        workspace,
     )
 
 

@@ -618,11 +618,11 @@ class _CountedRouteSupervision(torch.autograd.Function):
         target_masks,
         target_logical_count,
         estimator_selections,
-        selected_masks,
-        location_gradient,
-        precision_gradient,
+        workspace,
     ):
-        ctx.mark_dirty(selected_masks)
+        selected_masks = workspace.selected_masks
+        location_gradient = workspace.location_gradient
+        precision_gradient = workspace.precision_gradient
         nll_sum = torch.zeros((), dtype=torch.float32, device=locations.device)
         correct_count = torch.zeros(
             (), dtype=torch.int64, device=locations.device
@@ -712,7 +712,7 @@ class _CountedRouteSupervision(torch.autograd.Function):
         return (
             ctx.location_gradient,
             ctx.precision_gradient,
-        ) + (None,) * 15
+        ) + (None,) * 13
 
 
 def counted_route_supervision(
@@ -749,9 +749,7 @@ def counted_route_supervision(
         target_masks,
         target_logical_count,
         estimator_selections,
-        workspace.selected_masks,
-        workspace.location_gradient,
-        workspace.precision_gradient,
+        workspace,
     )
 
 

@@ -409,9 +409,9 @@ class _SparseRouteLatentJoin(torch.autograd.Function):
         source_to_sequence,
         source_latents,
         source_index_base,
-        output,
         workspace,
     ):
+        output = workspace.output
         if workspace.query_capacity != query_ordinals.shape[0]:
             raise ValueError("latent join query capacity does not match")
         if workspace.source_capacity != source_latents.shape[0]:
@@ -456,7 +456,6 @@ class _SparseRouteLatentJoin(torch.autograd.Function):
         )
         ctx.source_index_base = source_index_base
         ctx.workspace = workspace
-        ctx.mark_dirty(output)
         return output
 
     @staticmethod
@@ -503,7 +502,7 @@ class _SparseRouteLatentJoin(torch.autograd.Function):
             OUTPUT_GRADIENT_COLUMN_STRIDE=output_gradient.stride(1),
             BLOCK=triton.next_power_of_2(source_gradient.shape[1]),
         )
-        return (None,) * 9 + (source_gradient,) + (None,) * 3
+        return (None,) * 9 + (source_gradient,) + (None,) * 2
 
 
 def sparse_route_latent_join(
@@ -535,7 +534,6 @@ def sparse_route_latent_join(
         source_to_sequence,
         source_latents,
         source_index_base,
-        workspace.output,
         workspace,
     )
 
@@ -693,9 +691,9 @@ class _SparseRouteAddressSelectJoin(torch.autograd.Function):
         query_values,
         source_values,
         source_index_base,
-        output,
         workspace,
     ):
+        output = workspace.output
         if workspace.query_capacity != query_values.shape[0]:
             raise ValueError("address join query capacity does not match")
         if workspace.source_capacity != source_values.shape[0]:
@@ -745,7 +743,6 @@ class _SparseRouteAddressSelectJoin(torch.autograd.Function):
         )
         ctx.source_index_base = source_index_base
         ctx.workspace = workspace
-        ctx.mark_dirty(output)
         return output
 
     @staticmethod
@@ -810,7 +807,7 @@ class _SparseRouteAddressSelectJoin(torch.autograd.Function):
         return (
             (None,) * 10
             + (workspace.query_gradient, workspace.source_gradient)
-            + (None,) * 3
+            + (None,) * 2
         )
 
 
@@ -847,7 +844,6 @@ def sparse_route_address_select_join(
         query_values,
         source_values,
         source_index_base,
-        workspace.output,
         workspace,
     )
 
