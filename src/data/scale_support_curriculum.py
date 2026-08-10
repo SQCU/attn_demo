@@ -444,9 +444,7 @@ class ScaleSupportCurriculum:
         public_route_rows = sum(public_route_tokens_per_document)
         semantic_metadata_rows = sum(semantic_metadata_tokens_per_document)
         geometry_words = sum(geometry_words_per_document)
-        public_overhead_rows = (
-            public_route_rows + semantic_metadata_rows + geometry_words
-        )
+        public_overhead_rows = public_route_rows + semantic_metadata_rows
         representation_to_ground_truth_ratio = (
             (b_sampled_rows + public_overhead_rows)
             / max(ground_truth_rows, 1)

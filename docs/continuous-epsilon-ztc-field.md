@@ -303,6 +303,9 @@ analytic capacities separately because their per-document selectors are
 independent. A new scale is admitted only after both estimator-authored sample
 sets meet the literal half-of-ground-truth-sparsity floor, occupied-row
 similarity, distribution-divergence, and public-overhead gates.
+The public-overhead gate counts actual route and metadata sequence rows. Exact
+geometry and epsilon header scalars are reported separately as serialized
+words; they are not transformer context rows.
 
 One `[document]` device operand selects GT or deterministic estimator lowering
 independently for A and B and independently for every document in the same
