@@ -885,7 +885,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             encoder_execution_layout.field_literal_terminal,
             execution.logical_row_count,
         )
-        estimate = estimator(
+        estimate = estimator.forward_counted(
             PackedEpsilonZTCSequence(
                 states=packed.values,
                 document_offsets=packed.document_offsets,
@@ -902,6 +902,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                     encoder_execution_layout.field_block_mask
                 ),
             ),
+            rvq_workspace,
         )
         return estimate, header_states, packed.values
 

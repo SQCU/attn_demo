@@ -1229,13 +1229,12 @@ class EpsilonZTCFieldEstimator(nn.Module):
     ) -> EpsilonZTCFieldEstimate:
         """Apply the one shared A/B estimator and counted RVQ boundary."""
 
-        head_result = self.head.forward_counted(
+        head_result = self.head(
             sequence.states,
+            sequence.document_offsets,
             sequence.positions,
             sequence.query_indices,
             sequence.contextualizer_block_mask,
-            sequence.packed_logical_row_count,
-            sequence.field_logical_row_count,
         )
         field = head_result.field
         pre_rvq_context_finite_fraction = torch.isfinite(
