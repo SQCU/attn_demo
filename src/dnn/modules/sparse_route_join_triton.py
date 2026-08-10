@@ -538,7 +538,10 @@ def sparse_route_latent_join(
     )
 
 
-@triton.jit
+@triton.jit(
+    do_not_specialize=["SOURCE_CAPACITY"],
+    do_not_specialize_on_alignment=["SOURCE_CAPACITY"],
+)
 def _address_select_join_kernel(
     query_scales,
     query_documents,
@@ -555,7 +558,7 @@ def _address_select_join_kernel(
     output,
     SOURCE_INDEX_BASE: tl.constexpr,
     QUERY_CAPACITY: tl.constexpr,
-    SOURCE_CAPACITY: tl.constexpr,
+    SOURCE_CAPACITY,
     SOURCE_VALUE_CAPACITY: tl.constexpr,
     WIDTH: tl.constexpr,
     SEARCH_STEPS: tl.constexpr,
@@ -604,7 +607,10 @@ def _address_select_join_kernel(
     )
 
 
-@triton.jit
+@triton.jit(
+    do_not_specialize=["SOURCE_CAPACITY"],
+    do_not_specialize_on_alignment=["SOURCE_CAPACITY"],
+)
 def _address_select_join_backward_kernel(
     query_scales,
     query_documents,
@@ -621,7 +627,7 @@ def _address_select_join_backward_kernel(
     source_gradient,
     SOURCE_INDEX_BASE: tl.constexpr,
     QUERY_CAPACITY: tl.constexpr,
-    SOURCE_CAPACITY: tl.constexpr,
+    SOURCE_CAPACITY,
     SOURCE_VALUE_CAPACITY: tl.constexpr,
     WIDTH: tl.constexpr,
     SEARCH_STEPS: tl.constexpr,
@@ -726,7 +732,7 @@ class _SparseRouteAddressSelectJoin(torch.autograd.Function):
             SOURCE_CAPACITY=source_ordinals.shape[0],
             SOURCE_VALUE_CAPACITY=source_values.shape[0],
             WIDTH=query_values.shape[1],
-            SEARCH_STEPS=max(1, source_ordinals.shape[0].bit_length()),
+            SEARCH_STEPS=32,
             BLOCK=triton.next_power_of_2(query_values.shape[1]),
         )
         ctx.save_for_backward(
@@ -797,7 +803,7 @@ class _SparseRouteAddressSelectJoin(torch.autograd.Function):
             SOURCE_CAPACITY=source_ordinals.shape[0],
             SOURCE_VALUE_CAPACITY=workspace.source_gradient.shape[0],
             WIDTH=workspace.query_gradient.shape[1],
-            SEARCH_STEPS=max(1, source_ordinals.shape[0].bit_length()),
+            SEARCH_STEPS=32,
             OUTPUT_GRADIENT_ROW_STRIDE=output_gradient.stride(0),
             OUTPUT_GRADIENT_COLUMN_STRIDE=output_gradient.stride(1),
             BLOCK=triton.next_power_of_2(
