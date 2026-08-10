@@ -94,6 +94,7 @@ from .sparse_multilod_autoencoding import (
     SparseMultiLODDataModule,
     open_sparse_multilod_data_module,
     open_sparse_multilod_autoencoding_data_module,
+    prepare_sparse_multilod_batch,
     prepare_sparse_multilod_metadata,
     sparse_scale_input_scales_from_metadata_rows,
 )
@@ -108,6 +109,7 @@ from .sparse_tree_statistics import (
     sparse_tree_law_from_packed,
     sparse_tree_law_to,
 )
+from .sparse_ztc_example import sparse_ztc_chain_image
 from .configuration import load_data_source_configuration
 from .token_rate import LogUniformTokenRate
 from .codec_tasks import (
@@ -295,6 +297,7 @@ __all__ = [
     "prepare_spectral_patches",
     "open_sparse_multilod_data_module",
     "open_sparse_multilod_autoencoding_data_module",
+    "prepare_sparse_multilod_batch",
     "prepare_sparse_coefficient_tokens",
     "combine_sparse_tree_laws",
     "compare_sparse_tree_laws",
@@ -304,6 +307,7 @@ __all__ = [
     "sparse_tree_law_from_packed",
     "sparse_tree_law_to",
     "sparse_tree_route_from_coefficients",
+    "sparse_ztc_chain_image",
     "estimator_probability_from_perplexity",
     "fill_sparse_policy_operand_arena",
     "prepare_sparse_multilod_metadata",
