@@ -23,6 +23,7 @@ from de_fault_transformer.counted_terminal import (
     counted_bias,
     counted_layer_norm,
     counted_silu,
+    counted_softplus,
 )
 
 from src.data.epsilon_ztc_field import EpsilonZTCFieldTargets
@@ -143,6 +144,7 @@ class PackedEpsilonZTCSequence(NamedTuple):
     document_offsets: torch.Tensor
     positions: torch.Tensor
     query_indices: torch.Tensor
+    packed_logical_row_count: torch.Tensor
     field_document_offsets: torch.Tensor
     field_positions: torch.Tensor
     field_logical_row_count: torch.Tensor
@@ -978,6 +980,38 @@ class _EpsilonZTCFieldHead(nn.Module):
         )
         return self._field_from_contextual(contextual)
 
+    def forward_counted(
+        self,
+        states: torch.Tensor,
+        positions: torch.Tensor,
+        query_indices: torch.Tensor,
+        block_mask: BlockMask,
+        packed_logical_row_count: torch.Tensor,
+        query_logical_row_count: torch.Tensor,
+    ) -> ContinuousEpsilonZTCField:
+        """Emit field rows without evaluating either packed-capacity tail."""
+
+        contextual = self.contextualizer.contextualize_masked_counted(
+            states,
+            positions,
+            query_indices,
+            block_mask,
+            packed_logical_row_count,
+            query_logical_row_count,
+        )
+        parameters = self.contextualizer.project_state_counted(
+            contextual,
+            query_logical_row_count,
+        )
+        return ContinuousEpsilonZTCField(
+            log_critical_epsilon=parameters[:, :4],
+            precision=counted_softplus(
+                parameters[:, 4:],
+                query_logical_row_count,
+                offset=self.minimum_precision,
+            ),
+        )
+
     def _field_from_contextual(
         self,
         contextual: torch.Tensor,
@@ -1115,6 +1149,21 @@ class EpsilonZTCFieldEstimator(nn.Module):
             sequence.contextualizer_block_mask,
         )
 
+    def estimate_field_counted(
+        self,
+        sequence: PackedEpsilonZTCSequence,
+    ) -> ContinuousEpsilonZTCField:
+        """Estimate the direct field under packed and query terminals."""
+
+        return self.head.forward_counted(
+            sequence.states,
+            sequence.positions,
+            sequence.query_indices,
+            sequence.contextualizer_block_mask,
+            sequence.packed_logical_row_count,
+            sequence.field_logical_row_count,
+        )
+
     def forward(
         self,
         sequence: PackedEpsilonZTCSequence,
@@ -1140,7 +1189,7 @@ class EpsilonZTCFieldEstimator(nn.Module):
     ) -> EpsilonZTCFieldEstimate:
         """Apply the one shared A/B estimator and counted RVQ boundary."""
 
-        field = self.estimate_field(sequence)
+        field = self.estimate_field_counted(sequence)
         program = self.rvq.forward_counted(
             field,
             sequence.field_document_offsets,
