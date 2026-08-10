@@ -604,18 +604,17 @@ class _CountedRouteSupervision(torch.autograd.Function):
         selected_masks,
         location_gradient,
         precision_gradient,
-        nll_sum,
-        correct_count,
-        supervised_count,
         scale,
     ):
-        ctx.mark_dirty(selected_masks, nll_sum, correct_count, supervised_count)
+        ctx.mark_dirty(selected_masks)
+        nll_sum = torch.zeros((), dtype=torch.float32, device=locations.device)
+        correct_count = torch.zeros(
+            (), dtype=torch.int64, device=locations.device
+        )
+        supervised_count = torch.zeros_like(correct_count)
         ctx.mark_non_differentiable(
             selected_masks, correct_count, supervised_count
         )
-        nll_sum.zero_()
-        correct_count.zero_()
-        supervised_count.zero_()
         row_programs = triton.cdiv(selected_masks.shape[0], 128)
         _route_supervision_forward_kernel[(row_programs,)](
             scale,
@@ -697,7 +696,7 @@ class _CountedRouteSupervision(torch.autograd.Function):
         return (
             ctx.location_gradient,
             ctx.precision_gradient,
-        ) + (None,) * 18
+        ) + (None,) * 15
 
 
 def counted_route_supervision(
@@ -737,9 +736,6 @@ def counted_route_supervision(
         workspace.selected_masks,
         workspace.location_gradient,
         workspace.precision_gradient,
-        workspace.nll_sum[scale],
-        workspace.correct_count[scale],
-        workspace.supervised_count[scale],
         scale,
     )
 
