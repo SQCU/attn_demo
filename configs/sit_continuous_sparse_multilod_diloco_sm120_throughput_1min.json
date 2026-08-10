@@ -1,0 +1,13 @@
+{
+  "experiment_configuration": "configs/sit_continuous_sparse_multilod_diloco_10min.json",
+  "name": "sit_continuous_sparse_multilod_diloco_sm120_throughput_1min",
+  "training": {
+    "maximum_training_seconds": 60.0
+  },
+  "checkpoint": {
+    "directory": "runs/sit_continuous_sparse_multilod_diloco_sm120_throughput_1min"
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_sparse_multilod_diloco_sm120_throughput_1min/training.jsonl"
+  }
+}
