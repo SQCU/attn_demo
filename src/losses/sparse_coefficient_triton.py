@@ -93,7 +93,10 @@ def allocate_counted_coefficient_statistics_workspace(
     )
 
 
-@triton.jit
+@triton.jit(
+    do_not_specialize=["TARGET_CAPACITY"],
+    do_not_specialize_on_alignment=["TARGET_CAPACITY"],
+)
 def _coefficient_statistics_kernel(
     prediction,
     target,
@@ -117,7 +120,7 @@ def _coefficient_statistics_kernel(
     SUPPORT_DOCUMENT_STRIDE: tl.constexpr,
     SUPPORT_EPSILON_STRIDE: tl.constexpr,
     SUPPORT_FIELD_STRIDE: tl.constexpr,
-    TARGET_CAPACITY: tl.constexpr,
+    TARGET_CAPACITY,
     ROW_WIDTH: tl.constexpr,
     ROW_BLOCK: tl.constexpr,
     EPSILON_COUNT: tl.constexpr,
@@ -256,7 +259,10 @@ def _coefficient_statistics_kernel(
         row += row_step
 
 
-@triton.jit
+@triton.jit(
+    do_not_specialize=["PREDICTION_CAPACITY"],
+    do_not_specialize_on_alignment=["PREDICTION_CAPACITY"],
+)
 def _excess_statistics_kernel(
     prediction,
     scale_ids,
@@ -265,7 +271,7 @@ def _excess_statistics_kernel(
     logical_prediction_rows,
     excess_square_by_scale,
     EXCESS_SCALE_STRIDE: tl.constexpr,
-    PREDICTION_CAPACITY: tl.constexpr,
+    PREDICTION_CAPACITY,
     ROW_WIDTH: tl.constexpr,
     ROW_BLOCK: tl.constexpr,
 ):
@@ -297,7 +303,10 @@ def _excess_statistics_kernel(
         row += row_step
 
 
-@triton.jit
+@triton.jit(
+    do_not_specialize=["TARGET_CAPACITY"],
+    do_not_specialize_on_alignment=["TARGET_CAPACITY"],
+)
 def _coefficient_backward_kernel(
     prediction,
     target,
@@ -319,7 +328,7 @@ def _coefficient_backward_kernel(
     SUPPORT_GRADIENT_DOCUMENT_STRIDE: tl.constexpr,
     SUPPORT_GRADIENT_EPSILON_STRIDE: tl.constexpr,
     SUPPORT_GRADIENT_FIELD_STRIDE: tl.constexpr,
-    TARGET_CAPACITY: tl.constexpr,
+    TARGET_CAPACITY,
     ROW_WIDTH: tl.constexpr,
     ROW_BLOCK: tl.constexpr,
     EPSILON_COUNT: tl.constexpr,
@@ -433,7 +442,10 @@ def _coefficient_backward_kernel(
         row += row_step
 
 
-@triton.jit
+@triton.jit(
+    do_not_specialize=["PREDICTION_CAPACITY"],
+    do_not_specialize_on_alignment=["PREDICTION_CAPACITY"],
+)
 def _excess_backward_kernel(
     prediction,
     scale_ids,
@@ -443,7 +455,7 @@ def _excess_backward_kernel(
     excess_gradient,
     prediction_gradient,
     EXCESS_GRADIENT_STRIDE: tl.constexpr,
-    PREDICTION_CAPACITY: tl.constexpr,
+    PREDICTION_CAPACITY,
     ROW_WIDTH: tl.constexpr,
     ROW_BLOCK: tl.constexpr,
 ):
@@ -478,11 +490,14 @@ def _excess_backward_kernel(
         row += row_step
 
 
-@triton.jit
+@triton.jit(
+    do_not_specialize=["ROWS"],
+    do_not_specialize_on_alignment=["ROWS"],
+)
 def _zero_counted_prediction_gradient_kernel(
     gradient,
     terminal,
-    ROWS: tl.constexpr,
+    ROWS,
     WIDTH: tl.constexpr,
     BLOCK_ROWS: tl.constexpr,
     BLOCK_COLUMNS: tl.constexpr,

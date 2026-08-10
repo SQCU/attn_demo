@@ -717,6 +717,7 @@ def train(
                 model_forward,
                 synchronize_ranks=world_size > 1 and not diloco_enabled,
             )
+            phase_trace.end("route_status_publication")
             losses = sparse_multilod_losses(
                 model_forward,
                 prepared,
@@ -730,8 +731,9 @@ def train(
                     str(configuration["loss"]["accumulation_dtype"])
                 ],
             )
+            phase_trace.end("loss")
             overflow, required_rows = overflow_observation.collect()
-            phase_trace.end("loss_and_capacity")
+            phase_trace.end("capacity_observation")
             if not overflow:
                 break
             if required_rows > model_capacity[0]:

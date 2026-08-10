@@ -45,7 +45,10 @@ def allocate_sparse_ordered_lookup_workspace(
     )
 
 
-@triton.jit
+@triton.jit(
+    do_not_specialize=["QUERY_CAPACITY", "SOURCE_CAPACITY"],
+    do_not_specialize_on_alignment=["QUERY_CAPACITY", "SOURCE_CAPACITY"],
+)
 def _sparse_scale_ordered_lookup_kernel(
     query_scale_ids,
     query_document_ids,
@@ -57,8 +60,8 @@ def _sparse_scale_ordered_lookup_kernel(
     logical_source_count,
     source_positions,
     matched_output,
-    QUERY_CAPACITY: tl.constexpr,
-    SOURCE_CAPACITY: tl.constexpr,
+    QUERY_CAPACITY,
+    SOURCE_CAPACITY,
     BLOCK: tl.constexpr,
     SEARCH_STEPS: tl.constexpr,
 ):
