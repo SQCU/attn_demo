@@ -905,6 +905,12 @@ def train(
                 "b_field_context_finite_by_row": torch.isfinite(
                     model_forward.auxiliary_states.b_estimate.contextual_states
                 ).sum(dim=1),
+                "a_field_context_finite_by_column": torch.isfinite(
+                    model_forward.auxiliary_states.a_estimate.contextual_states
+                ).sum(dim=0),
+                "b_field_context_finite_by_column": torch.isfinite(
+                    model_forward.auxiliary_states.b_estimate.contextual_states
+                ).sum(dim=0),
                 "a_selected_fraction": policy_arena.a_estimator_selections[:documents].float().mean(),
                 "b_selected_fraction": policy_arena.b_estimator_selections[:documents].float().mean(),
                 "ground_truth_rows": coefficients.logical_row_count,
@@ -1025,6 +1031,12 @@ def train(
                 ],
                 "b_field_context_finite_dimensions_by_row": values[
                     "b_field_context_finite_by_row"
+                ],
+                "a_field_context_finite_rows_by_dimension": values[
+                    "a_field_context_finite_by_column"
+                ],
+                "b_field_context_finite_rows_by_dimension": values[
+                    "b_field_context_finite_by_column"
                 ],
                 "ground_truth_sparse_rows": int(scalar("ground_truth_rows")),
                 "a_sparse_rows": int(scalar("a_rows")),
