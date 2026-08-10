@@ -523,7 +523,7 @@ class ContinuousSITEncoder(nn.Module):
             packed.values,
             packed.local_ordinals,
             execution_layout.backbone,
-            packed.document_offsets[-1],
+            packed.document_offsets[-1].to(torch.int32),
             self.dense_backbone_workspace,
         )
         encoding = ContinuousSITEncoding(

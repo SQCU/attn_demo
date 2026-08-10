@@ -199,7 +199,7 @@ class ContinuousSITDecoder(nn.Module):
             packed.values,
             packed.local_ordinals,
             block_mask,
-            packed.document_offsets[-1],
+            packed.document_offsets[-1].to(torch.int32),
             self.dense_backbone_workspace,
         )
         scale_values = self.project_content_rows(
