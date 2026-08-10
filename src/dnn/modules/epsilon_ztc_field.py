@@ -35,6 +35,19 @@ from .epsilon_ztc_sparse_projection import (
 from .epsilon_ztc_position_embedding_triton import (
     counted_epsilon_ztc_position_embedding,
 )
+from .counted_epsilon_ztc_field_rvq_triton import (
+    CountedEpsilonZTCFieldRVQWorkspace,
+    allocate_counted_epsilon_ztc_field_rvq_workspace,
+    copy_counted_epsilon_ztc_features,
+    counted_epsilon_ztc_document_moments,
+    counted_epsilon_ztc_field_fit_loss,
+    counted_epsilon_ztc_field_position_embedding,
+    counted_epsilon_ztc_field_vectors,
+    counted_epsilon_ztc_public_precision,
+    counted_epsilon_ztc_reconstruction,
+    prepare_counted_epsilon_ztc_documents,
+    publish_counted_epsilon_ztc_program_statistics,
+)
 
 
 class ContinuousEpsilonZTCField(NamedTuple):
@@ -132,6 +145,7 @@ class PackedEpsilonZTCSequence(NamedTuple):
     query_indices: torch.Tensor
     field_document_offsets: torch.Tensor
     field_positions: torch.Tensor
+    field_logical_row_count: torch.Tensor
     contextualizer_block_mask: BlockMask
 
 
@@ -398,6 +412,49 @@ class EpsilonZTCFieldRVQ(nn.Module):
             logical_row_count,
         )
 
+    def _position_features_counted_sequence(
+        self,
+        positions: torch.Tensor,
+        logical_row_count: torch.Tensor,
+        workspace: CountedEpsilonZTCFieldRVQWorkspace,
+    ) -> torch.Tensor:
+        """Evaluate full-sequence address features under a device terminal."""
+
+        embedded = counted_epsilon_ztc_field_position_embedding(
+            positions,
+            self.position_embeddings.weight,
+            logical_row_count,
+            workspace.position_embeddings,
+            radix_count=self.position_radix_count,
+        )
+        normalized = counted_layer_norm(
+            embedded,
+            self.position_input_norm.weight,
+            self.position_input_norm.bias,
+            self.position_input_norm.eps,
+            logical_row_count,
+        )
+        hidden = self.position_hidden_projection.forward_with_terminal_offset(
+            normalized,
+            logical_row_count,
+        )
+        projected = self.position_output_projection.forward_with_terminal_offset(
+            counted_silu(hidden, logical_row_count),
+            logical_row_count,
+        )
+        features = counted_layer_norm(
+            projected,
+            self.position_output_norm.weight,
+            self.position_output_norm.bias,
+            self.position_output_norm.eps,
+            logical_row_count,
+        )
+        return copy_counted_epsilon_ztc_features(
+            features,
+            logical_row_count,
+            workspace.position_features,
+        )
+
     def _document_latents(
         self,
         source: torch.Tensor,
@@ -447,6 +504,45 @@ class EpsilonZTCFieldRVQ(nn.Module):
             dtype=row_moments.dtype,
             device=row_moments.device,
         ).index_add_(0, document_ids, row_moments)
+
+    def _document_latents_counted(
+        self,
+        source: torch.Tensor,
+        features: torch.Tensor,
+        document_ids: torch.Tensor,
+        document_offsets: torch.Tensor,
+        logical_row_count: torch.Tensor,
+        workspace: CountedEpsilonZTCFieldRVQWorkspace,
+    ) -> torch.Tensor:
+        """Encode document moments without observing unused row capacity."""
+
+        projected_source = (
+            self.document_source_projection.forward_with_terminal_offset(
+                copy_counted_epsilon_ztc_features(
+                    source,
+                    logical_row_count,
+                    workspace.source_projection_input,
+                ),
+                logical_row_count,
+            )
+        )
+        document_count = document_offsets.shape[0] - 1
+        moment = counted_epsilon_ztc_document_moments(
+            projected_source,
+            features,
+            document_ids,
+            logical_row_count,
+            workspace.document_moment_sums,
+            document_count=document_count,
+        )
+        lengths = document_offsets.diff().to(moment.dtype).clamp_min(1.0)
+        normalized = self.document_input_norm(
+            (moment / lengths[:, None]).to(
+                self.position_embeddings.weight.dtype
+            )
+        )
+        projected = self.document_projection(normalized)
+        return self.document_output_norm(projected).float()
 
     def _quantize_document_latents(
         self,
@@ -697,6 +793,110 @@ class EpsilonZTCFieldRVQ(nn.Module):
             entropy_bits_per_document=entropy_bits_per_document,
         )
 
+    def forward_counted(
+        self,
+        field: ContinuousEpsilonZTCField,
+        document_offsets: torch.Tensor,
+        positions: torch.Tensor,
+        logical_row_count: torch.Tensor,
+        workspace: CountedEpsilonZTCFieldRVQWorkspace,
+    ) -> EpsilonZTCFieldRVQEncoding:
+        """Encode one Kcap field with device-owned row presence.
+
+        The operation never expands document IDs, compacts rows, or evaluates
+        any field, position, moment, reconstruction, or fit operand beyond the
+        device terminal.  A and B call this identical method with distinct
+        caller-owned workspaces so neither encode can overwrite saved tensors.
+        """
+
+        if positions.shape != (workspace.row_capacity, 2):
+            raise ValueError(
+                "counted epsilon-ZTC positions must match workspace Kcap"
+            )
+        if field.log_critical_epsilon.shape != (workspace.row_capacity, 4):
+            raise ValueError(
+                "counted epsilon-ZTC field must match workspace Kcap"
+            )
+        if (
+            workspace.stage_count != self.stage_count
+            or workspace.codebook_size != self.codebook_size
+        ):
+            raise ValueError(
+                "counted epsilon-ZTC workspace does not match RVQ vocabulary"
+            )
+        bounded_offsets, document_ids = prepare_counted_epsilon_ztc_documents(
+            workspace,
+            document_offsets,
+            logical_row_count,
+        )
+        source = counted_epsilon_ztc_field_vectors(
+            field.log_critical_epsilon,
+            field.precision,
+            logical_row_count,
+            workspace.source_vectors,
+        )
+        features = self._position_features_counted_sequence(
+            positions,
+            logical_row_count,
+            workspace,
+        )
+        document_latents = self._document_latents_counted(
+            source,
+            features,
+            document_ids,
+            bounded_offsets,
+            logical_row_count,
+            workspace,
+        )
+        quantized = self._quantize_document_latents(document_latents)
+        stage_ids = quantized.stage_ids
+        token_offsets, entropy_bits_per_document = (
+            publish_counted_epsilon_ztc_program_statistics(
+                workspace,
+                stage_ids,
+            )
+        )
+        contributions = sparse_epsilon_ztc_program_contributions(
+            features,
+            document_ids,
+            bounded_offsets,
+            bounded_offsets[:1],
+            stage_ids,
+            self.atom_codes,
+            self.atom_biases,
+            logical_row_count,
+        )
+        reconstructed, public = counted_epsilon_ztc_reconstruction(
+            contributions,
+            self.base_field,
+            source,
+            logical_row_count,
+            workspace.reconstructed_vectors,
+            workspace.public_vectors,
+        )
+        field_fit_loss = counted_epsilon_ztc_field_fit_loss(
+            source,
+            reconstructed,
+            logical_row_count,
+            workspace.fit_statistics,
+            workspace.fit_loss,
+        )
+        token_ids = stage_ids.reshape(-1)
+        return EpsilonZTCFieldRVQEncoding(
+            token_ids=token_ids,
+            token_document_offsets=token_offsets,
+            field=ContinuousEpsilonZTCField(
+                log_critical_epsilon=public[:, :4],
+                precision=counted_epsilon_ztc_public_precision(
+                    public,
+                    logical_row_count,
+                    workspace.public_precision,
+                ),
+            ),
+            fit_loss=field_fit_loss + quantized.fit_loss,
+            entropy_bits_per_document=entropy_bits_per_document,
+        )
+
 
 class _EpsilonZTCFieldHead(nn.Module):
     """Emit a complete continuous field without receiving epsilon as input."""
@@ -933,6 +1133,23 @@ class EpsilonZTCFieldEstimator(nn.Module):
             program=program,
         )
 
+    def forward_counted(
+        self,
+        sequence: PackedEpsilonZTCSequence,
+        workspace: CountedEpsilonZTCFieldRVQWorkspace,
+    ) -> EpsilonZTCFieldEstimate:
+        """Apply the one shared A/B estimator and counted RVQ boundary."""
+
+        field = self.estimate_field(sequence)
+        program = self.rvq.forward_counted(
+            field,
+            sequence.field_document_offsets,
+            sequence.field_positions,
+            sequence.field_logical_row_count,
+            workspace,
+        )
+        return EpsilonZTCFieldEstimate(field=field, program=program)
+
     @torch.no_grad()
     def sample_prefill(
         self,
@@ -1017,6 +1234,7 @@ def epsilon_ztc_mask_logits(
 
 
 __all__ = [
+    "CountedEpsilonZTCFieldRVQWorkspace",
     "ContinuousEpsilonZTCField",
     "EpsilonZTCDocumentQuantization",
     "EpsilonZTCFieldEstimate",
@@ -1027,5 +1245,6 @@ __all__ = [
     "EpsilonZTCFieldRVQEncoding",
     "EpsilonZTCFieldSample",
     "PackedEpsilonZTCSequence",
+    "allocate_counted_epsilon_ztc_field_rvq_workspace",
     "epsilon_ztc_mask_logits",
 ]
