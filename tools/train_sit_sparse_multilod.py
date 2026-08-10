@@ -922,6 +922,9 @@ def train(
                 "normalization_log2_scale_rmse_by_scale": (
                     losses.normalization_log2_scale_rmse_by_scale
                 ),
+                "normalization_scale_finite_fraction_by_scale": (
+                    losses.normalization_scale_finite_fraction_by_scale
+                ),
                 "normalized_detail_moment_dispersion": (
                     losses.normalized_detail_moment_dispersion
                 ),
@@ -1072,6 +1075,9 @@ def train(
                 ],
                 "normalization_log2_scale_rmse_by_scale": values[
                     "normalization_log2_scale_rmse_by_scale"
+                ],
+                "normalization_scale_finite_fraction_by_scale": values[
+                    "normalization_scale_finite_fraction_by_scale"
                 ],
                 "normalized_detail_moment_dispersion": scalar(
                     "normalized_detail_moment_dispersion"

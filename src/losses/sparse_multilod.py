@@ -130,6 +130,7 @@ class SparseMultiLODLosses(NamedTuple):
     normalized_target_rms_by_scale: torch.Tensor
     normalized_target_std_by_scale: torch.Tensor
     normalization_log2_scale_rmse_by_scale: torch.Tensor
+    normalization_scale_finite_fraction_by_scale: torch.Tensor
     normalized_detail_moment_dispersion: torch.Tensor
 
 
@@ -337,7 +338,11 @@ def sparse_multilod_losses(
     scale_statistics = statistics.scale_document.to(accumulation_dtype)
     scalar_counts = statistics.scalar_counts.to(accumulation_dtype)
     raw_scale_scalar_counts = scalar_counts.sum(1)
-    scale_scalar_counts = raw_scale_scalar_counts.clamp_min(1.0)
+    exact_nonzero = (
+        coefficients.ground_truth_scale_nonzero_counts.transpose(0, 1)
+        .to(accumulation_dtype)
+    )
+    normalization_scalar_counts = exact_nonzero.sum(1).clamp_min(1.0)
     exact_input_scales = (
         prepared.coefficient_tokens.document_scale_input_scales.transpose(0, 1)
         .to(accumulation_dtype)
@@ -349,28 +354,39 @@ def sparse_multilod_losses(
     )
     normalized_target_mean_by_scale = (
         scale_statistics[:, :, 3] * exact_input_scales
-    ).sum(1) / scale_scalar_counts
+    ).sum(1) / normalization_scalar_counts
     normalized_target_rms_by_scale = (
         (
             scale_statistics[:, :, 4]
             * exact_input_scales.square()
         ).sum(1)
-        / scale_scalar_counts
+        / normalization_scalar_counts
     ).sqrt()
     normalized_target_std_by_scale = (
         normalized_target_rms_by_scale.square()
         - normalized_target_mean_by_scale.square()
     ).clamp_min(0.0).sqrt()
-    exact_valid = coefficients.ground_truth_scale_valid_counts.transpose(
-        0, 1
-    ).to(accumulation_dtype)
-    scale_is_observed = exact_valid.gt(0).to(accumulation_dtype)
+    scale_is_observed = exact_nonzero.gt(0).to(accumulation_dtype)
+    normalization_scale_finite_fraction_by_scale = (
+        (
+            torch.isfinite(decoded_input_scales)
+            & decoded_input_scales.gt(0)
+        ).to(accumulation_dtype)
+        * scale_is_observed
+    ).sum(1) / scale_is_observed.sum(1).clamp_min(1.0)
+    numeric = torch.finfo(accumulation_dtype)
+    decoded_log2 = torch.nan_to_num(
+        decoded_input_scales,
+        nan=1.0,
+        posinf=numeric.max,
+        neginf=numeric.tiny,
+    ).clamp(min=numeric.tiny, max=numeric.max).log2()
+    exact_log2 = exact_input_scales.clamp(
+        min=numeric.tiny, max=numeric.max
+    ).log2()
     normalization_log2_scale_rmse_by_scale = (
         (
-            (
-                decoded_input_scales.log2()
-                - exact_input_scales.log2()
-            ).square()
+            (decoded_log2 - exact_log2).square()
             * scale_is_observed
         ).sum(1)
         / scale_is_observed.sum(1).clamp_min(1.0)
@@ -587,6 +603,9 @@ def sparse_multilod_losses(
         normalized_target_std_by_scale=normalized_target_std_by_scale,
         normalization_log2_scale_rmse_by_scale=(
             normalization_log2_scale_rmse_by_scale
+        ),
+        normalization_scale_finite_fraction_by_scale=(
+            normalization_scale_finite_fraction_by_scale
         ),
         normalized_detail_moment_dispersion=(
             normalized_detail_moment_dispersion
