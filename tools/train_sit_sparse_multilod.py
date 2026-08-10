@@ -879,6 +879,8 @@ def train(
                 "b_estimator_state_finite": torch.isfinite(
                     model_forward.auxiliary_states.b_estimator_states
                 ).float().mean(),
+                "a_estimator_state_absolute_maximum": model_forward.auxiliary_states.a_estimator_states.float().abs().amax(),
+                "b_estimator_state_absolute_maximum": model_forward.auxiliary_states.b_estimator_states.float().abs().amax(),
                 "a_field_location_finite": torch.isfinite(
                     model_forward.auxiliary_states.a_estimate.field.log_critical_epsilon
                 ).float().mean(),
@@ -993,6 +995,12 @@ def train(
                 ),
                 "b_estimator_state_finite_fraction": scalar(
                     "b_estimator_state_finite"
+                ),
+                "a_estimator_state_absolute_maximum": scalar(
+                    "a_estimator_state_absolute_maximum"
+                ),
+                "b_estimator_state_absolute_maximum": scalar(
+                    "b_estimator_state_absolute_maximum"
                 ),
                 "a_field_location_finite_fraction": scalar(
                     "a_field_location_finite"
