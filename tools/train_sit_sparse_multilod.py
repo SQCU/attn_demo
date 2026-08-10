@@ -3,7 +3,6 @@
 from argparse import ArgumentParser
 from collections import deque
 from collections.abc import Mapping
-from contextlib import nullcontext
 from datetime import timedelta
 import json
 import math
@@ -333,80 +332,6 @@ def train(
         device=device,
     )
     training = configuration["training"]
-    torch.autograd.set_detect_anomaly(
-        bool(training.get("detect_anomaly", False)), check_nan=True
-    )
-    if bool(training.get("detect_anomaly", False)):
-        def tensor_evidence(value):
-            finite = torch.isfinite(value)
-            return {
-                "finite": float(finite.to(torch.float32).mean().cpu()),
-                "absolute_maximum": float(
-                    torch.nan_to_num(
-                        value.float(), nan=0.0, posinf=0.0, neginf=0.0
-                    ).abs().amax().cpu()
-                ),
-                "row_variance_minimum": float(
-                    value.float().var(dim=-1, unbiased=False).amin().cpu()
-                ),
-                "row_variance_maximum": float(
-                    value.float().var(dim=-1, unbiased=False).amax().cpu()
-                ),
-            }
-
-        def report_backward(name):
-            def report(_module, inputs, outputs):
-                evidence = {}
-                for side, values in (("input", inputs), ("output", outputs)):
-                    for index, value in enumerate(values):
-                        if isinstance(value, torch.Tensor):
-                            finite = torch.isfinite(value)
-                            evidence[f"{side}_{index}_finite"] = float(
-                                finite.to(torch.float32).mean().cpu()
-                            )
-                            evidence[f"{side}_{index}_absolute_maximum"] = float(
-                                torch.nan_to_num(
-                                    value.float(),
-                                    nan=0.0,
-                                    posinf=0.0,
-                                    neginf=0.0,
-                                ).abs().amax().cpu()
-                            )
-                print(f"SPARSE_BACKWARD_EVIDENCE {name} {evidence}")
-            return report
-
-        def report_forward(name):
-            def report(_module, inputs, output):
-                print(
-                    f"SPARSE_FORWARD_EVIDENCE {name} "
-                    f"input={tensor_evidence(inputs[0])} "
-                    f"output={tensor_evidence(output)}"
-                )
-            return report
-
-        for role, estimator in (
-            ("a", model.a_epsilon_ztc_estimator),
-            ("b", model.b_epsilon_ztc_estimator),
-        ):
-            rvq = estimator.rvq
-            rvq.document_output_norm.register_full_backward_hook(
-                report_backward(f"{role}.document_output_norm")
-            )
-            rvq.document_projection.register_full_backward_hook(
-                report_backward(f"{role}.document_projection")
-            )
-            rvq.document_input_norm.register_full_backward_hook(
-                report_backward(f"{role}.document_input_norm")
-            )
-            rvq.document_input_norm.register_forward_hook(
-                report_forward(f"{role}.document_input_norm")
-            )
-            rvq.document_source_projection.register_forward_hook(
-                report_forward(f"{role}.document_source_projection")
-            )
-            rvq.position_output_norm.register_forward_hook(
-                report_forward(f"{role}.position_output_norm")
-            )
     policy = training["policy_sampling"]
     physical = int(training["physical_microbatch"])
     curriculum = ScaleSupportCurriculum.from_configuration(
@@ -792,22 +717,6 @@ def train(
                 a_estimator_selections=policy_arena.a_estimator_selections,
                 b_estimator_selections=policy_arena.b_estimator_selections,
             )
-            if bool(training.get("detect_anomaly", False)):
-                for role, rvq_workspace in (
-                    ("a", model_workspace.a_rvq),
-                    ("b", model_workspace.b_rvq),
-                ):
-                    live_rows = int(
-                        rvq_workspace.document_offsets[-1].cpu()
-                    )
-                    print(
-                        f"SPARSE_RVQ_WORKSPACE_EVIDENCE {role} "
-                        f"source={tensor_evidence(rvq_workspace.source_vectors[:live_rows])} "
-                        f"features={tensor_evidence(rvq_workspace.position_features[:live_rows])} "
-                        f"moments={tensor_evidence(rvq_workspace.document_moment_sums)} "
-                        f"document_id_minimum={int(rvq_workspace.document_ids[:live_rows].amin().cpu())} "
-                        f"document_id_maximum={int(rvq_workspace.document_ids[:live_rows].amax().cpu())}"
-                    )
             phase_trace.end("model_forward")
             overflow_observation.publish(
                 model_forward,
@@ -886,13 +795,7 @@ def train(
 
         synchronizer.zero()
         synchronizer.begin_microbatch(final=True)
-        anomaly_context = (
-            torch.autograd.detect_anomaly(check_nan=True)
-            if bool(training.get("detect_anomaly", False))
-            else nullcontext()
-        )
-        with anomaly_context:
-            losses.total.backward()
+        losses.total.backward()
         synchronizer.accumulate()
         synchronizer.finish()
         phase_trace.end("backward_and_gradient_reduction")
