@@ -337,6 +337,23 @@ def train(
         bool(training.get("detect_anomaly", False)), check_nan=True
     )
     if bool(training.get("detect_anomaly", False)):
+        def tensor_evidence(value):
+            finite = torch.isfinite(value)
+            return {
+                "finite": float(finite.to(torch.float32).mean().cpu()),
+                "absolute_maximum": float(
+                    torch.nan_to_num(
+                        value.float(), nan=0.0, posinf=0.0, neginf=0.0
+                    ).abs().amax().cpu()
+                ),
+                "row_variance_minimum": float(
+                    value.float().var(dim=-1, unbiased=False).amin().cpu()
+                ),
+                "row_variance_maximum": float(
+                    value.float().var(dim=-1, unbiased=False).amax().cpu()
+                ),
+            }
+
         def report_backward(name):
             def report(_module, inputs, outputs):
                 evidence = {}
@@ -358,6 +375,15 @@ def train(
                 print(f"SPARSE_BACKWARD_EVIDENCE {name} {evidence}")
             return report
 
+        def report_forward(name):
+            def report(_module, inputs, output):
+                print(
+                    f"SPARSE_FORWARD_EVIDENCE {name} "
+                    f"input={tensor_evidence(inputs[0])} "
+                    f"output={tensor_evidence(output)}"
+                )
+            return report
+
         for role, estimator in (
             ("a", model.a_epsilon_ztc_estimator),
             ("b", model.b_epsilon_ztc_estimator),
@@ -371,6 +397,9 @@ def train(
             )
             rvq.document_input_norm.register_full_backward_hook(
                 report_backward(f"{role}.document_input_norm")
+            )
+            rvq.document_input_norm.register_forward_hook(
+                report_forward(f"{role}.document_input_norm")
             )
     policy = training["policy_sampling"]
     physical = int(training["physical_microbatch"])
