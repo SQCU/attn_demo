@@ -10,6 +10,10 @@ DRAGON_KIND = 1
 TEXT_KIND = 2
 DESCRIPTOR_WIDTH = 16
 CHANNELS = 3
+DRAGON_KIND_TL = tl.constexpr(DRAGON_KIND)
+TEXT_KIND_TL = tl.constexpr(TEXT_KIND)
+DESCRIPTOR_WIDTH_TL = tl.constexpr(DESCRIPTOR_WIDTH)
+CHANNELS_TL = tl.constexpr(CHANNELS)
 
 
 @triton.jit
@@ -563,8 +567,10 @@ def _evaluate_field_node(
 ):
     outside = (top >= height) | (left >= width)
     fully_inside = ((top + size) <= height) & ((left + size) <= width)
-    if KIND == DRAGON_KIND:
-        dragon_descriptor = descriptors + DRAGON_KIND * DESCRIPTOR_WIDTH
+    if KIND == DRAGON_KIND_TL:
+        dragon_descriptor = (
+            descriptors + DRAGON_KIND_TL * DESCRIPTOR_WIDTH_TL
+        )
         classification = _dragon_classify(
             parameter,
             artifact_id,
@@ -604,7 +610,7 @@ def _evaluate_field_node(
     square0 = tl.zeros(top.shape, tl.float32)
     square1 = tl.zeros(top.shape, tl.float32)
     square2 = tl.zeros(top.shape, tl.float32)
-    if KIND == TEXT_KIND:
+    if KIND == TEXT_KIND_TL:
         background_rgb = tl.load(
             integer_parameter, mask=active, other=0
         ).to(tl.int64)
@@ -613,8 +619,8 @@ def _evaluate_field_node(
             top * width + left,
             active,
         )
-    for channel in range(CHANNELS):
-        if KIND == DRAGON_KIND:
+    for channel in range(CHANNELS_TL):
+        if KIND == DRAGON_KIND_TL:
             background_sum, background_square = _background_sums(
                 parameter, top, left, size, height, width, channel
             )
@@ -743,8 +749,8 @@ def _evaluate_roots_dfs_block(
     )
     document = tl.load(row_documents + row_index, mask=active, other=0)
     kind = tl.load(document_kind_ids + document, mask=active, other=0)
-    supported = (kind == DRAGON_KIND) | (kind == TEXT_KIND)
-    if ACTIVE_KIND == DRAGON_KIND:
+    supported = (kind == DRAGON_KIND_TL) | (kind == TEXT_KIND_TL)
+    if ACTIVE_KIND == DRAGON_KIND_TL:
         unsupported = tl.sum(
             (active & ~supported).to(tl.int32), axis=0
         ) != 0
@@ -886,32 +892,32 @@ def _evaluate_roots_dfs_block(
             mask=root_complete,
         )
         tl.store(
-            work_sums + root_position * CHANNELS,
+            work_sums + root_position * CHANNELS_TL,
             node_sum0,
             mask=root_complete,
         )
         tl.store(
-            work_sums + root_position * CHANNELS + 1,
+            work_sums + root_position * CHANNELS_TL + 1,
             node_sum1,
             mask=root_complete,
         )
         tl.store(
-            work_sums + root_position * CHANNELS + 2,
+            work_sums + root_position * CHANNELS_TL + 2,
             node_sum2,
             mask=root_complete,
         )
         tl.store(
-            work_square_sums + root_position * CHANNELS,
+            work_square_sums + root_position * CHANNELS_TL,
             node_square0,
             mask=root_complete,
         )
         tl.store(
-            work_square_sums + root_position * CHANNELS + 1,
+            work_square_sums + root_position * CHANNELS_TL + 1,
             node_square1,
             mask=root_complete,
         )
         tl.store(
-            work_square_sums + root_position * CHANNELS + 2,
+            work_square_sums + root_position * CHANNELS_TL + 2,
             node_square2,
             mask=root_complete,
         )
@@ -1172,9 +1178,9 @@ def _emit_rows_block(
         ur_root = tl.load(root_indices + roots + 1, mask=detail_live, other=0)
         ll_root = tl.load(root_indices + roots + 2, mask=detail_live, other=0)
         lr_root = tl.load(root_indices + roots + 3, mask=detail_live, other=0)
-        for channel in range(CHANNELS):
+        for channel in range(CHANNELS_TL):
             approximation = tl.load(
-                work_sums + first * CHANNELS + channel,
+                work_sums + first * CHANNELS_TL + channel,
                 mask=approximation_live,
                 other=0.0,
             ) / span.to(tl.float32)
@@ -1185,7 +1191,7 @@ def _emit_rows_block(
                 mask=approximation_live,
             )
             square = tl.load(
-                work_square_sums + first * CHANNELS + channel,
+                work_square_sums + first * CHANNELS_TL + channel,
                 mask=approximation_live,
                 other=0.0,
             )
@@ -1199,22 +1205,22 @@ def _emit_rows_block(
                 tl.where(approximation_live, tl.abs(approximation), 0.0),
             )
             ul = tl.load(
-                work_sums + first * CHANNELS + channel,
+                work_sums + first * CHANNELS_TL + channel,
                 mask=detail_live,
                 other=0.0,
             )
             ur = tl.load(
-                work_sums + ur_root * CHANNELS + channel,
+                work_sums + ur_root * CHANNELS_TL + channel,
                 mask=detail_live,
                 other=0.0,
             )
             ll = tl.load(
-                work_sums + ll_root * CHANNELS + channel,
+                work_sums + ll_root * CHANNELS_TL + channel,
                 mask=detail_live,
                 other=0.0,
             )
             lr = tl.load(
-                work_sums + lr_root * CHANNELS + channel,
+                work_sums + lr_root * CHANNELS_TL + channel,
                 mask=detail_live,
                 other=0.0,
             )
@@ -1228,7 +1234,7 @@ def _emit_rows_block(
                     tl.where(orientation == 1, values1, values2),
                 )
                 output_index = (
-                    orientation * CHANNELS * CELLS
+                    orientation * CHANNELS_TL * CELLS
                     + channel * CELLS
                     + cell
                 )
@@ -1266,7 +1272,7 @@ def _emit_rows_block(
                 & (class3 == 1)
             )
         )
-        if ACTIVE_KIND == DRAGON_KIND:
+        if ACTIVE_KIND == DRAGON_KIND_TL:
             colors_min = tl.full(
                 row_local.shape, float("inf"), tl.float32
             )
@@ -1274,7 +1280,7 @@ def _emit_rows_block(
                 row_local.shape, -float("inf"), tl.float32
             )
             background_delta = tl.zeros(row_local.shape, tl.float32)
-            for channel in range(CHANNELS):
+            for channel in range(CHANNELS_TL):
                 for color in range(4):
                     color_value = tl.load(
                         parameter + 12 + color * 3 + channel,
@@ -1331,7 +1337,7 @@ def _emit_rows_block(
             variation,
             tl.where(cell_live, cell_bound, 0.0),
         )
-    per_cell = tl.where(scale == 0, CHANNELS, 3 * CHANNELS)
+    per_cell = tl.where(scale == 0, CHANNELS_TL, 3 * CHANNELS_TL)
     tl.store(row_valid_counts + row_index, valid_cells * per_cell, mask=live)
     rms = tl.load(document_rms + document, mask=live, other=0.0)
     epsilon = rms * tl.load(relative_epsilon + document, mask=live, other=0.0)
@@ -1441,7 +1447,9 @@ def _finalize_rms_kernel(
     square_sum = tl.load(document_square_sums + document, mask=live, other=0.0)
     tl.store(
         document_rms + document,
-        tl.sqrt(square_sum / (height * width * CHANNELS).to(tl.float32)),
+        tl.sqrt(
+            square_sum / (height * width * CHANNELS_TL).to(tl.float32)
+        ),
         mask=live,
     )
 
