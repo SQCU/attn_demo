@@ -333,6 +333,9 @@ def train(
         device=device,
     )
     training = configuration["training"]
+    torch.autograd.set_detect_anomaly(
+        bool(training.get("detect_anomaly", False)), check_nan=True
+    )
     policy = training["policy_sampling"]
     physical = int(training["physical_microbatch"])
     curriculum = ScaleSupportCurriculum.from_configuration(
