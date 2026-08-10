@@ -651,7 +651,9 @@ def execute_sparse_haar_traversal(
 
     documents = image_sizes.shape[0]
     scales = maximum_scale_count
-    document_block = triton.next_power_of_2(workspace.document_capacity)
+    document_block = max(
+        2, triton.next_power_of_2(workspace.document_capacity)
+    )
     row_block = 128
     _initialize_metadata_kernel[(1,)](
         image_sizes,

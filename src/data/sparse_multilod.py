@@ -369,7 +369,9 @@ def prepare_sparse_coefficient_tokens(
         raise RuntimeError(
             "sparse coefficient token workspace requires outer high-water growth"
         )
-    document_block = triton.next_power_of_2(workspace.document_capacity)
+    document_block = max(
+        2, triton.next_power_of_2(workspace.document_capacity)
+    )
     _prepare_sparse_coefficient_document_layout_kernel[(1,)](
         coefficients.scale_document_offsets,
         coefficients.ground_truth_scale_squared_sums,
