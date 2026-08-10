@@ -672,7 +672,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         stage_count = self.config.metadata_rvq_stage_count
         document_count = rows.values.shape[0]
         residual = workspace.metadata_residual[:document_count]
-        decoded_values = workspace.metadata_decoded_ste[:document_count]
         residual.copy_(rows.values)
         fit_terms = []
         for stage, codebook in enumerate(tuple(
@@ -700,7 +699,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             ).to(torch.int64)
             residual.sub_(selected_integer_atom)
         stage_indices = workspace.metadata_stage_indices[:document_count]
-        self._decode_fixed_metadata_stage_ids(stage_indices, decoded_values)
+        decoded_values = self._decode_fixed_metadata_stage_ids(stage_indices)
         codebook_fit_loss = torch.stack(tuple(fit_terms), dim=1).mean()
         layout = self.encoder.metadata_rvq.token_layout
         fill_metadata_token_frame(
@@ -735,25 +734,21 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
     def _decode_fixed_metadata_stage_ids(
         self,
         stage_indices: torch.Tensor,
-        output: torch.Tensor,
-    ) -> None:
-        """Decode the sole fixed-stage metadata representation into one arena."""
+    ) -> torch.Tensor:
+        """Decode all fixed RVQ stages as one functional tensor operation."""
 
-        output.zero_()
-        for stage, codebook in enumerate(
-            tuple(self.encoder.metadata_rvq.codebooks)[
-                : self.config.metadata_rvq_stage_count
-            ]
-        ):
-            selected_codebook = codebook.index_select(
-                0, stage_indices[:, stage]
-            )
-            atoms = (
-                straight_through_integer_atoms(selected_codebook).to(output.dtype)
-                if output.is_floating_point()
-                else torch.round(selected_codebook.detach()).to(torch.int64)
-            )
-            output.add_(atoms)
+        codebooks = torch.stack(tuple(self.encoder.metadata_rvq.codebooks)[
+            : self.config.metadata_rvq_stage_count
+        ])
+        stages = torch.arange(
+            codebooks.shape[0],
+            dtype=torch.int64,
+            device=stage_indices.device,
+        )[:, None]
+        selected = codebooks[stages, stage_indices.transpose(0, 1)]
+        return straight_through_integer_atoms(selected).to(
+            self.encoder.coefficient_projection_dtype
+        ).sum(0)
 
     def _fill_execution_layout(
         self,
