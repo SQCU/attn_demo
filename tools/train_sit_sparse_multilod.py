@@ -873,6 +873,24 @@ def train(
                 "a_route_latent_fit": model_forward.encoding.a_route_latent_fit_loss,
                 "b_route_field_fit": model_forward.encoding.b_route_field_fit_loss,
                 "b_route_latent_fit": model_forward.encoding.b_route_latent_fit_loss,
+                "a_estimator_state_finite": torch.isfinite(
+                    model_forward.auxiliary_states.a_estimator_states
+                ).float().mean(),
+                "b_estimator_state_finite": torch.isfinite(
+                    model_forward.auxiliary_states.b_estimator_states
+                ).float().mean(),
+                "a_field_location_finite": torch.isfinite(
+                    model_forward.auxiliary_states.a_estimate.field.log_critical_epsilon
+                ).float().mean(),
+                "a_field_precision_finite": torch.isfinite(
+                    model_forward.auxiliary_states.a_estimate.field.precision
+                ).float().mean(),
+                "b_field_location_finite": torch.isfinite(
+                    model_forward.auxiliary_states.b_estimate.field.log_critical_epsilon
+                ).float().mean(),
+                "b_field_precision_finite": torch.isfinite(
+                    model_forward.auxiliary_states.b_estimate.field.precision
+                ).float().mean(),
                 "a_selected_fraction": policy_arena.a_estimator_selections[:documents].float().mean(),
                 "b_selected_fraction": policy_arena.b_estimator_selections[:documents].float().mean(),
                 "ground_truth_rows": coefficients.logical_row_count,
@@ -958,6 +976,24 @@ def train(
                 "a_epsilon_ztc_latent_fit_loss": scalar("a_route_latent_fit"),
                 "b_epsilon_ztc_field_fit_loss": scalar("b_route_field_fit"),
                 "b_epsilon_ztc_latent_fit_loss": scalar("b_route_latent_fit"),
+                "a_estimator_state_finite_fraction": scalar(
+                    "a_estimator_state_finite"
+                ),
+                "b_estimator_state_finite_fraction": scalar(
+                    "b_estimator_state_finite"
+                ),
+                "a_field_location_finite_fraction": scalar(
+                    "a_field_location_finite"
+                ),
+                "a_field_precision_finite_fraction": scalar(
+                    "a_field_precision_finite"
+                ),
+                "b_field_location_finite_fraction": scalar(
+                    "b_field_location_finite"
+                ),
+                "b_field_precision_finite_fraction": scalar(
+                    "b_field_precision_finite"
+                ),
                 "ground_truth_sparse_rows": int(scalar("ground_truth_rows")),
                 "a_sparse_rows": int(scalar("a_rows")),
                 "b_sparse_rows": int(scalar("b_rows")),
