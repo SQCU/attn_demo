@@ -348,12 +348,13 @@ class _SparseScaleProgramDecode(torch.autograd.Function):
         ctx,
         descriptors,
         document_scale_counts,
-        output,
         workspace,
+        scale_count,
         fractional_bits,
     ):
         documents = descriptors.shape[0]
-        scales = output.shape[1]
+        output = workspace.output[:documents, :scale_count]
+        scales = scale_count
         programs = max(
             1, min(_METADATA_MAX_PROGRAMS, documents * scales)
         )
@@ -373,7 +374,6 @@ class _SparseScaleProgramDecode(torch.autograd.Function):
         ctx.descriptor_width = descriptors.shape[1]
         ctx.fractional_bits = fractional_bits
         ctx.descriptor_gradient = workspace.descriptor_gradient
-        ctx.mark_dirty(output)
         return output
 
     @staticmethod
@@ -411,12 +411,11 @@ def decode_sparse_scale_program(
     fractional_bits: int,
     workspace: SparseScaleDecodeWorkspace,
 ) -> torch.Tensor:
-    output = workspace.output[: descriptors.shape[0], :scale_count]
     return _SparseScaleProgramDecode.apply(
         descriptors,
         document_scale_counts,
-        output,
         workspace,
+        scale_count,
         fractional_bits,
     )
 
