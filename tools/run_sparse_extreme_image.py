@@ -24,7 +24,12 @@ from src.data import (  # noqa: E402
 )
 
 
+def _phase(name: str) -> None:
+    print(json.dumps({"phase": name}), file=sys.stderr, flush=True)
+
+
 def run(configuration_path: Path, edge_power: int) -> dict[str, object]:
+    _phase("load_configuration")
     configuration = load_configuration(configuration_path)
     model_values = configuration["model"]
     device = torch.device("cuda", 0)
@@ -36,6 +41,7 @@ def run(configuration_path: Path, edge_power: int) -> dict[str, object]:
         device=device,
         dtype=dtype,
     ).to(device).eval()
+    _phase("model_constructed")
 
     serialization = ImageCoefficientSerialization.from_mapping(
         model_values["coefficient_serialization"]
@@ -47,6 +53,7 @@ def run(configuration_path: Path, edge_power: int) -> dict[str, object]:
         channels=int(model_values["coefficient_channels"]),
         cells_per_brick=serialization.cells_per_brick,
     )
+    _phase("coefficient_document_constructed")
     after_input = torch.cuda.memory_allocated(device)
     row_capacity = coefficients.values.shape[0]
     document_capacity = coefficients.field_geometry.shape[0]
@@ -71,16 +78,19 @@ def run(configuration_path: Path, edge_power: int) -> dict[str, object]:
         ),
         ground_truth_coefficients=coefficients,
     )
+    _phase("data_engine_prepared")
     workspace = model.allocate_execution_workspace(
         coefficients.values,
         row_capacity=row_capacity,
         document_capacity=document_capacity,
         scale_capacity=scale_capacity,
     )
+    _phase("model_workspace_allocated")
     use_ground_truth = torch.zeros(
         document_capacity, dtype=torch.bool, device=device
     )
     with torch.no_grad():
+        _phase("nfe_begin")
         result = model(
             prepared,
             workspace=workspace,
@@ -88,6 +98,7 @@ def run(configuration_path: Path, edge_power: int) -> dict[str, object]:
             b_estimator_selections=use_ground_truth,
         )
     torch.cuda.synchronize(device)
+    _phase("nfe_complete")
 
     edge = 1 << edge_power
     dense_pixels = edge * edge
