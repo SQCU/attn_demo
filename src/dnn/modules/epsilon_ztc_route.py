@@ -22,7 +22,7 @@ from .counted_epsilon_ztc_route import (
     finalize_counted_route,
     initialize_counted_route,
     counted_route_supervision,
-    publish_counted_route_frontier,
+    publish_counted_route_index_wave,
 )
 from .epsilon_ztc_mask_logits_triton import fill_counted_epsilon_ztc_argmax_masks
 from .sparse_route_join_triton import sparse_route_address_select_join
@@ -70,6 +70,9 @@ def execute_stable_counted_epsilon_ztc_route(
     nll_sum = None
     correct_count = None
     supervised_count = None
+    # Support closure advances by tree depth, but Morton position is never
+    # recurrent state.  ``scale`` is a runtime index value in every called
+    # kernel; one compiled program family handles every depth.
     for scale in range(scale_count):
         (
             documents,
@@ -77,7 +80,7 @@ def execute_stable_counted_epsilon_ztc_route(
             logical_count,
             row_base,
             document_offsets,
-        ) = publish_counted_route_frontier(
+        ) = publish_counted_route_index_wave(
             workspace,
             scale=scale,
             document_count=document_count,

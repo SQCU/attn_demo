@@ -570,7 +570,7 @@ def sparse_route_latent_join(
     )
 
 
-@triton.jit
+@triton.jit(do_not_specialize=["query_scale"])
 def _address_select_join_kernel(
     query_scale,
     query_documents,
@@ -636,7 +636,7 @@ def _address_select_join_kernel(
         row += ROW_PROGRAMS
 
 
-@triton.jit
+@triton.jit(do_not_specialize=["query_scale"])
 def _address_select_join_backward_kernel(
     query_scale,
     query_documents,
@@ -885,8 +885,9 @@ class SparseRouteTargetJoin(NamedTuple):
     selected_count: torch.Tensor
 
 
-@triton.jit
+@triton.jit(do_not_specialize=["scale_count"])
 def _target_join_kernel(
+    scale_count,
     query_documents,
     query_scales,
     query_ordinals,
@@ -904,7 +905,6 @@ def _target_join_kernel(
     output_input_scales,
     output_present,
     selected_count,
-    SCALE_COUNT: tl.constexpr,
     QUERY_CAPACITY: tl.constexpr,
     SOURCE_CAPACITY: tl.constexpr,
     ROW_WIDTH: tl.constexpr,
@@ -966,21 +966,21 @@ def _target_join_kernel(
         tl.store(output_valid_counts + row, valid)
         tl.store(output_present + row, present)
         input_scale = tl.load(
-            document_scale_input_scales + document * SCALE_COUNT + scale
+            document_scale_input_scales + document * scale_count + scale
         )
         tl.store(output_input_scales + row, input_scale)
         tl.atomic_add(selected_count, 1, mask=present)
         row += ROW_PROGRAMS
 
 
-@triton.jit
+@triton.jit(do_not_specialize=["scale_count"])
 def _target_join_scale_backward_kernel(
+    scale_count,
     query_documents,
     query_scales,
     logical_query_count,
     output_input_scale_gradient,
     document_scale_gradient,
-    SCALE_COUNT: tl.constexpr,
     QUERY_CAPACITY: tl.constexpr,
     GRADIENT_ROW_STRIDE: tl.constexpr,
     ROW_PROGRAMS: tl.constexpr,
@@ -992,7 +992,7 @@ def _target_join_scale_backward_kernel(
         scale = tl.load(query_scales + row)
         gradient = tl.load(output_input_scale_gradient + row * GRADIENT_ROW_STRIDE)
         tl.atomic_add(
-            document_scale_gradient + document * SCALE_COUNT + scale,
+            document_scale_gradient + document * scale_count + scale,
             gradient,
         )
         row += ROW_PROGRAMS
@@ -1050,6 +1050,7 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
         _zero_scalar_kernel[(1,)](selected_count)
         row_programs = _row_program_count(query_capacity)
         _target_join_kernel[(row_programs,)](
+            document_scale_input_scales.shape[1],
             query_documents,
             query_scales,
             query_ordinals,
@@ -1067,7 +1068,6 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
             output_input_scales,
             output_present,
             selected_count,
-            SCALE_COUNT=document_scale_input_scales.shape[1],
             QUERY_CAPACITY=query_capacity,
             SOURCE_CAPACITY=source_ordinals.shape[0],
             ROW_WIDTH=source_values.shape[1],
@@ -1124,12 +1124,12 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
         if input_scale_gradient is not None:
             query_programs = _row_program_count(query_documents.shape[0])
             _target_join_scale_backward_kernel[(query_programs,)](
+                gradient.shape[1],
                 query_documents,
                 query_scales,
                 logical_query_count,
                 input_scale_gradient,
                 gradient,
-                SCALE_COUNT=gradient.shape[1],
                 QUERY_CAPACITY=query_documents.shape[0],
                 GRADIENT_ROW_STRIDE=input_scale_gradient.stride(0),
                 ROW_PROGRAMS=query_programs,

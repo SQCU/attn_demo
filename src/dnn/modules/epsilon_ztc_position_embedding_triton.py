@@ -7,7 +7,7 @@ import triton
 import triton.language as tl
 
 
-@triton.jit
+@triton.jit(do_not_specialize=["scale"])
 def _position_embedding_forward_kernel(
     scale,
     ordinals,
@@ -45,7 +45,7 @@ def _position_embedding_forward_kernel(
     )
 
 
-@triton.jit
+@triton.jit(do_not_specialize=["scale"])
 def _position_embedding_backward_kernel(
     scale,
     ordinals,

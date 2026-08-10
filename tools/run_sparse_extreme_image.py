@@ -1,8 +1,10 @@
 """Pass an exabyte-scale implied image through the public sparse codec NFE."""
 
 from argparse import ArgumentParser
+import faulthandler
 import json
 from pathlib import Path
+import signal
 import sys
 
 import torch
@@ -130,6 +132,7 @@ def run(configuration_path: Path, edge_power: int) -> dict[str, object]:
 
 
 def main() -> None:
+    faulthandler.register(signal.SIGUSR1)
     parser = ArgumentParser()
     parser.add_argument(
         "--configuration",

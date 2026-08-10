@@ -332,19 +332,19 @@ def fill_field_geometry_log2(
     )
 
 
-@triton.jit
+@triton.jit(do_not_specialize=["documents", "scale_count"])
 def _scale_capacities_kernel(
+    documents,
+    scale_count,
     geometry,
     output,
-    DOCUMENTS: tl.constexpr,
-    SCALES: tl.constexpr,
     OUTPUT_STRIDE: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     index = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    live = index < DOCUMENTS * SCALES
-    document = index // SCALES
-    scale = index % SCALES
+    live = index < documents * scale_count
+    document = index // scale_count
+    scale = index % scale_count
     height = tl.load(geometry + document * 5, mask=live, other=0)
     width = tl.load(geometry + document * 5 + 1, mask=live, other=0)
     level = tl.load(geometry + document * 5 + 2, mask=live, other=0)
@@ -372,10 +372,10 @@ def fill_scale_capacities(
     _scale_capacities_kernel[(
         triton.cdiv(geometry.shape[0] * scale_count, 128),
     )](
+        geometry.shape[0],
+        scale_count,
         geometry,
         workspace.scale_capacities,
-        DOCUMENTS=geometry.shape[0],
-        SCALES=scale_count,
         OUTPUT_STRIDE=workspace.scale_capacity,
         BLOCK=128,
     )

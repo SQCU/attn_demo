@@ -96,8 +96,9 @@ class SparseTreeExecution:
     sequence_ordinals: torch.Tensor
 
 
-@triton.jit
+@triton.jit(do_not_specialize=["scale_count"])
 def _prepare_sparse_coefficient_document_layout_kernel(
+    scale_count,
     scale_document_offsets,
     scale_squared_sums,
     scale_valid_counts,
@@ -109,80 +110,77 @@ def _prepare_sparse_coefficient_document_layout_kernel(
     PREFIX_SCALE_STRIDE: tl.constexpr,
     SCALE_INPUT_DOCUMENT_STRIDE: tl.constexpr,
     DOCUMENTS: tl.constexpr,
-    SCALES: tl.constexpr,
     FRACTIONAL_BITS: tl.constexpr,
+    SCALE_BLOCK: tl.constexpr,
+):
+    document = tl.program_id(0)
+    scale = tl.arange(0, SCALE_BLOCK)
+    live = (document < DOCUMENTS) & (scale < scale_count)
+    quantization = float(1 << FRACTIONAL_BITS)
+    start = tl.load(
+        scale_document_offsets + scale * OFFSET_SCALE_STRIDE + document,
+        mask=live,
+        other=0,
+    )
+    stop = tl.load(
+        scale_document_offsets + scale * OFFSET_SCALE_STRIDE + document + 1,
+        mask=live,
+        other=0,
+    )
+    count = stop - start
+    scale_prefix = tl.cumsum(count, axis=0) - count
+    tl.store(
+        scale_document_prefixes + scale * PREFIX_SCALE_STRIDE + document,
+        scale_prefix,
+        mask=live,
+    )
+    squared = tl.load(
+        scale_squared_sums + document * STAT_DOCUMENT_STRIDE + scale,
+        mask=live,
+        other=0.0,
+    ).to(tl.float32)
+    valid = tl.load(
+        scale_valid_counts + document * STAT_DOCUMENT_STRIDE + scale,
+        mask=live,
+        other=0,
+    ).to(tl.float32)
+    has_scale = live & (valid > 0.0) & (squared > 0.0)
+    reciprocal_rms = tl.sqrt(
+        valid / tl.maximum(squared, 1.1754943508222875e-38)
+    )
+    quantized_log2 = (
+        libdevice.rint(tl.log2(reciprocal_rms) * quantization) / quantization
+    )
+    input_scale = tl.where(has_scale, tl.exp2(quantized_log2), 1.0)
+    tl.store(
+        document_scale_input_scales
+        + document * SCALE_INPUT_DOCUMENT_STRIDE
+        + scale,
+        input_scale,
+        mask=live,
+    )
+    tl.store(
+        content_document_offsets + document,
+        tl.sum(count, axis=0),
+        mask=document < DOCUMENTS,
+    )
+
+
+@triton.jit
+def _sparse_document_offsets_kernel(
+    content_document_offsets,
+    DOCUMENTS: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     document = tl.arange(0, BLOCK)
     live = document < DOCUMENTS
-    document_count = tl.zeros(document.shape, tl.int64)
-    scale_prefix = tl.zeros(document.shape, tl.int64)
-    quantization = float(1 << FRACTIONAL_BITS)
-    for scale in range(SCALES):
-        start = tl.load(
-            scale_document_offsets
-            + scale * OFFSET_SCALE_STRIDE
-            + document,
-            mask=live,
-            other=0,
-        )
-        stop = tl.load(
-            scale_document_offsets
-            + scale * OFFSET_SCALE_STRIDE
-            + document
-            + 1,
-            mask=live,
-            other=0,
-        )
-        count = stop - start
-        tl.store(
-            scale_document_prefixes
-            + scale * PREFIX_SCALE_STRIDE
-            + document,
-            scale_prefix,
-            mask=live,
-        )
-        scale_prefix += count
-        document_count += count
-        squared = tl.load(
-            scale_squared_sums
-            + document * STAT_DOCUMENT_STRIDE
-            + scale,
-            mask=live,
-            other=0.0,
-        ).to(tl.float32)
-        valid = tl.load(
-            scale_valid_counts
-            + document * STAT_DOCUMENT_STRIDE
-            + scale,
-            mask=live,
-            other=0,
-        ).to(tl.float32)
-        has_scale = live & (valid > 0.0) & (squared > 0.0)
-        reciprocal_rms = tl.sqrt(
-            valid / tl.maximum(squared, 1.1754943508222875e-38)
-        )
-        quantized_log2 = (
-            libdevice.rint(tl.log2(reciprocal_rms) * quantization)
-            / quantization
-        )
-        input_scale = tl.where(has_scale, tl.exp2(quantized_log2), 1.0)
-        tl.store(
-            document_scale_input_scales
-            + document * SCALE_INPUT_DOCUMENT_STRIDE
-            + scale,
-            input_scale,
-            mask=live,
-        )
-    document_prefix = tl.cumsum(document_count, axis=0) - document_count
-    tl.store(
-        content_document_offsets + document,
-        document_prefix,
-        mask=live,
-    )
+    count = tl.load(content_document_offsets + document, mask=live, other=0)
+    prefix = tl.cumsum(count, axis=0) - count
+    tl.store(content_document_offsets + document, prefix, mask=live)
     tl.store(
         content_document_offsets + DOCUMENTS,
-        tl.sum(document_count, axis=0),
+        tl.sum(count, axis=0),
+        mask=document == 0,
     )
 
 
@@ -371,7 +369,8 @@ def prepare_sparse_coefficient_tokens(
     document_block = max(
         2, triton.next_power_of_2(workspace.document_capacity)
     )
-    _prepare_sparse_coefficient_document_layout_kernel[(1,)](
+    _prepare_sparse_coefficient_document_layout_kernel[(document_count,)](
+        scale_count,
         coefficients.scale_document_offsets,
         coefficients.ground_truth_scale_squared_sums,
         coefficients.ground_truth_scale_valid_counts,
@@ -387,8 +386,12 @@ def prepare_sparse_coefficient_tokens(
             workspace.document_scale_input_scales.stride(0)
         ),
         DOCUMENTS=document_count,
-        SCALES=scale_count,
         FRACTIONAL_BITS=scale_normalization_fractional_bits,
+        SCALE_BLOCK=triton.next_power_of_2(workspace.scale_capacity),
+    )
+    _sparse_document_offsets_kernel[(1,)](
+        workspace.content_document_offsets,
+        DOCUMENTS=document_count,
         BLOCK=document_block,
     )
     _prepare_sparse_coefficient_token_rows_kernel[
