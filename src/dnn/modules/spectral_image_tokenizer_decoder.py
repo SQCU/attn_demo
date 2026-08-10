@@ -85,6 +85,12 @@ class ContinuousSITDecoder(nn.Module):
             device=device,
             dtype=dtype,
         )
+        self.dense_backbone_workspace = (
+            self.backbone.allocate_execution_workspace(
+                row_capacity=config.decoder_backbone.context_length,
+                device=device,
+            )
+        )
         self.patch_outputs = (
             nn.ModuleList(
                 tuple(
@@ -214,6 +220,7 @@ class ContinuousSITDecoder(nn.Module):
             packed.local_ordinals,
             block_mask,
             packed.document_offsets[-1],
+            self.dense_backbone_workspace,
         )
         scale_values = self.project_content_rows(
             hidden.index_select(0, content_state_indices),

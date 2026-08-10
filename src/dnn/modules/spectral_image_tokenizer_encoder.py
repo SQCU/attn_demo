@@ -158,6 +158,12 @@ class ContinuousSITEncoder(nn.Module):
             device=device,
             dtype=dtype,
         )
+        self.dense_backbone_workspace = (
+            self.backbone.allocate_execution_workspace(
+                row_capacity=config.encoder_backbone.context_length,
+                device=device,
+            )
+        )
         self.latent_projection = ConfiguredProjection(
             config.hidden_dim,
             config.latent_dim,
@@ -538,6 +544,7 @@ class ContinuousSITEncoder(nn.Module):
             packed.local_ordinals,
             execution_layout.backbone,
             packed.document_offsets[-1],
+            self.dense_backbone_workspace,
         )
         encoding = ContinuousSITEncoding(
             metadata_token_ids=metadata_tokens.token_ids,
