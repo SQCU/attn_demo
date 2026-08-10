@@ -159,6 +159,8 @@ class EpsilonZTCFieldEstimate(NamedTuple):
     field: ContinuousEpsilonZTCField
     program: EpsilonZTCFieldRVQEncoding
     contextual_states: torch.Tensor
+    pre_rvq_context_finite_fraction: torch.Tensor
+    pre_rvq_field_finite_fraction: torch.Tensor
 
 
 class EpsilonZTCFieldSample(NamedTuple):
@@ -1198,6 +1200,13 @@ class EpsilonZTCFieldEstimator(nn.Module):
             sequence.contextualizer_block_mask,
         )
         field = head_result.field
+        pre_rvq_context_finite_fraction = torch.isfinite(
+            head_result.contextual_states
+        ).float().mean()
+        pre_rvq_field_finite_fraction = torch.stack((
+            torch.isfinite(field.log_critical_epsilon).float().mean(),
+            torch.isfinite(field.precision).float().mean(),
+        )).mean()
         program = self.rvq(
             field,
             sequence.field_document_offsets,
@@ -1207,6 +1216,10 @@ class EpsilonZTCFieldEstimator(nn.Module):
             field=field,
             program=program,
             contextual_states=head_result.contextual_states,
+            pre_rvq_context_finite_fraction=(
+                pre_rvq_context_finite_fraction
+            ),
+            pre_rvq_field_finite_fraction=pre_rvq_field_finite_fraction,
         )
 
     def forward_counted(
@@ -1225,6 +1238,13 @@ class EpsilonZTCFieldEstimator(nn.Module):
             sequence.field_logical_row_count,
         )
         field = head_result.field
+        pre_rvq_context_finite_fraction = torch.isfinite(
+            head_result.contextual_states
+        ).float().mean()
+        pre_rvq_field_finite_fraction = torch.stack((
+            torch.isfinite(field.log_critical_epsilon).float().mean(),
+            torch.isfinite(field.precision).float().mean(),
+        )).mean()
         program = self.rvq.forward_counted(
             field,
             sequence.field_document_offsets,
@@ -1236,6 +1256,10 @@ class EpsilonZTCFieldEstimator(nn.Module):
             field=field,
             program=program,
             contextual_states=head_result.contextual_states,
+            pre_rvq_context_finite_fraction=(
+                pre_rvq_context_finite_fraction
+            ),
+            pre_rvq_field_finite_fraction=pre_rvq_field_finite_fraction,
         )
 
     @torch.no_grad()

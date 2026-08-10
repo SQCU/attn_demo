@@ -910,6 +910,10 @@ def train(
                 "b_estimator_packed_state_finite": torch.isfinite(
                     model_forward.auxiliary_states.b_estimator_packed_states
                 ).float().mean(),
+                "a_pre_rvq_context_finite": model_forward.auxiliary_states.a_estimate.pre_rvq_context_finite_fraction,
+                "b_pre_rvq_context_finite": model_forward.auxiliary_states.b_estimate.pre_rvq_context_finite_fraction,
+                "a_pre_rvq_field_finite": model_forward.auxiliary_states.a_estimate.pre_rvq_field_finite_fraction,
+                "b_pre_rvq_field_finite": model_forward.auxiliary_states.b_estimate.pre_rvq_field_finite_fraction,
                 "a_field_location_finite": torch.isfinite(
                     model_forward.auxiliary_states.a_estimate.field.log_critical_epsilon
                 ).float().mean(),
@@ -1043,6 +1047,18 @@ def train(
                 ),
                 "b_estimator_packed_state_finite_fraction": scalar(
                     "b_estimator_packed_state_finite"
+                ),
+                "a_pre_rvq_context_finite_fraction": scalar(
+                    "a_pre_rvq_context_finite"
+                ),
+                "b_pre_rvq_context_finite_fraction": scalar(
+                    "b_pre_rvq_context_finite"
+                ),
+                "a_pre_rvq_field_finite_fraction": scalar(
+                    "a_pre_rvq_field_finite"
+                ),
+                "b_pre_rvq_field_finite_fraction": scalar(
+                    "b_pre_rvq_field_finite"
                 ),
                 "a_field_location_finite_fraction": scalar(
                     "a_field_location_finite"
