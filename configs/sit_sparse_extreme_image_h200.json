@@ -3,7 +3,9 @@
   "model_configuration": "configs/sit_continuous_sparse_multilod_diloco_10min.json",
   "model": {
     "epsilon_ztc_field": {
-      "projection": null
+      "projection": {
+        "backend": "torch_bf16"
+      }
     },
     "encoder_backbone": {
       "projection": {
