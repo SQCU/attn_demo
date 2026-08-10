@@ -815,9 +815,10 @@ def _copy_counted_backward_kernel(
     columns = (
         tl.program_id(1) * BLOCK_COLUMNS + tl.arange(0, BLOCK_COLUMNS)
     )
-    while row_start < terminal:
+    while row_start < ROW_CAPACITY:
         rows = row_start + tl.arange(0, BLOCK_ROWS)
-        live = rows < terminal
+        resident = rows < ROW_CAPACITY
+        live = resident & (rows < terminal)
         value = tl.load(
             output_gradient
             + rows[:, None] * GRADIENT_ROW_STRIDE
@@ -827,8 +828,8 @@ def _copy_counted_backward_kernel(
         )
         tl.store(
             input_gradient + rows[:, None] * WIDTH + columns[None, :],
-            value,
-            mask=live[:, None] & (columns[None, :] < WIDTH),
+            tl.where(live[:, None], value, 0.0),
+            mask=resident[:, None] & (columns[None, :] < WIDTH),
         )
         row_start += row_step
 

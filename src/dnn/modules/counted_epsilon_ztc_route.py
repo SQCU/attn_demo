@@ -568,7 +568,8 @@ def _route_supervision_backward_kernel(
     )
     loss_scale = tl.load(output_gradient).to(tl.float32)
     rows = start + tl.arange(0, BLOCK)
-    live = rows < terminal
+    resident = rows < ROW_CAPACITY
+    live = resident & (rows < terminal)
     scale = tl.load(scales + base + rows, mask=live, other=0)
     document = tl.load(documents + base + rows, mask=live, other=0)
     ordinal = tl.load(ordinals + base + rows, mask=live, other=0)
@@ -596,13 +597,13 @@ def _route_supervision_backward_kernel(
         gradient = (probability - bit) * loss_scale
         tl.store(
             location_gradient + rows * 4 + edge,
-            gradient * precision,
-            mask=live,
+            tl.where(live, gradient * precision, 0.0),
+            mask=resident,
         )
         tl.store(
             precision_gradient + rows * 4 + edge,
-            gradient * (location - epsilon),
-            mask=live,
+            tl.where(live, gradient * (location - epsilon), 0.0),
+            mask=resident,
         )
 
 
