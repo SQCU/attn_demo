@@ -401,6 +401,12 @@ def train(
             rvq.document_input_norm.register_forward_hook(
                 report_forward(f"{role}.document_input_norm")
             )
+            rvq.document_source_projection.register_forward_hook(
+                report_forward(f"{role}.document_source_projection")
+            )
+            rvq.position_output_norm.register_forward_hook(
+                report_forward(f"{role}.position_output_norm")
+            )
     policy = training["policy_sampling"]
     physical = int(training["physical_microbatch"])
     curriculum = ScaleSupportCurriculum.from_configuration(
