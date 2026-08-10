@@ -734,6 +734,21 @@ def train(
                     prediction_dtype=dtype,
                 )
 
+        field_numerics = {
+            "a_field_context_finite_by_row": torch.isfinite(
+                model_forward.auxiliary_states.a_estimate.contextual_states
+            ).sum(dim=1),
+            "b_field_context_finite_by_row": torch.isfinite(
+                model_forward.auxiliary_states.b_estimate.contextual_states
+            ).sum(dim=1),
+            "a_field_context_finite_by_column": torch.isfinite(
+                model_forward.auxiliary_states.a_estimate.contextual_states
+            ).sum(dim=0),
+            "b_field_context_finite_by_column": torch.isfinite(
+                model_forward.auxiliary_states.b_estimate.contextual_states
+            ).sum(dim=0),
+        }
+
         synchronizer.zero()
         synchronizer.begin_microbatch(final=True)
         losses.total.backward()
@@ -899,18 +914,7 @@ def train(
                 "b_field_context_finite": torch.isfinite(
                     model_forward.auxiliary_states.b_estimate.contextual_states
                 ).float().mean(),
-                "a_field_context_finite_by_row": torch.isfinite(
-                    model_forward.auxiliary_states.a_estimate.contextual_states
-                ).sum(dim=1),
-                "b_field_context_finite_by_row": torch.isfinite(
-                    model_forward.auxiliary_states.b_estimate.contextual_states
-                ).sum(dim=1),
-                "a_field_context_finite_by_column": torch.isfinite(
-                    model_forward.auxiliary_states.a_estimate.contextual_states
-                ).sum(dim=0),
-                "b_field_context_finite_by_column": torch.isfinite(
-                    model_forward.auxiliary_states.b_estimate.contextual_states
-                ).sum(dim=0),
+                **field_numerics,
                 "a_selected_fraction": policy_arena.a_estimator_selections[:documents].float().mean(),
                 "b_selected_fraction": policy_arena.b_estimator_selections[:documents].float().mean(),
                 "ground_truth_rows": coefficients.logical_row_count,
