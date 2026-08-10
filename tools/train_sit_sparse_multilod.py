@@ -891,6 +891,12 @@ def train(
                 "b_field_precision_finite": torch.isfinite(
                     model_forward.auxiliary_states.b_estimate.field.precision
                 ).float().mean(),
+                "a_field_context_finite": torch.isfinite(
+                    model_forward.auxiliary_states.a_estimate.contextual_states
+                ).float().mean(),
+                "b_field_context_finite": torch.isfinite(
+                    model_forward.auxiliary_states.b_estimate.contextual_states
+                ).float().mean(),
                 "a_selected_fraction": policy_arena.a_estimator_selections[:documents].float().mean(),
                 "b_selected_fraction": policy_arena.b_estimator_selections[:documents].float().mean(),
                 "ground_truth_rows": coefficients.logical_row_count,
@@ -993,6 +999,12 @@ def train(
                 ),
                 "b_field_precision_finite_fraction": scalar(
                     "b_field_precision_finite"
+                ),
+                "a_field_context_finite_fraction": scalar(
+                    "a_field_context_finite"
+                ),
+                "b_field_context_finite_fraction": scalar(
+                    "b_field_context_finite"
                 ),
                 "ground_truth_sparse_rows": int(scalar("ground_truth_rows")),
                 "a_sparse_rows": int(scalar("a_rows")),

@@ -158,6 +158,7 @@ class EpsilonZTCFieldEstimate(NamedTuple):
 
     field: ContinuousEpsilonZTCField
     program: EpsilonZTCFieldRVQEncoding
+    contextual_states: torch.Tensor
 
 
 class EpsilonZTCFieldSample(NamedTuple):
@@ -165,6 +166,13 @@ class EpsilonZTCFieldSample(NamedTuple):
 
     field: ContinuousEpsilonZTCField
     cache: CausalSampleableCache
+
+
+class EpsilonZTCFieldHeadResult(NamedTuple):
+    """Direct field plus the causal state from which it was projected."""
+
+    field: ContinuousEpsilonZTCField
+    contextual_states: torch.Tensor
 
 
 class EpsilonZTCDocumentQuantization(NamedTuple):
@@ -976,14 +984,17 @@ class _EpsilonZTCFieldHead(nn.Module):
         positions: torch.Tensor,
         query_indices: torch.Tensor,
         block_mask: BlockMask,
-    ) -> ContinuousEpsilonZTCField:
+    ) -> EpsilonZTCFieldHeadResult:
         contextual = self.contextualizer.contextualize_masked(
             states,
             positions,
             query_indices,
             block_mask,
         )
-        return self._field_from_contextual(contextual)
+        return EpsilonZTCFieldHeadResult(
+            field=self._field_from_contextual(contextual),
+            contextual_states=contextual,
+        )
 
     def forward_counted(
         self,
@@ -993,7 +1004,7 @@ class _EpsilonZTCFieldHead(nn.Module):
         block_mask: BlockMask,
         packed_logical_row_count: torch.Tensor,
         query_logical_row_count: torch.Tensor,
-    ) -> ContinuousEpsilonZTCField:
+    ) -> EpsilonZTCFieldHeadResult:
         """Emit field rows without evaluating either packed-capacity tail."""
 
         contextual = self.contextualizer.contextualize_masked_counted(
@@ -1008,13 +1019,16 @@ class _EpsilonZTCFieldHead(nn.Module):
             contextual,
             query_logical_row_count,
         )
-        return ContinuousEpsilonZTCField(
-            log_critical_epsilon=parameters[:, :4],
-            precision=counted_softplus(
-                parameters[:, 4:],
-                query_logical_row_count,
-                offset=self.minimum_precision,
+        return EpsilonZTCFieldHeadResult(
+            field=ContinuousEpsilonZTCField(
+                log_critical_epsilon=parameters[:, :4],
+                precision=counted_softplus(
+                    parameters[:, 4:],
+                    query_logical_row_count,
+                    offset=self.minimum_precision,
+                ),
             ),
+            contextual_states=contextual,
         )
 
     def _field_from_contextual(
@@ -1152,7 +1166,7 @@ class EpsilonZTCFieldEstimator(nn.Module):
             sequence.positions,
             sequence.query_indices,
             sequence.contextualizer_block_mask,
-        )
+        ).field
 
     def estimate_field_counted(
         self,
@@ -1167,7 +1181,7 @@ class EpsilonZTCFieldEstimator(nn.Module):
             sequence.contextualizer_block_mask,
             sequence.packed_logical_row_count,
             sequence.field_logical_row_count,
-        )
+        ).field
 
     def forward(
         self,
@@ -1176,7 +1190,14 @@ class EpsilonZTCFieldEstimator(nn.Module):
         # This is the deliberately shallow common A/B operation.  Recomputing
         # it during backward doubled its attention and RVQ work while saving a
         # negligible fraction of the backbone activation footprint.
-        field = self.estimate_field(sequence)
+        head_result = self.head(
+            sequence.states,
+            sequence.document_offsets,
+            sequence.positions,
+            sequence.query_indices,
+            sequence.contextualizer_block_mask,
+        )
+        field = head_result.field
         program = self.rvq(
             field,
             sequence.field_document_offsets,
@@ -1185,6 +1206,7 @@ class EpsilonZTCFieldEstimator(nn.Module):
         return EpsilonZTCFieldEstimate(
             field=field,
             program=program,
+            contextual_states=head_result.contextual_states,
         )
 
     def forward_counted(
@@ -1194,7 +1216,15 @@ class EpsilonZTCFieldEstimator(nn.Module):
     ) -> EpsilonZTCFieldEstimate:
         """Apply the one shared A/B estimator and counted RVQ boundary."""
 
-        field = self.estimate_field_counted(sequence)
+        head_result = self.head.forward_counted(
+            sequence.states,
+            sequence.positions,
+            sequence.query_indices,
+            sequence.contextualizer_block_mask,
+            sequence.packed_logical_row_count,
+            sequence.field_logical_row_count,
+        )
+        field = head_result.field
         program = self.rvq.forward_counted(
             field,
             sequence.field_document_offsets,
@@ -1202,7 +1232,11 @@ class EpsilonZTCFieldEstimator(nn.Module):
             sequence.field_logical_row_count,
             workspace,
         )
-        return EpsilonZTCFieldEstimate(field=field, program=program)
+        return EpsilonZTCFieldEstimate(
+            field=field,
+            program=program,
+            contextual_states=head_result.contextual_states,
+        )
 
     @torch.no_grad()
     def sample_prefill(
