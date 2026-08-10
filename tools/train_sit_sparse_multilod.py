@@ -133,6 +133,34 @@ class _RouteOverflowObservation:
         return overflow, required
 
 
+class _CudaPhaseTrace:
+    """Accumulate asynchronous CUDA phase spans until a report boundary."""
+
+    def __init__(self) -> None:
+        self._started = None
+        self._spans = []
+
+    def begin(self) -> None:
+        self._started = torch.cuda.Event(enable_timing=True)
+        self._started.record()
+
+    def end(self, name: str) -> None:
+        finished = torch.cuda.Event(enable_timing=True)
+        finished.record()
+        self._spans.append((name, self._started, finished))
+        self._started = finished
+
+    def collect(self) -> dict[str, float]:
+        seconds = {}
+        for name, started, finished in self._spans:
+            seconds[name] = seconds.get(name, 0.0) + (
+                started.elapsed_time(finished) / 1000.0
+            )
+        self._started = None
+        self._spans.clear()
+        return seconds
+
+
 def _learning_rate(optimizer, configuration, update: int) -> float:
     values = configuration["optimizer"]
     maximum = float(values["learning_rate"])
@@ -460,6 +488,7 @@ def train(
     finite_since_report = torch.ones((), dtype=torch.int32, device=device)
     report_started = torch.cuda.Event(enable_timing=True)
     report_started.record()
+    phase_trace = _CudaPhaseTrace()
     report_images = 0
     run_started = time.perf_counter()
     carried_seconds = float(state["training_seconds"])
@@ -556,6 +585,7 @@ def train(
         island_count=island_count,
     )
     while diloco_enabled or float(state["training_seconds"]) < maximum_seconds:
+        phase_trace.begin()
         while pending_control and apply_control(
             pending_control[0][0], pending_control[0][1], wait=False
         ):
@@ -585,6 +615,7 @@ def train(
             island_id=island_id,
             island_count=island_count,
         )
+        phase_trace.end("source_pipeline")
         documents = coefficients.document_scale_counts.shape[0]
         scales = coefficients.ground_truth_scale_squared_sums.shape[1]
         rows = coefficients.values.shape[0]
@@ -648,6 +679,7 @@ def train(
                 ),
                 prediction_dtype=dtype,
             )
+        phase_trace.end("batch_preparation")
         a_probability = estimator_probability_from_perplexity(
             float(state["a_route_perplexity_ema"])
         )
@@ -669,6 +701,7 @@ def train(
                 & 0x7FFFFFFFFFFFFFFF
             ),
         )
+        phase_trace.end("policy_operands")
 
         model_attempts = 0
         while True:
@@ -679,6 +712,7 @@ def train(
                 a_estimator_selections=policy_arena.a_estimator_selections,
                 b_estimator_selections=policy_arena.b_estimator_selections,
             )
+            phase_trace.end("model_forward")
             overflow_observation.publish(
                 model_forward,
                 synchronize_ranks=world_size > 1 and not diloco_enabled,
@@ -697,6 +731,7 @@ def train(
                 ],
             )
             overflow, required_rows = overflow_observation.collect()
+            phase_trace.end("loss_and_capacity")
             if not overflow:
                 break
             if required_rows > model_capacity[0]:
@@ -754,6 +789,7 @@ def train(
         losses.total.backward()
         synchronizer.accumulate()
         synchronizer.finish()
+        phase_trace.end("backward_and_gradient_reduction")
 
         gradient_norm, finite = synchronizer.norm_and_finiteness()
         finite_value = finite.to(torch.int32)
@@ -774,6 +810,7 @@ def train(
         if adoption is not None:
             optimizer.apply_master_deltas_(adoption.parameter_deltas)
         synchronizer.zero()
+        phase_trace.end("optimizer")
 
         control_step = (int(state["steps"]) + 1) % control_interval == 0
         report_step = (int(state["steps"]) + 1) % telemetry_interval == 0
@@ -862,6 +899,7 @@ def train(
                     "scales": scales,
                 },
             ))
+        phase_trace.end("training_statistics")
 
         state["steps"] = int(state["steps"]) + 1
         state["optimizer_updates"] = next_update
@@ -986,6 +1024,7 @@ def train(
                 ),
             })
             report_seconds = report_started.elapsed_time(report_finished) / 1000.0
+            phase_seconds = phase_trace.collect()
             while pending_control and apply_control(
                 pending_control[0][0], pending_control[0][1], wait=False
             ):
@@ -1002,6 +1041,7 @@ def train(
                 "local_images_seen": state["local_images_seen"],
                 "training_seconds": state["training_seconds"],
                 "images_per_second": report_images / report_seconds,
+                "phase_seconds": phase_seconds,
                 "model_calls_this_update": model_attempts,
                 "capacity_replays_this_update": model_attempts - 1,
                 "optimizer_update_applied": bool(scalar("finite_update")),
