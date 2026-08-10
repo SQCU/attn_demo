@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import torch
 import triton
 import triton.language as tl
+from triton.language.extra import libdevice
 
 
 @dataclass(slots=True)
@@ -209,11 +210,7 @@ def parse_metadata_stage_ids(
 ) -> torch.Tensor:
     """Parse the one accepted fixed metadata frame into the shared ID arena."""
 
-    if document_count > workspace.document_capacity:
-        raise ValueError("metadata document count exceeds the index workspace")
     tokens_per_document = workspace.metadata_stage_count + 4
-    if token_ids.shape != (document_count * tokens_per_document,):
-        raise ValueError("stored metadata does not use the fixed causal frame")
     _parse_metadata_stage_ids_kernel[(
         triton.cdiv(document_count * workspace.metadata_stage_count, 128),
     )](
@@ -226,6 +223,88 @@ def parse_metadata_stage_ids(
         BLOCK=128,
     )
     return workspace.metadata_stage_indices[:document_count]
+
+
+@triton.jit
+def _select_metadata_rvq_stage_ids_kernel(
+    residual,
+    codebook,
+    stage_indices,
+    DOCUMENTS: tl.constexpr,
+    DESCRIPTOR_WIDTH: tl.constexpr,
+    DESCRIPTOR_BLOCK: tl.constexpr,
+    CODEBOOK_SIZE: tl.constexpr,
+    CODEBOOK_BLOCK: tl.constexpr,
+    STAGE: tl.constexpr,
+    STAGE_STRIDE: tl.constexpr,
+    PROGRAMS: tl.constexpr,
+):
+    dimensions = tl.arange(0, DESCRIPTOR_BLOCK)
+    dimension_live = dimensions < DESCRIPTOR_WIDTH
+    candidates = tl.arange(0, CODEBOOK_BLOCK)
+    document = tl.program_id(0)
+    while document < DOCUMENTS:
+        source = tl.load(
+            residual + document * DESCRIPTOR_WIDTH + dimensions,
+            mask=dimension_live,
+            other=0,
+        ).to(tl.float32)
+        best_score = -float("inf")
+        best_id = 0
+        for start in tl.static_range(0, CODEBOOK_SIZE, CODEBOOK_BLOCK):
+            candidate_ids = start + candidates
+            candidate_live = candidate_ids < CODEBOOK_SIZE
+            atoms = tl.load(
+                codebook
+                + candidate_ids[:, None] * DESCRIPTOR_WIDTH
+                + dimensions[None, :],
+                mask=candidate_live[:, None] & dimension_live[None, :],
+                other=0.0,
+            ).to(tl.float32)
+            atoms = libdevice.rint(atoms)
+            scores = (
+                2.0 * tl.sum(atoms * source[None, :], axis=1)
+                - tl.sum(atoms * atoms, axis=1)
+            )
+            scores = tl.where(candidate_live, scores, -float("inf"))
+            tile_id = tl.argmax(scores, axis=0)
+            tile_score = tl.max(scores, axis=0)
+            replace = tile_score > best_score
+            best_score = tl.where(replace, tile_score, best_score)
+            best_id = tl.where(replace, start + tile_id, best_id)
+        tl.store(
+            stage_indices + document * STAGE_STRIDE + STAGE,
+            best_id,
+        )
+        document += PROGRAMS
+
+
+def select_metadata_rvq_stage_ids(
+    workspace: SparseMultiLODIndexWorkspace,
+    residual: torch.Tensor,
+    codebook: torch.Tensor,
+    *,
+    document_count: int,
+    stage: int,
+) -> torch.Tensor:
+    """Select one RVQ stage without a ``documents x atoms`` tensor."""
+
+    programs = min(document_count, 128)
+    _select_metadata_rvq_stage_ids_kernel[(programs,)](
+        residual,
+        codebook,
+        workspace.metadata_stage_indices,
+        DOCUMENTS=document_count,
+        DESCRIPTOR_WIDTH=residual.shape[1],
+        DESCRIPTOR_BLOCK=triton.next_power_of_2(residual.shape[1]),
+        CODEBOOK_SIZE=codebook.shape[0],
+        CODEBOOK_BLOCK=8,
+        STAGE=stage,
+        STAGE_STRIDE=workspace.metadata_stage_count,
+        PROGRAMS=programs,
+        num_warps=4,
+    )
+    return workspace.metadata_stage_indices[:document_count, stage]
 
 
 @triton.jit
@@ -245,8 +324,6 @@ def fill_field_geometry_log2(
     workspace: SparseMultiLODIndexWorkspace,
     geometry: torch.Tensor,
 ) -> None:
-    if geometry.shape[1:] != (5,) or geometry.shape[0] > workspace.document_capacity:
-        raise ValueError("field geometry exceeds the index workspace")
     _geometry_log2_kernel[(triton.cdiv(geometry.numel(), 128),)](
         geometry,
         workspace.field_geometry_log2,
@@ -326,8 +403,6 @@ def fill_route_embedding_ids(
     *,
     codebook_size: int,
 ) -> None:
-    if token_ids.shape[0] > output.shape[0]:
-        raise ValueError("route token count exceeds its stable embedding-ID arena")
     output = output[: token_ids.shape[0]]
     _route_embedding_ids_kernel[(triton.cdiv(token_ids.shape[0], 128),)](
         token_ids,
@@ -347,4 +422,5 @@ __all__ = [
     "fill_route_embedding_ids",
     "fill_scale_capacities",
     "parse_metadata_stage_ids",
+    "select_metadata_rvq_stage_ids",
 ]

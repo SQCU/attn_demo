@@ -54,19 +54,7 @@ def execute_stable_counted_epsilon_ztc_route(
 
     document_count = document_scale_capacities.shape[0]
     scale_count = document_scale_capacities.shape[1]
-    if scale_count < 1:
-        raise ValueError("epsilon-ZTC routing requires at least one scale")
     training = target_route is not None
-    training_operands = (
-        straight_through_field,
-        straight_through_execution,
-        estimator_selections,
-    )
-    if training != all(operand is not None for operand in training_operands):
-        raise ValueError(
-            "GT supervision, straight-through field, and estimator selectors "
-            "must be supplied together"
-        )
     initialize_counted_route(
         workspace,
         document_scale_capacities[:, 0],
@@ -242,8 +230,6 @@ def epsilon_ztc_field_positions(
     no Morton-ordinal bits and no high ordinal bits are silently truncated.
     """
 
-    if scale_ids.dtype != torch.int64 or ordinals.dtype != torch.int64:
-        raise TypeError("epsilon-ZTC coordinates must already be exact int64 tensors")
     return scale_ids, ordinals
 
 

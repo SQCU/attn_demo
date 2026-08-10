@@ -812,26 +812,6 @@ class EpsilonZTCFieldRVQ(nn.Module):
         caller-owned workspaces so neither encode can overwrite saved tensors.
         """
 
-        if not isinstance(positions, tuple) or len(positions) != 2:
-            raise ValueError("counted epsilon-ZTC positions must be two operands")
-        if any(
-            coordinate.shape != (workspace.row_capacity,)
-            for coordinate in positions
-        ):
-            raise ValueError(
-                "counted epsilon-ZTC positions must match workspace Kcap"
-            )
-        if field.log_critical_epsilon.shape != (workspace.row_capacity, 4):
-            raise ValueError(
-                "counted epsilon-ZTC field must match workspace Kcap"
-            )
-        if (
-            workspace.stage_count != self.stage_count
-            or workspace.codebook_size != self.codebook_size
-        ):
-            raise ValueError(
-                "counted epsilon-ZTC workspace does not match RVQ vocabulary"
-            )
         bounded_offsets, document_ids = prepare_counted_epsilon_ztc_documents(
             workspace,
             document_offsets,

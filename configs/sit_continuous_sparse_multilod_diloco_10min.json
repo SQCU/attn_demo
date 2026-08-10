@@ -1,5 +1,6 @@
 {
-  "name": "sit_continuous_sparse_multilod_frontier_diloco_10min",
+  "name": "sit_continuous_sparse_multilod_diloco_10min",
+  "model_configuration": "configs/sit_continuous_model_default.json",
   "runtime": {
     "python_seed": 190127,
     "torch_seed": 190129,
@@ -86,7 +87,7 @@
       "rvq_index_bits": 63
     },
     "sparse_multilod": {
-      "frontier_prior_pseudocount": 1.0,
+      "route_prior_pseudocount": 1.0,
       "scale_normalization_fractional_bits": 8
     },
     "encoder_backbone": {
@@ -189,16 +190,15 @@
   },
   "training": {
     "maximum_training_seconds": 600.0,
-    "physical_microbatch": 512,
+    "physical_microbatch": 128,
     "sample_key_start": 5000000,
     "control_update_every_steps": 8,
     "telemetry_every_steps": 16,
     "perplexity_ema_new_weight": 0.1,
     "policy_sampling": {
-      "sampling_temperature": 1.0,
-      "category_count": 16,
       "a_loss_weight": 0.1,
-      "b_loss_weight": 0.1
+      "b_loss_weight": 0.1,
+      "rvq_fit_weight": 0.1
     },
     "resolution_curriculum": {
       "initial_completed_scale_count": 5,
@@ -211,7 +211,6 @@
     }
   },
   "loss": {
-    "name": "epsilon_energy_balanced_support_preserving_prefix",
     "prefix_weight": 1.0,
     "charbonnier_weight": 1.0,
     "charbonnier_epsilon": 0.001,
@@ -252,14 +251,14 @@
     "timeout_seconds": 1800.0
   },
   "checkpoint": {
-    "directory": "runs/sit_continuous_sparse_multilod_frontier_diloco_10min",
+    "directory": "runs/sit_continuous_sparse_multilod_diloco_10min",
     "save_every_training_seconds": 3600.0
   },
   "telemetry": {
-    "path": "runs/sit_continuous_sparse_multilod_frontier_diloco_10min/training.jsonl"
+    "path": "runs/sit_continuous_sparse_multilod_diloco_10min/training.jsonl"
   },
   "evaluation": {
-    "output_directory": "figures/training_evidence/sit_continuous_sparse_multilod_frontier_diloco_10min",
+    "output_directory": "figures/training_evidence/sit_continuous_sparse_multilod_diloco_10min",
     "maximum_scale_count": 5,
     "profiles": {
       "dragon": {

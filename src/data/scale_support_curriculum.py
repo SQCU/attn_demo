@@ -267,23 +267,36 @@ class ScaleSupportCurriculum:
     def observe_sparse_multilod(
         self,
         *,
-        document_scale_ground_truth_rows: Sequence[Sequence[int]],
-        document_scale_capacities: Sequence[Sequence[int]],
+        document_scale_a_ground_truth_rows: Sequence[Sequence[int]],
+        document_scale_a_capacities: Sequence[Sequence[int]],
         document_scale_a_sampled_rows: Sequence[Sequence[int]],
+        document_scale_b_ground_truth_rows: Sequence[Sequence[int]],
+        document_scale_b_capacities: Sequence[Sequence[int]],
         document_scale_b_sampled_rows: Sequence[Sequence[int]],
         public_route_tokens_per_document: Sequence[int],
         semantic_metadata_tokens_per_document: Sequence[int],
         geometry_words_per_document: Sequence[int],
+        a_observation_count: int,
+        b_observation_count: int,
     ) -> dict[str, object]:
-        """Measure expected zero fractions without materializing capacity."""
+        """Measure estimator-authored zero fractions without capacity masks.
 
-        document_count = len(document_scale_ground_truth_rows)
+        A and B observations may come from different documents because their
+        GT-vs-estimator selectors are independent per-document operands.  The
+        corresponding GT rows and analytic capacities are therefore carried
+        separately.  GT-authored execution rows never count as evidence that
+        either estimator has learned corpus-commensurate sparsity.
+        """
+
+        document_count = len(public_route_tokens_per_document)
         if not (
-            document_count
-            == len(document_scale_capacities)
+            len(document_scale_a_ground_truth_rows)
+            == len(document_scale_a_capacities)
             == len(document_scale_a_sampled_rows)
+            == len(document_scale_b_ground_truth_rows)
+            == len(document_scale_b_capacities)
             == len(document_scale_b_sampled_rows)
-            == len(public_route_tokens_per_document)
+            == document_count
             == len(semantic_metadata_tokens_per_document)
             == len(geometry_words_per_document)
         ):
@@ -300,17 +313,29 @@ class ScaleSupportCurriculum:
         a_occupancy_js_by_scale = []
         b_occupancy_js_by_scale = []
         deficient_scales = []
+        unobserved_scales = []
         for scale in range(self.active_scale_count):
-            capacity = sum(
+            a_capacity = sum(
                 int(scales[scale])
-                for scales in document_scale_capacities
+                for scales in document_scale_a_capacities
                 if scale < len(scales)
             )
-            if capacity == 0:
-                continue
-            ground_truth_rows = sum(
+            b_capacity = sum(
                 int(scales[scale])
-                for scales in document_scale_ground_truth_rows
+                for scales in document_scale_b_capacities
+                if scale < len(scales)
+            )
+            if a_capacity == 0 or b_capacity == 0:
+                unobserved_scales.append(scale)
+                continue
+            a_ground_truth_rows = sum(
+                int(scales[scale])
+                for scales in document_scale_a_ground_truth_rows
+                if scale < len(scales)
+            )
+            b_ground_truth_rows = sum(
+                int(scales[scale])
+                for scales in document_scale_b_ground_truth_rows
                 if scale < len(scales)
             )
             a_rows = sum(
@@ -323,30 +348,43 @@ class ScaleSupportCurriculum:
                 for scales in document_scale_b_sampled_rows
                 if scale < len(scales)
             )
-            ground_truth_zero_rows = capacity - ground_truth_rows
-            a_zero_rows = capacity - a_rows
-            b_zero_rows = capacity - b_rows
-            ground_truth_sparsity = ground_truth_zero_rows / capacity
-            a_sparsity = a_zero_rows / capacity
-            b_sparsity = b_zero_rows / capacity
+            a_ground_truth_sparsity = (
+                a_capacity - a_ground_truth_rows
+            ) / a_capacity
+            b_ground_truth_sparsity = (
+                b_capacity - b_ground_truth_rows
+            ) / b_capacity
+            a_sparsity = (a_capacity - a_rows) / a_capacity
+            b_sparsity = (b_capacity - b_rows) / b_capacity
             a_sparsity_ratio = (
                 1.0
-                if ground_truth_sparsity <= 0.0
-                else a_sparsity / ground_truth_sparsity
+                if a_ground_truth_sparsity <= 0.0
+                else a_sparsity / a_ground_truth_sparsity
             )
             b_sparsity_ratio = (
                 1.0
-                if ground_truth_sparsity <= 0.0
-                else b_sparsity / ground_truth_sparsity
+                if b_ground_truth_sparsity <= 0.0
+                else b_sparsity / b_ground_truth_sparsity
             )
-            ground_truth_occupancy = ground_truth_rows / capacity
-            a_occupancy = a_rows / capacity
-            b_occupancy = b_rows / capacity
-            a_similarity = self._count_similarity(ground_truth_rows, a_rows)
-            b_similarity = self._count_similarity(ground_truth_rows, b_rows)
-            a_js = self._bernoulli_js(ground_truth_occupancy, a_occupancy)
-            b_js = self._bernoulli_js(ground_truth_occupancy, b_occupancy)
-            ground_truth_sparsity_by_scale.append(ground_truth_sparsity)
+            a_ground_truth_occupancy = a_ground_truth_rows / a_capacity
+            b_ground_truth_occupancy = b_ground_truth_rows / b_capacity
+            a_occupancy = a_rows / a_capacity
+            b_occupancy = b_rows / b_capacity
+            a_similarity = self._count_similarity(
+                a_ground_truth_rows, a_rows
+            )
+            b_similarity = self._count_similarity(
+                b_ground_truth_rows, b_rows
+            )
+            a_js = self._bernoulli_js(
+                a_ground_truth_occupancy, a_occupancy
+            )
+            b_js = self._bernoulli_js(
+                b_ground_truth_occupancy, b_occupancy
+            )
+            ground_truth_sparsity_by_scale.append(
+                0.5 * (a_ground_truth_sparsity + b_ground_truth_sparsity)
+            )
             a_sampled_sparsity_by_scale.append(a_sparsity)
             b_sampled_sparsity_by_scale.append(b_sparsity)
             a_sparsity_ratio_by_scale.append(a_sparsity_ratio)
@@ -369,7 +407,9 @@ class ScaleSupportCurriculum:
                     "A_sparsity_ratio=%.6f B_sparsity_ratio=%.6f "
                     "A_similarity=%.6f B_similarity=%.6f A_JS=%.6f B_JS=%.6f",
                     scale,
-                    ground_truth_occupancy,
+                    0.5 * (
+                        a_ground_truth_occupancy + b_ground_truth_occupancy
+                    ),
                     a_occupancy,
                     b_occupancy,
                     a_sparsity_ratio,
@@ -380,11 +420,17 @@ class ScaleSupportCurriculum:
                     b_js,
                 )
 
-        ground_truth_rows = sum(
+        a_ground_truth_rows = sum(
             int(row)
-            for scales in document_scale_ground_truth_rows
+            for scales in document_scale_a_ground_truth_rows
             for row in scales[: self.active_scale_count]
         )
+        b_ground_truth_rows = sum(
+            int(row)
+            for scales in document_scale_b_ground_truth_rows
+            for row in scales[: self.active_scale_count]
+        )
+        ground_truth_rows = b_ground_truth_rows
         a_sampled_rows = sum(
             int(row)
             for scales in document_scale_a_sampled_rows
@@ -420,13 +466,23 @@ class ScaleSupportCurriculum:
         minimum_sparsity_ratio = min(all_sparsity_ratios, default=1.0)
         minimum_occupied_row_similarity = min(all_similarities, default=1.0)
         maximum_occupancy_js = max(all_divergences, default=0.0)
-        admitted = self._record(
-            minimum_sparsity_ratio,
-            minimum_occupied_row_similarity,
-            maximum_occupancy_js,
-            public_overhead_to_ground_truth_ratio,
-            observation_count=document_count,
-        )
+        admitted = False
+        if not unobserved_scales:
+            admitted = self._record(
+                minimum_sparsity_ratio,
+                minimum_occupied_row_similarity,
+                maximum_occupancy_js,
+                public_overhead_to_ground_truth_ratio,
+                observation_count=min(
+                    a_observation_count, b_observation_count
+                ),
+            )
+        else:
+            LOGGER.warning(
+                "sparse curriculum lacks estimator-authored capacity at "
+                "active scales %s; the observation cannot admit detail",
+                unobserved_scales,
+            )
         if (
             public_overhead_to_ground_truth_ratio
             > self.maximum_public_overhead_to_ground_truth_ratio
@@ -442,7 +498,11 @@ class ScaleSupportCurriculum:
         return {
             "representation": "sparse_multilod_rows",
             "document_count": document_count,
+            "a_estimator_authored_documents": a_observation_count,
+            "b_estimator_authored_documents": b_observation_count,
             "ground_truth_rows": ground_truth_rows,
+            "a_ground_truth_rows": a_ground_truth_rows,
+            "b_ground_truth_rows": b_ground_truth_rows,
             "a_sampled_rows": a_sampled_rows,
             "b_sampled_rows": b_sampled_rows,
             "ground_truth_sparsity_by_scale": ground_truth_sparsity_by_scale,
@@ -464,6 +524,7 @@ class ScaleSupportCurriculum:
             ),
             "maximum_occupancy_js": maximum_occupancy_js,
             "deficient_scales": deficient_scales,
+            "unobserved_scales": unobserved_scales,
             "public_route_rows": public_route_rows,
             "semantic_metadata_rows": semantic_metadata_rows,
             "geometry_words": geometry_words,

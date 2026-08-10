@@ -62,8 +62,9 @@ def main() -> None:
     if arguments.prepare_initial_checkpoint:
         if trainer != "continuous":
             raise ValueError(
-                "sparse multi-LOD training initializes from its first sampled "
-                "frontier and has no separate initial-checkpoint phase"
+                "sparse multi-LOD training initializes from its first exact "
+                "coefficient-tree batch and has no separate initial-checkpoint "
+                "phase"
             )
         command.append("--prepare-initial-checkpoint")
     os.execv(sys.executable, command)

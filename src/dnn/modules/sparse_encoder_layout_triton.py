@@ -64,8 +64,6 @@ def compose_counted_positions(
 ) -> torch.Tensor:
     """Compose two Kcap index maps into caller-owned storage."""
 
-    if output.shape != inner_positions.shape:
-        raise ValueError("composed position output has the wrong shape")
     _compose_counted_positions_kernel[
         (_layout_program_count(output.shape[0], 256),)
     ](
@@ -387,10 +385,6 @@ def fill_sparse_encoder_prefix_tensors(
     """Fill one preallocated prefix carrier from device route offsets."""
 
     document_count = content_document_offsets.shape[0] - 1
-    if content_document_offsets.shape[0] > layouts.route.document_offsets.shape[0]:
-        raise ValueError(
-            "prefix batch document count exceeds the workspace"
-        )
     document_capacity = layouts.route.document_offsets.shape[0] - 1
     route_rows_per_document = (
         layouts.route.literal_positions.shape[0] // document_capacity
@@ -674,8 +668,6 @@ def fill_sparse_attention_band_tensors(
         live_list,
     ) = tensors
     row_count = positions.shape[0]
-    if document_count > document_offsets.shape[0] - 1:
-        raise ValueError("attention document count exceeds its offset carrier")
     block_count = candidate_counts.shape[0]
     candidate_capacity = candidate_indices.shape[1]
     programs = _layout_program_count(

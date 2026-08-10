@@ -387,8 +387,8 @@ def sparse_multilod_sit_config_from_mapping(
 
     values = config["sparse_multilod"]
     return SparseMultiLODSITConfig(
-        frontier_prior_pseudocount=float(
-            values["frontier_prior_pseudocount"]
+        route_prior_pseudocount=float(
+            values["route_prior_pseudocount"]
         ),
         scale_normalization_fractional_bits=int(
             values["scale_normalization_fractional_bits"]

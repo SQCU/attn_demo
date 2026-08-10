@@ -85,10 +85,10 @@ source/sequence address maps under the device logical row count. There is no
 eager concatenation, contiguous conversion, repeat-interleave map, mask, or
 per-call tensor allocation.
 
-The method does not construct a `SampledSparseFrontierBatch`, sample an
-alternate route, or copy coefficient storage. Learned on-policy A/B execution
-may later supply a different counted execution publication, but ground truth
-remains independently available as borrowed supervision.
+The method does not pre-sample an alternate execution route or copy
+coefficient storage. Per-document GT/estimator choice is a device operand of
+the sole model forward, while ground truth remains independently available as
+borrowed supervision.
 
 Display is a terminal sparse transcode. It must consume the same counted
 coefficient representation and stream encoded output; rendering evidence is

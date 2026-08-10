@@ -673,15 +673,13 @@ def train(
         model_attempts = 0
         while True:
             model_attempts += 1
-            synchronizer.zero()
-            synchronizer.begin_microbatch(final=True)
             model_forward = model(
                 prepared,
                 workspace=model_workspace,
                 a_estimator_selections=policy_arena.a_estimator_selections,
                 b_estimator_selections=policy_arena.b_estimator_selections,
             )
-            healthy = overflow_observation.publish(
+            overflow_observation.publish(
                 model_forward,
                 synchronize_ranks=world_size > 1 and not diloco_enabled,
             )
@@ -698,13 +696,9 @@ def train(
                     str(configuration["loss"]["accumulation_dtype"])
                 ],
             )
-            (losses.total * healthy.to(losses.total.dtype)).backward()
-            synchronizer.accumulate()
-            synchronizer.finish()
             overflow, required_rows = overflow_observation.collect()
             if not overflow:
                 break
-            synchronizer.zero()
             if required_rows > model_capacity[0]:
                 model_capacity = (
                     max(required_rows, model_capacity[0] * 2),
@@ -739,6 +733,12 @@ def train(
                     ),
                     prediction_dtype=dtype,
                 )
+
+        synchronizer.zero()
+        synchronizer.begin_microbatch(final=True)
+        losses.total.backward()
+        synchronizer.accumulate()
+        synchronizer.finish()
 
         gradient_norm, finite = synchronizer.norm_and_finiteness()
         finite_value = finite.to(torch.int32)

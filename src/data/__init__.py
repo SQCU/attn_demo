@@ -77,7 +77,13 @@ from .sparse_multilod import (
     prepare_sparse_coefficient_tokens,
     sparse_tree_route_from_coefficients,
 )
-from .sparse_ordered_lookup import sparse_ordered_lookup
+from .sparse_policy_operands_triton import (
+    EPSILON_ZTC_MASK_CATEGORY_COUNT,
+    SparsePolicyOperandArena,
+    allocate_sparse_policy_operand_arena,
+    estimator_probability_from_perplexity,
+    fill_sparse_policy_operand_arena,
+)
 from .analytic_sparse_haar import (
     PackedAnalyticFieldGeometry,
     PackedSparseHaarCoefficients,
@@ -90,12 +96,6 @@ from .sparse_multilod_autoencoding import (
     open_sparse_multilod_autoencoding_data_module,
     prepare_sparse_multilod_metadata,
     sparse_scale_input_scales_from_metadata_rows,
-)
-from .sparse_frontier_sampling import (
-    SampledSparseFrontierBatch,
-    SparseFrontierEstimatorSequence,
-    SparseFrontierSamplingConfig,
-    estimator_probability_from_perplexity,
 )
 from .sparse_tree_statistics import (
     SparseTreeLaw,
@@ -273,16 +273,15 @@ __all__ = [
     "ScalePreconditioning",
     "ScaleSupportCurriculum",
     "ScaleDepthSampling",
-    "SampledSparseFrontierBatch",
-    "SparseFrontierEstimatorSequence",
-    "SparseFrontierSamplingConfig",
     "SparseCoefficientTokenBatch",
+    "EPSILON_ZTC_MASK_CATEGORY_COUNT",
     "SparseCoefficientTokenWorkspace",
+    "SparsePolicyOperandArena",
     "allocate_sparse_coefficient_token_workspace",
+    "allocate_sparse_policy_operand_arena",
     "SparseMultiLODDataModule",
     "PackedAnalyticFieldGeometry",
     "PackedSparseHaarCoefficients",
-    "sparse_ordered_lookup",
     "SparseTreeRoute",
     "SparseTreeExecution",
     "SparseTreeLaw",
@@ -305,10 +304,10 @@ __all__ = [
     "sparse_tree_law_from_packed",
     "sparse_tree_law_to",
     "sparse_tree_route_from_coefficients",
-    "prepare_sparse_multilod_metadata",
-    "write_sparse_coefficient_document",
-    "SampledDyadicImageGeometry",
     "estimator_probability_from_perplexity",
+    "fill_sparse_policy_operand_arena",
+    "prepare_sparse_multilod_metadata",
+    "SampledDyadicImageGeometry",
     "sparse_scale_input_scales_from_metadata_rows",
     "reconstruct_spectral_patches",
     "scale_coefficient_reconstruction_losses",

@@ -232,12 +232,14 @@ retains all input embeddings, `N` residual rows, Q/K/V projections, per-row
 normalization, FFN or MoE routing, activation storage, and the decoder's output
 topology. It sparsifies interaction edges.
 
-The epsilon/ZTC mechanism sparsifies represented data objects: after the
-initial causal prefix, rejected source blocks are never loaded; rejected
-coefficient rows are never embedded; the encoder backbone receives only
-selected rows; the latent sequence contains only selected rows; B creates only
-selected decoder rows; and absent output subtrees never become tensors. It
-sparsifies sequence cardinality and topology.
+The epsilon/ZTC mechanism sparsifies represented data objects after the
+necessary shallow A pass. Every retained ground-truth sparse coefficient row
+is projected once so A can decide its causal successors; this cannot itself be
+skipped without a streaming coarse-to-fine embedding kernel. Rejected rows do
+not enter the expensive encoder backbone, latent sequence, B decoder backbone,
+or output projection, and absent output subtrees never become tensors. It
+sparsifies backbone sequence cardinality and topology without pretending that
+the decision can precede its own input embedding.
 
 A naive token-pruning mechanism sits between those cases: it may reduce later
 residual length, but only after paying to produce the tokens, and it usually
@@ -266,14 +268,16 @@ configs/sit_continuous_model_default.json
        two EpsilonZTCFieldEstimator instances built from the same config
 ```
 
-Both exact sites invoke `EpsilonZTCFieldEstimator.forward` with a
+Both exact sites invoke `EpsilonZTCFieldEstimator.forward_counted` with a
 `PackedEpsilonZTCSequence` and lower its quantized continuous field through
-`epsilon_ztc_mask_logits`:
+the same stable counted route operation:
 
-- A: `predict_frontier_successors`, before the encoder backbone, over the
-  geometry-header-first coefficient embedding stream.
-- B: `_sample_epsilon_ztc_route`, over the same geometry-header-first causal
-  latent stream during both `encode_with_auxiliary` and `decode`.
+- A operates before the encoder backbone over the geometry-header-first
+  coefficient embedding stream. Its selected counted rows are the only rows
+  admitted to the encoder backbone.
+- B operates after the encoder over the same geometry-header-first causal
+  latent stream. Its selected counted rows are the only rows admitted to the
+  decoder backbone and public reconstruction.
 
 The estimator forward has no A/B role flag and no role-specific branch. A and B
 may own separate parameters, but their architecture, config, operand, result,
@@ -291,9 +295,30 @@ receive missed/excess support and coefficient gradients. Deeper detail is
 withheld by data-resolution admission, not by silently replacing early model
 decisions with ground truth.
 
-The separate fixed-count route transport is supervised as a public
-counterfactual codec, not consulted as an estimator fallback. Its errors remain
-visible and charged; it cannot correct A or B decisions.
+Resolution admission consumes only the documents whose A or B selector chose
+the estimator. GT-authored documents remain valid coefficient and field-loss
+training examples, but they are not evidence that a predictor has reproduced
+the corpus sparsity law. A and B carry their corresponding GT row counts and
+analytic capacities separately because their per-document selectors are
+independent. A new scale is admitted only after both estimator-authored sample
+sets meet the literal half-of-ground-truth-sparsity floor, occupied-row
+similarity, distribution-divergence, and public-overhead gates.
+
+One `[document]` device operand selects GT or deterministic estimator lowering
+independently for A and B and independently for every document in the same
+model call. Randomness chooses which documents use the estimator; it does not
+make the decoded field program nondeterministic. The operand changes route
+values, not the encoder or decoder graph, configuration, kernel shapes, or NFE
+count. The compact B field program is therefore the reproducible public route
+transport; there is no second route codec, RNG side payload, or correction
+transport.
+
+A mixed-policy training forward is not itself an exported bitstream: a
+GT-selected B document has latents aligned to GT topology, which is deliberately
+absent from the public payload. Public encode and evaluation call the identical
+forward with every B selector set to estimator, so its latents and compact B
+field code lower to the same deterministic topology. This is an operand value,
+not another encoder, decoder, graph, or fallback.
 
 ## Required empirical proof object
 

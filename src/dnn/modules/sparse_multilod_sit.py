@@ -73,6 +73,7 @@ from .sparse_multilod_indices_triton import (
     fill_route_embedding_ids,
     fill_scale_capacities,
     parse_metadata_stage_ids,
+    select_metadata_rvq_stage_ids,
 )
 from .sparse_route_join_triton import (
     SparseRouteJoinWorkspace,
@@ -650,11 +651,13 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         )[:stage_count]):
             integer_atoms = straight_through_integer_atoms(codebook)
             source = residual.to(integer_atoms.dtype)
-            squared_distance = (
-                source[:, None, :] - integer_atoms[None, :, :]
-            ).to(torch.float32).square().mean(dim=-1)
-            selected_id = squared_distance.argmin(dim=-1)
-            workspace.metadata_stage_indices[:document_count, stage].copy_(selected_id)
+            selected_id = select_metadata_rvq_stage_ids(
+                workspace,
+                residual,
+                codebook,
+                document_count=document_count,
+                stage=stage,
+            )
             selected_atom = integer_atoms.index_select(0, selected_id)
             source_float = source.to(torch.float32).detach()
             source_scale = source_float.square().mean(dim=-1).clamp_min(1.0)

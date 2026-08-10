@@ -9,17 +9,32 @@ import triton
 import triton.language as tl
 
 
+EPSILON_ZTC_MASK_CATEGORY_COUNT = 16
+
+
 @dataclass(slots=True)
 class SparsePolicyOperandArena:
-    """Reusable A/B policy choices and stochastic route controls."""
+    """Reusable per-document A/B GT-vs-estimator choices."""
 
     document_capacity: int
     a_estimator_selections: torch.Tensor
     b_estimator_selections: torch.Tensor
-    a_rng_keys: torch.Tensor
-    b_rng_keys: torch.Tensor
-    route_sampling_temperatures: torch.Tensor
-    rng_counter: torch.Tensor
+
+
+def estimator_probability_from_perplexity(
+    perplexity: float,
+) -> float:
+    """Map uniform-to-certain route quality onto GT-to-model sampling."""
+
+    return min(
+        1.0,
+        max(
+            0.0,
+            (
+                EPSILON_ZTC_MASK_CATEGORY_COUNT - float(perplexity)
+            ) / (EPSILON_ZTC_MASK_CATEGORY_COUNT - 1),
+        ),
+    )
 
 
 def allocate_sparse_policy_operand_arena(
@@ -38,16 +53,6 @@ def allocate_sparse_policy_operand_arena(
         b_estimator_selections=torch.empty(
             document_capacity, dtype=torch.bool, device=device
         ),
-        a_rng_keys=torch.empty(
-            document_capacity, dtype=torch.int64, device=device
-        ),
-        b_rng_keys=torch.empty(
-            document_capacity, dtype=torch.int64, device=device
-        ),
-        route_sampling_temperatures=torch.empty(
-            document_capacity, dtype=torch.float32, device=device
-        ),
-        rng_counter=torch.empty((), dtype=torch.int64, device=device),
     )
 
 
@@ -72,14 +77,9 @@ def _uniform_u24(value):
 def _fill_policy_operands_kernel(
     a_selections,
     b_selections,
-    a_keys,
-    b_keys,
-    temperatures,
-    counter_output,
     document_count,
     a_probability,
     b_probability,
-    temperature,
     counter,
     seed,
     DOCUMENT_CAPACITY: tl.constexpr,
@@ -100,12 +100,6 @@ def _fill_policy_operands_kernel(
     b_draw = _mix_u64(
         base ^ tl.full(base.shape, 0x13198A2E03707344, tl.uint64)
     )
-    a_key = _mix_u64(
-        base ^ tl.full(base.shape, 0xA4093822299F31D0, tl.uint64)
-    )
-    b_key = _mix_u64(
-        base ^ tl.full(base.shape, 0x082EFA98EC4E6C89, tl.uint64)
-    )
     tl.store(
         a_selections + document,
         live & (_uniform_u24(a_draw) < a_probability),
@@ -116,10 +110,6 @@ def _fill_policy_operands_kernel(
         live & (_uniform_u24(b_draw) < b_probability),
         mask=in_capacity,
     )
-    tl.store(a_keys + document, a_key.to(tl.int64), mask=live)
-    tl.store(b_keys + document, b_key.to(tl.int64), mask=live)
-    tl.store(temperatures + document, temperature, mask=live)
-    tl.store(counter_output, counter, mask=document == 0)
 
 
 def fill_sparse_policy_operand_arena(
@@ -128,7 +118,6 @@ def fill_sparse_policy_operand_arena(
     document_count: int,
     a_estimator_probability: float,
     b_estimator_probability: float,
-    route_sampling_temperature: float,
     rng_counter: int,
     seed: int,
 ) -> None:
@@ -139,14 +128,9 @@ def fill_sparse_policy_operand_arena(
     )](
         arena.a_estimator_selections,
         arena.b_estimator_selections,
-        arena.a_rng_keys,
-        arena.b_rng_keys,
-        arena.route_sampling_temperatures,
-        arena.rng_counter,
         document_count,
         a_estimator_probability,
         b_estimator_probability,
-        route_sampling_temperature,
         rng_counter,
         seed,
         DOCUMENT_CAPACITY=arena.document_capacity,
@@ -155,7 +139,9 @@ def fill_sparse_policy_operand_arena(
 
 
 __all__ = [
+    "EPSILON_ZTC_MASK_CATEGORY_COUNT",
     "SparsePolicyOperandArena",
     "allocate_sparse_policy_operand_arena",
+    "estimator_probability_from_perplexity",
     "fill_sparse_policy_operand_arena",
 ]

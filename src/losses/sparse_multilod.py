@@ -1,23 +1,105 @@
 """Coefficient-native objectives for exact row-sparse multi-LOD SIT."""
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import NamedTuple
 
 import torch
 import torch.nn.functional as functional
 
-from src.data.sparse_frontier_sampling import SparseFrontierSamplingTraceBatch
 from src.data.sparse_ordered_lookup import sparse_scale_ordered_lookup
 from src.data.sparse_tree_statistics import (
     SparseTreeLaw,
-    combine_sparse_tree_laws,
+    SparseTreeLawComparison,
+    compare_sparse_tree_laws,
     sparse_successor_match_counts,
     sparse_tree_law_from_decoded_coefficients,
     sparse_tree_law_from_flat_rows,
     sparse_tree_law_from_packed,
 )
-from .sparse_coefficient_triton import counted_coefficient_statistics
-from .sparse_frontier_triton import counted_frontier_statistics
+from .sparse_coefficient_triton import (
+    CountedCoefficientStatisticsWorkspace,
+    allocate_counted_coefficient_statistics_workspace,
+    counted_coefficient_statistics,
+)
+
+
+@dataclass(slots=True)
+class SparseMultiLODLossWorkspace:
+    """Caller-owned counted reconstruction and report carriers."""
+
+    coefficient: CountedCoefficientStatisticsWorkspace
+    relative_epsilons: torch.Tensor
+    detail_scale_mask: torch.Tensor
+    scale_weights: torch.Tensor
+    leakage_scale_weights: torch.Tensor
+    decoded_states: torch.Tensor
+    successor_correct: torch.Tensor
+    successor_matched: torch.Tensor
+
+
+def allocate_sparse_multilod_loss_workspace(
+    reference: torch.Tensor,
+    *,
+    row_capacity: int,
+    row_width: int,
+    document_capacity: int,
+    scale_capacity: int,
+    relative_epsilons: tuple[float, ...],
+    scale_weights: tuple[float, ...],
+    leakage_scale_weights: tuple[float, ...],
+    prediction_dtype: torch.dtype,
+) -> SparseMultiLODLossWorkspace:
+    """Allocate all Kcap loss storage at the outer capacity boundary."""
+
+    return SparseMultiLODLossWorkspace(
+        coefficient=allocate_counted_coefficient_statistics_workspace(
+            reference,
+            row_capacity=row_capacity,
+            row_width=row_width,
+            document_capacity=document_capacity,
+            scale_capacity=scale_capacity,
+            epsilon_count=len(relative_epsilons),
+            prediction_dtype=prediction_dtype,
+        ),
+        relative_epsilons=torch.tensor(
+            relative_epsilons,
+            dtype=torch.float32,
+            device=reference.device,
+        ),
+        detail_scale_mask=torch.arange(
+            scale_capacity,
+            dtype=torch.int64,
+            device=reference.device,
+        ).gt(0),
+        scale_weights=torch.tensor(
+            tuple(
+                scale_weights[min(scale, len(scale_weights) - 1)]
+                for scale in range(scale_capacity)
+            ),
+            dtype=torch.float32,
+            device=reference.device,
+        ),
+        leakage_scale_weights=torch.tensor(
+            tuple(
+                leakage_scale_weights[
+                    min(scale, len(leakage_scale_weights) - 1)
+                ]
+                for scale in range(scale_capacity)
+            ),
+            dtype=torch.float32,
+            device=reference.device,
+        ),
+        decoded_states=torch.empty(
+            row_capacity, dtype=torch.int32, device=reference.device
+        ),
+        successor_correct=torch.empty(
+            (), dtype=torch.int64, device=reference.device
+        ),
+        successor_matched=torch.empty(
+            (), dtype=torch.int64, device=reference.device
+        ),
+    )
 
 
 class SparseMultiLODLosses(NamedTuple):
@@ -26,8 +108,12 @@ class SparseMultiLODLosses(NamedTuple):
     total: torch.Tensor
     coefficient: torch.Tensor
     coefficient_by_scale: torch.Tensor
-    visited_public_policy_route_nll: torch.Tensor
-    visited_public_policy_route_accuracy: torch.Tensor
+    a_route_nll: torch.Tensor
+    b_route_nll: torch.Tensor
+    a_route_accuracy: torch.Tensor
+    b_route_accuracy: torch.Tensor
+    a_route_perplexity: torch.Tensor
+    b_route_perplexity: torch.Tensor
     ground_truth_false_negative_fraction: torch.Tensor
     executed_excess_to_ground_truth_fraction: torch.Tensor
     executed_to_ground_truth_row_ratio: torch.Tensor
@@ -43,20 +129,6 @@ class SparseMultiLODLosses(NamedTuple):
     normalized_detail_moment_dispersion: torch.Tensor
 
 
-class SparseFrontierLosses(NamedTuple):
-    """Causal ε-ZTC estimator quality over only visited frontier rows."""
-
-    nll: torch.Tensor
-    perplexity: torch.Tensor
-    perplexity_by_scale: torch.Tensor
-    accuracy: torch.Tensor
-    predicted_live_fraction: torch.Tensor
-    target_live_fraction: torch.Tensor
-    estimator_selection_fraction: torch.Tensor
-    mask_distribution_js: torch.Tensor
-    row_count: torch.Tensor
-
-
 class SparseReconstructionTreeStatistics(NamedTuple):
     """Decoded and GT sparse-tree laws without a dense support field."""
 
@@ -70,6 +142,8 @@ class SparseReconstructionTreeStatistics(NamedTuple):
     reconstructed_successor_mask_counts: torch.Tensor
     successor_mask_correct_count: torch.Tensor
     successor_mask_row_count: torch.Tensor
+    executed_distribution: SparseTreeLawComparison
+    decoded_coefficient_distribution: SparseTreeLawComparison
     executed_law: SparseTreeLaw
     decoded_coefficient_law: SparseTreeLaw
 
@@ -96,37 +170,11 @@ def _categorical_js(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     )
 
 
-def sparse_frontier_losses(
-    trace: SparseFrontierSamplingTraceBatch,
-    *,
-    accumulation_dtype: torch.dtype = torch.float32,
-) -> SparseFrontierLosses:
-    counted = counted_frontier_statistics(
-        trace.logits.to(accumulation_dtype),
-        trace.target_masks.to(torch.int64),
-        trace.estimator_selections,
-        trace.scale_offsets,
-        trace.logical_row_count,
-    )
-    return SparseFrontierLosses(
-        nll=counted.nll,
-        perplexity=counted.nll.exp(),
-        perplexity_by_scale=counted.nll_by_scale.exp(),
-        accuracy=counted.accuracy,
-        predicted_live_fraction=counted.predicted_live_fraction,
-        target_live_fraction=counted.target_live_fraction,
-        estimator_selection_fraction=counted.estimator_selection_fraction,
-        mask_distribution_js=_categorical_js(
-            counted.predicted_mask_counts, counted.target_mask_counts
-        ),
-        row_count=trace.logical_row_count,
-    )
-
-
 def sparse_reconstruction_tree_statistics(
     decoding,
     prepared,
     on_policy_targets,
+    workspace: SparseMultiLODLossWorkspace,
 ) -> SparseReconstructionTreeStatistics:
     """Measure the learned B execution against the corpus tree."""
 
@@ -152,8 +200,15 @@ def sparse_reconstruction_tree_statistics(
         document_rms=coefficients.document_rms,
         log_relative_epsilon=coefficients.log_relative_epsilon,
         scale_count=scale_count,
+        decoded_states=workspace.decoded_states[:decoding.values.shape[0]],
     )
-    target_positions, target_present = sparse_scale_ordered_lookup(
+    target_positions = workspace.coefficient.prediction_positions[
+        :decoding.scale_ids.shape[0]
+    ]
+    target_present = workspace.coefficient.prediction_present[
+        :decoding.scale_ids.shape[0]
+    ]
+    sparse_scale_ordered_lookup(
         decoding.scale_ids,
         decoding.document_ids,
         decoding.ordinals,
@@ -162,6 +217,8 @@ def sparse_reconstruction_tree_statistics(
         coefficients.ordinals,
         logical_query_count=decoding.logical_row_count,
         logical_source_count=coefficients.logical_row_count,
+        source_positions=target_positions,
+        matched=target_present,
     )
     correct, matched = sparse_successor_match_counts(
         predicted_masks=decoding.successor_masks,
@@ -169,10 +226,14 @@ def sparse_reconstruction_tree_statistics(
         target_positions=target_positions,
         target_present=target_present,
         logical_prediction_rows=decoding.logical_row_count,
+        correct=workspace.successor_correct,
+        matched=workspace.successor_matched,
     )
     comparison_rows = (
         decoding.logical_row_count + coefficients.logical_row_count - matched
     )
+    executed_distribution = compare_sparse_tree_laws(target_law, executed_law)
+    decoded_distribution = compare_sparse_tree_laws(target_law, decoded_law)
     return SparseReconstructionTreeStatistics(
         target_scale_row_counts=target_law.scale_row_counts,
         reconstructed_scale_row_counts=executed_law.scale_row_counts,
@@ -198,105 +259,44 @@ def sparse_reconstruction_tree_statistics(
         ),
         successor_mask_correct_count=correct.to(torch.float32),
         successor_mask_row_count=comparison_rows,
+        executed_distribution=executed_distribution,
+        decoded_coefficient_distribution=decoded_distribution,
         executed_law=executed_law,
         decoded_coefficient_law=decoded_law,
     )
 
 
-def combine_sparse_reconstruction_tree_statistics(
-    statistics: tuple[SparseReconstructionTreeStatistics, ...],
-) -> SparseReconstructionTreeStatistics:
-    """Combine token-bounded microbatches into one exact update statistic."""
-
-    if not statistics:
-        raise ValueError("at least one sparse reconstruction statistic is required")
-    scale_count = max(
-        value.target_scale_row_counts.shape[0] for value in statistics
-    )
-    target_scale_counts = statistics[0].target_scale_row_counts.new_zeros(
-        scale_count
-    )
-    reconstructed_scale_counts = target_scale_counts.clone()
-    for value in statistics:
-        target_scale_counts[: value.target_scale_row_counts.shape[0]].add_(
-            value.target_scale_row_counts
-        )
-        reconstructed_scale_counts[
-            : value.reconstructed_scale_row_counts.shape[0]
-        ].add_(value.reconstructed_scale_row_counts)
-    target_mask_counts = torch.stack(tuple(
-        value.target_successor_mask_counts for value in statistics
-    )).sum(dim=0)
-    reconstructed_mask_counts = torch.stack(tuple(
-        value.reconstructed_successor_mask_counts for value in statistics
-    )).sum(dim=0)
-    correct = torch.stack(tuple(
-        value.successor_mask_correct_count for value in statistics
-    )).sum()
-    row_count = torch.stack(tuple(
-        value.successor_mask_row_count for value in statistics
-    )).sum()
-    return SparseReconstructionTreeStatistics(
-        target_scale_row_counts=target_scale_counts,
-        reconstructed_scale_row_counts=reconstructed_scale_counts,
-        scale_row_distribution_js=_categorical_js(
-            reconstructed_scale_counts,
-            target_scale_counts,
-        ),
-        reconstructed_to_target_row_ratio=(
-            reconstructed_scale_counts.sum()
-            / target_scale_counts.sum().clamp_min(1.0)
-        ),
-        successor_mask_distribution_js=_categorical_js(
-            reconstructed_mask_counts,
-            target_mask_counts,
-        ),
-        successor_mask_accuracy=(
-            correct / row_count.clamp_min(1).to(correct.dtype)
-        ),
-        target_successor_mask_counts=target_mask_counts,
-        reconstructed_successor_mask_counts=reconstructed_mask_counts,
-        successor_mask_correct_count=correct,
-        successor_mask_row_count=row_count,
-        executed_law=combine_sparse_tree_laws(tuple(
-            value.executed_law for value in statistics
-        )),
-        decoded_coefficient_law=combine_sparse_tree_laws(tuple(
-            value.decoded_coefficient_law for value in statistics
-        )),
-    )
-
-
 def sparse_multilod_losses(
-    encoder_forward,
-    decoding,
+    model_forward,
     prepared,
     *,
     configuration: Mapping[str, object],
-    route_weight: float,
+    workspace: SparseMultiLODLossWorkspace,
+    a_route_weight: float,
+    b_route_weight: float,
+    route_rvq_weight: float,
     metadata_rvq_weight: float,
     accumulation_dtype: torch.dtype = torch.float32,
 ) -> SparseMultiLODLosses:
-    """Score the learned B execution, including its topology mistakes.
+    """Score one A-to-encoder-to-B-to-decoder operation.
 
     The corpus rows define coefficient and categorical ZTC targets.
     A missed target address is scored as an implicit-zero decode; an excess
-    executed address has an explicit zero target.  B receives one categorical
-    route likelihood, while A is trained by its separate frontier likelihood.
-    No sampled route becomes a label and no repair mask participates.
+    executed address has an explicit zero target. A and B receive independent
+    categorical likelihoods directly from their common field operation. No
+    sampled route becomes a label and no repair mask participates.
     """
-
-    if str(configuration["name"]) != (
-        "epsilon_energy_balanced_support_preserving_prefix"
-    ):
-        raise ValueError(
-            "sparse multi-LOD training requires the configured "
-            "support-preserving objective"
-        )
+    decoding = model_forward.decoding
     coefficients = prepared.ground_truth_coefficients
-    policy_targets = encoder_forward.on_policy_targets
+    policy_targets = model_forward.on_policy_targets
     scale_count = coefficients.scale_offsets.shape[0] - 1
-    prediction_positions, prediction_present = sparse_scale_ordered_lookup(
+    prediction_positions = workspace.coefficient.prediction_positions[
+        :coefficients.scale_ids.shape[0]
+    ]
+    prediction_present = workspace.coefficient.prediction_present[
+        :coefficients.scale_ids.shape[0]
+    ]
+    sparse_scale_ordered_lookup(
         coefficients.scale_ids,
         coefficients.document_ids,
         coefficients.ordinals,
@@ -305,12 +305,10 @@ def sparse_multilod_losses(
         decoding.ordinals,
         logical_query_count=coefficients.logical_row_count,
         logical_source_count=decoding.logical_row_count,
+        source_positions=prediction_positions,
+        matched=prediction_present,
     )
-    relative_epsilons = torch.as_tensor(
-        configuration["relative_epsilons"],
-        dtype=torch.float32,
-        device=decoding.values.device,
-    )
+    relative_epsilons = workspace.relative_epsilons
     statistics = counted_coefficient_statistics(
         prediction=decoding.values,
         prediction_scale_ids=decoding.scale_ids,
@@ -326,6 +324,7 @@ def sparse_multilod_losses(
         logical_target_rows=coefficients.logical_row_count,
         document_rms_square=coefficients.document_rms.float().square(),
         relative_epsilons=relative_epsilons,
+        workspace=workspace.coefficient,
         scale_count=scale_count,
         charbonnier_epsilon=float(configuration["charbonnier_epsilon"]),
         gate_temperature=float(configuration["gate_temperature"]),
@@ -373,7 +372,7 @@ def sparse_multilod_losses(
     ).sqrt()
     active_detail_scales = (
         raw_scale_scalar_counts.gt(0)
-        & torch.arange(scale_count, device=scalar_counts.device).gt(0)
+        & workspace.detail_scale_mask[:scale_count]
     ).to(accumulation_dtype)
     detail_scale_count = active_detail_scales.sum().clamp_min(1.0)
     detail_mean_center = (
@@ -484,25 +483,12 @@ def sparse_multilod_losses(
         )
         / gain_temperature
     )
-    configured_scale_weights = tuple(
-        float(value) for value in configuration["scale_weights"]
+    scale_weights = workspace.scale_weights[:scale_count].to(
+        accumulation_dtype
     )
-    configured_leakage_weights = tuple(
-        float(value)
-        for value in configuration["inactive_leakage_scale_weights"]
-    )
-    scale_weights = torch.as_tensor([
-        configured_scale_weights[
-            min(scale, len(configured_scale_weights) - 1)
-        ]
-        for scale in range(scale_count)
-    ], device=decoding.values.device, dtype=accumulation_dtype)
-    leakage_scale_weights = torch.as_tensor([
-        configured_leakage_weights[
-            min(scale, len(configured_leakage_weights) - 1)
-        ]
-        for scale in range(scale_count)
-    ], device=decoding.values.device, dtype=accumulation_dtype)
+    leakage_scale_weights = workspace.leakage_scale_weights[
+        :scale_count
+    ].to(accumulation_dtype)
     active_scales = scalar_counts.sum(1).gt(0).to(accumulation_dtype)
     unweighted = (
         float(configuration["prefix_weight"]) * prefix_total
@@ -524,33 +510,52 @@ def sparse_multilod_losses(
         support_total.mean()
         + statistics.excess_square_by_scale.sum() / target_scalar_count
     )
-    policy_route = counted_frontier_statistics(
-        encoder_forward.policy_successor_logits.to(accumulation_dtype),
-        encoder_forward.policy_successor_targets,
-        torch.zeros_like(
-            encoder_forward.policy_successor_targets, dtype=torch.bool
-        ),
-        policy_targets.route.scale_offsets,
-        policy_targets.execution.logical_row_count,
+    a_route_nll = (
+        model_forward.a_route.nll_sum.to(accumulation_dtype)
+        / model_forward.a_route.supervised_count.to(
+            accumulation_dtype
+        ).clamp_min(1.0)
     )
-    visited_policy_route_nll = policy_route.nll
-    metadata_fit = encoder_forward.encoding.metadata_rvq_fit_loss.to(
+    b_route_nll = (
+        model_forward.b_route.nll_sum.to(accumulation_dtype)
+        / model_forward.b_route.supervised_count.to(
+            accumulation_dtype
+        ).clamp_min(1.0)
+    )
+    a_route_accuracy = (
+        model_forward.a_route.correct_count.to(accumulation_dtype)
+        / model_forward.a_route.supervised_count.to(
+            accumulation_dtype
+        ).clamp_min(1.0)
+    )
+    b_route_accuracy = (
+        model_forward.b_route.correct_count.to(accumulation_dtype)
+        / model_forward.b_route.supervised_count.to(
+            accumulation_dtype
+        ).clamp_min(1.0)
+    )
+    metadata_fit = model_forward.encoding.metadata_rvq_fit_loss.to(
         accumulation_dtype
     )
-    route_fit = encoder_forward.encoding.route_fit_loss.to(
+    route_fit = model_forward.encoding.route_fit_loss.to(
         accumulation_dtype
     )
     return SparseMultiLODLosses(
         total=(
             coefficient
-            + float(route_weight) * visited_policy_route_nll
+            + float(a_route_weight) * a_route_nll
+            + float(b_route_weight) * b_route_nll
             + float(metadata_rvq_weight) * metadata_fit
-            + float(route_weight) * route_fit
+            + float(route_rvq_weight) * route_fit
         ),
         coefficient=coefficient,
         coefficient_by_scale=scale_losses,
-        visited_public_policy_route_nll=visited_policy_route_nll,
-        visited_public_policy_route_accuracy=policy_route.accuracy,
+        a_route_nll=a_route_nll,
+        b_route_nll=b_route_nll,
+        a_route_accuracy=a_route_accuracy,
+        b_route_accuracy=b_route_accuracy,
+        a_route_perplexity=a_route_nll.exp(),
+        b_route_perplexity=b_route_nll.exp(),
         ground_truth_false_negative_fraction=(
             (
                 coefficients.logical_row_count
@@ -587,11 +592,10 @@ def sparse_multilod_losses(
 
 
 __all__ = [
-    "SparseFrontierLosses",
+    "SparseMultiLODLossWorkspace",
     "SparseReconstructionTreeStatistics",
     "SparseMultiLODLosses",
-    "combine_sparse_reconstruction_tree_statistics",
-    "sparse_frontier_losses",
+    "allocate_sparse_multilod_loss_workspace",
     "sparse_reconstruction_tree_statistics",
     "sparse_multilod_losses",
 ]
