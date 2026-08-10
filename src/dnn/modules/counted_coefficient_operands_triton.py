@@ -64,7 +64,6 @@ def allocate_counted_coefficient_projection_workspace(
 def _prepare_interval_kernel(
     source_values,
     valid_counts,
-    input_scales,
     split_terminal,
     logical_terminal,
     destination,
@@ -89,7 +88,6 @@ def _prepare_interval_kernel(
         source_rows = split + rows if DETAIL else rows
         live = rows < count
         valid = tl.load(valid_counts + source_rows, mask=live, other=0)
-        scale = tl.load(input_scales + source_rows, mask=live, other=0.0)
         values = tl.load(
             source_values
             + source_rows[:, None] * SOURCE_WIDTH
@@ -100,7 +98,7 @@ def _prepare_interval_kernel(
                 & (columns[None, :] < valid[:, None])
             ),
             other=0.0,
-        ).to(tl.float32) * scale[:, None]
+        )
         tl.store(
             destination + rows[:, None] * DESTINATION_WIDTH + columns[None, :],
             values,
@@ -120,11 +118,10 @@ def prepare_counted_coefficient_projection_operands(
     *,
     values: torch.Tensor,
     valid_counts: torch.Tensor,
-    input_scales: torch.Tensor,
     scale_offsets: torch.Tensor,
     logical_row_count: torch.Tensor,
 ) -> tuple[tuple[torch.Tensor, torch.Tensor], tuple[torch.Tensor, torch.Tensor]]:
-    """Normalize the two contiguous scale classes into stable arenas."""
+    """Pack the two contiguous scale classes into stable projection arenas."""
 
     split_terminal = scale_offsets[1]
     for detail, destination in (
@@ -137,7 +134,6 @@ def prepare_counted_coefficient_projection_operands(
         )](
             values,
             valid_counts,
-            input_scales,
             split_terminal,
             logical_row_count,
             destination,

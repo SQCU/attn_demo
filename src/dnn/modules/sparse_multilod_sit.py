@@ -210,10 +210,8 @@ class SparseMultiLODOnPolicyTargets(NamedTuple):
     execution: SparseTreeExecution
     values: torch.Tensor
     valid_counts: torch.Tensor
-    input_scales: torch.Tensor
     present: torch.Tensor
     selected_ground_truth_row_count: torch.Tensor
-    document_scale_input_scales: torch.Tensor
     content_latents: torch.Tensor
 
 
@@ -228,7 +226,6 @@ class SparseMultiLODDecoding(NamedTuple):
     scale_offsets: torch.Tensor
     scale_document_offsets: torch.Tensor
     successor_masks: torch.Tensor
-    input_scales: torch.Tensor
 
 
 class CountedRouteSupervision(NamedTuple):
@@ -267,6 +264,7 @@ class SparseMultiLODAuxiliaryStates(NamedTuple):
     b_estimator_packed_states: torch.Tensor
     a_estimate: EpsilonZTCFieldEstimate
     b_estimate: EpsilonZTCFieldEstimate
+    decoded_document_scale_input_scales: torch.Tensor
 
 
 class SparseMultiLODDecode(NamedTuple):
@@ -585,8 +583,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 hidden_dim=self.config.hidden_dim,
                 coarse_width=self.config.patch_dimensions[0],
                 detail_width=self.config.patch_dimensions[1],
-                document_capacity=document_capacity,
-                scale_capacity=scale_capacity,
                 dtype=self.encoder.coefficient_projection_dtype,
             ),
             a_rvq=allocate_counted_epsilon_ztc_field_rvq_workspace(
@@ -627,11 +623,8 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 source_capacity=row_capacity,
                 value_width=max(self.config.patch_dimensions),
                 latent_width=self.config.latent_dim,
-                document_capacity=document_capacity,
-                scale_count=scale_capacity,
                 value_dtype=self.encoder.coefficient_projection_dtype,
                 latent_dtype=self.encoder.coefficient_projection_dtype,
-                scale_dtype=torch.float32,
             ),
             scale_decode=allocate_sparse_scale_decode_workspace(
                 reference,
@@ -804,7 +797,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         self,
         prepared: SparseCoefficientAutoencodingBatch,
         execution: SparseTreeExecution,
-        document_scale_input_scales: torch.Tensor,
         layout_geometry: torch.Tensor,
         workspace: SparseRouteTargetJoinWorkspace,
     ) -> SparseRouteTargetJoin:
@@ -826,7 +818,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             source_values=target.values,
             source_valid_counts=target.valid_counts,
             layout_geometry=layout_geometry,
-            document_scale_input_scales=document_scale_input_scales,
             workspace=workspace,
         )
 
@@ -1007,7 +998,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         code: EpsilonZTCFieldRVQCode,
         content_latents: torch.Tensor,
         counted: CountedEpsilonZTCRoute,
-        document_scale_input_scales: torch.Tensor,
         layout: SparseMultiLODEncoderExecutionLayout,
         output_workspace: CountedCoefficientOutputWorkspace,
         backbone_workspace: PackedCausalTransformerWorkspace,
@@ -1054,15 +1044,12 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             execution.logical_row_count,
             packed_terminal,
         )
-        values, row_scales = self.decoder.project_counted_sparse_rows(
+        values = self.decoder.project_counted_sparse_rows(
             output_workspace,
             content_hidden,
             source_to_sequence=execution.source_to_sequence,
-            document_ids=execution.document_ids,
-            scale_ids=execution.scale_ids,
             scale_offsets=execution.scale_offsets,
             logical_row_count=execution.logical_row_count,
-            document_scale_input_scales=document_scale_input_scales,
         )
         return SparseMultiLODDecoding(
             values=values,
@@ -1073,7 +1060,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             scale_offsets=execution.scale_offsets,
             scale_document_offsets=execution.scale_document_offsets,
             successor_masks=counted.route.successor_masks,
-            input_scales=row_scales,
         )
 
     def forward(
@@ -1117,7 +1103,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             workspace.ground_truth_projection,
             values=tokens.values,
             valid_counts=tokens.valid_counts,
-            input_scales=tokens.input_scales,
             source_to_sequence=tokens.source_to_sequence,
             scale_offsets=source_execution.scale_offsets,
             logical_row_count=source_execution.logical_row_count,
@@ -1147,7 +1132,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         a_targets = self._join_policy_targets(
             prepared,
             a_route.execution,
-            document_scale_input_scales,
             ground_truth.coefficient_layout_geometry,
             workspace.joins.a_target_join,
         )
@@ -1155,7 +1139,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             workspace.a_projection,
             values=a_targets.values,
             valid_counts=a_targets.valid_counts,
-            input_scales=a_targets.input_scales,
             source_to_sequence=a_route.execution.source_to_sequence,
             scale_offsets=a_route.execution.scale_offsets,
             logical_row_count=a_route.execution.logical_row_count,
@@ -1223,7 +1206,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         b_targets = self._join_policy_targets(
             prepared,
             b_route.execution,
-            document_scale_input_scales,
             ground_truth.coefficient_layout_geometry,
             workspace.joins.b_target_join,
         )
@@ -1232,10 +1214,8 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             execution=b_route.execution,
             values=b_targets.values,
             valid_counts=b_targets.valid_counts,
-            input_scales=b_targets.input_scales,
             present=b_targets.present,
             selected_ground_truth_row_count=b_targets.selected_count,
-            document_scale_input_scales=document_scale_input_scales,
             content_latents=b_content_latents,
         )
         b_layout = self._fill_execution_layout(
@@ -1250,7 +1230,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             b_program.code,
             b_content_latents,
             b_route,
-            document_scale_input_scales,
             b_layout,
             workspace.decoder_projection,
             workspace.decoder_backbone,
@@ -1295,6 +1274,9 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 b_estimator_packed_states=b_packed_states,
                 a_estimate=a_estimate,
                 b_estimate=b_estimate,
+                decoded_document_scale_input_scales=(
+                    document_scale_input_scales
+                ),
             ),
         )
 
@@ -1314,7 +1296,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         geometry = encoding.geometry
         document_count = geometry.values.shape[0]
         fill_field_geometry_log2(workspace.indices, geometry.values)
-        stage_indices = parse_metadata_stage_ids(
+        parse_metadata_stage_ids(
             workspace.indices,
             encoding.metadata_token_ids,
             stage_offsets=self.encoder.metadata_rvq.stage_offsets,
@@ -1329,26 +1311,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             row_begin=metadata_layout.row_begin,
             row_end=metadata_layout.row_end,
             document_count=document_count,
-        )
-        decoded_metadata_values = workspace.indices.metadata_decoded_values[
-            :document_count
-        ]
-        self._decode_fixed_metadata_stage_ids(
-            stage_indices,
-            decoded_metadata_values,
-        )
-        metadata_rows = PackedIntegerDescriptorRows(
-            values=decoded_metadata_values,
-            document_row_offsets=workspace.indices.field_header_offsets[
-                : document_count + 1
-            ],
-        )
-        document_scale_input_scales = sparse_scale_input_scales_from_metadata_rows(
-            metadata_rows,
-            document_scale_counts=geometry.admitted_scale_counts,
-            scale_count=geometry.scale_count,
-            fractional_bits=self.sparse_config.scale_normalization_fractional_bits,
-            workspace=workspace.scale_decode,
         )
         counted = execute_stable_counted_epsilon_ztc_route(
             workspace=workspace.b_route,
@@ -1373,7 +1335,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             encoding.tree_route_code,
             encoding.content_latents,
             counted,
-            document_scale_input_scales,
             b_layout,
             workspace.decoder_projection,
             workspace.decoder_backbone,

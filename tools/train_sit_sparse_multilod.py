@@ -654,12 +654,6 @@ def train(
                     float(value)
                     for value in configuration["loss"]["scale_weights"]
                 ),
-                leakage_scale_weights=tuple(
-                    float(value)
-                    for value in configuration["loss"][
-                        "inactive_leakage_scale_weights"
-                    ]
-                ),
                 prediction_dtype=dtype,
             )
         phase_trace.end("sparse_coefficient_resolution")
@@ -745,29 +739,9 @@ def train(
                         float(value)
                         for value in configuration["loss"]["scale_weights"]
                     ),
-                    leakage_scale_weights=tuple(
-                        float(value)
-                        for value in configuration["loss"][
-                            "inactive_leakage_scale_weights"
-                        ]
-                    ),
                     prediction_dtype=dtype,
                 )
 
-        field_numerics = {
-            "a_field_context_finite_by_row": torch.isfinite(
-                model_forward.auxiliary_states.a_estimate.contextual_states
-            ).sum(dim=1),
-            "b_field_context_finite_by_row": torch.isfinite(
-                model_forward.auxiliary_states.b_estimate.contextual_states
-            ).sum(dim=1),
-            "a_field_context_finite_by_column": torch.isfinite(
-                model_forward.auxiliary_states.a_estimate.contextual_states
-            ).sum(dim=0),
-            "b_field_context_finite_by_column": torch.isfinite(
-                model_forward.auxiliary_states.b_estimate.contextual_states
-            ).sum(dim=0),
-        }
         control_step = (int(state["steps"]) + 1) % control_interval == 0
         report_step = (int(state["steps"]) + 1) % telemetry_interval == 0
 
@@ -913,8 +887,44 @@ def train(
             report_finished = torch.cuda.Event(enable_timing=True)
             report_finished.record()
             values = transfer_tensors({
-                "total_loss": losses.total,
-                "coefficient_loss": losses.coefficient,
+                "optimization_objective": losses.total,
+                "reconstruction_loss": losses.coefficient,
+                "support_total_by_scale": losses.support_total_by_scale,
+                "support_prefix_by_scale": losses.support_prefix_by_scale,
+                "support_band_relative_by_scale": (
+                    losses.support_band_relative_by_scale
+                ),
+                "support_marginal_gain_by_scale": (
+                    losses.support_marginal_gain_by_scale
+                ),
+                "support_inactive_leakage_by_scale": (
+                    losses.support_inactive_leakage_by_scale
+                ),
+                "support_document_mean_by_scale": (
+                    losses.support_document_mean_by_scale
+                ),
+                "support_document_rms_by_scale": (
+                    losses.support_document_rms_by_scale
+                ),
+                "support_document_covariance_by_scale": (
+                    losses.support_document_covariance_by_scale
+                ),
+                "coefficient_mse_by_scale": losses.coefficient_by_scale,
+                "normalized_target_mean_by_scale": (
+                    losses.normalized_target_mean_by_scale
+                ),
+                "normalized_target_rms_by_scale": (
+                    losses.normalized_target_rms_by_scale
+                ),
+                "normalized_target_std_by_scale": (
+                    losses.normalized_target_std_by_scale
+                ),
+                "normalization_log2_scale_rmse_by_scale": (
+                    losses.normalization_log2_scale_rmse_by_scale
+                ),
+                "normalized_detail_moment_dispersion": (
+                    losses.normalized_detail_moment_dispersion
+                ),
                 "a_route_nll": losses.a_route_nll,
                 "b_route_nll": losses.b_route_nll,
                 "a_route_accuracy": losses.a_route_accuracy,
@@ -927,62 +937,10 @@ def train(
                 "a_route_latent_fit": model_forward.encoding.a_route_latent_fit_loss,
                 "b_route_field_fit": model_forward.encoding.b_route_field_fit_loss,
                 "b_route_latent_fit": model_forward.encoding.b_route_latent_fit_loss,
-                "a_estimator_state_finite": torch.isfinite(
-                    model_forward.auxiliary_states.a_estimator_states
-                ).float().mean(),
-                "b_estimator_state_finite": torch.isfinite(
-                    model_forward.auxiliary_states.b_estimator_states
-                ).float().mean(),
-                "a_estimator_state_absolute_maximum": model_forward.auxiliary_states.a_estimator_states.float().abs().amax(),
-                "b_estimator_state_absolute_maximum": model_forward.auxiliary_states.b_estimator_states.float().abs().amax(),
-                "a_estimator_header_state_finite": torch.isfinite(
-                    model_forward.auxiliary_states.a_estimator_header_states
-                ).float().mean(),
-                "b_estimator_header_state_finite": torch.isfinite(
-                    model_forward.auxiliary_states.b_estimator_header_states
-                ).float().mean(),
-                "a_estimator_header_state_absolute_maximum": model_forward.auxiliary_states.a_estimator_header_states.float().abs().amax(),
-                "b_estimator_header_state_absolute_maximum": model_forward.auxiliary_states.b_estimator_header_states.float().abs().amax(),
-                "a_estimator_packed_state_finite": torch.isfinite(
-                    model_forward.auxiliary_states.a_estimator_packed_states
-                ).float().mean(),
-                "b_estimator_packed_state_finite": torch.isfinite(
-                    model_forward.auxiliary_states.b_estimator_packed_states
-                ).float().mean(),
-                "decoded_coefficient_finite": torch.isfinite(
-                    model_forward.decoding.values
-                ).float().mean(),
-                "decoded_coefficient_absolute_maximum": model_forward.decoding.values.float().abs().amax(),
-                "target_coefficient_absolute_maximum": prepared.ground_truth_coefficients.values.float().abs().amax(),
-                "decoded_input_scale_minimum": model_forward.decoding.input_scales.float().amin(),
-                "decoded_input_scale_maximum": model_forward.decoding.input_scales.float().amax(),
-                "coefficient_prediction_gradient_finite": torch.isfinite(
-                    loss_workspace.coefficient.prediction_gradient
-                ).float().mean(),
-                "coefficient_prediction_gradient_absolute_maximum": loss_workspace.coefficient.prediction_gradient.float().abs().amax(),
                 "a_pre_rvq_context_finite": model_forward.auxiliary_states.a_estimate.pre_rvq_context_finite_fraction,
                 "b_pre_rvq_context_finite": model_forward.auxiliary_states.b_estimate.pre_rvq_context_finite_fraction,
                 "a_pre_rvq_field_finite": model_forward.auxiliary_states.a_estimate.pre_rvq_field_finite_fraction,
                 "b_pre_rvq_field_finite": model_forward.auxiliary_states.b_estimate.pre_rvq_field_finite_fraction,
-                "a_field_location_finite": torch.isfinite(
-                    model_forward.auxiliary_states.a_estimate.field.log_critical_epsilon
-                ).float().mean(),
-                "a_field_precision_finite": torch.isfinite(
-                    model_forward.auxiliary_states.a_estimate.field.precision
-                ).float().mean(),
-                "b_field_location_finite": torch.isfinite(
-                    model_forward.auxiliary_states.b_estimate.field.log_critical_epsilon
-                ).float().mean(),
-                "b_field_precision_finite": torch.isfinite(
-                    model_forward.auxiliary_states.b_estimate.field.precision
-                ).float().mean(),
-                "a_field_context_finite": torch.isfinite(
-                    model_forward.auxiliary_states.a_estimate.contextual_states
-                ).float().mean(),
-                "b_field_context_finite": torch.isfinite(
-                    model_forward.auxiliary_states.b_estimate.contextual_states
-                ).float().mean(),
-                **field_numerics,
                 "a_selected_fraction": policy_arena.a_estimator_selections[:documents].float().mean(),
                 "b_selected_fraction": policy_arena.b_estimator_selections[:documents].float().mean(),
                 "ground_truth_rows": coefficients.logical_row_count,
@@ -1076,8 +1034,48 @@ def train(
                 "active_scale_count": curriculum.active_scale_count,
                 "workspace_row_capacity": model_capacity[0],
                 "learning_rate": learning_rate,
-                "total_loss": scalar("total_loss"),
-                "coefficient_loss": scalar("coefficient_loss"),
+                "loss": scalar("reconstruction_loss"),
+                "optimization_objective": scalar("optimization_objective"),
+                "loss_components": {
+                    "total": values["support_total_by_scale"],
+                    "prefix": values["support_prefix_by_scale"],
+                    "band_relative": values[
+                        "support_band_relative_by_scale"
+                    ],
+                    "marginal_gain": values[
+                        "support_marginal_gain_by_scale"
+                    ],
+                    "inactive_leakage": values[
+                        "support_inactive_leakage_by_scale"
+                    ],
+                    "document_mean": values[
+                        "support_document_mean_by_scale"
+                    ],
+                    "document_rms": values[
+                        "support_document_rms_by_scale"
+                    ],
+                    "document_covariance": values[
+                        "support_document_covariance_by_scale"
+                    ],
+                },
+                "coefficient_mse_by_scale": values[
+                    "coefficient_mse_by_scale"
+                ],
+                "normalized_target_mean_by_scale": values[
+                    "normalized_target_mean_by_scale"
+                ],
+                "normalized_target_rms_by_scale": values[
+                    "normalized_target_rms_by_scale"
+                ],
+                "normalized_target_std_by_scale": values[
+                    "normalized_target_std_by_scale"
+                ],
+                "normalization_log2_scale_rmse_by_scale": values[
+                    "normalization_log2_scale_rmse_by_scale"
+                ],
+                "normalized_detail_moment_dispersion": scalar(
+                    "normalized_detail_moment_dispersion"
+                ),
                 "a_route_nll": scalar("a_route_nll"),
                 "b_route_nll": scalar("b_route_nll"),
                 "a_route_accuracy": scalar("a_route_accuracy"),
@@ -1096,36 +1094,6 @@ def train(
                 "a_epsilon_ztc_latent_fit_loss": scalar("a_route_latent_fit"),
                 "b_epsilon_ztc_field_fit_loss": scalar("b_route_field_fit"),
                 "b_epsilon_ztc_latent_fit_loss": scalar("b_route_latent_fit"),
-                "a_estimator_state_finite_fraction": scalar(
-                    "a_estimator_state_finite"
-                ),
-                "b_estimator_state_finite_fraction": scalar(
-                    "b_estimator_state_finite"
-                ),
-                "a_estimator_state_absolute_maximum": scalar(
-                    "a_estimator_state_absolute_maximum"
-                ),
-                "b_estimator_state_absolute_maximum": scalar(
-                    "b_estimator_state_absolute_maximum"
-                ),
-                "a_estimator_header_state_finite_fraction": scalar(
-                    "a_estimator_header_state_finite"
-                ),
-                "b_estimator_header_state_finite_fraction": scalar(
-                    "b_estimator_header_state_finite"
-                ),
-                "a_estimator_header_state_absolute_maximum": scalar(
-                    "a_estimator_header_state_absolute_maximum"
-                ),
-                "b_estimator_header_state_absolute_maximum": scalar(
-                    "b_estimator_header_state_absolute_maximum"
-                ),
-                "a_estimator_packed_state_finite_fraction": scalar(
-                    "a_estimator_packed_state_finite"
-                ),
-                "b_estimator_packed_state_finite_fraction": scalar(
-                    "b_estimator_packed_state_finite"
-                ),
                 "a_pre_rvq_context_finite_fraction": scalar(
                     "a_pre_rvq_context_finite"
                 ),
@@ -1138,57 +1106,6 @@ def train(
                 "b_pre_rvq_field_finite_fraction": scalar(
                     "b_pre_rvq_field_finite"
                 ),
-                "decoded_coefficient_finite_fraction": scalar(
-                    "decoded_coefficient_finite"
-                ),
-                "decoded_coefficient_absolute_maximum": scalar(
-                    "decoded_coefficient_absolute_maximum"
-                ),
-                "target_coefficient_absolute_maximum": scalar(
-                    "target_coefficient_absolute_maximum"
-                ),
-                "decoded_input_scale_minimum": scalar(
-                    "decoded_input_scale_minimum"
-                ),
-                "decoded_input_scale_maximum": scalar(
-                    "decoded_input_scale_maximum"
-                ),
-                "coefficient_prediction_gradient_finite_fraction": scalar(
-                    "coefficient_prediction_gradient_finite"
-                ),
-                "coefficient_prediction_gradient_absolute_maximum": scalar(
-                    "coefficient_prediction_gradient_absolute_maximum"
-                ),
-                "a_field_location_finite_fraction": scalar(
-                    "a_field_location_finite"
-                ),
-                "a_field_precision_finite_fraction": scalar(
-                    "a_field_precision_finite"
-                ),
-                "b_field_location_finite_fraction": scalar(
-                    "b_field_location_finite"
-                ),
-                "b_field_precision_finite_fraction": scalar(
-                    "b_field_precision_finite"
-                ),
-                "a_field_context_finite_fraction": scalar(
-                    "a_field_context_finite"
-                ),
-                "b_field_context_finite_fraction": scalar(
-                    "b_field_context_finite"
-                ),
-                "a_field_context_finite_dimensions_by_row": values[
-                    "a_field_context_finite_by_row"
-                ],
-                "b_field_context_finite_dimensions_by_row": values[
-                    "b_field_context_finite_by_row"
-                ],
-                "a_field_context_finite_rows_by_dimension": values[
-                    "a_field_context_finite_by_column"
-                ],
-                "b_field_context_finite_rows_by_dimension": values[
-                    "b_field_context_finite_by_column"
-                ],
                 "ground_truth_sparse_rows": int(scalar("ground_truth_rows")),
                 "a_sparse_rows": int(scalar("a_rows")),
                 "b_sparse_rows": int(scalar("b_rows")),
@@ -1236,7 +1153,6 @@ def train(
 
         del model_forward
         del losses
-        del field_numerics
         del tree_statistics
         del gradient_norm
         del finite

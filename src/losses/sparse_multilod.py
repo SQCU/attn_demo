@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 import torch
-import torch.nn.functional as functional
 
 from src.data.sparse_ordered_lookup import sparse_scale_ordered_lookup
 from src.data.sparse_tree_statistics import (
@@ -22,6 +21,9 @@ from .sparse_coefficient_triton import (
     allocate_counted_coefficient_statistics_workspace,
     counted_coefficient_statistics,
 )
+from .spectral_support_preserving import (
+    reduce_support_preserving_prefix_terms,
+)
 
 
 @dataclass(slots=True)
@@ -31,8 +33,8 @@ class SparseMultiLODLossWorkspace:
     coefficient: CountedCoefficientStatisticsWorkspace
     relative_epsilons: torch.Tensor
     detail_scale_mask: torch.Tensor
+    scale_indices: torch.Tensor
     scale_weights: torch.Tensor
-    leakage_scale_weights: torch.Tensor
     decoded_states: torch.Tensor
     successor_correct: torch.Tensor
     successor_matched: torch.Tensor
@@ -47,7 +49,6 @@ def allocate_sparse_multilod_loss_workspace(
     scale_capacity: int,
     relative_epsilons: tuple[float, ...],
     scale_weights: tuple[float, ...],
-    leakage_scale_weights: tuple[float, ...],
     prediction_dtype: torch.dtype,
 ) -> SparseMultiLODLossWorkspace:
     """Allocate all Kcap loss storage at the outer capacity boundary."""
@@ -72,19 +73,14 @@ def allocate_sparse_multilod_loss_workspace(
             dtype=torch.int64,
             device=reference.device,
         ).gt(0),
+        scale_indices=torch.arange(
+            scale_capacity,
+            dtype=torch.int64,
+            device=reference.device,
+        ),
         scale_weights=torch.tensor(
             tuple(
                 scale_weights[min(scale, len(scale_weights) - 1)]
-                for scale in range(scale_capacity)
-            ),
-            dtype=torch.float32,
-            device=reference.device,
-        ),
-        leakage_scale_weights=torch.tensor(
-            tuple(
-                leakage_scale_weights[
-                    min(scale, len(leakage_scale_weights) - 1)
-                ]
                 for scale in range(scale_capacity)
             ),
             dtype=torch.float32,
@@ -119,6 +115,14 @@ class SparseMultiLODLosses(NamedTuple):
     executed_to_ground_truth_row_ratio: torch.Tensor
     metadata_rvq_fit: torch.Tensor
     route_rvq_fit: torch.Tensor
+    support_total_by_scale: torch.Tensor
+    support_prefix_by_scale: torch.Tensor
+    support_band_relative_by_scale: torch.Tensor
+    support_marginal_gain_by_scale: torch.Tensor
+    support_inactive_leakage_by_scale: torch.Tensor
+    support_document_mean_by_scale: torch.Tensor
+    support_document_rms_by_scale: torch.Tensor
+    support_document_covariance_by_scale: torch.Tensor
     support_prefix: torch.Tensor
     support_band_relative: torch.Tensor
     support_inactive_leakage: torch.Tensor
@@ -334,17 +338,22 @@ def sparse_multilod_losses(
     scalar_counts = statistics.scalar_counts.to(accumulation_dtype)
     raw_scale_scalar_counts = scalar_counts.sum(1)
     scale_scalar_counts = raw_scale_scalar_counts.clamp_min(1.0)
+    exact_input_scales = (
+        prepared.coefficient_tokens.document_scale_input_scales.transpose(0, 1)
+        .to(accumulation_dtype)
+    )
     decoded_input_scales = (
-        policy_targets.document_scale_input_scales.transpose(0, 1)
+        model_forward.auxiliary_states
+        .decoded_document_scale_input_scales.transpose(0, 1)
         .to(accumulation_dtype)
     )
     normalized_target_mean_by_scale = (
-        scale_statistics[:, :, 3] * decoded_input_scales
+        scale_statistics[:, :, 3] * exact_input_scales
     ).sum(1) / scale_scalar_counts
     normalized_target_rms_by_scale = (
         (
             scale_statistics[:, :, 4]
-            * decoded_input_scales.square()
+            * exact_input_scales.square()
         ).sum(1)
         / scale_scalar_counts
     ).sqrt()
@@ -355,10 +364,6 @@ def sparse_multilod_losses(
     exact_valid = coefficients.ground_truth_scale_valid_counts.transpose(
         0, 1
     ).to(accumulation_dtype)
-    exact_input_scales = (
-        prepared.coefficient_tokens.document_scale_input_scales.transpose(0, 1)
-        .to(accumulation_dtype)
-    )
     scale_is_observed = exact_valid.gt(0).to(accumulation_dtype)
     normalization_log2_scale_rmse_by_scale = (
         (
@@ -446,14 +451,6 @@ def sparse_multilod_losses(
         (predicted_covariance - expected_covariance).square()
         / (expected_covariance.square() + charbonnier_epsilon**2)
     )
-    prefix_total = (
-        float(configuration["charbonnier_weight"]) * prefix
-        + float(configuration["document_mean_weight"]) * prefix_mean
-        + float(configuration["document_rms_weight"]) * prefix_rms
-        + float(configuration["document_covariance_weight"])
-        * prefix_covariance
-    )
-
     target_energy, error_energy, inactive_mass, leakage_energy = (
         statistics.epsilon_support.to(accumulation_dtype).unbind(-1)
     )
@@ -475,39 +472,27 @@ def sparse_multilod_losses(
     ).detach()
     band_relative = active_mean(distortion.mean(2))
     inactive_leakage = active_mean(leakage.mean(2))
-    gain_temperature = float(configuration["marginal_gain_temperature"])
-    marginal_gain = gain_temperature * functional.softplus(
-        (
-            band_relative
-            - (1.0 - float(configuration["minimum_marginal_recovery"]))
-        )
-        / gain_temperature
-    )
     scale_weights = workspace.scale_weights[:scale_count].to(
         accumulation_dtype
     )
-    leakage_scale_weights = workspace.leakage_scale_weights[
-        :scale_count
-    ].to(accumulation_dtype)
     active_scales = scalar_counts.sum(1).gt(0).to(accumulation_dtype)
-    unweighted = (
-        float(configuration["prefix_weight"]) * prefix_total
-        + float(configuration["band_relative_weight"]) * band_relative
-        + float(configuration["marginal_gain_weight"]) * marginal_gain
-        + float(configuration["inactive_leakage_weight"])
-        * inactive_leakage
-        * leakage_scale_weights
-    )
-    support_total = (
-        unweighted
-        * scale_weights
-        * active_scales
-        * scale_count
-        / (scale_weights * active_scales).sum().clamp_min(1.0)
+    finest_scale = workspace.scale_indices[:scale_count].eq(
+        scale_count - 1
+    ).to(accumulation_dtype)
+    strict_reconstruction = reduce_support_preserving_prefix_terms(
+        prefix_charbonnier=prefix,
+        prefix_document_mean=prefix_mean,
+        prefix_document_rms=prefix_rms,
+        prefix_document_covariance=prefix_covariance,
+        band_relative=band_relative,
+        inactive_leakage=inactive_leakage,
+        scale_weights=scale_weights * active_scales,
+        inactive_leakage_scale_weights=finest_scale,
+        configuration=configuration,
     )
     target_scalar_count = scalar_counts.sum().clamp_min(1.0)
     coefficient = (
-        support_total.mean()
+        strict_reconstruction.total.mean()
         + statistics.excess_square_by_scale.sum() / target_scalar_count
     )
     a_route_nll = (
@@ -576,9 +561,27 @@ def sparse_multilod_losses(
         ),
         metadata_rvq_fit=metadata_fit,
         route_rvq_fit=route_fit,
-        support_prefix=prefix.mean(),
-        support_band_relative=band_relative.mean(),
-        support_inactive_leakage=inactive_leakage.mean(),
+        support_total_by_scale=strict_reconstruction.total,
+        support_prefix_by_scale=strict_reconstruction.prefix,
+        support_band_relative_by_scale=(
+            strict_reconstruction.band_relative
+        ),
+        support_marginal_gain_by_scale=strict_reconstruction.marginal_gain,
+        support_inactive_leakage_by_scale=(
+            strict_reconstruction.inactive_leakage
+        ),
+        support_document_mean_by_scale=(
+            strict_reconstruction.document_mean
+        ),
+        support_document_rms_by_scale=strict_reconstruction.document_rms,
+        support_document_covariance_by_scale=(
+            strict_reconstruction.document_covariance
+        ),
+        support_prefix=strict_reconstruction.prefix.mean(),
+        support_band_relative=strict_reconstruction.band_relative.mean(),
+        support_inactive_leakage=(
+            strict_reconstruction.inactive_leakage.mean()
+        ),
         normalized_target_mean_by_scale=normalized_target_mean_by_scale,
         normalized_target_rms_by_scale=normalized_target_rms_by_scale,
         normalized_target_std_by_scale=normalized_target_std_by_scale,

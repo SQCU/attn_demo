@@ -337,6 +337,64 @@ def _epsilon_support_terms(
     return torch.stack(tuple(distortions)), torch.stack(tuple(leakages))
 
 
+def reduce_support_preserving_prefix_terms(
+    *,
+    prefix_charbonnier: torch.Tensor,
+    prefix_document_mean: torch.Tensor,
+    prefix_document_rms: torch.Tensor,
+    prefix_document_covariance: torch.Tensor,
+    band_relative: torch.Tensor,
+    inactive_leakage: torch.Tensor,
+    scale_weights: torch.Tensor,
+    inactive_leakage_scale_weights: torch.Tensor,
+    configuration: Mapping[str, object],
+) -> SupportPreservingPrefixLosses:
+    """Apply the canonical SIT reconstruction reduction to scale terms."""
+
+    prefix_total = (
+        float(configuration["charbonnier_weight"]) * prefix_charbonnier
+        + float(configuration["document_mean_weight"])
+        * prefix_document_mean
+        + float(configuration["document_rms_weight"])
+        * prefix_document_rms
+        + float(configuration["document_covariance_weight"])
+        * prefix_document_covariance
+    )
+    gain_temperature = float(configuration["marginal_gain_temperature"])
+    marginal_gain = gain_temperature * F.softplus(
+        (
+            band_relative
+            - (1.0 - float(configuration["minimum_marginal_recovery"]))
+        )
+        / gain_temperature
+    )
+    active_scales = scale_weights.ne(0).to(band_relative.dtype)
+    unweighted = (
+        float(configuration["prefix_weight"]) * prefix_total
+        + float(configuration["band_relative_weight"]) * band_relative
+        + float(configuration["marginal_gain_weight"]) * marginal_gain
+        + float(configuration["inactive_leakage_weight"])
+        * inactive_leakage
+        * inactive_leakage_scale_weights
+    )
+    return SupportPreservingPrefixLosses(
+        total=(
+            unweighted
+            * scale_weights
+            * active_scales
+            * scale_weights.shape[0]
+            / (scale_weights * active_scales).sum().clamp_min(1.0)
+        ),
+        prefix=prefix_charbonnier,
+        band_relative=band_relative,
+        marginal_gain=marginal_gain,
+        inactive_leakage=inactive_leakage,
+        document_mean=prefix_document_mean,
+        document_rms=prefix_document_rms,
+        document_covariance=prefix_document_covariance,
+    )
+
+
 def support_preserving_prefix_losses(
     predicted: tuple[torch.Tensor, ...],
     training_context: Mapping[str, object],
@@ -381,14 +439,6 @@ def support_preserving_prefix_losses(
         denominator_epsilon=float(configuration["denominator_epsilon"]),
         document_rms_square=training_context.get("document_rms_square"),
     )
-    gain_temperature = float(configuration["marginal_gain_temperature"])
-    marginal_gain = gain_temperature * F.softplus(
-        (
-            band_relative
-            - (1.0 - float(configuration["minimum_marginal_recovery"]))
-        )
-        / gain_temperature
-    )
     leakage_scale_weights = torch.as_tensor(
         configuration["inactive_leakage_scale_weights"],
         device=band_relative.device,
@@ -399,36 +449,24 @@ def support_preserving_prefix_losses(
         device=band_relative.device,
         dtype=band_relative.dtype,
     )
-    active_scales = torch.stack(
-        tuple(offsets[-1].gt(0) for offsets in scale_document_offsets)
-    ).to(band_relative.dtype)
-    unweighted = (
-        float(configuration["prefix_weight"]) * prefix.total
-        + float(configuration["band_relative_weight"]) * band_relative
-        + float(configuration["marginal_gain_weight"]) * marginal_gain
-        + float(configuration["inactive_leakage_weight"])
-        * inactive_leakage
-        * leakage_scale_weights
-    )
-    return SupportPreservingPrefixLosses(
-        total=(
-            unweighted
-            * scale_weights
-            * active_scales
-            * scale_weights.shape[0]
-            / (scale_weights * active_scales).sum().clamp_min(1.0)
-        ),
-        prefix=prefix.charbonnier,
+    active_scales = torch.stack(tuple(
+        offsets[-1].gt(0) for offsets in scale_document_offsets
+    )).to(scale_weights.dtype)
+    return reduce_support_preserving_prefix_terms(
+        prefix_charbonnier=prefix.charbonnier,
+        prefix_document_mean=prefix.document_mean,
+        prefix_document_rms=prefix.document_rms,
+        prefix_document_covariance=prefix.document_covariance,
         band_relative=band_relative,
-        marginal_gain=marginal_gain,
         inactive_leakage=inactive_leakage,
-        document_mean=prefix.document_mean,
-        document_rms=prefix.document_rms,
-        document_covariance=prefix.document_covariance,
+        scale_weights=scale_weights * active_scales,
+        inactive_leakage_scale_weights=leakage_scale_weights,
+        configuration=configuration,
     )
 
 
 __all__ = [
     "SupportPreservingPrefixLosses",
+    "reduce_support_preserving_prefix_terms",
     "support_preserving_prefix_losses",
 ]

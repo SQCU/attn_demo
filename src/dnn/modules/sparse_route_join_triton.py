@@ -50,14 +50,10 @@ class SparseRouteTargetJoinWorkspace:
 
     query_capacity: int
     value_width: int
-    document_capacity: int
-    scale_count: int
     values: torch.Tensor
     valid_counts: torch.Tensor
-    input_scales: torch.Tensor
     present: torch.Tensor
     selected_count: torch.Tensor
-    document_scale_gradient: torch.Tensor
 
 
 @dataclass(slots=True)
@@ -125,10 +121,7 @@ def allocate_sparse_route_target_join_workspace(
     *,
     query_capacity: int,
     value_width: int,
-    document_capacity: int,
-    scale_count: int,
     value_dtype: torch.dtype,
-    scale_dtype: torch.dtype,
 ) -> SparseRouteTargetJoinWorkspace:
     """Allocate one stable target-join arena outside model forward."""
 
@@ -136,25 +129,14 @@ def allocate_sparse_route_target_join_workspace(
     return SparseRouteTargetJoinWorkspace(
         query_capacity=query_capacity,
         value_width=value_width,
-        document_capacity=document_capacity,
-        scale_count=scale_count,
         values=torch.empty(
             query_capacity, value_width, dtype=value_dtype, device=device
         ),
         valid_counts=torch.empty(
             query_capacity, dtype=torch.int32, device=device
         ),
-        input_scales=torch.empty(
-            query_capacity, 1, dtype=scale_dtype, device=device
-        ),
         present=torch.empty(query_capacity, dtype=torch.bool, device=device),
         selected_count=torch.empty((), dtype=torch.int64, device=device),
-        document_scale_gradient=torch.empty(
-            document_capacity,
-            scale_count,
-            dtype=scale_dtype,
-            device=device,
-        ),
     )
 
 
@@ -165,21 +147,15 @@ def allocate_sparse_route_join_workspace(
     source_capacity: int,
     value_width: int,
     latent_width: int,
-    document_capacity: int,
-    scale_count: int,
     value_dtype: torch.dtype,
     latent_dtype: torch.dtype,
-    scale_dtype: torch.dtype,
 ) -> SparseRouteJoinWorkspace:
     """Allocate the two GT joins and one A-to-B join for a model call."""
 
     target_kwargs = dict(
         query_capacity=query_capacity,
         value_width=value_width,
-        document_capacity=document_capacity,
-        scale_count=scale_count,
         value_dtype=value_dtype,
-        scale_dtype=scale_dtype,
     )
     return SparseRouteJoinWorkspace(
         a_target_join=allocate_sparse_route_target_join_workspace(
@@ -857,17 +833,15 @@ def sparse_route_address_select_join(
 class SparseRouteTargetJoin(NamedTuple):
     values: torch.Tensor
     valid_counts: torch.Tensor
-    input_scales: torch.Tensor
     present: torch.Tensor
     selected_count: torch.Tensor
 
 
 @triton.jit(
-    do_not_specialize=["scale_count", "SOURCE_CAPACITY"],
+    do_not_specialize=["SOURCE_CAPACITY"],
     do_not_specialize_on_alignment=["SOURCE_CAPACITY"],
 )
 def _target_join_kernel(
-    scale_count,
     query_documents,
     query_scales,
     query_ordinals,
@@ -879,10 +853,8 @@ def _target_join_kernel(
     source_values,
     source_valid_counts,
     layout_geometry,
-    document_scale_input_scales,
     output_values,
     output_valid_counts,
-    output_input_scales,
     output_present,
     selected_count,
     QUERY_CAPACITY: tl.constexpr,
@@ -943,41 +915,7 @@ def _target_join_kernel(
     )
     tl.store(output_valid_counts + row, valid, mask=live)
     tl.store(output_present + row, present, mask=live)
-    input_scale = tl.load(
-        document_scale_input_scales + document * scale_count + scale,
-        mask=live,
-        other=1.0,
-    )
-    tl.store(output_input_scales + row, input_scale, mask=live)
     tl.atomic_add(selected_count, 1, mask=present)
-
-
-@triton.jit(do_not_specialize=["scale_count"])
-def _target_join_scale_backward_kernel(
-    scale_count,
-    query_documents,
-    query_scales,
-    logical_query_count,
-    output_input_scale_gradient,
-    document_scale_gradient,
-    QUERY_CAPACITY: tl.constexpr,
-    GRADIENT_ROW_STRIDE: tl.constexpr,
-):
-    row = tl.program_id(0)
-    count = tl.minimum(tl.load(logical_query_count), QUERY_CAPACITY)
-    live = row < count
-    document = tl.load(query_documents + row, mask=live, other=0)
-    scale = tl.load(query_scales + row, mask=live, other=0)
-    gradient = tl.load(
-        output_input_scale_gradient + row * GRADIENT_ROW_STRIDE,
-        mask=live,
-        other=0.0,
-    )
-    tl.atomic_add(
-        document_scale_gradient + document * scale_count + scale,
-        gradient,
-        mask=live,
-    )
 
 
 class _SparseRouteTargetJoin(torch.autograd.Function):
@@ -995,12 +933,10 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
         source_values,
         source_valid_counts,
         layout_geometry,
-        document_scale_input_scales,
         workspace,
     ):
         output_values = workspace.values
         output_valid_counts = workspace.valid_counts
-        output_input_scales = workspace.input_scales
         output_present = workspace.present
         selected_count = workspace.selected_count
         query_capacity = query_ordinals.shape[0]
@@ -1008,26 +944,16 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
             raise ValueError("target join query capacity does not match")
         if workspace.value_width != source_values.shape[1]:
             raise ValueError("target join value width does not match")
-        if (
-            workspace.document_capacity
-            < document_scale_input_scales.shape[0]
-        ):
-            raise ValueError("target join document capacity does not match")
-        if workspace.scale_count < document_scale_input_scales.shape[1]:
-            raise ValueError("target join scale count does not match")
         expected_values = (query_capacity, source_values.shape[1])
         if output_values.shape != expected_values:
             raise ValueError("target join value workspace has wrong geometry")
         if output_valid_counts.shape != (query_capacity,):
             raise ValueError("target join valid-count workspace is wrong")
-        if output_input_scales.shape != (query_capacity, 1):
-            raise ValueError("target join input-scale workspace is wrong")
         if output_present.shape != (query_capacity,):
             raise ValueError("target join presence workspace is wrong")
         _zero_scalar_kernel[(1,)](selected_count)
         row_programs = _row_program_count(query_capacity)
         _target_join_kernel[(row_programs,)](
-            document_scale_input_scales.shape[1],
             query_documents,
             query_scales,
             query_ordinals,
@@ -1039,10 +965,8 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
             source_values,
             source_valid_counts,
             layout_geometry,
-            document_scale_input_scales,
             output_values,
             output_valid_counts,
-            output_input_scales,
             output_present,
             selected_count,
             QUERY_CAPACITY=query_capacity,
@@ -1051,14 +975,6 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
             SEARCH_STEPS=32,
             BLOCK=triton.next_power_of_2(source_values.shape[1]),
         )
-        ctx.save_for_backward(
-            query_documents,
-            query_scales,
-            logical_query_count,
-        )
-        ctx.workspace = workspace
-        ctx.document_count = document_scale_input_scales.shape[0]
-        ctx.scale_count = document_scale_input_scales.shape[1]
         ctx.mark_non_differentiable(
             output_values,
             output_valid_counts,
@@ -1068,7 +984,6 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
         return (
             output_values,
             output_valid_counts,
-            output_input_scales,
             output_present,
             selected_count,
         )
@@ -1078,35 +993,10 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
         ctx,
         _value_gradient,
         _valid_count_gradient,
-        input_scale_gradient,
         _present_gradient,
         _selected_count_gradient,
     ):
-        query_documents, query_scales, logical_query_count = ctx.saved_tensors
-        gradient = ctx.workspace.document_scale_gradient[
-            : ctx.document_count,
-            : ctx.scale_count,
-        ]
-        row_programs = _row_program_count(gradient.shape[0])
-        _zero_matrix_kernel[(row_programs,)](
-            gradient,
-            ROWS=gradient.shape[0],
-            WIDTH=gradient.shape[1],
-            BLOCK=triton.next_power_of_2(gradient.shape[1]),
-        )
-        if input_scale_gradient is not None:
-            query_programs = _row_program_count(query_documents.shape[0])
-            _target_join_scale_backward_kernel[(query_programs,)](
-                gradient.shape[1],
-                query_documents,
-                query_scales,
-                logical_query_count,
-                input_scale_gradient,
-                gradient,
-                QUERY_CAPACITY=query_documents.shape[0],
-                GRADIENT_ROW_STRIDE=input_scale_gradient.stride(0),
-            )
-        return (None,) * 11 + (gradient,) + (None,)
+        return (None,) * 12
 
 
 def sparse_route_target_join(
@@ -1122,7 +1012,6 @@ def sparse_route_target_join(
     source_values: torch.Tensor,
     source_valid_counts: torch.Tensor,
     layout_geometry: torch.Tensor,
-    document_scale_input_scales: torch.Tensor,
     workspace: SparseRouteTargetJoinWorkspace,
 ) -> SparseRouteTargetJoin:
     """Join route rows to GT and derive absent-row geometry in one pass."""
@@ -1139,7 +1028,6 @@ def sparse_route_target_join(
         source_values,
         source_valid_counts,
         layout_geometry,
-        document_scale_input_scales,
         workspace,
     )
     return SparseRouteTargetJoin(*outputs)

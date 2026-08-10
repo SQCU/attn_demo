@@ -263,12 +263,9 @@ class ContinuousSITDecoder(nn.Module):
         hidden: torch.Tensor,
         *,
         source_to_sequence: torch.Tensor,
-        document_ids: torch.Tensor,
-        scale_ids: torch.Tensor,
         scale_offsets: torch.Tensor,
         logical_row_count: torch.Tensor,
-        document_scale_input_scales: torch.Tensor,
-    ) -> tuple[torch.Tensor, torch.Tensor]:
+    ) -> torch.Tensor:
         """Project only live coarse/detail rows and retain route row order."""
 
         operands, terminals = prepare_counted_decoder_hidden_operands(
@@ -290,11 +287,8 @@ class ContinuousSITDecoder(nn.Module):
         return publish_counted_decoder_values(
             coarse,
             detail,
-            document_ids=document_ids,
-            scale_ids=scale_ids,
             scale_offsets=scale_offsets,
             logical_row_count=logical_row_count,
-            document_scale_input_scales=document_scale_input_scales,
             workspace=workspace,
         )
 

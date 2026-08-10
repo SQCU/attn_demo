@@ -433,7 +433,6 @@ class ContinuousSITEncoder(nn.Module):
         *,
         values: torch.Tensor,
         valid_counts: torch.Tensor,
-        input_scales: torch.Tensor,
         source_to_sequence: torch.Tensor,
         scale_offsets: torch.Tensor,
         logical_row_count: torch.Tensor,
@@ -445,7 +444,6 @@ class ContinuousSITEncoder(nn.Module):
             workspace,
             values=values,
             valid_counts=valid_counts,
-            input_scales=input_scales,
             scale_offsets=scale_offsets,
             logical_row_count=logical_row_count,
         )

@@ -40,26 +40,17 @@
     },
     "tokens_per_scale": null,
     "cells_per_patch": null,
-    "hidden_dim": 1024,
-    "latent_dim": 256,
-    "projection_bias": false,
-    "projection_factorization": null,
     "independent_projection": {
       "backend": "torch_bf16_scalar_2of4_ste",
       "seed": 71341,
       "rht_seed": 71342,
       "row_plan_growth_factor": 1.5,
-      "regularization_weight": 0.0
+      "regularization_weight": 0.01
     },
-    "tied_projection": null,
     "metadata_rvq": {
       "descriptor_width": 64,
-      "codebook_sizes": [2048, 2048],
-      "active_stage_count": 2,
-      "token_id_base": 0,
-      "codebook_initial_span": 8.0,
       "data_supported_initialization": true,
-      "fit_loss_weight": 0.01
+      "rate_adaptive_stages": false
     },
     "epsilon_ztc_field": {
       "hidden_dim": 128,
@@ -89,102 +80,6 @@
     "sparse_multilod": {
       "route_prior_pseudocount": 1.0,
       "scale_normalization_fractional_bits": 8
-    },
-    "encoder_backbone": {
-      "num_layers": 8,
-      "hidden_dim": 1024,
-      "num_heads": 16,
-      "normalization_eps": 0.000001,
-      "projection_bias": false,
-      "context_length": 4096,
-      "attention_backend": "flex",
-      "native_kernel_target": "sm120",
-      "rope_dims": [8],
-      "rope_kind": "standard",
-      "rope_theta": 1000000.0,
-      "rotary_dims": 16,
-      "projection": {
-        "backend": "selfopt_nvfp4_four_over_six_cached_weight",
-        "bias": true,
-        "seed": 81401,
-        "rht_seed": 81402,
-        "row_plan_growth_factor": 1.5
-      },
-      "ffn": {
-        "intermediate_dim": 2048,
-        "activation": "gelu_mul",
-        "num_experts": 8,
-        "top_k": 2,
-        "num_shared_experts": 0,
-        "n_group": 1,
-        "topk_group": 1,
-        "expert_intermediate_dim": 704,
-        "training_precision": "four_over_six_nvfp4",
-        "scoring_func": "sigmoid",
-        "normalize_top_k": true,
-        "router_compute_dtype": "fp32",
-        "moe_activation": "gelu_mul",
-        "parallel_dense_moe": false,
-        "residual_dense_gelu": false,
-        "execution_mode": "native",
-        "portable_expert_kernel": "sm120_quack_bf16",
-        "portable_expert_precision": "bf16",
-        "sm120_weight_gradient_policy": "auto",
-        "sm120_weight_gradient_row_tiles_per_split": 4,
-        "sm120_weight_gradient_max_splits": 16,
-        "sm120_weight_gradient_workspace_bytes": 268435456,
-        "sm120_static_fp8_weight_shadows": false,
-        "router_bias_update_rate": 0.001,
-        "quack_dynamic_scheduler": true
-      }
-    },
-    "decoder_backbone": {
-      "num_layers": 8,
-      "hidden_dim": 1024,
-      "num_heads": 16,
-      "normalization_eps": 0.000001,
-      "projection_bias": false,
-      "context_length": 4096,
-      "attention_backend": "flex",
-      "native_kernel_target": "sm120",
-      "rope_dims": [8],
-      "rope_kind": "standard",
-      "rope_theta": 1000000.0,
-      "rotary_dims": 16,
-      "projection": {
-        "backend": "selfopt_nvfp4_four_over_six_cached_weight",
-        "bias": true,
-        "seed": 82401,
-        "rht_seed": 82402,
-        "row_plan_growth_factor": 1.5
-      },
-      "ffn": {
-        "intermediate_dim": 2048,
-        "activation": "gelu_mul",
-        "num_experts": 8,
-        "top_k": 2,
-        "num_shared_experts": 0,
-        "n_group": 1,
-        "topk_group": 1,
-        "expert_intermediate_dim": 704,
-        "training_precision": "four_over_six_nvfp4",
-        "scoring_func": "sigmoid",
-        "normalize_top_k": true,
-        "router_compute_dtype": "fp32",
-        "moe_activation": "gelu_mul",
-        "parallel_dense_moe": false,
-        "residual_dense_gelu": false,
-        "execution_mode": "native",
-        "portable_expert_kernel": "sm120_quack_bf16",
-        "portable_expert_precision": "bf16",
-        "sm120_weight_gradient_policy": "auto",
-        "sm120_weight_gradient_row_tiles_per_split": 4,
-        "sm120_weight_gradient_max_splits": 16,
-        "sm120_weight_gradient_workspace_bytes": 268435456,
-        "sm120_static_fp8_weight_shadows": false,
-        "router_bias_update_rate": 0.001,
-        "quack_dynamic_scheduler": true
-      }
     }
   },
   "data": {
@@ -203,7 +98,7 @@
       "rvq_fit_weight": 0.1
     },
     "resolution_curriculum": {
-      "initial_completed_scale_count": 5,
+      "initial_completed_scale_count": 4,
       "admission_fraction": 0.5,
       "minimum_occupied_row_similarity": 0.5,
       "maximum_occupancy_js": 0.05,
@@ -213,6 +108,7 @@
     }
   },
   "loss": {
+    "name": "epsilon_energy_balanced_support_preserving_prefix",
     "prefix_weight": 1.0,
     "charbonnier_weight": 1.0,
     "charbonnier_epsilon": 0.001,
@@ -227,7 +123,6 @@
     "marginal_gain_temperature": 0.05,
     "marginal_gain_weight": 0.125,
     "inactive_leakage_weight": 0.125,
-    "inactive_leakage_scale_weights": [0.0, 0.0, 0.0, 1.0],
     "scale_weights": [1.0, 1.0, 1.0, 1.0],
     "accumulation_dtype": "float32"
   },
