@@ -178,7 +178,7 @@ def _sparse_document_offsets_kernel(
     prefix = tl.cumsum(count, axis=0) - count
     tl.store(content_document_offsets + document, prefix, mask=live)
     tl.store(
-        content_document_offsets + DOCUMENTS,
+        content_document_offsets + DOCUMENTS + document,
         tl.sum(count, axis=0),
         mask=document == 0,
     )
