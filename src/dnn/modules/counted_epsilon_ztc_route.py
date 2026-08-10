@@ -417,7 +417,7 @@ def _locate_target(
     target_scales,
     target_ordinals,
     target_count,
-    TARGET_CAPACITY: tl.constexpr,
+    TARGET_CAPACITY,
     SEARCH_STEPS: tl.constexpr,
 ):
     lower = tl.zeros(document.shape, tl.int64)
@@ -457,7 +457,10 @@ def _locate_target(
     return bounded, present
 
 
-@triton.jit
+@triton.jit(
+    do_not_specialize=["TARGET_CAPACITY"],
+    do_not_specialize_on_alignment=["TARGET_CAPACITY"],
+)
 def _route_supervision_forward_kernel(
     locations,
     precisions,
@@ -478,7 +481,7 @@ def _route_supervision_forward_kernel(
     correct_count,
     supervised_count,
     ROW_CAPACITY: tl.constexpr,
-    TARGET_CAPACITY: tl.constexpr,
+    TARGET_CAPACITY,
     SEARCH_STEPS: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
@@ -531,7 +534,10 @@ def _route_supervision_forward_kernel(
     tl.atomic_add(supervised_count, tl.sum(live.to(tl.int64), axis=0))
 
 
-@triton.jit
+@triton.jit(
+    do_not_specialize=["TARGET_CAPACITY"],
+    do_not_specialize_on_alignment=["TARGET_CAPACITY"],
+)
 def _route_supervision_backward_kernel(
     locations,
     precisions,
@@ -550,7 +556,7 @@ def _route_supervision_backward_kernel(
     location_gradient,
     precision_gradient,
     ROW_CAPACITY: tl.constexpr,
-    TARGET_CAPACITY: tl.constexpr,
+    TARGET_CAPACITY,
     SEARCH_STEPS: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
@@ -653,7 +659,7 @@ class _CountedRouteSupervision(torch.autograd.Function):
             supervised_count,
             ROW_CAPACITY=selected_masks.shape[0],
             TARGET_CAPACITY=target_ordinals.shape[0],
-            SEARCH_STEPS=max(1, target_ordinals.shape[0].bit_length()),
+            SEARCH_STEPS=32,
             BLOCK=128,
         )
         ctx.save_for_backward(
@@ -706,7 +712,7 @@ class _CountedRouteSupervision(torch.autograd.Function):
             ctx.precision_gradient,
             ROW_CAPACITY=ctx.row_capacity,
             TARGET_CAPACITY=target_ordinals.shape[0],
-            SEARCH_STEPS=max(1, target_ordinals.shape[0].bit_length()),
+            SEARCH_STEPS=32,
             BLOCK=128,
         )
         return (

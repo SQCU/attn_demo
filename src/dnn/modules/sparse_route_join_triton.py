@@ -207,7 +207,7 @@ def _locate_address(
     source_documents,
     source_ordinals,
     source_count,
-    SOURCE_CAPACITY: tl.constexpr,
+    SOURCE_CAPACITY,
     SEARCH_STEPS: tl.constexpr,
 ):
     """Locate a tree address without materializing packed key tensors."""
@@ -856,7 +856,10 @@ class SparseRouteTargetJoin(NamedTuple):
     selected_count: torch.Tensor
 
 
-@triton.jit(do_not_specialize=["scale_count"])
+@triton.jit(
+    do_not_specialize=["scale_count", "SOURCE_CAPACITY"],
+    do_not_specialize_on_alignment=["SOURCE_CAPACITY"],
+)
 def _target_join_kernel(
     scale_count,
     query_documents,
@@ -877,7 +880,7 @@ def _target_join_kernel(
     output_present,
     selected_count,
     QUERY_CAPACITY: tl.constexpr,
-    SOURCE_CAPACITY: tl.constexpr,
+    SOURCE_CAPACITY,
     ROW_WIDTH: tl.constexpr,
     SEARCH_STEPS: tl.constexpr,
     BLOCK: tl.constexpr,
@@ -1039,7 +1042,7 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
             QUERY_CAPACITY=query_capacity,
             SOURCE_CAPACITY=source_ordinals.shape[0],
             ROW_WIDTH=source_values.shape[1],
-            SEARCH_STEPS=max(1, source_ordinals.shape[0].bit_length()),
+            SEARCH_STEPS=32,
             BLOCK=triton.next_power_of_2(source_values.shape[1]),
         )
         ctx.save_for_backward(
