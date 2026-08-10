@@ -109,6 +109,8 @@ class EpsilonZTCFieldRVQEncoding(NamedTuple):
     token_document_offsets: torch.Tensor
     field: ContinuousEpsilonZTCField
     fit_loss: torch.Tensor
+    field_fit_loss: torch.Tensor
+    latent_fit_loss: torch.Tensor
     entropy_bits_per_document: torch.Tensor
 
     @property
@@ -798,6 +800,8 @@ class EpsilonZTCFieldRVQ(nn.Module):
             token_document_offsets=token_offsets,
             field=ContinuousEpsilonZTCField.from_vectors(straight_through),
             fit_loss=field_fit_loss + quantized.fit_loss,
+            field_fit_loss=field_fit_loss,
+            latent_fit_loss=quantized.fit_loss,
             entropy_bits_per_document=entropy_bits_per_document,
         )
 
@@ -895,6 +899,8 @@ class EpsilonZTCFieldRVQ(nn.Module):
                 ),
             ),
             fit_loss=field_fit_loss + quantized.fit_loss,
+            field_fit_loss=field_fit_loss,
+            latent_fit_loss=quantized.fit_loss,
             entropy_bits_per_document=entropy_bits_per_document,
         )
 

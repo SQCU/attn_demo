@@ -153,6 +153,10 @@ class SparseMultiLODEncoding(NamedTuple):
     tree_route_code: EpsilonZTCFieldRVQCode
     metadata_rvq_fit_loss: torch.Tensor
     route_fit_loss: torch.Tensor
+    a_route_field_fit_loss: torch.Tensor
+    a_route_latent_fit_loss: torch.Tensor
+    b_route_field_fit_loss: torch.Tensor
+    b_route_latent_fit_loss: torch.Tensor
     route_accuracy: torch.Tensor
     a_route_entropy_bits_per_document: torch.Tensor
     b_route_entropy_bits_per_document: torch.Tensor
@@ -1244,6 +1248,10 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             tree_route_code=b_program.code,
             metadata_rvq_fit_loss=metadata.codebook_fit_loss,
             route_fit_loss=0.5 * (a_program.fit_loss + b_program.fit_loss),
+            a_route_field_fit_loss=a_program.field_fit_loss,
+            a_route_latent_fit_loss=a_program.latent_fit_loss,
+            b_route_field_fit_loss=b_program.field_fit_loss,
+            b_route_latent_fit_loss=b_program.latent_fit_loss,
             route_accuracy=(
                 route_correct.to(torch.float32)
                 / route_count.clamp_min(1).to(torch.float32)
