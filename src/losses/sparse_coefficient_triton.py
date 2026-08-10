@@ -524,10 +524,10 @@ class _CountedCoefficientStatistics(torch.autograd.Function):
         document_rms_square,
         relative_epsilons,
         prediction_gradient,
-        scale_document,
-        scalar_counts,
-        epsilon_support,
-        excess,
+        scale_document_storage,
+        scalar_count_storage,
+        epsilon_support_storage,
+        excess_storage,
         scale_count,
         charbonnier_epsilon,
         gate_temperature,
@@ -536,6 +536,16 @@ class _CountedCoefficientStatistics(torch.autograd.Function):
         document_count = document_rms_square.shape[0]
         epsilon_count = relative_epsilons.shape[0]
         row_width = target.shape[1]
+        scale_document = scale_document_storage[
+            :scale_count, :document_count
+        ]
+        scalar_counts = scalar_count_storage[
+            :scale_count, :document_count
+        ]
+        epsilon_support = epsilon_support_storage[
+            :scale_count, :document_count, :epsilon_count
+        ]
+        excess = excess_storage[:scale_count]
         scale_document.zero_()
         scalar_counts.zero_()
         epsilon_support.zero_()
@@ -613,12 +623,17 @@ class _CountedCoefficientStatistics(torch.autograd.Function):
         ctx.gate_temperature = gate_temperature
         ctx.denominator_epsilon = denominator_epsilon
         ctx.mark_dirty(
-            scale_document,
-            scalar_counts,
-            epsilon_support,
-            excess,
+            scale_document_storage,
+            scalar_count_storage,
+            epsilon_support_storage,
+            excess_storage,
         )
-        return scale_document, scalar_counts, epsilon_support, excess
+        return (
+            scale_document_storage,
+            scalar_count_storage,
+            epsilon_support_storage,
+            excess_storage,
+        )
 
     @staticmethod
     def backward(
@@ -742,12 +757,6 @@ def counted_coefficient_statistics(
     denominator_epsilon: float,
 ) -> CountedCoefficientStatistics:
     document_count = document_rms_square.shape[0]
-    scale_document = workspace.scale_document[:scale_count, :document_count]
-    scalar_counts = workspace.scalar_counts[:scale_count, :document_count]
-    epsilon_support = workspace.epsilon_support[
-        :scale_count, :document_count, :relative_epsilons.shape[0]
-    ]
-    excess = workspace.excess_square_by_scale[:scale_count]
     values = _CountedCoefficientStatistics.apply(
         prediction,
         prediction_scale_ids,
@@ -764,16 +773,25 @@ def counted_coefficient_statistics(
         document_rms_square,
         relative_epsilons,
         workspace.prediction_gradient[:prediction.shape[0]],
-        scale_document,
-        scalar_counts,
-        epsilon_support,
-        excess,
+        workspace.scale_document,
+        workspace.scalar_counts,
+        workspace.epsilon_support,
+        workspace.excess_square_by_scale,
         scale_count,
         charbonnier_epsilon,
         gate_temperature,
         denominator_epsilon,
     )
-    return CountedCoefficientStatistics(*values)
+    return CountedCoefficientStatistics(
+        scale_document=values[0][:scale_count, :document_count],
+        scalar_counts=values[1][:scale_count, :document_count],
+        epsilon_support=values[2][
+            :scale_count,
+            :document_count,
+            :relative_epsilons.shape[0],
+        ],
+        excess_square_by_scale=values[3][:scale_count],
+    )
 
 
 __all__ = [
