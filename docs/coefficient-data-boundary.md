@@ -90,6 +90,12 @@ coefficient storage. Per-document GT/estimator choice is a device operand of
 the sole model forward, while ground truth remains independently available as
 borrowed supervision.
 
+Sparse raster primitives use Morton-keyed point indexes. An aligned quadtree
+square is therefore one exact key interval. Row-major bounding intervals are
+not admissible: over a million- or billion-pixel edge they turn a few points on
+intermediate rows into false-positive support across unrelated columns and
+force an area-sized traversal despite sparse input storage.
+
 Display is a terminal sparse transcode. It must consume the same counted
 coefficient representation and stream encoded output; rendering evidence is
 not permission to materialize a dense image or a dense coefficient mask in the

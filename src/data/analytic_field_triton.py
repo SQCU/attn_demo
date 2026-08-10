@@ -68,6 +68,15 @@ def _text_range_may_contain(integer_parameter, first_key, stop_key, active):
 
 
 @triton.jit
+def _text_morton_key(row, column, MAX_BITS: tl.constexpr):
+    key = tl.zeros(row.shape, tl.int64)
+    for bit in range(MAX_BITS):
+        key |= ((column >> bit) & 1) << (2 * bit)
+        key |= ((row >> bit) & 1) << (2 * bit + 1)
+    return key
+
+
+@triton.jit
 def _packed_rgb_channel(packed, channel):
     return ((packed >> (channel * 8)) & 255).to(tl.float32) / 255.0
 
@@ -550,6 +559,7 @@ def _evaluate_field_node(
     width,
     active,
     KIND: tl.constexpr,
+    MAX_BITS: tl.constexpr,
 ):
     outside = (top >= height) | (left >= width)
     fully_inside = ((top + size) <= height) & ((left + size) <= width)
@@ -569,10 +579,10 @@ def _evaluate_field_node(
             active,
         )
     else:
-        clipped_bottom = tl.minimum(top + size, height)
-        clipped_right = tl.minimum(left + size, width)
-        first_key = top * width + left
-        stop_key = (clipped_bottom - 1) * width + clipped_right
+        first_key = _text_morton_key(
+            top, left, MAX_BITS=MAX_BITS + 1
+        )
+        stop_key = first_key + size * size
         text_may_contain = _text_range_may_contain(
             integer_parameter,
             first_key,
@@ -821,6 +831,7 @@ def _evaluate_roots_dfs_block(
             width,
             entering,
             KIND=ACTIVE_KIND,
+            MAX_BITS=MAX_BITS,
         )
         completed_leaf = entering & resolved
         completed_branch = active & (child == 4)

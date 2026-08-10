@@ -204,6 +204,17 @@ uint32_t pack_rgb(uint8_t red, uint8_t green, uint8_t blue) {
       | (static_cast<uint32_t>(blue) << 16);
 }
 
+int64_t morton_key(int64_t row, int64_t column) {
+  uint64_t key = 0;
+  const uint64_t unsigned_row = static_cast<uint64_t>(row);
+  const uint64_t unsigned_column = static_cast<uint64_t>(column);
+  for (int bit = 0; bit < 31; ++bit) {
+    key |= ((unsigned_column >> bit) & 1ULL) << (2 * bit);
+    key |= ((unsigned_row >> bit) & 1ULL) << (2 * bit + 1);
+  }
+  return static_cast<int64_t>(key);
+}
+
 struct SparsePage {
   int64_t style;
   uint32_t background;
@@ -354,7 +365,11 @@ void layout_sparse_pages(
       page.background = packed_background;
       page.pixels.reserve(pixels.size());
       for (const auto& pixel : pixels) {
-        if (pixel.second != packed_background) page.pixels.push_back(pixel);
+        if (pixel.second != packed_background) {
+          const int64_t row = pixel.first / width;
+          const int64_t column = pixel.first - row * width;
+          page.pixels.emplace_back(morton_key(row, column), pixel.second);
+        }
       }
       std::sort(page.pixels.begin(), page.pixels.end(),
                 [](const auto& left, const auto& right) {
