@@ -917,6 +917,10 @@ def train(
                 "target_coefficient_absolute_maximum": prepared.ground_truth_coefficients.values.float().abs().amax(),
                 "decoded_input_scale_minimum": model_forward.decoding.input_scales.float().amin(),
                 "decoded_input_scale_maximum": model_forward.decoding.input_scales.float().amax(),
+                "coefficient_prediction_gradient_finite": torch.isfinite(
+                    loss_workspace.coefficient.prediction_gradient
+                ).float().mean(),
+                "coefficient_prediction_gradient_absolute_maximum": loss_workspace.coefficient.prediction_gradient.float().abs().amax(),
                 "a_pre_rvq_context_finite": model_forward.auxiliary_states.a_estimate.pre_rvq_context_finite_fraction,
                 "b_pre_rvq_context_finite": model_forward.auxiliary_states.b_estimate.pre_rvq_context_finite_fraction,
                 "a_pre_rvq_field_finite": model_forward.auxiliary_states.a_estimate.pre_rvq_field_finite_fraction,
@@ -1081,6 +1085,12 @@ def train(
                 ),
                 "decoded_input_scale_maximum": scalar(
                     "decoded_input_scale_maximum"
+                ),
+                "coefficient_prediction_gradient_finite_fraction": scalar(
+                    "coefficient_prediction_gradient_finite"
+                ),
+                "coefficient_prediction_gradient_absolute_maximum": scalar(
+                    "coefficient_prediction_gradient_absolute_maximum"
                 ),
                 "a_field_location_finite_fraction": scalar(
                     "a_field_location_finite"
