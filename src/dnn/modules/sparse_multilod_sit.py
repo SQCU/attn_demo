@@ -261,6 +261,10 @@ class SparseMultiLODAuxiliaryStates(NamedTuple):
 
     a_estimator_states: torch.Tensor
     b_estimator_states: torch.Tensor
+    a_estimator_header_states: torch.Tensor
+    b_estimator_header_states: torch.Tensor
+    a_estimator_packed_states: torch.Tensor
+    b_estimator_packed_states: torch.Tensor
     a_estimate: EpsilonZTCFieldEstimate
     b_estimate: EpsilonZTCFieldEstimate
 
@@ -868,7 +872,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         execution: SparseTreeExecution,
         encoder_execution_layout: SparseMultiLODEncoderExecutionLayout,
         index_workspace: SparseMultiLODIndexWorkspace,
-    ) -> EpsilonZTCFieldEstimate:
+    ) -> tuple[EpsilonZTCFieldEstimate, torch.Tensor, torch.Tensor]:
         """Apply the common field module once to one complete sparse stream."""
 
         header_states = self.sparsity_geometry_projection(
@@ -900,7 +904,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             ),
             rvq_workspace,
         )
-        return estimate
+        return estimate, header_states, packed.values
 
     def _sample_epsilon_ztc_route(
         self,
@@ -1119,13 +1123,15 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             logical_row_count=source_execution.logical_row_count,
             source_index_base=source_execution.sequence_index_base,
         )
-        a_estimate = self._estimate_epsilon_ztc_program(
-            self.a_epsilon_ztc_estimator,
-            workspace.a_rvq,
-            shallow_ground_truth,
-            source_execution,
-            ground_truth_layout,
-            workspace.indices,
+        a_estimate, a_header_states, a_packed_states = (
+            self._estimate_epsilon_ztc_program(
+                self.a_epsilon_ztc_estimator,
+                workspace.a_rvq,
+                shallow_ground_truth,
+                source_execution,
+                ground_truth_layout,
+                workspace.indices,
+            )
         )
         a_program = a_estimate.program
         a_route = self._sample_epsilon_ztc_route(
@@ -1173,13 +1179,15 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             a_content_latents,
             a_route.execution.logical_row_count,
         )
-        b_estimate = self._estimate_epsilon_ztc_program(
-            self.b_epsilon_ztc_estimator,
-            workspace.b_rvq,
-            b_estimator_states,
-            a_route.execution,
-            a_layout,
-            workspace.indices,
+        b_estimate, b_header_states, b_packed_states = (
+            self._estimate_epsilon_ztc_program(
+                self.b_epsilon_ztc_estimator,
+                workspace.b_rvq,
+                b_estimator_states,
+                a_route.execution,
+                a_layout,
+                workspace.indices,
+            )
         )
         b_program = b_estimate.program
         b_route = self._sample_epsilon_ztc_route(
@@ -1281,6 +1289,10 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             auxiliary_states=SparseMultiLODAuxiliaryStates(
                 a_estimator_states=shallow_ground_truth,
                 b_estimator_states=b_estimator_states,
+                a_estimator_header_states=a_header_states,
+                b_estimator_header_states=b_header_states,
+                a_estimator_packed_states=a_packed_states,
+                b_estimator_packed_states=b_packed_states,
                 a_estimate=a_estimate,
                 b_estimate=b_estimate,
             ),

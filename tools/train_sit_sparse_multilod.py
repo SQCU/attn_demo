@@ -896,6 +896,20 @@ def train(
                 ).float().mean(),
                 "a_estimator_state_absolute_maximum": model_forward.auxiliary_states.a_estimator_states.float().abs().amax(),
                 "b_estimator_state_absolute_maximum": model_forward.auxiliary_states.b_estimator_states.float().abs().amax(),
+                "a_estimator_header_state_finite": torch.isfinite(
+                    model_forward.auxiliary_states.a_estimator_header_states
+                ).float().mean(),
+                "b_estimator_header_state_finite": torch.isfinite(
+                    model_forward.auxiliary_states.b_estimator_header_states
+                ).float().mean(),
+                "a_estimator_header_state_absolute_maximum": model_forward.auxiliary_states.a_estimator_header_states.float().abs().amax(),
+                "b_estimator_header_state_absolute_maximum": model_forward.auxiliary_states.b_estimator_header_states.float().abs().amax(),
+                "a_estimator_packed_state_finite": torch.isfinite(
+                    model_forward.auxiliary_states.a_estimator_packed_states
+                ).float().mean(),
+                "b_estimator_packed_state_finite": torch.isfinite(
+                    model_forward.auxiliary_states.b_estimator_packed_states
+                ).float().mean(),
                 "a_field_location_finite": torch.isfinite(
                     model_forward.auxiliary_states.a_estimate.field.log_critical_epsilon
                 ).float().mean(),
