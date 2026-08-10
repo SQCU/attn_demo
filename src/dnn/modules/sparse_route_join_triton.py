@@ -253,24 +253,6 @@ def _locate_address(
 
 
 @triton.jit
-def _zero_counted_rows_kernel(
-    values,
-    logical_count,
-    ROW_CAPACITY: tl.constexpr,
-    WIDTH: tl.constexpr,
-    BLOCK: tl.constexpr,
-):
-    row = tl.program_id(0)
-    columns = tl.arange(0, BLOCK)
-    count = tl.minimum(tl.load(logical_count), ROW_CAPACITY)
-    tl.store(
-        values + row * WIDTH + columns,
-        0.0,
-        mask=(row < count) & (columns < WIDTH),
-    )
-
-
-@triton.jit
 def _zero_matrix_kernel(
     values,
     ROWS: tl.constexpr,
@@ -492,10 +474,9 @@ class _SparseRouteLatentJoin(torch.autograd.Function):
         ) = ctx.saved_tensors
         source_gradient = ctx.workspace.source_gradient
         source_programs = _row_program_count(source_gradient.shape[0])
-        _zero_counted_rows_kernel[(source_programs,)](
+        _zero_matrix_kernel[(source_programs,)](
             source_gradient,
-            logical_source_count,
-            ROW_CAPACITY=source_gradient.shape[0],
+            ROWS=source_gradient.shape[0],
             WIDTH=source_gradient.shape[1],
             BLOCK=triton.next_power_of_2(source_gradient.shape[1]),
         )
@@ -783,16 +764,23 @@ class _SparseRouteAddressSelectJoin(torch.autograd.Function):
         ) = ctx.saved_tensors
         workspace = ctx.workspace
         source_programs = _row_program_count(workspace.source_gradient.shape[0])
-        _zero_counted_rows_kernel[(source_programs,)](
+        _zero_matrix_kernel[(source_programs,)](
             workspace.source_gradient,
-            logical_source_count,
-            ROW_CAPACITY=workspace.source_gradient.shape[0],
+            ROWS=workspace.source_gradient.shape[0],
             WIDTH=workspace.source_gradient.shape[1],
             BLOCK=triton.next_power_of_2(
                 workspace.source_gradient.shape[1]
             ),
         )
         row_programs = _row_program_count(workspace.query_gradient.shape[0])
+        _zero_matrix_kernel[(row_programs,)](
+            workspace.query_gradient,
+            ROWS=workspace.query_gradient.shape[0],
+            WIDTH=workspace.query_gradient.shape[1],
+            BLOCK=triton.next_power_of_2(
+                workspace.query_gradient.shape[1]
+            ),
+        )
         _address_select_join_backward_kernel[(row_programs,)](
             query_scales,
             query_documents,
