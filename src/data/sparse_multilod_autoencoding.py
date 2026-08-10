@@ -2,7 +2,6 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-import math
 from typing import NamedTuple, cast
 
 import torch
@@ -17,6 +16,8 @@ from .configuration import load_data_source_configuration
 from .analytic_sparse_haar import PackedSparseHaarCoefficients
 from .image_serialization import ImageCoefficientSerialization
 from .sparse_metadata_triton import (
+    SparseScaleDecodeWorkspace,
+    decode_sparse_scale_program,
     prepare_sparse_normalization_metadata_tensors,
 )
 from .sparse_multilod import (
@@ -71,6 +72,7 @@ def prepare_sparse_multilod_metadata(
     serialization: ImageCoefficientSerialization,
     descriptor_width: int,
     scale_normalization_fractional_bits: int,
+    token_workspace: SparseCoefficientTokenWorkspace,
 ) -> tuple[PackedFieldMetadataRows, PackedIntegerDescriptorRows]:
     """Describe only per-image scale statistics absent from the model schema.
 
@@ -97,6 +99,7 @@ def prepare_sparse_multilod_metadata(
         descriptor_width=descriptor_width,
         row_tag=SPARSE_SCALE_NORMALIZATION_ROW_TAG,
         fractional_bits=scale_normalization_fractional_bits,
+        workspace=token_workspace.normalization_metadata,
     )
     rows = PackedFieldMetadataRows(
         values=logical_values,
@@ -115,6 +118,7 @@ def sparse_scale_input_scales_from_metadata_rows(
     document_scale_counts: torch.Tensor,
     scale_count: int,
     fractional_bits: int,
+    workspace: SparseScaleDecodeWorkspace,
 ) -> torch.Tensor:
     """Interpret every learned row as a bounded normalization program.
 
@@ -123,40 +127,13 @@ def sparse_scale_input_scales_from_metadata_rows(
     remain free to make normalization errors that reconstruction can train.
     """
 
-    values = rows.values
-    basis_slots = torch.arange(
-        rows.values.shape[1]
-        - SPARSE_SCALE_NORMALIZATION_PHYSICAL_HEADER_VALUES,
-        dtype=torch.int64,
-        device=rows.values.device,
+    return decode_sparse_scale_program(
+        rows.values,
+        document_scale_counts,
+        scale_count=scale_count,
+        fractional_bits=fractional_bits,
+        workspace=workspace,
     )
-    coefficients = values[:, 4:].to(torch.float32) / float(
-        1 << fractional_bits
-    )
-    scale_counts = document_scale_counts.to(
-        device=values.device, dtype=torch.int64
-    )
-    document_basis_counts = scale_counts.clamp_max(basis_slots.shape[0])
-    coefficients = coefficients * basis_slots[None, :].lt(
-        document_basis_counts[:, None]
-    ).to(coefficients.dtype)
-    scale_slots = torch.arange(
-        scale_count,
-        dtype=torch.float32,
-        device=rows.values.device,
-    )
-    scale_counts = scale_counts.to(torch.float32)
-    basis = torch.cos(
-        math.pi
-        * (scale_slots[None, :, None] + 0.5)
-        * basis_slots.to(torch.float32)[None, None, :]
-        / scale_counts[:, None, None]
-    )
-    reconstructed = torch.einsum("nsk,nk->ns", basis, coefficients)
-    reconstructed = reconstructed * scale_slots[None, :].lt(
-        scale_counts[:, None]
-    ).to(reconstructed.dtype)
-    return torch.exp2(reconstructed)
 
 
 def prepare_sparse_multilod_batch(
@@ -185,6 +162,7 @@ def prepare_sparse_multilod_batch(
         scale_normalization_fractional_bits=(
             scale_normalization_fractional_bits
         ),
+        token_workspace=token_workspace,
     )
     ground_truth = ground_truth_coefficients
     source_execution = SparseTreeExecution(
@@ -282,6 +260,7 @@ class SparseMultiLODDataModule:
     def prepare_corpus_initialization(
         self,
         coefficients: PackedSparseHaarCoefficients,
+        token_workspace: SparseCoefficientTokenWorkspace,
     ) -> SparseMultiLODCorpusInitialization:
         """Derive initialization statistics from the flat resident program."""
 
@@ -303,6 +282,7 @@ class SparseMultiLODDataModule:
                 descriptor_width=self.metadata_descriptor_width,
                 row_tag=SPARSE_SCALE_NORMALIZATION_ROW_TAG,
                 fractional_bits=self.scale_normalization_fractional_bits,
+                workspace=token_workspace.normalization_metadata,
             )
         )
         return SparseMultiLODCorpusInitialization(

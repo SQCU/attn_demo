@@ -17,6 +17,9 @@ from src.data.analytic_sparse_haar import (
 from src.data.analytic_sparse_haar_triton import (
     execute_sparse_haar_traversal,
 )
+from src.data.analytic_source_operands_triton import (
+    finalize_mixed_source_operands,
+)
 from src.data.configuration import load_data_source_configuration
 from src.data.dragon_draw_params_aot import (
     draw_dragon_params_out,
@@ -28,6 +31,9 @@ from src.data.source_sampling_aot import (
     assign_source_identities_out,
     draw_open_dyadic_geometry_by_kind_out,
     load_source_sampling_artifact,
+)
+from src.data.source_epsilon_sampling_triton import (
+    fill_source_epsilon_schedule,
 )
 from src.data.tinystories_sparse_page_program import (
     PackedTinyStoriesSparsePages,
@@ -53,16 +59,17 @@ class _SourceSlot:
     levels: torch.Tensor
     dragon_parameters: torch.Tensor
     workspace: PackedAnalyticTraversalWorkspace
+    device_sample_ids: torch.Tensor
     device_kind_ids: torch.Tensor
     device_image_sizes: torch.Tensor
     device_levels: torch.Tensor
     device_parameters: torch.Tensor
+    device_parameter_bytes: torch.Tensor
     device_float_offsets: torch.Tensor
     device_integer_values: torch.Tensor
     device_integer_offsets: torch.Tensor
     device_artifact_ids: torch.Tensor
     device_text_identities: torch.Tensor
-    device_text_identity_records: torch.Tensor
     device_provenance: torch.Tensor
     device_provenance_offsets: torch.Tensor
     device_text_provenance_offsets: torch.Tensor
@@ -120,7 +127,11 @@ class AnalyticSparseMultiLODSource:
     dragon_sheet_count: int
     target_coarsest_dimension: int
     minimum_levels: int
-    relative_epsilon: float
+    epsilon_sampling_seed: int
+    epsilon_anchor_probability: float
+    epsilon_minimum_log2: float
+    epsilon_maximum_log2: float
+    epsilon_anchors: torch.Tensor
     channels: int
     cells_per_brick: int
     artifact_float_values: torch.Tensor
@@ -252,6 +263,9 @@ def _empty_slot(
         pin_memory=True,
     )
     dragon_parameters[:, 1] = 1.0
+    device_parameters = torch.empty(
+        documents, DRAGON_PARAMETER_WIDTH, dtype=torch.float32, device=device
+    )
     return _SourceSlot(
         sample_ids=torch.empty(documents, **host_i64),
         kind_ids=torch.empty(documents, **host_i64),
@@ -260,14 +274,16 @@ def _empty_slot(
         levels=torch.empty(documents, **host_i64),
         dragon_parameters=dragon_parameters,
         workspace=workspace,
+        device_sample_ids=torch.empty(
+            documents, dtype=torch.int64, device=device
+        ),
         device_kind_ids=torch.empty(documents, dtype=torch.int64, device=device),
         device_image_sizes=torch.empty(
             documents, 2, dtype=torch.int64, device=device
         ),
         device_levels=torch.empty(documents, dtype=torch.int64, device=device),
-        device_parameters=torch.empty(
-            documents, DRAGON_PARAMETER_WIDTH, dtype=torch.float32, device=device
-        ),
+        device_parameters=device_parameters,
+        device_parameter_bytes=device_parameters.view(torch.uint8),
         device_float_offsets=(
             torch.arange(documents + 1, dtype=torch.int64, device=device)
             * DRAGON_PARAMETER_WIDTH
@@ -283,9 +299,6 @@ def _empty_slot(
         ),
         device_text_identities=torch.empty(
             documents, 32, dtype=torch.uint8, device=device
-        ),
-        device_text_identity_records=torch.zeros(
-            documents, PROVENANCE_WIDTH, dtype=torch.uint8, device=device
         ),
         device_provenance=torch.empty(
             documents, PROVENANCE_WIDTH, dtype=torch.uint8, device=device
@@ -366,6 +379,26 @@ def open_source(
         dragon_sampling_seed = int(dragon["sampling_seed"])
         dragon_sheet_count = artifact.turns.shape[0]
     reference = dragon if dragon is not None else text
+    epsilon_schedule = _mapping(reference["relative_epsilon_schedule"])
+    for configured in (dragon, text):
+        if configured is not None and _mapping(
+            configured["relative_epsilon_schedule"]
+        ) != epsilon_schedule:
+            raise ValueError(
+                "mixed sources require one shared relative-epsilon schedule"
+            )
+    epsilon_anchors = tuple(float(value) for value in epsilon_schedule["anchors"])
+    epsilon_minimum = float(epsilon_schedule["minimum"])
+    epsilon_maximum = float(epsilon_schedule["maximum"])
+    epsilon_anchor_probability = float(
+        epsilon_schedule["anchor_probability"]
+    )
+    if not epsilon_anchors or any(value <= 0.0 for value in epsilon_anchors):
+        raise ValueError("relative-epsilon anchors must be positive")
+    if epsilon_minimum <= 0.0 or epsilon_maximum < epsilon_minimum:
+        raise ValueError("relative-epsilon continuous bounds are invalid")
+    if not 0.0 <= epsilon_anchor_probability <= 1.0:
+        raise ValueError("relative-epsilon anchor probability is invalid")
     workspace_values = _mapping(reference["workspace"])
     geometry_integer = torch.zeros(
         KIND_COUNT, 3, dtype=torch.int64, pin_memory=True
@@ -409,7 +442,15 @@ def open_source(
         dragon_sheet_count=dragon_sheet_count,
         target_coarsest_dimension=target_coarsest_dimension,
         minimum_levels=minimum_levels,
-        relative_epsilon=float(reference["relative_epsilon"]),
+        epsilon_sampling_seed=int(epsilon_schedule["sampling_seed"]),
+        epsilon_anchor_probability=epsilon_anchor_probability,
+        epsilon_minimum_log2=math.log2(epsilon_minimum),
+        epsilon_maximum_log2=math.log2(epsilon_maximum),
+        epsilon_anchors=torch.tensor(
+            epsilon_anchors,
+            dtype=torch.float32,
+            device=device,
+        ),
         channels=int(reference["channels"]),
         cells_per_brick=serialization.cells_per_brick,
         artifact_float_values=artifact_float,
@@ -448,7 +489,8 @@ def _reserve_documents(
     if count <= slot.document_capacity:
         return slot
     capacity = max(count, slot.document_capacity * 2)
-    grown = _empty_slot(source, capacity)
+    with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
+        grown = _empty_slot(source, capacity)
     slots = list(source.slots)
     slots[slot_index] = grown
     source.slots = tuple(slots)
@@ -529,7 +571,9 @@ def _stage_operands(
     if source.has_dragon:
         draw_dragon_params_out(
             local_ids,
+            kinds,
             parameters,
+            dragon_kind=DRAGON_KIND,
             sheet_count=source.dragon_sheet_count,
             sampling_seed=source.dragon_sampling_seed,
         )
@@ -539,17 +583,31 @@ def _stage_operands(
         else source.text_pages.prepare(
             staged.slot_index,
             local_ids,
+            kinds,
             sizes,
+            text_kind=TEXT_KIND,
         )
     )
-    integer_capacity = 1 if pages is None else pages.integer_values.shape[0]
-    _reserve_integer_values(slot, integer_capacity, source.device)
+    staged.pages = pages
+    if pages is not None and (
+        bool(pages.record_capacity_overflow)
+        or bool(pages.integer_capacity_overflow)
+    ):
+        staged.phase = 3
+        return
+    integer_count = (
+        0 if pages is None else int(pages.required_integer_capacity)
+    )
+    integer_capacity = max(1, integer_count)
     with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
+        _reserve_integer_values(slot, integer_capacity, source.device)
         device_kinds = slot.device_kind_ids[:count]
+        device_sample_ids = slot.device_sample_ids[:count]
         device_sizes = slot.device_image_sizes[:count]
         device_levels = slot.device_levels[:count]
         device_parameters = slot.device_parameters[:count]
         device_offsets = slot.device_integer_offsets[: count + 1]
+        device_sample_ids.copy_(staged.sample_ids, non_blocking=True)
         device_kinds.copy_(kinds, non_blocking=True)
         device_sizes.copy_(sizes, non_blocking=True)
         device_levels.copy_(levels, non_blocking=True)
@@ -558,12 +616,9 @@ def _stage_operands(
         if pages is None:
             device_offsets.zero_()
             slot.device_integer_values[0] = 0
-            slot.device_artifact_ids[:count].copy_(
-                device_parameters[:, 0].to(torch.int64)
-            )
         else:
-            slot.device_integer_values[:integer_capacity].copy_(
-                pages.integer_values, non_blocking=True
+            slot.device_integer_values[:integer_count].copy_(
+                pages.integer_values[:integer_count], non_blocking=True
             )
             device_offsets.copy_(pages.integer_offsets, non_blocking=True)
             slot.device_artifact_ids[:count].copy_(
@@ -573,45 +628,39 @@ def _stage_operands(
                 pages.source_parameter_bytes.view(count, 32),
                 non_blocking=True,
             )
-            if source.mixture:
-                slot.device_text_identity_records[:count].zero_()
-                slot.device_text_identity_records[:count, :32].copy_(
-                    slot.device_text_identities[:count]
-                )
+        finalize_mixed_source_operands(
+            device_kinds,
+            device_parameters,
+            slot.device_parameter_bytes[:count],
+            slot.device_text_identities[:count],
+            slot.device_artifact_ids[:count],
+            slot.device_provenance[:count],
+            dragon_kind=DRAGON_KIND,
+            text_kind=TEXT_KIND,
+        )
         if source.mixture:
-            parameter_bytes = device_parameters.view(torch.uint8).view(
-                count, PROVENANCE_WIDTH
-            )
-            torch.where(
-                device_kinds[:, None].eq(TEXT_KIND),
-                slot.device_text_identity_records[:count],
-                parameter_bytes,
-                out=slot.device_provenance[:count],
-            )
             provenance_values = slot.device_provenance[:count].view(-1)
             provenance_offsets = slot.device_provenance_offsets[: count + 1]
         elif source.has_dragon:
-            provenance_values = device_parameters.view(torch.uint8).view(-1)
+            provenance_values = slot.device_parameter_bytes[:count].view(-1)
             provenance_offsets = slot.device_provenance_offsets[: count + 1]
         else:
             provenance_values = slot.device_text_identities[:count].view(-1)
             provenance_offsets = (
                 slot.device_text_provenance_offsets[: count + 1]
             )
-        if pages is not None and source.has_dragon:
-            dragon_artifacts = device_parameters[:, 0].to(torch.int64)
-            torch.where(
-                device_kinds.eq(TEXT_KIND),
-                slot.device_artifact_ids[:count],
-                dragon_artifacts,
-                out=slot.device_artifact_ids[:count],
-            )
         bounds = slot.device_support_bounds[:count]
         bounds[:, :2].zero_()
         bounds[:, 2:].copy_(device_sizes)
-        slot.device_relative_epsilon[:count].fill_(source.relative_epsilon)
-        slot.device_log_relative_epsilon[:count].fill_(
-            math.log(source.relative_epsilon)
+        fill_source_epsilon_schedule(
+            device_sample_ids,
+            source.epsilon_anchors,
+            slot.device_relative_epsilon[:count],
+            slot.device_log_relative_epsilon[:count],
+            sampling_seed=source.epsilon_sampling_seed,
+            anchor_probability=source.epsilon_anchor_probability,
+            minimum_log2=source.epsilon_minimum_log2,
+            maximum_log2=source.epsilon_maximum_log2,
         )
         maximum_root_rows = (
             source.target_coarsest_dimension**2
@@ -643,8 +692,6 @@ def _stage_operands(
         program = PackedAnalyticSourceProgram(
             document_kind_ids=device_kinds,
             document_artifact_ids=slot.device_artifact_ids[:count],
-            document_parameter_bytes=geometry.source_parameter_bytes,
-            document_parameter_offsets=geometry.source_parameter_offsets,
             document_float_values=(
                 device_parameters.view(-1)
                 if source.has_dragon
@@ -671,7 +718,6 @@ def _stage_operands(
             staged.coefficient_workspace = slot.workspace
             staged.coefficient_document_count = count
             staged.coefficient_scale_count = scale_count
-        staged.pages = pages
         slot.operand_event.record(source.stream)
         staged.phase = 1
 
@@ -690,8 +736,6 @@ def _launch_traversal(
             geometry.relative_epsilon,
             program.document_kind_ids,
             program.document_artifact_ids,
-            program.document_parameter_bytes,
-            program.document_parameter_offsets,
             program.document_float_values,
             program.document_float_offsets,
             program.document_integer_values,
@@ -732,18 +776,20 @@ def stage_batch(
         maximum_scale_count > slot.workspace.maximum_scale_count
         or staged.document_count > slot.workspace.document_capacity
     ):
-        slot.workspace = _allocate_workspace(
-            source,
-            row_capacity=slot.workspace.row_capacity,
-            work_capacity=slot.workspace.work_capacity,
-            document_capacity=max(
-                staged.document_count, slot.workspace.document_capacity * 2
-            ),
-            scale_capacity=max(
-                maximum_scale_count,
-                slot.workspace.maximum_scale_count * 2,
-            ),
-        )
+        with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
+            slot.workspace = _allocate_workspace(
+                source,
+                row_capacity=slot.workspace.row_capacity,
+                work_capacity=slot.workspace.work_capacity,
+                document_capacity=max(
+                    staged.document_count,
+                    slot.workspace.document_capacity * 2,
+                ),
+                scale_capacity=max(
+                    maximum_scale_count,
+                    slot.workspace.maximum_scale_count * 2,
+                ),
+            )
     _stage_operands(source, staged)
 
 
@@ -754,29 +800,28 @@ def retire_batch(
     """Publish success or grow and replay failed capacity without truncation."""
 
     slot = source.slots[staged.slot_index]
+    if staged.phase == 3:
+        pages = staged.pages
+        record_overflow = bool(pages.record_capacity_overflow)
+        integer_overflow = bool(pages.integer_capacity_overflow)
+        source.text_pages.grow_slot(
+            staged.slot_index,
+            required_record_bytes=(
+                int(pages.required_record_byte_capacity)
+                if record_overflow
+                else 0
+            ),
+            required_integer_values=(
+                int(pages.required_integer_capacity)
+                if integer_overflow and not record_overflow
+                else 0
+            ),
+        )
+        _stage_operands(source, staged)
+        return None
     if staged.phase == 1:
         if not slot.operand_event.query():
             return None
-        pages = staged.pages
-        if pages is not None:
-            record_overflow = bool(pages.record_capacity_overflow)
-            integer_overflow = bool(pages.integer_capacity_overflow)
-            if record_overflow or integer_overflow:
-                source.text_pages.grow_slot(
-                    staged.slot_index,
-                    required_record_bytes=(
-                        int(pages.required_record_byte_capacity)
-                        if record_overflow
-                        else 0
-                    ),
-                    required_integer_values=(
-                        int(pages.required_integer_capacity)
-                        if integer_overflow and not record_overflow
-                        else 0
-                    ),
-                )
-                _stage_operands(source, staged)
-                return None
         _launch_traversal(source, staged)
         return None
     if not staged.awaiting_status or not slot.status_event.query():
@@ -792,13 +837,14 @@ def retire_batch(
         raise RuntimeError("analytic source program contains an unknown kind")
     if status & 4:
         raise RuntimeError("analytic field DFS stack is shallower than geometry")
-    slot.workspace = _allocate_workspace(
-        source,
-        row_capacity=max(required_rows, current.row_capacity * 2),
-        work_capacity=max(required_work, current.work_capacity * 2),
-        document_capacity=current.document_capacity,
-        scale_capacity=current.maximum_scale_count,
-    )
+    with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
+        slot.workspace = _allocate_workspace(
+            source,
+            row_capacity=max(required_rows, current.row_capacity * 2),
+            work_capacity=max(required_work, current.work_capacity * 2),
+            document_capacity=current.document_capacity,
+            scale_capacity=current.maximum_scale_count,
+        )
     staged.coefficients = bind_sparse_haar_publication(
         staged.geometry, slot.workspace
     )

@@ -43,6 +43,8 @@ void draw_one(at::Tensor row, int64_t sheet_count, uint64_t seed) {
 
 void dragon_draw_params_out(
     const at::Tensor& sample_ids,
+    const at::Tensor& kind_ids,
+    int64_t dragon_kind,
     int64_t sheet_count,
     int64_t sampling_seed,
     at::Tensor& output) {
@@ -51,7 +53,9 @@ void dragon_draw_params_out(
   TORCH_CHECK(sample_ids.dim() == 1, "sample_ids must be one-dimensional");
   TORCH_CHECK(sample_ids.is_contiguous(), "sample_ids must be contiguous");
   const auto* values = sample_ids.const_data_ptr<int64_t>();
+  const auto* kinds = kind_ids.const_data_ptr<int64_t>();
   for (int64_t index = 0; index < sample_ids.numel(); ++index) {
+    if (kinds[index] != dragon_kind) continue;
     draw_one(
         output[index],
         sheet_count,
@@ -66,7 +70,8 @@ void dragon_draw_params_out(
 
 TORCH_LIBRARY(attn_demo_dragon, library) {
   library.def(
-      "draw_params_out(Tensor sample_ids, int sheet_count, int sampling_seed, "
+      "draw_params_out(Tensor sample_ids, Tensor kind_ids, int dragon_kind, "
+      "int sheet_count, int sampling_seed, "
       "Tensor(a!) output) -> ()");
 }
 

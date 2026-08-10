@@ -17,17 +17,15 @@ import torch
 class PackedAnalyticSourceProgram:
     """All document and source-kind operands for one mixed field program.
 
-    ``document_parameter_bytes`` is source provenance as well as executable
-    input. ``kind_artifact_descriptors[kind]`` contains source-defined offsets
-    and shapes into the two immutable artifact slabs.  ``document_artifact_ids``
-    selects a source-owned member such as a Dragon sheet or font face.  No
-    Python object, callable, or modality dictionary crosses this boundary.
+    ``kind_artifact_descriptors[kind]`` contains source-defined offsets and
+    shapes into the two immutable artifact slabs. ``document_artifact_ids``
+    selects a source-owned member such as a Dragon sheet or font face. No
+    Python object, callable, provenance-only field, or modality dictionary
+    crosses this executable boundary.
     """
 
     document_kind_ids: torch.Tensor
     document_artifact_ids: torch.Tensor
-    document_parameter_bytes: torch.Tensor
-    document_parameter_offsets: torch.Tensor
     document_float_values: torch.Tensor
     document_float_offsets: torch.Tensor
     document_integer_values: torch.Tensor
@@ -42,8 +40,6 @@ _SCHEMA.define(
     "execute_packed_analytic_field("
     "Tensor document_kind_ids, "
     "Tensor document_artifact_ids, "
-    "Tensor document_parameter_bytes, "
-    "Tensor document_parameter_offsets, "
     "Tensor document_float_values, "
     "Tensor document_float_offsets, "
     "Tensor document_integer_values, "
@@ -56,8 +52,6 @@ _SCHEMA.define(
     "Tensor row_document_ids, "
     "Tensor row_scale_ids, "
     "Tensor row_ordinals, "
-    "Tensor row_bounds, "
-    "Tensor row_spans, "
     "Tensor image_sizes, "
     "Tensor levels, "
     "Tensor relative_epsilon, "
@@ -81,8 +75,6 @@ _SCHEMA.define(
 def execute_packed_analytic_field(
     document_kind_ids: torch.Tensor,
     document_artifact_ids: torch.Tensor,
-    document_parameter_bytes: torch.Tensor,
-    document_parameter_offsets: torch.Tensor,
     document_float_values: torch.Tensor,
     document_float_offsets: torch.Tensor,
     document_integer_values: torch.Tensor,
@@ -95,8 +87,6 @@ def execute_packed_analytic_field(
     row_document_ids: torch.Tensor,
     row_scale_ids: torch.Tensor,
     row_ordinals: torch.Tensor,
-    row_bounds: torch.Tensor,
-    row_spans: torch.Tensor,
     image_sizes: torch.Tensor,
     levels: torch.Tensor,
     relative_epsilon: torch.Tensor,
@@ -120,8 +110,6 @@ def execute_packed_analytic_field(
     torch.ops.attn_demo.execute_packed_analytic_field(
         document_kind_ids,
         document_artifact_ids,
-        document_parameter_bytes,
-        document_parameter_offsets,
         document_float_values,
         document_float_offsets,
         document_integer_values,
@@ -134,8 +122,6 @@ def execute_packed_analytic_field(
         row_document_ids,
         row_scale_ids,
         row_ordinals,
-        row_bounds,
-        row_spans,
         image_sizes,
         levels,
         relative_epsilon,

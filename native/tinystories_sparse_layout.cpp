@@ -215,6 +215,8 @@ void layout_sparse_pages(
     const at::Tensor& record_offsets,
     const at::Tensor& family_ids,
     const at::Tensor& sample_ids,
+    const at::Tensor& kind_ids,
+    int64_t text_kind,
     const at::Tensor& image_sizes,
     const at::Tensor& font_sizes,
     const at::Tensor& glyph_advances_q6,
@@ -252,6 +254,7 @@ void layout_sparse_pages(
   const auto* offsets = record_offsets.const_data_ptr<int64_t>();
   const auto* families = family_ids.const_data_ptr<int64_t>();
   const auto* identities = sample_ids.const_data_ptr<int64_t>();
+  const auto* kinds = kind_ids.const_data_ptr<int64_t>();
   const auto* sizes = image_sizes.const_data_ptr<int64_t>();
   const auto* size_values = font_sizes.const_data_ptr<int32_t>();
   const auto* advances = glyph_advances_q6.const_data_ptr<int32_t>();
@@ -273,6 +276,7 @@ void layout_sparse_pages(
 
   at::parallel_for(0, documents, 1, [&](int64_t begin, int64_t end) {
     for (int64_t document = begin; document < end; ++document) {
+      if (kinds[document] != text_kind) continue;
       const uint64_t identity = static_cast<uint64_t>(identities[document]);
       const int64_t face = draw(identity, sampling_seed, 3) % face_count;
       const int64_t size_index = draw(identity, sampling_seed, 4) % size_count;
@@ -363,7 +367,10 @@ void layout_sparse_pages(
   integer_offsets[0] = 0;
   for (int64_t document = 0; document < documents; ++document) {
     integer_offsets[document + 1] =
-        integer_offsets[document] + 2 + pages[document].pixels.size() * 2;
+        integer_offsets[document]
+        + (kinds[document] == text_kind
+            ? 2 + pages[document].pixels.size() * 2
+            : 0);
   }
   const int64_t required = integer_offsets[documents];
   required_integer_capacity.mutable_data_ptr<int64_t>()[0] = required;
@@ -375,6 +382,10 @@ void layout_sparse_pages(
   auto* artifact_ids = output_artifact_ids.mutable_data_ptr<int64_t>();
   at::parallel_for(0, documents, 1, [&](int64_t begin, int64_t end) {
     for (int64_t document = begin; document < end; ++document) {
+      if (kinds[document] != text_kind) {
+        artifact_ids[document] = 0;
+        continue;
+      }
       const auto& page = pages[document];
       int64_t cursor = integer_offsets[document];
       output[cursor++] = page.background;
@@ -391,7 +402,7 @@ void layout_sparse_pages(
 }  // namespace
 
 TORCH_LIBRARY_FRAGMENT(attn_demo_tinystories, library) {
-  library.def("layout_sparse_pages(Tensor record_bytes, Tensor record_offsets, Tensor family_ids, Tensor sample_ids, Tensor image_sizes, Tensor font_sizes, Tensor glyph_advances_q6, Tensor pair_advances_q6, Tensor glyph_layout_boxes, Tensor glyph_phase_boxes, Tensor glyph_phase_coverage_offsets, Tensor coverage_y, Tensor coverage_x, Tensor coverage_alpha, Tensor background_rgb, Tensor foreground_rgb, int sampling_seed, float line_spacing_ratio, float margin_fraction, int minimum_margin, Tensor record_capacity_overflow, Tensor(a!) output_integer_values, Tensor(b!) output_integer_offsets, Tensor(c!) output_artifact_ids, Tensor(d!) required_integer_capacity, Tensor(e!) capacity_overflow) -> ()");
+  library.def("layout_sparse_pages(Tensor record_bytes, Tensor record_offsets, Tensor family_ids, Tensor sample_ids, Tensor kind_ids, int text_kind, Tensor image_sizes, Tensor font_sizes, Tensor glyph_advances_q6, Tensor pair_advances_q6, Tensor glyph_layout_boxes, Tensor glyph_phase_boxes, Tensor glyph_phase_coverage_offsets, Tensor coverage_y, Tensor coverage_x, Tensor coverage_alpha, Tensor background_rgb, Tensor foreground_rgb, int sampling_seed, float line_spacing_ratio, float margin_fraction, int minimum_margin, Tensor record_capacity_overflow, Tensor(a!) output_integer_values, Tensor(b!) output_integer_offsets, Tensor(c!) output_artifact_ids, Tensor(d!) required_integer_capacity, Tensor(e!) capacity_overflow) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_tinystories, CPU, library) {

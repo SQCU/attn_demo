@@ -11,6 +11,10 @@ import triton.language as tl
 from triton.language.extra import libdevice
 
 from .analytic_sparse_haar import PackedSparseHaarCoefficients
+from .sparse_metadata_triton import (
+    SparseNormalizationMetadataWorkspace,
+    allocate_sparse_normalization_metadata_workspace,
+)
 
 
 @dataclass(slots=True)
@@ -54,6 +58,7 @@ class SparseCoefficientTokenWorkspace:
     source_to_sequence: torch.Tensor
     sequence_scale_ids: torch.Tensor
     sequence_ordinals: torch.Tensor
+    normalization_metadata: SparseNormalizationMetadataWorkspace
     publication: SparseCoefficientTokenBatch | None = None
     publication_source_values: torch.Tensor | None = None
     publication_document_count: int = 0
@@ -89,14 +94,6 @@ class SparseTreeExecution:
     sequence_index_base: int
     sequence_scale_ids: torch.Tensor
     sequence_ordinals: torch.Tensor
-
-
-class SparseTreeRouteSample(NamedTuple):
-    """Executed mixed policy plus supervision at every visited operand."""
-
-    route: SparseTreeRoute
-    successor_logits: torch.Tensor
-    successor_targets: torch.Tensor
 
 
 @triton.jit
@@ -251,6 +248,7 @@ def allocate_sparse_coefficient_token_workspace(
     row_capacity: int,
     document_capacity: int,
     scale_capacity: int,
+    metadata_descriptor_width: int,
 ) -> SparseCoefficientTokenWorkspace:
     """Allocate one reusable counted coefficient-token arena."""
 
@@ -296,6 +294,13 @@ def allocate_sparse_coefficient_token_workspace(
             row_capacity,
             dtype=torch.int64,
             device=device,
+        ),
+        normalization_metadata=(
+            allocate_sparse_normalization_metadata_workspace(
+                reference,
+                document_capacity=document_capacity,
+                descriptor_width=metadata_descriptor_width,
+            )
         ),
     )
 
@@ -437,7 +442,6 @@ __all__ = [
     "SparseCoefficientTokenWorkspace",
     "SparseTreeRoute",
     "SparseTreeExecution",
-    "SparseTreeRouteSample",
     "allocate_sparse_coefficient_token_workspace",
     "prepare_sparse_coefficient_tokens",
     "sparse_tree_route_from_coefficients",

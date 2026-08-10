@@ -41,8 +41,10 @@ def load_dragon_draw_params_artifact() -> Path:
 
 def draw_dragon_params_out(
     sample_ids: torch.Tensor,
+    kind_ids: torch.Tensor,
     output: torch.Tensor,
     *,
+    dragon_kind: int,
     sheet_count: int,
     sampling_seed: int,
 ) -> None:
@@ -50,6 +52,8 @@ def draw_dragon_params_out(
 
     torch.ops.attn_demo_dragon.draw_params_out(
         sample_ids,
+        kind_ids,
+        dragon_kind,
         sheet_count,
         sampling_seed,
         output,

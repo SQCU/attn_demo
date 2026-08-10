@@ -28,6 +28,8 @@ void select_and_gather(
     const at::Tensor& rewrite_variants_source,
     const at::Tensor& rewrite_depths_source,
     const at::Tensor& sample_ids,
+    const at::Tensor& kind_ids,
+    int64_t text_kind,
     int64_t sampling_seed,
     at::Tensor& output_bytes,
     at::Tensor& output_offsets,
@@ -40,6 +42,7 @@ void select_and_gather(
     at::Tensor& capacity_overflow) {
   const int64_t documents = sample_ids.numel();
   const auto* identities = sample_ids.const_data_ptr<int64_t>();
+  const auto* kinds = kind_ids.const_data_ptr<int64_t>();
   const auto* mirror_ranges = mirror_spans.const_data_ptr<int64_t>();
   const auto* rewrite_ranges = rewrite_spans.const_data_ptr<int64_t>();
   auto* offsets = output_offsets.mutable_data_ptr<int64_t>();
@@ -50,6 +53,12 @@ void select_and_gather(
 
   offsets[0] = 0;
   for (int64_t document = 0; document < documents; ++document) {
+    if (kinds[document] != text_kind) {
+      families[document] = 0;
+      indices[document] = 0;
+      offsets[document + 1] = offsets[document];
+      continue;
+    }
     const uint64_t identity = static_cast<uint64_t>(identities[document]);
     const int64_t family = draw(identity, sampling_seed, 0) & 1;
     const int64_t count = family == 0 ? mirror_spans.size(0) : rewrite_spans.size(0);
@@ -59,10 +68,7 @@ void select_and_gather(
     const int64_t stop = ranges[index * 2 + 1];
     families[document] = family;
     indices[document] = index;
-    offsets[document + 1] = stop - start;
-  }
-  for (int64_t document = 0; document < documents; ++document) {
-    offsets[document + 1] += offsets[document];
+    offsets[document + 1] = offsets[document] + stop - start;
   }
 
   const int64_t required = offsets[documents];
@@ -84,6 +90,12 @@ void select_and_gather(
 
   at::parallel_for(0, documents, 1, [&](int64_t begin, int64_t end) {
     for (int64_t document = begin; document < end; ++document) {
+      if (kinds[document] != text_kind) {
+        variants[document] = -1;
+        depths[document] = -1;
+        std::memset(target_ids + document * 32, 0, 32);
+        continue;
+      }
       const int64_t family = families[document];
       const int64_t index = indices[document];
       const int64_t* ranges = family == 0 ? mirror_ranges : rewrite_ranges;
@@ -104,7 +116,7 @@ void select_and_gather(
 }  // namespace
 
 TORCH_LIBRARY(attn_demo_tinystories, library) {
-  library.def("select_and_gather(Tensor mirror_bytes, Tensor rewrite_bytes, Tensor mirror_spans, Tensor rewrite_spans, Tensor mirror_identities, Tensor rewrite_identities, Tensor rewrite_variants_source, Tensor rewrite_depths_source, Tensor sample_ids, int sampling_seed, Tensor(a!) output_bytes, Tensor(b!) output_offsets, Tensor(c!) family_ids, Tensor(d!) family_indices, Tensor(e!) rewrite_variants, Tensor(f!) rewrite_depths, Tensor(g!) content_identities, Tensor(h!) required_bytes, Tensor(i!) capacity_overflow) -> ()");
+  library.def("select_and_gather(Tensor mirror_bytes, Tensor rewrite_bytes, Tensor mirror_spans, Tensor rewrite_spans, Tensor mirror_identities, Tensor rewrite_identities, Tensor rewrite_variants_source, Tensor rewrite_depths_source, Tensor sample_ids, Tensor kind_ids, int text_kind, int sampling_seed, Tensor(a!) output_bytes, Tensor(b!) output_offsets, Tensor(c!) family_ids, Tensor(d!) family_indices, Tensor(e!) rewrite_variants, Tensor(f!) rewrite_depths, Tensor(g!) content_identities, Tensor(h!) required_bytes, Tensor(i!) capacity_overflow) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_tinystories, CPU, library) {

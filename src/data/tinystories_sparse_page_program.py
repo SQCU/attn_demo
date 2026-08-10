@@ -19,7 +19,7 @@ from .tinystories_layout_aot import layout_sparse_tinystories_pages
 
 @dataclass(frozen=True, slots=True)
 class PackedTinyStoriesSparsePages:
-    """Borrowed tensor publication; offsets define every logical span."""
+    """Borrowed arenas; required capacity and offsets define the live prefix."""
 
     integer_values: torch.Tensor
     integer_offsets: torch.Tensor
@@ -78,7 +78,10 @@ class TinyStoriesSparsePageSource:
         self,
         slot_index: int,
         sample_ids: torch.Tensor,
+        kind_ids: torch.Tensor,
         image_sizes: torch.Tensor,
+        *,
+        text_kind: int,
     ) -> PackedTinyStoriesSparsePages:
         """Run gather, exact shaping, and sparse coverage in one pinned slot."""
 
@@ -86,7 +89,10 @@ class TinyStoriesSparsePageSource:
         count = sample_ids.shape[0]
         slot.reserve_documents(count)
         records = slot.corpus.read(
-            sample_ids, sampling_seed=self.sampling_seed
+            sample_ids,
+            kind_ids,
+            text_kind=text_kind,
+            sampling_seed=self.sampling_seed,
         )
         publication = slot.publication
         if publication is None or slot.publication_count != count:
@@ -114,6 +120,8 @@ class TinyStoriesSparsePageSource:
             records.offsets,
             records.family_ids,
             sample_ids,
+            kind_ids,
+            text_kind,
             image_sizes,
             self.glyphs.font_sizes,
             self.glyphs.glyph_advances_q6,

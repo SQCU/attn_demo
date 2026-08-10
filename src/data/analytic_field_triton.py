@@ -537,7 +537,6 @@ def _stack_write(values, stack_pointer, stack_slots, update, active):
 
 @triton.jit
 def _evaluate_field_node(
-    kind,
     artifact_id,
     parameter,
     integer_parameter,
@@ -550,41 +549,37 @@ def _evaluate_field_node(
     height,
     width,
     active,
+    KIND: tl.constexpr,
 ):
-    is_dragon = kind == DRAGON_KIND
-    is_text = kind == TEXT_KIND
-    dragon_descriptor = descriptors + DRAGON_KIND * DESCRIPTOR_WIDTH
-    dragon_artifact_id = tl.where(is_dragon, artifact_id, 0)
     outside = (top >= height) | (left >= width)
     fully_inside = ((top + size) <= height) & ((left + size) <= width)
-    dragon_classification = _dragon_classify(
-        parameter,
-        dragon_artifact_id,
-        artifact_float_values,
-        artifact_integer_values,
-        dragon_descriptor,
-        top,
-        left,
-        size,
-        height,
-        width,
-        active & is_dragon,
-    )
-    clipped_bottom = tl.minimum(top + size, height)
-    clipped_right = tl.minimum(left + size, width)
-    first_key = top * width + left
-    stop_key = (clipped_bottom - 1) * width + clipped_right
-    text_may_contain = _text_range_may_contain(
-        integer_parameter,
-        first_key,
-        stop_key,
-        active & is_text,
-    )
-    classification = tl.where(
-        is_text,
-        tl.where(text_may_contain, 0, 1),
-        dragon_classification,
-    )
+    if KIND == DRAGON_KIND:
+        dragon_descriptor = descriptors + DRAGON_KIND * DESCRIPTOR_WIDTH
+        classification = _dragon_classify(
+            parameter,
+            artifact_id,
+            artifact_float_values,
+            artifact_integer_values,
+            dragon_descriptor,
+            top,
+            left,
+            size,
+            height,
+            width,
+            active,
+        )
+    else:
+        clipped_bottom = tl.minimum(top + size, height)
+        clipped_right = tl.minimum(left + size, width)
+        first_key = top * width + left
+        stop_key = (clipped_bottom - 1) * width + clipped_right
+        text_may_contain = _text_range_may_contain(
+            integer_parameter,
+            first_key,
+            stop_key,
+            active,
+        )
+        classification = tl.where(text_may_contain, 0, 1)
     leaf = size == 1
     resolved = outside | (fully_inside & (classification != 0)) | leaf
     resolved_class = tl.where(
@@ -599,55 +594,47 @@ def _evaluate_field_node(
     square0 = tl.zeros(top.shape, tl.float32)
     square1 = tl.zeros(top.shape, tl.float32)
     square2 = tl.zeros(top.shape, tl.float32)
-    for channel in range(CHANNELS):
-        dragon_background_sum, dragon_background_square = _background_sums(
-            parameter, top, left, size, height, width, channel
-        )
-        dragon_foreground = tl.where(
-            dragon_classification == 2,
-            tl.load(parameter + 12 + channel),
-            tl.load(parameter + 15 + channel),
-        )
-        dragon_point = _dragon_point(
-            parameter,
-            dragon_artifact_id,
-            artifact_float_values,
-            dragon_descriptor,
-            top,
-            left,
-            height,
-            width,
-            channel,
-            active & is_dragon,
-        )
-        text_background_rgb = tl.load(
-            integer_parameter, mask=active & is_text, other=0
+    if KIND == TEXT_KIND:
+        background_rgb = tl.load(
+            integer_parameter, mask=active, other=0
         ).to(tl.int64)
-        text_background = _packed_rgb_channel(
-            text_background_rgb, channel
-        )
-        text_found, text_rgb = _text_lookup(
+        found, point_rgb = _text_lookup(
             integer_parameter,
             top * width + left,
-            active & is_text,
+            active,
         )
-        text_point = tl.where(
-            text_found,
-            _packed_rgb_channel(text_rgb, channel),
-            text_background,
-        )
-        background_sum = tl.where(
-            is_text,
-            text_background * area,
-            dragon_background_sum,
-        )
-        background_square = tl.where(
-            is_text,
-            text_background * text_background * area,
-            dragon_background_square,
-        )
-        foreground = tl.where(is_text, text_point, dragon_foreground)
-        point = tl.where(is_text, text_point, dragon_point)
+    for channel in range(CHANNELS):
+        if KIND == DRAGON_KIND:
+            background_sum, background_square = _background_sums(
+                parameter, top, left, size, height, width, channel
+            )
+            foreground = tl.where(
+                classification == 2,
+                tl.load(parameter + 12 + channel),
+                tl.load(parameter + 15 + channel),
+            )
+            point = _dragon_point(
+                parameter,
+                artifact_id,
+                artifact_float_values,
+                dragon_descriptor,
+                top,
+                left,
+                height,
+                width,
+                channel,
+                active,
+            )
+        else:
+            background = _packed_rgb_channel(background_rgb, channel)
+            point = tl.where(
+                found,
+                _packed_rgb_channel(point_rgb, channel),
+                background,
+            )
+            background_sum = background * area
+            background_square = background * background * area
+            foreground = point
         value_sum = tl.where(
             outside,
             0.0,
@@ -692,7 +679,7 @@ def _evaluate_field_node(
 
 
 @triton.jit
-def _evaluate_roots_dfs_kernel(
+def _evaluate_roots_dfs_block(
     document_kind_ids,
     document_artifact_ids,
     document_float_values,
@@ -714,6 +701,7 @@ def _evaluate_roots_dfs_kernel(
     work_sums,
     work_square_sums,
     root_indices,
+    index,
     CELLS: tl.constexpr,
     ROW_CAPACITY: tl.constexpr,
     ROOT_CAPACITY: tl.constexpr,
@@ -721,9 +709,8 @@ def _evaluate_roots_dfs_kernel(
     STACK_SIZE: tl.constexpr,
     SCALE: tl.constexpr,
     BLOCK: tl.constexpr,
+    ACTIVE_KIND: tl.constexpr,
 ):
-    lane = tl.arange(0, BLOCK)
-    index = tl.program_id(0) * BLOCK + lane
     row_start = tl.load(row_offsets + SCALE)
     row_count = tl.load(row_offsets + SCALE + 1) - row_start
     row_local = index // (CELLS * 4)
@@ -747,8 +734,9 @@ def _evaluate_roots_dfs_kernel(
     document = tl.load(row_documents + row_index, mask=active, other=0)
     kind = tl.load(document_kind_ids + document, mask=active, other=0)
     supported = (kind == DRAGON_KIND) | (kind == TEXT_KIND)
-    tl.atomic_or(status, 2, mask=active & ~supported)
-    active &= supported
+    if ACTIVE_KIND == DRAGON_KIND:
+        tl.atomic_or(status, 2, mask=active & ~supported)
+    active &= kind == ACTIVE_KIND
     level = tl.load(levels + document, mask=active, other=0)
     exponent = tl.where(scale <= 1, level, level - scale + 1)
     span = 1 << exponent
@@ -820,7 +808,6 @@ def _evaluate_roots_dfs_kernel(
             node_square1,
             node_square2,
         ) = _evaluate_field_node(
-            kind,
             artifact_id,
             parameter,
             integer_parameter,
@@ -833,6 +820,7 @@ def _evaluate_roots_dfs_kernel(
             height,
             width,
             entering,
+            KIND=ACTIVE_KIND,
         )
         completed_leaf = entering & resolved
         completed_branch = active & (child == 4)
@@ -1023,7 +1011,82 @@ def _evaluate_roots_dfs_kernel(
 
 
 @triton.jit
-def _emit_rows_kernel(
+def _evaluate_roots_dfs_kernel(
+    document_kind_ids,
+    document_artifact_ids,
+    document_float_values,
+    document_float_offsets,
+    document_integer_values,
+    document_integer_offsets,
+    artifact_float_values,
+    artifact_integer_values,
+    descriptors,
+    row_offsets,
+    row_documents,
+    row_scales,
+    row_ordinals,
+    image_sizes,
+    levels,
+    required,
+    status,
+    work_classes,
+    work_sums,
+    work_square_sums,
+    root_indices,
+    CELLS: tl.constexpr,
+    ROW_CAPACITY: tl.constexpr,
+    ROOT_CAPACITY: tl.constexpr,
+    MAX_BITS: tl.constexpr,
+    STACK_SIZE: tl.constexpr,
+    SCALE: tl.constexpr,
+    BLOCK: tl.constexpr,
+    ACTIVE_KIND: tl.constexpr,
+    ROW_PROGRAMS: tl.constexpr,
+):
+    lane = tl.arange(0, BLOCK)
+    index = tl.program_id(0) * BLOCK + lane
+    row_count = (
+        tl.load(row_offsets + SCALE + 1) - tl.load(row_offsets + SCALE)
+    )
+    terminal = row_count * CELLS * 4
+    while tl.sum((index < terminal).to(tl.int32), axis=0) > 0:
+        _evaluate_roots_dfs_block(
+            document_kind_ids,
+            document_artifact_ids,
+            document_float_values,
+            document_float_offsets,
+            document_integer_values,
+            document_integer_offsets,
+            artifact_float_values,
+            artifact_integer_values,
+            descriptors,
+            row_offsets,
+            row_documents,
+            row_scales,
+            row_ordinals,
+            image_sizes,
+            levels,
+            required,
+            status,
+            work_classes,
+            work_sums,
+            work_square_sums,
+            root_indices,
+            index,
+            CELLS=CELLS,
+            ROW_CAPACITY=ROW_CAPACITY,
+            ROOT_CAPACITY=ROOT_CAPACITY,
+            MAX_BITS=MAX_BITS,
+            STACK_SIZE=STACK_SIZE,
+            SCALE=SCALE,
+            BLOCK=BLOCK,
+            ACTIVE_KIND=ACTIVE_KIND,
+        )
+        index += ROW_PROGRAMS * BLOCK
+
+
+@triton.jit
+def _emit_rows_block(
     row_offsets,
     row_documents,
     row_scales,
@@ -1045,13 +1108,14 @@ def _emit_rows_kernel(
     work_square_sums,
     root_indices,
     status,
+    row_local,
     CELLS: tl.constexpr,
     ROW_WIDTH: tl.constexpr,
     ROW_CAPACITY: tl.constexpr,
     SCALE: tl.constexpr,
     BLOCK: tl.constexpr,
+    ACTIVE_KIND: tl.constexpr,
 ):
-    row_local = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
     row_start = tl.load(row_offsets + SCALE)
     row_count = tl.load(row_offsets + SCALE + 1) - row_start
     row_index = row_start + row_local
@@ -1062,8 +1126,7 @@ def _emit_rows_kernel(
     )
     document = tl.load(row_documents + row_index, mask=live, other=0)
     kind = tl.load(document_kind_ids + document, mask=live, other=0)
-    is_dragon = kind == DRAGON_KIND
-    is_text = kind == TEXT_KIND
+    live &= kind == ACTIVE_KIND
     scale = tl.load(row_scales + row_index, mask=live, other=0)
     level = tl.load(levels + document, mask=live, other=0)
     exponent = tl.where(scale <= 1, level, level - scale + 1)
@@ -1183,62 +1246,67 @@ def _emit_rows_kernel(
                 & (class3 == 1)
             )
         )
-        colors_min = tl.full(row_local.shape, float("inf"), tl.float32)
-        colors_max = tl.full(row_local.shape, -float("inf"), tl.float32)
-        background_delta = tl.zeros(row_local.shape, tl.float32)
-        for channel in range(CHANNELS):
-            for color in range(4):
-                color_value = tl.load(
-                    parameter + 12 + color * 3 + channel,
-                    mask=cell_live & is_dragon,
-                    other=0.0,
-                )
-                colors_min = tl.minimum(colors_min, color_value)
-                colors_max = tl.maximum(colors_max, color_value)
-            background_delta = tl.maximum(
-                background_delta,
-                tl.abs(
-                    tl.load(
-                        parameter + 21 + channel,
-                        mask=cell_live & is_dragon,
-                        other=0.0,
-                    )
-                    - tl.load(
-                        parameter + 18 + channel,
-                        mask=cell_live & is_dragon,
-                        other=0.0,
-                    )
-                ),
+        if ACTIVE_KIND == DRAGON_KIND:
+            colors_min = tl.full(
+                row_local.shape, float("inf"), tl.float32
             )
-        horizontal = tl.sqrt(width.to(tl.float32) / height.to(tl.float32))
-        vertical = 1.0 / horizontal
-        phase_span = (
-            2.0
-            * horizontal
-            * tl.abs(tl.load(
-                parameter + 25, mask=cell_live & is_dragon, other=0.0
-            ))
-            * span.to(tl.float32)
-            / tl.maximum(width.to(tl.float32) - 1.0, 1.0)
-            + 2.0
-            * vertical
-            * tl.abs(tl.load(
-                parameter + 26, mask=cell_live & is_dragon, other=0.0
-            ))
-            * span.to(tl.float32)
-            / tl.maximum(height.to(tl.float32) - 1.0, 1.0)
-        )
-        background_bound = (
-            0.5 * background_delta * phase_span * span.to(tl.float32)
-        )
-        full_bound = (colors_max - colors_min) * span.to(tl.float32)
-        dragon_bound = tl.where(
-            same_constant,
-            0.0,
-            tl.where(all_background, background_bound, full_bound),
-        )
-        text_bound = tl.where(all_background, 0.0, span.to(tl.float32))
-        cell_bound = tl.where(is_text, text_bound, dragon_bound)
+            colors_max = tl.full(
+                row_local.shape, -float("inf"), tl.float32
+            )
+            background_delta = tl.zeros(row_local.shape, tl.float32)
+            for channel in range(CHANNELS):
+                for color in range(4):
+                    color_value = tl.load(
+                        parameter + 12 + color * 3 + channel,
+                        mask=cell_live,
+                        other=0.0,
+                    )
+                    colors_min = tl.minimum(colors_min, color_value)
+                    colors_max = tl.maximum(colors_max, color_value)
+                background_delta = tl.maximum(
+                    background_delta,
+                    tl.abs(
+                        tl.load(
+                            parameter + 21 + channel,
+                            mask=cell_live,
+                            other=0.0,
+                        )
+                        - tl.load(
+                            parameter + 18 + channel,
+                            mask=cell_live,
+                            other=0.0,
+                        )
+                    ),
+                )
+            horizontal = tl.sqrt(
+                width.to(tl.float32) / height.to(tl.float32)
+            )
+            vertical = 1.0 / horizontal
+            phase_span = (
+                2.0
+                * horizontal
+                * tl.abs(tl.load(parameter + 25, mask=cell_live, other=0.0))
+                * span.to(tl.float32)
+                / tl.maximum(width.to(tl.float32) - 1.0, 1.0)
+                + 2.0
+                * vertical
+                * tl.abs(tl.load(parameter + 26, mask=cell_live, other=0.0))
+                * span.to(tl.float32)
+                / tl.maximum(height.to(tl.float32) - 1.0, 1.0)
+            )
+            background_bound = (
+                0.5 * background_delta * phase_span * span.to(tl.float32)
+            )
+            full_bound = (colors_max - colors_min) * span.to(tl.float32)
+            cell_bound = tl.where(
+                same_constant,
+                0.0,
+                tl.where(all_background, background_bound, full_bound),
+            )
+        else:
+            cell_bound = tl.where(
+                all_background, 0.0, span.to(tl.float32)
+            )
         variation = tl.maximum(
             variation,
             tl.where(cell_live, cell_bound, 0.0),
@@ -1249,6 +1317,76 @@ def _emit_rows_kernel(
     epsilon = rms * tl.load(relative_epsilon + document, mask=live, other=0.0)
     tl.store(row_significant + row_index, (scale == 0) | (maximum > epsilon), mask=live)
     tl.store(row_variation + row_index, variation, mask=live)
+
+
+@triton.jit
+def _emit_rows_kernel(
+    row_offsets,
+    row_documents,
+    row_scales,
+    row_ordinals,
+    image_sizes,
+    levels,
+    relative_epsilon,
+    row_values,
+    row_valid_counts,
+    row_significant,
+    row_variation,
+    document_rms,
+    document_square_sums,
+    document_kind_ids,
+    document_float_values,
+    document_float_offsets,
+    work_classes,
+    work_sums,
+    work_square_sums,
+    root_indices,
+    status,
+    CELLS: tl.constexpr,
+    ROW_WIDTH: tl.constexpr,
+    ROW_CAPACITY: tl.constexpr,
+    SCALE: tl.constexpr,
+    BLOCK: tl.constexpr,
+    ACTIVE_KIND: tl.constexpr,
+    ROW_PROGRAMS: tl.constexpr,
+):
+    lane = tl.arange(0, BLOCK)
+    row_local = tl.program_id(0) * BLOCK + lane
+    row_count = (
+        tl.load(row_offsets + SCALE + 1) - tl.load(row_offsets + SCALE)
+    )
+    while tl.sum((row_local < row_count).to(tl.int32), axis=0) > 0:
+        _emit_rows_block(
+            row_offsets,
+            row_documents,
+            row_scales,
+            row_ordinals,
+            image_sizes,
+            levels,
+            relative_epsilon,
+            row_values,
+            row_valid_counts,
+            row_significant,
+            row_variation,
+            document_rms,
+            document_square_sums,
+            document_kind_ids,
+            document_float_values,
+            document_float_offsets,
+            work_classes,
+            work_sums,
+            work_square_sums,
+            root_indices,
+            status,
+            row_local,
+            CELLS=CELLS,
+            ROW_WIDTH=ROW_WIDTH,
+            ROW_CAPACITY=ROW_CAPACITY,
+            SCALE=SCALE,
+            BLOCK=BLOCK,
+            ACTIVE_KIND=ACTIVE_KIND,
+        )
+        row_local += ROW_PROGRAMS * BLOCK
 
 
 @triton.jit
@@ -1291,8 +1429,6 @@ def _finalize_rms_kernel(
 def _execute_cuda(
     document_kind_ids,
     document_artifact_ids,
-    document_parameter_bytes,
-    document_parameter_offsets,
     document_float_values,
     document_float_offsets,
     document_integer_values,
@@ -1305,8 +1441,6 @@ def _execute_cuda(
     row_documents,
     row_scales,
     row_ordinals,
-    row_bounds,
-    row_spans,
     image_sizes,
     levels,
     relative_epsilon,
@@ -1325,12 +1459,6 @@ def _execute_cuda(
     work_square_sums,
     root_indices,
 ):
-    del (
-        document_parameter_bytes,
-        document_parameter_offsets,
-        row_bounds,
-        row_spans,
-    )
     block = 128
     row_capacity = row_documents.shape[0]
     work_capacity = work_sums.shape[0]
@@ -1349,67 +1477,75 @@ def _execute_cuda(
     )
     initialization_capacity = row_capacity * cells * 4
     dfs_block = 8
+    dfs_programs = min(
+        128, triton.cdiv(initialization_capacity, dfs_block)
+    )
+    emit_programs = min(128, triton.cdiv(row_capacity, block))
     stack_size = triton.next_power_of_2(maximum_field_depth + 1)
-    _evaluate_roots_dfs_kernel[(
-        triton.cdiv(initialization_capacity, dfs_block),
-    )](
-        document_kind_ids,
-        document_artifact_ids,
-        document_float_values,
-        document_float_offsets,
-        document_integer_values,
-        document_integer_offsets,
-        artifact_float_values,
-        artifact_integer_values,
-        descriptors,
-        row_offsets,
-        row_documents,
-        row_scales,
-        row_ordinals,
-        image_sizes,
-        levels,
-        required_work_capacity,
-        status,
-        work_classes,
-        work_sums,
-        work_square_sums,
-        root_indices,
-        CELLS=cells,
-        ROW_CAPACITY=row_capacity,
-        ROOT_CAPACITY=work_capacity,
-        MAX_BITS=maximum_morton_bit_count,
-        STACK_SIZE=stack_size,
-        SCALE=scale_index,
-        BLOCK=dfs_block,
-    )
-    _emit_rows_kernel[(triton.cdiv(row_capacity, block),)](
-        row_offsets,
-        row_documents,
-        row_scales,
-        row_ordinals,
-        image_sizes,
-        levels,
-        relative_epsilon,
-        row_values,
-        row_valid_counts,
-        row_significant,
-        row_variation,
-        document_rms,
-        document_square_sums,
-        document_kind_ids,
-        document_float_values,
-        document_float_offsets,
-        work_classes,
-        work_sums,
-        work_square_sums,
-        root_indices,
-        status,
-        CELLS=cells,
-        ROW_WIDTH=row_width,
-        ROW_CAPACITY=row_capacity,
-        SCALE=scale_index,
-        BLOCK=block,
-    )
+    for active_kind in (DRAGON_KIND, TEXT_KIND):
+        _evaluate_roots_dfs_kernel[(dfs_programs,)](
+            document_kind_ids,
+            document_artifact_ids,
+            document_float_values,
+            document_float_offsets,
+            document_integer_values,
+            document_integer_offsets,
+            artifact_float_values,
+            artifact_integer_values,
+            descriptors,
+            row_offsets,
+            row_documents,
+            row_scales,
+            row_ordinals,
+            image_sizes,
+            levels,
+            required_work_capacity,
+            status,
+            work_classes,
+            work_sums,
+            work_square_sums,
+            root_indices,
+            CELLS=cells,
+            ROW_CAPACITY=row_capacity,
+            ROOT_CAPACITY=work_capacity,
+            MAX_BITS=maximum_morton_bit_count,
+            STACK_SIZE=stack_size,
+            SCALE=scale_index,
+            BLOCK=dfs_block,
+            ACTIVE_KIND=active_kind,
+            ROW_PROGRAMS=dfs_programs,
+        )
+    for active_kind in (DRAGON_KIND, TEXT_KIND):
+        _emit_rows_kernel[(emit_programs,)](
+            row_offsets,
+            row_documents,
+            row_scales,
+            row_ordinals,
+            image_sizes,
+            levels,
+            relative_epsilon,
+            row_values,
+            row_valid_counts,
+            row_significant,
+            row_variation,
+            document_rms,
+            document_square_sums,
+            document_kind_ids,
+            document_float_values,
+            document_float_offsets,
+            work_classes,
+            work_sums,
+            work_square_sums,
+            root_indices,
+            status,
+            CELLS=cells,
+            ROW_WIDTH=row_width,
+            ROW_CAPACITY=row_capacity,
+            SCALE=scale_index,
+            BLOCK=block,
+            ACTIVE_KIND=active_kind,
+            ROW_PROGRAMS=emit_programs,
+        )
     _finalize_rms_kernel[(triton.cdiv(document_count, block),)](
         row_offsets,
         row_scales,

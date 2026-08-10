@@ -100,7 +100,9 @@ class TinyStoriesCorpusSlot:
     def read(
         self,
         sample_ids: torch.Tensor,
+        kind_ids: torch.Tensor,
         *,
+        text_kind: int,
         sampling_seed: int,
     ) -> PackedTinyStoriesRecordBatch:
         """Select and gather one ragged batch without payload-sized indices."""
@@ -133,6 +135,8 @@ class TinyStoriesCorpusSlot:
             rewrite[2],
             rewrite[3],
             sample_ids,
+            kind_ids,
+            text_kind,
             sampling_seed,
             publication.values,
             publication.offsets,
