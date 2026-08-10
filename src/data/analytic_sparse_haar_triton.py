@@ -533,6 +533,7 @@ def _compact_by_scale_document_kernel(
     significant,
     masks,
     scale_squared_sums,
+    scale_nonzero_counts,
     status,
     SCALES: tl.constexpr,
     DOCUMENTS: tl.constexpr,
@@ -567,6 +568,7 @@ def _compact_by_scale_document_kernel(
     cursor = tl.zeros((), tl.int64)
     emitted = tl.zeros((), tl.int64)
     square_total = tl.zeros((), tl.float32)
+    nonzero_total = tl.zeros((), tl.int64)
     while cursor < stop - start:
         row = start + cursor + lane
         live = live_program & (row < stop)
@@ -596,6 +598,7 @@ def _compact_by_scale_document_kernel(
             mask=output_live,
         )
         lane_square = tl.zeros(lane.shape, tl.float32)
+        lane_nonzero = tl.zeros(lane.shape, tl.int64)
         for column in range(ROW_WIDTH):
             value = tl.load(
                 candidate_values + row * ROW_WIDTH + column,
@@ -608,12 +611,21 @@ def _compact_by_scale_document_kernel(
                 mask=output_live,
             )
             lane_square += value.to(tl.float32) * value.to(tl.float32)
+            lane_nonzero += (value != 0.0).to(tl.int64)
         square_total += tl.sum(tl.where(keep, lane_square, 0.0), axis=0)
+        nonzero_total += tl.sum(
+            tl.where(keep, lane_nonzero, 0), axis=0
+        )
         emitted += tl.sum(keep.to(tl.int64), axis=0)
         cursor += BLOCK
     tl.store(
         scale_squared_sums + scale * DOCUMENT_CAPACITY + document,
         square_total,
+        mask=live_program,
+    )
+    tl.store(
+        scale_nonzero_counts + scale * DOCUMENT_CAPACITY + document,
+        nonzero_total,
         mask=live_program,
     )
 
@@ -833,6 +845,7 @@ def execute_sparse_haar_traversal(
         workspace.significant,
         workspace.successor_masks,
         workspace.ground_truth_scale_squared_sums,
+        workspace.ground_truth_scale_nonzero_counts,
         workspace.status,
         SCALES=scales,
         DOCUMENTS=documents,

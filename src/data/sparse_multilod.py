@@ -101,7 +101,7 @@ def _prepare_sparse_coefficient_document_layout_kernel(
     scale_count,
     scale_document_offsets,
     scale_squared_sums,
-    scale_valid_counts,
+    scale_nonzero_counts,
     content_document_offsets,
     scale_document_prefixes,
     document_scale_input_scales,
@@ -140,7 +140,7 @@ def _prepare_sparse_coefficient_document_layout_kernel(
         other=0.0,
     ).to(tl.float32)
     valid = tl.load(
-        scale_valid_counts + document * STAT_DOCUMENT_STRIDE + scale,
+        scale_nonzero_counts + document * STAT_DOCUMENT_STRIDE + scale,
         mask=live,
         other=0,
     ).to(tl.float32)
@@ -373,7 +373,7 @@ def prepare_sparse_coefficient_tokens(
         scale_count,
         coefficients.scale_document_offsets,
         coefficients.ground_truth_scale_squared_sums,
-        coefficients.ground_truth_scale_valid_counts,
+        coefficients.ground_truth_scale_nonzero_counts,
         workspace.content_document_offsets,
         workspace.scale_document_prefixes,
         workspace.document_scale_input_scales,

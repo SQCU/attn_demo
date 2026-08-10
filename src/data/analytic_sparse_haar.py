@@ -54,6 +54,7 @@ class PackedSparseHaarCoefficients:
     document_rms: torch.Tensor
     ground_truth_scale_squared_sums: torch.Tensor
     ground_truth_scale_valid_counts: torch.Tensor
+    ground_truth_scale_nonzero_counts: torch.Tensor
     log_relative_epsilon: torch.Tensor
     coefficient_layout_geometry: torch.Tensor
     source_kind_ids: torch.Tensor
@@ -106,6 +107,7 @@ class PackedAnalyticTraversalWorkspace:
     document_square_sums: torch.Tensor
     ground_truth_scale_squared_sums: torch.Tensor
     ground_truth_scale_valid_counts: torch.Tensor
+    ground_truth_scale_nonzero_counts: torch.Tensor
     required_work_capacity: torch.Tensor
     status: torch.Tensor
     work_classes: torch.Tensor
@@ -215,6 +217,9 @@ def allocate_analytic_traversal_workspace(
         ground_truth_scale_valid_counts=torch.zeros(
             scale_shape, dtype=torch.int64, device=device
         ),
+        ground_truth_scale_nonzero_counts=torch.zeros(
+            scale_shape, dtype=torch.int64, device=device
+        ),
         required_work_capacity=torch.zeros(
             (), dtype=torch.int64, device=device
         ),
@@ -269,6 +274,11 @@ def bind_sparse_haar_publication(
         ),
         ground_truth_scale_valid_counts=(
             workspace.ground_truth_scale_valid_counts[:scales, :documents].T
+        ),
+        ground_truth_scale_nonzero_counts=(
+            workspace.ground_truth_scale_nonzero_counts[
+                :scales, :documents
+            ].T
         ),
         log_relative_epsilon=geometry.log_relative_epsilon,
         coefficient_layout_geometry=(

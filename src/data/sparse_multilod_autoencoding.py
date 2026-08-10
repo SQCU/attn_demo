@@ -262,7 +262,7 @@ class SparseMultiLODDataModule:
         """Derive initialization statistics from the flat resident program."""
 
         squared = coefficients.ground_truth_scale_squared_sums
-        valid = coefficients.ground_truth_scale_valid_counts.to(
+        valid = coefficients.ground_truth_scale_nonzero_counts.to(
             squared.dtype
         )
         input_scales = torch.where(

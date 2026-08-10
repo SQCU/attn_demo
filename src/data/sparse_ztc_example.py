@@ -192,6 +192,12 @@ def sparse_ztc_chain_image(
         ),
         ground_truth_scale_squared_sums=scale_squared_sums,
         ground_truth_scale_valid_counts=dense_valid_counts,
+        ground_truth_scale_nonzero_counts=torch.ones(
+            document_count,
+            scale_count,
+            dtype=torch.int64,
+            device=device,
+        ),
         log_relative_epsilon=torch.zeros(
             document_count, dtype=dtype, device=device
         ),
