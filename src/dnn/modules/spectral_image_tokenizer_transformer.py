@@ -64,7 +64,7 @@ class _PackedSequenceMLP(nn.Module):
                 "packed SIT transformer admits grouped sparse MoE FFN only"
             )
         if config.ffn.training_precision not in (
-            "bf16",
+            "configured",
             "four_over_six_nvfp4",
         ):
             raise ValueError(
