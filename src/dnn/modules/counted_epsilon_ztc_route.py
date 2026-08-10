@@ -176,6 +176,7 @@ def allocate_counted_epsilon_ztc_route_workspace(
         mask=allocate_counted_epsilon_ztc_mask_workspace(
             reference,
             row_capacity=row_capacity,
+            scale_capacity=scale_capacity,
             feature_dtype=feature_dtype,
         ),
     )
@@ -729,9 +730,9 @@ def counted_route_supervision(
         workspace.selected_masks,
         workspace.location_gradient,
         workspace.precision_gradient,
-        workspace.nll_sum,
-        workspace.correct_count,
-        workspace.supervised_count,
+        workspace.nll_sum[scale],
+        workspace.correct_count[scale],
+        workspace.supervised_count[scale],
         scale,
     )
 

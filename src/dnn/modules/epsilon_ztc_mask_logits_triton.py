@@ -42,7 +42,7 @@ def _forward_kernel(
 
 @dataclass(slots=True)
 class CountedEpsilonZTCMaskWorkspace:
-    """One reusable selected-mask and backward carrier for an A/B route."""
+    """One selected-mask carrier and stable per-scale supervision slots."""
 
     selected_masks: torch.Tensor
     location_gradient: torch.Tensor
@@ -56,6 +56,7 @@ def allocate_counted_epsilon_ztc_mask_workspace(
     reference: torch.Tensor,
     *,
     row_capacity: int,
+    scale_capacity: int,
     feature_dtype: torch.dtype,
 ) -> CountedEpsilonZTCMaskWorkspace:
     device = reference.device
@@ -69,9 +70,15 @@ def allocate_counted_epsilon_ztc_mask_workspace(
         precision_gradient=torch.empty(
             row_capacity, 4, dtype=feature_dtype, device=device
         ),
-        nll_sum=torch.zeros((), dtype=torch.float32, device=device),
-        correct_count=torch.zeros((), dtype=torch.int64, device=device),
-        supervised_count=torch.zeros((), dtype=torch.int64, device=device),
+        nll_sum=torch.zeros(
+            scale_capacity, dtype=torch.float32, device=device
+        ),
+        correct_count=torch.zeros(
+            scale_capacity, dtype=torch.int64, device=device
+        ),
+        supervised_count=torch.zeros(
+            scale_capacity, dtype=torch.int64, device=device
+        ),
     )
 
 
