@@ -162,11 +162,11 @@ class _CountedHiddenOperands(torch.autograd.Function):
         source_to_sequence,
         split,
         terminal,
-        coarse_hidden,
-        detail_hidden,
-        detail_count,
         workspace,
     ):
+        coarse_hidden = workspace.coarse_hidden
+        detail_hidden = workspace.detail_hidden
+        detail_count = workspace.detail_count
         row_programs = min(128, triton.cdiv(workspace.row_capacity, 16))
         grid = (
             row_programs,
@@ -198,7 +198,6 @@ class _CountedHiddenOperands(torch.autograd.Function):
         )
         ctx.hidden_shape = hidden.shape
         ctx.workspace = workspace
-        ctx.mark_dirty(coarse_hidden, detail_hidden, detail_count)
         return coarse_hidden, detail_hidden, detail_count
 
     @staticmethod
@@ -230,7 +229,7 @@ class _CountedHiddenOperands(torch.autograd.Function):
                 BLOCK_ROWS=16,
                 BLOCK_COLUMNS=64,
             )
-        return (hidden_gradient,) + (None,) * 7
+        return (hidden_gradient,) + (None,) * 4
 
 
 @triton.jit
@@ -382,10 +381,10 @@ class _PublishCountedDecoderValues(torch.autograd.Function):
         split,
         logical_row_count,
         document_scale_input_scales,
-        output,
-        row_scales,
         workspace,
     ):
+        output = workspace.values
+        row_scales = workspace.row_scales
         rows = document_ids.shape[0]
         width = max(coarse.shape[1], detail.shape[1])
         if output.shape != (rows, width):
@@ -424,7 +423,6 @@ class _PublishCountedDecoderValues(torch.autograd.Function):
         )
         ctx.output_width = width
         ctx.workspace = workspace
-        ctx.mark_dirty(output, row_scales)
         return output, row_scales
 
     @staticmethod
@@ -489,8 +487,6 @@ class _PublishCountedDecoderValues(torch.autograd.Function):
             None,
             scale_gradient,
             None,
-            None,
-            None,
         )
 
 
@@ -507,9 +503,6 @@ def prepare_counted_decoder_hidden_operands(
         source_to_sequence,
         scale_offsets[1],
         logical_row_count,
-        workspace.coarse_hidden,
-        workspace.detail_hidden,
-        workspace.detail_count,
         workspace,
     )
     return (coarse, detail), (scale_offsets[1], detail_count)
@@ -534,8 +527,6 @@ def publish_counted_decoder_values(
         scale_offsets[1],
         logical_row_count,
         document_scale_input_scales,
-        workspace.values,
-        workspace.row_scales,
         workspace,
     )
 

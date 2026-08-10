@@ -882,20 +882,13 @@ class EpsilonZTCFieldRVQ(nn.Module):
             self.base_field,
             source,
             logical_row_count,
-            workspace.reconstructed_vectors,
-            workspace.public_vectors,
-            workspace.reconstruction_contribution_gradient,
-            workspace.reconstruction_source_gradient,
-            workspace.reconstruction_base_gradient,
+            workspace,
         )
         field_fit_loss = counted_epsilon_ztc_field_fit_loss(
             source,
             reconstructed,
             logical_row_count,
-            workspace.fit_statistics,
-            workspace.fit_loss,
-            workspace.fit_source_gradient,
-            workspace.fit_reconstructed_gradient,
+            workspace,
         )
         token_ids = stage_ids.reshape(-1)
         return EpsilonZTCFieldRVQEncoding(

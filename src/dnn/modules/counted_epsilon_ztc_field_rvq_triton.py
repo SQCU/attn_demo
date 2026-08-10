@@ -1272,12 +1272,13 @@ class _CountedReconstruction(torch.autograd.Function):
         base_field,
         source,
         logical_row_count,
-        reconstructed,
-        public,
-        contribution_gradient,
-        source_gradient,
-        base_gradient,
+        workspace,
     ):
+        reconstructed = workspace.reconstructed_vectors
+        public = workspace.public_vectors
+        contribution_gradient = workspace.reconstruction_contribution_gradient
+        source_gradient = workspace.reconstruction_source_gradient
+        base_gradient = workspace.reconstruction_base_gradient
         _reconstruction_forward_kernel[
             (_rvq_program_count(contributions.shape[0], 32),)
         ](
@@ -1289,26 +1290,22 @@ class _CountedReconstruction(torch.autograd.Function):
             ROW_CAPACITY=contributions.shape[0],
             BLOCK_ROWS=32,
         )
-        ctx.mark_dirty(reconstructed, public)
         ctx.save_for_backward(
             logical_row_count,
-            contribution_gradient,
-            source_gradient,
-            base_gradient,
         )
+        ctx.workspace = workspace
         ctx.shape = contributions.shape
         return reconstructed, public
 
     @staticmethod
     def backward(ctx, reconstructed_gradient, public_gradient):
-        (
-            logical_row_count,
-            contribution_gradient,
-            source_gradient,
-            base_gradient,
-        ) = ctx.saved_tensors
+        (logical_row_count,) = ctx.saved_tensors
+        workspace = ctx.workspace
+        contribution_gradient = workspace.reconstruction_contribution_gradient
+        source_gradient = workspace.reconstruction_source_gradient
+        base_gradient = workspace.reconstruction_base_gradient
         if reconstructed_gradient is None and public_gradient is None:
-            return (None,) * 9
+            return (None,) * 5
         base_gradient.zero_()
         contribution_gradient.zero_()
         source_gradient.zero_()
@@ -1364,10 +1361,6 @@ class _CountedReconstruction(torch.autograd.Function):
             source_gradient if public_gradient is not None else None,
             None,
             None,
-            None,
-            None,
-            None,
-            None,
         )
 
 
@@ -1376,11 +1369,7 @@ def counted_epsilon_ztc_reconstruction(
     base_field: torch.Tensor,
     source: torch.Tensor,
     logical_row_count: torch.Tensor,
-    reconstructed: torch.Tensor,
-    public: torch.Tensor,
-    contribution_gradient: torch.Tensor,
-    source_gradient: torch.Tensor,
-    base_gradient: torch.Tensor,
+    workspace: CountedEpsilonZTCFieldRVQWorkspace,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Publish codec fit and direct-policy views with distinct gradients."""
 
@@ -1389,11 +1378,7 @@ def counted_epsilon_ztc_reconstruction(
         base_field,
         source,
         logical_row_count,
-        reconstructed,
-        public,
-        contribution_gradient,
-        source_gradient,
-        base_gradient,
+        workspace,
     )
 
 
@@ -1668,11 +1653,12 @@ class _CountedFieldFitLoss(torch.autograd.Function):
         source,
         reconstructed,
         logical_row_count,
-        statistics,
-        output,
-        source_gradient,
-        reconstructed_gradient,
+        workspace,
     ):
+        statistics = workspace.fit_statistics
+        output = workspace.fit_loss
+        source_gradient = workspace.fit_source_gradient
+        reconstructed_gradient = workspace.fit_reconstructed_gradient
         statistic_blocks = _rvq_program_count(source.shape[0], 128)
         _fit_statistics_kernel[(statistic_blocks,)](
             source,
@@ -1690,15 +1676,13 @@ class _CountedFieldFitLoss(torch.autograd.Function):
             STATISTIC_BLOCKS=statistic_blocks,
             BLOCK=triton.next_power_of_2(statistic_blocks),
         )
-        ctx.mark_dirty(statistics, output)
         ctx.save_for_backward(
             source,
             reconstructed,
             logical_row_count,
             statistics,
-            source_gradient,
-            reconstructed_gradient,
         )
+        ctx.workspace = workspace
         return output, statistics
 
     @staticmethod
@@ -1708,9 +1692,9 @@ class _CountedFieldFitLoss(torch.autograd.Function):
             reconstructed,
             logical_row_count,
             statistics,
-            source_gradient,
-            reconstructed_gradient,
         ) = ctx.saved_tensors
+        source_gradient = ctx.workspace.fit_source_gradient
+        reconstructed_gradient = ctx.workspace.fit_reconstructed_gradient
         source_gradient.zero_()
         reconstructed_gradient.zero_()
         _fit_backward_kernel[
@@ -1731,9 +1715,6 @@ class _CountedFieldFitLoss(torch.autograd.Function):
             reconstructed_gradient,
             None,
             None,
-            None,
-            None,
-            None,
         )
 
 
@@ -1741,10 +1722,7 @@ def counted_epsilon_ztc_field_fit_loss(
     source: torch.Tensor,
     reconstructed: torch.Tensor,
     logical_row_count: torch.Tensor,
-    statistics: torch.Tensor,
-    output: torch.Tensor,
-    source_gradient: torch.Tensor,
-    reconstructed_gradient: torch.Tensor,
+    workspace: CountedEpsilonZTCFieldRVQWorkspace,
 ) -> torch.Tensor:
     """Score only live field rows with the original codec/commit gradients."""
 
@@ -1752,10 +1730,7 @@ def counted_epsilon_ztc_field_fit_loss(
         source,
         reconstructed,
         logical_row_count,
-        statistics,
-        output,
-        source_gradient,
-        reconstructed_gradient,
+        workspace,
     )
     return fit_loss
 

@@ -991,13 +991,13 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
         source_valid_counts,
         layout_geometry,
         document_scale_input_scales,
-        output_values,
-        output_valid_counts,
-        output_input_scales,
-        output_present,
-        selected_count,
         workspace,
     ):
+        output_values = workspace.values
+        output_valid_counts = workspace.valid_counts
+        output_input_scales = workspace.input_scales
+        output_present = workspace.present
+        selected_count = workspace.selected_count
         query_capacity = query_ordinals.shape[0]
         if workspace.query_capacity != query_capacity:
             raise ValueError("target join query capacity does not match")
@@ -1054,13 +1054,6 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
         ctx.workspace = workspace
         ctx.document_count = document_scale_input_scales.shape[0]
         ctx.scale_count = document_scale_input_scales.shape[1]
-        ctx.mark_dirty(
-            output_values,
-            output_valid_counts,
-            output_input_scales,
-            output_present,
-            selected_count,
-        )
         ctx.mark_non_differentiable(
             output_values,
             output_valid_counts,
@@ -1108,7 +1101,7 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
                 QUERY_CAPACITY=query_documents.shape[0],
                 GRADIENT_ROW_STRIDE=input_scale_gradient.stride(0),
             )
-        return (None,) * 11 + (gradient,) + (None,) * 6
+        return (None,) * 11 + (gradient,) + (None,)
 
 
 def sparse_route_target_join(
@@ -1142,11 +1135,6 @@ def sparse_route_target_join(
         source_valid_counts,
         layout_geometry,
         document_scale_input_scales,
-        workspace.values,
-        workspace.valid_counts,
-        workspace.input_scales,
-        workspace.present,
-        workspace.selected_count,
         workspace,
     )
     return SparseRouteTargetJoin(*outputs)
