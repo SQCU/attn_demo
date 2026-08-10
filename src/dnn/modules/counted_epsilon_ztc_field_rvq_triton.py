@@ -533,6 +533,8 @@ class _CountedFieldVectors(torch.autograd.Function):
             location_gradient,
             precision_gradient,
         ) = ctx.saved_tensors
+        location_gradient.zero_()
+        precision_gradient.zero_()
         _field_vectors_backward_kernel[
             (_rvq_program_count(precision.shape[0], 128),)
         ](
@@ -869,6 +871,7 @@ class _CopyCounted(torch.autograd.Function):
     @staticmethod
     def backward(ctx, output_gradient):
         logical_row_count, input_gradient = ctx.saved_tensors
+        input_gradient.zero_()
         _copy_counted_backward_kernel[(
             _rvq_program_count(ctx.shape[0], 16),
             triton.cdiv(ctx.shape[1], 64),
@@ -1100,6 +1103,8 @@ class _CountedDocumentMoments(torch.autograd.Function):
             feature_gradient,
         ) = ctx.saved_tensors
         width = source.shape[1]
+        source_gradient.zero_()
+        feature_gradient.zero_()
         _document_moments_backward_kernel[
             (
                 _rvq_program_count(source.shape[0], 8),
@@ -1305,6 +1310,8 @@ class _CountedReconstruction(torch.autograd.Function):
         if reconstructed_gradient is None and public_gradient is None:
             return (None,) * 9
         base_gradient.zero_()
+        contribution_gradient.zero_()
+        source_gradient.zero_()
         reconstructed_operand = (
             reconstructed_gradient
             if reconstructed_gradient is not None
@@ -1500,6 +1507,7 @@ class _CountedPublicPrecision(torch.autograd.Function):
     @staticmethod
     def backward(ctx, output_gradient):
         vectors, output, logical_row_count, vectors_gradient = ctx.saved_tensors
+        vectors_gradient.zero_()
         _public_precision_backward_kernel[
             (_rvq_program_count(vectors.shape[0], 128),)
         ](
@@ -1703,6 +1711,8 @@ class _CountedFieldFitLoss(torch.autograd.Function):
             source_gradient,
             reconstructed_gradient,
         ) = ctx.saved_tensors
+        source_gradient.zero_()
+        reconstructed_gradient.zero_()
         _fit_backward_kernel[
             (_rvq_program_count(source.shape[0], 128),)
         ](
