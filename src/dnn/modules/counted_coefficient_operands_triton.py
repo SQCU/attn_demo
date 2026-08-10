@@ -17,6 +17,9 @@ class CountedCoefficientProjectionWorkspace:
     coarse_values: torch.Tensor
     detail_values: torch.Tensor
     detail_count: torch.Tensor
+    projected_output: torch.Tensor
+    coarse_gradient: torch.Tensor
+    detail_gradient: torch.Tensor
 
 
 def allocate_counted_coefficient_projection_workspace(
@@ -25,6 +28,7 @@ def allocate_counted_coefficient_projection_workspace(
     row_capacity: int,
     coarse_width: int,
     detail_width: int,
+    projected_width: int,
     dtype: torch.dtype,
 ) -> CountedCoefficientProjectionWorkspace:
     """Allocate reusable operands from an outer source-owned capacity."""
@@ -44,6 +48,15 @@ def allocate_counted_coefficient_projection_workspace(
             device=reference.device,
         ),
         detail_count=torch.empty((), dtype=torch.int64, device=reference.device),
+        projected_output=torch.empty(
+            row_capacity, projected_width, dtype=dtype, device=reference.device
+        ),
+        coarse_gradient=torch.empty(
+            row_capacity, projected_width, dtype=dtype, device=reference.device
+        ),
+        detail_gradient=torch.empty(
+            row_capacity, projected_width, dtype=dtype, device=reference.device
+        ),
     )
 
 
@@ -60,36 +73,40 @@ def _prepare_interval_kernel(
     ROW_CAPACITY: tl.constexpr,
     SOURCE_WIDTH: tl.constexpr,
     DESTINATION_WIDTH: tl.constexpr,
+    ROW_PROGRAMS: tl.constexpr,
     BLOCK_ROWS: tl.constexpr,
     BLOCK_COLUMNS: tl.constexpr,
 ):
-    rows = tl.program_id(0) * BLOCK_ROWS + tl.arange(0, BLOCK_ROWS)
+    start = tl.program_id(0) * BLOCK_ROWS
     columns = (
         tl.program_id(1) * BLOCK_COLUMNS + tl.arange(0, BLOCK_COLUMNS)
     )
     split = tl.minimum(tl.load(split_terminal), ROW_CAPACITY)
     terminal = tl.minimum(tl.load(logical_terminal), ROW_CAPACITY)
     count = terminal - split if DETAIL else split
-    source_rows = split + rows if DETAIL else rows
-    live = rows < count
-    valid = tl.load(valid_counts + source_rows, mask=live, other=0)
-    scale = tl.load(input_scales + source_rows, mask=live, other=0.0)
-    values = tl.load(
-        source_values
-        + source_rows[:, None] * SOURCE_WIDTH
-        + columns[None, :],
-        mask=(
-            live[:, None]
-            & (columns[None, :] < DESTINATION_WIDTH)
-            & (columns[None, :] < valid[:, None])
-        ),
-        other=0.0,
-    ).to(tl.float32) * scale[:, None]
-    tl.store(
-        destination + rows[:, None] * DESTINATION_WIDTH + columns[None, :],
-        values,
-        mask=live[:, None] & (columns[None, :] < DESTINATION_WIDTH),
-    )
+    while start < count:
+        rows = start + tl.arange(0, BLOCK_ROWS)
+        source_rows = split + rows if DETAIL else rows
+        live = rows < count
+        valid = tl.load(valid_counts + source_rows, mask=live, other=0)
+        scale = tl.load(input_scales + source_rows, mask=live, other=0.0)
+        values = tl.load(
+            source_values
+            + source_rows[:, None] * SOURCE_WIDTH
+            + columns[None, :],
+            mask=(
+                live[:, None]
+                & (columns[None, :] < DESTINATION_WIDTH)
+                & (columns[None, :] < valid[:, None])
+            ),
+            other=0.0,
+        ).to(tl.float32) * scale[:, None]
+        tl.store(
+            destination + rows[:, None] * DESTINATION_WIDTH + columns[None, :],
+            values,
+            mask=live[:, None] & (columns[None, :] < DESTINATION_WIDTH),
+        )
+        start += ROW_PROGRAMS * BLOCK_ROWS
     if DETAIL:
         tl.store(
             detail_count,
@@ -115,7 +132,7 @@ def prepare_counted_coefficient_projection_operands(
         (True, workspace.detail_values),
     ):
         _prepare_interval_kernel[(
-            triton.cdiv(workspace.row_capacity, 16),
+            min(triton.cdiv(workspace.row_capacity, 16), 128),
             triton.cdiv(destination.shape[1], 64),
         )](
             values,
@@ -129,6 +146,7 @@ def prepare_counted_coefficient_projection_operands(
             ROW_CAPACITY=workspace.row_capacity,
             SOURCE_WIDTH=values.shape[1],
             DESTINATION_WIDTH=destination.shape[1],
+            ROW_PROGRAMS=min(triton.cdiv(workspace.row_capacity, 16), 128),
             BLOCK_ROWS=16,
             BLOCK_COLUMNS=64,
         )
@@ -150,33 +168,37 @@ def _scatter_projected_kernel(
     SOURCE_INDEX_BASE: tl.constexpr,
     ROW_CAPACITY: tl.constexpr,
     WIDTH: tl.constexpr,
+    ROW_PROGRAMS: tl.constexpr,
     BLOCK_ROWS: tl.constexpr,
     BLOCK_COLUMNS: tl.constexpr,
 ):
-    rows = tl.program_id(0) * BLOCK_ROWS + tl.arange(0, BLOCK_ROWS)
+    start = tl.program_id(0) * BLOCK_ROWS
     columns = (
         tl.program_id(1) * BLOCK_COLUMNS + tl.arange(0, BLOCK_COLUMNS)
     )
     coarse_rows = tl.minimum(tl.load(coarse_count), ROW_CAPACITY)
     count = tl.minimum(tl.load(detail_count), ROW_CAPACITY) if DETAIL else coarse_rows
-    live = rows < count
-    source_rows = coarse_rows + rows if DETAIL else rows
-    sequence = tl.load(
-        source_to_sequence + source_rows,
-        mask=live,
-        other=SOURCE_INDEX_BASE,
-    ) - SOURCE_INDEX_BASE
-    source = detail if DETAIL else coarse
-    value = tl.load(
-        source + rows[:, None] * WIDTH + columns[None, :],
-        mask=live[:, None] & (columns[None, :] < WIDTH),
-        other=0.0,
-    )
-    tl.store(
-        output + sequence[:, None] * WIDTH + columns[None, :],
-        value,
-        mask=live[:, None] & (columns[None, :] < WIDTH),
-    )
+    while start < count:
+        rows = start + tl.arange(0, BLOCK_ROWS)
+        live = rows < count
+        source_rows = coarse_rows + rows if DETAIL else rows
+        sequence = tl.load(
+            source_to_sequence + source_rows,
+            mask=live,
+            other=SOURCE_INDEX_BASE,
+        ) - SOURCE_INDEX_BASE
+        source = detail if DETAIL else coarse
+        value = tl.load(
+            source + rows[:, None] * WIDTH + columns[None, :],
+            mask=live[:, None] & (columns[None, :] < WIDTH),
+            other=0.0,
+        )
+        tl.store(
+            output + sequence[:, None] * WIDTH + columns[None, :],
+            value,
+            mask=live[:, None] & (columns[None, :] < WIDTH),
+        )
+        start += ROW_PROGRAMS * BLOCK_ROWS
 
 
 @triton.jit
@@ -190,32 +212,36 @@ def _gather_projected_gradient_kernel(
     SOURCE_INDEX_BASE: tl.constexpr,
     ROW_CAPACITY: tl.constexpr,
     WIDTH: tl.constexpr,
+    ROW_PROGRAMS: tl.constexpr,
     BLOCK_ROWS: tl.constexpr,
     BLOCK_COLUMNS: tl.constexpr,
 ):
-    rows = tl.program_id(0) * BLOCK_ROWS + tl.arange(0, BLOCK_ROWS)
+    start = tl.program_id(0) * BLOCK_ROWS
     columns = (
         tl.program_id(1) * BLOCK_COLUMNS + tl.arange(0, BLOCK_COLUMNS)
     )
     coarse_rows = tl.minimum(tl.load(coarse_count), ROW_CAPACITY)
     count = tl.minimum(tl.load(detail_count), ROW_CAPACITY) if DETAIL else coarse_rows
-    live = rows < count
-    source_rows = coarse_rows + rows if DETAIL else rows
-    sequence = tl.load(
-        source_to_sequence + source_rows,
-        mask=live,
-        other=SOURCE_INDEX_BASE,
-    ) - SOURCE_INDEX_BASE
-    value = tl.load(
-        output_gradient + sequence[:, None] * WIDTH + columns[None, :],
-        mask=live[:, None] & (columns[None, :] < WIDTH),
-        other=0.0,
-    )
-    tl.store(
-        destination + rows[:, None] * WIDTH + columns[None, :],
-        value,
-        mask=live[:, None] & (columns[None, :] < WIDTH),
-    )
+    while start < count:
+        rows = start + tl.arange(0, BLOCK_ROWS)
+        live = rows < count
+        source_rows = coarse_rows + rows if DETAIL else rows
+        sequence = tl.load(
+            source_to_sequence + source_rows,
+            mask=live,
+            other=SOURCE_INDEX_BASE,
+        ) - SOURCE_INDEX_BASE
+        value = tl.load(
+            output_gradient + sequence[:, None] * WIDTH + columns[None, :],
+            mask=live[:, None] & (columns[None, :] < WIDTH),
+            other=0.0,
+        )
+        tl.store(
+            destination + rows[:, None] * WIDTH + columns[None, :],
+            value,
+            mask=live[:, None] & (columns[None, :] < WIDTH),
+        )
+        start += ROW_PROGRAMS * BLOCK_ROWS
 
 
 class _CountedProjectionScatter(torch.autograd.Function):
@@ -229,10 +255,18 @@ class _CountedProjectionScatter(torch.autograd.Function):
         detail_count,
         logical_count,
         source_index_base,
+        output,
+        coarse_gradient,
+        detail_gradient,
     ):
-        output = torch.empty_like(coarse)
+        if output.shape != coarse.shape:
+            raise ValueError("projection output workspace has the wrong shape")
+        if coarse_gradient.shape != coarse.shape or detail_gradient.shape != coarse.shape:
+            raise ValueError("projection gradient workspace has the wrong shape")
+        ctx.mark_dirty(output)
+        row_programs = min(triton.cdiv(output.shape[0], 16), 128)
         grid = (
-            triton.cdiv(output.shape[0], 16),
+            row_programs,
             triton.cdiv(output.shape[1], 64),
         )
         for is_detail in (False, True):
@@ -247,6 +281,7 @@ class _CountedProjectionScatter(torch.autograd.Function):
                 SOURCE_INDEX_BASE=source_index_base,
                 ROW_CAPACITY=output.shape[0],
                 WIDTH=output.shape[1],
+                ROW_PROGRAMS=row_programs,
                 BLOCK_ROWS=16,
                 BLOCK_COLUMNS=64,
             )
@@ -258,6 +293,8 @@ class _CountedProjectionScatter(torch.autograd.Function):
         )
         ctx.shape = output.shape
         ctx.source_index_base = source_index_base
+        ctx.coarse_gradient = coarse_gradient
+        ctx.detail_gradient = detail_gradient
         return output
 
     @staticmethod
@@ -266,10 +303,11 @@ class _CountedProjectionScatter(torch.autograd.Function):
             ctx.saved_tensors
         )
         del logical_count
-        coarse_gradient = output_gradient.new_empty(ctx.shape)
-        detail_gradient = output_gradient.new_empty(ctx.shape)
+        coarse_gradient = ctx.coarse_gradient
+        detail_gradient = ctx.detail_gradient
+        row_programs = min(triton.cdiv(ctx.shape[0], 16), 128)
         grid = (
-            triton.cdiv(ctx.shape[0], 16),
+            row_programs,
             triton.cdiv(ctx.shape[1], 64),
         )
         for is_detail, destination in (
@@ -286,13 +324,26 @@ class _CountedProjectionScatter(torch.autograd.Function):
                 SOURCE_INDEX_BASE=ctx.source_index_base,
                 ROW_CAPACITY=ctx.shape[0],
                 WIDTH=ctx.shape[1],
+                ROW_PROGRAMS=row_programs,
                 BLOCK_ROWS=16,
                 BLOCK_COLUMNS=64,
             )
-        return coarse_gradient, detail_gradient, None, None, None, None, None
+        return (
+            coarse_gradient,
+            detail_gradient,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
 
 
 def scatter_counted_projected_rows(
+    workspace: CountedCoefficientProjectionWorkspace,
     coarse: torch.Tensor,
     detail: torch.Tensor,
     *,
@@ -312,6 +363,9 @@ def scatter_counted_projected_rows(
         detail_count,
         logical_row_count,
         source_index_base,
+        workspace.projected_output,
+        workspace.coarse_gradient,
+        workspace.detail_gradient,
     )
 
 

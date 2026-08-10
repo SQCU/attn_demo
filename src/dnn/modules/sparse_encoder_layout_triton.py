@@ -19,6 +19,44 @@ class SparseEncoderPrefixLayouts(NamedTuple):
 
 
 @triton.jit
+def _compose_counted_positions_kernel(
+    outer_positions,
+    inner_positions,
+    logical_count,
+    output,
+    ROWS: tl.constexpr,
+    OUTER_ROWS: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    rows = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live = (rows < ROWS) & (rows < tl.load(logical_count))
+    middle = tl.load(inner_positions + rows, mask=live, other=0)
+    live &= (middle >= 0) & (middle < OUTER_ROWS)
+    result = tl.load(outer_positions + middle, mask=live, other=0)
+    tl.store(output + rows, result, mask=live)
+
+
+def compose_counted_positions(
+    outer_positions: torch.Tensor,
+    inner_positions: torch.Tensor,
+    logical_count: torch.Tensor,
+) -> torch.Tensor:
+    """Compose two Kcap index maps without reading unpublished inner rows."""
+
+    output = torch.empty_like(inner_positions)
+    _compose_counted_positions_kernel[(triton.cdiv(output.shape[0], 256),)](
+        outer_positions,
+        inner_positions,
+        logical_count,
+        output,
+        ROWS=output.shape[0],
+        OUTER_ROWS=outer_positions.shape[0],
+        BLOCK=256,
+    )
+    return output
+
+
+@triton.jit
 def _packed_document_id(
     content_offsets,
     row,
@@ -40,7 +78,6 @@ def _packed_document_id(
 
 @triton.jit(
     do_not_specialize=[
-        "content_rows",
         "route_rows",
         "metadata_rows",
         "field_rows",
@@ -48,7 +85,6 @@ def _packed_document_id(
         "metadata_literal_rows",
     ],
     do_not_specialize_on_alignment=[
-        "content_rows",
         "route_rows",
         "metadata_rows",
         "field_rows",
@@ -70,19 +106,49 @@ def _sparse_encoder_prefix_kernel(
     field_local_ordinals,
     field_literal_positions,
     field_continuous_positions,
-    content_rows,
+    content_logical_rows,
     route_rows,
     metadata_rows,
     field_rows,
     route_literal_rows,
     metadata_literal_rows,
+    route_literal_terminal,
+    metadata_literal_terminal,
+    field_literal_terminal,
+    route_logical_terminal,
+    metadata_logical_terminal,
+    field_logical_terminal,
     DOCUMENTS: tl.constexpr,
     DOCUMENT_BITS: tl.constexpr,
     ROUTE_ROWS_PER_DOCUMENT: tl.constexpr,
     METADATA_ROWS_PER_DOCUMENT: tl.constexpr,
+    CONTENT_CAPACITY: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+
+    content_terminal = tl.minimum(
+        tl.load(content_logical_rows).to(tl.int64),
+        CONTENT_CAPACITY,
+    )
+    route_terminal = content_terminal + DOCUMENTS * ROUTE_ROWS_PER_DOCUMENT
+    metadata_terminal = route_terminal + DOCUMENTS * METADATA_ROWS_PER_DOCUMENT
+    field_terminal = content_terminal + DOCUMENTS
+    first = row == 0
+    tl.store(
+        route_literal_terminal,
+        DOCUMENTS * ROUTE_ROWS_PER_DOCUMENT,
+        mask=first,
+    )
+    tl.store(
+        metadata_literal_terminal,
+        DOCUMENTS * METADATA_ROWS_PER_DOCUMENT,
+        mask=first,
+    )
+    tl.store(field_literal_terminal, DOCUMENTS, mask=first)
+    tl.store(route_logical_terminal, route_terminal, mask=first)
+    tl.store(metadata_logical_terminal, metadata_terminal, mask=first)
+    tl.store(field_logical_terminal, field_terminal, mask=first)
 
     header_live = row <= DOCUMENTS
     content_header = tl.load(
@@ -101,7 +167,7 @@ def _sparse_encoder_prefix_kernel(
     )
     tl.store(field_document_offsets + row, field_header, mask=header_live)
 
-    route_live = row < route_rows
+    route_live = row < route_terminal
     route_document = _packed_document_id(
         content_offsets,
         row,
@@ -120,7 +186,7 @@ def _sparse_encoder_prefix_kernel(
         mask=route_live,
     )
 
-    route_literal_live = row < route_literal_rows
+    route_literal_live = row < DOCUMENTS * ROUTE_ROWS_PER_DOCUMENT
     route_literal_document = row // ROUTE_ROWS_PER_DOCUMENT
     route_literal_local = row % ROUTE_ROWS_PER_DOCUMENT
     route_literal_start = tl.load(
@@ -134,7 +200,7 @@ def _sparse_encoder_prefix_kernel(
         mask=route_literal_live,
     )
 
-    content_live = row < content_rows
+    content_live = row < content_terminal
     content_document = _packed_document_id(
         content_offsets,
         row,
@@ -148,7 +214,7 @@ def _sparse_encoder_prefix_kernel(
         mask=content_live,
     )
 
-    metadata_live = row < metadata_rows
+    metadata_live = row < metadata_terminal
     metadata_document = _packed_document_id(
         content_offsets,
         row,
@@ -169,7 +235,7 @@ def _sparse_encoder_prefix_kernel(
         mask=metadata_live,
     )
 
-    metadata_literal_live = row < metadata_literal_rows
+    metadata_literal_live = row < DOCUMENTS * METADATA_ROWS_PER_DOCUMENT
     metadata_literal_document = row // METADATA_ROWS_PER_DOCUMENT
     metadata_literal_local = row % METADATA_ROWS_PER_DOCUMENT
     metadata_literal_start = tl.load(
@@ -191,7 +257,7 @@ def _sparse_encoder_prefix_kernel(
         mask=route_live,
     )
 
-    field_live = row < field_rows
+    field_live = row < field_terminal
     field_document = _packed_document_id(
         content_offsets,
         row,
@@ -221,17 +287,17 @@ def _sparse_encoder_prefix_kernel(
     )
 
 
-def prepare_sparse_encoder_prefix_tensors(
-    content_document_offsets: torch.Tensor,
+def allocate_sparse_encoder_prefix_tensors(
+    reference: torch.Tensor,
     *,
     content_row_count: int,
+    document_count: int,
     route_rows_per_document: int,
     metadata_rows_per_document: int,
 ) -> SparseEncoderPrefixLayouts:
-    """Materialize all exact ragged prefix indices with one CUDA launch."""
+    """Allocate one stable prefix carrier outside the model forward."""
 
-    document_count = content_document_offsets.shape[0] - 1
-    device = content_document_offsets.device
+    device = reference.device
     route_literal_rows = document_count * route_rows_per_document
     metadata_literal_rows = document_count * metadata_rows_per_document
     route_rows = content_row_count + route_literal_rows
@@ -253,41 +319,6 @@ def prepare_sparse_encoder_prefix_tensors(
     field_local_ordinals = vector(field_rows)
     field_literal_positions = vector(document_count)
     field_continuous_positions = vector(content_row_count)
-    maximum_rows = max(
-        metadata_rows,
-        field_rows,
-        route_rows,
-        content_row_count,
-        metadata_literal_rows,
-        route_literal_rows,
-        document_count + 1,
-    )
-    _sparse_encoder_prefix_kernel[(triton.cdiv(maximum_rows, 256),)](
-        content_document_offsets,
-        route_document_offsets,
-        route_local_ordinals,
-        route_literal_positions,
-        route_continuous_positions,
-        metadata_document_offsets,
-        metadata_local_ordinals,
-        metadata_literal_positions,
-        metadata_continuous_positions,
-        field_document_offsets,
-        field_local_ordinals,
-        field_literal_positions,
-        field_continuous_positions,
-        content_row_count,
-        route_rows,
-        metadata_rows,
-        field_rows,
-        route_literal_rows,
-        metadata_literal_rows,
-        DOCUMENTS=document_count,
-        DOCUMENT_BITS=max(1, document_count.bit_length()),
-        ROUTE_ROWS_PER_DOCUMENT=route_rows_per_document,
-        METADATA_ROWS_PER_DOCUMENT=metadata_rows_per_document,
-        BLOCK=256,
-    )
     return SparseEncoderPrefixLayouts(
         route=PackedLiteralPrefixLayout(
             route_document_offsets,
@@ -307,6 +338,82 @@ def prepare_sparse_encoder_prefix_tensors(
             field_literal_positions,
             field_continuous_positions,
         ),
+    )
+
+
+def fill_sparse_encoder_prefix_tensors(
+    layouts: SparseEncoderPrefixLayouts,
+    content_document_offsets: torch.Tensor,
+    content_logical_row_count: torch.Tensor,
+    *,
+    route_literal_terminal: torch.Tensor,
+    metadata_literal_terminal: torch.Tensor,
+    field_literal_terminal: torch.Tensor,
+    route_logical_terminal: torch.Tensor,
+    metadata_logical_terminal: torch.Tensor,
+    field_logical_terminal: torch.Tensor,
+) -> None:
+    """Fill one preallocated prefix carrier from device route offsets."""
+
+    document_count = content_document_offsets.shape[0] - 1
+    if content_document_offsets.shape[0] > layouts.route.document_offsets.shape[0]:
+        raise ValueError(
+            "prefix batch document count exceeds the workspace"
+        )
+    document_capacity = layouts.route.document_offsets.shape[0] - 1
+    route_rows_per_document = (
+        layouts.route.literal_positions.shape[0] // document_capacity
+    )
+    metadata_rows_per_document = (
+        layouts.metadata.literal_positions.shape[0] // document_capacity
+    )
+    content_row_count = layouts.route.continuous_positions.shape[0]
+    route_rows = layouts.route.local_ordinals.shape[0]
+    metadata_rows = layouts.metadata.local_ordinals.shape[0]
+    field_rows = layouts.field.local_ordinals.shape[0]
+    route_literal_rows = layouts.route.literal_positions.shape[0]
+    metadata_literal_rows = layouts.metadata.literal_positions.shape[0]
+    maximum_rows = max(
+        metadata_rows,
+        field_rows,
+        route_rows,
+        content_row_count,
+        metadata_literal_rows,
+        route_literal_rows,
+        document_count + 1,
+    )
+    _sparse_encoder_prefix_kernel[(triton.cdiv(maximum_rows, 256),)](
+        content_document_offsets,
+        layouts.route.document_offsets,
+        layouts.route.local_ordinals,
+        layouts.route.literal_positions,
+        layouts.route.continuous_positions,
+        layouts.metadata.document_offsets,
+        layouts.metadata.local_ordinals,
+        layouts.metadata.literal_positions,
+        layouts.metadata.continuous_positions,
+        layouts.field.document_offsets,
+        layouts.field.local_ordinals,
+        layouts.field.literal_positions,
+        layouts.field.continuous_positions,
+        content_logical_row_count,
+        route_rows,
+        metadata_rows,
+        field_rows,
+        route_literal_rows,
+        metadata_literal_rows,
+        route_literal_terminal,
+        metadata_literal_terminal,
+        field_literal_terminal,
+        route_logical_terminal,
+        metadata_logical_terminal,
+        field_logical_terminal,
+        DOCUMENTS=document_count,
+        DOCUMENT_BITS=max(1, document_count.bit_length()),
+        ROUTE_ROWS_PER_DOCUMENT=route_rows_per_document,
+        METADATA_ROWS_PER_DOCUMENT=metadata_rows_per_document,
+        CONTENT_CAPACITY=content_row_count,
+        BLOCK=256,
     )
 
 
@@ -459,15 +566,14 @@ def _compact_attention_live_list_kernel(
     tl.store(live_list + destination, values, mask=live)
 
 
-def prepare_sparse_attention_band_tensors(
+def allocate_sparse_attention_band_tensors(
     document_offsets: torch.Tensor,
     positions: torch.Tensor,
-    logical_row_terminal: torch.Tensor,
     *,
     local_window: int,
     block_size: int = 128,
 ) -> SparseAttentionBandTensors:
-    """Construct a counted linear BlockMask program over one Kcap slab."""
+    """Allocate one stable counted attention-band carrier."""
 
     row_count = positions.shape[0]
     document_count = document_offsets.shape[0] - 1
@@ -490,6 +596,54 @@ def prepare_sparse_attention_band_tensors(
     )
     query_counts = torch.empty_like(candidate_counts)
     query_indices = torch.empty_like(candidate_indices)
+    live_offsets = torch.empty(
+        block_count + 1,
+        dtype=torch.int32,
+        device=device,
+    )
+    list_capacity = block_count * candidate_capacity
+    live_list = torch.empty(
+        list_capacity,
+        dtype=torch.int32,
+        device=device,
+    )
+    return SparseAttentionBandTensors(
+        document_ids,
+        candidate_counts,
+        candidate_indices,
+        query_counts,
+        query_indices,
+        live_offsets,
+        live_list,
+    )
+
+
+def fill_sparse_attention_band_tensors(
+    tensors: SparseAttentionBandTensors,
+    document_offsets: torch.Tensor,
+    positions: torch.Tensor,
+    logical_row_terminal: torch.Tensor,
+    *,
+    document_count: int,
+    local_window: int,
+    block_size: int = 128,
+) -> None:
+    """Fill a preallocated linear BlockMask carrier under a device terminal."""
+
+    (
+        document_ids,
+        candidate_counts,
+        candidate_indices,
+        query_counts,
+        query_indices,
+        live_offsets,
+        live_list,
+    ) = tensors
+    row_count = positions.shape[0]
+    if document_count > document_offsets.shape[0] - 1:
+        raise ValueError("attention document count exceeds its offset carrier")
+    block_count = candidate_counts.shape[0]
+    candidate_capacity = candidate_indices.shape[1]
     grid = (max(triton.cdiv(row_count, 256), block_count),)
     _sparse_attention_band_kernel[grid](
         document_offsets,
@@ -510,16 +664,8 @@ def prepare_sparse_attention_band_tensors(
         CANDIDATE_BLOCK=triton.next_power_of_2(candidate_capacity),
         ROWS=256,
     )
-    live_offsets = torch.cat((
-        candidate_counts.new_zeros(1),
-        candidate_counts.cumsum(0, dtype=torch.int32),
-    )).contiguous()
-    list_capacity = block_count * candidate_capacity
-    live_list = torch.empty(
-        list_capacity,
-        dtype=torch.int32,
-        device=device,
-    )
+    live_offsets[:1].zero_()
+    torch.cumsum(candidate_counts, 0, dtype=torch.int32, out=live_offsets[1:])
     _compact_attention_live_list_kernel[(block_count,)](
         candidate_counts,
         candidate_indices,
@@ -529,19 +675,13 @@ def prepare_sparse_attention_band_tensors(
         CANDIDATE_CAPACITY=candidate_capacity,
         CANDIDATE_BLOCK=triton.next_power_of_2(candidate_capacity),
     )
-    return SparseAttentionBandTensors(
-        document_ids,
-        candidate_counts,
-        candidate_indices,
-        query_counts,
-        query_indices,
-        live_offsets,
-        live_list,
-    )
 
 
 __all__ = [
     "SparseEncoderPrefixLayouts",
-    "prepare_sparse_attention_band_tensors",
-    "prepare_sparse_encoder_prefix_tensors",
+    "allocate_sparse_attention_band_tensors",
+    "allocate_sparse_encoder_prefix_tensors",
+    "compose_counted_positions",
+    "fill_sparse_attention_band_tensors",
+    "fill_sparse_encoder_prefix_tensors",
 ]

@@ -146,7 +146,7 @@ class PackedEpsilonZTCSequence(NamedTuple):
     query_indices: torch.Tensor
     packed_logical_row_count: torch.Tensor
     field_document_offsets: torch.Tensor
-    field_positions: torch.Tensor
+    field_positions: torch.Tensor | tuple[torch.Tensor, torch.Tensor]
     field_logical_row_count: torch.Tensor
     contextualizer_block_mask: BlockMask
 
@@ -416,14 +416,15 @@ class EpsilonZTCFieldRVQ(nn.Module):
 
     def _position_features_counted_sequence(
         self,
-        positions: torch.Tensor,
+        positions: tuple[torch.Tensor, torch.Tensor],
         logical_row_count: torch.Tensor,
         workspace: CountedEpsilonZTCFieldRVQWorkspace,
     ) -> torch.Tensor:
         """Evaluate full-sequence address features under a device terminal."""
 
         embedded = counted_epsilon_ztc_field_position_embedding(
-            positions,
+            positions[0],
+            positions[1],
             self.position_embeddings.weight,
             logical_row_count,
             workspace.position_embeddings,
@@ -600,7 +601,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
         self,
         stage_ids: torch.Tensor,
         document_offsets: torch.Tensor,
-        positions: torch.Tensor,
+        positions: torch.Tensor | tuple[torch.Tensor, torch.Tensor],
     ) -> torch.Tensor:
         document_ids = self._document_ids(
             document_offsets,
@@ -811,7 +812,12 @@ class EpsilonZTCFieldRVQ(nn.Module):
         caller-owned workspaces so neither encode can overwrite saved tensors.
         """
 
-        if positions.shape != (workspace.row_capacity, 2):
+        if not isinstance(positions, tuple) or len(positions) != 2:
+            raise ValueError("counted epsilon-ZTC positions must be two operands")
+        if any(
+            coordinate.shape != (workspace.row_capacity,)
+            for coordinate in positions
+        ):
             raise ValueError(
                 "counted epsilon-ZTC positions must match workspace Kcap"
             )

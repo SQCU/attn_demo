@@ -6,6 +6,8 @@ and routed sparse-MoE FFN. The scale-major sequence is strictly causal, and
 positions inside every scale are Morton ordered by the data module.
 """
 
+from dataclasses import dataclass
+
 import torch
 from torch import nn
 from torch.nn.attention.flex_attention import BlockMask
@@ -18,6 +20,10 @@ from de_fault_transformer.ffn import (
 from de_fault_transformer.human_sand_execution import (
     HumanSandExecutionWorkspace,
 )
+from de_fault_transformer.counted_terminal import (
+    counted_add,
+    counted_layer_norm,
+)
 from dc_attention import (
     DCAttentionConfig,
     DCAttentionLayer,
@@ -26,6 +32,15 @@ from dc_attention import (
 from .spectral_image_tokenizer_config import (
     ContinuousSITTransformerConfig,
 )
+
+
+@dataclass(slots=True)
+class PackedCausalTransformerWorkspace:
+    """One caller-owned native MoE route carrier per transformer layer."""
+
+    route_storages: tuple[object, ...]
+
+
 class _PackedSequenceMLP(nn.Module):
     """One shared FFN over every row in the packed causal sequence."""
 
@@ -56,8 +71,18 @@ class _PackedSequenceMLP(nn.Module):
                 "unsupported SIT FFN training precision "
                 f"{config.ffn.training_precision!r}"
             )
-    def forward(self, values: torch.Tensor) -> torch.Tensor:
-        return self.network(values)
+
+    def forward(
+        self,
+        values: torch.Tensor,
+        terminal: torch.Tensor,
+        route_storage: object,
+    ) -> torch.Tensor:
+        return self.network.forward_with_terminal_offset(
+            values,
+            terminal,
+            route_storage=route_storage,
+        )
 
 
 class _PackedCausalBlock(nn.Module):
@@ -132,15 +157,28 @@ class _PackedCausalBlock(nn.Module):
         states: torch.Tensor,
         positions: torch.Tensor,
         block_mask: BlockMask,
+        terminal: torch.Tensor,
+        route_storage: object,
     ) -> torch.Tensor:
-        qkv = self.qkv(self.attention_norm(states)).reshape(
+        normalized = counted_layer_norm(
+            states,
+            self.attention_norm.weight,
+            self.attention_norm.bias,
+            self.attention_norm.eps,
+            terminal,
+        )
+        qkv = self.qkv.forward_with_terminal_offset(
+            normalized,
+            terminal,
+        )
+        qkv = qkv.view(
             states.shape[0],
             3,
             self.num_heads,
             self.head_dim,
         )
         query, key, value = tuple(
-            component.permute(1, 0, 2).unsqueeze(0).contiguous()
+            component.permute(1, 0, 2).unsqueeze(0)
             for component in qkv.unbind(1)
         )
         attended = self.attention(
@@ -149,26 +187,41 @@ class _PackedCausalBlock(nn.Module):
             v=value,
             block_mask=block_mask,
             positions=[positions],
+            preprojected_output_layout="token_major",
         )
-        attended = (
-            attended.squeeze(0)
-            .permute(1, 0, 2)
-            .reshape(states.shape[0], -1)
+        projected = self.attention_output.forward_with_terminal_offset(
+            attended[0],
+            terminal,
         )
-        return states + self.attention_output(attended)
+        return counted_add(states, projected, terminal)
 
     def forward(
         self,
         states: torch.Tensor,
         positions: torch.Tensor,
         block_mask: BlockMask,
+        terminal: torch.Tensor,
+        route_storage: object,
     ) -> torch.Tensor:
         states = self._attention_residual(
             states,
             positions,
             block_mask,
+            terminal,
+            route_storage,
         )
-        return states + self.mlp(self.mlp_norm(states))
+        normalized = counted_layer_norm(
+            states,
+            self.mlp_norm.weight,
+            self.mlp_norm.bias,
+            self.mlp_norm.eps,
+            terminal,
+        )
+        return counted_add(
+            states,
+            self.mlp(normalized, terminal, route_storage),
+            terminal,
+        )
 
 
 class PackedCausalTransformer(nn.Module):
@@ -209,17 +262,47 @@ class PackedCausalTransformer(nn.Module):
 
         self.recompute_layers = True
 
+    def allocate_execution_workspace(
+        self,
+        *,
+        row_capacity: int,
+        device: torch.device | str,
+    ) -> PackedCausalTransformerWorkspace:
+        """Allocate the complete stable native FFN carrier outside forward."""
+
+        return PackedCausalTransformerWorkspace(
+            route_storages=tuple(
+                layer.mlp.network.allocate_counted_route_storage(
+                    row_capacity,
+                    device,
+                )
+                for layer in self.layers
+            )
+        )
+
     def forward(
         self,
         states: torch.Tensor,
         positions: torch.Tensor,
         block_mask: BlockMask,
+        terminal: torch.Tensor,
+        workspace: PackedCausalTransformerWorkspace,
     ) -> torch.Tensor:
-        for layer in self.layers:
+        """Run one fixed-capacity carrier under its device row terminal."""
+
+        if len(workspace.route_storages) != len(self.layers):
+            raise ValueError("transformer workspace has the wrong layer count")
+        for layer, route_storage in zip(
+            self.layers,
+            workspace.route_storages,
+            strict=True,
+        ):
             operands = (
                 states,
                 positions,
                 block_mask,
+                terminal,
+                route_storage,
             )
             states = (
                 checkpoint(
@@ -231,9 +314,16 @@ class PackedCausalTransformer(nn.Module):
                 if self.recompute_layers and torch.is_grad_enabled()
                 else layer(*operands)
             )
-        return self.output_norm(states)
+        return counted_layer_norm(
+            states,
+            self.output_norm.weight,
+            self.output_norm.bias,
+            self.output_norm.eps,
+            terminal,
+        )
 
 
 __all__ = [
     "PackedCausalTransformer",
+    "PackedCausalTransformerWorkspace",
 ]

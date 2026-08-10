@@ -131,12 +131,14 @@ from .spectral_image_tokenizer import (
     ContinuousSpectralImageTokenizer,
 )
 from .sparse_multilod_sit import (
+    CountedRouteSupervision,
     SparseMultiLODContinuousSpectralImageTokenizer,
+    SparseMultiLODDecode,
     SparseMultiLODDecoding,
     SparseMultiLODEncoderExecutionLayout,
-    SparseMultiLODEncoderForward,
     SparseMultiLODEncoding,
-    SparseMultiLODOutput,
+    SparseMultiLODForward,
+    SparseMultiLODOnPolicyTargets,
     SparseMultiLODSITConfig,
 )
 # These concise names describe the semantic boundary used by new codec
@@ -224,11 +226,13 @@ __all__ = [
     "SparseFFNAux",
     "SparseTokenBottleneck",
     "SparseMultiLODContinuousSpectralImageTokenizer",
+    "SparseMultiLODDecode",
+    "CountedRouteSupervision",
     "SparseMultiLODDecoding",
     "SparseMultiLODEncoderExecutionLayout",
-    "SparseMultiLODEncoderForward",
     "SparseMultiLODEncoding",
-    "SparseMultiLODOutput",
+    "SparseMultiLODForward",
+    "SparseMultiLODOnPolicyTargets",
     "SparseMultiLODSITConfig",
     "StreamingHouseholder",
     "TopKRouting",

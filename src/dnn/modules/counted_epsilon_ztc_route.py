@@ -8,6 +8,11 @@ import torch
 import triton
 import triton.language as tl
 
+from .sparse_route_join_triton import (
+    SparseRouteAddressSelectJoinWorkspace,
+    allocate_sparse_route_address_select_join_workspace,
+)
+
 
 SCAN_BLOCK = 1024
 
@@ -46,6 +51,8 @@ class CountedEpsilonZTCRouteWorkspace:
     scan_block_prefixes: torch.Tensor
     status: torch.Tensor
     required_row_capacity: torch.Tensor
+    location_address_joins: tuple[SparseRouteAddressSelectJoinWorkspace, ...]
+    precision_address_joins: tuple[SparseRouteAddressSelectJoinWorkspace, ...]
 
 
 def counted_route_frontier(
@@ -73,6 +80,7 @@ def allocate_counted_epsilon_ztc_route_workspace(
     row_capacity: int,
     document_capacity: int,
     scale_capacity: int,
+    feature_dtype: torch.dtype,
 ) -> CountedEpsilonZTCRouteWorkspace:
     """Allocate one reusable Kcap route arena; Kcap is not a task limit."""
 
@@ -139,6 +147,26 @@ def allocate_counted_epsilon_ztc_route_workspace(
         status=torch.zeros((), dtype=torch.int32, device=device),
         required_row_capacity=torch.zeros(
             (), dtype=torch.int64, device=device
+        ),
+        location_address_joins=tuple(
+            allocate_sparse_route_address_select_join_workspace(
+                reference,
+                query_capacity=row_capacity,
+                source_capacity=row_capacity,
+                width=4,
+                dtype=feature_dtype,
+            )
+            for _ in range(scale_capacity)
+        ),
+        precision_address_joins=tuple(
+            allocate_sparse_route_address_select_join_workspace(
+                reference,
+                query_capacity=row_capacity,
+                source_capacity=row_capacity,
+                width=4,
+                dtype=feature_dtype,
+            )
+            for _ in range(scale_capacity)
         ),
     )
 
@@ -368,22 +396,6 @@ def _locate_target(
         & (probe_ordinal == ordinal)
     )
     return bounded, present
-
-
-@triton.jit
-def _route_uniform(key, counter, scale, ordinal):
-    """Counter-based uniform keyed by document and exact tree address."""
-
-    value = key.to(tl.uint64) ^ counter.to(tl.uint64)
-    value ^= ordinal.to(tl.uint64) + tl.full(
-        ordinal.shape, 0x9E3779B97F4A7C15, tl.uint64
-    ) * (scale + 1)
-    value ^= value >> 30
-    value *= tl.full(value.shape, 0xBF58476D1CE4E5B9, tl.uint64)
-    value ^= value >> 27
-    value *= tl.full(value.shape, 0x94D049BB133111EB, tl.uint64)
-    value ^= value >> 31
-    return ((value >> 40) & 0xFFFFFF).to(tl.float32) * (1.0 / 16777216.0)
 
 
 @triton.jit
@@ -661,9 +673,6 @@ def _select_publish_count_kernel(
     target_masks,
     target_count_ptr,
     estimator_selections,
-    rng_keys,
-    rng_counter,
-    sampling_temperatures,
     document_scale_capacities,
     scale_offsets,
     route_documents,
@@ -673,6 +682,7 @@ def _select_publish_count_kernel(
     scan_counts,
     status,
     required_capacity,
+    SUPERVISED: tl.constexpr,
     SCALE: tl.constexpr,
     SCALES: tl.constexpr,
     DOCUMENTS: tl.constexpr,
@@ -688,20 +698,8 @@ def _select_publish_count_kernel(
     live = logical & (row < ROW_CAPACITY)
     document = tl.load(current_documents + row, mask=live, other=0)
     ordinal = tl.load(current_ordinals + row, mask=live, other=0)
-    target_count = tl.minimum(tl.load(target_count_ptr), TARGET_CAPACITY)
-    target, present = _locate_target(
-        document,
-        SCALE + tl.zeros(document.shape, tl.int64),
-        ordinal,
-        target_documents,
-        target_scales,
-        target_ordinals,
-        target_count,
-        TARGET_CAPACITY,
-        SEARCH_STEPS,
-    )
-    target_mask = tl.load(target_masks + target, mask=live & present, other=0)
     maximum = tl.full(row.shape, -float("inf"), tl.float32)
+    maximum_category = tl.zeros(row.shape, tl.int32)
     route_base = tl.load(scale_offsets + SCALE)
     output = route_base + row
     output_live = live & (output < ROW_CAPACITY)
@@ -711,39 +709,34 @@ def _select_publish_count_kernel(
             mask=live,
             other=-float("inf"),
         ).to(tl.float32)
+        better = value > maximum
+        maximum_category = tl.where(better, category, maximum_category)
         maximum = tl.maximum(maximum, value)
-    temperature = tl.load(
-        sampling_temperatures + document, mask=live, other=1.0
-    ).to(tl.float32)
-    temperature = tl.maximum(temperature, 1.0e-6)
-    normalizer = tl.zeros(row.shape, tl.float32)
-    for category in range(CATEGORY_COUNT):
-        value = tl.load(
-            logits + row * CATEGORY_COUNT + category,
-            mask=live,
-            other=-float("inf"),
-        ).to(tl.float32)
-        normalizer += tl.exp((value - maximum) / temperature)
-    key = tl.load(rng_keys + document, mask=live, other=0)
-    counter = tl.load(rng_counter)
-    threshold = _route_uniform(key, counter, SCALE, ordinal) * normalizer
-    cumulative = tl.zeros(row.shape, tl.float32)
-    learned = tl.full(row.shape, CATEGORY_COUNT - 1, tl.int32)
-    found = tl.full(row.shape, False, tl.int1)
-    for category in range(CATEGORY_COUNT):
-        value = tl.load(
-            logits + row * CATEGORY_COUNT + category,
-            mask=live,
-            other=-float("inf"),
-        ).to(tl.float32)
-        cumulative += tl.exp((value - maximum) / temperature)
-        choose = ~found & (threshold < cumulative)
-        learned = tl.where(choose, category, learned)
-        found |= choose
-    use_estimator = tl.load(
-        estimator_selections + document, mask=live, other=0
-    ).to(tl.int1)
-    selected = tl.where(use_estimator, learned, target_mask).to(tl.int32)
+    selected = maximum_category
+    if SUPERVISED:
+        target_count = tl.minimum(tl.load(target_count_ptr), TARGET_CAPACITY)
+        target, present = _locate_target(
+            document,
+            SCALE + tl.zeros(document.shape, tl.int64),
+            ordinal,
+            target_documents,
+            target_scales,
+            target_ordinals,
+            target_count,
+            TARGET_CAPACITY,
+            SEARCH_STEPS,
+        )
+        target_mask = tl.load(
+            target_masks + target, mask=live & present, other=0
+        )
+        use_estimator = tl.load(
+            estimator_selections + document, mask=live, other=0
+        ).to(tl.int1)
+        selected = tl.where(
+            use_estimator,
+            maximum_category,
+            target_mask,
+        ).to(tl.int32)
     child_capacity = tl.load(
         document_scale_capacities + document * SCALES + SCALE + 1,
         mask=live & (SCALE + 1 < SCALES),
@@ -1044,11 +1037,9 @@ def advance_counted_route(
     target_masks: torch.Tensor,
     target_logical_count: torch.Tensor,
     estimator_selections: torch.Tensor,
-    rng_keys: torch.Tensor,
-    rng_counter: torch.Tensor,
-    sampling_temperatures: torch.Tensor,
     document_scale_capacities: torch.Tensor,
     *,
+    supervised: bool,
     scale: int,
     scale_count: int,
     document_count: int,
@@ -1087,9 +1078,6 @@ def advance_counted_route(
         target_masks,
         target_logical_count,
         estimator_selections,
-        rng_keys,
-        rng_counter,
-        sampling_temperatures,
         document_scale_capacities,
         workspace.scale_offsets,
         workspace.route_document_ids,
@@ -1099,6 +1087,7 @@ def advance_counted_route(
         workspace.scan_counts,
         workspace.status,
         workspace.required_row_capacity,
+        SUPERVISED=supervised,
         SCALE=scale,
         SCALES=scale_count,
         DOCUMENTS=document_count,

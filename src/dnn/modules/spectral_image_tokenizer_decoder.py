@@ -31,6 +31,11 @@ from .spectral_image_tokenizer_transformer import (
     PackedCausalTransformer,
 )
 from .sparse_packed_attention import build_sparse_packed_local_causal_block_mask
+from .counted_coefficient_outputs_triton import (
+    CountedCoefficientOutputWorkspace,
+    prepare_counted_decoder_hidden_operands,
+    publish_counted_decoder_values,
+)
 
 
 class ContinuousSITDecoding(NamedTuple):
@@ -208,6 +213,7 @@ class ContinuousSITDecoder(nn.Module):
             packed.values,
             packed.local_ordinals,
             block_mask,
+            packed.document_offsets[-1],
         )
         scale_values = self.project_content_rows(
             hidden.index_select(0, content_state_indices),
@@ -262,6 +268,47 @@ class ContinuousSITDecoder(nn.Module):
                     )
                 )
             )
+        )
+
+    def project_counted_sparse_rows(
+        self,
+        workspace: CountedCoefficientOutputWorkspace,
+        hidden: torch.Tensor,
+        *,
+        source_to_sequence: torch.Tensor,
+        document_ids: torch.Tensor,
+        scale_ids: torch.Tensor,
+        scale_offsets: torch.Tensor,
+        logical_row_count: torch.Tensor,
+        document_scale_input_scales: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Project only live coarse/detail rows and retain route row order."""
+
+        operands, terminals = prepare_counted_decoder_hidden_operands(
+            workspace,
+            hidden=hidden,
+            source_to_sequence=source_to_sequence,
+            scale_offsets=scale_offsets,
+            logical_row_count=logical_row_count,
+        )
+        if self.independent_patch_outputs is None:
+            raise RuntimeError(
+                "counted sparse decoding requires the configured independent "
+                "output projection bank"
+            )
+        coarse, detail = self.independent_patch_outputs.forward_with_terminal_offsets(
+            operands,
+            terminals,
+        )
+        return publish_counted_decoder_values(
+            coarse,
+            detail,
+            document_ids=document_ids,
+            scale_ids=scale_ids,
+            scale_offsets=scale_offsets,
+            logical_row_count=logical_row_count,
+            document_scale_input_scales=document_scale_input_scales,
+            workspace=workspace,
         )
 
 

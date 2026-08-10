@@ -470,6 +470,7 @@ class ContinuousSITEncoder(nn.Module):
             )
         )
         return scatter_counted_projected_rows(
+            workspace,
             coarse,
             detail,
             source_to_sequence=source_to_sequence,
@@ -536,6 +537,7 @@ class ContinuousSITEncoder(nn.Module):
             packed.values,
             packed.local_ordinals,
             execution_layout.backbone,
+            packed.document_offsets[-1],
         )
         encoding = ContinuousSITEncoding(
             metadata_token_ids=metadata_tokens.token_ids,
