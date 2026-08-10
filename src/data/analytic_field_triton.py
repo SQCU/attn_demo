@@ -745,7 +745,10 @@ def _evaluate_roots_dfs_block(
     kind = tl.load(document_kind_ids + document, mask=active, other=0)
     supported = (kind == DRAGON_KIND) | (kind == TEXT_KIND)
     if ACTIVE_KIND == DRAGON_KIND:
-        tl.atomic_or(status, 2, mask=active & ~supported)
+        unsupported = tl.sum(
+            (active & ~supported).to(tl.int32), axis=0
+        ) != 0
+        tl.atomic_or(status, 2, mask=unsupported)
     active &= kind == ACTIVE_KIND
     level = tl.load(levels + document, mask=active, other=0)
     exponent = tl.where(scale <= 1, level, level - scale + 1)
@@ -765,8 +768,13 @@ def _evaluate_roots_dfs_block(
     root_left = cell_column * span + tl.where((slot & 1) != 0, half, 0)
     root_position = row_index * CELLS * 4 + cell * 4 + slot
     fits = root_position < ROOT_CAPACITY
-    tl.atomic_or(status, 1, mask=active & ~fits)
-    tl.atomic_max(required, root_position + 1, mask=active)
+    root_overflow = tl.sum((active & ~fits).to(tl.int32), axis=0) != 0
+    tl.atomic_or(status, 1, mask=root_overflow)
+    active_count = tl.sum(active.to(tl.int32), axis=0)
+    required_position = tl.max(
+        tl.where(active, root_position + 1, 0), axis=0
+    )
+    tl.atomic_max(required, required_position, mask=active_count != 0)
     active &= fits
     tl.store(root_indices + root_position, root_position, mask=active)
     stack_slots = tl.arange(0, STACK_SIZE)[None, :]
@@ -959,7 +967,8 @@ def _evaluate_roots_dfs_block(
         child = _stack_read(child_stack, stack_pointer, stack_slots)
         split = active & ~completed & (child < 4)
         overflow = split & (stack_pointer + 1 >= STACK_SIZE)
-        tl.atomic_or(status, 4, mask=overflow)
+        block_overflow = tl.sum(overflow.to(tl.int32), axis=0) != 0
+        tl.atomic_or(status, 4, mask=block_overflow)
         split &= ~overflow
         active &= ~overflow
         child_stack = _stack_write(

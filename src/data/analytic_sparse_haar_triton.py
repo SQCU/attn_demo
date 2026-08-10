@@ -125,7 +125,8 @@ def _fill_roots_kernel(
     output = tl.load(scale_document_offsets + document) + ordinal
     logical = (document < DOCUMENTS) & (ordinal < capacity)
     live = logical & (output < ROW_CAPACITY)
-    tl.atomic_or(status, 1, mask=logical & ~live)
+    overflow = tl.sum((logical & ~live).to(tl.int32), axis=0) != 0
+    tl.atomic_or(status, 1, mask=overflow)
     tl.store(candidate_documents + output, document, mask=live)
     tl.store(candidate_scales + output, 0, mask=live)
     tl.store(candidate_ordinals + output, ordinal, mask=live)
