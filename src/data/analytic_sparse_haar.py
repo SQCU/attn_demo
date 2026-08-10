@@ -160,7 +160,10 @@ def allocate_analytic_traversal_workspace(
         candidate_ordinals=rows(torch.int64),
         candidate_valid_counts=rows(torch.int32),
         candidate_significant=rows(torch.bool),
-        candidate_successor_masks=rows(torch.uint8),
+        # Traversal links are accumulated concurrently.  Triton atomics do not
+        # operate on byte storage, so keep the private accumulation arena in a
+        # native atomic width and narrow only when publishing the packed rows.
+        candidate_successor_masks=rows(torch.int32),
         candidate_variation_bounds=rows(f32),
         candidate_parent_indices=rows(torch.int64),
         candidate_parent_slots=rows(torch.uint8),
