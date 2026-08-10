@@ -585,7 +585,7 @@ def train(
         island_id=island_id,
         island_count=island_count,
     )
-    while diloco_enabled or float(state["training_seconds"]) < maximum_seconds:
+    while True:
         phase_trace.begin()
         while pending_control and apply_control(
             pending_control[0][0], pending_control[0][1], wait=False
