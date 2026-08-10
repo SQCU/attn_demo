@@ -86,22 +86,19 @@ def _initialize_metadata_kernel(
     tl.store(
         scale_document_offsets + DOCUMENTS,
         tl.minimum(root_total, ROW_CAPACITY),
-        mask=document == 0,
     )
-    tl.store(scale_candidate_offsets, 0, mask=document == 0)
+    tl.store(scale_candidate_offsets, 0)
     tl.store(
         scale_candidate_offsets + 1,
         tl.minimum(root_total, ROW_CAPACITY),
-        mask=document == 0,
     )
     tl.store(
         candidate_count,
         tl.minimum(root_total, ROW_CAPACITY),
-        mask=document == 0,
     )
-    tl.store(required_rows, root_total, mask=document == 0)
-    tl.store(required_work, 0, mask=document == 0)
-    tl.store(status, 0, mask=document == 0)
+    tl.store(required_rows, root_total)
+    tl.store(required_work, 0)
+    tl.store(status, 0)
 
 
 @triton.jit
@@ -268,27 +265,24 @@ def _prefix_child_documents_kernel(
     tl.store(
         scale_document_offsets + offset_base + DOCUMENTS,
         tl.minimum(base + total, ROW_CAPACITY),
-        mask=document == 0,
     )
     tl.store(
         scale_candidate_offsets + SCALE + 2,
         tl.minimum(base + total, ROW_CAPACITY),
-        mask=document == 0,
     )
     tl.store(
         candidate_count,
         tl.minimum(base + total, ROW_CAPACITY),
-        mask=document == 0,
     )
     tl.atomic_max(
         required_rows,
         base + total,
-        mask=(document == 0) & healthy,
+        mask=healthy,
     )
     tl.atomic_or(
         status,
         1,
-        mask=(document == 0) & healthy & (base + total > ROW_CAPACITY),
+        mask=healthy & (base + total > ROW_CAPACITY),
     )
 
 
@@ -451,7 +445,7 @@ def _final_offsets_kernel(
     BLOCK: tl.constexpr,
 ):
     document = tl.arange(0, BLOCK)
-    scale_base = tl.zeros(document.shape, tl.int64)
+    scale_base = tl.zeros((), tl.int64)
     for scale in range(SCALES):
         live = (document < DOCUMENTS) & (tl.load(status) == 0)
         count = tl.load(
@@ -461,7 +455,7 @@ def _final_offsets_kernel(
         )
         prefix = tl.cumsum(count, axis=0) - count
         scale_total = tl.sum(count, axis=0)
-        tl.store(scale_offsets + scale, scale_base, mask=document == 0)
+        tl.store(scale_offsets + scale, scale_base)
         tl.store(
             scale_document_offsets + scale * (DOCUMENT_CAPACITY + 1) + document,
             scale_base + prefix,
@@ -470,11 +464,10 @@ def _final_offsets_kernel(
         tl.store(
             scale_document_offsets + scale * (DOCUMENT_CAPACITY + 1) + DOCUMENTS,
             scale_base + scale_total,
-            mask=document == 0,
         )
         scale_base += scale_total
-    tl.store(scale_offsets + SCALES, scale_base, mask=document == 0)
-    tl.store(logical_row_count, scale_base, mask=document == 0)
+    tl.store(scale_offsets + SCALES, scale_base)
+    tl.store(logical_row_count, scale_base)
 
 
 @triton.jit
