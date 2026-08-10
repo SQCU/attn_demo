@@ -7,7 +7,6 @@ from torch import nn
 from torch.nn.attention.flex_attention import BlockMask
 from de_fault_transformer.factorized_projection import (
     ConfiguredProjection,
-    FactorizedProjectionRegularization,
     IndependentInputProjectionBank,
     SharedBasisInputProjectionBank,
     TiedInputProjectionBank,
@@ -174,25 +173,6 @@ class ContinuousSITEncoder(nn.Module):
             dtype=dtype,
         )
         self.config = config
-
-    def projection_regularization(
-        self,
-    ) -> FactorizedProjectionRegularization:
-        if self.factorized_patch_embeddings is not None:
-            return self.factorized_patch_embeddings.projection_regularization()
-        if self.independent_patch_embeddings is not None:
-            return self.independent_patch_embeddings.projection_regularization()
-        if self.tied_patch_embeddings is not None:
-            return self.tied_patch_embeddings.projection_regularization()
-        zero = self.latent_projection.weight.new_zeros(
-            (),
-            dtype=torch.float32,
-        )
-        return FactorizedProjectionRegularization(
-            total=zero,
-            strips=zero,
-            bases=zero,
-        )
 
     def forward(
         self,

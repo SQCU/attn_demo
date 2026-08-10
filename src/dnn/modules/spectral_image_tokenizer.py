@@ -4,9 +4,6 @@ from typing import NamedTuple
 
 import torch
 from torch import nn
-from de_fault_transformer.factorized_projection import (
-    FactorizedProjectionRegularization,
-)
 from de_fault_transformer.human_sand_execution import HumanSandExecutionWorkspace
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
@@ -86,17 +83,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
 
         self.encoder.initialize_metadata_rvq_from_rows_(
             metadata_rvq_values
-        )
-
-    def projection_regularization(
-        self,
-    ) -> FactorizedProjectionRegularization:
-        encoder = self.encoder.projection_regularization()
-        decoder = self.decoder.projection_regularization()
-        return FactorizedProjectionRegularization(
-            total=0.5 * (encoder.total + decoder.total),
-            strips=0.5 * (encoder.strips + decoder.strips),
-            bases=0.5 * (encoder.bases + decoder.bases),
         )
 
     def encode(
