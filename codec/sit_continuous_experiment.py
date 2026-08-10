@@ -1,13 +1,12 @@
 """Shared construction and coefficient reconstruction task for continuous SIT."""
 
 from collections.abc import Mapping
-import json
-from pathlib import Path
 from typing import cast
 
 import torch
 
 from codec.sit_continuous import Codec
+from codec.sit_configuration_io import load_configuration
 from codec.sit_continuous_configuration import (
     continuous_sit_config_from_mapping,
     sparse_multilod_sit_config_from_mapping,
@@ -97,55 +96,6 @@ def bind_model_accelerator_backends(
         else int(target.index)
     )
     bind_selfopt_cuda_extension(device_index)
-
-
-def _merge_configuration(
-    base: Mapping[str, object],
-    override: Mapping[str, object],
-) -> dict[str, object]:
-    merged = dict(base)
-    for name, value in override.items():
-        previous = merged[name] if name in merged else None
-        merged[name] = (
-            _merge_configuration(previous, value)
-            if isinstance(previous, Mapping) and isinstance(value, Mapping)
-            else value
-        )
-    return merged
-
-
-def load_configuration(path: Path) -> dict[str, object]:
-    """Resolve the paper model configuration into one experiment mapping."""
-
-    configuration = json.loads(path.read_text())
-    experiment_path = (
-        configuration.pop("experiment_configuration")
-        if "experiment_configuration" in configuration
-        else None
-    )
-    if experiment_path is not None:
-        reference = Path(experiment_path)
-        if not reference.is_absolute():
-            reference = path.resolve().parents[1] / reference
-        configuration = _merge_configuration(
-            load_configuration(reference),
-            configuration,
-        )
-    model_path = (
-        configuration.pop("model_configuration")
-        if "model_configuration" in configuration
-        else None
-    )
-    if model_path is not None:
-        reference = Path(model_path)
-        if not reference.is_absolute():
-            reference = path.resolve().parents[1] / reference
-        base = load_configuration(reference)
-        configuration["model"] = _merge_configuration(
-            base["model"],
-            configuration["model"] if "model" in configuration else {},
-        )
-    return configuration
 
 
 def build_codec(

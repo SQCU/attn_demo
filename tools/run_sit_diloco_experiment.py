@@ -11,7 +11,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from codec.sit_continuous_experiment import load_configuration  # noqa: E402
+from codec.sit_configuration_io import load_configuration  # noqa: E402
 from tools.remote_experiment import (  # noqa: E402
     _completed_phase,
     _start_remote,
