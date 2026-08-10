@@ -27,12 +27,12 @@ def _initialize_metadata_kernel(
     scale_valid_counts,
     field_geometry,
     coefficient_geometry,
-    DOCUMENTS: tl.constexpr,
-    DOCUMENT_CAPACITY: tl.constexpr,
+    DOCUMENTS,
+    DOCUMENT_CAPACITY,
     SCALES: tl.constexpr,
     CELLS: tl.constexpr,
     CHANNELS: tl.constexpr,
-    ROW_CAPACITY: tl.constexpr,
+    ROW_CAPACITY,
     BLOCK: tl.constexpr,
 ):
     document = tl.arange(0, BLOCK)
@@ -113,10 +113,10 @@ def _fill_roots_kernel(
     candidate_masks,
     candidate_keep,
     status,
-    DOCUMENTS: tl.constexpr,
-    SCALES: tl.constexpr,
-    MAXIMUM_ROOT_ROWS: tl.constexpr,
-    ROW_CAPACITY: tl.constexpr,
+    DOCUMENTS,
+    SCALES,
+    MAXIMUM_ROOT_ROWS,
+    ROW_CAPACITY,
     BLOCK: tl.constexpr,
 ):
     document = tl.program_id(0)
@@ -144,7 +144,7 @@ def _child_count(
     relative_epsilon,
     child_capacity,
     live,
-    SCALE: tl.constexpr,
+    SCALE,
 ):
     expandable = live & (bound > rms * relative_epsilon)
     capacity_count = tl.where(
@@ -167,11 +167,11 @@ def _count_children_by_document_kernel(
     scale_capacities,
     scale_document_counts,
     status,
-    SCALE: tl.constexpr,
-    SCALES: tl.constexpr,
-    DOCUMENTS: tl.constexpr,
-    DOCUMENT_CAPACITY: tl.constexpr,
-    ROW_CAPACITY: tl.constexpr,
+    SCALE,
+    SCALES,
+    DOCUMENTS,
+    DOCUMENT_CAPACITY,
+    ROW_CAPACITY,
     BLOCK: tl.constexpr,
 ):
     document = tl.program_id(0)
@@ -236,10 +236,10 @@ def _prefix_child_documents_kernel(
     candidate_count,
     required_rows,
     status,
-    SCALE: tl.constexpr,
-    DOCUMENTS: tl.constexpr,
-    DOCUMENT_CAPACITY: tl.constexpr,
-    ROW_CAPACITY: tl.constexpr,
+    SCALE,
+    DOCUMENTS,
+    DOCUMENT_CAPACITY,
+    ROW_CAPACITY,
     BLOCK: tl.constexpr,
 ):
     document = tl.arange(0, BLOCK)
@@ -302,11 +302,11 @@ def _emit_children_by_document_kernel(
     document_rms,
     relative_epsilon,
     status,
-    SCALE: tl.constexpr,
-    SCALES: tl.constexpr,
-    DOCUMENTS: tl.constexpr,
-    DOCUMENT_CAPACITY: tl.constexpr,
-    ROW_CAPACITY: tl.constexpr,
+    SCALE,
+    SCALES,
+    DOCUMENTS,
+    DOCUMENT_CAPACITY,
+    ROW_CAPACITY,
     BLOCK: tl.constexpr,
 ):
     document = tl.program_id(0)
@@ -390,10 +390,10 @@ def _retain_and_link_by_document_kernel(
     candidate_parents,
     candidate_parent_slots,
     status,
-    SCALE: tl.constexpr,
-    DOCUMENTS: tl.constexpr,
-    DOCUMENT_CAPACITY: tl.constexpr,
-    ROW_CAPACITY: tl.constexpr,
+    SCALE,
+    DOCUMENTS,
+    DOCUMENT_CAPACITY,
+    ROW_CAPACITY,
     BLOCK: tl.constexpr,
 ):
     document = tl.program_id(0)
@@ -441,8 +441,8 @@ def _final_offsets_kernel(
     logical_row_count,
     status,
     SCALES: tl.constexpr,
-    DOCUMENTS: tl.constexpr,
-    DOCUMENT_CAPACITY: tl.constexpr,
+    DOCUMENTS,
+    DOCUMENT_CAPACITY,
     BLOCK: tl.constexpr,
 ):
     document = tl.arange(0, BLOCK)
@@ -477,10 +477,10 @@ def _count_retained_by_scale_document_kernel(
     candidate_keep,
     scale_document_counts,
     status,
-    SCALES: tl.constexpr,
-    DOCUMENTS: tl.constexpr,
-    DOCUMENT_CAPACITY: tl.constexpr,
-    ROW_CAPACITY: tl.constexpr,
+    SCALES,
+    DOCUMENTS,
+    DOCUMENT_CAPACITY,
+    ROW_CAPACITY,
     BLOCK: tl.constexpr,
 ):
     program = tl.program_id(0)
@@ -536,11 +536,11 @@ def _compact_by_scale_document_kernel(
     scale_squared_sums,
     scale_nonzero_counts,
     status,
-    SCALES: tl.constexpr,
-    DOCUMENTS: tl.constexpr,
-    DOCUMENT_CAPACITY: tl.constexpr,
+    SCALES,
+    DOCUMENTS,
+    DOCUMENT_CAPACITY,
     ROW_WIDTH: tl.constexpr,
-    ROW_CAPACITY: tl.constexpr,
+    ROW_CAPACITY,
     BLOCK: tl.constexpr,
 ):
     program = tl.program_id(0)

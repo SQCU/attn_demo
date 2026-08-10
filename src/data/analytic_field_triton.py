@@ -10,6 +10,7 @@ DRAGON_KIND = 1
 TEXT_KIND = 2
 DESCRIPTOR_WIDTH = 16
 CHANNELS = 3
+FIELD_STACK_SIZE = 32
 DRAGON_KIND_TL = tl.constexpr(DRAGON_KIND)
 TEXT_KIND_TL = tl.constexpr(TEXT_KIND)
 DESCRIPTOR_WIDTH_TL = tl.constexpr(DESCRIPTOR_WIDTH)
@@ -72,11 +73,13 @@ def _text_range_may_contain(integer_parameter, first_key, stop_key, active):
 
 
 @triton.jit
-def _text_morton_key(row, column, MAX_BITS: tl.constexpr):
+def _text_morton_key(row, column, max_bits):
     key = tl.zeros(row.shape, tl.int64)
-    for bit in range(MAX_BITS):
+    bit = tl.zeros((), tl.int32)
+    while bit < max_bits:
         key |= ((column >> bit) & 1) << (2 * bit)
         key |= ((row >> bit) & 1) << (2 * bit + 1)
+        bit += 1
     return key
 
 
@@ -456,14 +459,14 @@ def _dragon_classify(
 
 
 @triton.jit
-def _morton_coordinates(rank, height, width, MAX_BITS: tl.constexpr):
+def _morton_coordinates(rank, height, width, max_bits):
     remaining = rank
     row = tl.zeros(rank.shape, tl.int64)
     column = tl.zeros(rank.shape, tl.int64)
     local_height = height
     local_width = width
-    for reverse_bit in range(MAX_BITS):
-        bit = MAX_BITS - reverse_bit - 1
+    bit = max_bits - 1
+    while bit >= 0:
         half = 1 << bit
         upper = tl.minimum(tl.maximum(local_height, 0), half)
         lower = tl.minimum(tl.maximum(local_height - half, 0), half)
@@ -493,6 +496,7 @@ def _morton_coordinates(rank, height, width, MAX_BITS: tl.constexpr):
         local_width = tl.where(
             rightward, local_width - half, tl.minimum(local_width, half)
         )
+        bit -= 1
     return row, column
 
 
@@ -502,22 +506,22 @@ def _prepare_rms_kernel(
     row_scales,
     document_square_sums,
     status,
-    DOCUMENTS: tl.constexpr,
-    ROW_CAPACITY: tl.constexpr,
-    SCALE: tl.constexpr,
+    documents,
+    row_capacity,
+    scale,
     BLOCK: tl.constexpr,
 ):
     document = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    row_start = tl.load(row_offsets + SCALE)
-    row_count = tl.load(row_offsets + SCALE + 1) - row_start
+    row_start = tl.load(row_offsets + scale)
+    row_count = tl.load(row_offsets + scale + 1) - row_start
     healthy = tl.load(status) == 0
     first_scale = tl.load(
         row_scales + row_start,
-        mask=healthy & (row_count > 0) & (row_start < ROW_CAPACITY),
+        mask=healthy & (row_count > 0) & (row_start < row_capacity),
         other=-1,
     )
     live = (
-        (document < DOCUMENTS)
+        (document < documents)
         & (first_scale == 0)
         & healthy
     )
@@ -559,7 +563,7 @@ def _evaluate_field_node(
     width,
     active,
     KIND: tl.constexpr,
-    MAX_BITS: tl.constexpr,
+    max_bits,
 ):
     outside = (top >= height) | (left >= width)
     fully_inside = ((top + size) <= height) & ((left + size) <= width)
@@ -582,7 +586,7 @@ def _evaluate_field_node(
         )
     else:
         first_key = _text_morton_key(
-            top, left, MAX_BITS=MAX_BITS + 1
+            top, left, max_bits + 1
         )
         stop_key = first_key + size * size
         text_may_contain = _text_range_may_contain(
@@ -715,16 +719,16 @@ def _evaluate_roots_dfs_block(
     root_indices,
     index,
     CELLS: tl.constexpr,
-    ROW_CAPACITY: tl.constexpr,
-    ROOT_CAPACITY: tl.constexpr,
-    MAX_BITS: tl.constexpr,
+    row_capacity,
+    root_capacity,
+    max_bits,
     STACK_SIZE: tl.constexpr,
-    SCALE: tl.constexpr,
+    scale_index,
     BLOCK: tl.constexpr,
     ACTIVE_KIND: tl.constexpr,
 ):
-    row_start = tl.load(row_offsets + SCALE)
-    row_count = tl.load(row_offsets + SCALE + 1) - row_start
+    row_start = tl.load(row_offsets + scale_index)
+    row_count = tl.load(row_offsets + scale_index + 1) - row_start
     row_local = index // (CELLS * 4)
     cell = (index // 4) % CELLS
     slot = index % 4
@@ -732,7 +736,7 @@ def _evaluate_roots_dfs_block(
     healthy = tl.load(status) == 0
     row_live = (
         (row_local < row_count)
-        & (row_index < ROW_CAPACITY)
+        & (row_index < row_capacity)
         & healthy
     )
     scale = tl.load(row_scales + row_index, mask=row_live, other=0)
@@ -740,7 +744,7 @@ def _evaluate_roots_dfs_block(
     active = (
         row_live
         & slot_live
-        & (row_index < ROW_CAPACITY)
+        & (row_index < row_capacity)
         & healthy
     )
     document = tl.load(row_documents + row_index, mask=active, other=0)
@@ -762,14 +766,14 @@ def _evaluate_roots_dfs_block(
     rank = tl.load(row_ordinals + row_index, mask=active, other=0) * CELLS + cell
     active &= rank < shape_height * shape_width
     cell_row, cell_column = _morton_coordinates(
-        rank, shape_height, shape_width, MAX_BITS
+        rank, shape_height, shape_width, max_bits
     )
     half = span // 2
     root_size = tl.where(scale == 0, span, half)
     root_top = cell_row * span + tl.where((slot & 2) != 0, half, 0)
     root_left = cell_column * span + tl.where((slot & 1) != 0, half, 0)
     root_position = row_index * CELLS * 4 + cell * 4 + slot
-    fits = root_position < ROOT_CAPACITY
+    fits = root_position < root_capacity
     root_overflow = tl.sum((active & ~fits).to(tl.int32), axis=0) != 0
     tl.atomic_or(status, 1, mask=root_overflow)
     active_count = tl.sum(active.to(tl.int32), axis=0)
@@ -841,7 +845,7 @@ def _evaluate_roots_dfs_block(
             width,
             entering,
             KIND=ACTIVE_KIND,
-            MAX_BITS=MAX_BITS,
+            max_bits=max_bits,
         )
         completed_leaf = entering & resolved
         completed_branch = active & (child == 4)
@@ -1056,19 +1060,20 @@ def _evaluate_roots_dfs_kernel(
     work_square_sums,
     root_indices,
     CELLS: tl.constexpr,
-    ROW_CAPACITY: tl.constexpr,
-    ROOT_CAPACITY: tl.constexpr,
-    MAX_BITS: tl.constexpr,
+    row_capacity,
+    root_capacity,
+    max_bits,
     STACK_SIZE: tl.constexpr,
-    SCALE: tl.constexpr,
+    scale_index,
     BLOCK: tl.constexpr,
     ACTIVE_KIND: tl.constexpr,
-    ROW_PROGRAMS: tl.constexpr,
+    row_programs,
 ):
     lane = tl.arange(0, BLOCK)
     index = tl.program_id(0) * BLOCK + lane
     row_count = (
-        tl.load(row_offsets + SCALE + 1) - tl.load(row_offsets + SCALE)
+        tl.load(row_offsets + scale_index + 1)
+        - tl.load(row_offsets + scale_index)
     )
     terminal = row_count * CELLS * 4
     while tl.sum((index < terminal).to(tl.int32), axis=0) > 0:
@@ -1096,15 +1101,15 @@ def _evaluate_roots_dfs_kernel(
             root_indices,
             index,
             CELLS=CELLS,
-            ROW_CAPACITY=ROW_CAPACITY,
-            ROOT_CAPACITY=ROOT_CAPACITY,
-            MAX_BITS=MAX_BITS,
+            row_capacity=row_capacity,
+            root_capacity=root_capacity,
+            max_bits=max_bits,
             STACK_SIZE=STACK_SIZE,
-            SCALE=SCALE,
+            scale_index=scale_index,
             BLOCK=BLOCK,
             ACTIVE_KIND=ACTIVE_KIND,
         )
-        index += ROW_PROGRAMS * BLOCK
+        index += row_programs * BLOCK
 
 
 @triton.jit
@@ -1133,17 +1138,17 @@ def _emit_rows_block(
     row_local,
     CELLS: tl.constexpr,
     ROW_WIDTH: tl.constexpr,
-    ROW_CAPACITY: tl.constexpr,
-    SCALE: tl.constexpr,
+    row_capacity,
+    scale_index,
     BLOCK: tl.constexpr,
     ACTIVE_KIND: tl.constexpr,
 ):
-    row_start = tl.load(row_offsets + SCALE)
-    row_count = tl.load(row_offsets + SCALE + 1) - row_start
+    row_start = tl.load(row_offsets + scale_index)
+    row_count = tl.load(row_offsets + scale_index + 1) - row_start
     row_index = row_start + row_local
     live = (
         (row_local < row_count)
-        & (row_index < ROW_CAPACITY)
+        & (row_index < row_capacity)
         & (tl.load(status) == 0)
     )
     document = tl.load(row_documents + row_index, mask=live, other=0)
@@ -1366,16 +1371,17 @@ def _emit_rows_kernel(
     status,
     CELLS: tl.constexpr,
     ROW_WIDTH: tl.constexpr,
-    ROW_CAPACITY: tl.constexpr,
-    SCALE: tl.constexpr,
+    row_capacity,
+    scale_index,
     BLOCK: tl.constexpr,
     ACTIVE_KIND: tl.constexpr,
-    ROW_PROGRAMS: tl.constexpr,
+    row_programs,
 ):
     lane = tl.arange(0, BLOCK)
     row_local = tl.program_id(0) * BLOCK + lane
     row_count = (
-        tl.load(row_offsets + SCALE + 1) - tl.load(row_offsets + SCALE)
+        tl.load(row_offsets + scale_index + 1)
+        - tl.load(row_offsets + scale_index)
     )
     while tl.sum((row_local < row_count).to(tl.int32), axis=0) > 0:
         _emit_rows_block(
@@ -1403,12 +1409,12 @@ def _emit_rows_kernel(
             row_local,
             CELLS=CELLS,
             ROW_WIDTH=ROW_WIDTH,
-            ROW_CAPACITY=ROW_CAPACITY,
-            SCALE=SCALE,
+            row_capacity=row_capacity,
+            scale_index=scale_index,
             BLOCK=BLOCK,
             ACTIVE_KIND=ACTIVE_KIND,
         )
-        row_local += ROW_PROGRAMS * BLOCK
+        row_local += row_programs * BLOCK
 
 
 @triton.jit
@@ -1419,22 +1425,22 @@ def _finalize_rms_kernel(
     image_sizes,
     document_rms,
     status,
-    DOCUMENTS: tl.constexpr,
-    ROW_CAPACITY: tl.constexpr,
-    SCALE: tl.constexpr,
+    documents,
+    row_capacity,
+    scale,
     BLOCK: tl.constexpr,
 ):
     document = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    row_start = tl.load(row_offsets + SCALE)
-    row_count = tl.load(row_offsets + SCALE + 1) - row_start
+    row_start = tl.load(row_offsets + scale)
+    row_count = tl.load(row_offsets + scale + 1) - row_start
     healthy = tl.load(status) == 0
     first_scale = tl.load(
         row_scales + row_start,
-        mask=healthy & (row_count > 0) & (row_start < ROW_CAPACITY),
+        mask=healthy & (row_count > 0) & (row_start < row_capacity),
         other=-1,
     )
     live = (
-        (document < DOCUMENTS)
+        (document < documents)
         & (first_scale == 0)
         & healthy
     )
@@ -1494,9 +1500,9 @@ def _execute_cuda(
         row_scales,
         document_square_sums,
         status,
-        DOCUMENTS=document_count,
-        ROW_CAPACITY=row_capacity,
-        SCALE=scale_index,
+        documents=document_count,
+        row_capacity=row_capacity,
+        scale=scale_index,
         BLOCK=block,
     )
     initialization_capacity = row_capacity * cells * 4
@@ -1505,7 +1511,6 @@ def _execute_cuda(
         128, triton.cdiv(initialization_capacity, dfs_block)
     )
     emit_programs = min(128, triton.cdiv(row_capacity, block))
-    stack_size = triton.next_power_of_2(maximum_field_depth + 1)
     for active_kind in (DRAGON_KIND, TEXT_KIND):
         _evaluate_roots_dfs_kernel[(dfs_programs,)](
             document_kind_ids,
@@ -1530,14 +1535,14 @@ def _execute_cuda(
             work_square_sums,
             root_indices,
             CELLS=cells,
-            ROW_CAPACITY=row_capacity,
-            ROOT_CAPACITY=work_capacity,
-            MAX_BITS=maximum_morton_bit_count,
-            STACK_SIZE=stack_size,
-            SCALE=scale_index,
+            row_capacity=row_capacity,
+            root_capacity=work_capacity,
+            max_bits=maximum_morton_bit_count,
+            STACK_SIZE=FIELD_STACK_SIZE,
+            scale_index=scale_index,
             BLOCK=dfs_block,
             ACTIVE_KIND=active_kind,
-            ROW_PROGRAMS=dfs_programs,
+            row_programs=dfs_programs,
         )
     for active_kind in (DRAGON_KIND, TEXT_KIND):
         _emit_rows_kernel[(emit_programs,)](
@@ -1564,11 +1569,11 @@ def _execute_cuda(
             status,
             CELLS=cells,
             ROW_WIDTH=row_width,
-            ROW_CAPACITY=row_capacity,
-            SCALE=scale_index,
+            row_capacity=row_capacity,
+            scale_index=scale_index,
             BLOCK=block,
             ACTIVE_KIND=active_kind,
-            ROW_PROGRAMS=emit_programs,
+            row_programs=emit_programs,
         )
     _finalize_rms_kernel[(triton.cdiv(document_count, block),)](
         row_offsets,
@@ -1577,9 +1582,9 @@ def _execute_cuda(
         image_sizes,
         document_rms,
         status,
-        DOCUMENTS=document_count,
-        ROW_CAPACITY=row_capacity,
-        SCALE=scale_index,
+        documents=document_count,
+        row_capacity=row_capacity,
+        scale=scale_index,
         BLOCK=block,
     )
 
