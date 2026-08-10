@@ -792,6 +792,22 @@ def train(
                 a_estimator_selections=policy_arena.a_estimator_selections,
                 b_estimator_selections=policy_arena.b_estimator_selections,
             )
+            if bool(training.get("detect_anomaly", False)):
+                for role, rvq_workspace in (
+                    ("a", model_workspace.a_rvq),
+                    ("b", model_workspace.b_rvq),
+                ):
+                    live_rows = int(
+                        rvq_workspace.document_offsets[-1].cpu()
+                    )
+                    print(
+                        f"SPARSE_RVQ_WORKSPACE_EVIDENCE {role} "
+                        f"source={tensor_evidence(rvq_workspace.source_vectors[:live_rows])} "
+                        f"features={tensor_evidence(rvq_workspace.position_features[:live_rows])} "
+                        f"moments={tensor_evidence(rvq_workspace.document_moment_sums)} "
+                        f"document_id_minimum={int(rvq_workspace.document_ids[:live_rows].amin().cpu())} "
+                        f"document_id_maximum={int(rvq_workspace.document_ids[:live_rows].amax().cpu())}"
+                    )
             phase_trace.end("model_forward")
             overflow_observation.publish(
                 model_forward,
