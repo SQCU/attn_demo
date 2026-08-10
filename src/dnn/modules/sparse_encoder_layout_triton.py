@@ -16,6 +16,17 @@ class SparseEncoderPrefixLayouts(NamedTuple):
     route: PackedLiteralPrefixLayout
     metadata: PackedLiteralPrefixLayout
     field: PackedLiteralPrefixLayout
+    composed_content_positions: torch.Tensor
+
+
+_LAYOUT_MAX_PROGRAMS = 128
+
+
+def _layout_program_count(capacity: int, block: int) -> int:
+    return max(
+        1,
+        min(_LAYOUT_MAX_PROGRAMS, triton.cdiv(capacity, block)),
+    )
 
 
 @triton.jit
@@ -24,32 +35,45 @@ def _compose_counted_positions_kernel(
     inner_positions,
     logical_count,
     output,
-    ROWS: tl.constexpr,
+    ROW_CAPACITY: tl.constexpr,
     OUTER_ROWS: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
-    rows = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    live = (rows < ROWS) & (rows < tl.load(logical_count))
-    middle = tl.load(inner_positions + rows, mask=live, other=0)
-    live &= (middle >= 0) & (middle < OUTER_ROWS)
-    result = tl.load(outer_positions + middle, mask=live, other=0)
-    tl.store(output + rows, result, mask=live)
+    terminal = tl.minimum(
+        tl.maximum(tl.load(logical_count).to(tl.int64), 0),
+        ROW_CAPACITY,
+    )
+    row_start = tl.program_id(0) * BLOCK
+    row_step = tl.num_programs(0) * BLOCK
+    lanes = tl.arange(0, BLOCK)
+    while row_start < terminal:
+        rows = row_start + lanes
+        live = rows < terminal
+        middle = tl.load(inner_positions + rows, mask=live, other=0)
+        live &= (middle >= 0) & (middle < OUTER_ROWS)
+        result = tl.load(outer_positions + middle, mask=live, other=0)
+        tl.store(output + rows, result, mask=live)
+        row_start += row_step
 
 
 def compose_counted_positions(
     outer_positions: torch.Tensor,
     inner_positions: torch.Tensor,
     logical_count: torch.Tensor,
+    output: torch.Tensor,
 ) -> torch.Tensor:
-    """Compose two Kcap index maps without reading unpublished inner rows."""
+    """Compose two Kcap index maps into caller-owned storage."""
 
-    output = torch.empty_like(inner_positions)
-    _compose_counted_positions_kernel[(triton.cdiv(output.shape[0], 256),)](
+    if output.shape != inner_positions.shape:
+        raise ValueError("composed position output has the wrong shape")
+    _compose_counted_positions_kernel[
+        (_layout_program_count(output.shape[0], 256),)
+    ](
         outer_positions,
         inner_positions,
         logical_count,
         output,
-        ROWS=output.shape[0],
+        ROW_CAPACITY=output.shape[0],
         OUTER_ROWS=outer_positions.shape[0],
         BLOCK=256,
     )
@@ -76,22 +100,7 @@ def _packed_document_id(
     return lower
 
 
-@triton.jit(
-    do_not_specialize=[
-        "route_rows",
-        "metadata_rows",
-        "field_rows",
-        "route_literal_rows",
-        "metadata_literal_rows",
-    ],
-    do_not_specialize_on_alignment=[
-        "route_rows",
-        "metadata_rows",
-        "field_rows",
-        "route_literal_rows",
-        "metadata_literal_rows",
-    ],
-)
+@triton.jit
 def _sparse_encoder_prefix_kernel(
     content_offsets,
     route_document_offsets,
@@ -107,11 +116,6 @@ def _sparse_encoder_prefix_kernel(
     field_literal_positions,
     field_continuous_positions,
     content_logical_rows,
-    route_rows,
-    metadata_rows,
-    field_rows,
-    route_literal_rows,
-    metadata_literal_rows,
     route_literal_terminal,
     metadata_literal_terminal,
     field_literal_terminal,
@@ -125,16 +129,14 @@ def _sparse_encoder_prefix_kernel(
     CONTENT_CAPACITY: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
-    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-
     content_terminal = tl.minimum(
-        tl.load(content_logical_rows).to(tl.int64),
+        tl.maximum(tl.load(content_logical_rows).to(tl.int64), 0),
         CONTENT_CAPACITY,
     )
     route_terminal = content_terminal + DOCUMENTS * ROUTE_ROWS_PER_DOCUMENT
     metadata_terminal = route_terminal + DOCUMENTS * METADATA_ROWS_PER_DOCUMENT
     field_terminal = content_terminal + DOCUMENTS
-    first = row == 0
+    first = tl.program_id(0) == 0
     tl.store(
         route_literal_terminal,
         DOCUMENTS * ROUTE_ROWS_PER_DOCUMENT,
@@ -150,141 +152,168 @@ def _sparse_encoder_prefix_kernel(
     tl.store(metadata_logical_terminal, metadata_terminal, mask=first)
     tl.store(field_logical_terminal, field_terminal, mask=first)
 
-    header_live = row <= DOCUMENTS
-    content_header = tl.load(
-        content_offsets + row,
-        mask=header_live,
-        other=0,
-    ).to(tl.int64)
-    route_header = content_header + row * ROUTE_ROWS_PER_DOCUMENT
-    metadata_header = route_header + row * METADATA_ROWS_PER_DOCUMENT
-    field_header = content_header + row
-    tl.store(route_document_offsets + row, route_header, mask=header_live)
-    tl.store(
-        metadata_document_offsets + row,
-        metadata_header,
-        mask=header_live,
-    )
-    tl.store(field_document_offsets + row, field_header, mask=header_live)
+    row_start = tl.program_id(0) * BLOCK
+    row_step = tl.num_programs(0) * BLOCK
+    lanes = tl.arange(0, BLOCK)
 
-    route_live = row < route_terminal
-    route_document = _packed_document_id(
-        content_offsets,
-        row,
-        ROUTE_ROWS_PER_DOCUMENT,
-        DOCUMENTS,
-        DOCUMENT_BITS,
-    )
-    route_start = tl.load(
-        content_offsets + route_document,
-        mask=route_live,
-        other=0,
-    ).to(tl.int64) + route_document * ROUTE_ROWS_PER_DOCUMENT
-    tl.store(
-        route_local_ordinals + row,
-        row - route_start,
-        mask=route_live,
-    )
+    header_start = row_start
+    while header_start <= DOCUMENTS:
+        rows = header_start + lanes
+        live = rows <= DOCUMENTS
+        content_header = tl.load(
+            content_offsets + rows,
+            mask=live,
+            other=0,
+        ).to(tl.int64)
+        route_header = content_header + rows * ROUTE_ROWS_PER_DOCUMENT
+        metadata_header = route_header + rows * METADATA_ROWS_PER_DOCUMENT
+        tl.store(route_document_offsets + rows, route_header, mask=live)
+        tl.store(
+            metadata_document_offsets + rows,
+            metadata_header,
+            mask=live,
+        )
+        tl.store(
+            field_document_offsets + rows,
+            content_header + rows,
+            mask=live,
+        )
+        header_start += row_step
 
-    route_literal_live = row < DOCUMENTS * ROUTE_ROWS_PER_DOCUMENT
-    route_literal_document = row // ROUTE_ROWS_PER_DOCUMENT
-    route_literal_local = row % ROUTE_ROWS_PER_DOCUMENT
-    route_literal_start = tl.load(
-        content_offsets + route_literal_document,
-        mask=route_literal_live,
-        other=0,
-    ).to(tl.int64) + route_literal_document * ROUTE_ROWS_PER_DOCUMENT
-    tl.store(
-        route_literal_positions + row,
-        route_literal_start + route_literal_local,
-        mask=route_literal_live,
-    )
+    route_start_row = row_start
+    while route_start_row < route_terminal:
+        rows = route_start_row + lanes
+        live = rows < route_terminal
+        documents = _packed_document_id(
+            content_offsets,
+            rows,
+            ROUTE_ROWS_PER_DOCUMENT,
+            DOCUMENTS,
+            DOCUMENT_BITS,
+        )
+        starts = tl.load(
+            content_offsets + documents,
+            mask=live,
+            other=0,
+        ).to(tl.int64) + documents * ROUTE_ROWS_PER_DOCUMENT
+        tl.store(route_local_ordinals + rows, rows - starts, mask=live)
+        tl.store(
+            metadata_continuous_positions + rows,
+            rows + (documents + 1) * METADATA_ROWS_PER_DOCUMENT,
+            mask=live,
+        )
+        route_start_row += row_step
 
-    content_live = row < content_terminal
-    content_document = _packed_document_id(
-        content_offsets,
-        row,
-        0,
-        DOCUMENTS,
-        DOCUMENT_BITS,
-    )
-    tl.store(
-        route_continuous_positions + row,
-        row + (content_document + 1) * ROUTE_ROWS_PER_DOCUMENT,
-        mask=content_live,
-    )
+    route_literal_start_row = row_start
+    route_literal_count = DOCUMENTS * ROUTE_ROWS_PER_DOCUMENT
+    while route_literal_start_row < route_literal_count:
+        rows = route_literal_start_row + lanes
+        live = rows < route_literal_count
+        documents = rows // ROUTE_ROWS_PER_DOCUMENT
+        local = rows % ROUTE_ROWS_PER_DOCUMENT
+        starts = tl.load(
+            content_offsets + documents,
+            mask=live,
+            other=0,
+        ).to(tl.int64) + documents * ROUTE_ROWS_PER_DOCUMENT
+        tl.store(route_literal_positions + rows, starts + local, mask=live)
+        route_literal_start_row += row_step
 
-    metadata_live = row < metadata_terminal
-    metadata_document = _packed_document_id(
-        content_offsets,
-        row,
-        ROUTE_ROWS_PER_DOCUMENT + METADATA_ROWS_PER_DOCUMENT,
-        DOCUMENTS,
-        DOCUMENT_BITS,
-    )
-    metadata_start = tl.load(
-        content_offsets + metadata_document,
-        mask=metadata_live,
-        other=0,
-    ).to(tl.int64) + metadata_document * (
-        ROUTE_ROWS_PER_DOCUMENT + METADATA_ROWS_PER_DOCUMENT
-    )
-    tl.store(
-        metadata_local_ordinals + row,
-        row - metadata_start,
-        mask=metadata_live,
-    )
+    content_start_row = row_start
+    while content_start_row < content_terminal:
+        rows = content_start_row + lanes
+        live = rows < content_terminal
+        documents = _packed_document_id(
+            content_offsets,
+            rows,
+            0,
+            DOCUMENTS,
+            DOCUMENT_BITS,
+        )
+        tl.store(
+            route_continuous_positions + rows,
+            rows + (documents + 1) * ROUTE_ROWS_PER_DOCUMENT,
+            mask=live,
+        )
+        tl.store(
+            field_continuous_positions + rows,
+            rows + documents + 1,
+            mask=live,
+        )
+        content_start_row += row_step
 
-    metadata_literal_live = row < DOCUMENTS * METADATA_ROWS_PER_DOCUMENT
-    metadata_literal_document = row // METADATA_ROWS_PER_DOCUMENT
-    metadata_literal_local = row % METADATA_ROWS_PER_DOCUMENT
-    metadata_literal_start = tl.load(
-        content_offsets + metadata_literal_document,
-        mask=metadata_literal_live,
-        other=0,
-    ).to(tl.int64) + metadata_literal_document * (
-        ROUTE_ROWS_PER_DOCUMENT + METADATA_ROWS_PER_DOCUMENT
-    )
-    tl.store(
-        metadata_literal_positions + row,
-        metadata_literal_start + metadata_literal_local,
-        mask=metadata_literal_live,
-    )
+    metadata_start_row = row_start
+    while metadata_start_row < metadata_terminal:
+        rows = metadata_start_row + lanes
+        live = rows < metadata_terminal
+        documents = _packed_document_id(
+            content_offsets,
+            rows,
+            ROUTE_ROWS_PER_DOCUMENT + METADATA_ROWS_PER_DOCUMENT,
+            DOCUMENTS,
+            DOCUMENT_BITS,
+        )
+        starts = tl.load(
+            content_offsets + documents,
+            mask=live,
+            other=0,
+        ).to(tl.int64) + documents * (
+            ROUTE_ROWS_PER_DOCUMENT + METADATA_ROWS_PER_DOCUMENT
+        )
+        tl.store(metadata_local_ordinals + rows, rows - starts, mask=live)
+        metadata_start_row += row_step
 
-    tl.store(
-        metadata_continuous_positions + row,
-        row + (route_document + 1) * METADATA_ROWS_PER_DOCUMENT,
-        mask=route_live,
-    )
+    metadata_literal_start_row = row_start
+    metadata_literal_count = DOCUMENTS * METADATA_ROWS_PER_DOCUMENT
+    while metadata_literal_start_row < metadata_literal_count:
+        rows = metadata_literal_start_row + lanes
+        live = rows < metadata_literal_count
+        documents = rows // METADATA_ROWS_PER_DOCUMENT
+        local = rows % METADATA_ROWS_PER_DOCUMENT
+        starts = tl.load(
+            content_offsets + documents,
+            mask=live,
+            other=0,
+        ).to(tl.int64) + documents * (
+            ROUTE_ROWS_PER_DOCUMENT + METADATA_ROWS_PER_DOCUMENT
+        )
+        tl.store(metadata_literal_positions + rows, starts + local, mask=live)
+        metadata_literal_start_row += row_step
 
-    field_live = row < field_terminal
-    field_document = _packed_document_id(
-        content_offsets,
-        row,
-        1,
-        DOCUMENTS,
-        DOCUMENT_BITS,
-    )
-    field_start = tl.load(
-        content_offsets + field_document,
-        mask=field_live,
-        other=0,
-    ).to(tl.int64) + field_document
-    tl.store(
-        field_local_ordinals + row,
-        row - field_start,
-        mask=field_live,
-    )
-    tl.store(
-        field_literal_positions + row,
-        field_header,
-        mask=row < DOCUMENTS,
-    )
-    tl.store(
-        field_continuous_positions + row,
-        row + content_document + 1,
-        mask=content_live,
-    )
+    field_start_row = row_start
+    while field_start_row < field_terminal:
+        rows = field_start_row + lanes
+        live = rows < field_terminal
+        documents = _packed_document_id(
+            content_offsets,
+            rows,
+            1,
+            DOCUMENTS,
+            DOCUMENT_BITS,
+        )
+        starts = tl.load(
+            content_offsets + documents,
+            mask=live,
+            other=0,
+        ).to(tl.int64) + documents
+        tl.store(field_local_ordinals + rows, rows - starts, mask=live)
+        field_start_row += row_step
+
+    field_literal_start_row = row_start
+    while field_literal_start_row < DOCUMENTS:
+        rows = field_literal_start_row + lanes
+        live = rows < DOCUMENTS
+        content_header = tl.load(
+            content_offsets + rows,
+            mask=live,
+            other=0,
+        ).to(tl.int64)
+        tl.store(
+            field_literal_positions + rows,
+            content_header + rows,
+            mask=live,
+        )
+        field_literal_start_row += row_step
 
 
 def allocate_sparse_encoder_prefix_tensors(
@@ -319,6 +348,7 @@ def allocate_sparse_encoder_prefix_tensors(
     field_local_ordinals = vector(field_rows)
     field_literal_positions = vector(document_count)
     field_continuous_positions = vector(content_row_count)
+    composed_content_positions = vector(content_row_count)
     return SparseEncoderPrefixLayouts(
         route=PackedLiteralPrefixLayout(
             route_document_offsets,
@@ -338,6 +368,7 @@ def allocate_sparse_encoder_prefix_tensors(
             field_literal_positions,
             field_continuous_positions,
         ),
+        composed_content_positions=composed_content_positions,
     )
 
 
@@ -368,21 +399,18 @@ def fill_sparse_encoder_prefix_tensors(
         layouts.metadata.literal_positions.shape[0] // document_capacity
     )
     content_row_count = layouts.route.continuous_positions.shape[0]
-    route_rows = layouts.route.local_ordinals.shape[0]
-    metadata_rows = layouts.metadata.local_ordinals.shape[0]
-    field_rows = layouts.field.local_ordinals.shape[0]
-    route_literal_rows = layouts.route.literal_positions.shape[0]
-    metadata_literal_rows = layouts.metadata.literal_positions.shape[0]
     maximum_rows = max(
-        metadata_rows,
-        field_rows,
-        route_rows,
+        layouts.metadata.local_ordinals.shape[0],
+        layouts.field.local_ordinals.shape[0],
+        layouts.route.local_ordinals.shape[0],
         content_row_count,
-        metadata_literal_rows,
-        route_literal_rows,
+        layouts.metadata.literal_positions.shape[0],
+        layouts.route.literal_positions.shape[0],
         document_count + 1,
     )
-    _sparse_encoder_prefix_kernel[(triton.cdiv(maximum_rows, 256),)](
+    _sparse_encoder_prefix_kernel[
+        (_layout_program_count(maximum_rows, 256),)
+    ](
         content_document_offsets,
         layouts.route.document_offsets,
         layouts.route.local_ordinals,
@@ -397,11 +425,6 @@ def fill_sparse_encoder_prefix_tensors(
         layouts.field.literal_positions,
         layouts.field.continuous_positions,
         content_logical_row_count,
-        route_rows,
-        metadata_rows,
-        field_rows,
-        route_literal_rows,
-        metadata_literal_rows,
         route_literal_terminal,
         metadata_literal_terminal,
         field_literal_terminal,
@@ -419,13 +442,9 @@ def fill_sparse_encoder_prefix_tensors(
 
 @triton.jit(
     do_not_specialize=[
-        "row_count",
-        "block_count",
         "local_window",
     ],
     do_not_specialize_on_alignment=[
-        "row_count",
-        "block_count",
         "local_window",
     ],
 )
@@ -438,132 +457,147 @@ def _sparse_attention_band_kernel(
     candidate_indices,
     query_counts,
     query_indices,
-    row_count,
-    block_count,
     local_window,
     DOCUMENTS: tl.constexpr,
     DOCUMENT_BITS: tl.constexpr,
     ATTENTION_BLOCK: tl.constexpr,
     CANDIDATE_CAPACITY: tl.constexpr,
     CANDIDATE_BLOCK: tl.constexpr,
-    ROWS: tl.constexpr,
+    ROW_CAPACITY: tl.constexpr,
+    BLOCK_CAPACITY: tl.constexpr,
+    BLOCK_ROWS: tl.constexpr,
 ):
-    program = tl.program_id(0)
-    rows = program * ROWS + tl.arange(0, ROWS)
-    physical_row = rows < row_count
     logical_terminal = tl.minimum(
-        tl.load(logical_row_terminal).to(tl.int64),
-        row_count,
+        tl.maximum(tl.load(logical_row_terminal).to(tl.int64), 0),
+        ROW_CAPACITY,
     )
-    row_live = physical_row & (rows < logical_terminal)
-    row_documents = _packed_document_id(
-        document_offsets,
-        rows,
-        0,
-        DOCUMENTS,
-        DOCUMENT_BITS,
-    )
-    tl.store(
-        document_ids + rows,
-        tl.where(row_live, row_documents, 0),
-        mask=physical_row,
-    )
+    program = tl.program_id(0)
+    program_count = tl.num_programs(0)
+    lanes = tl.arange(0, BLOCK_ROWS)
+    row_start = program * BLOCK_ROWS
+    row_step = program_count * BLOCK_ROWS
+    while row_start < logical_terminal:
+        rows = row_start + lanes
+        live = rows < logical_terminal
+        row_documents = _packed_document_id(
+            document_offsets,
+            rows,
+            0,
+            DOCUMENTS,
+            DOCUMENT_BITS,
+        )
+        tl.store(document_ids + rows, row_documents, mask=live)
+        row_start += row_step
 
-    physical_block = program < block_count
-    block_start = program * ATTENTION_BLOCK
-    block_live = physical_block & (block_start < logical_terminal)
-    block_position = tl.load(
-        positions + block_start,
-        mask=block_live,
-        other=0,
-    ).to(tl.int64)
-    first_key_row = block_start - tl.minimum(
-        block_position,
-        local_window - 1,
+    live_block_terminal = tl.minimum(
+        (logical_terminal + ATTENTION_BLOCK - 1) // ATTENTION_BLOCK,
+        BLOCK_CAPACITY,
     )
-    first_key_block = first_key_row // ATTENTION_BLOCK
-    candidate_count = tl.where(
-        block_live,
-        program - first_key_block + 1,
-        0,
-    )
-    tl.store(
-        candidate_counts + program,
-        candidate_count,
-        mask=physical_block,
-    )
-
     slots = tl.arange(0, CANDIDATE_BLOCK)
     slot_in_capacity = slots < CANDIDATE_CAPACITY
-    slot_live = block_live & slot_in_capacity & (slots < candidate_count)
-    candidates = first_key_block + slots
-    matrix_base = program * CANDIDATE_CAPACITY
-    tl.store(
-        candidate_indices + matrix_base + slots,
-        tl.where(slot_live, candidates, 0),
-        mask=physical_block & slot_in_capacity,
-    )
+    block = program
+    while block < live_block_terminal:
+        block_start = block * ATTENTION_BLOCK
+        block_position = tl.load(positions + block_start).to(tl.int64)
+        first_key_row = block_start - tl.minimum(
+            block_position,
+            local_window - 1,
+        )
+        first_key_block = first_key_row // ATTENTION_BLOCK
+        candidate_count = block - first_key_block + 1
+        tl.store(candidate_counts + block, candidate_count)
+        slot_live = slot_in_capacity & (slots < candidate_count)
+        matrix_base = block * CANDIDATE_CAPACITY
+        tl.store(
+            candidate_indices + matrix_base + slots,
+            first_key_block + slots,
+            mask=slot_live,
+        )
 
-    key_end_row = tl.minimum(
-        (program + 1) * ATTENTION_BLOCK - 1,
-        logical_terminal - 1,
-    )
-    safe_key_end_row = tl.where(block_live, key_end_row, 0)
-    key_end_document = _packed_document_id(
-        document_offsets,
-        safe_key_end_row,
-        0,
-        DOCUMENTS,
-        DOCUMENT_BITS,
-    )
-    document_end_row = tl.load(
-        document_offsets + key_end_document + 1,
-        mask=block_live,
-        other=1,
-    ).to(tl.int64) - 1
-    last_query_row = tl.minimum(
-        document_end_row,
-        key_end_row + local_window - 1,
-    )
-    last_query_row = tl.minimum(last_query_row, logical_terminal - 1)
-    last_query_block = last_query_row // ATTENTION_BLOCK
-    query_count = tl.where(
-        block_live,
-        last_query_block - program + 1,
-        0,
-    )
-    tl.store(query_counts + program, query_count, mask=physical_block)
-    query_live = block_live & slot_in_capacity & (slots < query_count)
-    tl.store(
-        query_indices + matrix_base + slots,
-        tl.where(query_live, program + slots, 0),
-        mask=physical_block & slot_in_capacity,
-    )
+        key_end_row = tl.minimum(
+            (block + 1) * ATTENTION_BLOCK - 1,
+            logical_terminal - 1,
+        )
+        key_end_document = _packed_document_id(
+            document_offsets,
+            key_end_row,
+            0,
+            DOCUMENTS,
+            DOCUMENT_BITS,
+        )
+        document_end_row = tl.load(
+            document_offsets + key_end_document + 1,
+        ).to(tl.int64) - 1
+        last_query_row = tl.minimum(
+            document_end_row,
+            key_end_row + local_window - 1,
+        )
+        last_query_row = tl.minimum(last_query_row, logical_terminal - 1)
+        last_query_block = last_query_row // ATTENTION_BLOCK
+        query_count = last_query_block - block + 1
+        tl.store(query_counts + block, query_count)
+        query_live = slot_in_capacity & (slots < query_count)
+        tl.store(
+            query_indices + matrix_base + slots,
+            block + slots,
+            mask=query_live,
+        )
+        block += program_count
 
 
 @triton.jit
 def _compact_attention_live_list_kernel(
     candidate_counts,
     candidate_indices,
+    logical_row_terminal,
     live_offsets,
     live_list,
-    block_count,
+    ROW_CAPACITY: tl.constexpr,
+    ATTENTION_BLOCK: tl.constexpr,
+    BLOCK_CAPACITY: tl.constexpr,
     CANDIDATE_CAPACITY: tl.constexpr,
     CANDIDATE_BLOCK: tl.constexpr,
+    SCAN_BLOCK: tl.constexpr,
 ):
-    block = tl.program_id(0)
+    logical_terminal = tl.minimum(
+        tl.maximum(tl.load(logical_row_terminal).to(tl.int64), 0),
+        ROW_CAPACITY,
+    )
+    live_block_terminal = tl.minimum(
+        (logical_terminal + ATTENTION_BLOCK - 1) // ATTENTION_BLOCK,
+        BLOCK_CAPACITY,
+    )
+    block_lanes = tl.arange(0, SCAN_BLOCK)
     slots = tl.arange(0, CANDIDATE_BLOCK)
-    live_block = block < block_count
-    count = tl.load(candidate_counts + block, mask=live_block, other=0)
-    live = live_block & (slots < count)
-    source = block * CANDIDATE_CAPACITY + slots
-    destination = tl.load(
-        live_offsets + block,
-        mask=live_block,
-        other=0,
-    ).to(tl.int64) + slots
-    values = tl.load(candidate_indices + source, mask=live, other=0)
-    tl.store(live_list + destination, values, mask=live)
+    slot_in_capacity = slots < CANDIDATE_CAPACITY
+    running = tl.zeros((), dtype=tl.int32)
+    block_start = 0
+    while block_start < live_block_terminal:
+        blocks = block_start + block_lanes
+        live_blocks = blocks < live_block_terminal
+        counts = tl.load(
+            candidate_counts + blocks,
+            mask=live_blocks,
+            other=0,
+        ).to(tl.int32)
+        inclusive = tl.cumsum(counts, axis=0)
+        starts = running + inclusive - counts
+        tl.store(live_offsets + blocks, starts, mask=live_blocks)
+
+        live = (
+            live_blocks[:, None]
+            & slot_in_capacity[None, :]
+            & (slots[None, :] < counts[:, None])
+        )
+        source = (
+            blocks[:, None] * CANDIDATE_CAPACITY + slots[None, :]
+        )
+        destination = starts[:, None].to(tl.int64) + slots[None, :]
+        values = tl.load(candidate_indices + source, mask=live, other=0)
+        tl.store(live_list + destination, values, mask=live)
+        running += tl.sum(counts, axis=0)
+        block_start += SCAN_BLOCK
+    tl.store(live_offsets + live_block_terminal, running)
 
 
 def allocate_sparse_attention_band_tensors(
@@ -586,7 +620,7 @@ def allocate_sparse_attention_band_tensors(
     document_ids = torch.empty(
         row_count, dtype=torch.int64, device=device
     )
-    candidate_counts = torch.empty(
+    candidate_counts = torch.zeros(
         block_count, dtype=torch.int32, device=device
     )
     candidate_indices = torch.empty(
@@ -594,15 +628,15 @@ def allocate_sparse_attention_band_tensors(
         dtype=torch.int32,
         device=device,
     )
-    query_counts = torch.empty_like(candidate_counts)
+    query_counts = torch.zeros_like(candidate_counts)
     query_indices = torch.empty_like(candidate_indices)
-    live_offsets = torch.empty(
+    live_offsets = torch.zeros(
         block_count + 1,
         dtype=torch.int32,
         device=device,
     )
     list_capacity = block_count * candidate_capacity
-    live_list = torch.empty(
+    live_list = torch.zeros(
         list_capacity,
         dtype=torch.int32,
         device=device,
@@ -644,7 +678,11 @@ def fill_sparse_attention_band_tensors(
         raise ValueError("attention document count exceeds its offset carrier")
     block_count = candidate_counts.shape[0]
     candidate_capacity = candidate_indices.shape[1]
-    grid = (max(triton.cdiv(row_count, 256), block_count),)
+    programs = _layout_program_count(
+        max(row_count, block_count * block_size),
+        256,
+    )
+    grid = (programs,)
     _sparse_attention_band_kernel[grid](
         document_offsets,
         positions,
@@ -654,26 +692,28 @@ def fill_sparse_attention_band_tensors(
         candidate_indices,
         query_counts,
         query_indices,
-        row_count,
-        block_count,
         local_window,
         DOCUMENTS=document_count,
         DOCUMENT_BITS=max(1, document_count.bit_length()),
         ATTENTION_BLOCK=block_size,
         CANDIDATE_CAPACITY=candidate_capacity,
         CANDIDATE_BLOCK=triton.next_power_of_2(candidate_capacity),
-        ROWS=256,
+        ROW_CAPACITY=row_count,
+        BLOCK_CAPACITY=block_count,
+        BLOCK_ROWS=256,
     )
-    live_offsets[:1].zero_()
-    torch.cumsum(candidate_counts, 0, dtype=torch.int32, out=live_offsets[1:])
-    _compact_attention_live_list_kernel[(block_count,)](
+    _compact_attention_live_list_kernel[(1,)](
         candidate_counts,
         candidate_indices,
+        logical_row_terminal,
         live_offsets,
         live_list,
-        block_count,
+        ROW_CAPACITY=row_count,
+        ATTENTION_BLOCK=block_size,
+        BLOCK_CAPACITY=block_count,
         CANDIDATE_CAPACITY=candidate_capacity,
         CANDIDATE_BLOCK=triton.next_power_of_2(candidate_capacity),
+        SCAN_BLOCK=128,
     )
 
 
