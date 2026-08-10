@@ -27,17 +27,23 @@ def _position_embedding_forward_kernel(
     column_live = columns < WIDTH
     base = tl.load(row_base)
     ordinal = tl.load(ordinals + base + row).to(tl.int64)
-    accum = tl.zeros((BLOCK,), tl.float32)
-    for coordinate in range(0, 2):
-        value = scale if coordinate == 0 else ordinal
-        for radix in range(0, RADICES):
-            digit = (value >> (8 * radix)) & 255
-            index = coordinate * RADICES * 256 + radix * 256 + digit
-            accum += tl.load(
-                weight + index * WIDTH + columns,
-                mask=column_live,
-                other=0.0,
-            )
+    radices = tl.arange(0, RADICES)
+    scale_value = scale.to(tl.int64)
+    scale_digits = (scale_value >> (8 * radices)) & 255
+    scale_indices = radices * 256 + scale_digits
+    ordinal_digits = (ordinal >> (8 * radices)) & 255
+    ordinal_indices = RADICES * 256 + radices * 256 + ordinal_digits
+    scale_embeddings = tl.load(
+        weight + scale_indices[:, None] * WIDTH + columns[None, :],
+        mask=column_live[None, :],
+        other=0.0,
+    ).to(tl.float32)
+    ordinal_embeddings = tl.load(
+        weight + ordinal_indices[:, None] * WIDTH + columns[None, :],
+        mask=column_live[None, :],
+        other=0.0,
+    ).to(tl.float32)
+    accum = tl.sum(scale_embeddings + ordinal_embeddings, axis=0)
     tl.store(
         output + row * WIDTH + columns,
         accum * (2 * RADICES) ** -0.5,
@@ -70,16 +76,24 @@ def _position_embedding_backward_kernel(
         mask=column_live,
         other=0.0,
     ).to(tl.float32) * (2 * RADICES) ** -0.5
-    for coordinate in range(0, 2):
-        value = scale if coordinate == 0 else ordinal
-        for radix in range(0, RADICES):
-            digit = (value >> (8 * radix)) & 255
-            index = coordinate * RADICES * 256 + radix * 256 + digit
-            tl.atomic_add(
-                weight_gradient + index * WIDTH + columns,
-                row_gradient,
-                mask=column_live,
-            )
+    radices = tl.arange(0, RADICES)
+    scale_value = scale.to(tl.int64)
+    scale_digits = (scale_value >> (8 * radices)) & 255
+    scale_indices = radices * 256 + scale_digits
+    ordinal_digits = (ordinal >> (8 * radices)) & 255
+    ordinal_indices = RADICES * 256 + radices * 256 + ordinal_digits
+    gradient = row_gradient[None, :]
+    live = column_live[None, :]
+    tl.atomic_add(
+        weight_gradient + scale_indices[:, None] * WIDTH + columns[None, :],
+        gradient,
+        mask=live,
+    )
+    tl.atomic_add(
+        weight_gradient + ordinal_indices[:, None] * WIDTH + columns[None, :],
+        gradient,
+        mask=live,
+    )
 
 
 class _CountedPositionEmbedding(torch.autograd.Function):
