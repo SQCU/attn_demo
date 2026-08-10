@@ -9,6 +9,20 @@ import triton
 import triton.language as tl
 
 
+_RVQ_MAX_PROGRAMS = 128
+_POSITION_MAX_RADICES = 8
+
+
+def _rvq_program_count(row_capacity: int, block_rows: int) -> int:
+    return max(
+        1,
+        min(
+            _RVQ_MAX_PROGRAMS,
+            triton.cdiv(row_capacity, block_rows),
+        ),
+    )
+
+
 @dataclass(slots=True)
 class CountedEpsilonZTCFieldRVQWorkspace:
     """Caller-owned arenas for one differentiable field-program encode.
@@ -38,6 +52,19 @@ class CountedEpsilonZTCFieldRVQWorkspace:
     token_document_offsets: torch.Tensor
     entropy_counts: torch.Tensor
     entropy_bits_per_document: torch.Tensor
+    field_location_gradient: torch.Tensor
+    field_precision_gradient: torch.Tensor
+    position_weight_gradient: torch.Tensor
+    position_feature_gradient: torch.Tensor
+    source_projection_input_gradient: torch.Tensor
+    document_source_gradient: torch.Tensor
+    document_feature_gradient: torch.Tensor
+    reconstruction_contribution_gradient: torch.Tensor
+    reconstruction_source_gradient: torch.Tensor
+    reconstruction_base_gradient: torch.Tensor
+    public_vector_gradient: torch.Tensor
+    fit_source_gradient: torch.Tensor
+    fit_reconstructed_gradient: torch.Tensor
 
 
 def allocate_counted_epsilon_ztc_field_rvq_workspace(
@@ -93,7 +120,7 @@ def allocate_counted_epsilon_ztc_field_rvq_workspace(
             row_capacity, 4, dtype=torch.float32, device=device
         ),
         fit_statistics=torch.empty(
-            (row_capacity + 127) // 128,
+            _RVQ_MAX_PROGRAMS,
             2,
             dtype=torch.float32,
             device=device,
@@ -108,6 +135,48 @@ def allocate_counted_epsilon_ztc_field_rvq_workspace(
         entropy_bits_per_document=torch.empty(
             (), dtype=torch.float32, device=device
         ),
+        field_location_gradient=torch.empty(
+            row_capacity, 4, dtype=torch.float32, device=device
+        ),
+        field_precision_gradient=torch.empty(
+            row_capacity, 4, dtype=torch.float32, device=device
+        ),
+        position_weight_gradient=torch.empty(
+            2 * _POSITION_MAX_RADICES * 256,
+            latent_dim,
+            dtype=feature_dtype,
+            device=device,
+        ),
+        position_feature_gradient=torch.empty(
+            row_capacity, latent_dim, dtype=feature_dtype, device=device
+        ),
+        source_projection_input_gradient=torch.empty(
+            row_capacity, 8, dtype=torch.float32, device=device
+        ),
+        document_source_gradient=torch.empty(
+            row_capacity, latent_dim, dtype=feature_dtype, device=device
+        ),
+        document_feature_gradient=torch.empty(
+            row_capacity, latent_dim, dtype=feature_dtype, device=device
+        ),
+        reconstruction_contribution_gradient=torch.empty(
+            row_capacity, 8, dtype=torch.float32, device=device
+        ),
+        reconstruction_source_gradient=torch.empty(
+            row_capacity, 8, dtype=torch.float32, device=device
+        ),
+        reconstruction_base_gradient=torch.empty(
+            8, dtype=torch.float32, device=device
+        ),
+        public_vector_gradient=torch.empty(
+            row_capacity, 8, dtype=torch.float32, device=device
+        ),
+        fit_source_gradient=torch.empty(
+            row_capacity, 8, dtype=torch.float32, device=device
+        ),
+        fit_reconstructed_gradient=torch.empty(
+            row_capacity, 8, dtype=torch.float32, device=device
+        ),
     )
 
 
@@ -117,22 +186,23 @@ def _bound_document_offsets_kernel(
     logical_row_count,
     destination_offsets,
     DOCUMENTS: tl.constexpr,
-    DOCUMENT_CAPACITY: tl.constexpr,
     ROW_CAPACITY: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
-    indices = tl.arange(0, BLOCK)
-    live = indices <= DOCUMENTS
-    terminal = tl.minimum(tl.load(logical_row_count), ROW_CAPACITY)
-    offsets = tl.load(source_offsets + indices, mask=live, other=0)
-    offsets = tl.maximum(0, tl.minimum(offsets, terminal))
-    tl.store(destination_offsets + indices, offsets, mask=live)
-    # Keep the unused document tail deterministic without making it live.
-    tl.store(
-        destination_offsets + indices,
-        terminal,
-        mask=(indices > DOCUMENTS) & (indices <= DOCUMENT_CAPACITY),
+    terminal = tl.minimum(
+        tl.maximum(tl.load(logical_row_count).to(tl.int64), 0),
+        ROW_CAPACITY,
     )
+    index_start = tl.program_id(0) * BLOCK
+    index_step = tl.num_programs(0) * BLOCK
+    lanes = tl.arange(0, BLOCK)
+    while index_start <= DOCUMENTS:
+        indices = index_start + lanes
+        live = indices <= DOCUMENTS
+        offsets = tl.load(source_offsets + indices, mask=live, other=0)
+        offsets = tl.maximum(0, tl.minimum(offsets, terminal))
+        tl.store(destination_offsets + indices, offsets, mask=live)
+        index_start += index_step
 
 
 @triton.jit
@@ -145,23 +215,31 @@ def _document_ids_kernel(
     SEARCH_STEPS: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
-    rows = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    terminal = tl.minimum(tl.load(logical_row_count), ROW_CAPACITY)
-    live = rows < terminal
-    lower = tl.zeros(rows.shape, tl.int64)
-    upper = DOCUMENTS + tl.zeros(rows.shape, tl.int64)
-    for _ in range(SEARCH_STEPS):
-        middle = (lower + upper) // 2
-        probe = middle < upper
-        stop = tl.load(
-            document_offsets + middle + 1,
-            mask=live & probe,
-            other=terminal,
-        )
-        before_stop = rows < stop
-        upper = tl.where(live & probe & before_stop, middle, upper)
-        lower = tl.where(live & probe & ~before_stop, middle + 1, lower)
-    tl.store(document_ids + rows, lower, mask=live)
+    terminal = tl.minimum(
+        tl.maximum(tl.load(logical_row_count).to(tl.int64), 0),
+        ROW_CAPACITY,
+    )
+    row_start = tl.program_id(0) * BLOCK
+    row_step = tl.num_programs(0) * BLOCK
+    lanes = tl.arange(0, BLOCK)
+    while row_start < terminal:
+        rows = row_start + lanes
+        live = rows < terminal
+        lower = tl.zeros(rows.shape, tl.int64)
+        upper = DOCUMENTS + tl.zeros(rows.shape, tl.int64)
+        for _ in range(SEARCH_STEPS):
+            middle = (lower + upper) // 2
+            probe = middle < upper
+            stop = tl.load(
+                document_offsets + middle + 1,
+                mask=live & probe,
+                other=terminal,
+            )
+            before_stop = rows < stop
+            upper = tl.where(live & probe & before_stop, middle, upper)
+            lower = tl.where(live & probe & ~before_stop, middle + 1, lower)
+        tl.store(document_ids + rows, lower, mask=live)
+        row_start += row_step
 
 
 def prepare_counted_epsilon_ztc_documents(
@@ -176,17 +254,19 @@ def prepare_counted_epsilon_ztc_documents(
         raise ValueError(
             "epsilon-ZTC RVQ document count exceeds workspace capacity"
         )
-    block = triton.next_power_of_2(workspace.document_capacity + 1)
-    _bound_document_offsets_kernel[(1,)](
+    _bound_document_offsets_kernel[
+        (_rvq_program_count(document_count + 1, 128),)
+    ](
         document_offsets,
         logical_row_count,
         workspace.document_offsets,
         DOCUMENTS=document_count,
-        DOCUMENT_CAPACITY=workspace.document_capacity,
         ROW_CAPACITY=workspace.row_capacity,
-        BLOCK=block,
+        BLOCK=128,
     )
-    _document_ids_kernel[(triton.cdiv(workspace.row_capacity, 128),)](
+    _document_ids_kernel[
+        (_rvq_program_count(workspace.row_capacity, 128),)
+    ](
         workspace.document_offsets,
         logical_row_count,
         workspace.document_ids,
@@ -207,28 +287,28 @@ def _initialize_program_statistics_kernel(
     entropy_counts,
     entropy_bits,
     DOCUMENTS: tl.constexpr,
-    DOCUMENT_CAPACITY: tl.constexpr,
     STAGES: tl.constexpr,
     CODEBOOK_SIZE: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
-    indices = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    tl.store(
-        token_offsets + indices,
-        indices * STAGES,
-        mask=indices <= DOCUMENTS,
-    )
-    tl.store(
-        token_offsets + indices,
-        DOCUMENTS * STAGES,
-        mask=(indices > DOCUMENTS) & (indices <= DOCUMENT_CAPACITY),
-    )
-    tl.store(
-        entropy_counts + indices,
-        0.0,
-        mask=indices < STAGES * CODEBOOK_SIZE,
-    )
-    tl.store(entropy_bits, 0.0, mask=indices == 0)
+    item_count = tl.maximum(DOCUMENTS + 1, STAGES * CODEBOOK_SIZE)
+    index_start = tl.program_id(0) * BLOCK
+    index_step = tl.num_programs(0) * BLOCK
+    lanes = tl.arange(0, BLOCK)
+    while index_start < item_count:
+        indices = index_start + lanes
+        tl.store(
+            token_offsets + indices,
+            indices * STAGES,
+            mask=indices <= DOCUMENTS,
+        )
+        tl.store(
+            entropy_counts + indices,
+            0.0,
+            mask=indices < STAGES * CODEBOOK_SIZE,
+        )
+        tl.store(entropy_bits, 0.0, mask=indices == 0)
+        index_start += index_step
 
 
 @triton.jit
@@ -241,12 +321,15 @@ def _count_program_ids_kernel(
 ):
     document = tl.program_id(0)
     stage = tl.program_id(1)
-    code = tl.load(stage_ids + document * STAGES + stage).to(tl.int64)
-    tl.atomic_add(
-        entropy_counts + stage * CODEBOOK_SIZE + code,
-        1.0,
-        mask=(document < DOCUMENTS) & (stage < STAGES),
-    )
+    document_step = tl.num_programs(0)
+    while document < DOCUMENTS:
+        code = tl.load(stage_ids + document * STAGES + stage).to(tl.int64)
+        tl.atomic_add(
+            entropy_counts + stage * CODEBOOK_SIZE + code,
+            1.0,
+            mask=stage < STAGES,
+        )
+        document += document_step
 
 
 @triton.jit
@@ -283,20 +366,26 @@ def publish_counted_epsilon_ztc_program_statistics(
 
     document_count = stage_ids.shape[0]
     item_count = max(
-        workspace.document_capacity + 1,
+        document_count + 1,
         workspace.stage_count * workspace.codebook_size,
     )
-    _initialize_program_statistics_kernel[(triton.cdiv(item_count, 128),)](
+    _initialize_program_statistics_kernel[
+        (_rvq_program_count(item_count, 128),)
+    ](
         workspace.token_document_offsets,
         workspace.entropy_counts,
         workspace.entropy_bits_per_document,
         DOCUMENTS=document_count,
-        DOCUMENT_CAPACITY=workspace.document_capacity,
         STAGES=workspace.stage_count,
         CODEBOOK_SIZE=workspace.codebook_size,
         BLOCK=128,
     )
-    _count_program_ids_kernel[(document_count, workspace.stage_count)](
+    _count_program_ids_kernel[
+        (
+            _rvq_program_count(document_count, 1),
+            workspace.stage_count,
+        )
+    ](
         stage_ids,
         workspace.entropy_counts,
         DOCUMENTS=document_count,
@@ -325,22 +414,30 @@ def _field_vectors_forward_kernel(
     ROW_CAPACITY: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
-    rows = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    terminal = tl.minimum(tl.load(logical_row_count), ROW_CAPACITY)
-    live = rows < terminal
-    for coordinate in range(4):
-        value = tl.load(
-            location + rows * 4 + coordinate, mask=live, other=0.0
-        ).to(tl.float32)
-        tl.store(output + rows * 8 + coordinate, value, mask=live)
-        positive = tl.load(
-            precision + rows * 4 + coordinate, mask=live, other=1.0
-        ).to(tl.float32)
-        tl.store(
-            output + rows * 8 + 4 + coordinate,
-            tl.log(positive),
-            mask=live,
-        )
+    terminal = tl.minimum(
+        tl.maximum(tl.load(logical_row_count).to(tl.int64), 0),
+        ROW_CAPACITY,
+    )
+    row_start = tl.program_id(0) * BLOCK
+    row_step = tl.num_programs(0) * BLOCK
+    lanes = tl.arange(0, BLOCK)
+    while row_start < terminal:
+        rows = row_start + lanes
+        live = rows < terminal
+        for coordinate in range(4):
+            value = tl.load(
+                location + rows * 4 + coordinate, mask=live, other=0.0
+            ).to(tl.float32)
+            tl.store(output + rows * 8 + coordinate, value, mask=live)
+            positive = tl.load(
+                precision + rows * 4 + coordinate, mask=live, other=1.0
+            ).to(tl.float32)
+            tl.store(
+                output + rows * 8 + 4 + coordinate,
+                tl.log(positive),
+                mask=live,
+            )
+        row_start += row_step
 
 
 @triton.jit
@@ -355,46 +452,63 @@ def _field_vectors_backward_kernel(
     GRADIENT_COLUMN_STRIDE: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
-    rows = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    terminal = tl.minimum(tl.load(logical_row_count), ROW_CAPACITY)
-    physical = rows < ROW_CAPACITY
-    live = rows < terminal
-    for coordinate in range(4):
-        location_value = tl.load(
-            output_gradient
-            + rows * GRADIENT_ROW_STRIDE
-            + coordinate * GRADIENT_COLUMN_STRIDE,
-            mask=live,
-            other=0.0,
-        )
-        precision_value = tl.load(
-            precision + rows * 4 + coordinate,
-            mask=live,
-            other=1.0,
-        ).to(tl.float32)
-        precision_value_gradient = tl.load(
-            output_gradient
-            + rows * GRADIENT_ROW_STRIDE
-            + (4 + coordinate) * GRADIENT_COLUMN_STRIDE,
-            mask=live,
-            other=0.0,
-        ).to(tl.float32) / precision_value
-        tl.store(
-            location_gradient + rows * 4 + coordinate,
-            tl.where(live, location_value, 0.0),
-            mask=physical,
-        )
-        tl.store(
-            precision_gradient + rows * 4 + coordinate,
-            tl.where(live, precision_value_gradient, 0.0),
-            mask=physical,
-        )
+    terminal = tl.minimum(
+        tl.maximum(tl.load(logical_row_count).to(tl.int64), 0),
+        ROW_CAPACITY,
+    )
+    row_start = tl.program_id(0) * BLOCK
+    row_step = tl.num_programs(0) * BLOCK
+    lanes = tl.arange(0, BLOCK)
+    while row_start < terminal:
+        rows = row_start + lanes
+        live = rows < terminal
+        for coordinate in range(4):
+            location_value = tl.load(
+                output_gradient
+                + rows * GRADIENT_ROW_STRIDE
+                + coordinate * GRADIENT_COLUMN_STRIDE,
+                mask=live,
+                other=0.0,
+            )
+            precision_value = tl.load(
+                precision + rows * 4 + coordinate,
+                mask=live,
+                other=1.0,
+            ).to(tl.float32)
+            precision_value_gradient = tl.load(
+                output_gradient
+                + rows * GRADIENT_ROW_STRIDE
+                + (4 + coordinate) * GRADIENT_COLUMN_STRIDE,
+                mask=live,
+                other=0.0,
+            ).to(tl.float32) / precision_value
+            tl.store(
+                location_gradient + rows * 4 + coordinate,
+                location_value,
+                mask=live,
+            )
+            tl.store(
+                precision_gradient + rows * 4 + coordinate,
+                precision_value_gradient,
+                mask=live,
+            )
+        row_start += row_step
 
 
 class _CountedFieldVectors(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, location, precision, logical_row_count, output):
-        _field_vectors_forward_kernel[(triton.cdiv(output.shape[0], 128),)](
+    def forward(
+        ctx,
+        location,
+        precision,
+        logical_row_count,
+        output,
+        location_gradient,
+        precision_gradient,
+    ):
+        _field_vectors_forward_kernel[
+            (_rvq_program_count(output.shape[0], 128),)
+        ](
             location,
             precision,
             logical_row_count,
@@ -403,17 +517,25 @@ class _CountedFieldVectors(torch.autograd.Function):
             BLOCK=128,
         )
         ctx.mark_dirty(output)
-        ctx.save_for_backward(precision, logical_row_count)
+        ctx.save_for_backward(
+            precision,
+            logical_row_count,
+            location_gradient,
+            precision_gradient,
+        )
         return output
 
     @staticmethod
     def backward(ctx, output_gradient):
-        precision, logical_row_count = ctx.saved_tensors
-        location_gradient = torch.empty_like(precision)
-        precision_gradient = torch.empty_like(precision)
-        _field_vectors_backward_kernel[(
-            triton.cdiv(precision.shape[0], 128),
-        )](
+        (
+            precision,
+            logical_row_count,
+            location_gradient,
+            precision_gradient,
+        ) = ctx.saved_tensors
+        _field_vectors_backward_kernel[
+            (_rvq_program_count(precision.shape[0], 128),)
+        ](
             output_gradient,
             precision,
             logical_row_count,
@@ -424,7 +546,14 @@ class _CountedFieldVectors(torch.autograd.Function):
             GRADIENT_COLUMN_STRIDE=output_gradient.stride(1),
             BLOCK=128,
         )
-        return location_gradient, precision_gradient, None, None
+        return (
+            location_gradient,
+            precision_gradient,
+            None,
+            None,
+            None,
+            None,
+        )
 
 
 def counted_epsilon_ztc_field_vectors(
@@ -432,17 +561,25 @@ def counted_epsilon_ztc_field_vectors(
     precision: torch.Tensor,
     logical_row_count: torch.Tensor,
     output: torch.Tensor,
+    location_gradient: torch.Tensor,
+    precision_gradient: torch.Tensor,
 ) -> torch.Tensor:
     """Form the eight codec coordinates for only device-published rows."""
 
     return _CountedFieldVectors.apply(
-        location, precision, logical_row_count, output
+        location,
+        precision,
+        logical_row_count,
+        output,
+        location_gradient,
+        precision_gradient,
     )
 
 
 @triton.jit
 def _position_embedding_forward_kernel(
-    positions,
+    scale_ids,
+    ordinals,
     weight,
     logical_row_count,
     output,
@@ -451,32 +588,40 @@ def _position_embedding_forward_kernel(
     RADICES: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
+    terminal = tl.minimum(
+        tl.maximum(tl.load(logical_row_count).to(tl.int64), 0),
+        ROW_CAPACITY,
+    )
     row = tl.program_id(0)
-    if row >= tl.minimum(tl.load(logical_row_count), ROW_CAPACITY):
-        return
+    row_step = tl.num_programs(0)
     columns = tl.program_id(1) * BLOCK + tl.arange(0, BLOCK)
     column_live = columns < WIDTH
-    accum = tl.zeros((BLOCK,), tl.float32)
-    for coordinate in range(2):
-        value = tl.load(positions + row * 2 + coordinate).to(tl.int64)
-        for radix in range(RADICES):
-            digit = (value >> (8 * radix)) & 255
-            index = coordinate * RADICES * 256 + radix * 256 + digit
-            accum += tl.load(
-                weight + index * WIDTH + columns,
-                mask=column_live,
-                other=0.0,
-            )
-    tl.store(
-        output + row * WIDTH + columns,
-        accum * (2 * RADICES) ** -0.5,
-        mask=column_live,
-    )
+    while row < terminal:
+        accum = tl.zeros((BLOCK,), tl.float32)
+        for coordinate in range(2):
+            coordinate_values = scale_ids if coordinate == 0 else ordinals
+            value = tl.load(coordinate_values + row)
+            value = value.to(tl.int64)
+            for radix in range(RADICES):
+                digit = (value >> (8 * radix)) & 255
+                index = coordinate * RADICES * 256 + radix * 256 + digit
+                accum += tl.load(
+                    weight + index * WIDTH + columns,
+                    mask=column_live,
+                    other=0.0,
+                )
+        tl.store(
+            output + row * WIDTH + columns,
+            accum * (2 * RADICES) ** -0.5,
+            mask=column_live,
+        )
+        row += row_step
 
 
 @triton.jit
 def _position_embedding_backward_kernel(
-    positions,
+    scale_ids,
+    ordinals,
     output_gradient,
     logical_row_count,
     weight_gradient,
@@ -487,41 +632,59 @@ def _position_embedding_backward_kernel(
     GRADIENT_COLUMN_STRIDE: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
+    terminal = tl.minimum(
+        tl.maximum(tl.load(logical_row_count).to(tl.int64), 0),
+        ROW_CAPACITY,
+    )
     row = tl.program_id(0)
-    if row >= tl.minimum(tl.load(logical_row_count), ROW_CAPACITY):
-        return
+    row_step = tl.num_programs(0)
     columns = tl.program_id(1) * BLOCK + tl.arange(0, BLOCK)
     column_live = columns < WIDTH
-    gradient = tl.load(
-        output_gradient
-        + row * GRADIENT_ROW_STRIDE
-        + columns * GRADIENT_COLUMN_STRIDE,
-        mask=column_live,
-        other=0.0,
-    ).to(tl.float32) * (2 * RADICES) ** -0.5
-    for coordinate in range(2):
-        value = tl.load(positions + row * 2 + coordinate).to(tl.int64)
-        for radix in range(RADICES):
-            digit = (value >> (8 * radix)) & 255
-            index = coordinate * RADICES * 256 + radix * 256 + digit
-            tl.atomic_add(
-                weight_gradient + index * WIDTH + columns,
-                gradient,
-                mask=column_live,
-            )
+    while row < terminal:
+        gradient = tl.load(
+            output_gradient
+            + row * GRADIENT_ROW_STRIDE
+            + columns * GRADIENT_COLUMN_STRIDE,
+            mask=column_live,
+            other=0.0,
+        ).to(tl.float32) * (2 * RADICES) ** -0.5
+        for coordinate in range(2):
+            coordinate_values = scale_ids if coordinate == 0 else ordinals
+            value = tl.load(coordinate_values + row)
+            value = value.to(tl.int64)
+            for radix in range(RADICES):
+                digit = (value >> (8 * radix)) & 255
+                index = coordinate * RADICES * 256 + radix * 256 + digit
+                tl.atomic_add(
+                    weight_gradient + index * WIDTH + columns,
+                    gradient,
+                    mask=column_live,
+                )
+        row += row_step
 
 
 class _CountedPositionEmbedding(torch.autograd.Function):
     @staticmethod
     def forward(
-        ctx, positions, weight, logical_row_count, output, radix_count
+        ctx,
+        scale_ids,
+        ordinals,
+        weight,
+        logical_row_count,
+        output,
+        weight_gradient,
+        radix_count,
     ):
         width = weight.shape[1]
         block = min(256, triton.next_power_of_2(width))
-        _position_embedding_forward_kernel[(
-            output.shape[0], triton.cdiv(width, block)
-        )](
-            positions,
+        _position_embedding_forward_kernel[
+            (
+                _rvq_program_count(output.shape[0], 1),
+                triton.cdiv(width, block),
+            )
+        ](
+            scale_ids,
+            ordinals,
             weight,
             logical_row_count,
             output,
@@ -531,50 +694,69 @@ class _CountedPositionEmbedding(torch.autograd.Function):
             BLOCK=block,
         )
         ctx.mark_dirty(output)
-        ctx.save_for_backward(positions, logical_row_count)
+        ctx.save_for_backward(
+            scale_ids,
+            ordinals,
+            logical_row_count,
+            weight_gradient,
+        )
         ctx.weight_shape = weight.shape
         ctx.radix_count = radix_count
         return output
 
     @staticmethod
     def backward(ctx, output_gradient):
-        positions, logical_row_count = ctx.saved_tensors
+        (
+            scale_ids,
+            ordinals,
+            logical_row_count,
+            weight_gradient,
+        ) = ctx.saved_tensors
         width = ctx.weight_shape[1]
         block = min(256, triton.next_power_of_2(width))
-        weight_gradient = torch.zeros(
-            ctx.weight_shape,
-            dtype=output_gradient.dtype,
-            device=output_gradient.device,
-        )
-        _position_embedding_backward_kernel[(
-            positions.shape[0], triton.cdiv(width, block)
-        )](
-            positions,
+        weight_gradient = weight_gradient[: ctx.weight_shape[0]]
+        weight_gradient.zero_()
+        _position_embedding_backward_kernel[
+            (
+                _rvq_program_count(scale_ids.shape[0], 1),
+                triton.cdiv(width, block),
+            )
+        ](
+            scale_ids,
+            ordinals,
             output_gradient,
             logical_row_count,
             weight_gradient,
-            ROW_CAPACITY=positions.shape[0],
+            ROW_CAPACITY=scale_ids.shape[0],
             WIDTH=width,
             RADICES=ctx.radix_count,
             GRADIENT_ROW_STRIDE=output_gradient.stride(0),
             GRADIENT_COLUMN_STRIDE=output_gradient.stride(1),
             BLOCK=block,
         )
-        return None, weight_gradient, None, None, None
+        return None, None, weight_gradient, None, None, None, None
 
 
 def counted_epsilon_ztc_field_position_embedding(
-    positions: torch.Tensor,
+    scale_ids: torch.Tensor,
+    ordinals: torch.Tensor,
     weight: torch.Tensor,
     logical_row_count: torch.Tensor,
     output: torch.Tensor,
+    weight_gradient: torch.Tensor,
     *,
     radix_count: int,
 ) -> torch.Tensor:
     """Embed exact scale/Morton pairs without reading the Kcap tail."""
 
     return _CountedPositionEmbedding.apply(
-        positions, weight, logical_row_count, output, radix_count
+        scale_ids,
+        ordinals,
+        weight,
+        logical_row_count,
+        output,
+        weight_gradient,
+        radix_count,
     )
 
 
@@ -588,21 +770,29 @@ def _copy_counted_forward_kernel(
     BLOCK_ROWS: tl.constexpr,
     BLOCK_COLUMNS: tl.constexpr,
 ):
-    rows = tl.program_id(0) * BLOCK_ROWS + tl.arange(0, BLOCK_ROWS)
+    terminal = tl.minimum(
+        tl.maximum(tl.load(logical_row_count).to(tl.int64), 0),
+        ROW_CAPACITY,
+    )
+    row_start = tl.program_id(0) * BLOCK_ROWS
+    row_step = tl.num_programs(0) * BLOCK_ROWS
     columns = (
         tl.program_id(1) * BLOCK_COLUMNS + tl.arange(0, BLOCK_COLUMNS)
     )
-    live = rows < tl.minimum(tl.load(logical_row_count), ROW_CAPACITY)
-    value = tl.load(
-        source + rows[:, None] * WIDTH + columns[None, :],
-        mask=live[:, None] & (columns[None, :] < WIDTH),
-        other=0.0,
-    )
-    tl.store(
-        destination + rows[:, None] * WIDTH + columns[None, :],
-        value,
-        mask=live[:, None] & (columns[None, :] < WIDTH),
-    )
+    while row_start < terminal:
+        rows = row_start + tl.arange(0, BLOCK_ROWS)
+        live = rows < terminal
+        value = tl.load(
+            source + rows[:, None] * WIDTH + columns[None, :],
+            mask=live[:, None] & (columns[None, :] < WIDTH),
+            other=0.0,
+        )
+        tl.store(
+            destination + rows[:, None] * WIDTH + columns[None, :],
+            value,
+            mask=live[:, None] & (columns[None, :] < WIDTH),
+        )
+        row_start += row_step
 
 
 @triton.jit
@@ -617,31 +807,38 @@ def _copy_counted_backward_kernel(
     BLOCK_ROWS: tl.constexpr,
     BLOCK_COLUMNS: tl.constexpr,
 ):
-    rows = tl.program_id(0) * BLOCK_ROWS + tl.arange(0, BLOCK_ROWS)
+    terminal = tl.minimum(
+        tl.maximum(tl.load(logical_row_count).to(tl.int64), 0),
+        ROW_CAPACITY,
+    )
+    row_start = tl.program_id(0) * BLOCK_ROWS
+    row_step = tl.num_programs(0) * BLOCK_ROWS
     columns = (
         tl.program_id(1) * BLOCK_COLUMNS + tl.arange(0, BLOCK_COLUMNS)
     )
-    live = rows < tl.minimum(tl.load(logical_row_count), ROW_CAPACITY)
-    physical = rows < ROW_CAPACITY
-    value = tl.load(
-        output_gradient
-        + rows[:, None] * GRADIENT_ROW_STRIDE
-        + columns[None, :] * GRADIENT_COLUMN_STRIDE,
-        mask=live[:, None] & (columns[None, :] < WIDTH),
-        other=0.0,
-    )
-    tl.store(
-        input_gradient + rows[:, None] * WIDTH + columns[None, :],
-        tl.where(live[:, None], value, 0.0),
-        mask=physical[:, None] & (columns[None, :] < WIDTH),
-    )
+    while row_start < terminal:
+        rows = row_start + tl.arange(0, BLOCK_ROWS)
+        live = rows < terminal
+        value = tl.load(
+            output_gradient
+            + rows[:, None] * GRADIENT_ROW_STRIDE
+            + columns[None, :] * GRADIENT_COLUMN_STRIDE,
+            mask=live[:, None] & (columns[None, :] < WIDTH),
+            other=0.0,
+        )
+        tl.store(
+            input_gradient + rows[:, None] * WIDTH + columns[None, :],
+            value,
+            mask=live[:, None] & (columns[None, :] < WIDTH),
+        )
+        row_start += row_step
 
 
 class _CopyCounted(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, source, logical_row_count, destination):
+    def forward(ctx, source, logical_row_count, destination, input_gradient):
         grid = (
-            triton.cdiv(source.shape[0], 16),
+            _rvq_program_count(source.shape[0], 16),
             triton.cdiv(source.shape[1], 64),
         )
         _copy_counted_forward_kernel[grid](
@@ -654,22 +851,15 @@ class _CopyCounted(torch.autograd.Function):
             BLOCK_COLUMNS=64,
         )
         ctx.mark_dirty(destination)
-        ctx.save_for_backward(logical_row_count)
+        ctx.save_for_backward(logical_row_count, input_gradient)
         ctx.shape = source.shape
-        ctx.source_dtype = source.dtype
-        ctx.source_device = source.device
         return destination
 
     @staticmethod
     def backward(ctx, output_gradient):
-        (logical_row_count,) = ctx.saved_tensors
-        input_gradient = torch.empty(
-            ctx.shape,
-            dtype=ctx.source_dtype,
-            device=ctx.source_device,
-        )
+        logical_row_count, input_gradient = ctx.saved_tensors
         _copy_counted_backward_kernel[(
-            triton.cdiv(ctx.shape[0], 16),
+            _rvq_program_count(ctx.shape[0], 16),
             triton.cdiv(ctx.shape[1], 64),
         )](
             output_gradient,
@@ -682,17 +872,23 @@ class _CopyCounted(torch.autograd.Function):
             BLOCK_ROWS=16,
             BLOCK_COLUMNS=64,
         )
-        return input_gradient, None, None
+        return input_gradient, None, None, None
 
 
 def copy_counted_epsilon_ztc_features(
     source: torch.Tensor,
     logical_row_count: torch.Tensor,
     destination: torch.Tensor,
+    input_gradient: torch.Tensor,
 ) -> torch.Tensor:
     """Publish a differentiable counted result in caller-owned storage."""
 
-    return _CopyCounted.apply(source, logical_row_count, destination)
+    return _CopyCounted.apply(
+        source,
+        logical_row_count,
+        destination,
+        input_gradient,
+    )
 
 
 @triton.jit
@@ -704,12 +900,15 @@ def _zero_moments_kernel(
     BLOCK: tl.constexpr,
 ):
     document = tl.program_id(0)
+    document_step = tl.num_programs(0)
     columns = tl.program_id(1) * BLOCK + tl.arange(0, BLOCK)
-    tl.store(
-        output + document * WIDTH + columns,
-        0.0,
-        mask=(document < DOCUMENT_CAPACITY) & (columns < WIDTH),
-    )
+    while document < DOCUMENTS:
+        tl.store(
+            output + document * WIDTH + columns,
+            0.0,
+            mask=(document < DOCUMENT_CAPACITY) & (columns < WIDTH),
+        )
+        document += document_step
 
 
 @triton.jit
@@ -725,31 +924,39 @@ def _document_moments_forward_kernel(
     BLOCK_ROWS: tl.constexpr,
     BLOCK_COLUMNS: tl.constexpr,
 ):
-    rows = tl.program_id(0) * BLOCK_ROWS + tl.arange(0, BLOCK_ROWS)
+    terminal = tl.minimum(
+        tl.maximum(tl.load(logical_row_count).to(tl.int64), 0),
+        ROW_CAPACITY,
+    )
+    row_start = tl.program_id(0) * BLOCK_ROWS
+    row_step = tl.num_programs(0) * BLOCK_ROWS
     columns = (
         tl.program_id(1) * BLOCK_COLUMNS + tl.arange(0, BLOCK_COLUMNS)
     )
-    live = rows < tl.minimum(tl.load(logical_row_count), ROW_CAPACITY)
-    document = tl.load(document_ids + rows, mask=live, other=0)
-    source_value = tl.load(
-        source + rows[:, None] * WIDTH + columns[None, :],
-        mask=live[:, None] & (columns[None, :] < WIDTH),
-        other=0.0,
-    ).to(tl.float32)
-    feature_value = tl.load(
-        features + rows[:, None] * WIDTH + columns[None, :],
-        mask=live[:, None] & (columns[None, :] < WIDTH),
-        other=0.0,
-    ).to(tl.float32)
-    tl.atomic_add(
-        output + document[:, None] * WIDTH + columns[None, :],
-        source_value * feature_value,
-        mask=(
-            live[:, None]
-            & (document[:, None] < DOCUMENTS)
-            & (columns[None, :] < WIDTH)
-        ),
-    )
+    while row_start < terminal:
+        rows = row_start + tl.arange(0, BLOCK_ROWS)
+        live = rows < terminal
+        document = tl.load(document_ids + rows, mask=live, other=0)
+        source_value = tl.load(
+            source + rows[:, None] * WIDTH + columns[None, :],
+            mask=live[:, None] & (columns[None, :] < WIDTH),
+            other=0.0,
+        ).to(tl.float32)
+        feature_value = tl.load(
+            features + rows[:, None] * WIDTH + columns[None, :],
+            mask=live[:, None] & (columns[None, :] < WIDTH),
+            other=0.0,
+        ).to(tl.float32)
+        tl.atomic_add(
+            output + document[:, None] * WIDTH + columns[None, :],
+            source_value * feature_value,
+            mask=(
+                live[:, None]
+                & (document[:, None] < DOCUMENTS)
+                & (columns[None, :] < WIDTH)
+            ),
+        )
+        row_start += row_step
 
 
 @triton.jit
@@ -769,44 +976,51 @@ def _document_moments_backward_kernel(
     BLOCK_ROWS: tl.constexpr,
     BLOCK_COLUMNS: tl.constexpr,
 ):
-    rows = tl.program_id(0) * BLOCK_ROWS + tl.arange(0, BLOCK_ROWS)
+    terminal = tl.minimum(
+        tl.maximum(tl.load(logical_row_count).to(tl.int64), 0),
+        ROW_CAPACITY,
+    )
+    row_start = tl.program_id(0) * BLOCK_ROWS
+    row_step = tl.num_programs(0) * BLOCK_ROWS
     columns = (
         tl.program_id(1) * BLOCK_COLUMNS + tl.arange(0, BLOCK_COLUMNS)
     )
-    live = rows < tl.minimum(tl.load(logical_row_count), ROW_CAPACITY)
-    physical = rows < ROW_CAPACITY
-    document = tl.load(document_ids + rows, mask=live, other=0)
-    gradient = tl.load(
-        output_gradient
-        + document[:, None] * GRADIENT_ROW_STRIDE
-        + columns[None, :] * GRADIENT_COLUMN_STRIDE,
-        mask=(
-            live[:, None]
-            & (document[:, None] < DOCUMENTS)
-            & (columns[None, :] < WIDTH)
-        ),
-        other=0.0,
-    ).to(tl.float32)
-    source_value = tl.load(
-        source + rows[:, None] * WIDTH + columns[None, :],
-        mask=live[:, None] & (columns[None, :] < WIDTH),
-        other=0.0,
-    ).to(tl.float32)
-    feature_value = tl.load(
-        features + rows[:, None] * WIDTH + columns[None, :],
-        mask=live[:, None] & (columns[None, :] < WIDTH),
-        other=0.0,
-    ).to(tl.float32)
-    tl.store(
-        source_gradient + rows[:, None] * WIDTH + columns[None, :],
-        tl.where(live[:, None], gradient * feature_value, 0.0),
-        mask=physical[:, None] & (columns[None, :] < WIDTH),
-    )
-    tl.store(
-        feature_gradient + rows[:, None] * WIDTH + columns[None, :],
-        tl.where(live[:, None], gradient * source_value, 0.0),
-        mask=physical[:, None] & (columns[None, :] < WIDTH),
-    )
+    while row_start < terminal:
+        rows = row_start + tl.arange(0, BLOCK_ROWS)
+        live = rows < terminal
+        document = tl.load(document_ids + rows, mask=live, other=0)
+        gradient = tl.load(
+            output_gradient
+            + document[:, None] * GRADIENT_ROW_STRIDE
+            + columns[None, :] * GRADIENT_COLUMN_STRIDE,
+            mask=(
+                live[:, None]
+                & (document[:, None] < DOCUMENTS)
+                & (columns[None, :] < WIDTH)
+            ),
+            other=0.0,
+        ).to(tl.float32)
+        source_value = tl.load(
+            source + rows[:, None] * WIDTH + columns[None, :],
+            mask=live[:, None] & (columns[None, :] < WIDTH),
+            other=0.0,
+        ).to(tl.float32)
+        feature_value = tl.load(
+            features + rows[:, None] * WIDTH + columns[None, :],
+            mask=live[:, None] & (columns[None, :] < WIDTH),
+            other=0.0,
+        ).to(tl.float32)
+        tl.store(
+            source_gradient + rows[:, None] * WIDTH + columns[None, :],
+            gradient * feature_value,
+            mask=live[:, None] & (columns[None, :] < WIDTH),
+        )
+        tl.store(
+            feature_gradient + rows[:, None] * WIDTH + columns[None, :],
+            gradient * source_value,
+            mask=live[:, None] & (columns[None, :] < WIDTH),
+        )
+        row_start += row_step
 
 
 class _CountedDocumentMoments(torch.autograd.Function):
@@ -818,21 +1032,29 @@ class _CountedDocumentMoments(torch.autograd.Function):
         document_ids,
         logical_row_count,
         output,
+        source_gradient,
+        feature_gradient,
         document_count,
     ):
         width = source.shape[1]
-        _zero_moments_kernel[(
-            output.shape[0], triton.cdiv(width, 64)
-        )](
+        _zero_moments_kernel[
+            (
+                _rvq_program_count(document_count, 1),
+                triton.cdiv(width, 64),
+            )
+        ](
             output,
             DOCUMENTS=document_count,
             DOCUMENT_CAPACITY=output.shape[0],
             WIDTH=width,
             BLOCK=64,
         )
-        _document_moments_forward_kernel[(
-            triton.cdiv(source.shape[0], 8), triton.cdiv(width, 32)
-        )](
+        _document_moments_forward_kernel[
+            (
+                _rvq_program_count(source.shape[0], 8),
+                triton.cdiv(width, 32),
+            )
+        ](
             source,
             features,
             document_ids,
@@ -846,20 +1068,33 @@ class _CountedDocumentMoments(torch.autograd.Function):
         )
         ctx.mark_dirty(output)
         ctx.save_for_backward(
-            source, features, document_ids, logical_row_count
+            source,
+            features,
+            document_ids,
+            logical_row_count,
+            source_gradient,
+            feature_gradient,
         )
         ctx.document_count = document_count
         return output
 
     @staticmethod
     def backward(ctx, output_gradient):
-        source, features, document_ids, logical_row_count = ctx.saved_tensors
-        source_gradient = torch.empty_like(source)
-        feature_gradient = torch.empty_like(features)
+        (
+            source,
+            features,
+            document_ids,
+            logical_row_count,
+            source_gradient,
+            feature_gradient,
+        ) = ctx.saved_tensors
         width = source.shape[1]
-        _document_moments_backward_kernel[(
-            triton.cdiv(source.shape[0], 8), triton.cdiv(width, 32)
-        )](
+        _document_moments_backward_kernel[
+            (
+                _rvq_program_count(source.shape[0], 8),
+                triton.cdiv(width, 32),
+            )
+        ](
             output_gradient,
             source,
             features,
@@ -875,7 +1110,16 @@ class _CountedDocumentMoments(torch.autograd.Function):
             BLOCK_ROWS=8,
             BLOCK_COLUMNS=32,
         )
-        return source_gradient, feature_gradient, None, None, None, None
+        return (
+            source_gradient,
+            feature_gradient,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
 
 
 def counted_epsilon_ztc_document_moments(
@@ -884,6 +1128,8 @@ def counted_epsilon_ztc_document_moments(
     document_ids: torch.Tensor,
     logical_row_count: torch.Tensor,
     output: torch.Tensor,
+    source_gradient: torch.Tensor,
+    feature_gradient: torch.Tensor,
     *,
     document_count: int,
 ) -> torch.Tensor:
@@ -895,6 +1141,8 @@ def counted_epsilon_ztc_document_moments(
         document_ids,
         logical_row_count,
         output,
+        source_gradient,
+        feature_gradient,
         document_count,
     )
     return moments[:document_count]
@@ -910,24 +1158,32 @@ def _reconstruction_forward_kernel(
     ROW_CAPACITY: tl.constexpr,
     BLOCK_ROWS: tl.constexpr,
 ):
-    rows = tl.program_id(0) * BLOCK_ROWS + tl.arange(0, BLOCK_ROWS)
+    terminal = tl.minimum(
+        tl.maximum(tl.load(logical_row_count).to(tl.int64), 0),
+        ROW_CAPACITY,
+    )
+    row_start = tl.program_id(0) * BLOCK_ROWS
+    row_step = tl.num_programs(0) * BLOCK_ROWS
     coordinates = tl.arange(0, 8)
-    live = rows < tl.minimum(tl.load(logical_row_count), ROW_CAPACITY)
-    value = tl.load(
-        contributions + rows[:, None] * 8 + coordinates[None, :],
-        mask=live[:, None],
-        other=0.0,
-    ).to(tl.float32) + tl.load(base_field + coordinates)[None, :]
-    tl.store(
-        reconstructed + rows[:, None] * 8 + coordinates[None, :],
-        value,
-        mask=live[:, None],
-    )
-    tl.store(
-        public + rows[:, None] * 8 + coordinates[None, :],
-        value,
-        mask=live[:, None],
-    )
+    while row_start < terminal:
+        rows = row_start + tl.arange(0, BLOCK_ROWS)
+        live = rows < terminal
+        value = tl.load(
+            contributions + rows[:, None] * 8 + coordinates[None, :],
+            mask=live[:, None],
+            other=0.0,
+        ).to(tl.float32) + tl.load(base_field + coordinates)[None, :]
+        tl.store(
+            reconstructed + rows[:, None] * 8 + coordinates[None, :],
+            value,
+            mask=live[:, None],
+        )
+        tl.store(
+            public + rows[:, None] * 8 + coordinates[None, :],
+            value,
+            mask=live[:, None],
+        )
+        row_start += row_step
 
 
 @triton.jit
@@ -947,40 +1203,49 @@ def _reconstruction_backward_kernel(
     HAS_PUBLIC_GRADIENT: tl.constexpr,
     BLOCK_ROWS: tl.constexpr,
 ):
-    rows = tl.program_id(0) * BLOCK_ROWS + tl.arange(0, BLOCK_ROWS)
+    terminal = tl.minimum(
+        tl.maximum(tl.load(logical_row_count).to(tl.int64), 0),
+        ROW_CAPACITY,
+    )
+    row_start = tl.program_id(0) * BLOCK_ROWS
+    row_step = tl.num_programs(0) * BLOCK_ROWS
     coordinates = tl.arange(0, 8)
-    live = rows < tl.minimum(tl.load(logical_row_count), ROW_CAPACITY)
-    physical = rows < ROW_CAPACITY
-    if HAS_RECONSTRUCTED_GRADIENT:
-        fit_gradient = tl.load(
-            reconstructed_gradient
-            + rows[:, None] * RECONSTRUCTED_ROW_STRIDE
-            + coordinates[None, :] * RECONSTRUCTED_COLUMN_STRIDE,
-            mask=live[:, None],
-            other=0.0,
-        ).to(tl.float32)
-        tl.store(
-            contribution_gradient + rows[:, None] * 8 + coordinates[None, :],
-            tl.where(live[:, None], fit_gradient, 0.0),
-            mask=physical[:, None],
-        )
-        tl.atomic_add(
-            base_gradient + coordinates,
-            tl.sum(tl.where(live[:, None], fit_gradient, 0.0), axis=0),
-        )
-    if HAS_PUBLIC_GRADIENT:
-        policy_gradient = tl.load(
-            public_gradient
-            + rows[:, None] * PUBLIC_ROW_STRIDE
-            + coordinates[None, :] * PUBLIC_COLUMN_STRIDE,
-            mask=live[:, None],
-            other=0.0,
-        ).to(tl.float32)
-        tl.store(
-            source_gradient + rows[:, None] * 8 + coordinates[None, :],
-            tl.where(live[:, None], policy_gradient, 0.0),
-            mask=physical[:, None],
-        )
+    while row_start < terminal:
+        rows = row_start + tl.arange(0, BLOCK_ROWS)
+        live = rows < terminal
+        if HAS_RECONSTRUCTED_GRADIENT:
+            fit_gradient = tl.load(
+                reconstructed_gradient
+                + rows[:, None] * RECONSTRUCTED_ROW_STRIDE
+                + coordinates[None, :] * RECONSTRUCTED_COLUMN_STRIDE,
+                mask=live[:, None],
+                other=0.0,
+            ).to(tl.float32)
+            tl.store(
+                contribution_gradient
+                + rows[:, None] * 8
+                + coordinates[None, :],
+                fit_gradient,
+                mask=live[:, None],
+            )
+            tl.atomic_add(
+                base_gradient + coordinates,
+                tl.sum(tl.where(live[:, None], fit_gradient, 0.0), axis=0),
+            )
+        if HAS_PUBLIC_GRADIENT:
+            policy_gradient = tl.load(
+                public_gradient
+                + rows[:, None] * PUBLIC_ROW_STRIDE
+                + coordinates[None, :] * PUBLIC_COLUMN_STRIDE,
+                mask=live[:, None],
+                other=0.0,
+            ).to(tl.float32)
+            tl.store(
+                source_gradient + rows[:, None] * 8 + coordinates[None, :],
+                policy_gradient,
+                mask=live[:, None],
+            )
+        row_start += row_step
 
 
 class _CountedReconstruction(torch.autograd.Function):
@@ -993,10 +1258,13 @@ class _CountedReconstruction(torch.autograd.Function):
         logical_row_count,
         reconstructed,
         public,
+        contribution_gradient,
+        source_gradient,
+        base_gradient,
     ):
-        _reconstruction_forward_kernel[(
-            triton.cdiv(contributions.shape[0], 32),
-        )](
+        _reconstruction_forward_kernel[
+            (_rvq_program_count(contributions.shape[0], 32),)
+        ](
             contributions,
             base_field,
             logical_row_count,
@@ -1006,44 +1274,43 @@ class _CountedReconstruction(torch.autograd.Function):
             BLOCK_ROWS=32,
         )
         ctx.mark_dirty(reconstructed, public)
-        ctx.save_for_backward(logical_row_count)
+        ctx.save_for_backward(
+            logical_row_count,
+            contribution_gradient,
+            source_gradient,
+            base_gradient,
+        )
         ctx.shape = contributions.shape
         return reconstructed, public
 
     @staticmethod
     def backward(ctx, reconstructed_gradient, public_gradient):
-        (logical_row_count,) = ctx.saved_tensors
+        (
+            logical_row_count,
+            contribution_gradient,
+            source_gradient,
+            base_gradient,
+        ) = ctx.saved_tensors
         if reconstructed_gradient is None and public_gradient is None:
-            return (None,) * 6
-        reference = (
+            return (None,) * 9
+        base_gradient.zero_()
+        reconstructed_operand = (
             reconstructed_gradient
             if reconstructed_gradient is not None
-            else public_gradient
+            else contribution_gradient
         )
-        contribution_gradient = (
-            torch.empty(ctx.shape, dtype=reference.dtype, device=reference.device)
-            if reconstructed_gradient is not None
-            else None
+        public_operand = (
+            public_gradient if public_gradient is not None else source_gradient
         )
-        source_gradient = (
-            torch.empty(ctx.shape, dtype=reference.dtype, device=reference.device)
-            if public_gradient is not None
-            else None
-        )
-        base_gradient = (
-            torch.zeros(8, dtype=reference.dtype, device=reference.device)
-            if reconstructed_gradient is not None
-            else None
-        )
-        _reconstruction_backward_kernel[(
-            triton.cdiv(ctx.shape[0], 32),
-        )](
-            reconstructed_gradient if reconstructed_gradient is not None else reference,
-            public_gradient if public_gradient is not None else reference,
+        _reconstruction_backward_kernel[
+            (_rvq_program_count(ctx.shape[0], 32),)
+        ](
+            reconstructed_operand,
+            public_operand,
             logical_row_count,
-            contribution_gradient if contribution_gradient is not None else reference,
-            source_gradient if source_gradient is not None else reference,
-            base_gradient if base_gradient is not None else reference,
+            contribution_gradient,
+            source_gradient,
+            base_gradient,
             ROW_CAPACITY=ctx.shape[0],
             RECONSTRUCTED_ROW_STRIDE=(
                 reconstructed_gradient.stride(0)
@@ -1070,9 +1337,16 @@ class _CountedReconstruction(torch.autograd.Function):
             BLOCK_ROWS=32,
         )
         return (
-            contribution_gradient,
-            base_gradient,
-            source_gradient,
+            (
+                contribution_gradient
+                if reconstructed_gradient is not None
+                else None
+            ),
+            base_gradient if reconstructed_gradient is not None else None,
+            source_gradient if public_gradient is not None else None,
+            None,
+            None,
+            None,
             None,
             None,
             None,
@@ -1086,6 +1360,9 @@ def counted_epsilon_ztc_reconstruction(
     logical_row_count: torch.Tensor,
     reconstructed: torch.Tensor,
     public: torch.Tensor,
+    contribution_gradient: torch.Tensor,
+    source_gradient: torch.Tensor,
+    base_gradient: torch.Tensor,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Publish codec fit and direct-policy views with distinct gradients."""
 
@@ -1096,6 +1373,9 @@ def counted_epsilon_ztc_reconstruction(
         logical_row_count,
         reconstructed,
         public,
+        contribution_gradient,
+        source_gradient,
+        base_gradient,
     )
 
 
@@ -1107,19 +1387,28 @@ def _public_precision_forward_kernel(
     ROW_CAPACITY: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
-    rows = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    live = rows < tl.minimum(tl.load(logical_row_count), ROW_CAPACITY)
-    for coordinate in range(4):
-        value = tl.load(
-            vectors + rows * 8 + 4 + coordinate,
-            mask=live,
-            other=0.0,
-        ).to(tl.float32)
-        tl.store(
-            output + rows * 4 + coordinate,
-            tl.exp(tl.maximum(-8.0, tl.minimum(value, 8.0))),
-            mask=live,
-        )
+    terminal = tl.minimum(
+        tl.maximum(tl.load(logical_row_count).to(tl.int64), 0),
+        ROW_CAPACITY,
+    )
+    row_start = tl.program_id(0) * BLOCK
+    row_step = tl.num_programs(0) * BLOCK
+    lanes = tl.arange(0, BLOCK)
+    while row_start < terminal:
+        rows = row_start + lanes
+        live = rows < terminal
+        for coordinate in range(4):
+            value = tl.load(
+                vectors + rows * 8 + 4 + coordinate,
+                mask=live,
+                other=0.0,
+            ).to(tl.float32)
+            tl.store(
+                output + rows * 4 + coordinate,
+                tl.exp(tl.maximum(-8.0, tl.minimum(value, 8.0))),
+                mask=live,
+            )
+        row_start += row_step
 
 
 @triton.jit
@@ -1134,46 +1423,54 @@ def _public_precision_backward_kernel(
     GRADIENT_COLUMN_STRIDE: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
-    rows = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    live = rows < tl.minimum(tl.load(logical_row_count), ROW_CAPACITY)
-    physical = rows < ROW_CAPACITY
-    for coordinate in range(4):
-        value = tl.load(
-            vectors + rows * 8 + 4 + coordinate,
-            mask=live,
-            other=0.0,
-        ).to(tl.float32)
-        precision = tl.load(
-            output + rows * 4 + coordinate,
-            mask=live,
-            other=0.0,
-        ).to(tl.float32)
-        gradient = tl.load(
-            output_gradient
-            + rows * GRADIENT_ROW_STRIDE
-            + coordinate * GRADIENT_COLUMN_STRIDE,
-            mask=live,
-            other=0.0,
-        ).to(tl.float32)
-        in_range = (value >= -8.0) & (value <= 8.0)
-        tl.store(
-            vectors_gradient + rows * 8 + coordinate,
-            0.0,
-            mask=physical,
-        )
-        tl.store(
-            vectors_gradient + rows * 8 + 4 + coordinate,
-            tl.where(live & in_range, gradient * precision, 0.0),
-            mask=physical,
-        )
+    terminal = tl.minimum(
+        tl.maximum(tl.load(logical_row_count).to(tl.int64), 0),
+        ROW_CAPACITY,
+    )
+    row_start = tl.program_id(0) * BLOCK
+    row_step = tl.num_programs(0) * BLOCK
+    lanes = tl.arange(0, BLOCK)
+    while row_start < terminal:
+        rows = row_start + lanes
+        live = rows < terminal
+        for coordinate in range(4):
+            value = tl.load(
+                vectors + rows * 8 + 4 + coordinate,
+                mask=live,
+                other=0.0,
+            ).to(tl.float32)
+            precision = tl.load(
+                output + rows * 4 + coordinate,
+                mask=live,
+                other=0.0,
+            ).to(tl.float32)
+            gradient = tl.load(
+                output_gradient
+                + rows * GRADIENT_ROW_STRIDE
+                + coordinate * GRADIENT_COLUMN_STRIDE,
+                mask=live,
+                other=0.0,
+            ).to(tl.float32)
+            in_range = (value >= -8.0) & (value <= 8.0)
+            tl.store(
+                vectors_gradient + rows * 8 + coordinate,
+                0.0,
+                mask=live,
+            )
+            tl.store(
+                vectors_gradient + rows * 8 + 4 + coordinate,
+                tl.where(in_range, gradient * precision, 0.0),
+                mask=live,
+            )
+        row_start += row_step
 
 
 class _CountedPublicPrecision(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, vectors, logical_row_count, output):
-        _public_precision_forward_kernel[(
-            triton.cdiv(vectors.shape[0], 128),
-        )](
+    def forward(ctx, vectors, logical_row_count, output, vectors_gradient):
+        _public_precision_forward_kernel[
+            (_rvq_program_count(vectors.shape[0], 128),)
+        ](
             vectors,
             logical_row_count,
             output,
@@ -1181,16 +1478,20 @@ class _CountedPublicPrecision(torch.autograd.Function):
             BLOCK=128,
         )
         ctx.mark_dirty(output)
-        ctx.save_for_backward(vectors, output, logical_row_count)
+        ctx.save_for_backward(
+            vectors,
+            output,
+            logical_row_count,
+            vectors_gradient,
+        )
         return output
 
     @staticmethod
     def backward(ctx, output_gradient):
-        vectors, output, logical_row_count = ctx.saved_tensors
-        vectors_gradient = torch.empty_like(vectors)
-        _public_precision_backward_kernel[(
-            triton.cdiv(vectors.shape[0], 128),
-        )](
+        vectors, output, logical_row_count, vectors_gradient = ctx.saved_tensors
+        _public_precision_backward_kernel[
+            (_rvq_program_count(vectors.shape[0], 128),)
+        ](
             vectors,
             output,
             output_gradient,
@@ -1203,17 +1504,23 @@ class _CountedPublicPrecision(torch.autograd.Function):
         )
         # The location half receives its independent gradient through the
         # public-vector view; this operation owns only the log-precision half.
-        return vectors_gradient, None, None
+        return vectors_gradient, None, None, None
 
 
 def counted_epsilon_ztc_public_precision(
     vectors: torch.Tensor,
     logical_row_count: torch.Tensor,
     output: torch.Tensor,
+    vectors_gradient: torch.Tensor,
 ) -> torch.Tensor:
     """Exponentiate only live public log-precision coordinates."""
 
-    return _CountedPublicPrecision.apply(vectors, logical_row_count, output)
+    return _CountedPublicPrecision.apply(
+        vectors,
+        logical_row_count,
+        output,
+        vectors_gradient,
+    )
 
 
 @triton.jit
@@ -1225,26 +1532,38 @@ def _fit_statistics_kernel(
     ROW_CAPACITY: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
-    rows = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    terminal = tl.minimum(tl.load(logical_row_count), ROW_CAPACITY)
-    live = rows < terminal
-    source_square = tl.zeros(rows.shape, tl.float32)
-    error_square = tl.zeros(rows.shape, tl.float32)
-    for coordinate in range(8):
-        source_value = tl.load(
-            source + rows * 8 + coordinate, mask=live, other=0.0
-        ).to(tl.float32)
-        reconstructed_value = tl.load(
-            reconstructed + rows * 8 + coordinate,
-            mask=live,
-            other=0.0,
-        ).to(tl.float32)
-        source_square += source_value * source_value
-        difference = reconstructed_value - source_value
-        error_square += difference * difference
+    terminal = tl.minimum(
+        tl.maximum(tl.load(logical_row_count).to(tl.int64), 0),
+        ROW_CAPACITY,
+    )
+    row_start = tl.program_id(0) * BLOCK
+    row_step = tl.num_programs(0) * BLOCK
+    lanes = tl.arange(0, BLOCK)
+    source_total = 0.0
+    error_total = 0.0
+    while row_start < terminal:
+        rows = row_start + lanes
+        live = rows < terminal
+        source_square = tl.zeros(rows.shape, tl.float32)
+        error_square = tl.zeros(rows.shape, tl.float32)
+        for coordinate in range(8):
+            source_value = tl.load(
+                source + rows * 8 + coordinate, mask=live, other=0.0
+            ).to(tl.float32)
+            reconstructed_value = tl.load(
+                reconstructed + rows * 8 + coordinate,
+                mask=live,
+                other=0.0,
+            ).to(tl.float32)
+            source_square += source_value * source_value
+            difference = reconstructed_value - source_value
+            error_square += difference * difference
+        source_total += tl.sum(source_square, axis=0)
+        error_total += tl.sum(error_square, axis=0)
+        row_start += row_step
     block = tl.program_id(0)
-    tl.store(statistics + block * 2, tl.sum(source_square, axis=0))
-    tl.store(statistics + block * 2 + 1, tl.sum(error_square, axis=0))
+    tl.store(statistics + block * 2, source_total)
+    tl.store(statistics + block * 2 + 1, error_total)
 
 
 @triton.jit
@@ -1264,7 +1583,10 @@ def _finalize_fit_kernel(
     error_square = tl.sum(tl.load(
         statistics + blocks * 2 + 1, mask=live, other=0.0
     ), axis=0)
-    rows = tl.minimum(tl.load(logical_row_count), ROW_CAPACITY)
+    rows = tl.minimum(
+        tl.maximum(tl.load(logical_row_count).to(tl.int64), 0),
+        ROW_CAPACITY,
+    )
     elements = tl.maximum(rows * 8, 1).to(tl.float32)
     scale = tl.maximum(source_square / elements, 1.0)
     tl.store(statistics, source_square)
@@ -1284,33 +1606,40 @@ def _fit_backward_kernel(
     ROW_CAPACITY: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
-    rows = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    terminal = tl.minimum(tl.load(logical_row_count), ROW_CAPACITY)
-    live = rows < terminal
-    physical = rows < ROW_CAPACITY
+    terminal = tl.minimum(
+        tl.maximum(tl.load(logical_row_count).to(tl.int64), 0),
+        ROW_CAPACITY,
+    )
+    row_start = tl.program_id(0) * BLOCK
+    row_step = tl.num_programs(0) * BLOCK
+    lanes = tl.arange(0, BLOCK)
     elements = tl.maximum(terminal * 8, 1).to(tl.float32)
     scale = tl.maximum(tl.load(statistics) / elements, 1.0)
     outer = tl.load(output_gradient).to(tl.float32) / elements / scale
-    for coordinate in range(8):
-        source_value = tl.load(
-            source + rows * 8 + coordinate, mask=live, other=0.0
-        ).to(tl.float32)
-        reconstructed_value = tl.load(
-            reconstructed + rows * 8 + coordinate,
-            mask=live,
-            other=0.0,
-        ).to(tl.float32)
-        difference = reconstructed_value - source_value
-        tl.store(
-            reconstructed_gradient + rows * 8 + coordinate,
-            tl.where(live, 2.0 * difference * outer, 0.0),
-            mask=physical,
-        )
-        tl.store(
-            source_gradient + rows * 8 + coordinate,
-            tl.where(live, -0.5 * difference * outer, 0.0),
-            mask=physical,
-        )
+    while row_start < terminal:
+        rows = row_start + lanes
+        live = rows < terminal
+        for coordinate in range(8):
+            source_value = tl.load(
+                source + rows * 8 + coordinate, mask=live, other=0.0
+            ).to(tl.float32)
+            reconstructed_value = tl.load(
+                reconstructed + rows * 8 + coordinate,
+                mask=live,
+                other=0.0,
+            ).to(tl.float32)
+            difference = reconstructed_value - source_value
+            tl.store(
+                reconstructed_gradient + rows * 8 + coordinate,
+                2.0 * difference * outer,
+                mask=live,
+            )
+            tl.store(
+                source_gradient + rows * 8 + coordinate,
+                -0.5 * difference * outer,
+                mask=live,
+            )
+        row_start += row_step
 
 
 class _CountedFieldFitLoss(torch.autograd.Function):
@@ -1322,8 +1651,11 @@ class _CountedFieldFitLoss(torch.autograd.Function):
         logical_row_count,
         statistics,
         output,
+        source_gradient,
+        reconstructed_gradient,
     ):
-        _fit_statistics_kernel[(triton.cdiv(source.shape[0], 128),)](
+        statistic_blocks = _rvq_program_count(source.shape[0], 128)
+        _fit_statistics_kernel[(statistic_blocks,)](
             source,
             reconstructed,
             logical_row_count,
@@ -1336,23 +1668,33 @@ class _CountedFieldFitLoss(torch.autograd.Function):
             statistics,
             output,
             ROW_CAPACITY=source.shape[0],
-            STATISTIC_BLOCKS=statistics.shape[0],
-            BLOCK=triton.next_power_of_2(statistics.shape[0]),
+            STATISTIC_BLOCKS=statistic_blocks,
+            BLOCK=triton.next_power_of_2(statistic_blocks),
         )
         ctx.mark_dirty(statistics, output)
         ctx.save_for_backward(
-            source, reconstructed, logical_row_count, statistics
+            source,
+            reconstructed,
+            logical_row_count,
+            statistics,
+            source_gradient,
+            reconstructed_gradient,
         )
         return output, statistics
 
     @staticmethod
     def backward(ctx, output_gradient, _statistics_gradient):
-        source, reconstructed, logical_row_count, statistics = (
-            ctx.saved_tensors
-        )
-        source_gradient = torch.empty_like(source)
-        reconstructed_gradient = torch.empty_like(reconstructed)
-        _fit_backward_kernel[(triton.cdiv(source.shape[0], 128),)](
+        (
+            source,
+            reconstructed,
+            logical_row_count,
+            statistics,
+            source_gradient,
+            reconstructed_gradient,
+        ) = ctx.saved_tensors
+        _fit_backward_kernel[
+            (_rvq_program_count(source.shape[0], 128),)
+        ](
             source,
             reconstructed,
             logical_row_count,
@@ -1363,7 +1705,15 @@ class _CountedFieldFitLoss(torch.autograd.Function):
             ROW_CAPACITY=source.shape[0],
             BLOCK=128,
         )
-        return source_gradient, reconstructed_gradient, None, None, None
+        return (
+            source_gradient,
+            reconstructed_gradient,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
 
 
 def counted_epsilon_ztc_field_fit_loss(
@@ -1372,6 +1722,8 @@ def counted_epsilon_ztc_field_fit_loss(
     logical_row_count: torch.Tensor,
     statistics: torch.Tensor,
     output: torch.Tensor,
+    source_gradient: torch.Tensor,
+    reconstructed_gradient: torch.Tensor,
 ) -> torch.Tensor:
     """Score only live field rows with the original codec/commit gradients."""
 
@@ -1381,6 +1733,8 @@ def counted_epsilon_ztc_field_fit_loss(
         logical_row_count,
         statistics,
         output,
+        source_gradient,
+        reconstructed_gradient,
     )
     return fit_loss
 
