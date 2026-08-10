@@ -442,7 +442,11 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             local_window=field_context_length,
         )
         def allocate_terminal() -> torch.Tensor:
-            return torch.zeros((), dtype=torch.int64, device=reference.device)
+            # These terminals index the physically resident transformer carrier,
+            # not the int64 Morton/scale geometry of the virtual image. DCA route
+            # offsets, gather rows, and permutation positions share this int32
+            # execution-index domain.
+            return torch.zeros((), dtype=torch.int32, device=reference.device)
 
         route_literal_terminal = allocate_terminal()
         metadata_literal_terminal = allocate_terminal()
