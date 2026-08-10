@@ -36,6 +36,21 @@ together require 5.23 ms, a 190.6-times reduction.  The complete unprofiled
 batch-64 backward fell to 0.17--0.22 seconds, versus 1.035 seconds before the
 change.  Applied-update throughput rose to 110--126 images/s.
 
+The public DFT numerical benchmark at 25,000 live rows in a 25,762-row carrier
+and width 1024 reports exact BF16 agreement with the Torch reference for bias
+input/bias gradients and LayerNorm weight/bias gradients.  LayerNorm input
+gradient relative RMS error is `1.35e-5` with maximum absolute error `0.03125`.
+All gradients are finite.  Median complete backward latency is 0.135 ms for a
+counted bias and 0.297 ms for a counted LayerNorm.
+
+The ordinary public trainer subsequently completed 53 finite batch-64 updates.
+Settled forward/backward/optimizer spans were approximately 66--74 ms,
+171--208 ms, and 34 ms.  A warmed batch-128 checkpointed run completed 12
+finite updates with approximately 135--139 ms forward, 486--511 ms backward,
+and 34 ms optimizer spans.  The batch-128 backward is therefore about 7.8
+times faster than the 3.918-second reproduction and about twelve times faster
+than the original 6.13-second observation.
+
 This measurement corrects the earlier static-analysis emphasis: serialized
 projection/expert WGRAD remains an architectural scheduling defect, but it was
 not the cause of most of the observed 3.9--6.1 second span.  The contended
@@ -225,3 +240,5 @@ the warmed forward/backward/step pace.
   `de_fault_transformer/sm120_quack_grouped_experts.py:315-410`
 - Single-rank accumulation copy:
   `de_fault_transformer/train/overlapped_gradient_reduction.py:191-219`
+- Corrected counted parameter reductions:
+  `de_fault_transformer/counted_terminal.py:732-842,1285-1423`
