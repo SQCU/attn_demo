@@ -9,7 +9,7 @@ import dragonviews
 import torch
 import torch.nn.functional as functional
 
-from src.data.dragon_field_artifact import (
+from native.dragon_field_artifact_spec import (
     DRAGON_FIELD_ARTIFACT_FORMAT,
     DRAGON_FIELD_DESCRIPTOR_WIDTH,
     dragon_field_artifact_key,
