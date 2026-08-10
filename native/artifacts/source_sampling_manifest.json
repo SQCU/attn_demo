@@ -3,6 +3,10 @@
     "darwin-arm64-torch2.13.0-cpu-cxx11abi1": {
       "path": "source_sampling-darwin-arm64-torch2.13.0-cpu-cxx11abi1.so",
       "sha256": "b7e8d1694a15d49ab9f79277b44aa51ed17154faf0562af744f3586d43d9d7ca"
+    },
+    "linux-x86_64-torch2.13.0-cu13.0-cxx11abi1": {
+      "path": "source_sampling-linux-x86_64-torch2.13.0-cu13.0-cxx11abi1.so",
+      "sha256": "2925167dde0c81f76bfdf20624b05e8c4520a27a5ff437138f5da60abaedcf88"
     }
   },
   "format": "attn_demo_source_sampling_aot_v1"

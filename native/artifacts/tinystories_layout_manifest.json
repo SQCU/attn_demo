@@ -3,6 +3,10 @@
     "darwin-arm64-torch2.13.0-cpu-cxx11abi1": {
       "path": "tinystories_layout-darwin-arm64-torch2.13.0-cpu-cxx11abi1.so",
       "sha256": "f12b5c27402d057255fa12cc530c7717045841f1b8b99d56a40cbe4d10903fa0"
+    },
+    "linux-x86_64-torch2.13.0-cu13.0-cxx11abi1": {
+      "path": "tinystories_layout-linux-x86_64-torch2.13.0-cu13.0-cxx11abi1.so",
+      "sha256": "afa31a395662207c4f96846b5052cc1cbffee5b2d80d13777d15642318dbc28d"
     }
   }
 }
