@@ -649,8 +649,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         for stage, codebook in enumerate(tuple(
             self.encoder.metadata_rvq.codebooks
         )[:stage_count]):
-            integer_atoms = straight_through_integer_atoms(codebook)
-            source = residual.to(integer_atoms.dtype)
+            source = residual.to(codebook.dtype)
             selected_id = select_metadata_rvq_stage_ids(
                 workspace,
                 residual,
@@ -658,7 +657,8 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 document_count=document_count,
                 stage=stage,
             )
-            selected_atom = integer_atoms.index_select(0, selected_id)
+            selected_codebook = codebook.index_select(0, selected_id)
+            selected_atom = straight_through_integer_atoms(selected_codebook)
             source_float = source.to(torch.float32).detach()
             source_scale = source_float.square().mean(dim=-1).clamp_min(1.0)
             fit_terms.append(
@@ -667,8 +667,8 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 ).square().mean(dim=-1) / source_scale
             )
             selected_integer_atom = torch.round(
-                codebook.detach()
-            ).to(torch.int64).index_select(0, selected_id)
+                selected_codebook.detach()
+            ).to(torch.int64)
             residual.sub_(selected_integer_atom)
         stage_indices = workspace.metadata_stage_indices[:document_count]
         self._decode_fixed_metadata_stage_ids(stage_indices, decoded_values)
@@ -716,13 +716,15 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 : self.config.metadata_rvq_stage_count
             ]
         ):
-            atoms = (
-                straight_through_integer_atoms(codebook).to(output.dtype)
-                if output.is_floating_point()
-                else torch.round(codebook.detach()).to(torch.int64)
+            selected_codebook = codebook.index_select(
+                0, stage_indices[:, stage]
             )
-            atom = atoms.index_select(0, stage_indices[:, stage])
-            output.add_(atom)
+            atoms = (
+                straight_through_integer_atoms(selected_codebook).to(output.dtype)
+                if output.is_floating_point()
+                else torch.round(selected_codebook.detach()).to(torch.int64)
+            )
+            output.add_(atoms)
 
     def _fill_execution_layout(
         self,
