@@ -14,7 +14,8 @@
       "ffn": {
         "training_precision": "configured",
         "portable_expert_kernel": "sm90_quack_bf16",
-        "portable_expert_precision": "bf16"
+        "portable_expert_precision": "bf16",
+        "quack_dynamic_scheduler": false
       }
     },
     "decoder_backbone": {
@@ -24,7 +25,8 @@
       "ffn": {
         "training_precision": "configured",
         "portable_expert_kernel": "sm90_quack_bf16",
-        "portable_expert_precision": "bf16"
+        "portable_expert_precision": "bf16",
+        "quack_dynamic_scheduler": false
       }
     }
   },
