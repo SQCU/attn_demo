@@ -1014,10 +1014,10 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
             raise ValueError("target join value width does not match")
         if (
             workspace.document_capacity
-            != document_scale_input_scales.shape[0]
+            < document_scale_input_scales.shape[0]
         ):
             raise ValueError("target join document capacity does not match")
-        if workspace.scale_count != document_scale_input_scales.shape[1]:
+        if workspace.scale_count < document_scale_input_scales.shape[1]:
             raise ValueError("target join scale count does not match")
         expected_values = (query_capacity, source_values.shape[1])
         if output_values.shape != expected_values:
@@ -1028,11 +1028,6 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
             raise ValueError("target join input-scale workspace is wrong")
         if output_present.shape != (query_capacity,):
             raise ValueError("target join presence workspace is wrong")
-        if (
-            workspace.document_scale_gradient.shape
-            != document_scale_input_scales.shape
-        ):
-            raise ValueError("target join scale-gradient workspace is wrong")
         _zero_scalar_kernel[(1,)](selected_count)
         row_programs = _row_program_count(query_capacity)
         _target_join_kernel[(row_programs,)](
@@ -1066,6 +1061,8 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
             logical_query_count,
         )
         ctx.workspace = workspace
+        ctx.document_count = document_scale_input_scales.shape[0]
+        ctx.scale_count = document_scale_input_scales.shape[1]
         ctx.mark_dirty(
             output_values,
             output_valid_counts,
@@ -1097,7 +1094,10 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
         _selected_count_gradient,
     ):
         query_documents, query_scales, logical_query_count = ctx.saved_tensors
-        gradient = ctx.workspace.document_scale_gradient
+        gradient = ctx.workspace.document_scale_gradient[
+            : ctx.document_count,
+            : ctx.scale_count,
+        ]
         row_programs = _row_program_count(gradient.shape[0])
         _zero_matrix_kernel[(row_programs,)](
             gradient,
