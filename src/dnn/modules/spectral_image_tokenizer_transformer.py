@@ -13,10 +13,7 @@ from torch import nn
 from torch.nn.attention.flex_attention import BlockMask
 from torch.utils.checkpoint import checkpoint
 from de_fault_transformer.factorized_projection import ConfiguredProjection
-from de_fault_transformer.ffn import (
-    GroupedGemmMoEFFN,
-    make_ffn,
-)
+from de_fault_transformer.ffn import make_ffn
 from de_fault_transformer.human_sand_execution import (
     HumanSandExecutionWorkspace,
 )
@@ -59,18 +56,6 @@ class _PackedSequenceMLP(nn.Module):
             config.ffn,
             human_sand_workspace=human_sand_workspace,
         ).to(device=device, dtype=dtype)
-        if not isinstance(self.network, GroupedGemmMoEFFN):
-            raise TypeError(
-                "packed SIT transformer admits grouped sparse MoE FFN only"
-            )
-        if config.ffn.training_precision not in (
-            "configured",
-            "four_over_six_nvfp4",
-        ):
-            raise ValueError(
-                "unsupported SIT FFN training precision "
-                f"{config.ffn.training_precision!r}"
-            )
 
     def forward(
         self,
