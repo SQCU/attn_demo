@@ -426,6 +426,8 @@ class EpsilonZTCFieldRVQ(nn.Module):
         return copy_counted_epsilon_ztc_features(
             features,
             logical_row_count,
+            workspace.position_features,
+            workspace.position_feature_gradient,
         )
 
     def _document_latents(
@@ -494,6 +496,8 @@ class EpsilonZTCFieldRVQ(nn.Module):
                 copy_counted_epsilon_ztc_features(
                     source,
                     logical_row_count,
+                    workspace.source_projection_input,
+                    workspace.source_projection_input_gradient,
                 ),
                 logical_row_count,
             )

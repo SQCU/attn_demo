@@ -836,8 +836,13 @@ def _copy_counted_backward_kernel(
 
 class _CopyCounted(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, source, logical_row_count):
-        destination = torch.empty_like(source)
+    def forward(
+        ctx,
+        source,
+        logical_row_count,
+        destination,
+        input_gradient,
+    ):
         grid = (
             _rvq_program_count(source.shape[0], 16),
             triton.cdiv(source.shape[1], 64),
@@ -851,14 +856,15 @@ class _CopyCounted(torch.autograd.Function):
             BLOCK_ROWS=16,
             BLOCK_COLUMNS=64,
         )
-        ctx.save_for_backward(logical_row_count)
+        ctx.mark_dirty(destination)
+        ctx.save_for_backward(logical_row_count, input_gradient)
         ctx.shape = source.shape
         return destination
 
     @staticmethod
     def backward(ctx, output_gradient):
-        (logical_row_count,) = ctx.saved_tensors
-        input_gradient = torch.empty_like(output_gradient)
+        logical_row_count, input_gradient = ctx.saved_tensors
+        input_gradient.zero_()
         _copy_counted_backward_kernel[(
             _rvq_program_count(ctx.shape[0], 16),
             triton.cdiv(ctx.shape[1], 64),
@@ -873,18 +879,22 @@ class _CopyCounted(torch.autograd.Function):
             BLOCK_ROWS=16,
             BLOCK_COLUMNS=64,
         )
-        return input_gradient, None
+        return input_gradient, None, None, None
 
 
 def copy_counted_epsilon_ztc_features(
     source: torch.Tensor,
     logical_row_count: torch.Tensor,
+    destination: torch.Tensor,
+    input_gradient: torch.Tensor,
 ) -> torch.Tensor:
-    """Publish a functional counted result without an aliased autograd input."""
+    """Publish a differentiable counted result in caller-owned storage."""
 
     return _CopyCounted.apply(
         source,
         logical_row_count,
+        destination,
+        input_gradient,
     )
 
 
