@@ -1026,6 +1026,24 @@ def train(
                 "b_estimator_state_absolute_maximum": scalar(
                     "b_estimator_state_absolute_maximum"
                 ),
+                "a_estimator_header_state_finite_fraction": scalar(
+                    "a_estimator_header_state_finite"
+                ),
+                "b_estimator_header_state_finite_fraction": scalar(
+                    "b_estimator_header_state_finite"
+                ),
+                "a_estimator_header_state_absolute_maximum": scalar(
+                    "a_estimator_header_state_absolute_maximum"
+                ),
+                "b_estimator_header_state_absolute_maximum": scalar(
+                    "b_estimator_header_state_absolute_maximum"
+                ),
+                "a_estimator_packed_state_finite_fraction": scalar(
+                    "a_estimator_packed_state_finite"
+                ),
+                "b_estimator_packed_state_finite_fraction": scalar(
+                    "b_estimator_packed_state_finite"
+                ),
                 "a_field_location_finite_fraction": scalar(
                     "a_field_location_finite"
                 ),
