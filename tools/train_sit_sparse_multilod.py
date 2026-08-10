@@ -910,6 +910,13 @@ def train(
                 "b_estimator_packed_state_finite": torch.isfinite(
                     model_forward.auxiliary_states.b_estimator_packed_states
                 ).float().mean(),
+                "decoded_coefficient_finite": torch.isfinite(
+                    model_forward.decoding.values
+                ).float().mean(),
+                "decoded_coefficient_absolute_maximum": model_forward.decoding.values.float().abs().amax(),
+                "target_coefficient_absolute_maximum": prepared.ground_truth_coefficients.values.float().abs().amax(),
+                "decoded_input_scale_minimum": model_forward.decoding.input_scales.float().amin(),
+                "decoded_input_scale_maximum": model_forward.decoding.input_scales.float().amax(),
                 "a_pre_rvq_context_finite": model_forward.auxiliary_states.a_estimate.pre_rvq_context_finite_fraction,
                 "b_pre_rvq_context_finite": model_forward.auxiliary_states.b_estimate.pre_rvq_context_finite_fraction,
                 "a_pre_rvq_field_finite": model_forward.auxiliary_states.a_estimate.pre_rvq_field_finite_fraction,
@@ -1059,6 +1066,21 @@ def train(
                 ),
                 "b_pre_rvq_field_finite_fraction": scalar(
                     "b_pre_rvq_field_finite"
+                ),
+                "decoded_coefficient_finite_fraction": scalar(
+                    "decoded_coefficient_finite"
+                ),
+                "decoded_coefficient_absolute_maximum": scalar(
+                    "decoded_coefficient_absolute_maximum"
+                ),
+                "target_coefficient_absolute_maximum": scalar(
+                    "target_coefficient_absolute_maximum"
+                ),
+                "decoded_input_scale_minimum": scalar(
+                    "decoded_input_scale_minimum"
+                ),
+                "decoded_input_scale_maximum": scalar(
+                    "decoded_input_scale_maximum"
                 ),
                 "a_field_location_finite_fraction": scalar(
                     "a_field_location_finite"
