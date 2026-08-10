@@ -1,0 +1,10 @@
+{
+  "experiment_configuration": "configs/sit_continuous_sparse_multilod_sm120_single_1min.json",
+  "name": "sit_continuous_sparse_multilod_sm120_dynamic_capacity_1min",
+  "checkpoint": {
+    "directory": "runs/sit_continuous_sparse_multilod_sm120_dynamic_capacity_1min"
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_sparse_multilod_sm120_dynamic_capacity_1min/training.jsonl"
+  }
+}
