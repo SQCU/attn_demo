@@ -443,6 +443,10 @@ def train(
         }[str(reduction["mode"])],
         bucket_bytes=int(reduction["bucket_megabytes"]) * 1024 * 1024,
     )
+    gradient_parameter_names = tuple(
+        name for name, parameter in model.named_parameters()
+        if parameter.requires_grad
+    )
     optimizer_values = configuration["optimizer"]
     optimizer = FP32MasterAdamW(
         model,
@@ -786,6 +790,8 @@ def train(
                 model_forward.auxiliary_states.b_estimate.contextual_states
             ).sum(dim=0),
         }
+        control_step = (int(state["steps"]) + 1) % control_interval == 0
+        report_step = (int(state["steps"]) + 1) % telemetry_interval == 0
 
         synchronizer.zero()
         synchronizer.begin_microbatch(final=True)
@@ -795,6 +801,21 @@ def train(
         phase_trace.end("backward_and_gradient_reduction")
 
         gradient_norm, finite = synchronizer.norm_and_finiteness()
+        if report_step:
+            gradient_finite_fractions = torch.stack(tuple(
+                torch.isfinite(gradient).to(torch.float32).mean()
+                for gradient in synchronizer.gradients()
+            ))
+            gradient_nonfinite_counts = torch.stack(tuple(
+                torch.logical_not(torch.isfinite(gradient)).sum()
+                for gradient in synchronizer.gradients()
+            ))
+            gradient_finite_absolute_maxima = torch.stack(tuple(
+                torch.nan_to_num(
+                    gradient.float(), nan=0.0, posinf=0.0, neginf=0.0
+                ).abs().amax()
+                for gradient in synchronizer.gradients()
+            ))
         finite_value = finite.to(torch.int32)
         if world_size > 1 and not diloco_enabled:
             distributed.all_reduce(finite_value, op=distributed.ReduceOp.MIN)
@@ -815,8 +836,6 @@ def train(
         synchronizer.zero()
         phase_trace.end("optimizer")
 
-        control_step = (int(state["steps"]) + 1) % control_interval == 0
-        report_step = (int(state["steps"]) + 1) % telemetry_interval == 0
         tree_statistics = (
             sparse_reconstruction_tree_statistics(
                 model_forward.decoding,
@@ -993,6 +1012,11 @@ def train(
                 "gradient_norm": gradient_norm,
                 "finite_update": finite_value,
                 "finite_since_report": finite_since_report,
+                "gradient_finite_fractions": gradient_finite_fractions,
+                "gradient_nonfinite_counts": gradient_nonfinite_counts,
+                "gradient_finite_absolute_maxima": (
+                    gradient_finite_absolute_maxima
+                ),
                 "executed_scale_js": tree_statistics.scale_row_distribution_js,
                 "executed_row_ratio": tree_statistics.reconstructed_to_target_row_ratio,
                 "successor_mask_js": tree_statistics.successor_mask_distribution_js,
@@ -1035,6 +1059,27 @@ def train(
 
             def scalar(name):
                 return values[name][0]
+
+            nonfinite_gradient_parameters = {
+                name: {
+                    "nonfinite_coordinates": int(nonfinite_count),
+                    "finite_fraction": finite_fraction,
+                    "finite_absolute_maximum": finite_absolute_maximum,
+                }
+                for (
+                    name,
+                    finite_fraction,
+                    nonfinite_count,
+                    finite_absolute_maximum,
+                ) in zip(
+                        gradient_parameter_names,
+                        values["gradient_finite_fractions"],
+                        values["gradient_nonfinite_counts"],
+                        values["gradient_finite_absolute_maxima"],
+                        strict=True,
+                    )
+                if nonfinite_count
+            }
 
             telemetry.write(json.dumps({
                 "phase": "training",
@@ -1194,6 +1239,9 @@ def train(
                     "decoded_depth_error"
                 ),
                 "gradient_norm": scalar("gradient_norm"),
+                "nonfinite_gradient_parameters": (
+                    nonfinite_gradient_parameters
+                ),
                 "finite_since_report": bool(scalar("finite_since_report")),
                 "curriculum": latest_curriculum,
                 "diloco": None if diloco is None else diloco.telemetry(),

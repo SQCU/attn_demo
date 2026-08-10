@@ -1,0 +1,14 @@
+{
+  "experiment_configuration": "configs/sit_continuous_sparse_multilod_sm120_single_1min.json",
+  "name": "sit_continuous_sparse_multilod_sm120_gradient_trace_10s",
+  "training": {
+    "maximum_training_seconds": 10.0,
+    "telemetry_every_steps": 1
+  },
+  "checkpoint": {
+    "directory": "runs/sit_continuous_sparse_multilod_sm120_gradient_trace_10s"
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_sparse_multilod_sm120_gradient_trace_10s/training.jsonl"
+  }
+}
