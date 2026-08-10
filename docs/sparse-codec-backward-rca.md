@@ -7,12 +7,39 @@ trainer has never measured checkpoint replay separately.  Its
 `backward_and_gradient_reduction` span includes diagnostic reductions,
 gradient-buffer initialization, all of autograd, copying every leaf gradient
 into separate FP accumulation storage, and reduction completion.  Within
-autograd, the current projection and expert implementations serialize weight
-gradient work into the activation-gradient dependency chain.
+autograd, the original counted LayerNorm and bias parameter-gradient kernels
+performed catastrophically contended reductions.  The projection and expert
+implementations additionally serialize weight-gradient work into the
+activation-gradient dependency chain.
 
-That decomposition is wrong.  DGRAD is required before the preceding layer can
+The measured dominant defect was the parameter reductions.  DGRAD is required before the preceding layer can
 run.  WGRAD is not.  The implementation nevertheless makes every preceding
 layer wait behind the current layer's WGRAD.
+
+## Operator-level root cause
+
+A trace of the real batch-64 public trainer attributed 659.52 ms to 46
+`_layer_norm_parameter_backward_kernel` calls and 337.84 ms to 53
+`_bias_parameter_backward_kernel` calls.  Together they consumed 997.35 ms of
+1,172 ms total measured CUDA time: 85.1% of the entire backward.
+
+Both kernels divided the row axis into many programs, reduced a small row tile,
+then atomically added every tile result into the same small parameter vector.
+For a 50,000-row carrier and width 1024, thousands of CTAs repeatedly contended
+over the same 1024 destinations.  This was not arithmetic required by
+LayerNorm, bias, sparsity, or HumanSand.  It was simply an invalid reduction
+algorithm.
+
+DFT commit `55d184dd` replaces the contended atomics with FP32 tiled partial
+reductions and a bounded final reduction.  Afterward, the two parameter kernels
+together require 5.23 ms, a 190.6-times reduction.  The complete unprofiled
+batch-64 backward fell to 0.17--0.22 seconds, versus 1.035 seconds before the
+change.  Applied-update throughput rose to 110--126 images/s.
+
+This measurement corrects the earlier static-analysis emphasis: serialized
+projection/expert WGRAD remains an architectural scheduling defect, but it was
+not the cause of most of the observed 3.9--6.1 second span.  The contended
+LayerNorm and bias reductions were the immediate regression.
 
 ## Measured contradiction
 
@@ -133,13 +160,15 @@ projection, attention unit, and expert program.
 ## Why this required the same review repeatedly
 
 Work repeatedly optimized a local forward or gave an existing chain a native
-function name without reviewing the gradient dependency graph.  Several
+function name without profiling every backward kernel.  Several
 properties then sounded reassuring while proving the wrong thing:
 
 - a fast projection forward did not imply a corresponding training program;
 - a C++ custom op did not imply fused or correctly scheduled backward work;
 - “grouped” referred to an operand dimension, not grouping across calls;
 - a numerically valid WGRAD did not imply that WGRAD was scheduled correctly;
+- a small parameter vector did not make thousands of contended atomic updates
+  inexpensive;
 - checkpointing made a batch fit, so its entire slow span was mislabeled as
   recomputation;
 - optimizer, repacking, data, and forward improvements could not remove work

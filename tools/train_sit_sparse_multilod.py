@@ -3,7 +3,6 @@
 from argparse import ArgumentParser
 from collections import deque
 from collections.abc import Mapping
-from contextlib import nullcontext
 from datetime import timedelta
 import json
 import math
@@ -799,34 +798,10 @@ def train(
 
         synchronizer.zero()
         synchronizer.begin_microbatch(final=True)
-        backward_profile_step = int(training.get("backward_operator_profile_step", -1))
-        backward_profile = (
-            torch.profiler.profile(
-                activities=(
-                    torch.profiler.ProfilerActivity.CPU,
-                    torch.profiler.ProfilerActivity.CUDA,
-                ),
-                record_shapes=True,
-                profile_memory=True,
-            )
-            if int(state["steps"]) + 1 == backward_profile_step
-            else None
-        )
-        with backward_profile if backward_profile is not None else nullcontext():
-            losses.total.backward()
+        losses.total.backward()
         synchronizer.accumulate()
         synchronizer.finish()
         phase_trace.end("backward_and_gradient_reduction")
-        if backward_profile is not None:
-            profile_path = ROOT / str(training["backward_operator_profile_path"])
-            profile_path.parent.mkdir(parents=True, exist_ok=True)
-            profile_path.write_text(
-                backward_profile.key_averages().table(
-                    sort_by="self_cuda_time_total",
-                    row_limit=160,
-                ),
-                encoding="utf-8",
-            )
 
         gradient_norm, finite = synchronizer.norm_and_finiteness()
         if report_step:
