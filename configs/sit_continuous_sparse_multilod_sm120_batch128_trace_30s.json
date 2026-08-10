@@ -1,5 +1,5 @@
 {
-  "experiment_configuration": "configs/sit_continuous_sparse_multilod_sm120_single_1min.json",
+  "experiment_configuration": "configs/sit_continuous_sparse_multilod_diloco_sm120_throughput_1min.json",
   "name": "sit_continuous_sparse_multilod_sm120_batch128_trace_30s",
   "training": {
     "maximum_training_seconds": 30.0,
