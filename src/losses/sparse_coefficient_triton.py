@@ -523,16 +523,17 @@ class _CountedCoefficientStatistics(torch.autograd.Function):
         logical_target_rows,
         document_rms_square,
         relative_epsilons,
-        prediction_gradient,
-        scale_document_storage,
-        scalar_count_storage,
-        epsilon_support_storage,
-        excess_storage,
+        workspace,
         scale_count,
         charbonnier_epsilon,
         gate_temperature,
         denominator_epsilon,
     ):
+        prediction_gradient = workspace.prediction_gradient[:prediction.shape[0]]
+        scale_document_storage = workspace.scale_document
+        scalar_count_storage = workspace.scalar_counts
+        epsilon_support_storage = workspace.epsilon_support
+        excess_storage = workspace.excess_square_by_scale
         document_count = document_rms_square.shape[0]
         epsilon_count = relative_epsilons.shape[0]
         row_width = target.shape[1]
@@ -615,19 +616,13 @@ class _CountedCoefficientStatistics(torch.autograd.Function):
             logical_target_rows,
             document_rms_square,
             relative_epsilons,
-            prediction_gradient,
         )
+        ctx.prediction_gradient = prediction_gradient
         ctx.epsilon_count = epsilon_count
         ctx.row_width = row_width
         ctx.charbonnier_epsilon = charbonnier_epsilon
         ctx.gate_temperature = gate_temperature
         ctx.denominator_epsilon = denominator_epsilon
-        ctx.mark_dirty(
-            scale_document_storage,
-            scalar_count_storage,
-            epsilon_support_storage,
-            excess_storage,
-        )
         return (
             scale_document_storage,
             scalar_count_storage,
@@ -658,8 +653,8 @@ class _CountedCoefficientStatistics(torch.autograd.Function):
             logical_target_rows,
             document_rms_square,
             relative_epsilons,
-            prediction_gradient,
         ) = ctx.saved_tensors
+        prediction_gradient = ctx.prediction_gradient
         _zero_counted_prediction_gradient_kernel[
             (
                 max(
@@ -731,7 +726,7 @@ class _CountedCoefficientStatistics(torch.autograd.Function):
             ROW_BLOCK=block,
             num_warps=1,
         )
-        return (prediction_gradient,) + (None,) * 22
+        return (prediction_gradient,) + (None,) * 18
 
 
 def counted_coefficient_statistics(
@@ -772,11 +767,7 @@ def counted_coefficient_statistics(
         logical_target_rows,
         document_rms_square,
         relative_epsilons,
-        workspace.prediction_gradient[:prediction.shape[0]],
-        workspace.scale_document,
-        workspace.scalar_counts,
-        workspace.epsilon_support,
-        workspace.excess_square_by_scale,
+        workspace,
         scale_count,
         charbonnier_epsilon,
         gate_temperature,
