@@ -222,9 +222,10 @@ def _gather_projected_gradient_kernel(
     )
     coarse_rows = tl.minimum(tl.load(coarse_count), ROW_CAPACITY)
     count = tl.minimum(tl.load(detail_count), ROW_CAPACITY) if DETAIL else coarse_rows
-    while start < count:
+    while start < ROW_CAPACITY:
         rows = start + tl.arange(0, BLOCK_ROWS)
-        live = rows < count
+        resident = rows < ROW_CAPACITY
+        live = resident & (rows < count)
         source_rows = coarse_rows + rows if DETAIL else rows
         sequence = tl.load(
             source_to_sequence + source_rows,
@@ -239,7 +240,7 @@ def _gather_projected_gradient_kernel(
         tl.store(
             destination + rows[:, None] * WIDTH + columns[None, :],
             value,
-            mask=live[:, None] & (columns[None, :] < WIDTH),
+            mask=resident[:, None] & (columns[None, :] < WIDTH),
         )
         start += ROW_PROGRAMS * BLOCK_ROWS
 
