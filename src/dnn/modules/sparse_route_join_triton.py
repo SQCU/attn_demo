@@ -14,7 +14,7 @@ _JOIN_MAX_PROGRAMS = 128
 
 
 def _row_program_count(row_capacity: int) -> int:
-    return max(1, min(_JOIN_MAX_PROGRAMS, row_capacity))
+    return max(1, row_capacity)
 
 
 @dataclass(slots=True)
@@ -258,19 +258,16 @@ def _zero_counted_rows_kernel(
     logical_count,
     ROW_CAPACITY: tl.constexpr,
     WIDTH: tl.constexpr,
-    ROW_PROGRAMS: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     row = tl.program_id(0)
     columns = tl.arange(0, BLOCK)
     count = tl.minimum(tl.load(logical_count), ROW_CAPACITY)
-    while row < count:
-        tl.store(
-            values + row * WIDTH + columns,
-            0.0,
-            mask=columns < WIDTH,
-        )
-        row += ROW_PROGRAMS
+    tl.store(
+        values + row * WIDTH + columns,
+        0.0,
+        mask=(row < count) & (columns < WIDTH),
+    )
 
 
 @triton.jit
@@ -278,18 +275,15 @@ def _zero_matrix_kernel(
     values,
     ROWS: tl.constexpr,
     WIDTH: tl.constexpr,
-    ROW_PROGRAMS: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     row = tl.program_id(0)
     columns = tl.arange(0, BLOCK)
-    while row < ROWS:
-        tl.store(
-            values + row * WIDTH + columns,
-            0.0,
-            mask=columns < WIDTH,
-        )
-        row += ROW_PROGRAMS
+    tl.store(
+        values + row * WIDTH + columns,
+        0.0,
+        mask=(row < ROWS) & (columns < WIDTH),
+    )
 
 
 @triton.jit
@@ -316,44 +310,43 @@ def _latent_join_kernel(
     LATENT_CAPACITY: tl.constexpr,
     WIDTH: tl.constexpr,
     SEARCH_STEPS: tl.constexpr,
-    ROW_PROGRAMS: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     row = tl.program_id(0)
     columns = tl.arange(0, BLOCK)
     count = tl.minimum(tl.load(logical_query_count), QUERY_CAPACITY)
     source_count = tl.minimum(tl.load(logical_source_count), SOURCE_CAPACITY)
-    while row < count:
-        query_document = tl.load(query_documents + row)
-        query_scale = tl.load(query_scales + row)
-        query_ordinal = tl.load(query_ordinals + row)
-        source, present = _locate_address(
-            query_scale,
-            query_document,
-            query_ordinal,
-            source_scales,
-            source_documents,
-            source_ordinals,
-            source_count,
-            SOURCE_CAPACITY,
-            SEARCH_STEPS,
-        )
-        sequence = (
-            tl.load(source_to_sequence + source, mask=present, other=0)
-            - SOURCE_INDEX_BASE
-        )
-        present &= (sequence >= 0) & (sequence < LATENT_CAPACITY)
-        value = tl.load(
-            source_latents + sequence * WIDTH + columns,
-            mask=present & (columns < WIDTH),
-            other=0.0,
-        )
-        tl.store(
-            output + row * WIDTH + columns,
-            value,
-            mask=columns < WIDTH,
-        )
-        row += ROW_PROGRAMS
+    live = row < count
+    query_document = tl.load(query_documents + row, mask=live, other=0)
+    query_scale = tl.load(query_scales + row, mask=live, other=0)
+    query_ordinal = tl.load(query_ordinals + row, mask=live, other=0)
+    source, present = _locate_address(
+        query_scale,
+        query_document,
+        query_ordinal,
+        source_scales,
+        source_documents,
+        source_ordinals,
+        source_count,
+        SOURCE_CAPACITY,
+        SEARCH_STEPS,
+    )
+    present &= live
+    sequence = (
+        tl.load(source_to_sequence + source, mask=present, other=0)
+        - SOURCE_INDEX_BASE
+    )
+    present &= (sequence >= 0) & (sequence < LATENT_CAPACITY)
+    value = tl.load(
+        source_latents + sequence * WIDTH + columns,
+        mask=present & (columns < WIDTH),
+        other=0.0,
+    )
+    tl.store(
+        output + row * WIDTH + columns,
+        value,
+        mask=live & (columns < WIDTH),
+    )
 
 
 @triton.jit
@@ -377,47 +370,46 @@ def _latent_join_backward_kernel(
     SEARCH_STEPS: tl.constexpr,
     OUTPUT_GRADIENT_ROW_STRIDE: tl.constexpr,
     OUTPUT_GRADIENT_COLUMN_STRIDE: tl.constexpr,
-    ROW_PROGRAMS: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     row = tl.program_id(0)
     columns = tl.arange(0, BLOCK)
     count = tl.minimum(tl.load(logical_query_count), QUERY_CAPACITY)
     source_count = tl.minimum(tl.load(logical_source_count), SOURCE_CAPACITY)
-    while row < count:
-        query_document = tl.load(query_documents + row)
-        query_scale = tl.load(query_scales + row)
-        query_ordinal = tl.load(query_ordinals + row)
-        source, present = _locate_address(
-            query_scale,
-            query_document,
-            query_ordinal,
-            source_scales,
-            source_documents,
-            source_ordinals,
-            source_count,
-            SOURCE_CAPACITY,
-            SEARCH_STEPS,
-        )
-        sequence = (
-            tl.load(source_to_sequence + source, mask=present, other=0)
-            - SOURCE_INDEX_BASE
-        )
-        present &= (sequence >= 0) & (sequence < LATENT_CAPACITY)
-        gradient = tl.load(
-            output_gradient
-            + row * OUTPUT_GRADIENT_ROW_STRIDE
-            + columns * OUTPUT_GRADIENT_COLUMN_STRIDE,
-            mask=present & (columns < WIDTH),
-            other=0.0,
-        )
-        # Tree addresses are unique, so this is an injective scatter.
-        tl.store(
-            source_gradient + sequence * WIDTH + columns,
-            gradient,
-            mask=present & (columns < WIDTH),
-        )
-        row += ROW_PROGRAMS
+    live = row < count
+    query_document = tl.load(query_documents + row, mask=live, other=0)
+    query_scale = tl.load(query_scales + row, mask=live, other=0)
+    query_ordinal = tl.load(query_ordinals + row, mask=live, other=0)
+    source, present = _locate_address(
+        query_scale,
+        query_document,
+        query_ordinal,
+        source_scales,
+        source_documents,
+        source_ordinals,
+        source_count,
+        SOURCE_CAPACITY,
+        SEARCH_STEPS,
+    )
+    present &= live
+    sequence = (
+        tl.load(source_to_sequence + source, mask=present, other=0)
+        - SOURCE_INDEX_BASE
+    )
+    present &= (sequence >= 0) & (sequence < LATENT_CAPACITY)
+    gradient = tl.load(
+        output_gradient
+        + row * OUTPUT_GRADIENT_ROW_STRIDE
+        + columns * OUTPUT_GRADIENT_COLUMN_STRIDE,
+        mask=present & (columns < WIDTH),
+        other=0.0,
+    )
+    # Tree addresses are unique, so this is an injective scatter.
+    tl.store(
+        source_gradient + sequence * WIDTH + columns,
+        gradient,
+        mask=present & (columns < WIDTH),
+    )
 
 
 class _SparseRouteLatentJoin(torch.autograd.Function):
@@ -467,7 +459,6 @@ class _SparseRouteLatentJoin(torch.autograd.Function):
             LATENT_CAPACITY=source_latents.shape[0],
             WIDTH=source_latents.shape[1],
             SEARCH_STEPS=max(1, source_ordinals.shape[0].bit_length()),
-            ROW_PROGRAMS=row_programs,
             BLOCK=triton.next_power_of_2(source_latents.shape[1]),
         )
         ctx.save_for_backward(
@@ -506,7 +497,6 @@ class _SparseRouteLatentJoin(torch.autograd.Function):
             logical_source_count,
             ROW_CAPACITY=source_gradient.shape[0],
             WIDTH=source_gradient.shape[1],
-            ROW_PROGRAMS=source_programs,
             BLOCK=triton.next_power_of_2(source_gradient.shape[1]),
         )
         row_programs = _row_program_count(query_ordinals.shape[0])
@@ -530,7 +520,6 @@ class _SparseRouteLatentJoin(torch.autograd.Function):
             SEARCH_STEPS=max(1, source_ordinals.shape[0].bit_length()),
             OUTPUT_GRADIENT_ROW_STRIDE=output_gradient.stride(0),
             OUTPUT_GRADIENT_COLUMN_STRIDE=output_gradient.stride(1),
-            ROW_PROGRAMS=row_programs,
             BLOCK=triton.next_power_of_2(source_gradient.shape[1]),
         )
         return (None,) * 9 + (source_gradient,) + (None,) * 3
@@ -591,7 +580,6 @@ def _address_select_join_kernel(
     SOURCE_VALUE_CAPACITY: tl.constexpr,
     WIDTH: tl.constexpr,
     SEARCH_STEPS: tl.constexpr,
-    ROW_PROGRAMS: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     row = tl.program_id(0)
@@ -599,41 +587,41 @@ def _address_select_join_kernel(
     count = tl.minimum(tl.load(logical_query_count), QUERY_CAPACITY)
     base = tl.load(query_row_base)
     source_count = tl.minimum(tl.load(logical_source_count), SOURCE_CAPACITY)
-    while row < count:
-        document = tl.load(query_documents + base + row)
-        ordinal = tl.load(query_ordinals + base + row)
-        source, present = _locate_address(
-            query_scale,
-            document,
-            ordinal,
-            source_scales,
-            source_documents,
-            source_ordinals,
-            source_count,
-            SOURCE_CAPACITY,
-            SEARCH_STEPS,
-        )
-        sequence = (
-            tl.load(source_to_sequence + source, mask=present, other=0)
-            - SOURCE_INDEX_BASE
-        )
-        present &= (sequence >= 0) & (sequence < SOURCE_VALUE_CAPACITY)
-        query_value = tl.load(
-            query_values + row * WIDTH + columns,
-            mask=columns < WIDTH,
-            other=0.0,
-        )
-        source_value = tl.load(
-            source_values + sequence * WIDTH + columns,
-            mask=present & (columns < WIDTH),
-            other=0.0,
-        )
-        tl.store(
-            output + row * WIDTH + columns,
-            tl.where(present, source_value, query_value),
-            mask=columns < WIDTH,
-        )
-        row += ROW_PROGRAMS
+    live = row < count
+    document = tl.load(query_documents + base + row, mask=live, other=0)
+    ordinal = tl.load(query_ordinals + base + row, mask=live, other=0)
+    source, present = _locate_address(
+        query_scale,
+        document,
+        ordinal,
+        source_scales,
+        source_documents,
+        source_ordinals,
+        source_count,
+        SOURCE_CAPACITY,
+        SEARCH_STEPS,
+    )
+    present &= live
+    sequence = (
+        tl.load(source_to_sequence + source, mask=present, other=0)
+        - SOURCE_INDEX_BASE
+    )
+    present &= (sequence >= 0) & (sequence < SOURCE_VALUE_CAPACITY)
+    query_value = tl.load(
+        query_values + row * WIDTH + columns,
+        mask=live & (columns < WIDTH),
+        other=0.0,
+    )
+    source_value = tl.load(
+        source_values + sequence * WIDTH + columns,
+        mask=present & (columns < WIDTH),
+        other=0.0,
+    )
+    tl.store(
+        output + row * WIDTH + columns,
+        tl.where(present, source_value, query_value),
+        mask=live & (columns < WIDTH),
+    )
 
 
 @triton.jit(do_not_specialize=["query_scale"])
@@ -659,7 +647,6 @@ def _address_select_join_backward_kernel(
     SEARCH_STEPS: tl.constexpr,
     OUTPUT_GRADIENT_ROW_STRIDE: tl.constexpr,
     OUTPUT_GRADIENT_COLUMN_STRIDE: tl.constexpr,
-    ROW_PROGRAMS: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     row = tl.program_id(0)
@@ -667,43 +654,43 @@ def _address_select_join_backward_kernel(
     count = tl.minimum(tl.load(logical_query_count), QUERY_CAPACITY)
     base = tl.load(query_row_base)
     source_count = tl.minimum(tl.load(logical_source_count), SOURCE_CAPACITY)
-    while row < count:
-        document = tl.load(query_documents + base + row)
-        ordinal = tl.load(query_ordinals + base + row)
-        source, present = _locate_address(
-            query_scale,
-            document,
-            ordinal,
-            source_scales,
-            source_documents,
-            source_ordinals,
-            source_count,
-            SOURCE_CAPACITY,
-            SEARCH_STEPS,
-        )
-        sequence = (
-            tl.load(source_to_sequence + source, mask=present, other=0)
-            - SOURCE_INDEX_BASE
-        )
-        present &= (sequence >= 0) & (sequence < SOURCE_VALUE_CAPACITY)
-        gradient = tl.load(
-            output_gradient
-            + row * OUTPUT_GRADIENT_ROW_STRIDE
-            + columns * OUTPUT_GRADIENT_COLUMN_STRIDE,
-            mask=columns < WIDTH,
-            other=0.0,
-        )
-        tl.store(
-            query_gradient + row * WIDTH + columns,
-            tl.where(present, 0.0, gradient),
-            mask=columns < WIDTH,
-        )
-        tl.store(
-            source_gradient + sequence * WIDTH + columns,
-            gradient,
-            mask=present & (columns < WIDTH),
-        )
-        row += ROW_PROGRAMS
+    live = row < count
+    document = tl.load(query_documents + base + row, mask=live, other=0)
+    ordinal = tl.load(query_ordinals + base + row, mask=live, other=0)
+    source, present = _locate_address(
+        query_scale,
+        document,
+        ordinal,
+        source_scales,
+        source_documents,
+        source_ordinals,
+        source_count,
+        SOURCE_CAPACITY,
+        SEARCH_STEPS,
+    )
+    present &= live
+    sequence = (
+        tl.load(source_to_sequence + source, mask=present, other=0)
+        - SOURCE_INDEX_BASE
+    )
+    present &= (sequence >= 0) & (sequence < SOURCE_VALUE_CAPACITY)
+    gradient = tl.load(
+        output_gradient
+        + row * OUTPUT_GRADIENT_ROW_STRIDE
+        + columns * OUTPUT_GRADIENT_COLUMN_STRIDE,
+        mask=live & (columns < WIDTH),
+        other=0.0,
+    )
+    tl.store(
+        query_gradient + row * WIDTH + columns,
+        tl.where(present, 0.0, gradient),
+        mask=live & (columns < WIDTH),
+    )
+    tl.store(
+        source_gradient + sequence * WIDTH + columns,
+        gradient,
+        mask=present & (columns < WIDTH),
+    )
 
 
 class _SparseRouteAddressSelectJoin(torch.autograd.Function):
@@ -759,7 +746,6 @@ class _SparseRouteAddressSelectJoin(torch.autograd.Function):
             SOURCE_VALUE_CAPACITY=source_values.shape[0],
             WIDTH=query_values.shape[1],
             SEARCH_STEPS=max(1, source_ordinals.shape[0].bit_length()),
-            ROW_PROGRAMS=row_programs,
             BLOCK=triton.next_power_of_2(query_values.shape[1]),
         )
         ctx.save_for_backward(
@@ -799,7 +785,6 @@ class _SparseRouteAddressSelectJoin(torch.autograd.Function):
             logical_source_count,
             ROW_CAPACITY=workspace.source_gradient.shape[0],
             WIDTH=workspace.source_gradient.shape[1],
-            ROW_PROGRAMS=source_programs,
             BLOCK=triton.next_power_of_2(
                 workspace.source_gradient.shape[1]
             ),
@@ -827,7 +812,6 @@ class _SparseRouteAddressSelectJoin(torch.autograd.Function):
             SEARCH_STEPS=max(1, source_ordinals.shape[0].bit_length()),
             OUTPUT_GRADIENT_ROW_STRIDE=output_gradient.stride(0),
             OUTPUT_GRADIENT_COLUMN_STRIDE=output_gradient.stride(1),
-            ROW_PROGRAMS=row_programs,
             BLOCK=triton.next_power_of_2(
                 workspace.query_gradient.shape[1]
             ),
@@ -909,68 +893,67 @@ def _target_join_kernel(
     SOURCE_CAPACITY: tl.constexpr,
     ROW_WIDTH: tl.constexpr,
     SEARCH_STEPS: tl.constexpr,
-    ROW_PROGRAMS: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     row = tl.program_id(0)
     columns = tl.arange(0, BLOCK)
     count = tl.minimum(tl.load(logical_query_count), QUERY_CAPACITY)
     source_count = tl.minimum(tl.load(logical_source_count), SOURCE_CAPACITY)
-    while row < count:
-        document = tl.load(query_documents + row)
-        scale = tl.load(query_scales + row)
-        ordinal = tl.load(query_ordinals + row)
-        source, present = _locate_address(
-            scale,
-            document,
-            ordinal,
-            source_scales,
-            source_documents,
-            source_ordinals,
-            source_count,
-            SOURCE_CAPACITY,
-            SEARCH_STEPS,
-        )
-        geometry = layout_geometry + document * 5
-        height = tl.load(geometry)
-        width = tl.load(geometry + 1)
-        level = tl.load(geometry + 2)
-        cells_per_brick = tl.load(geometry + 3)
-        channels = tl.load(geometry + 4)
-        exponent = tl.where(scale == 0, level, level - scale + 1)
-        divisor = 1 << tl.maximum(exponent, 0)
-        cells = ((height + divisor - 1) // divisor) * (
-            (width + divisor - 1) // divisor
-        )
-        valid_cells = tl.minimum(
-            tl.maximum(cells - ordinal * cells_per_brick, 0),
-            cells_per_brick,
-        )
-        absent_source_valid = (
-            valid_cells * channels * tl.where(scale == 0, 1, 3)
-        )
-        source_valid = tl.load(
-            source_valid_counts + source, mask=present, other=0
-        )
-        valid = tl.where(present, source_valid, absent_source_valid)
-        value = tl.load(
-            source_values + source * ROW_WIDTH + columns,
-            mask=present & (columns < source_valid) & (columns < ROW_WIDTH),
-            other=0.0,
-        )
-        tl.store(
-            output_values + row * ROW_WIDTH + columns,
-            value,
-            mask=columns < ROW_WIDTH,
-        )
-        tl.store(output_valid_counts + row, valid)
-        tl.store(output_present + row, present)
-        input_scale = tl.load(
-            document_scale_input_scales + document * scale_count + scale
-        )
-        tl.store(output_input_scales + row, input_scale)
-        tl.atomic_add(selected_count, 1, mask=present)
-        row += ROW_PROGRAMS
+    live = row < count
+    document = tl.load(query_documents + row, mask=live, other=0)
+    scale = tl.load(query_scales + row, mask=live, other=0)
+    ordinal = tl.load(query_ordinals + row, mask=live, other=0)
+    source, present = _locate_address(
+        scale,
+        document,
+        ordinal,
+        source_scales,
+        source_documents,
+        source_ordinals,
+        source_count,
+        SOURCE_CAPACITY,
+        SEARCH_STEPS,
+    )
+    present &= live
+    geometry = layout_geometry + document * 5
+    height = tl.load(geometry, mask=live, other=0)
+    width = tl.load(geometry + 1, mask=live, other=0)
+    level = tl.load(geometry + 2, mask=live, other=0)
+    cells_per_brick = tl.load(geometry + 3, mask=live, other=1)
+    channels = tl.load(geometry + 4, mask=live, other=0)
+    exponent = tl.where(scale == 0, level, level - scale + 1)
+    divisor = 1 << tl.maximum(exponent, 0)
+    cells = ((height + divisor - 1) // divisor) * (
+        (width + divisor - 1) // divisor
+    )
+    valid_cells = tl.minimum(
+        tl.maximum(cells - ordinal * cells_per_brick, 0),
+        cells_per_brick,
+    )
+    absent_source_valid = valid_cells * channels * tl.where(scale == 0, 1, 3)
+    source_valid = tl.load(
+        source_valid_counts + source, mask=present, other=0
+    )
+    valid = tl.where(present, source_valid, absent_source_valid)
+    value = tl.load(
+        source_values + source * ROW_WIDTH + columns,
+        mask=present & (columns < source_valid) & (columns < ROW_WIDTH),
+        other=0.0,
+    )
+    tl.store(
+        output_values + row * ROW_WIDTH + columns,
+        value,
+        mask=live & (columns < ROW_WIDTH),
+    )
+    tl.store(output_valid_counts + row, valid, mask=live)
+    tl.store(output_present + row, present, mask=live)
+    input_scale = tl.load(
+        document_scale_input_scales + document * scale_count + scale,
+        mask=live,
+        other=1.0,
+    )
+    tl.store(output_input_scales + row, input_scale, mask=live)
+    tl.atomic_add(selected_count, 1, mask=present)
 
 
 @triton.jit(do_not_specialize=["scale_count"])
@@ -983,19 +966,22 @@ def _target_join_scale_backward_kernel(
     document_scale_gradient,
     QUERY_CAPACITY: tl.constexpr,
     GRADIENT_ROW_STRIDE: tl.constexpr,
-    ROW_PROGRAMS: tl.constexpr,
 ):
     row = tl.program_id(0)
     count = tl.minimum(tl.load(logical_query_count), QUERY_CAPACITY)
-    while row < count:
-        document = tl.load(query_documents + row)
-        scale = tl.load(query_scales + row)
-        gradient = tl.load(output_input_scale_gradient + row * GRADIENT_ROW_STRIDE)
-        tl.atomic_add(
-            document_scale_gradient + document * scale_count + scale,
-            gradient,
-        )
-        row += ROW_PROGRAMS
+    live = row < count
+    document = tl.load(query_documents + row, mask=live, other=0)
+    scale = tl.load(query_scales + row, mask=live, other=0)
+    gradient = tl.load(
+        output_input_scale_gradient + row * GRADIENT_ROW_STRIDE,
+        mask=live,
+        other=0.0,
+    )
+    tl.atomic_add(
+        document_scale_gradient + document * scale_count + scale,
+        gradient,
+        mask=live,
+    )
 
 
 class _SparseRouteTargetJoin(torch.autograd.Function):
@@ -1072,7 +1058,6 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
             SOURCE_CAPACITY=source_ordinals.shape[0],
             ROW_WIDTH=source_values.shape[1],
             SEARCH_STEPS=max(1, source_ordinals.shape[0].bit_length()),
-            ROW_PROGRAMS=row_programs,
             BLOCK=triton.next_power_of_2(source_values.shape[1]),
         )
         ctx.save_for_backward(
@@ -1118,7 +1103,6 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
             gradient,
             ROWS=gradient.shape[0],
             WIDTH=gradient.shape[1],
-            ROW_PROGRAMS=row_programs,
             BLOCK=triton.next_power_of_2(gradient.shape[1]),
         )
         if input_scale_gradient is not None:
@@ -1132,7 +1116,6 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
                 gradient,
                 QUERY_CAPACITY=query_documents.shape[0],
                 GRADIENT_ROW_STRIDE=input_scale_gradient.stride(0),
-                ROW_PROGRAMS=query_programs,
             )
         return (None,) * 11 + (gradient,) + (None,) * 6
 
