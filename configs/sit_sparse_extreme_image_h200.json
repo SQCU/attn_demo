@@ -12,7 +12,7 @@
         "backend": "torch_bf16"
       },
       "ffn": {
-        "training_precision": "bf16"
+        "training_precision": "configured"
       }
     },
     "decoder_backbone": {
@@ -20,7 +20,7 @@
         "backend": "torch_bf16"
       },
       "ffn": {
-        "training_precision": "bf16"
+        "training_precision": "configured"
       }
     }
   }
