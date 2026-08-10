@@ -109,13 +109,9 @@ def _sparse_normalization_metadata_offsets_kernel(
     prefix = tl.cumsum(width, axis=0) - width
     total = tl.sum(tl.where(live, width, 0), axis=0)
     tl.store(row_offsets + document, prefix, mask=live)
-    tl.store(row_offsets + DOCUMENTS, total, mask=document == 0)
+    tl.store(row_offsets + DOCUMENTS, total)
     tl.store(document_row_offsets + document, document, mask=live)
-    tl.store(
-        document_row_offsets + DOCUMENTS,
-        DOCUMENTS,
-        mask=document == 0,
-    )
+    tl.store(document_row_offsets + DOCUMENTS, DOCUMENTS)
 
 
 @triton.jit(
