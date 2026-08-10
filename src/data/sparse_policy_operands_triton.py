@@ -82,15 +82,15 @@ def _fill_policy_operands_kernel(
     b_probability,
     counter,
     seed,
-    DOCUMENT_CAPACITY: tl.constexpr,
+    DOCUMENT_CAPACITY,
     BLOCK: tl.constexpr,
 ):
     document = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
     in_capacity = document < DOCUMENT_CAPACITY
     live = document < document_count
     address = document.to(tl.uint64)
-    step = counter.to(tl.uint64)
-    run_seed = seed.to(tl.uint64)
+    step = (document * 0 + counter).to(tl.uint64)
+    run_seed = (document * 0 + seed).to(tl.uint64)
     base = address ^ (step * tl.full(
         address.shape, 0x9E3779B97F4A7C15, tl.uint64
     )) ^ run_seed
