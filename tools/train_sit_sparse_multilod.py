@@ -3,6 +3,7 @@
 from argparse import ArgumentParser
 from collections import deque
 from collections.abc import Mapping
+from contextlib import nullcontext
 from datetime import timedelta
 import json
 import math
@@ -795,7 +796,13 @@ def train(
 
         synchronizer.zero()
         synchronizer.begin_microbatch(final=True)
-        losses.total.backward()
+        anomaly_context = (
+            torch.autograd.detect_anomaly(check_nan=True)
+            if bool(training.get("detect_anomaly", False))
+            else nullcontext()
+        )
+        with anomaly_context:
+            losses.total.backward()
         synchronizer.accumulate()
         synchronizer.finish()
         phase_trace.end("backward_and_gradient_reduction")
