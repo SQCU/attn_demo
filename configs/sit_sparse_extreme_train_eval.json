@@ -12,7 +12,9 @@
         "backend": "torch_bf16"
       },
       "ffn": {
-        "training_precision": "configured"
+        "training_precision": "configured",
+        "portable_expert_kernel": "sm90_quack_bf16",
+        "portable_expert_precision": "bf16"
       }
     },
     "decoder_backbone": {
@@ -20,7 +22,9 @@
         "backend": "torch_bf16"
       },
       "ffn": {
-        "training_precision": "configured"
+        "training_precision": "configured",
+        "portable_expert_kernel": "sm90_quack_bf16",
+        "portable_expert_precision": "bf16"
       }
     }
   },
