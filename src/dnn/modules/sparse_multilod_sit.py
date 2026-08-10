@@ -896,7 +896,9 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                     execution.sequence_scale_ids,
                     execution.sequence_ordinals,
                 ),
-                packed_logical_row_count=packed.document_offsets[-1],
+                packed_logical_row_count=(
+                    encoder_execution_layout.field_logical_terminal
+                ),
                 field_logical_row_count=execution.logical_row_count,
                 contextualizer_block_mask=(
                     encoder_execution_layout.field_block_mask
