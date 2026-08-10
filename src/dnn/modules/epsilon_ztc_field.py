@@ -822,6 +822,8 @@ class EpsilonZTCFieldRVQ(nn.Module):
             field.precision,
             logical_row_count,
             workspace.source_vectors,
+            workspace.field_location_gradient,
+            workspace.field_precision_gradient,
         )
         features = self._position_features_counted_sequence(
             positions,
