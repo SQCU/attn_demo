@@ -9,9 +9,6 @@ from de_fault_transformer.integer_metadata_rvq import (
     PackedIntegerDescriptorRows,
 )
 
-from .field_document_metadata import (
-    PackedFieldMetadataRows,
-)
 from .configuration import load_data_source_configuration
 from .analytic_sparse_haar import PackedSparseHaarCoefficients
 from .image_serialization import ImageCoefficientSerialization
@@ -53,7 +50,6 @@ class SparseCoefficientAutoencodingBatch(NamedTuple):
     coefficient_tokens: SparseCoefficientTokenBatch
     ground_truth_tree_route: SparseTreeRoute
     source_execution: SparseTreeExecution
-    metadata_rows: PackedFieldMetadataRows
     metadata_rvq_rows: PackedIntegerDescriptorRows
     log_relative_epsilon: torch.Tensor
 
@@ -67,14 +63,10 @@ class SparseMultiLODCorpusInitialization(NamedTuple):
 
 
 def prepare_sparse_multilod_metadata(
-    coefficients: PackedSparseHaarCoefficients,
     coefficient_tokens: SparseCoefficientTokenBatch,
     *,
-    serialization: ImageCoefficientSerialization,
-    descriptor_width: int,
-    scale_normalization_fractional_bits: int,
     token_workspace: SparseCoefficientTokenWorkspace,
-) -> tuple[PackedFieldMetadataRows, PackedIntegerDescriptorRows]:
+) -> PackedIntegerDescriptorRows:
     """Describe only per-image scale statistics absent from the model schema.
 
     The route already contains the entire sparse tree, while transform,
@@ -86,28 +78,16 @@ def prepare_sparse_multilod_metadata(
     arbitrary depth.
     """
 
-    del serialization
-
-    document_scale_counts = coefficients.document_scale_counts
-    (
-        logical_values,
-        row_offsets,
-        document_row_offsets,
-        physical_values,
-    ) = prepare_sparse_normalization_metadata_tensors(
-        coefficient_tokens.document_scale_input_scales,
-        document_scale_counts,
-        descriptor_width=descriptor_width,
-        row_tag=SPARSE_SCALE_NORMALIZATION_ROW_TAG,
-        fractional_bits=scale_normalization_fractional_bits,
-        workspace=token_workspace.normalization_metadata,
+    document_count = coefficient_tokens.document_scale_counts.shape[0]
+    physical_values = token_workspace.normalization_metadata.physical_values[
+        :document_count
+    ]
+    document_row_offsets = (
+        token_workspace.normalization_metadata.document_row_offsets[
+            : document_count + 1
+        ]
     )
-    rows = PackedFieldMetadataRows(
-        values=logical_values,
-        row_offsets=row_offsets,
-        document_row_offsets=document_row_offsets,
-    )
-    return rows, PackedIntegerDescriptorRows(
+    return PackedIntegerDescriptorRows(
         values=physical_values,
         document_row_offsets=document_row_offsets,
     )
@@ -141,8 +121,6 @@ def prepare_sparse_multilod_batch(
     coefficients: PackedSparseHaarCoefficients,
     token_workspace: SparseCoefficientTokenWorkspace,
     *,
-    serialization: ImageCoefficientSerialization,
-    metadata_descriptor_width: int,
     scale_normalization_fractional_bits: int,
     ground_truth_coefficients: PackedSparseHaarCoefficients,
 ) -> SparseCoefficientAutoencodingBatch:
@@ -154,15 +132,10 @@ def prepare_sparse_multilod_batch(
         scale_normalization_fractional_bits=(
             scale_normalization_fractional_bits
         ),
+        normalization_metadata_row_tag=SPARSE_SCALE_NORMALIZATION_ROW_TAG,
     )
-    metadata_rows, metadata_rvq_rows = prepare_sparse_multilod_metadata(
-        coefficients,
+    metadata_rvq_rows = prepare_sparse_multilod_metadata(
         coefficient_tokens,
-        serialization=serialization,
-        descriptor_width=metadata_descriptor_width,
-        scale_normalization_fractional_bits=(
-            scale_normalization_fractional_bits
-        ),
         token_workspace=token_workspace,
     )
     ground_truth = ground_truth_coefficients
@@ -189,7 +162,6 @@ def prepare_sparse_multilod_batch(
             ground_truth
         ),
         source_execution=source_execution,
-        metadata_rows=metadata_rows,
         metadata_rvq_rows=metadata_rvq_rows,
         log_relative_epsilon=ground_truth.log_relative_epsilon,
     )
@@ -218,8 +190,6 @@ class SparseMultiLODDataModule:
         return prepare_sparse_multilod_batch(
             coefficients,
             token_workspace,
-            serialization=self.serialization,
-            metadata_descriptor_width=self.metadata_descriptor_width,
             scale_normalization_fractional_bits=(
                 self.scale_normalization_fractional_bits
             ),
@@ -272,7 +242,7 @@ class SparseMultiLODDataModule:
             )).sqrt(),
             torch.ones_like(squared),
         )
-        _logical, _rows, document_rows, physical = (
+        physical, document_rows = (
             prepare_sparse_normalization_metadata_tensors(
                 input_scales,
                 coefficients.document_scale_counts,

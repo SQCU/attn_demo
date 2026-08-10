@@ -15,8 +15,6 @@ _METADATA_MAX_PROGRAMS = 128
 class SparseNormalizationMetadataWorkspace:
     document_capacity: int
     descriptor_width: int
-    logical_values: torch.Tensor
-    row_offsets: torch.Tensor
     document_row_offsets: torch.Tensor
     physical_values: torch.Tensor
 
@@ -37,19 +35,10 @@ def allocate_sparse_normalization_metadata_workspace(
     descriptor_width: int,
 ) -> SparseNormalizationMetadataWorkspace:
     device = reference.device
-    logical_width = descriptor_width - 3
     return SparseNormalizationMetadataWorkspace(
         document_capacity=document_capacity,
         descriptor_width=descriptor_width,
-        logical_values=torch.empty(
-            document_capacity * logical_width,
-            dtype=torch.int64,
-            device=device,
-        ),
-        row_offsets=torch.empty(
-            document_capacity + 1, dtype=torch.int64, device=device
-        ),
-        document_row_offsets=torch.empty(
+        document_row_offsets=torch.arange(
             document_capacity + 1, dtype=torch.int64, device=device
         ),
         physical_values=torch.empty(
@@ -89,31 +78,6 @@ def allocate_sparse_scale_decode_workspace(
     )
 
 
-@triton.jit
-def _sparse_normalization_metadata_offsets_kernel(
-    document_scale_counts,
-    row_offsets,
-    document_row_offsets,
-    DOCUMENTS: tl.constexpr,
-    BASIS_WIDTH: tl.constexpr,
-    BLOCK: tl.constexpr,
-):
-    document = tl.arange(0, BLOCK)
-    live = document < DOCUMENTS
-    scale_count = tl.load(
-        document_scale_counts + document,
-        mask=live,
-        other=0,
-    ).to(tl.int64)
-    width = 1 + tl.minimum(scale_count, BASIS_WIDTH)
-    prefix = tl.cumsum(width, axis=0) - width
-    total = tl.sum(tl.where(live, width, 0), axis=0)
-    tl.store(row_offsets + document, prefix, mask=live)
-    tl.store(row_offsets + DOCUMENTS, total)
-    tl.store(document_row_offsets + document, document, mask=live)
-    tl.store(document_row_offsets + DOCUMENTS, DOCUMENTS)
-
-
 @triton.jit(
     do_not_specialize=[
         "input_scale_stride",
@@ -129,8 +93,6 @@ def _sparse_normalization_metadata_offsets_kernel(
 def _sparse_normalization_metadata_kernel(
     input_scales,
     document_scale_counts,
-    logical_values,
-    row_offsets,
     physical_values,
     input_scale_stride,
     physical_stride,
@@ -147,9 +109,6 @@ def _sparse_normalization_metadata_kernel(
     while document < DOCUMENTS:
         scale_count = tl.load(document_scale_counts + document).to(tl.int64)
         basis_count = tl.minimum(scale_count, BASIS_WIDTH)
-
-        logical_start = tl.load(row_offsets + document)
-        tl.store(logical_values + logical_start, ROW_TAG)
 
         descriptor_slots = tl.arange(0, DESCRIPTOR_WIDTH)
         physical_base = document * physical_stride
@@ -183,11 +142,6 @@ def _sparse_normalization_metadata_kernel(
         series *= tl.where(basis == 0, 1.0, 2.0)
         quantized = libdevice.rint(series * quantization).to(tl.int64)
         tl.store(
-            logical_values + logical_start + 1 + basis,
-            quantized,
-            mask=basis_live,
-        )
-        tl.store(
             physical_values + physical_base + 4 + basis,
             quantized,
             mask=basis_live,
@@ -203,7 +157,7 @@ def prepare_sparse_normalization_metadata_tensors(
     row_tag: int,
     fractional_bits: int,
     workspace: SparseNormalizationMetadataWorkspace,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor]:
     """Emit one compact cosine-program descriptor row per document.
 
     Descriptor width fixes the number of retained cosine coefficients.  A tree
@@ -218,27 +172,14 @@ def prepare_sparse_normalization_metadata_tensors(
     basis_width = maximum_basis_count
     scale_block = triton.next_power_of_2(scale_count)
     basis_block = triton.next_power_of_2(max(1, basis_width))
-    logical_count = document_count * (1 + basis_width)
-    logical_values = workspace.logical_values[:logical_count]
-    row_offsets = workspace.row_offsets[: document_count + 1]
     document_row_offsets = workspace.document_row_offsets[
         : document_count + 1
     ]
     physical_values = workspace.physical_values[:document_count]
-    _sparse_normalization_metadata_offsets_kernel[(1,)](
-        document_scale_counts,
-        row_offsets,
-        document_row_offsets,
-        DOCUMENTS=document_count,
-        BASIS_WIDTH=basis_width,
-        BLOCK=triton.next_power_of_2(document_count),
-    )
     row_programs = max(1, min(_METADATA_MAX_PROGRAMS, document_count))
     _sparse_normalization_metadata_kernel[(row_programs,)](
         document_scale_input_scales,
         document_scale_counts,
-        logical_values,
-        row_offsets,
         physical_values,
         document_scale_input_scales.stride(0),
         physical_values.stride(0),
@@ -251,12 +192,7 @@ def prepare_sparse_normalization_metadata_tensors(
         BASIS_BLOCK=basis_block,
         ROW_PROGRAMS=row_programs,
     )
-    return (
-        logical_values,
-        row_offsets,
-        document_row_offsets,
-        physical_values,
-    )
+    return physical_values, document_row_offsets
 
 
 @triton.jit

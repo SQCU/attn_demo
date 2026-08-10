@@ -105,13 +105,20 @@ def _prepare_sparse_coefficient_document_layout_kernel(
     content_document_offsets,
     scale_document_prefixes,
     document_scale_input_scales,
+    document_scale_counts,
+    normalization_metadata_values,
     OFFSET_SCALE_STRIDE: tl.constexpr,
     STAT_DOCUMENT_STRIDE: tl.constexpr,
     PREFIX_SCALE_STRIDE: tl.constexpr,
     SCALE_INPUT_DOCUMENT_STRIDE: tl.constexpr,
+    METADATA_DOCUMENT_STRIDE: tl.constexpr,
     DOCUMENTS: tl.constexpr,
     FRACTIONAL_BITS: tl.constexpr,
+    METADATA_ROW_TAG: tl.constexpr,
+    METADATA_WIDTH: tl.constexpr,
     SCALE_BLOCK: tl.constexpr,
+    METADATA_BLOCK: tl.constexpr,
+    BASIS_BLOCK: tl.constexpr,
 ):
     document = tl.program_id(0)
     scale = tl.arange(0, SCALE_BLOCK)
@@ -163,6 +170,57 @@ def _prepare_sparse_coefficient_document_layout_kernel(
         content_document_offsets + document,
         tl.sum(count, axis=0),
         mask=document < DOCUMENTS,
+    )
+
+    document_scale_count = tl.load(
+        document_scale_counts + document,
+        mask=document < DOCUMENTS,
+        other=1,
+    ).to(tl.int64)
+    basis_count = tl.minimum(document_scale_count, METADATA_WIDTH - 4)
+    metadata_slot = tl.arange(0, METADATA_BLOCK)
+    metadata_base = document * METADATA_DOCUMENT_STRIDE
+    tl.store(
+        normalization_metadata_values + metadata_base + metadata_slot,
+        0,
+        mask=(document < DOCUMENTS) & (metadata_slot < METADATA_WIDTH),
+    )
+    tl.store(
+        normalization_metadata_values + metadata_base,
+        METADATA_ROW_TAG,
+        mask=document < DOCUMENTS,
+    )
+    tl.store(
+        normalization_metadata_values + metadata_base + 2,
+        1,
+        mask=document < DOCUMENTS,
+    )
+    tl.store(
+        normalization_metadata_values + metadata_base + 3,
+        basis_count,
+        mask=document < DOCUMENTS,
+    )
+
+    basis = tl.arange(0, BASIS_BLOCK)
+    basis_live = basis < basis_count
+    metadata_scale_live = scale < document_scale_count
+    angles = (
+        3.141592653589793
+        * (scale[None, :].to(tl.float32) + 0.5)
+        * basis[:, None].to(tl.float32)
+        / document_scale_count.to(tl.float32)
+    )
+    terms = tl.log2(input_scale[None, :]) * tl.cos(angles)
+    series = tl.sum(
+        tl.where(metadata_scale_live[None, :], terms, 0.0), axis=1
+    )
+    series /= document_scale_count.to(tl.float32)
+    series *= tl.where(basis == 0, 1.0, 2.0)
+    quantized = libdevice.rint(series * quantization).to(tl.int64)
+    tl.store(
+        normalization_metadata_values + metadata_base + 4 + basis,
+        quantized,
+        mask=(document < DOCUMENTS) & basis_live,
     )
 
 
@@ -352,6 +410,7 @@ def prepare_sparse_coefficient_tokens(
     workspace: SparseCoefficientTokenWorkspace,
     *,
     scale_normalization_fractional_bits: int,
+    normalization_metadata_row_tag: int,
 ) -> SparseCoefficientTokenBatch:
     """Fill one caller-owned counted token arena without eager intermediates."""
 
@@ -369,6 +428,7 @@ def prepare_sparse_coefficient_tokens(
     document_block = max(
         2, triton.next_power_of_2(workspace.document_capacity)
     )
+    metadata_width = workspace.normalization_metadata.descriptor_width
     _prepare_sparse_coefficient_document_layout_kernel[(document_count,)](
         scale_count,
         coefficients.scale_document_offsets,
@@ -377,6 +437,8 @@ def prepare_sparse_coefficient_tokens(
         workspace.content_document_offsets,
         workspace.scale_document_prefixes,
         workspace.document_scale_input_scales,
+        coefficients.document_scale_counts,
+        workspace.normalization_metadata.physical_values,
         OFFSET_SCALE_STRIDE=coefficients.scale_document_offsets.stride(0),
         STAT_DOCUMENT_STRIDE=(
             coefficients.ground_truth_scale_squared_sums.stride(0)
@@ -385,9 +447,16 @@ def prepare_sparse_coefficient_tokens(
         SCALE_INPUT_DOCUMENT_STRIDE=(
             workspace.document_scale_input_scales.stride(0)
         ),
+        METADATA_DOCUMENT_STRIDE=(
+            workspace.normalization_metadata.physical_values.stride(0)
+        ),
         DOCUMENTS=document_count,
         FRACTIONAL_BITS=scale_normalization_fractional_bits,
+        METADATA_ROW_TAG=normalization_metadata_row_tag,
+        METADATA_WIDTH=metadata_width,
         SCALE_BLOCK=triton.next_power_of_2(workspace.scale_capacity),
+        METADATA_BLOCK=triton.next_power_of_2(metadata_width),
+        BASIS_BLOCK=triton.next_power_of_2(max(1, metadata_width - 4)),
     )
     _sparse_document_offsets_kernel[(1,)](
         workspace.content_document_offsets,
