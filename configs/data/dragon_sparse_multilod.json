@@ -8,7 +8,6 @@
     "channels": 3,
     "sampling_seed": 20260805,
     "dtype": "float32",
-    "packed_renderer": "triton_cuda",
     "workspace": {
       "initial_row_capacity": 65536,
       "initial_work_capacity": 262144,
