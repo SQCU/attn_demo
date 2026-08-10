@@ -799,10 +799,17 @@ def _select_publish_count_block(
     selected &= tl.where(
         scale + 1 < scale_count, valid_bits, 0
     )
-    child_count = tl.zeros(row.shape, tl.int32)
-    for slot in range(4):
-        child_count += ((selected >> slot) & 1).to(tl.int32)
-    tl.atomic_or(status, 1, mask=logical & ~output_live)
+    child_count = (
+        (selected & 1)
+        + ((selected >> 1) & 1)
+        + ((selected >> 2) & 1)
+        + ((selected >> 3) & 1)
+    ).to(tl.int32)
+    tl.atomic_or(
+        status,
+        tl.full(row.shape, 1, tl.int32),
+        mask=logical & ~output_live,
+    )
     tl.atomic_max(required_capacity, output + 1, mask=logical)
     tl.store(route_documents + output, document, mask=output_live)
     tl.store(route_scales + output, scale, mask=output_live)
@@ -943,8 +950,16 @@ def _emit_children_kernel(
         child_ordinal = tl.where(scale == 0, ordinal, ordinal * 4 + slot)
         tl.store(next_documents + output, document, mask=store_live)
         tl.store(next_ordinals + output, child_ordinal, mask=store_live)
-        tl.atomic_add(next_document_counts + document, 1, mask=store_live)
-        tl.atomic_or(status, 1, mask=child_live & ~store_live)
+        tl.atomic_add(
+            next_document_counts + document,
+            tl.full(row.shape, 1, tl.int64),
+            mask=store_live,
+        )
+        tl.atomic_or(
+            status,
+            tl.full(row.shape, 1, tl.int32),
+            mask=child_live & ~store_live,
+        )
         emitted += child_selected.to(tl.int64)
     total = tl.load(next_count)
     tl.atomic_max(
