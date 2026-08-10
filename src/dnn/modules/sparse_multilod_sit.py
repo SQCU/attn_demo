@@ -587,6 +587,10 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 document_capacity=document_capacity,
                 metadata_width=self.encoder.metadata_rvq.codebooks[0].shape[1],
                 metadata_stage_count=self.config.metadata_rvq_stage_count,
+                metadata_codebook_capacity=max(
+                    codebook.shape[0]
+                    for codebook in self.encoder.metadata_rvq.codebooks
+                ),
                 route_stage_count=field_config.rvq_stage_count,
                 scale_capacity=scale_capacity,
                 feature_dtype=self.encoder.coefficient_projection_dtype,

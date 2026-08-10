@@ -20,6 +20,7 @@ class SparseMultiLODIndexWorkspace:
     metadata_decoded_values: torch.Tensor
     metadata_decoded_ste: torch.Tensor
     metadata_stage_indices: torch.Tensor
+    metadata_codebook_scores: torch.Tensor
     metadata_token_ids: torch.Tensor
     metadata_document_offsets: torch.Tensor
     metadata_row_starts: torch.Tensor
@@ -37,6 +38,7 @@ def allocate_sparse_multilod_index_workspace(
     document_capacity: int,
     metadata_width: int,
     metadata_stage_count: int,
+    metadata_codebook_capacity: int,
     route_stage_count: int,
     scale_capacity: int,
     feature_dtype: torch.dtype,
@@ -70,6 +72,12 @@ def allocate_sparse_multilod_index_workspace(
             document_capacity,
             metadata_stage_count,
             dtype=torch.int64,
+            device=device,
+        ),
+        metadata_codebook_scores=torch.empty(
+            document_capacity,
+            metadata_codebook_capacity,
+            dtype=torch.float32,
             device=device,
         ),
         metadata_token_ids=torch.zeros(
@@ -219,57 +227,69 @@ def parse_metadata_stage_ids(
 
 
 @triton.jit
-def _select_metadata_rvq_stage_ids_kernel(
+def _score_metadata_rvq_candidates_kernel(
     residual,
     codebook,
-    stage_indices,
+    scores,
     DOCUMENTS: tl.constexpr,
     DESCRIPTOR_WIDTH: tl.constexpr,
     DESCRIPTOR_BLOCK: tl.constexpr,
     CODEBOOK_SIZE: tl.constexpr,
     CODEBOOK_BLOCK: tl.constexpr,
-    STAGE: tl.constexpr,
-    STAGE_STRIDE: tl.constexpr,
-    PROGRAMS: tl.constexpr,
+    SCORE_STRIDE: tl.constexpr,
 ):
     dimensions = tl.arange(0, DESCRIPTOR_BLOCK)
     dimension_live = dimensions < DESCRIPTOR_WIDTH
     candidates = tl.arange(0, CODEBOOK_BLOCK)
     document = tl.program_id(0)
-    while document < DOCUMENTS:
-        source = tl.load(
-            residual + document * DESCRIPTOR_WIDTH + dimensions,
-            mask=dimension_live,
-            other=0,
-        ).to(tl.float32)
-        best_score = -float("inf")
-        best_id = 0
-        for start in tl.static_range(0, CODEBOOK_SIZE, CODEBOOK_BLOCK):
-            candidate_ids = start + candidates
-            candidate_live = candidate_ids < CODEBOOK_SIZE
-            atoms = tl.load(
-                codebook
-                + candidate_ids[:, None] * DESCRIPTOR_WIDTH
-                + dimensions[None, :],
-                mask=candidate_live[:, None] & dimension_live[None, :],
-                other=0.0,
-            ).to(tl.float32)
-            atoms = libdevice.rint(atoms)
-            scores = (
-                2.0 * tl.sum(atoms * source[None, :], axis=1)
-                - tl.sum(atoms * atoms, axis=1)
-            )
-            scores = tl.where(candidate_live, scores, -float("inf"))
-            tile_id = tl.argmax(scores, axis=0)
-            tile_score = tl.max(scores, axis=0)
-            replace = tile_score > best_score
-            best_score = tl.where(replace, tile_score, best_score)
-            best_id = tl.where(replace, start + tile_id, best_id)
-        tl.store(
-            stage_indices + document * STAGE_STRIDE + STAGE,
-            best_id,
-        )
-        document += PROGRAMS
+    candidate_ids = tl.program_id(1) * CODEBOOK_BLOCK + candidates
+    candidate_live = candidate_ids < CODEBOOK_SIZE
+    source = tl.load(
+        residual + document * DESCRIPTOR_WIDTH + dimensions,
+        mask=dimension_live,
+        other=0,
+    ).to(tl.float32)
+    atoms = tl.load(
+        codebook
+        + candidate_ids[:, None] * DESCRIPTOR_WIDTH
+        + dimensions[None, :],
+        mask=candidate_live[:, None] & dimension_live[None, :],
+        other=0.0,
+    ).to(tl.float32)
+    atoms = libdevice.rint(atoms)
+    candidate_scores = (
+        2.0 * tl.sum(atoms * source[None, :], axis=1)
+        - tl.sum(atoms * atoms, axis=1)
+    )
+    tl.store(
+        scores + document * SCORE_STRIDE + candidate_ids,
+        candidate_scores,
+        mask=candidate_live,
+    )
+
+
+@triton.jit(do_not_specialize=["stage"])
+def _select_metadata_rvq_stage_ids_kernel(
+    scores,
+    stage_indices,
+    stage,
+    CODEBOOK_SIZE: tl.constexpr,
+    CODEBOOK_BLOCK: tl.constexpr,
+    SCORE_STRIDE: tl.constexpr,
+    STAGE_STRIDE: tl.constexpr,
+):
+    document = tl.program_id(0)
+    candidate_ids = tl.arange(0, CODEBOOK_BLOCK)
+    candidate_live = candidate_ids < CODEBOOK_SIZE
+    candidate_scores = tl.load(
+        scores + document * SCORE_STRIDE + candidate_ids,
+        mask=candidate_live,
+        other=-float("inf"),
+    )
+    tl.store(
+        stage_indices + document * STAGE_STRIDE + stage,
+        tl.argmax(candidate_scores, axis=0),
+    )
 
 
 def select_metadata_rvq_stage_ids(
@@ -280,22 +300,36 @@ def select_metadata_rvq_stage_ids(
     document_count: int,
     stage: int,
 ) -> torch.Tensor:
-    """Select one RVQ stage without a ``documents x atoms`` tensor."""
+    """Select one RVQ stage in a bounded document/codebook score arena."""
 
-    programs = min(document_count, 128)
-    _select_metadata_rvq_stage_ids_kernel[(programs,)](
+    codebook_block = 8
+    scores = workspace.metadata_codebook_scores[
+        :document_count, : codebook.shape[0]
+    ]
+    _score_metadata_rvq_candidates_kernel[(
+        document_count,
+        triton.cdiv(codebook.shape[0], codebook_block),
+    )](
         residual,
         codebook,
-        workspace.metadata_stage_indices,
+        scores,
         DOCUMENTS=document_count,
         DESCRIPTOR_WIDTH=residual.shape[1],
         DESCRIPTOR_BLOCK=triton.next_power_of_2(residual.shape[1]),
         CODEBOOK_SIZE=codebook.shape[0],
-        CODEBOOK_BLOCK=8,
-        STAGE=stage,
-        STAGE_STRIDE=workspace.metadata_stage_count,
-        PROGRAMS=programs,
+        CODEBOOK_BLOCK=codebook_block,
+        SCORE_STRIDE=scores.stride(0),
         num_warps=4,
+    )
+    _select_metadata_rvq_stage_ids_kernel[(document_count,)](
+        scores,
+        workspace.metadata_stage_indices,
+        stage,
+        CODEBOOK_SIZE=codebook.shape[0],
+        CODEBOOK_BLOCK=triton.next_power_of_2(codebook.shape[0]),
+        SCORE_STRIDE=scores.stride(0),
+        STAGE_STRIDE=workspace.metadata_stage_count,
+        num_warps=8,
     )
     return workspace.metadata_stage_indices[:document_count, stage]
 
