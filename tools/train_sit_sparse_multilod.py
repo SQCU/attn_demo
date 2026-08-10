@@ -582,46 +582,22 @@ def train(
         state["resolution_curriculum"] = curriculum.state_dict()
         return True
 
-    current = _stage_source(
-        data_module,
-        configuration,
-        images_seen=int(state["images_seen"]),
-        scale_count=curriculum.active_scale_count,
-        rank=rank,
-        island_id=island_id,
-        island_count=island_count,
-    )
     while True:
         phase_trace.begin()
         while pending_control and apply_control(
             pending_control[0][0], pending_control[0][1], wait=False
         ):
             pending_control.popleft()
-        expected = (int(state["images_seen"]), curriculum.active_scale_count)
-        if current[:2] != expected:
-            _retire_source(data_module, current[2])
-            data_module.release_coefficient_program(
-                current[2], torch.cuda.current_stream(device)
-            )
-            current = _stage_source(
-                data_module,
-                configuration,
-                images_seen=expected[0],
-                scale_count=expected[1],
-                rank=rank,
-                island_id=island_id,
-                island_count=island_count,
-            )
-        coefficients = _retire_source(data_module, current[2])
-        following = _stage_source(
+        current = _stage_source(
             data_module,
             configuration,
-            images_seen=int(state["images_seen"]) + image_stride,
+            images_seen=int(state["images_seen"]),
             scale_count=curriculum.active_scale_count,
             rank=rank,
             island_id=island_id,
             island_count=island_count,
         )
+        coefficients = _retire_source(data_module, current[2])
         phase_trace.end("source_pipeline")
         documents = coefficients.document_scale_counts.shape[0]
         scales = coefficients.ground_truth_scale_squared_sums.shape[1]
@@ -1274,7 +1250,6 @@ def train(
         data_module.release_coefficient_program(
             current[2], torch.cuda.current_stream(device)
         )
-        current = following
 
         expired = float(state["training_seconds"]) >= maximum_seconds
         outer_boundary = (
@@ -1306,10 +1281,6 @@ def train(
             )
             next_checkpoint += checkpoint_interval
 
-    _retire_source(data_module, current[2])
-    data_module.release_coefficient_program(
-        current[2], torch.cuda.current_stream(device)
-    )
     while pending_control:
         observation, payload = pending_control.popleft()
         apply_control(observation, payload, wait=True)
