@@ -457,6 +457,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
             features,
             logical_row_count,
             workspace.position_features,
+            workspace.position_feature_gradient,
         )
 
     def _document_latents(
@@ -526,6 +527,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
                     source,
                     logical_row_count,
                     workspace.source_projection_input,
+                    workspace.source_projection_input_gradient,
                 ),
                 logical_row_count,
             )
@@ -537,6 +539,8 @@ class EpsilonZTCFieldRVQ(nn.Module):
             document_ids,
             logical_row_count,
             workspace.document_moment_sums,
+            workspace.document_source_gradient,
+            workspace.document_feature_gradient,
             document_count=document_count,
         )
         lengths = document_offsets.diff().to(moment.dtype).clamp_min(1.0)
@@ -864,6 +868,9 @@ class EpsilonZTCFieldRVQ(nn.Module):
             logical_row_count,
             workspace.reconstructed_vectors,
             workspace.public_vectors,
+            workspace.reconstruction_contribution_gradient,
+            workspace.reconstruction_source_gradient,
+            workspace.reconstruction_base_gradient,
         )
         field_fit_loss = counted_epsilon_ztc_field_fit_loss(
             source,
@@ -871,6 +878,8 @@ class EpsilonZTCFieldRVQ(nn.Module):
             logical_row_count,
             workspace.fit_statistics,
             workspace.fit_loss,
+            workspace.fit_source_gradient,
+            workspace.fit_reconstructed_gradient,
         )
         token_ids = stage_ids.reshape(-1)
         return EpsilonZTCFieldRVQEncoding(
@@ -882,6 +891,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
                     public,
                     logical_row_count,
                     workspace.public_precision,
+                    workspace.public_vector_gradient,
                 ),
             ),
             fit_loss=field_fit_loss + quantized.fit_loss,
