@@ -321,17 +321,20 @@ def train(
     torch.set_float32_matmul_precision(str(runtime["float32_matmul_precision"]))
 
     model_values = configuration["model"]
+    training = configuration["training"]
     dtype = DTYPES[str(model_values["dtype"])]
     model = cast(
         SparseMultiLODContinuousSpectralImageTokenizer,
         build_codec(model_values, (48, 144), device=device, dtype=dtype),
     ).to(device).train()
+    if bool(training.get("activation_recomputation", False)):
+        model.encoder.backbone.enable_layer_recomputation_()
+        model.decoder.backbone.enable_layer_recomputation_()
     data_module = open_sparse_multilod_autoencoding_data_module(
         model_configuration=model_values,
         data_configuration=configuration["data"],
         device=device,
     )
-    training = configuration["training"]
     policy = training["policy_sampling"]
     physical = int(training["physical_microbatch"])
     curriculum = ScaleSupportCurriculum.from_configuration(
