@@ -193,7 +193,6 @@ def _publish_index_wave_kernel(
     current_ordinals,
     current_count,
     current_document_offsets,
-    root_capacities,
     scale_offsets,
     scale_counts,
     route_documents,
