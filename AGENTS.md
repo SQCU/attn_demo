@@ -84,10 +84,11 @@ outer-boundary grow-and-replay. Codec source configuration resolves one packed
 producer, and that producer owns content sampling only. For SIT,
 `model.coefficient_serialization`, `model.tokens_per_scale`, and
 `model.cells_per_patch` are the sole authority for basis, hierarchy, ordering,
-and model-row chunking. A fixed-depth trainer obtains tasks through
-`src.data.open_spectral_autoencoding_data_module`; an open-depth trainer obtains
-them through `src.data.open_sparse_multilod_data_module`. Neither may separately
-open the source, select a serialization, or patchify coefficients.
+and model-row chunking. The configured codec selects task preparation through
+`src.data.open_spectral_autoencoding_data_module` for fixed depth or
+`src.data.open_sparse_multilod_data_module` for open depth. Fixed and open depth
+are not separate training tasks or deployment types. Neither path may
+separately open the source, select a serialization, or patchify coefficients.
 
 Sparse multi-LOD logical geometry uses int64 tensor operands and O(D*S)
 document/scale offsets. Row storage is only `(document, scale, scale-local

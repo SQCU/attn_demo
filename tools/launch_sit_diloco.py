@@ -8,6 +8,9 @@ import sys
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from codec.sit_continuous_experiment import load_configuration  # noqa: E402
 
 
 def _resolve(path: str | Path) -> Path:
@@ -26,9 +29,12 @@ def main() -> None:
     deployment_path = arguments.deployment.expanduser().resolve()
     deployment = json.loads(deployment_path.read_text())
     island = deployment["islands"][arguments.island]
-    trainer = str(deployment.get("trainer", "continuous"))
-    if trainer not in {"continuous", "sparse_multilod"}:
-        raise ValueError(f"unsupported DiLoCo trainer {trainer!r}")
+    configuration_path = _resolve(deployment["training_configuration"])
+    configuration = load_configuration(configuration_path)
+    open_depth = (
+        str(configuration["model"]["codec_module"])
+        == "continuous_sit_sparse_multilod"
+    )
     command = [
         sys.executable,
         "-m",
@@ -38,11 +44,11 @@ def main() -> None:
         f"--master-addr={island['local_rendezvous_address']}",
         f"--master-port={int(island['local_rendezvous_port'])}",
     ]
-    if trainer == "continuous":
+    if not open_depth:
         command.extend((
             str(ROOT / "tools/train_sit_continuous.py"),
             "--config",
-            str(_resolve(deployment["training_configuration"])),
+            str(configuration_path),
             "--diloco-deployment",
             str(deployment_path),
             "--island",
@@ -51,7 +57,7 @@ def main() -> None:
     else:
         command.extend((
             str(ROOT / "tools/train_sit_sparse_multilod.py"),
-            str(_resolve(deployment["training_configuration"])),
+            str(configuration_path),
             "--diloco-deployment",
             str(deployment_path),
             "--island-name",
@@ -60,7 +66,7 @@ def main() -> None:
     if arguments.resume is not None:
         command.extend(("--resume", str(arguments.resume.resolve())))
     if arguments.prepare_initial_checkpoint:
-        if trainer != "continuous":
+        if open_depth:
             raise ValueError(
                 "sparse multi-LOD training initializes from its first exact "
                 "coefficient-tree batch and has no separate initial-checkpoint "

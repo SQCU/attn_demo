@@ -1,5 +1,4 @@
 {
-  "trainer": "sparse_multilod",
   "training_configuration": "configs/sit_continuous_sparse_multilod_diloco_10min.json",
   "remote_project_directory": "/home/user/attn_demo",
   "artifact_collection": {
