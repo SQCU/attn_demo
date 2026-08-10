@@ -806,11 +806,15 @@ def _select_publish_count_block(
         + ((selected >> 3) & 1)
     ).to(tl.int32)
     tl.atomic_or(
-        status,
+        status + row * 0,
         tl.full(row.shape, 1, tl.int32),
         mask=logical & ~output_live,
     )
-    tl.atomic_max(required_capacity, output + 1, mask=logical)
+    tl.atomic_max(
+        required_capacity + row * 0,
+        output + 1,
+        mask=logical,
+    )
     tl.store(route_documents + output, document, mask=output_live)
     tl.store(route_scales + output, scale, mask=output_live)
     tl.store(route_ordinals + output, ordinal, mask=output_live)
@@ -956,7 +960,7 @@ def _emit_children_kernel(
             mask=store_live,
         )
         tl.atomic_or(
-            status,
+            status + row * 0,
             tl.full(row.shape, 1, tl.int32),
             mask=child_live & ~store_live,
         )
