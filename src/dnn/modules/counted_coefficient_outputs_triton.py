@@ -205,6 +205,7 @@ class _CountedHiddenOperands(torch.autograd.Function):
     def backward(ctx, coarse_gradient, detail_gradient, _detail_count_gradient):
         source_to_sequence, split, terminal, detail_count = ctx.saved_tensors
         hidden_gradient = ctx.workspace.hidden_gradient
+        hidden_gradient.zero_()
         row_programs = min(128, triton.cdiv(ctx.hidden_shape[0], 16))
         grid = (
             row_programs,
@@ -439,6 +440,8 @@ class _PublishCountedDecoderValues(torch.autograd.Function):
         ) = ctx.saved_tensors
         coarse_gradient = ctx.workspace.coarse_gradient
         detail_gradient = ctx.workspace.detail_gradient
+        coarse_gradient.zero_()
+        detail_gradient.zero_()
         scale_gradient = ctx.workspace.scale_gradient[
             : document_scale_input_scales.shape[0],
             : document_scale_input_scales.shape[1],
