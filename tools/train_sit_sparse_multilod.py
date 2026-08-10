@@ -272,8 +272,6 @@ def _stage_source(
 ):
     physical = int(configuration["training"]["physical_microbatch"])
     staged = data_module.acquire_coefficient_program(physical)
-    while staged is None:
-        staged = data_module.acquire_coefficient_program(physical)
     _sample_ids(
         configuration,
         images_seen=images_seen,
@@ -287,10 +285,7 @@ def _stage_source(
 
 
 def _retire_source(data_module, staged):
-    coefficients = data_module.retire_coefficient_program(staged)
-    while coefficients is None:
-        coefficients = data_module.retire_coefficient_program(staged)
-    return coefficients
+    return data_module.retire_coefficient_program(staged)
 
 
 def _document_scale_counts(scale_document_offsets: torch.Tensor) -> torch.Tensor:

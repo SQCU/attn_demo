@@ -229,7 +229,7 @@ class SparseMultiLODDataModule:
     def acquire_coefficient_program(
         self,
         document_count: int,
-    ) -> StagedAnalyticSparseBatch | StagedSparseZTCChainBatch | None:
+    ) -> StagedAnalyticSparseBatch | StagedSparseZTCChainBatch:
         """Borrow one source-owned identity and tensor-program slot."""
 
         return self.source.acquire_batch(document_count)
@@ -244,7 +244,7 @@ class SparseMultiLODDataModule:
     def retire_coefficient_program(
         self,
         staged: StagedAnalyticSparseBatch | StagedSparseZTCChainBatch,
-    ) -> PackedSparseHaarCoefficients | None:
+    ) -> PackedSparseHaarCoefficients:
         return self.source.retire_batch(staged)
 
     def release_coefficient_program(

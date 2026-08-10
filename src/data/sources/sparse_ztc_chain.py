@@ -41,27 +41,25 @@ class SparseZTCChainSource:
 
     def acquire_batch(
         self, document_count: int
-    ) -> StagedSparseZTCChainBatch | None:
-        for offset in range(2):
-            index = (self.next_slot + offset) % 2
-            slot = self.slots[index]
-            if slot.acquired and not slot.reuse.query():
-                continue
-            if document_count > slot.sample_ids.shape[0]:
-                slot.sample_ids = torch.empty(
-                    document_count,
-                    dtype=torch.int64,
-                    device="cpu",
-                    pin_memory=True,
-                )
-            slot.acquired = True
-            self.next_slot = (index + 1) % 2
-            staged = self.stages[index]
-            staged.sample_ids = slot.sample_ids[:document_count]
-            staged.document_count = document_count
-            staged.coefficients = None
-            return staged
-        return None
+    ) -> StagedSparseZTCChainBatch:
+        index = self.next_slot
+        slot = self.slots[index]
+        if slot.acquired:
+            self.stream.wait_event(slot.reuse)
+        if document_count > slot.sample_ids.shape[0]:
+            slot.sample_ids = torch.empty(
+                document_count,
+                dtype=torch.int64,
+                device="cpu",
+                pin_memory=True,
+            )
+        slot.acquired = True
+        self.next_slot = (index + 1) % 2
+        staged = self.stages[index]
+        staged.sample_ids = slot.sample_ids[:document_count]
+        staged.document_count = document_count
+        staged.coefficients = None
+        return staged
 
     def stage_batch(
         self,
@@ -90,8 +88,7 @@ class SparseZTCChainSource:
     def retire_batch(
         self, staged: StagedSparseZTCChainBatch
     ):
-        if not self.slots[staged.slot_index].completion.query():
-            return None
+        self.slots[staged.slot_index].completion.synchronize()
         return staged.coefficients
 
     def release_batch(

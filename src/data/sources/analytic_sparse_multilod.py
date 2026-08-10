@@ -82,7 +82,6 @@ class _SourceSlot:
     host_required_row_capacity: torch.Tensor
     host_required_work_capacity: torch.Tensor
     status_event: torch.cuda.Event
-    operand_event: torch.cuda.Event
     reuse_event: torch.cuda.Event
     document_capacity: int
     integer_capacity: int
@@ -103,9 +102,8 @@ class StagedAnalyticSparseBatch:
     coefficient_workspace: PackedAnalyticTraversalWorkspace | None = None
     coefficient_document_count: int = 0
     coefficient_scale_count: int = 0
-    awaiting_status: bool = False
-    phase: int = 0
     pages: PackedTinyStoriesSparsePages | None = None
+    reusing_slot: bool = False
 
 
 @dataclass(slots=True)
@@ -147,7 +145,7 @@ class AnalyticSparseMultiLODSource:
 
     def acquire_batch(
         self, document_count: int
-    ) -> StagedAnalyticSparseBatch | None:
+    ) -> StagedAnalyticSparseBatch:
         return acquire_batch(self, document_count)
 
     def stage_batch(
@@ -356,7 +354,6 @@ def _empty_slot(
             (), dtype=torch.int64, pin_memory=True
         ),
         status_event=torch.cuda.Event(blocking=False),
-        operand_event=torch.cuda.Event(blocking=False),
         reuse_event=torch.cuda.Event(blocking=False),
         document_capacity=documents,
         integer_capacity=0,
@@ -529,28 +526,30 @@ def _reserve_documents(
 def acquire_batch(
     source: AnalyticSparseMultiLODSource,
     document_count: int,
-) -> StagedAnalyticSparseBatch | None:
+) -> StagedAnalyticSparseBatch:
     """Acquire a free slot and publish its source-owned sample-id arena."""
 
-    for offset in range(len(source.slots)):
-        index = (source.next_slot + offset) % len(source.slots)
-        slot = source.slots[index]
-        if slot.acquired and not slot.reuse_event.query():
-            continue
-        slot = _reserve_documents(source, index, document_count)
-        slot.acquired = True
-        source.next_slot = (index + 1) % len(source.slots)
-        staged = source.stages[index]
-        staged.sample_ids = slot.sample_ids[:document_count]
-        staged.document_count = document_count
-        staged.maximum_scale_count = 0
-        staged.geometry = None
-        staged.program = None
-        staged.awaiting_status = False
-        staged.phase = 0
-        staged.pages = None
-        return staged
-    return None
+    index = source.next_slot
+    slot = source.slots[index]
+    reusing_slot = slot.acquired
+    growing_documents = document_count > slot.document_capacity
+    if reusing_slot:
+        if growing_documents:
+            slot.reuse_event.synchronize()
+        else:
+            source.stream.wait_event(slot.reuse_event)
+    slot = _reserve_documents(source, index, document_count)
+    slot.acquired = True
+    source.next_slot = (index + 1) % len(source.slots)
+    staged = source.stages[index]
+    staged.sample_ids = slot.sample_ids[:document_count]
+    staged.document_count = document_count
+    staged.maximum_scale_count = 0
+    staged.geometry = None
+    staged.program = None
+    staged.pages = None
+    staged.reusing_slot = reusing_slot
+    return staged
 
 
 def _reserve_integer_values(
@@ -569,7 +568,7 @@ def _reserve_integer_values(
 def _stage_operands(
     source: AnalyticSparseMultiLODSource,
     staged: StagedAnalyticSparseBatch,
-) -> None:
+) -> bool:
     slot = source.slots[staged.slot_index]
     count = staged.document_count
     scale_count = staged.maximum_scale_count
@@ -621,8 +620,7 @@ def _stage_operands(
         bool(pages.record_capacity_overflow)
         or bool(pages.integer_capacity_overflow)
     ):
-        staged.phase = 3
-        return
+        return False
     integer_count = (
         0 if pages is None else int(pages.required_integer_capacity)
     )
@@ -746,8 +744,7 @@ def _stage_operands(
             staged.coefficient_workspace = slot.workspace
             staged.coefficient_document_count = count
             staged.coefficient_scale_count = scale_count
-        slot.operand_event.record(source.stream)
-        staged.phase = 1
+    return True
 
 
 def _launch_traversal(
@@ -790,8 +787,28 @@ def _launch_traversal(
             slot.workspace.required_work_capacity, non_blocking=True
         )
         slot.status_event.record(source.stream)
-    staged.awaiting_status = True
-    staged.phase = 2
+
+
+def _grow_page_operands(
+    source: AnalyticSparseMultiLODSource,
+    staged: StagedAnalyticSparseBatch,
+) -> None:
+    pages = staged.pages
+    record_overflow = bool(pages.record_capacity_overflow)
+    integer_overflow = bool(pages.integer_capacity_overflow)
+    source.text_pages.grow_slot(
+        staged.slot_index,
+        required_record_bytes=(
+            int(pages.required_record_byte_capacity)
+            if record_overflow
+            else 0
+        ),
+        required_integer_values=(
+            int(pages.required_integer_capacity)
+            if integer_overflow
+            else 0
+        ),
+    )
 
 
 def stage_batch(
@@ -807,6 +824,8 @@ def stage_batch(
         maximum_scale_count > slot.workspace.maximum_scale_count
         or staged.document_count > slot.workspace.document_capacity
     ):
+        if staged.reusing_slot:
+            slot.reuse_event.synchronize()
         with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
             slot.workspace = _allocate_workspace(
                 source,
@@ -821,74 +840,52 @@ def stage_batch(
                     slot.workspace.maximum_scale_count * 2,
                 ),
             )
-    _stage_operands(source, staged)
+    while not _stage_operands(source, staged):
+        _grow_page_operands(source, staged)
+    _launch_traversal(source, staged)
 
 
 def retire_batch(
     source: AnalyticSparseMultiLODSource,
     staged: StagedAnalyticSparseBatch,
-) -> PackedSparseHaarCoefficients | None:
+) -> PackedSparseHaarCoefficients:
     """Publish success or grow and replay failed capacity without truncation."""
 
     slot = source.slots[staged.slot_index]
-    if staged.phase == 3:
-        pages = staged.pages
-        record_overflow = bool(pages.record_capacity_overflow)
-        integer_overflow = bool(pages.integer_capacity_overflow)
-        source.text_pages.grow_slot(
-            staged.slot_index,
-            required_record_bytes=(
-                int(pages.required_record_byte_capacity)
-                if record_overflow
-                else 0
-            ),
-            required_integer_values=(
-                int(pages.required_integer_capacity)
-                if integer_overflow and not record_overflow
-                else 0
-            ),
-        )
-        _stage_operands(source, staged)
-        return None
-    if staged.phase == 1:
-        if not slot.operand_event.query():
-            return None
-        _launch_traversal(source, staged)
-        return None
-    if not staged.awaiting_status or not slot.status_event.query():
-        return None
-    staged.awaiting_status = False
-    status = int(slot.host_status)
-    if status == 0:
+    while True:
+        slot.status_event.synchronize()
+        status = int(slot.host_status)
+        if status == 0:
+            staged.coefficients = bind_sparse_haar_publication(
+                staged.geometry,
+                slot.workspace,
+                row_count=int(slot.host_logical_row_count),
+            )
+            return staged.coefficients
+        required_rows = int(slot.host_required_row_capacity)
+        required_work = int(slot.host_required_work_capacity)
+        current = slot.workspace
+        if status & 2:
+            raise RuntimeError("analytic source program contains an unknown kind")
+        if status & 4:
+            raise RuntimeError(
+                "analytic field DFS stack is shallower than geometry"
+            )
+        with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
+            slot.workspace = _allocate_workspace(
+                source,
+                row_capacity=max(required_rows, current.row_capacity * 2),
+                work_capacity=max(required_work, current.work_capacity * 2),
+                document_capacity=current.document_capacity,
+                scale_capacity=current.maximum_scale_count,
+            )
         staged.coefficients = bind_sparse_haar_publication(
-            staged.geometry,
-            slot.workspace,
-            row_count=int(slot.host_logical_row_count),
+            staged.geometry, slot.workspace
         )
-        return staged.coefficients
-    required_rows = int(slot.host_required_row_capacity)
-    required_work = int(slot.host_required_work_capacity)
-    current = slot.workspace
-    if status & 2:
-        raise RuntimeError("analytic source program contains an unknown kind")
-    if status & 4:
-        raise RuntimeError("analytic field DFS stack is shallower than geometry")
-    with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
-        slot.workspace = _allocate_workspace(
-            source,
-            row_capacity=max(required_rows, current.row_capacity * 2),
-            work_capacity=max(required_work, current.work_capacity * 2),
-            document_capacity=current.document_capacity,
-            scale_capacity=current.maximum_scale_count,
-        )
-    staged.coefficients = bind_sparse_haar_publication(
-        staged.geometry, slot.workspace
-    )
-    staged.coefficient_workspace = slot.workspace
-    staged.coefficient_document_count = staged.document_count
-    staged.coefficient_scale_count = staged.maximum_scale_count
-    _launch_traversal(source, staged)
-    return None
+        staged.coefficient_workspace = slot.workspace
+        staged.coefficient_document_count = staged.document_count
+        staged.coefficient_scale_count = staged.maximum_scale_count
+        _launch_traversal(source, staged)
 
 
 def release_batch(
