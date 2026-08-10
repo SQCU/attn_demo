@@ -1020,7 +1020,6 @@ class _CountedReconstruction(torch.autograd.Function):
             if reconstructed_gradient is not None
             else public_gradient
         )
-        assert reference is not None
         contribution_gradient = (
             torch.empty(ctx.shape, dtype=reference.dtype, device=reference.device)
             if reconstructed_gradient is not None
