@@ -109,6 +109,7 @@ class _PackedCausalBlock(nn.Module):
                 output_projection=False,
                 ctx_len=config.context_length,
                 attention_backend=config.attention_backend,
+                native_kernel_target=config.native_kernel_target,
                 rope_kind=config.rope_kind,
                 rope_theta=config.rope_theta,
                 rotary_dims=config.rotary_dims,

@@ -95,6 +95,11 @@ def _transformer_config_from_mapping(
         projection_bias=bool(config["projection_bias"]),
         context_length=int(config["context_length"]),
         attention_backend=str(config["attention_backend"]),
+        native_kernel_target=(
+            None
+            if config.get("native_kernel_target") is None
+            else str(config["native_kernel_target"])
+        ),
         rope_dims=tuple(int(value) for value in config["rope_dims"]),
         rope_kind=str(config["rope_kind"]),
         rope_theta=float(config["rope_theta"]),
