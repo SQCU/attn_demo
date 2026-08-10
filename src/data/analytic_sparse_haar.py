@@ -247,19 +247,21 @@ def allocate_analytic_traversal_workspace(
 def bind_sparse_haar_publication(
     geometry: PackedAnalyticFieldGeometry,
     workspace: PackedAnalyticTraversalWorkspace,
+    row_count: int | None = None,
 ) -> PackedSparseHaarCoefficients:
     """Bind a non-owning typed view over one source-owned workspace."""
 
     documents = geometry.image_sizes.shape[0]
     scales = geometry.maximum_scale_count
+    rows = workspace.row_capacity if row_count is None else row_count
     return PackedSparseHaarCoefficients(
-        values=workspace.values,
-        document_ids=workspace.document_ids,
-        scale_ids=workspace.scale_ids,
-        ordinals=workspace.ordinals,
-        valid_counts=workspace.valid_counts,
-        significant=workspace.significant,
-        successor_masks=workspace.successor_masks,
+        values=workspace.values[:rows],
+        document_ids=workspace.document_ids[:rows],
+        scale_ids=workspace.scale_ids[:rows],
+        ordinals=workspace.ordinals[:rows],
+        valid_counts=workspace.valid_counts[:rows],
+        significant=workspace.significant[:rows],
+        successor_masks=workspace.successor_masks[:rows],
         logical_row_count=workspace.logical_row_count,
         status=workspace.status,
         required_row_capacity=workspace.required_row_capacity,

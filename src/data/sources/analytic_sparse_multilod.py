@@ -78,6 +78,7 @@ class _SourceSlot:
     device_relative_epsilon: torch.Tensor
     device_log_relative_epsilon: torch.Tensor
     host_status: torch.Tensor
+    host_logical_row_count: torch.Tensor
     host_required_row_capacity: torch.Tensor
     host_required_work_capacity: torch.Tensor
     status_event: torch.cuda.Event
@@ -345,6 +346,9 @@ def _empty_slot(
             documents, dtype=torch.float32, device=device
         ),
         host_status=torch.empty((), dtype=torch.int32, pin_memory=True),
+        host_logical_row_count=torch.empty(
+            (), dtype=torch.int64, pin_memory=True
+        ),
         host_required_row_capacity=torch.empty(
             (), dtype=torch.int64, pin_memory=True
         ),
@@ -776,6 +780,9 @@ def _launch_traversal(
             cells_per_brick=geometry.cells_per_brick,
         )
         slot.host_status.copy_(slot.workspace.status, non_blocking=True)
+        slot.host_logical_row_count.copy_(
+            slot.workspace.logical_row_count, non_blocking=True
+        )
         slot.host_required_row_capacity.copy_(
             slot.workspace.required_row_capacity, non_blocking=True
         )
@@ -853,6 +860,11 @@ def retire_batch(
     staged.awaiting_status = False
     status = int(slot.host_status)
     if status == 0:
+        staged.coefficients = bind_sparse_haar_publication(
+            staged.geometry,
+            slot.workspace,
+            row_count=int(slot.host_logical_row_count),
+        )
         return staged.coefficients
     required_rows = int(slot.host_required_row_capacity)
     required_work = int(slot.host_required_work_capacity)
