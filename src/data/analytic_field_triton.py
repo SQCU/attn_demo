@@ -209,22 +209,22 @@ def _dragon_point(
     px = plane_x * r00 + plane_y * r01 + offset * r02
     py = plane_x * r10 + plane_y * r11 + offset * r12
     pz = plane_x * r20 + plane_y * r21 + offset * r22
-    plane_offset = tl.load(descriptor + 5, mask=active, other=0)
+    plane_offset = tl.load(descriptor + 5)
     inside = tl.full(px.shape, True, tl.int1)
     for plane in range(20):
         normal = artifact_float_values + plane_offset + plane * 3
         projection = (
-            px * tl.load(normal, mask=active, other=0.0)
-            + py * tl.load(normal + 1, mask=active, other=0.0)
-            + pz * tl.load(normal + 2, mask=active, other=0.0)
+            px * tl.load(normal)
+            + py * tl.load(normal + 1)
+            + pz * tl.load(normal + 2)
         )
         inside &= projection <= 0.7946544722917661
     rho = tl.sqrt(px * px + py * py)
     theta = libdevice.atan2(py, px)
     theta = tl.where(theta < 0.0, theta + 6.283185307179586, theta)
     vertical_position = tl.maximum(0.0, tl.minimum(1.0, pz / 1.70 + 0.5))
-    turns_offset = tl.load(descriptor, mask=active, other=0)
-    amplitudes_offset = tl.load(descriptor + 2, mask=active, other=0)
+    turns_offset = tl.load(descriptor)
+    amplitudes_offset = tl.load(descriptor + 2)
     turns = tl.load(
         artifact_float_values + turns_offset + artifact_id,
         mask=active,
@@ -235,9 +235,9 @@ def _dragon_point(
         mask=active,
         other=0.0,
     )
-    crinkle_offset = tl.load(descriptor + 3, mask=active, other=0)
-    resolution = tl.load(descriptor + 4, mask=active, other=1)
-    winding_count = tl.load(descriptor + 9, mask=active, other=0)
+    crinkle_offset = tl.load(descriptor + 3)
+    resolution = tl.load(descriptor + 4)
+    winding_count = tl.load(descriptor + 9)
     best = tl.full(px.shape, float("inf"), tl.float32)
     for winding in range(5):
         u = (theta + 6.283185307179586 * winding) / (
@@ -367,7 +367,7 @@ def _dragon_classify(
     py_max = px_max
     pz_min = px_min
     pz_max = px_max
-    plane_offset = tl.load(descriptor + 5, mask=active, other=0)
+    plane_offset = tl.load(descriptor + 5)
     for corner in range(4):
         x = tl.where((corner & 1) == 0, x0, x1)
         y = tl.where((corner & 2) == 0, y0, y1)
@@ -388,9 +388,9 @@ def _dragon_classify(
         projection_min = tl.full(top.shape, float("inf"), tl.float32)
         projection_max = tl.full(top.shape, -float("inf"), tl.float32)
         normal = artifact_float_values + plane_offset + plane * 3
-        nx = tl.load(normal, mask=active, other=0.0)
-        ny = tl.load(normal + 1, mask=active, other=0.0)
-        nz = tl.load(normal + 2, mask=active, other=0.0)
+        nx = tl.load(normal)
+        ny = tl.load(normal + 1)
+        nz = tl.load(normal + 2)
         for corner in range(4):
             x = tl.where((corner & 1) == 0, x0, x1)
             y = tl.where((corner & 2) == 0, y0, y1)
@@ -419,18 +419,14 @@ def _dragon_classify(
         tl.maximum(px_min * px_min, px_max * px_max)
         + tl.maximum(py_min * py_min, py_max * py_max)
     )
-    pyramid_offset = tl.load(descriptor + 7, mask=active, other=0)
-    pyramid_levels = tl.load(descriptor + 8, mask=active, other=1)
+    pyramid_offset = tl.load(descriptor + 7)
+    pyramid_levels = tl.load(descriptor + 8)
     top_layout = artifact_integer_values + pyramid_offset + (pyramid_levels - 1) * 3
-    lower_offset = tl.load(top_layout, mask=active, other=0)
-    upper_offset = tl.load(top_layout + 1, mask=active, other=0)
-    crinkle_min = tl.load(
-        artifact_float_values + lower_offset, mask=active, other=0.0
-    )
-    crinkle_max = tl.load(
-        artifact_float_values + upper_offset, mask=active, other=0.0
-    )
-    amplitudes_offset = tl.load(descriptor + 2, mask=active, other=0)
+    lower_offset = tl.load(top_layout)
+    upper_offset = tl.load(top_layout + 1)
+    crinkle_min = tl.load(artifact_float_values + lower_offset)
+    crinkle_max = tl.load(artifact_float_values + upper_offset)
+    amplitudes_offset = tl.load(descriptor + 2)
     amplitude = tl.load(
         artifact_float_values + amplitudes_offset + artifact_id,
         mask=active,
