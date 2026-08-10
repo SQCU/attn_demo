@@ -35,6 +35,7 @@ class CountedEpsilonZTCRouteWorkspace:
     current_count: torch.Tensor
     next_count: torch.Tensor
     current_document_offsets: torch.Tensor
+    root_capacities: torch.Tensor
     next_document_counts: torch.Tensor
     route_document_ids: torch.Tensor
     route_scale_ids: torch.Tensor
@@ -108,6 +109,9 @@ def allocate_counted_epsilon_ztc_route_workspace(
         next_count=torch.zeros((), dtype=torch.int64, device=device),
         current_document_offsets=torch.zeros(
             document_capacity + 1, dtype=torch.int64, device=device
+        ),
+        root_capacities=torch.empty(
+            document_capacity, dtype=torch.int64, device=device
         ),
         next_document_counts=torch.zeros(
             document_capacity, dtype=torch.int64, device=device
@@ -189,6 +193,7 @@ def _publish_index_wave_kernel(
     current_ordinals,
     current_count,
     current_document_offsets,
+    root_capacities,
     scale_offsets,
     scale_counts,
     route_documents,
@@ -283,9 +288,10 @@ def publish_counted_route_index_wave(
 @triton.jit(do_not_specialize=["scale_count"])
 def _initialize_kernel(
     scale_count,
-    root_capacities,
+    field_geometry,
     current_count,
     current_document_offsets,
+    root_capacities,
     scale_offsets,
     scale_document_offsets,
     next_document_counts,
@@ -297,10 +303,23 @@ def _initialize_kernel(
 ):
     index = tl.arange(0, BLOCK)
     document_live = index < DOCUMENTS
-    counts = tl.load(root_capacities + index, mask=document_live, other=0)
+    height = tl.load(field_geometry + index * 5, mask=document_live, other=0)
+    width = tl.load(field_geometry + index * 5 + 1, mask=document_live, other=0)
+    level = tl.load(field_geometry + index * 5 + 2, mask=document_live, other=0)
+    cells_per_brick = tl.load(
+        field_geometry + index * 5 + 3, mask=document_live, other=1
+    )
+    span = 1 << tl.maximum(level, 0)
+    cells = ((height + span - 1) // span) * ((width + span - 1) // span)
+    counts = tl.where(
+        document_live,
+        (cells + cells_per_brick - 1) // cells_per_brick,
+        0,
+    )
     prefixes = tl.cumsum(counts, axis=0) - counts
     total = tl.sum(counts, axis=0)
     tl.store(current_document_offsets + index, prefixes, mask=document_live)
+    tl.store(root_capacities + index, counts, mask=document_live)
     tl.store(scale_document_offsets + index, prefixes, mask=document_live)
     tl.store(next_document_counts + index, 0, mask=document_live)
     first = index == 0
@@ -727,7 +746,7 @@ def _select_publish_count_block(
     current_ordinals,
     current_count,
     selected_masks,
-    document_scale_capacities,
+    field_geometry,
     scale_offsets,
     route_documents,
     route_scales,
@@ -748,10 +767,20 @@ def _select_publish_count_block(
     output = route_base + row
     output_live = live & (output < ROW_CAPACITY)
     selected = tl.load(selected_masks + row, mask=live, other=0).to(tl.int32)
-    child_capacity = tl.load(
-        document_scale_capacities + document * scale_count + scale + 1,
-        mask=live & (scale + 1 < scale_count),
-        other=0,
+    geometry = field_geometry + document * 5
+    height = tl.load(geometry, mask=live, other=0)
+    width = tl.load(geometry + 1, mask=live, other=0)
+    level = tl.load(geometry + 2, mask=live, other=0)
+    cells_per_brick = tl.load(geometry + 3, mask=live, other=1)
+    admitted = tl.load(geometry + 4, mask=live, other=0)
+    child_scale = scale + 1
+    exponent = tl.where(child_scale <= 1, level, level - child_scale + 1)
+    span = 1 << tl.maximum(exponent, 0)
+    cells = ((height + span - 1) // span) * ((width + span - 1) // span)
+    child_capacity = tl.where(
+        live & (child_scale < admitted),
+        (cells + cells_per_brick - 1) // cells_per_brick,
+        0,
     )
     valid_bits = tl.zeros(row.shape, tl.int32)
     for slot in range(4):
@@ -783,7 +812,7 @@ def _select_publish_count_kernel(
     current_ordinals,
     current_count,
     selected_masks,
-    document_scale_capacities,
+    field_geometry,
     scale_offsets,
     route_documents,
     route_scales,
@@ -807,7 +836,7 @@ def _select_publish_count_kernel(
         current_ordinals,
         current_count,
         selected_masks,
-        document_scale_capacities,
+        field_geometry,
         scale_offsets,
         route_documents,
         route_scales,
@@ -1074,7 +1103,7 @@ def _document_offsets_kernel(
 
 def initialize_counted_route(
     workspace: CountedEpsilonZTCRouteWorkspace,
-    root_capacities: torch.Tensor,
+    field_geometry: torch.Tensor,
     *,
     document_count: int,
     scale_count: int,
@@ -1083,9 +1112,10 @@ def initialize_counted_route(
 
     _initialize_kernel[(1,)](
         scale_count,
-        root_capacities,
+        field_geometry,
         workspace.current_count,
         workspace.current_document_offsets,
+        workspace.root_capacities,
         workspace.scale_offsets,
         workspace.scale_document_offsets,
         workspace.next_document_counts,
@@ -1115,7 +1145,7 @@ def initialize_counted_route(
 def advance_counted_route(
     workspace: CountedEpsilonZTCRouteWorkspace,
     selected_masks: torch.Tensor,
-    document_scale_capacities: torch.Tensor,
+    field_geometry: torch.Tensor,
     *,
     scale: int,
     scale_count: int,
@@ -1152,7 +1182,7 @@ def advance_counted_route(
         current_ordinals,
         current_count,
         selected_masks,
-        document_scale_capacities,
+        field_geometry,
         workspace.scale_offsets,
         workspace.route_document_ids,
         workspace.route_scale_ids,

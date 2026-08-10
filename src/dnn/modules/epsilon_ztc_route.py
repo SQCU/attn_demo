@@ -44,7 +44,7 @@ def execute_stable_counted_epsilon_ztc_route(
     rvq: EpsilonZTCFieldRVQ,
     code: EpsilonZTCFieldRVQCode,
     log_relative_epsilon: torch.Tensor,
-    document_scale_capacities: torch.Tensor,
+    field_geometry: torch.Tensor,
     target_route: SparseTreeRoute | None,
     straight_through_field: ContinuousEpsilonZTCField | None,
     straight_through_execution: SparseTreeExecution | None,
@@ -52,12 +52,12 @@ def execute_stable_counted_epsilon_ztc_route(
 ) -> CountedEpsilonZTCRoute:
     """Lower one shared A/B tree through reusable Kcap device state."""
 
-    document_count = document_scale_capacities.shape[0]
-    scale_count = document_scale_capacities.shape[1]
+    document_count = field_geometry.shape[0]
+    scale_count = workspace.scale_capacity
     training = target_route is not None
     initialize_counted_route(
         workspace,
-        document_scale_capacities[:, 0],
+        field_geometry,
         document_count=document_count,
         scale_count=scale_count,
     )
@@ -174,7 +174,7 @@ def execute_stable_counted_epsilon_ztc_route(
         advance_counted_route(
             workspace,
             selected_masks,
-            document_scale_capacities,
+            field_geometry,
             scale=scale,
             scale_count=scale_count,
             document_count=document_count,
@@ -194,7 +194,7 @@ def execute_stable_counted_epsilon_ztc_route(
         scale_document_offsets=workspace.scale_document_offsets[
             :scale_count, : document_count + 1
         ],
-        root_capacities=document_scale_capacities[:, 0],
+        root_capacities=workspace.root_capacities[:document_count],
     )
     execution = SparseTreeExecution(
         document_ids=workspace.route_document_ids,

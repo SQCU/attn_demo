@@ -29,7 +29,6 @@ class SparseMultiLODIndexWorkspace:
     field_header_offsets: torch.Tensor
     a_route_embedding_ids: torch.Tensor
     b_route_embedding_ids: torch.Tensor
-    scale_capacities: torch.Tensor
 
 
 def allocate_sparse_multilod_index_workspace(
@@ -98,12 +97,6 @@ def allocate_sparse_multilod_index_workspace(
         ),
         b_route_embedding_ids=torch.zeros(
             document_capacity * route_stage_count,
-            dtype=torch.int64,
-            device=device,
-        ),
-        scale_capacities=torch.empty(
-            document_capacity,
-            scale_capacity,
             dtype=torch.int64,
             device=device,
         ),
@@ -332,55 +325,6 @@ def fill_field_geometry_log2(
     )
 
 
-@triton.jit(do_not_specialize=["documents", "scale_count"])
-def _scale_capacities_kernel(
-    documents,
-    scale_count,
-    geometry,
-    output,
-    OUTPUT_STRIDE: tl.constexpr,
-    BLOCK: tl.constexpr,
-):
-    index = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    live = index < documents * scale_count
-    document = index // scale_count
-    scale = index % scale_count
-    height = tl.load(geometry + document * 5, mask=live, other=0)
-    width = tl.load(geometry + document * 5 + 1, mask=live, other=0)
-    level = tl.load(geometry + document * 5 + 2, mask=live, other=0)
-    cells_per_brick = tl.load(geometry + document * 5 + 3, mask=live, other=1)
-    admitted = tl.load(geometry + document * 5 + 4, mask=live, other=0)
-    exponent = tl.where(scale <= 1, level, level - scale + 1)
-    span = 1 << tl.maximum(exponent, 0)
-    cells = ((height + span - 1) // span) * ((width + span - 1) // span)
-    capacity = (cells + cells_per_brick - 1) // cells_per_brick
-    tl.store(
-        output + document * OUTPUT_STRIDE + scale,
-        tl.where(scale < admitted, capacity, 0),
-        mask=live,
-    )
-
-
-def fill_scale_capacities(
-    workspace: SparseMultiLODIndexWorkspace,
-    geometry: torch.Tensor,
-    *,
-    scale_count: int,
-) -> None:
-    """Recover exact per-scale brick capacities from the public geometry."""
-
-    _scale_capacities_kernel[(
-        triton.cdiv(geometry.shape[0] * scale_count, 128),
-    )](
-        geometry.shape[0],
-        scale_count,
-        geometry,
-        workspace.scale_capacities,
-        OUTPUT_STRIDE=workspace.scale_capacity,
-        BLOCK=128,
-    )
-
-
 @triton.jit
 def _route_embedding_ids_kernel(
     token_ids,
@@ -420,7 +364,6 @@ __all__ = [
     "fill_field_geometry_log2",
     "fill_metadata_token_frame",
     "fill_route_embedding_ids",
-    "fill_scale_capacities",
     "parse_metadata_stage_ids",
     "select_metadata_rvq_stage_ids",
 ]

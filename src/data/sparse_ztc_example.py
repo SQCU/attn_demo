@@ -167,6 +167,7 @@ def sparse_ztc_chain_image(
         ),
         channels=channels,
         cells_per_brick=cells_per_brick,
+        scale_count=scale_count,
     )
 
 

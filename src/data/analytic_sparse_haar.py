@@ -61,6 +61,7 @@ class PackedSparseHaarCoefficients:
     source_parameter_offsets: torch.Tensor
     channels: int
     cells_per_brick: int
+    scale_count: int
 
 @dataclass(slots=True)
 class PackedAnalyticTraversalWorkspace:
@@ -278,6 +279,7 @@ def bind_sparse_haar_publication(
         source_parameter_offsets=geometry.source_parameter_offsets,
         channels=geometry.channels,
         cells_per_brick=geometry.cells_per_brick,
+        scale_count=scales,
     )
 
 

@@ -71,7 +71,6 @@ from .sparse_multilod_indices_triton import (
     fill_field_geometry_log2,
     fill_metadata_token_frame,
     fill_route_embedding_ids,
-    fill_scale_capacities,
     parse_metadata_stage_ids,
     select_metadata_rvq_stage_ids,
 )
@@ -773,7 +772,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         coefficients = prepared.ground_truth_coefficients
         return SparseMultiLODGeometryHeader(
             values=coefficients.field_geometry.to(torch.int64),
-            scale_count=coefficients.scale_capacities.shape[1],
+            scale_count=coefficients.scale_count,
         )
 
     def _join_policy_targets(
@@ -889,7 +888,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         source_execution: SparseTreeExecution,
         log_relative_epsilon: torch.Tensor,
         *,
-        document_scale_capacities: torch.Tensor,
+        field_geometry: torch.Tensor,
         estimator_selections: torch.Tensor,
     ) -> CountedEpsilonZTCRoute:
         """Execute the identical stable categorical route program for A or B."""
@@ -899,7 +898,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             rvq=estimator.rvq,
             code=program.code,
             log_relative_epsilon=log_relative_epsilon,
-            document_scale_capacities=document_scale_capacities,
+            field_geometry=field_geometry,
             target_route=target_route,
             straight_through_field=program.field,
             straight_through_execution=source_execution,
@@ -1070,7 +1069,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         source_execution = prepared.source_execution
         ground_truth = prepared.ground_truth_coefficients
         geometry = self._geometry_header(prepared)
-        document_scale_capacities = ground_truth.scale_capacities
         metadata_result = self._tokenize_metadata(prepared, workspace.indices)
         metadata = metadata_result.tokens
         fill_field_geometry_log2(workspace.indices, ground_truth.field_geometry)
@@ -1113,7 +1111,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             prepared.ground_truth_tree_route,
             source_execution,
             prepared.log_relative_epsilon,
-            document_scale_capacities=document_scale_capacities,
+            field_geometry=ground_truth.field_geometry,
             estimator_selections=a_estimator_selections,
         )
         a_targets = self._join_policy_targets(
@@ -1166,7 +1164,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             prepared.ground_truth_tree_route,
             a_route.execution,
             prepared.log_relative_epsilon,
-            document_scale_capacities=document_scale_capacities,
+            field_geometry=ground_truth.field_geometry,
             estimator_selections=b_estimator_selections,
         )
         b_scale_major_latents = sparse_route_latent_join(
@@ -1269,11 +1267,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         geometry = encoding.geometry
         document_count = geometry.values.shape[0]
         fill_field_geometry_log2(workspace.indices, geometry.values)
-        fill_scale_capacities(
-            workspace.indices,
-            geometry.values,
-            scale_count=geometry.scale_count,
-        )
         stage_indices = parse_metadata_stage_ids(
             workspace.indices,
             encoding.metadata_token_ids,
@@ -1315,9 +1308,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             rvq=self.b_epsilon_ztc_estimator.rvq,
             code=encoding.tree_route_code,
             log_relative_epsilon=encoding.log_relative_epsilon,
-            document_scale_capacities=workspace.indices.scale_capacities[
-                :document_count, : geometry.scale_count
-            ],
+            field_geometry=geometry.values,
             target_route=None,
             straight_through_field=None,
             straight_through_execution=None,
