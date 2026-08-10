@@ -86,50 +86,7 @@ def _ffn_config_from_mapping(
 def _transformer_config_from_mapping(
     config: Mapping[str, object],
 ) -> ContinuousSITTransformerConfig:
-    fields = frozenset({
-        "num_layers",
-        "num_heads",
-        "hidden_dim",
-        "normalization_eps",
-        "projection_bias",
-        "context_length",
-        "attention_backend",
-        "rope_dims",
-        "rope_kind",
-        "rope_theta",
-        "rotary_dims",
-        "projection",
-        "ffn",
-    })
-    unknown = tuple(sorted(set(config).difference(fields)))
-    if unknown:
-        raise ValueError(
-            "packed SIT backbone contains unsupported fields: "
-            + ", ".join(unknown)
-        )
-    missing = tuple(sorted(fields.difference(config)))
-    if missing:
-        raise ValueError(
-            "packed SIT backbone is missing required fields: "
-            + ", ".join(missing)
-        )
-    if config["ffn"] is None:
-        raise ValueError("packed SIT backbone requires sparse MoE configuration")
     ffn_values = config["ffn"]
-    if (
-        int(ffn_values["num_experts"]) <= 1
-        or int(ffn_values["top_k"]) <= 0
-        or int(ffn_values["top_k"]) >= int(ffn_values["num_experts"])
-        or int(ffn_values["num_shared_experts"]) != 0
-        or int(ffn_values["n_group"]) != 1
-        or int(ffn_values["topk_group"]) != 1
-        or bool(ffn_values["parallel_dense_moe"])
-        or bool(ffn_values["residual_dense_gelu"])
-    ):
-        raise ValueError(
-            "packed SIT FFN must be routed-only fine-grained sparse MoE "
-            "without dense group-selection masks"
-        )
     return ContinuousSITTransformerConfig(
         num_layers=int(config["num_layers"]),
         num_heads=int(config["num_heads"]),
@@ -179,15 +136,19 @@ def epsilon_ztc_field_config_from_mapping(
     config: Mapping[str, object],
 ) -> EpsilonZTCFieldEstimatorConfig:
     projection_values = config["projection"]
-    projection = IndependentProjectionConfig(
-        backend=str(projection_values["backend"]),
-        bias=bool(projection_values["bias"]),
-        seed=int(projection_values["seed"]),
-        rht_seed=int(projection_values["rht_seed"]),
-        regularization_weight=0.0,
-        row_plan_growth_factor=float(
-            projection_values["row_plan_growth_factor"]
-        ),
+    projection = (
+        None
+        if projection_values is None
+        else IndependentProjectionConfig(
+            backend=str(projection_values["backend"]),
+            bias=bool(projection_values["bias"]),
+            seed=int(projection_values["seed"]),
+            rht_seed=int(projection_values["rht_seed"]),
+            regularization_weight=0.0,
+            row_plan_growth_factor=float(
+                projection_values["row_plan_growth_factor"]
+            ),
+        )
     )
     contextualizer = CausalAuxiliaryHeadConfig(
         hidden_dim=int(config["hidden_dim"]),
