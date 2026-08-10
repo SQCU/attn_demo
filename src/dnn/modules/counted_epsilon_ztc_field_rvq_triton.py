@@ -580,6 +580,7 @@ def counted_epsilon_ztc_field_vectors(
 def _position_embedding_forward_kernel(
     scale_ids,
     ordinals,
+    address_row_base,
     weight,
     logical_row_count,
     output,
@@ -592,6 +593,7 @@ def _position_embedding_forward_kernel(
         tl.maximum(tl.load(logical_row_count).to(tl.int64), 0),
         ROW_CAPACITY,
     )
+    base = tl.load(address_row_base)
     row = tl.program_id(0)
     row_step = tl.num_programs(0)
     columns = tl.program_id(1) * BLOCK + tl.arange(0, BLOCK)
@@ -600,7 +602,7 @@ def _position_embedding_forward_kernel(
         accum = tl.zeros((BLOCK,), tl.float32)
         for coordinate in range(2):
             coordinate_values = scale_ids if coordinate == 0 else ordinals
-            value = tl.load(coordinate_values + row)
+            value = tl.load(coordinate_values + base + row)
             value = value.to(tl.int64)
             for radix in range(RADICES):
                 digit = (value >> (8 * radix)) & 255
@@ -622,6 +624,7 @@ def _position_embedding_forward_kernel(
 def _position_embedding_backward_kernel(
     scale_ids,
     ordinals,
+    address_row_base,
     output_gradient,
     logical_row_count,
     weight_gradient,
@@ -636,6 +639,7 @@ def _position_embedding_backward_kernel(
         tl.maximum(tl.load(logical_row_count).to(tl.int64), 0),
         ROW_CAPACITY,
     )
+    base = tl.load(address_row_base)
     row = tl.program_id(0)
     row_step = tl.num_programs(0)
     columns = tl.program_id(1) * BLOCK + tl.arange(0, BLOCK)
@@ -650,7 +654,7 @@ def _position_embedding_backward_kernel(
         ).to(tl.float32) * (2 * RADICES) ** -0.5
         for coordinate in range(2):
             coordinate_values = scale_ids if coordinate == 0 else ordinals
-            value = tl.load(coordinate_values + row)
+            value = tl.load(coordinate_values + base + row)
             value = value.to(tl.int64)
             for radix in range(RADICES):
                 digit = (value >> (8 * radix)) & 255
@@ -669,6 +673,7 @@ class _CountedPositionEmbedding(torch.autograd.Function):
         ctx,
         scale_ids,
         ordinals,
+        address_row_base,
         weight,
         logical_row_count,
         output,
@@ -685,6 +690,7 @@ class _CountedPositionEmbedding(torch.autograd.Function):
         ](
             scale_ids,
             ordinals,
+            address_row_base,
             weight,
             logical_row_count,
             output,
@@ -697,6 +703,7 @@ class _CountedPositionEmbedding(torch.autograd.Function):
         ctx.save_for_backward(
             scale_ids,
             ordinals,
+            address_row_base,
             logical_row_count,
             weight_gradient,
         )
@@ -709,6 +716,7 @@ class _CountedPositionEmbedding(torch.autograd.Function):
         (
             scale_ids,
             ordinals,
+            address_row_base,
             logical_row_count,
             weight_gradient,
         ) = ctx.saved_tensors
@@ -724,6 +732,7 @@ class _CountedPositionEmbedding(torch.autograd.Function):
         ](
             scale_ids,
             ordinals,
+            address_row_base,
             output_gradient,
             logical_row_count,
             weight_gradient,
@@ -734,12 +743,13 @@ class _CountedPositionEmbedding(torch.autograd.Function):
             GRADIENT_COLUMN_STRIDE=output_gradient.stride(1),
             BLOCK=block,
         )
-        return None, None, weight_gradient, None, None, None, None
+        return None, None, None, weight_gradient, None, None, None, None
 
 
 def counted_epsilon_ztc_field_position_embedding(
     scale_ids: torch.Tensor,
     ordinals: torch.Tensor,
+    address_row_base: torch.Tensor,
     weight: torch.Tensor,
     logical_row_count: torch.Tensor,
     output: torch.Tensor,
@@ -752,6 +762,7 @@ def counted_epsilon_ztc_field_position_embedding(
     return _CountedPositionEmbedding.apply(
         scale_ids,
         ordinals,
+        address_row_base,
         weight,
         logical_row_count,
         output,

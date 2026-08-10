@@ -16,6 +16,10 @@ from .epsilon_ztc_mask_logits_triton import (
     CountedEpsilonZTCMaskWorkspace,
     allocate_counted_epsilon_ztc_mask_workspace,
 )
+from .counted_epsilon_ztc_field_rvq_triton import (
+    CountedEpsilonZTCFieldRVQWorkspace,
+    allocate_counted_epsilon_ztc_field_rvq_workspace,
+)
 
 
 SCAN_BLOCK = 1024
@@ -56,8 +60,9 @@ class CountedEpsilonZTCRouteWorkspace:
     scan_block_prefixes: torch.Tensor
     status: torch.Tensor
     required_row_capacity: torch.Tensor
-    location_address_joins: tuple[SparseRouteAddressSelectJoinWorkspace, ...]
-    precision_address_joins: tuple[SparseRouteAddressSelectJoinWorkspace, ...]
+    field_decode: CountedEpsilonZTCFieldRVQWorkspace
+    location_address_join: SparseRouteAddressSelectJoinWorkspace
+    precision_address_join: SparseRouteAddressSelectJoinWorkspace
     mask: CountedEpsilonZTCMaskWorkspace
 
 
@@ -86,6 +91,9 @@ def allocate_counted_epsilon_ztc_route_workspace(
     row_capacity: int,
     document_capacity: int,
     scale_capacity: int,
+    latent_dim: int,
+    stage_count: int,
+    codebook_size: int,
     feature_dtype: torch.dtype,
 ) -> CountedEpsilonZTCRouteWorkspace:
     """Allocate one reusable Kcap route arena; Kcap is not a task limit."""
@@ -157,17 +165,16 @@ def allocate_counted_epsilon_ztc_route_workspace(
         required_row_capacity=torch.zeros(
             (), dtype=torch.int64, device=device
         ),
-        location_address_joins=tuple(
-            allocate_sparse_route_address_select_join_workspace(
-                reference,
-                query_capacity=row_capacity,
-                source_capacity=row_capacity,
-                width=4,
-                dtype=feature_dtype,
-            )
-            for _ in range(scale_capacity)
+        field_decode=allocate_counted_epsilon_ztc_field_rvq_workspace(
+            reference,
+            row_capacity=row_capacity,
+            document_capacity=document_capacity,
+            latent_dim=latent_dim,
+            stage_count=stage_count,
+            codebook_size=codebook_size,
+            feature_dtype=feature_dtype,
         ),
-        precision_address_joins=tuple(
+        location_address_join=(
             allocate_sparse_route_address_select_join_workspace(
                 reference,
                 query_capacity=row_capacity,
@@ -175,12 +182,19 @@ def allocate_counted_epsilon_ztc_route_workspace(
                 width=4,
                 dtype=feature_dtype,
             )
-            for _ in range(scale_capacity)
+        ),
+        precision_address_join=(
+            allocate_sparse_route_address_select_join_workspace(
+                reference,
+                query_capacity=row_capacity,
+                source_capacity=row_capacity,
+                width=4,
+                dtype=feature_dtype,
+            )
         ),
         mask=allocate_counted_epsilon_ztc_mask_workspace(
             reference,
             row_capacity=row_capacity,
-            scale_capacity=scale_capacity,
             feature_dtype=feature_dtype,
         ),
     )
@@ -443,11 +457,11 @@ def _locate_target(
     return bounded, present
 
 
-@triton.jit(do_not_specialize=["scale"])
+@triton.jit
 def _route_supervision_forward_kernel(
-    scale,
     locations,
     precisions,
+    scales,
     documents,
     ordinals,
     row_base,
@@ -476,11 +490,12 @@ def _route_supervision_forward_kernel(
     )
     rows = start + tl.arange(0, BLOCK)
     live = rows < terminal
+    scale = tl.load(scales + base + rows, mask=live, other=0)
     document = tl.load(documents + base + rows, mask=live, other=0)
     ordinal = tl.load(ordinals + base + rows, mask=live, other=0)
     target, present = _locate_target(
         document,
-        scale + tl.zeros(document.shape, tl.int64),
+        scale,
         ordinal,
         target_documents,
         target_scales,
@@ -516,11 +531,11 @@ def _route_supervision_forward_kernel(
     tl.atomic_add(supervised_count, tl.sum(live.to(tl.int64), axis=0))
 
 
-@triton.jit(do_not_specialize=["route_scale"])
+@triton.jit
 def _route_supervision_backward_kernel(
-    route_scale,
     locations,
     precisions,
+    scales,
     documents,
     ordinals,
     row_base,
@@ -548,11 +563,12 @@ def _route_supervision_backward_kernel(
     loss_scale = tl.load(output_gradient).to(tl.float32)
     rows = start + tl.arange(0, BLOCK)
     live = rows < terminal
+    scale = tl.load(scales + base + rows, mask=live, other=0)
     document = tl.load(documents + base + rows, mask=live, other=0)
     ordinal = tl.load(ordinals + base + rows, mask=live, other=0)
     target, present = _locate_target(
         document,
-        route_scale + tl.zeros(document.shape, tl.int64),
+        scale,
         ordinal,
         target_documents,
         target_scales,
@@ -590,6 +606,7 @@ class _CountedRouteSupervision(torch.autograd.Function):
         ctx,
         locations,
         precisions,
+        scales,
         documents,
         ordinals,
         row_base,
@@ -604,7 +621,6 @@ class _CountedRouteSupervision(torch.autograd.Function):
         selected_masks,
         location_gradient,
         precision_gradient,
-        scale,
     ):
         ctx.mark_dirty(selected_masks)
         nll_sum = torch.zeros((), dtype=torch.float32, device=locations.device)
@@ -617,9 +633,9 @@ class _CountedRouteSupervision(torch.autograd.Function):
         )
         row_programs = triton.cdiv(selected_masks.shape[0], 128)
         _route_supervision_forward_kernel[(row_programs,)](
-            scale,
             locations,
             precisions,
+            scales,
             documents,
             ordinals,
             row_base,
@@ -643,6 +659,7 @@ class _CountedRouteSupervision(torch.autograd.Function):
         ctx.save_for_backward(
             locations,
             precisions,
+            scales,
             documents,
             ordinals,
             row_base,
@@ -657,7 +674,6 @@ class _CountedRouteSupervision(torch.autograd.Function):
         ctx.row_capacity = selected_masks.shape[0]
         ctx.location_gradient = location_gradient
         ctx.precision_gradient = precision_gradient
-        ctx.scale = scale
         return selected_masks, nll_sum, correct_count, supervised_count
 
     @staticmethod
@@ -670,15 +686,15 @@ class _CountedRouteSupervision(torch.autograd.Function):
     ):
         operands = ctx.saved_tensors
         locations, precisions = operands[:2]
-        documents, ordinals, row_base, logical_count = operands[2:6]
-        document_log_epsilon = operands[6]
-        target_operands = operands[7:]
+        scales, documents, ordinals, row_base, logical_count = operands[2:7]
+        document_log_epsilon = operands[7]
+        target_operands = operands[8:]
         target_ordinals = target_operands[2]
         row_programs = triton.cdiv(ctx.row_capacity, 128)
         _route_supervision_backward_kernel[(row_programs,)](
-            ctx.scale,
             locations,
             precisions,
+            scales,
             documents,
             ordinals,
             row_base,
@@ -702,6 +718,7 @@ class _CountedRouteSupervision(torch.autograd.Function):
 def counted_route_supervision(
     locations: torch.Tensor,
     precisions: torch.Tensor,
+    scales: torch.Tensor,
     documents: torch.Tensor,
     ordinals: torch.Tensor,
     row_base: torch.Tensor,
@@ -714,14 +731,13 @@ def counted_route_supervision(
     target_logical_count: torch.Tensor,
     estimator_selections: torch.Tensor,
     workspace: CountedEpsilonZTCMaskWorkspace,
-    *,
-    scale: int,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Direct GT categorical objective over one counted visited scale."""
+    """Direct GT categorical objective over one counted address slab."""
 
     return _CountedRouteSupervision.apply(
         locations,
         precisions,
+        scales,
         documents,
         ordinals,
         row_base,
@@ -736,7 +752,6 @@ def counted_route_supervision(
         workspace.selected_masks,
         workspace.location_gradient,
         workspace.precision_gradient,
-        scale,
     )
 
 

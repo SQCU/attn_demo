@@ -33,9 +33,6 @@ from .rvq_route_search import residual_vq_route_ids
 from .epsilon_ztc_sparse_projection import (
     sparse_epsilon_ztc_program_contributions,
 )
-from .epsilon_ztc_position_embedding_triton import (
-    counted_epsilon_ztc_position_embedding,
-)
 from .counted_epsilon_ztc_field_rvq_triton import (
     CountedEpsilonZTCFieldRVQWorkspace,
     allocate_counted_epsilon_ztc_field_rvq_workspace,
@@ -386,49 +383,10 @@ class EpsilonZTCFieldRVQ(nn.Module):
         projected = self.position_output_projection(functional.silu(hidden))
         return self.position_output_norm(projected)
 
-    def _position_features_counted(
-        self,
-        scale: int,
-        ordinals: torch.Tensor,
-        row_base: torch.Tensor,
-        logical_row_count: torch.Tensor,
-    ) -> torch.Tensor:
-        """Evaluate the position MLP only for device-published rows."""
-
-        embedded = counted_epsilon_ztc_position_embedding(
-            scale,
-            ordinals,
-            row_base,
-            self.position_embeddings.weight,
-            logical_row_count,
-            radix_count=self.position_radix_count,
-        )
-        normalized = counted_layer_norm(
-            embedded,
-            self.position_input_norm.weight,
-            self.position_input_norm.bias,
-            self.position_input_norm.eps,
-            logical_row_count,
-        )
-        hidden = self.position_hidden_projection.forward_with_terminal_offset(
-            normalized,
-            logical_row_count,
-        )
-        projected = self.position_output_projection.forward_with_terminal_offset(
-            counted_silu(hidden, logical_row_count),
-            logical_row_count,
-        )
-        return counted_layer_norm(
-            projected,
-            self.position_output_norm.weight,
-            self.position_output_norm.bias,
-            self.position_output_norm.eps,
-            logical_row_count,
-        )
-
     def _position_features_counted_sequence(
         self,
         positions: tuple[torch.Tensor, torch.Tensor],
+        address_row_base: torch.Tensor,
         logical_row_count: torch.Tensor,
         workspace: CountedEpsilonZTCFieldRVQWorkspace,
     ) -> torch.Tensor:
@@ -437,6 +395,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
         embedded = counted_epsilon_ztc_field_position_embedding(
             positions[0],
             positions[1],
+            address_row_base,
             self.position_embeddings.weight,
             logical_row_count,
             workspace.position_embeddings,
@@ -637,18 +596,18 @@ class EpsilonZTCFieldRVQ(nn.Module):
         stage_ids: torch.Tensor,
         document_ids: torch.Tensor,
         document_offsets: torch.Tensor,
-        scale: int,
-        ordinals: torch.Tensor,
+        positions: tuple[torch.Tensor, torch.Tensor],
         row_base: torch.Tensor,
         logical_row_count: torch.Tensor,
+        workspace: CountedEpsilonZTCFieldRVQWorkspace,
     ) -> torch.Tensor:
         """Decode a Kcap field while the device count owns row presence."""
 
-        features = self._position_features_counted(
-            scale,
-            ordinals,
+        features = self._position_features_counted_sequence(
+            positions,
             row_base,
             logical_row_count,
+            workspace,
         )
         return counted_bias(
             sparse_epsilon_ztc_program_contributions(
@@ -690,10 +649,10 @@ class EpsilonZTCFieldRVQ(nn.Module):
         token_document_offsets: torch.Tensor,
         candidate_document_ids: torch.Tensor,
         candidate_document_offsets: torch.Tensor,
-        candidate_scale: int,
-        candidate_ordinals: torch.Tensor,
+        candidate_positions: tuple[torch.Tensor, torch.Tensor],
         candidate_row_base: torch.Tensor,
         logical_row_count: torch.Tensor,
+        workspace: CountedEpsilonZTCFieldRVQWorkspace,
     ) -> ContinuousEpsilonZTCField:
         """Reconstruct into stable storage without shape-valued expansion."""
 
@@ -704,9 +663,51 @@ class EpsilonZTCFieldRVQ(nn.Module):
                 stage_ids,
                 candidate_document_ids,
                 candidate_document_offsets,
-                candidate_scale,
-                candidate_ordinals,
+                candidate_positions,
                 candidate_row_base,
+                logical_row_count,
+                workspace,
+            )
+        )
+
+    def decode_counted_sequence(
+        self,
+        token_ids: torch.Tensor,
+        token_document_offsets: torch.Tensor,
+        candidate_document_offsets: torch.Tensor,
+        candidate_positions: tuple[torch.Tensor, torch.Tensor],
+        logical_row_count: torch.Tensor,
+        workspace: CountedEpsilonZTCFieldRVQWorkspace,
+    ) -> ContinuousEpsilonZTCField:
+        """Decode one complete flat ``(scale, Morton ordinal)`` row slab."""
+
+        document_count = token_document_offsets.shape[0] - 1
+        stage_ids = token_ids.reshape(document_count, self.stage_count)
+        bounded_offsets, document_ids = prepare_counted_epsilon_ztc_documents(
+            workspace,
+            candidate_document_offsets,
+            logical_row_count,
+        )
+        features = self._position_features_counted_sequence(
+            candidate_positions,
+            bounded_offsets[:1],
+            logical_row_count,
+            workspace,
+        )
+        contributions = sparse_epsilon_ztc_program_contributions(
+            features,
+            document_ids,
+            bounded_offsets,
+            bounded_offsets[:1],
+            stage_ids,
+            self.atom_codes,
+            self.atom_biases,
+            logical_row_count,
+        )
+        return ContinuousEpsilonZTCField.from_vectors(
+            counted_bias(
+                contributions,
+                self.base_field,
                 logical_row_count,
             )
         )
@@ -846,6 +847,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
         )
         features = self._position_features_counted_sequence(
             positions,
+            bounded_offsets[:1],
             logical_row_count,
             workspace,
         )

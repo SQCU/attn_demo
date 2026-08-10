@@ -85,92 +85,79 @@ def execute_stable_counted_epsilon_ztc_route(
             scale=scale,
             document_count=document_count,
         )
-        field = rvq.decode_counted(
-            code.token_ids,
-            code.token_document_offsets,
-            documents,
-            document_offsets,
-            scale,
-            ordinals,
-            row_base,
-            logical_count,
-        )
-        if training:
-            locations = sparse_route_address_select_join(
-                query_scale=scale,
-                query_documents=documents,
-                query_ordinals=ordinals,
-                query_row_base=row_base,
-                logical_query_count=logical_count,
-                source_scales=straight_through_execution.scale_ids,
-                source_documents=straight_through_execution.document_ids,
-                source_ordinals=straight_through_execution.ordinals,
-                logical_source_count=straight_through_execution.logical_row_count,
-                source_to_sequence=straight_through_execution.source_to_sequence,
-                query_values=field.log_critical_epsilon,
-                source_values=straight_through_field.log_critical_epsilon,
-                source_index_base=straight_through_execution.sequence_index_base,
-                workspace=workspace.location_address_joins[scale],
-            )
-            precisions = sparse_route_address_select_join(
-                query_scale=scale,
-                query_documents=documents,
-                query_ordinals=ordinals,
-                query_row_base=row_base,
-                logical_query_count=logical_count,
-                source_scales=straight_through_execution.scale_ids,
-                source_documents=straight_through_execution.document_ids,
-                source_ordinals=straight_through_execution.ordinals,
-                logical_source_count=straight_through_execution.logical_row_count,
-                source_to_sequence=straight_through_execution.source_to_sequence,
-                query_values=field.precision,
-                source_values=straight_through_field.precision,
-                source_index_base=straight_through_execution.sequence_index_base,
-                workspace=workspace.precision_address_joins[scale],
-            )
-            field = ContinuousEpsilonZTCField(locations, precisions)
-        if training:
-            (
-                selected_masks,
-                scale_nll,
-                scale_correct,
-                scale_supervised,
-            ) = counted_route_supervision(
-                field.log_critical_epsilon,
-                field.precision,
+        with torch.no_grad():
+            field = rvq.decode_counted(
+                code.token_ids,
+                code.token_document_offsets,
                 documents,
-                ordinals,
+                document_offsets,
+                (workspace.route_scale_ids, ordinals),
                 row_base,
                 logical_count,
-                log_relative_epsilon,
-                target_documents,
-                target_scales,
-                target_ordinals,
-                target_masks,
-                target_count,
-                estimator_selections,
-                workspace.mask,
-                scale=scale,
+                workspace.field_decode,
             )
-            if scale == 0:
-                nll_sum = scale_nll
-                correct_count = scale_correct
-                supervised_count = scale_supervised
+            if training:
+                locations = sparse_route_address_select_join(
+                    query_scales=workspace.route_scale_ids,
+                    query_documents=documents,
+                    query_ordinals=ordinals,
+                    query_row_base=row_base,
+                    logical_query_count=logical_count,
+                    source_scales=straight_through_execution.scale_ids,
+                    source_documents=straight_through_execution.document_ids,
+                    source_ordinals=straight_through_execution.ordinals,
+                    logical_source_count=straight_through_execution.logical_row_count,
+                    source_to_sequence=straight_through_execution.source_to_sequence,
+                    query_values=field.log_critical_epsilon,
+                    source_values=straight_through_field.log_critical_epsilon,
+                    source_index_base=straight_through_execution.sequence_index_base,
+                    workspace=workspace.location_address_join,
+                )
+                precisions = sparse_route_address_select_join(
+                    query_scales=workspace.route_scale_ids,
+                    query_documents=documents,
+                    query_ordinals=ordinals,
+                    query_row_base=row_base,
+                    logical_query_count=logical_count,
+                    source_scales=straight_through_execution.scale_ids,
+                    source_documents=straight_through_execution.document_ids,
+                    source_ordinals=straight_through_execution.ordinals,
+                    logical_source_count=straight_through_execution.logical_row_count,
+                    source_to_sequence=straight_through_execution.source_to_sequence,
+                    query_values=field.precision,
+                    source_values=straight_through_field.precision,
+                    source_index_base=straight_through_execution.sequence_index_base,
+                    workspace=workspace.precision_address_join,
+                )
+                field = ContinuousEpsilonZTCField(locations, precisions)
+                selected_masks = counted_route_supervision(
+                    field.log_critical_epsilon,
+                    field.precision,
+                    workspace.route_scale_ids,
+                    documents,
+                    ordinals,
+                    row_base,
+                    logical_count,
+                    log_relative_epsilon,
+                    target_documents,
+                    target_scales,
+                    target_ordinals,
+                    target_masks,
+                    target_count,
+                    estimator_selections,
+                    workspace.mask,
+                )[0]
             else:
-                nll_sum = nll_sum + scale_nll
-                correct_count = correct_count + scale_correct
-                supervised_count = supervised_count + scale_supervised
-        else:
-            selected_masks = workspace.mask.selected_masks
-            fill_counted_epsilon_ztc_argmax_masks(
-                field.log_critical_epsilon,
-                field.precision,
-                documents,
-                row_base,
-                logical_count,
-                log_relative_epsilon,
-                selected_masks,
-            )
+                selected_masks = workspace.mask.selected_masks
+                fill_counted_epsilon_ztc_argmax_masks(
+                    field.log_critical_epsilon,
+                    field.precision,
+                    documents,
+                    row_base,
+                    logical_count,
+                    log_relative_epsilon,
+                    selected_masks,
+                )
         advance_counted_route(
             workspace,
             selected_masks,
@@ -184,6 +171,66 @@ def execute_stable_counted_epsilon_ztc_route(
         document_count=document_count,
         scale_count=scale_count,
     )
+    if training:
+        field = rvq.decode_counted_sequence(
+            code.token_ids,
+            code.token_document_offsets,
+            workspace.content_document_offsets[: document_count + 1],
+            (workspace.sequence_scale_ids, workspace.sequence_ordinals),
+            workspace.logical_row_count,
+            workspace.field_decode,
+        )
+        zero = workspace.scale_offsets[:1]
+        documents = workspace.field_decode.document_ids
+        locations = sparse_route_address_select_join(
+            query_scales=workspace.sequence_scale_ids,
+            query_documents=documents,
+            query_ordinals=workspace.sequence_ordinals,
+            query_row_base=zero,
+            logical_query_count=workspace.logical_row_count,
+            source_scales=straight_through_execution.scale_ids,
+            source_documents=straight_through_execution.document_ids,
+            source_ordinals=straight_through_execution.ordinals,
+            logical_source_count=straight_through_execution.logical_row_count,
+            source_to_sequence=straight_through_execution.source_to_sequence,
+            query_values=field.log_critical_epsilon,
+            source_values=straight_through_field.log_critical_epsilon,
+            source_index_base=straight_through_execution.sequence_index_base,
+            workspace=workspace.location_address_join,
+        )
+        precisions = sparse_route_address_select_join(
+            query_scales=workspace.sequence_scale_ids,
+            query_documents=documents,
+            query_ordinals=workspace.sequence_ordinals,
+            query_row_base=zero,
+            logical_query_count=workspace.logical_row_count,
+            source_scales=straight_through_execution.scale_ids,
+            source_documents=straight_through_execution.document_ids,
+            source_ordinals=straight_through_execution.ordinals,
+            logical_source_count=straight_through_execution.logical_row_count,
+            source_to_sequence=straight_through_execution.source_to_sequence,
+            query_values=field.precision,
+            source_values=straight_through_field.precision,
+            source_index_base=straight_through_execution.sequence_index_base,
+            workspace=workspace.precision_address_join,
+        )
+        _, nll_sum, correct_count, supervised_count = counted_route_supervision(
+            locations,
+            precisions,
+            workspace.sequence_scale_ids,
+            documents,
+            workspace.sequence_ordinals,
+            zero,
+            workspace.logical_row_count,
+            log_relative_epsilon,
+            target_documents,
+            target_scales,
+            target_ordinals,
+            target_masks,
+            target_count,
+            estimator_selections,
+            workspace.mask,
+        )
     route = SparseTreeRoute(
         successor_masks=workspace.route_successor_masks,
         document_ids=workspace.route_document_ids,

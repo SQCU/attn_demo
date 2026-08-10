@@ -559,9 +559,9 @@ def sparse_route_latent_join(
     )
 
 
-@triton.jit(do_not_specialize=["query_scale"])
+@triton.jit
 def _address_select_join_kernel(
-    query_scale,
+    query_scales,
     query_documents,
     query_ordinals,
     query_row_base,
@@ -588,10 +588,11 @@ def _address_select_join_kernel(
     base = tl.load(query_row_base)
     source_count = tl.minimum(tl.load(logical_source_count), SOURCE_CAPACITY)
     live = row < count
+    scale = tl.load(query_scales + base + row, mask=live, other=0)
     document = tl.load(query_documents + base + row, mask=live, other=0)
     ordinal = tl.load(query_ordinals + base + row, mask=live, other=0)
     source, present = _locate_address(
-        query_scale,
+        scale,
         document,
         ordinal,
         source_scales,
@@ -624,9 +625,9 @@ def _address_select_join_kernel(
     )
 
 
-@triton.jit(do_not_specialize=["query_scale"])
+@triton.jit
 def _address_select_join_backward_kernel(
-    query_scale,
+    query_scales,
     query_documents,
     query_ordinals,
     query_row_base,
@@ -655,10 +656,11 @@ def _address_select_join_backward_kernel(
     base = tl.load(query_row_base)
     source_count = tl.minimum(tl.load(logical_source_count), SOURCE_CAPACITY)
     live = row < count
+    scale = tl.load(query_scales + base + row, mask=live, other=0)
     document = tl.load(query_documents + base + row, mask=live, other=0)
     ordinal = tl.load(query_ordinals + base + row, mask=live, other=0)
     source, present = _locate_address(
-        query_scale,
+        scale,
         document,
         ordinal,
         source_scales,
@@ -697,7 +699,7 @@ class _SparseRouteAddressSelectJoin(torch.autograd.Function):
     @staticmethod
     def forward(
         ctx,
-        query_scale,
+        query_scales,
         query_documents,
         query_ordinals,
         query_row_base,
@@ -727,7 +729,7 @@ class _SparseRouteAddressSelectJoin(torch.autograd.Function):
             raise ValueError("address join source gradient has wrong geometry")
         row_programs = _row_program_count(query_values.shape[0])
         _address_select_join_kernel[(row_programs,)](
-            query_scale,
+            query_scales,
             query_documents,
             query_ordinals,
             query_row_base,
@@ -749,6 +751,7 @@ class _SparseRouteAddressSelectJoin(torch.autograd.Function):
             BLOCK=triton.next_power_of_2(query_values.shape[1]),
         )
         ctx.save_for_backward(
+            query_scales,
             query_documents,
             query_ordinals,
             query_row_base,
@@ -759,7 +762,6 @@ class _SparseRouteAddressSelectJoin(torch.autograd.Function):
             logical_source_count,
             source_to_sequence,
         )
-        ctx.query_scale = query_scale
         ctx.source_index_base = source_index_base
         ctx.workspace = workspace
         ctx.mark_dirty(output)
@@ -768,6 +770,7 @@ class _SparseRouteAddressSelectJoin(torch.autograd.Function):
     @staticmethod
     def backward(ctx, output_gradient):
         (
+            query_scales,
             query_documents,
             query_ordinals,
             query_row_base,
@@ -791,7 +794,7 @@ class _SparseRouteAddressSelectJoin(torch.autograd.Function):
         )
         row_programs = _row_program_count(workspace.query_gradient.shape[0])
         _address_select_join_backward_kernel[(row_programs,)](
-            ctx.query_scale,
+            query_scales,
             query_documents,
             query_ordinals,
             query_row_base,
@@ -825,7 +828,7 @@ class _SparseRouteAddressSelectJoin(torch.autograd.Function):
 
 def sparse_route_address_select_join(
     *,
-    query_scale: int,
+    query_scales: torch.Tensor,
     query_documents: torch.Tensor,
     query_ordinals: torch.Tensor,
     query_row_base: torch.Tensor,
@@ -843,7 +846,7 @@ def sparse_route_address_select_join(
     """Straight-through join on component tree addresses, without masks."""
 
     return _SparseRouteAddressSelectJoin.apply(
-        query_scale,
+        query_scales,
         query_documents,
         query_ordinals,
         query_row_base,

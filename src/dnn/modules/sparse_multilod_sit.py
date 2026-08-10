@@ -517,6 +517,9 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             row_capacity=row_capacity,
             document_capacity=document_capacity,
             scale_capacity=scale_capacity,
+            latent_dim=self.config.epsilon_ztc_field.rvq_document_latent_dim,
+            stage_count=self.config.epsilon_ztc_field.rvq_stage_count,
+            codebook_size=self.config.epsilon_ztc_field.rvq_codebook_size,
             feature_dtype=self.encoder.coefficient_projection_dtype,
         )
         projection_arguments = dict(
