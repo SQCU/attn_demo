@@ -486,6 +486,7 @@ def train(
     pending_control = deque()
     latest_curriculum = None
     finite_since_report = torch.ones((), dtype=torch.int32, device=device)
+    expiration_status = torch.zeros((), dtype=torch.int32, device=device)
     report_started = torch.cuda.Event(enable_timing=True)
     report_started.record()
     phase_trace = _CudaPhaseTrace()
@@ -1212,9 +1213,19 @@ def train(
         current = following
 
         expired = float(state["training_seconds"]) >= maximum_seconds
-        if (not diloco_enabled and expired) or (
-            diloco_enabled and int(state["steps"]) % outer_interval == 0 and expired
-        ):
+        outer_boundary = (
+            diloco_enabled and int(state["steps"]) % outer_interval == 0
+        )
+        expiration_boundary = (
+            outer_boundary if diloco_enabled else (world_size == 1 or report_step)
+        )
+        should_stop = False
+        if expiration_boundary:
+            expiration_status.fill_(int(expired) if rank == 0 else 0)
+            if world_size > 1:
+                distributed.broadcast(expiration_status, src=0)
+            should_stop = bool(expiration_status)
+        if should_stop:
             break
         if float(state["training_seconds"]) >= next_checkpoint:
             while pending_control:
