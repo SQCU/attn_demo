@@ -267,11 +267,16 @@ def _successor_comparison_kernel(
             mask=live & present,
             other=0,
         )
-        tl.atomic_add(matched_count, present.to(tl.int64), mask=live)
+        tl.atomic_add(
+            matched_count,
+            tl.sum((live & present).to(tl.int64), axis=0),
+        )
         tl.atomic_add(
             correct_count,
-            (present & (predicted == target)).to(tl.int64),
-            mask=live,
+            tl.sum(
+                (live & present & (predicted == target)).to(tl.int64),
+                axis=0,
+            ),
         )
         row_start += row_step
 
