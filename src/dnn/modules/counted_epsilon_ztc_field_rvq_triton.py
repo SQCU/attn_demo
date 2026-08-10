@@ -890,6 +890,7 @@ def copy_counted_epsilon_ztc_features(
 ) -> torch.Tensor:
     """Publish a differentiable counted result in caller-owned storage."""
 
+    destination.detach_()
     return _CopyCounted.apply(
         source,
         logical_row_count,
