@@ -89,6 +89,35 @@ def allocate_sparse_scale_decode_workspace(
     )
 
 
+@triton.jit
+def _sparse_normalization_metadata_offsets_kernel(
+    document_scale_counts,
+    row_offsets,
+    document_row_offsets,
+    DOCUMENTS: tl.constexpr,
+    BASIS_WIDTH: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    document = tl.arange(0, BLOCK)
+    live = document < DOCUMENTS
+    scale_count = tl.load(
+        document_scale_counts + document,
+        mask=live,
+        other=0,
+    ).to(tl.int64)
+    width = 1 + tl.minimum(scale_count, BASIS_WIDTH)
+    prefix = tl.cumsum(width, axis=0) - width
+    total = tl.sum(tl.where(live, width, 0), axis=0)
+    tl.store(row_offsets + document, prefix, mask=live)
+    tl.store(row_offsets + DOCUMENTS, total, mask=document == 0)
+    tl.store(document_row_offsets + document, document, mask=live)
+    tl.store(
+        document_row_offsets + DOCUMENTS,
+        DOCUMENTS,
+        mask=document == 0,
+    )
+
+
 @triton.jit(
     do_not_specialize=[
         "input_scale_stride",
@@ -106,7 +135,6 @@ def _sparse_normalization_metadata_kernel(
     document_scale_counts,
     logical_values,
     row_offsets,
-    document_row_offsets,
     physical_values,
     input_scale_stride,
     physical_stride,
@@ -124,23 +152,7 @@ def _sparse_normalization_metadata_kernel(
         scale_count = tl.load(document_scale_counts + document).to(tl.int64)
         basis_count = tl.minimum(scale_count, BASIS_WIDTH)
 
-        logical_start = document.to(tl.int64) * 0
-        for prior in tl.static_range(0, DOCUMENTS):
-            prior_count = tl.load(document_scale_counts + prior).to(tl.int64)
-            prior_width = 1 + tl.minimum(prior_count, BASIS_WIDTH)
-            logical_start += tl.where(prior < document, prior_width, 0)
-        tl.store(row_offsets + document, logical_start)
-        tl.store(
-            row_offsets + DOCUMENTS,
-            logical_start + 1 + basis_count,
-            mask=document == DOCUMENTS - 1,
-        )
-        tl.store(document_row_offsets + document, document)
-        tl.store(
-            document_row_offsets + DOCUMENTS,
-            DOCUMENTS,
-            mask=document == DOCUMENTS - 1,
-        )
+        logical_start = tl.load(row_offsets + document)
         tl.store(logical_values + logical_start, ROW_TAG)
 
         descriptor_slots = tl.arange(0, DESCRIPTOR_WIDTH)
@@ -217,13 +229,20 @@ def prepare_sparse_normalization_metadata_tensors(
         : document_count + 1
     ]
     physical_values = workspace.physical_values[:document_count]
+    _sparse_normalization_metadata_offsets_kernel[(1,)](
+        document_scale_counts,
+        row_offsets,
+        document_row_offsets,
+        DOCUMENTS=document_count,
+        BASIS_WIDTH=basis_width,
+        BLOCK=triton.next_power_of_2(document_count),
+    )
     row_programs = max(1, min(_METADATA_MAX_PROGRAMS, document_count))
     _sparse_normalization_metadata_kernel[(row_programs,)](
         document_scale_input_scales,
         document_scale_counts,
         logical_values,
         row_offsets,
-        document_row_offsets,
         physical_values,
         document_scale_input_scales.stride(0),
         physical_values.stride(0),

@@ -598,7 +598,7 @@ def train(
             island_count=island_count,
         )
         coefficients = _retire_source(data_module, current[2])
-        phase_trace.end("source_pipeline")
+        phase_trace.end("source_synthesis")
         documents = coefficients.document_scale_counts.shape[0]
         scales = coefficients.ground_truth_scale_squared_sums.shape[1]
         rows = coefficients.values.shape[0]
@@ -662,7 +662,7 @@ def train(
                 ),
                 prediction_dtype=dtype,
             )
-        phase_trace.end("batch_preparation")
+        phase_trace.end("sparse_coefficient_resolution")
         a_probability = estimator_probability_from_perplexity(
             float(state["a_route_perplexity_ema"])
         )
