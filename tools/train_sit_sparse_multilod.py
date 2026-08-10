@@ -1258,6 +1258,19 @@ def train(
             report_images = 0
             finite_since_report.fill_(1)
 
+        del model_forward
+        del losses
+        del field_numerics
+        del tree_statistics
+        del gradient_norm
+        del finite
+        del finite_value
+        if report_step:
+            del values
+            del gradient_finite_fractions
+            del gradient_nonfinite_counts
+            del gradient_finite_absolute_maxima
+
         data_module.release_coefficient_program(
             current[2], torch.cuda.current_stream(device)
         )
