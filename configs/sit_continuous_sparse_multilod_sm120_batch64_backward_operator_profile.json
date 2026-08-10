@@ -1,0 +1,15 @@
+{
+  "experiment_configuration": "configs/sit_continuous_sparse_multilod_sm120_batch64_trace_30s.json",
+  "name": "sit_continuous_sparse_multilod_sm120_batch64_backward_operator_profile",
+  "training": {
+    "maximum_training_seconds": 15.0,
+    "backward_operator_profile_step": 3,
+    "backward_operator_profile_path": "runs/sit_continuous_sparse_multilod_sm120_batch64_backward_operator_profile/operators.txt"
+  },
+  "checkpoint": {
+    "directory": "runs/sit_continuous_sparse_multilod_sm120_batch64_backward_operator_profile"
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_sparse_multilod_sm120_batch64_backward_operator_profile/training.jsonl"
+  }
+}
