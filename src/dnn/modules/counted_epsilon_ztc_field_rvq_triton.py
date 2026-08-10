@@ -307,7 +307,7 @@ def _initialize_program_statistics_kernel(
             0.0,
             mask=indices < STAGES * CODEBOOK_SIZE,
         )
-        tl.store(entropy_bits, 0.0, mask=indices == 0)
+        tl.store(entropy_bits + indices, 0.0, mask=indices == 0)
         index_start += index_step
 
 

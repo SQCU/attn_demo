@@ -323,8 +323,16 @@ def _initialize_kernel(
     tl.store(scale_document_offsets + index, prefixes, mask=document_live)
     tl.store(next_document_counts + index, 0, mask=document_live)
     first = index == 0
-    tl.store(current_document_offsets + DOCUMENTS, total, mask=first)
-    tl.store(scale_document_offsets + DOCUMENTS, total, mask=first)
+    tl.store(
+        current_document_offsets + DOCUMENTS + index,
+        total,
+        mask=first,
+    )
+    tl.store(
+        scale_document_offsets + DOCUMENTS + index,
+        total,
+        mask=first,
+    )
     tl.store(scale_offsets + index, 0, mask=index <= scale_count)
     tl.store(current_count, total)
     tl.store(status, 0)
@@ -992,9 +1000,12 @@ def _next_offsets_kernel(
         mask=live,
     )
     first = document == 0
-    tl.store(offsets + DOCUMENTS, total, mask=first)
+    tl.store(offsets + DOCUMENTS + document, total, mask=first)
     tl.store(
-        scale_document_offsets + scale * (DOCUMENT_CAPACITY + 1) + DOCUMENTS,
+        scale_document_offsets
+        + scale * (DOCUMENT_CAPACITY + 1)
+        + DOCUMENTS
+        + document,
         base + total,
         mask=first,
     )
@@ -1095,7 +1106,7 @@ def _document_offsets_kernel(
     prefix = tl.cumsum(count, axis=0) - count
     tl.store(content_document_offsets + document, prefix, mask=live)
     tl.store(
-        content_document_offsets + DOCUMENTS,
+        content_document_offsets + DOCUMENTS + document,
         tl.sum(count, axis=0),
         mask=document == 0,
     )
