@@ -336,6 +336,42 @@ def train(
     torch.autograd.set_detect_anomaly(
         bool(training.get("detect_anomaly", False)), check_nan=True
     )
+    if bool(training.get("detect_anomaly", False)):
+        def report_backward(name):
+            def report(_module, inputs, outputs):
+                evidence = {}
+                for side, values in (("input", inputs), ("output", outputs)):
+                    for index, value in enumerate(values):
+                        if isinstance(value, torch.Tensor):
+                            finite = torch.isfinite(value)
+                            evidence[f"{side}_{index}_finite"] = float(
+                                finite.to(torch.float32).mean().cpu()
+                            )
+                            evidence[f"{side}_{index}_absolute_maximum"] = float(
+                                torch.nan_to_num(
+                                    value.float(),
+                                    nan=0.0,
+                                    posinf=0.0,
+                                    neginf=0.0,
+                                ).abs().amax().cpu()
+                            )
+                print(f"SPARSE_BACKWARD_EVIDENCE {name} {evidence}")
+            return report
+
+        for role, estimator in (
+            ("a", model.a_epsilon_ztc_estimator),
+            ("b", model.b_epsilon_ztc_estimator),
+        ):
+            rvq = estimator.rvq
+            rvq.document_output_norm.register_full_backward_hook(
+                report_backward(f"{role}.document_output_norm")
+            )
+            rvq.document_projection.register_full_backward_hook(
+                report_backward(f"{role}.document_projection")
+            )
+            rvq.document_input_norm.register_full_backward_hook(
+                report_backward(f"{role}.document_input_norm")
+            )
     policy = training["policy_sampling"]
     physical = int(training["physical_microbatch"])
     curriculum = ScaleSupportCurriculum.from_configuration(
