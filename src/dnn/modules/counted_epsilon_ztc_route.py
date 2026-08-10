@@ -12,6 +12,10 @@ from .sparse_route_join_triton import (
     SparseRouteAddressSelectJoinWorkspace,
     allocate_sparse_route_address_select_join_workspace,
 )
+from .epsilon_ztc_mask_logits_triton import (
+    CountedEpsilonZTCMaskWorkspace,
+    allocate_counted_epsilon_ztc_mask_workspace,
+)
 
 
 SCAN_BLOCK = 1024
@@ -53,6 +57,7 @@ class CountedEpsilonZTCRouteWorkspace:
     required_row_capacity: torch.Tensor
     location_address_joins: tuple[SparseRouteAddressSelectJoinWorkspace, ...]
     precision_address_joins: tuple[SparseRouteAddressSelectJoinWorkspace, ...]
+    mask: CountedEpsilonZTCMaskWorkspace
 
 
 def counted_route_frontier(
@@ -168,6 +173,11 @@ def allocate_counted_epsilon_ztc_route_workspace(
             )
             for _ in range(scale_capacity)
         ),
+        mask=allocate_counted_epsilon_ztc_mask_workspace(
+            reference,
+            row_capacity=row_capacity,
+            feature_dtype=feature_dtype,
+        ),
     )
 
 
@@ -189,37 +199,39 @@ def _publish_frontier_kernel(
     DOCUMENTS: tl.constexpr,
     DOCUMENT_CAPACITY: tl.constexpr,
     ROW_CAPACITY: tl.constexpr,
+    ROW_PROGRAMS: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
-    rows = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    start = tl.program_id(0) * BLOCK
     base = tl.minimum(tl.load(scale_offsets + SCALE), ROW_CAPACITY)
     exact_count = tl.load(current_count)
     count = tl.minimum(exact_count, ROW_CAPACITY - base)
-    live = rows < count
-    output = base + rows
-    document = tl.load(current_documents + rows, mask=live, other=0)
-    ordinal = tl.load(current_ordinals + rows, mask=live, other=0)
-    tl.store(route_documents + output, document, mask=live)
-    tl.store(route_scales + output, SCALE, mask=live)
-    tl.store(route_ordinals + output, ordinal, mask=live)
-    header = rows <= DOCUMENTS
-    local_offset = tl.load(
-        current_document_offsets + rows, mask=header, other=0
-    )
-    tl.store(
-        scale_document_offsets
-        + SCALE * (DOCUMENT_CAPACITY + 1)
-        + rows,
-        base + tl.minimum(local_offset, count),
-        mask=header,
-    )
-    tl.store(scale_counts + SCALE, count, mask=rows == 0)
-    tl.atomic_or(status, 1, mask=(rows == 0) & (exact_count > count))
-    tl.atomic_max(
-        required_capacity,
-        base + exact_count,
-        mask=rows == 0,
-    )
+    work = tl.maximum(count, DOCUMENTS + 1)
+    while start < work:
+        rows = start + tl.arange(0, BLOCK)
+        live = rows < count
+        output = base + rows
+        document = tl.load(current_documents + rows, mask=live, other=0)
+        ordinal = tl.load(current_ordinals + rows, mask=live, other=0)
+        tl.store(route_documents + output, document, mask=live)
+        tl.store(route_scales + output, SCALE, mask=live)
+        tl.store(route_ordinals + output, ordinal, mask=live)
+        header = rows <= DOCUMENTS
+        local_offset = tl.load(
+            current_document_offsets + rows, mask=header, other=0
+        )
+        tl.store(
+            scale_document_offsets
+            + SCALE * (DOCUMENT_CAPACITY + 1)
+            + rows,
+            base + tl.minimum(local_offset, count),
+            mask=header,
+        )
+        start += ROW_PROGRAMS * BLOCK
+    first = tl.program_id(0) == 0
+    tl.store(scale_counts + SCALE, count, mask=first)
+    tl.atomic_or(status, 1, mask=first & (exact_count > count))
+    tl.atomic_max(required_capacity, base + exact_count, mask=first)
 
 
 def publish_counted_route_frontier(
@@ -237,11 +249,11 @@ def publish_counted_route_frontier(
     """Publish one immutable scale-major frontier before differentiable use."""
 
     documents, ordinals, count = counted_route_frontier(workspace, scale)
-    _publish_frontier_kernel[(
-        triton.cdiv(
-            max(workspace.row_capacity, document_count + 1), 128
-        ),
-    )](
+    row_programs = min(
+        triton.cdiv(max(workspace.row_capacity, document_count + 1), 128),
+        128,
+    )
+    _publish_frontier_kernel[(row_programs,)](
         documents,
         ordinals,
         count,
@@ -258,6 +270,7 @@ def publish_counted_route_frontier(
         DOCUMENTS=document_count,
         DOCUMENT_CAPACITY=workspace.document_capacity,
         ROW_CAPACITY=workspace.row_capacity,
+        ROW_PROGRAMS=row_programs,
         BLOCK=128,
     )
     return (
@@ -284,23 +297,25 @@ def _initialize_kernel(
     DOCUMENTS: tl.constexpr,
     DOCUMENT_CAPACITY: tl.constexpr,
     SCALES: tl.constexpr,
-    BLOCK: tl.constexpr,
 ):
-    document = tl.arange(0, BLOCK)
-    live = document < DOCUMENTS
-    count = tl.load(root_capacities + document, mask=live, other=0)
-    prefix = tl.cumsum(count, axis=0) - count
-    total = tl.sum(count, axis=0)
-    tl.store(current_document_offsets + document, prefix, mask=live)
-    tl.store(current_document_offsets + DOCUMENTS, total, mask=document == 0)
-    tl.store(scale_document_offsets + document, prefix, mask=live)
-    tl.store(scale_document_offsets + DOCUMENTS, total, mask=document == 0)
-    tl.store(next_document_counts + document, 0, mask=document < DOCUMENT_CAPACITY)
-    for scale in range(SCALES + 1):
-        tl.store(scale_offsets + scale, 0, mask=document == 0)
-    tl.store(current_count, total, mask=document == 0)
-    tl.store(status, 0, mask=document == 0)
-    tl.store(required_capacity, total, mask=document == 0)
+    document = tl.zeros((), tl.int64)
+    total = tl.zeros((), tl.int64)
+    while document < DOCUMENTS:
+        count = tl.load(root_capacities + document)
+        tl.store(current_document_offsets + document, total)
+        tl.store(scale_document_offsets + document, total)
+        tl.store(next_document_counts + document, 0)
+        total += count
+        document += 1
+    tl.store(current_document_offsets + DOCUMENTS, total)
+    tl.store(scale_document_offsets + DOCUMENTS, total)
+    scale = tl.zeros((), tl.int64)
+    while scale <= SCALES:
+        tl.store(scale_offsets + scale, 0)
+        scale += 1
+    tl.store(current_count, total)
+    tl.store(status, 0)
+    tl.store(required_capacity, total)
 
 
 @triton.jit
@@ -313,40 +328,54 @@ def _fill_roots_kernel(
     DOCUMENTS: tl.constexpr,
     ROW_CAPACITY: tl.constexpr,
     SEARCH_STEPS: tl.constexpr,
+    ROW_PROGRAMS: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
-    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    logical = row < tl.load(current_count)
-    live = logical & (row < ROW_CAPACITY)
-    lower = tl.zeros(row.shape, tl.int64)
-    upper = DOCUMENTS + tl.zeros(row.shape, tl.int64)
-    for _ in range(SEARCH_STEPS):
-        middle = (lower + upper) // 2
-        stop = tl.load(
-            current_document_offsets + middle + 1,
-            mask=live & (middle < upper),
-            other=0,
+    start_row = tl.program_id(0) * BLOCK
+    exact = tl.load(current_count)
+    terminal = tl.minimum(exact, ROW_CAPACITY)
+    while start_row < terminal:
+        row = start_row + tl.arange(0, BLOCK)
+        live = row < terminal
+        lower = tl.zeros(row.shape, tl.int64)
+        upper = DOCUMENTS + tl.zeros(row.shape, tl.int64)
+        for _ in range(SEARCH_STEPS):
+            middle = (lower + upper) // 2
+            stop = tl.load(
+                current_document_offsets + middle + 1,
+                mask=live & (middle < upper),
+                other=0,
+            )
+            before_stop = row < stop
+            upper = tl.where(live & (middle < upper) & before_stop, middle, upper)
+            lower = tl.where(
+                live & (middle < upper) & ~before_stop,
+                middle + 1,
+                lower,
+            )
+        document = lower
+        document_start = tl.load(
+            current_document_offsets + document, mask=live, other=0
         )
-        before_stop = row < stop
-        upper = tl.where(live & (middle < upper) & before_stop, middle, upper)
-        lower = tl.where(live & (middle < upper) & ~before_stop, middle + 1, lower)
-    document = lower
-    start = tl.load(
-        current_document_offsets + document, mask=live, other=0
+        tl.store(current_documents + row, document, mask=live)
+        tl.store(current_ordinals + row, row - document_start, mask=live)
+        start_row += ROW_PROGRAMS * BLOCK
+    tl.atomic_or(
+        status,
+        1,
+        mask=(tl.program_id(0) == 0) & (exact > ROW_CAPACITY),
     )
-    tl.atomic_or(status, 1, mask=logical & ~live)
-    tl.store(current_documents + row, document, mask=live)
-    tl.store(current_ordinals + row, row - start, mask=live)
 
 
 @triton.jit
 def _reset_document_counts_kernel(
     counts,
-    DOCUMENT_CAPACITY: tl.constexpr,
-    BLOCK: tl.constexpr,
+    DOCUMENTS: tl.constexpr,
 ):
-    document = tl.arange(0, BLOCK)
-    tl.store(counts + document, 0, mask=document < DOCUMENT_CAPACITY)
+    document = tl.zeros((), tl.int64)
+    while document < DOCUMENTS:
+        tl.store(counts + document, 0)
+        document += 1
 
 
 @triton.jit
@@ -400,321 +429,41 @@ def _locate_target(
 
 @triton.jit
 def _route_supervision_forward_kernel(
-    logits,
+    locations,
+    precisions,
     documents,
     ordinals,
     row_base,
     logical_count,
+    document_log_epsilon,
     target_documents,
     target_scales,
     target_ordinals,
     target_masks,
     target_logical_count,
+    estimator_selections,
+    selected_masks,
     nll_sum,
     correct_count,
     supervised_count,
     SCALE: tl.constexpr,
     ROW_CAPACITY: tl.constexpr,
     TARGET_CAPACITY: tl.constexpr,
-    CATEGORY_COUNT: tl.constexpr,
     SEARCH_STEPS: tl.constexpr,
+    ROW_PROGRAMS: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
-    rows = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    live = rows < tl.minimum(tl.load(logical_count), ROW_CAPACITY)
+    start = tl.program_id(0) * BLOCK
+    terminal = tl.minimum(tl.load(logical_count), ROW_CAPACITY)
     base = tl.load(row_base)
-    document = tl.load(documents + base + rows, mask=live, other=0)
-    ordinal = tl.load(ordinals + base + rows, mask=live, other=0)
     target_count = tl.minimum(
         tl.load(target_logical_count), TARGET_CAPACITY
     )
-    target, present = _locate_target(
-        document,
-        SCALE + tl.zeros(document.shape, tl.int64),
-        ordinal,
-        target_documents,
-        target_scales,
-        target_ordinals,
-        target_count,
-        TARGET_CAPACITY,
-        SEARCH_STEPS,
-    )
-    target_mask = tl.load(
-        target_masks + target, mask=live & present, other=0
-    ).to(tl.int32)
-    maximum = tl.full(rows.shape, -float("inf"), tl.float32)
-    predicted = tl.zeros(rows.shape, tl.int32)
-    for category in range(CATEGORY_COUNT):
-        value = tl.load(
-            logits + rows * CATEGORY_COUNT + category,
-            mask=live,
-            other=-float("inf"),
-        ).to(tl.float32)
-        better = value > maximum
-        predicted = tl.where(better, category, predicted)
-        maximum = tl.maximum(maximum, value)
-    normalizer = tl.zeros(rows.shape, tl.float32)
-    target_logit = tl.zeros(rows.shape, tl.float32)
-    for category in range(CATEGORY_COUNT):
-        value = tl.load(
-            logits + rows * CATEGORY_COUNT + category,
-            mask=live,
-            other=-float("inf"),
-        ).to(tl.float32)
-        normalizer += tl.exp(value - maximum)
-        target_logit = tl.where(target_mask == category, value, target_logit)
-    nll = maximum + tl.log(normalizer) - target_logit
-    tl.atomic_add(nll_sum, tl.sum(tl.where(live, nll, 0.0), axis=0))
-    tl.atomic_add(
-        correct_count,
-        tl.sum(tl.where(live & (predicted == target_mask), 1, 0), axis=0),
-    )
-    tl.atomic_add(supervised_count, tl.sum(live.to(tl.int64), axis=0))
-
-
-@triton.jit
-def _route_supervision_backward_kernel(
-    logits,
-    documents,
-    ordinals,
-    row_base,
-    logical_count,
-    target_documents,
-    target_scales,
-    target_ordinals,
-    target_masks,
-    target_logical_count,
-    output_gradient,
-    logits_gradient,
-    SCALE: tl.constexpr,
-    ROW_CAPACITY: tl.constexpr,
-    TARGET_CAPACITY: tl.constexpr,
-    CATEGORY_COUNT: tl.constexpr,
-    SEARCH_STEPS: tl.constexpr,
-    BLOCK: tl.constexpr,
-):
-    rows = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    live = rows < tl.minimum(tl.load(logical_count), ROW_CAPACITY)
-    base = tl.load(row_base)
-    document = tl.load(documents + base + rows, mask=live, other=0)
-    ordinal = tl.load(ordinals + base + rows, mask=live, other=0)
-    target_count = tl.minimum(
-        tl.load(target_logical_count), TARGET_CAPACITY
-    )
-    target, present = _locate_target(
-        document,
-        SCALE + tl.zeros(document.shape, tl.int64),
-        ordinal,
-        target_documents,
-        target_scales,
-        target_ordinals,
-        target_count,
-        TARGET_CAPACITY,
-        SEARCH_STEPS,
-    )
-    target_mask = tl.load(
-        target_masks + target, mask=live & present, other=0
-    ).to(tl.int32)
-    maximum = tl.full(rows.shape, -float("inf"), tl.float32)
-    for category in range(CATEGORY_COUNT):
-        value = tl.load(
-            logits + rows * CATEGORY_COUNT + category,
-            mask=live,
-            other=-float("inf"),
-        ).to(tl.float32)
-        maximum = tl.maximum(maximum, value)
-    normalizer = tl.zeros(rows.shape, tl.float32)
-    for category in range(CATEGORY_COUNT):
-        value = tl.load(
-            logits + rows * CATEGORY_COUNT + category,
-            mask=live,
-            other=-float("inf"),
-        ).to(tl.float32)
-        normalizer += tl.exp(value - maximum)
-    scale = tl.load(output_gradient).to(tl.float32)
-    for category in range(CATEGORY_COUNT):
-        value = tl.load(
-            logits + rows * CATEGORY_COUNT + category,
-            mask=live,
-            other=-float("inf"),
-        ).to(tl.float32)
-        gradient = (
-            tl.exp(value - maximum) / normalizer
-            - (target_mask == category).to(tl.float32)
-        ) * scale
-        tl.store(
-            logits_gradient + rows * CATEGORY_COUNT + category,
-            gradient,
-            mask=live,
-        )
-
-
-class _CountedRouteSupervision(torch.autograd.Function):
-    @staticmethod
-    def forward(
-        ctx,
-        logits,
-        documents,
-        ordinals,
-        row_base,
-        logical_count,
-        target_documents,
-        target_scales,
-        target_ordinals,
-        target_masks,
-        target_logical_count,
-        scale,
-    ):
-        nll_sum = torch.zeros((), dtype=torch.float32, device=logits.device)
-        correct_count = torch.zeros(
-            (), dtype=torch.int64, device=logits.device
-        )
-        supervised_count = torch.zeros_like(correct_count)
-        _route_supervision_forward_kernel[(
-            triton.cdiv(logits.shape[0], 128),
-        )](
-            logits,
-            documents,
-            ordinals,
-            row_base,
-            logical_count,
-            target_documents,
-            target_scales,
-            target_ordinals,
-            target_masks,
-            target_logical_count,
-            nll_sum,
-            correct_count,
-            supervised_count,
-            SCALE=scale,
-            ROW_CAPACITY=logits.shape[0],
-            TARGET_CAPACITY=target_ordinals.shape[0],
-            CATEGORY_COUNT=logits.shape[1],
-            SEARCH_STEPS=max(1, target_ordinals.shape[0].bit_length()),
-            BLOCK=128,
-        )
-        ctx.save_for_backward(
-            logits,
-            documents,
-            ordinals,
-            row_base,
-            logical_count,
-            target_documents,
-            target_scales,
-            target_ordinals,
-            target_masks,
-            target_logical_count,
-        )
-        ctx.scale = scale
-        return nll_sum, correct_count, supervised_count
-
-    @staticmethod
-    def backward(ctx, nll_gradient, _correct_gradient, _count_gradient):
-        operands = ctx.saved_tensors
-        logits = operands[0]
-        target_ordinals = operands[7]
-        logits_gradient = torch.empty_like(logits)
-        _route_supervision_backward_kernel[(
-            triton.cdiv(logits.shape[0], 128),
-        )](
-            *operands,
-            nll_gradient,
-            logits_gradient,
-            SCALE=ctx.scale,
-            ROW_CAPACITY=logits.shape[0],
-            TARGET_CAPACITY=target_ordinals.shape[0],
-            CATEGORY_COUNT=logits.shape[1],
-            SEARCH_STEPS=max(1, target_ordinals.shape[0].bit_length()),
-            BLOCK=128,
-        )
-        return (logits_gradient,) + (None,) * 10
-
-
-def counted_route_supervision(
-    logits: torch.Tensor,
-    documents: torch.Tensor,
-    ordinals: torch.Tensor,
-    row_base: torch.Tensor,
-    logical_count: torch.Tensor,
-    target_documents: torch.Tensor,
-    target_scales: torch.Tensor,
-    target_ordinals: torch.Tensor,
-    target_masks: torch.Tensor,
-    target_logical_count: torch.Tensor,
-    *,
-    scale: int,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Direct GT categorical objective over one counted visited scale."""
-
-    return _CountedRouteSupervision.apply(
-        logits,
-        documents,
-        ordinals,
-        row_base,
-        logical_count,
-        target_documents,
-        target_scales,
-        target_ordinals,
-        target_masks,
-        target_logical_count,
-        scale,
-    )
-
-
-@triton.jit
-def _select_publish_count_kernel(
-    current_documents,
-    current_ordinals,
-    current_count,
-    logits,
-    target_documents,
-    target_scales,
-    target_ordinals,
-    target_masks,
-    target_count_ptr,
-    estimator_selections,
-    document_scale_capacities,
-    scale_offsets,
-    route_documents,
-    route_scales,
-    route_ordinals,
-    route_masks,
-    scan_counts,
-    status,
-    required_capacity,
-    SUPERVISED: tl.constexpr,
-    SCALE: tl.constexpr,
-    SCALES: tl.constexpr,
-    DOCUMENTS: tl.constexpr,
-    ROW_CAPACITY: tl.constexpr,
-    TARGET_CAPACITY: tl.constexpr,
-    CATEGORY_COUNT: tl.constexpr,
-    SEARCH_STEPS: tl.constexpr,
-    BLOCK: tl.constexpr,
-):
-    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    count = tl.load(current_count)
-    logical = row < count
-    live = logical & (row < ROW_CAPACITY)
-    document = tl.load(current_documents + row, mask=live, other=0)
-    ordinal = tl.load(current_ordinals + row, mask=live, other=0)
-    maximum = tl.full(row.shape, -float("inf"), tl.float32)
-    maximum_category = tl.zeros(row.shape, tl.int32)
-    route_base = tl.load(scale_offsets + SCALE)
-    output = route_base + row
-    output_live = live & (output < ROW_CAPACITY)
-    for category in range(CATEGORY_COUNT):
-        value = tl.load(
-            logits + row * CATEGORY_COUNT + category,
-            mask=live,
-            other=-float("inf"),
-        ).to(tl.float32)
-        better = value > maximum
-        maximum_category = tl.where(better, category, maximum_category)
-        maximum = tl.maximum(maximum, value)
-    selected = maximum_category
-    if SUPERVISED:
-        target_count = tl.minimum(tl.load(target_count_ptr), TARGET_CAPACITY)
+    while start < terminal:
+        rows = start + tl.arange(0, BLOCK)
+        live = rows < terminal
+        document = tl.load(documents + base + rows, mask=live, other=0)
+        ordinal = tl.load(ordinals + base + rows, mask=live, other=0)
         target, present = _locate_target(
             document,
             SCALE + tl.zeros(document.shape, tl.int64),
@@ -728,15 +477,295 @@ def _select_publish_count_kernel(
         )
         target_mask = tl.load(
             target_masks + target, mask=live & present, other=0
-        )
+        ).to(tl.int32)
+        epsilon = tl.load(document_log_epsilon + document, mask=live, other=0.0)
+        predicted = tl.zeros(rows.shape, tl.int32)
+        nll = tl.zeros(rows.shape, tl.float32)
+        for edge in range(4):
+            location = tl.load(locations + rows * 4 + edge, mask=live, other=0.0)
+            precision = tl.load(precisions + rows * 4 + edge, mask=live, other=0.0)
+            edge_logit = (location - epsilon) * precision
+            bit = (target_mask >> edge) & 1
+            predicted |= (edge_logit > 0).to(tl.int32) << edge
+            nll += tl.maximum(edge_logit, 0.0) - bit * edge_logit
+            nll += tl.log(1.0 + tl.exp(-tl.abs(edge_logit)))
         use_estimator = tl.load(
             estimator_selections + document, mask=live, other=0
         ).to(tl.int1)
-        selected = tl.where(
-            use_estimator,
-            maximum_category,
-            target_mask,
+        selected = tl.where(use_estimator, predicted, target_mask)
+        tl.store(selected_masks + rows, selected, mask=live)
+        tl.atomic_add(nll_sum, tl.sum(tl.where(live, nll, 0.0), axis=0))
+        tl.atomic_add(
+            correct_count,
+            tl.sum(tl.where(live & (predicted == target_mask), 1, 0), axis=0),
+        )
+        tl.atomic_add(supervised_count, tl.sum(live.to(tl.int64), axis=0))
+        start += ROW_PROGRAMS * BLOCK
+
+
+@triton.jit
+def _route_supervision_backward_kernel(
+    locations,
+    precisions,
+    documents,
+    ordinals,
+    row_base,
+    logical_count,
+    document_log_epsilon,
+    target_documents,
+    target_scales,
+    target_ordinals,
+    target_masks,
+    target_logical_count,
+    output_gradient,
+    location_gradient,
+    precision_gradient,
+    SCALE: tl.constexpr,
+    ROW_CAPACITY: tl.constexpr,
+    TARGET_CAPACITY: tl.constexpr,
+    SEARCH_STEPS: tl.constexpr,
+    ROW_PROGRAMS: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    start = tl.program_id(0) * BLOCK
+    terminal = tl.minimum(tl.load(logical_count), ROW_CAPACITY)
+    base = tl.load(row_base)
+    target_count = tl.minimum(
+        tl.load(target_logical_count), TARGET_CAPACITY
+    )
+    scale = tl.load(output_gradient).to(tl.float32)
+    while start < terminal:
+        rows = start + tl.arange(0, BLOCK)
+        live = rows < terminal
+        document = tl.load(documents + base + rows, mask=live, other=0)
+        ordinal = tl.load(ordinals + base + rows, mask=live, other=0)
+        target, present = _locate_target(
+            document,
+            SCALE + tl.zeros(document.shape, tl.int64),
+            ordinal,
+            target_documents,
+            target_scales,
+            target_ordinals,
+            target_count,
+            TARGET_CAPACITY,
+            SEARCH_STEPS,
+        )
+        target_mask = tl.load(
+            target_masks + target, mask=live & present, other=0
         ).to(tl.int32)
+        epsilon = tl.load(document_log_epsilon + document, mask=live, other=0.0)
+        for edge in range(4):
+            location = tl.load(locations + rows * 4 + edge, mask=live, other=0.0)
+            precision = tl.load(precisions + rows * 4 + edge, mask=live, other=0.0)
+            edge_logit = (location - epsilon) * precision
+            probability = 1.0 / (1.0 + tl.exp(-edge_logit))
+            bit = ((target_mask >> edge) & 1).to(tl.float32)
+            gradient = (probability - bit) * scale
+            tl.store(
+                location_gradient + rows * 4 + edge,
+                gradient * precision,
+                mask=live,
+            )
+            tl.store(
+                precision_gradient + rows * 4 + edge,
+                gradient * (location - epsilon),
+                mask=live,
+            )
+        start += ROW_PROGRAMS * BLOCK
+
+
+class _CountedRouteSupervision(torch.autograd.Function):
+    @staticmethod
+    def forward(
+        ctx,
+        locations,
+        precisions,
+        documents,
+        ordinals,
+        row_base,
+        logical_count,
+        document_log_epsilon,
+        target_documents,
+        target_scales,
+        target_ordinals,
+        target_masks,
+        target_logical_count,
+        estimator_selections,
+        selected_masks,
+        location_gradient,
+        precision_gradient,
+        nll_sum,
+        correct_count,
+        supervised_count,
+        scale,
+    ):
+        ctx.mark_dirty(selected_masks, nll_sum, correct_count, supervised_count)
+        ctx.mark_non_differentiable(
+            selected_masks, correct_count, supervised_count
+        )
+        nll_sum.zero_()
+        correct_count.zero_()
+        supervised_count.zero_()
+        row_programs = min(triton.cdiv(selected_masks.shape[0], 128), 128)
+        _route_supervision_forward_kernel[(row_programs,)](
+            locations,
+            precisions,
+            documents,
+            ordinals,
+            row_base,
+            logical_count,
+            document_log_epsilon,
+            target_documents,
+            target_scales,
+            target_ordinals,
+            target_masks,
+            target_logical_count,
+            estimator_selections,
+            selected_masks,
+            nll_sum,
+            correct_count,
+            supervised_count,
+            SCALE=scale,
+            ROW_CAPACITY=selected_masks.shape[0],
+            TARGET_CAPACITY=target_ordinals.shape[0],
+            SEARCH_STEPS=max(1, target_ordinals.shape[0].bit_length()),
+            ROW_PROGRAMS=row_programs,
+            BLOCK=128,
+        )
+        ctx.save_for_backward(
+            locations,
+            precisions,
+            documents,
+            ordinals,
+            row_base,
+            logical_count,
+            document_log_epsilon,
+            target_documents,
+            target_scales,
+            target_ordinals,
+            target_masks,
+            target_logical_count,
+        )
+        ctx.row_capacity = selected_masks.shape[0]
+        ctx.location_gradient = location_gradient
+        ctx.precision_gradient = precision_gradient
+        ctx.scale = scale
+        return selected_masks, nll_sum, correct_count, supervised_count
+
+    @staticmethod
+    def backward(
+        ctx,
+        _selected_gradient,
+        nll_gradient,
+        _correct_gradient,
+        _count_gradient,
+    ):
+        operands = ctx.saved_tensors
+        locations, precisions = operands[:2]
+        documents, ordinals, row_base, logical_count = operands[2:6]
+        document_log_epsilon = operands[6]
+        target_operands = operands[7:]
+        target_ordinals = target_operands[2]
+        row_programs = min(triton.cdiv(ctx.row_capacity, 128), 128)
+        _route_supervision_backward_kernel[(row_programs,)](
+            locations,
+            precisions,
+            documents,
+            ordinals,
+            row_base,
+            logical_count,
+            document_log_epsilon,
+            *target_operands,
+            nll_gradient,
+            ctx.location_gradient,
+            ctx.precision_gradient,
+            SCALE=ctx.scale,
+            ROW_CAPACITY=ctx.row_capacity,
+            TARGET_CAPACITY=target_ordinals.shape[0],
+            SEARCH_STEPS=max(1, target_ordinals.shape[0].bit_length()),
+            ROW_PROGRAMS=row_programs,
+            BLOCK=128,
+        )
+        return (
+            ctx.location_gradient,
+            ctx.precision_gradient,
+        ) + (None,) * 18
+
+
+def counted_route_supervision(
+    locations: torch.Tensor,
+    precisions: torch.Tensor,
+    documents: torch.Tensor,
+    ordinals: torch.Tensor,
+    row_base: torch.Tensor,
+    logical_count: torch.Tensor,
+    document_log_epsilon: torch.Tensor,
+    target_documents: torch.Tensor,
+    target_scales: torch.Tensor,
+    target_ordinals: torch.Tensor,
+    target_masks: torch.Tensor,
+    target_logical_count: torch.Tensor,
+    estimator_selections: torch.Tensor,
+    workspace: CountedEpsilonZTCMaskWorkspace,
+    *,
+    scale: int,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Direct GT categorical objective over one counted visited scale."""
+
+    return _CountedRouteSupervision.apply(
+        locations,
+        precisions,
+        documents,
+        ordinals,
+        row_base,
+        logical_count,
+        document_log_epsilon,
+        target_documents,
+        target_scales,
+        target_ordinals,
+        target_masks,
+        target_logical_count,
+        estimator_selections,
+        workspace.selected_masks,
+        workspace.location_gradient,
+        workspace.precision_gradient,
+        workspace.nll_sum,
+        workspace.correct_count,
+        workspace.supervised_count,
+        scale,
+    )
+
+
+@triton.jit
+def _select_publish_count_block(
+    row,
+    current_documents,
+    current_ordinals,
+    current_count,
+    selected_masks,
+    document_scale_capacities,
+    scale_offsets,
+    route_documents,
+    route_scales,
+    route_ordinals,
+    route_masks,
+    scan_counts,
+    status,
+    required_capacity,
+    SCALE: tl.constexpr,
+    SCALES: tl.constexpr,
+    DOCUMENTS: tl.constexpr,
+    ROW_CAPACITY: tl.constexpr,
+):
+    count = tl.load(current_count)
+    logical = row < count
+    live = logical & (row < ROW_CAPACITY)
+    document = tl.load(current_documents + row, mask=live, other=0)
+    ordinal = tl.load(current_ordinals + row, mask=live, other=0)
+    route_base = tl.load(scale_offsets + SCALE)
+    output = route_base + row
+    output_live = live & (output < ROW_CAPACITY)
+    selected = tl.load(selected_masks + row, mask=live, other=0).to(tl.int32)
     child_capacity = tl.load(
         document_scale_capacities + document * SCALES + SCALE + 1,
         mask=live & (SCALE + 1 < SCALES),
@@ -769,21 +798,75 @@ def _select_publish_count_kernel(
 
 
 @triton.jit
+def _select_publish_count_kernel(
+    current_documents,
+    current_ordinals,
+    current_count,
+    selected_masks,
+    document_scale_capacities,
+    scale_offsets,
+    route_documents,
+    route_scales,
+    route_ordinals,
+    route_masks,
+    scan_counts,
+    status,
+    required_capacity,
+    SCALE: tl.constexpr,
+    SCALES: tl.constexpr,
+    DOCUMENTS: tl.constexpr,
+    ROW_CAPACITY: tl.constexpr,
+    ROW_PROGRAMS: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    start = tl.program_id(0) * BLOCK
+    terminal = tl.minimum(tl.load(current_count), ROW_CAPACITY)
+    while start < terminal:
+        row = start + tl.arange(0, BLOCK)
+        _select_publish_count_block(
+            row,
+            current_documents,
+            current_ordinals,
+            current_count,
+            selected_masks,
+            document_scale_capacities,
+            scale_offsets,
+            route_documents,
+            route_scales,
+            route_ordinals,
+            route_masks,
+            scan_counts,
+            status,
+            required_capacity,
+            SCALE,
+            SCALES,
+            DOCUMENTS,
+            ROW_CAPACITY,
+        )
+        start += ROW_PROGRAMS * BLOCK
+
+
+@triton.jit
 def _scan_blocks_kernel(
     counts,
     prefixes,
     block_sums,
     logical_count,
     CAPACITY: tl.constexpr,
+    BLOCK_PROGRAMS: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
-    index = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    count = tl.load(logical_count)
-    live = (index < CAPACITY) & (index < count)
-    value = tl.load(counts + index, mask=live, other=0).to(tl.int64)
-    inclusive = tl.cumsum(value, axis=0)
-    tl.store(prefixes + index, inclusive - value, mask=index < CAPACITY)
-    tl.store(block_sums + tl.program_id(0), tl.sum(value, axis=0))
+    block = tl.program_id(0)
+    count = tl.minimum(tl.load(logical_count), CAPACITY)
+    block_count = (count + BLOCK - 1) // BLOCK
+    while block < block_count:
+        index = block * BLOCK + tl.arange(0, BLOCK)
+        live = index < count
+        value = tl.load(counts + index, mask=live, other=0).to(tl.int64)
+        inclusive = tl.cumsum(value, axis=0)
+        tl.store(prefixes + index, inclusive - value, mask=live)
+        tl.store(block_sums + block, tl.sum(value, axis=0))
+        block += BLOCK_PROGRAMS
 
 
 @triton.jit
@@ -791,15 +874,20 @@ def _scan_sums_kernel(
     sums,
     prefixes,
     total,
-    COUNT: tl.constexpr,
+    logical_count,
+    CAPACITY: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
-    index = tl.arange(0, BLOCK)
-    live = index < COUNT
-    value = tl.load(sums + index, mask=live, other=0)
-    inclusive = tl.cumsum(value, axis=0)
-    tl.store(prefixes + index, inclusive - value, mask=live)
-    tl.store(total, tl.sum(value, axis=0), mask=index == 0)
+    count = tl.minimum(tl.load(logical_count), CAPACITY)
+    block_count = (count + BLOCK - 1) // BLOCK
+    block = tl.zeros((), tl.int64)
+    running = tl.zeros((), tl.int64)
+    while block < block_count:
+        value = tl.load(sums + block)
+        tl.store(prefixes + block, running)
+        running += value
+        block += 1
+    tl.store(total, running)
 
 
 @triton.jit
@@ -820,36 +908,46 @@ def _emit_children_kernel(
     required_capacity,
     SCALE: tl.constexpr,
     ROW_CAPACITY: tl.constexpr,
+    ROW_PROGRAMS: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
-    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    start = tl.program_id(0) * BLOCK
     count = tl.load(current_count)
-    live = (row < count) & (row < ROW_CAPACITY)
-    document = tl.load(current_documents + row, mask=live, other=0)
-    ordinal = tl.load(current_ordinals + row, mask=live, other=0)
     route_base = tl.load(scale_offsets + SCALE)
-    route_index = route_base + row
-    route_live = live & (route_index < ROW_CAPACITY)
-    selected = tl.load(route_masks + route_index, mask=route_live, other=0)
-    prefix = (
-        tl.load(scan_prefixes + row, mask=live, other=0)
-        + tl.load(block_prefixes + row // BLOCK, mask=live, other=0)
-    )
-    child_count = tl.load(scan_counts + row, mask=live, other=0)
-    emitted = tl.zeros(row.shape, tl.int64)
-    for slot in range(4):
-        child_selected = ((selected >> slot) & 1) != 0
-        child_live = live & child_selected & (slot < tl.where(SCALE == 0, 1, 4))
-        output = prefix + emitted
-        store_live = child_live & (output < ROW_CAPACITY)
-        child_ordinal = tl.where(SCALE == 0, ordinal, ordinal * 4 + slot)
-        tl.store(next_documents + output, document, mask=store_live)
-        tl.store(next_ordinals + output, child_ordinal, mask=store_live)
-        tl.atomic_add(next_document_counts + document, 1, mask=store_live)
-        tl.atomic_or(status, 1, mask=child_live & ~store_live)
-        emitted += child_selected.to(tl.int64)
+    terminal = tl.minimum(count, ROW_CAPACITY)
+    while start < terminal:
+        row = start + tl.arange(0, BLOCK)
+        live = row < terminal
+        document = tl.load(current_documents + row, mask=live, other=0)
+        ordinal = tl.load(current_ordinals + row, mask=live, other=0)
+        route_index = route_base + row
+        route_live = live & (route_index < ROW_CAPACITY)
+        selected = tl.load(route_masks + route_index, mask=route_live, other=0)
+        prefix = (
+            tl.load(scan_prefixes + row, mask=live, other=0)
+            + tl.load(block_prefixes + row // BLOCK, mask=live, other=0)
+        )
+        emitted = tl.zeros(row.shape, tl.int64)
+        for slot in range(4):
+            child_selected = ((selected >> slot) & 1) != 0
+            child_live = live & child_selected & (
+                slot < tl.where(SCALE == 0, 1, 4)
+            )
+            output = prefix + emitted
+            store_live = child_live & (output < ROW_CAPACITY)
+            child_ordinal = tl.where(SCALE == 0, ordinal, ordinal * 4 + slot)
+            tl.store(next_documents + output, document, mask=store_live)
+            tl.store(next_ordinals + output, child_ordinal, mask=store_live)
+            tl.atomic_add(next_document_counts + document, 1, mask=store_live)
+            tl.atomic_or(status, 1, mask=child_live & ~store_live)
+            emitted += child_selected.to(tl.int64)
+        start += ROW_PROGRAMS * BLOCK
     total = tl.load(next_count)
-    tl.atomic_max(required_capacity, route_base + count + total, mask=row == 0)
+    tl.atomic_max(
+        required_capacity,
+        route_base + count + total,
+        mask=tl.program_id(0) == 0,
+    )
 
 
 @triton.jit
@@ -882,25 +980,23 @@ def _next_offsets_kernel(
     SCALE: tl.constexpr,
     DOCUMENTS: tl.constexpr,
     DOCUMENT_CAPACITY: tl.constexpr,
-    BLOCK: tl.constexpr,
 ):
-    document = tl.arange(0, BLOCK)
-    live = document < DOCUMENTS
-    count = tl.load(counts + document, mask=live, other=0)
-    prefix = tl.cumsum(count, axis=0) - count
-    total = tl.sum(count, axis=0)
+    document = tl.zeros((), tl.int64)
+    total = tl.zeros((), tl.int64)
     base = tl.load(scale_offsets + SCALE)
-    tl.store(offsets + document, prefix, mask=live)
-    tl.store(offsets + DOCUMENTS, total, mask=document == 0)
-    tl.store(
-        scale_document_offsets + SCALE * (DOCUMENT_CAPACITY + 1) + document,
-        base + prefix,
-        mask=live,
-    )
+    while document < DOCUMENTS:
+        count = tl.load(counts + document)
+        tl.store(offsets + document, total)
+        tl.store(
+            scale_document_offsets + SCALE * (DOCUMENT_CAPACITY + 1) + document,
+            base + total,
+        )
+        total += count
+        document += 1
+    tl.store(offsets + DOCUMENTS, total)
     tl.store(
         scale_document_offsets + SCALE * (DOCUMENT_CAPACITY + 1) + DOCUMENTS,
         base + total,
-        mask=document == 0,
     )
 
 
@@ -920,31 +1016,36 @@ def _final_layout_kernel(
     DOCUMENT_CAPACITY: tl.constexpr,
     SCALES: tl.constexpr,
     ROW_CAPACITY: tl.constexpr,
+    ROW_PROGRAMS: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
-    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    live = (row < tl.load(logical_count)) & (row < ROW_CAPACITY)
-    document = tl.load(route_documents + row, mask=live, other=0)
-    scale = tl.load(route_scales + row, mask=live, other=0)
-    ordinal = tl.load(route_ordinals + row, mask=live, other=0)
-    local = row - tl.load(
-        scale_document_offsets
-        + scale * (DOCUMENT_CAPACITY + 1)
-        + document,
-        mask=live,
-        other=0,
-    )
-    preceding = tl.load(
-        document_scale_prefixes + scale * DOCUMENT_CAPACITY + document,
-        mask=live,
-        other=0,
-    )
-    sequence = tl.load(
-        content_document_offsets + document, mask=live, other=0
-    ) + preceding + local
-    tl.store(source_to_sequence + row, sequence, mask=live)
-    tl.store(sequence_scale_ids + sequence, scale, mask=live)
-    tl.store(sequence_ordinals + sequence, ordinal, mask=live)
+    start = tl.program_id(0) * BLOCK
+    terminal = tl.minimum(tl.load(logical_count), ROW_CAPACITY)
+    while start < terminal:
+        row = start + tl.arange(0, BLOCK)
+        live = row < terminal
+        document = tl.load(route_documents + row, mask=live, other=0)
+        scale = tl.load(route_scales + row, mask=live, other=0)
+        ordinal = tl.load(route_ordinals + row, mask=live, other=0)
+        local = row - tl.load(
+            scale_document_offsets
+            + scale * (DOCUMENT_CAPACITY + 1)
+            + document,
+            mask=live,
+            other=0,
+        )
+        preceding = tl.load(
+            document_scale_prefixes + scale * DOCUMENT_CAPACITY + document,
+            mask=live,
+            other=0,
+        )
+        sequence = tl.load(
+            content_document_offsets + document, mask=live, other=0
+        ) + preceding + local
+        tl.store(source_to_sequence + row, sequence, mask=live)
+        tl.store(sequence_scale_ids + sequence, scale, mask=live)
+        tl.store(sequence_ordinals + sequence, ordinal, mask=live)
+        start += ROW_PROGRAMS * BLOCK
 
 
 @triton.jit
@@ -955,40 +1056,32 @@ def _document_prefixes_kernel(
     DOCUMENTS: tl.constexpr,
     DOCUMENT_CAPACITY: tl.constexpr,
     SCALES: tl.constexpr,
-    BLOCK: tl.constexpr,
 ):
-    document = tl.arange(0, BLOCK)
-    live = document < DOCUMENTS
-    prefix = tl.zeros(document.shape, tl.int64)
-    for scale in range(SCALES):
-        tl.store(
-            document_scale_prefixes + scale * DOCUMENT_CAPACITY + document,
-            prefix,
-            mask=live,
-        )
-        start = tl.load(
-            scale_document_offsets
-            + scale * (DOCUMENT_CAPACITY + 1)
-            + document,
-            mask=live,
-            other=0,
-        )
-        stop = tl.load(
-            scale_document_offsets
-            + scale * (DOCUMENT_CAPACITY + 1)
-            + document
-            + 1,
-            mask=live,
-            other=0,
-        )
-        prefix += stop - start
-    document_prefix = tl.cumsum(prefix, axis=0) - prefix
-    tl.store(content_document_offsets + document, document_prefix, mask=live)
-    tl.store(
-        content_document_offsets + DOCUMENTS,
-        tl.sum(prefix, axis=0),
-        mask=document == 0,
-    )
+    document = tl.zeros((), tl.int64)
+    document_prefix = tl.zeros((), tl.int64)
+    while document < DOCUMENTS:
+        prefix = tl.zeros((), tl.int64)
+        for scale in range(SCALES):
+            tl.store(
+                document_scale_prefixes + scale * DOCUMENT_CAPACITY + document,
+                prefix,
+            )
+            start = tl.load(
+                scale_document_offsets
+                + scale * (DOCUMENT_CAPACITY + 1)
+                + document,
+            )
+            stop = tl.load(
+                scale_document_offsets
+                + scale * (DOCUMENT_CAPACITY + 1)
+                + document
+                + 1,
+            )
+            prefix += stop - start
+        tl.store(content_document_offsets + document, document_prefix)
+        document_prefix += prefix
+        document += 1
+    tl.store(content_document_offsets + DOCUMENTS, document_prefix)
 
 
 def initialize_counted_route(
@@ -1000,7 +1093,6 @@ def initialize_counted_route(
 ) -> None:
     """Initialize the root frontier and all device-owned route metadata."""
 
-    document_block = triton.next_power_of_2(workspace.document_capacity)
     _initialize_kernel[(1,)](
         root_capacities,
         workspace.current_count,
@@ -1013,9 +1105,9 @@ def initialize_counted_route(
         DOCUMENTS=document_count,
         DOCUMENT_CAPACITY=workspace.document_capacity,
         SCALES=scale_count,
-        BLOCK=document_block,
     )
-    _fill_roots_kernel[(triton.cdiv(workspace.row_capacity, 128),)](
+    root_programs = min(triton.cdiv(workspace.row_capacity, 128), 128)
+    _fill_roots_kernel[(root_programs,)](
         workspace.current_document_offsets,
         workspace.current_count,
         workspace.current_document_ids,
@@ -1024,22 +1116,16 @@ def initialize_counted_route(
         DOCUMENTS=document_count,
         ROW_CAPACITY=workspace.row_capacity,
         SEARCH_STEPS=max(1, document_count.bit_length()),
+        ROW_PROGRAMS=root_programs,
         BLOCK=128,
     )
 
 
 def advance_counted_route(
     workspace: CountedEpsilonZTCRouteWorkspace,
-    logits: torch.Tensor,
-    target_document_ids: torch.Tensor,
-    target_scale_ids: torch.Tensor,
-    target_ordinals: torch.Tensor,
-    target_masks: torch.Tensor,
-    target_logical_count: torch.Tensor,
-    estimator_selections: torch.Tensor,
+    selected_masks: torch.Tensor,
     document_scale_capacities: torch.Tensor,
     *,
-    supervised: bool,
     scale: int,
     scale_count: int,
     document_count: int,
@@ -1050,8 +1136,7 @@ def advance_counted_route(
     scan_blocks = workspace.scan_block_sums.shape[0]
     _reset_document_counts_kernel[(1,)](
         workspace.next_document_counts,
-        DOCUMENT_CAPACITY=workspace.document_capacity,
-        BLOCK=triton.next_power_of_2(workspace.document_capacity),
+        DOCUMENTS=document_count,
     )
     if scale & 1:
         current_documents = workspace.next_document_ids
@@ -1067,17 +1152,12 @@ def advance_counted_route(
         next_documents = workspace.next_document_ids
         next_ordinals = workspace.next_ordinals
         next_count = workspace.next_count
-    _select_publish_count_kernel[(triton.cdiv(row_capacity, 128),)](
+    row_programs = min(triton.cdiv(row_capacity, 128), 128)
+    _select_publish_count_kernel[(row_programs,)](
         current_documents,
         current_ordinals,
         current_count,
-        logits,
-        target_document_ids,
-        target_scale_ids,
-        target_ordinals,
-        target_masks,
-        target_logical_count,
-        estimator_selections,
+        selected_masks,
         document_scale_capacities,
         workspace.scale_offsets,
         workspace.route_document_ids,
@@ -1087,32 +1167,32 @@ def advance_counted_route(
         workspace.scan_counts,
         workspace.status,
         workspace.required_row_capacity,
-        SUPERVISED=supervised,
         SCALE=scale,
         SCALES=scale_count,
         DOCUMENTS=document_count,
         ROW_CAPACITY=row_capacity,
-        TARGET_CAPACITY=target_ordinals.shape[0],
-        CATEGORY_COUNT=logits.shape[1],
-        SEARCH_STEPS=max(1, target_ordinals.shape[0].bit_length()),
+        ROW_PROGRAMS=row_programs,
         BLOCK=128,
     )
-    _scan_blocks_kernel[(scan_blocks,)](
+    scan_programs = min(scan_blocks, 128)
+    _scan_blocks_kernel[(scan_programs,)](
         workspace.scan_counts,
         workspace.scan_prefixes,
         workspace.scan_block_sums,
         current_count,
         CAPACITY=row_capacity,
+        BLOCK_PROGRAMS=scan_programs,
         BLOCK=SCAN_BLOCK,
     )
     _scan_sums_kernel[(1,)](
         workspace.scan_block_sums,
         workspace.scan_block_prefixes,
         next_count,
-        COUNT=scan_blocks,
-        BLOCK=triton.next_power_of_2(scan_blocks),
+        current_count,
+        CAPACITY=row_capacity,
+        BLOCK=SCAN_BLOCK,
     )
-    _emit_children_kernel[(triton.cdiv(row_capacity, SCAN_BLOCK),)](
+    _emit_children_kernel[(scan_programs,)](
         current_documents,
         current_ordinals,
         current_count,
@@ -1129,6 +1209,7 @@ def advance_counted_route(
         workspace.required_row_capacity,
         SCALE=scale,
         ROW_CAPACITY=row_capacity,
+        ROW_PROGRAMS=scan_programs,
         BLOCK=SCAN_BLOCK,
     )
     _finish_scale_kernel[(1,)](
@@ -1150,7 +1231,6 @@ def advance_counted_route(
             SCALE=scale + 1,
             DOCUMENTS=document_count,
             DOCUMENT_CAPACITY=workspace.document_capacity,
-            BLOCK=triton.next_power_of_2(workspace.document_capacity),
         )
 
 
@@ -1169,9 +1249,9 @@ def finalize_counted_route(
         DOCUMENTS=document_count,
         DOCUMENT_CAPACITY=workspace.document_capacity,
         SCALES=scale_count,
-        BLOCK=triton.next_power_of_2(workspace.document_capacity),
     )
-    _final_layout_kernel[(triton.cdiv(workspace.row_capacity, 128),)](
+    row_programs = min(triton.cdiv(workspace.row_capacity, 128), 128)
+    _final_layout_kernel[(row_programs,)](
         workspace.route_document_ids,
         workspace.route_scale_ids,
         workspace.route_ordinals,
@@ -1186,6 +1266,7 @@ def finalize_counted_route(
         DOCUMENT_CAPACITY=workspace.document_capacity,
         SCALES=scale_count,
         ROW_CAPACITY=workspace.row_capacity,
+        ROW_PROGRAMS=row_programs,
         BLOCK=128,
     )
 

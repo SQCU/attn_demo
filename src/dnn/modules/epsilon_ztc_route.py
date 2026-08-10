@@ -24,7 +24,7 @@ from .counted_epsilon_ztc_route import (
     counted_route_supervision,
     publish_counted_route_frontier,
 )
-from .epsilon_ztc_mask_logits_triton import counted_epsilon_ztc_mask_logits
+from .epsilon_ztc_mask_logits_triton import fill_counted_epsilon_ztc_argmax_masks
 from .sparse_route_join_triton import sparse_route_address_select_join
 
 
@@ -50,18 +50,12 @@ def execute_stable_counted_epsilon_ztc_route(
     straight_through_execution: SparseTreeExecution | None,
     estimator_selections: torch.Tensor | None,
 ) -> CountedEpsilonZTCRoute:
-    """Lower one complete B tree through reusable Kcap device state."""
+    """Lower one shared A/B tree through reusable Kcap device state."""
 
     document_count = document_scale_capacities.shape[0]
     scale_count = document_scale_capacities.shape[1]
     if scale_count < 1:
         raise ValueError("epsilon-ZTC routing requires at least one scale")
-    if document_count > workspace.document_capacity:
-        raise ValueError(
-            "route document count exceeds the caller-owned workspace"
-        )
-    if scale_count > workspace.scale_capacity:
-        raise ValueError("route scale count exceeds the caller-owned workspace")
     training = target_route is not None
     training_operands = (
         straight_through_field,
@@ -70,14 +64,9 @@ def execute_stable_counted_epsilon_ztc_route(
     )
     if training != all(operand is not None for operand in training_operands):
         raise ValueError(
-            "GT supervision, straight-through field, and sampling controls "
+            "GT supervision, straight-through field, and estimator selectors "
             "must be supplied together"
         )
-    if training:
-        if estimator_selections.shape != (document_count,):
-            raise ValueError(
-                "estimator selections must contain one value per document"
-            )
     initialize_counted_route(
         workspace,
         document_scale_capacities[:, 0],
@@ -90,14 +79,6 @@ def execute_stable_counted_epsilon_ztc_route(
         target_ordinals = target_route.ordinals
         target_masks = target_route.successor_masks
         target_count = target_route.logical_row_count
-    else:
-        # Valid pointers; unsupervised public lowering compiles out GT reads.
-        target_documents = workspace.route_document_ids
-        target_scales = workspace.route_scale_ids
-        target_ordinals = workspace.route_ordinals
-        target_masks = workspace.route_successor_masks
-        target_count = workspace.logical_row_count
-        estimator_selections = workspace.route_successor_masks
     nll_sum = None
     correct_count = None
     supervised_count = None
@@ -157,26 +138,27 @@ def execute_stable_counted_epsilon_ztc_route(
                 workspace=workspace.precision_address_joins[scale],
             )
             field = ContinuousEpsilonZTCField(locations, precisions)
-        logits = counted_epsilon_ztc_mask_logits(
-            field.log_critical_epsilon,
-            field.precision,
-            documents,
-            row_base,
-            logical_count,
-            log_relative_epsilon,
-        )
         if training:
-            scale_nll, scale_correct, scale_supervised = counted_route_supervision(
-                logits,
+            (
+                selected_masks,
+                scale_nll,
+                scale_correct,
+                scale_supervised,
+            ) = counted_route_supervision(
+                field.log_critical_epsilon,
+                field.precision,
                 documents,
                 ordinals,
                 row_base,
                 logical_count,
+                log_relative_epsilon,
                 target_documents,
                 target_scales,
                 target_ordinals,
                 target_masks,
                 target_count,
+                estimator_selections,
+                workspace.mask,
                 scale=scale,
             )
             if scale == 0:
@@ -187,17 +169,21 @@ def execute_stable_counted_epsilon_ztc_route(
                 nll_sum = nll_sum + scale_nll
                 correct_count = correct_count + scale_correct
                 supervised_count = supervised_count + scale_supervised
+        else:
+            selected_masks = workspace.mask.selected_masks
+            fill_counted_epsilon_ztc_argmax_masks(
+                field.log_critical_epsilon,
+                field.precision,
+                documents,
+                row_base,
+                logical_count,
+                log_relative_epsilon,
+                selected_masks,
+            )
         advance_counted_route(
             workspace,
-            logits,
-            target_documents,
-            target_scales,
-            target_ordinals,
-            target_masks,
-            target_count,
-            estimator_selections,
+            selected_masks,
             document_scale_capacities,
-            supervised=training,
             scale=scale,
             scale_count=scale_count,
             document_count=document_count,

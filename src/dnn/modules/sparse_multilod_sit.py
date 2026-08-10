@@ -1,7 +1,7 @@
 """One-row/one-token SIT execution over sparse multi-LOD coefficient trees."""
 
 from dataclasses import dataclass
-from typing import NamedTuple
+from typing import NamedTuple, cast
 
 import torch
 from torch import nn
@@ -34,6 +34,10 @@ from src.data.sparse_multilod_autoencoding import (
 )
 from src.data.sparse_multilod_autoencoding import (
     sparse_scale_input_scales_from_metadata_rows,
+)
+from src.data.sparse_metadata_triton import (
+    SparseScaleDecodeWorkspace,
+    allocate_sparse_scale_decode_workspace,
 )
 
 from .epsilon_ztc_field import (
@@ -272,6 +276,7 @@ class SparseMultiLODExecutionWorkspace:
     decoder_backbone: PackedCausalTransformerWorkspace
     indices: SparseMultiLODIndexWorkspace
     joins: SparseRouteJoinWorkspace
+    scale_decode: SparseScaleDecodeWorkspace
 
 
 
@@ -285,7 +290,6 @@ class SparseMultiLODSITConfig:
 
 def _pack_causal_route_prefix(
     route_rows: torch.Tensor,
-    route_document_offsets: torch.Tensor,
     content_rows: torch.Tensor,
     layout: PackedLiteralPrefixLayout,
     literal_terminal: torch.Tensor,
@@ -293,8 +297,6 @@ def _pack_causal_route_prefix(
 ) -> PackedLiteralPrefixEmbeddingResult:
     """Place public route-code rows before the coefficients they govern."""
 
-    if route_document_offsets.shape[0] > layout.document_offsets.shape[0]:
-        raise ValueError("route prefix exceeds the document workspace")
     values = counted_prefix_interleave(
         route_rows.to(content_rows.dtype),
         content_rows,
@@ -315,17 +317,15 @@ def _pack_causal_route_prefix(
 def _prepend_metadata_prefix(
     metadata_embedding: nn.Module,
     metadata_token_ids: torch.Tensor,
-    metadata_document_offsets: torch.Tensor,
     routed: PackedLiteralPrefixEmbeddingResult,
     layout: PackedLiteralPrefixLayout,
+    composed_content_positions: torch.Tensor,
     literal_terminal: torch.Tensor,
     routed_terminal: torch.Tensor,
     content_terminal: torch.Tensor,
 ) -> PackedLiteralPrefixEmbeddingResult:
     """Compose ``metadata, route code, coefficients`` for every document."""
 
-    if metadata_document_offsets.shape[0] > layout.document_offsets.shape[0]:
-        raise ValueError("metadata prefix exceeds the document workspace")
     packed = metadata_embedding.forward_prepared_counted(
         metadata_token_ids,
         routed.values,
@@ -337,6 +337,7 @@ def _prepend_metadata_prefix(
         packed.continuous_positions,
         routed.continuous_positions,
         content_terminal,
+        composed_content_positions,
     )
     return PackedLiteralPrefixEmbeddingResult(
         values=packed.values,
@@ -600,7 +601,16 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 scale_count=scale_capacity,
                 value_dtype=self.encoder.coefficient_projection_dtype,
                 latent_dtype=self.encoder.coefficient_projection_dtype,
-                scale_dtype=self.encoder.coefficient_projection_dtype,
+                scale_dtype=torch.float32,
+            ),
+            scale_decode=allocate_sparse_scale_decode_workspace(
+                reference,
+                document_capacity=document_capacity,
+                scale_capacity=scale_capacity,
+                descriptor_width=(
+                    self.encoder.metadata_rvq.codebooks[0].shape[1]
+                ),
+                descriptor_dtype=self.encoder.coefficient_projection_dtype,
             ),
         )
 
@@ -630,15 +640,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
 
         rows = prepared.metadata_rvq_rows
         stage_count = self.config.metadata_rvq_stage_count
-        if not 0 < stage_count <= len(self.encoder.metadata_rvq.codebooks):
-            raise ValueError(
-                "fixed metadata prefix requires at least one configured stage"
-            )
         document_count = rows.values.shape[0]
-        if document_count > workspace.document_capacity:
-            raise ValueError("metadata rows exceed the caller-owned index arena")
-        if rows.document_row_offsets.shape != (document_count + 1,):
-            raise ValueError("metadata must contain exactly one row per document")
         residual = workspace.metadata_residual[:document_count]
         decoded_values = workspace.metadata_decoded_ste[:document_count]
         residual.copy_(rows.values)
@@ -730,9 +732,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         """Fill capacity-shaped prefix and attention carriers for one route."""
 
         document_count = execution.content_document_offsets.shape[0] - 1
-        document_capacity = layout.route_prefix.document_offsets.shape[0] - 1
-        if document_count > document_capacity:
-            raise ValueError("execution document count exceeds the prefix workspace")
         fill_sparse_encoder_prefix_tensors(
             layout.prefixes,
             execution.content_document_offsets,
@@ -850,7 +849,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         )
         packed = _pack_causal_route_prefix(
             header_states,
-            index_workspace.field_header_offsets,
             states,
             encoder_execution_layout.field_prefix,
             encoder_execution_layout.field_literal_terminal,
@@ -908,16 +906,10 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         counted: CountedEpsilonZTCRoute,
         workspace: CountedEpsilonZTCRouteWorkspace,
     ) -> CountedRouteSupervision:
-        if (
-            counted.nll_sum is None
-            or counted.correct_count is None
-            or counted.supervised_count is None
-        ):
-            raise ValueError("training route omitted direct GT supervision")
         return CountedRouteSupervision(
-            nll_sum=counted.nll_sum,
-            correct_count=counted.correct_count,
-            supervised_count=counted.supervised_count,
+            nll_sum=cast(torch.Tensor, counted.nll_sum),
+            correct_count=cast(torch.Tensor, counted.correct_count),
+            supervised_count=cast(torch.Tensor, counted.supervised_count),
             document_ids=counted.execution.document_ids,
             logical_row_count=counted.execution.logical_row_count,
             scale_offsets=counted.execution.scale_offsets,
@@ -943,7 +935,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         )
         routed = _pack_causal_route_prefix(
             route_rows,
-            program.token_document_offsets,
             content_rows,
             layout.route_prefix,
             layout.route_literal_terminal,
@@ -952,9 +943,9 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         packed = _prepend_metadata_prefix(
             self.encoder.metadata_embedding,
             index_workspace.metadata_token_ids,
-            index_workspace.metadata_document_offsets,
             routed,
             layout.metadata_prefix,
+            layout.prefixes.composed_content_positions,
             layout.metadata_literal_terminal,
             layout.route_logical_terminal,
             execution.logical_row_count,
@@ -1003,7 +994,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         )
         routed = _pack_causal_route_prefix(
             route_rows,
-            code.token_document_offsets,
             content_states,
             layout.route_prefix,
             layout.route_literal_terminal,
@@ -1012,9 +1002,9 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         packed = _prepend_metadata_prefix(
             self.decoder.metadata_embedding,
             index_workspace.metadata_token_ids,
-            index_workspace.metadata_document_offsets,
             routed,
             layout.metadata_prefix,
+            layout.prefixes.composed_content_positions,
             layout.metadata_literal_terminal,
             layout.route_logical_terminal,
             execution.logical_row_count,
@@ -1084,6 +1074,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             document_scale_counts=ground_truth.field_geometry[:, 4],
             scale_count=geometry.scale_count,
             fractional_bits=self.sparse_config.scale_normalization_fractional_bits,
+            workspace=workspace.scale_decode,
         )
 
         ground_truth_layout = self._fill_execution_layout(
@@ -1272,10 +1263,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
 
         geometry = encoding.geometry
         document_count = geometry.values.shape[0]
-        if document_count > workspace.indices.document_capacity:
-            raise ValueError("encoding document count exceeds the workspace")
-        if geometry.scale_count > workspace.indices.scale_capacity:
-            raise ValueError("encoding scale count exceeds the workspace")
         fill_field_geometry_log2(workspace.indices, geometry.values)
         fill_scale_capacities(
             workspace.indices,
@@ -1316,6 +1303,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             document_scale_counts=geometry.admitted_scale_counts,
             scale_count=geometry.scale_count,
             fractional_bits=self.sparse_config.scale_normalization_fractional_bits,
+            workspace=workspace.scale_decode,
         )
         counted = execute_stable_counted_epsilon_ztc_route(
             workspace=workspace.b_route,
