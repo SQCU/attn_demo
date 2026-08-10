@@ -428,6 +428,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
             self.position_embeddings.weight,
             logical_row_count,
             workspace.position_embeddings,
+            workspace.position_weight_gradient,
             radix_count=self.position_radix_count,
         )
         normalized = counted_layer_norm(
