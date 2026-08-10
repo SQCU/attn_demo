@@ -490,17 +490,26 @@ def _sparse_attention_band_kernel(
     slots = tl.arange(0, CANDIDATE_BLOCK)
     slot_in_capacity = slots < CANDIDATE_CAPACITY
     block = program
-    while block < live_block_terminal:
+    while block < BLOCK_CAPACITY:
+        block_live = block < live_block_terminal
         block_start = block * ATTENTION_BLOCK
-        block_position = tl.load(positions + block_start).to(tl.int64)
+        block_position = tl.load(
+            positions + block_start,
+            mask=block_live,
+            other=0,
+        ).to(tl.int64)
         first_key_row = block_start - tl.minimum(
             block_position,
             local_window - 1,
         )
         first_key_block = first_key_row // ATTENTION_BLOCK
-        candidate_count = block - first_key_block + 1
+        candidate_count = tl.where(
+            block_live,
+            block - first_key_block + 1,
+            0,
+        )
         tl.store(candidate_counts + block, candidate_count)
-        slot_live = slot_in_capacity & (slots < candidate_count)
+        slot_live = block_live & slot_in_capacity & (slots < candidate_count)
         matrix_base = block * CANDIDATE_CAPACITY
         tl.store(
             candidate_indices + matrix_base + slots,
@@ -528,9 +537,13 @@ def _sparse_attention_band_kernel(
         )
         last_query_row = tl.minimum(last_query_row, logical_terminal - 1)
         last_query_block = last_query_row // ATTENTION_BLOCK
-        query_count = last_query_block - block + 1
+        query_count = tl.where(
+            block_live,
+            last_query_block - block + 1,
+            0,
+        )
         tl.store(query_counts + block, query_count)
-        query_live = slot_in_capacity & (slots < query_count)
+        query_live = block_live & slot_in_capacity & (slots < query_count)
         tl.store(
             query_indices + matrix_base + slots,
             block + slots,
