@@ -1,0 +1,10 @@
+{
+  "experiment_configuration": "configs/sit_continuous_sparse_multilod_sm120_batch128_trace_30s.json",
+  "name": "sit_continuous_sparse_multilod_sm120_batch128_deferred_expert_wgrad_30s",
+  "checkpoint": {
+    "directory": "runs/sit_continuous_sparse_multilod_sm120_batch128_deferred_expert_wgrad_30s"
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_sparse_multilod_sm120_batch128_deferred_expert_wgrad_30s/training.jsonl"
+  }
+}
