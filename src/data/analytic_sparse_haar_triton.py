@@ -94,6 +94,8 @@ def execute_sparse_haar_production(
     )
     initialize_sparse_keyed_rows(
         workspace.contribution_document_ids,
+        workspace.contribution_scale_ids,
+        workspace.contribution_ordinals,
         workspace.contribution_values,
         workspace.contribution_count,
     )
@@ -118,12 +120,12 @@ def execute_sparse_haar_production(
         maximum_morton_bit_count=maximum_morton_bit_count,
     )
     stable_reduce_sparse_keyed_sums(
-        workspace.contribution_document_ids,
         workspace.contribution_scale_ids,
+        workspace.contribution_document_ids,
         workspace.contribution_ordinals,
         workspace.contribution_values,
-        workspace.candidate_document_ids,
         workspace.candidate_scale_ids,
+        workspace.candidate_document_ids,
         workspace.candidate_ordinals,
         workspace.candidate_values,
         workspace.candidate_count,
@@ -140,6 +142,8 @@ def execute_sparse_haar_production(
     )
     initialize_sparse_keyed_rows(
         workspace.contribution_document_ids,
+        workspace.contribution_scale_ids,
+        workspace.contribution_ordinals,
         workspace.route_mask_bits,
         workspace.contribution_count,
     )
@@ -159,12 +163,12 @@ def execute_sparse_haar_production(
         scale_capacity=maximum_scale_count,
     )
     stable_reduce_sparse_keyed_sums(
-        workspace.contribution_document_ids,
         workspace.contribution_scale_ids,
+        workspace.contribution_document_ids,
         workspace.contribution_ordinals,
         workspace.route_mask_bits,
-        workspace.document_ids,
         workspace.scale_ids,
+        workspace.document_ids,
         workspace.ordinals,
         workspace.reduced_route_mask_bits,
         workspace.logical_row_count,

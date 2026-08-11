@@ -383,6 +383,8 @@ def _scatter_sparse_region_haar_kernel(
 )
 def _initialize_sparse_keyed_rows_kernel(
     document_ids,
+    scale_ids,
+    ordinals,
     values,
     logical_count,
     capacity,
@@ -393,6 +395,16 @@ def _initialize_sparse_keyed_rows_kernel(
     live = row < capacity
     tl.store(
         document_ids + row,
+        tl.full(row.shape, 0x7FFFFFFFFFFFFFFF, tl.int64),
+        mask=live,
+    )
+    tl.store(
+        scale_ids + row,
+        tl.full(row.shape, 0x7FFFFFFFFFFFFFFF, tl.int64),
+        mask=live,
+    )
+    tl.store(
+        ordinals + row,
         tl.full(row.shape, 0x7FFFFFFFFFFFFFFF, tl.int64),
         mask=live,
     )
@@ -470,14 +482,14 @@ def _finalize_sparse_ztc_rows_kernel(
             coefficient_ordinals + middle, mask=searching, other=0
         )
         less = (
-            (candidate_document < document)
+            (candidate_scale < scale)
             | (
-                (candidate_document == document)
-                & (candidate_scale < scale)
+                (candidate_scale == scale)
+                & (candidate_document < document)
             )
             | (
-                (candidate_document == document)
-                & (candidate_scale == scale)
+                (candidate_scale == scale)
+                & (candidate_document == document)
                 & (candidate_ordinal < ordinal)
             )
         )
@@ -851,6 +863,8 @@ def scatter_sparse_point_haar_contributions(
 
 def initialize_sparse_keyed_rows(
     document_ids: torch.Tensor,
+    scale_ids: torch.Tensor,
+    ordinals: torch.Tensor,
     values: torch.Tensor,
     logical_count: torch.Tensor,
 ) -> None:
@@ -859,6 +873,8 @@ def initialize_sparse_keyed_rows(
     capacity = document_ids.shape[0]
     _initialize_sparse_keyed_rows_kernel[(triton.cdiv(capacity, 128),)](
         document_ids,
+        scale_ids,
+        ordinals,
         values,
         logical_count,
         capacity,
