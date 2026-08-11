@@ -216,9 +216,22 @@ int64_t morton_key(int64_t row, int64_t column) {
 
 struct SparsePage {
   int64_t style;
-  uint32_t background;
+  int64_t background_kind;
+  uint32_t foreground;
   std::vector<std::pair<int64_t, uint32_t>> pixels;
 };
+
+struct ChannelCoverage {
+  int64_t key;
+  int64_t channel;
+  uint8_t alpha;
+};
+
+uint8_t combine_alpha(uint8_t prior, uint8_t next) {
+  const uint32_t remaining =
+      (static_cast<uint32_t>(255 - prior) * (255 - next) + 127) / 255;
+  return static_cast<uint8_t>(255 - remaining);
+}
 
 void layout_sparse_pages(
     const at::Tensor& record_bytes,
@@ -237,13 +250,20 @@ void layout_sparse_pages(
     const at::Tensor& coverage_y,
     const at::Tensor& coverage_x,
     const at::Tensor& coverage_alpha,
-    const at::Tensor& background_rgb,
+    const at::Tensor& text_block_counts,
+    const at::Tensor& background_styles,
+    const at::Tensor& solid_background_rgb,
+    const at::Tensor& checkerboard_rgb,
+    const at::Tensor& checkerboard_cycles,
     const at::Tensor& foreground_rgb,
+    const at::Tensor& chromatic_delay_pixels,
+    double chromatic_contrast,
     int64_t sampling_seed,
     double line_spacing_ratio,
     double margin_fraction,
     int64_t minimum_margin,
     const at::Tensor& record_capacity_overflow,
+    at::Tensor& output_float_parameters,
     at::Tensor& output_integer_values,
     at::Tensor& output_integer_offsets,
     at::Tensor& output_artifact_ids,
@@ -275,13 +295,27 @@ void layout_sparse_pages(
   const auto* ys = coverage_y.const_data_ptr<int16_t>();
   const auto* xs = coverage_x.const_data_ptr<int16_t>();
   const auto* alphas = coverage_alpha.const_data_ptr<uint8_t>();
-  const auto* backgrounds = background_rgb.const_data_ptr<uint8_t>();
+  const auto* block_counts = text_block_counts.const_data_ptr<int64_t>();
+  const auto* background_style_values =
+      background_styles.const_data_ptr<int64_t>();
+  const auto* solid_backgrounds =
+      solid_background_rgb.const_data_ptr<uint8_t>();
+  const auto* checker_backgrounds =
+      checkerboard_rgb.const_data_ptr<uint8_t>();
+  const auto* checker_cycles = checkerboard_cycles.const_data_ptr<float>();
   const auto* foregrounds = foreground_rgb.const_data_ptr<uint8_t>();
+  const auto* chromatic_delays =
+      chromatic_delay_pixels.const_data_ptr<float>();
   const int64_t size_count = font_sizes.numel();
   const int64_t style_count = glyph_advances_q6.size(0);
   const int64_t face_count = style_count / size_count;
-  const int64_t background_count = background_rgb.size(0);
+  const int64_t block_count_count = text_block_counts.numel();
+  const int64_t background_style_count = background_styles.numel();
+  const int64_t solid_background_count = solid_background_rgb.size(0);
+  const int64_t checker_cycle_count = checkerboard_cycles.numel();
   const int64_t foreground_count = foreground_rgb.size(0);
+  const int64_t chromatic_delay_count = chromatic_delay_pixels.numel();
+  auto* float_parameters = output_float_parameters.mutable_data_ptr<float>();
   std::vector<SparsePage> pages(documents);
 
   at::parallel_for(0, documents, 1, [&](int64_t begin, int64_t end) {
@@ -291,14 +325,37 @@ void layout_sparse_pages(
       const int64_t face = draw(identity, sampling_seed, 3) % face_count;
       const int64_t size_index = draw(identity, sampling_seed, 4) % size_count;
       const int64_t style = face * size_count + size_index;
-      const int64_t background_index =
-          draw(identity, sampling_seed, 5) % background_count;
+      const int64_t background_kind = background_style_values[
+          draw(identity, sampling_seed, 5) % background_style_count];
       const int64_t foreground_index =
           draw(identity, sampling_seed, 6) % foreground_count;
-      const uint8_t* background = backgrounds + background_index * 3;
       const uint8_t* foreground = foregrounds + foreground_index * 3;
-      const uint32_t packed_background = pack_rgb(
-          background[0], background[1], background[2]);
+      float* parameter = float_parameters + document * 27;
+      if (background_kind == 0) {
+        const int64_t background_index =
+            draw(identity, sampling_seed, 7) % solid_background_count;
+        const uint8_t* background = solid_backgrounds + background_index * 3;
+        for (int64_t channel = 0; channel < 3; ++channel) {
+          parameter[18 + channel] = background[channel] * (1.0f / 255.0f);
+          parameter[21 + channel] = parameter[18 + channel];
+        }
+        parameter[24] = 0.0f;
+        parameter[25] = 0.0f;
+        parameter[26] = 0.0f;
+      } else if (background_kind == 1) {
+        for (int64_t channel = 0; channel < 3; ++channel) {
+          parameter[18 + channel] =
+              checker_backgrounds[channel] * (1.0f / 255.0f);
+          parameter[21 + channel] =
+              checker_backgrounds[3 + channel] * (1.0f / 255.0f);
+        }
+        parameter[24] = static_cast<float>(
+            (draw(identity, sampling_seed, 8) >> 11)
+            * (3.141592653589793 / static_cast<double>(1ULL << 53)));
+        parameter[25] = checker_cycles[
+            draw(identity, sampling_seed, 9) % checker_cycle_count];
+        parameter[26] = 0.0f;
+      }
       const int64_t height = sizes[document * 2];
       const int64_t width = sizes[document * 2 + 1];
       const int64_t font_size = size_values[size_index];
@@ -311,73 +368,134 @@ void layout_sparse_pages(
           bytes + offsets[document],
           bytes + offsets[document + 1],
           families[document] != 0);
+      const int64_t requested_blocks = block_counts[
+          draw(identity, sampling_seed, 10) % block_count_count];
+      const int64_t block_width = std::max<int64_t>(
+          font_size * 8, (width - 2 * margin) / requested_blocks);
       const auto lines = wrap_lines(
           text,
           style,
-          width - 2 * margin,
-          height - 2 * margin,
+          block_width,
+          std::max<int64_t>(line_height, height / 3),
           line_height,
           advances,
           pairs,
           layout_boxes);
-      std::vector<std::pair<int64_t, uint8_t>> coverages;
-      for (size_t line_index = 0; line_index < lines.size(); ++line_index) {
-        int64_t x_q6 = static_cast<int64_t>(margin) * kPhaseCount;
-        const int64_t y_origin = margin + line_index * line_height;
-        const std::string& line = lines[line_index];
-        for (size_t position = 0; position < line.size(); ++position) {
-          const int64_t code = static_cast<uint8_t>(line[position]) - kCodepointStart;
-          const int64_t phase = x_q6 & (kPhaseCount - 1);
-          const int64_t glyph = style * kCodepointCount + code;
-          const int64_t phase_glyph = glyph * kPhaseCount + phase;
-          const int16_t* box = phase_boxes + phase_glyph * 6;
-          const int64_t x_origin = x_q6 / kPhaseCount + box[0];
-          const int64_t y = y_origin + box[1];
-          const int64_t coverage_begin = coverage_offsets[phase_glyph];
-          const int64_t coverage_end = coverage_offsets[phase_glyph + 1];
-          for (int64_t coverage = coverage_begin; coverage < coverage_end; ++coverage) {
-            const int64_t row = y + ys[coverage];
-            const int64_t column = x_origin + xs[coverage];
-            if (row < 0 || row >= height || column < 0 || column >= width) continue;
-            coverages.emplace_back(
-                morton_key(row, column), alphas[coverage]);
-          }
-          if (position + 1 < line.size()) {
-            const int64_t next =
-                static_cast<uint8_t>(line[position + 1]) - kCodepointStart;
-            x_q6 += pairs[(glyph * kCodepointCount) + next];
-          } else {
-            x_q6 += advances[glyph];
+      const int64_t delay_index =
+          draw(identity, sampling_seed, 11) % chromatic_delay_count;
+      const double delay = chromatic_delays[delay_index];
+      const double delay_angle =
+          (draw(identity, sampling_seed, 12) >> 11)
+          * (6.283185307179586 / static_cast<double>(1ULL << 53));
+      const double shift_x = delay * std::cos(delay_angle);
+      const double shift_y = delay * std::sin(delay_angle);
+      const size_t lines_per_block = std::max<size_t>(
+          1, lines.size() / static_cast<size_t>(requested_blocks));
+      std::vector<ChannelCoverage> coverages;
+      size_t line_cursor = 0;
+      for (int64_t block = 0; block < requested_blocks; ++block) {
+        const size_t line_stop = std::min(
+            lines.size(), line_cursor + lines_per_block);
+        if (line_cursor == line_stop) continue;
+        int64_t text_width = 0;
+        for (size_t line = line_cursor; line < line_stop; ++line) {
+          text_width = std::max(
+              text_width,
+              line_width(lines[line], style, advances, pairs, layout_boxes));
+        }
+        const int64_t text_height =
+            static_cast<int64_t>(line_stop - line_cursor) * line_height;
+        const int64_t maximum_x = std::max(margin, width - margin - text_width);
+        const int64_t maximum_y = std::max(margin, height - margin - text_height);
+        const int64_t block_x = margin + static_cast<int64_t>(
+            draw(identity, sampling_seed, 20 + block * 2)
+            % static_cast<uint64_t>(maximum_x - margin + 1));
+        const int64_t block_y = margin + static_cast<int64_t>(
+            draw(identity, sampling_seed, 21 + block * 2)
+            % static_cast<uint64_t>(maximum_y - margin + 1));
+        for (size_t line_index = line_cursor; line_index < line_stop; ++line_index) {
+          int64_t x_q6 = block_x * kPhaseCount;
+          const int64_t y_origin = block_y
+              + static_cast<int64_t>(line_index - line_cursor) * line_height;
+          const std::string& line = lines[line_index];
+          for (size_t position = 0; position < line.size(); ++position) {
+            const int64_t code = static_cast<uint8_t>(line[position]) - kCodepointStart;
+            const int64_t phase = x_q6 & (kPhaseCount - 1);
+            const int64_t glyph = style * kCodepointCount + code;
+            const int64_t phase_glyph = glyph * kPhaseCount + phase;
+            const int16_t* box = phase_boxes + phase_glyph * 6;
+            const int64_t x_origin = x_q6 / kPhaseCount + box[0];
+            const int64_t y = y_origin + box[1];
+            const int64_t coverage_begin = coverage_offsets[phase_glyph];
+            const int64_t coverage_end = coverage_offsets[phase_glyph + 1];
+            for (int64_t coverage = coverage_begin; coverage < coverage_end; ++coverage) {
+              const double base_row = y + ys[coverage];
+              const double base_column = x_origin + xs[coverage];
+              for (int64_t channel = 0; channel < 3; ++channel) {
+                const double channel_offset = static_cast<double>(channel - 1);
+                const double shifted_row = base_row + channel_offset * shift_y;
+                const double shifted_column = base_column + channel_offset * shift_x;
+                const int64_t row0 = static_cast<int64_t>(std::floor(shifted_row));
+                const int64_t column0 = static_cast<int64_t>(std::floor(shifted_column));
+                const double row_fraction = shifted_row - row0;
+                const double column_fraction = shifted_column - column0;
+                for (int64_t dr = 0; dr < 2; ++dr) {
+                  for (int64_t dc = 0; dc < 2; ++dc) {
+                    const int64_t row = row0 + dr;
+                    const int64_t column = column0 + dc;
+                    if (row < 0 || row >= height || column < 0 || column >= width) continue;
+                    const double row_weight = dr ? row_fraction : 1.0 - row_fraction;
+                    const double column_weight = dc ? column_fraction : 1.0 - column_fraction;
+                    const int64_t alpha = std::min<int64_t>(
+                        255,
+                        std::nearbyint(
+                            alphas[coverage] * chromatic_contrast
+                            * row_weight * column_weight));
+                    if (alpha != 0) {
+                      coverages.push_back({
+                          morton_key(row, column), channel,
+                          static_cast<uint8_t>(alpha)});
+                    }
+                  }
+                }
+              }
+            }
+            if (position + 1 < line.size()) {
+              const int64_t next =
+                  static_cast<uint8_t>(line[position + 1]) - kCodepointStart;
+              x_q6 += pairs[(glyph * kCodepointCount) + next];
+            } else {
+              x_q6 += advances[glyph];
+            }
           }
         }
+        line_cursor = line_stop;
       }
       auto& page = pages[document];
       page.style = style;
-      page.background = packed_background;
+      page.background_kind = background_kind;
+      page.foreground = pack_rgb(
+          foreground[0], foreground[1], foreground[2]);
       std::stable_sort(coverages.begin(), coverages.end(),
                        [](const auto& left, const auto& right) {
-                         return left.first < right.first;
+                         return left.key < right.key
+                             || (left.key == right.key
+                                 && left.channel < right.channel);
                        });
       page.pixels.reserve(coverages.size());
       size_t coverage = 0;
       while (coverage < coverages.size()) {
-        const int64_t key = coverages[coverage].first;
-        uint8_t red = background[0];
-        uint8_t green = background[1];
-        uint8_t blue = background[2];
-        while (
-            coverage < coverages.size()
-            && coverages[coverage].first == key) {
-          const uint8_t alpha = coverages[coverage].second;
-          red = blend(red, foreground[0], alpha);
-          green = blend(green, foreground[1], alpha);
-          blue = blend(blue, foreground[2], alpha);
+        const int64_t key = coverages[coverage].key;
+        uint8_t channel_alpha[3] = {0, 0, 0};
+        while (coverage < coverages.size() && coverages[coverage].key == key) {
+          const int64_t channel = coverages[coverage].channel;
+          channel_alpha[channel] = combine_alpha(
+              channel_alpha[channel], coverages[coverage].alpha);
           ++coverage;
         }
-        const uint32_t value = pack_rgb(red, green, blue);
-        if (value != packed_background) {
-          page.pixels.emplace_back(key, value);
-        }
+        page.pixels.emplace_back(
+            key,
+            pack_rgb(channel_alpha[0], channel_alpha[1], channel_alpha[2]));
       }
     }
   });
@@ -388,7 +506,7 @@ void layout_sparse_pages(
     integer_offsets[document + 1] =
         integer_offsets[document]
         + (kinds[document] == text_kind
-            ? 2 + pages[document].pixels.size() * 8
+            ? 3 + pages[document].pixels.size() * 2
             : 0);
   }
   const int64_t required = integer_offsets[documents];
@@ -407,22 +525,12 @@ void layout_sparse_pages(
       }
       const auto& page = pages[document];
       int64_t cursor = integer_offsets[document];
-      output[cursor++] = page.background;
+      output[cursor++] = page.background_kind;
+      output[cursor++] = page.foreground;
       output[cursor++] = page.pixels.size();
-      int64_t sums[3] = {0, 0, 0};
-      int64_t square_sums[3] = {0, 0, 0};
       for (const auto& pixel : page.pixels) {
         output[cursor++] = pixel.first;
         output[cursor++] = pixel.second;
-        for (int64_t channel = 0; channel < 3; ++channel) {
-          const int64_t value = (pixel.second >> (channel * 8)) & 255;
-          sums[channel] += value;
-          square_sums[channel] += value * value;
-          output[cursor++] = sums[channel];
-        }
-        for (int64_t channel = 0; channel < 3; ++channel) {
-          output[cursor++] = square_sums[channel];
-        }
       }
       artifact_ids[document] = page.style;
     }
@@ -432,7 +540,7 @@ void layout_sparse_pages(
 }  // namespace
 
 TORCH_LIBRARY_FRAGMENT(attn_demo_tinystories, library) {
-  library.def("layout_sparse_pages(Tensor record_bytes, Tensor record_offsets, Tensor family_ids, Tensor sample_ids, Tensor kind_ids, int text_kind, Tensor image_sizes, Tensor font_sizes, Tensor glyph_advances_q6, Tensor pair_advances_q6, Tensor glyph_layout_boxes, Tensor glyph_phase_boxes, Tensor glyph_phase_coverage_offsets, Tensor coverage_y, Tensor coverage_x, Tensor coverage_alpha, Tensor background_rgb, Tensor foreground_rgb, int sampling_seed, float line_spacing_ratio, float margin_fraction, int minimum_margin, Tensor record_capacity_overflow, Tensor(a!) output_integer_values, Tensor(b!) output_integer_offsets, Tensor(c!) output_artifact_ids, Tensor(d!) required_integer_capacity, Tensor(e!) capacity_overflow) -> ()");
+  library.def("layout_sparse_pages(Tensor record_bytes, Tensor record_offsets, Tensor family_ids, Tensor sample_ids, Tensor kind_ids, int text_kind, Tensor image_sizes, Tensor font_sizes, Tensor glyph_advances_q6, Tensor pair_advances_q6, Tensor glyph_layout_boxes, Tensor glyph_phase_boxes, Tensor glyph_phase_coverage_offsets, Tensor coverage_y, Tensor coverage_x, Tensor coverage_alpha, Tensor text_block_counts, Tensor background_styles, Tensor solid_background_rgb, Tensor checkerboard_rgb, Tensor checkerboard_cycles, Tensor foreground_rgb, Tensor chromatic_delay_pixels, float chromatic_contrast, int sampling_seed, float line_spacing_ratio, float margin_fraction, int minimum_margin, Tensor record_capacity_overflow, Tensor(a!) output_float_parameters, Tensor(b!) output_integer_values, Tensor(c!) output_integer_offsets, Tensor(d!) output_artifact_ids, Tensor(e!) required_integer_capacity, Tensor(f!) capacity_overflow) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_tinystories, CPU, library) {

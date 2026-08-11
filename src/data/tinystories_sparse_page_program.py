@@ -67,8 +67,14 @@ class TinyStoriesSparsePageSource:
 
     slots: tuple[_SparsePageSlot, _SparsePageSlot]
     glyphs: PackedGlyphCoverageSlabs
-    background_rgb: torch.Tensor
+    text_block_counts: torch.Tensor
+    background_styles: torch.Tensor
+    solid_background_rgb: torch.Tensor
+    checkerboard_rgb: torch.Tensor
+    checkerboard_cycles: torch.Tensor
     foreground_rgb: torch.Tensor
+    chromatic_delay_pixels: torch.Tensor
+    chromatic_contrast: float
     sampling_seed: int
     line_spacing_ratio: float
     margin_fraction: float
@@ -80,6 +86,7 @@ class TinyStoriesSparsePageSource:
         sample_ids: torch.Tensor,
         kind_ids: torch.Tensor,
         image_sizes: torch.Tensor,
+        float_parameters: torch.Tensor,
         *,
         text_kind: int,
     ) -> PackedTinyStoriesSparsePages:
@@ -132,13 +139,20 @@ class TinyStoriesSparsePageSource:
             self.glyphs.coverage_y,
             self.glyphs.coverage_x,
             self.glyphs.coverage_alpha,
-            self.background_rgb,
+            self.text_block_counts,
+            self.background_styles,
+            self.solid_background_rgb,
+            self.checkerboard_rgb,
+            self.checkerboard_cycles,
             self.foreground_rgb,
+            self.chromatic_delay_pixels,
+            self.chromatic_contrast,
             self.sampling_seed,
             self.line_spacing_ratio,
             self.margin_fraction,
             self.minimum_margin,
             records.capacity_overflow,
+            float_parameters,
             publication.integer_values,
             publication.integer_offsets,
             publication.artifact_ids,
@@ -218,12 +232,35 @@ def open_tinystories_sparse_page_source(
         glyphs=open_glyph_coverage_artifact(
             Path(str(values["glyph_coverage_manifest"]))
         ),
-        background_rgb=torch.tensor(
-            values["background_rgb"], dtype=torch.uint8, pin_memory=True
+        text_block_counts=torch.tensor(
+            values["text_block_counts"], dtype=torch.int64, pin_memory=True
+        ),
+        background_styles=torch.tensor(
+            tuple(
+                {"solid": 0, "checkerboard": 1, "dragon_sdf": 2}[str(style)]
+                for style in values["background_styles"]
+            ),
+            dtype=torch.int64,
+            pin_memory=True,
+        ),
+        solid_background_rgb=torch.tensor(
+            values["solid_background_rgb"], dtype=torch.uint8, pin_memory=True
+        ),
+        checkerboard_rgb=torch.tensor(
+            values["checkerboard_rgb"], dtype=torch.uint8, pin_memory=True
+        ),
+        checkerboard_cycles=torch.tensor(
+            values["checkerboard_cycles"], dtype=torch.float32, pin_memory=True
         ),
         foreground_rgb=torch.tensor(
             values["foreground_rgb"], dtype=torch.uint8, pin_memory=True
         ),
+        chromatic_delay_pixels=torch.tensor(
+            values["chromatic_delay_pixels"],
+            dtype=torch.float32,
+            pin_memory=True,
+        ),
+        chromatic_contrast=float(values["chromatic_contrast"]),
         sampling_seed=int(values["sampling_seed"]),
         line_spacing_ratio=float(values["line_spacing_ratio"]),
         margin_fraction=float(values["margin_fraction"]),

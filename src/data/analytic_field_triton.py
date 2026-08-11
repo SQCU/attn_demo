@@ -11,7 +11,7 @@ TEXT_KIND = 2
 DESCRIPTOR_WIDTH = 16
 CHANNELS = 3
 FIELD_STACK_SIZE = 32
-TEXT_ENTRY_STRIDE = 8
+TEXT_ENTRY_STRIDE = 2
 DRAGON_KIND_TL = tl.constexpr(DRAGON_KIND)
 TEXT_KIND_TL = tl.constexpr(TEXT_KIND)
 DESCRIPTOR_WIDTH_TL = tl.constexpr(DESCRIPTOR_WIDTH)
@@ -21,7 +21,7 @@ TEXT_ENTRY_STRIDE_TL = tl.constexpr(TEXT_ENTRY_STRIDE)
 
 @triton.jit
 def _text_lower_bound(integer_parameter, key, active):
-    count = tl.load(integer_parameter + 1, mask=active, other=0).to(tl.int64)
+    count = tl.load(integer_parameter + 2, mask=active, other=0).to(tl.int64)
     lower = tl.zeros(key.shape, tl.int64)
     upper = count + tl.zeros(key.shape, tl.int64)
     searching = active & (lower < upper)
@@ -29,7 +29,7 @@ def _text_lower_bound(integer_parameter, key, active):
         middle = (lower + upper) >> 1
         candidate = tl.minimum(middle, tl.maximum(count - 1, 0))
         candidate_key = tl.load(
-            integer_parameter + 2 + candidate * TEXT_ENTRY_STRIDE_TL,
+            integer_parameter + 3 + candidate * TEXT_ENTRY_STRIDE_TL,
             mask=searching & (count > 0),
             other=0,
         ).to(tl.int64)
@@ -41,71 +41,28 @@ def _text_lower_bound(integer_parameter, key, active):
 
 
 @triton.jit
-def _text_region_moments(
+def _text_region_alpha(
     integer_parameter,
     first_key,
     stop_key,
-    area,
     active,
 ):
-    count = tl.load(integer_parameter + 1, mask=active, other=0).to(tl.int64)
+    count = tl.load(integer_parameter + 2, mask=active, other=0).to(tl.int64)
     lower = _text_lower_bound(integer_parameter, first_key, active)
     upper = _text_lower_bound(integer_parameter, stop_key, active)
     present = active & (lower < upper)
-    present_count = (upper - lower).to(tl.float32)
-    upper_entry = tl.maximum(upper - 1, 0)
-    lower_entry = tl.maximum(lower - 1, 0)
-    background_rgb = tl.load(integer_parameter, mask=active, other=0).to(tl.int64)
-    sum0 = tl.zeros(first_key.shape, tl.float32)
-    sum1 = tl.zeros(first_key.shape, tl.float32)
-    sum2 = tl.zeros(first_key.shape, tl.float32)
-    square0 = tl.zeros(first_key.shape, tl.float32)
-    square1 = tl.zeros(first_key.shape, tl.float32)
-    square2 = tl.zeros(first_key.shape, tl.float32)
-    for channel in range(CHANNELS_TL):
-        upper_sum = tl.load(
-            integer_parameter + 2
-            + upper_entry * TEXT_ENTRY_STRIDE_TL + 2 + channel,
-            mask=active & (upper > 0) & (upper <= count),
-            other=0,
-        ).to(tl.float32)
-        lower_sum = tl.load(
-            integer_parameter + 2
-            + lower_entry * TEXT_ENTRY_STRIDE_TL + 2 + channel,
-            mask=active & (lower > 0) & (lower <= count),
-            other=0,
-        ).to(tl.float32)
-        upper_square = tl.load(
-            integer_parameter + 2
-            + upper_entry * TEXT_ENTRY_STRIDE_TL + 5 + channel,
-            mask=active & (upper > 0) & (upper <= count),
-            other=0,
-        ).to(tl.float32)
-        lower_square = tl.load(
-            integer_parameter + 2
-            + lower_entry * TEXT_ENTRY_STRIDE_TL + 5 + channel,
-            mask=active & (lower > 0) & (lower <= count),
-            other=0,
-        ).to(tl.float32)
-        background = ((background_rgb >> (channel * 8)) & 255).to(tl.float32)
-        background_count = area.to(tl.float32) - present_count
-        value_sum = (
-            upper_sum - lower_sum + background * background_count
-        ) / 255.0
-        square_sum = (
-            upper_square - lower_square
-            + background * background * background_count
-        ) / 65025.0
-        if channel == 0:
-            sum0 = value_sum
-            square0 = square_sum
-        elif channel == 1:
-            sum1 = value_sum
-            square1 = square_sum
-        else:
-            sum2 = value_sum
-            square2 = square_sum
-    return present, sum0, sum1, sum2, square0, square1, square2
+    candidate = tl.minimum(lower, tl.maximum(count - 1, 0))
+    candidate_key = tl.load(
+        integer_parameter + 3 + candidate * TEXT_ENTRY_STRIDE_TL,
+        mask=active & (count > 0) & (lower < count),
+        other=-1,
+    ).to(tl.int64)
+    alpha = tl.load(
+        integer_parameter + 3 + candidate * TEXT_ENTRY_STRIDE_TL + 1,
+        mask=active & (count > 0) & (lower < count) & (candidate_key == first_key),
+        other=0,
+    ).to(tl.int64)
+    return present, alpha
 
 
 @triton.jit
@@ -135,7 +92,7 @@ def _complex_progression(step, start, count):
 
 
 @triton.jit
-def _background_sums(parameter, top, left, size, height, width, channel):
+def _background_phase_moments(parameter, top, left, size, height, width):
     horizontal = tl.sqrt(width.to(tl.float32) / height.to(tl.float32))
     vertical = 1.0 / horizontal
     dx = tl.where(
@@ -170,6 +127,17 @@ def _background_sums(parameter, top, left, size, height, width, channel):
     )
     area = size.to(tl.float32) * size.to(tl.float32)
     sine_square_sum = 0.5 * (area - cosine2_sum)
+    return area, sine_sum, sine_square_sum
+
+
+@triton.jit
+def _background_channel_sums(
+    parameter,
+    area,
+    sine_sum,
+    sine_square_sum,
+    channel,
+):
     background0 = tl.load(parameter + 18 + channel)
     background1 = tl.load(parameter + 21 + channel)
     midpoint = 0.5 * (background0 + background1)
@@ -184,7 +152,7 @@ def _background_sums(parameter, top, left, size, height, width, channel):
 
 
 @triton.jit
-def _dragon_point(
+def _dragon_point_geometry(
     parameter,
     artifact_id,
     artifact_float_values,
@@ -193,7 +161,6 @@ def _dragon_point(
     column,
     height,
     width,
-    channel,
     active,
 ):
     horizontal = tl.sqrt(width.to(tl.float32) / height.to(tl.float32))
@@ -259,13 +226,14 @@ def _dragon_point(
     vertical_position = tl.maximum(0.0, tl.minimum(1.0, pz / 1.70 + 0.5))
     turns_offset = tl.load(descriptor)
     amplitudes_offset = tl.load(descriptor + 2)
+    sheet = tl.load(parameter).to(tl.int64)
     turns = tl.load(
-        artifact_float_values + turns_offset + artifact_id,
+        artifact_float_values + turns_offset + sheet,
         mask=active,
         other=1.0,
     )
     amplitude = tl.load(
-        artifact_float_values + amplitudes_offset + artifact_id,
+        artifact_float_values + amplitudes_offset + sheet,
         mask=active,
         other=0.0,
     )
@@ -317,16 +285,7 @@ def _dragon_point(
         + y * tl.load(parameter + 26)
     )
     blend = 0.5 + 0.5 * tl.sin(phase)
-    background = (
-        tl.load(parameter + 18 + channel) * (1.0 - blend)
-        + tl.load(parameter + 21 + channel) * blend
-    )
-    foreground = tl.where(
-        signed > 0.0,
-        tl.load(parameter + 12 + channel),
-        tl.load(parameter + 15 + channel),
-    )
-    return background * (1.0 - alpha) + foreground * alpha
+    return alpha, signed, blend
 
 
 @triton.jit
@@ -461,8 +420,9 @@ def _dragon_classify(
     crinkle_min = tl.load(artifact_float_values + lower_offset)
     crinkle_max = tl.load(artifact_float_values + upper_offset)
     amplitudes_offset = tl.load(descriptor + 2)
+    sheet = tl.load(parameter).to(tl.int64)
     amplitude = tl.load(
-        artifact_float_values + amplitudes_offset + artifact_id,
+        artifact_float_values + amplitudes_offset + sheet,
         mask=active,
         other=0.0,
     )
@@ -487,6 +447,38 @@ def _dragon_classify(
         1,
         tl.where(positive_foreground, 2, tl.where(negative_foreground, 3, 0)),
     )
+
+
+@triton.jit
+def _checkerboard_classify(parameter, top, left, size, height, width):
+    last_row = tl.minimum(top + size - 1, height - 1)
+    last_column = tl.minimum(left + size - 1, width - 1)
+    angle = tl.load(parameter + 24)
+    cycles = tl.load(parameter + 25)
+    cosine = tl.cos(angle)
+    sine = tl.sin(angle)
+    u_min = tl.full(top.shape, float("inf"), tl.float32)
+    u_max = tl.full(top.shape, -float("inf"), tl.float32)
+    v_min = u_min
+    v_max = u_max
+    for corner in range(4):
+        row = tl.where((corner & 2) == 0, top, last_row)
+        column = tl.where((corner & 1) == 0, left, last_column)
+        x = (column.to(tl.float32) + 0.5) / width.to(tl.float32) - 0.5
+        y = (row.to(tl.float32) + 0.5) / height.to(tl.float32) - 0.5
+        u = cycles * (cosine * x - sine * y)
+        v = cycles * (sine * x + cosine * y)
+        u_min = tl.minimum(u_min, u)
+        u_max = tl.maximum(u_max, u)
+        v_min = tl.minimum(v_min, v)
+        v_max = tl.maximum(v_max, v)
+    u0 = tl.floor(u_min).to(tl.int64)
+    u1 = tl.floor(u_max).to(tl.int64)
+    v0 = tl.floor(v_min).to(tl.int64)
+    v1 = tl.floor(v_max).to(tl.int64)
+    constant = (u0 == u1) & (v0 == v1)
+    parity = (u0 + v0) & 1
+    return tl.where(constant, 2 + parity, 0)
 
 
 @triton.jit
@@ -599,10 +591,10 @@ def _evaluate_field_node(
     outside = (top >= height) | (left >= width)
     fully_inside = ((top + size) <= height) & ((left + size) <= width)
     area = size.to(tl.float32) * size.to(tl.float32)
+    dragon_descriptor = (
+        descriptors + DRAGON_KIND_TL * DESCRIPTOR_WIDTH_TL
+    )
     if KIND == DRAGON_KIND_TL:
-        dragon_descriptor = (
-            descriptors + DRAGON_KIND_TL * DESCRIPTOR_WIDTH_TL
-        )
         classification = _dragon_classify(
             parameter,
             artifact_id,
@@ -617,63 +609,120 @@ def _evaluate_field_node(
             active,
         )
     else:
+        background_kind = tl.load(
+            integer_parameter, mask=active, other=0
+        ).to(tl.int64)
         first_key = _text_morton_key(
             top, left, max_bits + 1
         )
         stop_key = first_key + size * size
-        (
-            text_present,
-            text_sum0,
-            text_sum1,
-            text_sum2,
-            text_square0,
-            text_square1,
-            text_square2,
-        ) = _text_region_moments(
+        text_present, text_alpha = _text_region_alpha(
             integer_parameter,
             first_key,
             stop_key,
-            area,
             active,
         )
-        classification = tl.where(text_present, 0, 1)
+        checker_classification = _checkerboard_classify(
+            parameter, top, left, size, height, width
+        )
+        dragon_classification = _dragon_classify(
+            parameter,
+            artifact_id,
+            artifact_float_values,
+            artifact_integer_values,
+            dragon_descriptor,
+            top,
+            left,
+            size,
+            height,
+            width,
+            active,
+        )
+        classification = tl.where(
+            background_kind == 0,
+            1,
+            tl.where(
+                background_kind == 1,
+                checker_classification,
+                dragon_classification,
+            ),
+        )
     leaf = size == 1
     if KIND == TEXT_KIND_TL:
-        resolved = outside | fully_inside
+        resolved = (
+            outside
+            | leaf
+            | (fully_inside & ~text_present & (classification != 0))
+        )
     else:
         resolved = outside | (fully_inside & (classification != 0)) | leaf
-    resolved_class = tl.where(
-        outside,
-        5,
-        tl.where(leaf & (classification == 0), 4, classification),
-    )
+    if KIND == TEXT_KIND_TL:
+        resolved_class = tl.where(
+            outside,
+            5,
+            tl.where(
+                leaf & ((classification == 0) | text_present),
+                4,
+                classification,
+            ),
+        )
+    else:
+        resolved_class = tl.where(
+            outside,
+            5,
+            tl.where(leaf & (classification == 0), 4, classification),
+        )
     sum0 = tl.zeros(top.shape, tl.float32)
     sum1 = tl.zeros(top.shape, tl.float32)
     sum2 = tl.zeros(top.shape, tl.float32)
     square0 = tl.zeros(top.shape, tl.float32)
     square1 = tl.zeros(top.shape, tl.float32)
     square2 = tl.zeros(top.shape, tl.float32)
+    if KIND == DRAGON_KIND_TL or KIND == TEXT_KIND_TL:
+        (
+            background_area,
+            background_sine_sum,
+            background_sine_square,
+        ) = _background_phase_moments(
+            parameter, top, left, size, height, width
+        )
+        dragon_alpha, dragon_signed, dragon_blend = _dragon_point_geometry(
+            parameter,
+            artifact_id,
+            artifact_float_values,
+            dragon_descriptor,
+            top,
+            left,
+            height,
+            width,
+            active,
+        )
     for channel in range(CHANNELS_TL):
         if KIND == DRAGON_KIND_TL:
-            background_sum, background_square = _background_sums(
-                parameter, top, left, size, height, width, channel
+            background_sum, background_square = _background_channel_sums(
+                parameter,
+                background_area,
+                background_sine_sum,
+                background_sine_square,
+                channel,
             )
             foreground = tl.where(
                 classification == 2,
                 tl.load(parameter + 12 + channel),
                 tl.load(parameter + 15 + channel),
             )
-            point = _dragon_point(
-                parameter,
-                artifact_id,
-                artifact_float_values,
-                dragon_descriptor,
-                top,
-                left,
-                height,
-                width,
-                channel,
-                active,
+            point_background = (
+                tl.load(parameter + 18 + channel) * (1.0 - dragon_blend)
+                + tl.load(parameter + 21 + channel) * dragon_blend
+            )
+            point_foreground = tl.where(
+                dragon_signed > 0.0,
+                tl.load(parameter + 12 + channel),
+                tl.load(parameter + 15 + channel),
+            )
+            point = (
+                point_background * (1.0 - dragon_alpha)
+                + point_foreground * dragon_alpha
             )
             value_sum = tl.where(
                 outside,
@@ -698,24 +747,108 @@ def _evaluate_field_node(
                 ),
             )
         else:
+            solid_value = tl.load(parameter + 18 + channel)
+            checker_value = tl.where(
+                classification == 2,
+                tl.load(parameter + 18 + channel),
+                tl.load(parameter + 21 + channel),
+            )
+            dragon_background_sum, dragon_background_square = (
+                _background_channel_sums(
+                    parameter,
+                    background_area,
+                    background_sine_sum,
+                    background_sine_square,
+                    channel,
+                )
+            )
+            dragon_foreground = tl.where(
+                classification == 2,
+                tl.load(parameter + 12 + channel),
+                tl.load(parameter + 15 + channel),
+            )
+            point_background = (
+                tl.load(parameter + 18 + channel) * (1.0 - dragon_blend)
+                + tl.load(parameter + 21 + channel) * dragon_blend
+            )
+            point_foreground = tl.where(
+                dragon_signed > 0.0,
+                tl.load(parameter + 12 + channel),
+                tl.load(parameter + 15 + channel),
+            )
+            dragon_point = (
+                point_background * (1.0 - dragon_alpha)
+                + point_foreground * dragon_alpha
+            )
+            dragon_sum = tl.where(
+                classification == 1,
+                dragon_background_sum,
+                tl.where(
+                    classification >= 2,
+                    dragon_foreground * area,
+                    dragon_point,
+                ),
+            )
+            dragon_square = tl.where(
+                classification == 1,
+                dragon_background_square,
+                tl.where(
+                    classification >= 2,
+                    dragon_foreground * dragon_foreground * area,
+                    dragon_point * dragon_point,
+                ),
+            )
+            base_sum = tl.where(
+                background_kind == 0,
+                solid_value * area,
+                tl.where(
+                    background_kind == 1,
+                    checker_value * area,
+                    dragon_sum,
+                ),
+            )
+            base_square = tl.where(
+                background_kind == 0,
+                solid_value * solid_value * area,
+                tl.where(
+                    background_kind == 1,
+                    checker_value * checker_value * area,
+                    dragon_square,
+                ),
+            )
+            alpha = (
+                ((text_alpha >> (channel * 8)) & 255).to(tl.float32)
+                * (1.0 / 255.0)
+            )
+            foreground_rgb = tl.load(
+                integer_parameter + 1, mask=active, other=0
+            ).to(tl.int64)
+            foreground = (
+                ((foreground_rgb >> (channel * 8)) & 255).to(tl.float32)
+                * (1.0 / 255.0)
+            )
+            base_point = tl.where(
+                background_kind == 0,
+                solid_value,
+                tl.where(
+                    background_kind == 1,
+                    checker_value,
+                    dragon_point,
+                ),
+            )
+            composited = base_point * (1.0 - alpha) + foreground * alpha
             value_sum = tl.where(
                 outside,
                 0.0,
-                tl.where(
-                    channel == 0,
-                    text_sum0,
-                    tl.where(channel == 1, text_sum1, text_sum2),
-                ),
+                tl.where(text_present & leaf, composited, base_sum),
             )
             square_sum = tl.where(
                 outside,
                 0.0,
                 tl.where(
-                    channel == 0,
-                    text_square0,
-                    tl.where(
-                        channel == 1, text_square1, text_square2
-                    ),
+                    text_present & leaf,
+                    composited * composited,
+                    base_square,
                 ),
             )
         if channel == 0:

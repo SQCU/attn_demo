@@ -121,7 +121,8 @@ class AnalyticSparseMultiLODSource:
     geometry_float_parameters: torch.Tensor
     assignment_seed: int
     mixture: bool
-    has_dragon: bool
+    has_dragon_kind: bool
+    has_dragon_artifact: bool
     dragon_sampling_seed: int
     dragon_sheet_count: int
     target_coarsest_dimension: int
@@ -310,8 +311,6 @@ def _empty_slot(
         device_float_offsets=(
             torch.arange(documents + 1, dtype=torch.int64, device=device)
             * DRAGON_PARAMETER_WIDTH
-            if source.has_dragon
-            else torch.zeros(documents + 1, dtype=torch.int64, device=device)
         ),
         device_integer_values=torch.empty(0, dtype=torch.int64, device=device),
         device_integer_offsets=torch.empty(
@@ -372,12 +371,18 @@ def open_source(
     values = _mapping(config)
     dragon, text, kinds, weights, assignment_seed, mixture = _kind_values(values)
     load_source_sampling_artifact()
-    if dragon is not None:
+    dragon_background = (
+        None
+        if text is None
+        else _mapping(text["dragon_background"])
+    )
+    dragon_artifact_config = dragon if dragon is not None else dragon_background
+    if dragon_artifact_config is not None:
         load_dragon_draw_params_artifact()
     text_pages = (
         None if text is None else open_tinystories_sparse_page_source(text)
     )
-    if dragon is None:
+    if dragon_artifact_config is None:
         artifact_float, artifact_integer, descriptors = (
             _empty_field_artifact(device)
         )
@@ -385,11 +390,11 @@ def open_source(
         dragon_sheet_count = 1
     else:
         artifact = load_dragon_field_artifact(
-            str(dragon["field_artifact_manifest"]),
-            mesh_pool_size=int(dragon["mesh_pool_size"]),
-            mesh_seed=int(dragon["mesh_seed"]),
-            crinkle_resolution=int(dragon["crinkle_resolution"]),
-            dtype=str(dragon["dtype"]),
+            str(dragon_artifact_config["field_artifact_manifest"]),
+            mesh_pool_size=int(dragon_artifact_config["mesh_pool_size"]),
+            mesh_seed=int(dragon_artifact_config["mesh_seed"]),
+            crinkle_resolution=int(dragon_artifact_config["crinkle_resolution"]),
+            dtype=str(dragon_artifact_config["dtype"]),
             device=device,
         )
         artifact_float = artifact.float_values
@@ -401,7 +406,11 @@ def open_source(
             device=device,
         )
         descriptors[DRAGON_KIND].copy_(artifact.descriptor)
-        dragon_sampling_seed = int(dragon["sampling_seed"])
+        dragon_sampling_seed = int(
+            dragon["sampling_seed"]
+            if dragon is not None
+            else text["sampling_seed"]
+        )
         dragon_sheet_count = artifact.turns.shape[0]
     reference = dragon if dragon is not None else text
     epsilon_schedule = _mapping(reference["relative_epsilon_schedule"])
@@ -462,7 +471,8 @@ def open_source(
         geometry_float_parameters=geometry_float,
         assignment_seed=assignment_seed,
         mixture=mixture,
-        has_dragon=dragon is not None,
+        has_dragon_kind=dragon is not None,
+        has_dragon_artifact=dragon_artifact_config is not None,
         dragon_sampling_seed=dragon_sampling_seed,
         dragon_sheet_count=dragon_sheet_count,
         target_coarsest_dimension=target_coarsest_dimension,
@@ -595,12 +605,20 @@ def _stage_operands(
         levels,
         maximum_scale_count=scale_count,
     )
-    if source.has_dragon:
+    if source.has_dragon_artifact:
         draw_dragon_params_out(
             local_ids,
             kinds,
             parameters,
             dragon_kind=DRAGON_KIND,
+            sheet_count=source.dragon_sheet_count,
+            sampling_seed=source.dragon_sampling_seed,
+        )
+        draw_dragon_params_out(
+            local_ids,
+            kinds,
+            parameters,
+            dragon_kind=TEXT_KIND,
             sheet_count=source.dragon_sheet_count,
             sampling_seed=source.dragon_sampling_seed,
         )
@@ -612,6 +630,7 @@ def _stage_operands(
             local_ids,
             kinds,
             sizes,
+            parameters,
             text_kind=TEXT_KIND,
         )
     )
@@ -637,8 +656,7 @@ def _stage_operands(
         device_kinds.copy_(kinds, non_blocking=True)
         device_sizes.copy_(sizes, non_blocking=True)
         device_levels.copy_(levels, non_blocking=True)
-        if source.has_dragon:
-            device_parameters.copy_(parameters, non_blocking=True)
+        device_parameters.copy_(parameters, non_blocking=True)
         if pages is None:
             device_offsets.zero_()
             slot.device_integer_values[0] = 0
@@ -667,7 +685,7 @@ def _stage_operands(
         if source.mixture:
             provenance_values = slot.device_provenance[:count].view(-1)
             provenance_offsets = slot.device_provenance_offsets[: count + 1]
-        elif source.has_dragon:
+        elif source.has_dragon_kind:
             provenance_values = slot.device_parameter_bytes[:count].view(-1)
             provenance_offsets = slot.device_provenance_offsets[: count + 1]
         else:
@@ -718,11 +736,7 @@ def _stage_operands(
         program = PackedAnalyticSourceProgram(
             document_kind_ids=device_kinds,
             document_artifact_ids=slot.device_artifact_ids[:count],
-            document_float_values=(
-                device_parameters.view(-1)
-                if source.has_dragon
-                else source.empty_float_values
-            ),
+            document_float_values=device_parameters.view(-1),
             document_float_offsets=slot.device_float_offsets[: count + 1],
             document_integer_values=slot.device_integer_values,
             document_integer_offsets=device_offsets,
