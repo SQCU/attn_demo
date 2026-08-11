@@ -15,6 +15,9 @@ from codec.sit_continuous_experiment import (
     build_codec,
     literal_metadata_transport,
 )
+from codec.sit_evaluation_configuration import (
+    resolve_evaluation_configuration,
+)
 from codec.sparse_coefficient_evaluation import (
     sparse_coefficient_reconstruction_report,
 )
@@ -113,18 +116,11 @@ def evaluate_checkpoint_envelope(
     """Evaluate one sparse checkpoint through its public encode/decode ABI."""
 
     configuration = cast(Mapping[str, object], envelope["configuration"])
-    evaluation = dict(cast(Mapping[str, object], configuration["evaluation"]))
-    if evaluation_profile is not None:
-        evaluation.update(
-            cast(
-                Mapping[str, object],
-                cast(Mapping[str, object], evaluation["profiles"])[
-                    evaluation_profile
-                ],
-            )
-        )
-    if evaluation_overrides is not None:
-        evaluation.update(evaluation_overrides)
+    evaluation = resolve_evaluation_configuration(
+        cast(Mapping[str, object], configuration["evaluation"]),
+        profile=evaluation_profile,
+        overrides=evaluation_overrides,
+    )
     model_values = cast(Mapping[str, object], configuration["model"])
     device = torch.device(device_name)
     torch.cuda.set_device(device)

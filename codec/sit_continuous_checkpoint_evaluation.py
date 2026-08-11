@@ -9,6 +9,9 @@ import torch
 
 from codec.coefficient_evaluation import coefficient_reconstruction_report
 from codec.projection_execution_report import projection_execution_report
+from codec.sit_evaluation_configuration import (
+    resolve_evaluation_configuration,
+)
 from codec.sit_continuous_experiment import (
     CHECKPOINT_FORMAT,
     DTYPES,
@@ -46,13 +49,11 @@ def evaluate_checkpoint_envelope(
     if envelope["format"] != CHECKPOINT_FORMAT:
         raise ValueError(f"unsupported checkpoint {path}")
     configuration = envelope["configuration"]
-    evaluation = dict(configuration["evaluation"])
-    if evaluation_profile is not None:
-        evaluation.update(
-            dict(evaluation["profiles"][evaluation_profile])
-        )
-    if evaluation_overrides is not None:
-        evaluation.update(evaluation_overrides)
+    evaluation = resolve_evaluation_configuration(
+        configuration["evaluation"],
+        profile=evaluation_profile,
+        overrides=evaluation_overrides,
+    )
     model_values = configuration["model"]
     device = torch.device(device_name)
     torch.cuda.set_device(device)
