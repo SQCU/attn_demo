@@ -9,12 +9,14 @@ import torch
 _SCHEMA = torch.library.Library("attn_demo_sparse_renderer", "DEF")
 _RENDERER_SCHEMA = (
     "(Tensor sample_ids, Tensor document_kind_ids, "
+    "Tensor image_sizes, Tensor source_bytes, Tensor source_offsets, "
+    "Tensor source_family_ids, "
     "Tensor document_integer_values, Tensor document_integer_offsets, "
     "Tensor renderer_float_values, Tensor renderer_integer_values, "
     "int sampling_seed, int dragon_kind, int text_kind, "
-    "Tensor(a!) output_parameters) -> ()"
+    "Tensor(a!) output_parameters, Tensor(b!) output_artifact_ids) -> ()"
 )
-for _name in ("dragon", "solid", "checkerboard"):
+for _name in ("text", "dragon", "solid", "checkerboard"):
     _SCHEMA.define(_name + _RENDERER_SCHEMA)
 
 
@@ -30,9 +32,14 @@ def prepare_sparse_dataset_renderers(
     bindings: tuple[SparseRendererBinding, ...],
     sample_ids: torch.Tensor,
     document_kind_ids: torch.Tensor,
+    image_sizes: torch.Tensor,
+    source_bytes: torch.Tensor,
+    source_offsets: torch.Tensor,
+    source_family_ids: torch.Tensor,
     document_integer_values: torch.Tensor,
     document_integer_offsets: torch.Tensor,
     output_parameters: torch.Tensor,
+    output_artifact_ids: torch.Tensor,
     *,
     dragon_kind: int,
     text_kind: int,
@@ -43,6 +50,10 @@ def prepare_sparse_dataset_renderers(
         binding.operation(
             sample_ids,
             document_kind_ids,
+            image_sizes,
+            source_bytes,
+            source_offsets,
+            source_family_ids,
             document_integer_values,
             document_integer_offsets,
             binding.float_values,
@@ -51,6 +62,7 @@ def prepare_sparse_dataset_renderers(
             dragon_kind,
             text_kind,
             output_parameters,
+            output_artifact_ids,
         )
 
 

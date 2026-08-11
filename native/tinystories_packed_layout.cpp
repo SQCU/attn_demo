@@ -2,8 +2,13 @@
 #include <ATen/Parallel.h>
 #include <torch/library.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <string>
+#include <stdexcept>
+#include <vector>
 
 namespace {
 
@@ -16,6 +21,302 @@ uint64_t mix64(uint64_t value) {
 
 uint64_t draw(uint64_t identity, uint64_t seed, uint64_t stream) {
   return mix64(identity ^ seed ^ (stream * 0xD1B54A32D192ED03ULL));
+}
+
+void append_sanitized(std::string& output, uint32_t codepoint) {
+  char value = ' ';
+  if (codepoint >= 32 && codepoint < 127) {
+    value = static_cast<char>(codepoint);
+  } else if (codepoint == 0x201c || codepoint == 0x201d) {
+    value = '"';
+  } else if (codepoint == 0x2018 || codepoint == 0x2019) {
+    value = '\'';
+  } else if (codepoint == 0x2013 || codepoint == 0x2014) {
+    value = '-';
+  }
+  if (value == ' ' || value == '\n' || value == '\r' || value == '\t') {
+    if (!output.empty() && output.back() != ' ') output.push_back(' ');
+  } else {
+    output.push_back(value);
+  }
+}
+
+uint32_t decode_utf8(const uint8_t*& cursor, const uint8_t* end) {
+  const uint8_t first = *cursor++;
+  if (first < 0x80) return first;
+  int continuation = 0;
+  uint32_t value = 0;
+  if ((first & 0xe0) == 0xc0) {
+    continuation = 1;
+    value = first & 0x1f;
+  } else if ((first & 0xf0) == 0xe0) {
+    continuation = 2;
+    value = first & 0x0f;
+  } else if ((first & 0xf8) == 0xf0) {
+    continuation = 3;
+    value = first & 0x07;
+  } else {
+    return 0xfffd;
+  }
+  for (int index = 0; index < continuation; ++index) {
+    if (cursor == end || (*cursor & 0xc0) != 0x80) return 0xfffd;
+    value = (value << 6) | (*cursor++ & 0x3f);
+  }
+  return value;
+}
+
+uint32_t hex4(const uint8_t*& cursor, const uint8_t* end) {
+  uint32_t value = 0;
+  for (int index = 0; index < 4 && cursor != end; ++index) {
+    const uint8_t digit = *cursor++;
+    value <<= 4;
+    value |= digit >= '0' && digit <= '9'
+        ? digit - '0'
+        : digit >= 'a' && digit <= 'f'
+            ? digit - 'a' + 10
+            : digit >= 'A' && digit <= 'F' ? digit - 'A' + 10 : 0;
+  }
+  return value;
+}
+
+std::string sanitize_record(
+    const uint8_t* begin,
+    const uint8_t* end,
+    bool json_escaped) {
+  std::string output;
+  output.reserve(end - begin);
+  const uint8_t* cursor = begin;
+  while (cursor != end) {
+    uint32_t codepoint;
+    if (json_escaped && *cursor == '\\') {
+      ++cursor;
+      if (cursor == end) break;
+      const uint8_t escape = *cursor++;
+      if (escape == 'u') {
+        codepoint = hex4(cursor, end);
+        if (
+            codepoint >= 0xd800 && codepoint <= 0xdbff
+            && end - cursor >= 6 && cursor[0] == '\\' && cursor[1] == 'u') {
+          cursor += 2;
+          const uint32_t low = hex4(cursor, end);
+          codepoint = 0x10000 + ((codepoint - 0xd800) << 10) + (low - 0xdc00);
+        }
+      } else if (escape == '"' || escape == '\\' || escape == '/') {
+        codepoint = escape;
+      } else if (escape == 'b' || escape == 'f' || escape == 'n'
+                 || escape == 'r' || escape == 't') {
+        codepoint = ' ';
+      } else {
+        codepoint = 0xfffd;
+      }
+    } else {
+      codepoint = decode_utf8(cursor, end);
+    }
+    append_sanitized(output, codepoint);
+  }
+  if (!output.empty() && output.back() == ' ') output.pop_back();
+  return output;
+}
+
+int64_t rounded_q6(int64_t value) {
+  return (value + 32) / 64;
+}
+
+int64_t line_width(
+    const std::string& text,
+    int64_t style,
+    const int64_t* advances,
+    const int64_t* pairs,
+    const int64_t* boxes) {
+  int64_t x_q6 = 0;
+  int64_t left = INT64_MAX;
+  int64_t right = INT64_MIN;
+  for (size_t position = 0; position < text.size(); ++position) {
+    const int64_t code = static_cast<uint8_t>(text[position]) - 32;
+    const int64_t glyph = style * 95 + code;
+    const int64_t x = rounded_q6(x_q6);
+    left = std::min(left, x + boxes[glyph * 4]);
+    right = std::max(right, x + boxes[glyph * 4 + 2]);
+    if (position + 1 < text.size()) {
+      const int64_t next = static_cast<uint8_t>(text[position + 1]) - 32;
+      x_q6 += pairs[glyph * 95 + next];
+    } else {
+      x_q6 += advances[glyph];
+    }
+  }
+  return text.empty() ? 0 : right - left;
+}
+
+std::vector<std::string> wrap_lines(
+    const std::string& text,
+    int64_t style,
+    int64_t maximum_width,
+    int64_t maximum_height,
+    int64_t line_height,
+    const int64_t* advances,
+    const int64_t* pairs,
+    const int64_t* boxes) {
+  std::vector<std::string> lines;
+  std::string current;
+  size_t cursor = 0;
+  while (cursor < text.size()) {
+    while (cursor < text.size() && text[cursor] == ' ') ++cursor;
+    const size_t start = cursor;
+    while (cursor < text.size() && text[cursor] != ' ') ++cursor;
+    if (start == cursor) break;
+    const std::string word = text.substr(start, cursor - start);
+    const std::string candidate = current.empty() ? word : current + " " + word;
+    if (line_width(candidate, style, advances, pairs, boxes) <= maximum_width) {
+      current = candidate;
+      continue;
+    }
+    if (!current.empty()) lines.push_back(current);
+    current = word;
+    if ((static_cast<int64_t>(lines.size()) + 1) * line_height > maximum_height) {
+      current.clear();
+      break;
+    }
+  }
+  if (!current.empty()
+      && (static_cast<int64_t>(lines.size()) + 1) * line_height <= maximum_height) {
+    lines.push_back(current);
+  }
+  return lines;
+}
+
+void render_compact_text(
+    const at::Tensor& sample_ids,
+    const at::Tensor& kind_ids,
+    const at::Tensor& image_sizes,
+    const at::Tensor& source_bytes,
+    const at::Tensor& source_offsets,
+    const at::Tensor& source_family_ids,
+    at::Tensor& output_integers,
+    at::Tensor& output_offsets,
+    const at::Tensor& renderer_floats,
+    const at::Tensor& renderer_integers,
+    int64_t sampling_seed,
+    int64_t dragon_kind,
+    int64_t text_kind,
+    at::Tensor& output_parameters,
+    at::Tensor& output_artifact_ids) {
+  const int64_t documents = sample_ids.numel();
+  const int64_t stride = output_integers.numel() / documents;
+  const auto* identities = sample_ids.const_data_ptr<int64_t>();
+  const auto* kinds = kind_ids.const_data_ptr<int64_t>();
+  const auto* sizes = image_sizes.const_data_ptr<int64_t>();
+  const auto* bytes = source_bytes.const_data_ptr<uint8_t>();
+  const auto* offsets = source_offsets.const_data_ptr<int64_t>();
+  const auto* values = renderer_integers.const_data_ptr<int64_t>();
+  const auto* floats = renderer_floats.const_data_ptr<float>();
+  const int64_t size_count = values[0];
+  const int64_t face_count = values[1];
+  const auto* font_sizes = values + values[4];
+  const auto* advances = values + values[5];
+  const auto* pairs = values + values[6];
+  const auto* boxes = values + values[7];
+  const auto* phase_boxes = values + values[8];
+  const auto* block_counts = values + values[13];
+  const auto* backgrounds = values + values[14];
+  const auto* foregrounds = values + values[15];
+  auto* output = output_integers.mutable_data_ptr<int64_t>();
+  auto* document_offsets = output_offsets.mutable_data_ptr<int64_t>();
+  auto* artifact_ids = output_artifact_ids.mutable_data_ptr<int64_t>();
+  for (int64_t document = 0; document <= documents; ++document) {
+    document_offsets[document] = document * stride;
+  }
+  at::parallel_for(0, documents, 1, [&](int64_t begin, int64_t end) {
+    for (int64_t document = begin; document < end; ++document) {
+      if (kinds[document] != text_kind) continue;
+      const uint64_t identity = static_cast<uint64_t>(identities[document]);
+      const int64_t face = draw(identity, sampling_seed, 3) % face_count;
+      const int64_t size_index = draw(identity, sampling_seed, 4) % size_count;
+      const int64_t style = face * size_count + size_index;
+      const int64_t background = backgrounds[
+          draw(identity, sampling_seed, 5) % values[17]];
+      const int64_t foreground_index =
+          draw(identity, sampling_seed, 6) % values[18];
+      const int64_t foreground = foregrounds[foreground_index * 3]
+          | (foregrounds[foreground_index * 3 + 1] << 8)
+          | (foregrounds[foreground_index * 3 + 2] << 16);
+      const int64_t height = sizes[document * 2];
+      const int64_t width = sizes[document * 2 + 1];
+      const int64_t font_size = font_sizes[size_index];
+      const int64_t margin = std::max<int64_t>(
+          static_cast<int64_t>(floats[3]),
+          std::nearbyint(std::min(height, width) * floats[2]));
+      const int64_t line_height = std::max<int64_t>(
+          font_size + 2, std::nearbyint(font_size * floats[1]));
+      const int64_t requested_blocks = block_counts[
+          draw(identity, sampling_seed, 10) % values[16]];
+      const int64_t block_width = std::max<int64_t>(
+          font_size * 8, (width - 2 * margin) / requested_blocks);
+      const std::string text(
+          reinterpret_cast<const char*>(bytes + offsets[document]),
+          offsets[document + 1] - offsets[document]);
+      const auto lines = wrap_lines(
+          text, style, block_width,
+          std::max<int64_t>(line_height, height / 3), line_height,
+          advances, pairs, boxes);
+      const int64_t delay_index =
+          draw(identity, sampling_seed, 11) % values[19];
+      const double angle = (draw(identity, sampling_seed, 12) >> 11)
+          * (6.283185307179586 / static_cast<double>(1ULL << 53));
+      const double delay = floats[4 + delay_index];
+      int64_t cursor = document * stride;
+      output[cursor++] = background;
+      output[cursor++] = foreground;
+      const int64_t count_position = cursor++;
+      output[cursor++] = std::nearbyint(delay * std::cos(angle) * 65536.0);
+      output[cursor++] = std::nearbyint(delay * std::sin(angle) * 65536.0);
+      const size_t lines_per_block = std::max<size_t>(
+          1, lines.size() / static_cast<size_t>(requested_blocks));
+      size_t line_cursor = 0;
+      int64_t glyph_count = 0;
+      for (int64_t block = 0; block < requested_blocks; ++block) {
+        const size_t line_stop = std::min(lines.size(), line_cursor + lines_per_block);
+        if (line_cursor == line_stop) continue;
+        int64_t text_width = 0;
+        for (size_t line = line_cursor; line < line_stop; ++line) {
+          text_width = std::max(text_width, line_width(lines[line], style, advances, pairs, boxes));
+        }
+        const int64_t text_height = (line_stop - line_cursor) * line_height;
+        const int64_t maximum_x = std::max(margin, width - margin - text_width);
+        const int64_t maximum_y = std::max(margin, height - margin - text_height);
+        const int64_t block_x = margin + draw(identity, sampling_seed, 20 + block * 2) % (maximum_x - margin + 1);
+        const int64_t block_y = margin + draw(identity, sampling_seed, 21 + block * 2) % (maximum_y - margin + 1);
+        for (size_t line_index = line_cursor; line_index < line_stop; ++line_index) {
+          int64_t x_q6 = block_x * 64;
+          const int64_t y_origin = block_y + (line_index - line_cursor) * line_height;
+          const auto& line = lines[line_index];
+          for (size_t position = 0; position < line.size(); ++position) {
+            const int64_t code = static_cast<uint8_t>(line[position]) - 32;
+            const int64_t glyph = style * 95 + code;
+            const int64_t phase_glyph = glyph * 64 + (x_q6 & 63);
+            const int64_t* phase_box = phase_boxes + phase_glyph * 6;
+            if (phase_box[4] > 0 && phase_box[5] > 0) {
+              if (cursor + 3 > (document + 1) * stride) {
+                throw std::runtime_error("compact text renderer arena is too small");
+              }
+              output[cursor++] = phase_glyph;
+              output[cursor++] = x_q6 / 64 + phase_box[0];
+              output[cursor++] = y_origin + phase_box[1];
+              ++glyph_count;
+            }
+            if (position + 1 < line.size()) {
+              const int64_t next = static_cast<uint8_t>(line[position + 1]) - 32;
+              x_q6 += pairs[glyph * 95 + next];
+            } else {
+              x_q6 += advances[glyph];
+            }
+          }
+        }
+        line_cursor = line_stop;
+      }
+      output[count_position] = glyph_count;
+      artifact_ids[document] = style * 4 + background;
+    }
+  });
 }
 
 void select_and_gather(
@@ -51,12 +352,11 @@ void select_and_gather(
   auto* variants = rewrite_variants.mutable_data_ptr<int32_t>();
   auto* depths = rewrite_depths.mutable_data_ptr<int32_t>();
 
-  offsets[0] = 0;
+  std::vector<std::string> records(documents);
   for (int64_t document = 0; document < documents; ++document) {
     if (kinds[document] != text_kind) {
       families[document] = 0;
       indices[document] = 0;
-      offsets[document + 1] = offsets[document];
       continue;
     }
     const uint64_t identity = static_cast<uint64_t>(identities[document]);
@@ -68,7 +368,26 @@ void select_and_gather(
     const int64_t stop = ranges[index * 2 + 1];
     families[document] = family;
     indices[document] = index;
-    offsets[document + 1] = offsets[document] + stop - start;
+  }
+
+  const auto* mirror = mirror_bytes.const_data_ptr<uint8_t>();
+  const auto* rewrites = rewrite_bytes.const_data_ptr<uint8_t>();
+  at::parallel_for(0, documents, 1, [&](int64_t begin, int64_t end) {
+    for (int64_t document = begin; document < end; ++document) {
+      if (kinds[document] != text_kind) continue;
+      const int64_t family = families[document];
+      const int64_t index = indices[document];
+      const int64_t* ranges = family == 0 ? mirror_ranges : rewrite_ranges;
+      const int64_t start = ranges[index * 2];
+      const int64_t stop = ranges[index * 2 + 1];
+      const uint8_t* source = family == 0 ? mirror : rewrites;
+      records[document] = sanitize_record(
+          source + start, source + stop, family != 0);
+    }
+  });
+  offsets[0] = 0;
+  for (int64_t document = 0; document < documents; ++document) {
+    offsets[document + 1] = offsets[document] + records[document].size();
   }
 
   const int64_t required = offsets[documents];
@@ -79,8 +398,6 @@ void select_and_gather(
     return;
   }
 
-  const auto* mirror = mirror_bytes.const_data_ptr<uint8_t>();
-  const auto* rewrites = rewrite_bytes.const_data_ptr<uint8_t>();
   const auto* mirror_ids = mirror_identities.const_data_ptr<uint8_t>();
   const auto* rewrite_ids = rewrite_identities.const_data_ptr<uint8_t>();
   const auto* source_variants = rewrite_variants_source.const_data_ptr<int32_t>();
@@ -98,11 +415,8 @@ void select_and_gather(
       }
       const int64_t family = families[document];
       const int64_t index = indices[document];
-      const int64_t* ranges = family == 0 ? mirror_ranges : rewrite_ranges;
-      const int64_t start = ranges[index * 2];
-      const int64_t stop = ranges[index * 2 + 1];
-      const uint8_t* source = family == 0 ? mirror : rewrites;
-      std::memcpy(target + offsets[document], source + start, stop - start);
+      const std::string& record = records[document];
+      std::memcpy(target + offsets[document], record.data(), record.size());
       variants[document] = family == 0 ? -1 : source_variants[index];
       depths[document] = family == 0 ? -1 : source_depths[index];
       const uint8_t* source_id = family == 0
@@ -121,4 +435,8 @@ TORCH_LIBRARY(attn_demo_tinystories, library) {
 
 TORCH_LIBRARY_IMPL(attn_demo_tinystories, CPU, library) {
   library.impl("select_and_gather", select_and_gather);
+}
+
+TORCH_LIBRARY_IMPL(attn_demo_sparse_renderer, CPU, library) {
+  library.impl("text", render_compact_text);
 }

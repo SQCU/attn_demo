@@ -1,7 +1,7 @@
 """One ownership-safe tensor source for mixed open-depth image fields."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 
 import torch
@@ -39,6 +39,7 @@ from src.data.sparse_renderers import (
     checkerboard_binding,
     dragon_binding,
     solid_binding,
+    text_binding,
 )
 from src.data.tinystories_sparse_page_program import (
     PackedTinyStoriesSparsePages,
@@ -69,6 +70,9 @@ class _SourceSlot:
     device_image_sizes: torch.Tensor
     device_levels: torch.Tensor
     device_parameters: torch.Tensor
+    device_source_bytes: torch.Tensor
+    device_source_offsets: torch.Tensor
+    device_source_family_ids: torch.Tensor
     device_parameter_bytes: torch.Tensor
     device_float_offsets: torch.Tensor
     device_integer_values: torch.Tensor
@@ -148,6 +152,8 @@ class AnalyticSparseMultiLODSource:
     initial_work_capacity: int
     initial_document_capacity: int
     initial_scale_capacity: int
+    initial_record_byte_capacity: int
+    initial_page_integer_capacity: int
 
     def acquire_batch(
         self, document_count: int
@@ -330,12 +336,32 @@ def _empty_slot(
         ),
         device_levels=torch.empty(documents, dtype=torch.int64, device=device),
         device_parameters=device_parameters,
+        device_source_bytes=torch.empty(
+            source.initial_record_byte_capacity,
+            dtype=torch.uint8,
+            device=device,
+        ),
+        device_source_offsets=torch.empty(
+            documents + 1, dtype=torch.int64, device=device
+        ),
+        device_source_family_ids=torch.empty(
+            documents, dtype=torch.int64, device=device
+        ),
         device_parameter_bytes=device_parameters.view(torch.uint8),
         device_float_offsets=(
             torch.arange(documents + 1, dtype=torch.int64, device=device)
             * DRAGON_PARAMETER_WIDTH
         ),
-        device_integer_values=torch.empty(0, dtype=torch.int64, device=device),
+        device_integer_values=torch.empty(
+            max(
+                1,
+                source.initial_page_integer_capacity
+                * documents
+                // source.initial_document_capacity,
+            ),
+            dtype=torch.int64,
+            device=device,
+        ),
         device_integer_offsets=torch.empty(
             documents + 1, dtype=torch.int64, device=device
         ),
@@ -378,7 +404,12 @@ def _empty_slot(
         status_event=torch.cuda.Event(blocking=False),
         reuse_event=torch.cuda.Event(blocking=False),
         document_capacity=documents,
-        integer_capacity=0,
+        integer_capacity=max(
+            1,
+            source.initial_page_integer_capacity
+            * documents
+            // source.initial_document_capacity,
+        ),
         acquired=False,
     )
 
@@ -480,6 +511,36 @@ def open_source(
         )
         minimum_levels = max(minimum_levels, int(scale["minimum_levels"]))
     stream = torch.cuda.Stream(device=device)
+    renderers = []
+    if text_pages is not None:
+        text_renderer = text_binding(device, text_pages)
+        text_artifact_offset = artifact_integer.numel()
+        artifact_integer = torch.cat(
+            (artifact_integer, text_renderer.integer_values)
+        )
+        descriptors[TEXT_KIND, 0] = text_artifact_offset
+        text_renderer = replace(
+            text_renderer,
+            integer_values=artifact_integer[text_artifact_offset:],
+        )
+        renderers.append(text_renderer)
+    renderers.append(
+        dragon_binding(device, dragon_sheet_count, dragon_sampling_seed)
+    )
+    if text is not None:
+        renderers.extend((
+            solid_binding(
+                device,
+                text["solid_background_rgb"],
+                int(text["sampling_seed"]),
+            ),
+            checkerboard_binding(
+                device,
+                text["checkerboard_rgb"],
+                text["checkerboard_cycles"],
+                int(text["sampling_seed"]),
+            ),
+        ))
     source = AnalyticSparseMultiLODSource(
         device=device,
         stream=stream,
@@ -512,28 +573,7 @@ def open_source(
         artifact_float_values=artifact_float,
         artifact_integer_values=artifact_integer,
         kind_artifact_descriptors=descriptors,
-        renderer_bindings=tuple((
-            dragon_binding(
-                device, dragon_sheet_count, dragon_sampling_seed
-            ),
-            *(
-                ()
-                if text is None
-                else (
-                    solid_binding(
-                        device,
-                        text["solid_background_rgb"],
-                        int(text["sampling_seed"]),
-                    ),
-                    checkerboard_binding(
-                        device,
-                        text["checkerboard_rgb"],
-                        text["checkerboard_cycles"],
-                        int(text["sampling_seed"]),
-                    ),
-                )
-            ),
-        )),
+        renderer_bindings=tuple(renderers),
         text_pages=text_pages,
         initial_row_capacity=int(workspace_values["initial_row_capacity"]),
         initial_work_capacity=int(workspace_values["initial_work_capacity"]),
@@ -541,6 +581,12 @@ def open_source(
             workspace_values["initial_document_capacity"]
         ),
         initial_scale_capacity=int(workspace_values["initial_scale_capacity"]),
+        initial_record_byte_capacity=(
+            1 if text is None else int(text["initial_record_byte_capacity"])
+        ),
+        initial_page_integer_capacity=(
+            1 if text is None else int(text["initial_page_integer_capacity"])
+        ),
     )
     source.slots = (_empty_slot(source), _empty_slot(source))
     source.stages = tuple(
@@ -615,6 +661,18 @@ def _reserve_integer_values(
     )
 
 
+def _reserve_source_bytes(
+    slot: _SourceSlot,
+    capacity: int,
+    device: torch.device,
+) -> None:
+    if capacity <= slot.device_source_bytes.shape[0]:
+        return
+    slot.device_source_bytes = torch.empty(
+        capacity, dtype=torch.uint8, device=device
+    )
+
+
 def _stage_operands(
     source: AnalyticSparseMultiLODSource,
     staged: StagedAnalyticSparseBatch,
@@ -656,17 +714,13 @@ def _stage_operands(
         )
     )
     staged.pages = pages
-    if pages is not None and (
-        bool(pages.record_capacity_overflow)
-        or bool(pages.integer_capacity_overflow)
-    ):
+    if pages is not None and bool(pages.record_capacity_overflow):
         return False
-    integer_count = (
-        0 if pages is None else int(pages.required_integer_capacity)
-    )
-    integer_capacity = max(1, integer_count)
     with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
-        _reserve_integer_values(slot, integer_capacity, source.device)
+        if pages is not None:
+            _reserve_source_bytes(
+                slot, pages.record_values.shape[0], source.device
+            )
         device_kinds = slot.device_kind_ids[:count]
         device_sample_ids = slot.device_sample_ids[:count]
         device_local_ids = slot.device_local_ids[:count]
@@ -681,14 +735,18 @@ def _stage_operands(
         device_levels.copy_(levels, non_blocking=True)
         if pages is None:
             device_offsets.zero_()
+            slot.device_source_offsets[: count + 1].zero_()
+            slot.device_source_family_ids[:count].zero_()
             slot.device_integer_values[0] = 0
         else:
-            slot.device_integer_values[:integer_count].copy_(
-                pages.integer_values[:integer_count], non_blocking=True
+            slot.device_source_bytes[: pages.record_values.shape[0]].copy_(
+                pages.record_values, non_blocking=True
             )
-            device_offsets.copy_(pages.integer_offsets, non_blocking=True)
-            slot.device_artifact_ids[:count].copy_(
-                pages.artifact_ids, non_blocking=True
+            slot.device_source_offsets[: count + 1].copy_(
+                pages.record_offsets, non_blocking=True
+            )
+            slot.device_source_family_ids[:count].copy_(
+                pages.family_ids, non_blocking=True
             )
             slot.device_text_identities[:count].copy_(
                 pages.source_parameter_bytes.view(count, 32),
@@ -698,9 +756,14 @@ def _stage_operands(
             source.renderer_bindings,
             device_local_ids,
             device_kinds,
+            device_sizes,
+            slot.device_source_bytes,
+            slot.device_source_offsets[: count + 1],
+            slot.device_source_family_ids[:count],
             slot.device_integer_values,
             device_offsets,
             device_parameters,
+            slot.device_artifact_ids[:count],
             dragon_kind=DRAGON_KIND,
             text_kind=TEXT_KIND,
         )
@@ -842,17 +905,11 @@ def _grow_page_operands(
 ) -> None:
     pages = staged.pages
     record_overflow = bool(pages.record_capacity_overflow)
-    integer_overflow = bool(pages.integer_capacity_overflow)
     source.text_pages.grow_slot(
         staged.slot_index,
         required_record_bytes=(
             int(pages.required_record_byte_capacity)
             if record_overflow
-            else 0
-        ),
-        required_integer_values=(
-            int(pages.required_integer_capacity)
-            if integer_overflow
             else 0
         ),
     )

@@ -14,7 +14,6 @@ TEXT_DRAGON_RENDERER = 4
 DESCRIPTOR_WIDTH = 16
 CHANNELS = 3
 FIELD_STACK_SIZE = 32
-TEXT_ENTRY_STRIDE = 2
 DRAGON_KIND_TL = tl.constexpr(DRAGON_KIND)
 TEXT_KIND_TL = tl.constexpr(TEXT_KIND)
 TEXT_SOLID_RENDERER_TL = tl.constexpr(TEXT_SOLID_RENDERER)
@@ -22,64 +21,92 @@ TEXT_CHECKERBOARD_RENDERER_TL = tl.constexpr(TEXT_CHECKERBOARD_RENDERER)
 TEXT_DRAGON_RENDERER_TL = tl.constexpr(TEXT_DRAGON_RENDERER)
 DESCRIPTOR_WIDTH_TL = tl.constexpr(DESCRIPTOR_WIDTH)
 CHANNELS_TL = tl.constexpr(CHANNELS)
-TEXT_ENTRY_STRIDE_TL = tl.constexpr(TEXT_ENTRY_STRIDE)
 
 
 @triton.jit
-def _text_lower_bound(integer_parameter, key, active):
-    count = tl.load(integer_parameter + 2, mask=active, other=0).to(tl.int64)
-    lower = tl.zeros(key.shape, tl.int64)
-    upper = count + tl.zeros(key.shape, tl.int64)
-    searching = active & (lower < upper)
-    while tl.sum(searching.to(tl.int32), axis=0) > 0:
-        middle = (lower + upper) >> 1
-        candidate = tl.minimum(middle, tl.maximum(count - 1, 0))
-        candidate_key = tl.load(
-            integer_parameter + 3 + candidate * TEXT_ENTRY_STRIDE_TL,
-            mask=searching & (count > 0),
-            other=0,
-        ).to(tl.int64)
-        precedes = candidate_key < key
-        lower = tl.where(searching & precedes, middle + 1, lower)
-        upper = tl.where(searching & ~precedes, middle, upper)
-        searching = active & (lower < upper)
-    return lower
+def _combine_alpha(prior, next_alpha):
+    remaining = ((255 - prior) * (255 - next_alpha) + 127) // 255
+    return 255 - remaining
 
 
 @triton.jit
 def _text_region_alpha(
     integer_parameter,
-    first_key,
-    stop_key,
+    artifact_integer_values,
+    text_descriptor,
+    top,
+    left,
+    size,
     active,
 ):
+    artifact = artifact_integer_values + tl.load(text_descriptor)
+    phase_boxes = artifact + tl.load(artifact + 8)
+    coverage_offsets = artifact + tl.load(artifact + 9)
+    coverage_y = artifact + tl.load(artifact + 10)
+    coverage_x = artifact + tl.load(artifact + 11)
+    coverage_alpha = artifact + tl.load(artifact + 12)
+    contrast = tl.load(artifact + 20).to(tl.float32) * (1.0 / 65536.0)
     count = tl.load(integer_parameter + 2, mask=active, other=0).to(tl.int64)
-    lower = _text_lower_bound(integer_parameter, first_key, active)
-    upper = _text_lower_bound(integer_parameter, stop_key, active)
-    present = active & (lower < upper)
-    candidate = tl.minimum(lower, tl.maximum(count - 1, 0))
-    candidate_key = tl.load(
-        integer_parameter + 3 + candidate * TEXT_ENTRY_STRIDE_TL,
-        mask=active & (count > 0) & (lower < count),
-        other=-1,
-    ).to(tl.int64)
-    alpha = tl.load(
-        integer_parameter + 3 + candidate * TEXT_ENTRY_STRIDE_TL + 1,
-        mask=active & (count > 0) & (lower < count) & (candidate_key == first_key),
-        other=0,
-    ).to(tl.int64)
-    return present, alpha
-
-
-@triton.jit
-def _text_morton_key(row, column, max_bits):
-    key = tl.zeros(row.shape, tl.int64)
-    bit = tl.zeros((), tl.int32)
-    while bit < max_bits:
-        key |= ((column >> bit) & 1) << (2 * bit)
-        key |= ((row >> bit) & 1) << (2 * bit + 1)
-        bit += 1
-    return key
+    shift_x = tl.load(integer_parameter + 3, mask=active, other=0).to(tl.float32) * (1.0 / 65536.0)
+    shift_y = tl.load(integer_parameter + 4, mask=active, other=0).to(tl.float32) * (1.0 / 65536.0)
+    glyph_index = tl.zeros(top.shape, tl.int64)
+    present = tl.zeros(top.shape, tl.int1)
+    alpha0 = tl.zeros(top.shape, tl.int64)
+    alpha1 = tl.zeros(top.shape, tl.int64)
+    alpha2 = tl.zeros(top.shape, tl.int64)
+    scanning = active & (glyph_index < count)
+    while tl.sum(scanning.to(tl.int32), axis=0) > 0:
+        record = integer_parameter + 5 + glyph_index * 3
+        phase_glyph = tl.load(record, mask=scanning, other=0).to(tl.int64)
+        glyph_left = tl.load(record + 1, mask=scanning, other=0).to(tl.int64)
+        glyph_top = tl.load(record + 2, mask=scanning, other=0).to(tl.int64)
+        phase_box = phase_boxes + phase_glyph * 6
+        glyph_width = tl.load(phase_box + 4, mask=scanning, other=0).to(tl.int64)
+        glyph_height = tl.load(phase_box + 5, mask=scanning, other=0).to(tl.int64)
+        expansion = tl.ceil(tl.maximum(tl.abs(shift_x), tl.abs(shift_y))).to(tl.int64) + 1
+        intersects = scanning & (
+            (glyph_left - expansion < left + size)
+            & (glyph_left + glyph_width + expansion > left)
+            & (glyph_top - expansion < top + size)
+            & (glyph_top + glyph_height + expansion > top)
+        )
+        present |= intersects
+        leaf_glyph = intersects & (size == 1)
+        coverage = tl.load(coverage_offsets + phase_glyph, mask=leaf_glyph, other=0).to(tl.int64)
+        coverage_stop = tl.load(coverage_offsets + phase_glyph + 1, mask=leaf_glyph, other=0).to(tl.int64)
+        covering = leaf_glyph & (coverage < coverage_stop)
+        while tl.sum(covering.to(tl.int32), axis=0) > 0:
+            base_row = glyph_top + tl.load(coverage_y + coverage, mask=covering, other=0).to(tl.int64)
+            base_column = glyph_left + tl.load(coverage_x + coverage, mask=covering, other=0).to(tl.int64)
+            base_alpha = tl.load(coverage_alpha + coverage, mask=covering, other=0).to(tl.float32) * contrast
+            for channel in range(3):
+                channel_offset = channel - 1
+                shifted_row = base_row.to(tl.float32) + channel_offset * shift_y
+                shifted_column = base_column.to(tl.float32) + channel_offset * shift_x
+                row0 = tl.floor(shifted_row).to(tl.int64)
+                column0 = tl.floor(shifted_column).to(tl.int64)
+                row_fraction = shifted_row - row0.to(tl.float32)
+                column_fraction = shifted_column - column0.to(tl.float32)
+                for dr in range(2):
+                    for dc in range(2):
+                        row_weight = tl.where(dr == 1, row_fraction, 1.0 - row_fraction)
+                        column_weight = tl.where(dc == 1, column_fraction, 1.0 - column_fraction)
+                        contribution = tl.minimum(
+                            255,
+                            tl.floor(base_alpha * row_weight * column_weight + 0.5).to(tl.int64),
+                        )
+                        selected = covering & ((row0 + dr) == top) & ((column0 + dc) == left) & (contribution > 0)
+                        if channel == 0:
+                            alpha0 = tl.where(selected, _combine_alpha(alpha0, contribution), alpha0)
+                        elif channel == 1:
+                            alpha1 = tl.where(selected, _combine_alpha(alpha1, contribution), alpha1)
+                        else:
+                            alpha2 = tl.where(selected, _combine_alpha(alpha2, contribution), alpha2)
+            coverage += covering.to(tl.int64)
+            covering = leaf_glyph & (coverage < coverage_stop)
+        glyph_index += scanning.to(tl.int64)
+        scanning = active & (glyph_index < count)
+    return present, alpha0 | (alpha1 << 8) | (alpha2 << 16)
 
 
 @triton.jit
@@ -615,14 +642,14 @@ def _evaluate_field_node(
             active,
         )
     else:
-        first_key = _text_morton_key(
-            top, left, max_bits + 1
-        )
-        stop_key = first_key + size * size
+        text_descriptor = descriptors + TEXT_KIND_TL * DESCRIPTOR_WIDTH_TL
         text_present, text_alpha = _text_region_alpha(
             integer_parameter,
-            first_key,
-            stop_key,
+            artifact_integer_values,
+            text_descriptor,
+            top,
+            left,
+            size,
             active,
         )
         if KIND == TEXT_SOLID_RENDERER_TL:

@@ -61,6 +61,10 @@ def _checkerboard_kernel(
 def _cpu(
     sample_ids,
     document_kind_ids,
+    image_sizes,
+    source_bytes,
+    source_offsets,
+    source_family_ids,
     document_integer_values,
     document_integer_offsets,
     renderer_float_values,
@@ -69,6 +73,7 @@ def _cpu(
     dragon_kind,
     text_kind,
     output_parameters,
+    output_artifact_ids,
 ):
     colors = renderer_integer_values.view(2, 3)
     for document in range(sample_ids.shape[0]):
@@ -96,6 +101,10 @@ def _cpu(
 def _cuda(
     sample_ids,
     document_kind_ids,
+    image_sizes,
+    source_bytes,
+    source_offsets,
+    source_family_ids,
     document_integer_values,
     document_integer_offsets,
     renderer_float_values,
@@ -104,6 +113,7 @@ def _cuda(
     dragon_kind,
     text_kind,
     output_parameters,
+    output_artifact_ids,
 ):
     block = 128
     _checkerboard_kernel[(triton.cdiv(sample_ids.shape[0], block),)](

@@ -15,7 +15,6 @@ from torch.utils.cpp_extension import load
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = (
     ROOT / "native" / "tinystories_packed_layout.cpp",
-    ROOT / "native" / "tinystories_sparse_layout.cpp",
 )
 ARTIFACTS = ROOT / "native" / "artifacts"
 MANIFEST = ARTIFACTS / "tinystories_layout_manifest.json"
