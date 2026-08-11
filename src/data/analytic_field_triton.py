@@ -1682,11 +1682,15 @@ def _execute_cuda(
         BLOCK=block,
     )
     initialization_capacity = row_capacity * cells * 4
-    dfs_block = 8
+    # A root is an independent reduction.  Keep a full warp of roots in
+    # flight per program and enough resident programs to cover the device;
+    # the former block-of-eight launch left three quarters of every warp idle
+    # and exposed only one such program per SM on H100/H200.
+    dfs_block = 32
     dfs_programs = min(
-        128, triton.cdiv(initialization_capacity, dfs_block)
+        1024, triton.cdiv(initialization_capacity, dfs_block)
     )
-    emit_programs = min(128, triton.cdiv(row_capacity, block))
+    emit_programs = min(512, triton.cdiv(row_capacity, block))
     for active_kind in (
         DRAGON_KIND,
         TEXT_SOLID_RENDERER,
@@ -1724,6 +1728,7 @@ def _execute_cuda(
             BLOCK=dfs_block,
             ACTIVE_KIND=active_kind,
             row_programs=dfs_programs,
+            num_warps=1,
         )
     for active_kind in (
         DRAGON_KIND,
@@ -1761,6 +1766,7 @@ def _execute_cuda(
             BLOCK=block,
             ACTIVE_KIND=active_kind,
             row_programs=emit_programs,
+            num_warps=4,
         )
     _finalize_rms_kernel[(triton.cdiv(document_count, block),)](
         row_offsets,
