@@ -48,8 +48,8 @@ def _checkerboard_kernel(
     cycle_bits = _mix64(identity ^ sampling_seed ^ (9 * stream_stride))
     parameter = output + document * 27
     for channel in range(3):
-        first = tl.load(colors + channel, mask=active, other=0).to(tl.float32) * (1.0 / 255.0)
-        second = tl.load(colors + 3 + channel, mask=active, other=0).to(tl.float32) * (1.0 / 255.0)
+        first = tl.load(colors + channel).to(tl.float32) * (1.0 / 255.0)
+        second = tl.load(colors + 3 + channel).to(tl.float32) * (1.0 / 255.0)
         tl.store(parameter + 18 + channel, first, mask=active)
         tl.store(parameter + 21 + channel, second, mask=active)
     tl.store(parameter + 24, (angle_bits >> 40).to(tl.float32) * (3.141592653589793 / 16777216.0), mask=active)
