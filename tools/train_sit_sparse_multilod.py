@@ -186,6 +186,68 @@ def _learning_rate(optimizer, configuration, update: int) -> float:
     return result
 
 
+def _counted_finite_statistics(
+    values: torch.Tensor,
+    logical_row_count: torch.Tensor,
+    *,
+    valid_counts: torch.Tensor | None = None,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Measure only device-counted operands, excluding stale arena suffixes."""
+
+    rows = torch.arange(
+        values.shape[0], dtype=torch.int64, device=values.device
+    )
+    live_rows = rows < logical_row_count
+    coordinate_live = live_rows[:, None]
+    if valid_counts is not None:
+        coordinates = torch.arange(
+            values.shape[1], dtype=torch.int64, device=values.device
+        )
+        coordinate_live = coordinate_live & (
+            coordinates[None, :] < valid_counts[:, None]
+        )
+    finite_coordinates = torch.logical_not(coordinate_live) | torch.isfinite(
+        values
+    )
+    finite_rows = finite_coordinates.all(dim=1)
+    live_count = live_rows.sum().clamp_min(1)
+    finite_fraction = (
+        finite_rows & live_rows
+    ).to(torch.float32).sum() / live_count
+    nonfinite_rows = live_rows & torch.logical_not(finite_rows)
+    absolute_maximum = torch.where(
+        coordinate_live,
+        torch.nan_to_num(
+            values.float(), nan=0.0, posinf=0.0, neginf=0.0
+        ).abs(),
+        torch.zeros((), dtype=torch.float32, device=values.device),
+    ).amax()
+    return finite_fraction, nonfinite_rows, absolute_maximum
+
+
+def _counted_nonfinite_rows_by_scale(
+    nonfinite_rows: torch.Tensor,
+    scale_ids: torch.Tensor,
+    logical_row_count: torch.Tensor,
+    scale_count: int,
+) -> torch.Tensor:
+    rows = torch.arange(
+        scale_ids.shape[0], dtype=torch.int64, device=scale_ids.device
+    )
+    live = rows < logical_row_count
+    indices = torch.where(live, scale_ids, torch.zeros_like(scale_ids)).clamp(
+        0, scale_count - 1
+    )
+    result = torch.zeros(
+        scale_count, dtype=torch.int64, device=scale_ids.device
+    )
+    return result.scatter_add_(
+        0,
+        indices,
+        (nonfinite_rows & live).to(torch.int64),
+    )
+
+
 def _distributed_context(configuration):
     values = configuration["distributed"]
     rank = int(os.environ.get("RANK", values["single_process_rank"]))
@@ -891,6 +953,34 @@ def train(
                 coefficients,
                 tree_statistics.target_law.document_row_counts,
             )
+            source_finite, source_nonfinite_rows, source_absolute_maximum = (
+                _counted_finite_statistics(
+                    coefficients.values,
+                    coefficients.logical_row_count,
+                    valid_counts=coefficients.valid_counts,
+                )
+            )
+            a_content_finite, _, a_content_absolute_maximum = (
+                _counted_finite_statistics(
+                    model_forward.auxiliary_states.a_content_latents,
+                    model_forward.a_route.logical_row_count,
+                )
+            )
+            public_content_finite, _, public_content_absolute_maximum = (
+                _counted_finite_statistics(
+                    model_forward.encoding.content_latents,
+                    model_forward.b_route.logical_row_count,
+                )
+            )
+            (
+                decoded_coefficient_finite,
+                decoded_coefficient_nonfinite_rows,
+                decoded_coefficient_absolute_maximum,
+            ) = _counted_finite_statistics(
+                model_forward.decoding.values,
+                model_forward.decoding.logical_row_count,
+                valid_counts=model_forward.on_policy_targets.valid_counts,
+            )
             values = transfer_tensors({
                 "optimization_objective": losses.total,
                 "reconstruction_loss": losses.coefficient,
@@ -949,24 +1039,51 @@ def train(
                 "b_pre_rvq_context_finite": model_forward.auxiliary_states.b_estimate.pre_rvq_context_finite_fraction,
                 "a_pre_rvq_field_finite": model_forward.auxiliary_states.a_estimate.pre_rvq_field_finite_fraction,
                 "b_pre_rvq_field_finite": model_forward.auxiliary_states.b_estimate.pre_rvq_field_finite_fraction,
-                "source_coefficient_finite": torch.isfinite(
-                    coefficients.values
+                "source_coefficient_finite": source_finite,
+                "source_coefficient_absolute_maximum": (
+                    source_absolute_maximum
+                ),
+                "source_coefficient_nonfinite_rows_by_scale": (
+                    _counted_nonfinite_rows_by_scale(
+                        source_nonfinite_rows,
+                        coefficients.scale_ids,
+                        coefficients.logical_row_count,
+                        scales,
+                    )
+                ),
+                "a_content_latent_finite": a_content_finite,
+                "a_content_latent_absolute_maximum": (
+                    a_content_absolute_maximum
+                ),
+                "public_content_latent_finite": public_content_finite,
+                "public_content_latent_absolute_maximum": (
+                    public_content_absolute_maximum
+                ),
+                "decoded_coefficient_finite": decoded_coefficient_finite,
+                "decoded_coefficient_absolute_maximum": (
+                    decoded_coefficient_absolute_maximum
+                ),
+                "decoded_coefficient_nonfinite_rows_by_scale": (
+                    _counted_nonfinite_rows_by_scale(
+                        decoded_coefficient_nonfinite_rows,
+                        model_forward.decoding.scale_ids,
+                        model_forward.decoding.logical_row_count,
+                        scales,
+                    )
+                ),
+                "decoded_metadata_descriptor_finite": torch.isfinite(
+                    model_forward.auxiliary_states
+                    .decoded_document_scale_input_scales
                 ).to(torch.float32).mean(),
-                "a_content_latent_finite": torch.isfinite(
-                    model_forward.on_policy_targets.content_latents
-                ).to(torch.float32).mean(),
-                "public_content_latent_finite": torch.isfinite(
-                    model_forward.encoding.content_latents
-                ).to(torch.float32).mean(),
-                "decoded_coefficient_finite": torch.isfinite(
-                    model_forward.decoding.values
-                ).to(torch.float32).mean(),
-                "decoded_coefficient_absolute_maximum": torch.nan_to_num(
-                    model_forward.decoding.values.float(),
-                    nan=0.0,
-                    posinf=0.0,
-                    neginf=0.0,
-                ).abs().amax(),
+                "decoded_metadata_descriptor_absolute_maximum": (
+                    torch.nan_to_num(
+                        model_forward.auxiliary_states
+                        .decoded_document_scale_input_scales,
+                        nan=0.0,
+                        posinf=0.0,
+                        neginf=0.0,
+                    ).abs().amax()
+                ),
                 "a_selected_fraction": policy_arena.a_estimator_selections[:documents].float().mean(),
                 "b_selected_fraction": policy_arena.b_estimator_selections[:documents].float().mean(),
                 "ground_truth_rows": coefficients.logical_row_count,
@@ -1139,17 +1256,38 @@ def train(
                 "source_coefficient_finite_fraction": scalar(
                     "source_coefficient_finite"
                 ),
+                "source_coefficient_absolute_maximum": scalar(
+                    "source_coefficient_absolute_maximum"
+                ),
+                "source_coefficient_nonfinite_rows_by_scale": list(
+                    values["source_coefficient_nonfinite_rows_by_scale"]
+                ),
                 "a_content_latent_finite_fraction": scalar(
                     "a_content_latent_finite"
                 ),
+                "a_content_latent_absolute_maximum": scalar(
+                    "a_content_latent_absolute_maximum"
+                ),
                 "public_content_latent_finite_fraction": scalar(
                     "public_content_latent_finite"
+                ),
+                "public_content_latent_absolute_maximum": scalar(
+                    "public_content_latent_absolute_maximum"
                 ),
                 "decoded_coefficient_finite_fraction": scalar(
                     "decoded_coefficient_finite"
                 ),
                 "decoded_coefficient_absolute_maximum": scalar(
                     "decoded_coefficient_absolute_maximum"
+                ),
+                "decoded_coefficient_nonfinite_rows_by_scale": list(
+                    values["decoded_coefficient_nonfinite_rows_by_scale"]
+                ),
+                "decoded_metadata_scale_finite_fraction": scalar(
+                    "decoded_metadata_descriptor_finite"
+                ),
+                "decoded_metadata_scale_absolute_maximum": scalar(
+                    "decoded_metadata_descriptor_absolute_maximum"
                 ),
                 "ground_truth_sparse_rows": int(scalar("ground_truth_rows")),
                 "source_distribution": {

@@ -262,6 +262,7 @@ class SparseMultiLODAuxiliaryStates(NamedTuple):
     b_estimator_header_states: torch.Tensor
     a_estimator_packed_states: torch.Tensor
     b_estimator_packed_states: torch.Tensor
+    a_content_latents: torch.Tensor
     a_estimate: EpsilonZTCFieldEstimate
     b_estimate: EpsilonZTCFieldEstimate
     decoded_document_scale_input_scales: torch.Tensor
@@ -1272,6 +1273,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 b_estimator_header_states=b_header_states,
                 a_estimator_packed_states=a_packed_states,
                 b_estimator_packed_states=b_packed_states,
+                a_content_latents=a_content_latents,
                 a_estimate=a_estimate,
                 b_estimate=b_estimate,
                 decoded_document_scale_input_scales=(
