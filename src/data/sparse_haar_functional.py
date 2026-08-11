@@ -23,6 +23,66 @@ from dc_attention.sparse_keyed_segmented_reduce import (
 
 
 @triton.jit
+def _mix_sparse_key(document, scale, ordinal):
+    value = (
+        document.to(tl.uint64) * 0x9E3779B185EBCA87
+        ^ scale.to(tl.uint64) * 0xC2B2AE3D27D4EB4F
+        ^ ordinal.to(tl.uint64)
+    )
+    value ^= value >> 30
+    value *= 0xBF58476D1CE4E5B9
+    value ^= value >> 27
+    value *= 0x94D049BB133111EB
+    return value ^ (value >> 31)
+
+
+@triton.jit
+def _find_or_insert_sparse_key(
+    document_ids,
+    scale_ids,
+    ordinals,
+    document,
+    scale,
+    ordinal,
+    active,
+    capacity,
+):
+    empty = tl.full(document.shape, 0x7FFFFFFFFFFFFFFF, tl.int64)
+    claimed = tl.full(document.shape, -0x8000000000000000, tl.int64)
+    slot = (_mix_sparse_key(document, scale, ordinal) % capacity.to(tl.uint64)).to(
+        tl.int64
+    )
+    probes = tl.zeros(document.shape, tl.int64)
+    matched = tl.zeros(document.shape, tl.int1)
+    created = tl.zeros(document.shape, tl.int1)
+    searching = active
+    while tl.sum(searching.to(tl.int32), axis=0) > 0:
+        pointer = document_ids + slot
+        prior = tl.atomic_cas(
+            tl.where(searching, pointer, document_ids),
+            tl.where(searching, empty, tl.full(empty.shape, -1, tl.int64)),
+            claimed,
+        )
+        new = searching & (prior == empty)
+        tl.store(scale_ids + slot, scale, mask=new)
+        tl.store(ordinals + slot, ordinal, mask=new)
+        tl.atomic_xchg(pointer, document, mask=new)
+        existing = searching & (prior == document)
+        same = existing & (
+            (tl.load(scale_ids + slot, mask=existing, other=-1) == scale)
+            & (tl.load(ordinals + slot, mask=existing, other=-1) == ordinal)
+        )
+        accepted = new | same
+        matched |= accepted
+        created |= new
+        collision = searching & ~accepted
+        probes += collision.to(tl.int64)
+        slot = tl.where(collision, (slot + 1) % capacity, slot)
+        searching = active & ~matched & (probes < capacity)
+    return slot, matched, created
+
+
+@triton.jit
 def _compact_rectangular_morton_rank(row, column, height, width, bit_count):
     """Invert the compact Morton traversal for one rectangular coordinate."""
 
@@ -242,14 +302,16 @@ def _scatter_sparse_region_haar_kernel(
     )
     brick = cell_rank // CELLS_PER_BRICK
     cell = cell_rank - brick * CELLS_PER_BRICK
-    prefix = tl.cumsum(live.to(tl.int32), axis=0) - live.to(tl.int32)
-    block_count = tl.sum(live.to(tl.int32), axis=0)
-    block_base = tl.atomic_add(output_count, block_count, mask=block_count != 0)
-    output = block_base + prefix
-    stored = live & (output < output_capacity)
-    tl.store(output_document_ids + output, document, mask=stored)
-    tl.store(output_scale_ids + output, scale, mask=stored)
-    tl.store(output_ordinals + output, brick, mask=stored)
+    output, stored, created = _find_or_insert_sparse_key(
+        output_document_ids,
+        output_scale_ids,
+        output_ordinals,
+        document,
+        scale,
+        brick,
+        live,
+        output_capacity,
+    )
     inverse_span = 1.0 / span.to(tl.float32)
     half = span >> 1
     column_sign = tl.where((left % span) < half, 1.0, -1.0)
@@ -288,18 +350,30 @@ def _scatter_sparse_region_haar_kernel(
                     source * sign,
                     value,
                 )
-        tl.store(
+        tl.atomic_add(
             output_values + output * ROW_WIDTH + output_column,
             value,
-            mask=stored,
+            mask=stored & (value != 0.0),
         )
+    created_count = tl.sum(created.to(tl.int32), axis=0)
+    logical_base = tl.atomic_add(
+        output_count, created_count, mask=created_count != 0
+    )
     tl.atomic_max(
-        required_capacity, block_base + block_count, mask=block_count != 0
+        required_capacity,
+        logical_base + created_count,
+        mask=created_count != 0,
+    )
+    failed = live & ~stored
+    tl.atomic_max(
+        required_capacity,
+        output_capacity * 2,
+        mask=tl.sum(failed.to(tl.int32), axis=0) != 0,
     )
     tl.atomic_or(
         status,
         16,
-        mask=tl.sum((live & ~stored).to(tl.int32), axis=0) != 0,
+        mask=tl.sum(failed.to(tl.int32), axis=0) != 0,
     )
 
 
@@ -690,16 +764,18 @@ def _scatter_ztc_closure_kernel(
     live = physical & (self_link | ancestor_link)
     emitted_scale = tl.where(self_link, scale, parent_scale)
     emitted_ordinal = tl.where(self_link, ordinal, parent_ordinal)
-    prefix = tl.cumsum(live.to(tl.int32), axis=0) - live.to(tl.int32)
-    block_count = tl.sum(live.to(tl.int32), axis=0)
-    block_base = tl.atomic_add(output_count, block_count, mask=block_count != 0)
-    output = block_base + prefix
-    stored = live & (output < output_capacity)
-    tl.store(output_document_ids + output, document, mask=stored)
-    tl.store(output_scale_ids + output, emitted_scale, mask=stored)
-    tl.store(output_ordinals + output, emitted_ordinal, mask=stored)
+    output, stored, created = _find_or_insert_sparse_key(
+        output_document_ids,
+        output_scale_ids,
+        output_ordinals,
+        document,
+        emitted_scale,
+        emitted_ordinal,
+        live,
+        output_capacity,
+    )
     for bit in range(4):
-        tl.store(
+        tl.atomic_add(
             output_mask_bits + output * 4 + bit,
             tl.where(
                 ancestor_link & ((mask_bit & (1 << bit)) != 0),
@@ -708,13 +784,25 @@ def _scatter_ztc_closure_kernel(
             ),
             mask=stored,
         )
+    created_count = tl.sum(created.to(tl.int32), axis=0)
+    logical_base = tl.atomic_add(
+        output_count, created_count, mask=created_count != 0
+    )
     tl.atomic_max(
-        required_capacity, block_base + block_count, mask=block_count != 0
+        required_capacity,
+        logical_base + created_count,
+        mask=created_count != 0,
+    )
+    failed = live & ~stored
+    tl.atomic_max(
+        required_capacity,
+        output_capacity * 2,
+        mask=tl.sum(failed.to(tl.int32), axis=0) != 0,
     )
     tl.atomic_or(
         status,
         32,
-        mask=tl.sum((live & ~stored).to(tl.int32), axis=0) != 0,
+        mask=tl.sum(failed.to(tl.int32), axis=0) != 0,
     )
 
 
