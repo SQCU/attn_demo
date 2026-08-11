@@ -10,9 +10,12 @@ from .common import draw
 
 @triton.jit
 def _mix64(value):
-    value += 0x9E3779B97F4A7C15
-    value = ((value ^ (value >> 30)) * 0xBF58476D1CE4E5B9)
-    value = ((value ^ (value >> 27)) * 0x94D049BB133111EB)
+    additive = tl.full(value.shape, -7046029254386353131, tl.int64).to(tl.uint64)
+    multiplier_a = tl.full(value.shape, -4658895280553007687, tl.int64).to(tl.uint64)
+    multiplier_b = tl.full(value.shape, -7723592293110705685, tl.int64).to(tl.uint64)
+    value += additive
+    value = ((value ^ (value >> 30)) * multiplier_a)
+    value = ((value ^ (value >> 27)) * multiplier_b)
     return value ^ (value >> 31)
 
 
@@ -37,7 +40,8 @@ def _solid_kernel(
     background = tl.load(integer_values + offset, mask=live & (kind == text_kind), other=-1)
     active = live & (kind == text_kind) & (background == 0)
     identity = tl.load(sample_ids + document, mask=active, other=0).to(tl.uint64)
-    selected = (_mix64(identity ^ sampling_seed ^ (7 * 0xD1B54A32D192ED03)) % color_count).to(tl.int64)
+    stream_stride = tl.full(identity.shape, -3335678366873096957, tl.int64).to(tl.uint64)
+    selected = (_mix64(identity ^ sampling_seed ^ (7 * stream_stride)) % color_count).to(tl.int64)
     parameter = output + document * 27
     for channel in range(3):
         value = tl.load(colors + selected * 3 + channel, mask=active, other=0).to(tl.float32) * (1.0 / 255.0)

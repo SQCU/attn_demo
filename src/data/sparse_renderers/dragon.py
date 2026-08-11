@@ -12,15 +12,19 @@ from .common import draw, uniform
 
 @triton.jit
 def _mix64(value):
-    value += 0x9E3779B97F4A7C15
-    value = ((value ^ (value >> 30)) * 0xBF58476D1CE4E5B9)
-    value = ((value ^ (value >> 27)) * 0x94D049BB133111EB)
+    additive = tl.full(value.shape, -7046029254386353131, tl.int64).to(tl.uint64)
+    multiplier_a = tl.full(value.shape, -4658895280553007687, tl.int64).to(tl.uint64)
+    multiplier_b = tl.full(value.shape, -7723592293110705685, tl.int64).to(tl.uint64)
+    value += additive
+    value = ((value ^ (value >> 30)) * multiplier_a)
+    value = ((value ^ (value >> 27)) * multiplier_b)
     return value ^ (value >> 31)
 
 
 @triton.jit
 def _uniform(identity, seed, stream: tl.constexpr):
-    value = _mix64(identity ^ seed ^ (stream * 0xD1B54A32D192ED03))
+    stream_stride = tl.full(identity.shape, -3335678366873096957, tl.int64).to(tl.uint64)
+    value = _mix64(identity ^ seed ^ (stream * stream_stride))
     return (value >> 40).to(tl.float32) * (1.0 / 16777216.0)
 
 
