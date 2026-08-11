@@ -677,7 +677,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         endpoints = torch.tensor(
             (minimum_epsilon, maximum_epsilon),
             dtype=torch.float32,
-            device=self.encoder.coarse_coefficient_embedding.weight.device,
+            device=self.route_token_embedding.weight.device,
         ).log()
         location = endpoints.mean().expand(4)
         field = torch.cat((location, location.new_full((4,), 4.0).log()))
