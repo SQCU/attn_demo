@@ -949,6 +949,24 @@ def train(
                 "b_pre_rvq_context_finite": model_forward.auxiliary_states.b_estimate.pre_rvq_context_finite_fraction,
                 "a_pre_rvq_field_finite": model_forward.auxiliary_states.a_estimate.pre_rvq_field_finite_fraction,
                 "b_pre_rvq_field_finite": model_forward.auxiliary_states.b_estimate.pre_rvq_field_finite_fraction,
+                "source_coefficient_finite": torch.isfinite(
+                    coefficients.values
+                ).to(torch.float32).mean(),
+                "a_content_latent_finite": torch.isfinite(
+                    model_forward.on_policy_targets.content_latents
+                ).to(torch.float32).mean(),
+                "public_content_latent_finite": torch.isfinite(
+                    model_forward.encoding.content_latents
+                ).to(torch.float32).mean(),
+                "decoded_coefficient_finite": torch.isfinite(
+                    model_forward.decoding.values
+                ).to(torch.float32).mean(),
+                "decoded_coefficient_absolute_maximum": torch.nan_to_num(
+                    model_forward.decoding.values.float(),
+                    nan=0.0,
+                    posinf=0.0,
+                    neginf=0.0,
+                ).abs().amax(),
                 "a_selected_fraction": policy_arena.a_estimator_selections[:documents].float().mean(),
                 "b_selected_fraction": policy_arena.b_estimator_selections[:documents].float().mean(),
                 "ground_truth_rows": coefficients.logical_row_count,
@@ -1117,6 +1135,21 @@ def train(
                 ),
                 "b_pre_rvq_field_finite_fraction": scalar(
                     "b_pre_rvq_field_finite"
+                ),
+                "source_coefficient_finite_fraction": scalar(
+                    "source_coefficient_finite"
+                ),
+                "a_content_latent_finite_fraction": scalar(
+                    "a_content_latent_finite"
+                ),
+                "public_content_latent_finite_fraction": scalar(
+                    "public_content_latent_finite"
+                ),
+                "decoded_coefficient_finite_fraction": scalar(
+                    "decoded_coefficient_finite"
+                ),
+                "decoded_coefficient_absolute_maximum": scalar(
+                    "decoded_coefficient_absolute_maximum"
                 ),
                 "ground_truth_sparse_rows": int(scalar("ground_truth_rows")),
                 "source_distribution": {

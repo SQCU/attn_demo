@@ -108,7 +108,10 @@ def _prepare_sparse_coefficient_document_layout_kernel(
     document_scale_counts,
     normalization_metadata_values,
     OFFSET_SCALE_STRIDE: tl.constexpr,
-    STAT_DOCUMENT_STRIDE: tl.constexpr,
+    SQUARED_DOCUMENT_STRIDE: tl.constexpr,
+    SQUARED_SCALE_STRIDE: tl.constexpr,
+    NONZERO_DOCUMENT_STRIDE: tl.constexpr,
+    NONZERO_SCALE_STRIDE: tl.constexpr,
     PREFIX_SCALE_STRIDE: tl.constexpr,
     SCALE_INPUT_DOCUMENT_STRIDE: tl.constexpr,
     METADATA_DOCUMENT_STRIDE: tl.constexpr,
@@ -142,12 +145,16 @@ def _prepare_sparse_coefficient_document_layout_kernel(
         mask=live,
     )
     squared = tl.load(
-        scale_squared_sums + document * STAT_DOCUMENT_STRIDE + scale,
+        scale_squared_sums
+        + document * SQUARED_DOCUMENT_STRIDE
+        + scale * SQUARED_SCALE_STRIDE,
         mask=live,
         other=0.0,
     ).to(tl.float32)
     valid = tl.load(
-        scale_nonzero_counts + document * STAT_DOCUMENT_STRIDE + scale,
+        scale_nonzero_counts
+        + document * NONZERO_DOCUMENT_STRIDE
+        + scale * NONZERO_SCALE_STRIDE,
         mask=live,
         other=0,
     ).to(tl.float32)
@@ -440,8 +447,17 @@ def prepare_sparse_coefficient_tokens(
         coefficients.document_scale_counts,
         workspace.normalization_metadata.physical_values,
         OFFSET_SCALE_STRIDE=coefficients.scale_document_offsets.stride(0),
-        STAT_DOCUMENT_STRIDE=(
+        SQUARED_DOCUMENT_STRIDE=(
             coefficients.ground_truth_scale_squared_sums.stride(0)
+        ),
+        SQUARED_SCALE_STRIDE=(
+            coefficients.ground_truth_scale_squared_sums.stride(1)
+        ),
+        NONZERO_DOCUMENT_STRIDE=(
+            coefficients.ground_truth_scale_nonzero_counts.stride(0)
+        ),
+        NONZERO_SCALE_STRIDE=(
+            coefficients.ground_truth_scale_nonzero_counts.stride(1)
         ),
         PREFIX_SCALE_STRIDE=workspace.scale_document_prefixes.stride(0),
         SCALE_INPUT_DOCUMENT_STRIDE=(
