@@ -1716,9 +1716,10 @@ def _produce_sparse_regions_kernel(
     BLOCK: tl.constexpr,
 ):
     lane = tl.arange(0, BLOCK)
-    root_index = tl.program_id(0) * BLOCK + lane
-    document = root_index // maximum_root_cells
-    root_rank = root_index - document * maximum_root_cells
+    root_index = (tl.program_id(0) * BLOCK + lane).to(tl.int64)
+    root_stride = maximum_root_cells.to(tl.int64)
+    document = root_index // root_stride
+    root_rank = root_index - document * root_stride
     document_live = document < documents
     kind = tl.load(document_kind_ids + document, mask=document_live, other=0)
     artifact_id = tl.load(
