@@ -993,8 +993,16 @@ def retire_batch(
         with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
             slot.workspace = _allocate_workspace(
                 source,
-                row_capacity=max(required_rows, current.row_capacity * 2),
-                work_capacity=max(required_work, current.work_capacity * 2),
+                row_capacity=(
+                    max(required_rows, current.row_capacity * 2)
+                    if status & (16 | 32)
+                    else current.row_capacity
+                ),
+                work_capacity=(
+                    max(required_work, current.work_capacity * 2)
+                    if status & (1 | 8)
+                    else current.work_capacity
+                ),
                 document_capacity=current.document_capacity,
                 scale_capacity=current.maximum_scale_count,
             )
