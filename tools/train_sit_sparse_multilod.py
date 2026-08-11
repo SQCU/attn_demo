@@ -597,8 +597,9 @@ def train(
             island_id=island_id,
             island_count=island_count,
         )
+        phase_trace.end("source_operand_staging")
         coefficients = _retire_source(data_module, current[2])
-        phase_trace.end("source_synthesis")
+        phase_trace.end("source_coefficient_traversal")
         documents = coefficients.document_scale_counts.shape[0]
         scales = coefficients.ground_truth_scale_squared_sums.shape[1]
         rows = coefficients.values.shape[0]
