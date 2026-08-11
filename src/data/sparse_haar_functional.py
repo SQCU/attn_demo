@@ -16,6 +16,10 @@ from __future__ import annotations
 import torch
 import triton
 import triton.language as tl
+from dc_attention.sparse_keyed_segmented_reduce import (
+    sparse_keyed_segmented_reduce,
+    sparse_keyed_segmented_reduction_workspace,
+)
 
 
 @triton.jit
@@ -332,50 +336,22 @@ def stable_reduce_sparse_keyed_sums(
     output_ordinals: torch.Tensor,
     output_values: torch.Tensor,
     output_logical_count: torch.Tensor,
+    workspace: torch.Tensor,
 ) -> None:
-    """Reduce equal sparse keys and publish document/scale/Morton order."""
+    """Radix-sort equal sparse keys and sum their contiguous segments."""
 
-    sentinel = torch.iinfo(torch.int64).max
-    order = torch.argsort(ordinals, stable=True)
-    order = order[torch.argsort(scale_ids[order], stable=True)]
-    order = order[torch.argsort(document_ids[order], stable=True)]
-    sorted_documents = document_ids[order]
-    sorted_scales = scale_ids[order]
-    sorted_ordinals = ordinals[order]
-    sorted_values = values[order]
-    live = sorted_documents != sentinel
-    prior_equal = (
-        (sorted_documents == torch.roll(sorted_documents, 1))
-        & (sorted_scales == torch.roll(sorted_scales, 1))
-        & (sorted_ordinals == torch.roll(sorted_ordinals, 1))
+    sparse_keyed_segmented_reduce(
+        document_ids,
+        scale_ids,
+        ordinals,
+        values,
+        output_document_ids,
+        output_scale_ids,
+        output_ordinals,
+        output_values,
+        output_logical_count,
+        workspace,
     )
-    starts = live & (~prior_equal | (torch.arange(
-        document_ids.shape[0], device=document_ids.device
-    ) == 0))
-    groups = torch.cumsum(starts.to(torch.int64), dim=0) - 1
-    targets = torch.clamp(groups, min=0)
-    output_document_ids.fill_(sentinel)
-    output_scale_ids.fill_(sentinel)
-    output_ordinals.fill_(sentinel)
-    output_values.zero_()
-    start_documents = torch.where(starts, sorted_documents, sentinel)
-    start_scales = torch.where(starts, sorted_scales, sentinel)
-    start_ordinals = torch.where(starts, sorted_ordinals, sentinel)
-    output_document_ids.scatter_reduce_(
-        0, targets, start_documents, reduce="amin", include_self=True
-    )
-    output_scale_ids.scatter_reduce_(
-        0, targets, start_scales, reduce="amin", include_self=True
-    )
-    output_ordinals.scatter_reduce_(
-        0, targets, start_ordinals, reduce="amin", include_self=True
-    )
-    output_values.index_add_(
-        0,
-        targets,
-        sorted_values * live[:, None].to(sorted_values.dtype),
-    )
-    output_logical_count.copy_(torch.sum(starts.to(torch.int64)))
 
 
 def haar_coefficients_from_child_moments(
@@ -507,5 +483,6 @@ __all__ = [
     "scatter_sparse_point_haar_contributions",
     "scatter_sparse_ztc_closure",
     "sparse_parseval_rms",
+    "sparse_keyed_segmented_reduction_workspace",
     "stable_reduce_sparse_keyed_sums",
 ]

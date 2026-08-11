@@ -94,6 +94,7 @@ from .sparse_haar_functional import (
     pack_reduced_ztc_masks,
     scatter_sparse_point_haar_contributions,
     scatter_sparse_ztc_closure,
+    sparse_keyed_segmented_reduction_workspace,
     sparse_parseval_rms,
     stable_reduce_sparse_keyed_sums,
 )
@@ -343,6 +344,7 @@ __all__ = [
     "pack_reduced_ztc_masks",
     "scatter_sparse_point_haar_contributions",
     "scatter_sparse_ztc_closure",
+    "sparse_keyed_segmented_reduction_workspace",
     "sparse_parseval_rms",
     "stable_reduce_sparse_keyed_sums",
 ]
