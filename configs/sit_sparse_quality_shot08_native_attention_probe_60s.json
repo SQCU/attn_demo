@@ -3,10 +3,12 @@
   "name": "sit_sparse_quality_shot08_native_attention_probe_60s",
   "model": {
     "encoder_backbone": {
-      "attention_backend": "native-fwd-v3"
+      "attention_backend": "native-fwd-v3",
+      "native_kernel_target": "sm120"
     },
     "decoder_backbone": {
-      "attention_backend": "native-fwd-v3"
+      "attention_backend": "native-fwd-v3",
+      "native_kernel_target": "sm120"
     }
   },
   "checkpoint": {
