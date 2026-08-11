@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 
 import torch
 import triton
@@ -21,17 +22,25 @@ class SparsePolicyOperandArena:
     b_estimator_selections: torch.Tensor
 
 
-def estimator_probability_from_perplexity(
-    perplexity: float,
+def estimator_probability_from_route_nll(
+    route_nll: float,
 ) -> float:
-    """Map uniform-to-certain route quality onto GT-to-model sampling."""
+    """Map uniform-to-certain route quality onto GT-to-model sampling.
 
+    Work in cross-entropy space.  Computing perplexity first can overflow for
+    an early confidently-wrong field and permanently poison an arithmetic EMA,
+    even after the estimator becomes useful.
+    """
+
+    uniform_nll = math.log(EPSILON_ZTC_MASK_CATEGORY_COUNT)
+    if not math.isfinite(route_nll) or route_nll >= uniform_nll:
+        return 0.0
     return min(
         1.0,
         max(
             0.0,
             (
-                EPSILON_ZTC_MASK_CATEGORY_COUNT - float(perplexity)
+                EPSILON_ZTC_MASK_CATEGORY_COUNT - math.exp(float(route_nll))
             ) / (EPSILON_ZTC_MASK_CATEGORY_COUNT - 1),
         ),
     )
@@ -142,6 +151,6 @@ __all__ = [
     "EPSILON_ZTC_MASK_CATEGORY_COUNT",
     "SparsePolicyOperandArena",
     "allocate_sparse_policy_operand_arena",
-    "estimator_probability_from_perplexity",
+    "estimator_probability_from_route_nll",
     "fill_sparse_policy_operand_arena",
 ]

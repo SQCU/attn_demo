@@ -39,7 +39,7 @@ from src.data import (  # noqa: E402
     ScaleSupportCurriculum,
     allocate_sparse_coefficient_token_workspace,
     allocate_sparse_policy_operand_arena,
-    estimator_probability_from_perplexity,
+    estimator_probability_from_route_nll,
     fill_sparse_policy_operand_arena,
     open_sparse_multilod_autoencoding_data_module,
 )
@@ -412,8 +412,8 @@ def train(
         "images_seen": 0,
         "local_images_seen": 0,
         "training_seconds": 0.0,
-        "a_route_perplexity_ema": float(category_count),
-        "b_route_perplexity_ema": float(category_count),
+        "a_route_nll_ema": math.log(float(category_count)),
+        "b_route_nll_ema": math.log(float(category_count)),
         "resolution_curriculum": curriculum.state_dict(),
     }
     checkpoint = (
@@ -580,14 +580,14 @@ def train(
         values = observation.collect(wait=wait)
         if values is None:
             return False
-        ema_weight = float(training["perplexity_ema_new_weight"])
-        state["a_route_perplexity_ema"] = (
-            (1.0 - ema_weight) * float(state["a_route_perplexity_ema"])
-            + ema_weight * values["a_route_perplexity"][0]
+        ema_weight = float(training["route_nll_ema_new_weight"])
+        state["a_route_nll_ema"] = (
+            (1.0 - ema_weight) * float(state["a_route_nll_ema"])
+            + ema_weight * values["a_route_nll"][0]
         )
-        state["b_route_perplexity_ema"] = (
-            (1.0 - ema_weight) * float(state["b_route_perplexity_ema"])
-            + ema_weight * values["b_route_perplexity"][0]
+        state["b_route_nll_ema"] = (
+            (1.0 - ema_weight) * float(state["b_route_nll_ema"])
+            + ema_weight * values["b_route_nll"][0]
         )
         documents = payload["documents"]
         scales = payload["scales"]
@@ -720,11 +720,11 @@ def train(
                 prediction_dtype=dtype,
             )
         phase_trace.end("sparse_coefficient_resolution")
-        a_probability = estimator_probability_from_perplexity(
-            float(state["a_route_perplexity_ema"])
+        a_probability = estimator_probability_from_route_nll(
+            float(state["a_route_nll_ema"])
         )
-        b_probability = estimator_probability_from_perplexity(
-            float(state["b_route_perplexity_ema"])
+        b_probability = estimator_probability_from_route_nll(
+            float(state["b_route_nll_ema"])
         )
         fill_sparse_policy_operand_arena(
             policy_arena,
@@ -905,8 +905,8 @@ def train(
                 model_forward.encoding.metadata_document_offsets.diff()
             )
             control_values = {
-                "a_route_perplexity": losses.a_route_perplexity.detach(),
-                "b_route_perplexity": losses.b_route_perplexity.detach(),
+                "a_route_nll": losses.a_route_nll.detach(),
+                "b_route_nll": losses.b_route_nll.detach(),
                 "a_estimator_documents": a_authored.sum().reshape(1),
                 "b_estimator_documents": b_authored.sum().reshape(1),
                 "a_ground_truth_rows": (
@@ -945,8 +945,8 @@ def train(
             if control_world_size > 1:
                 for value in control_values.values():
                     distributed.all_reduce(value)
-                control_values["a_route_perplexity"].div_(control_world_size)
-                control_values["b_route_perplexity"].div_(control_world_size)
+                control_values["a_route_nll"].div_(control_world_size)
+                control_values["b_route_nll"].div_(control_world_size)
             pending_control.append((
                 _AsynchronousObservation(control_values),
                 {
@@ -1271,8 +1271,12 @@ def train(
                 "b_route_accuracy": scalar("b_route_accuracy"),
                 "a_route_perplexity": scalar("a_route_perplexity"),
                 "b_route_perplexity": scalar("b_route_perplexity"),
-                "a_route_perplexity_ema": state["a_route_perplexity_ema"],
-                "b_route_perplexity_ema": state["b_route_perplexity_ema"],
+                "a_route_perplexity_ema": math.exp(
+                    min(float(state["a_route_nll_ema"]), 80.0)
+                ),
+                "b_route_perplexity_ema": math.exp(
+                    min(float(state["b_route_nll_ema"]), 80.0)
+                ),
                 "a_estimator_probability": a_probability,
                 "b_estimator_probability": b_probability,
                 "a_estimator_selection_fraction": scalar("a_selected_fraction"),

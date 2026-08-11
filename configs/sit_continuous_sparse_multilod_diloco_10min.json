@@ -91,7 +91,7 @@
     "sample_key_start": 5000000,
     "control_update_every_steps": 8,
     "telemetry_every_steps": 16,
-    "perplexity_ema_new_weight": 0.1,
+    "route_nll_ema_new_weight": 0.1,
     "policy_sampling": {
       "a_loss_weight": 0.1,
       "b_loss_weight": 0.1,

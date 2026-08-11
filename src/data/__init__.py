@@ -81,7 +81,7 @@ from .sparse_policy_operands_triton import (
     EPSILON_ZTC_MASK_CATEGORY_COUNT,
     SparsePolicyOperandArena,
     allocate_sparse_policy_operand_arena,
-    estimator_probability_from_perplexity,
+    estimator_probability_from_route_nll,
     fill_sparse_policy_operand_arena,
 )
 from .analytic_sparse_haar import (
@@ -318,7 +318,7 @@ __all__ = [
     "sparse_tree_law_to",
     "sparse_tree_route_from_coefficients",
     "sparse_ztc_chain_image",
-    "estimator_probability_from_perplexity",
+    "estimator_probability_from_route_nll",
     "fill_sparse_policy_operand_arena",
     "prepare_sparse_multilod_metadata",
     "SampledDyadicImageGeometry",
