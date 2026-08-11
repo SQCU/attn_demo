@@ -16,6 +16,7 @@ class PackedAnalyticFieldGeometry:
     image_sizes: torch.Tensor
     levels: torch.Tensor
     relative_epsilon: torch.Tensor
+    analysis_relative_epsilon: torch.Tensor
     log_relative_epsilon: torch.Tensor
     support_document_ids: torch.Tensor
     support_bounds: torch.Tensor

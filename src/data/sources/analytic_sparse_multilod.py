@@ -85,6 +85,7 @@ class _SourceSlot:
     device_documents: torch.Tensor
     device_support_bounds: torch.Tensor
     device_relative_epsilon: torch.Tensor
+    device_analysis_relative_epsilon: torch.Tensor
     device_log_relative_epsilon: torch.Tensor
     host_status: torch.Tensor
     host_logical_row_count: torch.Tensor
@@ -386,6 +387,9 @@ def _empty_slot(
             documents, 4, dtype=torch.int64, device=device
         ),
         device_relative_epsilon=torch.empty(
+            documents, dtype=torch.float32, device=device
+        ),
+        device_analysis_relative_epsilon=torch.empty(
             documents, dtype=torch.float32, device=device
         ),
         device_log_relative_epsilon=torch.empty(
@@ -803,6 +807,9 @@ def _stage_operands(
             minimum_log2=source.epsilon_minimum_log2,
             maximum_log2=source.epsilon_maximum_log2,
         )
+        slot.device_analysis_relative_epsilon[:count].fill_(
+            2.0**source.epsilon_minimum_log2
+        )
         maximum_root_rows = (
             source.target_coarsest_dimension**2
             + source.cells_per_brick
@@ -812,6 +819,9 @@ def _stage_operands(
             image_sizes=device_sizes,
             levels=device_levels,
             relative_epsilon=slot.device_relative_epsilon[:count],
+            analysis_relative_epsilon=(
+                slot.device_analysis_relative_epsilon[:count]
+            ),
             log_relative_epsilon=(
                 slot.device_log_relative_epsilon[:count]
             ),
@@ -870,6 +880,7 @@ def _launch_production(
             geometry.image_sizes,
             geometry.levels,
             geometry.relative_epsilon,
+            geometry.analysis_relative_epsilon,
             program.document_kind_ids,
             program.document_artifact_ids,
             program.document_float_values,
