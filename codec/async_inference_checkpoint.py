@@ -53,6 +53,7 @@ class AsyncInferenceCheckpointWriter:
             max_workers=1,
             thread_name_prefix="sit-intermittent-eval",
         )
+        self.last_future = None
         self.after_save = after_save
 
     def _write(
@@ -115,18 +116,19 @@ class AsyncInferenceCheckpointWriter:
             captured_envelope,
             host_state,
         )
+        self.last_future = slot["future"]
         return True
 
     def finish(self) -> Path | None:
-        """Join the one outstanding terminal job during trainer shutdown."""
+        """Join the ordered snapshot queue during trainer shutdown."""
 
-        results = tuple(
-            slot["future"].result()
-            for slot in self.slots
-            if slot["future"] is not None
+        result = (
+            None
+            if self.last_future is None
+            else self.last_future.result()
         )
         self.executor.shutdown(wait=True)
-        return None if not results else results[-1]
+        return result
 
 
 def checkpoint_evaluation_callback(
