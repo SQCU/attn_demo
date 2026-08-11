@@ -1,0 +1,13 @@
+{
+  "experiment_configuration": "configs/sit_sparse_quality_shot07_single_layer_state_probe_60s.json",
+  "name": "sit_sparse_quality_shot09_finite_attention_carrier_probe_60s",
+  "checkpoint": {
+    "directory": "runs/sit_sparse_quality_shot09_finite_attention_carrier_probe_60s"
+  },
+  "telemetry": {
+    "path": "runs/sit_sparse_quality_shot09_finite_attention_carrier_probe_60s/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_sparse_quality_shot09_finite_attention_carrier_probe_60s"
+  }
+}
