@@ -1,0 +1,28 @@
+{
+  "experiment_configuration": "configs/sit_continuous_sparse_multilod_access_bounded_diloco_10min.json",
+  "name": "sit_sparse_quality_shot11_finite_baseline_10min",
+  "model": {
+    "encoder_backbone": {
+      "ffn": {
+        "router_bias_update_rate": 0.0
+      }
+    },
+    "decoder_backbone": {
+      "ffn": {
+        "router_bias_update_rate": 0.0
+      }
+    }
+  },
+  "training": {
+    "telemetry_every_steps": 8
+  },
+  "checkpoint": {
+    "directory": "runs/sit_sparse_quality_shot11_finite_baseline_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_sparse_quality_shot11_finite_baseline_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_sparse_quality_shot11_finite_baseline_10min"
+  }
+}
