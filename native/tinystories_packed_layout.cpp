@@ -269,6 +269,8 @@ void render_compact_text(
       const int64_t count_position = cursor++;
       output[cursor++] = std::nearbyint(delay * std::cos(angle) * 65536.0);
       output[cursor++] = std::nearbyint(delay * std::sin(angle) * 65536.0);
+      const int64_t leaf_capacity_position = cursor++;
+      const int64_t tree_offset_position = cursor++;
       const size_t lines_per_block = std::max<size_t>(
           1, lines.size() / static_cast<size_t>(requested_blocks));
       size_t line_cursor = 0;
@@ -314,6 +316,42 @@ void render_compact_text(
         line_cursor = line_stop;
       }
       output[count_position] = glyph_count;
+      int64_t leaf_capacity = 1;
+      while (leaf_capacity < glyph_count) leaf_capacity *= 2;
+      const int64_t tree_offset = 7 + glyph_count * 3;
+      if (document * stride + tree_offset + leaf_capacity * 8 > (document + 1) * stride) {
+        throw std::runtime_error("compact text renderer BVH arena is too small");
+      }
+      output[leaf_capacity_position] = leaf_capacity;
+      output[tree_offset_position] = tree_offset;
+      const int64_t expansion = std::ceil(std::max(
+          std::abs(delay * std::cos(angle)),
+          std::abs(delay * std::sin(angle)))) + 1;
+      const int64_t base = document * stride;
+      for (int64_t leaf = 0; leaf < leaf_capacity; ++leaf) {
+        const int64_t node = base + tree_offset + (leaf_capacity + leaf) * 4;
+        if (leaf < glyph_count) {
+          const int64_t record = base + 7 + leaf * 3;
+          const int64_t phase_glyph = output[record];
+          const int64_t* phase_box = phase_boxes + phase_glyph * 6;
+          output[node] = output[record + 2] - expansion;
+          output[node + 1] = output[record + 1] - expansion;
+          output[node + 2] = output[record + 2] + phase_box[5] + expansion;
+          output[node + 3] = output[record + 1] + phase_box[4] + expansion;
+        } else {
+          output[node] = output[node + 1] = 1 << 30;
+          output[node + 2] = output[node + 3] = -(1 << 30);
+        }
+      }
+      for (int64_t parent = leaf_capacity - 1; parent >= 1; --parent) {
+        const int64_t node = base + tree_offset + parent * 4;
+        const int64_t left = base + tree_offset + parent * 8;
+        const int64_t right = left + 4;
+        output[node] = std::min(output[left], output[right]);
+        output[node + 1] = std::min(output[left + 1], output[right + 1]);
+        output[node + 2] = std::max(output[left + 2], output[right + 2]);
+        output[node + 3] = std::max(output[left + 3], output[right + 3]);
+      }
       artifact_ids[document] = style * 4 + background;
     }
   });

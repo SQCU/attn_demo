@@ -49,29 +49,36 @@ def _text_region_alpha(
     count = tl.load(integer_parameter + 2, mask=active, other=0).to(tl.int64)
     shift_x = tl.load(integer_parameter + 3, mask=active, other=0).to(tl.float32) * (1.0 / 65536.0)
     shift_y = tl.load(integer_parameter + 4, mask=active, other=0).to(tl.float32) * (1.0 / 65536.0)
-    glyph_index = tl.zeros(top.shape, tl.int64)
+    leaf_capacity = tl.load(integer_parameter + 5, mask=active, other=1).to(tl.int64)
+    tree_offset = tl.load(integer_parameter + 6, mask=active, other=7).to(tl.int64)
+    node_index = tl.ones(top.shape, tl.int64)
     present = tl.zeros(top.shape, tl.int1)
     alpha0 = tl.zeros(top.shape, tl.int64)
     alpha1 = tl.zeros(top.shape, tl.int64)
     alpha2 = tl.zeros(top.shape, tl.int64)
-    scanning = active & (glyph_index < count)
+    scanning = active & (count > 0)
     while tl.sum(scanning.to(tl.int32), axis=0) > 0:
-        record = integer_parameter + 5 + glyph_index * 3
-        phase_glyph = tl.load(record, mask=scanning, other=0).to(tl.int64)
-        glyph_left = tl.load(record + 1, mask=scanning, other=0).to(tl.int64)
-        glyph_top = tl.load(record + 2, mask=scanning, other=0).to(tl.int64)
-        phase_box = phase_boxes + phase_glyph * 6
-        glyph_width = tl.load(phase_box + 4, mask=scanning, other=0).to(tl.int64)
-        glyph_height = tl.load(phase_box + 5, mask=scanning, other=0).to(tl.int64)
-        expansion = tl.ceil(tl.maximum(tl.abs(shift_x), tl.abs(shift_y))).to(tl.int64) + 1
+        node = integer_parameter + tree_offset + node_index * 4
+        node_top = tl.load(node, mask=scanning, other=1 << 30).to(tl.int64)
+        node_left = tl.load(node + 1, mask=scanning, other=1 << 30).to(tl.int64)
+        node_bottom = tl.load(node + 2, mask=scanning, other=-(1 << 30)).to(tl.int64)
+        node_right = tl.load(node + 3, mask=scanning, other=-(1 << 30)).to(tl.int64)
         intersects = scanning & (
-            (glyph_left - expansion < left + size)
-            & (glyph_left + glyph_width + expansion > left)
-            & (glyph_top - expansion < top + size)
-            & (glyph_top + glyph_height + expansion > top)
+            (node_left < left + size)
+            & (node_right > left)
+            & (node_top < top + size)
+            & (node_bottom > top)
         )
-        present |= intersects
-        leaf_glyph = intersects & (size == 1)
+        is_leaf = node_index >= leaf_capacity
+        glyph_index = node_index - leaf_capacity
+        valid_leaf = is_leaf & (glyph_index < count)
+        found = intersects & valid_leaf
+        present |= found
+        record = integer_parameter + 7 + glyph_index * 3
+        phase_glyph = tl.load(record, mask=found, other=0).to(tl.int64)
+        glyph_left = tl.load(record + 1, mask=found, other=0).to(tl.int64)
+        glyph_top = tl.load(record + 2, mask=found, other=0).to(tl.int64)
+        leaf_glyph = found & (size == 1)
         coverage = tl.load(coverage_offsets + phase_glyph, mask=leaf_glyph, other=0).to(tl.int64)
         coverage_stop = tl.load(coverage_offsets + phase_glyph + 1, mask=leaf_glyph, other=0).to(tl.int64)
         covering = leaf_glyph & (coverage < coverage_stop)
@@ -104,8 +111,16 @@ def _text_region_alpha(
                             alpha2 = tl.where(selected, _combine_alpha(alpha2, contribution), alpha2)
             coverage += covering.to(tl.int64)
             covering = leaf_glyph & (coverage < coverage_stop)
-        glyph_index += scanning.to(tl.int64)
-        scanning = active & (glyph_index < count)
+        descend = intersects & ~is_leaf
+        ascending_node = node_index
+        ascending = scanning & ~descend & ((ascending_node & 1) == 1)
+        while tl.sum(ascending.to(tl.int32), axis=0) > 0:
+            ascending_node = tl.where(ascending, ascending_node >> 1, ascending_node)
+            ascending = scanning & ~descend & (ascending_node > 0) & ((ascending_node & 1) == 1)
+        sibling = tl.where(ascending_node > 0, ascending_node + 1, 0)
+        node_index = tl.where(descend, node_index * 2, sibling)
+        node_index = tl.where(present & (size != 1), 0, node_index)
+        scanning = active & (node_index > 0) & ((size == 1) | ~present)
     return present, alpha0 | (alpha1 << 8) | (alpha2 << 16)
 
 
