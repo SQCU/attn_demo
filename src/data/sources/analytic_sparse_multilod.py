@@ -21,10 +21,6 @@ from src.data.analytic_source_operands_triton import (
     finalize_mixed_source_operands,
 )
 from src.data.configuration import load_data_source_configuration
-from src.data.dragon_draw_params_aot import (
-    draw_dragon_params_out,
-    load_dragon_draw_params_artifact,
-)
 from src.data.dragon_field_artifact import load_dragon_field_artifact
 from src.data.image_serialization import ImageCoefficientSerialization
 from src.data.source_sampling_aot import (
@@ -34,6 +30,15 @@ from src.data.source_sampling_aot import (
 )
 from src.data.source_epsilon_sampling_triton import (
     fill_source_epsilon_schedule,
+)
+from src.data.sparse_dataset_renderer import (
+    SparseRendererBinding,
+    prepare_sparse_dataset_renderers,
+)
+from src.data.sparse_renderers import (
+    checkerboard_binding,
+    dragon_binding,
+    solid_binding,
 )
 from src.data.tinystories_sparse_page_program import (
     PackedTinyStoriesSparsePages,
@@ -57,9 +62,9 @@ class _SourceSlot:
     local_ids: torch.Tensor
     image_sizes: torch.Tensor
     levels: torch.Tensor
-    dragon_parameters: torch.Tensor
     workspace: PackedAnalyticTraversalWorkspace
     device_sample_ids: torch.Tensor
+    device_local_ids: torch.Tensor
     device_kind_ids: torch.Tensor
     device_image_sizes: torch.Tensor
     device_levels: torch.Tensor
@@ -137,7 +142,7 @@ class AnalyticSparseMultiLODSource:
     artifact_float_values: torch.Tensor
     artifact_integer_values: torch.Tensor
     kind_artifact_descriptors: torch.Tensor
-    empty_float_values: torch.Tensor
+    renderer_bindings: tuple[SparseRendererBinding, ...]
     text_pages: TinyStoriesSparsePageSource | None
     initial_row_capacity: int
     initial_work_capacity: int
@@ -303,13 +308,6 @@ def _empty_slot(
         document_capacity=documents,
         scale_capacity=source.initial_scale_capacity,
     )
-    dragon_parameters = torch.zeros(
-        documents,
-        DRAGON_PARAMETER_WIDTH,
-        dtype=torch.float32,
-        pin_memory=True,
-    )
-    dragon_parameters[:, 1] = 1.0
     device_parameters = torch.empty(
         documents, DRAGON_PARAMETER_WIDTH, dtype=torch.float32, device=device
     )
@@ -319,9 +317,11 @@ def _empty_slot(
         local_ids=torch.empty(documents, **host_i64),
         image_sizes=torch.empty(documents, 2, **host_i64),
         levels=torch.empty(documents, **host_i64),
-        dragon_parameters=dragon_parameters,
         workspace=workspace,
         device_sample_ids=torch.empty(
+            documents, dtype=torch.int64, device=device
+        ),
+        device_local_ids=torch.empty(
             documents, dtype=torch.int64, device=device
         ),
         device_kind_ids=torch.empty(documents, dtype=torch.int64, device=device),
@@ -400,8 +400,6 @@ def open_source(
         else _mapping(text["dragon_background"])
     )
     dragon_artifact_config = dragon if dragon is not None else dragon_background
-    if dragon_artifact_config is not None:
-        load_dragon_draw_params_artifact()
     text_pages = (
         None if text is None else open_tinystories_sparse_page_source(text)
     )
@@ -514,9 +512,28 @@ def open_source(
         artifact_float_values=artifact_float,
         artifact_integer_values=artifact_integer,
         kind_artifact_descriptors=descriptors,
-        empty_float_values=torch.zeros(
-            DRAGON_PARAMETER_WIDTH, dtype=torch.float32, device=device
-        ),
+        renderer_bindings=tuple((
+            dragon_binding(
+                device, dragon_sheet_count, dragon_sampling_seed
+            ),
+            *(
+                ()
+                if text is None
+                else (
+                    solid_binding(
+                        device,
+                        text["solid_background_rgb"],
+                        int(text["sampling_seed"]),
+                    ),
+                    checkerboard_binding(
+                        device,
+                        text["checkerboard_rgb"],
+                        text["checkerboard_cycles"],
+                        int(text["sampling_seed"]),
+                    ),
+                )
+            ),
+        )),
         text_pages=text_pages,
         initial_row_capacity=int(workspace_values["initial_row_capacity"]),
         initial_work_capacity=int(workspace_values["initial_work_capacity"]),
@@ -605,7 +622,6 @@ def _stage_operands(
     slot = source.slots[staged.slot_index]
     count = staged.document_count
     scale_count = staged.maximum_scale_count
-    parameters = slot.dragon_parameters[:count]
     sizes = slot.image_sizes[:count]
     levels = slot.levels[:count]
     kinds = slot.kind_ids[:count]
@@ -628,23 +644,6 @@ def _stage_operands(
         levels,
         maximum_scale_count=scale_count,
     )
-    if source.has_dragon_artifact:
-        draw_dragon_params_out(
-            local_ids,
-            kinds,
-            parameters,
-            dragon_kind=DRAGON_KIND,
-            sheet_count=source.dragon_sheet_count,
-            sampling_seed=source.dragon_sampling_seed,
-        )
-        draw_dragon_params_out(
-            local_ids,
-            kinds,
-            parameters,
-            dragon_kind=TEXT_KIND,
-            sheet_count=source.dragon_sheet_count,
-            sampling_seed=source.dragon_sampling_seed,
-        )
     pages = (
         None
         if source.text_pages is None
@@ -653,7 +652,6 @@ def _stage_operands(
             local_ids,
             kinds,
             sizes,
-            parameters,
             text_kind=TEXT_KIND,
         )
     )
@@ -671,15 +669,16 @@ def _stage_operands(
         _reserve_integer_values(slot, integer_capacity, source.device)
         device_kinds = slot.device_kind_ids[:count]
         device_sample_ids = slot.device_sample_ids[:count]
+        device_local_ids = slot.device_local_ids[:count]
         device_sizes = slot.device_image_sizes[:count]
         device_levels = slot.device_levels[:count]
         device_parameters = slot.device_parameters[:count]
         device_offsets = slot.device_integer_offsets[: count + 1]
         device_sample_ids.copy_(staged.sample_ids, non_blocking=True)
+        device_local_ids.copy_(local_ids, non_blocking=True)
         device_kinds.copy_(kinds, non_blocking=True)
         device_sizes.copy_(sizes, non_blocking=True)
         device_levels.copy_(levels, non_blocking=True)
-        device_parameters.copy_(parameters, non_blocking=True)
         if pages is None:
             device_offsets.zero_()
             slot.device_integer_values[0] = 0
@@ -695,6 +694,16 @@ def _stage_operands(
                 pages.source_parameter_bytes.view(count, 32),
                 non_blocking=True,
             )
+        prepare_sparse_dataset_renderers(
+            source.renderer_bindings,
+            device_local_ids,
+            device_kinds,
+            slot.device_integer_values,
+            device_offsets,
+            device_parameters,
+            dragon_kind=DRAGON_KIND,
+            text_kind=TEXT_KIND,
+        )
         finalize_mixed_source_operands(
             device_kinds,
             device_parameters,

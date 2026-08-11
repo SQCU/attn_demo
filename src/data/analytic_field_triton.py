@@ -8,12 +8,18 @@ from triton.language.extra.cuda import libdevice
 
 DRAGON_KIND = 1
 TEXT_KIND = 2
+TEXT_SOLID_RENDERER = 2
+TEXT_CHECKERBOARD_RENDERER = 3
+TEXT_DRAGON_RENDERER = 4
 DESCRIPTOR_WIDTH = 16
 CHANNELS = 3
 FIELD_STACK_SIZE = 32
 TEXT_ENTRY_STRIDE = 2
 DRAGON_KIND_TL = tl.constexpr(DRAGON_KIND)
 TEXT_KIND_TL = tl.constexpr(TEXT_KIND)
+TEXT_SOLID_RENDERER_TL = tl.constexpr(TEXT_SOLID_RENDERER)
+TEXT_CHECKERBOARD_RENDERER_TL = tl.constexpr(TEXT_CHECKERBOARD_RENDERER)
+TEXT_DRAGON_RENDERER_TL = tl.constexpr(TEXT_DRAGON_RENDERER)
 DESCRIPTOR_WIDTH_TL = tl.constexpr(DESCRIPTOR_WIDTH)
 CHANNELS_TL = tl.constexpr(CHANNELS)
 TEXT_ENTRY_STRIDE_TL = tl.constexpr(TEXT_ENTRY_STRIDE)
@@ -609,9 +615,6 @@ def _evaluate_field_node(
             active,
         )
     else:
-        background_kind = tl.load(
-            integer_parameter, mask=active, other=0
-        ).to(tl.int64)
         first_key = _text_morton_key(
             top, left, max_bits + 1
         )
@@ -622,33 +625,28 @@ def _evaluate_field_node(
             stop_key,
             active,
         )
-        checker_classification = _checkerboard_classify(
-            parameter, top, left, size, height, width
-        )
-        dragon_classification = _dragon_classify(
-            parameter,
-            artifact_id,
-            artifact_float_values,
-            artifact_integer_values,
-            dragon_descriptor,
-            top,
-            left,
-            size,
-            height,
-            width,
-            active,
-        )
-        classification = tl.where(
-            background_kind == 0,
-            1,
-            tl.where(
-                background_kind == 1,
-                checker_classification,
-                dragon_classification,
-            ),
-        ).to(tl.int32)
+        if KIND == TEXT_SOLID_RENDERER_TL:
+            classification = tl.full(top.shape, 1, tl.int32)
+        elif KIND == TEXT_CHECKERBOARD_RENDERER_TL:
+            classification = _checkerboard_classify(
+                parameter, top, left, size, height, width
+            )
+        else:
+            classification = _dragon_classify(
+                parameter,
+                artifact_id,
+                artifact_float_values,
+                artifact_integer_values,
+                dragon_descriptor,
+                top,
+                left,
+                size,
+                height,
+                width,
+                active,
+            )
     leaf = size == 1
-    if KIND == TEXT_KIND_TL:
+    if KIND != DRAGON_KIND_TL:
         resolved = (
             outside
             | leaf
@@ -656,7 +654,7 @@ def _evaluate_field_node(
         )
     else:
         resolved = outside | (fully_inside & (classification != 0)) | leaf
-    if KIND == TEXT_KIND_TL:
+    if KIND != DRAGON_KIND_TL:
         resolved_class = tl.where(
             outside,
             5,
@@ -678,7 +676,7 @@ def _evaluate_field_node(
     square0 = tl.zeros(top.shape, tl.float32)
     square1 = tl.zeros(top.shape, tl.float32)
     square2 = tl.zeros(top.shape, tl.float32)
-    if KIND == DRAGON_KIND_TL or KIND == TEXT_KIND_TL:
+    if KIND == DRAGON_KIND_TL or KIND == TEXT_DRAGON_RENDERER_TL:
         (
             background_area,
             background_sine_sum,
@@ -748,74 +746,66 @@ def _evaluate_field_node(
             )
         else:
             solid_value = tl.load(parameter + 18 + channel)
-            checker_value = tl.where(
-                classification == 2,
-                tl.load(parameter + 18 + channel),
-                tl.load(parameter + 21 + channel),
-            )
-            dragon_background_sum, dragon_background_square = (
-                _background_channel_sums(
-                    parameter,
-                    background_area,
-                    background_sine_sum,
-                    background_sine_square,
-                    channel,
+            if KIND == TEXT_SOLID_RENDERER_TL:
+                base_sum = solid_value * area
+                base_square = solid_value * solid_value * area
+                base_point = solid_value
+            elif KIND == TEXT_CHECKERBOARD_RENDERER_TL:
+                checker_value = tl.where(
+                    classification == 2,
+                    tl.load(parameter + 18 + channel),
+                    tl.load(parameter + 21 + channel),
                 )
-            )
-            dragon_foreground = tl.where(
-                classification == 2,
-                tl.load(parameter + 12 + channel),
-                tl.load(parameter + 15 + channel),
-            )
-            point_background = (
-                tl.load(parameter + 18 + channel) * (1.0 - dragon_blend)
-                + tl.load(parameter + 21 + channel) * dragon_blend
-            )
-            point_foreground = tl.where(
-                dragon_signed > 0.0,
-                tl.load(parameter + 12 + channel),
-                tl.load(parameter + 15 + channel),
-            )
-            dragon_point = (
-                point_background * (1.0 - dragon_alpha)
-                + point_foreground * dragon_alpha
-            )
-            dragon_sum = tl.where(
-                classification == 1,
-                dragon_background_sum,
-                tl.where(
-                    classification >= 2,
-                    dragon_foreground * area,
-                    dragon_point,
-                ),
-            )
-            dragon_square = tl.where(
-                classification == 1,
-                dragon_background_square,
-                tl.where(
-                    classification >= 2,
-                    dragon_foreground * dragon_foreground * area,
-                    dragon_point * dragon_point,
-                ),
-            )
-            base_sum = tl.where(
-                background_kind == 0,
-                solid_value * area,
-                tl.where(
-                    background_kind == 1,
-                    checker_value * area,
-                    dragon_sum,
-                ),
-            )
-            base_square = tl.where(
-                background_kind == 0,
-                solid_value * solid_value * area,
-                tl.where(
-                    background_kind == 1,
-                    checker_value * checker_value * area,
-                    dragon_square,
-                ),
-            )
+                base_sum = checker_value * area
+                base_square = checker_value * checker_value * area
+                base_point = checker_value
+            else:
+                dragon_background_sum, dragon_background_square = (
+                    _background_channel_sums(
+                        parameter,
+                        background_area,
+                        background_sine_sum,
+                        background_sine_square,
+                        channel,
+                    )
+                )
+                dragon_foreground = tl.where(
+                    classification == 2,
+                    tl.load(parameter + 12 + channel),
+                    tl.load(parameter + 15 + channel),
+                )
+                point_background = (
+                    tl.load(parameter + 18 + channel) * (1.0 - dragon_blend)
+                    + tl.load(parameter + 21 + channel) * dragon_blend
+                )
+                point_foreground = tl.where(
+                    dragon_signed > 0.0,
+                    tl.load(parameter + 12 + channel),
+                    tl.load(parameter + 15 + channel),
+                )
+                dragon_point = (
+                    point_background * (1.0 - dragon_alpha)
+                    + point_foreground * dragon_alpha
+                )
+                base_sum = tl.where(
+                    classification == 1,
+                    dragon_background_sum,
+                    tl.where(
+                        classification >= 2,
+                        dragon_foreground * area,
+                        dragon_point,
+                    ),
+                )
+                base_square = tl.where(
+                    classification == 1,
+                    dragon_background_square,
+                    tl.where(
+                        classification >= 2,
+                        dragon_foreground * dragon_foreground * area,
+                        dragon_point * dragon_point,
+                    ),
+                )
+                base_point = dragon_point
             alpha = (
                 ((text_alpha >> (channel * 8)) & 255).to(tl.float32)
                 * (1.0 / 255.0)
@@ -826,15 +816,6 @@ def _evaluate_field_node(
             foreground = (
                 ((foreground_rgb >> (channel * 8)) & 255).to(tl.float32)
                 * (1.0 / 255.0)
-            )
-            base_point = tl.where(
-                background_kind == 0,
-                solid_value,
-                tl.where(
-                    background_kind == 1,
-                    checker_value,
-                    dragon_point,
-                ),
             )
             composited = base_point * (1.0 - alpha) + foreground * alpha
             value_sum = tl.where(
@@ -927,13 +908,22 @@ def _evaluate_roots_dfs_block(
     )
     document = tl.load(row_documents + row_index, mask=active, other=0)
     kind = tl.load(document_kind_ids + document, mask=active, other=0)
+    artifact_id = tl.load(
+        document_artifact_ids + document, mask=active, other=0
+    )
     supported = (kind == DRAGON_KIND_TL) | (kind == TEXT_KIND_TL)
     if ACTIVE_KIND == DRAGON_KIND_TL:
         unsupported = tl.sum(
             (active & ~supported).to(tl.int32), axis=0
         ) != 0
         tl.atomic_or(status, 2, mask=unsupported)
-    active &= kind == ACTIVE_KIND
+    if ACTIVE_KIND == DRAGON_KIND_TL:
+        active &= kind == DRAGON_KIND_TL
+    else:
+        active &= (
+            (kind == TEXT_KIND_TL)
+            & ((artifact_id & 3) == (ACTIVE_KIND - TEXT_SOLID_RENDERER_TL))
+        )
     level = tl.load(levels + document, mask=active, other=0)
     exponent = tl.where(scale <= 1, level, level - scale + 1)
     span = 1 << exponent
@@ -981,9 +971,6 @@ def _evaluate_roots_dfs_block(
     )
     size_stack = _stack_write(
         size_stack, stack_pointer, stack_slots, root_size, active
-    )
-    artifact_id = tl.load(
-        document_artifact_ids + document, mask=active, other=0
     )
     float_offset = tl.load(
         document_float_offsets + document, mask=active, other=0
@@ -1306,6 +1293,7 @@ def _emit_rows_block(
     document_rms,
     document_square_sums,
     document_kind_ids,
+    document_artifact_ids,
     document_float_values,
     document_float_offsets,
     work_classes,
@@ -1331,7 +1319,16 @@ def _emit_rows_block(
     )
     document = tl.load(row_documents + row_index, mask=live, other=0)
     kind = tl.load(document_kind_ids + document, mask=live, other=0)
-    live &= kind == ACTIVE_KIND
+    artifact_id = tl.load(
+        document_artifact_ids + document, mask=live, other=0
+    )
+    if ACTIVE_KIND == DRAGON_KIND_TL:
+        live &= kind == DRAGON_KIND_TL
+    else:
+        live &= (
+            (kind == TEXT_KIND_TL)
+            & ((artifact_id & 3) == (ACTIVE_KIND - TEXT_SOLID_RENDERER_TL))
+        )
     scale = tl.load(row_scales + row_index, mask=live, other=0)
     level = tl.load(levels + document, mask=live, other=0)
     exponent = tl.where(scale <= 1, level, level - scale + 1)
@@ -1540,6 +1537,7 @@ def _emit_rows_kernel(
     document_rms,
     document_square_sums,
     document_kind_ids,
+    document_artifact_ids,
     document_float_values,
     document_float_offsets,
     work_classes,
@@ -1577,6 +1575,7 @@ def _emit_rows_kernel(
             document_rms,
             document_square_sums,
             document_kind_ids,
+            document_artifact_ids,
             document_float_values,
             document_float_offsets,
             work_classes,
@@ -1689,7 +1688,12 @@ def _execute_cuda(
         128, triton.cdiv(initialization_capacity, dfs_block)
     )
     emit_programs = min(128, triton.cdiv(row_capacity, block))
-    for active_kind in (DRAGON_KIND, TEXT_KIND):
+    for active_kind in (
+        DRAGON_KIND,
+        TEXT_SOLID_RENDERER,
+        TEXT_CHECKERBOARD_RENDERER,
+        TEXT_DRAGON_RENDERER,
+    ):
         _evaluate_roots_dfs_kernel[(dfs_programs,)](
             document_kind_ids,
             document_artifact_ids,
@@ -1722,7 +1726,12 @@ def _execute_cuda(
             ACTIVE_KIND=active_kind,
             row_programs=dfs_programs,
         )
-    for active_kind in (DRAGON_KIND, TEXT_KIND):
+    for active_kind in (
+        DRAGON_KIND,
+        TEXT_SOLID_RENDERER,
+        TEXT_CHECKERBOARD_RENDERER,
+        TEXT_DRAGON_RENDERER,
+    ):
         _emit_rows_kernel[(emit_programs,)](
             row_offsets,
             row_documents,
@@ -1738,6 +1747,7 @@ def _execute_cuda(
             document_rms,
             document_square_sums,
             document_kind_ids,
+            document_artifact_ids,
             document_float_values,
             document_float_offsets,
             work_classes,

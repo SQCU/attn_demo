@@ -69,9 +69,6 @@ class TinyStoriesSparsePageSource:
     glyphs: PackedGlyphCoverageSlabs
     text_block_counts: torch.Tensor
     background_styles: torch.Tensor
-    solid_background_rgb: torch.Tensor
-    checkerboard_rgb: torch.Tensor
-    checkerboard_cycles: torch.Tensor
     foreground_rgb: torch.Tensor
     chromatic_delay_pixels: torch.Tensor
     chromatic_contrast: float
@@ -86,7 +83,6 @@ class TinyStoriesSparsePageSource:
         sample_ids: torch.Tensor,
         kind_ids: torch.Tensor,
         image_sizes: torch.Tensor,
-        float_parameters: torch.Tensor,
         *,
         text_kind: int,
     ) -> PackedTinyStoriesSparsePages:
@@ -141,9 +137,6 @@ class TinyStoriesSparsePageSource:
             self.glyphs.coverage_alpha,
             self.text_block_counts,
             self.background_styles,
-            self.solid_background_rgb,
-            self.checkerboard_rgb,
-            self.checkerboard_cycles,
             self.foreground_rgb,
             self.chromatic_delay_pixels,
             self.chromatic_contrast,
@@ -152,7 +145,6 @@ class TinyStoriesSparsePageSource:
             self.margin_fraction,
             self.minimum_margin,
             records.capacity_overflow,
-            float_parameters,
             publication.integer_values,
             publication.integer_offsets,
             publication.artifact_ids,
@@ -242,15 +234,6 @@ def open_tinystories_sparse_page_source(
             ),
             dtype=torch.int64,
             pin_memory=True,
-        ),
-        solid_background_rgb=torch.tensor(
-            values["solid_background_rgb"], dtype=torch.uint8, pin_memory=True
-        ),
-        checkerboard_rgb=torch.tensor(
-            values["checkerboard_rgb"], dtype=torch.uint8, pin_memory=True
-        ),
-        checkerboard_cycles=torch.tensor(
-            values["checkerboard_cycles"], dtype=torch.float32, pin_memory=True
         ),
         foreground_rgb=torch.tensor(
             values["foreground_rgb"], dtype=torch.uint8, pin_memory=True
