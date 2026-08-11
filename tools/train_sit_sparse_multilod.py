@@ -832,6 +832,23 @@ def train(
                 ).abs().amax()
                 for gradient in synchronizer.gradients()
             ))
+            parameter_finite_fractions = torch.stack(tuple(
+                torch.isfinite(parameter).to(torch.float32).mean()
+                for parameter in model.parameters()
+                if parameter.requires_grad
+            ))
+            parameter_nonfinite_counts = torch.stack(tuple(
+                torch.logical_not(torch.isfinite(parameter)).sum()
+                for parameter in model.parameters()
+                if parameter.requires_grad
+            ))
+            parameter_finite_absolute_maxima = torch.stack(tuple(
+                torch.nan_to_num(
+                    parameter.float(), nan=0.0, posinf=0.0, neginf=0.0
+                ).abs().amax()
+                for parameter in model.parameters()
+                if parameter.requires_grad
+            ))
         finite_value = finite.to(torch.int32)
         if world_size > 1 and not diloco_enabled:
             distributed.all_reduce(finite_value, op=distributed.ReduceOp.MIN)
@@ -1097,6 +1114,11 @@ def train(
                 "gradient_finite_absolute_maxima": (
                     gradient_finite_absolute_maxima
                 ),
+                "parameter_finite_fractions": parameter_finite_fractions,
+                "parameter_nonfinite_counts": parameter_nonfinite_counts,
+                "parameter_finite_absolute_maxima": (
+                    parameter_finite_absolute_maxima
+                ),
                 "executed_scale_js": tree_statistics.scale_row_distribution_js,
                 "executed_row_ratio": tree_statistics.reconstructed_to_target_row_ratio,
                 "successor_mask_js": tree_statistics.successor_mask_distribution_js,
@@ -1159,6 +1181,26 @@ def train(
                         values["gradient_finite_absolute_maxima"],
                         strict=True,
                     )
+                if nonfinite_count
+            }
+            nonfinite_model_parameters = {
+                name: {
+                    "nonfinite_coordinates": int(nonfinite_count),
+                    "finite_fraction": finite_fraction,
+                    "finite_absolute_maximum": finite_absolute_maximum,
+                }
+                for (
+                    name,
+                    finite_fraction,
+                    nonfinite_count,
+                    finite_absolute_maximum,
+                ) in zip(
+                    gradient_parameter_names,
+                    values["parameter_finite_fractions"],
+                    values["parameter_nonfinite_counts"],
+                    values["parameter_finite_absolute_maxima"],
+                    strict=True,
+                )
                 if nonfinite_count
             }
 
@@ -1325,6 +1367,7 @@ def train(
                 "nonfinite_gradient_parameters": (
                     nonfinite_gradient_parameters
                 ),
+                "nonfinite_model_parameters": nonfinite_model_parameters,
                 "finite_since_report": bool(scalar("finite_since_report")),
                 "curriculum": latest_curriculum,
                 "diloco": None if diloco is None else diloco.telemetry(),
