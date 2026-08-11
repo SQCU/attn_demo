@@ -1,0 +1,13 @@
+{
+  "experiment_configuration": "configs/sit_continuous_sparse_multilod_diloco_10min.json",
+  "name": "sit_sparse_epsilon_ztc_field_restored_10min",
+  "checkpoint": {
+    "directory": "runs/sit_sparse_epsilon_ztc_field_restored_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_sparse_epsilon_ztc_field_restored_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_sparse_epsilon_ztc_field_restored_10min"
+  }
+}
