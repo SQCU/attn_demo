@@ -11,6 +11,8 @@ def _program_forward_kernel(
     document_ids,
     row_base,
     stage_ids,
+    token_document_offsets,
+    active_stage_counts,
     atom_codes,
     atom_biases,
     logical_row_count,
@@ -29,6 +31,12 @@ def _program_forward_kernel(
     document = tl.load(document_ids + base + row, mask=live, other=0).to(
         tl.int64
     )
+    active_stages = tl.load(
+        active_stage_counts + document, mask=live, other=0
+    ).to(tl.int32)
+    token_start = tl.load(
+        token_document_offsets + document, mask=live, other=0
+    ).to(tl.int64)
     feature = tl.load(
         features + row * LATENT_DIM + dimensions,
         mask=live & dimension_live,
@@ -36,21 +44,27 @@ def _program_forward_kernel(
     ).to(tl.float32)
     value = 0.0
     for stage in tl.static_range(STAGE_COUNT):
+        stage_live = live & (stage < active_stages)
         code = tl.load(
-            stage_ids + document * STAGE_COUNT + stage
+            stage_ids + token_start + stage,
+            mask=stage_live,
+            other=0,
         ).to(tl.int64)
         atom_offset = (
             ((stage * CODEBOOK_SIZE + code) * 8 + coordinate) * LATENT_DIM
         )
         atom = tl.load(
             atom_codes + atom_offset + dimensions,
-            mask=dimension_live,
+            mask=stage_live & dimension_live,
             other=0.0,
         ).to(tl.float32)
-        value += tl.sum(feature * atom, axis=0)
-        value += tl.load(
-            atom_biases + (stage * CODEBOOK_SIZE + code) * 8 + coordinate
+        contribution = tl.sum(feature * atom, axis=0)
+        contribution += tl.load(
+            atom_biases + (stage * CODEBOOK_SIZE + code) * 8 + coordinate,
+            mask=stage_live,
+            other=0.0,
         ).to(tl.float32)
+        value += contribution
     tl.store(output + row * 8 + coordinate, tl.where(live, value, 0.0))
 
 
@@ -60,6 +74,8 @@ def _program_feature_backward_kernel(
     document_ids,
     row_base,
     stage_ids,
+    token_document_offsets,
+    active_stage_counts,
     atom_codes,
     logical_row_count,
     feature_gradient,
@@ -76,10 +92,19 @@ def _program_feature_backward_kernel(
     document = tl.load(document_ids + base + row, mask=live, other=0).to(
         tl.int64
     )
+    active_stages = tl.load(
+        active_stage_counts + document, mask=live, other=0
+    ).to(tl.int32)
+    token_start = tl.load(
+        token_document_offsets + document, mask=live, other=0
+    ).to(tl.int64)
     gradient = tl.zeros((LATENT_BLOCK,), tl.float32)
     for stage in tl.static_range(STAGE_COUNT):
+        stage_live = live & (stage < active_stages)
         code = tl.load(
-            stage_ids + document * STAGE_COUNT + stage
+            stage_ids + token_start + stage,
+            mask=stage_live,
+            other=0,
         ).to(tl.int64)
         for coordinate in tl.static_range(8):
             output_value_gradient = tl.load(
@@ -91,7 +116,7 @@ def _program_feature_backward_kernel(
             )
             atom = tl.load(
                 atom_codes + atom_offset + dimensions,
-                mask=live & dimension_live,
+                mask=stage_live & dimension_live,
                 other=0.0,
             ).to(tl.float32)
             gradient += output_value_gradient * atom
@@ -109,6 +134,8 @@ def _program_parameter_backward_kernel(
     document_offsets,
     row_base,
     stage_ids,
+    token_document_offsets,
+    active_stage_counts,
     atom_gradient,
     bias_gradient,
     LATENT_DIM: tl.constexpr,
@@ -125,6 +152,8 @@ def _program_parameter_backward_kernel(
     base = tl.load(row_base)
     start = tl.load(document_offsets + document).to(tl.int64) - base
     stop = tl.load(document_offsets + document + 1).to(tl.int64) - base
+    active_stages = tl.load(active_stage_counts + document).to(tl.int32)
+    token_start = tl.load(token_document_offsets + document).to(tl.int64)
     atom_value_gradient = tl.zeros((LATENT_BLOCK,), tl.float32)
     bias_value_gradient = 0.0
     for row_start in range(start, stop, ROW_BLOCK):
@@ -135,6 +164,7 @@ def _program_parameter_backward_kernel(
             mask=row_live,
             other=0.0,
         ).to(tl.float32)
+        gradient = tl.where(stage < active_stages, gradient, 0.0)
         feature = tl.load(
             features + rows[:, None] * LATENT_DIM + dimensions[None, :],
             mask=row_live[:, None] & dimension_live[None, :],
@@ -146,7 +176,9 @@ def _program_parameter_backward_kernel(
         )
         bias_value_gradient += tl.sum(gradient, axis=0)
     code = tl.load(
-        stage_ids + document * STAGE_COUNT + stage
+        stage_ids + token_start + stage,
+        mask=stage < active_stages,
+        other=0,
     ).to(tl.int64)
     parameter = (stage * CODEBOOK_SIZE + code) * 8 + coordinate
     tl.atomic_add(bias_gradient + parameter, bias_value_gradient)
@@ -166,6 +198,8 @@ class _SparseProgramProjection(torch.autograd.Function):
         document_offsets: torch.Tensor,
         row_base: torch.Tensor,
         stage_ids: torch.Tensor,
+        token_document_offsets: torch.Tensor,
+        active_stage_counts: torch.Tensor,
         atom_codes: torch.Tensor,
         atom_biases: torch.Tensor,
         logical_row_count: torch.Tensor,
@@ -182,6 +216,8 @@ class _SparseProgramProjection(torch.autograd.Function):
             document_ids,
             row_base,
             stage_ids,
+            token_document_offsets,
+            active_stage_counts,
             atom_codes,
             atom_biases,
             logical_row_count,
@@ -198,6 +234,8 @@ class _SparseProgramProjection(torch.autograd.Function):
             document_offsets,
             row_base,
             stage_ids,
+            token_document_offsets,
+            active_stage_counts,
             atom_codes,
             logical_row_count,
         )
@@ -213,6 +251,8 @@ class _SparseProgramProjection(torch.autograd.Function):
             document_offsets,
             row_base,
             stage_ids,
+            token_document_offsets,
+            active_stage_counts,
             atom_codes,
             logical_row_count,
         ) = ctx.saved_tensors
@@ -233,6 +273,8 @@ class _SparseProgramProjection(torch.autograd.Function):
             document_ids,
             row_base,
             stage_ids,
+            token_document_offsets,
+            active_stage_counts,
             atom_codes,
             logical_row_count,
             feature_gradient,
@@ -252,6 +294,8 @@ class _SparseProgramProjection(torch.autograd.Function):
             document_offsets,
             row_base,
             stage_ids,
+            token_document_offsets,
+            active_stage_counts,
             atom_gradient,
             bias_gradient,
             LATENT_DIM=latent_dim,
@@ -263,6 +307,8 @@ class _SparseProgramProjection(torch.autograd.Function):
         )
         return (
             feature_gradient,
+            None,
+            None,
             None,
             None,
             None,
@@ -279,6 +325,8 @@ def sparse_epsilon_ztc_program_contributions(
     document_offsets: torch.Tensor,
     row_base: torch.Tensor,
     stage_ids: torch.Tensor,
+    token_document_offsets: torch.Tensor,
+    active_stage_counts: torch.Tensor,
     atom_codes: torch.Tensor,
     atom_biases: torch.Tensor,
     logical_row_count: torch.Tensor | None = None,
@@ -295,6 +343,8 @@ def sparse_epsilon_ztc_program_contributions(
         document_offsets,
         row_base,
         stage_ids,
+        token_document_offsets,
+        active_stage_counts,
         atom_codes,
         atom_biases,
         logical_row_count,

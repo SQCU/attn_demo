@@ -206,8 +206,18 @@ class SparseMultiLODDataModule:
         self,
         staged: StagedAnalyticSparseBatch | StagedSparseZTCChainBatch,
         maximum_scale_count: int,
+        *,
+        depth_step_probability: float | None = None,
+        epsilon_anchor_probability: float | None = None,
+        source_member_weights: tuple[float, ...] | None = None,
     ) -> None:
-        self.source.stage_batch(staged, maximum_scale_count)
+        self.source.stage_batch(
+            staged,
+            maximum_scale_count,
+            depth_step_probability=depth_step_probability,
+            epsilon_anchor_probability=epsilon_anchor_probability,
+            source_member_weights=source_member_weights,
+        )
 
     def retire_coefficient_program(
         self,

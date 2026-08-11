@@ -305,31 +305,32 @@ def sparse_multilod_losses(
 ) -> SparseMultiLODLosses:
     """Score one A-to-encoder-to-B-to-decoder operation.
 
-    The corpus rows define coefficient and continuous ε-ZTC field targets.
-    A missed target address is scored as an implicit-zero decode; an excess
-    executed address has an explicit zero target. B learns exact critical edge
-    locations and A distills B on the same sparse
-    addresses. The sampled route remains only an execution operand; it never
-    becomes a label and no repair mask participates.
+    The sampled counted route defines the coefficient-value presentation; the
+    existing field objectives decide whether that route was correct.  This
+    prevents coefficient regression from asking the decoder to hallucinate
+    values which the sampled ZTC declared absent.  No second support mask is
+    constructed here: execution and target rows share the model-authored
+    counted address join.
     """
     decoding = model_forward.decoding
     coefficients = prepared.ground_truth_coefficients
     policy_targets = model_forward.on_policy_targets
     scale_count = coefficients.scale_offsets.shape[0] - 1
+    target_execution = policy_targets.execution
     prediction_positions = workspace.coefficient.prediction_positions[
-        :coefficients.scale_ids.shape[0]
+        :target_execution.scale_ids.shape[0]
     ]
     prediction_present = workspace.coefficient.prediction_present[
-        :coefficients.scale_ids.shape[0]
+        :target_execution.scale_ids.shape[0]
     ]
     sparse_scale_ordered_lookup(
-        coefficients.scale_ids,
-        coefficients.document_ids,
-        coefficients.ordinals,
+        target_execution.scale_ids,
+        target_execution.document_ids,
+        target_execution.ordinals,
         decoding.scale_ids,
         decoding.document_ids,
         decoding.ordinals,
-        logical_query_count=coefficients.logical_row_count,
+        logical_query_count=target_execution.logical_row_count,
         logical_source_count=decoding.logical_row_count,
         source_positions=prediction_positions,
         matched=prediction_present,
@@ -341,13 +342,13 @@ def sparse_multilod_losses(
         prediction_valid_counts=policy_targets.valid_counts,
         prediction_target_present=policy_targets.present,
         logical_prediction_rows=decoding.logical_row_count,
-        target=coefficients.values,
-        target_scale_ids=coefficients.scale_ids,
-        target_document_ids=coefficients.document_ids,
-        target_valid_counts=coefficients.valid_counts,
+        target=policy_targets.values,
+        target_scale_ids=target_execution.scale_ids,
+        target_document_ids=target_execution.document_ids,
+        target_valid_counts=policy_targets.valid_counts,
         prediction_positions=prediction_positions,
         prediction_present=prediction_present,
-        logical_target_rows=coefficients.logical_row_count,
+        logical_target_rows=target_execution.logical_row_count,
         document_rms_square=coefficients.document_rms.float().square(),
         relative_epsilons=relative_epsilons,
         workspace=workspace.coefficient,
@@ -359,10 +360,7 @@ def sparse_multilod_losses(
     scale_statistics = statistics.scale_document.to(accumulation_dtype)
     scalar_counts = statistics.scalar_counts.to(accumulation_dtype)
     raw_scale_scalar_counts = scalar_counts.sum(1)
-    exact_nonzero = (
-        coefficients.ground_truth_scale_nonzero_counts.transpose(0, 1)
-        .to(accumulation_dtype)
-    )
+    exact_nonzero = scalar_counts.detach()
     normalization_scalar_counts = exact_nonzero.sum(1).clamp_min(1.0)
     exact_input_scales = (
         prepared.coefficient_tokens.document_scale_input_scales.transpose(0, 1)

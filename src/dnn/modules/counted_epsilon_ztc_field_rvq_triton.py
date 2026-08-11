@@ -49,6 +49,7 @@ class CountedEpsilonZTCFieldRVQWorkspace:
     public_precision: torch.Tensor
     fit_statistics: torch.Tensor
     fit_loss: torch.Tensor
+    token_ids: torch.Tensor
     token_document_offsets: torch.Tensor
     entropy_counts: torch.Tensor
     entropy_bits_per_document: torch.Tensor
@@ -126,6 +127,9 @@ def allocate_counted_epsilon_ztc_field_rvq_workspace(
             device=device,
         ),
         fit_loss=torch.empty((), dtype=torch.float32, device=device),
+        token_ids=torch.empty(
+            document_capacity * stage_count, dtype=torch.int64, device=device
+        ),
         token_document_offsets=torch.empty(
             document_capacity + 1, dtype=torch.int64, device=device
         ),
@@ -283,7 +287,6 @@ def prepare_counted_epsilon_ztc_documents(
 
 @triton.jit
 def _initialize_program_statistics_kernel(
-    token_offsets,
     entropy_counts,
     entropy_bits,
     DOCUMENTS: tl.constexpr,
@@ -298,11 +301,6 @@ def _initialize_program_statistics_kernel(
     while index_start < item_count:
         indices = index_start + lanes
         tl.store(
-            token_offsets + indices,
-            indices * STAGES,
-            mask=indices <= DOCUMENTS,
-        )
-        tl.store(
             entropy_counts + indices,
             0.0,
             mask=indices < STAGES * CODEBOOK_SIZE,
@@ -312,8 +310,53 @@ def _initialize_program_statistics_kernel(
 
 
 @triton.jit
+def _program_token_offsets_kernel(
+    active_stage_counts,
+    token_offsets,
+    DOCUMENTS: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    document = tl.arange(0, BLOCK)
+    count = tl.load(
+        active_stage_counts + document,
+        mask=document < DOCUMENTS,
+        other=0,
+    ).to(tl.int64)
+    inclusive = tl.cumsum(count, axis=0)
+    tl.store(
+        token_offsets + document,
+        inclusive - count,
+        mask=document <= DOCUMENTS,
+    )
+
+
+@triton.jit
+def _pack_program_ids_kernel(
+    stage_ids,
+    active_stage_counts,
+    token_offsets,
+    token_ids,
+    DOCUMENTS: tl.constexpr,
+    STAGES: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    document = tl.program_id(0)
+    stage = tl.arange(0, BLOCK)
+    active = tl.load(active_stage_counts + document).to(tl.int32)
+    live = (document < DOCUMENTS) & (stage < STAGES) & (stage < active)
+    source = tl.load(
+        stage_ids + document * STAGES + stage,
+        mask=live,
+        other=0,
+    )
+    destination = tl.load(token_offsets + document).to(tl.int64)
+    tl.store(token_ids + destination + stage, source, mask=live)
+
+
+@triton.jit
 def _count_program_ids_kernel(
     stage_ids,
+    active_stage_counts,
     entropy_counts,
     DOCUMENTS: tl.constexpr,
     STAGES: tl.constexpr,
@@ -324,10 +367,11 @@ def _count_program_ids_kernel(
     document_step = tl.num_programs(0)
     while document < DOCUMENTS:
         code = tl.load(stage_ids + document * STAGES + stage).to(tl.int64)
+        active = stage < tl.load(active_stage_counts + document)
         tl.atomic_add(
             entropy_counts + stage * CODEBOOK_SIZE + code,
             1.0,
-            mask=stage < STAGES,
+            mask=(stage < STAGES) & active,
         )
         document += document_step
 
@@ -348,7 +392,8 @@ def _program_entropy_kernel(
         mask=live,
         other=0.0,
     ).to(tl.float32)
-    denominator = DOCUMENTS + (DOCUMENTS == 0)
+    denominator = tl.sum(tl.where(live, count, 0.0), axis=0)
+    denominator = tl.maximum(denominator, 1.0)
     probability = count / denominator
     contribution = tl.where(
         probability > 0.0,
@@ -361,8 +406,9 @@ def _program_entropy_kernel(
 def publish_counted_epsilon_ztc_program_statistics(
     workspace: CountedEpsilonZTCFieldRVQWorkspace,
     stage_ids: torch.Tensor,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Publish fixed token offsets and entropy without transient tensors."""
+    active_stage_counts: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Publish active-prefix token offsets and entropy without transients."""
 
     document_count = stage_ids.shape[0]
     item_count = max(
@@ -372,13 +418,27 @@ def publish_counted_epsilon_ztc_program_statistics(
     _initialize_program_statistics_kernel[
         (_rvq_program_count(item_count, 128),)
     ](
-        workspace.token_document_offsets,
         workspace.entropy_counts,
         workspace.entropy_bits_per_document,
         DOCUMENTS=document_count,
         STAGES=workspace.stage_count,
         CODEBOOK_SIZE=workspace.codebook_size,
         BLOCK=128,
+    )
+    _program_token_offsets_kernel[(1,)](
+        active_stage_counts,
+        workspace.token_document_offsets,
+        DOCUMENTS=document_count,
+        BLOCK=triton.next_power_of_2(document_count + 1),
+    )
+    _pack_program_ids_kernel[(document_count,)](
+        stage_ids,
+        active_stage_counts,
+        workspace.token_document_offsets,
+        workspace.token_ids,
+        DOCUMENTS=document_count,
+        STAGES=workspace.stage_count,
+        BLOCK=triton.next_power_of_2(workspace.stage_count),
     )
     _count_program_ids_kernel[
         (
@@ -387,6 +447,7 @@ def publish_counted_epsilon_ztc_program_statistics(
         )
     ](
         stage_ids,
+        active_stage_counts,
         workspace.entropy_counts,
         DOCUMENTS=document_count,
         STAGES=workspace.stage_count,
@@ -400,6 +461,7 @@ def publish_counted_epsilon_ztc_program_statistics(
         BLOCK=triton.next_power_of_2(workspace.codebook_size),
     )
     return (
+        workspace.token_ids[: document_count * workspace.stage_count],
         workspace.token_document_offsets[: document_count + 1],
         workspace.entropy_bits_per_document,
     )

@@ -86,6 +86,15 @@ def run(configuration_path: Path) -> dict[str, object]:
     use_ground_truth = torch.zeros(
         document_capacity, dtype=torch.bool, device=device
     )
+    rvq_temperatures = torch.zeros(
+        document_capacity, dtype=torch.float32, device=device
+    )
+    rvq_stage_counts = torch.full(
+        (document_capacity,),
+        model.config.epsilon_ztc_field.rvq_stage_count,
+        dtype=torch.int32,
+        device=device,
+    )
     with torch.no_grad():
         _phase("nfe_begin")
         result = model(
@@ -93,6 +102,12 @@ def run(configuration_path: Path) -> dict[str, object]:
             workspace=workspace,
             a_estimator_selections=use_ground_truth,
             b_estimator_selections=use_ground_truth,
+            a_rvq_sampling_temperatures=rvq_temperatures,
+            b_rvq_sampling_temperatures=rvq_temperatures,
+            a_rvq_active_stage_counts=rvq_stage_counts,
+            b_rvq_active_stage_counts=rvq_stage_counts,
+            rvq_rng_counter=0,
+            rvq_rng_seed=0,
         )
     torch.cuda.synchronize(device)
     _phase("nfe_complete")

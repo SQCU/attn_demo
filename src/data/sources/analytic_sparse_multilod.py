@@ -165,8 +165,19 @@ class AnalyticSparseMultiLODSource:
         self,
         staged: StagedAnalyticSparseBatch,
         maximum_scale_count: int,
+        *,
+        depth_step_probability: float | None = None,
+        epsilon_anchor_probability: float | None = None,
+        source_member_weights: tuple[float, ...] | None = None,
     ) -> None:
-        stage_batch(self, staged, maximum_scale_count)
+        stage_batch(
+            self,
+            staged,
+            maximum_scale_count,
+            depth_step_probability=depth_step_probability,
+            epsilon_anchor_probability=epsilon_anchor_probability,
+            source_member_weights=source_member_weights,
+        )
 
     def retire_batch(
         self, staged: StagedAnalyticSparseBatch
@@ -930,10 +941,38 @@ def stage_batch(
     source: AnalyticSparseMultiLODSource,
     staged: StagedAnalyticSparseBatch,
     maximum_scale_count: int,
+    *,
+    depth_step_probability: float | None = None,
+    epsilon_anchor_probability: float | None = None,
+    source_member_weights: tuple[float, ...] | None = None,
 ) -> None:
     """Launch exact mixed preparation and sparse production asynchronously."""
 
     staged.maximum_scale_count = maximum_scale_count
+    if depth_step_probability is not None:
+        source.geometry_float_parameters[:, 2].fill_(
+            float(depth_step_probability)
+        )
+    if epsilon_anchor_probability is not None:
+        source.epsilon_anchor_probability = float(epsilon_anchor_probability)
+    if source_member_weights is not None:
+        if len(source_member_weights) != source.member_weights.numel():
+            raise ValueError("source-member schedule disagrees with mixture")
+        total = sum(max(0.0, value) for value in source_member_weights)
+        if total <= 0.0:
+            raise ValueError("source-member schedule has no probability mass")
+        quantized = [
+            round(
+                max(0.0, value) / total * 1_000_000
+            )
+            for value in source_member_weights
+        ]
+        divisor = 0
+        for value in quantized:
+            divisor = math.gcd(divisor, value)
+        divisor = max(divisor, 1)
+        for member, value in enumerate(quantized):
+            source.member_weights[member] = value // divisor
     slot = source.slots[staged.slot_index]
     if (
         maximum_scale_count > slot.workspace.maximum_scale_count

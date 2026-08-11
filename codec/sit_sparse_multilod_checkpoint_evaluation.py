@@ -117,6 +117,15 @@ def _execute_public_codec(
         dtype=torch.bool,
         device=reference.device,
     )
+    rvq_temperatures = torch.zeros(
+        document_count, dtype=torch.float32, device=reference.device
+    )
+    rvq_stage_counts = torch.full(
+        (document_count,),
+        model.config.epsilon_ztc_field.rvq_stage_count,
+        dtype=torch.int32,
+        device=reference.device,
+    )
     while True:
         workspace = model.allocate_execution_workspace(
             reference,
@@ -129,6 +138,12 @@ def _execute_public_codec(
             workspace=workspace,
             a_estimator_selections=selections,
             b_estimator_selections=selections,
+            a_rvq_sampling_temperatures=rvq_temperatures,
+            b_rvq_sampling_temperatures=rvq_temperatures,
+            a_rvq_active_stage_counts=rvq_stage_counts,
+            b_rvq_active_stage_counts=rvq_stage_counts,
+            rvq_rng_counter=0,
+            rvq_rng_seed=0,
         )
         status = int(
             torch.bitwise_or(forward.a_route.status, forward.b_route.status)

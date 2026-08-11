@@ -201,13 +201,11 @@ class SparseMultiLODGeometryHeader(NamedTuple):
 class SparseMultiLODOnPolicyTargets(NamedTuple):
     """Sparse targets aligned to the B route actually executed by the model.
 
-    ``present`` distinguishes coefficient rows found in the sampled
-    ground-truth tree from policy false positives, whose coefficient target is
-    exactly zero. ``selected_ground_truth_row_count`` counts the join matches,
-    so false negatives need no coefficient-sized selection mask.
-    ``content_latents`` follows B's raw execution exactly; a B row absent from
-    A carries the formal additive-identity latent and remains an ordinary
-    reconstruction operand.
+    Values first pass through A's sampled address join and then B's.  Thus the
+    exact same composed support determines encoder evidence, decoder execution,
+    and coefficient-value supervision. ``present`` identifies B rows retained
+    by that composition, and ``selected_ground_truth_row_count`` counts them
+    without constructing a coefficient-capacity mask.
     """
 
     route: SparseTreeRoute
@@ -784,6 +782,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         self,
         layout: SparseMultiLODEncoderExecutionLayout,
         execution: SparseTreeExecution,
+        active_route_stage_counts: torch.Tensor,
         *,
         backbone_context_length: int,
         field_context_length: int,
@@ -795,6 +794,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             layout.prefixes,
             execution.content_document_offsets,
             execution.logical_row_count,
+            active_route_stage_counts,
             route_literal_terminal=layout.route_literal_terminal,
             metadata_literal_terminal=layout.metadata_literal_terminal,
             field_literal_terminal=layout.field_literal_terminal,
@@ -886,6 +886,8 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         fill_route_embedding_ids(
             workspace,
             code.token_ids,
+            code.token_document_offsets,
+            code.active_stage_counts,
             output_ids,
             codebook_size=codebook_size,
         )
@@ -899,6 +901,10 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         execution: SparseTreeExecution,
         encoder_execution_layout: SparseMultiLODEncoderExecutionLayout,
         index_workspace: SparseMultiLODIndexWorkspace,
+        rvq_sampling_temperatures: torch.Tensor,
+        rvq_active_stage_counts: torch.Tensor,
+        rvq_rng_counter: int,
+        rvq_rng_seed: int,
     ) -> tuple[EpsilonZTCFieldEstimate, torch.Tensor, torch.Tensor]:
         """Apply the common field module once to one complete sparse stream."""
 
@@ -932,6 +938,10 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 ),
             ),
             rvq_workspace,
+            rvq_sampling_temperatures=rvq_sampling_temperatures,
+            rvq_active_stage_counts=rvq_active_stage_counts,
+            rvq_rng_counter=rvq_rng_counter,
+            rvq_rng_seed=rvq_rng_seed,
         )
         return estimate, header_states, packed.values
 
@@ -1107,6 +1117,12 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         workspace: SparseMultiLODExecutionWorkspace,
         a_estimator_selections: torch.Tensor,
         b_estimator_selections: torch.Tensor,
+        a_rvq_sampling_temperatures: torch.Tensor,
+        b_rvq_sampling_temperatures: torch.Tensor,
+        a_rvq_active_stage_counts: torch.Tensor,
+        b_rvq_active_stage_counts: torch.Tensor,
+        rvq_rng_counter: int,
+        rvq_rng_seed: int,
     ) -> SparseMultiLODForward:
         """Execute the sole GT-to-A-to-encoder-to-B-to-decoder program.
 
@@ -1134,6 +1150,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         ground_truth_layout = self._fill_execution_layout(
             workspace.ground_truth_layout,
             source_execution,
+            a_rvq_active_stage_counts,
             backbone_context_length=self.encoder.backbone.config.context_length,
             field_context_length=self.a_epsilon_ztc_estimator.context_length,
         )
@@ -1154,6 +1171,10 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 source_execution,
                 ground_truth_layout,
                 workspace.indices,
+                a_rvq_sampling_temperatures,
+                a_rvq_active_stage_counts,
+                rvq_rng_counter,
+                rvq_rng_seed ^ 0x243F6A88,
             )
         )
         a_program = a_estimate.program
@@ -1184,6 +1205,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         a_layout = self._fill_execution_layout(
             workspace.a_layout,
             a_route.execution,
+            a_rvq_active_stage_counts,
             backbone_context_length=self.encoder.backbone.config.context_length,
             field_context_length=self.b_epsilon_ztc_estimator.context_length,
         )
@@ -1208,6 +1230,10 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 a_route.execution,
                 a_layout,
                 workspace.indices,
+                b_rvq_sampling_temperatures,
+                b_rvq_active_stage_counts,
+                rvq_rng_counter,
+                rvq_rng_seed ^ 0x13198A2E,
             )
         )
         b_program = b_estimate.program
@@ -1290,11 +1316,20 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             b_route.execution.logical_row_count,
             output_rows=b_scale_major_latents.shape[0],
         )
-        b_targets = self._join_policy_targets(
-            prepared,
-            b_route.execution,
-            ground_truth.coefficient_layout_geometry,
-            workspace.joins.b_target_join,
+        b_targets = sparse_route_target_join(
+            query_documents=b_route.execution.document_ids,
+            query_scales=b_route.execution.scale_ids,
+            query_ordinals=b_route.execution.ordinals,
+            logical_query_count=b_route.execution.logical_row_count,
+            source_documents=a_route.execution.document_ids,
+            source_scales=a_route.execution.scale_ids,
+            source_ordinals=a_route.execution.ordinals,
+            logical_source_count=a_route.execution.logical_row_count,
+            source_values=a_targets.values,
+            source_log_critical_epsilon=a_targets.log_critical_epsilon,
+            source_valid_counts=a_targets.valid_counts,
+            layout_geometry=ground_truth.coefficient_layout_geometry,
+            workspace=workspace.joins.b_target_join,
         )
         on_policy_targets = SparseMultiLODOnPolicyTargets(
             route=b_route.route,
@@ -1308,6 +1343,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         b_layout = self._fill_execution_layout(
             workspace.b_layout,
             b_route.execution,
+            b_rvq_active_stage_counts,
             backbone_context_length=self.decoder.backbone.config.context_length,
             field_context_length=self.b_epsilon_ztc_estimator.context_length,
         )
@@ -1423,6 +1459,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         b_layout = self._fill_execution_layout(
             workspace.b_layout,
             counted.execution,
+            encoding.tree_route_code.active_stage_counts,
             backbone_context_length=self.decoder.backbone.config.context_length,
             field_context_length=self.b_epsilon_ztc_estimator.context_length,
         )

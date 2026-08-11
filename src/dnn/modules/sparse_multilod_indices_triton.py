@@ -362,33 +362,50 @@ def fill_field_geometry_log2(
 @triton.jit
 def _route_embedding_ids_kernel(
     token_ids,
+    token_document_offsets,
+    active_stage_counts,
     output,
     CODEBOOK_SIZE: tl.constexpr,
     STAGES: tl.constexpr,
     COUNT: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
-    index = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    live = index < COUNT
-    token = tl.load(token_ids + index, mask=live, other=0).to(tl.int64)
-    tl.store(output + index, token + (index % STAGES) * CODEBOOK_SIZE, mask=live)
+    document = tl.program_id(0)
+    stage = tl.arange(0, BLOCK)
+    active = tl.load(active_stage_counts + document).to(tl.int32)
+    live = (stage < STAGES) & (stage < active)
+    token_start = tl.load(token_document_offsets + document).to(tl.int64)
+    token = tl.load(
+        token_ids + token_start + stage,
+        mask=live,
+        other=0,
+    ).to(tl.int64)
+    tl.store(
+        output + token_start + stage,
+        token + stage * CODEBOOK_SIZE,
+        mask=live & (token_start + stage < COUNT),
+    )
 
 
 def fill_route_embedding_ids(
     workspace: SparseMultiLODIndexWorkspace,
     token_ids: torch.Tensor,
+    token_document_offsets: torch.Tensor,
+    active_stage_counts: torch.Tensor,
     output: torch.Tensor,
     *,
     codebook_size: int,
 ) -> None:
-    output = output[: token_ids.shape[0]]
-    _route_embedding_ids_kernel[(triton.cdiv(token_ids.shape[0], 128),)](
+    document_count = active_stage_counts.shape[0]
+    _route_embedding_ids_kernel[(document_count,)](
         token_ids,
+        token_document_offsets,
+        active_stage_counts,
         output,
         CODEBOOK_SIZE=codebook_size,
         STAGES=workspace.route_stage_count,
-        COUNT=token_ids.shape[0],
-        BLOCK=128,
+        COUNT=output.shape[0],
+        BLOCK=triton.next_power_of_2(workspace.route_stage_count),
     )
 
 

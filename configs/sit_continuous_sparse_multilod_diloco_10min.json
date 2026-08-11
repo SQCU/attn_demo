@@ -92,6 +92,59 @@
     "control_update_every_steps": 8,
     "telemetry_every_steps": 16,
     "route_nll_ema_new_weight": 0.1,
+    "task_data_distribution": {
+      "a_sampling_mass": {
+        "initial": 0.0,
+        "final": 1.0,
+        "begin_fraction": 0.0,
+        "end_fraction": 0.5
+      },
+      "b_sampling_mass": {
+        "initial": 0.0,
+        "final": 1.0,
+        "begin_fraction": 0.1,
+        "end_fraction": 0.75
+      },
+      "epsilon_anchor_mass": {
+        "initial": 0.5,
+        "final": 0.5,
+        "begin_fraction": 0.0,
+        "end_fraction": 1.0
+      },
+      "rvq_temperature": {
+        "initial": 1.0,
+        "final": 0.125,
+        "begin_fraction": 0.0,
+        "end_fraction": 1.0
+      },
+      "rvq_prefix_dropout_mass": {
+        "initial": 1.0,
+        "final": 0.5,
+        "begin_fraction": 0.0,
+        "end_fraction": 1.0
+      },
+      "depth_step_probability": {
+        "initial": 0.875,
+        "final": 0.5,
+        "begin_fraction": 0.0,
+        "end_fraction": 1.0
+      },
+      "source_member_masses": [
+        {
+          "initial": 1.0,
+          "final": 1.0,
+          "begin_fraction": 0.0,
+          "end_fraction": 1.0
+        },
+        {
+          "initial": 1.0,
+          "final": 1.0,
+          "begin_fraction": 0.0,
+          "end_fraction": 1.0
+        }
+      ],
+      "minimum_rvq_prefix_tokens": 1
+    },
     "policy_sampling": {
       "a_loss_weight": 0.1,
       "b_loss_weight": 0.1,

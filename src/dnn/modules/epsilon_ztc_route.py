@@ -89,6 +89,7 @@ def execute_stable_counted_epsilon_ztc_route(
             field = rvq.decode_counted(
                 code.token_ids,
                 code.token_document_offsets,
+                code.active_stage_counts,
                 documents,
                 document_offsets,
                 (workspace.route_scale_ids, ordinals),
@@ -175,6 +176,7 @@ def execute_stable_counted_epsilon_ztc_route(
         field = rvq.decode_counted_sequence(
             code.token_ids,
             code.token_document_offsets,
+            code.active_stage_counts,
             workspace.content_document_offsets[: document_count + 1],
             (workspace.sequence_scale_ids, workspace.sequence_ordinals),
             workspace.logical_row_count,

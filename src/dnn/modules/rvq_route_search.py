@@ -6,11 +6,33 @@ import triton.language as tl
 
 
 @triton.jit
+def _mix_u64(value):
+    value ^= value >> 30
+    value *= tl.full(value.shape, 0xBF58476D1CE4E5B9, tl.uint64)
+    value ^= value >> 27
+    value *= tl.full(value.shape, 0x94D049BB133111EB, tl.uint64)
+    value ^= value >> 31
+    return value
+
+
+@triton.jit
+def _gumbel(value):
+    mixed = _mix_u64(value)
+    uniform = (
+        ((mixed >> 40) & 0xFFFFFF).to(tl.float32) + 0.5
+    ) * (1.0 / 16777216.0)
+    return -tl.log(-tl.log(uniform))
+
+
+@triton.jit
 def _residual_vq_route_search_kernel(
     latents,
     codebooks,
+    sampling_temperatures,
     route_ids,
     document_count,
+    rng_counter,
+    rng_seed,
     LATENT_DIM: tl.constexpr,
     LATENT_BLOCK: tl.constexpr,
     STAGE_COUNT: tl.constexpr,
@@ -26,6 +48,11 @@ def _residual_vq_route_search_kernel(
         other=0.0,
     ).to(tl.float32)
     candidates = tl.arange(0, CODE_BLOCK)
+    temperature = tl.load(
+        sampling_temperatures + document,
+        mask=document < document_count,
+        other=0.0,
+    ).to(tl.float32)
 
     for stage in tl.static_range(STAGE_COUNT):
         best_score = -float("inf")
@@ -45,6 +72,14 @@ def _residual_vq_route_search_kernel(
                 2.0 * tl.sum(code * residual[None, :], axis=1)
                 - tl.sum(code * code, axis=1)
             )
+            random_address = (
+                candidate_ids.to(tl.uint64)
+                ^ (document.to(tl.uint64) << 32)
+                ^ (stage * 0x9E3779B9)
+                ^ rng_counter.to(tl.uint64)
+                ^ rng_seed.to(tl.uint64)
+            )
+            scores += temperature * _gumbel(random_address)
             scores = tl.where(candidate_live, scores, -float("inf"))
             tile_index = tl.argmax(scores, axis=0)
             tile_score = tl.max(scores, axis=0)
@@ -71,8 +106,12 @@ def _residual_vq_route_search_kernel(
 def residual_vq_route_ids(
     latents: torch.Tensor,
     codebooks: torch.Tensor,
+    sampling_temperatures: torch.Tensor | None = None,
+    *,
+    rng_counter: int = 0,
+    rng_seed: int = 0,
 ) -> torch.Tensor:
-    """Return exact greedy residual-VQ IDs without authoring an autograd graph."""
+    """Sample learned residual-VQ scores; zero temperature is exact greedy."""
 
     if not latents.is_cuda or not codebooks.is_cuda:
         raise ValueError("residual RVQ route search requires CUDA tensors")
@@ -89,11 +128,20 @@ def residual_vq_route_ids(
         dtype=torch.int64,
         device=latents.device,
     )
+    if sampling_temperatures is None:
+        sampling_temperatures = torch.zeros(
+            document_count,
+            dtype=torch.float32,
+            device=latents.device,
+        )
     _residual_vq_route_search_kernel[(document_count,)](
         latents.detach(),
         codebooks.detach(),
+        sampling_temperatures,
         route_ids,
         document_count,
+        rng_counter,
+        rng_seed,
         LATENT_DIM=latent_dim,
         LATENT_BLOCK=triton.next_power_of_2(latent_dim),
         STAGE_COUNT=stage_count,

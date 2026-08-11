@@ -93,17 +93,19 @@ class ContinuousEpsilonZTCField(NamedTuple):
 
 
 class EpsilonZTCFieldRVQCode(NamedTuple):
-    """The complete public field program: a fixed token count per document."""
+    """A capacity-backed public field program with active prefix offsets."""
 
     token_ids: torch.Tensor
     token_document_offsets: torch.Tensor
+    active_stage_counts: torch.Tensor
 
 
 class EpsilonZTCFieldRVQEncoding(NamedTuple):
-    """Fixed-count document IDs and their continuous field reconstruction."""
+    """Document program carriers and their continuous field reconstruction."""
 
     token_ids: torch.Tensor
     token_document_offsets: torch.Tensor
+    active_stage_counts: torch.Tensor
     field: ContinuousEpsilonZTCField
     fit_loss: torch.Tensor
     field_fit_loss: torch.Tensor
@@ -115,6 +117,7 @@ class EpsilonZTCFieldRVQEncoding(NamedTuple):
         return EpsilonZTCFieldRVQCode(
             token_ids=self.token_ids,
             token_document_offsets=self.token_document_offsets,
+            active_stage_counts=self.active_stage_counts,
         )
 
 
@@ -151,7 +154,7 @@ class PackedEpsilonZTCSequence(NamedTuple):
 
 
 class EpsilonZTCFieldEstimate(NamedTuple):
-    """A continuous field and its fixed-count document-global RVQ program."""
+    """A continuous field and its document-global RVQ prefix program."""
 
     field: ContinuousEpsilonZTCField
     program: EpsilonZTCFieldRVQEncoding
@@ -178,6 +181,7 @@ class EpsilonZTCDocumentQuantization(NamedTuple):
     """Selected document-program IDs and their latent fit objective."""
 
     stage_ids: torch.Tensor
+    active_stage_counts: torch.Tensor
     fit_loss: torch.Tensor
 
 
@@ -187,7 +191,8 @@ class EpsilonZTCFieldRVQ(nn.Module):
     Each atom is a high-dimensional program.  Projecting the selected atom
     against a nonlinear binary-ordinal basis reconstructs eight continuous
     field coordinates at every packed row.  The public representation is
-    therefore ``stage_count`` IDs per image, not IDs per coefficient row.
+    therefore at most ``stage_count`` IDs per image, not IDs per coefficient
+    row.  Its fixed carrier capacity never implies logical token presence.
     """
 
     def __init__(
@@ -322,11 +327,19 @@ class EpsilonZTCFieldRVQ(nn.Module):
             mean=0.0,
             std=document_latent_dim**-0.5,
         )
-        nn.init.normal_(
-            self.route_codes,
-            mean=0.0,
-            std=document_latent_dim**-0.5,
-        )
+        with torch.no_grad():
+            self.route_codes.bernoulli_(0.5).mul_(2.0).sub_(1.0)
+            self.route_codes.mul_(
+                torch.arange(
+                    1,
+                    stage_count + 1,
+                    dtype=torch.float32,
+                    device=device,
+                ).rsqrt()[:, None, None]
+            )
+            self.route_codes.add_(
+                torch.randn_like(self.route_codes) * 0.01
+            )
         self.stage_count = stage_count
         self.codebook_size = codebook_size
         self.index_bits = index_bits
@@ -523,10 +536,28 @@ class EpsilonZTCFieldRVQ(nn.Module):
     def _quantize_document_latents(
         self,
         latents: torch.Tensor,
+        sampling_temperatures: torch.Tensor | None = None,
+        active_stage_counts: torch.Tensor | None = None,
+        *,
+        rng_counter: int = 0,
+        rng_seed: int = 0,
     ) -> EpsilonZTCDocumentQuantization:
-        """Apply six cheap residual VQ decisions in document-latent space."""
+        """Sample learned residual codes and fit the selected RVQ prefix."""
 
-        stage_ids = residual_vq_route_ids(latents, self.route_codes)
+        if active_stage_counts is None:
+            active_stage_counts = torch.full(
+                (latents.shape[0],),
+                self.stage_count,
+                dtype=torch.int32,
+                device=latents.device,
+            )
+        stage_ids = residual_vq_route_ids(
+            latents,
+            self.route_codes,
+            sampling_temperatures,
+            rng_counter=rng_counter,
+            rng_seed=rng_seed,
+        )
         stages = torch.arange(
             self.stage_count,
             dtype=torch.int64,
@@ -542,12 +573,25 @@ class EpsilonZTCFieldRVQ(nn.Module):
         ), dim=1)
         residuals = latents[:, None] - preceding
         scale = latents.detach().square().mean().clamp_min(1.0)
+        active = torch.arange(
+            self.stage_count,
+            dtype=torch.int32,
+            device=latents.device,
+        )[None].lt(active_stage_counts[:, None]).to(latents.dtype)
+        active_count = active.sum().clamp_min(1.0)
         return EpsilonZTCDocumentQuantization(
             stage_ids=stage_ids,
+            active_stage_counts=active_stage_counts,
             fit_loss=(
-                (selected - residuals.detach()).square().mean()
+                (
+                    (selected - residuals.detach()).square()
+                    * active[:, :, None]
+                ).sum() / (active_count * selected.shape[-1])
                 + 0.25
-                * (selected.detach() - residuals).square().mean()
+                * (
+                    (selected.detach() - residuals).square()
+                    * active[:, :, None]
+                ).sum() / (active_count * selected.shape[-1])
             ) / scale,
         )
 
@@ -556,7 +600,9 @@ class EpsilonZTCFieldRVQ(nn.Module):
         features: torch.Tensor,
         document_ids: torch.Tensor,
         document_offsets: torch.Tensor,
-        stage_ids: torch.Tensor,
+        token_ids: torch.Tensor,
+        token_document_offsets: torch.Tensor,
+        active_stage_counts: torch.Tensor,
     ) -> torch.Tensor:
         """Project every retained row without gathered row-by-atom tensors."""
 
@@ -565,14 +611,18 @@ class EpsilonZTCFieldRVQ(nn.Module):
             document_ids,
             document_offsets,
             document_offsets.new_zeros(()),
-            stage_ids,
+            token_ids,
+            token_document_offsets,
+            active_stage_counts,
             self.atom_codes,
             self.atom_biases,
         )
 
     def _decode_stage_ids(
         self,
-        stage_ids: torch.Tensor,
+        token_ids: torch.Tensor,
+        token_document_offsets: torch.Tensor,
+        active_stage_counts: torch.Tensor,
         document_offsets: torch.Tensor,
         positions: torch.Tensor | tuple[torch.Tensor, torch.Tensor],
     ) -> torch.Tensor:
@@ -585,12 +635,16 @@ class EpsilonZTCFieldRVQ(nn.Module):
             features,
             document_ids,
             document_offsets,
-            stage_ids,
+            token_ids,
+            token_document_offsets,
+            active_stage_counts,
         )
 
     def _decode_stage_ids_counted(
         self,
-        stage_ids: torch.Tensor,
+        token_ids: torch.Tensor,
+        token_document_offsets: torch.Tensor,
+        active_stage_counts: torch.Tensor,
         document_ids: torch.Tensor,
         document_offsets: torch.Tensor,
         positions: tuple[torch.Tensor, torch.Tensor],
@@ -612,7 +666,9 @@ class EpsilonZTCFieldRVQ(nn.Module):
                 document_ids,
                 document_offsets,
                 row_base,
-                stage_ids,
+                token_ids,
+                token_document_offsets,
+                active_stage_counts,
                 self.atom_codes,
                 self.atom_biases,
                 logical_row_count,
@@ -625,16 +681,17 @@ class EpsilonZTCFieldRVQ(nn.Module):
         self,
         token_ids: torch.Tensor,
         token_document_offsets: torch.Tensor,
+        active_stage_counts: torch.Tensor,
         candidate_document_offsets: torch.Tensor,
         candidate_positions: torch.Tensor,
     ) -> ContinuousEpsilonZTCField:
-        """Reconstruct a ragged field from only fixed-count public IDs."""
+        """Reconstruct a ragged field from a public prefix-code carrier."""
 
-        document_count = token_document_offsets.shape[0] - 1
-        stage_ids = token_ids.reshape(document_count, self.stage_count)
         return ContinuousEpsilonZTCField.from_vectors(
             self._decode_stage_ids(
-                stage_ids,
+                token_ids,
+                token_document_offsets,
+                active_stage_counts,
                 candidate_document_offsets,
                 candidate_positions,
             )
@@ -644,6 +701,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
         self,
         token_ids: torch.Tensor,
         token_document_offsets: torch.Tensor,
+        active_stage_counts: torch.Tensor,
         candidate_document_ids: torch.Tensor,
         candidate_document_offsets: torch.Tensor,
         candidate_positions: tuple[torch.Tensor, torch.Tensor],
@@ -653,11 +711,11 @@ class EpsilonZTCFieldRVQ(nn.Module):
     ) -> ContinuousEpsilonZTCField:
         """Reconstruct into stable storage without shape-valued expansion."""
 
-        document_count = token_document_offsets.shape[0] - 1
-        stage_ids = token_ids.reshape(document_count, self.stage_count)
         return ContinuousEpsilonZTCField.from_vectors(
             self._decode_stage_ids_counted(
-                stage_ids,
+                token_ids,
+                token_document_offsets,
+                active_stage_counts,
                 candidate_document_ids,
                 candidate_document_offsets,
                 candidate_positions,
@@ -671,6 +729,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
         self,
         token_ids: torch.Tensor,
         token_document_offsets: torch.Tensor,
+        active_stage_counts: torch.Tensor,
         candidate_document_offsets: torch.Tensor,
         candidate_positions: tuple[torch.Tensor, torch.Tensor],
         logical_row_count: torch.Tensor,
@@ -678,8 +737,6 @@ class EpsilonZTCFieldRVQ(nn.Module):
     ) -> ContinuousEpsilonZTCField:
         """Decode one complete flat ``(scale, Morton ordinal)`` row slab."""
 
-        document_count = token_document_offsets.shape[0] - 1
-        stage_ids = token_ids.reshape(document_count, self.stage_count)
         bounded_offsets, document_ids = prepare_counted_epsilon_ztc_documents(
             workspace,
             candidate_document_offsets,
@@ -696,7 +753,9 @@ class EpsilonZTCFieldRVQ(nn.Module):
             document_ids,
             bounded_offsets,
             bounded_offsets[:1],
-            stage_ids,
+            token_ids,
+            token_document_offsets,
+            active_stage_counts,
             self.atom_codes,
             self.atom_biases,
             logical_row_count,
@@ -764,6 +823,11 @@ class EpsilonZTCFieldRVQ(nn.Module):
             device=stage_ids.device,
         )
         flat_stage_ids = (stage_ids + stage_offsets).reshape(-1)
+        active_stage_ids = torch.arange(
+            self.stage_count,
+            dtype=quantized.active_stage_counts.dtype,
+            device=stage_ids.device,
+        )[None].lt(quantized.active_stage_counts[:, None]).reshape(-1)
         counts = torch.zeros(
             self.stage_count * self.codebook_size,
             dtype=torch.float32,
@@ -771,7 +835,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
         ).scatter_add_(
             0,
             flat_stage_ids,
-            torch.ones_like(flat_stage_ids, dtype=torch.float32),
+            active_stage_ids.to(torch.float32),
         ).reshape(self.stage_count, self.codebook_size)
         probability = counts / counts.sum(dim=-1, keepdim=True).clamp_min(
             1.0
@@ -779,13 +843,20 @@ class EpsilonZTCFieldRVQ(nn.Module):
         entropy_bits_per_document = -(
             probability * probability.clamp_min(1.0e-12).log2()
         ).sum()
+        token_offsets = torch.cat((
+            torch.zeros(1, dtype=torch.int64, device=source.device),
+            quantized.active_stage_counts.to(torch.int64).cumsum(0),
+        ))
+        token_ids = stage_ids.reshape(-1)[active_stage_ids]
         reconstructed = (
             reconstructed
             + self._selected_program_contributions(
                 features,
                 document_ids,
                 document_offsets,
-                stage_ids,
+                token_ids,
+                token_offsets,
+                quantized.active_stage_counts,
             )
         )
         field_fit_loss = (
@@ -797,15 +868,10 @@ class EpsilonZTCFieldRVQ(nn.Module):
         # gradient with the direct estimator gradient so routing trains the
         # policy that made the mistake, while ``fit_loss`` trains the codec.
         straight_through = source + (reconstructed - source).detach()
-        token_ids = stage_ids.reshape(-1)
-        token_offsets = torch.arange(
-            document_count + 1,
-            dtype=torch.int64,
-            device=source.device,
-        ) * self.stage_count
         return EpsilonZTCFieldRVQEncoding(
             token_ids=token_ids,
             token_document_offsets=token_offsets,
+            active_stage_counts=quantized.active_stage_counts,
             field=ContinuousEpsilonZTCField.from_vectors(straight_through),
             fit_loss=field_fit_loss + quantized.fit_loss,
             field_fit_loss=field_fit_loss,
@@ -820,6 +886,10 @@ class EpsilonZTCFieldRVQ(nn.Module):
         positions: torch.Tensor,
         logical_row_count: torch.Tensor,
         workspace: CountedEpsilonZTCFieldRVQWorkspace,
+        sampling_temperatures: torch.Tensor | None = None,
+        active_stage_counts: torch.Tensor | None = None,
+        rng_counter: int = 0,
+        rng_seed: int = 0,
     ) -> EpsilonZTCFieldRVQEncoding:
         """Encode one Kcap field with device-owned row presence.
 
@@ -854,12 +924,19 @@ class EpsilonZTCFieldRVQ(nn.Module):
             logical_row_count,
             workspace,
         )
-        quantized = self._quantize_document_latents(document_latents)
+        quantized = self._quantize_document_latents(
+            document_latents,
+            sampling_temperatures,
+            active_stage_counts,
+            rng_counter=rng_counter,
+            rng_seed=rng_seed,
+        )
         stage_ids = quantized.stage_ids
-        token_offsets, entropy_bits_per_document = (
+        token_ids, token_offsets, entropy_bits_per_document = (
             publish_counted_epsilon_ztc_program_statistics(
                 workspace,
                 stage_ids,
+                quantized.active_stage_counts,
             )
         )
         contributions = sparse_epsilon_ztc_program_contributions(
@@ -867,7 +944,9 @@ class EpsilonZTCFieldRVQ(nn.Module):
             document_ids,
             bounded_offsets,
             bounded_offsets[:1],
-            stage_ids,
+            token_ids,
+            token_offsets,
+            quantized.active_stage_counts,
             self.atom_codes,
             self.atom_biases,
             logical_row_count,
@@ -885,10 +964,10 @@ class EpsilonZTCFieldRVQ(nn.Module):
             logical_row_count,
             workspace,
         )
-        token_ids = stage_ids.reshape(-1)
         return EpsilonZTCFieldRVQEncoding(
             token_ids=token_ids,
             token_document_offsets=token_offsets,
+            active_stage_counts=quantized.active_stage_counts,
             field=ContinuousEpsilonZTCField(
                 log_critical_epsilon=public[:, :4],
                 precision=counted_epsilon_ztc_public_precision(
@@ -1222,6 +1301,11 @@ class EpsilonZTCFieldEstimator(nn.Module):
         self,
         sequence: PackedEpsilonZTCSequence,
         workspace: CountedEpsilonZTCFieldRVQWorkspace,
+        *,
+        rvq_sampling_temperatures: torch.Tensor | None = None,
+        rvq_active_stage_counts: torch.Tensor | None = None,
+        rvq_rng_counter: int = 0,
+        rvq_rng_seed: int = 0,
     ) -> EpsilonZTCFieldEstimate:
         """Apply the one shared A/B estimator and counted RVQ boundary."""
 
@@ -1247,6 +1331,10 @@ class EpsilonZTCFieldEstimator(nn.Module):
             sequence.field_positions,
             sequence.field_logical_row_count,
             workspace,
+            rvq_sampling_temperatures,
+            rvq_active_stage_counts,
+            rvq_rng_counter,
+            rvq_rng_seed,
         )
         return EpsilonZTCFieldEstimate(
             field=field,

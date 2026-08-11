@@ -84,6 +84,10 @@ from .sparse_policy_operands_triton import (
     estimator_probability_from_route_nll,
     fill_sparse_policy_operand_arena,
 )
+from .sparse_task_distribution import (
+    LinearSchedule,
+    SparseTaskDataDistribution,
+)
 from .analytic_sparse_haar import (
     PackedAnalyticFieldGeometry,
     PackedSparseHaarCoefficients,
@@ -319,6 +323,8 @@ __all__ = [
     "sparse_tree_route_from_coefficients",
     "sparse_ztc_chain_image",
     "estimator_probability_from_route_nll",
+    "LinearSchedule",
+    "SparseTaskDataDistribution",
     "fill_sparse_policy_operand_arena",
     "prepare_sparse_multilod_metadata",
     "SampledDyadicImageGeometry",

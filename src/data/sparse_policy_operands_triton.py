@@ -15,11 +15,15 @@ EPSILON_ZTC_MASK_CATEGORY_COUNT = 16
 
 @dataclass(slots=True)
 class SparsePolicyOperandArena:
-    """Reusable per-document A/B GT-vs-estimator choices."""
+    """Reusable sample-local task operands for one ragged codec NFE."""
 
     document_capacity: int
     a_estimator_selections: torch.Tensor
     b_estimator_selections: torch.Tensor
+    a_rvq_sampling_temperatures: torch.Tensor
+    b_rvq_sampling_temperatures: torch.Tensor
+    a_rvq_active_stage_counts: torch.Tensor
+    b_rvq_active_stage_counts: torch.Tensor
 
 
 def estimator_probability_from_route_nll(
@@ -64,6 +68,18 @@ def allocate_sparse_policy_operand_arena(
         b_estimator_selections=torch.empty(
             document_capacity, dtype=torch.bool, device=device
         ),
+        a_rvq_sampling_temperatures=torch.empty(
+            document_capacity, dtype=torch.float32, device=device
+        ),
+        b_rvq_sampling_temperatures=torch.empty(
+            document_capacity, dtype=torch.float32, device=device
+        ),
+        a_rvq_active_stage_counts=torch.empty(
+            document_capacity, dtype=torch.int32, device=device
+        ),
+        b_rvq_active_stage_counts=torch.empty(
+            document_capacity, dtype=torch.int32, device=device
+        ),
     )
 
 
@@ -88,9 +104,17 @@ def _uniform_u24(value):
 def _fill_policy_operands_kernel(
     a_selections,
     b_selections,
+    a_temperatures,
+    b_temperatures,
+    a_active_stage_counts,
+    b_active_stage_counts,
     document_count,
     a_probability,
     b_probability,
+    rvq_temperature,
+    prefix_dropout_probability,
+    minimum_prefix_tokens,
+    maximum_prefix_tokens,
     counter,
     seed,
     DOCUMENT_CAPACITY,
@@ -111,6 +135,18 @@ def _fill_policy_operands_kernel(
     b_draw = _mix_u64(
         base ^ tl.full(base.shape, 0x13198A2E03707344, tl.uint64)
     )
+    a_prefix_draw = _mix_u64(
+        base ^ tl.full(base.shape, 0xA4093822299F31D0, tl.uint64)
+    )
+    b_prefix_draw = _mix_u64(
+        base ^ tl.full(base.shape, 0x082EFA98EC4E6C89, tl.uint64)
+    )
+    a_count_draw = _mix_u64(
+        base ^ tl.full(base.shape, 0x452821E638D01377, tl.uint64)
+    )
+    b_count_draw = _mix_u64(
+        base ^ tl.full(base.shape, 0xBE5466CF34E90C6C, tl.uint64)
+    )
     tl.store(
         a_selections + document,
         live & (_uniform_u24(a_draw) < a_probability),
@@ -121,6 +157,35 @@ def _fill_policy_operands_kernel(
         live & (_uniform_u24(b_draw) < b_probability),
         mask=in_capacity,
     )
+    prefix_span = tl.maximum(maximum_prefix_tokens - minimum_prefix_tokens + 1, 1)
+    a_sampled_count = minimum_prefix_tokens + (
+        (a_count_draw >> 32).to(tl.uint32) % prefix_span
+    ).to(tl.int32)
+    b_sampled_count = minimum_prefix_tokens + (
+        (b_count_draw >> 32).to(tl.uint32) % prefix_span
+    ).to(tl.int32)
+    a_drop = _uniform_u24(a_prefix_draw) < prefix_dropout_probability
+    b_drop = _uniform_u24(b_prefix_draw) < prefix_dropout_probability
+    tl.store(
+        a_active_stage_counts + document,
+        tl.where(live, tl.where(a_drop, a_sampled_count, maximum_prefix_tokens), 0),
+        mask=in_capacity,
+    )
+    tl.store(
+        b_active_stage_counts + document,
+        tl.where(live, tl.where(b_drop, b_sampled_count, maximum_prefix_tokens), 0),
+        mask=in_capacity,
+    )
+    tl.store(
+        a_temperatures + document,
+        tl.where(live, rvq_temperature, 0.0),
+        mask=in_capacity,
+    )
+    tl.store(
+        b_temperatures + document,
+        tl.where(live, rvq_temperature, 0.0),
+        mask=in_capacity,
+    )
 
 
 def fill_sparse_policy_operand_arena(
@@ -129,6 +194,10 @@ def fill_sparse_policy_operand_arena(
     document_count: int,
     a_estimator_probability: float,
     b_estimator_probability: float,
+    rvq_sampling_temperature: float,
+    rvq_prefix_dropout_probability: float,
+    minimum_rvq_prefix_tokens: int,
+    maximum_rvq_prefix_tokens: int,
     rng_counter: int,
     seed: int,
 ) -> None:
@@ -139,9 +208,17 @@ def fill_sparse_policy_operand_arena(
     )](
         arena.a_estimator_selections,
         arena.b_estimator_selections,
+        arena.a_rvq_sampling_temperatures,
+        arena.b_rvq_sampling_temperatures,
+        arena.a_rvq_active_stage_counts,
+        arena.b_rvq_active_stage_counts,
         document_count,
         a_estimator_probability,
         b_estimator_probability,
+        rvq_sampling_temperature,
+        rvq_prefix_dropout_probability,
+        minimum_rvq_prefix_tokens,
+        maximum_rvq_prefix_tokens,
         rng_counter,
         seed,
         DOCUMENT_CAPACITY=arena.document_capacity,
