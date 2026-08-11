@@ -1329,7 +1329,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             workspace.b_route,
             workspace.joins.b_target_join,
             b_program,
-            prepared.ground_truth_tree_route,
+            a_route.route,
             a_route.execution,
             a_targets.values,
             a_targets.log_critical_epsilon,

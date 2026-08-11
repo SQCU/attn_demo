@@ -54,7 +54,9 @@ over-retaining sample must transport the real values of the additional
 coefficients.  A pruning sample does not ask FFN biases to hallucinate values
 which its own input and metadata declare absent.  Whether pruning was correct
 is already answered by the epsilon/ZTC field objective: B is supervised by the
-coefficient oracle and A is distilled from B.
+ZTC of A's sampled coefficient presentation, and A is distilled from B.  When
+A is not sampled, that presentation and B target reduce exactly to the corpus
+ground-truth tree.
 
 The implementation consequently uses the same counted route/address join for
 decoder execution and reconstruction targets.  It must not reconstruct a
