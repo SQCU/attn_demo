@@ -1,0 +1,21 @@
+{
+  "experiment_configuration": "configs/sit_continuous_epsilon_ztc_field_probe_5min.json",
+  "name": "sit_continuous_epsilon_ztc_field_probe_index63_5min",
+  "epsilon_ztc_field": {
+    "rvq_index_bits": 63
+  },
+  "training": {
+    "sample_key_start": 36000000
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_epsilon_ztc_field_probe_index63_5min/training.jsonl"
+  },
+  "checkpoint": {
+    "path": "runs/sit_continuous_epsilon_ztc_field_probe_index63_5min/final.pt"
+  },
+  "evaluation": {
+    "sample_key_start": 37000000,
+    "batches": 64,
+    "path": "runs/sit_continuous_epsilon_ztc_field_probe_index63_5min/held_out.json"
+  }
+}
