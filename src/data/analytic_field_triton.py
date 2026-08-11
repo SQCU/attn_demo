@@ -478,7 +478,7 @@ def _checkerboard_classify(parameter, top, left, size, height, width):
     v1 = tl.floor(v_max).to(tl.int64)
     constant = (u0 == u1) & (v0 == v1)
     parity = (u0 + v0) & 1
-    return tl.where(constant, 2 + parity, 0)
+    return tl.where(constant, 2 + parity, 0).to(tl.int32)
 
 
 @triton.jit
@@ -646,7 +646,7 @@ def _evaluate_field_node(
                 checker_classification,
                 dragon_classification,
             ),
-        )
+        ).to(tl.int32)
     leaf = size == 1
     if KIND == TEXT_KIND_TL:
         resolved = (
