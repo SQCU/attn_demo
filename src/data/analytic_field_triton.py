@@ -51,7 +51,7 @@ def _text_region_alpha(
     shift_y = tl.load(integer_parameter + 4, mask=active, other=0).to(tl.float32) * (1.0 / 65536.0)
     leaf_capacity = tl.load(integer_parameter + 5, mask=active, other=1).to(tl.int64)
     tree_offset = tl.load(integer_parameter + 6, mask=active, other=7).to(tl.int64)
-    node_index = tl.ones(top.shape, tl.int64)
+    node_index = tl.full(top.shape, 1, tl.int64)
     present = tl.zeros(top.shape, tl.int1)
     alpha0 = tl.zeros(top.shape, tl.int64)
     alpha1 = tl.zeros(top.shape, tl.int64)
