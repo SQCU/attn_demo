@@ -67,6 +67,7 @@ def _find_or_insert_sparse_key(
         tl.store(scale_ids + slot, scale, mask=new)
         tl.store(ordinals + slot, ordinal, mask=new)
         tl.atomic_xchg(pointer, document, mask=new)
+        pending = searching & (prior == claimed)
         existing = searching & (prior == document)
         same = existing & (
             (tl.load(scale_ids + slot, mask=existing, other=-1) == scale)
@@ -75,7 +76,7 @@ def _find_or_insert_sparse_key(
         accepted = new | same
         matched |= accepted
         created |= new
-        collision = searching & ~accepted
+        collision = searching & ~accepted & ~pending
         probes += collision.to(tl.int64)
         slot = tl.where(collision, (slot + 1) % capacity, slot)
         searching = active & ~matched & (probes < capacity)
@@ -231,22 +232,13 @@ def _scatter_sparse_point_haar_kernel(
         )
 
 
-@triton.jit(
-    do_not_specialize=[
-        "region_capacity",
-        "scale_capacity",
-        "output_capacity",
-        "maximum_morton_bit_count",
-    ],
-    do_not_specialize_on_alignment=["region_capacity", "output_capacity"],
-)
-def _scatter_sparse_region_haar_kernel(
+@triton.jit
+def _scatter_sparse_region_haar_block(
     region_document_ids,
     region_rows,
     region_columns,
     region_sizes,
     region_sums,
-    region_count,
     image_sizes,
     levels,
     output_document_ids,
@@ -256,7 +248,8 @@ def _scatter_sparse_region_haar_kernel(
     output_count,
     required_capacity,
     status,
-    region_capacity,
+    contribution,
+    contribution_count,
     scale_capacity,
     output_capacity,
     maximum_morton_bit_count,
@@ -265,12 +258,10 @@ def _scatter_sparse_region_haar_kernel(
     ROW_WIDTH: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
-    contribution = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    combinations = region_capacity * scale_capacity
-    physical = contribution < combinations
+    physical = contribution < contribution_count
     region = contribution // scale_capacity
     scale = contribution - region * scale_capacity
-    region_live = region < tl.minimum(tl.load(region_count), region_capacity)
+    region_live = physical
     document = tl.load(region_document_ids + region, mask=region_live, other=0)
     level = tl.load(levels + document, mask=region_live, other=-1)
     top = tl.load(region_rows + region, mask=region_live, other=0)
@@ -316,45 +307,39 @@ def _scatter_sparse_region_haar_kernel(
     half = span >> 1
     column_sign = tl.where((left % span) < half, 1.0, -1.0)
     row_sign = tl.where((top % span) < half, 1.0, -1.0)
-    for output_column in range(ROW_WIDTH):
-        value = tl.zeros(contribution.shape, tl.float32)
-        for channel in range(CHANNELS):
-            source = tl.load(
-                region_sums + region * CHANNELS + channel,
-                mask=live,
-                other=0.0,
-            ).to(tl.float32) * inverse_span
-            approximation_column = channel * CELLS_PER_BRICK + cell
-            value = tl.where(
-                (scale == 0) & (output_column == approximation_column),
-                source,
-                value,
-            )
-            for orientation in range(3):
-                detail_column = (
-                    orientation * CHANNELS * CELLS_PER_BRICK
-                    + channel * CELLS_PER_BRICK
-                    + cell
-                )
-                sign = tl.where(
-                    orientation == 0,
-                    column_sign,
-                    tl.where(
-                        orientation == 1,
-                        row_sign,
-                        row_sign * column_sign,
-                    ),
-                )
-                value = tl.where(
-                    (scale != 0) & (output_column == detail_column),
-                    source * sign,
-                    value,
-                )
+    for channel in range(CHANNELS):
+        source = tl.load(
+            region_sums + region * CHANNELS + channel,
+            mask=live,
+            other=0.0,
+        ).to(tl.float32) * inverse_span
+        approximation_column = channel * CELLS_PER_BRICK + cell
         tl.atomic_add(
-            output_values + output * ROW_WIDTH + output_column,
-            value,
-            mask=stored & (value != 0.0),
+            output_values + output * ROW_WIDTH + approximation_column,
+            source,
+            mask=stored & (scale == 0) & (source != 0.0),
         )
+        for orientation in range(3):
+            detail_column = (
+                orientation * CHANNELS * CELLS_PER_BRICK
+                + channel * CELLS_PER_BRICK
+                + cell
+            )
+            sign = tl.where(
+                orientation == 0,
+                column_sign,
+                tl.where(
+                    orientation == 1,
+                    row_sign,
+                    row_sign * column_sign,
+                ),
+            )
+            detail = source * sign
+            tl.atomic_add(
+                output_values + output * ROW_WIDTH + detail_column,
+                detail,
+                mask=stored & (scale != 0) & (detail != 0.0),
+            )
     created_count = tl.sum(created.to(tl.int32), axis=0)
     logical_base = tl.atomic_add(
         output_count, created_count, mask=created_count != 0
@@ -375,6 +360,75 @@ def _scatter_sparse_region_haar_kernel(
         16,
         mask=tl.sum(failed.to(tl.int32), axis=0) != 0,
     )
+
+
+@triton.jit(
+    do_not_specialize=[
+        "region_capacity",
+        "scale_capacity",
+        "output_capacity",
+        "maximum_morton_bit_count",
+    ],
+    do_not_specialize_on_alignment=["region_capacity", "output_capacity"],
+)
+def _scatter_sparse_region_haar_kernel(
+    region_document_ids,
+    region_rows,
+    region_columns,
+    region_sizes,
+    region_sums,
+    region_count,
+    image_sizes,
+    levels,
+    output_document_ids,
+    output_scale_ids,
+    output_ordinals,
+    output_values,
+    output_count,
+    required_capacity,
+    status,
+    region_capacity,
+    scale_capacity,
+    output_capacity,
+    maximum_morton_bit_count,
+    CELLS_PER_BRICK: tl.constexpr,
+    CHANNELS: tl.constexpr,
+    ROW_WIDTH: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    region_limit = tl.minimum(tl.load(region_count), region_capacity)
+    contribution_count = region_limit * scale_capacity
+    contribution = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    stride = tl.num_programs(0) * BLOCK
+    active = contribution < contribution_count
+    while tl.sum(active.to(tl.int32), axis=0) > 0:
+        _scatter_sparse_region_haar_block(
+            region_document_ids,
+            region_rows,
+            region_columns,
+            region_sizes,
+            region_sums,
+            image_sizes,
+            levels,
+            output_document_ids,
+            output_scale_ids,
+            output_ordinals,
+            output_values,
+            output_count,
+            required_capacity,
+            status,
+            contribution,
+            contribution_count,
+            scale_capacity,
+            output_capacity,
+            maximum_morton_bit_count,
+            CELLS_PER_BRICK=CELLS_PER_BRICK,
+            CHANNELS=CHANNELS,
+            ROW_WIDTH=ROW_WIDTH,
+            BLOCK=BLOCK,
+        )
+        contribution += stride
+        active = contribution < contribution_count
 
 
 @triton.jit(
@@ -907,7 +961,8 @@ def scatter_sparse_region_haar_contributions(
     """Scatter an epsilon-flat source partition into all ancestor bands."""
 
     combinations = region_document_ids.shape[0] * scale_capacity
-    _scatter_sparse_region_haar_kernel[(triton.cdiv(combinations, 128),)](
+    programs = min(256, triton.cdiv(combinations, 128))
+    _scatter_sparse_region_haar_kernel[(programs,)](
         region_document_ids,
         region_rows,
         region_columns,
