@@ -15,6 +15,8 @@ from src.data.sparse_dataset_renderer import SparseRendererBinding
 HEADER_WIDTH = 5
 GLYPH_WIDTH = 3
 DESCRIPTOR_WIDTH = 24
+HEADER_WIDTH_TL = tl.constexpr(HEADER_WIDTH)
+GLYPH_WIDTH_TL = tl.constexpr(GLYPH_WIDTH)
 
 
 @triton.jit
@@ -205,8 +207,8 @@ def _text_kernel(
                 phase_glyph = glyph * 64 + (x_q6 & 63)
                 phase_box = phase_boxes + phase_glyph * 6
                 emit = placing_characters & (tl.load(phase_box + 4, mask=placing_characters, other=0) > 0) & (tl.load(phase_box + 5, mask=placing_characters, other=0) > 0)
-                record = base + HEADER_WIDTH + glyph_count * GLYPH_WIDTH
-                emit &= (record + GLYPH_WIDTH) <= (base + stride - line_count * 3)
+                record = base + HEADER_WIDTH_TL + glyph_count * GLYPH_WIDTH_TL
+                emit &= (record + GLYPH_WIDTH_TL) <= (base + stride - line_count * 3)
                 tl.store(output_integers + record, phase_glyph, mask=emit)
                 tl.store(output_integers + record + 1, x_q6 // 64 + tl.load(phase_box, mask=emit, other=0), mask=emit)
                 tl.store(output_integers + record + 2, y_origin + tl.load(phase_box + 1, mask=emit, other=0), mask=emit)
