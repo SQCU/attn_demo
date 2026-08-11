@@ -585,7 +585,9 @@ def open_source(
             1 if text is None else int(text["initial_record_byte_capacity"])
         ),
         initial_page_integer_capacity=(
-            1 if text is None else int(text["initial_page_integer_capacity"])
+            2 * int(workspace_values["initial_document_capacity"])
+            if text is None
+            else int(text["initial_page_integer_capacity"])
         ),
     )
     source.slots = (_empty_slot(source), _empty_slot(source))
