@@ -6,7 +6,7 @@
     },
     "linux-x86_64-torch2.13.0-cu13.0-cxx11abi1": {
       "path": "tinystories_layout-linux-x86_64-torch2.13.0-cu13.0-cxx11abi1.so",
-      "sha256": "6010b5d94f1ca3de3aa6217de0896f03c3236b2aa1e3f54438ffe9307d617100"
+      "sha256": "3f7ddc1889cebe4ad006b924a757f54e7e4d6b216f5757c7cc608f4070644709"
     }
   }
 }
