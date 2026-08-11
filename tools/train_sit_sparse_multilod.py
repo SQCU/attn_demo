@@ -35,7 +35,6 @@ from de_fault_transformer.human_sand_execution import (  # noqa: E402
 )
 from de_fault_transformer.train import OverlappedGradientAccumulator  # noqa: E402
 from src.data import (  # noqa: E402
-    EPSILON_ZTC_MASK_CATEGORY_COUNT,
     ScaleSupportCurriculum,
     allocate_sparse_coefficient_token_workspace,
     allocate_sparse_policy_operand_arena,
@@ -50,6 +49,7 @@ from src.losses import (  # noqa: E402
     allocate_sparse_multilod_loss_workspace,
     sparse_multilod_losses,
     sparse_reconstruction_tree_statistics,
+    epsilon_ztc_log_epsilon_schedule,
 )
 
 
@@ -427,7 +427,7 @@ def train(
     curriculum = ScaleSupportCurriculum.from_configuration(
         training["resolution_curriculum"]
     )
-    category_count = EPSILON_ZTC_MASK_CATEGORY_COUNT
+    category_count = 2
     token_workspaces = [None, None]
     token_capacities = [(0, 0, 0), (0, 0, 0)]
     metadata_descriptor_width = int(
@@ -492,19 +492,13 @@ def train(
         corpus = data_module.prepare_corpus_initialization(
             coefficients, token_workspaces[initial_slot]
         )
-        counts = corpus.successor_mask_counts
-        epsilon_statistics = torch.stack((
-            corpus.log_relative_epsilon.float().sum(),
-            corpus.log_relative_epsilon.new_tensor(
-                corpus.log_relative_epsilon.numel(), dtype=torch.float32
-            ),
-        ))
-        if world_size > 1:
-            distributed.all_reduce(counts)
-            distributed.all_reduce(epsilon_statistics)
-        model.initialize_route_estimators_from_mask_counts_(
-            counts,
-            epsilon_statistics[0] / epsilon_statistics[1].clamp_min(1.0),
+        field_loss = configuration["loss"]["epsilon_ztc_field"]
+        field_anchors = tuple(
+            float(value) for value in field_loss["anchor_epsilons"]
+        )
+        model.initialize_route_estimators_from_epsilon_range_(
+            min(field_anchors),
+            max(field_anchors),
         )
         field_initialization_path = training.get(
             "epsilon_ztc_field_initialization_checkpoint"
@@ -787,6 +781,14 @@ def train(
             ),
         )
         phase_trace.end("policy_operands")
+        field_loss = configuration["loss"]["epsilon_ztc_field"]
+        field_log_epsilon = epsilon_ztc_log_epsilon_schedule(
+            tuple(float(value) for value in field_loss["anchor_epsilons"]),
+            continuous_samples=int(
+                field_loss["continuous_samples_per_step"]
+            ),
+            device=device,
+        )
 
         model_attempts = 0
         while True:
@@ -812,6 +814,7 @@ def train(
                 b_route_weight=float(policy["b_loss_weight"]),
                 route_rvq_weight=float(policy["rvq_fit_weight"]),
                 metadata_rvq_weight=model.config.metadata_rvq_fit_loss_weight,
+                field_log_epsilon=field_log_epsilon,
                 accumulation_dtype=DTYPES[
                     str(configuration["loss"]["accumulation_dtype"])
                 ],
@@ -1098,6 +1101,15 @@ def train(
                 "b_route_accuracy": losses.b_route_accuracy,
                 "a_route_perplexity": losses.a_route_perplexity,
                 "b_route_perplexity": losses.b_route_perplexity,
+                "a_epsilon_ztc_target_nll": losses.a_target_nll,
+                "a_epsilon_ztc_unquantized_accuracy": (
+                    losses.a_unquantized_accuracy
+                ),
+                "b_epsilon_ztc_unquantized_accuracy": (
+                    losses.b_unquantized_accuracy
+                ),
+                "b_epsilon_ztc_location_mae": losses.b_location_mae,
+                "a_b_epsilon_ztc_location_mae": losses.a_b_location_mae,
                 "metadata_rvq_fit": losses.metadata_rvq_fit,
                 "route_rvq_fit": losses.route_rvq_fit,
                 "a_route_field_fit": model_forward.encoding.a_route_field_fit_loss,
@@ -1323,6 +1335,21 @@ def train(
                 "b_route_accuracy": scalar("b_route_accuracy"),
                 "a_route_perplexity": scalar("a_route_perplexity"),
                 "b_route_perplexity": scalar("b_route_perplexity"),
+                "a_epsilon_ztc_target_nll": scalar(
+                    "a_epsilon_ztc_target_nll"
+                ),
+                "a_epsilon_ztc_unquantized_accuracy": scalar(
+                    "a_epsilon_ztc_unquantized_accuracy"
+                ),
+                "b_epsilon_ztc_unquantized_accuracy": scalar(
+                    "b_epsilon_ztc_unquantized_accuracy"
+                ),
+                "b_epsilon_ztc_location_mae": scalar(
+                    "b_epsilon_ztc_location_mae"
+                ),
+                "a_b_epsilon_ztc_location_mae": scalar(
+                    "a_b_epsilon_ztc_location_mae"
+                ),
                 "a_route_perplexity_ema": math.exp(
                     min(float(state["a_route_nll_ema"]), 80.0)
                 ),

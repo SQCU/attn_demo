@@ -14,6 +14,7 @@ from .sparse_haar_functional import (
     epsilon_support_from_sparse_coefficients,
     finalize_sparse_ztc_rows,
     initialize_sparse_keyed_rows,
+    measure_sparse_ztc_critical_edges,
     scatter_sparse_region_haar_contributions,
     scatter_sparse_ztc_closure,
     stable_reduce_sparse_keyed_sums,
@@ -173,6 +174,20 @@ def execute_sparse_haar_production(
         workspace.reduced_route_mask_bits,
         workspace.logical_row_count,
         workspace.radix_workspace,
+    )
+    measure_sparse_ztc_critical_edges(
+        workspace.candidate_document_ids,
+        workspace.candidate_scale_ids,
+        workspace.candidate_ordinals,
+        workspace.candidate_values,
+        workspace.candidate_count,
+        workspace.document_ids,
+        workspace.scale_ids,
+        workspace.ordinals,
+        workspace.logical_row_count,
+        workspace.document_rms,
+        workspace.log_critical_epsilon,
+        scale_capacity=maximum_scale_count,
     )
     finalize_sparse_ztc_rows(
         workspace.candidate_document_ids,

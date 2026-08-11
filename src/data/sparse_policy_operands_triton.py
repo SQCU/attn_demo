@@ -24,6 +24,8 @@ class SparsePolicyOperandArena:
 
 def estimator_probability_from_route_nll(
     route_nll: float,
+    *,
+    category_count: int = 2,
 ) -> float:
     """Map uniform-to-certain route quality onto GT-to-model sampling.
 
@@ -32,7 +34,7 @@ def estimator_probability_from_route_nll(
     even after the estimator becomes useful.
     """
 
-    uniform_nll = math.log(EPSILON_ZTC_MASK_CATEGORY_COUNT)
+    uniform_nll = math.log(category_count)
     if not math.isfinite(route_nll) or route_nll >= uniform_nll:
         return 0.0
     return min(
@@ -40,8 +42,8 @@ def estimator_probability_from_route_nll(
         max(
             0.0,
             (
-                EPSILON_ZTC_MASK_CATEGORY_COUNT - math.exp(float(route_nll))
-            ) / (EPSILON_ZTC_MASK_CATEGORY_COUNT - 1),
+                category_count - math.exp(float(route_nll))
+            ) / (category_count - 1),
         ),
     )
 

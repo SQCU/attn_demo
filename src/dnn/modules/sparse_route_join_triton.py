@@ -51,6 +51,7 @@ class SparseRouteTargetJoinWorkspace:
     query_capacity: int
     value_width: int
     values: torch.Tensor
+    log_critical_epsilon: torch.Tensor
     valid_counts: torch.Tensor
     present: torch.Tensor
     selected_count: torch.Tensor
@@ -131,6 +132,9 @@ def allocate_sparse_route_target_join_workspace(
         value_width=value_width,
         values=torch.empty(
             query_capacity, value_width, dtype=value_dtype, device=device
+        ),
+        log_critical_epsilon=torch.empty(
+            query_capacity, 4, dtype=torch.float32, device=device
         ),
         valid_counts=torch.empty(
             query_capacity, dtype=torch.int32, device=device
@@ -832,6 +836,7 @@ def sparse_route_address_select_join(
 
 class SparseRouteTargetJoin(NamedTuple):
     values: torch.Tensor
+    log_critical_epsilon: torch.Tensor
     valid_counts: torch.Tensor
     present: torch.Tensor
     selected_count: torch.Tensor
@@ -851,9 +856,11 @@ def _target_join_kernel(
     source_ordinals,
     logical_source_count,
     source_values,
+    source_log_critical_epsilon,
     source_valid_counts,
     layout_geometry,
     output_values,
+    output_log_critical_epsilon,
     output_valid_counts,
     output_present,
     selected_count,
@@ -913,6 +920,17 @@ def _target_join_kernel(
         value,
         mask=live & (columns < ROW_WIDTH),
     )
+    edge = columns < 4
+    critical = tl.load(
+        source_log_critical_epsilon + source * 4 + columns,
+        mask=present & edge,
+        other=-87.3365447505531,
+    )
+    tl.store(
+        output_log_critical_epsilon + row * 4 + columns,
+        critical,
+        mask=live & edge,
+    )
     tl.store(output_valid_counts + row, valid, mask=live)
     tl.store(output_present + row, present, mask=live)
     tl.atomic_add(selected_count, 1, mask=present)
@@ -931,11 +949,13 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
         source_ordinals,
         logical_source_count,
         source_values,
+        source_log_critical_epsilon,
         source_valid_counts,
         layout_geometry,
         workspace,
     ):
         output_values = workspace.values
+        output_log_critical_epsilon = workspace.log_critical_epsilon
         output_valid_counts = workspace.valid_counts
         output_present = workspace.present
         selected_count = workspace.selected_count
@@ -963,9 +983,11 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
             source_ordinals,
             logical_source_count,
             source_values,
+            source_log_critical_epsilon,
             source_valid_counts,
             layout_geometry,
             output_values,
+            output_log_critical_epsilon,
             output_valid_counts,
             output_present,
             selected_count,
@@ -977,12 +999,14 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
         )
         ctx.mark_non_differentiable(
             output_values,
+            output_log_critical_epsilon,
             output_valid_counts,
             output_present,
             selected_count,
         )
         return (
             output_values,
+            output_log_critical_epsilon,
             output_valid_counts,
             output_present,
             selected_count,
@@ -992,11 +1016,12 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
     def backward(
         ctx,
         _value_gradient,
+        _field_gradient,
         _valid_count_gradient,
         _present_gradient,
         _selected_count_gradient,
     ):
-        return (None,) * 12
+        return (None,) * 13
 
 
 def sparse_route_target_join(
@@ -1010,6 +1035,7 @@ def sparse_route_target_join(
     source_ordinals: torch.Tensor,
     logical_source_count: torch.Tensor,
     source_values: torch.Tensor,
+    source_log_critical_epsilon: torch.Tensor,
     source_valid_counts: torch.Tensor,
     layout_geometry: torch.Tensor,
     workspace: SparseRouteTargetJoinWorkspace,
@@ -1026,6 +1052,7 @@ def sparse_route_target_join(
         source_ordinals,
         logical_source_count,
         source_values,
+        source_log_critical_epsilon,
         source_valid_counts,
         layout_geometry,
         workspace,

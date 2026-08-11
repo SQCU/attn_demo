@@ -1,0 +1,477 @@
+"""Counted continuous ε-ZTC supervision over sparse graph rows."""
+
+from dataclasses import dataclass
+
+import torch
+import triton
+import triton.language as tl
+
+
+@dataclass(slots=True)
+class CountedEpsilonZTCFieldLossWorkspace:
+    """One loss reduction and its four differentiable field carriers."""
+
+    statistics: torch.Tensor
+    b_location_gradient: torch.Tensor
+    b_precision_gradient: torch.Tensor
+    a_location_gradient: torch.Tensor
+    a_precision_gradient: torch.Tensor
+
+
+def allocate_counted_epsilon_ztc_field_loss_workspace(
+    reference: torch.Tensor,
+    *,
+    row_capacity: int,
+) -> CountedEpsilonZTCFieldLossWorkspace:
+    device = reference.device
+    return CountedEpsilonZTCFieldLossWorkspace(
+        statistics=torch.empty(9, dtype=torch.float32, device=device),
+        b_location_gradient=torch.empty(
+            row_capacity, 4, dtype=torch.float32, device=device
+        ),
+        b_precision_gradient=torch.empty(
+            row_capacity, 4, dtype=torch.float32, device=device
+        ),
+        a_location_gradient=torch.empty(
+            row_capacity, 4, dtype=torch.float32, device=device
+        ),
+        a_precision_gradient=torch.empty(
+            row_capacity, 4, dtype=torch.float32, device=device
+        ),
+    )
+
+
+@triton.jit
+def _binary_cross_entropy(logit, target):
+    return tl.maximum(logit, 0.0) - logit * target + tl.log(
+        1.0 + tl.exp(-tl.abs(logit))
+    )
+
+
+@triton.jit(
+    do_not_specialize=["row_capacity"],
+    do_not_specialize_on_alignment=["row_capacity"],
+)
+def _a_field_statistics_kernel(
+    program_location,
+    program_precision,
+    direct_location,
+    direct_precision,
+    target_location,
+    logical_row_count,
+    log_epsilon,
+    statistics,
+    row_capacity,
+    EPSILONS: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live = (row < row_capacity) & (row < tl.load(logical_row_count))
+    target_nll = tl.zeros(row.shape, tl.float32)
+    program_correct = tl.zeros(row.shape, tl.float32)
+    direct_correct = tl.zeros(row.shape, tl.float32)
+    for edge in range(4):
+        target = tl.load(
+            target_location + row * 4 + edge, mask=live, other=0.0
+        ).to(tl.float32)
+        location = tl.load(
+            program_location + row * 4 + edge, mask=live, other=0.0
+        ).to(tl.float32)
+        precision = tl.load(
+            program_precision + row * 4 + edge, mask=live, other=1.0
+        ).to(tl.float32)
+        direct_l = tl.load(
+            direct_location + row * 4 + edge, mask=live, other=0.0
+        ).to(tl.float32)
+        direct_p = tl.load(
+            direct_precision + row * 4 + edge, mask=live, other=1.0
+        ).to(tl.float32)
+        for epsilon_index in range(EPSILONS):
+            epsilon = tl.load(log_epsilon + epsilon_index).to(tl.float32)
+            exact = (target > epsilon).to(tl.float32)
+            logit = (location - epsilon) * precision
+            direct_logit = (direct_l - epsilon) * direct_p
+            target_nll += _binary_cross_entropy(logit, exact)
+            program_correct += ((logit >= 0.0) == (exact > 0.0)).to(
+                tl.float32
+            )
+            direct_correct += (
+                (direct_logit >= 0.0) == (exact > 0.0)
+            ).to(tl.float32)
+    tl.atomic_add(statistics + 2, tl.sum(tl.where(live, target_nll, 0.0)))
+    tl.atomic_add(
+        statistics + 4, tl.sum(tl.where(live, program_correct, 0.0))
+    )
+    tl.atomic_add(
+        statistics + 6, tl.sum(tl.where(live, direct_correct, 0.0))
+    )
+
+
+@triton.jit(
+    do_not_specialize=["row_capacity"],
+    do_not_specialize_on_alignment=["row_capacity"],
+)
+def _b_field_statistics_kernel(
+    program_location,
+    program_precision,
+    direct_location,
+    direct_precision,
+    a_location,
+    a_precision,
+    target_location,
+    logical_row_count,
+    log_epsilon,
+    statistics,
+    row_capacity,
+    EPSILONS: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live = (row < row_capacity) & (row < tl.load(logical_row_count))
+    b_target_nll = tl.zeros(row.shape, tl.float32)
+    a_distillation_nll = tl.zeros(row.shape, tl.float32)
+    b_correct = tl.zeros(row.shape, tl.float32)
+    b_direct_correct = tl.zeros(row.shape, tl.float32)
+    b_location_error = tl.zeros(row.shape, tl.float32)
+    a_b_location_error = tl.zeros(row.shape, tl.float32)
+    lower = tl.full(row.shape, float("inf"), tl.float32)
+    upper = tl.full(row.shape, -float("inf"), tl.float32)
+    for epsilon_index in range(EPSILONS):
+        coordinate = tl.load(log_epsilon + epsilon_index).to(tl.float32)
+        lower = tl.minimum(lower, coordinate)
+        upper = tl.maximum(upper, coordinate)
+    for edge in range(4):
+        target = tl.load(
+            target_location + row * 4 + edge, mask=live, other=0.0
+        ).to(tl.float32)
+        b_location = tl.load(
+            program_location + row * 4 + edge, mask=live, other=0.0
+        ).to(tl.float32)
+        b_precision = tl.load(
+            program_precision + row * 4 + edge, mask=live, other=1.0
+        ).to(tl.float32)
+        direct_l = tl.load(
+            direct_location + row * 4 + edge, mask=live, other=0.0
+        ).to(tl.float32)
+        direct_p = tl.load(
+            direct_precision + row * 4 + edge, mask=live, other=1.0
+        ).to(tl.float32)
+        a_l = tl.load(
+            a_location + row * 4 + edge, mask=live, other=0.0
+        ).to(tl.float32)
+        a_p = tl.load(
+            a_precision + row * 4 + edge, mask=live, other=1.0
+        ).to(tl.float32)
+        b_location_error += tl.abs(
+            b_location - tl.maximum(lower, tl.minimum(target, upper))
+        )
+        a_b_location_error += tl.abs(a_l - b_location)
+        for epsilon_index in range(EPSILONS):
+            epsilon = tl.load(log_epsilon + epsilon_index).to(tl.float32)
+            exact = (target > epsilon).to(tl.float32)
+            b_logit = (b_location - epsilon) * b_precision
+            a_logit = (a_l - epsilon) * a_p
+            direct_logit = (direct_l - epsilon) * direct_p
+            b_probability = tl.sigmoid(b_logit)
+            b_target_nll += _binary_cross_entropy(b_logit, exact)
+            a_distillation_nll += _binary_cross_entropy(
+                a_logit, b_probability
+            )
+            b_correct += ((b_logit >= 0.0) == (exact > 0.0)).to(
+                tl.float32
+            )
+            b_direct_correct += (
+                (direct_logit >= 0.0) == (exact > 0.0)
+            ).to(tl.float32)
+    tl.atomic_add(
+        statistics, tl.sum(tl.where(live, b_target_nll, 0.0))
+    )
+    tl.atomic_add(
+        statistics + 1,
+        tl.sum(tl.where(live, a_distillation_nll, 0.0)),
+    )
+    tl.atomic_add(
+        statistics + 3, tl.sum(tl.where(live, b_correct, 0.0))
+    )
+    tl.atomic_add(
+        statistics + 5, tl.sum(tl.where(live, b_direct_correct, 0.0))
+    )
+    tl.atomic_add(
+        statistics + 7, tl.sum(tl.where(live, b_location_error, 0.0))
+    )
+    tl.atomic_add(
+        statistics + 8, tl.sum(tl.where(live, a_b_location_error, 0.0))
+    )
+
+
+@triton.jit(
+    do_not_specialize=["row_capacity"],
+    do_not_specialize_on_alignment=["row_capacity"],
+)
+def _b_field_gradient_kernel(
+    location,
+    precision,
+    target_location,
+    logical_row_count,
+    log_epsilon,
+    statistic_gradient,
+    location_gradient,
+    precision_gradient,
+    row_capacity,
+    EPSILONS: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live = (row < row_capacity) & (row < tl.load(logical_row_count))
+    multiplier = tl.load(statistic_gradient).to(tl.float32)
+    for edge in range(4):
+        target = tl.load(
+            target_location + row * 4 + edge, mask=live, other=0.0
+        ).to(tl.float32)
+        loc = tl.load(
+            location + row * 4 + edge, mask=live, other=0.0
+        ).to(tl.float32)
+        prec = tl.load(
+            precision + row * 4 + edge, mask=live, other=1.0
+        ).to(tl.float32)
+        loc_gradient = tl.zeros(row.shape, tl.float32)
+        prec_gradient = tl.zeros(row.shape, tl.float32)
+        for epsilon_index in range(EPSILONS):
+            epsilon = tl.load(log_epsilon + epsilon_index).to(tl.float32)
+            exact = (target > epsilon).to(tl.float32)
+            delta = (tl.sigmoid((loc - epsilon) * prec) - exact) * multiplier
+            loc_gradient += delta * prec
+            prec_gradient += delta * (loc - epsilon)
+        tl.store(
+            location_gradient + row * 4 + edge,
+            loc_gradient,
+            mask=live,
+        )
+        tl.store(
+            precision_gradient + row * 4 + edge,
+            prec_gradient,
+            mask=live,
+        )
+
+
+@triton.jit(
+    do_not_specialize=["row_capacity"],
+    do_not_specialize_on_alignment=["row_capacity"],
+)
+def _a_distillation_gradient_kernel(
+    a_location,
+    a_precision,
+    b_location,
+    b_precision,
+    logical_row_count,
+    log_epsilon,
+    statistic_gradient,
+    location_gradient,
+    precision_gradient,
+    row_capacity,
+    EPSILONS: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live = (row < row_capacity) & (row < tl.load(logical_row_count))
+    multiplier = tl.load(statistic_gradient + 1).to(tl.float32)
+    for edge in range(4):
+        a_l = tl.load(
+            a_location + row * 4 + edge, mask=live, other=0.0
+        ).to(tl.float32)
+        a_p = tl.load(
+            a_precision + row * 4 + edge, mask=live, other=1.0
+        ).to(tl.float32)
+        b_l = tl.load(
+            b_location + row * 4 + edge, mask=live, other=0.0
+        ).to(tl.float32)
+        b_p = tl.load(
+            b_precision + row * 4 + edge, mask=live, other=1.0
+        ).to(tl.float32)
+        loc_gradient = tl.zeros(row.shape, tl.float32)
+        prec_gradient = tl.zeros(row.shape, tl.float32)
+        for epsilon_index in range(EPSILONS):
+            epsilon = tl.load(log_epsilon + epsilon_index).to(tl.float32)
+            delta = (
+                tl.sigmoid((a_l - epsilon) * a_p)
+                - tl.sigmoid((b_l - epsilon) * b_p)
+            ) * multiplier
+            loc_gradient += delta * a_p
+            prec_gradient += delta * (a_l - epsilon)
+        tl.store(
+            location_gradient + row * 4 + edge,
+            loc_gradient,
+            mask=live,
+        )
+        tl.store(
+            precision_gradient + row * 4 + edge,
+            prec_gradient,
+            mask=live,
+        )
+
+
+class _CountedEpsilonZTCFieldStatistics(torch.autograd.Function):
+    @staticmethod
+    def forward(
+        ctx,
+        a_program_location,
+        a_program_precision,
+        a_direct_location,
+        a_direct_precision,
+        a_target,
+        a_count,
+        b_program_location,
+        b_program_precision,
+        b_direct_location,
+        b_direct_precision,
+        b_target,
+        b_count,
+        a_distillation_location,
+        a_distillation_precision,
+        log_epsilon,
+        workspace,
+    ):
+        statistics = workspace.statistics
+        statistics.zero_()
+        block = 128
+        _a_field_statistics_kernel[(triton.cdiv(a_target.shape[0], block),)](
+            a_program_location,
+            a_program_precision,
+            a_direct_location,
+            a_direct_precision,
+            a_target,
+            a_count,
+            log_epsilon,
+            statistics,
+            a_target.shape[0],
+            EPSILONS=log_epsilon.numel(),
+            BLOCK=block,
+        )
+        _b_field_statistics_kernel[(triton.cdiv(b_target.shape[0], block),)](
+            b_program_location,
+            b_program_precision,
+            b_direct_location,
+            b_direct_precision,
+            a_distillation_location,
+            a_distillation_precision,
+            b_target,
+            b_count,
+            log_epsilon,
+            statistics,
+            b_target.shape[0],
+            EPSILONS=log_epsilon.numel(),
+            BLOCK=block,
+        )
+        ctx.save_for_backward(
+            b_program_location,
+            b_program_precision,
+            b_target,
+            b_count,
+            a_distillation_location,
+            a_distillation_precision,
+            log_epsilon,
+        )
+        ctx.workspace = workspace
+        return statistics
+
+    @staticmethod
+    def backward(ctx, statistic_gradient):
+        (
+            b_location,
+            b_precision,
+            b_target,
+            b_count,
+            a_location,
+            a_precision,
+            log_epsilon,
+        ) = ctx.saved_tensors
+        workspace = ctx.workspace
+        block = 128
+        _b_field_gradient_kernel[(triton.cdiv(b_target.shape[0], block),)](
+            b_location,
+            b_precision,
+            b_target,
+            b_count,
+            log_epsilon,
+            statistic_gradient,
+            workspace.b_location_gradient,
+            workspace.b_precision_gradient,
+            b_target.shape[0],
+            EPSILONS=log_epsilon.numel(),
+            BLOCK=block,
+        )
+        _a_distillation_gradient_kernel[(
+            triton.cdiv(b_target.shape[0], block),
+        )](
+            a_location,
+            a_precision,
+            b_location,
+            b_precision,
+            b_count,
+            log_epsilon,
+            statistic_gradient,
+            workspace.a_location_gradient,
+            workspace.a_precision_gradient,
+            b_target.shape[0],
+            EPSILONS=log_epsilon.numel(),
+            BLOCK=block,
+        )
+        return (
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            workspace.b_location_gradient,
+            workspace.b_precision_gradient,
+            None,
+            None,
+            None,
+            None,
+            workspace.a_location_gradient,
+            workspace.a_precision_gradient,
+            None,
+            None,
+        )
+
+
+def counted_epsilon_ztc_field_statistics(
+    *,
+    a_estimate,
+    b_estimate,
+    a_field_on_b_execution,
+    a_target: torch.Tensor,
+    a_logical_row_count: torch.Tensor,
+    b_target: torch.Tensor,
+    b_logical_row_count: torch.Tensor,
+    log_epsilon: torch.Tensor,
+    workspace: CountedEpsilonZTCFieldLossWorkspace,
+) -> torch.Tensor:
+    """Reduce the exact B target and A←B distillation without row masks."""
+
+    return _CountedEpsilonZTCFieldStatistics.apply(
+        a_estimate.program.field.log_critical_epsilon,
+        a_estimate.program.field.precision,
+        a_estimate.field.log_critical_epsilon,
+        a_estimate.field.precision,
+        a_target,
+        a_logical_row_count,
+        b_estimate.program.field.log_critical_epsilon,
+        b_estimate.program.field.precision,
+        b_estimate.field.log_critical_epsilon,
+        b_estimate.field.precision,
+        b_target,
+        b_logical_row_count,
+        a_field_on_b_execution.log_critical_epsilon,
+        a_field_on_b_execution.precision,
+        log_epsilon,
+        workspace,
+    )
+
+
+__all__ = [
+    "CountedEpsilonZTCFieldLossWorkspace",
+    "allocate_counted_epsilon_ztc_field_loss_workspace",
+    "counted_epsilon_ztc_field_statistics",
+]

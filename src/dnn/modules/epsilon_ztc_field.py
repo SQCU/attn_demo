@@ -1120,6 +1120,12 @@ class EpsilonZTCFieldEstimator(nn.Module):
             targets.validity,
         )
 
+    def initialize_from_field_(self, field_vector: torch.Tensor) -> None:
+        """Initialize both halves of the shared estimator from one field."""
+
+        self.head.initialize_from_field_(field_vector)
+        self.rvq.initialize_from_field_(field_vector)
+
     def initialize_from_mask_counts_(
         self,
         mask_counts: torch.Tensor,

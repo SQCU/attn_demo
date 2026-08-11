@@ -24,6 +24,11 @@ from .sparse_coefficient_triton import (
 from .spectral_support_preserving import (
     reduce_support_preserving_prefix_terms,
 )
+from .counted_epsilon_ztc_field_triton import (
+    CountedEpsilonZTCFieldLossWorkspace,
+    allocate_counted_epsilon_ztc_field_loss_workspace,
+    counted_epsilon_ztc_field_statistics,
+)
 
 
 @dataclass(slots=True)
@@ -31,6 +36,7 @@ class SparseMultiLODLossWorkspace:
     """Caller-owned counted reconstruction and report carriers."""
 
     coefficient: CountedCoefficientStatisticsWorkspace
+    epsilon_ztc_field: CountedEpsilonZTCFieldLossWorkspace
     relative_epsilons: torch.Tensor
     detail_scale_mask: torch.Tensor
     scale_indices: torch.Tensor
@@ -62,6 +68,12 @@ def allocate_sparse_multilod_loss_workspace(
             scale_capacity=scale_capacity,
             epsilon_count=len(relative_epsilons),
             prediction_dtype=prediction_dtype,
+        ),
+        epsilon_ztc_field=(
+            allocate_counted_epsilon_ztc_field_loss_workspace(
+                reference,
+                row_capacity=row_capacity,
+            )
         ),
         relative_epsilons=torch.tensor(
             relative_epsilons,
@@ -110,6 +122,11 @@ class SparseMultiLODLosses(NamedTuple):
     b_route_accuracy: torch.Tensor
     a_route_perplexity: torch.Tensor
     b_route_perplexity: torch.Tensor
+    a_target_nll: torch.Tensor
+    a_unquantized_accuracy: torch.Tensor
+    b_unquantized_accuracy: torch.Tensor
+    b_location_mae: torch.Tensor
+    a_b_location_mae: torch.Tensor
     ground_truth_false_negative_fraction: torch.Tensor
     executed_excess_to_ground_truth_fraction: torch.Tensor
     executed_to_ground_truth_row_ratio: torch.Tensor
@@ -283,15 +300,17 @@ def sparse_multilod_losses(
     b_route_weight: float,
     route_rvq_weight: float,
     metadata_rvq_weight: float,
+    field_log_epsilon: torch.Tensor,
     accumulation_dtype: torch.dtype = torch.float32,
 ) -> SparseMultiLODLosses:
     """Score one A-to-encoder-to-B-to-decoder operation.
 
-    The corpus rows define coefficient and categorical ZTC targets.
+    The corpus rows define coefficient and continuous ε-ZTC field targets.
     A missed target address is scored as an implicit-zero decode; an excess
-    executed address has an explicit zero target. A and B receive independent
-    categorical likelihoods directly from their common field operation. No
-    sampled route becomes a label and no repair mask participates.
+    executed address has an explicit zero target. B learns exact critical edge
+    locations and A distills B on the same sparse
+    addresses. The sampled route remains only an execution operand; it never
+    becomes a label and no repair mask participates.
     """
     decoding = model_forward.decoding
     coefficients = prepared.ground_truth_coefficients
@@ -513,30 +532,42 @@ def sparse_multilod_losses(
         strict_reconstruction.total.mean()
         + statistics.excess_square_by_scale.sum() / target_scalar_count
     )
-    a_route_nll = (
-        model_forward.a_route.nll_sum.to(accumulation_dtype)
-        / model_forward.a_route.supervised_count.to(
-            accumulation_dtype
-        ).clamp_min(1.0)
-    )
-    b_route_nll = (
-        model_forward.b_route.nll_sum.to(accumulation_dtype)
-        / model_forward.b_route.supervised_count.to(
-            accumulation_dtype
-        ).clamp_min(1.0)
-    )
-    a_route_accuracy = (
-        model_forward.a_route.correct_count.to(accumulation_dtype)
-        / model_forward.a_route.supervised_count.to(
-            accumulation_dtype
-        ).clamp_min(1.0)
-    )
-    b_route_accuracy = (
-        model_forward.b_route.correct_count.to(accumulation_dtype)
-        / model_forward.b_route.supervised_count.to(
-            accumulation_dtype
-        ).clamp_min(1.0)
-    )
+    field_states = model_forward.auxiliary_states
+    field_statistics = counted_epsilon_ztc_field_statistics(
+        a_estimate=field_states.a_estimate,
+        b_estimate=field_states.b_estimate,
+        a_field_on_b_execution=field_states.a_field_on_b_execution,
+        a_target=field_states.a_log_critical_epsilon_target,
+        a_logical_row_count=field_states.a_field_logical_row_count,
+        b_target=field_states.b_log_critical_epsilon_target,
+        b_logical_row_count=field_states.b_field_logical_row_count,
+        log_epsilon=field_log_epsilon,
+        workspace=workspace.epsilon_ztc_field,
+    ).to(accumulation_dtype)
+    epsilon_events = float(field_log_epsilon.numel() * 4)
+    a_event_count = (
+        field_states.a_field_logical_row_count.to(accumulation_dtype)
+        * epsilon_events
+    ).clamp_min(1.0)
+    b_event_count = (
+        field_states.b_field_logical_row_count.to(accumulation_dtype)
+        * epsilon_events
+    ).clamp_min(1.0)
+    b_route_nll = field_statistics[0] / b_event_count
+    a_route_nll = field_statistics[1] / b_event_count
+    a_target_nll = field_statistics[2] / a_event_count
+    b_route_accuracy = field_statistics[3] / b_event_count
+    a_route_accuracy = field_statistics[4] / a_event_count
+    b_unquantized_accuracy = field_statistics[5] / b_event_count
+    a_unquantized_accuracy = field_statistics[6] / a_event_count
+    b_location_mae = field_statistics[7] / (
+        field_states.b_field_logical_row_count.to(accumulation_dtype)
+        * 4.0
+    ).clamp_min(1.0)
+    a_b_location_mae = field_statistics[8] / (
+        field_states.b_field_logical_row_count.to(accumulation_dtype)
+        * 4.0
+    ).clamp_min(1.0)
     metadata_fit = model_forward.encoding.metadata_rvq_fit_loss.to(
         accumulation_dtype
     )
@@ -559,6 +590,11 @@ def sparse_multilod_losses(
         b_route_accuracy=b_route_accuracy,
         a_route_perplexity=a_route_nll.exp(),
         b_route_perplexity=b_route_nll.exp(),
+        a_target_nll=a_target_nll,
+        a_unquantized_accuracy=a_unquantized_accuracy,
+        b_unquantized_accuracy=b_unquantized_accuracy,
+        b_location_mae=b_location_mae,
+        a_b_location_mae=a_b_location_mae,
         ground_truth_false_negative_fraction=(
             (
                 coefficients.logical_row_count

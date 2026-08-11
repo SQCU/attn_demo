@@ -42,6 +42,7 @@ from src.data.sparse_metadata_triton import (
 
 from .epsilon_ztc_field import (
     CountedEpsilonZTCFieldRVQWorkspace,
+    ContinuousEpsilonZTCField,
     EpsilonZTCFieldRVQCode,
     EpsilonZTCFieldRVQEncoding,
     EpsilonZTCFieldEstimate,
@@ -76,10 +77,13 @@ from .sparse_multilod_indices_triton import (
     select_metadata_rvq_stage_ids,
 )
 from .sparse_route_join_triton import (
+    SparseRouteAddressSelectJoinWorkspace,
     SparseRouteJoinWorkspace,
     SparseRouteTargetJoinWorkspace,
     SparseRouteTargetJoin,
     allocate_sparse_route_join_workspace,
+    allocate_sparse_route_address_select_join_workspace,
+    sparse_route_address_select_join,
     sparse_route_latent_join,
     sparse_route_target_join,
 )
@@ -265,6 +269,11 @@ class SparseMultiLODAuxiliaryStates(NamedTuple):
     a_content_latents: torch.Tensor
     a_estimate: EpsilonZTCFieldEstimate
     b_estimate: EpsilonZTCFieldEstimate
+    a_log_critical_epsilon_target: torch.Tensor
+    b_log_critical_epsilon_target: torch.Tensor
+    a_field_on_b_execution: ContinuousEpsilonZTCField
+    a_field_logical_row_count: torch.Tensor
+    b_field_logical_row_count: torch.Tensor
     decoded_document_scale_input_scales: torch.Tensor
 
 
@@ -294,6 +303,8 @@ class SparseMultiLODExecutionWorkspace:
     decoder_backbone: PackedCausalTransformerWorkspace
     indices: SparseMultiLODIndexWorkspace
     joins: SparseRouteJoinWorkspace
+    a_to_b_field_location_join: SparseRouteAddressSelectJoinWorkspace
+    a_to_b_field_precision_join: SparseRouteAddressSelectJoinWorkspace
     scale_decode: SparseScaleDecodeWorkspace
 
 
@@ -627,6 +638,24 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 value_dtype=self.encoder.coefficient_projection_dtype,
                 latent_dtype=self.encoder.coefficient_projection_dtype,
             ),
+            a_to_b_field_location_join=(
+                allocate_sparse_route_address_select_join_workspace(
+                    reference,
+                    query_capacity=row_capacity,
+                    source_capacity=row_capacity,
+                    width=4,
+                    dtype=torch.float32,
+                )
+            ),
+            a_to_b_field_precision_join=(
+                allocate_sparse_route_address_select_join_workspace(
+                    reference,
+                    query_capacity=row_capacity,
+                    source_capacity=row_capacity,
+                    width=4,
+                    dtype=torch.float32,
+                )
+            ),
             scale_decode=allocate_sparse_scale_decode_workspace(
                 reference,
                 document_capacity=document_capacity,
@@ -638,22 +667,26 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             ),
         )
 
-    def initialize_route_estimators_from_mask_counts_(
+    def initialize_route_estimators_from_epsilon_range_(
         self,
-        mask_counts: torch.Tensor,
-        log_relative_epsilon: torch.Tensor,
+        minimum_epsilon: float,
+        maximum_epsilon: float,
     ) -> None:
-        """Install the observed sparse-tree mask law before meta-sampling."""
+        """Initialize the literal field at the center of its training domain."""
+
+        endpoints = torch.tensor(
+            (minimum_epsilon, maximum_epsilon),
+            dtype=torch.float32,
+            device=self.encoder.coarse_coefficient_embedding.weight.device,
+        ).log()
+        location = endpoints.mean().expand(4)
+        field = torch.cat((location, location.new_full((4,), 4.0).log()))
 
         for estimator in (
             self.a_epsilon_ztc_estimator,
             self.b_epsilon_ztc_estimator,
         ):
-            estimator.initialize_from_mask_counts_(
-                mask_counts,
-                log_relative_epsilon,
-                pseudocount=self.sparse_config.route_prior_pseudocount,
-            )
+            estimator.initialize_from_field_(field)
 
     def _tokenize_metadata(
         self,
@@ -817,6 +850,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             source_ordinals=target.ordinals,
             logical_source_count=target.logical_row_count,
             source_values=target.values,
+            source_log_critical_epsilon=target.log_critical_epsilon,
             source_valid_counts=target.valid_counts,
             layout_geometry=layout_geometry,
             workspace=workspace,
@@ -1174,6 +1208,53 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             )
         )
         b_program = b_estimate.program
+        a_log_critical_epsilon_target = counted_scatter_rows(
+            ground_truth.log_critical_epsilon,
+            source_execution.source_to_sequence,
+            source_execution.logical_row_count,
+            output_rows=a_estimate.program.field.log_critical_epsilon.shape[0],
+        )
+        b_log_critical_epsilon_target = counted_scatter_rows(
+            a_targets.log_critical_epsilon,
+            a_route.execution.source_to_sequence,
+            a_route.execution.logical_row_count,
+            output_rows=b_estimate.program.field.log_critical_epsilon.shape[0],
+        )
+        zero = a_route.execution.scale_offsets[:1]
+        a_field_on_b_execution = ContinuousEpsilonZTCField(
+            log_critical_epsilon=sparse_route_address_select_join(
+                query_scales=a_route.execution.sequence_scale_ids,
+                query_documents=workspace.b_rvq.document_ids,
+                query_ordinals=a_route.execution.sequence_ordinals,
+                query_row_base=zero,
+                logical_query_count=a_route.execution.logical_row_count,
+                source_scales=source_execution.scale_ids,
+                source_documents=source_execution.document_ids,
+                source_ordinals=source_execution.ordinals,
+                logical_source_count=source_execution.logical_row_count,
+                source_to_sequence=source_execution.source_to_sequence,
+                query_values=b_program.field.log_critical_epsilon,
+                source_values=a_program.field.log_critical_epsilon,
+                source_index_base=source_execution.sequence_index_base,
+                workspace=workspace.a_to_b_field_location_join,
+            ),
+            precision=sparse_route_address_select_join(
+                query_scales=a_route.execution.sequence_scale_ids,
+                query_documents=workspace.b_rvq.document_ids,
+                query_ordinals=a_route.execution.sequence_ordinals,
+                query_row_base=zero,
+                logical_query_count=a_route.execution.logical_row_count,
+                source_scales=source_execution.scale_ids,
+                source_documents=source_execution.document_ids,
+                source_ordinals=source_execution.ordinals,
+                logical_source_count=source_execution.logical_row_count,
+                source_to_sequence=source_execution.source_to_sequence,
+                query_values=b_program.field.precision,
+                source_values=a_program.field.precision,
+                source_index_base=source_execution.sequence_index_base,
+                workspace=workspace.a_to_b_field_precision_join,
+            ),
+        )
         b_route = self._sample_epsilon_ztc_route(
             self.b_epsilon_ztc_estimator,
             workspace.b_route,
@@ -1276,6 +1357,15 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 a_content_latents=a_content_latents,
                 a_estimate=a_estimate,
                 b_estimate=b_estimate,
+                a_log_critical_epsilon_target=(
+                    a_log_critical_epsilon_target
+                ),
+                b_log_critical_epsilon_target=(
+                    b_log_critical_epsilon_target
+                ),
+                a_field_on_b_execution=a_field_on_b_execution,
+                a_field_logical_row_count=source_execution.logical_row_count,
+                b_field_logical_row_count=a_route.execution.logical_row_count,
                 decoded_document_scale_input_scales=(
                     document_scale_input_scales
                 ),

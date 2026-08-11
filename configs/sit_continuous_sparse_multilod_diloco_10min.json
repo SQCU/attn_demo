@@ -124,7 +124,11 @@
     "marginal_gain_weight": 0.125,
     "inactive_leakage_weight": 0.125,
     "scale_weights": [1.0, 1.0, 1.0, 1.0],
-    "accumulation_dtype": "float32"
+    "accumulation_dtype": "float32",
+    "epsilon_ztc_field": {
+      "anchor_epsilons": [0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1.0, 3.0, 10.0],
+      "continuous_samples_per_step": 7
+    }
   },
   "optimizer": {
     "learning_rate": 0.00017,

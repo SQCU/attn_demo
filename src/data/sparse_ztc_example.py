@@ -151,6 +151,19 @@ def sparse_ztc_chain_image(
     scalar_i32 = lambda value: torch.tensor(
         value, dtype=torch.int32, device=device
     )
+    successor_bits = torch.arange(4, dtype=torch.uint8, device=device)
+    log_critical_epsilon = torch.where(
+        successor_masks[:, None].bitwise_and(
+            (1 << successor_bits)[None]
+        ).ne(0),
+        torch.zeros((), dtype=torch.float32, device=device),
+        torch.full(
+            (),
+            torch.finfo(torch.float32).tiny,
+            dtype=torch.float32,
+            device=device,
+        ).log(),
+    )
 
     return PackedSparseHaarCoefficients(
         values=values,
@@ -176,6 +189,7 @@ def sparse_ztc_chain_image(
         valid_counts=valid_counts,
         significant=significant,
         successor_masks=successor_masks,
+        log_critical_epsilon=log_critical_epsilon,
         logical_row_count=scalar_i64(row_count),
         status=scalar_i32(0),
         required_row_capacity=scalar_i64(row_count),

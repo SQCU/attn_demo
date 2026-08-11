@@ -46,6 +46,7 @@ class PackedSparseHaarCoefficients:
     valid_counts: torch.Tensor
     significant: torch.Tensor
     successor_masks: torch.Tensor
+    log_critical_epsilon: torch.Tensor
     logical_row_count: torch.Tensor
     status: torch.Tensor
     required_row_capacity: torch.Tensor
@@ -85,6 +86,7 @@ class PackedSparseHaarWorkspace:
     valid_counts: torch.Tensor
     significant: torch.Tensor
     successor_masks: torch.Tensor
+    log_critical_epsilon: torch.Tensor
     logical_row_count: torch.Tensor
     candidate_values: torch.Tensor
     candidate_document_ids: torch.Tensor
@@ -170,6 +172,9 @@ def allocate_sparse_haar_workspace(
         valid_counts=rows(torch.int32),
         significant=rows(torch.bool),
         successor_masks=rows(torch.uint8),
+        log_critical_epsilon=torch.empty(
+            row_capacity, 4, dtype=torch.float32, device=device
+        ),
         logical_row_count=torch.zeros((), dtype=torch.int64, device=device),
         candidate_values=torch.empty(
             row_capacity, physical_row_width, dtype=f32, device=device
@@ -294,6 +299,7 @@ def bind_sparse_haar_publication(
         valid_counts=workspace.valid_counts[:rows],
         significant=workspace.significant[:rows],
         successor_masks=workspace.successor_masks[:rows],
+        log_critical_epsilon=workspace.log_critical_epsilon[:rows],
         logical_row_count=workspace.logical_row_count,
         status=workspace.status,
         required_row_capacity=workspace.required_row_capacity,
