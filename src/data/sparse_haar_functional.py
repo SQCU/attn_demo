@@ -591,7 +591,11 @@ def _publish_sparse_offsets_kernel(
     scale_terminal = live & (document + 1 == documents)
     tl.store(scale_document_offsets + output + 1, inclusive, mask=scale_terminal)
     tl.store(scale_offsets + scale, exclusive, mask=live & (document == 0))
-    tl.store(scale_offsets + scales, inclusive, mask=live & (index + 1 == terminal))
+    tl.store(
+        scale_offsets + scales + (index - index),
+        inclusive,
+        mask=live & (index + 1 == terminal),
+    )
 
 
 @triton.jit(
