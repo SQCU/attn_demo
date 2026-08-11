@@ -132,10 +132,16 @@ def _extract_sparse_leaves_kernel(
     tl.atomic_or(
         status,
         128,
-        mask=(leaf == 0)
-        & (document < documents)
-        & (tl.load(kind_ids + document) == text_kind)
-        & (tl.load(document_integers + base + 7) != 0),
+        mask=tl.sum(
+            (
+                (leaf == 0)
+                & (document < documents)
+                & (tl.load(kind_ids + document) == text_kind)
+                & (tl.load(document_integers + base + 7) != 0)
+            ).to(tl.int32),
+            axis=0,
+        )
+        != 0,
     )
     raw_key = stored_key - 1
     row = raw_key >> 30
