@@ -1,7 +1,7 @@
 """Device-dispatched source program for mixed analytic image fields.
 
-The sparse Haar traversal supplies coefficient-row and region queries in one
-packed address space. Source kinds are data, not Python control flow: a CUDA
+The sparse Haar producer supplies region operands in one packed address space.
+Source kinds are data, not Python control flow: a CUDA
 implementation reads ``document_kind_ids`` and interprets each document's
 parameter byte span and artifact descriptor in-device.  The operation owns no
 output allocation, so its caller can use stable high-water workspace pointers

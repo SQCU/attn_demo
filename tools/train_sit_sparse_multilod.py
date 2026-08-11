@@ -599,7 +599,7 @@ def train(
         )
         phase_trace.end("source_operand_staging")
         coefficients = _retire_source(data_module, current[2])
-        phase_trace.end("source_coefficient_traversal")
+        phase_trace.end("source_coefficient_production")
         documents = coefficients.document_scale_counts.shape[0]
         scales = coefficients.ground_truth_scale_squared_sums.shape[1]
         rows = coefficients.values.shape[0]
