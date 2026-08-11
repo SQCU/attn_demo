@@ -503,11 +503,10 @@ def _sparse_attention_band_kernel(
             local_window - 1,
         )
         first_key_block = first_key_row // ATTENTION_BLOCK
-        first_key_block = tl.where(block_live, first_key_block, block)
         candidate_count = tl.where(
             block_live,
             block - first_key_block + 1,
-            1,
+            0,
         )
         tl.store(candidate_counts + block, candidate_count)
         slot_live = block_live & slot_in_capacity & (slots < candidate_count)
@@ -541,7 +540,7 @@ def _sparse_attention_band_kernel(
         query_count = tl.where(
             block_live,
             last_query_block - block + 1,
-            1,
+            0,
         )
         tl.store(query_counts + block, query_count)
         query_live = block_live & slot_in_capacity & (slots < query_count)

@@ -168,24 +168,20 @@ def build_sparse_packed_local_causal_block_mask_from_tensors(
     maximum_candidates = candidate_indices.shape[1]
 
     def mask_mod(_batch, _head, query_index, key_index):
-        query_live = query_index < logical_row_terminal
-        key_live = key_index < logical_row_terminal
+        within_terminal = (
+            query_index < logical_row_terminal
+        ) & (
+            key_index < logical_row_terminal
+        )
         same_document = (
             document_ids[query_index] == document_ids[key_index]
         )
         distance = positions[query_index] - positions[key_index]
         return (
-            (
-                query_live
-                & key_live
-                & same_document
-                & distance.ge(0)
-                & distance.lt(local_window)
-            )
-            | (
-                torch.logical_not(query_live)
-                & query_index.eq(key_index)
-            )
+            within_terminal
+            & same_document
+            & distance.ge(0)
+            & distance.lt(local_window)
         )
 
     block_mask = BlockMask(
