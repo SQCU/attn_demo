@@ -2,7 +2,7 @@
   "artifacts": {
     "darwin-arm64-torch2.13.0-cpu-cxx11abi1": {
       "path": "tinystories_layout-darwin-arm64-torch2.13.0-cpu-cxx11abi1.so",
-      "sha256": "cd4981deb7162b7161572445bf1de1d516faaff22a12f3a716fceab8bccaff4e"
+      "sha256": "8e85b5b020f9404026db3f8c420f32650a1db095cfed36630e8abf02eef528d1"
     },
     "linux-x86_64-torch2.13.0-cu13.0-cxx11abi1": {
       "path": "tinystories_layout-linux-x86_64-torch2.13.0-cu13.0-cxx11abi1.so",
