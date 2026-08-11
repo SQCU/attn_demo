@@ -22,6 +22,12 @@ from codec.sparse_coefficient_evaluation import (
     sparse_coefficient_reconstruction_report,
 )
 from codec.terminal_codec_evaluation import evaluate_terminal_reconstructions
+from codec.text_ocr_metrics import (
+    ocr,
+    sequence_recovery,
+    terminal_image,
+    word_support,
+)
 from src.data import (
     allocate_sparse_coefficient_token_workspace,
     open_sparse_multilod_autoencoding_data_module,
@@ -41,6 +47,60 @@ def _perplexity(nll: torch.Tensor, count: torch.Tensor) -> float:
 
 def _row_counts(offsets: torch.Tensor) -> list[list[int]]:
     return offsets.diff(dim=1).transpose(0, 1).detach().cpu().tolist()
+
+
+def _terminal_ocr_report(
+    targets,
+    reconstructions,
+    configuration: Mapping[str, object] | None,
+) -> dict[str, object] | None:
+    """Measure OCR recovery on the exact terminal arrays used by image eval."""
+
+    if configuration is None:
+        return None
+    executable = str(configuration["executable"])
+    page_segmentation_mode = int(configuration["page_segmentation_mode"])
+    timeout_seconds = float(configuration["timeout_seconds"])
+    documents = []
+    for target, reconstruction in zip(targets, reconstructions, strict=True):
+        target_text = ocr(
+            terminal_image(target),
+            executable=executable,
+            page_segmentation_mode=page_segmentation_mode,
+            timeout_seconds=timeout_seconds,
+        )
+        reconstruction_text = ocr(
+            terminal_image(reconstruction),
+            executable=executable,
+            page_segmentation_mode=page_segmentation_mode,
+            timeout_seconds=timeout_seconds,
+        )
+        documents.append({
+            "target_text": target_text,
+            "reconstruction_text": reconstruction_text,
+            "character_recovery": sequence_recovery(
+                target_text,
+                reconstruction_text,
+            ),
+            "word_support": word_support(
+                target_text,
+                reconstruction_text,
+            ),
+        })
+    character_recovery = sum(
+        float(document["character_recovery"])
+        for document in documents
+    ) / max(len(documents), 1)
+    mean_word_support = sum(
+        float(document["word_support"])
+        for document in documents
+    ) / max(len(documents), 1)
+    return {
+        "character_recovery": character_recovery,
+        "character_error": 1.0 - character_recovery,
+        "word_support": mean_word_support,
+        "documents": documents,
+    }
 
 
 def _execute_public_codec(
@@ -235,6 +295,11 @@ def evaluate_checkpoint_envelope(
         rate_unit="complete_content_scales",
     )
     terminal_seconds = time.perf_counter() - terminal_started
+    terminal_ocr = _terminal_ocr_report(
+        targets,
+        reconstructions[max(rates)],
+        cast(Mapping[str, object] | None, evaluation.get("ocr")),
+    )
 
     metadata_transport = literal_metadata_transport(
         model,
@@ -368,6 +433,7 @@ def evaluate_checkpoint_envelope(
         "image_statistic_nulls": terminal["image_statistic_nulls"],
         "covariance_reference": terminal["covariance_reference"],
         "strict_image_evaluation": terminal["strict_image_evaluation"],
+        "terminal_ocr": terminal_ocr,
         "documents": [
             {
                 "view": document,

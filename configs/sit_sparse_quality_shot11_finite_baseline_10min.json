@@ -23,6 +23,15 @@
     "path": "runs/sit_sparse_quality_shot11_finite_baseline_10min/training.jsonl"
   },
   "evaluation": {
-    "output_directory": "figures/training_evidence/sit_sparse_quality_shot11_finite_baseline_10min"
+    "output_directory": "figures/training_evidence/sit_sparse_quality_shot11_finite_baseline_10min",
+    "profiles": {
+      "text": {
+        "ocr": {
+          "executable": "tesseract",
+          "page_segmentation_mode": 6,
+          "timeout_seconds": 2.0
+        }
+      }
+    }
   }
 }
