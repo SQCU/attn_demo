@@ -128,7 +128,7 @@ representation; finite scalar codes are their discrete public coordinates.
 ## Required measurements
 
 Training telemetry reports the sampling PDF coordinate, selected A/B rates,
-scale-depth distribution, RVQ temperature, active-token histogram, full and
-prefix field-fit error, and the already defined coefficient and field losses.
+scale-depth distribution, RVQ temperature, active-token count, sampled-prefix
+field-fit error, and the already defined coefficient and field losses.
 Evaluation retains the unsampled shallow dense limit alongside sampled A,
 sampled B, and sampled A+B draws from the same configured distribution.
