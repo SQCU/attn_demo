@@ -1,6 +1,10 @@
 {
   "experiment_configuration": "configs/sit_sparse_quality_shot11_finite_baseline_10min.json",
   "name": "sit_sparse_quality_shot12a_route_rvq_05_10min",
+  "runtime": {
+    "cpu_affinity_by_local_rank": [[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]],
+    "intraop_threads_by_local_rank": [16]
+  },
   "training": {
     "policy_sampling": {
       "rvq_fit_weight": 0.5
