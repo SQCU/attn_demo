@@ -1,0 +1,18 @@
+{
+  "experiment_configuration": "configs/sit_continuous_sparse_multilod_text_distribution_restore_10s.json",
+  "name": "sit_continuous_sparse_multilod_text_batch256_1s",
+  "training": {
+    "physical_microbatch": 256,
+    "maximum_training_seconds": 1.0,
+    "telemetry_every_steps": 1
+  },
+  "checkpoint": {
+    "directory": "runs/sit_continuous_sparse_multilod_text_batch256_1s"
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_sparse_multilod_text_batch256_1s/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_sparse_multilod_text_batch256_1s"
+  }
+}
