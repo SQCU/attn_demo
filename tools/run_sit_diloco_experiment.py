@@ -12,9 +12,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from tools.remote_experiment import (  # noqa: E402
+    ArtifactCollector,
     _completed_phase,
     _start_remote,
-    _sync_all,
     _write_manifest,
 )
 
@@ -62,6 +62,8 @@ def _launch_phase(
     manifest_path: Path,
     streams: list,
     command,
+    collector: ArtifactCollector,
+    on_island_complete=None,
 ) -> None:
     processes = {}
     remote_root = str(deployment["remote_project_directory"])
@@ -80,6 +82,8 @@ def _launch_phase(
         deployment=deployment,
         manifest=manifest,
         manifest_path=manifest_path,
+        collector=collector,
+        on_island_complete=on_island_complete,
     )
 
 
@@ -112,6 +116,11 @@ def main() -> None:
         "phases": {},
     }
     streams = []
+    collector = ArtifactCollector(
+        deployment=deployment,
+        manifest=manifest,
+        manifest_path=manifest_path,
+    )
     try:
         if (
             not arguments.reuse_initial_evidence
@@ -128,6 +137,7 @@ def main() -> None:
                 manifest=manifest,
                 manifest_path=manifest_path,
                 streams=streams,
+                collector=collector,
                 command=lambda island: _training_command(
                     deployment_relative,
                     island,
@@ -141,10 +151,33 @@ def main() -> None:
                 manifest=manifest,
                 manifest_path=manifest_path,
                 streams=streams,
+                collector=collector,
                 command=lambda _island: _evaluation_command(
                     deployment["post_training_evaluation"]
                 ),
             )
+        evaluation_processes = {}
+
+        def launch_ready_evaluation(island_name: str, returncode: int) -> None:
+            if (
+                returncode != 0
+                or not bool(deployment["post_training_evaluation"]["enabled"])
+            ):
+                return
+            island = deployment["islands"][island_name]
+            process, stream = _start_remote(
+                host=str(island["host"]),
+                remote_root=str(deployment["remote_project_directory"]),
+                command=_evaluation_command(
+                    deployment["post_training_evaluation"]
+                ),
+                log_path=(
+                    manifest_path.parent / island_name / "evaluation.log"
+                ),
+            )
+            evaluation_processes[island_name] = process
+            streams.append(stream)
+
         _launch_phase(
             phase="training",
             deployment=deployment,
@@ -152,28 +185,28 @@ def main() -> None:
             manifest=manifest,
             manifest_path=manifest_path,
             streams=streams,
+            collector=collector,
+            on_island_complete=launch_ready_evaluation,
             command=lambda island: _training_command(
                 deployment_relative,
                 island,
                 False,
             ),
         )
-        if bool(deployment["post_training_evaluation"]["enabled"]):
-            _launch_phase(
+        if evaluation_processes:
+            _completed_phase(
                 phase="evaluation",
+                processes=evaluation_processes,
                 deployment=deployment,
-                deployment_relative=deployment_relative,
                 manifest=manifest,
                 manifest_path=manifest_path,
-                streams=streams,
-                command=lambda _island: _evaluation_command(
-                    deployment["post_training_evaluation"]
-                ),
+                collector=collector,
             )
     except subprocess.CalledProcessError:
         raise
     finally:
-        manifest["final_sync"] = _sync_all(deployment, phase="final")
+        collector.request("final")
+        collector.finish()
         manifest["finished_at"] = datetime.now(timezone.utc).isoformat()
         _write_manifest(manifest_path, manifest)
         for stream in streams:

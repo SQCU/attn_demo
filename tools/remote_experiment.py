@@ -1,6 +1,7 @@
 """Remote experiment launch, synchronization, and evidence retention."""
 
-from concurrent.futures import ThreadPoolExecutor
+from collections import deque
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -59,15 +60,16 @@ def _sync_island(
         )
         destination.mkdir(parents=True, exist_ok=True)
         include_patterns = tuple(mapping.get("include", ()))
-        command = [
-            "rsync",
-            "--archive",
-            "--partial",
-            "--delay-updates",
-            "--exclude=.*",
-        ]
+        command = ["rsync", "--archive", "--partial", "--exclude=.*"]
+        transfer_mode = str(mapping.get("transfer_mode", "streaming"))
+        if transfer_mode == "streaming":
+            command.extend(("--append-verify", "--inplace"))
+        else:
+            command.append("--delay-updates")
         for pattern in include_patterns:
             command.extend(("--include", str(pattern)))
+            if not str(pattern).endswith(".streaming"):
+                command.extend(("--include", f"{pattern}.streaming"))
         if include_patterns:
             command.extend(("--exclude", "*"))
         command.extend(
@@ -130,6 +132,72 @@ def _write_manifest(path: Path, manifest: dict[str, Any]) -> None:
     path.write_text(json.dumps(manifest, indent=2) + "\n")
 
 
+class ArtifactCollector:
+    """Coalesce controller pulls without joining them to remote work."""
+
+    def __init__(
+        self,
+        *,
+        deployment: dict[str, Any],
+        manifest: dict[str, Any],
+        manifest_path: Path,
+    ) -> None:
+        self.deployment = deployment
+        self.manifest = manifest
+        self.manifest_path = manifest_path
+        self.executor = ThreadPoolExecutor(
+            max_workers=1,
+            thread_name_prefix="artifact-retention",
+        )
+        self.future: Future[dict[str, list[dict[str, Any]]]] | None = None
+        self.active_phase: str | None = None
+        self.pending_phases: deque[str] = deque()
+
+    def _start(self, phase: str) -> None:
+        self.active_phase = phase
+        self.future = self.executor.submit(
+            _sync_all,
+            self.deployment,
+            phase=phase,
+        )
+
+    def _record_finished(self) -> None:
+        if self.future is None or self.active_phase is None:
+            return
+        sync = self.future.result()
+        self.manifest["syncs"].append(
+            {
+                "phase": self.active_phase,
+                "time": datetime.now(timezone.utc).isoformat(),
+                "islands": sync,
+            }
+        )
+        _write_manifest(self.manifest_path, self.manifest)
+        self.future = None
+        self.active_phase = None
+
+    def poll(self) -> None:
+        if self.future is not None and self.future.done():
+            self._record_finished()
+        if self.future is None and self.pending_phases:
+            self._start(self.pending_phases.popleft())
+
+    def request(self, phase: str) -> None:
+        self.poll()
+        if self.future is None:
+            self._start(phase)
+        elif phase not in self.pending_phases:
+            self.pending_phases.append(phase)
+
+    def finish(self) -> None:
+        while self.future is not None or self.pending_phases:
+            if self.future is not None:
+                self._record_finished()
+            if self.pending_phases:
+                self._start(self.pending_phases.popleft())
+        self.executor.shutdown(wait=True)
+
+
 def _wait_and_retain(
     *,
     processes: dict[str, subprocess.Popen[bytes]],
@@ -137,37 +205,33 @@ def _wait_and_retain(
     manifest: dict[str, Any],
     manifest_path: Path,
     phase: str,
+    collector: ArtifactCollector,
+    on_island_complete=None,
 ) -> dict[str, int]:
     interval = float(
         deployment["artifact_collection"]["interval_seconds"]
     )
-    while any(process.poll() is None for process in processes.values()):
-        started = time.monotonic()
-        sync = _sync_all(deployment, phase=phase)
-        manifest["syncs"].append(
-            {
-                "phase": phase,
-                "time": datetime.now(timezone.utc).isoformat(),
-                "islands": sync,
-            }
-        )
-        _write_manifest(manifest_path, manifest)
-        remaining = interval - (time.monotonic() - started)
-        if remaining > 0:
-            time.sleep(remaining)
-    sync = _sync_all(deployment, phase=phase)
-    manifest["syncs"].append(
-        {
-            "phase": f"{phase}_final",
-            "time": datetime.now(timezone.utc).isoformat(),
-            "islands": sync,
-        }
-    )
-    _write_manifest(manifest_path, manifest)
-    return {
-        island_name: int(process.wait())
-        for island_name, process in processes.items()
-    }
+    completed: dict[str, int] = {}
+    next_sync = time.monotonic()
+    while len(completed) != len(processes):
+        collector.poll()
+        now = time.monotonic()
+        if now >= next_sync:
+            collector.request(phase)
+            next_sync = now + interval
+        for island_name, process in processes.items():
+            if island_name in completed:
+                continue
+            returncode = process.poll()
+            if returncode is None:
+                continue
+            completed[island_name] = int(returncode)
+            if on_island_complete is not None:
+                on_island_complete(island_name, int(returncode))
+        if len(completed) != len(processes):
+            time.sleep(min(0.25, interval))
+    collector.request(phase)
+    return completed
 
 
 def _completed_phase(
@@ -177,6 +241,8 @@ def _completed_phase(
     deployment: dict[str, Any],
     manifest: dict[str, Any],
     manifest_path: Path,
+    collector: ArtifactCollector,
+    on_island_complete=None,
 ) -> None:
     returncodes = _wait_and_retain(
         processes=processes,
@@ -184,6 +250,8 @@ def _completed_phase(
         manifest=manifest,
         manifest_path=manifest_path,
         phase=phase,
+        collector=collector,
+        on_island_complete=on_island_complete,
     )
     manifest["phases"][phase] = returncodes
     failed = {
@@ -199,6 +267,7 @@ def _completed_phase(
 
 
 __all__ = [
+    "ArtifactCollector",
     "_completed_phase",
     "_start_remote",
     "_sync_all",

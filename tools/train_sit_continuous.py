@@ -510,7 +510,7 @@ def _save(
 ) -> None:
     if rank == 0:
         path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_name(f"{path.name}.pending-{os.getpid()}")
+        temporary = path.with_name(f"{path.name}.streaming")
         payload = {
             "format": CHECKPOINT_FORMAT,
             "checkpoint_role": role,

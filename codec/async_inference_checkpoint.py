@@ -1,15 +1,15 @@
 """Nonblocking inference snapshots for intermittent codec evaluation.
 
-The training stream copies the live model into one stable device shadow. A
-separate CUDA stream moves that immutable shadow into pinned host storage and a
-background worker serializes it. The one-slot mailbox is deliberately lossy:
-when serialization or evaluation has not finished, a later periodic request is
-discarded instead of slowing optimization.
+The training stream copies the live model into either of two stable device
+shadows. A separate CUDA stream moves each immutable shadow into its paired
+pinned host slot and one background worker serializes generations in order.
+The two-slot mailbox is deliberately bounded: a later periodic request is
+discarded when both generations are occupied instead of slowing optimization.
 """
 
 from __future__ import annotations
 
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 import os
 from pathlib import Path
@@ -20,7 +20,7 @@ import torch
 
 
 class AsyncInferenceCheckpointWriter:
-    """Own one stable device/host snapshot lane and a bounded worker."""
+    """Own two stable device/host snapshot lanes and one ordered writer."""
 
     def __init__(
         self,
@@ -30,24 +30,29 @@ class AsyncInferenceCheckpointWriter:
         after_save: Callable[[Path], None] | None,
     ) -> None:
         source = model.state_dict()
-        self.device_state = {
-            name: torch.empty_like(value, device=device)
-            for name, value in source.items()
-        }
-        self.host_state = {
-            name: torch.empty_like(
-                value,
-                device="cpu",
-                pin_memory=value.is_cuda,
-            )
-            for name, value in source.items()
-        }
+        self.slots = tuple(
+            {
+                "device_state": {
+                    name: torch.empty_like(value, device=device)
+                    for name, value in source.items()
+                },
+                "host_state": {
+                    name: torch.empty_like(
+                        value,
+                        device="cpu",
+                        pin_memory=value.is_cuda,
+                    )
+                    for name, value in source.items()
+                },
+                "future": None,
+            }
+            for _ in range(2)
+        )
         self.copy_stream = torch.cuda.Stream(device=device)
         self.executor = ThreadPoolExecutor(
             max_workers=1,
             thread_name_prefix="sit-intermittent-eval",
         )
-        self.future: Future[Path] | None = None
         self.after_save = after_save
 
     def _write(
@@ -55,11 +60,12 @@ class AsyncInferenceCheckpointWriter:
         ready: torch.cuda.Event,
         path: Path,
         envelope: dict[str, object],
+        host_state: Mapping[str, torch.Tensor],
     ) -> Path:
         ready.synchronize()
         path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_name(f"{path.name}.pending-{os.getpid()}")
-        envelope["model_state"] = self.host_state
+        temporary = path.with_name(f"{path.name}.streaming")
+        envelope["model_state"] = host_state
         torch.save(envelope, temporary)
         os.replace(temporary, path)
         if self.after_save is not None:
@@ -73,41 +79,54 @@ class AsyncInferenceCheckpointWriter:
         model: torch.nn.Module,
         envelope: Mapping[str, object],
     ) -> bool:
-        """Capture one model generation, or decline while the lane is busy."""
+        """Capture one model generation, or decline when both lanes are busy."""
 
-        if self.future is not None:
-            if not self.future.done():
-                return False
-            self.future.result()
+        slot = None
+        for candidate in self.slots:
+            future = candidate["future"]
+            if future is not None and future.done():
+                future.result()
+                candidate["future"] = None
+            if candidate["future"] is None and slot is None:
+                slot = candidate
+        if slot is None:
+            return False
 
         source = model.state_dict()
         capture_finished = torch.cuda.Event()
-        for name, destination in self.device_state.items():
+        device_state = slot["device_state"]
+        host_state = slot["host_state"]
+        for name, destination in device_state.items():
             destination.copy_(source[name], non_blocking=True)
         capture_finished.record(torch.cuda.current_stream(self.copy_stream.device))
 
         with torch.cuda.stream(self.copy_stream):
             self.copy_stream.wait_event(capture_finished)
-            for name, destination in self.host_state.items():
-                destination.copy_(self.device_state[name], non_blocking=True)
+            for name, destination in host_state.items():
+                destination.copy_(device_state[name], non_blocking=True)
             host_copy_finished = torch.cuda.Event()
             host_copy_finished.record(self.copy_stream)
 
         captured_envelope = deepcopy(dict(envelope))
-        self.future = self.executor.submit(
+        slot["future"] = self.executor.submit(
             self._write,
             host_copy_finished,
             path,
             captured_envelope,
+            host_state,
         )
         return True
 
     def finish(self) -> Path | None:
         """Join the one outstanding terminal job during trainer shutdown."""
 
-        result = None if self.future is None else self.future.result()
+        results = tuple(
+            slot["future"].result()
+            for slot in self.slots
+            if slot["future"] is not None
+        )
         self.executor.shutdown(wait=True)
-        return result
+        return None if not results else results[-1]
 
 
 def checkpoint_evaluation_callback(

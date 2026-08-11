@@ -317,7 +317,7 @@ def _checkpoint_path(configuration, name: str) -> Path:
 def _save(path, model, optimizer, state, configuration, diloco, rank) -> None:
     path = _rank_path(path, rank)
     path.parent.mkdir(parents=True, exist_ok=True)
-    pending = path.with_name(f"{path.name}.pending-{os.getpid()}")
+    pending = path.with_name(f"{path.name}.streaming")
     torch.save(
         {
             "format": CHECKPOINT_FORMAT,
