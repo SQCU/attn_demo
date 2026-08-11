@@ -845,6 +845,13 @@ def train(
         phase_trace.end("backward_and_gradient_reduction")
 
         gradient_norm, finite = synchronizer.norm_and_finiteness()
+        gradient_scale = (
+            gradient_norm.new_tensor(
+                float(optimizer_values["maximum_gradient_norm"])
+            )
+            / gradient_norm.clamp_min(1.0e-12)
+        ).clamp_max(1.0)
+        torch._foreach_mul_(synchronizer.gradients(), gradient_scale)
         if report_step:
             gradient_finite_fractions = torch.stack(tuple(
                 torch.isfinite(gradient).to(torch.float32).mean()

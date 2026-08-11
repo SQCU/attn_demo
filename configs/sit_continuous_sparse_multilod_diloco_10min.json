@@ -135,7 +135,8 @@
     "onecycle_total_updates": 1050,
     "onecycle_pct_start": 0.05,
     "onecycle_div_factor": 10.0,
-    "onecycle_final_div_factor": 0.5
+    "onecycle_final_div_factor": 0.5,
+    "maximum_gradient_norm": 8.0
   },
   "diloco": {
     "enabled": true,
