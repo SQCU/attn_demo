@@ -1,0 +1,21 @@
+{
+  "experiment_configuration": "configs/sit_continuous_epsilon_ztc_field_probe_5min.json",
+  "name": "sit_continuous_epsilon_ztc_field_probe_dragon_text_5min",
+  "data": {
+    "configuration": "configs/data/dragon_text_haar_legible_multiaspect_equal.json"
+  },
+  "training": {
+    "sample_key_start": 34000000
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_epsilon_ztc_field_probe_dragon_text_5min/training.jsonl"
+  },
+  "checkpoint": {
+    "path": "runs/sit_continuous_epsilon_ztc_field_probe_dragon_text_5min/final.pt"
+  },
+  "evaluation": {
+    "sample_key_start": 35000000,
+    "batches": 64,
+    "path": "runs/sit_continuous_epsilon_ztc_field_probe_dragon_text_5min/held_out.json"
+  }
+}

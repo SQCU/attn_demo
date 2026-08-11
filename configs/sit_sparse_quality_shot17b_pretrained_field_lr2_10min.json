@@ -1,0 +1,23 @@
+{
+  "experiment_configuration": "configs/sit_sparse_quality_shot17a_pretrained_field_10min.json",
+  "name": "sit_sparse_quality_shot17b_pretrained_field_lr2_10min",
+  "runtime": {
+    "cpu_affinity_by_local_rank": [[16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]],
+    "intraop_threads_by_local_rank": [16]
+  },
+  "optimizer": {
+    "learning_rate_multiplier_by_parameter_prefix": {
+      "a_epsilon_ztc_estimator.": 2.0,
+      "b_epsilon_ztc_estimator.": 2.0
+    }
+  },
+  "checkpoint": {
+    "directory": "runs/sit_sparse_quality_shot17b_pretrained_field_lr2_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_sparse_quality_shot17b_pretrained_field_lr2_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_sparse_quality_shot17b_pretrained_field_lr2_10min"
+  }
+}

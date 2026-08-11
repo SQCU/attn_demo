@@ -1,0 +1,23 @@
+{
+  "experiment_configuration": "configs/sit_sparse_quality_shot11_finite_baseline_10min.json",
+  "name": "sit_sparse_quality_shot17a_pretrained_field_10min",
+  "runtime": {
+    "cpu_affinity_by_local_rank": [[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]],
+    "intraop_threads_by_local_rank": [16]
+  },
+  "training": {
+    "epsilon_ztc_field_initialization_checkpoint": "runs/sit_continuous_epsilon_ztc_field_probe_dragon_text_5min/final.pt"
+  },
+  "diloco": {
+    "enabled": false
+  },
+  "checkpoint": {
+    "directory": "runs/sit_sparse_quality_shot17a_pretrained_field_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_sparse_quality_shot17a_pretrained_field_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_sparse_quality_shot17a_pretrained_field_10min"
+  }
+}

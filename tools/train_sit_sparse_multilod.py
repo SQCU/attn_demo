@@ -506,6 +506,23 @@ def train(
             counts,
             epsilon_statistics[0] / epsilon_statistics[1].clamp_min(1.0),
         )
+        field_initialization_path = training.get(
+            "epsilon_ztc_field_initialization_checkpoint"
+        )
+        if field_initialization_path is not None:
+            field_initialization = torch.load(
+                ROOT / str(field_initialization_path),
+                map_location="cpu",
+                weights_only=False,
+            )
+            model.a_epsilon_ztc_estimator.load_state_dict(
+                field_initialization["a_field_state"],
+                strict=True,
+            )
+            model.b_epsilon_ztc_estimator.load_state_dict(
+                field_initialization["b_field_state"],
+                strict=True,
+            )
         if model.config.metadata_rvq_data_supported_initialization:
             if rank == 0:
                 model.initialize_metadata_rvq_from_rows_(corpus.metadata_rvq_rows.values)
