@@ -88,6 +88,15 @@ from .analytic_sparse_haar import (
     PackedAnalyticFieldGeometry,
     PackedSparseHaarCoefficients,
 )
+from .sparse_haar_functional import (
+    epsilon_support_from_sparse_coefficients,
+    haar_coefficients_from_child_moments,
+    pack_reduced_ztc_masks,
+    scatter_sparse_point_haar_contributions,
+    scatter_sparse_ztc_closure,
+    sparse_parseval_rms,
+    stable_reduce_sparse_keyed_sums,
+)
 from .sparse_multilod_autoencoding import (
     SparseCoefficientAutoencodingBatch,
     SparseMultiLODCorpusInitialization,
@@ -329,4 +338,11 @@ __all__ = [
     "truncate_completed_scale_prefixes",
     "unpack_field_metadata_rows",
     "unpack_subbands",
+    "epsilon_support_from_sparse_coefficients",
+    "haar_coefficients_from_child_moments",
+    "pack_reduced_ztc_masks",
+    "scatter_sparse_point_haar_contributions",
+    "scatter_sparse_ztc_closure",
+    "sparse_parseval_rms",
+    "stable_reduce_sparse_keyed_sums",
 ]
