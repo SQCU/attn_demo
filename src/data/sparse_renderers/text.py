@@ -53,6 +53,7 @@ def _sparse_node_key(top, left, size):
 @triton.jit
 def _insert_sparse_node(table, top, left, size, packed_alpha, active, capacity: tl.constexpr):
     key = _sparse_node_key(top, left, size)
+    stored_key = key.to(tl.int64, bitcast=True)
     slot = (_mix64(key) & (capacity - 1)).to(tl.int64)
     probe = tl.zeros(top.shape, tl.int64)
     matched = tl.zeros(top.shape, tl.int1)
@@ -61,9 +62,13 @@ def _insert_sparse_node(table, top, left, size, packed_alpha, active, capacity: 
     while tl.sum(searching.to(tl.int32), axis=0) > 0:
         entry = table + slot * 2
         cas_pointer = tl.where(searching, entry, table)
-        compare_key = tl.where(searching, 0, -1)
-        prior_key = tl.atomic_cas(cas_pointer, compare_key, key)
-        same = searching & ((prior_key == 0) | (prior_key == key))
+        compare_key = tl.where(
+            searching,
+            tl.zeros(top.shape, tl.int64),
+            tl.full(top.shape, -1, tl.int64),
+        )
+        prior_key = tl.atomic_cas(cas_pointer, compare_key, stored_key)
+        same = searching & ((prior_key == 0) | (prior_key == stored_key))
         matched |= same
         collision = searching & ~same
         probe += collision.to(tl.int64)
@@ -79,7 +84,7 @@ def _insert_sparse_node(table, top, left, size, packed_alpha, active, capacity: 
             combined = 255 - ((255 - prior) * (255 - incoming) + 127) // 255
             new = (new & ~(255 << (channel * 8))) | (combined << (channel * 8))
         cas_pointer = tl.where(updating, entry + 1, table + 1)
-        compare_alpha = tl.where(updating, old, -1)
+        compare_alpha = tl.where(updating, old, tl.full(old.shape, -1, tl.int64))
         observed = tl.atomic_cas(cas_pointer, compare_alpha, new)
         succeeded = observed == old
         old = observed
