@@ -8,7 +8,7 @@
         "remote": "runs/sit_sparse_quality_shot03_torch_experts_10min",
         "controller": "runs/remote_experiments/sit_sparse_quality_shot03_torch_experts_10min/{island}",
         "phases": ["training", "final"],
-        "include": ["training.jsonl", "training.rank1.jsonl", "final.pt", "final.rank1.pt"]
+        "include": ["training.jsonl", "training.rank1.jsonl"]
       },
       {
         "remote": "figures/training_evidence/sit_sparse_quality_shot03_torch_experts_10min",
