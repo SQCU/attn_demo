@@ -1,0 +1,16 @@
+{
+  "experiment_configuration": "configs/sit_sparse_quality_shot18c_pretrained_field_lr025_10min.json",
+  "name": "sit_sparse_quality_shot19c_onpolicy_ema1_10min",
+  "training": {
+    "route_nll_ema_new_weight": 1.0
+  },
+  "checkpoint": {
+    "directory": "runs/sit_sparse_quality_shot19c_onpolicy_ema1_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_sparse_quality_shot19c_onpolicy_ema1_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_sparse_quality_shot19c_onpolicy_ema1_10min"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "experiment_configuration": "configs/sit_sparse_quality_shot18c_pretrained_field_lr025_10min.json",
+  "name": "sit_sparse_quality_shot19b_onpolicy_ema05_10min",
+  "runtime": {
+    "cpu_affinity_by_local_rank": [[16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]],
+    "intraop_threads_by_local_rank": [16]
+  },
+  "training": {
+    "route_nll_ema_new_weight": 0.5
+  },
+  "checkpoint": {
+    "directory": "runs/sit_sparse_quality_shot19b_onpolicy_ema05_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_sparse_quality_shot19b_onpolicy_ema05_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_sparse_quality_shot19b_onpolicy_ema05_10min"
+  }
+}
