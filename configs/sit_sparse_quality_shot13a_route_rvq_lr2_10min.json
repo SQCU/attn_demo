@@ -1,0 +1,24 @@
+{
+  "experiment_configuration": "configs/sit_sparse_quality_shot12a_route_rvq_05_10min.json",
+  "name": "sit_sparse_quality_shot13a_route_rvq_lr2_10min",
+  "training": {
+    "policy_sampling": {
+      "rvq_fit_weight": 1.0
+    }
+  },
+  "optimizer": {
+    "learning_rate_multiplier_by_parameter_prefix": {
+      "a_epsilon_ztc_estimator.rvq.": 2.0,
+      "b_epsilon_ztc_estimator.rvq.": 2.0
+    }
+  },
+  "checkpoint": {
+    "directory": "runs/sit_sparse_quality_shot13a_route_rvq_lr2_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_sparse_quality_shot13a_route_rvq_lr2_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_sparse_quality_shot13a_route_rvq_lr2_10min"
+  }
+}

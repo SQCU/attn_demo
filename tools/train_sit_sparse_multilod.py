@@ -182,8 +182,35 @@ def _learning_rate(optimizer, configuration, update: int) -> float:
             1.0 + math.cos(math.pi * progress)
         )
     for group in optimizer.param_groups:
-        group["lr"] = result
+        group["lr"] = result * float(group["lr_multiplier"])
     return result
+
+
+def _optimizer_parameter_groups(model, configuration):
+    """Compose configured prefix-local rate multipliers into AdamW groups."""
+
+    multipliers = {
+        str(prefix): float(multiplier)
+        for prefix, multiplier in configuration.get(
+            "learning_rate_multiplier_by_parameter_prefix", {}
+        ).items()
+    }
+    grouped = {}
+    for name, parameter in model.named_parameters():
+        if not parameter.requires_grad:
+            continue
+        multiplier = math.prod(
+            value for prefix, value in multipliers.items()
+            if name.startswith(prefix)
+        )
+        grouped.setdefault(multiplier, []).append(parameter)
+    return tuple(
+        {
+            "params": tuple(parameters),
+            "lr_multiplier": multiplier,
+        }
+        for multiplier, parameters in grouped.items()
+    )
 
 
 def _counted_finite_statistics(
@@ -514,6 +541,7 @@ def train(
     optimizer = FP32MasterAdamW(
         model,
         synchronizer.gradients(),
+        parameter_groups=_optimizer_parameter_groups(model, optimizer_values),
         lr=float(optimizer_values["learning_rate"]),
         betas=(float(optimizer_values["beta1"]), float(optimizer_values["beta2"])),
         eps=float(optimizer_values["epsilon"]),
