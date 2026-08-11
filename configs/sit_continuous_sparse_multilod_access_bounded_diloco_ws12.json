@@ -18,7 +18,12 @@
     ]
   },
   "post_training_evaluation": {
-    "enabled": false
+    "enabled": true,
+    "initial_enabled": false,
+    "checkpoint_directory": "runs/sit_continuous_sparse_multilod_access_bounded_diloco_10min",
+    "device": "cuda:0",
+    "manifest": "figures/training_evidence/sit_continuous_sparse_multilod_access_bounded_diloco_10min/series.json",
+    "profiles": ["dragon", "text"]
   },
   "islands": {
     "ws-1": {

@@ -11,7 +11,6 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from codec.sit_configuration_io import load_configuration  # noqa: E402
 from tools.remote_experiment import (  # noqa: E402
     _completed_phase,
     _start_remote,
@@ -114,14 +113,14 @@ def main() -> None:
     }
     streams = []
     try:
-        training_configuration = load_configuration(
-            ROOT / str(deployment["training_configuration"])
-        )
-        supports_initial_evaluation = (
-            str(training_configuration["model"]["codec_module"])
-            != "continuous_sit_sparse_multilod"
-        )
-        if not arguments.reuse_initial_evidence and supports_initial_evaluation:
+        if (
+            not arguments.reuse_initial_evidence
+            and bool(
+                deployment["post_training_evaluation"].get(
+                    "initial_enabled", True
+                )
+            )
+        ):
             _launch_phase(
                 phase="initialization",
                 deployment=deployment,

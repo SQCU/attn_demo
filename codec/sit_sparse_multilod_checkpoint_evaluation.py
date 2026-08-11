@@ -1,0 +1,411 @@
+"""Strict held-out evaluation for counted sparse multi-LOD SIT checkpoints."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+import json
+from pathlib import Path
+import time
+from typing import cast
+
+import torch
+
+from codec.sit_continuous_experiment import (
+    DTYPES,
+    build_codec,
+    literal_metadata_transport,
+)
+from codec.sparse_coefficient_evaluation import (
+    sparse_coefficient_reconstruction_report,
+)
+from codec.terminal_codec_evaluation import evaluate_terminal_reconstructions
+from src.data import (
+    allocate_sparse_coefficient_token_workspace,
+    open_sparse_multilod_autoencoding_data_module,
+)
+from src.data.sparse_export import export_sparse_haar_prefix_arrays
+from src.dnn.modules import SparseMultiLODContinuousSpectralImageTokenizer
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CHECKPOINT_FORMAT = "sit_sparse_multilod_training_v6_single_nfe"
+REPORT_FORMAT = "sit_sparse_multilod_strict_evaluation_v1"
+
+
+def _perplexity(nll: torch.Tensor, count: torch.Tensor) -> float:
+    return float((nll / count.clamp_min(1)).exp().detach().cpu())
+
+
+def _row_counts(offsets: torch.Tensor) -> list[list[int]]:
+    return offsets.diff(dim=1).transpose(0, 1).detach().cpu().tolist()
+
+
+def _execute_public_codec(
+    model: SparseMultiLODContinuousSpectralImageTokenizer,
+    prepared,
+    *,
+    row_capacity: int,
+    document_count: int,
+    scale_count: int,
+):
+    reference = prepared.execution_coefficients.values
+    selections = torch.ones(
+        document_count,
+        dtype=torch.bool,
+        device=reference.device,
+    )
+    while True:
+        workspace = model.allocate_execution_workspace(
+            reference,
+            row_capacity=row_capacity,
+            document_capacity=document_count,
+            scale_capacity=scale_count,
+        )
+        forward = model(
+            prepared,
+            workspace=workspace,
+            a_estimator_selections=selections,
+            b_estimator_selections=selections,
+        )
+        status = int(
+            torch.bitwise_or(forward.a_route.status, forward.b_route.status)
+            .detach()
+            .cpu()
+        )
+        if status == 0:
+            break
+        required = int(
+            torch.maximum(
+                forward.a_route.required_row_capacity,
+                forward.b_route.required_row_capacity,
+            )
+            .detach()
+            .cpu()
+        )
+        row_capacity = max(required, row_capacity * 2)
+
+    decode_capacity = row_capacity
+    while True:
+        decode_workspace = model.allocate_execution_workspace(
+            reference,
+            row_capacity=decode_capacity,
+            document_capacity=document_count,
+            scale_capacity=scale_count,
+        )
+        public = model.decode(forward.encoding, workspace=decode_workspace)
+        status = int(public.status.detach().cpu())
+        if status == 0:
+            return forward, public.decoding
+        required = int(public.required_row_capacity.detach().cpu())
+        decode_capacity = max(required, decode_capacity * 2)
+
+
+def evaluate_checkpoint_envelope(
+    path: Path,
+    envelope: Mapping[str, object],
+    *,
+    device_name: str,
+    evaluation_profile: str | None = None,
+    evaluation_overrides: Mapping[str, object] | None = None,
+    output_suffix: str | None = None,
+    last_complete_scales: int | None = None,
+) -> Path:
+    """Evaluate one sparse checkpoint through its public encode/decode ABI."""
+
+    configuration = cast(Mapping[str, object], envelope["configuration"])
+    evaluation = dict(cast(Mapping[str, object], configuration["evaluation"]))
+    if evaluation_profile is not None:
+        evaluation.update(
+            cast(
+                Mapping[str, object],
+                cast(Mapping[str, object], evaluation["profiles"])[
+                    evaluation_profile
+                ],
+            )
+        )
+    if evaluation_overrides is not None:
+        evaluation.update(evaluation_overrides)
+    model_values = cast(Mapping[str, object], configuration["model"])
+    device = torch.device(device_name)
+    torch.cuda.set_device(device)
+    dtype = DTYPES[str(model_values["dtype"])]
+    sample_keys = tuple(int(value) for value in evaluation["sample_keys"])
+    data_configuration = dict(
+        cast(Mapping[str, object], configuration["data"])
+    )
+    if "data_configuration" in evaluation:
+        data_configuration["configuration"] = str(
+            evaluation["data_configuration"]
+        )
+    data_module = open_sparse_multilod_autoencoding_data_module(
+        model_configuration=model_values,
+        data_configuration=data_configuration,
+        device=device,
+    )
+    maximum_scale_count = int(evaluation["maximum_scale_count"])
+    staged = data_module.acquire_coefficient_program(len(sample_keys))
+    staged.sample_ids.copy_(torch.tensor(sample_keys, dtype=torch.int64))
+    data_module.stage_coefficient_program(staged, maximum_scale_count)
+    references = data_module.retire_coefficient_program(staged)
+    document_count = references.document_scale_counts.shape[0]
+    row_count = references.values.shape[0]
+    scale_count = references.scale_count
+    metadata_width = int(
+        cast(Mapping[str, object], model_values["metadata_rvq"])[
+            "descriptor_width"
+        ]
+    )
+    token_workspace = allocate_sparse_coefficient_token_workspace(
+        references.values,
+        row_capacity=row_count,
+        document_capacity=document_count,
+        scale_capacity=scale_count,
+        metadata_descriptor_width=metadata_width,
+    )
+    prepared = data_module.prepare_ground_truth_batch(
+        references,
+        token_workspace,
+    )
+    model = cast(
+        SparseMultiLODContinuousSpectralImageTokenizer,
+        build_codec(model_values, (48, 144), device=device, dtype=dtype),
+    ).to(device)
+    model.load_state_dict(
+        cast(Mapping[str, torch.Tensor], envelope["model_state"]),
+        strict=True,
+    )
+    model.eval()
+    all_rates = tuple(range(1, scale_count + 1))
+    rates = (
+        all_rates
+        if last_complete_scales is None
+        else all_rates[-int(last_complete_scales) :]
+    )
+    evaluation["evaluated_complete_scales"] = list(rates)
+    started = torch.cuda.Event(enable_timing=True)
+    finished = torch.cuda.Event(enable_timing=True)
+    with torch.no_grad():
+        started.record()
+        forward, decoding = _execute_public_codec(
+            model,
+            prepared,
+            row_capacity=max(row_count, 1),
+            document_count=document_count,
+            scale_count=scale_count,
+        )
+        finished.record()
+    finished.synchronize()
+    model_seconds = started.elapsed_time(finished) / 1000.0
+
+    export_started = time.perf_counter()
+    maximum_edge = int(evaluation["terminal_maximum_edge"])
+    targets = export_sparse_haar_prefix_arrays(
+        references.values,
+        references.document_ids,
+        references.scale_ids,
+        references.ordinals,
+        references.logical_row_count,
+        references.coefficient_layout_geometry,
+        complete_scale_counts=(scale_count,),
+        maximum_edge=maximum_edge,
+    )[scale_count]
+    reconstructions = export_sparse_haar_prefix_arrays(
+        decoding.values,
+        decoding.document_ids,
+        decoding.scale_ids,
+        decoding.ordinals,
+        decoding.logical_row_count,
+        references.coefficient_layout_geometry,
+        complete_scale_counts=rates,
+        maximum_edge=maximum_edge,
+    )
+    export_seconds = time.perf_counter() - export_started
+
+    output_name = (
+        path.stem if output_suffix is None else f"{path.stem}_{output_suffix}"
+    )
+    output_directory = ROOT / str(evaluation["output_directory"]) / output_name
+    output_directory.mkdir(parents=True, exist_ok=True)
+    terminal_started = time.perf_counter()
+    training_state = cast(Mapping[str, object], envelope["training_state"])
+    terminal = evaluate_terminal_reconstructions(
+        targets=targets,
+        reconstructions_by_rate=reconstructions,
+        sample_keys=sample_keys,
+        evaluation_configuration=evaluation,
+        output=output_directory,
+        checkpoint_name=path.name,
+        checkpoint_step=int(training_state["steps"]),
+        rate_unit="complete_content_scales",
+    )
+    terminal_seconds = time.perf_counter() - terminal_started
+
+    metadata_transport = literal_metadata_transport(
+        model,
+        forward.encoding.metadata_document_offsets,
+    )
+    route_counts = (
+        forward.encoding.tree_route_code.token_document_offsets.diff()
+        .detach()
+        .cpu()
+        .tolist()
+    )
+    target_counts = _row_counts(references.scale_document_offsets)
+    decoded_counts = _row_counts(decoding.scale_document_offsets)
+    target_total = int(references.logical_row_count.detach().cpu())
+    decoded_total = int(decoding.logical_row_count.detach().cpu())
+    coefficient_reports = {
+        str(rate): sparse_coefficient_reconstruction_report(
+            prediction_values=decoding.values,
+            prediction_document_ids=decoding.document_ids,
+            prediction_scale_ids=decoding.scale_ids,
+            prediction_ordinals=decoding.ordinals,
+            logical_prediction_rows=decoding.logical_row_count,
+            target_values=references.values,
+            target_document_ids=references.document_ids,
+            target_scale_ids=references.scale_ids,
+            target_ordinals=references.ordinals,
+            target_valid_counts=references.valid_counts,
+            logical_target_rows=references.logical_row_count,
+            coefficient_layout_geometry=(
+                references.coefficient_layout_geometry
+            ),
+            complete_scale_count=rate,
+        )
+        for rate in rates
+    }
+    native_geometry = (
+        references.coefficient_layout_geometry.detach().cpu().tolist()
+    )
+    reported_configuration = dict(configuration)
+    reported_configuration["evaluation"] = evaluation
+    report = {
+        "format": REPORT_FORMAT,
+        "checkpoint": str(path),
+        "checkpoint_format": envelope["format"],
+        "configuration": reported_configuration,
+        "codec_name": configuration["name"],
+        "steps": int(training_state["steps"]),
+        "images_seen": int(training_state["images_seen"]),
+        "training_seconds": float(training_state["training_seconds"]),
+        "training_state": training_state,
+        "sample_keys": list(sample_keys),
+        "evaluation_throughput": {
+            "packed_documents": document_count,
+            "model_seconds": model_seconds,
+            "model_documents_per_second": document_count / model_seconds,
+            "sparse_terminal_export_seconds": export_seconds,
+            "terminal_metric_seconds": terminal_seconds,
+        },
+        "evaluation_shape": terminal["evaluation_shape"],
+        "evaluation_shapes": terminal["native_shapes"],
+        "source_native_shapes": [
+            geometry[:2] for geometry in native_geometry
+        ],
+        "literal_metadata_transport": metadata_transport,
+        "compact_route_transport": {
+            "rvq_tokens_by_document": route_counts,
+            "rvq_stage_count": int(
+                cast(Mapping[str, object], model_values["epsilon_ztc_field"])[
+                    "rvq_stage_count"
+                ]
+            ),
+            "rvq_codebook_size": int(
+                cast(Mapping[str, object], model_values["epsilon_ztc_field"])[
+                    "rvq_codebook_size"
+                ]
+            ),
+        },
+        "routing": {
+            "a_perplexity": _perplexity(
+                forward.a_route.nll_sum,
+                forward.a_route.supervised_count,
+            ),
+            "b_perplexity": _perplexity(
+                forward.b_route.nll_sum,
+                forward.b_route.supervised_count,
+            ),
+            "a_accuracy": float(
+                (
+                    forward.a_route.correct_count
+                    / forward.a_route.supervised_count.clamp_min(1)
+                )
+                .detach()
+                .cpu()
+            ),
+            "b_accuracy": float(
+                (
+                    forward.b_route.correct_count
+                    / forward.b_route.supervised_count.clamp_min(1)
+                )
+                .detach()
+                .cpu()
+            ),
+            "target_rows": target_total,
+            "decoded_rows": decoded_total,
+            "decoded_to_target_row_ratio": decoded_total / max(target_total, 1),
+            "target_rows_by_document_and_scale": target_counts,
+            "decoded_rows_by_document_and_scale": decoded_counts,
+        },
+        "continuous_rates": [
+            {
+                "complete_scales": rate,
+                "content_positions_by_document": [
+                    sum(row[:rate]) for row in decoded_counts
+                ],
+                "continuous_values_by_document": [
+                    sum(row[:rate]) * int(model_values["latent_dim"])
+                    for row in decoded_counts
+                ],
+            }
+            for rate in rates
+        ],
+        "coefficient_reconstruction_by_complete_content_scales": (
+            coefficient_reports
+        ),
+        "image_statistics_by_complete_content_scales": terminal[
+            "statistics_by_rate"
+        ],
+        "color_histogram_conditioning_controls_by_complete_content_scales": (
+            terminal["histogram_conditioning_controls_by_rate"]
+        ),
+        "image_statistic_nulls": terminal["image_statistic_nulls"],
+        "covariance_reference": terminal["covariance_reference"],
+        "strict_image_evaluation": terminal["strict_image_evaluation"],
+        "documents": [
+            {
+                "view": document,
+                "sample_key": sample_keys[document],
+                "native_shape": native_geometry[document][:2],
+                "display_shape": terminal["native_shapes"][document],
+                "target_coefficient_rows": sum(target_counts[document]),
+                "decoded_coefficient_rows": sum(decoded_counts[document]),
+                "literal_metadata_tokens": metadata_transport[
+                    "token_counts_by_document"
+                ][document],
+                "compact_route_tokens": route_counts[document],
+                "content_positions_per_scale": decoded_counts[document],
+            }
+            for document in range(document_count)
+        ],
+        "decoder_boundary": [
+            "literal_metadata_token_ids",
+            "compact_epsilon_ztc_field_rvq_code",
+            "counted_route_aligned_content_latents",
+            "exact_geometry_header",
+        ],
+        "bitrate_qualification": (
+            "Metadata and route token counts are exact. Continuous latent "
+            "scalar counts are reported without a discrete payload-byte claim."
+        ),
+    }
+    report_path = output_directory / "eval.json"
+    report_path.write_text(json.dumps(report, indent=2) + "\n")
+    data_module.release_coefficient_program(
+        staged,
+        torch.cuda.current_stream(device),
+    )
+    return report_path
+
+
+__all__ = ["CHECKPOINT_FORMAT", "evaluate_checkpoint_envelope"]

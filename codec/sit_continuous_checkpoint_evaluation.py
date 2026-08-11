@@ -31,8 +31,9 @@ ROOT = Path(__file__).resolve().parents[1]
 REPORT_FORMAT = "sit_continuous_strict_evaluation_v2_literal_metadata"
 
 
-def evaluate_checkpoint(
-    checkpoint_path: str | Path,
+def evaluate_checkpoint_envelope(
+    path: Path,
+    envelope: Mapping[str, object],
     *,
     device_name: str,
     evaluation_profile: str | None = None,
@@ -40,10 +41,8 @@ def evaluate_checkpoint(
     output_suffix: str | None = None,
     last_complete_scales: int | None = None,
 ) -> Path:
-    """Render all complete scale prefixes from one continuous checkpoint."""
+    """Render all complete scale prefixes from one loaded dense checkpoint."""
 
-    path = Path(checkpoint_path).expanduser().resolve()
-    envelope = torch.load(path, map_location="cpu", weights_only=False)
     if envelope["format"] != CHECKPOINT_FORMAT:
         raise ValueError(f"unsupported checkpoint {path}")
     configuration = envelope["configuration"]
@@ -292,4 +291,28 @@ def evaluate_checkpoint(
     return report_path
 
 
-__all__ = ["evaluate_checkpoint"]
+def evaluate_checkpoint(
+    checkpoint_path: str | Path,
+    *,
+    device_name: str,
+    evaluation_profile: str | None = None,
+    evaluation_overrides: Mapping[str, object] | None = None,
+    output_suffix: str | None = None,
+    last_complete_scales: int | None = None,
+) -> Path:
+    """Load and evaluate one dense continuous SIT checkpoint."""
+
+    path = Path(checkpoint_path).expanduser().resolve()
+    envelope = torch.load(path, map_location="cpu", weights_only=False)
+    return evaluate_checkpoint_envelope(
+        path,
+        envelope,
+        device_name=device_name,
+        evaluation_profile=evaluation_profile,
+        evaluation_overrides=evaluation_overrides,
+        output_suffix=output_suffix,
+        last_complete_scales=last_complete_scales,
+    )
+
+
+__all__ = ["evaluate_checkpoint", "evaluate_checkpoint_envelope"]
