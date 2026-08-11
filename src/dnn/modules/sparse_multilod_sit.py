@@ -667,20 +667,23 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             ),
         )
 
-    def initialize_route_estimators_from_epsilon_range_(
+    def initialize_route_estimators_from_field_targets_(
         self,
+        log_critical_epsilon: torch.Tensor,
         minimum_epsilon: float,
         maximum_epsilon: float,
     ) -> None:
-        """Initialize the literal field at the center of its training domain."""
+        """Center both shared estimators on the exact sparse corpus field."""
 
         endpoints = torch.tensor(
             (minimum_epsilon, maximum_epsilon),
             dtype=torch.float32,
             device=self.route_token_embedding.weight.device,
         ).log()
-        location = endpoints.mean().expand(4)
-        field = torch.cat((location, location.new_full((4,), 4.0).log()))
+        location = log_critical_epsilon.float().clamp(
+            endpoints[0], endpoints[1]
+        ).mean(dim=0)
+        field = torch.cat((location, location.new_zeros(4)))
 
         for estimator in (
             self.a_epsilon_ztc_estimator,

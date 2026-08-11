@@ -496,7 +496,8 @@ def train(
         field_anchors = tuple(
             float(value) for value in field_loss["anchor_epsilons"]
         )
-        model.initialize_route_estimators_from_epsilon_range_(
+        model.initialize_route_estimators_from_field_targets_(
+            corpus.log_critical_epsilon,
             min(field_anchors),
             max(field_anchors),
         )

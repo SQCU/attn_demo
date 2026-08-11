@@ -25,7 +25,6 @@ from .sparse_multilod import (
     prepare_sparse_coefficient_tokens,
     sparse_tree_route_from_coefficients,
 )
-from .sparse_tree_statistics import sparse_tree_law_from_packed
 from .sources.analytic_sparse_multilod import (
     AnalyticSparseMultiLODSource,
     StagedAnalyticSparseBatch,
@@ -57,8 +56,7 @@ class SparseCoefficientAutoencodingBatch(NamedTuple):
 class SparseMultiLODCorpusInitialization(NamedTuple):
     """Corpus statistics needed before the first sparse model execution."""
 
-    successor_mask_counts: torch.Tensor
-    log_relative_epsilon: torch.Tensor
+    log_critical_epsilon: torch.Tensor
     metadata_rvq_rows: PackedIntegerDescriptorRows
 
 
@@ -253,12 +251,7 @@ class SparseMultiLODDataModule:
             )
         )
         return SparseMultiLODCorpusInitialization(
-            successor_mask_counts=(
-                sparse_tree_law_from_packed(
-                    coefficients
-                ).successor_mask_counts
-            ),
-            log_relative_epsilon=coefficients.log_relative_epsilon,
+            log_critical_epsilon=coefficients.log_critical_epsilon,
             metadata_rvq_rows=PackedIntegerDescriptorRows(
                 values=physical,
                 document_row_offsets=document_rows,
