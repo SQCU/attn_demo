@@ -832,29 +832,28 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
 
     def _join_policy_targets(
         self,
-        prepared: SparseCoefficientAutoencodingBatch,
         execution: SparseTreeExecution,
+        source_execution: SparseTreeExecution,
+        source_values: torch.Tensor,
+        source_log_critical_epsilon: torch.Tensor,
+        source_valid_counts: torch.Tensor,
         layout_geometry: torch.Tensor,
         workspace: SparseRouteTargetJoinWorkspace,
     ) -> SparseRouteTargetJoin:
-        """Join sampled rows to GT by one packed tree-address key."""
+        """Join sampled rows to their sole coefficient-task presentation."""
 
-        target = prepared.ground_truth_coefficients
-        query_documents = execution.document_ids
-        query_scales = execution.scale_ids
-        query_ordinals = execution.ordinals
         return sparse_route_target_join(
-            query_documents=query_documents,
-            query_scales=query_scales,
-            query_ordinals=query_ordinals,
+            query_documents=execution.document_ids,
+            query_scales=execution.scale_ids,
+            query_ordinals=execution.ordinals,
             logical_query_count=execution.logical_row_count,
-            source_documents=target.document_ids,
-            source_scales=target.scale_ids,
-            source_ordinals=target.ordinals,
-            logical_source_count=target.logical_row_count,
-            source_values=target.values,
-            source_log_critical_epsilon=target.log_critical_epsilon,
-            source_valid_counts=target.valid_counts,
+            source_documents=source_execution.document_ids,
+            source_scales=source_execution.scale_ids,
+            source_ordinals=source_execution.ordinals,
+            logical_source_count=source_execution.logical_row_count,
+            source_values=source_values,
+            source_log_critical_epsilon=source_log_critical_epsilon,
+            source_valid_counts=source_valid_counts,
             layout_geometry=layout_geometry,
             workspace=workspace,
         )
@@ -970,6 +969,46 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             straight_through_execution=source_execution,
             estimator_selections=estimator_selections,
         )
+
+    def _sample_policy_presentation(
+        self,
+        estimator: EpsilonZTCFieldEstimator,
+        route_workspace: CountedEpsilonZTCRouteWorkspace,
+        join_workspace: SparseRouteTargetJoinWorkspace,
+        program: EpsilonZTCFieldRVQEncoding,
+        target_route: SparseTreeRoute,
+        source_execution: SparseTreeExecution,
+        source_values: torch.Tensor,
+        source_log_critical_epsilon: torch.Tensor,
+        source_valid_counts: torch.Tensor,
+        log_relative_epsilon: torch.Tensor,
+        *,
+        field_geometry: torch.Tensor,
+        layout_geometry: torch.Tensor,
+        estimator_selections: torch.Tensor,
+    ) -> tuple[CountedEpsilonZTCRoute, SparseRouteTargetJoin]:
+        """Derive execution and value targets from one sampled ZTC program."""
+
+        counted = self._sample_epsilon_ztc_route(
+            estimator,
+            route_workspace,
+            program,
+            target_route,
+            source_execution,
+            log_relative_epsilon,
+            field_geometry=field_geometry,
+            estimator_selections=estimator_selections,
+        )
+        targets = self._join_policy_targets(
+            counted.execution,
+            source_execution,
+            source_values,
+            source_log_critical_epsilon,
+            source_valid_counts,
+            layout_geometry,
+            join_workspace,
+        )
+        return counted, targets
 
     @staticmethod
     def _route_supervision_result(
@@ -1178,21 +1217,20 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             )
         )
         a_program = a_estimate.program
-        a_route = self._sample_epsilon_ztc_route(
+        a_route, a_targets = self._sample_policy_presentation(
             self.a_epsilon_ztc_estimator,
             workspace.a_route,
+            workspace.joins.a_target_join,
             a_program,
             prepared.ground_truth_tree_route,
             source_execution,
+            ground_truth.values,
+            ground_truth.log_critical_epsilon,
+            ground_truth.valid_counts,
             prepared.log_relative_epsilon,
             field_geometry=ground_truth.field_geometry,
+            layout_geometry=ground_truth.coefficient_layout_geometry,
             estimator_selections=a_estimator_selections,
-        )
-        a_targets = self._join_policy_targets(
-            prepared,
-            a_route.execution,
-            ground_truth.coefficient_layout_geometry,
-            workspace.joins.a_target_join,
         )
         a_rows = self.encoder.project_counted_sparse_rows(
             workspace.a_projection,
@@ -1286,14 +1324,19 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 workspace=workspace.a_to_b_field_precision_join,
             ),
         )
-        b_route = self._sample_epsilon_ztc_route(
+        b_route, b_targets = self._sample_policy_presentation(
             self.b_epsilon_ztc_estimator,
             workspace.b_route,
+            workspace.joins.b_target_join,
             b_program,
             prepared.ground_truth_tree_route,
             a_route.execution,
+            a_targets.values,
+            a_targets.log_critical_epsilon,
+            a_targets.valid_counts,
             prepared.log_relative_epsilon,
             field_geometry=ground_truth.field_geometry,
+            layout_geometry=ground_truth.coefficient_layout_geometry,
             estimator_selections=b_estimator_selections,
         )
         b_scale_major_latents = sparse_route_latent_join(
@@ -1315,21 +1358,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             b_route.execution.source_to_sequence,
             b_route.execution.logical_row_count,
             output_rows=b_scale_major_latents.shape[0],
-        )
-        b_targets = sparse_route_target_join(
-            query_documents=b_route.execution.document_ids,
-            query_scales=b_route.execution.scale_ids,
-            query_ordinals=b_route.execution.ordinals,
-            logical_query_count=b_route.execution.logical_row_count,
-            source_documents=a_route.execution.document_ids,
-            source_scales=a_route.execution.scale_ids,
-            source_ordinals=a_route.execution.ordinals,
-            logical_source_count=a_route.execution.logical_row_count,
-            source_values=a_targets.values,
-            source_log_critical_epsilon=a_targets.log_critical_epsilon,
-            source_valid_counts=a_targets.valid_counts,
-            layout_geometry=ground_truth.coefficient_layout_geometry,
-            workspace=workspace.joins.b_target_join,
         )
         on_policy_targets = SparseMultiLODOnPolicyTargets(
             route=b_route.route,
