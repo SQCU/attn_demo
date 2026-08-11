@@ -16,6 +16,7 @@ class PackedAnalyticFieldGeometry:
     support_document_ids: torch.Tensor
     support_bounds: torch.Tensor
     source_kind_ids: torch.Tensor
+    source_artifact_ids: torch.Tensor
     source_parameter_bytes: torch.Tensor
     source_parameter_offsets: torch.Tensor
     maximum_scale_count: int
@@ -58,6 +59,7 @@ class PackedSparseHaarCoefficients:
     log_relative_epsilon: torch.Tensor
     coefficient_layout_geometry: torch.Tensor
     source_kind_ids: torch.Tensor
+    source_artifact_ids: torch.Tensor
     source_parameter_bytes: torch.Tensor
     source_parameter_offsets: torch.Tensor
     channels: int
@@ -290,6 +292,7 @@ def bind_sparse_haar_publication(
             workspace.coefficient_layout_geometry[:documents]
         ),
         source_kind_ids=geometry.source_kind_ids,
+        source_artifact_ids=geometry.source_artifact_ids,
         source_parameter_bytes=geometry.source_parameter_bytes,
         source_parameter_offsets=geometry.source_parameter_offsets,
         channels=geometry.channels,

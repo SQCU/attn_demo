@@ -265,6 +265,15 @@ class SparseMultiLODDataModule:
             ),
         )
 
+    def source_statistics(
+        self,
+        coefficients: PackedSparseHaarCoefficients,
+        document_row_counts: torch.Tensor,
+    ) -> dict[str, torch.Tensor]:
+        """Publish source-owned sparse measures at report boundaries."""
+
+        return self.source.statistics(coefficients, document_row_counts)
+
 def open_sparse_multilod_data_module(
     *,
     config: object,

@@ -168,6 +168,29 @@ class AnalyticSparseMultiLODSource:
     ) -> None:
         release_batch(self, staged, consumer_stream)
 
+    def statistics(
+        self,
+        coefficients: PackedSparseHaarCoefficients,
+        document_row_counts: torch.Tensor,
+    ) -> dict[str, torch.Tensor]:
+        """Reduce source-template occupancy without inspecting image space."""
+
+        template = coefficients.source_artifact_ids.bitwise_and(3)
+        text = coefficients.source_kind_ids.eq(TEXT_KIND)
+        styles = torch.arange(3, dtype=torch.int64, device=template.device)
+        membership = text[:, None] & template[:, None].eq(styles[None, :])
+        counts = membership.sum(0)
+        row_sums = (
+            membership.to(document_row_counts.dtype)
+            * document_row_counts[:, None]
+        ).sum(0)
+        return {
+            "text_background_document_counts": counts,
+            "text_background_mean_sparse_rows": (
+                row_sums / counts.clamp_min(1).to(row_sums.dtype)
+            ),
+        }
+
 
 def _mapping(values: object) -> Mapping[str, object]:
     return values if isinstance(values, Mapping) else vars(values)
@@ -721,6 +744,7 @@ def _stage_operands(
             support_document_ids=slot.device_documents[:count],
             support_bounds=bounds,
             source_kind_ids=device_kinds,
+            source_artifact_ids=slot.device_artifact_ids[:count],
             source_parameter_bytes=provenance_values,
             source_parameter_offsets=provenance_offsets,
             maximum_scale_count=scale_count,

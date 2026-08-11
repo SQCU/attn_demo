@@ -98,6 +98,13 @@ class SparseZTCChainSource:
     ) -> None:
         self.slots[staged.slot_index].reuse.record(consumer_stream)
 
+    def statistics(
+        self,
+        coefficients,
+        document_row_counts: torch.Tensor,
+    ) -> dict[str, torch.Tensor]:
+        return {}
+
 
 def open_source(
     *,

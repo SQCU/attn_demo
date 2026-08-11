@@ -205,6 +205,9 @@ def sparse_ztc_chain_image(
         source_kind_ids=torch.zeros(
             document_count, dtype=torch.int64, device=device
         ),
+        source_artifact_ids=torch.zeros(
+            document_count, dtype=torch.int64, device=device
+        ),
         source_parameter_bytes=provenance,
         source_parameter_offsets=(
             torch.arange(

@@ -151,6 +151,7 @@ class SparseReconstructionTreeStatistics(NamedTuple):
     decoded_coefficient_distribution: SparseTreeLawComparison
     executed_law: SparseTreeLaw
     decoded_coefficient_law: SparseTreeLaw
+    target_law: SparseTreeLaw
 
 
 def _categorical_js(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
@@ -268,6 +269,7 @@ def sparse_reconstruction_tree_statistics(
         decoded_coefficient_distribution=decoded_distribution,
         executed_law=executed_law,
         decoded_coefficient_law=decoded_law,
+        target_law=target_law,
     )
 
 

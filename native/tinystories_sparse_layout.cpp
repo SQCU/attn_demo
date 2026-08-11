@@ -472,7 +472,7 @@ void layout_sparse_pages(
         line_cursor = line_stop;
       }
       auto& page = pages[document];
-      page.style = style;
+      page.style = style * 4 + background_kind;
       page.background_kind = background_kind;
       page.foreground = pack_rgb(
           foreground[0], foreground[1], foreground[2]);

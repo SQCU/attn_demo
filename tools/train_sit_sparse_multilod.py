@@ -887,6 +887,10 @@ def train(
         if report_step:
             report_finished = torch.cuda.Event(enable_timing=True)
             report_finished.record()
+            source_statistics = data_module.source_statistics(
+                coefficients,
+                tree_statistics.target_law.document_row_counts,
+            )
             values = transfer_tensors({
                 "optimization_objective": losses.total,
                 "reconstruction_loss": losses.coefficient,
@@ -990,6 +994,7 @@ def train(
                     tree_statistics.decoded_coefficient_distribution
                     .normalized_deepest_scale_absolute_error
                 ),
+                **source_statistics,
             })
             report_seconds = report_started.elapsed_time(report_finished) / 1000.0
             phase_seconds = phase_trace.collect()
@@ -1114,6 +1119,10 @@ def train(
                     "b_pre_rvq_field_finite"
                 ),
                 "ground_truth_sparse_rows": int(scalar("ground_truth_rows")),
+                "source_distribution": {
+                    name: values[name]
+                    for name in source_statistics
+                },
                 "a_sparse_rows": int(scalar("a_rows")),
                 "b_sparse_rows": int(scalar("b_rows")),
                 "executed_vs_ground_truth_scale_js": scalar("executed_scale_js"),
