@@ -60,7 +60,9 @@ def _insert_sparse_node(table, top, left, size, packed_alpha, active, capacity: 
     entry = table + slot * 2
     while tl.sum(searching.to(tl.int32), axis=0) > 0:
         entry = table + slot * 2
-        prior_key = tl.atomic_cas(entry, 0, key, mask=searching)
+        cas_pointer = tl.where(searching, entry, table)
+        compare_key = tl.where(searching, 0, -1)
+        prior_key = tl.atomic_cas(cas_pointer, compare_key, key)
         same = searching & ((prior_key == 0) | (prior_key == key))
         matched |= same
         collision = searching & ~same
@@ -76,7 +78,9 @@ def _insert_sparse_node(table, top, left, size, packed_alpha, active, capacity: 
             prior = (old >> (channel * 8)) & 255
             combined = 255 - ((255 - prior) * (255 - incoming) + 127) // 255
             new = (new & ~(255 << (channel * 8))) | (combined << (channel * 8))
-        observed = tl.atomic_cas(entry + 1, old, new, mask=updating)
+        cas_pointer = tl.where(updating, entry + 1, table + 1)
+        compare_alpha = tl.where(updating, old, -1)
+        observed = tl.atomic_cas(cas_pointer, compare_alpha, new)
         succeeded = observed == old
         old = observed
         updating &= ~succeeded
