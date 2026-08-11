@@ -6,7 +6,7 @@
     "intraop_threads_by_local_rank": [16]
   },
   "training": {
-    "epsilon_ztc_field_initialization_checkpoint": "runs/sit_continuous_epsilon_ztc_field_probe_dragon_text_5min/final.pt"
+    "epsilon_ztc_field_initialization_checkpoint": "runs/sit_continuous_epsilon_ztc_field_probe_5min/final.pt"
   },
   "diloco": {
     "enabled": false
