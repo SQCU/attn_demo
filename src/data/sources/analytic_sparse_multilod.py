@@ -9,13 +9,13 @@ import torch
 from src.data.analytic_field_program import PackedAnalyticSourceProgram
 from src.data.analytic_sparse_haar import (
     PackedAnalyticFieldGeometry,
-    PackedAnalyticTraversalWorkspace,
+    PackedSparseHaarWorkspace,
     PackedSparseHaarCoefficients,
-    allocate_analytic_traversal_workspace,
+    allocate_sparse_haar_workspace,
     bind_sparse_haar_publication,
 )
 from src.data.analytic_sparse_haar_triton import (
-    execute_sparse_haar_traversal,
+    execute_sparse_haar_production,
 )
 from src.data.analytic_source_operands_triton import (
     finalize_mixed_source_operands,
@@ -63,7 +63,7 @@ class _SourceSlot:
     local_ids: torch.Tensor
     image_sizes: torch.Tensor
     levels: torch.Tensor
-    workspace: PackedAnalyticTraversalWorkspace
+    workspace: PackedSparseHaarWorkspace
     device_sample_ids: torch.Tensor
     device_local_ids: torch.Tensor
     device_kind_ids: torch.Tensor
@@ -108,7 +108,7 @@ class StagedAnalyticSparseBatch:
     geometry: PackedAnalyticFieldGeometry | None = None
     program: PackedAnalyticSourceProgram | None = None
     coefficients: PackedSparseHaarCoefficients | None = None
-    coefficient_workspace: PackedAnalyticTraversalWorkspace | None = None
+    coefficient_workspace: PackedSparseHaarWorkspace | None = None
     coefficient_document_count: int = 0
     coefficient_scale_count: int = 0
     pages: PackedTinyStoriesSparsePages | None = None
@@ -282,8 +282,8 @@ def _allocate_workspace(
     work_capacity: int,
     document_capacity: int,
     scale_capacity: int,
-) -> PackedAnalyticTraversalWorkspace:
-    return allocate_analytic_traversal_workspace(
+) -> PackedSparseHaarWorkspace:
+    return allocate_sparse_haar_workspace(
         source.artifact_float_values,
         row_capacity=row_capacity,
         work_capacity=work_capacity,
@@ -824,7 +824,6 @@ def _stage_operands(
                 (source.target_coarsest_dimension - 1).bit_length()
                 + max(scale_count - 2, 0)
             ),
-            maximum_field_depth=max(source.minimum_levels, scale_count - 1),
             maximum_root_row_count=maximum_root_rows,
             channels=source.channels,
             cells_per_brick=source.cells_per_brick,
@@ -857,7 +856,7 @@ def _stage_operands(
     return True
 
 
-def _launch_traversal(
+def _launch_production(
     source: AnalyticSparseMultiLODSource,
     staged: StagedAnalyticSparseBatch,
 ) -> None:
@@ -865,7 +864,7 @@ def _launch_traversal(
     geometry = staged.geometry
     program = staged.program
     with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
-        execute_sparse_haar_traversal(
+        execute_sparse_haar_production(
             geometry.image_sizes,
             geometry.levels,
             geometry.relative_epsilon,
@@ -881,7 +880,6 @@ def _launch_traversal(
             slot.workspace,
             maximum_scale_count=geometry.maximum_scale_count,
             maximum_morton_bit_count=geometry.maximum_morton_bit_count,
-            maximum_field_depth=geometry.maximum_field_depth,
             maximum_root_row_count=geometry.maximum_root_row_count,
             channels=geometry.channels,
             cells_per_brick=geometry.cells_per_brick,
@@ -920,7 +918,7 @@ def stage_batch(
     staged: StagedAnalyticSparseBatch,
     maximum_scale_count: int,
 ) -> None:
-    """Launch exact mixed preparation and counted traversal asynchronously."""
+    """Launch exact mixed preparation and sparse production asynchronously."""
 
     staged.maximum_scale_count = maximum_scale_count
     slot = source.slots[staged.slot_index]
@@ -946,7 +944,7 @@ def stage_batch(
             )
     while not _stage_operands(source, staged):
         _grow_page_operands(source, staged)
-    _launch_traversal(source, staged)
+    _launch_production(source, staged)
 
 
 def retire_batch(
@@ -966,6 +964,19 @@ def retire_batch(
                 row_count=int(slot.host_logical_row_count),
             )
             return staged.coefficients
+        if status & 128:
+            with torch.cuda.device(source.device), torch.cuda.stream(
+                source.stream
+            ):
+                _reserve_integer_values(
+                    slot,
+                    max(2, slot.integer_capacity * 2),
+                    source.device,
+                )
+            while not _stage_operands(source, staged):
+                _grow_page_operands(source, staged)
+            _launch_production(source, staged)
+            continue
         required_rows = int(slot.host_required_row_capacity)
         required_work = int(slot.host_required_work_capacity)
         current = slot.workspace
@@ -973,7 +984,11 @@ def retire_batch(
             raise RuntimeError("analytic source program contains an unknown kind")
         if status & 4:
             raise RuntimeError(
-                "analytic field DFS stack is shallower than geometry"
+                "analytic source partition stack is shallower than geometry"
+            )
+        if status & 64:
+            raise RuntimeError(
+                "a ZTC route key has no coefficient contribution"
             )
         with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
             slot.workspace = _allocate_workspace(
@@ -989,7 +1004,7 @@ def retire_batch(
         staged.coefficient_workspace = slot.workspace
         staged.coefficient_document_count = staged.document_count
         staged.coefficient_scale_count = staged.maximum_scale_count
-        _launch_traversal(source, staged)
+        _launch_production(source, staged)
 
 
 def release_batch(

@@ -12,7 +12,7 @@ import triton.language as tl
 from src.data.sparse_dataset_renderer import SparseRendererBinding
 
 
-HEADER_WIDTH = 7
+HEADER_WIDTH = 8
 GLYPH_WIDTH = 3
 DESCRIPTOR_WIDTH = 24
 HEADER_WIDTH_TL = tl.constexpr(HEADER_WIDTH)
@@ -37,22 +37,16 @@ def _draw(identity, seed, stream):
 
 
 @triton.jit
-def _sparse_node_key(top, left, size):
-    depth = tl.zeros(top.shape, tl.int64)
-    remaining = size
-    scaling = remaining > 1
-    while tl.sum(scaling.to(tl.int32), axis=0) > 0:
-        depth += scaling.to(tl.int64)
-        remaining = tl.where(scaling, remaining >> 1, remaining)
-        scaling = remaining > 1
-    leaf_key = (top.to(tl.uint64) << 30) | left.to(tl.uint64)
-    branch_key = (tl.full(top.shape, -9223372036854775808, tl.int64).to(tl.uint64)) | (depth.to(tl.uint64) << 58) | ((top >> depth).to(tl.uint64) << 29) | (left >> depth).to(tl.uint64)
-    return tl.where(depth == 0, leaf_key + 1, branch_key)
-
-
-@triton.jit
-def _insert_sparse_node(table, top, left, size, packed_alpha, active, capacity: tl.constexpr):
-    key = _sparse_node_key(top, left, size)
+def _insert_sparse_node(
+    table,
+    top,
+    left,
+    packed_alpha,
+    active,
+    capacity: tl.constexpr,
+):
+    key = (top.to(tl.uint64) << 30) | left.to(tl.uint64)
+    key += 1
     stored_key = key.to(tl.int64, bitcast=True)
     slot = (_mix64(key) & (capacity - 1)).to(tl.int64)
     probe = tl.zeros(top.shape, tl.int64)
@@ -89,6 +83,7 @@ def _insert_sparse_node(table, top, left, size, packed_alpha, active, capacity: 
         succeeded = observed == old
         old = observed
         updating &= ~succeeded
+    return active & ~matched
 
 
 @triton.jit
@@ -100,6 +95,64 @@ def _clear_hash_kernel(values, entries: tl.constexpr, stride: tl.constexpr, hash
     entry = values + document * stride + hash_offset + slot * 2
     tl.store(entry, 0, mask=live)
     tl.store(entry + 1, 0, mask=live)
+
+
+@triton.jit(
+    do_not_specialize=["output_capacity"],
+    do_not_specialize_on_alignment=["output_capacity"],
+)
+def _extract_sparse_leaves_kernel(
+    kind_ids,
+    document_integers,
+    output_document_ids,
+    output_rows,
+    output_columns,
+    output_count,
+    status,
+    output_capacity,
+    documents: tl.constexpr,
+    stride: tl.constexpr,
+    hash_offset: tl.constexpr,
+    hash_capacity: tl.constexpr,
+    text_kind: tl.constexpr,
+    block: tl.constexpr,
+):
+    document = tl.program_id(0)
+    leaf = tl.program_id(1) * block + tl.arange(0, block)
+    base = document * stride
+    table = document_integers + base + hash_offset
+    slot = leaf
+    stored_key = tl.load(table + slot * 2, mask=leaf < hash_capacity, other=0)
+    live = (
+        (document < documents)
+        & (tl.load(kind_ids + document) == text_kind)
+        & (leaf < hash_capacity)
+        & (stored_key != 0)
+    )
+    tl.atomic_or(
+        status,
+        128,
+        mask=(leaf == 0)
+        & (document < documents)
+        & (tl.load(kind_ids + document) == text_kind)
+        & (tl.load(document_integers + base + 7) != 0),
+    )
+    raw_key = stored_key - 1
+    row = raw_key >> 30
+    column = raw_key & ((1 << 30) - 1)
+    prefix = tl.cumsum(live.to(tl.int32), axis=0) - live.to(tl.int32)
+    block_count = tl.sum(live.to(tl.int32), axis=0)
+    block_base = tl.atomic_add(output_count, block_count, mask=block_count != 0)
+    output = block_base + prefix
+    store = live & (output < output_capacity)
+    tl.store(output_document_ids + output, document, mask=store)
+    tl.store(output_rows + output, row, mask=store)
+    tl.store(output_columns + output, column, mask=store)
+    tl.atomic_or(
+        status,
+        8,
+        mask=tl.sum((live & ~store).to(tl.int32), axis=0) != 0,
+    )
 
 
 @triton.jit
@@ -138,11 +191,6 @@ def _expand_glyph_hash_kernel(
     shift_y = tl.load(document_integers + base + 4).to(tl.float32) * (1.0 / 65536.0)
     height = tl.load(image_sizes + document * 2).to(tl.int64)
     width = tl.load(image_sizes + document * 2 + 1).to(tl.int64)
-    root_size = tl.full(glyph_index.shape, 1, tl.int64)
-    growing = active & (root_size < tl.maximum(height, width))
-    while tl.sum(growing.to(tl.int32), axis=0) > 0:
-        root_size = tl.where(growing, root_size * 2, root_size)
-        growing = active & (root_size < tl.maximum(height, width))
     coverage = tl.load(coverage_offsets + phase_glyph, mask=active, other=0).to(tl.int64)
     coverage_stop = tl.load(coverage_offsets + phase_glyph + 1, mask=active, other=0).to(tl.int64)
     covering = active & (coverage < coverage_stop)
@@ -167,15 +215,19 @@ def _expand_glyph_hash_kernel(
                     column_weight = tl.where(dc == 1, column_fraction, 1.0 - column_fraction)
                     alpha = tl.minimum(255, tl.floor(source_alpha * row_weight * column_weight + 0.5).to(tl.int64))
                     inserting = covering & (alpha > 0) & (row >= 0) & (row < height) & (column >= 0) & (column < width)
-                    _insert_sparse_node(table, row, column, tl.full(row.shape, 1, tl.int64), alpha << (channel * 8), inserting, hash_capacity)
-                    node_size = tl.full(row.shape, 2, tl.int64)
-                    ancestors = inserting & (node_size <= root_size)
-                    while tl.sum(ancestors.to(tl.int32), axis=0) > 0:
-                        node_top = (row // node_size) * node_size
-                        node_left = (column // node_size) * node_size
-                        _insert_sparse_node(table, node_top, node_left, node_size, tl.zeros(row.shape, tl.int64), ancestors, hash_capacity)
-                        node_size = tl.where(ancestors, node_size * 2, node_size)
-                        ancestors = inserting & (node_size <= root_size)
+                    failed = _insert_sparse_node(
+                        table,
+                        row,
+                        column,
+                        alpha << (channel * 8),
+                        inserting,
+                        hash_capacity,
+                    )
+                    tl.atomic_or(
+                        document_integers + base + 7,
+                        1,
+                        mask=tl.sum(failed.to(tl.int32), axis=0) != 0,
+                    )
         coverage += covering.to(tl.int64)
         covering = active & (coverage < coverage_stop)
 
@@ -380,6 +432,7 @@ def _text_kernel(
     tl.store(output_integers + base + 4, (shift_y * 65536.0).to(tl.int64), mask=active)
     tl.store(output_integers + base + 5, hash_capacity, mask=active)
     tl.store(output_integers + base + 6, hash_offset, mask=active)
+    tl.store(output_integers + base + 7, 0, mask=active)
     tl.store(output_artifact_ids + document, style * 4 + background, mask=active)
 
 
@@ -426,6 +479,45 @@ def _cuda(sample_ids, document_kind_ids, image_sizes, source_bytes, source_offse
     )
 
 
+def extract_sparse_text_leaves(
+    document_kind_ids: torch.Tensor,
+    document_integer_values: torch.Tensor,
+    output_document_ids: torch.Tensor,
+    output_rows: torch.Tensor,
+    output_columns: torch.Tensor,
+    output_count: torch.Tensor,
+    status: torch.Tensor,
+    *,
+    text_kind: int,
+) -> None:
+    """Publish compact occupied text leaves from the renderer-owned hash."""
+
+    documents = document_kind_ids.shape[0]
+    stride = document_integer_values.shape[0] // documents
+    hash_offset = stride // 8
+    available_entries = (stride - hash_offset) // 2
+    hash_capacity = 1 << (available_entries.bit_length() - 1)
+    output_count.zero_()
+    _extract_sparse_leaves_kernel[
+        (documents, triton.cdiv(hash_capacity, 128))
+    ](
+        document_kind_ids,
+        document_integer_values,
+        output_document_ids,
+        output_rows,
+        output_columns,
+        output_count,
+        status,
+        output_document_ids.shape[0],
+        documents=documents,
+        stride=stride,
+        hash_offset=hash_offset,
+        hash_capacity=hash_capacity,
+        text_kind=text_kind,
+        block=128,
+    )
+
+
 _CUDA = torch.library.Library("attn_demo_sparse_renderer", "IMPL", "CUDA")
 _CUDA.impl("text", _cuda)
 
@@ -455,4 +547,4 @@ def binding(device, source) -> SparseRendererBinding:
     return SparseRendererBinding(operation=torch.ops.attn_demo_sparse_renderer.text, float_values=floats, integer_values=artifact, sampling_seed=source.sampling_seed)
 
 
-__all__ = ["binding", "pack_integer_artifact"]
+__all__ = ["binding", "extract_sparse_text_leaves", "pack_integer_artifact"]

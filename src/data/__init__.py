@@ -90,12 +90,12 @@ from .analytic_sparse_haar import (
 )
 from .sparse_haar_functional import (
     epsilon_support_from_sparse_coefficients,
+    finalize_sparse_ztc_rows,
     haar_coefficients_from_child_moments,
-    pack_reduced_ztc_masks,
-    scatter_sparse_point_haar_contributions,
+    initialize_sparse_keyed_rows,
+    scatter_sparse_region_haar_contributions,
     scatter_sparse_ztc_closure,
     sparse_keyed_segmented_reduction_workspace,
-    sparse_parseval_rms,
     stable_reduce_sparse_keyed_sums,
 )
 from .sparse_multilod_autoencoding import (
@@ -340,11 +340,11 @@ __all__ = [
     "unpack_field_metadata_rows",
     "unpack_subbands",
     "epsilon_support_from_sparse_coefficients",
+    "finalize_sparse_ztc_rows",
     "haar_coefficients_from_child_moments",
-    "pack_reduced_ztc_masks",
-    "scatter_sparse_point_haar_contributions",
+    "initialize_sparse_keyed_rows",
+    "scatter_sparse_region_haar_contributions",
     "scatter_sparse_ztc_closure",
     "sparse_keyed_segmented_reduction_workspace",
-    "sparse_parseval_rms",
     "stable_reduce_sparse_keyed_sums",
 ]

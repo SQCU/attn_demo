@@ -4,6 +4,10 @@ from dataclasses import dataclass
 
 import torch
 
+from dc_attention.sparse_keyed_segmented_reduce import (
+    sparse_keyed_segmented_reduction_workspace,
+)
+
 
 @dataclass(frozen=True, slots=True)
 class PackedAnalyticFieldGeometry:
@@ -21,7 +25,6 @@ class PackedAnalyticFieldGeometry:
     source_parameter_offsets: torch.Tensor
     maximum_scale_count: int
     maximum_morton_bit_count: int
-    maximum_field_depth: int
     maximum_root_row_count: int
     channels: int
     cells_per_brick: int
@@ -67,8 +70,8 @@ class PackedSparseHaarCoefficients:
     scale_count: int
 
 @dataclass(slots=True)
-class PackedAnalyticTraversalWorkspace:
-    """Growable high-water arenas for traversal, field work, and publication."""
+class PackedSparseHaarWorkspace:
+    """Growable high-water arenas for regions, reductions, and publication."""
 
     row_capacity: int
     work_capacity: int
@@ -87,20 +90,11 @@ class PackedAnalyticTraversalWorkspace:
     candidate_document_ids: torch.Tensor
     candidate_scale_ids: torch.Tensor
     candidate_ordinals: torch.Tensor
-    candidate_valid_counts: torch.Tensor
     candidate_significant: torch.Tensor
-    candidate_successor_masks: torch.Tensor
-    candidate_variation_bounds: torch.Tensor
-    candidate_parent_indices: torch.Tensor
-    candidate_parent_slots: torch.Tensor
-    candidate_keep: torch.Tensor
     candidate_count: torch.Tensor
     required_row_capacity: torch.Tensor
-    scale_candidate_offsets: torch.Tensor
     scale_offsets: torch.Tensor
     scale_document_offsets: torch.Tensor
-    candidate_scale_document_offsets: torch.Tensor
-    scale_document_counts: torch.Tensor
     scale_capacities: torch.Tensor
     document_scale_counts: torch.Tensor
     field_geometry: torch.Tensor
@@ -112,13 +106,29 @@ class PackedAnalyticTraversalWorkspace:
     ground_truth_scale_nonzero_counts: torch.Tensor
     required_work_capacity: torch.Tensor
     status: torch.Tensor
-    work_classes: torch.Tensor
-    work_sums: torch.Tensor
-    work_square_sums: torch.Tensor
-    root_work_indices: torch.Tensor
+    region_document_ids: torch.Tensor
+    region_rows: torch.Tensor
+    region_columns: torch.Tensor
+    region_sizes: torch.Tensor
+    region_sums: torch.Tensor
+    region_count: torch.Tensor
+    leaf_document_ids: torch.Tensor
+    leaf_rows: torch.Tensor
+    leaf_columns: torch.Tensor
+    leaf_count: torch.Tensor
+    contribution_document_ids: torch.Tensor
+    contribution_scale_ids: torch.Tensor
+    contribution_ordinals: torch.Tensor
+    contribution_values: torch.Tensor
+    contribution_count: torch.Tensor
+    route_mask_bits: torch.Tensor
+    reduced_route_mask_bits: torch.Tensor
+    metadata_counts: torch.Tensor
+    metadata_prefix: torch.Tensor
+    radix_workspace: torch.Tensor
 
 
-def allocate_analytic_traversal_workspace(
+def allocate_sparse_haar_workspace(
     reference: torch.Tensor,
     *,
     row_capacity: int,
@@ -127,7 +137,7 @@ def allocate_analytic_traversal_workspace(
     maximum_scale_count: int,
     physical_row_width: int,
     cells_per_brick: int,
-) -> PackedAnalyticTraversalWorkspace:
+) -> PackedSparseHaarWorkspace:
     """Allocate one stable physical arena; capacities are never task limits."""
 
     device = reference.device
@@ -138,7 +148,14 @@ def allocate_analytic_traversal_workspace(
     def rows(dtype: torch.dtype) -> torch.Tensor:
         return torch.empty(row_shape, dtype=dtype, device=device)
 
-    return PackedAnalyticTraversalWorkspace(
+    contribution_document_ids = rows(torch.int64)
+    contribution_values = torch.empty(
+        row_capacity, physical_row_width, dtype=f32, device=device
+    )
+    radix_workspace = sparse_keyed_segmented_reduction_workspace(
+        contribution_document_ids, contribution_values
+    )
+    return PackedSparseHaarWorkspace(
         row_capacity=row_capacity,
         work_capacity=work_capacity,
         document_capacity=document_capacity,
@@ -160,22 +177,10 @@ def allocate_analytic_traversal_workspace(
         candidate_document_ids=rows(torch.int64),
         candidate_scale_ids=rows(torch.int64),
         candidate_ordinals=rows(torch.int64),
-        candidate_valid_counts=rows(torch.int32),
         candidate_significant=rows(torch.bool),
-        # Traversal links are accumulated concurrently.  Triton atomics do not
-        # operate on byte storage, so keep the private accumulation arena in a
-        # native atomic width and narrow only when publishing the packed rows.
-        candidate_successor_masks=rows(torch.int32),
-        candidate_variation_bounds=rows(f32),
-        candidate_parent_indices=rows(torch.int64),
-        candidate_parent_slots=rows(torch.uint8),
-        candidate_keep=rows(torch.bool),
         candidate_count=torch.zeros((), dtype=torch.int64, device=device),
         required_row_capacity=torch.zeros(
             (), dtype=torch.int64, device=device
-        ),
-        scale_candidate_offsets=torch.zeros(
-            maximum_scale_count + 1, dtype=torch.int64, device=device
         ),
         scale_offsets=torch.zeros(
             maximum_scale_count + 1, dtype=torch.int64, device=device
@@ -185,15 +190,6 @@ def allocate_analytic_traversal_workspace(
             document_capacity + 1,
             dtype=torch.int64,
             device=device,
-        ),
-        candidate_scale_document_offsets=torch.zeros(
-            maximum_scale_count,
-            document_capacity + 1,
-            dtype=torch.int64,
-            device=device,
-        ),
-        scale_document_counts=torch.zeros(
-            scale_shape, dtype=torch.int64, device=device
         ),
         scale_capacities=torch.zeros(
             document_capacity,
@@ -229,26 +225,60 @@ def allocate_analytic_traversal_workspace(
             (), dtype=torch.int64, device=device
         ),
         status=torch.zeros((), dtype=torch.int32, device=device),
-        work_classes=torch.empty(
-            work_capacity, dtype=torch.uint8, device=device
+        region_document_ids=torch.empty(
+            work_capacity, dtype=torch.int64, device=device
         ),
-        work_sums=torch.empty(
+        region_rows=torch.empty(
+            work_capacity, dtype=torch.int64, device=device
+        ),
+        region_columns=torch.empty(
+            work_capacity, dtype=torch.int64, device=device
+        ),
+        region_sizes=torch.empty(
+            work_capacity, dtype=torch.int64, device=device
+        ),
+        region_sums=torch.empty(
             work_capacity, 3, dtype=f32, device=device
         ),
-        work_square_sums=torch.empty(
-            work_capacity, 3, dtype=f32, device=device
+        region_count=torch.zeros((), dtype=torch.int64, device=device),
+        leaf_document_ids=torch.empty(
+            work_capacity, dtype=torch.int64, device=device
         ),
-        root_work_indices=torch.empty(
-            row_capacity * cells_per_brick * 4,
+        leaf_rows=torch.empty(
+            work_capacity, dtype=torch.int64, device=device
+        ),
+        leaf_columns=torch.empty(
+            work_capacity, dtype=torch.int64, device=device
+        ),
+        leaf_count=torch.zeros((), dtype=torch.int64, device=device),
+        contribution_document_ids=contribution_document_ids,
+        contribution_scale_ids=rows(torch.int64),
+        contribution_ordinals=rows(torch.int64),
+        contribution_values=contribution_values,
+        contribution_count=torch.zeros((), dtype=torch.int64, device=device),
+        route_mask_bits=torch.empty(
+            row_capacity, 4, dtype=torch.int64, device=device
+        ),
+        reduced_route_mask_bits=torch.empty(
+            row_capacity, 4, dtype=torch.int64, device=device
+        ),
+        metadata_counts=torch.empty(
+            maximum_scale_count * document_capacity,
             dtype=torch.int64,
             device=device,
         ),
+        metadata_prefix=torch.empty(
+            maximum_scale_count * document_capacity,
+            dtype=torch.int64,
+            device=device,
+        ),
+        radix_workspace=radix_workspace,
     )
 
 
 def bind_sparse_haar_publication(
     geometry: PackedAnalyticFieldGeometry,
-    workspace: PackedAnalyticTraversalWorkspace,
+    workspace: PackedSparseHaarWorkspace,
     row_count: int | None = None,
 ) -> PackedSparseHaarCoefficients:
     """Bind a non-owning typed view over one source-owned workspace."""
@@ -303,8 +333,8 @@ def bind_sparse_haar_publication(
 
 __all__ = [
     "PackedAnalyticFieldGeometry",
-    "PackedAnalyticTraversalWorkspace",
+    "PackedSparseHaarWorkspace",
     "PackedSparseHaarCoefficients",
-    "allocate_analytic_traversal_workspace",
+    "allocate_sparse_haar_workspace",
     "bind_sparse_haar_publication",
 ]
