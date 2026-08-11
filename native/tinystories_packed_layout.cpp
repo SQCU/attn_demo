@@ -216,6 +216,10 @@ void render_compact_text(
   const auto* pairs = values + values[6];
   const auto* boxes = values + values[7];
   const auto* phase_boxes = values + values[8];
+  const auto* coverage_offsets = values + values[9];
+  const auto* coverage_y = values + values[10];
+  const auto* coverage_x = values + values[11];
+  const auto* coverage_alpha = values + values[12];
   const auto* block_counts = values + values[13];
   const auto* backgrounds = values + values[14];
   const auto* foregrounds = values + values[15];
@@ -316,41 +320,82 @@ void render_compact_text(
         line_cursor = line_stop;
       }
       output[count_position] = glyph_count;
-      int64_t leaf_capacity = 1;
-      while (leaf_capacity < glyph_count) leaf_capacity *= 2;
-      const int64_t tree_offset = 7 + glyph_count * 3;
-      if (document * stride + tree_offset + leaf_capacity * 8 > (document + 1) * stride) {
-        throw std::runtime_error("compact text renderer BVH arena is too small");
-      }
-      output[leaf_capacity_position] = leaf_capacity;
-      output[tree_offset_position] = tree_offset;
-      const int64_t expansion = std::ceil(std::max(
-          std::abs(delay * std::cos(angle)),
-          std::abs(delay * std::sin(angle)))) + 1;
       const int64_t base = document * stride;
-      for (int64_t leaf = 0; leaf < leaf_capacity; ++leaf) {
-        const int64_t node = base + tree_offset + (leaf_capacity + leaf) * 4;
-        if (leaf < glyph_count) {
-          const int64_t record = base + 7 + leaf * 3;
-          const int64_t phase_glyph = output[record];
-          const int64_t* phase_box = phase_boxes + phase_glyph * 6;
-          output[node] = output[record + 2] - expansion;
-          output[node + 1] = output[record + 1] - expansion;
-          output[node + 2] = output[record + 2] + phase_box[5] + expansion;
-          output[node + 3] = output[record + 1] + phase_box[4] + expansion;
-        } else {
-          output[node] = output[node + 1] = 1 << 30;
-          output[node + 2] = output[node + 3] = -(1 << 30);
-        }
+      const int64_t hash_offset = stride / 8;
+      int64_t hash_capacity = 1;
+      while (hash_capacity * 2 <= (stride - hash_offset) / 2) hash_capacity *= 2;
+      output[leaf_capacity_position] = hash_capacity;
+      output[tree_offset_position] = hash_offset;
+      for (int64_t slot = 0; slot < hash_capacity; ++slot) {
+        output[base + hash_offset + slot * 2] = 0;
+        output[base + hash_offset + slot * 2 + 1] = 0;
       }
-      for (int64_t parent = leaf_capacity - 1; parent >= 1; --parent) {
-        const int64_t node = base + tree_offset + parent * 4;
-        const int64_t left = base + tree_offset + parent * 8;
-        const int64_t right = left + 4;
-        output[node] = std::min(output[left], output[right]);
-        output[node + 1] = std::min(output[left + 1], output[right + 1]);
-        output[node + 2] = std::max(output[left + 2], output[right + 2]);
-        output[node + 3] = std::max(output[left + 3], output[right + 3]);
+      auto insert = [&](int64_t top, int64_t left, int64_t size, int64_t packed_alpha) {
+        int64_t depth = 0;
+        for (int64_t remaining = size; remaining > 1; remaining /= 2) ++depth;
+        const uint64_t key = depth == 0
+            ? ((static_cast<uint64_t>(top) << 30) | static_cast<uint64_t>(left)) + 1
+            : (1ULL << 63) | (static_cast<uint64_t>(depth) << 58)
+                | (static_cast<uint64_t>(top >> depth) << 29)
+                | static_cast<uint64_t>(left >> depth);
+        uint64_t hash = mix64(key);
+        int64_t slot = hash & (hash_capacity - 1);
+        for (int64_t probe = 0; probe < hash_capacity; ++probe) {
+          int64_t* entry = output + base + hash_offset + slot * 2;
+          if (entry[0] == 0) {
+            entry[0] = static_cast<int64_t>(key);
+          }
+          if (static_cast<uint64_t>(entry[0]) == key) {
+            for (int64_t channel = 0; channel < 3; ++channel) {
+              const int64_t next = (packed_alpha >> (channel * 8)) & 255;
+              const int64_t prior = (entry[1] >> (channel * 8)) & 255;
+              const int64_t combined = 255 - ((255 - prior) * (255 - next) + 127) / 255;
+              entry[1] = (entry[1] & ~(255LL << (channel * 8))) | (combined << (channel * 8));
+            }
+            return;
+          }
+          slot = (slot + 1) & (hash_capacity - 1);
+        }
+        throw std::runtime_error("compact text renderer hash arena is too small");
+      };
+      int64_t root_size = 1;
+      while (root_size < std::max(height, width)) root_size *= 2;
+      const double shift_x = delay * std::cos(angle);
+      const double shift_y = delay * std::sin(angle);
+      for (int64_t glyph_index = 0; glyph_index < glyph_count; ++glyph_index) {
+        const int64_t record = base + 7 + glyph_index * 3;
+        const int64_t phase_glyph = output[record];
+        const int64_t glyph_left = output[record + 1];
+        const int64_t glyph_top = output[record + 2];
+        for (int64_t coverage = coverage_offsets[phase_glyph]; coverage < coverage_offsets[phase_glyph + 1]; ++coverage) {
+          const int64_t source_row = glyph_top + coverage_y[coverage];
+          const int64_t source_column = glyph_left + coverage_x[coverage];
+          for (int64_t channel = 0; channel < 3; ++channel) {
+            const double channel_offset = channel - 1;
+            const double shifted_row = source_row + channel_offset * shift_y;
+            const double shifted_column = source_column + channel_offset * shift_x;
+            const int64_t row0 = std::floor(shifted_row);
+            const int64_t column0 = std::floor(shifted_column);
+            const double row_fraction = shifted_row - row0;
+            const double column_fraction = shifted_column - column0;
+            for (int64_t dr = 0; dr < 2; ++dr) {
+              for (int64_t dc = 0; dc < 2; ++dc) {
+                const int64_t row = row0 + dr;
+                const int64_t column = column0 + dc;
+                if (row < 0 || row >= height || column < 0 || column >= width) continue;
+                const double rw = dr ? row_fraction : 1.0 - row_fraction;
+                const double cw = dc ? column_fraction : 1.0 - column_fraction;
+                const int64_t alpha = std::min<int64_t>(255, std::nearbyint(
+                    coverage_alpha[coverage] * floats[0] * rw * cw));
+                if (alpha == 0) continue;
+                insert(row, column, 1, alpha << (channel * 8));
+                for (int64_t node_size = 2; node_size <= root_size; node_size *= 2) {
+                  insert((row / node_size) * node_size, (column / node_size) * node_size, node_size, 0);
+                }
+              }
+            }
+          }
+        }
       }
       artifact_ids[document] = style * 4 + background;
     }

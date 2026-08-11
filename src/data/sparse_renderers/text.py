@@ -37,6 +37,141 @@ def _draw(identity, seed, stream):
 
 
 @triton.jit
+def _sparse_node_key(top, left, size):
+    depth = tl.zeros(top.shape, tl.int64)
+    remaining = size
+    scaling = remaining > 1
+    while tl.sum(scaling.to(tl.int32), axis=0) > 0:
+        depth += scaling.to(tl.int64)
+        remaining = tl.where(scaling, remaining >> 1, remaining)
+        scaling = remaining > 1
+    leaf_key = (top.to(tl.uint64) << 30) | left.to(tl.uint64)
+    branch_key = (tl.full(top.shape, -9223372036854775808, tl.int64).to(tl.uint64)) | (depth.to(tl.uint64) << 58) | ((top >> depth).to(tl.uint64) << 29) | (left >> depth).to(tl.uint64)
+    return tl.where(depth == 0, leaf_key + 1, branch_key)
+
+
+@triton.jit
+def _insert_sparse_node(table, top, left, size, packed_alpha, active, capacity: tl.constexpr):
+    key = _sparse_node_key(top, left, size)
+    slot = (_mix64(key) & (capacity - 1)).to(tl.int64)
+    probe = tl.zeros(top.shape, tl.int64)
+    matched = tl.zeros(top.shape, tl.int1)
+    searching = active
+    entry = table + slot * 2
+    while tl.sum(searching.to(tl.int32), axis=0) > 0:
+        entry = table + slot * 2
+        prior_key = tl.atomic_cas(entry, 0, key, mask=searching)
+        same = searching & ((prior_key == 0) | (prior_key == key))
+        matched |= same
+        collision = searching & ~same
+        probe += collision.to(tl.int64)
+        slot = tl.where(collision, (slot + 1) & (capacity - 1), slot)
+        searching = active & ~matched & (probe < capacity)
+    updating = matched & (packed_alpha != 0)
+    old = tl.load(entry + 1, mask=updating, other=0).to(tl.int64)
+    while tl.sum(updating.to(tl.int32), axis=0) > 0:
+        new = old
+        for channel in range(3):
+            incoming = (packed_alpha >> (channel * 8)) & 255
+            prior = (old >> (channel * 8)) & 255
+            combined = 255 - ((255 - prior) * (255 - incoming) + 127) // 255
+            new = (new & ~(255 << (channel * 8))) | (combined << (channel * 8))
+        observed = tl.atomic_cas(entry + 1, old, new, mask=updating)
+        succeeded = observed == old
+        old = observed
+        updating &= ~succeeded
+
+
+@triton.jit
+def _clear_hash_kernel(values, entries: tl.constexpr, stride: tl.constexpr, hash_offset: tl.constexpr, hash_capacity: tl.constexpr, block: tl.constexpr):
+    index = tl.program_id(0) * block + tl.arange(0, block)
+    live = index < entries
+    document = index // hash_capacity
+    slot = index - document * hash_capacity
+    entry = values + document * stride + hash_offset + slot * 2
+    tl.store(entry, 0, mask=live)
+    tl.store(entry + 1, 0, mask=live)
+
+
+@triton.jit
+def _expand_glyph_hash_kernel(
+    kind_ids,
+    image_sizes,
+    renderer_floats,
+    renderer_integers,
+    document_integers,
+    documents: tl.constexpr,
+    stride: tl.constexpr,
+    hash_offset: tl.constexpr,
+    hash_capacity: tl.constexpr,
+    glyph_tiles: tl.constexpr,
+    text_kind: tl.constexpr,
+    block: tl.constexpr,
+):
+    program = tl.program_id(0)
+    document = program // glyph_tiles
+    tile = program - document * glyph_tiles
+    glyph_index = tile * block + tl.arange(0, block)
+    base = document * stride
+    count = tl.load(document_integers + base + 2).to(tl.int64)
+    active = (document < documents) & (tl.load(kind_ids + document) == text_kind) & (glyph_index < count)
+    record = document_integers + base + HEADER_WIDTH_TL + glyph_index * GLYPH_WIDTH_TL
+    phase_glyph = tl.load(record, mask=active, other=0).to(tl.int64)
+    glyph_left = tl.load(record + 1, mask=active, other=0).to(tl.int64)
+    glyph_top = tl.load(record + 2, mask=active, other=0).to(tl.int64)
+    artifact = renderer_integers
+    coverage_offsets = artifact + tl.load(artifact + 9)
+    coverage_y = artifact + tl.load(artifact + 10)
+    coverage_x = artifact + tl.load(artifact + 11)
+    coverage_alpha = artifact + tl.load(artifact + 12)
+    contrast = tl.load(renderer_floats)
+    shift_x = tl.load(document_integers + base + 3).to(tl.float32) * (1.0 / 65536.0)
+    shift_y = tl.load(document_integers + base + 4).to(tl.float32) * (1.0 / 65536.0)
+    height = tl.load(image_sizes + document * 2).to(tl.int64)
+    width = tl.load(image_sizes + document * 2 + 1).to(tl.int64)
+    root_size = tl.full(glyph_index.shape, 1, tl.int64)
+    growing = active & (root_size < tl.maximum(height, width))
+    while tl.sum(growing.to(tl.int32), axis=0) > 0:
+        root_size = tl.where(growing, root_size * 2, root_size)
+        growing = active & (root_size < tl.maximum(height, width))
+    coverage = tl.load(coverage_offsets + phase_glyph, mask=active, other=0).to(tl.int64)
+    coverage_stop = tl.load(coverage_offsets + phase_glyph + 1, mask=active, other=0).to(tl.int64)
+    covering = active & (coverage < coverage_stop)
+    table = document_integers + base + hash_offset
+    while tl.sum(covering.to(tl.int32), axis=0) > 0:
+        base_row = glyph_top + tl.load(coverage_y + coverage, mask=covering, other=0).to(tl.int64)
+        base_column = glyph_left + tl.load(coverage_x + coverage, mask=covering, other=0).to(tl.int64)
+        source_alpha = tl.load(coverage_alpha + coverage, mask=covering, other=0).to(tl.float32) * contrast
+        for channel in range(3):
+            channel_offset = channel - 1
+            shifted_row = base_row.to(tl.float32) + channel_offset * shift_y
+            shifted_column = base_column.to(tl.float32) + channel_offset * shift_x
+            row0 = tl.floor(shifted_row).to(tl.int64)
+            column0 = tl.floor(shifted_column).to(tl.int64)
+            row_fraction = shifted_row - row0.to(tl.float32)
+            column_fraction = shifted_column - column0.to(tl.float32)
+            for dr in range(2):
+                for dc in range(2):
+                    row = row0 + dr
+                    column = column0 + dc
+                    row_weight = tl.where(dr == 1, row_fraction, 1.0 - row_fraction)
+                    column_weight = tl.where(dc == 1, column_fraction, 1.0 - column_fraction)
+                    alpha = tl.minimum(255, tl.floor(source_alpha * row_weight * column_weight + 0.5).to(tl.int64))
+                    inserting = covering & (alpha > 0) & (row >= 0) & (row < height) & (column >= 0) & (column < width)
+                    _insert_sparse_node(table, row, column, tl.full(row.shape, 1, tl.int64), alpha << (channel * 8), inserting, hash_capacity)
+                    node_size = tl.full(row.shape, 2, tl.int64)
+                    ancestors = inserting & (node_size <= root_size)
+                    while tl.sum(ancestors.to(tl.int32), axis=0) > 0:
+                        node_top = (row // node_size) * node_size
+                        node_left = (column // node_size) * node_size
+                        _insert_sparse_node(table, node_top, node_left, node_size, tl.zeros(row.shape, tl.int64), ancestors, hash_capacity)
+                        node_size = tl.where(ancestors, node_size * 2, node_size)
+                        ancestors = inserting & (node_size <= root_size)
+        coverage += covering.to(tl.int64)
+        covering = active & (coverage < coverage_stop)
+
+
+@triton.jit
 def _measure_line(source, start, stop, style, advances, pairs, boxes, active):
     cursor = start
     x_q6 = tl.zeros(start.shape, tl.int64)
@@ -81,6 +216,8 @@ def _text_kernel(
     output_capacity: tl.constexpr,
     sampling_seed: tl.constexpr,
     text_kind: tl.constexpr,
+    hash_offset: tl.constexpr,
+    hash_capacity: tl.constexpr,
     block: tl.constexpr,
 ):
     document = tl.program_id(0) * block + tl.arange(0, block)
@@ -208,7 +345,7 @@ def _text_kernel(
                 phase_box = phase_boxes + phase_glyph * 6
                 emit = placing_characters & (tl.load(phase_box + 4, mask=placing_characters, other=0) > 0) & (tl.load(phase_box + 5, mask=placing_characters, other=0) > 0)
                 record = base + HEADER_WIDTH_TL + glyph_count * GLYPH_WIDTH_TL
-                emit &= (base + HEADER_WIDTH_TL + (glyph_count + 1) * 19) <= (base + stride - line_count * 3)
+                emit &= (base + HEADER_WIDTH_TL + (glyph_count + 1) * GLYPH_WIDTH_TL) <= (base + hash_offset)
                 tl.store(output_integers + record, phase_glyph, mask=emit)
                 tl.store(output_integers + record + 1, x_q6 // 64 + tl.load(phase_box, mask=emit, other=0), mask=emit)
                 tl.store(output_integers + record + 2, y_origin + tl.load(phase_box + 1, mask=emit, other=0), mask=emit)
@@ -227,62 +364,56 @@ def _text_kernel(
         block_index += placing_blocks.to(tl.int64)
         placing_blocks = active & (block_index < requested_blocks) & (line_cursor < line_count)
 
-    leaf_capacity = tl.full(document.shape, 1, tl.int64)
-    growing_tree = active & (leaf_capacity < glyph_count)
-    while tl.sum(growing_tree.to(tl.int32), axis=0) > 0:
-        leaf_capacity = tl.where(growing_tree, leaf_capacity * 2, leaf_capacity)
-        growing_tree = active & (leaf_capacity < glyph_count)
-    tree_offset = HEADER_WIDTH_TL + glyph_count * GLYPH_WIDTH_TL
-    expansion = tl.ceil(tl.maximum(tl.abs(shift_x), tl.abs(shift_y))).to(tl.int64) + 1
-    leaf = tl.zeros(document.shape, tl.int64)
-    filling_leaves = active & (leaf < leaf_capacity)
-    while tl.sum(filling_leaves.to(tl.int32), axis=0) > 0:
-        valid_glyph = filling_leaves & (leaf < glyph_count)
-        glyph_record = base + HEADER_WIDTH_TL + leaf * GLYPH_WIDTH_TL
-        phase_glyph = tl.load(output_integers + glyph_record, mask=valid_glyph, other=0).to(tl.int64)
-        glyph_left = tl.load(output_integers + glyph_record + 1, mask=valid_glyph, other=0).to(tl.int64)
-        glyph_top = tl.load(output_integers + glyph_record + 2, mask=valid_glyph, other=0).to(tl.int64)
-        phase_box = phase_boxes + phase_glyph * 6
-        glyph_width = tl.load(phase_box + 4, mask=valid_glyph, other=0).to(tl.int64)
-        glyph_height = tl.load(phase_box + 5, mask=valid_glyph, other=0).to(tl.int64)
-        node = base + tree_offset + (leaf_capacity + leaf) * 4
-        tl.store(output_integers + node, tl.where(valid_glyph, glyph_top - expansion, 1 << 30), mask=filling_leaves)
-        tl.store(output_integers + node + 1, tl.where(valid_glyph, glyph_left - expansion, 1 << 30), mask=filling_leaves)
-        tl.store(output_integers + node + 2, tl.where(valid_glyph, glyph_top + glyph_height + expansion, -(1 << 30)), mask=filling_leaves)
-        tl.store(output_integers + node + 3, tl.where(valid_glyph, glyph_left + glyph_width + expansion, -(1 << 30)), mask=filling_leaves)
-        leaf += filling_leaves.to(tl.int64)
-        filling_leaves = active & (leaf < leaf_capacity)
-    parent = leaf_capacity - 1
-    building_tree = active & (parent >= 1)
-    while tl.sum(building_tree.to(tl.int32), axis=0) > 0:
-        node = base + tree_offset + parent * 4
-        left_child = base + tree_offset + parent * 8
-        right_child = left_child + 4
-        tl.store(output_integers + node, tl.minimum(tl.load(output_integers + left_child, mask=building_tree, other=1 << 30), tl.load(output_integers + right_child, mask=building_tree, other=1 << 30)), mask=building_tree)
-        tl.store(output_integers + node + 1, tl.minimum(tl.load(output_integers + left_child + 1, mask=building_tree, other=1 << 30), tl.load(output_integers + right_child + 1, mask=building_tree, other=1 << 30)), mask=building_tree)
-        tl.store(output_integers + node + 2, tl.maximum(tl.load(output_integers + left_child + 2, mask=building_tree, other=-(1 << 30)), tl.load(output_integers + right_child + 2, mask=building_tree, other=-(1 << 30))), mask=building_tree)
-        tl.store(output_integers + node + 3, tl.maximum(tl.load(output_integers + left_child + 3, mask=building_tree, other=-(1 << 30)), tl.load(output_integers + right_child + 3, mask=building_tree, other=-(1 << 30))), mask=building_tree)
-        parent -= building_tree.to(tl.int64)
-        building_tree = active & (parent >= 1)
-
     tl.store(output_integers + base, background, mask=active)
     tl.store(output_integers + base + 1, foreground, mask=active)
     tl.store(output_integers + base + 2, glyph_count, mask=active)
     tl.store(output_integers + base + 3, (shift_x * 65536.0).to(tl.int64), mask=active)
     tl.store(output_integers + base + 4, (shift_y * 65536.0).to(tl.int64), mask=active)
-    tl.store(output_integers + base + 5, leaf_capacity, mask=active)
-    tl.store(output_integers + base + 6, tree_offset, mask=active)
+    tl.store(output_integers + base + 5, hash_capacity, mask=active)
+    tl.store(output_integers + base + 6, hash_offset, mask=active)
     tl.store(output_artifact_ids + document, style * 4 + background, mask=active)
 
 
 def _cuda(sample_ids, document_kind_ids, image_sizes, source_bytes, source_offsets, source_family_ids, document_integer_values, document_integer_offsets, renderer_float_values, renderer_integer_values, sampling_seed, dragon_kind, text_kind, output_parameters, output_artifact_ids):
     block = 128
+    documents = sample_ids.shape[0]
+    stride = document_integer_values.shape[0] // documents
+    hash_offset = stride // 8
+    available_entries = (stride - hash_offset) // 2
+    hash_capacity = 1 << (available_entries.bit_length() - 1)
+    glyph_capacity = (hash_offset - HEADER_WIDTH) // GLYPH_WIDTH
+    glyph_tiles = triton.cdiv(glyph_capacity, 64)
+    clear_block = 256
+    _clear_hash_kernel[(triton.cdiv(documents * hash_capacity, clear_block),)](
+        document_integer_values,
+        entries=documents * hash_capacity,
+        stride=stride,
+        hash_offset=hash_offset,
+        hash_capacity=hash_capacity,
+        block=clear_block,
+    )
     _text_kernel[(triton.cdiv(sample_ids.shape[0], block),)](
         sample_ids, document_kind_ids, image_sizes, source_bytes, source_offsets,
         renderer_float_values, renderer_integer_values, document_integer_values,
         document_integer_offsets, output_artifact_ids,
         documents=sample_ids.shape[0], output_capacity=document_integer_values.shape[0],
-        sampling_seed=sampling_seed, text_kind=text_kind, block=block,
+        sampling_seed=sampling_seed, text_kind=text_kind,
+        hash_offset=hash_offset, hash_capacity=hash_capacity, block=block,
+    )
+    _expand_glyph_hash_kernel[(documents * glyph_tiles,)](
+        document_kind_ids,
+        image_sizes,
+        renderer_float_values,
+        renderer_integer_values,
+        document_integer_values,
+        documents=documents,
+        stride=stride,
+        hash_offset=hash_offset,
+        hash_capacity=hash_capacity,
+        glyph_tiles=glyph_tiles,
+        text_kind=text_kind,
+        block=64,
+        num_warps=2,
     )
 
 

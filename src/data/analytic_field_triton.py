@@ -24,9 +24,28 @@ CHANNELS_TL = tl.constexpr(CHANNELS)
 
 
 @triton.jit
-def _combine_alpha(prior, next_alpha):
-    remaining = ((255 - prior) * (255 - next_alpha) + 127) // 255
-    return 255 - remaining
+def _text_hash64(value):
+    additive = tl.full(value.shape, -7046029254386353131, tl.int64).to(tl.uint64)
+    multiplier_a = tl.full(value.shape, -4658895280553007687, tl.int64).to(tl.uint64)
+    multiplier_b = tl.full(value.shape, -7723592293110705685, tl.int64).to(tl.uint64)
+    value += additive
+    value = ((value ^ (value >> 30)) * multiplier_a)
+    value = ((value ^ (value >> 27)) * multiplier_b)
+    return value ^ (value >> 31)
+
+
+@triton.jit
+def _text_sparse_node_key(top, left, size):
+    depth = tl.zeros(top.shape, tl.int64)
+    remaining = size
+    scaling = remaining > 1
+    while tl.sum(scaling.to(tl.int32), axis=0) > 0:
+        depth += scaling.to(tl.int64)
+        remaining = tl.where(scaling, remaining >> 1, remaining)
+        scaling = remaining > 1
+    leaf_key = (top.to(tl.uint64) << 30) | left.to(tl.uint64)
+    branch_key = tl.full(top.shape, -9223372036854775808, tl.int64).to(tl.uint64) | (depth.to(tl.uint64) << 58) | ((top >> depth).to(tl.uint64) << 29) | (left >> depth).to(tl.uint64)
+    return tl.where(depth == 0, leaf_key + 1, branch_key)
 
 
 @triton.jit
@@ -39,89 +58,27 @@ def _text_region_alpha(
     size,
     active,
 ):
-    artifact = artifact_integer_values + tl.load(text_descriptor)
-    phase_boxes = artifact + tl.load(artifact + 8)
-    coverage_offsets = artifact + tl.load(artifact + 9)
-    coverage_y = artifact + tl.load(artifact + 10)
-    coverage_x = artifact + tl.load(artifact + 11)
-    coverage_alpha = artifact + tl.load(artifact + 12)
-    contrast = tl.load(artifact + 20).to(tl.float32) * (1.0 / 65536.0)
-    count = tl.load(integer_parameter + 2, mask=active, other=0).to(tl.int64)
-    shift_x = tl.load(integer_parameter + 3, mask=active, other=0).to(tl.float32) * (1.0 / 65536.0)
-    shift_y = tl.load(integer_parameter + 4, mask=active, other=0).to(tl.float32) * (1.0 / 65536.0)
-    leaf_capacity = tl.load(integer_parameter + 5, mask=active, other=1).to(tl.int64)
-    tree_offset = tl.load(integer_parameter + 6, mask=active, other=7).to(tl.int64)
-    node_index = tl.full(top.shape, 1, tl.int64)
+    capacity = tl.load(integer_parameter + 5, mask=active, other=1).to(tl.int64)
+    hash_offset = tl.load(integer_parameter + 6, mask=active, other=7).to(tl.int64)
+    table = integer_parameter + hash_offset
+    key = _text_sparse_node_key(top, left, size)
+    slot = (_text_hash64(key) & (capacity.to(tl.uint64) - 1)).to(tl.int64)
+    probe = tl.zeros(top.shape, tl.int64)
     present = tl.zeros(top.shape, tl.int1)
-    alpha0 = tl.zeros(top.shape, tl.int64)
-    alpha1 = tl.zeros(top.shape, tl.int64)
-    alpha2 = tl.zeros(top.shape, tl.int64)
-    scanning = active & (count > 0)
-    while tl.sum(scanning.to(tl.int32), axis=0) > 0:
-        node = integer_parameter + tree_offset + node_index * 4
-        node_top = tl.load(node, mask=scanning, other=1 << 30).to(tl.int64)
-        node_left = tl.load(node + 1, mask=scanning, other=1 << 30).to(tl.int64)
-        node_bottom = tl.load(node + 2, mask=scanning, other=-(1 << 30)).to(tl.int64)
-        node_right = tl.load(node + 3, mask=scanning, other=-(1 << 30)).to(tl.int64)
-        intersects = scanning & (
-            (node_left < left + size)
-            & (node_right > left)
-            & (node_top < top + size)
-            & (node_bottom > top)
-        )
-        is_leaf = node_index >= leaf_capacity
-        glyph_index = node_index - leaf_capacity
-        valid_leaf = is_leaf & (glyph_index < count)
-        found = intersects & valid_leaf
-        present |= found
-        record = integer_parameter + 7 + glyph_index * 3
-        phase_glyph = tl.load(record, mask=found, other=0).to(tl.int64)
-        glyph_left = tl.load(record + 1, mask=found, other=0).to(tl.int64)
-        glyph_top = tl.load(record + 2, mask=found, other=0).to(tl.int64)
-        leaf_glyph = found & (size == 1)
-        coverage = tl.load(coverage_offsets + phase_glyph, mask=leaf_glyph, other=0).to(tl.int64)
-        coverage_stop = tl.load(coverage_offsets + phase_glyph + 1, mask=leaf_glyph, other=0).to(tl.int64)
-        covering = leaf_glyph & (coverage < coverage_stop)
-        while tl.sum(covering.to(tl.int32), axis=0) > 0:
-            base_row = glyph_top + tl.load(coverage_y + coverage, mask=covering, other=0).to(tl.int64)
-            base_column = glyph_left + tl.load(coverage_x + coverage, mask=covering, other=0).to(tl.int64)
-            base_alpha = tl.load(coverage_alpha + coverage, mask=covering, other=0).to(tl.float32) * contrast
-            for channel in range(3):
-                channel_offset = channel - 1
-                shifted_row = base_row.to(tl.float32) + channel_offset * shift_y
-                shifted_column = base_column.to(tl.float32) + channel_offset * shift_x
-                row0 = tl.floor(shifted_row).to(tl.int64)
-                column0 = tl.floor(shifted_column).to(tl.int64)
-                row_fraction = shifted_row - row0.to(tl.float32)
-                column_fraction = shifted_column - column0.to(tl.float32)
-                for dr in range(2):
-                    for dc in range(2):
-                        row_weight = tl.where(dr == 1, row_fraction, 1.0 - row_fraction)
-                        column_weight = tl.where(dc == 1, column_fraction, 1.0 - column_fraction)
-                        contribution = tl.minimum(
-                            255,
-                            tl.floor(base_alpha * row_weight * column_weight + 0.5).to(tl.int64),
-                        )
-                        selected = covering & ((row0 + dr) == top) & ((column0 + dc) == left) & (contribution > 0)
-                        if channel == 0:
-                            alpha0 = tl.where(selected, _combine_alpha(alpha0, contribution), alpha0)
-                        elif channel == 1:
-                            alpha1 = tl.where(selected, _combine_alpha(alpha1, contribution), alpha1)
-                        else:
-                            alpha2 = tl.where(selected, _combine_alpha(alpha2, contribution), alpha2)
-            coverage += covering.to(tl.int64)
-            covering = leaf_glyph & (coverage < coverage_stop)
-        descend = intersects & ~is_leaf
-        ascending_node = node_index
-        ascending = scanning & ~descend & ((ascending_node & 1) == 1)
-        while tl.sum(ascending.to(tl.int32), axis=0) > 0:
-            ascending_node = tl.where(ascending, ascending_node >> 1, ascending_node)
-            ascending = scanning & ~descend & (ascending_node > 0) & ((ascending_node & 1) == 1)
-        sibling = tl.where(ascending_node > 0, ascending_node + 1, 0)
-        node_index = tl.where(descend, node_index * 2, sibling)
-        node_index = tl.where(present & (size != 1), 0, node_index)
-        scanning = active & (node_index > 0) & ((size == 1) | ~present)
-    return present, alpha0 | (alpha1 << 8) | (alpha2 << 16)
+    alpha = tl.zeros(top.shape, tl.int64)
+    searching = active
+    while tl.sum(searching.to(tl.int32), axis=0) > 0:
+        entry = table + slot * 2
+        stored_key = tl.load(entry, mask=searching, other=0).to(tl.uint64)
+        occupied = searching & (stored_key != 0)
+        same = occupied & (stored_key == key)
+        present |= same
+        alpha = tl.where(same & (size == 1), tl.load(entry + 1, mask=same, other=0), alpha)
+        collision = occupied & ~same
+        probe += collision.to(tl.int64)
+        slot = tl.where(collision, (slot + 1) & (capacity - 1), slot)
+        searching = active & ~present & collision & (probe < capacity)
+    return present, alpha
 
 
 @triton.jit
