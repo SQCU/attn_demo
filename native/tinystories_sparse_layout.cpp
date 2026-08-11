@@ -6,7 +6,6 @@
 #include <cmath>
 #include <cstdint>
 #include <string>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -321,7 +320,7 @@ void layout_sparse_pages(
           advances,
           pairs,
           layout_boxes);
-      std::unordered_map<int64_t, uint32_t> pixels;
+      std::vector<std::pair<int64_t, uint8_t>> coverages;
       for (size_t line_index = 0; line_index < lines.size(); ++line_index) {
         int64_t x_q6 = static_cast<int64_t>(margin) * kPhaseCount;
         const int64_t y_origin = margin + line_index * line_height;
@@ -340,16 +339,8 @@ void layout_sparse_pages(
             const int64_t row = y + ys[coverage];
             const int64_t column = x_origin + xs[coverage];
             if (row < 0 || row >= height || column < 0 || column >= width) continue;
-            const int64_t key = row * width + column;
-            const auto found = pixels.find(key);
-            const uint32_t prior = found == pixels.end()
-                ? packed_background : found->second;
-            const uint8_t alpha = alphas[coverage];
-            const uint32_t value = pack_rgb(
-                blend(prior & 255, foreground[0], alpha),
-                blend((prior >> 8) & 255, foreground[1], alpha),
-                blend((prior >> 16) & 255, foreground[2], alpha));
-            pixels[key] = value;
+            coverages.emplace_back(
+                morton_key(row, column), alphas[coverage]);
           }
           if (position + 1 < line.size()) {
             const int64_t next =
@@ -363,18 +354,31 @@ void layout_sparse_pages(
       auto& page = pages[document];
       page.style = style;
       page.background = packed_background;
-      page.pixels.reserve(pixels.size());
-      for (const auto& pixel : pixels) {
-        if (pixel.second != packed_background) {
-          const int64_t row = pixel.first / width;
-          const int64_t column = pixel.first - row * width;
-          page.pixels.emplace_back(morton_key(row, column), pixel.second);
+      std::stable_sort(coverages.begin(), coverages.end(),
+                       [](const auto& left, const auto& right) {
+                         return left.first < right.first;
+                       });
+      page.pixels.reserve(coverages.size());
+      size_t coverage = 0;
+      while (coverage < coverages.size()) {
+        const int64_t key = coverages[coverage].first;
+        uint8_t red = background[0];
+        uint8_t green = background[1];
+        uint8_t blue = background[2];
+        while (
+            coverage < coverages.size()
+            && coverages[coverage].first == key) {
+          const uint8_t alpha = coverages[coverage].second;
+          red = blend(red, foreground[0], alpha);
+          green = blend(green, foreground[1], alpha);
+          blue = blend(blue, foreground[2], alpha);
+          ++coverage;
+        }
+        const uint32_t value = pack_rgb(red, green, blue);
+        if (value != packed_background) {
+          page.pixels.emplace_back(key, value);
         }
       }
-      std::sort(page.pixels.begin(), page.pixels.end(),
-                [](const auto& left, const auto& right) {
-                  return left.first < right.first;
-                });
     }
   });
 
@@ -384,7 +388,7 @@ void layout_sparse_pages(
     integer_offsets[document + 1] =
         integer_offsets[document]
         + (kinds[document] == text_kind
-            ? 2 + pages[document].pixels.size() * 2
+            ? 2 + pages[document].pixels.size() * 8
             : 0);
   }
   const int64_t required = integer_offsets[documents];
@@ -405,9 +409,20 @@ void layout_sparse_pages(
       int64_t cursor = integer_offsets[document];
       output[cursor++] = page.background;
       output[cursor++] = page.pixels.size();
+      int64_t sums[3] = {0, 0, 0};
+      int64_t square_sums[3] = {0, 0, 0};
       for (const auto& pixel : page.pixels) {
         output[cursor++] = pixel.first;
         output[cursor++] = pixel.second;
+        for (int64_t channel = 0; channel < 3; ++channel) {
+          const int64_t value = (pixel.second >> (channel * 8)) & 255;
+          sums[channel] += value;
+          square_sums[channel] += value * value;
+          output[cursor++] = sums[channel];
+        }
+        for (int64_t channel = 0; channel < 3; ++channel) {
+          output[cursor++] = square_sums[channel];
+        }
       }
       artifact_ids[document] = page.style;
     }

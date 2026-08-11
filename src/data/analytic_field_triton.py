@@ -11,65 +11,101 @@ TEXT_KIND = 2
 DESCRIPTOR_WIDTH = 16
 CHANNELS = 3
 FIELD_STACK_SIZE = 32
+TEXT_ENTRY_STRIDE = 8
 DRAGON_KIND_TL = tl.constexpr(DRAGON_KIND)
 TEXT_KIND_TL = tl.constexpr(TEXT_KIND)
 DESCRIPTOR_WIDTH_TL = tl.constexpr(DESCRIPTOR_WIDTH)
 CHANNELS_TL = tl.constexpr(CHANNELS)
+TEXT_ENTRY_STRIDE_TL = tl.constexpr(TEXT_ENTRY_STRIDE)
 
 
 @triton.jit
-def _text_lookup(integer_parameter, key, active):
+def _text_lower_bound(integer_parameter, key, active):
     count = tl.load(integer_parameter + 1, mask=active, other=0).to(tl.int64)
     lower = tl.zeros(key.shape, tl.int64)
     upper = count + tl.zeros(key.shape, tl.int64)
-    for _ in tl.static_range(0, 64):
+    searching = active & (lower < upper)
+    while tl.sum(searching.to(tl.int32), axis=0) > 0:
         middle = (lower + upper) >> 1
         candidate = tl.minimum(middle, tl.maximum(count - 1, 0))
         candidate_key = tl.load(
-            integer_parameter + 2 + candidate * 2,
-            mask=active & (count > 0),
+            integer_parameter + 2 + candidate * TEXT_ENTRY_STRIDE_TL,
+            mask=searching & (count > 0),
             other=0,
         ).to(tl.int64)
         precedes = candidate_key < key
-        lower = tl.where((middle < count) & precedes, middle + 1, lower)
-        upper = tl.where((middle < count) & precedes, upper, middle)
-    candidate = tl.minimum(lower, tl.maximum(count - 1, 0))
-    candidate_key = tl.load(
-        integer_parameter + 2 + candidate * 2,
-        mask=active & (count > 0),
-        other=-1,
-    ).to(tl.int64)
-    rgb = tl.load(
-        integer_parameter + 3 + candidate * 2,
-        mask=active & (count > 0),
-        other=0,
-    ).to(tl.int64)
-    return (lower < count) & (candidate_key == key), rgb
+        lower = tl.where(searching & precedes, middle + 1, lower)
+        upper = tl.where(searching & ~precedes, middle, upper)
+        searching = active & (lower < upper)
+    return lower
 
 
 @triton.jit
-def _text_range_may_contain(integer_parameter, first_key, stop_key, active):
+def _text_region_moments(
+    integer_parameter,
+    first_key,
+    stop_key,
+    area,
+    active,
+):
     count = tl.load(integer_parameter + 1, mask=active, other=0).to(tl.int64)
-    lower = tl.zeros(first_key.shape, tl.int64)
-    upper = count + tl.zeros(first_key.shape, tl.int64)
-    for _ in tl.static_range(0, 64):
-        middle = (lower + upper) >> 1
-        candidate = tl.minimum(middle, tl.maximum(count - 1, 0))
-        candidate_key = tl.load(
-            integer_parameter + 2 + candidate * 2,
-            mask=active & (count > 0),
+    lower = _text_lower_bound(integer_parameter, first_key, active)
+    upper = _text_lower_bound(integer_parameter, stop_key, active)
+    present = active & (lower < upper)
+    present_count = (upper - lower).to(tl.float32)
+    upper_entry = tl.maximum(upper - 1, 0)
+    lower_entry = tl.maximum(lower - 1, 0)
+    background_rgb = tl.load(integer_parameter, mask=active, other=0).to(tl.int64)
+    sum0 = tl.zeros(first_key.shape, tl.float32)
+    sum1 = tl.zeros(first_key.shape, tl.float32)
+    sum2 = tl.zeros(first_key.shape, tl.float32)
+    square0 = tl.zeros(first_key.shape, tl.float32)
+    square1 = tl.zeros(first_key.shape, tl.float32)
+    square2 = tl.zeros(first_key.shape, tl.float32)
+    for channel in range(CHANNELS_TL):
+        upper_sum = tl.load(
+            integer_parameter + 2
+            + upper_entry * TEXT_ENTRY_STRIDE_TL + 2 + channel,
+            mask=active & (upper > 0) & (upper <= count),
             other=0,
-        ).to(tl.int64)
-        precedes = candidate_key < first_key
-        lower = tl.where((middle < count) & precedes, middle + 1, lower)
-        upper = tl.where((middle < count) & precedes, upper, middle)
-    candidate = tl.minimum(lower, tl.maximum(count - 1, 0))
-    candidate_key = tl.load(
-        integer_parameter + 2 + candidate * 2,
-        mask=active & (count > 0),
-        other=stop_key,
-    ).to(tl.int64)
-    return (lower < count) & (candidate_key < stop_key)
+        ).to(tl.float32)
+        lower_sum = tl.load(
+            integer_parameter + 2
+            + lower_entry * TEXT_ENTRY_STRIDE_TL + 2 + channel,
+            mask=active & (lower > 0) & (lower <= count),
+            other=0,
+        ).to(tl.float32)
+        upper_square = tl.load(
+            integer_parameter + 2
+            + upper_entry * TEXT_ENTRY_STRIDE_TL + 5 + channel,
+            mask=active & (upper > 0) & (upper <= count),
+            other=0,
+        ).to(tl.float32)
+        lower_square = tl.load(
+            integer_parameter + 2
+            + lower_entry * TEXT_ENTRY_STRIDE_TL + 5 + channel,
+            mask=active & (lower > 0) & (lower <= count),
+            other=0,
+        ).to(tl.float32)
+        background = ((background_rgb >> (channel * 8)) & 255).to(tl.float32)
+        background_count = area.to(tl.float32) - present_count
+        value_sum = (
+            upper_sum - lower_sum + background * background_count
+        ) / 255.0
+        square_sum = (
+            upper_square - lower_square
+            + background * background * background_count
+        ) / 65025.0
+        if channel == 0:
+            sum0 = value_sum
+            square0 = square_sum
+        elif channel == 1:
+            sum1 = value_sum
+            square1 = square_sum
+        else:
+            sum2 = value_sum
+            square2 = square_sum
+    return present, sum0, sum1, sum2, square0, square1, square2
 
 
 @triton.jit
@@ -81,11 +117,6 @@ def _text_morton_key(row, column, max_bits):
         key |= ((row >> bit) & 1) << (2 * bit + 1)
         bit += 1
     return key
-
-
-@triton.jit
-def _packed_rgb_channel(packed, channel):
-    return ((packed >> (channel * 8)) & 255).to(tl.float32) / 255.0
 
 
 @triton.jit
@@ -567,6 +598,7 @@ def _evaluate_field_node(
 ):
     outside = (top >= height) | (left >= width)
     fully_inside = ((top + size) <= height) & ((left + size) <= width)
+    area = size.to(tl.float32) * size.to(tl.float32)
     if KIND == DRAGON_KIND_TL:
         dragon_descriptor = (
             descriptors + DRAGON_KIND_TL * DESCRIPTOR_WIDTH_TL
@@ -589,36 +621,38 @@ def _evaluate_field_node(
             top, left, max_bits + 1
         )
         stop_key = first_key + size * size
-        text_may_contain = _text_range_may_contain(
+        (
+            text_present,
+            text_sum0,
+            text_sum1,
+            text_sum2,
+            text_square0,
+            text_square1,
+            text_square2,
+        ) = _text_region_moments(
             integer_parameter,
             first_key,
             stop_key,
+            area,
             active,
         )
-        classification = tl.where(text_may_contain, 0, 1)
+        classification = tl.where(text_present, 0, 1)
     leaf = size == 1
-    resolved = outside | (fully_inside & (classification != 0)) | leaf
+    if KIND == TEXT_KIND_TL:
+        resolved = outside | fully_inside
+    else:
+        resolved = outside | (fully_inside & (classification != 0)) | leaf
     resolved_class = tl.where(
         outside,
         5,
         tl.where(leaf & (classification == 0), 4, classification),
     )
-    area = size.to(tl.float32) * size.to(tl.float32)
     sum0 = tl.zeros(top.shape, tl.float32)
     sum1 = tl.zeros(top.shape, tl.float32)
     sum2 = tl.zeros(top.shape, tl.float32)
     square0 = tl.zeros(top.shape, tl.float32)
     square1 = tl.zeros(top.shape, tl.float32)
     square2 = tl.zeros(top.shape, tl.float32)
-    if KIND == TEXT_KIND_TL:
-        background_rgb = tl.load(
-            integer_parameter, mask=active, other=0
-        ).to(tl.int64)
-        found, point_rgb = _text_lookup(
-            integer_parameter,
-            top * width + left,
-            active,
-        )
     for channel in range(CHANNELS_TL):
         if KIND == DRAGON_KIND_TL:
             background_sum, background_square = _background_sums(
@@ -641,38 +675,49 @@ def _evaluate_field_node(
                 channel,
                 active,
             )
-        else:
-            background = _packed_rgb_channel(background_rgb, channel)
-            point = tl.where(
-                found,
-                _packed_rgb_channel(point_rgb, channel),
-                background,
-            )
-            background_sum = background * area
-            background_square = background * background * area
-            foreground = point
-        value_sum = tl.where(
-            outside,
-            0.0,
-            tl.where(
-                classification == 1,
-                background_sum,
-                tl.where(classification >= 2, foreground * area, point),
-            ),
-        )
-        square_sum = tl.where(
-            outside,
-            0.0,
-            tl.where(
-                classification == 1,
-                background_square,
+            value_sum = tl.where(
+                outside,
+                0.0,
                 tl.where(
-                    classification >= 2,
-                    foreground * foreground * area,
-                    point * point,
+                    classification == 1,
+                    background_sum,
+                    tl.where(classification >= 2, foreground * area, point),
                 ),
-            ),
-        )
+            )
+            square_sum = tl.where(
+                outside,
+                0.0,
+                tl.where(
+                    classification == 1,
+                    background_square,
+                    tl.where(
+                        classification >= 2,
+                        foreground * foreground * area,
+                        point * point,
+                    ),
+                ),
+            )
+        else:
+            value_sum = tl.where(
+                outside,
+                0.0,
+                tl.where(
+                    channel == 0,
+                    text_sum0,
+                    tl.where(channel == 1, text_sum1, text_sum2),
+                ),
+            )
+            square_sum = tl.where(
+                outside,
+                0.0,
+                tl.where(
+                    channel == 0,
+                    text_square0,
+                    tl.where(
+                        channel == 1, text_square1, text_square2
+                    ),
+                ),
+            )
         if channel == 0:
             sum0 = value_sum
             square0 = square_sum
