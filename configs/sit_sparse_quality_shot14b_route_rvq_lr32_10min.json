@@ -2,6 +2,7 @@
   "experiment_configuration": "configs/sit_sparse_quality_shot13b_route_rvq_lr4_10min.json",
   "name": "sit_sparse_quality_shot14b_route_rvq_lr32_10min",
   "optimizer": {
+    "maximum_gradient_norm": 1000.0,
     "learning_rate_multiplier_by_parameter_prefix": {
       "a_epsilon_ztc_estimator.rvq.": 32.0,
       "b_epsilon_ztc_estimator.rvq.": 32.0
