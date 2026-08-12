@@ -517,7 +517,7 @@ def train(
         coefficients = _retire_source(data_module, initial[2])
         initial_slot = initial[2].slot_index
         initial_capacity = (
-            configured_row_capacity,
+            coefficients.values.shape[0],
             coefficients.document_scale_counts.shape[0],
             max(
                 coefficients.ground_truth_scale_squared_sums.shape[1],
@@ -883,7 +883,7 @@ def train(
         rows = coefficients.values.shape[0]
         slot_index = current[2].slot_index
         required_token_capacity = (
-            max(rows, configured_row_capacity),
+            rows,
             documents,
             max(scales, configured_scale_capacity),
         )
