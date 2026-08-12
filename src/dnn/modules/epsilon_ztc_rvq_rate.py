@@ -27,6 +27,10 @@ class EpsilonZTCRVQRateSelector(nn.Module):
     field may consequently receive a long program while a deep regular field
     receives a short one.
 
+    Prefix dropout, not this selector, trains early RVQ codes to carry useful
+    coarse programs.  This operation only selects the shortest learned prefix
+    meeting a configured residual tolerance at inference.
+
     The ``fixed`` selection is intentionally the identity operation on the
     caller's configured maximum.  It allows insertion of this module to be
     compared directly with the trusted RVQ path before enabling adaptive rate.

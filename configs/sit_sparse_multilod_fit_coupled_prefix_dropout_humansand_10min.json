@@ -1,0 +1,24 @@
+{
+  "experiment_configuration": "configs/sit_sparse_multilod_fit_coupled_curriculum_humansand_10min.json",
+  "name": "sit_sparse_multilod_fit_coupled_prefix_dropout_humansand_10min",
+  "training": {
+    "task_data_distribution": {
+      "rvq_prefix_dropout_mass": {
+        "initial": 1.0,
+        "final": 0.5,
+        "begin_fraction": 0.0,
+        "end_fraction": 1.0
+      },
+      "minimum_rvq_prefix_tokens": 1
+    }
+  },
+  "checkpoint": {
+    "directory": "runs/sit_sparse_multilod_fit_coupled_prefix_dropout_humansand_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_sparse_multilod_fit_coupled_prefix_dropout_humansand_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_sparse_multilod_fit_coupled_prefix_dropout_humansand_10min"
+  }
+}
