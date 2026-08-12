@@ -21,6 +21,7 @@ from codec.sit_continuous_configuration import (  # noqa: E402
 )
 from codec.sit_continuous_experiment import (  # noqa: E402
     DTYPES,
+    bind_model_accelerator_backends,
     load_configuration,
 )
 from src.data import (  # noqa: E402
@@ -194,6 +195,7 @@ def train(configuration_path: Path, device_name: str) -> Path:
     torch.cuda.set_device(device)
     model_values = configuration["model"]
     dtype = DTYPES[str(model_values["dtype"])]
+    bind_model_accelerator_backends(model_values, device)
     data_module = open_spectral_autoencoding_data_module(
         model_configuration=model_values,
         data_configuration=configuration["data"],
@@ -449,6 +451,7 @@ def evaluate(
     torch.cuda.set_device(device)
     model_values = configuration["model"]
     dtype = DTYPES[str(model_values["dtype"])]
+    bind_model_accelerator_backends(model_values, device)
     data_module = open_spectral_autoencoding_data_module(
         model_configuration=model_values,
         data_configuration=configuration["data"],
