@@ -22,6 +22,7 @@ from codec.sit_continuous_configuration import (  # noqa: E402
 from codec.sit_continuous_experiment import (  # noqa: E402
     DTYPES,
     bind_model_accelerator_backends,
+    bind_projection_accelerator_backend,
     load_configuration,
 )
 from src.data import (  # noqa: E402
@@ -196,6 +197,10 @@ def train(configuration_path: Path, device_name: str) -> Path:
     model_values = configuration["model"]
     dtype = DTYPES[str(model_values["dtype"])]
     bind_model_accelerator_backends(model_values, device)
+    bind_projection_accelerator_backend(
+        configuration["epsilon_ztc_field"]["projection"],
+        device,
+    )
     data_module = open_spectral_autoencoding_data_module(
         model_configuration=model_values,
         data_configuration=configuration["data"],
@@ -452,6 +457,10 @@ def evaluate(
     model_values = configuration["model"]
     dtype = DTYPES[str(model_values["dtype"])]
     bind_model_accelerator_backends(model_values, device)
+    bind_projection_accelerator_backend(
+        configuration["epsilon_ztc_field"]["projection"],
+        device,
+    )
     data_module = open_spectral_autoencoding_data_module(
         model_configuration=model_values,
         data_configuration=configuration["data"],

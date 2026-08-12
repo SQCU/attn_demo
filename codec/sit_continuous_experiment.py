@@ -49,6 +49,28 @@ PreparedReconstruction = tuple[
 ]
 
 
+def bind_projection_accelerator_backend(
+    projection_configuration: Mapping[str, object],
+    device: torch.device | str,
+) -> None:
+    """Bind one explicitly configured projection backend before construction."""
+
+    backend = str(projection_configuration["backend"])
+    target = torch.device(device)
+    if target.type != "cuda" or not backend.startswith("selfopt_nvfp4_"):
+        return
+    from de_fault_transformer.selfopt_nvfp4.selfopt_cuda_ops import (
+        bind_selfopt_cuda_extension,
+    )
+
+    device_index = (
+        torch.cuda.current_device()
+        if target.index is None
+        else int(target.index)
+    )
+    bind_selfopt_cuda_extension(device_index)
+
+
 def bind_model_accelerator_backends(
     model_configuration: Mapping[str, object],
     device: torch.device | str,
@@ -56,29 +78,16 @@ def bind_model_accelerator_backends(
     """Bind explicitly configured device operators before model preflight."""
 
     recipe = model_configuration.get("execution_recipe")
-    if isinstance(recipe, Mapping):
-        backends = [
-            str(recipe["projection_backend"]),
-            str(recipe["coefficient_projection_backend"]),
-        ]
-        target = torch.device(device)
-        if target.type != "cuda" or not any(
-            backend.startswith("selfopt_nvfp4_") for backend in backends
-        ):
-            return
-        from de_fault_transformer.selfopt_nvfp4.selfopt_cuda_ops import (
-            bind_selfopt_cuda_extension,
-        )
-
-        device_index = (
-            torch.cuda.current_device()
-            if target.index is None
-            else int(target.index)
-        )
-        bind_selfopt_cuda_extension(device_index)
+    if not isinstance(recipe, Mapping):
         return
-
-    return
+    bind_projection_accelerator_backend(
+        {"backend": recipe["projection_backend"]},
+        device,
+    )
+    bind_projection_accelerator_backend(
+        {"backend": recipe["coefficient_projection_backend"]},
+        device,
+    )
 
 
 def build_codec(
@@ -227,6 +236,7 @@ __all__ = [
     "CHECKPOINT_FORMAT",
     "DTYPES",
     "bind_model_accelerator_backends",
+    "bind_projection_accelerator_backend",
     "build_codec",
     "literal_metadata_transport",
     "prepare_decoder_execution",
