@@ -200,6 +200,7 @@ def _decode_scale_program_kernel(
     descriptors,
     document_scale_counts,
     output,
+    OUTPUT_DOCUMENT_STRIDE: tl.constexpr,
     QUANTIZATION: tl.constexpr,
     DOCUMENTS: tl.constexpr,
     SCALES: tl.constexpr,
@@ -232,7 +233,10 @@ def _decode_scale_program_kernel(
             axis=0,
         )
         reconstructed = tl.where(scale < scale_count, reconstructed, 0.0)
-        tl.store(output + index, tl.exp2(reconstructed))
+        tl.store(
+            output + document * OUTPUT_DOCUMENT_STRIDE + scale,
+            tl.exp2(reconstructed),
+        )
         index += ROW_PROGRAMS
 
 
@@ -246,6 +250,7 @@ def _decode_scale_program_backward_kernel(
     DOCUMENTS: tl.constexpr,
     SCALES: tl.constexpr,
     DESCRIPTOR_WIDTH: tl.constexpr,
+    OUTPUT_DOCUMENT_STRIDE: tl.constexpr,
     OUTPUT_GRADIENT_DOCUMENT_STRIDE: tl.constexpr,
     OUTPUT_GRADIENT_SCALE_STRIDE: tl.constexpr,
     ROW_PROGRAMS: tl.constexpr,
@@ -264,7 +269,7 @@ def _decode_scale_program_backward_kernel(
             scale_count, DESCRIPTOR_WIDTH - 4
         ))
         value = tl.load(
-            output + document * SCALES + scales,
+            output + document * OUTPUT_DOCUMENT_STRIDE + scales,
             mask=active & live_scale,
             other=0.0,
         )
@@ -313,6 +318,7 @@ class _SparseScaleProgramDecode(torch.autograd.Function):
             descriptors,
             document_scale_counts,
             output,
+            OUTPUT_DOCUMENT_STRIDE=output.stride(0),
             QUANTIZATION=float(1 << fractional_bits),
             DOCUMENTS=documents,
             SCALES=scales,
@@ -346,6 +352,7 @@ class _SparseScaleProgramDecode(torch.autograd.Function):
             DOCUMENTS=documents,
             SCALES=output.shape[1],
             DESCRIPTOR_WIDTH=descriptor_width,
+            OUTPUT_DOCUMENT_STRIDE=output.stride(0),
             OUTPUT_GRADIENT_DOCUMENT_STRIDE=output_gradient.stride(0),
             OUTPUT_GRADIENT_SCALE_STRIDE=output_gradient.stride(1),
             ROW_PROGRAMS=programs,
