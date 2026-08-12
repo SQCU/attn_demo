@@ -207,41 +207,38 @@ def _decode_scale_program_kernel(
     DOCUMENTS: tl.constexpr,
     SCALES: tl.constexpr,
     DESCRIPTOR_WIDTH: tl.constexpr,
-    ROW_PROGRAMS: tl.constexpr,
+    SCALE_BLOCK: tl.constexpr,
     BASIS_BLOCK: tl.constexpr,
 ):
-    index = tl.program_id(0)
+    document = tl.program_id(0)
+    scale = tl.arange(0, SCALE_BLOCK)
     basis = tl.arange(0, BASIS_BLOCK)
-    total = DOCUMENTS * SCALES
-    while index < total:
-        document = index // SCALES
-        scale = index % SCALES
-        scale_count = tl.load(document_scale_counts + document).to(tl.int64)
-        basis_count = tl.minimum(scale_count, DESCRIPTOR_WIDTH - 4)
-        live_basis = basis < basis_count
-        coefficient = tl.load(
-            descriptors
-            + document * DESCRIPTOR_DOCUMENT_STRIDE
-            + (4 + basis) * DESCRIPTOR_COMPONENT_STRIDE,
-            mask=live_basis,
-            other=0.0,
-        ).to(tl.float32) / QUANTIZATION
-        angle = (
-            3.141592653589793
-            * (scale.to(tl.float32) + 0.5)
-            * basis.to(tl.float32)
-            / scale_count.to(tl.float32)
-        )
-        reconstructed = tl.sum(
-            tl.where(live_basis, coefficient * tl.cos(angle), 0.0),
-            axis=0,
-        )
-        reconstructed = tl.where(scale < scale_count, reconstructed, 0.0)
-        tl.store(
-            output + document * OUTPUT_DOCUMENT_STRIDE + scale,
-            tl.exp2(reconstructed),
-        )
-        index += ROW_PROGRAMS
+    scale_count = tl.load(document_scale_counts + document).to(tl.int64)
+    basis_count = tl.minimum(scale_count, DESCRIPTOR_WIDTH - 4)
+    live_basis = basis < basis_count
+    coefficient = tl.load(
+        descriptors
+        + document * DESCRIPTOR_DOCUMENT_STRIDE
+        + (4 + basis) * DESCRIPTOR_COMPONENT_STRIDE,
+        mask=live_basis,
+        other=0.0,
+    ).to(tl.float32) / QUANTIZATION
+    angle = (
+        3.141592653589793
+        * (scale[None, :].to(tl.float32) + 0.5)
+        * basis[:, None].to(tl.float32)
+        / scale_count.to(tl.float32)
+    )
+    reconstructed = tl.sum(
+        tl.where(live_basis[:, None], coefficient[:, None] * tl.cos(angle), 0.0),
+        axis=0,
+    )
+    live_scale = scale < tl.minimum(scale_count, SCALES)
+    tl.store(
+        output + document * OUTPUT_DOCUMENT_STRIDE + scale,
+        tl.exp2(reconstructed),
+        mask=live_scale,
+    )
 
 
 @triton.jit
@@ -257,49 +254,49 @@ def _decode_scale_program_backward_kernel(
     OUTPUT_DOCUMENT_STRIDE: tl.constexpr,
     OUTPUT_GRADIENT_DOCUMENT_STRIDE: tl.constexpr,
     OUTPUT_GRADIENT_SCALE_STRIDE: tl.constexpr,
-    ROW_PROGRAMS: tl.constexpr,
     SCALE_BLOCK: tl.constexpr,
+    DESCRIPTOR_BLOCK: tl.constexpr,
 ):
-    index = tl.program_id(0)
+    document = tl.program_id(0)
     scales = tl.arange(0, SCALE_BLOCK)
-    total = DOCUMENTS * DESCRIPTOR_WIDTH
-    while index < total:
-        document = index // DESCRIPTOR_WIDTH
-        descriptor = index % DESCRIPTOR_WIDTH
-        basis = descriptor - 4
-        scale_count = tl.load(document_scale_counts + document).to(tl.int64)
-        live_scale = scales < tl.minimum(scale_count, SCALES)
-        active = (basis >= 0) & (basis < tl.minimum(
-            scale_count, DESCRIPTOR_WIDTH - 4
-        ))
-        value = tl.load(
-            output + document * OUTPUT_DOCUMENT_STRIDE + scales,
-            mask=active & live_scale,
-            other=0.0,
-        )
-        gradient = tl.load(
-            output_gradient
-            + document * OUTPUT_GRADIENT_DOCUMENT_STRIDE
-            + scales * OUTPUT_GRADIENT_SCALE_STRIDE,
-            mask=active & live_scale,
-            other=0.0,
-        ).to(tl.float32)
-        angle = (
-            3.141592653589793
-            * (scales.to(tl.float32) + 0.5)
-            * basis.to(tl.float32)
-            / scale_count.to(tl.float32)
-        )
-        result = tl.sum(
-            tl.where(
-                active & live_scale,
-                gradient * value * 0.6931471805599453 * tl.cos(angle),
-                0.0,
-            ),
-            axis=0,
-        ) / QUANTIZATION
-        tl.store(descriptor_gradient + index, result)
-        index += ROW_PROGRAMS
+    descriptor = tl.arange(0, DESCRIPTOR_BLOCK)
+    basis = descriptor - 4
+    scale_count = tl.load(document_scale_counts + document).to(tl.int64)
+    live_scale = scales < tl.minimum(scale_count, SCALES)
+    active = (descriptor < DESCRIPTOR_WIDTH) & (basis >= 0) & (
+        basis < tl.minimum(scale_count, DESCRIPTOR_WIDTH - 4)
+    )
+    value = tl.load(
+        output + document * OUTPUT_DOCUMENT_STRIDE + scales,
+        mask=live_scale,
+        other=0.0,
+    )
+    gradient = tl.load(
+        output_gradient
+        + document * OUTPUT_GRADIENT_DOCUMENT_STRIDE
+        + scales * OUTPUT_GRADIENT_SCALE_STRIDE,
+        mask=live_scale,
+        other=0.0,
+    ).to(tl.float32)
+    angle = (
+        3.141592653589793
+        * (scales[None, :].to(tl.float32) + 0.5)
+        * basis[:, None].to(tl.float32)
+        / scale_count.to(tl.float32)
+    )
+    result = tl.sum(
+        tl.where(
+            active[:, None] & live_scale[None, :],
+            gradient[None, :] * value[None, :] * 0.6931471805599453 * tl.cos(angle),
+            0.0,
+        ),
+        axis=1,
+    ) / QUANTIZATION
+    tl.store(
+        descriptor_gradient + document * DESCRIPTOR_WIDTH + descriptor,
+        result,
+        mask=descriptor < DESCRIPTOR_WIDTH,
+    )
 
 
 class _SparseScaleProgramDecode(torch.autograd.Function):
@@ -315,10 +312,7 @@ class _SparseScaleProgramDecode(torch.autograd.Function):
         documents = descriptors.shape[0]
         output = workspace.output[:documents, :scale_count]
         scales = scale_count
-        programs = max(
-            1, min(_METADATA_MAX_PROGRAMS, documents * scales)
-        )
-        _decode_scale_program_kernel[(programs,)](
+        _decode_scale_program_kernel[(documents,)](
             descriptors,
             document_scale_counts,
             output,
@@ -329,7 +323,7 @@ class _SparseScaleProgramDecode(torch.autograd.Function):
             DOCUMENTS=documents,
             SCALES=scales,
             DESCRIPTOR_WIDTH=descriptors.shape[1],
-            ROW_PROGRAMS=programs,
+            SCALE_BLOCK=triton.next_power_of_2(scales),
             BASIS_BLOCK=triton.next_power_of_2(descriptors.shape[1] - 4),
         )
         ctx.save_for_backward(document_scale_counts, output)
@@ -345,11 +339,7 @@ class _SparseScaleProgramDecode(torch.autograd.Function):
         documents = ctx.documents
         descriptor_width = ctx.descriptor_width
         gradient = ctx.descriptor_gradient[:documents]
-        programs = max(
-            1,
-            min(_METADATA_MAX_PROGRAMS, documents * descriptor_width),
-        )
-        _decode_scale_program_backward_kernel[(programs,)](
+        _decode_scale_program_backward_kernel[(documents,)](
             output,
             output_gradient,
             document_scale_counts,
@@ -361,8 +351,8 @@ class _SparseScaleProgramDecode(torch.autograd.Function):
             OUTPUT_DOCUMENT_STRIDE=output.stride(0),
             OUTPUT_GRADIENT_DOCUMENT_STRIDE=output_gradient.stride(0),
             OUTPUT_GRADIENT_SCALE_STRIDE=output_gradient.stride(1),
-            ROW_PROGRAMS=programs,
             SCALE_BLOCK=triton.next_power_of_2(output.shape[1]),
+            DESCRIPTOR_BLOCK=triton.next_power_of_2(descriptor_width),
         )
         return gradient, None, None, None, None
 
