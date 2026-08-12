@@ -35,9 +35,6 @@ from codec.sit_continuous_experiment import (  # noqa: E402
     load_configuration,
 )
 from de_fault_transformer.optimizer import FP32MasterAdamW  # noqa: E402
-from de_fault_transformer.human_sand_execution import (  # noqa: E402
-    wait_for_deferred_parameter_gradients,
-)
 from de_fault_transformer.train import OverlappedGradientAccumulator  # noqa: E402
 from src.data import (  # noqa: E402
     ScaleSupportCurriculum,
@@ -607,7 +604,6 @@ def train(
         eps=float(optimizer_values["epsilon"]),
         weight_decay=float(optimizer_values["weight_decay"]),
     )
-    gradient_completion_anchor = next(model.parameters())
     if checkpoint is not None:
         optimizer.load_state_dict(checkpoint["optimizer_state"])
     diloco = (
@@ -1130,8 +1126,6 @@ def train(
         synchronizer.zero()
         synchronizer.begin_microbatch(final=True)
         optimization_objective.backward()
-        if model.human_sand_execution_workspace.weight_gradient_storage is not None:
-            wait_for_deferred_parameter_gradients(gradient_completion_anchor)
         synchronizer.accumulate()
         synchronizer.finish()
         phase_trace.end("backward_and_gradient_reduction")
