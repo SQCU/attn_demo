@@ -309,6 +309,16 @@ The following boundaries are now measured:
   eight held-out dragon samples emitted evidence PNGs and contour SVGs through
   the public evaluator. It decoded exactly `1384/1384` target rows, including
   exact per-document/per-scale row counts.
+- **T10 single-projection HumanSand numerics:** the public configured-projection
+  boundary compared BF16 and cached HumanSand 4-over-6 using identical
+  512-by-512 parameters, 256 input rows, targets, and squared-error objective.
+  Forward cosine was `0.99130088`; input-gradient cosine was `0.99050677`;
+  weight-gradient cosine was `0.98641789`; and bias-gradient cosine was
+  `0.99819660`. Applying the reference learning rate to both gradients produced
+  first-update weight cosine `0.99999988` and maximum absolute update
+  difference `5.588e-9`. This certifies the projection's expected low-precision
+  numerical neighborhood and finite native backward, but not the grouped MoE
+  kernel or a complete optimizer-backend update.
 
 The resolved old and new configs agree on every support-preserving
 reconstruction name, operand, and weight: Charbonnier parameters; prefix,
@@ -320,7 +330,9 @@ observed difference between the trainer's reconstruction `loss` and complete
 `optimization_objective` is the inherited weighted epsilon-successor
 objective, as in the endorsed run.
 
-T1, T2, T5, and T10 remain uncertified as old/new implementation comparisons.
+T1, T2, and T5 remain uncertified as old/new implementation comparisons, and
+T10 remains partially certified pending grouped-MoE and complete optimizer
+evidence.
 The successful public config-A training and evaluation runs are necessary
 integration evidence, but they do not replace the paired old/new source,
 residual-stream, optimizer-update, and HumanSand numerical comparisons required
