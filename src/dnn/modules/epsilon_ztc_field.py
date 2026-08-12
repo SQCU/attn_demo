@@ -570,11 +570,9 @@ class EpsilonZTCFieldRVQ(nn.Module):
     def _quantize_document_latents(
         self,
         latents: torch.Tensor,
+        rng_state: torch.Tensor,
         sampling_temperatures: torch.Tensor | None = None,
         active_stage_counts: torch.Tensor | None = None,
-        *,
-        rng_counter: int = 0,
-        rng_seed: int = 0,
     ) -> EpsilonZTCDocumentQuantization:
         """Sample learned residual codes and fit the selected RVQ prefix."""
 
@@ -594,8 +592,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
             latents,
             self.route_codes,
             sampling_temperatures,
-            rng_counter=rng_counter,
-            rng_seed=rng_seed,
+            rng_state=rng_state,
         )
         stages = torch.arange(
             self.stage_count,
@@ -846,6 +843,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
         field: ContinuousEpsilonZTCField,
         document_offsets: torch.Tensor,
         positions: torch.Tensor,
+        rng_state: torch.Tensor,
     ) -> EpsilonZTCFieldRVQEncoding:
         source = field.vectors().float()
         document_ids = self._document_ids(
@@ -862,7 +860,10 @@ class EpsilonZTCFieldRVQ(nn.Module):
             document_ids,
             document_offsets.diff(),
         )
-        quantized = self._quantize_document_latents(document_latents)
+        quantized = self._quantize_document_latents(
+            document_latents,
+            rng_state,
+        )
         stage_ids = quantized.stage_ids
         stage_offsets = self.codebook_size * torch.arange(
             self.stage_count,
@@ -933,10 +934,9 @@ class EpsilonZTCFieldRVQ(nn.Module):
         positions: torch.Tensor,
         logical_row_count: torch.Tensor,
         workspace: CountedEpsilonZTCFieldRVQWorkspace,
+        rng_state: torch.Tensor,
         sampling_temperatures: torch.Tensor | None = None,
         active_stage_counts: torch.Tensor | None = None,
-        rng_counter: int = 0,
-        rng_seed: int = 0,
     ) -> EpsilonZTCFieldRVQEncoding:
         """Encode one Kcap field with device-owned row presence.
 
@@ -973,10 +973,9 @@ class EpsilonZTCFieldRVQ(nn.Module):
         )
         quantized = self._quantize_document_latents(
             document_latents,
+            rng_state,
             sampling_temperatures,
             active_stage_counts,
-            rng_counter=rng_counter,
-            rng_seed=rng_seed,
         )
         stage_ids = quantized.stage_ids
         token_ids, token_offsets, entropy_bits_per_document = (
@@ -1312,6 +1311,7 @@ class EpsilonZTCFieldEstimator(nn.Module):
     def forward(
         self,
         sequence: PackedEpsilonZTCSequence,
+        rvq_rng_state: torch.Tensor,
     ) -> EpsilonZTCFieldEstimate:
         # This is the deliberately shallow common A/B operation.  Recomputing
         # it during backward doubled its attention and RVQ work while saving a
@@ -1336,6 +1336,7 @@ class EpsilonZTCFieldEstimator(nn.Module):
             field,
             sequence.field_document_offsets,
             sequence.field_positions,
+            rvq_rng_state,
         )
         return EpsilonZTCFieldEstimate(
             field=field,
@@ -1354,8 +1355,7 @@ class EpsilonZTCFieldEstimator(nn.Module):
         *,
         rvq_sampling_temperatures: torch.Tensor | None = None,
         rvq_active_stage_counts: torch.Tensor | None = None,
-        rvq_rng_counter: int = 0,
-        rvq_rng_seed: int = 0,
+        rvq_rng_state: torch.Tensor,
     ) -> EpsilonZTCFieldEstimate:
         """Apply the one shared A/B estimator and counted RVQ boundary."""
 
@@ -1381,10 +1381,9 @@ class EpsilonZTCFieldEstimator(nn.Module):
             sequence.field_positions,
             sequence.field_logical_row_count,
             workspace,
+            rvq_rng_state,
             rvq_sampling_temperatures,
             rvq_active_stage_counts,
-            rvq_rng_counter,
-            rvq_rng_seed,
         )
         return EpsilonZTCFieldEstimate(
             field=field,

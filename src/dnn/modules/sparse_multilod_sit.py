@@ -34,6 +34,7 @@ from src.data.sparse_multilod_autoencoding import (
 from src.data.sparse_multilod_autoencoding import (
     sparse_scale_input_scales_from_metadata_rows,
 )
+from src.data.sparse_policy_operands_triton import SparsityOperands
 from src.data.sparse_metadata_triton import (
     SparseScaleDecodeWorkspace,
     allocate_sparse_scale_decode_workspace,
@@ -850,8 +851,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         index_workspace: SparseMultiLODIndexWorkspace,
         rvq_sampling_temperatures: torch.Tensor,
         rvq_active_stage_counts: torch.Tensor,
-        rvq_rng_counter: int,
-        rvq_rng_seed: int,
+        rvq_rng_state: torch.Tensor,
     ) -> tuple[EpsilonZTCFieldEstimate, torch.Tensor, torch.Tensor]:
         """Apply the common field module once to one complete sparse stream."""
 
@@ -887,8 +887,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             rvq_workspace,
             rvq_sampling_temperatures=rvq_sampling_temperatures,
             rvq_active_stage_counts=rvq_active_stage_counts,
-            rvq_rng_counter=rvq_rng_counter,
-            rvq_rng_seed=rvq_rng_seed,
+            rvq_rng_state=rvq_rng_state,
         )
         return estimate, header_states, packed.values
 
@@ -1148,14 +1147,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         prepared: SparseCoefficientAutoencodingBatch,
         *,
         workspace: SparseMultiLODExecutionWorkspace,
-        a_estimator_selections: torch.Tensor,
-        b_estimator_selections: torch.Tensor,
-        a_rvq_sampling_temperatures: torch.Tensor,
-        b_rvq_sampling_temperatures: torch.Tensor,
-        a_rvq_active_stage_counts: torch.Tensor,
-        b_rvq_active_stage_counts: torch.Tensor,
-        rvq_rng_counter: int,
-        rvq_rng_seed: int,
+        sparsity_operands: SparsityOperands,
     ) -> SparseMultiLODForward:
         """Execute the sole GT-to-A-to-encoder-to-B-to-decoder program.
 
@@ -1189,7 +1181,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             workspace.ground_truth_layout,
             source_execution,
             metadata.document_token_offsets,
-            a_rvq_active_stage_counts,
+            sparsity_operands.a_rvq_active_stage_counts,
             backbone_context_length=self.encoder.backbone.config.context_length,
             field_context_length=self.a_epsilon_ztc_estimator.context_length,
         )
@@ -1213,10 +1205,9 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 source_execution,
                 ground_truth_layout,
                 workspace.indices,
-                a_rvq_sampling_temperatures,
-                a_rvq_active_stage_counts,
-                rvq_rng_counter,
-                rvq_rng_seed ^ 0x243F6A88,
+                sparsity_operands.a_rvq_sampling_temperatures,
+                sparsity_operands.a_rvq_active_stage_counts,
+                sparsity_operands.a_rvq_rng_state,
             )
         )
         a_program = a_estimate.program
@@ -1225,7 +1216,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             source_token_ids=a_program.token_ids,
             source_document_offsets=a_program.token_document_offsets,
             source_stage_counts=a_program.active_stage_counts,
-            selections=a_estimator_selections,
+            selections=sparsity_operands.a_estimator_selections,
             output_token_ids=workspace.indices.a_transport_token_ids,
             output_document_offsets=(
                 workspace.indices.a_transport_document_offsets
@@ -1256,7 +1247,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             prepared.log_relative_epsilon,
             field_geometry=ground_truth.field_geometry,
             layout_geometry=ground_truth.coefficient_layout_geometry,
-            estimator_selections=a_estimator_selections,
+            estimator_selections=sparsity_operands.a_estimator_selections,
             scale_count=geometry.scale_count,
         )
         a_rows = self.encoder.project_counted_sparse_rows(
@@ -1297,10 +1288,9 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 a_route.execution,
                 a_layout,
                 workspace.indices,
-                b_rvq_sampling_temperatures,
-                b_rvq_active_stage_counts,
-                rvq_rng_counter,
-                rvq_rng_seed ^ 0x13198A2E,
+                sparsity_operands.b_rvq_sampling_temperatures,
+                sparsity_operands.b_rvq_active_stage_counts,
+                sparsity_operands.b_rvq_rng_state,
             )
         )
         b_program = b_estimate.program
@@ -1309,7 +1299,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             source_token_ids=b_program.token_ids,
             source_document_offsets=b_program.token_document_offsets,
             source_stage_counts=b_program.active_stage_counts,
-            selections=b_estimator_selections,
+            selections=sparsity_operands.b_estimator_selections,
             output_token_ids=workspace.indices.b_transport_token_ids,
             output_document_offsets=(
                 workspace.indices.b_transport_document_offsets
@@ -1387,7 +1377,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             prepared.log_relative_epsilon,
             field_geometry=ground_truth.field_geometry,
             layout_geometry=ground_truth.coefficient_layout_geometry,
-            estimator_selections=b_estimator_selections,
+            estimator_selections=sparsity_operands.b_estimator_selections,
             scale_count=geometry.scale_count,
         )
         b_scale_major_latents = sparse_route_latent_join(

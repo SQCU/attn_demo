@@ -79,6 +79,7 @@ from .sparse_multilod import (
 )
 from .sparse_policy_operands_triton import (
     EPSILON_ZTC_MASK_CATEGORY_COUNT,
+    SparsityOperands,
     SparsePolicyOperandArena,
     allocate_sparse_policy_operand_arena,
     estimator_probability_from_route_nll,
@@ -291,6 +292,7 @@ __all__ = [
     "ScaleDepthSampling",
     "SparseCoefficientTokenBatch",
     "EPSILON_ZTC_MASK_CATEGORY_COUNT",
+    "SparsityOperands",
     "SparseCoefficientTokenWorkspace",
     "SparsePolicyOperandArena",
     "allocate_sparse_coefficient_token_workspace",

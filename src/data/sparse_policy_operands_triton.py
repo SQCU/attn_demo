@@ -1,9 +1,10 @@
-"""Device-resident per-document policy operands for one sparse codec NFE."""
+"""Device-resident sparsity operands for the ordinary codec NFE."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+from typing import NamedTuple
 
 import torch
 import triton
@@ -13,17 +14,25 @@ import triton.language as tl
 EPSILON_ZTC_MASK_CATEGORY_COUNT = 16
 
 
-@dataclass(slots=True)
-class SparsePolicyOperandArena:
-    """Reusable sample-local task operands for one ragged codec NFE."""
+class SparsityOperands(NamedTuple):
+    """Compact mask-mod inputs; never a materialized logical-domain mask."""
 
-    document_capacity: int
     a_estimator_selections: torch.Tensor
     b_estimator_selections: torch.Tensor
     a_rvq_sampling_temperatures: torch.Tensor
     b_rvq_sampling_temperatures: torch.Tensor
     a_rvq_active_stage_counts: torch.Tensor
     b_rvq_active_stage_counts: torch.Tensor
+    a_rvq_rng_state: torch.Tensor
+    b_rvq_rng_state: torch.Tensor
+
+
+@dataclass(slots=True)
+class SparsePolicyOperandArena:
+    """Reusable storage for one :class:`SparsityOperands` value."""
+
+    document_capacity: int
+    operands: SparsityOperands
 
 
 def estimator_probability_from_route_nll(
@@ -60,8 +69,7 @@ def allocate_sparse_policy_operand_arena(
     """Allocate policy tensors once at the outer physical-batch boundary."""
 
     device = reference.device
-    return SparsePolicyOperandArena(
-        document_capacity=document_capacity,
+    operands = SparsityOperands(
         a_estimator_selections=torch.empty(
             document_capacity, dtype=torch.bool, device=device
         ),
@@ -80,6 +88,12 @@ def allocate_sparse_policy_operand_arena(
         b_rvq_active_stage_counts=torch.empty(
             document_capacity, dtype=torch.int32, device=device
         ),
+        a_rvq_rng_state=torch.empty(2, dtype=torch.int64, device=device),
+        b_rvq_rng_state=torch.empty(2, dtype=torch.int64, device=device),
+    )
+    return SparsePolicyOperandArena(
+        document_capacity=document_capacity,
+        operands=operands,
     )
 
 
@@ -108,6 +122,8 @@ def _fill_policy_operands_kernel(
     b_temperatures,
     a_active_stage_counts,
     b_active_stage_counts,
+    a_rng_state,
+    b_rng_state,
     document_count,
     a_probability,
     b_probability,
@@ -188,6 +204,18 @@ def _fill_policy_operands_kernel(
         tl.where(live, rvq_temperature, 0.0),
         mask=in_capacity,
     )
+    tl.store(a_rng_state, counter, mask=document == 0)
+    tl.store(
+        a_rng_state + 1,
+        seed ^ 0x243F6A88,
+        mask=document == 0,
+    )
+    tl.store(b_rng_state, counter, mask=document == 0)
+    tl.store(
+        b_rng_state + 1,
+        seed ^ 0x13198A2E,
+        mask=document == 0,
+    )
 
 
 def fill_sparse_policy_operand_arena(
@@ -208,12 +236,14 @@ def fill_sparse_policy_operand_arena(
     _fill_policy_operands_kernel[(
         triton.cdiv(arena.document_capacity, 256),
     )](
-        arena.a_estimator_selections,
-        arena.b_estimator_selections,
-        arena.a_rvq_sampling_temperatures,
-        arena.b_rvq_sampling_temperatures,
-        arena.a_rvq_active_stage_counts,
-        arena.b_rvq_active_stage_counts,
+        arena.operands.a_estimator_selections,
+        arena.operands.b_estimator_selections,
+        arena.operands.a_rvq_sampling_temperatures,
+        arena.operands.b_rvq_sampling_temperatures,
+        arena.operands.a_rvq_active_stage_counts,
+        arena.operands.b_rvq_active_stage_counts,
+        arena.operands.a_rvq_rng_state,
+        arena.operands.b_rvq_rng_state,
         document_count,
         a_estimator_probability,
         b_estimator_probability,
@@ -230,6 +260,7 @@ def fill_sparse_policy_operand_arena(
 
 __all__ = [
     "EPSILON_ZTC_MASK_CATEGORY_COUNT",
+    "SparsityOperands",
     "SparsePolicyOperandArena",
     "allocate_sparse_policy_operand_arena",
     "estimator_probability_from_route_nll",

@@ -32,6 +32,7 @@ from codec.text_ocr_metrics import (
 )
 from src.data import (
     LinearSchedule,
+    SparsityOperands,
     allocate_sparse_coefficient_token_workspace,
     open_sparse_multilod_autoencoding_data_module,
 )
@@ -183,14 +184,24 @@ def _execute_public_codec(
     forward = model(
         prepared,
         workspace=workspace,
-        a_estimator_selections=a_selections,
-        b_estimator_selections=b_selections,
-        a_rvq_sampling_temperatures=rvq_temperatures,
-        b_rvq_sampling_temperatures=rvq_temperatures,
-        a_rvq_active_stage_counts=rvq_stage_counts,
-        b_rvq_active_stage_counts=rvq_stage_counts,
-        rvq_rng_counter=rng_counter,
-        rvq_rng_seed=rng_seed,
+        sparsity_operands=SparsityOperands(
+            a_selections,
+            b_selections,
+            rvq_temperatures,
+            rvq_temperatures,
+            rvq_stage_counts,
+            rvq_stage_counts,
+            torch.tensor(
+                (rng_counter, rng_seed ^ 0x243F6A88),
+                dtype=torch.int64,
+                device=reference.device,
+            ),
+            torch.tensor(
+                (rng_counter, rng_seed ^ 0x13198A2E),
+                dtype=torch.int64,
+                device=reference.device,
+            ),
+        ),
     )
     status = int(
         torch.bitwise_or(forward.a_route.status, forward.b_route.status)

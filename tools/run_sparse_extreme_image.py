@@ -19,6 +19,7 @@ from codec.sit_continuous_experiment import (  # noqa: E402
     load_configuration,
 )
 from src.data import (  # noqa: E402
+    SparsityOperands,
     allocate_sparse_coefficient_token_workspace,
     open_sparse_multilod_autoencoding_data_module,
 )
@@ -100,14 +101,16 @@ def run(configuration_path: Path) -> dict[str, object]:
         result = model(
             prepared,
             workspace=workspace,
-            a_estimator_selections=use_ground_truth,
-            b_estimator_selections=use_ground_truth,
-            a_rvq_sampling_temperatures=rvq_temperatures,
-            b_rvq_sampling_temperatures=rvq_temperatures,
-            a_rvq_active_stage_counts=rvq_stage_counts,
-            b_rvq_active_stage_counts=rvq_stage_counts,
-            rvq_rng_counter=0,
-            rvq_rng_seed=0,
+            sparsity_operands=SparsityOperands(
+                use_ground_truth,
+                use_ground_truth,
+                rvq_temperatures,
+                rvq_temperatures,
+                rvq_stage_counts,
+                rvq_stage_counts,
+                torch.zeros(2, dtype=torch.int64, device=device),
+                torch.zeros(2, dtype=torch.int64, device=device),
+            ),
         )
     torch.cuda.synchronize(device)
     _phase("nfe_complete")

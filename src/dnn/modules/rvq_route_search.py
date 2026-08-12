@@ -31,8 +31,7 @@ def _residual_vq_route_search_kernel(
     sampling_temperatures,
     route_ids,
     document_count,
-    rng_counter,
-    rng_seed,
+    rng_state,
     LATENT_DIM: tl.constexpr,
     LATENT_BLOCK: tl.constexpr,
     STAGE_COUNT: tl.constexpr,
@@ -53,6 +52,8 @@ def _residual_vq_route_search_kernel(
         mask=document < document_count,
         other=0.0,
     ).to(tl.float32)
+    rng_counter = tl.load(rng_state).to(tl.uint64)
+    rng_seed = tl.load(rng_state + 1).to(tl.uint64)
 
     for stage in tl.static_range(STAGE_COUNT):
         best_score = -float("inf")
@@ -108,8 +109,7 @@ def residual_vq_route_ids(
     codebooks: torch.Tensor,
     sampling_temperatures: torch.Tensor | None = None,
     *,
-    rng_counter: int = 0,
-    rng_seed: int = 0,
+    rng_state: torch.Tensor,
 ) -> torch.Tensor:
     """Sample learned residual-VQ scores; zero temperature is exact greedy."""
 
@@ -140,8 +140,7 @@ def residual_vq_route_ids(
         sampling_temperatures,
         route_ids,
         document_count,
-        rng_counter,
-        rng_seed,
+        rng_state,
         LATENT_DIM=latent_dim,
         LATENT_BLOCK=triton.next_power_of_2(latent_dim),
         STAGE_COUNT=stage_count,
@@ -159,8 +158,7 @@ def _finite_scalar_residual_route_kernel(
     sampling_temperatures,
     route_ids,
     document_count,
-    rng_counter,
-    rng_seed,
+    rng_state,
     LATENT_DIM: tl.constexpr,
     LATENT_BLOCK: tl.constexpr,
     STAGE_COUNT: tl.constexpr,
@@ -180,6 +178,8 @@ def _finite_scalar_residual_route_kernel(
         mask=document < document_count,
         other=0.0,
     ).to(tl.float32)
+    rng_counter = tl.load(rng_state).to(tl.uint64)
+    rng_seed = tl.load(rng_state + 1).to(tl.uint64)
     for stage in tl.static_range(STAGE_COUNT):
         code = tl.zeros((), tl.int64)
         for bit in tl.static_range(INDEX_BITS):
@@ -222,8 +222,7 @@ def finite_scalar_residual_route_ids(
     codebooks: torch.Tensor,
     sampling_temperatures: torch.Tensor | None = None,
     *,
-    rng_counter: int = 0,
-    rng_seed: int = 0,
+    rng_state: torch.Tensor,
 ) -> torch.Tensor:
     """Sample fixed scalar coordinates while retaining learned decoder atoms."""
 
@@ -252,8 +251,7 @@ def finite_scalar_residual_route_ids(
         sampling_temperatures,
         route_ids,
         document_count,
-        rng_counter,
-        rng_seed,
+        rng_state,
         LATENT_DIM=latent_dim,
         LATENT_BLOCK=triton.next_power_of_2(latent_dim),
         STAGE_COUNT=stage_count,

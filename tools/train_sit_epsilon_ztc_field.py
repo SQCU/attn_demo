@@ -77,6 +77,7 @@ def _field_losses(
     field_values,
     device,
     generator,
+    rvq_rng_state,
 ):
     states = encoded.auxiliary_states
     sequence = PackedEpsilonZTCSequence(
@@ -93,8 +94,11 @@ def _field_losses(
             states.positions,
         ),
     )
-    a_estimate = a_estimator(sequence)
-    b_estimate = b_estimator(sequence._replace(states=states.final_states))
+    a_estimate = a_estimator(sequence, rvq_rng_state)
+    b_estimate = b_estimator(
+        sequence._replace(states=states.final_states),
+        rvq_rng_state,
+    )
     anchors = tuple(float(value) for value in field_values["anchor_epsilons"])
     log_epsilon = epsilon_ztc_log_epsilon_schedule(
         anchors,
@@ -311,6 +315,7 @@ def train(configuration_path: Path, device_name: str) -> Path:
         int(runtime["cuda_seed"]) + 1
     )
     field_values = configuration["epsilon_ztc_field"]
+    rvq_rng_state = torch.zeros(2, dtype=torch.int64, device=device)
     anchors = len(field_values["anchor_epsilons"])
     output_path = ROOT / str(configuration["telemetry"]["path"])
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -327,6 +332,7 @@ def train(configuration_path: Path, device_name: str) -> Path:
         field_values,
         device,
         generator,
+        rvq_rng_state,
     )
     initial_record = _record(
         initial_losses,
@@ -370,6 +376,7 @@ def train(configuration_path: Path, device_name: str) -> Path:
             field_values,
             device,
             generator,
+            rvq_rng_state,
         )
         losses.total.backward()
         synchronizer.accumulate()
@@ -519,6 +526,7 @@ def evaluate(
         int(runtime["cuda_seed"]) + 2
     )
     field_values = configuration["epsilon_ztc_field"]
+    rvq_rng_state = torch.zeros(2, dtype=torch.int64, device=device)
     anchor_count = len(field_values["anchor_epsilons"])
     batches = int(evaluation["batches"])
     scalars: dict[str, list[torch.Tensor]] = {
@@ -563,6 +571,7 @@ def evaluate(
                 field_values,
                 device,
                 generator,
+                rvq_rng_state,
             )
             for name, values in scalars.items():
                 values.append(getattr(losses, name))

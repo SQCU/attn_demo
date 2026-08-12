@@ -1023,22 +1023,7 @@ def train(
             model_forward = model(
                 prepared,
                 workspace=model_workspace,
-                a_estimator_selections=policy_arena.a_estimator_selections,
-                b_estimator_selections=policy_arena.b_estimator_selections,
-                a_rvq_sampling_temperatures=(
-                    policy_arena.a_rvq_sampling_temperatures
-                ),
-                b_rvq_sampling_temperatures=(
-                    policy_arena.b_rvq_sampling_temperatures
-                ),
-                a_rvq_active_stage_counts=(
-                    policy_arena.a_rvq_active_stage_counts
-                ),
-                b_rvq_active_stage_counts=(
-                    policy_arena.b_rvq_active_stage_counts
-                ),
-                rvq_rng_counter=int(state["steps"]),
-                rvq_rng_seed=int(runtime["cuda_seed"]),
+                sparsity_operands=policy_arena.operands,
             )
             route_status, required_route_rows = overflow_observation.observe(
                 model_forward,
@@ -1207,10 +1192,10 @@ def train(
             b_counts = _document_scale_counts(
                 model_forward.b_route.scale_document_offsets
             )
-            a_authored = policy_arena.a_estimator_selections[
+            a_authored = policy_arena.operands.a_estimator_selections[
                 :documents
             ].to(torch.int64)
-            b_authored = policy_arena.b_estimator_selections[
+            b_authored = policy_arena.operands.b_estimator_selections[
                 :documents
             ].to(torch.int64)
             a_authored_scales = a_authored[:, None]
@@ -1498,14 +1483,14 @@ def train(
                         neginf=0.0,
                     ).abs().amax()
                 ),
-                "a_selected_fraction": policy_arena.a_estimator_selections[:documents].float().mean(),
-                "b_selected_fraction": policy_arena.b_estimator_selections[:documents].float().mean(),
+                "a_selected_fraction": policy_arena.operands.a_estimator_selections[:documents].float().mean(),
+                "b_selected_fraction": policy_arena.operands.b_estimator_selections[:documents].float().mean(),
                 "dense_control_selected_fraction": (
-                    ~policy_arena.a_estimator_selections[:documents]
-                    & ~policy_arena.b_estimator_selections[:documents]
+                    ~policy_arena.operands.a_estimator_selections[:documents]
+                    & ~policy_arena.operands.b_estimator_selections[:documents]
                 ).float().mean(),
-                "a_rvq_active_stage_count": policy_arena.a_rvq_active_stage_counts[:documents].float().mean(),
-                "b_rvq_active_stage_count": policy_arena.b_rvq_active_stage_counts[:documents].float().mean(),
+                "a_rvq_active_stage_count": policy_arena.operands.a_rvq_active_stage_counts[:documents].float().mean(),
+                "b_rvq_active_stage_count": policy_arena.operands.b_rvq_active_stage_counts[:documents].float().mean(),
                 "ground_truth_rows": coefficients.logical_row_count,
                 "a_rows": model_forward.a_route.logical_row_count,
                 "b_rows": model_forward.b_route.logical_row_count,
