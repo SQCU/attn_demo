@@ -58,8 +58,8 @@ torch = [
 torchvision = [
   { index = "pytorch-cu130", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
 ]
-dc-attention = { git = "https://github.com/Dash-Crystal/dc-attention.git", rev = "ab85d3df47e60f6f5fb676a42082279a73be9577" }
-de-fault-transformer = { git = "https://github.com/Dash-Crystal/de-fault-transformer.git", rev = "508fc87caca11a4850611867d646c63e9e4b242a" }
+dc-attention = { git = "https://github.com/Dash-Crystal/dc-attention.git", rev = "9c609bd3724d0904d382fe6e3ced435c5813bc8b" }
+de-fault-transformer = { git = "https://github.com/Dash-Crystal/de-fault-transformer.git", rev = "7b8ba8cb6397183c7086d32a12b94e198f28f42f" }
 
 #[tool.uv]
 #no-build-isolation-package = ['flash-attn']
