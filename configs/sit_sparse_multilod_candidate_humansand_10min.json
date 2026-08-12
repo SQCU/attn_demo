@@ -116,9 +116,9 @@
     "epsilon_ztc_field": {
       "anchor_epsilons": [0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1.0, 3.0, 10.0],
       "continuous_samples_per_step": 7,
-      "b_target_weight": 1.0,
-      "a_distillation_weight": 1.0,
-      "rvq_fit_weight": 0.05
+      "b_target_weight": 0.0,
+      "a_distillation_weight": 0.0,
+      "rvq_fit_weight": 0.0
     }
   },
   "diloco": {

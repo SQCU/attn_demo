@@ -25,6 +25,7 @@ from .packed_reconstruction import (
 from .spectral_support_preserving import (
     SupportPreservingPrefixLosses,
     reduce_support_preserving_prefix_terms,
+    reduce_support_preserving_statistics,
     support_preserving_prefix_losses,
 )
 from .sparse_multilod import (
@@ -60,5 +61,6 @@ __all__ = [
     "sparse_multilod_losses",
     "sparse_reconstruction_tree_statistics",
     "reduce_support_preserving_prefix_terms",
+    "reduce_support_preserving_statistics",
     "support_preserving_prefix_losses",
 ]

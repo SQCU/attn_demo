@@ -22,7 +22,7 @@ from .sparse_coefficient_triton import (
     counted_coefficient_statistics,
 )
 from .spectral_support_preserving import (
-    reduce_support_preserving_prefix_terms,
+    reduce_support_preserving_statistics,
 )
 from .counted_epsilon_ztc_field_triton import (
     CountedEpsilonZTCFieldLossWorkspace,
@@ -456,99 +456,17 @@ def sparse_multilod_losses(
         )
         * active_detail_scales
     ).sum().div(detail_scale_count).sqrt()
-    active_documents = scalar_counts.gt(0).to(accumulation_dtype)
-    active_document_counts = active_documents.sum(1).clamp_min(1.0)
     scale_losses = (
         scale_statistics[:, :, 5]
         / scalar_counts.clamp_min(1.0)
-        * active_documents
-    ).sum(1) / active_document_counts
-
-    full_scalar_counts = scalar_counts.sum(0).clamp_min(1.0)
-    cumulative = scale_statistics.cumsum(0)
-    prefix_statistics = scale_statistics + (
-        cumulative - scale_statistics
-    ).detach()
-    (
-        charbonnier_sum,
-        predicted_sum,
-        predicted_square_sum,
-        expected_sum,
-        expected_square_sum,
-        _square_error_sum,
-    ) = prefix_statistics.unbind(-1)
-    predicted_mean = predicted_sum / full_scalar_counts
-    expected_mean = expected_sum / full_scalar_counts
-    predicted_square_mean = predicted_square_sum / full_scalar_counts
-    expected_square_mean = expected_square_sum / full_scalar_counts
-    denominator_epsilon = float(configuration["denominator_epsilon"])
-    charbonnier_epsilon = float(configuration["charbonnier_epsilon"])
-    expected_rms_square = expected_square_mean + charbonnier_epsilon**2
-    expected_rms = expected_rms_square.sqrt()
-    predicted_rms = (
-        predicted_square_mean + charbonnier_epsilon**2
-    ).sqrt()
-    predicted_covariance = (
-        predicted_square_mean - predicted_mean.square()
-    ).clamp_min(0)
-    expected_covariance = (
-        expected_square_mean - expected_mean.square()
-    ).clamp_min(0)
-
-    def active_mean(values: torch.Tensor) -> torch.Tensor:
-        return (values * active_documents).sum(1) / active_document_counts
-
-    prefix = active_mean(
-        charbonnier_sum / full_scalar_counts / expected_rms
-    )
-    prefix_mean = active_mean(
-        (predicted_mean - expected_mean).square() / expected_rms_square
-    )
-    prefix_rms = active_mean(
-        (predicted_rms - expected_rms).square() / expected_rms_square
-    )
-    prefix_covariance = active_mean(
-        (predicted_covariance - expected_covariance).square()
-        / (expected_covariance.square() + charbonnier_epsilon**2)
-    )
-    target_energy, error_energy, inactive_mass, leakage_energy = (
-        statistics.epsilon_support.to(accumulation_dtype).unbind(-1)
-    )
-    relative = error_energy / (target_energy.detach() + denominator_epsilon)
-    gradient_balanced = error_energy / (
-        target_energy.detach() + denominator_epsilon
-    ).sqrt()
-    distortion = gradient_balanced + (relative - gradient_balanced).detach()
-    rms_square = coefficients.document_rms.float().square()[None, :, None]
-    null_energy = (
-        rms_square * inactive_mass + denominator_epsilon
-    ).detach()
-    leakage_relative = leakage_energy / null_energy
-    bounded_leakage_gradient = (2.0**0.5) * leakage_energy / (
-        null_energy + leakage_energy.detach()
-    ).sqrt()
-    leakage = bounded_leakage_gradient + (
-        leakage_relative - bounded_leakage_gradient
-    ).detach()
-    band_relative = active_mean(distortion.mean(2))
-    inactive_leakage = active_mean(leakage.mean(2))
-    scale_weights = workspace.scale_weights[:scale_count].to(
-        accumulation_dtype
-    )
-    active_scales = scalar_counts.sum(1).gt(0).to(accumulation_dtype)
-    strict_reconstruction = reduce_support_preserving_prefix_terms(
-        prefix_charbonnier=prefix,
-        prefix_document_mean=prefix_mean,
-        prefix_document_rms=prefix_rms,
-        prefix_document_covariance=prefix_covariance,
-        band_relative=band_relative,
-        inactive_leakage=inactive_leakage,
-        scale_weights=scale_weights * active_scales,
-        inactive_leakage_scale_weights=(
-            workspace.inactive_leakage_scale_weights[:scale_count].to(
-                accumulation_dtype
-            )
-        ),
+        * scalar_counts.gt(0).to(accumulation_dtype)
+    ).sum(1) / scalar_counts.gt(0).sum(1).clamp_min(1.0)
+    strict_reconstruction = reduce_support_preserving_statistics(
+        scale_statistics,
+        scalar_counts,
+        statistics.epsilon_support.to(accumulation_dtype),
+        coefficients.document_rms.float().square()
+        + float(configuration["denominator_epsilon"]),
         configuration=configuration,
     )
     coefficient = strict_reconstruction.total.mean()
