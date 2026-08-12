@@ -395,16 +395,17 @@ def _sparse_coefficient_token_publication(
     document_count: int,
     scale_count: int,
 ) -> SparseCoefficientTokenBatch:
+    row_capacity = coefficients.values.shape[0]
     return SparseCoefficientTokenBatch(
-        values=workspace.values,
-        document_ids=workspace.document_ids,
-        scale_ids=workspace.scale_ids,
-        ordinals=workspace.ordinals,
-        valid_counts=workspace.valid_counts,
-        significant=workspace.significant,
-        successor_masks=workspace.successor_masks,
+        values=workspace.values[:row_capacity],
+        document_ids=workspace.document_ids[:row_capacity],
+        scale_ids=workspace.scale_ids[:row_capacity],
+        ordinals=workspace.ordinals[:row_capacity],
+        valid_counts=workspace.valid_counts[:row_capacity],
+        significant=workspace.significant[:row_capacity],
+        successor_masks=workspace.successor_masks[:row_capacity],
         logical_row_count=coefficients.logical_row_count,
-        input_scales=workspace.input_scales,
+        input_scales=workspace.input_scales[:row_capacity],
         document_scale_input_scales=(
             workspace.document_scale_input_scales[:document_count, :scale_count]
         ),
@@ -412,10 +413,10 @@ def _sparse_coefficient_token_publication(
         content_document_offsets=(
             workspace.content_document_offsets[: document_count + 1]
         ),
-        source_to_sequence=workspace.source_to_sequence,
+        source_to_sequence=workspace.source_to_sequence[:row_capacity],
         sequence_index_base=0,
-        sequence_scale_ids=workspace.sequence_scale_ids,
-        sequence_ordinals=workspace.sequence_ordinals,
+        sequence_scale_ids=workspace.sequence_scale_ids[:row_capacity],
+        sequence_ordinals=workspace.sequence_ordinals[:row_capacity],
         document_scale_counts=coefficients.document_scale_counts,
     )
 

@@ -1411,9 +1411,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             ],
         )
         a_log_critical_epsilon_target = counted_scatter_rows(
-            ground_truth.log_critical_epsilon[
-                :source_execution.source_to_sequence.shape[0]
-            ],
+            ground_truth.log_critical_epsilon,
             source_execution.source_to_sequence,
             source_execution.logical_row_count,
             output_rows=a_estimate.program.field.log_critical_epsilon.shape[0],
