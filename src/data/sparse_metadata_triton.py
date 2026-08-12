@@ -229,16 +229,17 @@ def _decode_scale_program_kernel(
         * basis[:, None].to(tl.float32)
         / scale_count.to(tl.float32)
     )
-    reconstructed = tl.sum(
-        tl.where(live_basis[:, None], coefficient[:, None] * tl.cos(angle), 0.0),
-        axis=0,
-    )
-    live_scale = scale < tl.minimum(scale_count, SCALES)
-    tl.store(
-        output + document * OUTPUT_DOCUMENT_STRIDE + scale,
-        tl.exp2(reconstructed),
-        mask=live_scale,
-    )
+        reconstructed = tl.sum(
+            tl.where(live_basis[:, None], coefficient[:, None] * tl.cos(angle), 0.0),
+            axis=0,
+        )
+        live_scale = scale < tl.minimum(scale_count, SCALES)
+        output_values = tl.exp2(reconstructed)
+        tl.store(
+            output + document * OUTPUT_DOCUMENT_STRIDE + scale,
+            output_values,
+            mask=live_scale,
+        )
 
 
 @triton.jit
