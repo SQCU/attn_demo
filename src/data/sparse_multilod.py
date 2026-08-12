@@ -117,7 +117,6 @@ def _prepare_sparse_coefficient_document_layout_kernel(
     NONZERO_SCALE_STRIDE: tl.constexpr,
     PREFIX_SCALE_STRIDE: tl.constexpr,
     SCALE_INPUT_DOCUMENT_STRIDE: tl.constexpr,
-    SCALE_INPUT_SCALE_STRIDE: tl.constexpr,
     METADATA_DOCUMENT_STRIDE: tl.constexpr,
     DOCUMENTS: tl.constexpr,
     FRACTIONAL_BITS: tl.constexpr,
@@ -173,7 +172,7 @@ def _prepare_sparse_coefficient_document_layout_kernel(
     tl.store(
         document_scale_input_scales
         + document * SCALE_INPUT_DOCUMENT_STRIDE
-        + scale * SCALE_INPUT_SCALE_STRIDE,
+        + scale,
         input_scale,
         mask=live,
     )
@@ -558,9 +557,6 @@ def prepare_sparse_coefficient_tokens(
         PREFIX_SCALE_STRIDE=workspace.scale_document_prefixes.stride(0),
         SCALE_INPUT_DOCUMENT_STRIDE=(
             workspace.document_scale_input_scales.stride(0)
-        ),
-        SCALE_INPUT_SCALE_STRIDE=(
-            workspace.document_scale_input_scales.stride(1)
         ),
         METADATA_DOCUMENT_STRIDE=(
             workspace.normalization_metadata.physical_values.stride(0)
