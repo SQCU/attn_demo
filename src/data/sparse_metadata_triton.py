@@ -98,6 +98,7 @@ def _sparse_normalization_metadata_kernel(
     physical_values,
     input_document_stride,
     input_scale_stride,
+    document_scale_count_stride,
     physical_document_stride,
     quantization,
     ROW_TAG: tl.constexpr,
@@ -110,7 +111,9 @@ def _sparse_normalization_metadata_kernel(
 ):
     document = tl.program_id(0)
     while document < DOCUMENTS:
-        scale_count = tl.load(document_scale_counts + document).to(tl.int64)
+        scale_count = tl.load(
+            document_scale_counts + document * document_scale_count_stride
+        ).to(tl.int64)
         basis_count = tl.minimum(scale_count, BASIS_WIDTH)
 
         descriptor_slots = tl.arange(0, DESCRIPTOR_WIDTH)
@@ -186,6 +189,7 @@ def prepare_sparse_normalization_metadata_tensors(
         physical_values,
         document_scale_input_scales.stride(0),
         document_scale_input_scales.stride(1),
+        document_scale_counts.stride(0),
         physical_values.stride(0),
         1 << fractional_bits,
         ROW_TAG=row_tag,
@@ -206,6 +210,7 @@ def _decode_scale_program_kernel(
     output,
     DESCRIPTOR_DOCUMENT_STRIDE: tl.constexpr,
     DESCRIPTOR_COMPONENT_STRIDE: tl.constexpr,
+    DOCUMENT_SCALE_COUNT_STRIDE: tl.constexpr,
     OUTPUT_DOCUMENT_STRIDE: tl.constexpr,
     QUANTIZATION: tl.constexpr,
     DOCUMENTS: tl.constexpr,
@@ -217,7 +222,9 @@ def _decode_scale_program_kernel(
     document = tl.program_id(0)
     scale = tl.arange(0, SCALE_BLOCK)
     basis = tl.arange(0, BASIS_BLOCK)
-    scale_count = tl.load(document_scale_counts + document).to(tl.int64)
+    scale_count = tl.load(
+        document_scale_counts + document * DOCUMENT_SCALE_COUNT_STRIDE
+    ).to(tl.int64)
     basis_count = tl.minimum(scale_count, DESCRIPTOR_WIDTH - 4)
     live_basis = basis < basis_count
     coefficient = tl.load(
@@ -260,6 +267,7 @@ def _decode_scale_program_backward_kernel(
     DOCUMENTS: tl.constexpr,
     SCALES: tl.constexpr,
     DESCRIPTOR_WIDTH: tl.constexpr,
+    DOCUMENT_SCALE_COUNT_STRIDE: tl.constexpr,
     OUTPUT_DOCUMENT_STRIDE: tl.constexpr,
     OUTPUT_GRADIENT_DOCUMENT_STRIDE: tl.constexpr,
     OUTPUT_GRADIENT_SCALE_STRIDE: tl.constexpr,
@@ -270,7 +278,9 @@ def _decode_scale_program_backward_kernel(
     scales = tl.arange(0, SCALE_BLOCK)
     descriptor = tl.arange(0, DESCRIPTOR_BLOCK)
     basis = descriptor - 4
-    scale_count = tl.load(document_scale_counts + document).to(tl.int64)
+    scale_count = tl.load(
+        document_scale_counts + document * DOCUMENT_SCALE_COUNT_STRIDE
+    ).to(tl.int64)
     live_scale = scales < tl.minimum(scale_count, SCALES)
     active = (descriptor < DESCRIPTOR_WIDTH) & (basis >= 0) & (
         basis < tl.minimum(scale_count, DESCRIPTOR_WIDTH - 4)
@@ -327,6 +337,7 @@ class _SparseScaleProgramDecode(torch.autograd.Function):
             output,
             DESCRIPTOR_DOCUMENT_STRIDE=descriptors.stride(0),
             DESCRIPTOR_COMPONENT_STRIDE=descriptors.stride(1),
+            DOCUMENT_SCALE_COUNT_STRIDE=document_scale_counts.stride(0),
             OUTPUT_DOCUMENT_STRIDE=output.stride(0),
             QUANTIZATION=float(1 << fractional_bits),
             DOCUMENTS=documents,
@@ -357,6 +368,7 @@ class _SparseScaleProgramDecode(torch.autograd.Function):
             DOCUMENTS=documents,
             SCALES=output.shape[1],
             DESCRIPTOR_WIDTH=descriptor_width,
+            DOCUMENT_SCALE_COUNT_STRIDE=document_scale_counts.stride(0),
             OUTPUT_DOCUMENT_STRIDE=output.stride(0),
             OUTPUT_GRADIENT_DOCUMENT_STRIDE=output_gradient.stride(0),
             OUTPUT_GRADIENT_SCALE_STRIDE=output_gradient.stride(1),
