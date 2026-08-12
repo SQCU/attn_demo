@@ -1,35 +1,7 @@
 {
   "name": "sit_sparse_extreme_train_eval",
   "experiment_configuration": "configs/sit_continuous_sparse_multilod_diloco_10min.json",
-  "model": {
-    "epsilon_ztc_field": {
-      "projection": {
-        "backend": "torch_bf16"
-      }
-    },
-    "encoder_backbone": {
-      "projection": {
-        "backend": "torch_bf16"
-      },
-      "ffn": {
-        "training_precision": "configured",
-        "portable_expert_kernel": "sm90_quack_bf16",
-        "portable_expert_precision": "bf16",
-        "quack_dynamic_scheduler": false
-      }
-    },
-    "decoder_backbone": {
-      "projection": {
-        "backend": "torch_bf16"
-      },
-      "ffn": {
-        "training_precision": "configured",
-        "portable_expert_kernel": "sm90_quack_bf16",
-        "portable_expert_precision": "bf16",
-        "quack_dynamic_scheduler": false
-      }
-    }
-  },
+  "execution_recipe_configuration": "configs/execution/sit_bf16_portable.json",
   "data": {
     "configuration": "configs/data/sparse_ztc_chain_billion_edge.json"
   },
