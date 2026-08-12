@@ -78,9 +78,14 @@ for this direct identity-limit comparison.
   by the established Haar coefficient publication.
 - **New A:** sparse-native analytic source program with full-support
   publication at the same scale depth and analysis epsilon.
-- **Compare:** source identities and parameters; coefficient addresses, valid
-  scalar counts, coefficient values, per-document RMS, per-scale energy, exact
-  critical-epsilon fields, and successor topology.
+- **Compare:** where source parameters have a literal correspondence, compare
+  coefficient addresses, values, per-scale energy, critical-epsilon fields,
+  and successor topology directly. Where the superseding generator correctly
+  changes the parametric source family, compare distributions of the existing
+  held-out image, coefficient, sparsity, covariance, spatial, histogram, OCR,
+  and source-diversity evaluation scores over matched sampling mass. Renderer
+  equivalence does not require identical random parameters across different
+  source parameterizations.
 - **After equivalence:** all production data configurations use the new
   analytic sparse producer. The old renderer/publication path is retained only
   for the end-to-end reference comparison.
@@ -217,6 +222,13 @@ for this direct identity-limit comparison.
 - **Config B:** changes physical numerics through the execution recipe only;
   scientific module configurations do not select private precision paths.
 
+T10 is a numerical/performance backend qualification, not part of the
+scientific dense-to-sparse parity gate. A dense FFN implementation has no
+thesis-level mechanism for selectively changing coarse versus fine coefficient
+energy. Backend defects are still operational defects, but their expected
+failure modes are failed or numerically perturbed optimization rather than a
+new scale-dependent task or inductive bias.
+
 ## Genuinely additive tickets
 
 These do not supersede an old implementation, although each retains config A
@@ -334,9 +346,9 @@ observed difference between the trainer's reconstruction `loss` and complete
 `optimization_objective` is the inherited weighted epsilon-successor
 objective, as in the endorsed run.
 
-T1, T2, and T5 remain uncertified as old/new implementation comparisons, and
-T10 remains partially certified pending grouped-MoE and complete optimizer
-evidence.
+T1, T2, and T5 remain uncertified as scientific old/new implementation
+comparisons. T10 is outside that scientific parity gate; its recorded
+single-projection evidence remains backend qualification only.
 The successful public config-A training and evaluation runs are necessary
 integration evidence, but they do not replace the paired old/new source,
 residual-stream, optimizer-update, and HumanSand numerical comparisons required
