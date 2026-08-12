@@ -537,14 +537,9 @@ def train(
         corpus = data_module.prepare_corpus_initialization(
             coefficients, token_workspaces[initial_slot]
         )
-        field_loss = configuration["loss"]["epsilon_ztc_field"]
-        field_anchors = tuple(
-            float(value) for value in field_loss["anchor_epsilons"]
-        )
         model.initialize_route_estimators_from_field_targets_(
             corpus.log_critical_epsilon,
-            min(field_anchors),
-            max(field_anchors),
+            corpus.field_validity,
         )
         field_initialization_path = training.get(
             "epsilon_ztc_field_initialization_checkpoint"

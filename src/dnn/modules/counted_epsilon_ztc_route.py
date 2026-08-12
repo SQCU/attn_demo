@@ -8,10 +8,6 @@ import torch
 import triton
 import triton.language as tl
 
-from .sparse_route_join_triton import (
-    SparseRouteAddressSelectJoinWorkspace,
-    allocate_sparse_route_address_select_join_workspace,
-)
 from .epsilon_ztc_mask_logits_triton import (
     CountedEpsilonZTCMaskWorkspace,
     allocate_counted_epsilon_ztc_mask_workspace,
@@ -61,8 +57,6 @@ class CountedEpsilonZTCRouteWorkspace:
     status: torch.Tensor
     required_row_capacity: torch.Tensor
     field_decode: CountedEpsilonZTCFieldRVQWorkspace
-    location_address_join: SparseRouteAddressSelectJoinWorkspace
-    precision_address_join: SparseRouteAddressSelectJoinWorkspace
     mask: CountedEpsilonZTCMaskWorkspace
     captured_route_scale_count: int = -1
     captured_route_graphs: dict[tuple[int, ...], torch.cuda.CUDAGraph] = field(
@@ -177,24 +171,6 @@ def allocate_counted_epsilon_ztc_route_workspace(
             stage_count=stage_count,
             codebook_size=codebook_size,
             feature_dtype=feature_dtype,
-        ),
-        location_address_join=(
-            allocate_sparse_route_address_select_join_workspace(
-                reference,
-                query_capacity=row_capacity,
-                source_capacity=row_capacity,
-                width=4,
-                dtype=feature_dtype,
-            )
-        ),
-        precision_address_join=(
-            allocate_sparse_route_address_select_join_workspace(
-                reference,
-                query_capacity=row_capacity,
-                source_capacity=row_capacity,
-                width=4,
-                dtype=feature_dtype,
-            )
         ),
         mask=allocate_counted_epsilon_ztc_mask_workspace(
             reference,

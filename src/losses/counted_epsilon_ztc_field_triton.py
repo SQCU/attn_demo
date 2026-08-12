@@ -58,6 +58,7 @@ def _a_field_statistics_kernel(
     direct_location,
     direct_precision,
     target_location,
+    target_validity,
     logical_row_count,
     log_epsilon,
     statistics,
@@ -71,6 +72,9 @@ def _a_field_statistics_kernel(
     program_correct = tl.zeros(row.shape, tl.float32)
     direct_correct = tl.zeros(row.shape, tl.float32)
     for edge in range(4):
+        edge_live = live & tl.load(
+            target_validity + row * 4 + edge, mask=live, other=False
+        )
         target = tl.load(
             target_location + row * 4 + edge, mask=live, other=0.0
         ).to(tl.float32)
@@ -91,13 +95,17 @@ def _a_field_statistics_kernel(
             exact = (target > epsilon).to(tl.float32)
             logit = (location - epsilon) * precision
             direct_logit = (direct_l - epsilon) * direct_p
-            target_nll += _binary_cross_entropy(logit, exact)
-            program_correct += ((logit >= 0.0) == (exact > 0.0)).to(
+            target_nll += tl.where(
+                edge_live, _binary_cross_entropy(logit, exact), 0.0
+            )
+            program_correct += (edge_live & (
+                (logit >= 0.0) == (exact > 0.0)
+            )).to(
                 tl.float32
             )
-            direct_correct += (
+            direct_correct += (edge_live & (
                 (direct_logit >= 0.0) == (exact > 0.0)
-            ).to(tl.float32)
+            )).to(tl.float32)
     tl.atomic_add(statistics + 2, tl.sum(tl.where(live, target_nll, 0.0)))
     tl.atomic_add(
         statistics + 4, tl.sum(tl.where(live, program_correct, 0.0))
@@ -119,6 +127,7 @@ def _b_field_statistics_kernel(
     a_location,
     a_precision,
     target_location,
+    target_validity,
     logical_row_count,
     log_epsilon,
     statistics,
@@ -141,6 +150,9 @@ def _b_field_statistics_kernel(
         lower = tl.minimum(lower, coordinate)
         upper = tl.maximum(upper, coordinate)
     for edge in range(4):
+        edge_live = live & tl.load(
+            target_validity + row * 4 + edge, mask=live, other=False
+        )
         target = tl.load(
             target_location + row * 4 + edge, mask=live, other=0.0
         ).to(tl.float32)
@@ -162,10 +174,14 @@ def _b_field_statistics_kernel(
         a_p = tl.load(
             a_precision + row * 4 + edge, mask=live, other=1.0
         ).to(tl.float32)
-        b_location_error += tl.abs(
-            b_location - tl.maximum(lower, tl.minimum(target, upper))
+        b_location_error += tl.where(
+            edge_live,
+            tl.abs(b_location - tl.maximum(lower, tl.minimum(target, upper))),
+            0.0,
         )
-        a_b_location_error += tl.abs(a_l - b_location)
+        a_b_location_error += tl.where(
+            edge_live, tl.abs(a_l - b_location), 0.0
+        )
         for epsilon_index in range(EPSILONS):
             epsilon = tl.load(log_epsilon + epsilon_index).to(tl.float32)
             exact = (target > epsilon).to(tl.float32)
@@ -173,16 +189,22 @@ def _b_field_statistics_kernel(
             a_logit = (a_l - epsilon) * a_p
             direct_logit = (direct_l - epsilon) * direct_p
             b_probability = tl.sigmoid(b_logit)
-            b_target_nll += _binary_cross_entropy(b_logit, exact)
-            a_distillation_nll += _binary_cross_entropy(
-                a_logit, b_probability
+            b_target_nll += tl.where(
+                edge_live, _binary_cross_entropy(b_logit, exact), 0.0
             )
-            b_correct += ((b_logit >= 0.0) == (exact > 0.0)).to(
+            a_distillation_nll += tl.where(
+                edge_live,
+                _binary_cross_entropy(a_logit, b_probability),
+                0.0,
+            )
+            b_correct += (edge_live & (
+                (b_logit >= 0.0) == (exact > 0.0)
+            )).to(
                 tl.float32
             )
-            b_direct_correct += (
+            b_direct_correct += (edge_live & (
                 (direct_logit >= 0.0) == (exact > 0.0)
-            ).to(tl.float32)
+            )).to(tl.float32)
     tl.atomic_add(
         statistics, tl.sum(tl.where(live, b_target_nll, 0.0))
     )
@@ -212,6 +234,7 @@ def _b_field_gradient_kernel(
     location,
     precision,
     target_location,
+    target_validity,
     logical_row_count,
     log_epsilon,
     statistic_gradient,
@@ -225,6 +248,9 @@ def _b_field_gradient_kernel(
     live = (row < row_capacity) & (row < tl.load(logical_row_count))
     multiplier = tl.load(statistic_gradient).to(tl.float32)
     for edge in range(4):
+        edge_live = live & tl.load(
+            target_validity + row * 4 + edge, mask=live, other=False
+        )
         target = tl.load(
             target_location + row * 4 + edge, mask=live, other=0.0
         ).to(tl.float32)
@@ -239,7 +265,11 @@ def _b_field_gradient_kernel(
         for epsilon_index in range(EPSILONS):
             epsilon = tl.load(log_epsilon + epsilon_index).to(tl.float32)
             exact = (target > epsilon).to(tl.float32)
-            delta = (tl.sigmoid((loc - epsilon) * prec) - exact) * multiplier
+            delta = tl.where(
+                edge_live,
+                (tl.sigmoid((loc - epsilon) * prec) - exact) * multiplier,
+                0.0,
+            )
             loc_gradient += delta * prec
             prec_gradient += delta * (loc - epsilon)
         tl.store(
@@ -263,6 +293,7 @@ def _a_distillation_gradient_kernel(
     a_precision,
     b_location,
     b_precision,
+    target_validity,
     logical_row_count,
     log_epsilon,
     statistic_gradient,
@@ -276,6 +307,9 @@ def _a_distillation_gradient_kernel(
     live = (row < row_capacity) & (row < tl.load(logical_row_count))
     multiplier = tl.load(statistic_gradient + 1).to(tl.float32)
     for edge in range(4):
+        edge_live = live & tl.load(
+            target_validity + row * 4 + edge, mask=live, other=False
+        )
         a_l = tl.load(
             a_location + row * 4 + edge, mask=live, other=0.0
         ).to(tl.float32)
@@ -292,10 +326,14 @@ def _a_distillation_gradient_kernel(
         prec_gradient = tl.zeros(row.shape, tl.float32)
         for epsilon_index in range(EPSILONS):
             epsilon = tl.load(log_epsilon + epsilon_index).to(tl.float32)
-            delta = (
-                tl.sigmoid((a_l - epsilon) * a_p)
-                - tl.sigmoid((b_l - epsilon) * b_p)
-            ) * multiplier
+            delta = tl.where(
+                edge_live,
+                (
+                    tl.sigmoid((a_l - epsilon) * a_p)
+                    - tl.sigmoid((b_l - epsilon) * b_p)
+                ) * multiplier,
+                0.0,
+            )
             loc_gradient += delta * a_p
             prec_gradient += delta * (a_l - epsilon)
         tl.store(
@@ -319,12 +357,14 @@ class _CountedEpsilonZTCFieldStatistics(torch.autograd.Function):
         a_direct_location,
         a_direct_precision,
         a_target,
+        a_validity,
         a_count,
         b_program_location,
         b_program_precision,
         b_direct_location,
         b_direct_precision,
         b_target,
+        b_validity,
         b_count,
         a_distillation_location,
         a_distillation_precision,
@@ -340,6 +380,7 @@ class _CountedEpsilonZTCFieldStatistics(torch.autograd.Function):
             a_direct_location,
             a_direct_precision,
             a_target,
+            a_validity,
             a_count,
             log_epsilon,
             statistics,
@@ -355,6 +396,7 @@ class _CountedEpsilonZTCFieldStatistics(torch.autograd.Function):
             a_distillation_location,
             a_distillation_precision,
             b_target,
+            b_validity,
             b_count,
             log_epsilon,
             statistics,
@@ -366,6 +408,7 @@ class _CountedEpsilonZTCFieldStatistics(torch.autograd.Function):
             b_program_location,
             b_program_precision,
             b_target,
+            b_validity,
             b_count,
             a_distillation_location,
             a_distillation_precision,
@@ -380,6 +423,7 @@ class _CountedEpsilonZTCFieldStatistics(torch.autograd.Function):
             b_location,
             b_precision,
             b_target,
+            b_validity,
             b_count,
             a_location,
             a_precision,
@@ -391,6 +435,7 @@ class _CountedEpsilonZTCFieldStatistics(torch.autograd.Function):
             b_location,
             b_precision,
             b_target,
+            b_validity,
             b_count,
             log_epsilon,
             statistic_gradient,
@@ -407,6 +452,7 @@ class _CountedEpsilonZTCFieldStatistics(torch.autograd.Function):
             a_precision,
             b_location,
             b_precision,
+            b_validity,
             b_count,
             log_epsilon,
             statistic_gradient,
@@ -423,8 +469,10 @@ class _CountedEpsilonZTCFieldStatistics(torch.autograd.Function):
             None,
             None,
             None,
+            None,
             workspace.b_location_gradient,
             workspace.b_precision_gradient,
+            None,
             None,
             None,
             None,
@@ -442,8 +490,10 @@ def counted_epsilon_ztc_field_statistics(
     b_estimate,
     a_field_on_b_execution,
     a_target: torch.Tensor,
+    a_validity: torch.Tensor,
     a_logical_row_count: torch.Tensor,
     b_target: torch.Tensor,
+    b_validity: torch.Tensor,
     b_logical_row_count: torch.Tensor,
     log_epsilon: torch.Tensor,
     workspace: CountedEpsilonZTCFieldLossWorkspace,
@@ -456,12 +506,14 @@ def counted_epsilon_ztc_field_statistics(
         a_estimate.field.log_critical_epsilon,
         a_estimate.field.precision,
         a_target,
+        a_validity,
         a_logical_row_count,
         b_estimate.program.field.log_critical_epsilon,
         b_estimate.program.field.precision,
         b_estimate.field.log_critical_epsilon,
         b_estimate.field.precision,
         b_target,
+        b_validity,
         b_logical_row_count,
         a_field_on_b_execution.log_critical_epsilon,
         a_field_on_b_execution.precision,

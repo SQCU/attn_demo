@@ -57,7 +57,75 @@ class SparseMultiLODCorpusInitialization(NamedTuple):
     """Corpus statistics needed before the first sparse model execution."""
 
     log_critical_epsilon: torch.Tensor
+    field_validity: torch.Tensor
     metadata_rvq_rows: PackedIntegerDescriptorRows
+
+
+def sparse_epsilon_ztc_field_validity(
+    coefficients: PackedSparseHaarCoefficients,
+) -> torch.Tensor:
+    """Enumerate the four geometrically valid children of each visited row."""
+
+    return sparse_epsilon_ztc_execution_field_validity(
+        coefficients.document_ids,
+        coefficients.scale_ids,
+        coefficients.ordinals,
+        coefficients.logical_row_count,
+        coefficients.coefficient_layout_geometry,
+        coefficients.scale_count,
+    )
+
+
+def sparse_epsilon_ztc_execution_field_validity(
+    document: torch.Tensor,
+    scale: torch.Tensor,
+    ordinal: torch.Tensor,
+    logical_row_count: torch.Tensor,
+    coefficient_layout_geometry: torch.Tensor,
+    scale_count: int,
+) -> torch.Tensor:
+    """Return field-event validity from counted coefficient addresses."""
+
+    rows = torch.arange(
+        scale.shape[0], dtype=torch.int64, device=scale.device
+    )
+    row_live = rows < logical_row_count
+    document = torch.where(row_live, document, torch.zeros_like(document))
+    scale = torch.where(row_live, scale, torch.zeros_like(scale))
+    ordinal = torch.where(row_live, ordinal, torch.zeros_like(ordinal))
+    geometry = coefficient_layout_geometry.index_select(0, document)
+    height, width, level, cells_per_brick, _channels = geometry.unbind(1)
+    child_scale = scale + 1
+    admitted = torch.minimum(
+        level + 1,
+        torch.full_like(level, scale_count),
+    )
+    exponent = torch.where(
+        child_scale <= 1,
+        level,
+        level - child_scale + 1,
+    ).clamp_min(0)
+    span = torch.ones_like(exponent).bitwise_left_shift(exponent)
+    child_cells = torch.div(
+        height + span - 1, span, rounding_mode="floor"
+    ) * torch.div(width + span - 1, span, rounding_mode="floor")
+    child_capacity = torch.div(
+        child_cells + cells_per_brick - 1,
+        cells_per_brick,
+        rounding_mode="floor",
+    )
+    child = torch.arange(4, dtype=torch.int64, device=scale.device)
+    child_ordinal = torch.where(
+        scale[:, None] == 0,
+        ordinal[:, None],
+        ordinal[:, None] * 4 + child[None],
+    )
+    return (
+        row_live[:, None]
+        & (child_scale < admitted)[:, None]
+        & ((scale != 0)[:, None] | child[None].eq(0))
+        & child_ordinal.lt(child_capacity[:, None])
+    )
 
 
 def prepare_sparse_multilod_metadata(
@@ -262,6 +330,7 @@ class SparseMultiLODDataModule:
         )
         return SparseMultiLODCorpusInitialization(
             log_critical_epsilon=coefficients.log_critical_epsilon,
+            field_validity=sparse_epsilon_ztc_field_validity(coefficients),
             metadata_rvq_rows=PackedIntegerDescriptorRows(
                 values=physical,
                 document_row_offsets=document_rows,

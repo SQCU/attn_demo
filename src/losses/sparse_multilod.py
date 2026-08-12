@@ -476,21 +476,23 @@ def sparse_multilod_losses(
         b_estimate=field_states.b_estimate,
         a_field_on_b_execution=field_states.a_field_on_b_execution,
         a_target=field_states.a_log_critical_epsilon_target,
+        a_validity=field_states.a_field_validity,
         a_logical_row_count=field_states.a_field_logical_row_count,
         b_target=field_states.b_log_critical_epsilon_target,
+        b_validity=field_states.b_field_validity,
         b_logical_row_count=field_states.b_field_logical_row_count,
         log_epsilon=field_log_epsilon,
         workspace=workspace.epsilon_ztc_field,
     ).to(accumulation_dtype)
-    epsilon_events = float(field_log_epsilon.numel() * 4)
-    a_event_count = (
-        field_states.a_field_logical_row_count.to(accumulation_dtype)
-        * epsilon_events
-    ).clamp_min(1.0)
-    b_event_count = (
-        field_states.b_field_logical_row_count.to(accumulation_dtype)
-        * epsilon_events
-    ).clamp_min(1.0)
+    epsilon_count = float(field_log_epsilon.numel())
+    a_valid_edge_count = field_states.a_field_validity.sum().to(
+        accumulation_dtype
+    )
+    b_valid_edge_count = field_states.b_field_validity.sum().to(
+        accumulation_dtype
+    )
+    a_event_count = (a_valid_edge_count * epsilon_count).clamp_min(1.0)
+    b_event_count = (b_valid_edge_count * epsilon_count).clamp_min(1.0)
     b_route_nll = field_statistics[0] / b_event_count
     a_route_nll = field_statistics[1] / b_event_count
     a_target_nll = field_statistics[2] / a_event_count
@@ -498,14 +500,8 @@ def sparse_multilod_losses(
     a_route_accuracy = field_statistics[4] / a_event_count
     b_unquantized_accuracy = field_statistics[5] / b_event_count
     a_unquantized_accuracy = field_statistics[6] / a_event_count
-    b_location_mae = field_statistics[7] / (
-        field_states.b_field_logical_row_count.to(accumulation_dtype)
-        * 4.0
-    ).clamp_min(1.0)
-    a_b_location_mae = field_statistics[8] / (
-        field_states.b_field_logical_row_count.to(accumulation_dtype)
-        * 4.0
-    ).clamp_min(1.0)
+    b_location_mae = field_statistics[7] / b_valid_edge_count.clamp_min(1.0)
+    a_b_location_mae = field_statistics[8] / b_valid_edge_count.clamp_min(1.0)
     metadata_fit = model_forward.encoding.metadata_rvq_fit_loss.to(
         accumulation_dtype
     )

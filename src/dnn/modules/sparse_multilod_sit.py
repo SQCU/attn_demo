@@ -31,6 +31,8 @@ from src.data.sparse_multilod import (
 )
 from src.data.sparse_multilod_autoencoding import (
     SparseCoefficientAutoencodingBatch,
+    sparse_epsilon_ztc_field_validity,
+    sparse_epsilon_ztc_execution_field_validity,
 )
 from src.data.sparse_multilod_autoencoding import (
     sparse_scale_input_scales_from_metadata_rows,
@@ -50,6 +52,7 @@ from .epsilon_ztc_field import (
     PackedEpsilonZTCSequence,
     allocate_counted_epsilon_ztc_field_rvq_workspace,
 )
+from src.data.epsilon_ztc_field import EpsilonZTCFieldTargets
 from .epsilon_successor import (
     CountedEpsilonSuccessorSequence,
     EpsilonSuccessorPredictor,
@@ -274,7 +277,9 @@ class SparseMultiLODAuxiliaryStates(NamedTuple):
     a_estimate: EpsilonZTCFieldEstimate
     b_estimate: EpsilonZTCFieldEstimate
     a_log_critical_epsilon_target: torch.Tensor
+    a_field_validity: torch.Tensor
     b_log_critical_epsilon_target: torch.Tensor
+    b_field_validity: torch.Tensor
     a_field_on_b_execution: ContinuousEpsilonZTCField
     a_field_logical_row_count: torch.Tensor
     b_field_logical_row_count: torch.Tensor
@@ -295,6 +300,7 @@ class _SparseBackboneExecution(NamedTuple):
 
     content: torch.Tensor
     sequence: CountedEpsilonSuccessorSequence
+    content_hidden: torch.Tensor
 
 
 class SparseMultiLODDecode(NamedTuple):
@@ -701,26 +707,30 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
     def initialize_route_estimators_from_field_targets_(
         self,
         log_critical_epsilon: torch.Tensor,
-        minimum_epsilon: float,
-        maximum_epsilon: float,
+        field_validity: torch.Tensor,
     ) -> None:
-        """Center both shared estimators on the exact sparse corpus field."""
+        """Apply the reference field initializer to both estimator sites."""
 
-        endpoints = torch.tensor(
-            (minimum_epsilon, maximum_epsilon),
-            dtype=torch.float32,
-            device=self.route_token_embedding.weight.device,
-        ).log()
-        location = log_critical_epsilon.float().clamp(
-            endpoints[0], endpoints[1]
-        ).mean(dim=0)
-        field = torch.cat((location, location.new_zeros(4)))
+        targets = EpsilonZTCFieldTargets(
+            log_critical_epsilon=log_critical_epsilon,
+            validity=field_validity,
+            document_offsets=log_critical_epsilon.new_zeros(
+                1, dtype=torch.int64
+            ),
+            positions=log_critical_epsilon.new_zeros(
+                log_critical_epsilon.shape[0], dtype=torch.int64
+            ),
+            rate_ids=log_critical_epsilon.new_zeros(
+                log_critical_epsilon.shape[0], dtype=torch.int64
+            ),
+            rate_count=1,
+        )
 
         for estimator in (
             self.a_epsilon_ztc_estimator,
             self.b_epsilon_ztc_estimator,
         ):
-            estimator.initialize_from_field_(field)
+            estimator.initialize_from_targets_(targets)
 
     def _tokenize_metadata(
         self,
@@ -984,7 +994,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         program: EpsilonZTCFieldRVQEncoding,
         target_route: SparseTreeRoute,
         target_log_critical_epsilon: torch.Tensor,
-        source_execution: SparseTreeExecution,
         log_relative_epsilon: torch.Tensor,
         *,
         field_geometry: torch.Tensor,
@@ -1001,8 +1010,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             field_geometry=field_geometry,
             target_route=target_route,
             target_log_critical_epsilon=target_log_critical_epsilon,
-            straight_through_field=program.field,
-            straight_through_execution=source_execution,
             estimator_selections=estimator_selections,
             scale_count=scale_count,
         )
@@ -1033,7 +1040,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             program,
             target_route,
             source_log_critical_epsilon,
-            source_execution,
             log_relative_epsilon,
             field_geometry=field_geometry,
             estimator_selections=estimator_selections,
@@ -1126,6 +1132,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 packed_terminal=packed_terminal,
                 query_terminal=execution.logical_row_count,
             ),
+            content_hidden=content_hidden,
         )
 
     def _decode_selected_route(
@@ -1368,10 +1375,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             workspace.indices,
         )
         a_content_latents = encoder_execution.content
-        b_estimator_states = self.decoder.latent_embedding.forward_with_terminal_offset(
-            a_content_latents,
-            a_route.execution.logical_row_count,
-        )
+        b_estimator_states = encoder_execution.content_hidden
         b_estimate, b_header_states, b_packed_states = (
             self._estimate_epsilon_ztc_program(
                 self.b_epsilon_ztc_estimator,
@@ -1422,6 +1426,34 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             a_route.execution.logical_row_count,
             output_rows=b_estimate.program.field.log_critical_epsilon.shape[0],
         )
+        source_field_validity = sparse_epsilon_ztc_execution_field_validity(
+            source_execution.document_ids,
+            source_execution.scale_ids,
+            source_execution.ordinals,
+            source_execution.logical_row_count,
+            ground_truth.coefficient_layout_geometry,
+            geometry.scale_count,
+        )
+        a_field_validity = counted_scatter_rows(
+            source_field_validity.to(torch.uint8),
+            source_execution.source_to_sequence,
+            source_execution.logical_row_count,
+            output_rows=a_estimate.program.field.log_critical_epsilon.shape[0],
+        ).ne(0)
+        b_execution_field_validity = sparse_epsilon_ztc_execution_field_validity(
+            a_route.execution.document_ids,
+            a_route.execution.scale_ids,
+            a_route.execution.ordinals,
+            a_route.execution.logical_row_count,
+            ground_truth.coefficient_layout_geometry,
+            geometry.scale_count,
+        )
+        b_field_validity = counted_scatter_rows(
+            b_execution_field_validity.to(torch.uint8),
+            a_route.execution.source_to_sequence,
+            a_route.execution.logical_row_count,
+            output_rows=b_estimate.program.field.log_critical_epsilon.shape[0],
+        ).ne(0)
         zero = a_route.execution.scale_offsets[:1]
         a_field_on_b_execution = ContinuousEpsilonZTCField(
             log_critical_epsilon=sparse_route_address_select_join(
@@ -1564,9 +1596,11 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 a_log_critical_epsilon_target=(
                     a_log_critical_epsilon_target
                 ),
+                a_field_validity=a_field_validity,
                 b_log_critical_epsilon_target=(
                     b_log_critical_epsilon_target
                 ),
+                b_field_validity=b_field_validity,
                 a_field_on_b_execution=a_field_on_b_execution,
                 a_field_logical_row_count=source_execution.logical_row_count,
                 b_field_logical_row_count=a_route.execution.logical_row_count,
@@ -1644,8 +1678,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             field_geometry=geometry.values,
             target_route=None,
             target_log_critical_epsilon=None,
-            straight_through_field=None,
-            straight_through_execution=None,
             estimator_selections=None,
             scale_count=geometry.scale_count,
         )
