@@ -274,10 +274,31 @@ Candidate config A is
 `configs/sit_sparse_multilod_candidate_bf16_smoke.json`, resolving through the
 ten-minute sparse candidate with A sampling, B sampling, RVQ prefix dropout,
 and all continuous-field aggregate weights set to zero. The candidate revision
-is `2e5b53f`; its DFT revision is
+for the measurements below is `18d0765`; its DFT revision is
 `79230ddcfc5c3f5bf50e40bfc6c6c58f09513160`.
 
 The following boundaries are now measured:
+
+- **T1 source-render distributions:** old and new held-out reports were
+  compared through the existing 56-coordinate geometry-null score vectors,
+  rather than by requiring two different parametric generators to share
+  literal source parameters. For dragon, old/new wrong-image and oracle-8x8
+  score ranks had Spearman correlations `0.9060` and `0.9522`; black-null
+  score vectors had Pearson correlation `0.9893`. Target spatial variance
+  changed by only `5.9%`, although the covariance-null distances were about
+  `0.54x` and `0.58x` the old values because the native shape distribution
+  changed. Text moved more: wrong-image and oracle-8x8 rank correlations were
+  `0.8263` and `0.8069`, target spatial variance was `0.386x`, and the
+  unit-Gaussian covariance distance was `2.368x`. Thus dragon preserves a
+  strong source-metric signature; the superseding open-dyadic text generator
+  is a measurably shifted source distribution, not a literal old-render clone.
+- **T2 literal coefficient preparation:** one deterministic 32-by-32 Haar
+  document was presented to the fixed-depth Morton preparation and reframed
+  into the counted carrier at full support. Both paths produced scale row
+  counts `[1, 1, 4, 16]` and total row count `22`. Coefficient values, valid
+  scalar counts, scale IDs, Morton ordinals, document offsets, model sequence
+  indices, and per-scale RMS normalization operands were all exact
+  (maximum absolute difference `0`).
 
 - **T6 reconstruction reducer:** on identical dense and counted coefficient
   tensors, the total, prefix, document mean, document RMS, document covariance,
@@ -325,6 +346,26 @@ The following boundaries are now measured:
   every per-document/per-scale count. The locally collected reports and
   figures are under
   `figures/training_evidence/sit_sparse_multilod_candidate_bf16_smoke/`.
+- **T5 paired full-model identity limit:** two common-configuration model
+  instances were given identical shared encoder, decoder, successor-head, and
+  metadata-prefix state, the same two-document 38-row coefficient program,
+  and full-support A/B operands. Source, A, and B row counts remained
+  `38/38/38`. Shallow embeddings and encoder content residuals were exact.
+  Transported-latent, decoder-content-residual, and decoded-coefficient
+  cosines were `0.9999961`, `0.9999788`, and `0.9999690`; the common
+  coefficient objective differed by `3.5636` on a roughly `1934` loss scale
+  (`0.184%`). Across 194 shared parameters, minimum gradient cosine was
+  `0.99882`. The configured FP32-master AdamW first step produced global
+  parameter/update cosine `0.99999994` and global update-delta cosine
+  `0.9996586`; the largest absolute difference, `0.04150`, was in the coarse
+  decoder output weight. This measures the residual BF16 counted-projection
+  neighborhood rather than a scientific task change.
+- **Config-A route numeric correction:** this paired execution found BF16
+  locations and precisions reaching a Triton exponential in counted route
+  supervision. Forward and backward now explicitly accumulate the logistic
+  expression in FP32. Before the correction, the ordinary BF16 public forward
+  failed at kernel compilation; after it, the paired full forward/backward and
+  configured optimizer step completed.
 - **T10 single-projection HumanSand numerics:** the public configured-projection
   boundary compared BF16 and cached HumanSand 4-over-6 using identical
   512-by-512 parameters, 256 input rows, targets, and squared-error objective.
@@ -346,10 +387,10 @@ observed difference between the trainer's reconstruction `loss` and complete
 `optimization_objective` is the inherited weighted epsilon-successor
 objective, as in the endorsed run.
 
-T1, T2, and T5 remain uncertified as scientific old/new implementation
-comparisons. T10 is outside that scientific parity gate; its recorded
+T1, T2, and T5 now have direct evidence under their appropriate comparison
+spaces. T1 records a distributional shift for text rather than incorrectly
+calling unlike generator parameters unequal implementations. T2 is exact. T5
+is exact through embedding and encoder residual construction and remains in a
+tight BF16 numerical neighborhood through decode, gradient, and one configured
+optimizer update. T10 is outside the scientific parity gate; its recorded
 single-projection evidence remains backend qualification only.
-The successful public config-A training and evaluation runs are necessary
-integration evidence, but they do not replace the paired old/new source,
-residual-stream, optimizer-update, and HumanSand numerical comparisons required
-by those tickets.
