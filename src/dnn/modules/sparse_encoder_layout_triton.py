@@ -575,61 +575,6 @@ def _sparse_attention_band_kernel(
         block += program_count
 
 
-@triton.jit
-def _compact_attention_live_list_kernel(
-    candidate_counts,
-    candidate_indices,
-    logical_row_terminal,
-    live_offsets,
-    live_list,
-    ROW_CAPACITY: tl.constexpr,
-    ATTENTION_BLOCK: tl.constexpr,
-    BLOCK_CAPACITY: tl.constexpr,
-    CANDIDATE_CAPACITY: tl.constexpr,
-    CANDIDATE_BLOCK: tl.constexpr,
-    SCAN_BLOCK: tl.constexpr,
-):
-    logical_terminal = tl.minimum(
-        tl.maximum(tl.load(logical_row_terminal).to(tl.int64), 0),
-        ROW_CAPACITY,
-    )
-    live_block_terminal = tl.minimum(
-        (logical_terminal + ATTENTION_BLOCK - 1) // ATTENTION_BLOCK,
-        BLOCK_CAPACITY,
-    )
-    block_lanes = tl.arange(0, SCAN_BLOCK)
-    slots = tl.arange(0, CANDIDATE_BLOCK)
-    slot_in_capacity = slots < CANDIDATE_CAPACITY
-    running = tl.zeros((), dtype=tl.int32)
-    block_start = 0
-    while block_start < live_block_terminal:
-        blocks = block_start + block_lanes
-        live_blocks = blocks < live_block_terminal
-        counts = tl.load(
-            candidate_counts + blocks,
-            mask=live_blocks,
-            other=0,
-        ).to(tl.int32)
-        inclusive = tl.cumsum(counts, axis=0)
-        starts = running + inclusive - counts
-        tl.store(live_offsets + blocks, starts, mask=live_blocks)
-
-        live = (
-            live_blocks[:, None]
-            & slot_in_capacity[None, :]
-            & (slots[None, :] < counts[:, None])
-        )
-        source = (
-            blocks[:, None] * CANDIDATE_CAPACITY + slots[None, :]
-        )
-        destination = starts[:, None].to(tl.int64) + slots[None, :]
-        values = tl.load(candidate_indices + source, mask=live, other=0)
-        tl.store(live_list + destination, values, mask=live)
-        running += tl.sum(counts, axis=0)
-        block_start += SCAN_BLOCK
-    tl.store(live_offsets + live_block_terminal, running)
-
-
 def allocate_sparse_attention_band_tensors(
     document_offsets: torch.Tensor,
     positions: torch.Tensor,
@@ -660,25 +605,12 @@ def allocate_sparse_attention_band_tensors(
     )
     query_counts = torch.zeros_like(candidate_counts)
     query_indices = torch.empty_like(candidate_indices)
-    live_offsets = torch.zeros(
-        block_count + 1,
-        dtype=torch.int32,
-        device=device,
-    )
-    list_capacity = block_count * candidate_capacity
-    live_list = torch.zeros(
-        list_capacity,
-        dtype=torch.int32,
-        device=device,
-    )
     return SparseAttentionBandTensors(
         document_ids,
         candidate_counts,
         candidate_indices,
         query_counts,
         query_indices,
-        live_offsets,
-        live_list,
     )
 
 
@@ -700,8 +632,6 @@ def fill_sparse_attention_band_tensors(
         candidate_indices,
         query_counts,
         query_indices,
-        live_offsets,
-        live_list,
     ) = tensors
     row_count = positions.shape[0]
     block_count = candidate_counts.shape[0]
@@ -730,21 +660,6 @@ def fill_sparse_attention_band_tensors(
         BLOCK_CAPACITY=block_count,
         BLOCK_ROWS=256,
     )
-    _compact_attention_live_list_kernel[(1,)](
-        candidate_counts,
-        candidate_indices,
-        logical_row_terminal,
-        live_offsets,
-        live_list,
-        ROW_CAPACITY=row_count,
-        ATTENTION_BLOCK=block_size,
-        BLOCK_CAPACITY=block_count,
-        CANDIDATE_CAPACITY=candidate_capacity,
-        CANDIDATE_BLOCK=triton.next_power_of_2(candidate_capacity),
-        SCAN_BLOCK=128,
-    )
-
-
 __all__ = [
     "SparseEncoderPrefixLayouts",
     "allocate_sparse_attention_band_tensors",

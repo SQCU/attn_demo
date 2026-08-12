@@ -4,7 +4,7 @@ from typing import NamedTuple
 
 import torch
 from torch.nn.attention.flex_attention import BlockMask
-from dc_attention import retain_block_mask_live_csr
+from dc_attention import lower_block_mask_to_csr
 
 
 class SparseAttentionBandTensors(NamedTuple):
@@ -15,8 +15,6 @@ class SparseAttentionBandTensors(NamedTuple):
     candidate_indices: torch.Tensor
     query_counts: torch.Tensor
     query_indices: torch.Tensor
-    live_offsets: torch.Tensor
-    live_list: torch.Tensor
 
 
 def _sparse_packed_local_causal_block_tensor_program(
@@ -26,8 +24,6 @@ def _sparse_packed_local_causal_block_tensor_program(
     local_window: int,
     block_size: int,
 ) -> tuple[
-    torch.Tensor,
-    torch.Tensor,
     torch.Tensor,
     torch.Tensor,
     torch.Tensor,
@@ -91,39 +87,11 @@ def _sparse_packed_local_causal_block_tensor_program(
         query_indices,
         torch.zeros_like(query_indices),
     ).to(torch.int32)
-    live_counts = candidate_counts.to(torch.int32)
-    live_offsets = torch.cat((
-        live_counts.new_zeros(1),
-        live_counts.cumsum(0, dtype=torch.int32),
-    )).contiguous()
-    list_capacity = block_count * maximum_candidates
-    destinations = (
-        live_offsets[:-1].to(torch.int64)[:, None]
-        + candidate_slots[None, :]
-    )
-    occupied = candidate_slots[None, :] < candidate_counts[:, None]
-    destinations = torch.where(
-        occupied,
-        destinations,
-        torch.full_like(destinations, list_capacity),
-    )
-    live_list_with_sentinel = torch.zeros(
-        list_capacity + 1,
-        dtype=torch.int32,
-        device=document_ids.device,
-    )
-    live_list_with_sentinel.scatter_(
-        0,
-        destinations.reshape(-1),
-        candidate_indices.reshape(-1),
-    )
     return (
         candidate_counts.to(torch.int32),
         candidate_indices,
         query_counts,
         query_indices,
-        live_offsets,
-        live_list_with_sentinel[:list_capacity].contiguous(),
     )
 
 
@@ -160,8 +128,6 @@ def build_sparse_packed_local_causal_block_mask_from_tensors(
         candidate_indices,
         query_counts,
         query_indices,
-        live_offsets,
-        live_list,
     ) = tensors
     row_count = int(document_ids.shape[0])
     block_count = candidate_counts.shape[0]
@@ -201,10 +167,8 @@ def build_sparse_packed_local_causal_block_mask_from_tensors(
         BLOCK_SIZE=(block_size, block_size),
         mask_mod=mask_mod,
     )
-    retain_block_mask_live_csr(
+    lower_block_mask_to_csr(
         block_mask,
-        live_offsets,
-        live_list,
         block_m=block_size,
         block_n=block_size,
     )
