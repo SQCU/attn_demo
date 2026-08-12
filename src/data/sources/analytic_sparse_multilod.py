@@ -500,7 +500,20 @@ def open_source(
         raise ValueError("relative-epsilon continuous bounds are invalid")
     if not 0.0 <= epsilon_anchor_probability <= 1.0:
         raise ValueError("relative-epsilon anchor probability is invalid")
-    workspace_values = _mapping(reference["workspace"])
+    workspace_configurations = tuple(
+        _mapping(configured["workspace"])
+        for configured in (dragon, text)
+        if configured is not None
+    )
+    workspace_values = {
+        key: max(int(values[key]) for values in workspace_configurations)
+        for key in (
+            "initial_row_capacity",
+            "initial_work_capacity",
+            "initial_document_capacity",
+            "initial_scale_capacity",
+        )
+    }
     geometry_integer = torch.zeros(
         KIND_COUNT, 3, dtype=torch.int64, pin_memory=True
     )
@@ -1039,9 +1052,7 @@ def retire_batch(
                 "analytic source partition stack is shallower than geometry"
             )
         if status & 64:
-            raise RuntimeError(
-                "a ZTC route key has no coefficient contribution"
-            )
+            raise RuntimeError("a ZTC route key has no coefficient contribution")
         with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
             slot.workspace = _allocate_workspace(
                 source,

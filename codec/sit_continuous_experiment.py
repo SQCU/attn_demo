@@ -55,47 +55,30 @@ def bind_model_accelerator_backends(
 ) -> None:
     """Bind explicitly configured device operators before model preflight."""
 
-    factorization = model_configuration["projection_factorization"]
-    independent = model_configuration["independent_projection"]
-    tied = model_configuration["tied_projection"]
-    backends = []
-    if isinstance(factorization, Mapping):
-        backends.extend((
-            str(factorization["strip_backend"]),
-            str(factorization["basis_backend"]),
-        ))
-    elif isinstance(independent, Mapping):
-        backends.append(str(independent["backend"]))
-    elif isinstance(tied, Mapping):
-        backends.append(str(tied["backend"]))
-    for backbone_name in ("encoder_backbone", "decoder_backbone"):
-        backbone = model_configuration[backbone_name]
-        if isinstance(backbone, Mapping):
-            projection = backbone["projection"]
-            if isinstance(projection, Mapping):
-                backends.append(str(projection["backend"]))
-    epsilon_ztc_field = model_configuration["epsilon_ztc_field"]
-    if isinstance(epsilon_ztc_field, Mapping):
-        projection = epsilon_ztc_field["projection"]
-        if isinstance(projection, Mapping):
-            backends.append(str(projection["backend"]))
-    if not backends:
-        return
-    target = torch.device(device)
-    if target.type != "cuda" or not any(
-        backend.startswith("selfopt_nvfp4_") for backend in backends
-    ):
-        return
-    from de_fault_transformer.selfopt_nvfp4.selfopt_cuda_ops import (
-        bind_selfopt_cuda_extension,
-    )
+    recipe = model_configuration.get("execution_recipe")
+    if isinstance(recipe, Mapping):
+        backends = [
+            str(recipe["projection_backend"]),
+            str(recipe["coefficient_projection_backend"]),
+        ]
+        target = torch.device(device)
+        if target.type != "cuda" or not any(
+            backend.startswith("selfopt_nvfp4_") for backend in backends
+        ):
+            return
+        from de_fault_transformer.selfopt_nvfp4.selfopt_cuda_ops import (
+            bind_selfopt_cuda_extension,
+        )
 
-    device_index = (
-        torch.cuda.current_device()
-        if target.index is None
-        else int(target.index)
-    )
-    bind_selfopt_cuda_extension(device_index)
+        device_index = (
+            torch.cuda.current_device()
+            if target.index is None
+            else int(target.index)
+        )
+        bind_selfopt_cuda_extension(device_index)
+        return
+
+    return
 
 
 def build_codec(

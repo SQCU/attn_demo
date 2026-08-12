@@ -1,0 +1,155 @@
+{
+  "experiment_configuration": "configs/sit_continuous_dragon_text_haar_morton_1472_support_preserving_epsilon_ztp_10min.json",
+  "execution_recipe_configuration": "configs/execution/sit_humansand_4over6_sm120.json",
+  "name": "sit_sparse_multilod_candidate_humansand_10min",
+  "model": {
+    "codec_module": "continuous_sit_sparse_multilod",
+    "scale_count": null,
+    "coefficient_serialization": {
+      "transform": "haar",
+      "levels": null,
+      "cells_per_brick": 16,
+      "ordering": "scale_major_morton_minor",
+      "variable_depth": true
+    },
+    "tokens_per_scale": null,
+    "cells_per_patch": null,
+    "independent_projection": {
+      "seed": 71341,
+      "rht_seed": 71342,
+      "row_plan_growth_factor": 1.5,
+      "regularization_weight": 0.0
+    },
+    "metadata_rvq": {
+      "descriptor_width": 64,
+      "data_supported_initialization": true,
+      "rate_adaptive_stages": false
+    },
+    "epsilon_ztc_field": {
+      "hidden_dim": 128,
+      "num_heads": 4,
+      "normalization_eps": 0.000001,
+      "projection_bias": true,
+      "context_length": 4096,
+      "rope_dims": [8],
+      "rope_kind": "standard",
+      "rope_theta": 1000000.0,
+      "rotary_dims": 16,
+      "minimum_precision": 0.03125,
+      "rvq_stage_count": 6,
+      "rvq_codebook_size": 256,
+      "rvq_document_latent_dim": 64,
+      "rvq_index_bits": 63,
+      "quantizer": "finite_scalar_residual"
+    },
+    "sparse_multilod": {
+      "route_prior_pseudocount": 1.0,
+      "scale_normalization_fractional_bits": 8
+    }
+  },
+  "data": {
+    "configuration": "configs/data/dragon_text_sparse_multilod_equal.json"
+  },
+  "training": {
+    "maximum_training_seconds": 600.0,
+    "physical_microbatch": 128,
+    "prefetch_depth": 3,
+    "sparse_workspace_row_capacity": 32768,
+    "control_update_every_steps": 8,
+    "telemetry_every_steps": 16,
+    "evaluation_every_training_seconds": 60.0,
+    "route_nll_ema_new_weight": 0.1,
+    "task_data_distribution": {
+      "a_sampling_mass": {
+        "initial": 0.0,
+        "final": 0.0,
+        "begin_fraction": 0.0,
+        "end_fraction": 0.5
+      },
+      "b_sampling_mass": {
+        "initial": 0.0,
+        "final": 0.0,
+        "begin_fraction": 0.1,
+        "end_fraction": 0.75
+      },
+      "epsilon_anchor_mass": {
+        "initial": 0.5,
+        "final": 0.5,
+        "begin_fraction": 0.0,
+        "end_fraction": 1.0
+      },
+      "rvq_temperature": {
+        "initial": 1.0,
+        "final": 0.125,
+        "begin_fraction": 0.0,
+        "end_fraction": 1.0
+      },
+      "rvq_prefix_dropout_mass": {
+        "initial": 0.0,
+        "final": 0.0,
+        "begin_fraction": 0.0,
+        "end_fraction": 1.0
+      },
+      "depth_step_probability": {
+        "initial": 0.03125,
+        "final": 0.2,
+        "begin_fraction": 0.0,
+        "end_fraction": 1.0
+      },
+      "source_member_masses": [
+        {"initial": 1.0, "final": 1.0, "begin_fraction": 0.0, "end_fraction": 1.0},
+        {"initial": 1.0, "final": 1.0, "begin_fraction": 0.0, "end_fraction": 1.0}
+      ],
+      "minimum_rvq_prefix_tokens": 1
+    },
+    "resolution_curriculum": {
+      "initial_completed_scale_count": 4,
+      "admission_fraction": 0.5,
+      "minimum_occupied_row_similarity": 0.5,
+      "maximum_occupancy_js": 0.05,
+      "maximum_public_overhead_to_ground_truth_ratio": 0.5,
+      "ema_new_weight": 0.1,
+      "minimum_observations": 32
+    }
+  },
+  "loss": {
+    "epsilon_ztc_field": {
+      "anchor_epsilons": [0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1.0, 3.0, 10.0],
+      "continuous_samples_per_step": 7,
+      "b_target_weight": 1.0,
+      "a_distillation_weight": 1.0,
+      "rvq_fit_weight": 0.05
+    }
+  },
+  "diloco": {
+    "outer_interval_optimizer_steps": 128
+  },
+  "checkpoint": {
+    "directory": "runs/sit_sparse_multilod_candidate_humansand_10min",
+    "save_every_training_seconds": 60.0,
+    "mirror_destination": null
+  },
+  "telemetry": {
+    "path": "runs/sit_sparse_multilod_candidate_humansand_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_sparse_multilod_candidate_humansand_10min",
+    "maximum_scale_count": null,
+    "sampled_route_draws": 8,
+    "route_modes": ["ground_truth", "a_only", "b_only"],
+    "profiles": {
+      "live": {
+        "data_configuration": "configs/data/dragon_sparse_multilod.json",
+        "sample_keys": [6000000, 6000001]
+      },
+      "dragon": {
+        "data_configuration": "configs/data/dragon_sparse_multilod.json",
+        "sample_keys": [6000000, 6000001, 6000002, 6000003, 6000004, 6000005, 6000006, 6000007]
+      },
+      "text": {
+        "data_configuration": "configs/data/tinystories_haar_sparse_multilod.json",
+        "sample_keys": [859, 735, 795, 1022, 924, 927, 892, 121]
+      }
+    }
+  }
+}

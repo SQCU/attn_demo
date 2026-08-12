@@ -54,8 +54,8 @@
       "maximum": 10.0
     },
     "workspace": {
-      "initial_row_capacity": 65536,
-      "initial_work_capacity": 262144,
+      "initial_row_capacity": 262144,
+      "initial_work_capacity": 8388608,
       "initial_document_capacity": 128,
       "initial_scale_capacity": 16
     }

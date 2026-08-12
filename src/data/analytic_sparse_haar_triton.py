@@ -139,7 +139,7 @@ def execute_sparse_haar_production(
         workspace.candidate_values,
         workspace.candidate_count,
         workspace.document_rms,
-        relative_epsilon,
+        analysis_relative_epsilon,
         workspace.candidate_significant,
     )
     initialize_sparse_keyed_rows(

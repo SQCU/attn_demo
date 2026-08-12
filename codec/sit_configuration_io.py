@@ -43,6 +43,17 @@ def load_configuration(path: Path) -> dict[str, object]:
             base["model"],
             configuration.get("model", {}),
         )
+    recipe_path = configuration.pop("execution_recipe_configuration", None)
+    if recipe_path is not None:
+        reference = Path(recipe_path)
+        if not reference.is_absolute():
+            reference = path.resolve().parents[1] / reference
+        recipe = json.loads(reference.read_text())
+        from codec.sit_execution_recipe import apply_execution_recipe
+
+        configuration["model"] = apply_execution_recipe(
+            configuration["model"], recipe
+        )
     return configuration
 
 

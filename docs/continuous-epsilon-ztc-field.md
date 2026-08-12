@@ -285,10 +285,11 @@ RVQ program, and field-to-mask operation are identical. Roles exist only in
 loss construction. The five-minute probe calls the same module twice by
 replacing only `sequence.states` from embedding states to final states.
 
-Sparse multi-LOD construction requires this selection and rejects the legacy
-epsilon-successor selection. The old categorical teacher/student/decoder
-estimator is neither constructed nor reachable. There is no exact-prefix
-teacher forcing, exception row, dense validity mask, or correction stream.
+Sparse multi-LOD construction requires this selection. The retained categorical
+epsilon-successor probes remain independently measurable auxiliary objectives;
+they are not allowed to author A or B routes, replace the continuous field, or
+change the coefficient reconstruction target. There is no exact-prefix teacher
+forcing, exception row, dense validity mask, or correction stream.
 Perplexity-controlled GT/model meta-sampling remains the declared curriculum:
 when model decisions are selected, their mistakes define the visited tree and
 receive missed/excess support and coefficient gradients. Deeper detail is
@@ -307,14 +308,32 @@ The public-overhead gate counts actual route and metadata sequence rows. Exact
 geometry and epsilon header scalars are reported separately as serialized
 words; they are not transformer context rows.
 
-One `[document]` device operand selects GT or deterministic estimator lowering
+One `[document]` device operand selects GT or estimator lowering
 independently for A and B and independently for every document in the same
-model call. Randomness chooses which documents use the estimator; it does not
-make the decoded field program nondeterministic. The operand changes route
-values, not the encoder or decoder graph, configuration, kernel shapes, or NFE
-count. The compact B field program is therefore the reproducible public route
-transport; there is no second route codec, RNG side payload, or correction
-transport.
+model call. A second device operand selects the learned RVQ sampling temperature
+and active prefix length. Estimator-authored evaluation and deployment routes
+sample the learned code law at positive temperature. These operands change route
+values, not the encoder or decoder graph, kernel shapes, or NFE count. The
+compact B field program is therefore the complete public route transport; there
+is no second route codec, RNG side payload, or correction transport.
+
+## Physical numerics have one authority
+
+Precision and backend choice are properties of an execution recipe, not of
+individual scientific modules. A run selects one named recipe and that recipe
+lowers the unchanged model graph onto projections, FFNs, attention, and the
+explicitly distinct structured coefficient-embedding role. A model, head, or
+trainer configuration is not permitted to nominate itself for BF16, FP4,
+HumanSand, QuACK, SM120, or a private fallback.
+
+This restriction is corrective, not stylistic. Granular configurations that
+let arbitrary submodules pick unrelated precisions create an unreviewable mixed
+numerics experiment, let an auxiliary head silently choose the backend for the
+whole process, prevent dense/sparse parity, and make a checkpoint name cease to
+describe the program that ran. Historical model files may retain such keys so
+old checkpoints can be read, but selecting an execution recipe overwrites the
+entire physical-numerics surface. New candidate configurations name only the
+recipe. Adding a module-local precision switch is an architectural regression.
 
 A mixed-policy training forward is not itself an exported bitstream: a
 GT-selected B document has latents aligned to GT topology, which is deliberately

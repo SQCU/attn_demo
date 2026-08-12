@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import torch
 import triton
@@ -64,6 +64,10 @@ class CountedEpsilonZTCRouteWorkspace:
     location_address_join: SparseRouteAddressSelectJoinWorkspace
     precision_address_join: SparseRouteAddressSelectJoinWorkspace
     mask: CountedEpsilonZTCMaskWorkspace
+    captured_route_scale_count: int = -1
+    captured_route_graphs: dict[tuple[int, ...], torch.cuda.CUDAGraph] = field(
+        default_factory=dict
+    )
 
 
 def counted_route_index_wave(
@@ -473,7 +477,8 @@ def _route_supervision_forward_kernel(
     target_documents,
     target_scales,
     target_ordinals,
-    target_masks,
+    target_successor_masks,
+    target_log_critical_epsilon,
     target_logical_count,
     estimator_selections,
     selected_masks,
@@ -507,29 +512,37 @@ def _route_supervision_forward_kernel(
         TARGET_CAPACITY,
         SEARCH_STEPS,
     )
-    target_mask = tl.load(
-        target_masks + target, mask=live & present, other=0
-    ).to(tl.int32)
     epsilon = tl.load(document_log_epsilon + document, mask=live, other=0.0)
+    target_tree_mask = tl.load(
+        target_successor_masks + target, mask=live & present, other=0
+    ).to(tl.int32)
+    target_field_mask = tl.zeros(rows.shape, tl.int32)
+    for edge in range(4):
+        target_location = tl.load(
+            target_log_critical_epsilon + target * 4 + edge,
+            mask=live & present,
+            other=-float("inf"),
+        )
+        target_field_mask |= (target_location > epsilon).to(tl.int32) << edge
     predicted = tl.zeros(rows.shape, tl.int32)
     nll = tl.zeros(rows.shape, tl.float32)
     for edge in range(4):
         location = tl.load(locations + rows * 4 + edge, mask=live, other=0.0)
         precision = tl.load(precisions + rows * 4 + edge, mask=live, other=0.0)
         edge_logit = (location - epsilon) * precision
-        bit = (target_mask >> edge) & 1
+        bit = (target_field_mask >> edge) & 1
         predicted |= (edge_logit > 0).to(tl.int32) << edge
         nll += tl.maximum(edge_logit, 0.0) - bit * edge_logit
         nll += tl.log(1.0 + tl.exp(-tl.abs(edge_logit)))
     use_estimator = tl.load(
         estimator_selections + document, mask=live, other=0
     ).to(tl.int1)
-    selected = tl.where(use_estimator, predicted, target_mask)
+    selected = tl.where(use_estimator, predicted, target_tree_mask)
     tl.store(selected_masks + rows, selected, mask=live)
     tl.atomic_add(nll_sum, tl.sum(tl.where(live, nll, 0.0), axis=0))
     tl.atomic_add(
         correct_count,
-        tl.sum(tl.where(live & (predicted == target_mask), 1, 0), axis=0),
+        tl.sum(tl.where(live & (predicted == target_field_mask), 1, 0), axis=0),
     )
     tl.atomic_add(supervised_count, tl.sum(live.to(tl.int64), axis=0))
 
@@ -550,7 +563,8 @@ def _route_supervision_backward_kernel(
     target_documents,
     target_scales,
     target_ordinals,
-    target_masks,
+    target_successor_masks,
+    target_log_critical_epsilon,
     target_logical_count,
     output_gradient,
     location_gradient,
@@ -584,16 +598,21 @@ def _route_supervision_backward_kernel(
         TARGET_CAPACITY,
         SEARCH_STEPS,
     )
-    target_mask = tl.load(
-        target_masks + target, mask=live & present, other=0
-    ).to(tl.int32)
     epsilon = tl.load(document_log_epsilon + document, mask=live, other=0.0)
+    target_field_mask = tl.zeros(rows.shape, tl.int32)
+    for edge in range(4):
+        target_location = tl.load(
+            target_log_critical_epsilon + target * 4 + edge,
+            mask=live & present,
+            other=-float("inf"),
+        )
+        target_field_mask |= (target_location > epsilon).to(tl.int32) << edge
     for edge in range(4):
         location = tl.load(locations + rows * 4 + edge, mask=live, other=0.0)
         precision = tl.load(precisions + rows * 4 + edge, mask=live, other=0.0)
         edge_logit = (location - epsilon) * precision
         probability = 1.0 / (1.0 + tl.exp(-edge_logit))
-        bit = ((target_mask >> edge) & 1).to(tl.float32)
+        bit = ((target_field_mask >> edge) & 1).to(tl.float32)
         gradient = (probability - bit) * loss_scale
         tl.store(
             location_gradient + rows * 4 + edge,
@@ -622,7 +641,8 @@ class _CountedRouteSupervision(torch.autograd.Function):
         target_documents,
         target_scales,
         target_ordinals,
-        target_masks,
+        target_successor_masks,
+        target_log_critical_epsilon,
         target_logical_count,
         estimator_selections,
         workspace,
@@ -651,7 +671,8 @@ class _CountedRouteSupervision(torch.autograd.Function):
             target_documents,
             target_scales,
             target_ordinals,
-            target_masks,
+            target_successor_masks,
+            target_log_critical_epsilon,
             target_logical_count,
             estimator_selections,
             selected_masks,
@@ -675,7 +696,8 @@ class _CountedRouteSupervision(torch.autograd.Function):
             target_documents,
             target_scales,
             target_ordinals,
-            target_masks,
+            target_successor_masks,
+            target_log_critical_epsilon,
             target_logical_count,
         )
         ctx.row_capacity = selected_masks.shape[0]
@@ -719,7 +741,7 @@ class _CountedRouteSupervision(torch.autograd.Function):
         return (
             ctx.location_gradient,
             ctx.precision_gradient,
-        ) + (None,) * 13
+        ) + (None,) * 14
 
 
 def counted_route_supervision(
@@ -734,7 +756,8 @@ def counted_route_supervision(
     target_documents: torch.Tensor,
     target_scales: torch.Tensor,
     target_ordinals: torch.Tensor,
-    target_masks: torch.Tensor,
+    target_successor_masks: torch.Tensor,
+    target_log_critical_epsilon: torch.Tensor,
     target_logical_count: torch.Tensor,
     estimator_selections: torch.Tensor,
     workspace: CountedEpsilonZTCMaskWorkspace,
@@ -753,7 +776,8 @@ def counted_route_supervision(
         target_documents,
         target_scales,
         target_ordinals,
-        target_masks,
+        target_successor_masks,
+        target_log_critical_epsilon,
         target_logical_count,
         estimator_selections,
         workspace,

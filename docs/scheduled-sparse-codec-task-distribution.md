@@ -38,6 +38,15 @@ anchor mass.  A new scale is admitted only after the existing corpus-sparsity
 measurements pass their configured gate.  Thus total scale depth can grow while
 expected retained coefficient rows remain constant or decrease.
 
+For a dyadic two-dimensional hierarchy, a newly admitted level has at most
+four times as many spatial cells as its parent.  The candidate distribution
+therefore keeps the per-document depth-continuation probability below `1/4`.
+If `p` is that probability, the dense worst-case contribution of successively
+deeper optional levels is proportional to `sum_d (4p)^d`, which is finite for
+`p < 1/4`; actual ZTC sparsity reduces it further.  The probability rises over
+training, so higher-depth documents become more common without turning a new
+maximum depth into a requirement that every document occupy it.
+
 ## One mask defines execution and the coefficient task
 
 For dense oracle coefficients `C` and a sampled epsilon/ZTC code `z`, let
@@ -65,10 +74,10 @@ or add a new reconstruction objective.
 
 ## Learned RVQ sampling
 
-The epsilon/ZTC RVQ codebooks are learned parameters.  Greedy nearest-code
-selection is only the zero-temperature limit.  At positive configured
-temperature, indices are categorical samples from the learned residual score
-distribution.  There is no top-k filter, handcrafted plausibility predicate,
+The epsilon/ZTC RVQ codebooks are learned parameters.  Estimator-authored
+routes sample indices from the learned residual score distribution at positive
+configured temperature; evaluation and deployment do not substitute a greedy
+A+B path.  There is no top-k filter, handcrafted plausibility predicate,
 independent edge-noise process, or extra notion of coherent codes.  Lower
 epsilon/ZTC estimation and RVQ fit error directly make samples lower-error.
 

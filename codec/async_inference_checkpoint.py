@@ -14,7 +14,7 @@ from copy import deepcopy
 import os
 from pathlib import Path
 import subprocess
-from typing import Callable, Mapping
+from typing import Callable, Iterable, Mapping
 
 import torch
 
@@ -27,7 +27,7 @@ class AsyncInferenceCheckpointWriter:
         model: torch.nn.Module,
         *,
         device: torch.device,
-        after_save: Callable[[Path], None] | None,
+        after_save: Callable[[Path], None] | Iterable[Callable[[Path], None]] | None,
     ) -> None:
         source = model.state_dict()
         self.slots = tuple(
@@ -51,10 +51,21 @@ class AsyncInferenceCheckpointWriter:
         self.copy_stream = torch.cuda.Stream(device=device)
         self.executor = ThreadPoolExecutor(
             max_workers=1,
-            thread_name_prefix="sit-intermittent-eval",
+            thread_name_prefix="sit-checkpoint-writer",
         )
+        self.sink_executor = ThreadPoolExecutor(
+            max_workers=2,
+            thread_name_prefix="sit-checkpoint-sink",
+        )
+        self.sink_futures = []
         self.last_future = None
-        self.after_save = after_save
+        self.after_save = (
+            ()
+            if after_save is None
+            else (after_save,)
+            if callable(after_save)
+            else tuple(after_save)
+        )
 
     def _write(
         self,
@@ -69,8 +80,10 @@ class AsyncInferenceCheckpointWriter:
         envelope["model_state"] = host_state
         torch.save(envelope, temporary)
         os.replace(temporary, path)
-        if self.after_save is not None:
-            self.after_save(path)
+        self.sink_futures.extend(
+            self.sink_executor.submit(callback, path)
+            for callback in self.after_save
+        )
         return path
 
     def enqueue(
@@ -79,6 +92,7 @@ class AsyncInferenceCheckpointWriter:
         *,
         model: torch.nn.Module,
         envelope: Mapping[str, object],
+        wait: bool = False,
     ) -> bool:
         """Capture one model generation, or decline when both lanes are busy."""
 
@@ -90,6 +104,14 @@ class AsyncInferenceCheckpointWriter:
                 candidate["future"] = None
             if candidate["future"] is None and slot is None:
                 slot = candidate
+        if slot is None and wait:
+            slot = next(
+                candidate
+                for candidate in self.slots
+                if candidate["future"] is not None
+            )
+            slot["future"].result()
+            slot["future"] = None
         if slot is None:
             return False
 
@@ -128,7 +150,30 @@ class AsyncInferenceCheckpointWriter:
             else self.last_future.result()
         )
         self.executor.shutdown(wait=True)
+        for future in self.sink_futures:
+            future.result()
+        self.sink_executor.shutdown(wait=True)
         return result
+
+
+def checkpoint_mirror_callback(
+    destination: str,
+) -> Callable[[Path], None]:
+    """Construct an asynchronous completed-generation checkpoint sink."""
+
+    def mirror(path: Path) -> None:
+        subprocess.run(
+            (
+                "rsync",
+                "--archive",
+                "--partial",
+                str(path),
+                destination,
+            ),
+            check=True,
+        )
+
+    return mirror
 
 
 def checkpoint_evaluation_callback(
@@ -140,6 +185,7 @@ def checkpoint_evaluation_callback(
     intraop_threads: int,
     profile: str,
     last_complete_scales: int,
+    evaluation_entrypoint: str = "tools/eval_sit_continuous_checkpoint.py",
 ) -> Callable[[Path], None]:
     """Construct the isolated evaluator process invoked after a snapshot."""
 
@@ -162,7 +208,7 @@ def checkpoint_evaluation_callback(
                 "uv",
                 "run",
                 "python",
-                "tools/eval_sit_continuous_checkpoint.py",
+                evaluation_entrypoint,
                 "--checkpoint",
                 str(path),
                 "--device",
@@ -185,4 +231,5 @@ def checkpoint_evaluation_callback(
 __all__ = [
     "AsyncInferenceCheckpointWriter",
     "checkpoint_evaluation_callback",
+    "checkpoint_mirror_callback",
 ]

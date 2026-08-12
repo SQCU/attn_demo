@@ -58,6 +58,24 @@ def _weighted_mean(values: torch.Tensor, validity: torch.Tensor) -> torch.Tensor
     return (values * weights).sum() / weights.expand_as(values).sum().clamp_min(1)
 
 
+def epsilon_ztc_field_objective(
+    b_target_nll: torch.Tensor,
+    a_distillation_nll: torch.Tensor,
+    rvq_fit_loss: torch.Tensor,
+    *,
+    b_target_weight: float,
+    a_distillation_weight: float,
+    rvq_fit_weight: float,
+) -> torch.Tensor:
+    """Compose the one field objective shared by dense and counted carriers."""
+
+    return (
+        float(b_target_weight) * b_target_nll
+        + float(a_distillation_weight) * a_distillation_nll
+        + float(rvq_fit_weight) * rvq_fit_loss
+    )
+
+
 def epsilon_ztc_field_losses(
     a_estimate,
     b_estimate,
@@ -160,10 +178,13 @@ def epsilon_ztc_field_losses(
         b_estimate.program.fit_loss + a_estimate.program.fit_loss
     )
     return EpsilonZTCFieldLosses(
-        total=(
-            float(b_target_weight) * b_target_nll
-            + float(a_distillation_weight) * a_distillation_nll
-            + float(rvq_fit_weight) * rvq_fit_loss
+        total=epsilon_ztc_field_objective(
+            b_target_nll,
+            a_distillation_nll,
+            rvq_fit_loss,
+            b_target_weight=b_target_weight,
+            a_distillation_weight=a_distillation_weight,
+            rvq_fit_weight=rvq_fit_weight,
         ),
         b_target_nll=b_target_nll,
         a_distillation_nll=a_distillation_nll,
@@ -190,5 +211,6 @@ def epsilon_ztc_field_losses(
 __all__ = [
     "EpsilonZTCFieldLosses",
     "epsilon_ztc_field_losses",
+    "epsilon_ztc_field_objective",
     "epsilon_ztc_log_epsilon_schedule",
 ]

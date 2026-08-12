@@ -1,0 +1,29 @@
+{
+  "experiment_configuration": "configs/sit_sparse_multilod_candidate_humansand_10min.json",
+  "name": "sit_sparse_multilod_candidate_humansand_smoke",
+  "training": {
+    "maximum_training_seconds": 3.0,
+    "physical_microbatch": 128,
+    "prefetch_depth": 2,
+    "sparse_workspace_row_capacity": 32768,
+    "control_update_every_steps": 1,
+    "telemetry_every_steps": 1,
+    "resolution_curriculum": {
+      "initial_completed_scale_count": 4,
+      "minimum_observations": 2
+    }
+  },
+  "checkpoint": {
+    "directory": "runs/sit_sparse_multilod_candidate_humansand_smoke",
+    "save_every_training_seconds": 3600.0
+  },
+  "telemetry": {
+    "path": "runs/sit_sparse_multilod_candidate_humansand_smoke/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_sparse_multilod_candidate_humansand_smoke",
+    "intermittent": {
+      "enabled": false
+    }
+  }
+}

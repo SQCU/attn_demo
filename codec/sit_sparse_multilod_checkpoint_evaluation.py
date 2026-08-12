@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import json
+import math
+import statistics
 from pathlib import Path
 import time
 from typing import cast
@@ -29,6 +31,7 @@ from codec.text_ocr_metrics import (
     word_support,
 )
 from src.data import (
+    LinearSchedule,
     allocate_sparse_coefficient_token_workspace,
     open_sparse_multilod_autoencoding_data_module,
 )
@@ -39,6 +42,32 @@ from src.dnn.modules import SparseMultiLODContinuousSpectralImageTokenizer
 ROOT = Path(__file__).resolve().parents[1]
 CHECKPOINT_FORMAT = "sit_sparse_multilod_training_v6_single_nfe"
 REPORT_FORMAT = "sit_sparse_multilod_strict_evaluation_v1"
+
+
+def _checkpoint_rvq_temperature(
+    configuration: Mapping[str, object],
+    envelope: Mapping[str, object],
+    evaluation: Mapping[str, object],
+) -> float:
+    explicit = evaluation.get("rvq_sampling_temperature")
+    if explicit is not None:
+        return max(2.0**-24, float(explicit))
+    training = cast(Mapping[str, object], configuration["training"])
+    state = cast(Mapping[str, object], envelope["training_state"])
+    fraction = min(
+        1.0,
+        float(state["training_seconds"])
+        / max(float(training["maximum_training_seconds"]), 1.0e-12),
+    )
+    distribution = cast(
+        Mapping[str, object], training["task_data_distribution"]
+    )
+    return max(
+        2.0**-24,
+        LinearSchedule.from_configuration(
+            cast(Mapping[str, object], distribution["rvq_temperature"])
+        ).at(fraction),
+    )
 
 
 def _perplexity(nll: torch.Tensor, count: torch.Tensor) -> float:
@@ -110,15 +139,34 @@ def _execute_public_codec(
     row_capacity: int,
     document_count: int,
     scale_count: int,
+    route_mode: str,
+    sampling_temperature: float,
+    rng_counter: int,
+    rng_seed: int,
 ):
     reference = prepared.execution_coefficients.values
-    selections = torch.ones(
-        document_count,
-        dtype=torch.bool,
-        device=reference.device,
+    modes = {
+        "ground_truth": (False, False),
+        "a_only": (True, False),
+        "b_only": (False, True),
+    }
+    try:
+        use_a, use_b = modes[route_mode]
+    except KeyError as error:
+        raise ValueError(f"unknown evaluation route mode {route_mode!r}") from error
+    a_selections = torch.full(
+        (document_count,), use_a, dtype=torch.bool, device=reference.device
     )
-    rvq_temperatures = torch.zeros(
-        document_count, dtype=torch.float32, device=reference.device
+    b_selections = torch.full(
+        (document_count,), use_b, dtype=torch.bool, device=reference.device
+    )
+    if sampling_temperature <= 0.0:
+        raise ValueError("evaluation RVQ sampling temperature must be positive")
+    rvq_temperatures = torch.full(
+        (document_count,),
+        sampling_temperature,
+        dtype=torch.float32,
+        device=reference.device,
     )
     rvq_stage_counts = torch.full(
         (document_count,),
@@ -126,32 +174,30 @@ def _execute_public_codec(
         dtype=torch.int32,
         device=reference.device,
     )
-    while True:
-        workspace = model.allocate_execution_workspace(
-            reference,
-            row_capacity=row_capacity,
-            document_capacity=document_count,
-            scale_capacity=scale_count,
-        )
-        forward = model(
-            prepared,
-            workspace=workspace,
-            a_estimator_selections=selections,
-            b_estimator_selections=selections,
-            a_rvq_sampling_temperatures=rvq_temperatures,
-            b_rvq_sampling_temperatures=rvq_temperatures,
-            a_rvq_active_stage_counts=rvq_stage_counts,
-            b_rvq_active_stage_counts=rvq_stage_counts,
-            rvq_rng_counter=0,
-            rvq_rng_seed=0,
-        )
-        status = int(
-            torch.bitwise_or(forward.a_route.status, forward.b_route.status)
-            .detach()
-            .cpu()
-        )
-        if status == 0:
-            break
+    workspace = model.allocate_execution_workspace(
+        reference,
+        row_capacity=row_capacity,
+        document_capacity=document_count,
+        scale_capacity=scale_count,
+    )
+    forward = model(
+        prepared,
+        workspace=workspace,
+        a_estimator_selections=a_selections,
+        b_estimator_selections=b_selections,
+        a_rvq_sampling_temperatures=rvq_temperatures,
+        b_rvq_sampling_temperatures=rvq_temperatures,
+        a_rvq_active_stage_counts=rvq_stage_counts,
+        b_rvq_active_stage_counts=rvq_stage_counts,
+        rvq_rng_counter=rng_counter,
+        rvq_rng_seed=rng_seed,
+    )
+    status = int(
+        torch.bitwise_or(forward.a_route.status, forward.b_route.status)
+        .detach()
+        .cpu()
+    )
+    if status != 0:
         required = int(
             torch.maximum(
                 forward.a_route.required_row_capacity,
@@ -160,22 +206,28 @@ def _execute_public_codec(
             .detach()
             .cpu()
         )
-        row_capacity = max(required, row_capacity * 2)
-
-    decode_capacity = row_capacity
-    while True:
-        decode_workspace = model.allocate_execution_workspace(
-            reference,
-            row_capacity=decode_capacity,
-            document_capacity=document_count,
-            scale_capacity=scale_count,
+        raise RuntimeError(
+            "configured sparse evaluation workspace is too small: "
+            f"capacity={row_capacity}, required={required}"
         )
-        public = model.decode(forward.encoding, workspace=decode_workspace)
-        status = int(public.status.detach().cpu())
-        if status == 0:
-            return forward, public.decoding
+    if not use_b:
+        return forward, forward.decoding
+
+    decode_workspace = model.allocate_execution_workspace(
+        reference,
+        row_capacity=row_capacity,
+        document_capacity=document_count,
+        scale_capacity=scale_count,
+    )
+    public = model.decode(forward.encoding, workspace=decode_workspace)
+    status = int(public.status.detach().cpu())
+    if status != 0:
         required = int(public.required_row_capacity.detach().cpu())
-        decode_capacity = max(required, decode_capacity * 2)
+        raise RuntimeError(
+            "configured public decode workspace is too small: "
+            f"capacity={row_capacity}, required={required}"
+        )
+    return forward, public.decoding
 
 
 def evaluate_checkpoint_envelope(
@@ -187,6 +239,10 @@ def evaluate_checkpoint_envelope(
     evaluation_overrides: Mapping[str, object] | None = None,
     output_suffix: str | None = None,
     last_complete_scales: int | None = None,
+    route_mode: str = "ground_truth",
+    rng_counter: int = 0,
+    rng_seed: int = 0,
+    _shared_runtime: dict[str, object] | None = None,
 ) -> Path:
     """Evaluate one sparse checkpoint through its public encode/decode ABI."""
 
@@ -197,61 +253,114 @@ def evaluate_checkpoint_envelope(
         overrides=evaluation_overrides,
     )
     model_values = cast(Mapping[str, object], configuration["model"])
-    device = torch.device(device_name)
-    torch.cuda.set_device(device)
-    dtype = DTYPES[str(model_values["dtype"])]
-    sample_keys = tuple(int(value) for value in evaluation["sample_keys"])
-    data_configuration = dict(
-        cast(Mapping[str, object], configuration["data"])
-    )
-    if "data_configuration" in evaluation:
-        data_configuration["configuration"] = str(
-            evaluation["data_configuration"]
+    if _shared_runtime:
+        device = cast(torch.device, _shared_runtime["device"])
+        sample_keys = cast(tuple[int, ...], _shared_runtime["sample_keys"])
+        data_module = _shared_runtime["data_module"]
+        staged = _shared_runtime["staged"]
+        references = _shared_runtime["references"]
+        document_count = int(_shared_runtime["document_count"])
+        row_count = int(_shared_runtime["row_count"])
+        scale_count = int(_shared_runtime["scale_count"])
+        prepared = _shared_runtime["prepared"]
+        model = cast(
+            SparseMultiLODContinuousSpectralImageTokenizer,
+            _shared_runtime["model"],
         )
-    data_module = open_sparse_multilod_autoencoding_data_module(
-        model_configuration=model_values,
-        data_configuration=data_configuration,
-        device=device,
-    )
-    maximum_scale_count = int(evaluation["maximum_scale_count"])
-    staged = data_module.acquire_coefficient_program(len(sample_keys))
-    staged.sample_ids.copy_(torch.tensor(sample_keys, dtype=torch.int64))
-    data_module.stage_coefficient_program(staged, maximum_scale_count)
-    references = data_module.retire_coefficient_program(staged)
-    document_count = references.document_scale_counts.shape[0]
-    row_count = references.values.shape[0]
-    scale_count = references.scale_count
-    metadata_width = int(
-        cast(Mapping[str, object], model_values["metadata_rvq"])[
-            "descriptor_width"
-        ]
-    )
-    token_workspace = allocate_sparse_coefficient_token_workspace(
-        references.values,
-        row_capacity=row_count,
-        document_capacity=document_count,
-        scale_capacity=scale_count,
-        metadata_descriptor_width=metadata_width,
-    )
-    prepared = data_module.prepare_ground_truth_batch(
-        references,
-        token_workspace,
-    )
-    model = cast(
-        SparseMultiLODContinuousSpectralImageTokenizer,
-        build_codec(model_values, (48, 144), device=device, dtype=dtype),
-    ).to(device)
-    model.load_state_dict(
-        cast(Mapping[str, torch.Tensor], envelope["model_state"]),
-        strict=True,
-    )
-    model.eval()
-    all_rates = tuple(range(1, scale_count + 1))
-    rates = (
-        all_rates
-        if last_complete_scales is None
-        else all_rates[-int(last_complete_scales) :]
-    )
+        rates = cast(tuple[int, ...], _shared_runtime["rates"])
+    else:
+        device = torch.device(device_name)
+        torch.cuda.set_device(device)
+        dtype = DTYPES[str(model_values["dtype"])]
+        sample_keys = tuple(int(value) for value in evaluation["sample_keys"])
+        data_configuration = dict(
+            cast(Mapping[str, object], configuration["data"])
+        )
+        if "data_configuration" in evaluation:
+            data_configuration["configuration"] = str(
+                evaluation["data_configuration"]
+            )
+        data_module = open_sparse_multilod_autoencoding_data_module(
+            model_configuration=model_values,
+            data_configuration=data_configuration,
+            device=device,
+        )
+        configured_maximum = evaluation.get("maximum_scale_count")
+        if configured_maximum is None:
+            training_state = cast(Mapping[str, object], envelope["training_state"])
+            curriculum_state = cast(
+                Mapping[str, object], training_state.get("resolution_curriculum", {})
+            )
+            curriculum_configuration = cast(
+                Mapping[str, object],
+                cast(Mapping[str, object], configuration["training"])[
+                    "resolution_curriculum"
+                ],
+            )
+            maximum_scale_count = int(
+                curriculum_state.get(
+                    "active_scale_count",
+                    curriculum_configuration["initial_completed_scale_count"],
+                )
+            )
+        else:
+            maximum_scale_count = int(configured_maximum)
+        staged = data_module.acquire_coefficient_program(len(sample_keys))
+        staged.sample_ids.copy_(torch.tensor(sample_keys, dtype=torch.int64))
+        data_module.stage_coefficient_program(staged, maximum_scale_count)
+        references = data_module.retire_coefficient_program(staged)
+        document_count = references.document_scale_counts.shape[0]
+        row_count = int(
+            cast(Mapping[str, object], configuration["training"])[
+                "sparse_workspace_row_capacity"
+            ]
+        )
+        scale_count = references.scale_count
+        metadata_width = int(
+            cast(Mapping[str, object], model_values["metadata_rvq"])[
+                "descriptor_width"
+            ]
+        )
+        token_workspace = allocate_sparse_coefficient_token_workspace(
+            references.values,
+            row_capacity=row_count,
+            document_capacity=document_count,
+            scale_capacity=scale_count,
+            metadata_descriptor_width=metadata_width,
+        )
+        prepared = data_module.prepare_ground_truth_batch(
+            references,
+            token_workspace,
+        )
+        model = cast(
+            SparseMultiLODContinuousSpectralImageTokenizer,
+            build_codec(model_values, (48, 144), device=device, dtype=dtype),
+        ).to(device)
+        model.load_state_dict(
+            cast(Mapping[str, torch.Tensor], envelope["model_state"]),
+            strict=True,
+        )
+        model.eval()
+        all_rates = tuple(range(1, scale_count + 1))
+        rates = (
+            all_rates
+            if last_complete_scales is None
+            else all_rates[-int(last_complete_scales) :]
+        )
+        if _shared_runtime is not None:
+            _shared_runtime.update({
+                "device": device,
+                "sample_keys": sample_keys,
+                "data_module": data_module,
+                "staged": staged,
+                "references": references,
+                "document_count": document_count,
+                "row_count": row_count,
+                "scale_count": scale_count,
+                "prepared": prepared,
+                "model": model,
+                "rates": rates,
+            })
     evaluation["evaluated_complete_scales"] = list(rates)
     started = torch.cuda.Event(enable_timing=True)
     finished = torch.cuda.Event(enable_timing=True)
@@ -260,9 +369,24 @@ def evaluate_checkpoint_envelope(
         forward, decoding = _execute_public_codec(
             model,
             prepared,
-            row_capacity=max(row_count, 1),
+            row_capacity=max(
+                row_count,
+                int(
+                    cast(Mapping[str, object], configuration["training"])[
+                        "sparse_workspace_row_capacity"
+                    ]
+                ),
+            ),
             document_count=document_count,
             scale_count=scale_count,
+            route_mode=route_mode,
+            sampling_temperature=_checkpoint_rvq_temperature(
+                configuration,
+                envelope,
+                evaluation,
+            ),
+            rng_counter=rng_counter,
+            rng_seed=rng_seed,
         )
         finished.record()
     finished.synchronize()
@@ -361,6 +485,8 @@ def evaluate_checkpoint_envelope(
         "checkpoint_format": envelope["format"],
         "configuration": reported_configuration,
         "codec_name": configuration["name"],
+        "route_mode": route_mode,
+        "route_draw": rng_counter,
         "steps": int(training_state["steps"]),
         "images_seen": int(training_state["images_seen"]),
         "training_seconds": float(training_state["training_seconds"]),
@@ -478,11 +604,140 @@ def evaluate_checkpoint_envelope(
     }
     report_path = output_directory / "eval.json"
     report_path.write_text(json.dumps(report, indent=2) + "\n")
-    data_module.release_coefficient_program(
-        staged,
-        torch.cuda.current_stream(device),
-    )
+    if _shared_runtime is None:
+        data_module.release_coefficient_program(
+            staged,
+            torch.cuda.current_stream(device),
+        )
     return report_path
 
 
-__all__ = ["CHECKPOINT_FORMAT", "evaluate_checkpoint_envelope"]
+def evaluate_checkpoint(
+    checkpoint_path: str | Path,
+    *,
+    device_name: str,
+    evaluation_profile: str | None = None,
+    evaluation_overrides: Mapping[str, object] | None = None,
+    output_suffix: str | None = None,
+    last_complete_scales: int | None = None,
+    route_mode: str | None = None,
+) -> Path:
+    """Load one checkpoint and evaluate every configured route semantics."""
+
+    path = Path(checkpoint_path).expanduser().resolve()
+    envelope = torch.load(path, map_location="cpu", weights_only=False)
+    configuration = cast(Mapping[str, object], envelope["configuration"])
+    evaluation = resolve_evaluation_configuration(
+        cast(Mapping[str, object], configuration["evaluation"]),
+        profile=evaluation_profile,
+        overrides=evaluation_overrides,
+    )
+    modes = (
+        (route_mode,)
+        if route_mode is not None
+        else tuple(
+            str(value)
+            for value in evaluation.get("route_modes", ("ground_truth",))
+        )
+    )
+    reports = []
+    shared_runtime: dict[str, object] = {}
+    sampled_draws = int(evaluation.get("sampled_route_draws", 1))
+    try:
+        for mode in modes:
+            draws = 1 if mode == "ground_truth" else sampled_draws
+            for draw in range(draws):
+                suffix_parts = [
+                    value
+                    for value in (
+                        output_suffix,
+                        mode,
+                        f"draw_{draw:02d}" if draws > 1 else None,
+                    )
+                    if value
+                ]
+                reports.append(
+                    evaluate_checkpoint_envelope(
+                        path,
+                        envelope,
+                        device_name=device_name,
+                        evaluation_profile=evaluation_profile,
+                        evaluation_overrides=evaluation_overrides,
+                        output_suffix="_".join(suffix_parts),
+                        last_complete_scales=last_complete_scales,
+                        route_mode=mode,
+                        rng_counter=draw,
+                        rng_seed=0x51A7E,
+                        _shared_runtime=shared_runtime,
+                    )
+                )
+    finally:
+        if shared_runtime:
+            data_module = shared_runtime["data_module"]
+            data_module.release_coefficient_program(
+                shared_runtime["staged"],
+                torch.cuda.current_stream(
+                    cast(torch.device, shared_runtime["device"])
+                ),
+            )
+    manifest = reports[0].parent.parent / (
+        f"{path.stem}_{output_suffix or 'evaluation'}_route_matrix.json"
+    )
+    report_values = [json.loads(report.read_text()) for report in reports]
+    route_distribution = {}
+    for mode in modes:
+        mode_reports = [
+            value for value in report_values if value["route_mode"] == mode
+        ]
+        metrics = {}
+        for name in (
+            "decoded_to_target_row_ratio",
+            "a_perplexity",
+            "b_perplexity",
+            "a_accuracy",
+            "b_accuracy",
+        ):
+            observations = [
+                float(value["routing"][name]) for value in mode_reports
+            ]
+            finite_observations = [
+                value for value in observations if math.isfinite(value)
+            ]
+            metrics[name] = {
+                "count": len(observations),
+                "nonfinite_count": (
+                    len(observations) - len(finite_observations)
+                ),
+                "mean": (
+                    statistics.fmean(finite_observations)
+                    if finite_observations
+                    else None
+                ),
+                "standard_deviation": (
+                    statistics.stdev(finite_observations)
+                    if len(finite_observations) > 1
+                    else (0.0 if finite_observations else None)
+                ),
+            }
+        route_distribution[mode] = metrics
+    manifest.write_text(
+        json.dumps(
+            {
+                "checkpoint": str(path),
+                "route_modes": list(modes),
+                "sampled_route_draws": sampled_draws,
+                "reports": [str(report) for report in reports],
+                "route_distribution": route_distribution,
+            },
+            indent=2,
+        )
+        + "\n"
+    )
+    return manifest
+
+
+__all__ = [
+    "CHECKPOINT_FORMAT",
+    "evaluate_checkpoint",
+    "evaluate_checkpoint_envelope",
+]

@@ -76,8 +76,8 @@ def _residual_vq_route_search_kernel(
                 candidate_ids.to(tl.uint64)
                 ^ (document.to(tl.uint64) << 32)
                 ^ (stage * 0x9E3779B9)
-                ^ rng_counter.to(tl.uint64)
-                ^ rng_seed.to(tl.uint64)
+                ^ (candidate_ids * 0 + rng_counter).to(tl.uint64)
+                ^ (candidate_ids * 0 + rng_seed).to(tl.uint64)
             )
             scores += temperature * _gumbel(random_address)
             scores = tl.where(candidate_live, scores, -float("inf"))
@@ -152,4 +152,116 @@ def residual_vq_route_ids(
     return route_ids
 
 
-__all__ = ["residual_vq_route_ids"]
+@triton.jit
+def _finite_scalar_residual_route_kernel(
+    latents,
+    codebooks,
+    sampling_temperatures,
+    route_ids,
+    document_count,
+    rng_counter,
+    rng_seed,
+    LATENT_DIM: tl.constexpr,
+    LATENT_BLOCK: tl.constexpr,
+    STAGE_COUNT: tl.constexpr,
+    CODEBOOK_SIZE: tl.constexpr,
+    INDEX_BITS: tl.constexpr,
+):
+    document = tl.program_id(0)
+    dimensions = tl.arange(0, LATENT_BLOCK)
+    live_dimensions = dimensions < LATENT_DIM
+    residual = tl.load(
+        latents + document * LATENT_DIM + dimensions,
+        mask=(document < document_count) & live_dimensions,
+        other=0.0,
+    ).to(tl.float32)
+    temperature = tl.load(
+        sampling_temperatures + document,
+        mask=document < document_count,
+        other=0.0,
+    ).to(tl.float32)
+    for stage in tl.static_range(STAGE_COUNT):
+        code = tl.zeros((), tl.int64)
+        for bit in tl.static_range(INDEX_BITS):
+            coordinate = (stage * INDEX_BITS + bit) % LATENT_DIM
+            logit = tl.sum(
+                tl.where(dimensions == coordinate, residual, 0.0), axis=0
+            )
+            random_address = (
+                document.to(tl.uint64)
+                ^ (stage * 0x9E3779B9)
+                ^ (bit * 0x85EBCA6B)
+                ^ (document * 0 + rng_counter).to(tl.uint64)
+                ^ (document * 0 + rng_seed).to(tl.uint64)
+            )
+            mixed = _mix_u64(random_address)
+            uniform = (
+                ((mixed >> 40) & 0xFFFFFF).to(tl.float32) + 0.5
+            ) * (1.0 / 16777216.0)
+            logistic = tl.log(uniform) - tl.log(1.0 - uniform)
+            enabled = (logit + temperature * logistic) >= 0.0
+            code |= enabled.to(tl.int64) << bit
+        tl.store(
+            route_ids + document * STAGE_COUNT + stage,
+            code,
+            mask=document < document_count,
+        )
+        selected = tl.load(
+            codebooks
+            + stage * CODEBOOK_SIZE * LATENT_DIM
+            + code * LATENT_DIM
+            + dimensions,
+            mask=(document < document_count) & live_dimensions,
+            other=0.0,
+        ).to(tl.float32)
+        residual -= selected
+
+
+def finite_scalar_residual_route_ids(
+    latents: torch.Tensor,
+    codebooks: torch.Tensor,
+    sampling_temperatures: torch.Tensor | None = None,
+    *,
+    rng_counter: int = 0,
+    rng_seed: int = 0,
+) -> torch.Tensor:
+    """Sample fixed scalar coordinates while retaining learned decoder atoms."""
+
+    if not latents.is_cuda or not codebooks.is_cuda:
+        raise ValueError("finite-scalar residual routes require CUDA tensors")
+    document_count, latent_dim = latents.shape
+    stage_count, codebook_size, code_dim = codebooks.shape
+    if code_dim != latent_dim or codebook_size <= 1:
+        raise ValueError("finite-scalar route geometry disagrees with its codebook")
+    index_bits = (codebook_size - 1).bit_length()
+    if 1 << index_bits != codebook_size:
+        raise ValueError("finite-scalar route codebook size must be a power of two")
+    if sampling_temperatures is None:
+        sampling_temperatures = torch.zeros(
+            document_count, dtype=torch.float32, device=latents.device
+        )
+    route_ids = torch.empty(
+        document_count,
+        stage_count,
+        dtype=torch.int64,
+        device=latents.device,
+    )
+    _finite_scalar_residual_route_kernel[(document_count,)](
+        latents.detach(),
+        codebooks.detach(),
+        sampling_temperatures,
+        route_ids,
+        document_count,
+        rng_counter,
+        rng_seed,
+        LATENT_DIM=latent_dim,
+        LATENT_BLOCK=triton.next_power_of_2(latent_dim),
+        STAGE_COUNT=stage_count,
+        CODEBOOK_SIZE=codebook_size,
+        INDEX_BITS=index_bits,
+        num_warps=4,
+    )
+    return route_ids
+
+
+__all__ = ["finite_scalar_residual_route_ids", "residual_vq_route_ids"]

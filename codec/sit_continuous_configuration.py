@@ -56,8 +56,16 @@ def _ffn_config_from_mapping(
         parallel_dense_moe=bool(ffn_values["parallel_dense_moe"]),
         residual_dense_gelu=bool(ffn_values["residual_dense_gelu"]),
         model_execution_mode=str(ffn_values["execution_mode"]),
-        portable_expert_kernel=str(ffn_values["portable_expert_kernel"]),
-        portable_expert_precision=str(ffn_values["portable_expert_precision"]),
+        portable_expert_kernel=(
+            None
+            if ffn_values["portable_expert_kernel"] is None
+            else str(ffn_values["portable_expert_kernel"])
+        ),
+        portable_expert_precision=(
+            None
+            if ffn_values["portable_expert_precision"] is None
+            else str(ffn_values["portable_expert_precision"])
+        ),
         sm120_weight_gradient_policy=str(
             ffn_values["sm120_weight_gradient_policy"]
         ),
@@ -121,6 +129,21 @@ def _transformer_config_from_mapping(
 def _causal_auxiliary_head_config_from_mapping(
     config: Mapping[str, object],
 ) -> CausalAuxiliaryHeadConfig:
+    projection_values = config.get("projection")
+    projection = (
+        None
+        if projection_values is None
+        else IndependentProjectionConfig(
+            backend=str(projection_values["backend"]),
+            bias=bool(projection_values["bias"]),
+            seed=int(projection_values["seed"]),
+            rht_seed=int(projection_values["rht_seed"]),
+            regularization_weight=0.0,
+            row_plan_growth_factor=float(
+                projection_values["row_plan_growth_factor"]
+            ),
+        )
+    )
     return CausalAuxiliaryHeadConfig(
         hidden_dim=int(config["hidden_dim"]),
         conditioning_dim=int(config["conditioning_dim"]),
@@ -134,6 +157,12 @@ def _causal_auxiliary_head_config_from_mapping(
         rope_kind=str(config["rope_kind"]),
         rope_theta=float(config["rope_theta"]),
         rotary_dims=int(config["rotary_dims"]),
+        projection=projection,
+        native_kernel_target=(
+            None
+            if config.get("native_kernel_target") is None
+            else str(config["native_kernel_target"])
+        ),
     )
 
 
@@ -182,6 +211,7 @@ def epsilon_ztc_field_config_from_mapping(
         rvq_codebook_size=int(config["rvq_codebook_size"]),
         rvq_document_latent_dim=int(config["rvq_document_latent_dim"]),
         rvq_index_bits=int(config["rvq_index_bits"]),
+        quantizer=str(config.get("quantizer", "learned_residual_vq")),
     )
 
 
@@ -276,9 +306,7 @@ def continuous_sit_config_from_mapping(
             metadata_values["codebook_initial_span"]
         ),
     )
-    epsilon_successor_values = (
-        None if open_depth else config["epsilon_successor"]
-    )
+    epsilon_successor_values = config["epsilon_successor"]
     epsilon_successor = (
         None
         if epsilon_successor_values is None

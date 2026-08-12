@@ -203,14 +203,10 @@ class _SparseProgramProjection(torch.autograd.Function):
         atom_codes: torch.Tensor,
         atom_biases: torch.Tensor,
         logical_row_count: torch.Tensor,
+        output: torch.Tensor,
     ) -> torch.Tensor:
         row_count, latent_dim = features.shape
         stage_count, codebook_size = atom_codes.shape[:2]
-        output = torch.empty(
-            (row_count, 8),
-            dtype=torch.float32,
-            device=features.device,
-        )
         _program_forward_kernel[(row_count, 8)](
             features,
             document_ids,
@@ -316,6 +312,7 @@ class _SparseProgramProjection(torch.autograd.Function):
             atom_gradient,
             bias_gradient,
             None,
+            None,
         )
 
 
@@ -330,6 +327,7 @@ def sparse_epsilon_ztc_program_contributions(
     atom_codes: torch.Tensor,
     atom_biases: torch.Tensor,
     logical_row_count: torch.Tensor | None = None,
+    output: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Project selected document programs over retained rows in one launch."""
 
@@ -337,6 +335,12 @@ def sparse_epsilon_ztc_program_contributions(
         return features.new_empty((0, 8), dtype=torch.float32)
     if logical_row_count is None:
         logical_row_count = document_offsets[-1]
+    if output is None:
+        output = torch.empty(
+            (features.shape[0], 8),
+            dtype=torch.float32,
+            device=features.device,
+        )
     return _SparseProgramProjection.apply(
         features,
         document_ids,
@@ -348,6 +352,7 @@ def sparse_epsilon_ztc_program_contributions(
         atom_codes,
         atom_biases,
         logical_row_count,
+        output,
     )
 
 

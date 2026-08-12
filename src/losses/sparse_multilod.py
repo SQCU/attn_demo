@@ -29,6 +29,11 @@ from .counted_epsilon_ztc_field_triton import (
     allocate_counted_epsilon_ztc_field_loss_workspace,
     counted_epsilon_ztc_field_statistics,
 )
+from .epsilon_ztc_field import epsilon_ztc_field_objective
+from src.dnn.modules.sparse_route_join_triton import (
+    SparseRouteLatentJoinWorkspace,
+    allocate_sparse_route_latent_join_workspace,
+)
 
 
 @dataclass(slots=True)
@@ -39,11 +44,14 @@ class SparseMultiLODLossWorkspace:
     epsilon_ztc_field: CountedEpsilonZTCFieldLossWorkspace
     relative_epsilons: torch.Tensor
     detail_scale_mask: torch.Tensor
-    scale_indices: torch.Tensor
     scale_weights: torch.Tensor
+    inactive_leakage_scale_weights: torch.Tensor
     decoded_states: torch.Tensor
     successor_correct: torch.Tensor
     successor_matched: torch.Tensor
+    a_document_route_fit: torch.Tensor
+    b_document_route_fit: torch.Tensor
+    teacher_to_decoder_successor: SparseRouteLatentJoinWorkspace
 
 
 def allocate_sparse_multilod_loss_workspace(
@@ -55,6 +63,7 @@ def allocate_sparse_multilod_loss_workspace(
     scale_capacity: int,
     relative_epsilons: tuple[float, ...],
     scale_weights: tuple[float, ...],
+    inactive_leakage_scale_weights: tuple[float, ...],
     prediction_dtype: torch.dtype,
 ) -> SparseMultiLODLossWorkspace:
     """Allocate all Kcap loss storage at the outer capacity boundary."""
@@ -85,14 +94,19 @@ def allocate_sparse_multilod_loss_workspace(
             dtype=torch.int64,
             device=reference.device,
         ).gt(0),
-        scale_indices=torch.arange(
-            scale_capacity,
-            dtype=torch.int64,
-            device=reference.device,
-        ),
         scale_weights=torch.tensor(
             tuple(
                 scale_weights[min(scale, len(scale_weights) - 1)]
+                for scale in range(scale_capacity)
+            ),
+            dtype=torch.float32,
+            device=reference.device,
+        ),
+        inactive_leakage_scale_weights=torch.tensor(
+            tuple(
+                inactive_leakage_scale_weights[
+                    min(scale, len(inactive_leakage_scale_weights) - 1)
+                ]
                 for scale in range(scale_capacity)
             ),
             dtype=torch.float32,
@@ -107,6 +121,19 @@ def allocate_sparse_multilod_loss_workspace(
         successor_matched=torch.empty(
             (), dtype=torch.int64, device=reference.device
         ),
+        a_document_route_fit=torch.empty(
+            document_capacity, dtype=torch.float32, device=reference.device
+        ),
+        b_document_route_fit=torch.empty(
+            document_capacity, dtype=torch.float32, device=reference.device
+        ),
+        teacher_to_decoder_successor=allocate_sparse_route_latent_join_workspace(
+            reference,
+            query_capacity=row_capacity,
+            source_capacity=row_capacity,
+            width=len(relative_epsilons) * 16,
+            dtype=prediction_dtype,
+        ),
     )
 
 
@@ -115,6 +142,7 @@ class SparseMultiLODLosses(NamedTuple):
 
     total: torch.Tensor
     coefficient: torch.Tensor
+    epsilon_ztc_field: torch.Tensor
     coefficient_by_scale: torch.Tensor
     a_route_nll: torch.Tensor
     b_route_nll: torch.Tensor
@@ -296,9 +324,6 @@ def sparse_multilod_losses(
     *,
     configuration: Mapping[str, object],
     workspace: SparseMultiLODLossWorkspace,
-    a_route_weight: float,
-    b_route_weight: float,
-    route_rvq_weight: float,
     metadata_rvq_weight: float,
     field_log_epsilon: torch.Tensor,
     accumulation_dtype: torch.dtype = torch.float32,
@@ -511,9 +536,6 @@ def sparse_multilod_losses(
         accumulation_dtype
     )
     active_scales = scalar_counts.sum(1).gt(0).to(accumulation_dtype)
-    finest_scale = workspace.scale_indices[:scale_count].eq(
-        scale_count - 1
-    ).to(accumulation_dtype)
     strict_reconstruction = reduce_support_preserving_prefix_terms(
         prefix_charbonnier=prefix,
         prefix_document_mean=prefix_mean,
@@ -522,14 +544,14 @@ def sparse_multilod_losses(
         band_relative=band_relative,
         inactive_leakage=inactive_leakage,
         scale_weights=scale_weights * active_scales,
-        inactive_leakage_scale_weights=finest_scale,
+        inactive_leakage_scale_weights=(
+            workspace.inactive_leakage_scale_weights[:scale_count].to(
+                accumulation_dtype
+            )
+        ),
         configuration=configuration,
     )
-    target_scalar_count = scalar_counts.sum().clamp_min(1.0)
-    coefficient = (
-        strict_reconstruction.total.mean()
-        + statistics.excess_square_by_scale.sum() / target_scalar_count
-    )
+    coefficient = strict_reconstruction.total.mean()
     field_states = model_forward.auxiliary_states
     field_statistics = counted_epsilon_ztc_field_statistics(
         a_estimate=field_states.a_estimate,
@@ -572,15 +594,25 @@ def sparse_multilod_losses(
     route_fit = model_forward.encoding.route_fit_loss.to(
         accumulation_dtype
     )
+    field_configuration = configuration["epsilon_ztc_field"]
+    epsilon_ztc_field = epsilon_ztc_field_objective(
+        b_route_nll,
+        a_route_nll,
+        route_fit,
+        b_target_weight=float(field_configuration["b_target_weight"]),
+        a_distillation_weight=float(
+            field_configuration["a_distillation_weight"]
+        ),
+        rvq_fit_weight=float(field_configuration["rvq_fit_weight"]),
+    )
     return SparseMultiLODLosses(
         total=(
             coefficient
-            + float(a_route_weight) * a_route_nll
-            + float(b_route_weight) * b_route_nll
+            + epsilon_ztc_field
             + float(metadata_rvq_weight) * metadata_fit
-            + float(route_rvq_weight) * route_fit
         ),
         coefficient=coefficient,
+        epsilon_ztc_field=epsilon_ztc_field,
         coefficient_by_scale=scale_losses,
         a_route_nll=a_route_nll,
         b_route_nll=b_route_nll,

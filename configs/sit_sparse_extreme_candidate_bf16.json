@@ -1,0 +1,18 @@
+{
+  "experiment_configuration": "configs/sit_sparse_multilod_candidate_bf16_10min.json",
+  "name": "sit_sparse_extreme_candidate_bf16",
+  "data": {
+    "configuration": "configs/data/sparse_ztc_chain_billion_edge.json"
+  },
+  "training": {
+    "physical_microbatch": 1,
+    "resolution_curriculum": {
+      "initial_completed_scale_count": 27
+    }
+  },
+  "evaluation": {
+    "intermittent": {
+      "enabled": false
+    }
+  }
+}

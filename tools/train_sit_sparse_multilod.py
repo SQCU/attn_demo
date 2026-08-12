@@ -24,6 +24,11 @@ sys.path.insert(0, str(ROOT))
 
 from codec.diloco import DiLoCoIsland  # noqa: E402
 from codec.device_metrics import transfer_tensors  # noqa: E402
+from codec.async_inference_checkpoint import (  # noqa: E402
+    AsyncInferenceCheckpointWriter,
+    checkpoint_evaluation_callback,
+    checkpoint_mirror_callback,
+)
 from codec.sit_continuous_experiment import (  # noqa: E402
     DTYPES,
     build_codec,
@@ -46,11 +51,15 @@ from src.data import (  # noqa: E402
 from src.dnn.modules import (  # noqa: E402
     SparseMultiLODContinuousSpectralImageTokenizer,
 )
+from src.dnn.modules.counted_epsilon_ztc_field_rvq_triton import (  # noqa: E402
+    counted_epsilon_ztc_document_field_fit,
+)
 from src.losses import (  # noqa: E402
     allocate_sparse_multilod_loss_workspace,
     sparse_multilod_losses,
     sparse_reconstruction_tree_statistics,
     epsilon_ztc_log_epsilon_schedule,
+    counted_epsilon_successor_losses,
 )
 
 
@@ -88,19 +97,19 @@ class _AsynchronousObservation:
 
 
 class _RouteOverflowObservation:
-    """Persistent asynchronous device status publication for grow/replay."""
+    """Publish bounded-route overflow to the caller-owned capacity boundary."""
 
     def __init__(self, device: torch.device) -> None:
         self.local_status = torch.empty((), dtype=torch.int32, device=device)
         self.global_status = torch.empty((), dtype=torch.int32, device=device)
         self.required_rows = torch.empty((), dtype=torch.int64, device=device)
-        self.host_local_status = torch.empty((), dtype=torch.int32, pin_memory=True)
-        self.host_global_status = torch.empty((), dtype=torch.int32, pin_memory=True)
-        self.host_required_rows = torch.empty((), dtype=torch.int64, pin_memory=True)
-        self.stream = torch.cuda.Stream(device=device)
-        self.finished = torch.cuda.Event()
+        self.host_status = torch.empty((), dtype=torch.int32, pin_memory=True)
+        self.host_required_rows = torch.empty(
+            (), dtype=torch.int64, pin_memory=True
+        )
+        self.event = torch.cuda.Event(blocking=False)
 
-    def publish(self, model_forward, *, synchronize_ranks: bool) -> torch.Tensor:
+    def observe(self, model_forward, *, synchronize_ranks: bool) -> tuple[int, int]:
         torch.bitwise_or(
             model_forward.a_route.status,
             model_forward.b_route.status,
@@ -117,24 +126,16 @@ class _RouteOverflowObservation:
             model_forward.b_route.required_row_capacity,
             out=self.required_rows,
         )
-        self.stream.wait_stream(torch.cuda.current_stream())
-        with torch.cuda.stream(self.stream):
-            self.host_local_status.copy_(self.local_status, non_blocking=True)
-            self.host_global_status.copy_(self.global_status, non_blocking=True)
-            self.host_required_rows.copy_(self.required_rows, non_blocking=True)
-            self.finished.record(self.stream)
-        return self.global_status.eq(0)
-
-    def collect(self) -> tuple[bool, int]:
-        if not self.finished.query():
-            self.finished.synchronize()
-        overflow = bool(self.host_global_status)
-        required = (
-            int(self.host_required_rows)
-            if bool(self.host_local_status)
-            else 0
-        )
-        return overflow, required
+        if synchronize_ranks:
+            distributed.all_reduce(
+                self.required_rows,
+                op=distributed.ReduceOp.MAX,
+            )
+        self.host_status.copy_(self.global_status, non_blocking=True)
+        self.host_required_rows.copy_(self.required_rows, non_blocking=True)
+        self.event.record()
+        self.event.synchronize()
+        return int(self.host_status), int(self.host_required_rows)
 
 
 class _CudaPhaseTrace:
@@ -165,20 +166,29 @@ class _CudaPhaseTrace:
         return seconds
 
 
-def _learning_rate(optimizer, configuration, update: int) -> float:
+def _learning_rate(
+    optimizer,
+    configuration,
+    update: int,
+) -> float:
     values = configuration["optimizer"]
     maximum = float(values["learning_rate"])
     total = int(values["onecycle_total_updates"])
-    warmup = max(1, round(total * float(values["onecycle_pct_start"])))
+    warmup_fraction = float(values["onecycle_pct_start"])
     initial = maximum / float(values["onecycle_div_factor"])
     final = initial / float(values["onecycle_final_div_factor"])
-    if update < warmup:
-        progress = update / warmup
+    coordinate = min(max(update / max(total, 1), 0.0), 1.0)
+    if coordinate < warmup_fraction:
+        progress = coordinate / max(warmup_fraction, 1.0e-12)
         result = initial + 0.5 * (maximum - initial) * (
             1.0 - math.cos(math.pi * progress)
         )
     else:
-        progress = min((update - warmup) / max(1, total - warmup), 1.0)
+        progress = min(
+            (coordinate - warmup_fraction)
+            / max(1.0 - warmup_fraction, 1.0e-12),
+            1.0,
+        )
         result = final + 0.5 * (maximum - final) * (
             1.0 + math.cos(math.pi * progress)
         )
@@ -419,6 +429,9 @@ def train(
 
     model_values = configuration["model"]
     training = configuration["training"]
+    configured_row_capacity = int(
+        training.get("sparse_workspace_row_capacity", 65536)
+    )
     dtype = DTYPES[str(model_values["dtype"])]
     model = cast(
         SparseMultiLODContinuousSpectralImageTokenizer,
@@ -432,10 +445,13 @@ def train(
         data_configuration=configuration["data"],
         device=device,
     )
-    policy = training["policy_sampling"]
     physical = int(training["physical_microbatch"])
     curriculum = ScaleSupportCurriculum.from_configuration(
         training["resolution_curriculum"]
+    )
+    configured_scale_capacity = max(
+        curriculum.active_scale_count,
+        int(getattr(data_module.source, "initial_scale_capacity", 0)),
     )
     sampling_distribution = SparseTaskDataDistribution.from_configuration(
         training["task_data_distribution"]
@@ -472,6 +488,10 @@ def train(
             training["resolution_curriculum"],
             state=state["resolution_curriculum"],
         )
+        configured_scale_capacity = max(
+            configured_scale_capacity,
+            curriculum.active_scale_count,
+        )
 
     island_id = 0 if deployment is None else int(deployment["island_id"])
     island_count = 1 if deployment is None else int(deployment["island_count"])
@@ -500,9 +520,12 @@ def train(
         coefficients = _retire_source(data_module, initial[2])
         initial_slot = initial[2].slot_index
         initial_capacity = (
-            coefficients.values.shape[0],
+            configured_row_capacity,
             coefficients.document_scale_counts.shape[0],
-            coefficients.ground_truth_scale_squared_sums.shape[1],
+            max(
+                coefficients.ground_truth_scale_squared_sums.shape[1],
+                configured_scale_capacity,
+            ),
         )
         token_workspaces[initial_slot] = (
             allocate_sparse_coefficient_token_workspace(
@@ -611,7 +634,11 @@ def train(
     )
     model_workspace = None
     loss_workspace = None
-    model_capacity = (0, 0, 0)
+    model_capacity = (
+        configured_row_capacity,
+        physical,
+        configured_scale_capacity,
+    )
     policy_arena = allocate_sparse_policy_operand_arena(
         next(model.parameters()), document_capacity=physical
     )
@@ -639,6 +666,101 @@ def train(
         if not diloco_enabled
         else int(diloco_values["outer_interval_optimizer_steps"])
     )
+    pending_source = None
+    successor_configuration = configuration.get("auxiliary_losses", {}).get(
+        "epsilon_successor"
+    )
+    successor_log_epsilons = (
+        None
+        if successor_configuration is None
+        else torch.tensor(
+            tuple(
+                math.log(float(value))
+                for value in configuration["data"]["epsilon_successor_targets"][
+                    "relative_epsilons"
+                ]
+            ),
+            dtype=torch.float32,
+            device=device,
+        )
+    )
+    intermittent_configuration = configuration["evaluation"]["intermittent"]
+    intermittent_island = island_id in tuple(
+        int(value) for value in intermittent_configuration["island_ids"]
+    )
+    intermittent_callback = (
+        checkpoint_evaluation_callback(
+            project_root=ROOT,
+            device=str(intermittent_configuration["device"]),
+            cuda_visible_devices=str(
+                intermittent_configuration["cuda_visible_devices"]
+            ),
+            cpu_affinity=tuple(
+                int(value)
+                for value in intermittent_configuration["cpu_affinity"]
+            ),
+            intraop_threads=int(intermittent_configuration["intraop_threads"]),
+            profile=str(intermittent_configuration["profile"]),
+            last_complete_scales=int(
+                intermittent_configuration["last_complete_scales"]
+            ),
+            evaluation_entrypoint=(
+                "tools/eval_sit_sparse_multilod_checkpoint.py"
+            ),
+        )
+        if bool(intermittent_configuration["enabled"])
+        else None
+    )
+    mirror_destination = configuration["checkpoint"].get(
+        "mirror_destination"
+    )
+    mirror_callback = (
+        checkpoint_mirror_callback(str(mirror_destination))
+        if mirror_destination
+        else None
+    )
+    intermittent_writer = (
+        AsyncInferenceCheckpointWriter(
+            model,
+            device=device,
+            after_save=tuple(
+                callback
+                for callback in (
+                    intermittent_callback,
+                    mirror_callback,
+                )
+                if callback is not None
+            ),
+        )
+        if (
+            rank == 0
+            and intermittent_island
+            and (intermittent_callback is not None or mirror_callback is not None)
+        )
+        else None
+    )
+
+    def enqueue_evaluation(role: str, *, wait: bool = False) -> bool:
+        if intermittent_writer is None:
+            return False
+        return intermittent_writer.enqueue(
+            _checkpoint_path(
+                configuration,
+                f"{role}_step_{int(state['steps']):06d}.pt",
+            ),
+            model=model,
+            wait=wait,
+            envelope={
+                "format": CHECKPOINT_FORMAT,
+                "checkpoint_role": role,
+                "resume_capable": False,
+                "configuration": configuration,
+                "training_state": dict(state),
+            },
+        )
+
+    if checkpoint is None:
+        enqueue_evaluation("initial_evaluation")
 
     def apply_control(observation, payload, *, wait: bool) -> bool:
         nonlocal latest_curriculum
@@ -664,8 +786,12 @@ def train(
             }
             return True
 
-        a_observations = int(values["a_estimator_documents"][0])
-        b_observations = int(values["b_estimator_documents"][0])
+        a_observations = sum(
+            int(value) for value in values["a_estimator_documents"]
+        )
+        b_observations = sum(
+            int(value) for value in values["b_estimator_documents"]
+        )
         if a_observations == 0 or b_observations == 0:
             latest_curriculum = {
                 "active_scale_count": curriculum.active_scale_count,
@@ -715,40 +841,44 @@ def train(
             pending_control[0][0], pending_control[0][1], wait=False
         ):
             pending_control.popleft()
-        training_fraction = min(
-            1.0,
-            float(state["training_seconds"])
-            / max(float(training["maximum_training_seconds"]), 1.0e-12),
-        )
-        a_quality = estimator_probability_from_route_nll(
-            float(state["a_route_nll_ema"])
-        )
-        b_quality = estimator_probability_from_route_nll(
-            float(state["b_route_nll_ema"])
-        )
-        sampled_distribution = sampling_distribution.values(
-            training_fraction,
-            a_quality=a_quality,
-            b_quality=b_quality,
-        )
-        current = _stage_source(
-            data_module,
-            configuration,
-            images_seen=int(state["images_seen"]),
-            scale_count=curriculum.active_scale_count,
-            rank=rank,
-            island_id=island_id,
-            island_count=island_count,
-            depth_step_probability=sampled_distribution[
-                "depth_step_probability"
-            ],
-            epsilon_anchor_probability=sampled_distribution[
-                "epsilon_anchor_probability"
-            ],
-            source_member_weights=sampling_distribution.source_weights(
-                training_fraction
-            ),
-        )
+        if pending_source is None:
+            training_fraction = min(
+                1.0,
+                float(state["training_seconds"])
+                / max(float(training["maximum_training_seconds"]), 1.0e-12),
+            )
+            a_quality = estimator_probability_from_route_nll(
+                float(state["a_route_nll_ema"])
+            )
+            b_quality = estimator_probability_from_route_nll(
+                float(state["b_route_nll_ema"])
+            )
+            sampled_distribution = sampling_distribution.values(
+                training_fraction,
+                a_quality=a_quality,
+                b_quality=b_quality,
+            )
+            current = _stage_source(
+                data_module,
+                configuration,
+                images_seen=int(state["images_seen"]),
+                scale_count=curriculum.active_scale_count,
+                rank=rank,
+                island_id=island_id,
+                island_count=island_count,
+                depth_step_probability=sampled_distribution[
+                    "depth_step_probability"
+                ],
+                epsilon_anchor_probability=sampled_distribution[
+                    "epsilon_anchor_probability"
+                ],
+                source_member_weights=sampling_distribution.source_weights(
+                    training_fraction
+                ),
+            )
+        else:
+            current, sampled_distribution, training_fraction = pending_source
+            pending_source = None
         phase_trace.end("source_operand_staging")
         coefficients = _retire_source(data_module, current[2])
         phase_trace.end("source_coefficient_production")
@@ -756,7 +886,11 @@ def train(
         scales = coefficients.ground_truth_scale_squared_sums.shape[1]
         rows = coefficients.values.shape[0]
         slot_index = current[2].slot_index
-        required_token_capacity = (rows, documents, scales)
+        required_token_capacity = (
+            max(rows, configured_row_capacity),
+            documents,
+            max(scales, configured_scale_capacity),
+        )
         if any(
             required > available
             for required, available in zip(
@@ -765,27 +899,66 @@ def train(
         ):
             token_workspaces[slot_index] = allocate_sparse_coefficient_token_workspace(
                 coefficients.values,
-                row_capacity=rows,
+                row_capacity=required_token_capacity[0],
                 document_capacity=documents,
-                scale_capacity=scales,
+                scale_capacity=required_token_capacity[2],
                 metadata_descriptor_width=metadata_descriptor_width,
             )
             token_capacities[slot_index] = required_token_capacity
         prepared = data_module.prepare_ground_truth_batch(
             coefficients, token_workspaces[slot_index]
         )
-        required_model_capacity = (rows, documents, scales)
-        if any(
+        next_training_fraction = min(
+            1.0,
+            (carried_seconds + time.perf_counter() - run_started)
+            / max(float(training["maximum_training_seconds"]), 1.0e-12),
+        )
+        next_sampled_distribution = sampling_distribution.values(
+            next_training_fraction,
+            a_quality=estimator_probability_from_route_nll(
+                float(state["a_route_nll_ema"])
+            ),
+            b_quality=estimator_probability_from_route_nll(
+                float(state["b_route_nll_ema"])
+            ),
+        )
+        pending_source = (
+            _stage_source(
+                data_module,
+                configuration,
+                images_seen=int(state["images_seen"]) + image_stride,
+                scale_count=curriculum.active_scale_count,
+                rank=rank,
+                island_id=island_id,
+                island_count=island_count,
+                depth_step_probability=next_sampled_distribution[
+                    "depth_step_probability"
+                ],
+                epsilon_anchor_probability=next_sampled_distribution[
+                    "epsilon_anchor_probability"
+                ],
+                source_member_weights=sampling_distribution.source_weights(
+                    next_training_fraction
+                ),
+            ),
+            dict(next_sampled_distribution),
+            next_training_fraction,
+        )
+        required_model_capacity = (
+            max(rows, configured_row_capacity),
+            documents,
+            max(scales, configured_scale_capacity),
+        )
+        if model_workspace is None or any(
             required > available
             for required, available in zip(
                 required_model_capacity, model_capacity, strict=True
             )
         ):
-            model_capacity = tuple(
-                max(required, max(1, available) * 2)
-                for required, available in zip(
-                    required_model_capacity, model_capacity, strict=True
-                )
+            model_capacity = (
+                max(required_model_capacity[0], model_capacity[0]),
+                max(documents, model_capacity[1]),
+                max(scales, model_capacity[2]),
             )
             model_workspace = model.allocate_execution_workspace(
                 coefficients.values,
@@ -806,6 +979,12 @@ def train(
                 scale_weights=tuple(
                     float(value)
                     for value in configuration["loss"]["scale_weights"]
+                ),
+                inactive_leakage_scale_weights=tuple(
+                    float(value)
+                    for value in configuration["loss"][
+                        "inactive_leakage_scale_weights"
+                    ]
                 ),
                 prediction_dtype=dtype,
             )
@@ -849,9 +1028,7 @@ def train(
             device=device,
         )
 
-        model_attempts = 0
         while True:
-            model_attempts += 1
             model_forward = model(
                 prepared,
                 workspace=model_workspace,
@@ -872,79 +1049,101 @@ def train(
                 rvq_rng_counter=int(state["steps"]),
                 rvq_rng_seed=int(runtime["cuda_seed"]),
             )
-            phase_trace.end("model_forward")
-            overflow_observation.publish(
+            route_status, required_route_rows = overflow_observation.observe(
                 model_forward,
                 synchronize_ranks=world_size > 1 and not diloco_enabled,
             )
-            phase_trace.end("route_status_publication")
-            losses = sparse_multilod_losses(
+            if route_status == 0:
+                break
+            model_capacity = (
+                max(required_route_rows, model_capacity[0] * 2),
+                model_capacity[1],
+                model_capacity[2],
+            )
+            model_workspace = model.allocate_execution_workspace(
+                coefficients.values,
+                row_capacity=model_capacity[0],
+                document_capacity=model_capacity[1],
+                scale_capacity=model_capacity[2],
+            )
+            loss_workspace = allocate_sparse_multilod_loss_workspace(
+                coefficients.values,
+                row_capacity=model_capacity[0],
+                row_width=max(model.config.patch_dimensions),
+                document_capacity=model_capacity[1],
+                scale_capacity=model_capacity[2],
+                relative_epsilons=tuple(
+                    float(value)
+                    for value in configuration["loss"]["relative_epsilons"]
+                ),
+                scale_weights=tuple(
+                    float(value)
+                    for value in configuration["loss"]["scale_weights"]
+                ),
+                inactive_leakage_scale_weights=tuple(
+                    float(value)
+                    for value in configuration["loss"][
+                        "inactive_leakage_scale_weights"
+                    ]
+                ),
+                prediction_dtype=dtype,
+            )
+        phase_trace.end("model_forward")
+        phase_trace.end("route_status_publication")
+        losses = sparse_multilod_losses(
                 model_forward,
                 prepared,
                 configuration=configuration["loss"],
                 workspace=loss_workspace,
-                a_route_weight=float(policy["a_loss_weight"]),
-                b_route_weight=float(policy["b_loss_weight"]),
-                route_rvq_weight=float(policy["rvq_fit_weight"]),
                 metadata_rvq_weight=model.config.metadata_rvq_fit_loss_weight,
                 field_log_epsilon=field_log_epsilon,
                 accumulation_dtype=DTYPES[
                     str(configuration["loss"]["accumulation_dtype"])
                 ],
+        )
+        successor_losses = None
+        if successor_configuration is not None:
+            successor_predictions = model.predict_epsilon_successors(
+                model_forward,
+                successor_log_epsilons,
             )
-            phase_trace.end("loss")
-            overflow, required_rows = overflow_observation.collect()
-            phase_trace.end("capacity_observation")
-            if not overflow:
-                break
-            if required_rows > model_capacity[0]:
-                model_capacity = (
-                    max(required_rows, model_capacity[0] * 2),
-                    model_capacity[1],
-                    model_capacity[2],
-                )
-                model_workspace = model.allocate_execution_workspace(
-                    coefficients.values,
-                    row_capacity=model_capacity[0],
-                    document_capacity=model_capacity[1],
-                    scale_capacity=model_capacity[2],
-                )
-                loss_workspace = allocate_sparse_multilod_loss_workspace(
-                    coefficients.values,
-                    row_capacity=model_capacity[0],
-                    row_width=max(model.config.patch_dimensions),
-                    document_capacity=model_capacity[1],
-                    scale_capacity=model_capacity[2],
-                    relative_epsilons=tuple(
-                        float(value)
-                        for value in configuration["loss"]["relative_epsilons"]
-                    ),
-                    scale_weights=tuple(
-                        float(value)
-                        for value in configuration["loss"]["scale_weights"]
-                    ),
-                    prediction_dtype=dtype,
-                )
+            successor_losses = counted_epsilon_successor_losses(
+                successor_predictions,
+                model_forward.auxiliary_states,
+                successor_log_epsilons,
+                teacher_weight=float(successor_configuration["teacher_weight"]),
+                student_weight=float(successor_configuration["student_weight"]),
+                decoder_weight=float(successor_configuration["decoder_weight"]),
+                information_gap_weight=float(
+                    successor_configuration["information_gap_weight"]
+                ),
+                workspace=loss_workspace,
+            )
+        optimization_objective = losses.total + (
+            0.0 if successor_losses is None else successor_losses.total
+        )
+        phase_trace.end("loss")
 
         control_step = (int(state["steps"]) + 1) % control_interval == 0
         report_step = (int(state["steps"]) + 1) % telemetry_interval == 0
 
         synchronizer.zero()
         synchronizer.begin_microbatch(final=True)
-        losses.total.backward()
-        wait_for_deferred_parameter_gradients(gradient_completion_anchor)
+        optimization_objective.backward()
+        if model.human_sand_execution_workspace.weight_gradient_storage is not None:
+            wait_for_deferred_parameter_gradients(gradient_completion_anchor)
         synchronizer.accumulate()
         synchronizer.finish()
         phase_trace.end("backward_and_gradient_reduction")
 
         gradient_norm, finite = synchronizer.norm_and_finiteness()
-        gradient_scale = (
-            gradient_norm.new_tensor(
-                float(optimizer_values["maximum_gradient_norm"])
-            )
-            / gradient_norm.clamp_min(1.0e-12)
-        ).clamp_max(1.0)
-        torch._foreach_mul_(synchronizer.gradients(), gradient_scale)
+        maximum_gradient_norm = optimizer_values.get("maximum_gradient_norm")
+        if maximum_gradient_norm is not None:
+            gradient_scale = (
+                gradient_norm.new_tensor(float(maximum_gradient_norm))
+                / gradient_norm.clamp_min(1.0e-12)
+            ).clamp_max(1.0)
+            torch._foreach_mul_(synchronizer.gradients(), gradient_scale)
         if report_step:
             gradient_finite_fractions = torch.stack(tuple(
                 torch.isfinite(gradient).to(torch.float32).mean()
@@ -982,7 +1181,9 @@ def train(
             distributed.all_reduce(finite_value, op=distributed.ReduceOp.MIN)
         finite_since_report.mul_(finite_value)
         learning_rate = _learning_rate(
-            optimizer, configuration, int(state["optimizer_updates"])
+            optimizer,
+            configuration,
+            int(state["optimizer_updates"]),
         )
         optimizer.step(found_inf=1 - finite_value)
         next_update = int(state["optimizer_updates"]) + 1
@@ -1039,46 +1240,55 @@ def train(
                 "b_estimator_documents": b_authored.sum().reshape(1),
                 "a_ground_truth_rows": (
                     ground_truth_counts * a_authored_scales
-                ).sum(0, keepdim=True),
+                ),
                 "a_ground_truth_capacities": (
                     coefficients.scale_capacities * a_authored_scales
-                ).sum(0, keepdim=True),
+                ),
                 "b_ground_truth_rows": (
                     ground_truth_counts * b_authored_scales
-                ).sum(0, keepdim=True),
+                ),
                 "b_ground_truth_capacities": (
                     coefficients.scale_capacities * b_authored_scales
-                ).sum(0, keepdim=True),
+                ),
                 "a_sampled_rows": (
                     a_counts * a_authored_scales
-                ).sum(0, keepdim=True),
+                ),
                 "b_sampled_rows": (
                     b_counts * b_authored_scales
-                ).sum(0, keepdim=True),
+                ),
                 "public_route_tokens": (
                     route_tokens_by_document * b_authored
-                ).sum().reshape(1),
+                ),
                 "metadata_tokens": (
                     metadata_tokens_by_document * b_authored
-                ).sum().reshape(1),
+                ),
                 "geometry_words": (
-                    b_authored.sum()
+                    b_authored
                     * model_forward.encoding.geometry_word_count
                     // max(documents, 1)
-                ).reshape(1),
+                ),
             }
             control_world_size = (
                 world_size if world_size > 1 and not diloco_enabled else 1
             )
             if control_world_size > 1:
-                for value in control_values.values():
-                    distributed.all_reduce(value)
+                for name in ("a_route_nll", "b_route_nll"):
+                    distributed.all_reduce(control_values[name])
                 control_values["a_route_nll"].div_(control_world_size)
                 control_values["b_route_nll"].div_(control_world_size)
+                for name in tuple(control_values):
+                    if name in ("a_route_nll", "b_route_nll"):
+                        continue
+                    value = control_values[name].contiguous()
+                    gathered = value.new_empty(
+                        (value.shape[0] * control_world_size, *value.shape[1:])
+                    )
+                    distributed.all_gather_into_tensor(gathered, value)
+                    control_values[name] = gathered
             pending_control.append((
                 _AsynchronousObservation(control_values),
                 {
-                    "documents": 1,
+                    "documents": documents * control_world_size,
                     "scales": scales,
                 },
             ))
@@ -1126,9 +1336,28 @@ def train(
                 model_forward.decoding.logical_row_count,
                 valid_counts=model_forward.on_policy_targets.valid_counts,
             )
+            a_document_route_fit = counted_epsilon_ztc_document_field_fit(
+                model_forward.auxiliary_states.a_estimate.field.log_critical_epsilon,
+                model_forward.auxiliary_states.a_estimate.field.precision,
+                model_forward.auxiliary_states.a_estimate.program.field.log_critical_epsilon,
+                model_forward.auxiliary_states.a_estimate.program.field.precision,
+                model_workspace.a_rvq.document_offsets,
+                model_forward.auxiliary_states.a_field_logical_row_count,
+                loss_workspace.a_document_route_fit,
+            )
+            b_document_route_fit = counted_epsilon_ztc_document_field_fit(
+                model_forward.auxiliary_states.b_estimate.field.log_critical_epsilon,
+                model_forward.auxiliary_states.b_estimate.field.precision,
+                model_forward.auxiliary_states.b_estimate.program.field.log_critical_epsilon,
+                model_forward.auxiliary_states.b_estimate.program.field.precision,
+                model_workspace.b_rvq.document_offsets,
+                model_forward.auxiliary_states.b_field_logical_row_count,
+                loss_workspace.b_document_route_fit,
+            )
             values = transfer_tensors({
-                "optimization_objective": losses.total,
+                "optimization_objective": optimization_objective,
                 "reconstruction_loss": losses.coefficient,
+                "epsilon_ztc_field_objective": losses.epsilon_ztc_field,
                 "support_total_by_scale": losses.support_total_by_scale,
                 "support_prefix_by_scale": losses.support_prefix_by_scale,
                 "support_band_relative_by_scale": (
@@ -1174,6 +1403,18 @@ def train(
                 "b_route_accuracy": losses.b_route_accuracy,
                 "a_route_perplexity": losses.a_route_perplexity,
                 "b_route_perplexity": losses.b_route_perplexity,
+                **(
+                    {}
+                    if successor_losses is None
+                    else {
+                        "successor_teacher_nll": successor_losses.teacher_nll,
+                        "successor_student_nll": successor_losses.student_nll,
+                        "successor_decoder_nll": successor_losses.decoder_nll,
+                        "successor_information_gap": successor_losses.information_gap,
+                        "successor_teacher_accuracy": successor_losses.teacher_accuracy,
+                        "successor_decoder_accuracy": successor_losses.decoder_accuracy,
+                    }
+                ),
                 "a_epsilon_ztc_target_nll": losses.a_target_nll,
                 "a_epsilon_ztc_unquantized_accuracy": (
                     losses.a_unquantized_accuracy
@@ -1189,6 +1430,36 @@ def train(
                 "a_route_latent_fit": model_forward.encoding.a_route_latent_fit_loss,
                 "b_route_field_fit": model_forward.encoding.b_route_field_fit_loss,
                 "b_route_latent_fit": model_forward.encoding.b_route_latent_fit_loss,
+                "a_route_code_entropy_bits": (
+                    model_forward.encoding.a_route_entropy_bits_per_document
+                ),
+                "b_route_code_entropy_bits": (
+                    model_forward.encoding.b_route_entropy_bits_per_document
+                ),
+                "a_route_code_token_ids": (
+                    model_forward.auxiliary_states.a_estimate.program.token_ids
+                ),
+                "b_route_code_token_ids": (
+                    model_forward.auxiliary_states.b_estimate.program.token_ids
+                ),
+                "a_route_code_document_offsets": (
+                    model_forward.auxiliary_states.a_estimate.program
+                    .token_document_offsets
+                ),
+                "b_route_code_document_offsets": (
+                    model_forward.auxiliary_states.b_estimate.program
+                    .token_document_offsets
+                ),
+                "a_route_code_active_stage_counts": (
+                    model_forward.auxiliary_states.a_estimate.program
+                    .active_stage_counts
+                ),
+                "b_route_code_active_stage_counts": (
+                    model_forward.auxiliary_states.b_estimate.program
+                    .active_stage_counts
+                ),
+                "a_route_document_field_fit": a_document_route_fit,
+                "b_route_document_field_fit": b_document_route_fit,
                 "a_pre_rvq_context_finite": model_forward.auxiliary_states.a_estimate.pre_rvq_context_finite_fraction,
                 "b_pre_rvq_context_finite": model_forward.auxiliary_states.b_estimate.pre_rvq_context_finite_fraction,
                 "a_pre_rvq_field_finite": model_forward.auxiliary_states.a_estimate.pre_rvq_field_finite_fraction,
@@ -1240,6 +1511,10 @@ def train(
                 ),
                 "a_selected_fraction": policy_arena.a_estimator_selections[:documents].float().mean(),
                 "b_selected_fraction": policy_arena.b_estimator_selections[:documents].float().mean(),
+                "dense_control_selected_fraction": (
+                    ~policy_arena.a_estimator_selections[:documents]
+                    & ~policy_arena.b_estimator_selections[:documents]
+                ).float().mean(),
                 "a_rvq_active_stage_count": policy_arena.a_rvq_active_stage_counts[:documents].float().mean(),
                 "b_rvq_active_stage_count": policy_arena.b_rvq_active_stage_counts[:documents].float().mean(),
                 "ground_truth_rows": coefficients.logical_row_count,
@@ -1302,6 +1577,56 @@ def train(
             def scalar(name):
                 return values[name][0]
 
+            def rvq_code_statistics(prefix):
+                stage_count = model.config.epsilon_ztc_field.rvq_stage_count
+                codebook_size = (
+                    model.config.epsilon_ztc_field.rvq_codebook_size
+                )
+                active = tuple(
+                    int(value)
+                    for value in values[
+                        f"{prefix}_route_code_active_stage_counts"
+                    ][:documents]
+                )
+                offsets = tuple(
+                    int(value)
+                    for value in values[
+                        f"{prefix}_route_code_document_offsets"
+                    ][: documents + 1]
+                )
+                tokens = values[f"{prefix}_route_code_token_ids"]
+                document_fit = values[f"{prefix}_route_document_field_fit"]
+                prefix_histogram = [0] * (stage_count + 1)
+                usage = [[0] * codebook_size for _ in range(stage_count)]
+                fit_total = [0.0] * (stage_count + 1)
+                fit_count = [0] * (stage_count + 1)
+                for document, count in enumerate(active):
+                    prefix_histogram[count] += 1
+                    fit_total[count] += float(document_fit[document])
+                    fit_count[count] += 1
+                    begin = offsets[document]
+                    for stage in range(count):
+                        usage[stage][int(tokens[begin + stage])] += 1
+                return {
+                    "entropy_bits": scalar(
+                        f"{prefix}_route_code_entropy_bits"
+                    ),
+                    "prefix_length_histogram": prefix_histogram,
+                    "code_usage_by_stage": usage,
+                    "field_fit_by_prefix_length": [
+                        {
+                            "prefix_tokens": count,
+                            "documents": fit_count[count],
+                            "mean": (
+                                fit_total[count] / fit_count[count]
+                                if fit_count[count]
+                                else None
+                            ),
+                        }
+                        for count in range(stage_count + 1)
+                    ],
+                }
+
             nonfinite_gradient_parameters = {
                 name: {
                     "nonfinite_coordinates": int(nonfinite_count),
@@ -1352,14 +1677,16 @@ def train(
                 "training_seconds": state["training_seconds"],
                 "images_per_second": report_images / report_seconds,
                 "phase_seconds": phase_seconds,
-                "model_calls_this_update": model_attempts,
-                "capacity_replays_this_update": model_attempts - 1,
+                "model_calls_this_update": 1,
                 "optimizer_update_applied": bool(scalar("finite_update")),
                 "model_call_documents": physical,
                 "active_scale_count": curriculum.active_scale_count,
                 "workspace_row_capacity": model_capacity[0],
                 "learning_rate": learning_rate,
                 "loss": scalar("reconstruction_loss"),
+                "epsilon_ztc_field_objective": scalar(
+                    "epsilon_ztc_field_objective"
+                ),
                 "optimization_objective": scalar("optimization_objective"),
                 "loss_components": {
                     "total": values["support_total_by_scale"],
@@ -1410,6 +1737,24 @@ def train(
                 "b_route_accuracy": scalar("b_route_accuracy"),
                 "a_route_perplexity": scalar("a_route_perplexity"),
                 "b_route_perplexity": scalar("b_route_perplexity"),
+                "epsilon_successor": (
+                    None
+                    if successor_losses is None
+                    else {
+                        "teacher_nll": scalar("successor_teacher_nll"),
+                        "student_nll": scalar("successor_student_nll"),
+                        "decoder_nll": scalar("successor_decoder_nll"),
+                        "information_gap": scalar(
+                            "successor_information_gap"
+                        ),
+                        "teacher_accuracy": scalar(
+                            "successor_teacher_accuracy"
+                        ),
+                        "decoder_accuracy": scalar(
+                            "successor_decoder_accuracy"
+                        ),
+                    }
+                ),
                 "a_epsilon_ztc_target_nll": scalar(
                     "a_epsilon_ztc_target_nll"
                 ),
@@ -1435,6 +1780,9 @@ def train(
                 "b_estimator_probability": b_probability,
                 "a_estimator_selection_fraction": scalar("a_selected_fraction"),
                 "b_estimator_selection_fraction": scalar("b_selected_fraction"),
+                "dense_control_selection_fraction": scalar(
+                    "dense_control_selected_fraction"
+                ),
                 "a_rvq_active_stage_count": scalar(
                     "a_rvq_active_stage_count"
                 ),
@@ -1463,6 +1811,10 @@ def train(
                 "a_epsilon_ztc_latent_fit_loss": scalar("a_route_latent_fit"),
                 "b_epsilon_ztc_field_fit_loss": scalar("b_route_field_fit"),
                 "b_epsilon_ztc_latent_fit_loss": scalar("b_route_latent_fit"),
+                "rvq_route_codes": {
+                    "a": rvq_code_statistics("a"),
+                    "b": rvq_code_statistics("b"),
+                },
                 "a_pre_rvq_context_finite_fraction": scalar(
                     "a_pre_rvq_context_finite"
                 ),
@@ -1596,20 +1948,18 @@ def train(
             while pending_control:
                 observation, payload = pending_control.popleft()
                 apply_control(observation, payload, wait=True)
-            _save(
-                _checkpoint_path(configuration, f"step_{state['steps']:06d}.pt"),
-                model,
-                optimizer,
-                state,
-                configuration,
-                diloco,
-                rank,
-            )
+            enqueue_evaluation("periodic_evaluation")
             next_checkpoint += checkpoint_interval
 
     while pending_control:
         observation, payload = pending_control.popleft()
         apply_control(observation, payload, wait=True)
+    if pending_source is not None:
+        unused, _distribution, _fraction = pending_source
+        _retire_source(data_module, unused[2])
+        data_module.release_coefficient_program(
+            unused[2], torch.cuda.current_stream(device)
+        )
     state["resolution_curriculum"] = curriculum.state_dict()
     if diloco is not None:
         diloco.finish(
@@ -1617,7 +1967,10 @@ def train(
             example_end=int(state["local_images_seen"]),
         )
     final_path = _checkpoint_path(configuration, "final.pt")
+    enqueue_evaluation("final_evaluation", wait=True)
     _save(final_path, model, optimizer, state, configuration, diloco, rank)
+    if intermittent_writer is not None:
+        intermittent_writer.finish()
     telemetry.close()
     if world_size > 1:
         distributed.destroy_process_group()

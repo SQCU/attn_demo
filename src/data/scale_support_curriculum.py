@@ -180,6 +180,36 @@ class ScaleSupportCurriculum:
             entropy(midpoint) - 0.5 * (entropy(target) + entropy(observed))
         ) / math.log(2.0)
 
+    @staticmethod
+    def _document_distribution_js(
+        target: Sequence[float],
+        observed: Sequence[float],
+        *,
+        bins: int = 16,
+    ) -> float:
+        """Compare complete per-document sparsity laws, not only their mean."""
+
+        if not target and not observed:
+            return 0.0
+        left = [0.0] * bins
+        right = [0.0] * bins
+        for value in target:
+            left[min(int(max(0.0, min(1.0, value)) * bins), bins - 1)] += 1.0
+        for value in observed:
+            right[min(int(max(0.0, min(1.0, value)) * bins), bins - 1)] += 1.0
+        left_total = max(sum(left), 1.0)
+        right_total = max(sum(right), 1.0)
+        left = [value / left_total for value in left]
+        right = [value / right_total for value in right]
+        result = 0.0
+        for l_value, r_value in zip(left, right, strict=True):
+            midpoint = 0.5 * (l_value + r_value)
+            if l_value > 0.0:
+                result += 0.5 * l_value * math.log2(l_value / midpoint)
+            if r_value > 0.0:
+                result += 0.5 * r_value * math.log2(r_value / midpoint)
+        return result
+
     def _record(
         self,
         minimum_sparsity_ratio: float,
@@ -312,6 +342,8 @@ class ScaleSupportCurriculum:
         b_occupied_row_similarity_by_scale = []
         a_occupancy_js_by_scale = []
         b_occupancy_js_by_scale = []
+        a_document_sparsity_js_by_scale = []
+        b_document_sparsity_js_by_scale = []
         deficient_scales = []
         unobserved_scales = []
         for scale in range(self.active_scale_count):
@@ -382,6 +414,48 @@ class ScaleSupportCurriculum:
             b_js = self._bernoulli_js(
                 b_ground_truth_occupancy, b_occupancy
             )
+            a_document_target = [
+                1.0 - rows[scale] / capacities[scale]
+                for rows, capacities in zip(
+                    document_scale_a_ground_truth_rows,
+                    document_scale_a_capacities,
+                    strict=True,
+                )
+                if scale < len(capacities) and capacities[scale] > 0
+            ]
+            a_document_sampled = [
+                1.0 - rows[scale] / capacities[scale]
+                for rows, capacities in zip(
+                    document_scale_a_sampled_rows,
+                    document_scale_a_capacities,
+                    strict=True,
+                )
+                if scale < len(capacities) and capacities[scale] > 0
+            ]
+            b_document_target = [
+                1.0 - rows[scale] / capacities[scale]
+                for rows, capacities in zip(
+                    document_scale_b_ground_truth_rows,
+                    document_scale_b_capacities,
+                    strict=True,
+                )
+                if scale < len(capacities) and capacities[scale] > 0
+            ]
+            b_document_sampled = [
+                1.0 - rows[scale] / capacities[scale]
+                for rows, capacities in zip(
+                    document_scale_b_sampled_rows,
+                    document_scale_b_capacities,
+                    strict=True,
+                )
+                if scale < len(capacities) and capacities[scale] > 0
+            ]
+            a_document_js = self._document_distribution_js(
+                a_document_target, a_document_sampled
+            )
+            b_document_js = self._document_distribution_js(
+                b_document_target, b_document_sampled
+            )
             ground_truth_sparsity_by_scale.append(
                 0.5 * (a_ground_truth_sparsity + b_ground_truth_sparsity)
             )
@@ -393,19 +467,23 @@ class ScaleSupportCurriculum:
             b_occupied_row_similarity_by_scale.append(b_similarity)
             a_occupancy_js_by_scale.append(a_js)
             b_occupancy_js_by_scale.append(b_js)
+            a_document_sparsity_js_by_scale.append(a_document_js)
+            b_document_sparsity_js_by_scale.append(b_document_js)
             if (
                 min(a_sparsity_ratio, b_sparsity_ratio)
                 < self.admission_fraction
                 or min(a_similarity, b_similarity)
                 < self.minimum_occupied_row_similarity
-                or max(a_js, b_js) > self.maximum_occupancy_js
+                or max(a_js, b_js, a_document_js, b_document_js)
+                > self.maximum_occupancy_js
             ):
                 deficient_scales.append(scale)
                 LOGGER.warning(
                     "sparse curriculum scale %d is not GT-commensurate: "
                     "GT_occupancy=%.6f A_occupancy=%.6f B_occupancy=%.6f "
                     "A_sparsity_ratio=%.6f B_sparsity_ratio=%.6f "
-                    "A_similarity=%.6f B_similarity=%.6f A_JS=%.6f B_JS=%.6f",
+                    "A_similarity=%.6f B_similarity=%.6f A_JS=%.6f B_JS=%.6f "
+                    "A_document_JS=%.6f B_document_JS=%.6f",
                     scale,
                     0.5 * (
                         a_ground_truth_occupancy + b_ground_truth_occupancy
@@ -418,6 +496,8 @@ class ScaleSupportCurriculum:
                     b_similarity,
                     a_js,
                     b_js,
+                    a_document_js,
+                    b_document_js,
                 )
 
         a_ground_truth_rows = sum(
@@ -460,7 +540,12 @@ class ScaleSupportCurriculum:
             *a_occupied_row_similarity_by_scale,
             *b_occupied_row_similarity_by_scale,
         )
-        all_divergences = (*a_occupancy_js_by_scale, *b_occupancy_js_by_scale)
+        all_divergences = (
+            *a_occupancy_js_by_scale,
+            *b_occupancy_js_by_scale,
+            *a_document_sparsity_js_by_scale,
+            *b_document_sparsity_js_by_scale,
+        )
         minimum_sparsity_ratio = min(all_sparsity_ratios, default=1.0)
         minimum_occupied_row_similarity = min(all_similarities, default=1.0)
         maximum_occupancy_js = max(all_divergences, default=0.0)
@@ -517,6 +602,12 @@ class ScaleSupportCurriculum:
             ),
             "a_occupancy_js_by_scale": a_occupancy_js_by_scale,
             "b_occupancy_js_by_scale": b_occupancy_js_by_scale,
+            "a_document_sparsity_js_by_scale": (
+                a_document_sparsity_js_by_scale
+            ),
+            "b_document_sparsity_js_by_scale": (
+                b_document_sparsity_js_by_scale
+            ),
             "minimum_occupied_row_similarity": (
                 minimum_occupied_row_similarity
             ),

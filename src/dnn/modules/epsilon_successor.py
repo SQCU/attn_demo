@@ -37,6 +37,25 @@ class EpsilonSuccessorSequencePrediction(NamedTuple):
     logits: torch.Tensor
 
 
+class CountedEpsilonSuccessorSequence(NamedTuple):
+    """One fixed-capacity causal carrier with device-resident terminals."""
+
+    states: torch.Tensor
+    positions: torch.Tensor
+    query_indices: torch.Tensor
+    block_mask: BlockMask
+    packed_terminal: torch.Tensor
+    query_terminal: torch.Tensor
+
+
+class IndependentEpsilonSuccessorPredictions(NamedTuple):
+    """The retained heads evaluated on their own causal presentations."""
+
+    teacher_logits: torch.Tensor
+    student_logits: torch.Tensor | None
+    decoder_logits: torch.Tensor
+
+
 @dataclass(frozen=True, slots=True)
 class EpsilonSuccessorConfig:
     """Independent configurations for the online teacher and early student."""
@@ -139,6 +158,37 @@ class AdaptedCausalAuxiliaryHead(nn.Module):
             sequence.block_mask,
         ))
 
+    def forward_counted_sequence(
+        self,
+        sequence: CountedEpsilonSuccessorSequence,
+        conditions: torch.Tensor,
+    ) -> EpsilonSuccessorSequencePrediction:
+        """Apply the public counted head without reading carrier suffixes."""
+
+        if not isinstance(self.input_projection, nn.Identity):
+            raise RuntimeError(
+                "counted epsilon-successor heads require their configured "
+                "width to equal the residual width"
+            )
+        contextual = self.head.contextualize_masked_counted(
+            sequence.states,
+            sequence.positions,
+            sequence.query_indices,
+            sequence.block_mask,
+            sequence.packed_terminal,
+            sequence.query_terminal,
+        )
+        state_logits = self.head.project_state_counted(
+            contextual,
+            sequence.query_terminal,
+        )
+        condition_logits = self.head.condition_projection(
+            conditions.to(dtype=contextual.dtype)
+        )
+        return EpsilonSuccessorSequencePrediction(
+            logits=state_logits[:, None, :] + condition_logits[None, :, :]
+        )
+
 
 class EpsilonSuccessorPredictor(nn.Module):
     """Apply identical conditional decoding to late and early sequence states."""
@@ -223,6 +273,34 @@ class EpsilonSuccessorPredictor(nn.Module):
             decoder_logits=decoder_logits,
         )
 
+    def forward_independent_counted(
+        self,
+        teacher: CountedEpsilonSuccessorSequence,
+        student: CountedEpsilonSuccessorSequence,
+        decoder: CountedEpsilonSuccessorSequence,
+        conditions: torch.Tensor,
+    ) -> IndependentEpsilonSuccessorPredictions:
+        """Use identical head ABIs on path-specific sparse presentations."""
+
+        teacher_logits = self.teacher.forward_counted_sequence(
+            teacher, conditions
+        ).logits
+        student_logits = (
+            None
+            if self.student is None
+            else self.student.forward_counted_sequence(
+                student, conditions
+            ).logits
+        )
+        decoder_logits = self.decoder.forward_counted_sequence(
+            decoder, conditions
+        ).logits
+        return IndependentEpsilonSuccessorPredictions(
+            teacher_logits=teacher_logits,
+            student_logits=student_logits,
+            decoder_logits=decoder_logits,
+        )
+
 
 __all__ = [
     "EpsilonSuccessorConfig",
@@ -230,4 +308,6 @@ __all__ = [
     "EpsilonSuccessorPredictor",
     "EpsilonSuccessorSequence",
     "EpsilonSuccessorSequencePrediction",
+    "CountedEpsilonSuccessorSequence",
+    "IndependentEpsilonSuccessorPredictions",
 ]

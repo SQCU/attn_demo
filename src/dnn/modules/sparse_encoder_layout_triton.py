@@ -498,10 +498,9 @@ def _sparse_attention_band_kernel(
     while row_start < logical_terminal:
         rows = row_start + lanes
         live = rows < logical_terminal
-        row_documents = _packed_document_id(
+        row_documents = _packed_document_id_from_offsets(
             document_offsets,
             rows,
-            0,
             DOCUMENTS,
             DOCUMENT_BITS,
         )
@@ -546,10 +545,9 @@ def _sparse_attention_band_kernel(
             (block + 1) * ATTENTION_BLOCK - 1,
             logical_terminal - 1,
         )
-        key_end_document = _packed_document_id(
+        key_end_document = _packed_document_id_from_offsets(
             document_offsets,
             key_end_row,
-            0,
             DOCUMENTS,
             DOCUMENT_BITS,
         )

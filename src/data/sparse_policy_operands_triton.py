@@ -157,12 +157,14 @@ def _fill_policy_operands_kernel(
         live & (_uniform_u24(b_draw) < b_probability),
         mask=in_capacity,
     )
-    prefix_span = tl.maximum(maximum_prefix_tokens - minimum_prefix_tokens + 1, 1)
+    prefix_span = tl.maximum(
+        maximum_prefix_tokens - minimum_prefix_tokens + 1, 1
+    ).to(tl.int64)
     a_sampled_count = minimum_prefix_tokens + (
-        (a_count_draw >> 32).to(tl.uint32) % prefix_span
+        (a_count_draw >> 32).to(tl.int64) % prefix_span
     ).to(tl.int32)
     b_sampled_count = minimum_prefix_tokens + (
-        (b_count_draw >> 32).to(tl.uint32) % prefix_span
+        (b_count_draw >> 32).to(tl.int64) % prefix_span
     ).to(tl.int32)
     a_drop = _uniform_u24(a_prefix_draw) < prefix_dropout_probability
     b_drop = _uniform_u24(b_prefix_draw) < prefix_dropout_probability

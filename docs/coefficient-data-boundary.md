@@ -11,7 +11,7 @@ same individual tensors through DLPack without changing the schema.
 
 ## Ownership and publication
 
-`AnalyticSparseMultiLODSource` owns two independent slots. Each slot contains:
+`AnalyticSparseMultiLODSource` owns independently reusable slots. Each slot contains:
 
 - one pinned sample-identity and source-staging arena;
 - one device source-program arena;
@@ -20,16 +20,16 @@ same individual tensors through DLPack without changing the schema.
 
 The caller acquires a free slot and fills its borrowed sample-id span in place.
 Staging writes source operands into that slot and launches traversal on the
-source stream. Retirement polls an event; it never synchronizes the device to
-inspect a live tensor. A successful retirement lends the slot's coefficient
+source stream. Retirement inserts an event dependency into the consuming
+stream; it never synchronizes the host to inspect a live tensor. A successful
+retirement lends the slot's fixed-capacity coefficient
 publication to the caller. Release records the consumer stream, and only that
 event authorizes slot reuse.
 
-Capacity is a storage high-water mark, not a task limit. Kernels publish the
-required capacity and a status tensor. On overflow every physical access is
-bounded, downstream traversal becomes a no-op, and no coefficient publication
-is returned. The outer source grows the affected arena and replays the same
-sample identities. Truncation is not an alternate task definition.
+Capacity is an explicit outer allocation contract, not a sampled task limit.
+Kernels publish required capacity and a status tensor. On overflow every
+physical access is bounded and a device-side failure terminates the transaction;
+there is no growth, replay, or truncation path in the training loop.
 
 ## Flat numerical ABI
 
@@ -77,18 +77,21 @@ allocation changes.
 
 The caller allocates one `SparseCoefficientTokenWorkspace` per independently
 live source slot. `SparseMultiLODDataModule.prepare_ground_truth_batch(
-coefficients, token_workspace)` fills that counted Kcap arena and frames the raw
-ground-truth publication directly as both initial execution and estimator
-supervision. One document-layout kernel writes quantized scale normalization,
-scale prefixes, and document terminals; one row kernel writes the two required
-source/sequence address maps under the device logical row count. There is no
-eager concatenation, contiguous conversion, repeat-interleave map, mask, or
-per-call tensor allocation.
+coefficients, token_workspace)` leaves the source publication borrowed as
+estimator supervision and copies only its sparse live prefix into the
+independently sized NFE arena with one bounded device kernel. This capacity
+boundary is essential: a publisher may reserve 65,536 rows without forcing a
+two-image transformer call to allocate 65,536-row QKV and FFN carriers. The
+device terminal rejects overflow; neither the host nor a dense validity mask
+selects the copied rows.
 
-The method does not pre-sample an alternate execution route or copy
-coefficient storage. Per-document GT/estimator choice is a device operand of
-the sole model forward, while ground truth remains independently available as
-borrowed supervision.
+One document-layout kernel writes quantized scale normalization, scale prefixes,
+and document terminals; one row kernel writes the two required source/sequence
+address maps under that device count. There is no eager concatenation,
+contiguous conversion, repeat-interleave map, coefficient mask, or per-call
+allocation. Per-document GT/estimator choice remains a device operand of the
+sole model forward, while the original source slabs remain independently
+available as borrowed supervision.
 
 Sparse raster primitives use Morton-keyed point indexes. An aligned quadtree
 square is therefore one exact key interval. Row-major bounding intervals are

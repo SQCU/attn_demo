@@ -64,11 +64,15 @@ def allocate_counted_coefficient_projection_workspace(
 def _prepare_interval_kernel(
     source_values,
     valid_counts,
+    document_ids,
+    scale_ids,
+    document_scale_input_scales,
     split_terminal,
     logical_terminal,
     destination,
     detail_count,
     DETAIL: tl.constexpr,
+    SCALE_STRIDE: tl.constexpr,
     ROW_CAPACITY: tl.constexpr,
     SOURCE_WIDTH: tl.constexpr,
     DESTINATION_WIDTH: tl.constexpr,
@@ -88,6 +92,13 @@ def _prepare_interval_kernel(
         source_rows = split + rows if DETAIL else rows
         live = rows < count
         valid = tl.load(valid_counts + source_rows, mask=live, other=0)
+        document = tl.load(document_ids + source_rows, mask=live, other=0)
+        scale = tl.load(scale_ids + source_rows, mask=live, other=0)
+        input_scale = tl.load(
+            document_scale_input_scales + document * SCALE_STRIDE + scale,
+            mask=live,
+            other=1.0,
+        )
         values = tl.load(
             source_values
             + source_rows[:, None] * SOURCE_WIDTH
@@ -98,7 +109,7 @@ def _prepare_interval_kernel(
                 & (columns[None, :] < valid[:, None])
             ),
             other=0.0,
-        )
+        ) * input_scale[:, None]
         tl.store(
             destination + rows[:, None] * DESTINATION_WIDTH + columns[None, :],
             values,
@@ -118,6 +129,9 @@ def prepare_counted_coefficient_projection_operands(
     *,
     values: torch.Tensor,
     valid_counts: torch.Tensor,
+    document_ids: torch.Tensor,
+    scale_ids: torch.Tensor,
+    document_scale_input_scales: torch.Tensor,
     scale_offsets: torch.Tensor,
     logical_row_count: torch.Tensor,
 ) -> tuple[tuple[torch.Tensor, torch.Tensor], tuple[torch.Tensor, torch.Tensor]]:
@@ -134,11 +148,15 @@ def prepare_counted_coefficient_projection_operands(
         )](
             values,
             valid_counts,
+            document_ids,
+            scale_ids,
+            document_scale_input_scales,
             split_terminal,
             logical_row_count,
             destination,
             workspace.detail_count,
             DETAIL=detail,
+            SCALE_STRIDE=document_scale_input_scales.stride(0),
             ROW_CAPACITY=workspace.row_capacity,
             SOURCE_WIDTH=values.shape[1],
             DESTINATION_WIDTH=destination.shape[1],

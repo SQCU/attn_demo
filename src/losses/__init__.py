@@ -4,9 +4,14 @@ from .epsilon_successor import (
     EpsilonSuccessorLosses,
     epsilon_successor_losses,
 )
+from .counted_epsilon_successor import (
+    CountedEpsilonSuccessorLosses,
+    counted_epsilon_successor_losses,
+)
 from .epsilon_ztc_field import (
     EpsilonZTCFieldLosses,
     epsilon_ztc_field_losses,
+    epsilon_ztc_field_objective,
     epsilon_ztc_log_epsilon_schedule,
 )
 from .packed_reconstruction import (
@@ -34,6 +39,7 @@ from .sparse_multilod import (
 
 __all__ = [
     "EpsilonSuccessorLosses",
+    "CountedEpsilonSuccessorLosses",
     "PackedReconstructionLosses",
     "SupportPreservingPrefixLosses",
     "SparseMultiLODLossWorkspace",
@@ -42,8 +48,10 @@ __all__ = [
     "coefficient_reconstruction_losses",
     "allocate_sparse_multilod_loss_workspace",
     "epsilon_successor_losses",
+    "counted_epsilon_successor_losses",
     "EpsilonZTCFieldLosses",
     "epsilon_ztc_field_losses",
+    "epsilon_ztc_field_objective",
     "epsilon_ztc_log_epsilon_schedule",
     "multi_rate_reconstruction_loss",
     "multi_rate_reconstruction_losses",

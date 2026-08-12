@@ -1,0 +1,17 @@
+{
+  "experiment_configuration": "configs/sit_sparse_multilod_candidate_humansand_10min.json",
+  "name": "sit_sparse_multilod_candidate_humansand_fast_backward_diloco_10min",
+  "training": {
+    "maximum_training_seconds": 600.0,
+    "physical_microbatch": 128
+  },
+  "checkpoint": {
+    "directory": "runs/sit_sparse_multilod_candidate_humansand_fast_backward_diloco_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_sparse_multilod_candidate_humansand_fast_backward_diloco_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_sparse_multilod_candidate_humansand_fast_backward_diloco_10min"
+  }
+}

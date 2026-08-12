@@ -1,0 +1,28 @@
+{
+  "training_configuration": "configs/sit_sparse_multilod_candidate_humansand_fast_backward_diloco_10min.json",
+  "remote_project_directory": "/home/user/attn_demo",
+  "islands": {
+    "ws-1": {
+      "host": "ws-1",
+      "island_id": 0,
+      "island_count": 2,
+      "local_processes": 2,
+      "local_rendezvous_address": "127.0.0.1",
+      "local_rendezvous_port": 29763,
+      "role": "listen",
+      "address": "10.77.12.1",
+      "port": 47563
+    },
+    "ws-2": {
+      "host": "ws-2",
+      "island_id": 1,
+      "island_count": 2,
+      "local_processes": 2,
+      "local_rendezvous_address": "127.0.0.1",
+      "local_rendezvous_port": 29763,
+      "role": "connect",
+      "address": "10.77.12.1",
+      "port": 47563
+    }
+  }
+}

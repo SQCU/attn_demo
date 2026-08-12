@@ -29,7 +29,10 @@ from de_fault_transformer.counted_terminal import (
 from src.data.epsilon_ztc_field import EpsilonZTCFieldTargets
 
 from .sparse_packed_attention import build_sparse_packed_local_causal_block_mask
-from .rvq_route_search import residual_vq_route_ids
+from .rvq_route_search import (
+    finite_scalar_residual_route_ids,
+    residual_vq_route_ids,
+)
 from .epsilon_ztc_sparse_projection import (
     sparse_epsilon_ztc_program_contributions,
 )
@@ -131,6 +134,7 @@ class EpsilonZTCFieldEstimatorConfig:
     rvq_codebook_size: int
     rvq_document_latent_dim: int
     rvq_index_bits: int
+    quantizer: str
 
 
 class PackedEpsilonZTCSequence(NamedTuple):
@@ -201,6 +205,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
         codebook_size: int,
         document_latent_dim: int,
         index_bits: int,
+        quantizer: str,
         projection: IndependentProjectionConfig,
         *,
         human_sand_workspace: HumanSandExecutionWorkspace,
@@ -316,6 +321,8 @@ class EpsilonZTCFieldRVQ(nn.Module):
             device=device,
             dtype=torch.float32,
         ))
+        if quantizer not in ("learned_residual_vq", "finite_scalar_residual"):
+            raise ValueError(f"unknown epsilon-ZTC field quantizer {quantizer!r}")
         nn.init.normal_(
             self.atom_codes,
             mean=0.0,
@@ -328,21 +335,41 @@ class EpsilonZTCFieldRVQ(nn.Module):
             std=document_latent_dim**-0.5,
         )
         with torch.no_grad():
-            self.route_codes.bernoulli_(0.5).mul_(2.0).sub_(1.0)
-            self.route_codes.mul_(
-                torch.arange(
-                    1,
-                    stage_count + 1,
-                    dtype=torch.float32,
-                    device=device,
-                ).rsqrt()[:, None, None]
-            )
-            self.route_codes.add_(
-                torch.randn_like(self.route_codes) * 0.01
-            )
+            if quantizer == "finite_scalar_residual":
+                index_bits = (codebook_size - 1).bit_length()
+                if 1 << index_bits != codebook_size:
+                    raise ValueError(
+                        "finite-scalar route codebook size must be a power of two"
+                    )
+                self.route_codes.zero_()
+                stages = torch.arange(stage_count, device=device)[:, None, None]
+                codes = torch.arange(codebook_size, device=device)[None, :, None]
+                bits = torch.arange(index_bits, device=device)[None, None, :]
+                dimensions = (stages * index_bits + bits) % document_latent_dim
+                signs = 2.0 * ((codes >> bits) & 1).to(torch.float32) - 1.0
+                stage_index = stages.expand(stage_count, codebook_size, index_bits)
+                code_index = codes.expand(stage_count, codebook_size, index_bits)
+                self.route_codes[stage_index, code_index, dimensions] = (
+                    signs.expand(stage_count, codebook_size, index_bits)
+                    * (stages.to(torch.float32) + 1.0).rsqrt()
+                )
+            else:
+                self.route_codes.bernoulli_(0.5).mul_(2.0).sub_(1.0)
+                self.route_codes.mul_(
+                    torch.arange(
+                        1,
+                        stage_count + 1,
+                        dtype=torch.float32,
+                        device=device,
+                    ).rsqrt()[:, None, None]
+                )
+                self.route_codes.add_(
+                    torch.randn_like(self.route_codes) * 0.01
+                )
         self.stage_count = stage_count
         self.codebook_size = codebook_size
         self.index_bits = index_bits
+        self.quantizer = quantizer
 
     @staticmethod
     def _document_ids(
@@ -551,7 +578,12 @@ class EpsilonZTCFieldRVQ(nn.Module):
                 dtype=torch.int32,
                 device=latents.device,
             )
-        stage_ids = residual_vq_route_ids(
+        route_search = (
+            finite_scalar_residual_route_ids
+            if self.quantizer == "finite_scalar_residual"
+            else residual_vq_route_ids
+        )
+        stage_ids = route_search(
             latents,
             self.route_codes,
             sampling_temperatures,
@@ -672,6 +704,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
                 self.atom_codes,
                 self.atom_biases,
                 logical_row_count,
+                output=workspace.program_contributions,
             ),
             self.base_field,
             logical_row_count,
@@ -759,6 +792,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
             self.atom_codes,
             self.atom_biases,
             logical_row_count,
+            output=workspace.program_contributions,
         )
         return ContinuousEpsilonZTCField.from_vectors(
             counted_bias(
@@ -950,6 +984,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
             self.atom_codes,
             self.atom_biases,
             logical_row_count,
+            output=workspace.program_contributions,
         )
         reconstructed, public = counted_epsilon_ztc_reconstruction(
             contributions,
@@ -1179,6 +1214,7 @@ class EpsilonZTCFieldEstimator(nn.Module):
             config.rvq_codebook_size,
             config.rvq_document_latent_dim,
             config.rvq_index_bits,
+            config.quantizer,
             projection=config.contextualizer.projection,
             human_sand_workspace=human_sand_workspace,
             device=device,
