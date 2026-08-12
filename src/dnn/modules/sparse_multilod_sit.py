@@ -144,7 +144,7 @@ class SparseMultiLODEncoderExecutionLayout(NamedTuple):
 
 
 class SparseMultiLODEncoding(NamedTuple):
-    """Public metadata, compact learned route, and one latent per policy row."""
+    """Public metadata and one latent per selected coefficient row."""
 
     metadata_token_ids: torch.Tensor
     metadata_document_offsets: torch.Tensor
@@ -152,7 +152,6 @@ class SparseMultiLODEncoding(NamedTuple):
     geometry_word_count: int
     log_relative_epsilon: torch.Tensor
     content_latents: torch.Tensor
-    tree_route_code: EpsilonZTCFieldRVQCode
     metadata_rvq_fit_loss: torch.Tensor
     route_fit_loss: torch.Tensor
     a_route_field_fit_loss: torch.Tensor
@@ -246,6 +245,7 @@ class SparseMultiLODForward(NamedTuple):
     """The sole public A-to-encoder-to-B-to-decoder operation result."""
 
     encoding: SparseMultiLODEncoding
+    sparsity_operand: EpsilonZTCFieldRVQCode
     decoding: SparseMultiLODDecoding
     a_route: CountedRouteSupervision
     b_route: CountedRouteSupervision
@@ -978,18 +978,20 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             required_row_capacity=workspace.required_row_capacity,
         )
 
-    def _encode_selected_route(
+    def encode(
         self,
+        sparsity_operand: EpsilonZTCFieldRVQCode,
         metadata: PackedIntegerMetadataTokens,
-        code: EpsilonZTCFieldRVQCode,
         content_rows: torch.Tensor,
         execution: SparseTreeExecution,
         layout: SparseMultiLODEncoderExecutionLayout,
         backbone_workspace: PackedCausalTransformerWorkspace,
         index_workspace: SparseMultiLODIndexWorkspace,
     ) -> _SparseBackboneExecution:
+        """Encode the representation selected by the sparsity operands."""
+
         route_rows = self._route_token_rows(
-            code,
+            sparsity_operand,
             index_workspace,
             index_workspace.a_route_embedding_ids,
         )
@@ -1040,11 +1042,11 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             content_hidden=content_hidden,
         )
 
-    def _decode_selected_route(
+    def _decode_backbone(
         self,
+        sparsity_operand: EpsilonZTCFieldRVQCode,
         metadata_token_ids: torch.Tensor,
         metadata_document_offsets: torch.Tensor,
-        code: EpsilonZTCFieldRVQCode,
         content_latents: torch.Tensor,
         counted: CountedEpsilonZTCRoute,
         layout: SparseMultiLODEncoderExecutionLayout,
@@ -1053,13 +1055,14 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         index_workspace: SparseMultiLODIndexWorkspace,
         document_scale_input_scales: torch.Tensor,
     ) -> tuple[SparseMultiLODDecoding, CountedEpsilonSuccessorSequence]:
+        """Run the ordinary decoder backbone on one selected representation."""
         execution = counted.execution
         content_states = self.decoder.latent_embedding.forward_with_terminal_offset(
             content_latents,
             execution.logical_row_count,
         )
         route_rows = self._route_token_rows(
-            code,
+            sparsity_operand,
             index_workspace,
             index_workspace.b_route_embedding_ids,
         )
@@ -1269,9 +1272,9 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             backbone_context_length=self.encoder.backbone.config.context_length,
             field_context_length=self.b_epsilon_ztc_estimator.context_length,
         )
-        encoder_execution = self._encode_selected_route(
-            metadata,
+        encoder_execution = self.encode(
             a_transport_code,
+            metadata,
             a_rows,
             a_route.execution,
             a_layout,
@@ -1418,10 +1421,10 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             backbone_context_length=self.decoder.backbone.config.context_length,
             field_context_length=self.b_epsilon_ztc_estimator.context_length,
         )
-        decoding, decoder_successor_sequence = self._decode_selected_route(
+        decoding, decoder_successor_sequence = self._decode_backbone(
+            b_transport_code,
             metadata.token_ids,
             metadata.document_token_offsets,
-            b_transport_code,
             b_content_latents,
             b_route,
             b_layout,
@@ -1440,7 +1443,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             geometry_word_count=geometry.word_count + prepared.log_relative_epsilon.numel(),
             log_relative_epsilon=prepared.log_relative_epsilon,
             content_latents=b_content_latents,
-            tree_route_code=b_transport_code,
             metadata_rvq_fit_loss=metadata.codebook_fit_loss,
             route_fit_loss=0.5 * (a_program.fit_loss + b_program.fit_loss),
             a_route_field_fit_loss=a_program.field_fit_loss,
@@ -1456,6 +1458,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         )
         return SparseMultiLODForward(
             encoding=encoding,
+            sparsity_operand=b_transport_code,
             decoding=decoding,
             a_route=self._route_supervision_result(a_route, workspace.a_route),
             b_route=self._route_supervision_result(b_route, workspace.b_route),
@@ -1515,6 +1518,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
 
     def decode(
         self,
+        sparsity_operand: EpsilonZTCFieldRVQCode,
         encoding: SparseMultiLODEncoding,
         *,
         workspace: SparseMultiLODExecutionWorkspace,
@@ -1543,7 +1547,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         counted = execute_stable_counted_epsilon_ztc_route(
             workspace=workspace.b_route,
             rvq=self.b_epsilon_ztc_estimator.rvq,
-            code=encoding.tree_route_code,
+            code=sparsity_operand,
             log_relative_epsilon=encoding.log_relative_epsilon,
             field_geometry=geometry.values,
             target_route=None,
@@ -1555,14 +1559,14 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             workspace.b_layout,
             counted.execution,
             encoding.metadata_document_offsets,
-            encoding.tree_route_code.active_stage_counts,
+            sparsity_operand.active_stage_counts,
             backbone_context_length=self.decoder.backbone.config.context_length,
             field_context_length=self.b_epsilon_ztc_estimator.context_length,
         )
-        decoding, _ = self._decode_selected_route(
+        decoding, _ = self._decode_backbone(
+            sparsity_operand,
             encoding.metadata_token_ids,
             encoding.metadata_document_offsets,
-            encoding.tree_route_code,
             encoding.content_latents,
             counted,
             b_layout,

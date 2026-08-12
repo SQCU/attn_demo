@@ -1201,7 +1201,7 @@ def train(
             a_authored_scales = a_authored[:, None]
             b_authored_scales = b_authored[:, None]
             route_tokens_by_document = (
-                model_forward.encoding.tree_route_code
+                model_forward.sparsity_operand
                 .token_document_offsets.diff()
             )
             metadata_tokens_by_document = (

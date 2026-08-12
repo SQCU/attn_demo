@@ -181,27 +181,28 @@ def _execute_public_codec(
         document_capacity=document_count,
         scale_capacity=scale_count,
     )
+    sparsity_operands = SparsityOperands(
+        a_selections,
+        b_selections,
+        rvq_temperatures,
+        rvq_temperatures,
+        rvq_stage_counts,
+        rvq_stage_counts,
+        torch.tensor(
+            (rng_counter, rng_seed ^ 0x243F6A88),
+            dtype=torch.int64,
+            device=reference.device,
+        ),
+        torch.tensor(
+            (rng_counter, rng_seed ^ 0x13198A2E),
+            dtype=torch.int64,
+            device=reference.device,
+        ),
+    )
     forward = model(
         prepared,
         workspace=workspace,
-        sparsity_operands=SparsityOperands(
-            a_selections,
-            b_selections,
-            rvq_temperatures,
-            rvq_temperatures,
-            rvq_stage_counts,
-            rvq_stage_counts,
-            torch.tensor(
-                (rng_counter, rng_seed ^ 0x243F6A88),
-                dtype=torch.int64,
-                device=reference.device,
-            ),
-            torch.tensor(
-                (rng_counter, rng_seed ^ 0x13198A2E),
-                dtype=torch.int64,
-                device=reference.device,
-            ),
-        ),
+        sparsity_operands=sparsity_operands,
     )
     status = int(
         torch.bitwise_or(forward.a_route.status, forward.b_route.status)
@@ -230,7 +231,11 @@ def _execute_public_codec(
         document_capacity=document_count,
         scale_capacity=scale_count,
     )
-    public = model.decode(forward.encoding, workspace=decode_workspace)
+    public = model.decode(
+        forward.sparsity_operand,
+        forward.encoding,
+        workspace=decode_workspace,
+    )
     status = int(public.status.detach().cpu())
     if status != 0:
         required = int(public.required_row_capacity.detach().cpu())
@@ -456,7 +461,7 @@ def evaluate_checkpoint_envelope(
         forward.encoding.metadata_document_offsets,
     )
     route_counts = (
-        forward.encoding.tree_route_code.token_document_offsets.diff()
+        forward.sparsity_operand.token_document_offsets.diff()
         .detach()
         .cpu()
         .tolist()
