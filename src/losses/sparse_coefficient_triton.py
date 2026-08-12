@@ -496,22 +496,17 @@ def _excess_backward_kernel(
 )
 def _zero_counted_prediction_gradient_kernel(
     gradient,
-    terminal,
     ROWS,
     WIDTH: tl.constexpr,
     BLOCK_ROWS: tl.constexpr,
     BLOCK_COLUMNS: tl.constexpr,
 ):
-    logical_rows = tl.minimum(
-        tl.maximum(tl.load(terminal).to(tl.int64), 0),
-        ROWS,
-    )
     row_start = tl.program_id(0) * BLOCK_ROWS
     row_step = tl.num_programs(0) * BLOCK_ROWS
     columns = tl.program_id(1) * BLOCK_COLUMNS + tl.arange(0, BLOCK_COLUMNS)
-    while row_start < logical_rows:
+    while row_start < ROWS:
         rows = row_start + tl.arange(0, BLOCK_ROWS)
-        live = rows < logical_rows
+        live = rows < ROWS
         tl.store(
             gradient + rows[:, None] * WIDTH + columns[None, :],
             0.0,
@@ -686,7 +681,6 @@ class _CountedCoefficientStatistics(torch.autograd.Function):
             )
         ](
             prediction_gradient,
-            logical_prediction_rows,
             ROWS=prediction.shape[0],
             WIDTH=ctx.row_width,
             BLOCK_ROWS=_ZERO_BLOCK_ROWS,
