@@ -1,6 +1,6 @@
 """Reusable epsilon-conditioned successor prediction attachment."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import NamedTuple
 
 import torch
@@ -10,6 +10,7 @@ from de_fault_transformer.causal_auxiliary_head import (
     CausalAuxiliaryHead,
     CausalAuxiliaryHeadConfig,
 )
+from de_fault_transformer.factorized_projection import ConfiguredProjection
 from de_fault_transformer.human_sand_execution import HumanSandExecutionWorkspace
 
 
@@ -79,30 +80,19 @@ class AdaptedCausalAuxiliaryHead(nn.Module):
         dtype: torch.dtype,
     ) -> None:
         super().__init__()
-        self.input_projection = (
-            nn.Identity()
-            if input_dim == config.hidden_dim
-            else nn.Linear(
-                input_dim,
-                config.hidden_dim,
-                bias=False,
-                device=device,
-                dtype=dtype,
-            )
-        )
         self.head = CausalAuxiliaryHead(
-            config,
+            replace(config, input_dim=input_dim),
             human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )
 
     @property
-    def state_projection(self) -> nn.Linear:
+    def state_projection(self) -> ConfiguredProjection:
         return self.head.state_projection
 
     @property
-    def condition_projection(self) -> nn.Linear:
+    def condition_projection(self) -> ConfiguredProjection:
         return self.head.condition_projection
 
     def contextualize(
@@ -113,7 +103,7 @@ class AdaptedCausalAuxiliaryHead(nn.Module):
         block_mask: BlockMask,
     ) -> torch.Tensor:
         return self.head.contextualize_masked(
-            self.input_projection(states),
+            states,
             positions,
             query_indices,
             block_mask,
@@ -165,11 +155,6 @@ class AdaptedCausalAuxiliaryHead(nn.Module):
     ) -> EpsilonSuccessorSequencePrediction:
         """Apply the public counted head without reading carrier suffixes."""
 
-        if not isinstance(self.input_projection, nn.Identity):
-            raise RuntimeError(
-                "counted epsilon-successor heads require their configured "
-                "width to equal the residual width"
-            )
         contextual = self.head.contextualize_masked_counted(
             sequence.states,
             sequence.positions,

@@ -129,20 +129,16 @@ def _transformer_config_from_mapping(
 def _causal_auxiliary_head_config_from_mapping(
     config: Mapping[str, object],
 ) -> CausalAuxiliaryHeadConfig:
-    projection_values = config.get("projection")
-    projection = (
-        None
-        if projection_values is None
-        else IndependentProjectionConfig(
-            backend=str(projection_values["backend"]),
-            bias=bool(projection_values["bias"]),
-            seed=int(projection_values["seed"]),
-            rht_seed=int(projection_values["rht_seed"]),
-            regularization_weight=0.0,
-            row_plan_growth_factor=float(
-                projection_values["row_plan_growth_factor"]
-            ),
-        )
+    projection_values = config["projection"]
+    projection = IndependentProjectionConfig(
+        backend=str(projection_values["backend"]),
+        bias=bool(projection_values["bias"]),
+        seed=int(projection_values["seed"]),
+        rht_seed=int(projection_values["rht_seed"]),
+        regularization_weight=0.0,
+        row_plan_growth_factor=float(
+            projection_values["row_plan_growth_factor"]
+        ),
     )
     return CausalAuxiliaryHeadConfig(
         hidden_dim=int(config["hidden_dim"]),
@@ -150,7 +146,6 @@ def _causal_auxiliary_head_config_from_mapping(
         output_dim=int(config["output_dim"]),
         num_heads=int(config["num_heads"]),
         normalization_eps=float(config["normalization_eps"]),
-        projection_bias=bool(config["projection_bias"]),
         context_length=int(config["context_length"]),
         attention_backend=str(config["attention_backend"]),
         rope_dims=tuple(int(value) for value in config["rope_dims"]),
@@ -170,19 +165,15 @@ def epsilon_ztc_field_config_from_mapping(
     config: Mapping[str, object],
 ) -> EpsilonZTCFieldEstimatorConfig:
     projection_values = config["projection"]
-    projection = (
-        None
-        if projection_values is None
-        else IndependentProjectionConfig(
-            backend=str(projection_values["backend"]),
-            bias=bool(projection_values["bias"]),
-            seed=int(projection_values["seed"]),
-            rht_seed=int(projection_values["rht_seed"]),
-            regularization_weight=0.0,
-            row_plan_growth_factor=float(
-                projection_values["row_plan_growth_factor"]
-            ),
-        )
+    projection = IndependentProjectionConfig(
+        backend=str(projection_values["backend"]),
+        bias=bool(projection_values["bias"]),
+        seed=int(projection_values["seed"]),
+        rht_seed=int(projection_values["rht_seed"]),
+        regularization_weight=0.0,
+        row_plan_growth_factor=float(
+            projection_values["row_plan_growth_factor"]
+        ),
     )
     contextualizer = CausalAuxiliaryHeadConfig(
         hidden_dim=int(config["hidden_dim"]),
@@ -190,7 +181,6 @@ def epsilon_ztc_field_config_from_mapping(
         output_dim=8,
         num_heads=int(config["num_heads"]),
         normalization_eps=float(config["normalization_eps"]),
-        projection_bias=bool(config["projection_bias"]),
         context_length=int(config["context_length"]),
         attention_backend=str(config["attention_backend"]),
         rope_dims=tuple(int(value) for value in config["rope_dims"]),

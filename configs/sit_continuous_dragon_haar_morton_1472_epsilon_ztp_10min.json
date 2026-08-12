@@ -17,7 +17,14 @@
         ],
         "rope_kind": "standard",
         "rope_theta": 1000000.0,
-        "rotary_dims": 16
+        "rotary_dims": 16,
+        "projection": {
+          "backend": "torch_bf16",
+          "bias": true,
+          "seed": 95000,
+          "rht_seed": 95001,
+          "row_plan_growth_factor": 1.5
+        }
       },
       "student": {
         "hidden_dim": 512,
@@ -33,7 +40,14 @@
         ],
         "rope_kind": "standard",
         "rope_theta": 1000000.0,
-        "rotary_dims": 16
+        "rotary_dims": 16,
+        "projection": {
+          "backend": "torch_bf16",
+          "bias": true,
+          "seed": 95100,
+          "rht_seed": 95101,
+          "row_plan_growth_factor": 1.5
+        }
       },
       "decoder": {
         "hidden_dim": 512,
@@ -49,7 +63,14 @@
         ],
         "rope_kind": "standard",
         "rope_theta": 1000000.0,
-        "rotary_dims": 16
+        "rotary_dims": 16,
+        "projection": {
+          "backend": "torch_bf16",
+          "bias": true,
+          "seed": 95200,
+          "rht_seed": 95201,
+          "row_plan_growth_factor": 1.5
+        }
       },
       "probe_only": false
     }
