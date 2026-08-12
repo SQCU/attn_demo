@@ -1,5 +1,5 @@
 {
-  "experiment_configuration": "configs/sit_continuous_epsilon_ztc_field_probe_sm120_10s.json",
+  "experiment_configuration": "configs/sit_continuous_epsilon_ztc_field_probe_base_case_sm120_10s.json",
   "name": "sit_continuous_epsilon_ztc_field_probe_fixed_rate_sm120_10s",
   "epsilon_ztc_field": {
     "rvq_rate_selector": {
