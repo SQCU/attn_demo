@@ -25,7 +25,7 @@ def allocate_counted_epsilon_ztc_field_loss_workspace(
 ) -> CountedEpsilonZTCFieldLossWorkspace:
     device = reference.device
     return CountedEpsilonZTCFieldLossWorkspace(
-        statistics=torch.empty(9, dtype=torch.float32, device=device),
+        statistics=torch.empty(11, dtype=torch.float32, device=device),
         b_location_gradient=torch.empty(
             row_capacity, 4, dtype=torch.float32, device=device
         ),
@@ -48,8 +48,41 @@ def _binary_cross_entropy(logit, target):
     )
 
 
+@triton.jit
+def _field_edge_is_valid(
+    document_ids,
+    scale_ids,
+    ordinals,
+    coefficient_layout_geometry,
+    row,
+    edge,
+    live,
+    scale_count,
+):
+    document = tl.load(document_ids + row, mask=live, other=0)
+    scale = tl.load(scale_ids + row, mask=live, other=0)
+    ordinal = tl.load(ordinals + row, mask=live, other=0)
+    geometry = coefficient_layout_geometry + document * 5
+    height = tl.load(geometry, mask=live, other=0)
+    width = tl.load(geometry + 1, mask=live, other=0)
+    level = tl.load(geometry + 2, mask=live, other=0)
+    cells_per_brick = tl.load(geometry + 3, mask=live, other=1)
+    child_scale = scale + 1
+    exponent = tl.where(child_scale <= 1, level, level - child_scale + 1)
+    span = 1 << tl.maximum(exponent, 0)
+    cells = ((height + span - 1) // span) * ((width + span - 1) // span)
+    child_capacity = (cells + cells_per_brick - 1) // cells_per_brick
+    child_ordinal = tl.where(scale == 0, ordinal, ordinal * 4 + edge)
+    return (
+        live
+        & (child_scale < tl.minimum(level + 1, scale_count))
+        & ((scale != 0) | (edge == 0))
+        & (child_ordinal < child_capacity)
+    )
+
+
 @triton.jit(
-    do_not_specialize=["row_capacity"],
+    do_not_specialize=["row_capacity", "scale_count"],
     do_not_specialize_on_alignment=["row_capacity"],
 )
 def _a_field_statistics_kernel(
@@ -58,8 +91,12 @@ def _a_field_statistics_kernel(
     direct_location,
     direct_precision,
     target_location,
-    target_validity,
+    document_ids,
+    scale_ids,
+    ordinals,
+    coefficient_layout_geometry,
     logical_row_count,
+    scale_count,
     log_epsilon,
     statistics,
     row_capacity,
@@ -71,10 +108,19 @@ def _a_field_statistics_kernel(
     target_nll = tl.zeros(row.shape, tl.float32)
     program_correct = tl.zeros(row.shape, tl.float32)
     direct_correct = tl.zeros(row.shape, tl.float32)
+    valid_edge_count = tl.zeros(row.shape, tl.float32)
     for edge in range(4):
-        edge_live = live & tl.load(
-            target_validity + row * 4 + edge, mask=live, other=False
+        edge_live = _field_edge_is_valid(
+            document_ids,
+            scale_ids,
+            ordinals,
+            coefficient_layout_geometry,
+            row,
+            edge,
+            live,
+            scale_count,
         )
+        valid_edge_count += edge_live.to(tl.float32)
         target = tl.load(
             target_location + row * 4 + edge, mask=live, other=0.0
         ).to(tl.float32)
@@ -113,10 +159,11 @@ def _a_field_statistics_kernel(
     tl.atomic_add(
         statistics + 6, tl.sum(tl.where(live, direct_correct, 0.0))
     )
+    tl.atomic_add(statistics + 9, tl.sum(valid_edge_count))
 
 
 @triton.jit(
-    do_not_specialize=["row_capacity"],
+    do_not_specialize=["row_capacity", "scale_count"],
     do_not_specialize_on_alignment=["row_capacity"],
 )
 def _b_field_statistics_kernel(
@@ -127,8 +174,12 @@ def _b_field_statistics_kernel(
     a_location,
     a_precision,
     target_location,
-    target_validity,
+    document_ids,
+    scale_ids,
+    ordinals,
+    coefficient_layout_geometry,
     logical_row_count,
+    scale_count,
     log_epsilon,
     statistics,
     row_capacity,
@@ -143,6 +194,7 @@ def _b_field_statistics_kernel(
     b_direct_correct = tl.zeros(row.shape, tl.float32)
     b_location_error = tl.zeros(row.shape, tl.float32)
     a_b_location_error = tl.zeros(row.shape, tl.float32)
+    valid_edge_count = tl.zeros(row.shape, tl.float32)
     lower = tl.full(row.shape, float("inf"), tl.float32)
     upper = tl.full(row.shape, -float("inf"), tl.float32)
     for epsilon_index in range(EPSILONS):
@@ -150,9 +202,17 @@ def _b_field_statistics_kernel(
         lower = tl.minimum(lower, coordinate)
         upper = tl.maximum(upper, coordinate)
     for edge in range(4):
-        edge_live = live & tl.load(
-            target_validity + row * 4 + edge, mask=live, other=False
+        edge_live = _field_edge_is_valid(
+            document_ids,
+            scale_ids,
+            ordinals,
+            coefficient_layout_geometry,
+            row,
+            edge,
+            live,
+            scale_count,
         )
+        valid_edge_count += edge_live.to(tl.float32)
         target = tl.load(
             target_location + row * 4 + edge, mask=live, other=0.0
         ).to(tl.float32)
@@ -224,18 +284,23 @@ def _b_field_statistics_kernel(
     tl.atomic_add(
         statistics + 8, tl.sum(tl.where(live, a_b_location_error, 0.0))
     )
+    tl.atomic_add(statistics + 10, tl.sum(valid_edge_count))
 
 
 @triton.jit(
-    do_not_specialize=["row_capacity"],
+    do_not_specialize=["row_capacity", "scale_count"],
     do_not_specialize_on_alignment=["row_capacity"],
 )
 def _b_field_gradient_kernel(
     location,
     precision,
     target_location,
-    target_validity,
+    document_ids,
+    scale_ids,
+    ordinals,
+    coefficient_layout_geometry,
     logical_row_count,
+    scale_count,
     log_epsilon,
     statistic_gradient,
     location_gradient,
@@ -248,8 +313,15 @@ def _b_field_gradient_kernel(
     live = (row < row_capacity) & (row < tl.load(logical_row_count))
     multiplier = tl.load(statistic_gradient).to(tl.float32)
     for edge in range(4):
-        edge_live = live & tl.load(
-            target_validity + row * 4 + edge, mask=live, other=False
+        edge_live = _field_edge_is_valid(
+            document_ids,
+            scale_ids,
+            ordinals,
+            coefficient_layout_geometry,
+            row,
+            edge,
+            live,
+            scale_count,
         )
         target = tl.load(
             target_location + row * 4 + edge, mask=live, other=0.0
@@ -285,7 +357,7 @@ def _b_field_gradient_kernel(
 
 
 @triton.jit(
-    do_not_specialize=["row_capacity"],
+    do_not_specialize=["row_capacity", "scale_count"],
     do_not_specialize_on_alignment=["row_capacity"],
 )
 def _a_distillation_gradient_kernel(
@@ -293,8 +365,12 @@ def _a_distillation_gradient_kernel(
     a_precision,
     b_location,
     b_precision,
-    target_validity,
+    document_ids,
+    scale_ids,
+    ordinals,
+    coefficient_layout_geometry,
     logical_row_count,
+    scale_count,
     log_epsilon,
     statistic_gradient,
     location_gradient,
@@ -307,8 +383,15 @@ def _a_distillation_gradient_kernel(
     live = (row < row_capacity) & (row < tl.load(logical_row_count))
     multiplier = tl.load(statistic_gradient + 1).to(tl.float32)
     for edge in range(4):
-        edge_live = live & tl.load(
-            target_validity + row * 4 + edge, mask=live, other=False
+        edge_live = _field_edge_is_valid(
+            document_ids,
+            scale_ids,
+            ordinals,
+            coefficient_layout_geometry,
+            row,
+            edge,
+            live,
+            scale_count,
         )
         a_l = tl.load(
             a_location + row * 4 + edge, mask=live, other=0.0
@@ -357,17 +440,23 @@ class _CountedEpsilonZTCFieldStatistics(torch.autograd.Function):
         a_direct_location,
         a_direct_precision,
         a_target,
-        a_validity,
+        a_document_ids,
+        a_scale_ids,
+        a_ordinals,
         a_count,
         b_program_location,
         b_program_precision,
         b_direct_location,
         b_direct_precision,
         b_target,
-        b_validity,
+        b_document_ids,
+        b_scale_ids,
+        b_ordinals,
         b_count,
         a_distillation_location,
         a_distillation_precision,
+        coefficient_layout_geometry,
+        scale_count,
         log_epsilon,
         workspace,
     ):
@@ -380,8 +469,12 @@ class _CountedEpsilonZTCFieldStatistics(torch.autograd.Function):
             a_direct_location,
             a_direct_precision,
             a_target,
-            a_validity,
+            a_document_ids,
+            a_scale_ids,
+            a_ordinals,
+            coefficient_layout_geometry,
             a_count,
+            scale_count,
             log_epsilon,
             statistics,
             a_target.shape[0],
@@ -396,8 +489,12 @@ class _CountedEpsilonZTCFieldStatistics(torch.autograd.Function):
             a_distillation_location,
             a_distillation_precision,
             b_target,
-            b_validity,
+            b_document_ids,
+            b_scale_ids,
+            b_ordinals,
+            coefficient_layout_geometry,
             b_count,
+            scale_count,
             log_epsilon,
             statistics,
             b_target.shape[0],
@@ -408,13 +505,17 @@ class _CountedEpsilonZTCFieldStatistics(torch.autograd.Function):
             b_program_location,
             b_program_precision,
             b_target,
-            b_validity,
+            b_document_ids,
+            b_scale_ids,
+            b_ordinals,
             b_count,
             a_distillation_location,
             a_distillation_precision,
+            coefficient_layout_geometry,
             log_epsilon,
         )
         ctx.workspace = workspace
+        ctx.scale_count = scale_count
         return statistics
 
     @staticmethod
@@ -423,20 +524,28 @@ class _CountedEpsilonZTCFieldStatistics(torch.autograd.Function):
             b_location,
             b_precision,
             b_target,
-            b_validity,
+            b_document_ids,
+            b_scale_ids,
+            b_ordinals,
             b_count,
             a_location,
             a_precision,
+            coefficient_layout_geometry,
             log_epsilon,
         ) = ctx.saved_tensors
         workspace = ctx.workspace
+        scale_count = ctx.scale_count
         block = 128
         _b_field_gradient_kernel[(triton.cdiv(b_target.shape[0], block),)](
             b_location,
             b_precision,
             b_target,
-            b_validity,
+            b_document_ids,
+            b_scale_ids,
+            b_ordinals,
+            coefficient_layout_geometry,
             b_count,
+            scale_count,
             log_epsilon,
             statistic_gradient,
             workspace.b_location_gradient,
@@ -452,8 +561,12 @@ class _CountedEpsilonZTCFieldStatistics(torch.autograd.Function):
             a_precision,
             b_location,
             b_precision,
-            b_validity,
+            b_document_ids,
+            b_scale_ids,
+            b_ordinals,
+            coefficient_layout_geometry,
             b_count,
+            scale_count,
             log_epsilon,
             statistic_gradient,
             workspace.a_location_gradient,
@@ -470,6 +583,8 @@ class _CountedEpsilonZTCFieldStatistics(torch.autograd.Function):
             None,
             None,
             None,
+            None,
+            None,
             workspace.b_location_gradient,
             workspace.b_precision_gradient,
             None,
@@ -477,8 +592,11 @@ class _CountedEpsilonZTCFieldStatistics(torch.autograd.Function):
             None,
             None,
             None,
+            None,
+            None,
             workspace.a_location_gradient,
             workspace.a_precision_gradient,
+            None,
             None,
             None,
         )
@@ -490,11 +608,17 @@ def counted_epsilon_ztc_field_statistics(
     b_estimate,
     a_field_on_b_execution,
     a_target: torch.Tensor,
-    a_validity: torch.Tensor,
+    a_document_ids: torch.Tensor,
+    a_scale_ids: torch.Tensor,
+    a_ordinals: torch.Tensor,
     a_logical_row_count: torch.Tensor,
     b_target: torch.Tensor,
-    b_validity: torch.Tensor,
+    b_document_ids: torch.Tensor,
+    b_scale_ids: torch.Tensor,
+    b_ordinals: torch.Tensor,
     b_logical_row_count: torch.Tensor,
+    coefficient_layout_geometry: torch.Tensor,
+    scale_count: int,
     log_epsilon: torch.Tensor,
     workspace: CountedEpsilonZTCFieldLossWorkspace,
 ) -> torch.Tensor:
@@ -506,17 +630,23 @@ def counted_epsilon_ztc_field_statistics(
         a_estimate.field.log_critical_epsilon,
         a_estimate.field.precision,
         a_target,
-        a_validity,
+        a_document_ids,
+        a_scale_ids,
+        a_ordinals,
         a_logical_row_count,
         b_estimate.program.field.log_critical_epsilon,
         b_estimate.program.field.precision,
         b_estimate.field.log_critical_epsilon,
         b_estimate.field.precision,
         b_target,
-        b_validity,
+        b_document_ids,
+        b_scale_ids,
+        b_ordinals,
         b_logical_row_count,
         a_field_on_b_execution.log_critical_epsilon,
         a_field_on_b_execution.precision,
+        coefficient_layout_geometry,
+        scale_count,
         log_epsilon,
         workspace,
     )

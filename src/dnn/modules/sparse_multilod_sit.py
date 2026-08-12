@@ -31,8 +31,6 @@ from src.data.sparse_multilod import (
 )
 from src.data.sparse_multilod_autoencoding import (
     SparseCoefficientAutoencodingBatch,
-    sparse_epsilon_ztc_field_validity,
-    sparse_epsilon_ztc_execution_field_validity,
 )
 from src.data.sparse_multilod_autoencoding import (
     sparse_scale_input_scales_from_metadata_rows,
@@ -277,9 +275,15 @@ class SparseMultiLODAuxiliaryStates(NamedTuple):
     a_estimate: EpsilonZTCFieldEstimate
     b_estimate: EpsilonZTCFieldEstimate
     a_log_critical_epsilon_target: torch.Tensor
-    a_field_validity: torch.Tensor
     b_log_critical_epsilon_target: torch.Tensor
-    b_field_validity: torch.Tensor
+    a_field_document_ids: torch.Tensor
+    a_field_scale_ids: torch.Tensor
+    a_field_ordinals: torch.Tensor
+    b_field_document_ids: torch.Tensor
+    b_field_scale_ids: torch.Tensor
+    b_field_ordinals: torch.Tensor
+    coefficient_layout_geometry: torch.Tensor
+    field_scale_count: int
     a_field_on_b_execution: ContinuousEpsilonZTCField
     a_field_logical_row_count: torch.Tensor
     b_field_logical_row_count: torch.Tensor
@@ -1426,34 +1430,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             a_route.execution.logical_row_count,
             output_rows=b_estimate.program.field.log_critical_epsilon.shape[0],
         )
-        source_field_validity = sparse_epsilon_ztc_execution_field_validity(
-            source_execution.document_ids,
-            source_execution.scale_ids,
-            source_execution.ordinals,
-            source_execution.logical_row_count,
-            ground_truth.coefficient_layout_geometry,
-            geometry.scale_count,
-        )
-        a_field_validity = counted_scatter_rows(
-            source_field_validity.to(torch.uint8),
-            source_execution.source_to_sequence,
-            source_execution.logical_row_count,
-            output_rows=a_estimate.program.field.log_critical_epsilon.shape[0],
-        ).ne(0)
-        b_execution_field_validity = sparse_epsilon_ztc_execution_field_validity(
-            a_route.execution.document_ids,
-            a_route.execution.scale_ids,
-            a_route.execution.ordinals,
-            a_route.execution.logical_row_count,
-            ground_truth.coefficient_layout_geometry,
-            geometry.scale_count,
-        )
-        b_field_validity = counted_scatter_rows(
-            b_execution_field_validity.to(torch.uint8),
-            a_route.execution.source_to_sequence,
-            a_route.execution.logical_row_count,
-            output_rows=b_estimate.program.field.log_critical_epsilon.shape[0],
-        ).ne(0)
         zero = a_route.execution.scale_offsets[:1]
         a_field_on_b_execution = ContinuousEpsilonZTCField(
             log_critical_epsilon=sparse_route_address_select_join(
@@ -1596,11 +1572,19 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 a_log_critical_epsilon_target=(
                     a_log_critical_epsilon_target
                 ),
-                a_field_validity=a_field_validity,
                 b_log_critical_epsilon_target=(
                     b_log_critical_epsilon_target
                 ),
-                b_field_validity=b_field_validity,
+                a_field_document_ids=workspace.a_rvq.document_ids,
+                a_field_scale_ids=source_execution.sequence_scale_ids,
+                a_field_ordinals=source_execution.sequence_ordinals,
+                b_field_document_ids=workspace.b_rvq.document_ids,
+                b_field_scale_ids=a_route.execution.sequence_scale_ids,
+                b_field_ordinals=a_route.execution.sequence_ordinals,
+                coefficient_layout_geometry=(
+                    ground_truth.coefficient_layout_geometry
+                ),
+                field_scale_count=geometry.scale_count,
                 a_field_on_b_execution=a_field_on_b_execution,
                 a_field_logical_row_count=source_execution.logical_row_count,
                 b_field_logical_row_count=a_route.execution.logical_row_count,

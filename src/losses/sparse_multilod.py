@@ -476,21 +476,23 @@ def sparse_multilod_losses(
         b_estimate=field_states.b_estimate,
         a_field_on_b_execution=field_states.a_field_on_b_execution,
         a_target=field_states.a_log_critical_epsilon_target,
-        a_validity=field_states.a_field_validity,
+        a_document_ids=field_states.a_field_document_ids,
+        a_scale_ids=field_states.a_field_scale_ids,
+        a_ordinals=field_states.a_field_ordinals,
         a_logical_row_count=field_states.a_field_logical_row_count,
         b_target=field_states.b_log_critical_epsilon_target,
-        b_validity=field_states.b_field_validity,
+        b_document_ids=field_states.b_field_document_ids,
+        b_scale_ids=field_states.b_field_scale_ids,
+        b_ordinals=field_states.b_field_ordinals,
         b_logical_row_count=field_states.b_field_logical_row_count,
+        coefficient_layout_geometry=field_states.coefficient_layout_geometry,
+        scale_count=field_states.field_scale_count,
         log_epsilon=field_log_epsilon,
         workspace=workspace.epsilon_ztc_field,
     ).to(accumulation_dtype)
     epsilon_count = float(field_log_epsilon.numel())
-    a_valid_edge_count = field_states.a_field_validity.sum().to(
-        accumulation_dtype
-    )
-    b_valid_edge_count = field_states.b_field_validity.sum().to(
-        accumulation_dtype
-    )
+    a_valid_edge_count = field_statistics[9]
+    b_valid_edge_count = field_statistics[10]
     a_event_count = (a_valid_edge_count * epsilon_count).clamp_min(1.0)
     b_event_count = (b_valid_edge_count * epsilon_count).clamp_min(1.0)
     b_route_nll = field_statistics[0] / b_event_count
