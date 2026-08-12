@@ -284,6 +284,13 @@ The following boundaries are now measured:
   all `42`. A real mixed-source trainer update similarly reported
   `ground_truth_rows = A_rows = B_rows = 198` and
   `executed_to_ground_truth_row_ratio = 1.0`.
+- **T4 full-terminal causal-head carrier:** the public dense and counted head
+  operations were called on the same two-document, 32-row causal sequence with
+  the same module parameters and full query/packed terminals. Outputs and
+  scalar losses were exact. Maximum input-gradient difference was
+  `1.490e-8` with cosine `0.99999964`; maximum parameter-gradient difference
+  was `1.221e-4`, and the minimum parameter-gradient cosine was `0.99999034`
+  under BF16 projection numerics.
 - **T3 normalization transport:** mixed dragon/text preparation now produces
   independent document-major cosine descriptors. For the measured two-document
   batch, exact scale RMS rows were approximately
@@ -313,8 +320,8 @@ observed difference between the trainer's reconstruction `loss` and complete
 `optimization_objective` is the inherited weighted epsilon-successor
 objective, as in the endorsed run.
 
-T1, T2, T4, T5, and T10 remain uncertified as old/new implementation
-comparisons. The successful public config-A training and evaluation runs are
-necessary integration evidence, but they do not replace the paired old/new
-source, attention, residual-stream, optimizer-update, and HumanSand numerical
-comparisons required by those tickets.
+T1, T2, T5, and T10 remain uncertified as old/new implementation comparisons.
+The successful public config-A training and evaluation runs are necessary
+integration evidence, but they do not replace the paired old/new source,
+residual-stream, optimizer-update, and HumanSand numerical comparisons required
+by those tickets.
