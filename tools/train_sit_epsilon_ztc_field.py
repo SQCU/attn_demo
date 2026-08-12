@@ -544,7 +544,7 @@ def evaluate(
     a_anchors = []
     torch.cuda.synchronize(device)
     started = time.perf_counter()
-    with torch.inference_mode():
+    with torch.no_grad():
         for batch in range(batches):
             key_start = first_key + physical * batch
             tensors, context = data_module.prepare(
