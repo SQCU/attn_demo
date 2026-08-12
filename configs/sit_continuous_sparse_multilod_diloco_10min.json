@@ -49,6 +49,7 @@
     },
     "metadata_rvq": {
       "descriptor_width": 64,
+      "emit_exact_residual": false,
       "data_supported_initialization": true,
       "rate_adaptive_stages": false
     },

@@ -10,7 +10,6 @@ from de_fault_transformer.factorized_projection import ConfiguredProjection
 from de_fault_transformer.integer_metadata_rvq import (
     PackedIntegerDescriptorRows,
     PackedIntegerMetadataTokens,
-    straight_through_integer_atoms,
 )
 from de_fault_transformer.human_sand_execution import (
     HumanSandExecutionWorkspace,
@@ -77,10 +76,7 @@ from .sparse_multilod_indices_triton import (
     SparseMultiLODIndexWorkspace,
     allocate_sparse_multilod_index_workspace,
     fill_field_geometry_log2,
-    fill_metadata_token_frame,
     fill_route_embedding_ids,
-    parse_metadata_stage_ids,
-    select_metadata_rvq_stage_ids,
     select_transport_route_code,
 )
 from .sparse_route_join_triton import (
@@ -144,13 +140,6 @@ class SparseMultiLODEncoderExecutionLayout(NamedTuple):
     @property
     def field_prefix(self) -> PackedLiteralPrefixLayout:
         return self.prefixes.field
-
-
-class SparseMetadataTokenization(NamedTuple):
-    """Public metadata tokens and the descriptor rows they reconstruct."""
-
-    tokens: PackedIntegerMetadataTokens
-    decoded_rows: PackedIntegerDescriptorRows
 
 
 class SparseMultiLODEncoding(NamedTuple):
@@ -222,6 +211,7 @@ class SparseMultiLODOnPolicyTargets(NamedTuple):
     present: torch.Tensor
     selected_ground_truth_row_count: torch.Tensor
     content_latents: torch.Tensor
+    document_rms: torch.Tensor
 
 
 class SparseMultiLODDecoding(NamedTuple):
@@ -498,7 +488,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 self.config.epsilon_ztc_field.rvq_stage_count
             ),
             metadata_rows_per_document=(
-                self.config.metadata_rvq_stage_count + 4
+                self.encoder.metadata_rvq.maximum_single_row_document_token_count
             ),
         )
         backbone_tensors = allocate_sparse_attention_band_tensors(
@@ -660,12 +650,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             indices=allocate_sparse_multilod_index_workspace(
                 reference,
                 document_capacity=document_capacity,
-                metadata_width=self.encoder.metadata_rvq.codebooks[0].shape[1],
-                metadata_stage_count=self.config.metadata_rvq_stage_count,
-                metadata_codebook_capacity=max(
-                    codebook.shape[0]
-                    for codebook in self.encoder.metadata_rvq.codebooks
-                ),
                 route_stage_count=field_config.rvq_stage_count,
                 scale_capacity=scale_capacity,
                 feature_dtype=self.encoder.coefficient_projection_dtype,
@@ -674,6 +658,8 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
                 reference,
                 query_capacity=row_capacity,
                 source_capacity=row_capacity,
+                document_capacity=document_capacity,
+                scale_capacity=scale_capacity,
                 value_width=max(self.config.patch_dimensions),
                 latent_width=self.config.latent_dim,
                 value_dtype=self.encoder.coefficient_projection_dtype,
@@ -736,99 +722,11 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         ):
             estimator.initialize_from_targets_(targets)
 
-    def _tokenize_metadata(
-        self,
-        prepared: SparseCoefficientAutoencodingBatch,
-        workspace: SparseMultiLODIndexWorkspace,
-    ) -> SparseMetadataTokenization:
-        """Emit a fixed learned RVQ prefix without residual correction."""
-
-        rows = prepared.metadata_rvq_rows
-        stage_count = self.config.metadata_rvq_stage_count
-        document_count = rows.values.shape[0]
-        residual = workspace.metadata_residual[:document_count]
-        residual.copy_(rows.values)
-        fit_terms = []
-        for stage, codebook in enumerate(tuple(
-            self.encoder.metadata_rvq.codebooks
-        )[:stage_count]):
-            source = residual.to(codebook.dtype)
-            selected_id = select_metadata_rvq_stage_ids(
-                workspace,
-                residual,
-                codebook,
-                document_count=document_count,
-                stage=stage,
-            )
-            selected_codebook = codebook.index_select(0, selected_id)
-            selected_atom = straight_through_integer_atoms(selected_codebook)
-            source_float = source.to(torch.float32).detach()
-            source_scale = source_float.square().mean(dim=-1).clamp_min(1.0)
-            fit_terms.append(
-                (
-                    selected_atom.to(torch.float32) - source_float
-                ).square().mean(dim=-1) / source_scale
-            )
-            selected_integer_atom = torch.round(
-                selected_codebook.detach()
-            ).to(torch.int64)
-            residual.sub_(selected_integer_atom)
-        stage_indices = workspace.metadata_stage_indices[:document_count]
-        decoded_values = self._decode_fixed_metadata_stage_ids(stage_indices)
-        codebook_fit_loss = torch.stack(tuple(fit_terms), dim=1).mean()
-        layout = self.encoder.metadata_rvq.token_layout
-        fill_metadata_token_frame(
-            workspace,
-            stage_offsets=self.encoder.metadata_rvq.stage_offsets,
-            document_begin=layout.document_begin,
-            document_end=layout.document_end,
-            row_begin=layout.row_begin,
-            row_end=layout.row_end,
-            document_count=document_count,
-        )
-        token_count = document_count * (stage_count + 4)
-        metadata = PackedIntegerMetadataTokens(
-            token_ids=workspace.metadata_token_ids[:token_count],
-            document_token_offsets=workspace.metadata_document_offsets[
-                : document_count + 1
-            ],
-            row_token_starts=workspace.metadata_row_starts[:document_count],
-            row_token_ends=workspace.metadata_row_ends[:document_count],
-            stage_indices=stage_indices,
-            stage_counts=workspace.metadata_stage_counts[:document_count],
-            codebook_fit_loss=codebook_fit_loss,
-        )
-        return SparseMetadataTokenization(
-            tokens=metadata,
-            decoded_rows=PackedIntegerDescriptorRows(
-                values=decoded_values,
-                document_row_offsets=rows.document_row_offsets,
-            ),
-        )
-
-    def _decode_fixed_metadata_stage_ids(
-        self,
-        stage_indices: torch.Tensor,
-    ) -> torch.Tensor:
-        """Decode all fixed RVQ stages as one functional tensor operation."""
-
-        codebooks = torch.stack(tuple(self.encoder.metadata_rvq.codebooks)[
-            : self.config.metadata_rvq_stage_count
-        ])
-        stages = torch.arange(
-            codebooks.shape[0],
-            dtype=torch.int64,
-            device=stage_indices.device,
-        )[:, None]
-        selected = codebooks[stages, stage_indices.transpose(0, 1)]
-        return straight_through_integer_atoms(selected).to(
-            self.encoder.coefficient_projection_dtype
-        ).sum(0)
-
     def _fill_execution_layout(
         self,
         layout: SparseMultiLODEncoderExecutionLayout,
         execution: SparseTreeExecution,
+        metadata_document_offsets: torch.Tensor,
         active_route_stage_counts: torch.Tensor,
         *,
         backbone_context_length: int,
@@ -840,6 +738,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         fill_sparse_encoder_prefix_tensors(
             layout.prefixes,
             execution.content_document_offsets,
+            metadata_document_offsets,
             execution.logical_row_count,
             active_route_stage_counts,
             route_literal_terminal=layout.route_literal_terminal,
@@ -886,6 +785,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         source_valid_counts: torch.Tensor,
         layout_geometry: torch.Tensor,
         workspace: SparseRouteTargetJoinWorkspace,
+        scale_count: int,
     ) -> SparseRouteTargetJoin:
         """Join sampled rows to their sole coefficient-task presentation."""
 
@@ -903,6 +803,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             source_valid_counts=source_valid_counts,
             layout_geometry=layout_geometry,
             workspace=workspace,
+            scale_count=scale_count,
         )
 
     @staticmethod
@@ -1057,6 +958,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             source_valid_counts,
             layout_geometry,
             join_workspace,
+            scale_count,
         )
         return counted, targets
 
@@ -1101,7 +1003,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         )
         packed = _prepend_metadata_prefix(
             self.encoder.metadata_embedding,
-            index_workspace.metadata_token_ids,
+            metadata.token_ids,
             routed,
             layout.metadata_prefix,
             layout.prefixes.composed_content_positions,
@@ -1171,7 +1073,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         )
         packed = _prepend_metadata_prefix(
             self.decoder.metadata_embedding,
-            index_workspace.metadata_token_ids,
+            metadata_token_ids,
             routed,
             layout.metadata_prefix,
             layout.prefixes.composed_content_positions,
@@ -1267,11 +1169,16 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         source_execution = prepared.source_execution
         ground_truth = prepared.ground_truth_coefficients
         geometry = self._geometry_header(prepared)
-        metadata_result = self._tokenize_metadata(prepared, workspace.indices)
-        metadata = metadata_result.tokens
+        metadata = self.encoder.tokenize_metadata_rows(
+            prepared.metadata_rvq_rows
+        )
+        decoded_metadata_rows = self.encoder.metadata_rvq.decode(
+            metadata.token_ids,
+            metadata.document_token_offsets,
+        )
         fill_field_geometry_log2(workspace.indices, ground_truth.field_geometry)
         document_scale_input_scales = sparse_scale_input_scales_from_metadata_rows(
-            metadata_result.decoded_rows,
+            decoded_metadata_rows,
             document_scale_counts=ground_truth.field_geometry[:, 4],
             scale_count=geometry.scale_count,
             fractional_bits=self.sparse_config.scale_normalization_fractional_bits,
@@ -1281,6 +1188,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         ground_truth_layout = self._fill_execution_layout(
             workspace.ground_truth_layout,
             source_execution,
+            metadata.document_token_offsets,
             a_rvq_active_stage_counts,
             backbone_context_length=self.encoder.backbone.config.context_length,
             field_context_length=self.a_epsilon_ztc_estimator.context_length,
@@ -1365,6 +1273,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         a_layout = self._fill_execution_layout(
             workspace.a_layout,
             a_route.execution,
+            metadata.document_token_offsets,
             a_transport_code.active_stage_counts,
             backbone_context_length=self.encoder.backbone.config.context_length,
             field_context_length=self.b_epsilon_ztc_estimator.context_length,
@@ -1509,10 +1418,12 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
             present=b_targets.present,
             selected_ground_truth_row_count=b_targets.selected_count,
             content_latents=b_content_latents,
+            document_rms=b_targets.document_rms,
         )
         b_layout = self._fill_execution_layout(
             workspace.b_layout,
             b_route.execution,
+            metadata.document_token_offsets,
             b_transport_code.active_stage_counts,
             backbone_context_length=self.decoder.backbone.config.context_length,
             field_context_length=self.b_epsilon_ztc_estimator.context_length,
@@ -1628,27 +1539,12 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         geometry = encoding.geometry
         document_count = geometry.values.shape[0]
         fill_field_geometry_log2(workspace.indices, geometry.values)
-        parse_metadata_stage_ids(
-            workspace.indices,
+        decoded_metadata_rows = self.encoder.metadata_rvq.decode(
             encoding.metadata_token_ids,
-            stage_offsets=self.encoder.metadata_rvq.stage_offsets,
-            document_count=document_count,
-        )
-        metadata_layout = self.encoder.metadata_rvq.token_layout
-        fill_metadata_token_frame(
-            workspace.indices,
-            stage_offsets=self.encoder.metadata_rvq.stage_offsets,
-            document_begin=metadata_layout.document_begin,
-            document_end=metadata_layout.document_end,
-            row_begin=metadata_layout.row_begin,
-            row_end=metadata_layout.row_end,
-            document_count=document_count,
-        )
-        decoded_metadata_values = self._decode_fixed_metadata_stage_ids(
-            workspace.indices.metadata_stage_indices[:document_count]
+            encoding.metadata_document_offsets,
         )
         document_scale_input_scales = sparse_scale_input_scales_from_metadata_rows(
-            decoded_metadata_values,
+            decoded_metadata_rows,
             document_scale_counts=geometry.values[:, 4],
             scale_count=geometry.scale_count,
             fractional_bits=self.sparse_config.scale_normalization_fractional_bits,
@@ -1668,6 +1564,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
         b_layout = self._fill_execution_layout(
             workspace.b_layout,
             counted.execution,
+            encoding.metadata_document_offsets,
             encoding.tree_route_code.active_stage_counts,
             backbone_context_length=self.decoder.backbone.config.context_length,
             field_context_length=self.b_epsilon_ztc_estimator.context_length,
@@ -1699,7 +1596,6 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
 
 __all__ = [
     "CountedRouteSupervision",
-    "SparseMetadataTokenization",
     "SparseMultiLODContinuousSpectralImageTokenizer",
     "SparseMultiLODDecoding",
     "SparseMultiLODDecode",

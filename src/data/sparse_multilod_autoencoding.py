@@ -357,11 +357,11 @@ def open_sparse_multilod_data_module(
     """Bind one sparse coefficient producer without a dense adapter."""
 
     values = config if isinstance(config, Mapping) else vars(config)
-    open_source = (
-        open_sparse_ztc_chain_source
-        if str(values["modality"]) == "sparse_ztc_chain"
-        else open_analytic_sparse_source
-    )
+    source_modules = {
+        "sparse_ztc_chain": open_sparse_ztc_chain_source,
+        "analytic_sparse_multilod": open_analytic_sparse_source,
+    }
+    open_source = source_modules[str(values["modality"])]
     state = open_source(
         config=config, device=device, serialization=serialization
     )

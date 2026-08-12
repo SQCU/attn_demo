@@ -374,7 +374,7 @@ def sparse_multilod_losses(
         prediction_positions=prediction_positions,
         prediction_present=prediction_present,
         logical_target_rows=target_execution.logical_row_count,
-        document_rms_square=coefficients.document_rms.float().square(),
+        document_rms_square=policy_targets.document_rms.float().square(),
         relative_epsilons=relative_epsilons,
         workspace=workspace.coefficient,
         scale_count=scale_count,
@@ -465,7 +465,7 @@ def sparse_multilod_losses(
         scale_statistics,
         scalar_counts,
         statistics.epsilon_support.to(accumulation_dtype),
-        coefficients.document_rms.float().square()
+        policy_targets.document_rms.float().square()
         + float(configuration["denominator_epsilon"]),
         configuration=configuration,
     )

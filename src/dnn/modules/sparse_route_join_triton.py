@@ -9,6 +9,10 @@ import torch
 import triton
 import triton.language as tl
 
+from src.data.sparse_haar_functional import (
+    measure_sparse_ztc_critical_edges,
+    selected_sparse_coefficient_statistics,
+)
 
 _JOIN_MAX_PROGRAMS = 128
 
@@ -46,7 +50,7 @@ class SparseRouteLatentJoinWorkspace:
 
 @dataclass(slots=True)
 class SparseRouteTargetJoinWorkspace:
-    """One live differentiable GT-to-route target join arena."""
+    """Storage for one route-selected coefficient document."""
 
     query_capacity: int
     value_width: int
@@ -55,6 +59,10 @@ class SparseRouteTargetJoinWorkspace:
     valid_counts: torch.Tensor
     present: torch.Tensor
     selected_count: torch.Tensor
+    document_energy: torch.Tensor
+    document_rms: torch.Tensor
+    scale_squared_sums: torch.Tensor
+    scale_nonzero_counts: torch.Tensor
 
 
 @dataclass(slots=True)
@@ -70,6 +78,8 @@ def allocate_sparse_route_address_select_join_workspace(
     reference: torch.Tensor,
     *,
     query_capacity: int,
+    document_capacity: int,
+    scale_capacity: int,
     source_capacity: int,
     width: int,
     dtype: torch.dtype,
@@ -141,6 +151,24 @@ def allocate_sparse_route_target_join_workspace(
         ),
         present=torch.empty(query_capacity, dtype=torch.bool, device=device),
         selected_count=torch.empty((), dtype=torch.int64, device=device),
+        document_energy=torch.empty(
+            document_capacity, dtype=torch.float32, device=device
+        ),
+        document_rms=torch.empty(
+            document_capacity, dtype=torch.float32, device=device
+        ),
+        scale_squared_sums=torch.empty(
+            document_capacity,
+            scale_capacity,
+            dtype=torch.float32,
+            device=device,
+        ),
+        scale_nonzero_counts=torch.empty(
+            document_capacity,
+            scale_capacity,
+            dtype=torch.int64,
+            device=device,
+        ),
     )
 
 
@@ -149,6 +177,8 @@ def allocate_sparse_route_join_workspace(
     *,
     query_capacity: int,
     source_capacity: int,
+    document_capacity: int,
+    scale_capacity: int,
     value_width: int,
     latent_width: int,
     value_dtype: torch.dtype,
@@ -158,6 +188,8 @@ def allocate_sparse_route_join_workspace(
 
     target_kwargs = dict(
         query_capacity=query_capacity,
+        document_capacity=document_capacity,
+        scale_capacity=scale_capacity,
         value_width=value_width,
         value_dtype=value_dtype,
     )
@@ -835,11 +867,16 @@ def sparse_route_address_select_join(
 
 
 class SparseRouteTargetJoin(NamedTuple):
+    """One authoritative coefficient document selected by a route."""
+
     values: torch.Tensor
     log_critical_epsilon: torch.Tensor
     valid_counts: torch.Tensor
     present: torch.Tensor
     selected_count: torch.Tensor
+    document_rms: torch.Tensor
+    scale_squared_sums: torch.Tensor
+    scale_nonzero_counts: torch.Tensor
 
 
 @triton.jit(
@@ -1039,8 +1076,9 @@ def sparse_route_target_join(
     source_valid_counts: torch.Tensor,
     layout_geometry: torch.Tensor,
     workspace: SparseRouteTargetJoinWorkspace,
+    scale_count: int,
 ) -> SparseRouteTargetJoin:
-    """Join route rows to GT and derive absent-row geometry in one pass."""
+    """Apply a route and author every statistic of the resulting document."""
 
     outputs = _SparseRouteTargetJoin.apply(
         query_documents,
@@ -1057,7 +1095,41 @@ def sparse_route_target_join(
         layout_geometry,
         workspace,
     )
-    return SparseRouteTargetJoin(*outputs)
+    document_count = layout_geometry.shape[0]
+    target = SparseRouteTargetJoin(
+        *outputs,
+        workspace.document_rms[:document_count],
+        workspace.scale_squared_sums[:document_count, :scale_count],
+        workspace.scale_nonzero_counts[:document_count, :scale_count],
+    )
+    selected_sparse_coefficient_statistics(
+        query_documents,
+        query_scales,
+        target.values,
+        target.valid_counts,
+        logical_query_count,
+        layout_geometry,
+        workspace.document_energy,
+        target.document_rms,
+        target.scale_squared_sums,
+        target.scale_nonzero_counts,
+        scale_count=scale_count,
+    )
+    measure_sparse_ztc_critical_edges(
+        query_documents,
+        query_scales,
+        query_ordinals,
+        target.values,
+        logical_query_count,
+        query_documents,
+        query_scales,
+        query_ordinals,
+        logical_query_count,
+        target.document_rms,
+        target.log_critical_epsilon,
+        scale_capacity=scale_count,
+    )
+    return target
 
 
 __all__ = [

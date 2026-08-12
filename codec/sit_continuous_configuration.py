@@ -303,14 +303,7 @@ def continuous_sit_config_from_mapping(
         codebook_sizes=tuple(
             int(value) for value in metadata_values["codebook_sizes"]
         ),
-        # The shared RVQ parameter object retains its dense grammar ABI. The
-        # sparse codec has its own fixed-stage tokenizer and never exposes this
-        # dense-only residual control in its candidate configuration.
-        exact_residual_radix=(
-            16
-            if open_depth
-            else int(metadata_values["exact_residual_radix"])
-        ),
+        exact_residual_radix=int(metadata_values["exact_residual_radix"]),
         token_id_base=int(metadata_values["token_id_base"]),
         codebook_initial_span=float(
             metadata_values["codebook_initial_span"]
@@ -362,10 +355,11 @@ def continuous_sit_config_from_mapping(
         metadata_rvq_stage_count=int(
             metadata_values["active_stage_count"]
         ),
+        metadata_rvq_emit_exact_residual=bool(
+            metadata_values["emit_exact_residual"]
+        ),
         metadata_rvq_rate_adaptive_stages=bool(
-            False
-            if open_depth
-            else metadata_values["rate_adaptive_stages"]
+            metadata_values["rate_adaptive_stages"]
         ),
         metadata_rvq_data_supported_initialization=bool(
             metadata_values["data_supported_initialization"]

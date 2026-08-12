@@ -106,7 +106,7 @@ class ContinuousSITEncoder(nn.Module):
         self.metadata_rvq = IntegerMetadataRVQ(
             config.metadata_rvq,
             device=device,
-            dtype=torch.float32,
+            dtype=dtype,
         )
         self.metadata_embedding = PackedLiteralPrefixEmbedding(
             PackedLiteralPrefixEmbeddingConfig(
@@ -227,6 +227,12 @@ class ContinuousSITEncoder(nn.Module):
         return self.metadata_rvq(
             metadata_rows,
             metadata_stage_counts,
+            torch.full(
+                (metadata_rows.values.shape[0],),
+                self.config.metadata_rvq_emit_exact_residual,
+                dtype=torch.bool,
+                device=metadata_rows.values.device,
+            ),
         )
 
     def _rate_adaptive_metadata_stage_counts(
@@ -246,6 +252,12 @@ class ContinuousSITEncoder(nn.Module):
                         (metadata_rows.values.shape[0],),
                         stage_count,
                         dtype=torch.int64,
+                        device=metadata_rows.values.device,
+                    ),
+                    torch.full(
+                        (metadata_rows.values.shape[0],),
+                        self.config.metadata_rvq_emit_exact_residual,
+                        dtype=torch.bool,
                         device=metadata_rows.values.device,
                     ),
                 )

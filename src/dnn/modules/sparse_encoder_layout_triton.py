@@ -99,12 +99,12 @@ def _packed_document_id_from_offsets(
 @triton.jit
 def _route_document_offsets_kernel(
     content_offsets,
+    metadata_token_offsets,
     active_route_stage_counts,
     route_document_offsets,
     metadata_document_offsets,
     field_document_offsets,
     DOCUMENTS: tl.constexpr,
-    METADATA_ROWS_PER_DOCUMENT: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     document = tl.arange(0, BLOCK)
@@ -124,7 +124,11 @@ def _route_document_offsets_kernel(
     tl.store(route_document_offsets + document, route, mask=document <= DOCUMENTS)
     tl.store(
         metadata_document_offsets + document,
-        route + document * METADATA_ROWS_PER_DOCUMENT,
+        route + tl.load(
+            metadata_token_offsets + document,
+            mask=document <= DOCUMENTS,
+            other=0,
+        ).to(tl.int64),
         mask=document <= DOCUMENTS,
     )
     tl.store(
@@ -156,9 +160,9 @@ def _sparse_encoder_prefix_kernel(
     route_logical_terminal,
     metadata_logical_terminal,
     field_logical_terminal,
+    metadata_token_offsets,
     DOCUMENTS: tl.constexpr,
     DOCUMENT_BITS: tl.constexpr,
-    METADATA_ROWS_PER_DOCUMENT: tl.constexpr,
     CONTENT_CAPACITY: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
@@ -167,7 +171,10 @@ def _sparse_encoder_prefix_kernel(
         CONTENT_CAPACITY,
     )
     route_terminal = tl.load(route_document_offsets + DOCUMENTS).to(tl.int64)
-    metadata_terminal = route_terminal + DOCUMENTS * METADATA_ROWS_PER_DOCUMENT
+    metadata_literal_count = tl.load(
+        metadata_token_offsets + DOCUMENTS
+    ).to(tl.int64)
+    metadata_terminal = route_terminal + metadata_literal_count
     field_terminal = content_terminal + DOCUMENTS
     first = tl.program_id(0) == 0
     tl.store(
@@ -177,7 +184,7 @@ def _sparse_encoder_prefix_kernel(
     )
     tl.store(
         metadata_literal_terminal,
-        DOCUMENTS * METADATA_ROWS_PER_DOCUMENT,
+        metadata_literal_count,
         mask=first,
     )
     tl.store(field_literal_terminal, DOCUMENTS, mask=first)
@@ -203,7 +210,11 @@ def _sparse_encoder_prefix_kernel(
         tl.store(route_local_ordinals + rows, rows - starts, mask=live)
         tl.store(
             metadata_continuous_positions + rows,
-            rows + (documents + 1) * METADATA_ROWS_PER_DOCUMENT,
+            rows + tl.load(
+                metadata_token_offsets + documents + 1,
+                mask=live,
+                other=0,
+            ).to(tl.int64),
             mask=live,
         )
         route_start_row += row_step
@@ -287,12 +298,20 @@ def _sparse_encoder_prefix_kernel(
         metadata_start_row += row_step
 
     metadata_literal_start_row = row_start
-    metadata_literal_count = DOCUMENTS * METADATA_ROWS_PER_DOCUMENT
     while metadata_literal_start_row < metadata_literal_count:
         rows = metadata_literal_start_row + lanes
         live = rows < metadata_literal_count
-        documents = rows // METADATA_ROWS_PER_DOCUMENT
-        local = rows % METADATA_ROWS_PER_DOCUMENT
+        documents = _packed_document_id_from_offsets(
+            metadata_token_offsets,
+            rows,
+            DOCUMENTS,
+            DOCUMENT_BITS,
+        )
+        local = rows - tl.load(
+            metadata_token_offsets + documents,
+            mask=live,
+            other=0,
+        ).to(tl.int64)
         starts = tl.load(metadata_document_offsets + documents, mask=live, other=0)
         tl.store(metadata_literal_positions + rows, starts + local, mask=live)
         metadata_literal_start_row += row_step
@@ -391,6 +410,7 @@ def allocate_sparse_encoder_prefix_tensors(
 def fill_sparse_encoder_prefix_tensors(
     layouts: SparseEncoderPrefixLayouts,
     content_document_offsets: torch.Tensor,
+    metadata_token_offsets: torch.Tensor,
     content_logical_row_count: torch.Tensor,
     active_route_stage_counts: torch.Tensor,
     *,
@@ -405,9 +425,6 @@ def fill_sparse_encoder_prefix_tensors(
 
     document_count = content_document_offsets.shape[0] - 1
     document_capacity = layouts.route.document_offsets.shape[0] - 1
-    metadata_rows_per_document = (
-        layouts.metadata.literal_positions.shape[0] // document_capacity
-    )
     content_row_count = layouts.route.continuous_positions.shape[0]
     maximum_rows = max(
         layouts.metadata.local_ordinals.shape[0],
@@ -420,12 +437,12 @@ def fill_sparse_encoder_prefix_tensors(
     )
     _route_document_offsets_kernel[(1,)](
         content_document_offsets,
+        metadata_token_offsets,
         active_route_stage_counts,
         layouts.route.document_offsets,
         layouts.metadata.document_offsets,
         layouts.field.document_offsets,
         DOCUMENTS=document_count,
-        METADATA_ROWS_PER_DOCUMENT=metadata_rows_per_document,
         BLOCK=triton.next_power_of_2(document_count + 1),
     )
     _sparse_encoder_prefix_kernel[
@@ -451,9 +468,9 @@ def fill_sparse_encoder_prefix_tensors(
         route_logical_terminal,
         metadata_logical_terminal,
         field_logical_terminal,
+        metadata_token_offsets,
         DOCUMENTS=document_count,
         DOCUMENT_BITS=max(1, document_count.bit_length()),
-        METADATA_ROWS_PER_DOCUMENT=metadata_rows_per_document,
         CONTENT_CAPACITY=content_row_count,
         BLOCK=256,
     )

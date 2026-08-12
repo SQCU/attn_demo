@@ -54,6 +54,7 @@ class ContinuousSITConfig:
     tied_projection: TiedProjectionConfig | None
     metadata_rvq: IntegerMetadataRVQConfig
     metadata_rvq_stage_count: int
+    metadata_rvq_emit_exact_residual: bool
     metadata_rvq_rate_adaptive_stages: bool
     metadata_rvq_data_supported_initialization: bool
     metadata_rvq_fit_loss_weight: float
