@@ -2,6 +2,8 @@
 
 from collections.abc import Mapping
 
+import torch
+
 from de_fault_transformer.config import FFNConfig
 from de_fault_transformer.factorized_projection import (
     FactorizedProjectionConfig,
@@ -23,6 +25,13 @@ from src.dnn.modules import (
     SparseMultiLODSITConfig,
 )
 from src.data import ImageCoefficientSerialization
+
+
+DTYPES = {
+    "float32": torch.float32,
+    "float16": torch.float16,
+    "bfloat16": torch.bfloat16,
+}
 
 
 def scale_token_counts(config: Mapping[str, object]) -> tuple[int, ...]:
@@ -352,6 +361,7 @@ def continuous_sit_config_from_mapping(
         independent_projection=independent_projection,
         tied_projection=tied_projection,
         metadata_rvq=metadata_rvq,
+        metadata_rvq_dtype=DTYPES[str(metadata_values["dtype"])],
         metadata_rvq_stage_count=int(
             metadata_values["active_stage_count"]
         ),

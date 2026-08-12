@@ -106,7 +106,7 @@ class ContinuousSITEncoder(nn.Module):
         self.metadata_rvq = IntegerMetadataRVQ(
             config.metadata_rvq,
             device=device,
-            dtype=dtype,
+            dtype=config.metadata_rvq_dtype,
         )
         self.metadata_embedding = PackedLiteralPrefixEmbedding(
             PackedLiteralPrefixEmbeddingConfig(

@@ -53,6 +53,7 @@ class ContinuousSITConfig:
     independent_projection: IndependentProjectionConfig | None
     tied_projection: TiedProjectionConfig | None
     metadata_rvq: IntegerMetadataRVQConfig
+    metadata_rvq_dtype: torch.dtype
     metadata_rvq_stage_count: int
     metadata_rvq_emit_exact_residual: bool
     metadata_rvq_rate_adaptive_stages: bool

@@ -21,6 +21,7 @@
     "independent_projection": null,
     "tied_projection": null,
     "metadata_rvq": {
+      "dtype": "float32",
       "descriptor_width": 16,
       "codebook_sizes": [2048, 2048],
       "active_stage_count": 2,
