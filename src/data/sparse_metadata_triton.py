@@ -200,6 +200,8 @@ def _decode_scale_program_kernel(
     descriptors,
     document_scale_counts,
     output,
+    DESCRIPTOR_DOCUMENT_STRIDE: tl.constexpr,
+    DESCRIPTOR_COMPONENT_STRIDE: tl.constexpr,
     OUTPUT_DOCUMENT_STRIDE: tl.constexpr,
     QUANTIZATION: tl.constexpr,
     DOCUMENTS: tl.constexpr,
@@ -218,7 +220,9 @@ def _decode_scale_program_kernel(
         basis_count = tl.minimum(scale_count, DESCRIPTOR_WIDTH - 4)
         live_basis = basis < basis_count
         coefficient = tl.load(
-            descriptors + document * DESCRIPTOR_WIDTH + 4 + basis,
+            descriptors
+            + document * DESCRIPTOR_DOCUMENT_STRIDE
+            + (4 + basis) * DESCRIPTOR_COMPONENT_STRIDE,
             mask=live_basis,
             other=0.0,
         ).to(tl.float32) / QUANTIZATION
@@ -318,6 +322,8 @@ class _SparseScaleProgramDecode(torch.autograd.Function):
             descriptors,
             document_scale_counts,
             output,
+            DESCRIPTOR_DOCUMENT_STRIDE=descriptors.stride(0),
+            DESCRIPTOR_COMPONENT_STRIDE=descriptors.stride(1),
             OUTPUT_DOCUMENT_STRIDE=output.stride(0),
             QUANTIZATION=float(1 << fractional_bits),
             DOCUMENTS=documents,
