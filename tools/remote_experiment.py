@@ -184,9 +184,11 @@ class ArtifactCollector:
 
     def request(self, phase: str) -> None:
         self.poll()
+        if phase == self.active_phase or phase in self.pending_phases:
+            return
         if self.future is None:
             self._start(phase)
-        elif phase not in self.pending_phases:
+        else:
             self.pending_phases.append(phase)
 
     def finish(self) -> None:
