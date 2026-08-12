@@ -28,7 +28,8 @@ class ContinuousSITTransformerConfig:
     projection_bias: bool
     context_length: int
     attention_backend: str
-    native_kernel_target: str | None
+    attention_native_kernel_target: str | None
+    ffn_native_kernel_target: str | None
     rope_dims: tuple[int, ...]
     rope_kind: str
     rope_theta: float

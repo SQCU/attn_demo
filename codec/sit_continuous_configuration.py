@@ -103,10 +103,15 @@ def _transformer_config_from_mapping(
         projection_bias=bool(config["projection_bias"]),
         context_length=int(config["context_length"]),
         attention_backend=str(config["attention_backend"]),
-        native_kernel_target=(
+        attention_native_kernel_target=(
             None
-            if config.get("native_kernel_target") is None
-            else str(config["native_kernel_target"])
+            if config.get("attention_native_kernel_target") is None
+            else str(config["attention_native_kernel_target"])
+        ),
+        ffn_native_kernel_target=(
+            None
+            if config.get("ffn_native_kernel_target") is None
+            else str(config["ffn_native_kernel_target"])
         ),
         rope_dims=tuple(int(value) for value in config["rope_dims"]),
         rope_kind=str(config["rope_kind"]),

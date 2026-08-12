@@ -35,7 +35,11 @@ def _apply_head_projection(
     row_plan_growth_factor: float,
 ) -> None:
     head["attention_backend"] = attention_backend
-    head["native_kernel_target"] = native_kernel_target
+    head["native_kernel_target"] = (
+        native_kernel_target
+        if attention_backend == "native-fwd-v3"
+        else None
+    )
     head["projection"] = _projection(
         backend,
         seed=seed,
@@ -98,7 +102,10 @@ def apply_execution_recipe(
         if not isinstance(backbone, MutableMapping):
             raise TypeError(f"{name} must be a mapping")
         backbone["attention_backend"] = attention_backend
-        backbone["native_kernel_target"] = native_target
+        backbone["attention_native_kernel_target"] = (
+            native_target if attention_backend == "native-fwd-v3" else None
+        )
+        backbone["ffn_native_kernel_target"] = native_target
         projection = backbone["projection"]
         if not isinstance(projection, MutableMapping):
             raise TypeError(f"{name}.projection must be a mapping")

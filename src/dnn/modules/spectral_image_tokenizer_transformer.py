@@ -55,6 +55,7 @@ class _PackedSequenceMLP(nn.Module):
         self.network = make_ffn(
             config.ffn,
             human_sand_workspace=human_sand_workspace,
+            native_kernel_target=config.ffn_native_kernel_target,
         ).to(device=device, dtype=dtype)
 
     def forward(
@@ -109,7 +110,7 @@ class _PackedCausalBlock(nn.Module):
                 output_projection=False,
                 ctx_len=config.context_length,
                 attention_backend=config.attention_backend,
-                native_kernel_target=config.native_kernel_target,
+                native_kernel_target=config.attention_native_kernel_target,
                 rope_kind=config.rope_kind,
                 rope_theta=config.rope_theta,
                 rotary_dims=config.rotary_dims,
