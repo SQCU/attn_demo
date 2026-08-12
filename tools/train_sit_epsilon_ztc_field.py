@@ -124,7 +124,11 @@ def _record(
     rvq_stage_count: int,
     rvq_codebook_size: int,
 ):
-    nominal_bits = rvq_stage_count * math.ceil(math.log2(rvq_codebook_size))
+    bits_per_token = math.ceil(math.log2(rvq_codebook_size))
+    b_tokens = float(losses.b_rvq_active_stages_per_document.detach())
+    a_tokens = float(losses.a_rvq_active_stages_per_document.detach())
+    mean_tokens = 0.5 * (a_tokens + b_tokens)
+    nominal_bits = mean_tokens * bits_per_token
     dense_bits = field_rows_per_image * 8 * 16
     return {
         "step": step,
@@ -158,7 +162,10 @@ def _record(
         "a_rvq_entropy_bits_per_image": float(
             losses.a_rvq_entropy_bits_per_document.detach()
         ),
-        "rvq_tokens_per_image": rvq_stage_count,
+        "rvq_capacity_tokens_per_image": rvq_stage_count,
+        "rvq_tokens_per_image": mean_tokens,
+        "a_rvq_tokens_per_image": a_tokens,
+        "b_rvq_tokens_per_image": b_tokens,
         "rvq_nominal_bits_per_image": nominal_bits,
         "mean_field_rows_per_image": field_rows_per_image,
         "dense_fp16_field_bits_per_row": 128,
@@ -517,6 +524,8 @@ def evaluate(
             "rvq_fit_loss",
             "b_rvq_entropy_bits_per_document",
             "a_rvq_entropy_bits_per_document",
+            "b_rvq_active_stages_per_document",
+            "a_rvq_active_stages_per_document",
         )
     }
     b_anchors = []
@@ -553,6 +562,17 @@ def evaluate(
             )
     torch.cuda.synchronize(device)
     elapsed = time.perf_counter() - started
+    a_tokens = float(
+        torch.stack(
+            tuple(scalars["a_rvq_active_stages_per_document"])
+        ).mean()
+    )
+    b_tokens = float(
+        torch.stack(
+            tuple(scalars["b_rvq_active_stages_per_document"])
+        ).mean()
+    )
+    mean_tokens = 0.5 * (a_tokens + b_tokens)
     record = {
         "checkpoint": str(checkpoint_source),
         "sample_key_start": first_key,
@@ -572,11 +592,16 @@ def evaluate(
         "a_accuracy_by_anchor_epsilon": torch.stack(
             tuple(a_anchors)
         ).mean(dim=0).tolist(),
-        "rvq_tokens_per_image": int(field_values["rvq_stage_count"]),
+        "rvq_capacity_tokens_per_image": int(
+            field_values["rvq_stage_count"]
+        ),
+        "rvq_tokens_per_image": mean_tokens,
         "rvq_nominal_bits_per_image": (
-            int(field_values["rvq_stage_count"])
+            mean_tokens
             * math.ceil(math.log2(int(field_values["rvq_codebook_size"])))
         ),
+        "a_rvq_tokens_per_image": a_tokens,
+        "b_rvq_tokens_per_image": b_tokens,
     }
     output_path = ROOT / str(evaluation["path"])
     output_path.parent.mkdir(parents=True, exist_ok=True)

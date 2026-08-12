@@ -20,6 +20,8 @@ class EpsilonZTCFieldLosses(NamedTuple):
     rvq_fit_loss: torch.Tensor
     b_rvq_entropy_bits_per_document: torch.Tensor
     a_rvq_entropy_bits_per_document: torch.Tensor
+    b_rvq_active_stages_per_document: torch.Tensor
+    a_rvq_active_stages_per_document: torch.Tensor
     log_epsilon: torch.Tensor
     b_accuracy_by_epsilon: torch.Tensor
     a_accuracy_by_epsilon: torch.Tensor
@@ -201,6 +203,12 @@ def epsilon_ztc_field_losses(
         ),
         a_rvq_entropy_bits_per_document=(
             a_estimate.program.entropy_bits_per_document
+        ),
+        b_rvq_active_stages_per_document=(
+            b_estimate.program.active_stage_counts.float().mean()
+        ),
+        a_rvq_active_stages_per_document=(
+            a_estimate.program.active_stage_counts.float().mean()
         ),
         log_epsilon=log_epsilon,
         b_accuracy_by_epsilon=b_accuracy_by_epsilon,

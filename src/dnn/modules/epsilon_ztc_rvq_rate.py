@@ -71,9 +71,11 @@ class EpsilonZTCRVQRateSelector(nn.Module):
         )
         sentinel = maximum[:, None] + 1
         selected = torch.where(eligible, stage_numbers, sentinel).amin(dim=1)
-        return torch.minimum(selected, maximum).clamp_min(
-            self.config.minimum_stage_count
+        minimum = torch.minimum(
+            maximum,
+            maximum.new_full(maximum.shape, self.config.minimum_stage_count),
         )
+        return torch.minimum(selected, maximum).maximum(minimum)
 
 
 def epsilon_ztc_rvq_rate_selector(
