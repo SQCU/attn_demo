@@ -80,13 +80,15 @@ def allocate_sparse_scale_decode_workspace(
 
 @triton.jit(
     do_not_specialize=[
+        "input_document_stride",
         "input_scale_stride",
-        "physical_stride",
+        "physical_document_stride",
         "quantization",
     ],
     do_not_specialize_on_alignment=[
+        "input_document_stride",
         "input_scale_stride",
-        "physical_stride",
+        "physical_document_stride",
         "quantization",
     ],
 )
@@ -94,8 +96,9 @@ def _sparse_normalization_metadata_kernel(
     input_scales,
     document_scale_counts,
     physical_values,
+    input_document_stride,
     input_scale_stride,
-    physical_stride,
+    physical_document_stride,
     quantization,
     ROW_TAG: tl.constexpr,
     DOCUMENTS: tl.constexpr,
@@ -111,7 +114,7 @@ def _sparse_normalization_metadata_kernel(
         basis_count = tl.minimum(scale_count, BASIS_WIDTH)
 
         descriptor_slots = tl.arange(0, DESCRIPTOR_WIDTH)
-        physical_base = document * physical_stride
+        physical_base = document * physical_document_stride
         tl.store(physical_values + physical_base + descriptor_slots, 0)
         tl.store(physical_values + physical_base, ROW_TAG)
         tl.store(physical_values + physical_base + 2, 1)
@@ -123,8 +126,8 @@ def _sparse_normalization_metadata_kernel(
         scale_live = scales < scale_count
         values = tl.load(
             input_scales
-            + document * input_scale_stride
-            + scales[None, :],
+            + document * input_document_stride
+            + scales[None, :] * input_scale_stride,
             mask=scale_live[None, :],
             other=1.0,
         ).to(tl.float32)
@@ -182,6 +185,7 @@ def prepare_sparse_normalization_metadata_tensors(
         document_scale_counts,
         physical_values,
         document_scale_input_scales.stride(0),
+        document_scale_input_scales.stride(1),
         physical_values.stride(0),
         1 << fractional_bits,
         ROW_TAG=row_tag,
