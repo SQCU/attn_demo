@@ -308,7 +308,11 @@ The following boundaries are now measured:
 - **T9 public ground-truth decode:** evaluation of the resulting checkpoint on
   eight held-out dragon samples emitted evidence PNGs and contour SVGs through
   the public evaluator. It decoded exactly `1384/1384` target rows, including
-  exact per-document/per-scale row counts.
+  exact per-document/per-scale row counts. The corresponding held-out
+  TinyStories evaluation decoded exactly `1550/1550` rows and likewise matched
+  every per-document/per-scale count. The locally collected reports and
+  figures are under
+  `figures/training_evidence/sit_sparse_multilod_candidate_bf16_smoke/`.
 - **T10 single-projection HumanSand numerics:** the public configured-projection
   boundary compared BF16 and cached HumanSand 4-over-6 using identical
   512-by-512 parameters, 256 input rows, targets, and squared-error objective.
