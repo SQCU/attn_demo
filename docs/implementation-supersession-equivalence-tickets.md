@@ -253,3 +253,68 @@ This is an experiment record, not executable policy. It creates no runtime
 authority. If equivalence has not been measured, the ticket remains unfinished
 regardless of whether the candidate compiles, runs quickly, produces finite
 values, or descends on some loss.
+
+## Measured record: 2026-08-11
+
+Reference config A is
+`configs/sit_continuous_dragon_text_haar_morton_1472_support_preserving_epsilon_ztp_10min.json`.
+Candidate config A is
+`configs/sit_sparse_multilod_candidate_bf16_smoke.json`, resolving through the
+ten-minute sparse candidate with A sampling, B sampling, RVQ prefix dropout,
+and all continuous-field aggregate weights set to zero. The candidate revision
+is `2e5b53f`; its DFT revision is
+`79230ddcfc5c3f5bf50e40bfc6c6c58f09513160`.
+
+The following boundaries are now measured:
+
+- **T6 reconstruction reducer:** on identical dense and counted coefficient
+  tensors, the total, prefix, document mean, document RMS, document covariance,
+  and marginal terms were exact. Maximum absolute differences were
+  `3.725e-9` for band-relative and `4.657e-9` for inactive leakage. The maximum
+  coefficient-gradient difference was `3.260e-9`, with cosine `1.0`.
+- **T7 epsilon-successor reducer:** total and component values were exact on
+  identical operands. Maximum gradient difference was `1.164e-10`, with
+  cosine approximately `1.0`. Resolved old/new configurations agree on all
+  four epsilon targets, target normalization epsilon, and the established
+  teacher/student/decoder/information-gap weights
+  `0.1/0.05/0.1/0.05`.
+- **T8 config-A route identity:** a public no-routing NFE accepted a
+  billion-pixel-edge, 27-scale, 42-row sparse document without a dense raster,
+  coefficient field, or mask. Input, A, B, and decoded logical row counts were
+  all `42`. A real mixed-source trainer update similarly reported
+  `ground_truth_rows = A_rows = B_rows = 198` and
+  `executed_to_ground_truth_row_ratio = 1.0`.
+- **T3 normalization transport:** mixed dragon/text preparation now produces
+  independent document-major cosine descriptors. For the measured two-document
+  batch, exact scale RMS rows were approximately
+  `[0.12649, 1.82837, 3.28235, 6.96644]` and
+  `[0.12002, 0.94228, 2.30395, 5.18671]`; decoded quantized rows were
+  `[0.12691, 1.83148, 3.28685, 6.93873]` and
+  `[0.12058, 0.94517, 2.29830, 5.17023]`. This certifies document isolation and
+  the expected quantization approximation, not equivalence to an unquantized
+  normalization operand.
+- **Public training boundary:** the mixed-source config-A smoke run completed
+  nine finite forward/backward/optimizer updates. All inspected decoder,
+  encoder, A-head, B-head, packed-prefix, and parameter gradients were finite.
+  The last update used one model call, applied the optimizer update, and
+  reported decoded-coefficient finite fraction `1.0`.
+- **T9 public ground-truth decode:** evaluation of the resulting checkpoint on
+  eight held-out dragon samples emitted evidence PNGs and contour SVGs through
+  the public evaluator. It decoded exactly `1384/1384` target rows, including
+  exact per-document/per-scale row counts.
+
+The resolved old and new configs agree on every support-preserving
+reconstruction name, operand, and weight: Charbonnier parameters; prefix,
+document mean/RMS/covariance, band-relative, marginal-gain, and leakage
+weights; scale weights; relative epsilons; temperatures; denominator; and
+float32 accumulation. The new config's field aggregate weights are all zero,
+so those additive heads do not alter config A's optimization objective. The
+observed difference between the trainer's reconstruction `loss` and complete
+`optimization_objective` is the inherited weighted epsilon-successor
+objective, as in the endorsed run.
+
+T1, T2, T4, T5, and T10 remain uncertified as old/new implementation
+comparisons. The successful public config-A training and evaluation runs are
+necessary integration evidence, but they do not replace the paired old/new
+source, attention, residual-stream, optimizer-update, and HumanSand numerical
+comparisons required by those tickets.
