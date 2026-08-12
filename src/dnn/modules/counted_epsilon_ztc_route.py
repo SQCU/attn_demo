@@ -512,7 +512,9 @@ def _route_supervision_forward_kernel(
         TARGET_CAPACITY,
         SEARCH_STEPS,
     )
-    epsilon = tl.load(document_log_epsilon + document, mask=live, other=0.0)
+    epsilon = tl.load(
+        document_log_epsilon + document, mask=live, other=0.0
+    ).to(tl.float32)
     target_tree_mask = tl.load(
         target_successor_masks + target, mask=live & present, other=0
     ).to(tl.int32)
@@ -527,8 +529,12 @@ def _route_supervision_forward_kernel(
     predicted = tl.zeros(rows.shape, tl.int32)
     nll = tl.zeros(rows.shape, tl.float32)
     for edge in range(4):
-        location = tl.load(locations + rows * 4 + edge, mask=live, other=0.0)
-        precision = tl.load(precisions + rows * 4 + edge, mask=live, other=0.0)
+        location = tl.load(
+            locations + rows * 4 + edge, mask=live, other=0.0
+        ).to(tl.float32)
+        precision = tl.load(
+            precisions + rows * 4 + edge, mask=live, other=0.0
+        ).to(tl.float32)
         edge_logit = (location - epsilon) * precision
         bit = (target_field_mask >> edge) & 1
         predicted |= (edge_logit > 0).to(tl.int32) << edge
@@ -598,7 +604,9 @@ def _route_supervision_backward_kernel(
         TARGET_CAPACITY,
         SEARCH_STEPS,
     )
-    epsilon = tl.load(document_log_epsilon + document, mask=live, other=0.0)
+    epsilon = tl.load(
+        document_log_epsilon + document, mask=live, other=0.0
+    ).to(tl.float32)
     target_field_mask = tl.zeros(rows.shape, tl.int32)
     for edge in range(4):
         target_location = tl.load(
@@ -608,8 +616,12 @@ def _route_supervision_backward_kernel(
         )
         target_field_mask |= (target_location > epsilon).to(tl.int32) << edge
     for edge in range(4):
-        location = tl.load(locations + rows * 4 + edge, mask=live, other=0.0)
-        precision = tl.load(precisions + rows * 4 + edge, mask=live, other=0.0)
+        location = tl.load(
+            locations + rows * 4 + edge, mask=live, other=0.0
+        ).to(tl.float32)
+        precision = tl.load(
+            precisions + rows * 4 + edge, mask=live, other=0.0
+        ).to(tl.float32)
         edge_logit = (location - epsilon) * precision
         probability = 1.0 / (1.0 + tl.exp(-edge_logit))
         bit = ((target_field_mask >> edge) & 1).to(tl.float32)
