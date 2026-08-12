@@ -56,7 +56,9 @@ class _PackedSequenceMLP(nn.Module):
             config.ffn,
             human_sand_workspace=human_sand_workspace,
             native_kernel_target=config.ffn_native_kernel_target,
-        ).to(device=device, dtype=dtype)
+            device=device,
+            dtype=dtype,
+        )
 
     def forward(
         self,
