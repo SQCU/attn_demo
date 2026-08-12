@@ -49,6 +49,10 @@ from .counted_epsilon_ztc_field_rvq_triton import (
     prepare_counted_epsilon_ztc_documents,
     publish_counted_epsilon_ztc_program_statistics,
 )
+from .epsilon_ztc_rvq_rate import (
+    EpsilonZTCRVQRateConfig,
+    epsilon_ztc_rvq_rate_selector,
+)
 
 
 class ContinuousEpsilonZTCField(NamedTuple):
@@ -135,6 +139,7 @@ class EpsilonZTCFieldEstimatorConfig:
     rvq_document_latent_dim: int
     rvq_index_bits: int
     quantizer: str
+    rvq_rate_selector: EpsilonZTCRVQRateConfig | None
 
 
 class PackedEpsilonZTCSequence(NamedTuple):
@@ -206,6 +211,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
         document_latent_dim: int,
         index_bits: int,
         quantizer: str,
+        rate_selector: EpsilonZTCRVQRateConfig | None,
         projection: IndependentProjectionConfig,
         *,
         human_sand_workspace: HumanSandExecutionWorkspace,
@@ -370,6 +376,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
         self.codebook_size = codebook_size
         self.index_bits = index_bits
         self.quantizer = quantizer
+        self.rate_selector = epsilon_ztc_rvq_rate_selector(rate_selector)
 
     @staticmethod
     def _document_ids(
@@ -599,6 +606,12 @@ class EpsilonZTCFieldRVQ(nn.Module):
             stages,
             stage_ids,
         ]
+        if self.rate_selector is not None:
+            active_stage_counts = self.rate_selector(
+                latents,
+                selected,
+                active_stage_counts,
+            )
         preceding = torch.cat((
             torch.zeros_like(selected[:, :1]),
             selected.cumsum(dim=1)[:, :-1],
@@ -1215,6 +1228,7 @@ class EpsilonZTCFieldEstimator(nn.Module):
             config.rvq_document_latent_dim,
             config.rvq_index_bits,
             config.quantizer,
+            config.rvq_rate_selector,
             projection=config.contextualizer.projection,
             human_sand_workspace=human_sand_workspace,
             device=device,

@@ -62,6 +62,11 @@ from .epsilon_ztc_field import (
     PackedEpsilonZTCSequence,
     epsilon_ztc_mask_logits,
 )
+from .epsilon_ztc_rvq_rate import (
+    EpsilonZTCRVQRateConfig,
+    EpsilonZTCRVQRateSelector,
+    epsilon_ztc_rvq_rate_selector,
+)
 from .packed_radial import (
     IntercodeIV,
     IntercodeIVContext,
@@ -184,8 +189,11 @@ __all__ = [
     "EpsilonZTCFieldRVQ",
     "EpsilonZTCFieldRVQCode",
     "EpsilonZTCFieldRVQEncoding",
+    "EpsilonZTCRVQRateConfig",
+    "EpsilonZTCRVQRateSelector",
     "PackedEpsilonZTCSequence",
     "epsilon_ztc_mask_logits",
+    "epsilon_ztc_rvq_rate_selector",
     "HardIdentityQuantization",
     "HouseholderMatrixTile",
     "HouseholderTilePlan",

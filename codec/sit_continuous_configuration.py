@@ -19,6 +19,7 @@ from src.dnn.modules import (
     ContinuousSITTransformerConfig,
     EpsilonSuccessorConfig,
     EpsilonZTCFieldEstimatorConfig,
+    EpsilonZTCRVQRateConfig,
     SparseMultiLODSITConfig,
 )
 from src.data import ImageCoefficientSerialization
@@ -199,6 +200,19 @@ def epsilon_ztc_field_config_from_mapping(
             else str(config["native_kernel_target"])
         ),
     )
+    rate_values = config["rvq_rate_selector"]
+    rate_selector = (
+        None
+        if rate_values is None
+        else EpsilonZTCRVQRateConfig(
+            kind=str(rate_values["kind"]),
+            minimum_stage_count=int(rate_values["minimum_stage_count"]),
+            maximum_relative_residual=float(
+                rate_values["maximum_relative_residual"]
+            ),
+            normalization_floor=float(rate_values["normalization_floor"]),
+        )
+    )
     return EpsilonZTCFieldEstimatorConfig(
         contextualizer=contextualizer,
         minimum_precision=float(config["minimum_precision"]),
@@ -207,6 +221,7 @@ def epsilon_ztc_field_config_from_mapping(
         rvq_document_latent_dim=int(config["rvq_document_latent_dim"]),
         rvq_index_bits=int(config["rvq_index_bits"]),
         quantizer=str(config.get("quantizer", "learned_residual_vq")),
+        rvq_rate_selector=rate_selector,
     )
 
 

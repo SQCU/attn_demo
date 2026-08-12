@@ -75,7 +75,8 @@
       "rvq_stage_count": 6,
       "rvq_codebook_size": 256,
       "rvq_document_latent_dim": 64,
-      "rvq_index_bits": 63
+      "rvq_index_bits": 63,
+      "rvq_rate_selector": null
     },
     "sparse_multilod": {
       "route_prior_pseudocount": 1.0,
