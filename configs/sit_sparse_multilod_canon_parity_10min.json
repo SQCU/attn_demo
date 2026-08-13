@@ -3,11 +3,11 @@
   "name": "sit_sparse_multilod_canon_parity_10min",
   "training": {
     "maximum_training_seconds": 600.0,
-    "telemetry_every_steps": 16,
-    "evaluation_every_training_seconds": 120.0
+    "telemetry_every_steps": 16
   },
   "checkpoint": {
-    "directory": "runs/sit_sparse_multilod_canon_parity_10min"
+    "directory": "runs/sit_sparse_multilod_canon_parity_10min",
+    "save_every_training_seconds": 120.0
   },
   "telemetry": {
     "path": "runs/sit_sparse_multilod_canon_parity_10min/training.jsonl"
