@@ -216,9 +216,25 @@ Two defects in the current epsilon handling, identified in review:
    the operating range by default; a truncated log-normal only as an
    explicitly named prior).
 
-Both are source sampling dimensions plus one trainer-side input filter;
-implementation requires a user go-ahead since it redefines the training
-task's input distribution.
+Both are source sampling dimensions plus one trainer-side input filter.
+
+> "this sounds like specification rot and should simply be addressed by
+> unfaking that implementation...?"
+>
+> — User, 2026-08-12 (go-ahead)
+
+Implementation shape: the pruned view is derived at the publication
+boundary from operands production already measures — a row survives at
+the document's sampled epsilon iff it is an approximation row or its
+parent's measured critical edge for its child slot meets the sampled
+threshold (subtree maxima are monotone toward the root, so the
+thresholded set is ancestor-closed by construction); successor-mask
+bits are re-derived by the same edge comparison; offsets recompacted.
+Selection is config-gated per source (`input_support`:
+`"analysis_floor"` default preserving current behavior,
+`"sampled_epsilon"` for the unfaked path). Training-time epsilon
+sampling drops the anchor atoms (`anchor_probability: 0.0`) in the
+arms configurations; anchors persist only as evaluation probe points.
 
 ## Out-of-scope siblings (recorded dispositions)
 
