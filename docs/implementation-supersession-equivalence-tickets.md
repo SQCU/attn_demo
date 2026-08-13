@@ -331,6 +331,17 @@ The following boundaries are now measured:
   histogram W1 behind on both). The deepest scale prefix is exercised and
   reduces coefficient error on every split; the deficit is coarse-band
   level calibration, not scale utilization.
+- **Epsilon-ZTC field validity pair, sakugabooru arm (2026-08-12):** a
+  five-minute field probe trained on the canon dragon distribution at the
+  canon anchors was evaluated without training on the evaluation-only
+  sakugabooru frame arm (420 posts, 1140 frames across four titles). The
+  field is more valid out of distribution than in distribution: A-field
+  accuracy `0.9566` on cel frames vs `0.7559` in-distribution, B-field
+  `0.8583` vs `0.7961`, total NLL `2.17` vs `3.34`, with the advantage
+  widening toward looser epsilon (A at 0.03: `0.8815` vs `0.5855`). Flat
+  fills and hard contours produce unambiguous critical-epsilon thresholds;
+  the cel-paint statistical signature is a favorable regime for the ZTC
+  algorithm, measured with zero training exposure to the arm.
 - **T6 reconstruction reducer:** on identical dense and counted coefficient
   tensors, the total, prefix, document mean, document RMS, document covariance,
   and marginal terms were exact. Maximum absolute differences were
