@@ -30,6 +30,9 @@ from .sources.analytic_sparse_multilod import (
     StagedAnalyticSparseBatch,
     open_source as open_analytic_sparse_source,
 )
+from .sources.frame_sparse_documents import (
+    open_source as open_frame_sparse_documents_source,
+)
 from .sources.sparse_ztc_chain import (
     SparseZTCChainSource,
     StagedSparseZTCChainBatch,
@@ -363,6 +366,7 @@ def open_sparse_multilod_data_module(
         "dragon_sdf": open_analytic_sparse_source,
         "tinystories_glyph_fields": open_analytic_sparse_source,
         "mixture": open_analytic_sparse_source,
+        "frame_sparse_documents": open_frame_sparse_documents_source,
     }
     open_source = source_modules[str(values["modality"])]
     state = open_source(
