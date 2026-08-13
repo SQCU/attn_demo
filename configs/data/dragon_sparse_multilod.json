@@ -20,6 +20,7 @@
     },
     "geometry": {
       "sampling": "open_dyadic",
+      "aspect_mode": "constant_budget",
       "minimum_aspect_ratio": 0.25,
       "maximum_aspect_ratio": 4.0,
       "depth_step_probability": 0.5
@@ -30,6 +31,7 @@
       "anchors": [0.001, 0.003, 0.01, 0.03],
       "minimum": 0.001,
       "maximum": 0.03
-    }
+    },
+    "input_support": "sampled_epsilon"
   }
 }

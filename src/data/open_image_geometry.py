@@ -69,9 +69,7 @@ class OpenDyadicImageGeometry:
                 geometry["depth_step_probability"]
             ),
             sampling_seed=int(sampling_seed),
-            aspect_mode=str(
-                geometry.get("aspect_mode", "constant_long_side")
-            ),
+            aspect_mode=str(geometry["aspect_mode"]),
         )
         if value.aspect_mode not in ("constant_long_side", "constant_budget"):
             raise ValueError(

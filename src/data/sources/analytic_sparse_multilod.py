@@ -537,7 +537,7 @@ def open_source(
         raise ValueError("relative-epsilon continuous bounds are invalid")
     if not 0.0 <= epsilon_anchor_probability <= 1.0:
         raise ValueError("relative-epsilon anchor probability is invalid")
-    input_support = str(values.get("input_support", "analysis_floor"))
+    input_support = str(values["input_support"])
     if input_support not in ("analysis_floor", "sampled_epsilon"):
         raise ValueError(
             f"unknown input_support {input_support!r}; expected "
@@ -570,7 +570,7 @@ def open_source(
             continue
         scale = _mapping(configured["scale_depth"])
         geometry = _mapping(configured["geometry"])
-        aspect_mode = str(geometry.get("aspect_mode", "constant_long_side"))
+        aspect_mode = str(geometry["aspect_mode"])
         if aspect_mode not in ASPECT_MODES:
             raise ValueError(
                 f"unknown geometry aspect_mode {aspect_mode!r}"

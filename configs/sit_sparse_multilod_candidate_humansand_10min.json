@@ -49,7 +49,7 @@
     }
   },
   "data": {
-    "configuration": "configs/data/dragon_text_sparse_multilod_equal.json"
+    "configuration": "configs/data/dragon_text_sparse_multilod_arms_equal.json"
   },
   "training": {
     "maximum_training_seconds": 600.0,
@@ -77,7 +77,7 @@
       "minimum_rvq_prefix_tokens": 1
     },
     "resolution_curriculum": {
-      "initial_completed_scale_count": 4,
+      "initial_completed_scale_count": 6,
       "admission_fraction": 0.5,
       "minimum_occupied_row_similarity": 0.5,
       "maximum_occupancy_js": 0.05,
@@ -110,18 +110,18 @@
     "output_directory": "figures/training_evidence/sit_sparse_multilod_candidate_humansand_10min",
     "maximum_scale_count": null,
     "sampled_route_draws": 8,
-    "route_modes": ["ground_truth", "a_only", "b_only"],
+    "route_modes": ["ground_truth", "a_only", "b_only", "public"],
     "profiles": {
       "live": {
-        "data_configuration": "configs/data/dragon_sparse_multilod.json",
+        "data_configuration": "configs/data/dragon_text_sparse_multilod_arms_equal.json",
         "sample_keys": [6000000, 6000001]
       },
       "dragon": {
-        "data_configuration": "configs/data/dragon_sparse_multilod.json",
+        "data_configuration": "configs/data/dragon_sparse_multilod_arms.json",
         "sample_keys": [6000000, 6000001, 6000002, 6000003, 6000004, 6000005, 6000006, 6000007]
       },
       "text": {
-        "data_configuration": "configs/data/tinystories_haar_sparse_multilod.json",
+        "data_configuration": "configs/data/tinystories_haar_sparse_multilod_arms.json",
         "sample_keys": [859, 735, 795, 1022, 924, 927, 892, 121]
       }
     }

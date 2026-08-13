@@ -40,6 +40,15 @@ void open_dyadic_geometry_by_kind_out(
   auto* size_values = sizes.mutable_data_ptr<int64_t>();
   auto* level_values = levels.mutable_data_ptr<int64_t>();
   const auto maximum_levels = maximum_scale_count - 1;
+  int64_t required_minimum_levels = 0;
+  for (int64_t kind = 0; kind < integer_parameters.size(0); ++kind) {
+    required_minimum_levels = std::max(
+        required_minimum_levels,
+        integers[kind * 4 + 2]);
+  }
+  TORCH_CHECK(
+      maximum_levels >= required_minimum_levels,
+      "the active scale frontier is below the source minimum");
   for (int64_t index = 0; index < sample_ids.numel(); ++index) {
     const int64_t kind = kinds[index];
     const int64_t sampling_seed = integers[kind * 4];

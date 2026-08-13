@@ -254,6 +254,7 @@ def _execute_public_codec(
         "ground_truth": (False, False),
         "a_only": (True, False),
         "b_only": (False, True),
+        "public": (True, True),
     }
     try:
         use_a, use_b = modes[route_mode]
@@ -856,14 +857,11 @@ def evaluate_checkpoint(
     modes = (
         (route_mode,)
         if route_mode is not None
-        else tuple(
-            str(value)
-            for value in evaluation.get("route_modes", ("ground_truth",))
-        )
+        else tuple(str(value) for value in evaluation["route_modes"])
     )
     reports = []
     shared_runtime: dict[str, object] = {}
-    sampled_draws = int(evaluation.get("sampled_route_draws", 1))
+    sampled_draws = int(evaluation["sampled_route_draws"])
     try:
         for mode in modes:
             draws = 1 if mode == "ground_truth" else sampled_draws
@@ -1041,7 +1039,7 @@ def evaluate_checkpoint(
     }
     ordered_modes = [
         mode
-        for mode in ("ground_truth", "a_only", "b_only")
+        for mode in ("ground_truth", "a_only", "b_only", "public")
         if mode in modes
     ]
     ordered_modes += [mode for mode in modes if mode not in ordered_modes]

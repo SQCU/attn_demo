@@ -84,7 +84,7 @@
     }
   },
   "data": {
-    "configuration": "configs/data/dragon_text_sparse_multilod_equal.json"
+    "configuration": "configs/data/dragon_text_sparse_multilod_arms_equal.json"
   },
   "training": {
     "maximum_training_seconds": 600.0,
@@ -115,7 +115,7 @@
       "rvq_fit_weight": 0.1
     },
     "resolution_curriculum": {
-      "initial_completed_scale_count": 4,
+      "initial_completed_scale_count": 6,
       "admission_fraction": 0.5,
       "minimum_occupied_row_similarity": 0.5,
       "maximum_occupancy_js": 0.05,
