@@ -9,21 +9,7 @@
     "glyph_coverage_manifest": "data/indexes/tinystories_glyph_coverage_pillow_basic_v1/manifest.json",
     "initial_record_byte_capacity": 4194304,
     "initial_page_integer_capacity": 8388608,
-    "line_spacing_ratio": 1.25,
-    "margin_fraction": 0.055,
-    "minimum_margin_px": 14,
-    "text_block_counts": [
-      1
-    ],
-    "layout_arm_masses": {
-      "canon_column": 1.0,
-      "negative_space": 1.0,
-      "full_text": 1.0
-    },
-    "ink_fraction_range": [
-      0.05,
-      0.35
-    ],
+    "text_layout_configuration": "configs/data/text_sparse_scene_complete_story.json",
     "background_styles": [
       "solid",
       "checkerboard",

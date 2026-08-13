@@ -19,7 +19,6 @@ from .sparse_haar_functional import (
     scatter_sparse_ztc_closure,
     stable_reduce_sparse_keyed_sums,
 )
-from .sparse_renderers.text import extract_sparse_text_leaves
 
 
 def execute_sparse_haar_production(
@@ -49,21 +48,6 @@ def execute_sparse_haar_production(
     workspace.status.zero_()
     workspace.required_row_capacity.zero_()
     workspace.required_work_capacity.zero_()
-    extract_sparse_text_leaves(
-        document_kind_ids,
-        document_integer_values,
-        workspace.leaf_document_ids,
-        workspace.leaf_rows,
-        workspace.leaf_columns,
-        workspace.leaf_count,
-        workspace.status,
-        text_kind=2,
-    )
-    torch.maximum(
-        workspace.required_work_capacity,
-        workspace.leaf_count,
-        out=workspace.required_work_capacity,
-    )
     produce_sparse_analytic_regions(
         document_kind_ids,
         document_artifact_ids,
@@ -77,10 +61,6 @@ def execute_sparse_haar_production(
         image_sizes,
         levels,
         analysis_relative_epsilon,
-        workspace.leaf_document_ids,
-        workspace.leaf_rows,
-        workspace.leaf_columns,
-        workspace.leaf_count,
         workspace.document_square_sums,
         workspace.document_rms,
         workspace.region_document_ids,

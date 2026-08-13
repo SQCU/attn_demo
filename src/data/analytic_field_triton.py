@@ -24,14 +24,9 @@ CHANNELS_TL = tl.constexpr(CHANNELS)
 
 
 @triton.jit
-def _text_hash64(value):
-    additive = tl.full(value.shape, -7046029254386353131, tl.int64).to(tl.uint64)
-    multiplier_a = tl.full(value.shape, -4658895280553007687, tl.int64).to(tl.uint64)
-    multiplier_b = tl.full(value.shape, -7723592293110705685, tl.int64).to(tl.uint64)
-    value += additive
-    value = ((value ^ (value >> 30)) * multiplier_a)
-    value = ((value ^ (value >> 27)) * multiplier_b)
-    return value ^ (value >> 31)
+def _combine_alpha(prior, next_alpha):
+    remaining = ((255 - prior) * (255 - next_alpha) + 127) // 255
+    return 255 - remaining
 
 
 @triton.jit
@@ -42,29 +37,103 @@ def _text_region_alpha(
     top,
     left,
     size,
+    image_height,
+    image_width,
     active,
 ):
-    capacity = tl.load(integer_parameter + 5, mask=active, other=1).to(tl.int64)
-    hash_offset = tl.load(integer_parameter + 6, mask=active, other=7).to(tl.int64)
-    table = integer_parameter + hash_offset
-    key = ((top.to(tl.uint64) << 30) | left.to(tl.uint64)) + 1
-    slot = (_text_hash64(key) & (capacity.to(tl.uint64) - 1)).to(tl.int64)
-    probe = tl.zeros(top.shape, tl.int64)
+    artifact = artifact_integer_values + tl.load(text_descriptor)
+    coverage_offsets = artifact + tl.load(artifact + 9)
+    coverage_y = artifact + tl.load(artifact + 10)
+    coverage_x = artifact + tl.load(artifact + 11)
+    coverage_alpha = artifact + tl.load(artifact + 12)
+    contrast = tl.load(artifact + 20).to(tl.float32) * (1.0 / 65536.0)
+    count = tl.load(integer_parameter + 2, mask=active, other=0).to(tl.int64)
+    shift_x = tl.load(integer_parameter + 3, mask=active, other=0).to(tl.float32) * (1.0 / 65536.0)
+    shift_y = tl.load(integer_parameter + 4, mask=active, other=0).to(tl.float32) * (1.0 / 65536.0)
+    leaf_capacity = tl.load(integer_parameter + 5, mask=active, other=1).to(tl.int64)
+    tree_offset = tl.load(integer_parameter + 6, mask=active, other=12).to(tl.int64)
+    scene_height = tl.load(integer_parameter + 7, mask=active, other=1).to(tl.int64)
+    scene_width = tl.load(integer_parameter + 8, mask=active, other=1).to(tl.int64)
+    query_height = tl.maximum(image_height, 1)
+    query_width = tl.maximum(image_width, 1)
+    query_top = (top * scene_height) // query_height
+    query_left = (left * scene_width) // query_width
+    query_bottom = ((top + size) * scene_height + query_height - 1) // query_height
+    query_right = ((left + size) * scene_width + query_width - 1) // query_width
+    node_index = tl.ones(top.shape, tl.int64)
     present = tl.zeros(top.shape, tl.int1)
-    alpha = tl.zeros(top.shape, tl.int64)
-    searching = active
-    while tl.sum(searching.to(tl.int32), axis=0) > 0:
-        entry = table + slot * 2
-        stored_key = tl.load(entry, mask=searching, other=0).to(tl.uint64)
-        occupied = searching & (stored_key != 0)
-        same = occupied & (stored_key == key)
-        present |= same
-        alpha = tl.where(same, tl.load(entry + 1, mask=same, other=0), alpha)
-        collision = occupied & ~same
-        probe += collision.to(tl.int64)
-        slot = tl.where(collision, (slot + 1) & (capacity - 1), slot)
-        searching = active & ~present & collision & (probe < capacity)
-    return present & (size == 1), alpha
+    alpha0 = tl.zeros(top.shape, tl.int64)
+    alpha1 = tl.zeros(top.shape, tl.int64)
+    alpha2 = tl.zeros(top.shape, tl.int64)
+    scanning = active & (count > 0)
+    while tl.sum(scanning.to(tl.int32), axis=0) > 0:
+        node = integer_parameter + tree_offset + node_index * 4
+        node_top = tl.load(node, mask=scanning, other=1 << 30).to(tl.int64)
+        node_left = tl.load(node + 1, mask=scanning, other=1 << 30).to(tl.int64)
+        node_bottom = tl.load(node + 2, mask=scanning, other=-(1 << 30)).to(tl.int64)
+        node_right = tl.load(node + 3, mask=scanning, other=-(1 << 30)).to(tl.int64)
+        intersects = scanning & (
+            (node_left < query_right)
+            & (node_right > query_left)
+            & (node_top < query_bottom)
+            & (node_bottom > query_top)
+        )
+        is_leaf = node_index >= leaf_capacity
+        glyph_index = node_index - leaf_capacity
+        valid_leaf = is_leaf & (glyph_index < count)
+        found = intersects & valid_leaf
+        present |= found
+        record = integer_parameter + 12 + glyph_index * 3
+        phase_glyph = tl.load(record, mask=found, other=0).to(tl.int64)
+        glyph_left = tl.load(record + 1, mask=found, other=0).to(tl.int64)
+        glyph_top = tl.load(record + 2, mask=found, other=0).to(tl.int64)
+        leaf_glyph = found & (size == 1)
+        coverage = tl.load(coverage_offsets + phase_glyph, mask=leaf_glyph, other=0).to(tl.int64)
+        coverage_stop = tl.load(coverage_offsets + phase_glyph + 1, mask=leaf_glyph, other=0).to(tl.int64)
+        covering = leaf_glyph & (coverage < coverage_stop)
+        while tl.sum(covering.to(tl.int32), axis=0) > 0:
+            base_row = glyph_top + tl.load(coverage_y + coverage, mask=covering, other=0).to(tl.int64)
+            base_column = glyph_left + tl.load(coverage_x + coverage, mask=covering, other=0).to(tl.int64)
+            base_alpha = tl.load(coverage_alpha + coverage, mask=covering, other=0).to(tl.float32) * contrast
+            for channel in range(3):
+                channel_offset = channel - 1
+                shifted_row = base_row.to(tl.float32) + channel_offset * shift_y
+                shifted_column = base_column.to(tl.float32) + channel_offset * shift_x
+                sample_row = tl.floor(
+                    (top.to(tl.float32) + 0.5) * scene_height.to(tl.float32)
+                    / query_height.to(tl.float32)
+                ).to(tl.int64)
+                sample_column = tl.floor(
+                    (left.to(tl.float32) + 0.5) * scene_width.to(tl.float32)
+                    / query_width.to(tl.float32)
+                ).to(tl.int64)
+                selected = covering & (
+                    tl.floor(shifted_row).to(tl.int64) == sample_row
+                ) & (
+                    tl.floor(shifted_column).to(tl.int64) == sample_column
+                ) & (base_alpha > 0.0)
+                contribution = tl.minimum(
+                    255, tl.floor(base_alpha + 0.5).to(tl.int64)
+                )
+                if channel == 0:
+                    alpha0 = tl.where(selected, _combine_alpha(alpha0, contribution), alpha0)
+                elif channel == 1:
+                    alpha1 = tl.where(selected, _combine_alpha(alpha1, contribution), alpha1)
+                else:
+                    alpha2 = tl.where(selected, _combine_alpha(alpha2, contribution), alpha2)
+            coverage += covering.to(tl.int64)
+            covering = leaf_glyph & (coverage < coverage_stop)
+        descend = intersects & ~is_leaf
+        ascending_node = node_index
+        ascending = scanning & ~descend & ((ascending_node & 1) == 1)
+        while tl.sum(ascending.to(tl.int32), axis=0) > 0:
+            ascending_node = tl.where(ascending, ascending_node >> 1, ascending_node)
+            ascending = scanning & ~descend & (ascending_node > 0) & ((ascending_node & 1) == 1)
+        sibling = tl.where(ascending_node > 0, ascending_node + 1, 0)
+        node_index = tl.where(descend, node_index * 2, sibling)
+        node_index = tl.where(present & (size != 1), 0, node_index)
+        scanning = active & (node_index > 0) & ((size == 1) | ~present)
+    return present, alpha0 | (alpha1 << 8) | (alpha2 << 16)
 
 
 @triton.jit
@@ -621,6 +690,8 @@ def _evaluate_field_node(
                 top,
                 left,
                 size,
+                height,
+                width,
                 active,
             )
         else:
@@ -1011,7 +1082,7 @@ def _evaluate_roots_dfs_block(
             width,
             entering,
             KIND=ACTIVE_KIND,
-            INCLUDE_TEXT=True,
+            INCLUDE_TEXT=ACTIVE_KIND != DRAGON_KIND_TL,
             max_bits=max_bits,
         )
         completed_leaf = entering & resolved
@@ -1808,7 +1879,7 @@ def _produce_sparse_regions_kernel(
             width,
             entering,
             KIND=ACTIVE_KIND,
-            INCLUDE_TEXT=False,
+            INCLUDE_TEXT=ACTIVE_KIND != DRAGON_KIND_TL,
             max_bits=maximum_morton_bit_count,
         )
         variation = _resolved_region_variation_bound(
@@ -2082,10 +2153,6 @@ def produce_sparse_analytic_regions(
     image_sizes: torch.Tensor,
     levels: torch.Tensor,
     relative_epsilon: torch.Tensor,
-    leaf_document_ids: torch.Tensor,
-    leaf_rows: torch.Tensor,
-    leaf_columns: torch.Tensor,
-    leaf_count: torch.Tensor,
     document_energy: torch.Tensor,
     document_rms: torch.Tensor,
     region_document_ids: torch.Tensor,
@@ -2144,42 +2211,6 @@ def produce_sparse_analytic_regions(
             ENERGY_PASS=True,
             BLOCK=block,
         )
-    overlay_programs = triton.cdiv(leaf_document_ids.shape[0], 64)
-    for active_kind in (
-        TEXT_SOLID_RENDERER,
-        TEXT_CHECKERBOARD_RENDERER,
-        TEXT_DRAGON_RENDERER,
-    ):
-        _text_overlay_regions_kernel[(overlay_programs,)](
-            document_artifact_ids,
-            document_float_values,
-            document_float_offsets,
-            document_integer_values,
-            document_integer_offsets,
-            artifact_float_values,
-            artifact_integer_values,
-            descriptors,
-            image_sizes,
-            leaf_document_ids,
-            leaf_rows,
-            leaf_columns,
-            leaf_count,
-            document_energy,
-            region_document_ids,
-            region_rows,
-            region_columns,
-            region_sizes,
-            region_sums,
-            region_count,
-            required_capacity,
-            status,
-            leaf_document_ids.shape[0],
-            region_document_ids.shape[0],
-            maximum_morton_bit_count,
-            ACTIVE_KIND=active_kind,
-            ENERGY_PASS=True,
-            BLOCK=64,
-        )
     _finalize_sparse_region_rms_kernel[(triton.cdiv(documents, 128),)](
         image_sizes,
         document_energy,
@@ -2225,41 +2256,6 @@ def produce_sparse_analytic_regions(
             ACTIVE_KIND=active_kind,
             ENERGY_PASS=False,
             BLOCK=block,
-        )
-    for active_kind in (
-        TEXT_SOLID_RENDERER,
-        TEXT_CHECKERBOARD_RENDERER,
-        TEXT_DRAGON_RENDERER,
-    ):
-        _text_overlay_regions_kernel[(overlay_programs,)](
-            document_artifact_ids,
-            document_float_values,
-            document_float_offsets,
-            document_integer_values,
-            document_integer_offsets,
-            artifact_float_values,
-            artifact_integer_values,
-            descriptors,
-            image_sizes,
-            leaf_document_ids,
-            leaf_rows,
-            leaf_columns,
-            leaf_count,
-            document_energy,
-            region_document_ids,
-            region_rows,
-            region_columns,
-            region_sizes,
-            region_sums,
-            region_count,
-            required_capacity,
-            status,
-            leaf_document_ids.shape[0],
-            region_document_ids.shape[0],
-            maximum_morton_bit_count,
-            ACTIVE_KIND=active_kind,
-            ENERGY_PASS=False,
-            BLOCK=64,
         )
 
 

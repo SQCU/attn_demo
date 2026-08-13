@@ -11,6 +11,11 @@ from .tinystories_corpus_index import (
     open_tinystories_corpus_artifact,
 )
 from .tinystories_glyph_coverage import PackedGlyphCoverageSlabs, open_glyph_coverage_artifact
+from .configuration import load_data_source_configuration
+from .text_sparse_scene import (
+    TextLayoutDistribution,
+    layout_distribution_from_configuration,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,17 +55,12 @@ class TinyStoriesSparsePageSource:
 
     slots: tuple[_SparsePageSlot, _SparsePageSlot]
     glyphs: PackedGlyphCoverageSlabs
-    text_block_counts: torch.Tensor
     background_styles: torch.Tensor
     foreground_rgb: torch.Tensor
     chromatic_delay_pixels: torch.Tensor
     chromatic_contrast: float
     sampling_seed: int
-    line_spacing_ratio: float
-    margin_fraction: float
-    minimum_margin: int
-    layout_arm_thresholds: tuple[float, float] = (1.0, 1.0)
-    ink_fraction_range: tuple[float, float] = (0.05, 0.35)
+    layout_distribution: TextLayoutDistribution
     chromatic_probability: float = 1.0
     background_style_weighted: bool = False
     background_style_thresholds: torch.Tensor | None = None
@@ -127,46 +127,11 @@ def open_tinystories_sparse_page_source(
 
     values = config if isinstance(config, Mapping) else vars(config)
 
-    layout_arm_names = ("canon_column", "negative_space", "full_text")
-    if "layout_arm_masses" in values:
-        configured_arms = values["layout_arm_masses"]
-        arm_mapping = (
-            configured_arms
-            if isinstance(configured_arms, Mapping)
-            else vars(configured_arms)
+    layout_distribution = layout_distribution_from_configuration(
+        load_data_source_configuration(
+            str(values["text_layout_configuration"])
         )
-        for name in arm_mapping:
-            if str(name) not in layout_arm_names:
-                raise KeyError(
-                    f"layout_arm_masses names unknown layout arm {name!r}; "
-                    f"known arms are {layout_arm_names}"
-                )
-        arm_masses = tuple(
-            float(arm_mapping.get(name, 0.0)) for name in layout_arm_names
-        )
-        if min(arm_masses) < 0.0:
-            raise ValueError("layout_arm_masses must be non-negative")
-        arm_total = sum(arm_masses)
-        if arm_total <= 0.0:
-            raise ValueError("layout_arm_masses must carry positive total mass")
-        layout_arm_thresholds = (
-            arm_masses[0] / arm_total,
-            (arm_masses[0] + arm_masses[1]) / arm_total,
-        )
-    else:
-        layout_arm_thresholds = (1.0, 1.0)
-
-    if "ink_fraction_range" in values:
-        ink_bounds = tuple(float(bound) for bound in values["ink_fraction_range"])
-        if len(ink_bounds) != 2:
-            raise ValueError("ink_fraction_range must hold exactly [low, high]")
-        if not 0.0 < ink_bounds[0] <= ink_bounds[1] <= 1.0:
-            raise ValueError(
-                "ink_fraction_range must satisfy 0 < low <= high <= 1"
-            )
-        ink_fraction_range = ink_bounds
-    else:
-        ink_fraction_range = (0.05, 0.35)
+    )
 
     if "chromatic_probability" in values:
         if "chromatic_delay_pixels" not in values:
@@ -232,9 +197,6 @@ def open_tinystories_sparse_page_source(
         glyphs=open_glyph_coverage_artifact(
             Path(str(values["glyph_coverage_manifest"]))
         ),
-        text_block_counts=torch.tensor(
-            values["text_block_counts"], dtype=torch.int64, pin_memory=True
-        ),
         background_styles=torch.tensor(
             tuple(
                 {"solid": 0, "checkerboard": 1, "dragon_sdf": 2}[str(style)]
@@ -257,11 +219,7 @@ def open_tinystories_sparse_page_source(
         if "chromatic_contrast" in values
         else 1.0,
         sampling_seed=int(values["sampling_seed"]),
-        line_spacing_ratio=float(values["line_spacing_ratio"]),
-        margin_fraction=float(values["margin_fraction"]),
-        minimum_margin=int(values["minimum_margin_px"]),
-        layout_arm_thresholds=layout_arm_thresholds,
-        ink_fraction_range=ink_fraction_range,
+        layout_distribution=layout_distribution,
         chromatic_probability=chromatic_probability,
         background_style_weighted=background_style_weighted,
         background_style_thresholds=torch.tensor(

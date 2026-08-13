@@ -112,7 +112,12 @@ class TextLayoutPolicySlabs(NamedTuple):
 
 
 class SparseGlyphScene(NamedTuple):
-    """Scale-independent analytic scene in packed, counted tensor storage."""
+    """Scale-independent analytic scene in packed, counted tensor storage.
+
+    Rectangles and transforms use fixed-point scene coordinates. The unit
+    square is represented by ``coordinate_one``; coefficient LOD changes only
+    how that square is sampled.
+    """
 
     domain_rectangles: torch.Tensor
     text_div_rectangles: torch.Tensor
@@ -123,6 +128,7 @@ class SparseGlyphScene(NamedTuple):
     consumed_record_terminals: torch.Tensor
     record_terminals: torch.Tensor
     logical_glyph_count: torch.Tensor
+    coordinate_one: int
 
 
 class SparseCoefficientScene(NamedTuple):
@@ -165,7 +171,14 @@ class TextSparseSceneBackend(Protocol):
         policy_slabs: TextLayoutPolicySlabs,
         domain_rectangles: torch.Tensor,
         text_div_rectangles: torch.Tensor,
+        output_glyph_ids: torch.Tensor,
+        output_glyph_origins: torch.Tensor,
+        output_glyph_transforms: torch.Tensor,
+        output_document_glyph_offsets: torch.Tensor,
+        output_consumed_record_terminals: torch.Tensor,
+        output_logical_glyph_count: torch.Tensor,
         workspace: object,
+        coordinate_one: int,
     ) -> SparseGlyphScene: ...
 
     def query_sparse_haar(
@@ -339,7 +352,14 @@ def author_text_scene(
     glyph_metric_offsets: torch.Tensor,
     domain_rectangles: torch.Tensor,
     text_div_rectangles: torch.Tensor,
+    glyph_ids: torch.Tensor,
+    glyph_origins: torch.Tensor,
+    glyph_transforms: torch.Tensor,
+    document_glyph_offsets: torch.Tensor,
+    consumed_record_terminals: torch.Tensor,
+    logical_glyph_count: torch.Tensor,
     workspace: object,
+    coordinate_one: int,
 ) -> SparseGlyphScene:
     """Author one complete, immutable scene without a coefficient LOD."""
 
@@ -362,7 +382,14 @@ def author_text_scene(
         policy_slabs,
         domain_rectangles,
         text_div_rectangles,
+        glyph_ids,
+        glyph_origins,
+        glyph_transforms,
+        document_glyph_offsets,
+        consumed_record_terminals,
+        logical_glyph_count,
         workspace,
+        coordinate_one,
     )
 
 

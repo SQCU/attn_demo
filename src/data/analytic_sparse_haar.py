@@ -115,10 +115,6 @@ class PackedSparseHaarWorkspace:
     region_sizes: torch.Tensor
     region_sums: torch.Tensor
     region_count: torch.Tensor
-    leaf_document_ids: torch.Tensor
-    leaf_rows: torch.Tensor
-    leaf_columns: torch.Tensor
-    leaf_count: torch.Tensor
     contribution_document_ids: torch.Tensor
     contribution_scale_ids: torch.Tensor
     contribution_ordinals: torch.Tensor
@@ -247,16 +243,6 @@ def allocate_sparse_haar_workspace(
             work_capacity, 3, dtype=f32, device=device
         ),
         region_count=torch.zeros((), dtype=torch.int64, device=device),
-        leaf_document_ids=torch.empty(
-            work_capacity, dtype=torch.int64, device=device
-        ),
-        leaf_rows=torch.empty(
-            work_capacity, dtype=torch.int64, device=device
-        ),
-        leaf_columns=torch.empty(
-            work_capacity, dtype=torch.int64, device=device
-        ),
-        leaf_count=torch.zeros((), dtype=torch.int64, device=device),
         contribution_document_ids=contribution_document_ids,
         contribution_scale_ids=rows(torch.int64),
         contribution_ordinals=rows(torch.int64),
