@@ -1,0 +1,457 @@
+{
+  "figure": "compression_matrix",
+  "ablation": "one input; epsilon x scale-prefix compression ablation",
+  "checkpoint": "/home/user/attn_demo/runs/sit_sparse_multilod_canon_parity_10min/final.pt",
+  "rate_unit": "complete_content_scales",
+  "tokens_per_pixel_definition": "continuous_rates.content_positions_by_document (one retained physical brick row = one content token) divided by the source native pixel count; route RVQ and literal metadata tokens are excluded side channels reported per cell",
+  "cells": [
+    {
+      "epsilon": "eps0001",
+      "directory": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps0001_ground_truth"
+    },
+    {
+      "epsilon": "eps0003",
+      "directory": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps0003_ground_truth"
+    },
+    {
+      "epsilon": "eps001",
+      "directory": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps001_ground_truth"
+    },
+    {
+      "epsilon": "eps003",
+      "directory": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps003_ground_truth"
+    }
+  ],
+  "views": [
+    {
+      "view": 0,
+      "sample_key": 3,
+      "figure": "figures/training_evidence/sit_sparse_multilod_canon_parity_10min/sakuga_ablation/compression_matrix_view_0.png",
+      "native_shape": [
+        512,
+        512
+      ],
+      "display_shape": [
+        512,
+        512
+      ],
+      "cells": [
+        {
+          "epsilon": "eps0001",
+          "prefix": 1,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps0001_ground_truth/view_0_complete_content_scales_1_evidence.png",
+          "content_positions": 64,
+          "tokens_per_pixel": 0.000244140625,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps0001",
+          "prefix": 2,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps0001_ground_truth/view_0_complete_content_scales_2_evidence.png",
+          "content_positions": 128,
+          "tokens_per_pixel": 0.00048828125,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps0001",
+          "prefix": 3,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps0001_ground_truth/view_0_complete_content_scales_3_evidence.png",
+          "content_positions": 378,
+          "tokens_per_pixel": 0.00144195556640625,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps0001",
+          "prefix": 4,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps0001_ground_truth/view_0_complete_content_scales_4_evidence.png",
+          "content_positions": 1361,
+          "tokens_per_pixel": 0.005191802978515625,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps0001",
+          "prefix": 5,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps0001_ground_truth/view_0_complete_content_scales_5_evidence.png",
+          "content_positions": 5187,
+          "tokens_per_pixel": 0.019786834716796875,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps0003",
+          "prefix": 1,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps0003_ground_truth/view_0_complete_content_scales_1_evidence.png",
+          "content_positions": 64,
+          "tokens_per_pixel": 0.000244140625,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps0003",
+          "prefix": 2,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps0003_ground_truth/view_0_complete_content_scales_2_evidence.png",
+          "content_positions": 128,
+          "tokens_per_pixel": 0.00048828125,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps0003",
+          "prefix": 3,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps0003_ground_truth/view_0_complete_content_scales_3_evidence.png",
+          "content_positions": 378,
+          "tokens_per_pixel": 0.00144195556640625,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps0003",
+          "prefix": 4,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps0003_ground_truth/view_0_complete_content_scales_4_evidence.png",
+          "content_positions": 1360,
+          "tokens_per_pixel": 0.00518798828125,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps0003",
+          "prefix": 5,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps0003_ground_truth/view_0_complete_content_scales_5_evidence.png",
+          "content_positions": 5179,
+          "tokens_per_pixel": 0.019756317138671875,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps001",
+          "prefix": 1,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps001_ground_truth/view_0_complete_content_scales_1_evidence.png",
+          "content_positions": 64,
+          "tokens_per_pixel": 0.000244140625,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps001",
+          "prefix": 2,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps001_ground_truth/view_0_complete_content_scales_2_evidence.png",
+          "content_positions": 128,
+          "tokens_per_pixel": 0.00048828125,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps001",
+          "prefix": 3,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps001_ground_truth/view_0_complete_content_scales_3_evidence.png",
+          "content_positions": 378,
+          "tokens_per_pixel": 0.00144195556640625,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps001",
+          "prefix": 4,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps001_ground_truth/view_0_complete_content_scales_4_evidence.png",
+          "content_positions": 1349,
+          "tokens_per_pixel": 0.005146026611328125,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps001",
+          "prefix": 5,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps001_ground_truth/view_0_complete_content_scales_5_evidence.png",
+          "content_positions": 4907,
+          "tokens_per_pixel": 0.018718719482421875,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps003",
+          "prefix": 1,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps003_ground_truth/view_0_complete_content_scales_1_evidence.png",
+          "content_positions": 64,
+          "tokens_per_pixel": 0.000244140625,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps003",
+          "prefix": 2,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps003_ground_truth/view_0_complete_content_scales_2_evidence.png",
+          "content_positions": 128,
+          "tokens_per_pixel": 0.00048828125,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps003",
+          "prefix": 3,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps003_ground_truth/view_0_complete_content_scales_3_evidence.png",
+          "content_positions": 377,
+          "tokens_per_pixel": 0.001438140869140625,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps003",
+          "prefix": 4,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps003_ground_truth/view_0_complete_content_scales_4_evidence.png",
+          "content_positions": 1260,
+          "tokens_per_pixel": 0.0048065185546875,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps003",
+          "prefix": 5,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps003_ground_truth/view_0_complete_content_scales_5_evidence.png",
+          "content_positions": 3643,
+          "tokens_per_pixel": 0.013896942138671875,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        }
+      ]
+    },
+    {
+      "view": 1,
+      "sample_key": 141,
+      "figure": "figures/training_evidence/sit_sparse_multilod_canon_parity_10min/sakuga_ablation/compression_matrix_view_1.png",
+      "native_shape": [
+        512,
+        512
+      ],
+      "display_shape": [
+        512,
+        512
+      ],
+      "cells": [
+        {
+          "epsilon": "eps0001",
+          "prefix": 1,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps0001_ground_truth/view_1_complete_content_scales_1_evidence.png",
+          "content_positions": 64,
+          "tokens_per_pixel": 0.000244140625,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps0001",
+          "prefix": 2,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps0001_ground_truth/view_1_complete_content_scales_2_evidence.png",
+          "content_positions": 128,
+          "tokens_per_pixel": 0.00048828125,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps0001",
+          "prefix": 3,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps0001_ground_truth/view_1_complete_content_scales_3_evidence.png",
+          "content_positions": 384,
+          "tokens_per_pixel": 0.00146484375,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps0001",
+          "prefix": 4,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps0001_ground_truth/view_1_complete_content_scales_4_evidence.png",
+          "content_positions": 1408,
+          "tokens_per_pixel": 0.00537109375,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps0001",
+          "prefix": 5,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps0001_ground_truth/view_1_complete_content_scales_5_evidence.png",
+          "content_positions": 5499,
+          "tokens_per_pixel": 0.020977020263671875,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps0003",
+          "prefix": 1,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps0003_ground_truth/view_1_complete_content_scales_1_evidence.png",
+          "content_positions": 64,
+          "tokens_per_pixel": 0.000244140625,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps0003",
+          "prefix": 2,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps0003_ground_truth/view_1_complete_content_scales_2_evidence.png",
+          "content_positions": 128,
+          "tokens_per_pixel": 0.00048828125,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps0003",
+          "prefix": 3,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps0003_ground_truth/view_1_complete_content_scales_3_evidence.png",
+          "content_positions": 384,
+          "tokens_per_pixel": 0.00146484375,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps0003",
+          "prefix": 4,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps0003_ground_truth/view_1_complete_content_scales_4_evidence.png",
+          "content_positions": 1408,
+          "tokens_per_pixel": 0.00537109375,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps0003",
+          "prefix": 5,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps0003_ground_truth/view_1_complete_content_scales_5_evidence.png",
+          "content_positions": 5494,
+          "tokens_per_pixel": 0.02095794677734375,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps001",
+          "prefix": 1,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps001_ground_truth/view_1_complete_content_scales_1_evidence.png",
+          "content_positions": 64,
+          "tokens_per_pixel": 0.000244140625,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps001",
+          "prefix": 2,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps001_ground_truth/view_1_complete_content_scales_2_evidence.png",
+          "content_positions": 128,
+          "tokens_per_pixel": 0.00048828125,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps001",
+          "prefix": 3,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps001_ground_truth/view_1_complete_content_scales_3_evidence.png",
+          "content_positions": 384,
+          "tokens_per_pixel": 0.00146484375,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps001",
+          "prefix": 4,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps001_ground_truth/view_1_complete_content_scales_4_evidence.png",
+          "content_positions": 1408,
+          "tokens_per_pixel": 0.00537109375,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps001",
+          "prefix": 5,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps001_ground_truth/view_1_complete_content_scales_5_evidence.png",
+          "content_positions": 5484,
+          "tokens_per_pixel": 0.0209197998046875,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps003",
+          "prefix": 1,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps003_ground_truth/view_1_complete_content_scales_1_evidence.png",
+          "content_positions": 64,
+          "tokens_per_pixel": 0.000244140625,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps003",
+          "prefix": 2,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps003_ground_truth/view_1_complete_content_scales_2_evidence.png",
+          "content_positions": 128,
+          "tokens_per_pixel": 0.00048828125,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps003",
+          "prefix": 3,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps003_ground_truth/view_1_complete_content_scales_3_evidence.png",
+          "content_positions": 383,
+          "tokens_per_pixel": 0.001461029052734375,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps003",
+          "prefix": 4,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps003_ground_truth/view_1_complete_content_scales_4_evidence.png",
+          "content_positions": 1318,
+          "tokens_per_pixel": 0.00502777099609375,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        },
+        {
+          "epsilon": "eps003",
+          "prefix": 5,
+          "route_mode": "ground_truth",
+          "evidence_png": "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/final__swp_eps003_ground_truth/view_1_complete_content_scales_5_evidence.png",
+          "content_positions": 3125,
+          "tokens_per_pixel": 0.011920928955078125,
+          "route_rvq_tokens": 0,
+          "literal_metadata_tokens": 6
+        }
+      ]
+    }
+  ]
+}
