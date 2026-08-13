@@ -2,7 +2,7 @@
   "artifacts": {
     "darwin-arm64-torch2.13.0-cpu-cxx11abi1": {
       "path": "source_sampling-darwin-arm64-torch2.13.0-cpu-cxx11abi1.so",
-      "sha256": "81a920f0ce13c63fe3130863ce9c126cfb09adaca6c11f55e939bad2338f0739"
+      "sha256": "776dbcb426b3d860cd544a50b3741d01b33fd5a1dbd9e0e9f6f9af8e73c7109a"
     },
     "linux-x86_64-torch2.13.0-cu13.0-cxx11abi1": {
       "path": "source_sampling-linux-x86_64-torch2.13.0-cu13.0-cxx11abi1.so",
