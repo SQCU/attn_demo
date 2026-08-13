@@ -24,6 +24,8 @@ POLICY_FLOAT_WIDTH = 7
 HEADER_WIDTH_TL = tl.constexpr(HEADER_WIDTH)
 GLYPH_WIDTH_TL = tl.constexpr(GLYPH_WIDTH)
 BVH_WIDTH_TL = tl.constexpr(BVH_WIDTH)
+POLICY_INTEGER_WIDTH_TL = tl.constexpr(POLICY_INTEGER_WIDTH)
+POLICY_FLOAT_WIDTH_TL = tl.constexpr(POLICY_FLOAT_WIDTH)
 
 
 @triton.jit
@@ -127,15 +129,15 @@ def _author_complete_story_kernel(
     selecting_policy = active & (policy + 1 < policy_count)
     while tl.sum(selecting_policy.to(tl.int32), axis=0) > 0:
         threshold = tl.load(
-            policy_floats + policy * POLICY_FLOAT_WIDTH,
+            policy_floats + policy * POLICY_FLOAT_WIDTH_TL,
             mask=selecting_policy,
             other=1.0,
         )
         advance = selecting_policy & (policy_uniform >= threshold)
         policy += advance.to(tl.int64)
         selecting_policy = advance & (policy + 1 < policy_count)
-    policy_integer = policy_integers + policy * POLICY_INTEGER_WIDTH
-    policy_float = policy_floats + policy * POLICY_FLOAT_WIDTH
+    policy_integer = policy_integers + policy * POLICY_INTEGER_WIDTH_TL
+    policy_float = policy_floats + policy * POLICY_FLOAT_WIDTH_TL
     origin_policy = tl.load(policy_integer, mask=active, other=0)
     div_policy = tl.load(policy_integer + 5, mask=active, other=0)
     padding_fraction = tl.load(policy_float + 1, mask=active, other=0.0)
