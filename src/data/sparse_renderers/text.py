@@ -357,9 +357,9 @@ def _author_complete_story_kernel(
         mask=active & (scale_stop > scale_start),
         other=0,
     ).to(tl.int64)
-    production_size = tl.load(
-        size_order, mask=active, other=size_count - 1
-    ).to(tl.int64)
+    production_size = tl.load(size_order).to(tl.int64) + tl.zeros(
+        document.shape, tl.int64
+    )
     size_index = _font_size_index(
         font_sizes,
         size_count,
