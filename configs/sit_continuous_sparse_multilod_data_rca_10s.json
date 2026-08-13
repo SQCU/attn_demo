@@ -24,7 +24,12 @@
     "sparse_workspace_row_capacity": 32768
   },
   "loss": {
-    "inactive_leakage_scale_weights": [0.0, 0.0, 0.0, 1.0]
+    "inactive_leakage_scale_weights": [0.0, 0.0, 0.0, 1.0],
+    "epsilon_ztc_field": {
+      "b_target_weight": 1.0,
+      "a_distillation_weight": 1.0,
+      "rvq_fit_weight": 0.05
+    }
   },
   "checkpoint": {
     "directory": "runs/sit_continuous_sparse_multilod_data_rca_10s"
