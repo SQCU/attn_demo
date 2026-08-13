@@ -67,17 +67,28 @@ void open_dyadic_geometry_by_kind_out(
     int64_t root_height;
     int64_t root_width;
     if (aspect_mode == 1) {
-      // constant_budget: root cell count approximately preserved across
-      // aspect while never exceeding the D*D root arena that sizes the
-      // per-document root ordinal stride (root_w ~ D * sqrt(a), root_h
-      // derived by integer division so root_h * root_w <= D * D).
-      const double aspect_root = std::sqrt(aspect);
-      root_width = std::max<int64_t>(
-          1, std::nearbyint(target_coarsest_dimension * aspect_root));
-      root_height = std::max<int64_t>(
-          1,
-          (target_coarsest_dimension * target_coarsest_dimension)
-              / root_width);
+      // constant_budget: roots stay within the D-per-side arena that
+      // sizes the root ordinal stride and the Morton bit budget; the
+      // aspect-induced area loss is compensated with bonus depth
+      // (one extra level per factor-of-four area deficit, rounded),
+      // clamped to the configured maximum level.
+      const double symmetric_aspect = aspect >= 1.0 ? aspect : 1.0 / aspect;
+      const auto level_bonus = static_cast<int64_t>(
+          std::nearbyint(std::log2(symmetric_aspect) / 2.0));
+      if (aspect >= 1.0) {
+        root_width = target_coarsest_dimension;
+        root_height = std::max<int64_t>(
+            1, std::nearbyint(target_coarsest_dimension / aspect));
+      } else {
+        root_height = target_coarsest_dimension;
+        root_width = std::max<int64_t>(
+            1, std::nearbyint(target_coarsest_dimension * aspect));
+      }
+      level_values[index] = std::min(
+          maximum_levels, level + level_bonus);
+      size_values[index * 2] = root_height << level_values[index];
+      size_values[index * 2 + 1] = root_width << level_values[index];
+      continue;
     } else if (aspect >= 1.0) {
       // constant_long_side: the long side holds the target dimension.
       root_width = target_coarsest_dimension;
