@@ -6,7 +6,7 @@
     },
     "linux-x86_64-torch2.13.0-cu13.0-cxx11abi1": {
       "path": "source_sampling-linux-x86_64-torch2.13.0-cu13.0-cxx11abi1.so",
-      "sha256": "5c784fc3a5e54b279335725bc7ec03ebb7770bff1c1592bac79f8e57cc900bb7"
+      "sha256": "696b565c05a091bc64d140ca679ca54f2c22652fb3b8c77fed10fa26bb63bf41"
     }
   },
   "format": "attn_demo_source_sampling_aot_v1"
