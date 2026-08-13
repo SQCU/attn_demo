@@ -106,6 +106,7 @@
         "begin_fraction": 0.0,
         "end_fraction": 1.0
       },
+      "minimum_estimator_sampling_probability": 0.02,
       "minimum_rvq_prefix_tokens": 1
     },
     "policy_sampling": {

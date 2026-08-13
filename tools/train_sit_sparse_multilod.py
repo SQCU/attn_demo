@@ -458,6 +458,13 @@ def train(
     minimum_rvq_prefix_tokens = int(
         task_distribution["minimum_rvq_prefix_tokens"]
     )
+    minimum_estimator_sampling_probability = min(
+        1.0,
+        max(
+            0.0,
+            float(task_distribution["minimum_estimator_sampling_probability"]),
+        ),
+    )
 
     def sampled_task_distribution(
         training_fraction: float,
@@ -468,8 +475,14 @@ def train(
         """Resolve model-side task schedules; source sampling stays opaque."""
 
         return {
-            "a_probability": min(1.0, max(0.0, float(a_quality))),
-            "b_probability": min(1.0, max(0.0, float(b_quality))),
+            "a_probability": min(
+                1.0,
+                max(minimum_estimator_sampling_probability, float(a_quality)),
+            ),
+            "b_probability": min(
+                1.0,
+                max(minimum_estimator_sampling_probability, float(b_quality)),
+            ),
             "rvq_temperature": max(
                 0.0, rvq_temperature_schedule.at(training_fraction)
             ),
