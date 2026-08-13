@@ -1,23 +1,7 @@
 {
   "experiment_configuration": "configs/sit_continuous_sparse_multilod_task_parity_30s.json",
   "name": "sit_continuous_sparse_multilod_data_rca_10s",
-  "model": {
-    "epsilon_ztc_field": {
-      "native_kernel_target": null
-    },
-    "encoder_backbone": {
-      "ffn": {
-        "portable_expert_kernel": "torch-grouped-mm",
-        "portable_expert_precision": "bf16"
-      }
-    },
-    "decoder_backbone": {
-      "ffn": {
-        "portable_expert_kernel": "torch-grouped-mm",
-        "portable_expert_precision": "bf16"
-      }
-    }
-  },
+  "execution_recipe_configuration": "configs/execution/sit_bf16_portable.json",
   "training": {
     "maximum_training_seconds": 10.0,
     "telemetry_every_steps": 1,
