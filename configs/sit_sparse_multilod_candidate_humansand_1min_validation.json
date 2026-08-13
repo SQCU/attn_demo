@@ -1,0 +1,23 @@
+{
+  "experiment_configuration": "configs/sit_sparse_multilod_candidate_humansand_10min.json",
+  "name": "sit_sparse_multilod_candidate_humansand_1min_validation",
+  "training": {
+    "maximum_training_seconds": 60.0,
+    "control_update_every_steps": 2,
+    "telemetry_every_steps": 4,
+    "evaluation_every_training_seconds": 3600.0
+  },
+  "checkpoint": {
+    "directory": "runs/sit_sparse_multilod_candidate_humansand_1min_validation",
+    "save_every_training_seconds": 3600.0
+  },
+  "telemetry": {
+    "path": "runs/sit_sparse_multilod_candidate_humansand_1min_validation/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_sparse_multilod_candidate_humansand_1min_validation",
+    "intermittent": {
+      "enabled": false
+    }
+  }
+}
