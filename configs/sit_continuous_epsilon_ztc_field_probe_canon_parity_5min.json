@@ -25,7 +25,7 @@
     "path": "figures/training_evidence/sit_continuous_epsilon_ztc_field_probe_canon_parity_5min/evaluation.json"
   },
   "checkpoint": {
-    "directory": "runs/sit_continuous_epsilon_ztc_field_probe_canon_parity_5min"
+    "path": "runs/sit_continuous_epsilon_ztc_field_probe_canon_parity_5min/final.pt"
   },
   "telemetry": {
     "path": "runs/sit_continuous_epsilon_ztc_field_probe_canon_parity_5min/training.jsonl"
