@@ -1,0 +1,44 @@
+{
+  "checkpoint": "/home/user/attn_demo/runs/sit_continuous_sparse_multilod_dragon_data_rca_10s/final_evaluation_step_000013.pt",
+  "route_modes": [
+    "ground_truth"
+  ],
+  "sampled_route_draws": 1,
+  "reports": [
+    "/home/user/attn_demo/figures/training_evidence/sit_continuous_sparse_multilod_dragon_data_rca_10s/final_evaluation_step_000013_dragon_ground_truth/eval.json"
+  ],
+  "route_distribution": {
+    "ground_truth": {
+      "decoded_to_target_row_ratio": {
+        "count": 1,
+        "nonfinite_count": 0,
+        "mean": 1.0,
+        "standard_deviation": 0.0
+      },
+      "a_perplexity": {
+        "count": 1,
+        "nonfinite_count": 0,
+        "mean": 1.531404968608102e+30,
+        "standard_deviation": 0.0
+      },
+      "b_perplexity": {
+        "count": 1,
+        "nonfinite_count": 0,
+        "mean": 5.67279882988052e+21,
+        "standard_deviation": 0.0
+      },
+      "a_accuracy": {
+        "count": 1,
+        "nonfinite_count": 0,
+        "mean": 0.1330907642841339,
+        "standard_deviation": 0.0
+      },
+      "b_accuracy": {
+        "count": 1,
+        "nonfinite_count": 0,
+        "mean": 0.1330907642841339,
+        "standard_deviation": 0.0
+      }
+    }
+  }
+}
