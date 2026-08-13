@@ -360,6 +360,9 @@ def open_sparse_multilod_data_module(
     source_modules = {
         "sparse_ztc_chain": open_sparse_ztc_chain_source,
         "analytic_sparse_multilod": open_analytic_sparse_source,
+        "dragon_sdf": open_analytic_sparse_source,
+        "tinystories_glyph_fields": open_analytic_sparse_source,
+        "mixture": open_analytic_sparse_source,
     }
     open_source = source_modules[str(values["modality"])]
     state = open_source(
