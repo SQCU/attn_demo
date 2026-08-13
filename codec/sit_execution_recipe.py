@@ -6,7 +6,18 @@ from collections.abc import Mapping, MutableMapping
 from copy import deepcopy
 
 
-RECIPE_SCHEMA = "sit.execution-recipe/v1"
+RECIPE_SCHEMA = "sit.execution-recipe/v2"
+
+# v2 hard migration: recipe keys that lower onto de_fault_transformer
+# parameters use the library's exact leaf names (config.py FFNConfig and
+# factorized_projection.py are the authority):
+#   expert_kernel             -> portable_expert_kernel   (FFNConfig leaf)
+#   expert_precision          -> portable_expert_precision (FFNConfig leaf)
+#   expert_training_precision -> training_precision        (FFNConfig leaf)
+# model_execution_mode is already the library FFNConfig leaf name and is
+# unchanged. attention_backend, native_kernel_target, quack_dynamic_scheduler,
+# and row_plan_growth_factor were already library names.
+_RETIRED_SCHEMA = "sit.execution-recipe/v1"
 
 
 def _projection(
@@ -61,15 +72,26 @@ def apply_execution_recipe(
     an unrelated precision.
     """
 
-    if str(recipe.get("schema")) != RECIPE_SCHEMA:
+    schema = str(recipe.get("schema"))
+    if schema == _RETIRED_SCHEMA:
+        raise ValueError(
+            f"SIT execution recipe schema {_RETIRED_SCHEMA!r} is retired;"
+            f" migrate the recipe to {RECIPE_SCHEMA!r} by renaming"
+            " expert_kernel -> portable_expert_kernel,"
+            " expert_precision -> portable_expert_precision, and"
+            " expert_training_precision -> training_precision"
+            " (the de_fault_transformer FFNConfig leaf names);"
+            " model_execution_mode and every other key keep their names."
+        )
+    if schema != RECIPE_SCHEMA:
         raise ValueError(f"SIT execution recipe must use {RECIPE_SCHEMA!r}")
     required = (
         "name",
         "projection_backend",
         "coefficient_projection_backend",
-        "expert_training_precision",
-        "expert_kernel",
-        "expert_precision",
+        "training_precision",
+        "portable_expert_kernel",
+        "portable_expert_precision",
         "model_execution_mode",
         "attention_backend",
         "native_kernel_target",
@@ -79,6 +101,12 @@ def apply_execution_recipe(
         raise ValueError(f"SIT execution recipe is missing {missing!r}")
 
     model = deepcopy(dict(model_configuration))
+    # projection_backend is a recipe-level selection, not a renamed library
+    # leaf: it lowers onto the de_fault_transformer
+    # IndependentProjectionConfig field named ``backend`` (and the
+    # TiedProjectionConfig ``backend`` / FactorizedProjectionConfig
+    # ``strip_backend``/``basis_backend`` leaves for the coefficient
+    # projections below).
     projection_backend = str(recipe["projection_backend"])
     coefficient_backend = str(recipe["coefficient_projection_backend"])
     attention_backend = str(recipe["attention_backend"])
@@ -113,10 +141,13 @@ def apply_execution_recipe(
         ffn = backbone["ffn"]
         if not isinstance(ffn, MutableMapping):
             raise TypeError(f"{name}.ffn must be a mapping")
-        ffn["training_precision"] = str(recipe["expert_training_precision"])
+        ffn["training_precision"] = str(recipe["training_precision"])
+        # The recipe key is the library FFNConfig leaf ``model_execution_mode``;
+        # the model block's ``execution_mode`` spelling is the existing model
+        # configuration vocabulary consumed by codec configuration mapping.
         ffn["execution_mode"] = str(recipe["model_execution_mode"])
-        ffn["portable_expert_kernel"] = recipe["expert_kernel"]
-        ffn["portable_expert_precision"] = recipe["expert_precision"]
+        ffn["portable_expert_kernel"] = recipe["portable_expert_kernel"]
+        ffn["portable_expert_precision"] = recipe["portable_expert_precision"]
         if "quack_dynamic_scheduler" in recipe:
             ffn["quack_dynamic_scheduler"] = bool(recipe["quack_dynamic_scheduler"])
         projection.setdefault("seed", seed_base + index * 100)
