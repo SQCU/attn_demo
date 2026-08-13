@@ -60,7 +60,7 @@ def _text_region_alpha(
     query_left = (left * scene_width) // query_width
     query_bottom = ((top + size) * scene_height + query_height - 1) // query_height
     query_right = ((left + size) * scene_width + query_width - 1) // query_width
-    node_index = tl.ones(top.shape, tl.int64)
+    node_index = tl.full(top.shape, 1, tl.int64)
     present = tl.zeros(top.shape, tl.int1)
     alpha0 = tl.zeros(top.shape, tl.int64)
     alpha1 = tl.zeros(top.shape, tl.int64)
