@@ -316,6 +316,21 @@ The following boundaries are now measured:
   (open-dyadic shape sampling in place of the fixed shape lists). The
   superseding sparse text generator is no longer a measurably shifted
   source distribution at the previous magnitudes.
+- **T1 matched-wallclock both-split measurement (2026-08-12):** the
+  canon-parity mixture (both subsets, equal weights, canon seeds) trained for
+  the canon 600-second wallclock on the revived instrument chain
+  (`sit_sparse_multilod_canon_parity_10min`, 984 updates, canon 120-second
+  checkpoint cadence) and was evaluated on both canon profiles at the canon
+  sample keys. Ground-truth-routed reconstruction shows one consistent
+  pattern on both splits: boundary and high-frequency geometry at or above
+  the canon run (dragon gradient cosine `0.8217` vs canon `0.4936`, dragon
+  boundary recovery `0.7465` vs `0.5902`, text boundary recovery `0.9135`
+  vs `0.6981`, text boundary transport `0.0089` vs `0.0135`) while
+  low-frequency photometric calibration lags (text MSE `0.0687` vs
+  `0.0031`, dragon MSE `0.0133` vs `0.0022`, centered R2 and color
+  histogram W1 behind on both). The deepest scale prefix is exercised and
+  reduces coefficient error on every split; the deficit is coarse-band
+  level calibration, not scale utilization.
 - **T6 reconstruction reducer:** on identical dense and counted coefficient
   tensors, the total, prefix, document mean, document RMS, document covariance,
   and marginal terms were exact. Maximum absolute differences were
