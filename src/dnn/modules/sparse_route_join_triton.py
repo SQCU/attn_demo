@@ -131,6 +131,8 @@ def allocate_sparse_route_target_join_workspace(
     reference: torch.Tensor,
     *,
     query_capacity: int,
+    document_capacity: int,
+    scale_capacity: int,
     value_width: int,
     value_dtype: torch.dtype,
 ) -> SparseRouteTargetJoinWorkspace:
