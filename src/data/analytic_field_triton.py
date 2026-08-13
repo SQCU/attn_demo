@@ -203,8 +203,9 @@ def _dragon_point_geometry(
     pz = plane_x * r20 + plane_y * r21 + offset * r22
     plane_offset = tl.load(descriptor + 5)
     inside = tl.full(px.shape, True, tl.int1)
+    lanes = tl.zeros_like(row)
     for plane in range(20):
-        normal = artifact_float_values + plane_offset + plane * 3
+        normal = artifact_float_values + plane_offset + plane * 3 + lanes
         projection = (
             px * tl.load(normal, mask=active, other=0.0)
             + py * tl.load(normal + 1, mask=active, other=0.0)
@@ -369,10 +370,11 @@ def _dragon_classify(
         pz_max = tl.maximum(pz_max, pz)
     clip_outside = tl.full(top.shape, False, tl.int1)
     clip_inside = tl.full(top.shape, True, tl.int1)
+    lanes = tl.zeros_like(top)
     for plane in range(20):
         projection_min = tl.full(top.shape, float("inf"), tl.float32)
         projection_max = tl.full(top.shape, -float("inf"), tl.float32)
-        normal = artifact_float_values + plane_offset + plane * 3
+        normal = artifact_float_values + plane_offset + plane * 3 + lanes
         nx = tl.load(normal, mask=active, other=0.0)
         ny = tl.load(normal + 1, mask=active, other=0.0)
         nz = tl.load(normal + 2, mask=active, other=0.0)
@@ -406,7 +408,9 @@ def _dragon_classify(
     )
     pyramid_offset = tl.load(descriptor + 7)
     pyramid_levels = tl.load(descriptor + 8)
-    top_layout = artifact_integer_values + pyramid_offset + (pyramid_levels - 1) * 3
+    top_layout = (
+        artifact_integer_values + pyramid_offset + (pyramid_levels - 1) * 3 + lanes
+    )
     lower_offset = tl.load(top_layout, mask=active, other=0)
     upper_offset = tl.load(top_layout + 1, mask=active, other=0)
     crinkle_min = tl.load(
