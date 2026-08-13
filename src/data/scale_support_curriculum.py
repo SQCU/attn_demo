@@ -312,10 +312,12 @@ class ScaleSupportCurriculum:
         """Measure estimator-authored zero fractions without capacity masks.
 
         A and B observations may come from different documents because their
-        GT-vs-estimator selectors are independent per-document operands.  The
-        corresponding GT rows and analytic capacities are therefore carried
-        separately.  GT-authored execution rows never count as evidence that
-        either estimator has learned corpus-commensurate sparsity.
+        GT-vs-estimator selectors are independent per-document operands. A is
+        compared with source support. B is compared with the realized A
+        presentation it actually receives; for a B-authored document this is
+        the well-defined post-A ground truth whether A was GT- or
+        estimator-authored. GT-authored execution rows never count as evidence
+        that either estimator has learned corpus-commensurate sparsity.
         """
 
         document_count = len(public_route_tokens_per_document)

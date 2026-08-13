@@ -1157,7 +1157,7 @@ def train(
                     coefficients.scale_capacities * a_authored_scales
                 ),
                 "b_ground_truth_rows": (
-                    ground_truth_counts * b_authored_scales
+                    a_counts * b_authored_scales
                 ),
                 "b_ground_truth_capacities": (
                     coefficients.scale_capacities * b_authored_scales
