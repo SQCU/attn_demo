@@ -1,0 +1,25 @@
+{
+  "experiment_configuration": "configs/sit_continuous_sparse_multilod_data_rca_10s.json",
+  "name": "sit_sparse_multilod_text_arms_sample_10s",
+  "data": {
+    "configuration": "configs/data/tinystories_haar_sparse_multilod_arms.json"
+  },
+  "checkpoint": {
+    "directory": "runs/sit_sparse_multilod_text_arms_sample_10s"
+  },
+  "telemetry": {
+    "path": "runs/sit_sparse_multilod_text_arms_sample_10s/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_sparse_multilod_text_arms_sample_10s",
+    "profiles": {
+      "text": {
+        "data_configuration": "configs/data/tinystories_haar_sparse_multilod_arms.json",
+        "sample_keys": [
+          859, 735, 795, 1022, 924, 927, 892, 121,
+          1301, 1444, 1523, 1687, 1750, 1808, 1911, 2042
+        ]
+      }
+    }
+  }
+}
