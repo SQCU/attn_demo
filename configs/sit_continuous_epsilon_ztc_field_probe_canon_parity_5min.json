@@ -4,6 +4,20 @@
   "data": {
     "configuration": "configs/data/dragon_text_haar_legible_multiaspect_levels3_equal.json"
   },
+  "model": {
+    "encoder_backbone": {
+      "ffn": {
+        "portable_expert_kernel": "torch-grouped-mm",
+        "portable_expert_precision": "bf16"
+      }
+    },
+    "decoder_backbone": {
+      "ffn": {
+        "portable_expert_kernel": "torch-grouped-mm",
+        "portable_expert_precision": "bf16"
+      }
+    }
+  },
   "epsilon_ztc_field": {
     "anchor_epsilons": [0.001, 0.003, 0.01, 0.03]
   },
