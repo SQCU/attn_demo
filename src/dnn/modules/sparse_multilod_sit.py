@@ -489,7 +489,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
                 self.config.epsilon_ztc_field.rvq_stage_count
             ),
             metadata_rows_per_document=(
-                self.encoder.metadata_rvq.maximum_single_row_document_token_count
+                self.encoder.maximum_single_row_metadata_token_count
             ),
         )
         backbone_tensors = allocate_sparse_attention_band_tensors(

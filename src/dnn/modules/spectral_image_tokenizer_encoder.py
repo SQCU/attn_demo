@@ -439,6 +439,14 @@ class ContinuousSITEncoder(nn.Module):
 
         return self.metadata_embedding.embedding.weight.dtype
 
+    @property
+    def maximum_single_row_metadata_token_count(self) -> int:
+        """Return the configured metadata carrier width for one document."""
+
+        if self.config.metadata_rvq_emit_exact_residual:
+            return self.metadata_rvq.maximum_single_row_document_token_count
+        return 4 + self.config.metadata_rvq_stage_count
+
     def project_counted_sparse_rows(
         self,
         workspace: CountedCoefficientProjectionWorkspace,
