@@ -300,6 +300,22 @@ The following boundaries are now measured:
   indices, and per-scale RMS normalization operands were all exact
   (maximum absolute difference `0`).
 
+- **T1 canon-parity remeasurement (2026-08-12, post-restoration):** after the
+  canon statistical restoration (`SPARSE_DATA_PARITY_SPEC.md`, commits
+  `09a7616` through `5f39d24`), the source-render comparison was repeated
+  through the revived RCA instruments
+  (`sit_continuous_sparse_multilod_text_distribution_restore_10s`,
+  `sit_continuous_sparse_multilod_dragon_data_rca_10s`) against the canon
+  held-out reports. Text target spatial variance moved from `0.386x` to
+  `0.8055x` and the target unit-Gaussian covariance distance from `2.368x`
+  to `1.1482x`; oracle-8x8 null score ranks correlate at `0.9833` (dragon)
+  and `0.8167` (text) and the channel-mean null vectors at `1.0` for both
+  sources over the nine shared coordinates. Dragon target spatial variance
+  is `1.0544x` with covariance distance `0.6454x`; the remaining dragon and
+  text covariance gaps are consistent with the one sanctioned deviation
+  (open-dyadic shape sampling in place of the fixed shape lists). The
+  superseding sparse text generator is no longer a measurably shifted
+  source distribution at the previous magnitudes.
 - **T6 reconstruction reducer:** on identical dense and counted coefficient
   tensors, the total, prefix, document mean, document RMS, document covariance,
   and marginal terms were exact. Maximum absolute differences were
