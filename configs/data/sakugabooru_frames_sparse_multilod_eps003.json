@@ -1,0 +1,27 @@
+{
+  "config": {
+    "modality": "frame_sparse_documents",
+    "frames_manifest": "data/raw/sakugabooru/manifest.json",
+    "height": 512,
+    "width": 512,
+    "channels": 3,
+    "dtype": "float32",
+    "workspace": {
+      "initial_row_capacity": 65536,
+      "initial_document_capacity": 128
+    },
+    "scale_depth": {
+      "target_coarsest_dimension": 16,
+      "minimum_levels": 4
+    },
+    "relative_epsilon_schedule": {
+      "sampling_seed": 20260809,
+      "anchor_probability": 0.0,
+      "anchors": [
+        0.03
+      ],
+      "minimum": 0.03,
+      "maximum": 0.03
+    }
+  }
+}

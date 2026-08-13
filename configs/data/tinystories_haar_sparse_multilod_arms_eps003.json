@@ -1,0 +1,134 @@
+{
+  "config": {
+    "modality": "tinystories_glyph_fields",
+    "corpus_path": "data/raw/TinyStories-train.txt",
+    "corpus_index_path": "data/indexes/tinystories_train_byte_spans_v4/manifest.json",
+    "rewrite_path": "data/splits/scheherazade.jsonl",
+    "sampling_seed": 20260803,
+    "channels": 3,
+    "glyph_coverage_manifest": "data/indexes/tinystories_glyph_coverage_pillow_basic_v1/manifest.json",
+    "initial_record_byte_capacity": 4194304,
+    "initial_page_integer_capacity": 8388608,
+    "line_spacing_ratio": 1.25,
+    "margin_fraction": 0.055,
+    "minimum_margin_px": 14,
+    "text_block_counts": [
+      1
+    ],
+    "layout_arm_masses": {
+      "canon_column": 1.0,
+      "negative_space": 1.0,
+      "full_text": 1.0
+    },
+    "ink_fraction_range": [
+      0.05,
+      0.35
+    ],
+    "background_styles": [
+      "solid",
+      "checkerboard",
+      "dragon_sdf"
+    ],
+    "background_style_masses": [
+      2.0,
+      1.0,
+      1.0
+    ],
+    "solid_background_rgb": [
+      [
+        250,
+        248,
+        242
+      ],
+      [
+        238,
+        246,
+        252
+      ],
+      [
+        247,
+        241,
+        252
+      ]
+    ],
+    "checkerboard_rgb": [
+      [
+        245,
+        224,
+        118
+      ],
+      [
+        77,
+        204,
+        219
+      ]
+    ],
+    "checkerboard_cycles": [
+      8,
+      16,
+      32,
+      64,
+      96
+    ],
+    "foreground_rgb": [
+      [
+        12,
+        18,
+        25
+      ],
+      [
+        25,
+        12,
+        31
+      ],
+      [
+        8,
+        31,
+        24
+      ]
+    ],
+    "chromatic_delay_pixels": [
+      0.75,
+      1.5,
+      3.0,
+      6.0
+    ],
+    "chromatic_contrast": 1.5,
+    "chromatic_probability": 0.25,
+    "dragon_background": {
+      "mesh_pool_size": 12,
+      "mesh_seed": 20260801,
+      "crinkle_resolution": 1024,
+      "field_artifact_manifest": "native/artifacts/dragon_field_manifest.json",
+      "dtype": "float32"
+    },
+    "scale_depth": {
+      "target_coarsest_dimension": 16,
+      "minimum_levels": 4
+    },
+    "geometry": {
+      "sampling": "open_dyadic",
+      "aspect_mode": "constant_budget",
+      "minimum_aspect_ratio": 0.25,
+      "maximum_aspect_ratio": 4.0,
+      "depth_step_probability": 0.5
+    },
+    "dtype": "float32",
+    "relative_epsilon_schedule": {
+      "sampling_seed": 20260809,
+      "anchor_probability": 0.0,
+      "anchors": [
+        0.03
+      ],
+      "minimum": 0.03,
+      "maximum": 0.03
+    },
+    "workspace": {
+      "initial_row_capacity": 262144,
+      "initial_work_capacity": 8388608,
+      "initial_document_capacity": 128,
+      "initial_scale_capacity": 16
+    },
+    "input_support": "sampled_epsilon"
+  }
+}
