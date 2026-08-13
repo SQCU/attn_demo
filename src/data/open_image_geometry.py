@@ -132,11 +132,14 @@ class OpenDyadicImageGeometry:
         aspect = math.exp(log_aspect)
         coarsest = self.target_coarsest_dimension
         if self.aspect_mode == "constant_budget":
-            # Root cell count approximately preserved across aspect
-            # (root_h ~ D / sqrt(a), root_w ~ D * sqrt(a)).
+            # Root cell count approximately preserved across aspect while
+            # never exceeding the D*D root arena that sizes the
+            # per-document root ordinal stride (root_w ~ D * sqrt(a),
+            # root_h derived by integer division so
+            # root_h * root_w <= D * D).
             aspect_root = math.sqrt(aspect)
-            root_height = max(1, round(coarsest / aspect_root))
             root_width = max(1, round(coarsest * aspect_root))
+            root_height = max(1, (coarsest * coarsest) // root_width)
         elif aspect >= 1.0:
             # constant_long_side: the long side holds the target dimension.
             root_width = coarsest

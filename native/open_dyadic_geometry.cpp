@@ -68,12 +68,16 @@ void open_dyadic_geometry_by_kind_out(
     int64_t root_width;
     if (aspect_mode == 1) {
       // constant_budget: root cell count approximately preserved across
-      // aspect (root_h ~ D / sqrt(a), root_w ~ D * sqrt(a)).
+      // aspect while never exceeding the D*D root arena that sizes the
+      // per-document root ordinal stride (root_w ~ D * sqrt(a), root_h
+      // derived by integer division so root_h * root_w <= D * D).
       const double aspect_root = std::sqrt(aspect);
-      root_height = std::max<int64_t>(
-          1, std::nearbyint(target_coarsest_dimension / aspect_root));
       root_width = std::max<int64_t>(
           1, std::nearbyint(target_coarsest_dimension * aspect_root));
+      root_height = std::max<int64_t>(
+          1,
+          (target_coarsest_dimension * target_coarsest_dimension)
+              / root_width);
     } else if (aspect >= 1.0) {
       // constant_long_side: the long side holds the target dimension.
       root_width = target_coarsest_dimension;
