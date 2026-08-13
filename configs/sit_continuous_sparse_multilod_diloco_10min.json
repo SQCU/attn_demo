@@ -143,11 +143,15 @@
     "marginal_gain_temperature": 0.05,
     "marginal_gain_weight": 0.125,
     "inactive_leakage_weight": 0.125,
+    "inactive_leakage_scale_weights": [0.0, 0.0, 0.0, 1.0],
     "scale_weights": [1.0, 1.0, 1.0, 1.0],
     "accumulation_dtype": "float32",
     "epsilon_ztc_field": {
       "anchor_epsilons": [0.001, 0.003, 0.01, 0.03],
-      "continuous_samples_per_step": 7
+      "continuous_samples_per_step": 7,
+      "b_target_weight": 1.0,
+      "a_distillation_weight": 1.0,
+      "rvq_fit_weight": 0.05
     }
   },
   "optimizer": {
