@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass
 
+import torch
+
 from de_fault_transformer.config import FFNConfig
 from de_fault_transformer.factorized_projection import (
     FactorizedProjectionConfig,
