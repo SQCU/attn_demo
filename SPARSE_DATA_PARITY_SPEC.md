@@ -236,6 +236,25 @@ Selection is config-gated per source (`input_support`:
 sampling drops the anchor atoms (`anchor_probability: 0.0`) in the
 arms configurations; anchors persist only as evaluation probe points.
 
+## Minimum embedded scales (declared knob; sweep authored, not run)
+
+`minimum_embedded_scales` (required beside `input_support:
+"sampled_epsilon"`, integer >= 1) pins the coarsest N scales into every
+sampled-epsilon publication regardless of the sampled threshold:
+survival gains `scale < N` and successor-mask bits for children below N
+are forced, keeping mask/membership consistency. `1` is the previous
+behavior exactly (approximation scale only, `scale == 0`). Rationale:
+guaranteeing scales 0..N-1 pins the estimator supervision floor so
+every document, however loose its epsilon, still trains the
+scale-(N-1)-to-N frontier conditionals.
+
+A hypothetical parameter sweep is AUTHORED AND DELIBERATELY NOT RUN:
+`configs/sit_sparse_multilod_ztc_minscales{2,3}_10min.json` over
+`configs/data/dragon_text_sparse_multilod_ztc_equal_minscales{2,3}.json`
+(minscales1 is the ztc mixture itself). No evidence has been collected
+from these configurations; running them is a future decision, not an
+implication of their existence.
+
 ## Out-of-scope siblings (recorded dispositions)
 
 - `tools/build_high_resolution_text_fields.py` replicates the drifted layout

@@ -155,6 +155,7 @@ class AnalyticSparseMultiLODSource:
     epsilon_maximum_log2: float
     epsilon_anchors: torch.Tensor
     input_support: str
+    minimum_embedded_scales: int
     channels: int
     cells_per_brick: int
     artifact_float_values: torch.Tensor
@@ -532,6 +533,15 @@ def open_source(
             f"unknown input_support {input_support!r}; expected "
             "'analysis_floor' or 'sampled_epsilon'"
         )
+    if input_support == "sampled_epsilon":
+        minimum_embedded_scales = int(values["minimum_embedded_scales"])
+        if minimum_embedded_scales < 1:
+            raise ValueError(
+                "minimum_embedded_scales must be at least 1 (the "
+                "approximation scale is always embedded)"
+            )
+    else:
+        minimum_embedded_scales = 1
     workspace_configurations = tuple(
         _mapping(configured["workspace"])
         for configured in (dragon, text)
@@ -638,6 +648,7 @@ def open_source(
             device=device,
         ),
         input_support=input_support,
+        minimum_embedded_scales=minimum_embedded_scales,
         channels=int(reference["channels"]),
         cells_per_brick=serialization.cells_per_brick,
         artifact_float_values=artifact_float,
@@ -1144,7 +1155,9 @@ def _publish_sampled_epsilon_support(
             max=row_count - 1
         )
         parent_edges = edges[parent_rows, child_slots]
-        survive = scale_ids.eq(0) | parent_edges.ge(log_epsilon)
+        survive = scale_ids.lt(source.minimum_embedded_scales) | (
+            parent_edges.ge(log_epsilon)
+        )
         survivors = survive.to(torch.int64)
         inclusive_rows = survivors.cumsum(0)
         destinations = torch.where(
@@ -1170,7 +1183,12 @@ def _publish_sampled_epsilon_support(
         slot.pruned_significant[: row_count + 1].index_copy_(
             0, destinations, workspace.significant[:row_count]
         )
-        edge_bits = edges.ge(log_epsilon[:, None]).to(torch.uint8)
+        forced_children = (scale_ids + 1).lt(
+            source.minimum_embedded_scales
+        )
+        edge_bits = (
+            edges.ge(log_epsilon[:, None]) | forced_children[:, None]
+        ).to(torch.uint8)
         pruned_masks = workspace.successor_masks[:row_count] & (
             edge_bits[:, 0]
             | (edge_bits[:, 1] << 1)

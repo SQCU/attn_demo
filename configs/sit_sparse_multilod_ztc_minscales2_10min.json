@@ -1,0 +1,16 @@
+{
+  "experiment_configuration": "configs/sit_sparse_multilod_canon_parity_ztc_10min.json",
+  "name": "sit_sparse_multilod_ztc_minscales2_10min",
+  "data": {
+    "configuration": "configs/data/dragon_text_sparse_multilod_ztc_equal_minscales2.json"
+  },
+  "checkpoint": {
+    "directory": "runs/sit_sparse_multilod_ztc_minscales2_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_sparse_multilod_ztc_minscales2_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_sparse_multilod_ztc_minscales2_10min"
+  }
+}

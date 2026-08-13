@@ -14,6 +14,7 @@
         "configuration": "configs/data/tinystories_haar_sparse_multilod_arms.json"
       }
     ],
-    "input_support": "sampled_epsilon"
+    "input_support": "sampled_epsilon",
+    "minimum_embedded_scales": 1
   }
 }
