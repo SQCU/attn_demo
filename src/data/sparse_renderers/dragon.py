@@ -51,8 +51,16 @@ def _dragon_kernel(
     tl.store(parameter, (u0 * sheet_count).to(tl.int32), mask=active)
     for index in range(1, 27):
         value = _uniform(identity, sampling_seed, index)
-        if index <= 4:
-            value = 2.0 * value - 1.0
+        if index == 1 or index == 3 or index == 25:
+            partner = _uniform(identity, sampling_seed, index + 1)
+            value = tl.sqrt(-2.0 * tl.log(1.0 - value)) * tl.cos(
+                6.283185307179586 * partner
+            )
+        elif index == 2 or index == 4 or index == 26:
+            partner = _uniform(identity, sampling_seed, index - 1)
+            value = tl.sqrt(-2.0 * tl.log(1.0 - partner)) * tl.sin(
+                6.283185307179586 * value
+            )
         elif index == 5:
             value = 0.5 * value - 0.25
         elif index == 6 or index == 24:
@@ -63,8 +71,6 @@ def _dragon_kernel(
             value = 0.5 * value - 0.25
         elif index == 10 or index == 11:
             value = 0.7 * value - 0.35
-        elif index == 25 or index == 26:
-            value = 2.0 * value - 1.0
         tl.store(parameter + index, value, mask=active)
 
 
@@ -95,8 +101,16 @@ def _cpu(
         row[0] = draw(identity, sampling_seed, 0) % sheet_count
         for index in range(1, 27):
             value = uniform(identity, sampling_seed, index)
-            if index <= 4:
-                value = 2.0 * value - 1.0
+            if index in (1, 3, 25):
+                partner = uniform(identity, sampling_seed, index + 1)
+                value = math.sqrt(-2.0 * math.log(1.0 - value)) * math.cos(
+                    2.0 * math.pi * partner
+                )
+            elif index in (2, 4, 26):
+                partner = uniform(identity, sampling_seed, index - 1)
+                value = math.sqrt(-2.0 * math.log(1.0 - partner)) * math.sin(
+                    2.0 * math.pi * value
+                )
             elif index == 5:
                 value = 0.5 * value - 0.25
             elif index in (6, 24):
@@ -107,8 +121,6 @@ def _cpu(
                 value = 0.5 * value - 0.25
             elif index in (10, 11):
                 value = 0.7 * value - 0.35
-            elif index in (25, 26):
-                value = 2.0 * value - 1.0
             row[index] = value
 
 

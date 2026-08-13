@@ -267,6 +267,7 @@ def _dragon_point_geometry(
         radius = 0.10 + 0.89 * bounded_u + amplitude * crinkle
         candidate = tl.where(live, rho - radius, float("inf"))
         best = tl.where(tl.abs(candidate) < tl.abs(best), candidate, best)
+    best = tl.where(tl.abs(best) < float("inf"), best, rho - 0.99)
     coverage = tl.maximum(0.0, tl.minimum(1.0, (0.10 - tl.abs(best)) / 0.022))
     signed = tl.where(best > 0.0, 1.0, tl.where(best < 0.0, -1.0, 0.0))
     alpha = coverage * inside.to(tl.float32)

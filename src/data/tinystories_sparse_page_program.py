@@ -161,11 +161,15 @@ def open_tinystories_sparse_page_source(
             values["foreground_rgb"], dtype=torch.uint8, pin_memory=True
         ),
         chromatic_delay_pixels=torch.tensor(
-            values["chromatic_delay_pixels"],
+            tuple(values["chromatic_delay_pixels"])
+            if "chromatic_delay_pixels" in values
+            else (),
             dtype=torch.float32,
             pin_memory=True,
         ),
-        chromatic_contrast=float(values["chromatic_contrast"]),
+        chromatic_contrast=float(values["chromatic_contrast"])
+        if "chromatic_contrast" in values
+        else 1.0,
         sampling_seed=int(values["sampling_seed"]),
         line_spacing_ratio=float(values["line_spacing_ratio"]),
         margin_fraction=float(values["margin_fraction"]),

@@ -2,11 +2,11 @@
   "config": {
     "modality": "dragon_sdf",
     "mesh_pool_size": 12,
-    "mesh_seed": 20260805,
+    "mesh_seed": 20260801,
     "crinkle_resolution": 1024,
     "field_artifact_manifest": "native/artifacts/dragon_field_manifest.json",
     "channels": 3,
-    "sampling_seed": 20260805,
+    "sampling_seed": 20260801,
     "dtype": "float32",
     "workspace": {
       "initial_row_capacity": 65536,
@@ -27,9 +27,9 @@
     "relative_epsilon_schedule": {
       "sampling_seed": 20260809,
       "anchor_probability": 0.5,
-      "anchors": [0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1.0, 3.0, 10.0],
+      "anchors": [0.001, 0.003, 0.01, 0.03],
       "minimum": 0.001,
-      "maximum": 10.0
+      "maximum": 0.03
     }
   }
 }

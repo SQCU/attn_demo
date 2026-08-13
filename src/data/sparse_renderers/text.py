@@ -247,7 +247,7 @@ def _measure_line(source, start, stop, style, advances, pairs, boxes, active):
     running = active & (cursor < stop)
     while tl.sum(running.to(tl.int32), axis=0) > 0:
         code = tl.load(source + cursor, mask=running, other=32).to(tl.int64) - 32
-        code = tl.maximum(0, tl.minimum(code, 94))
+        code = tl.where((code >= 0) & (code < 95), code, 0)
         glyph = style * 95 + code
         x = (x_q6 + 32) // 64
         left = tl.where(running, tl.minimum(left, x + tl.load(boxes + glyph * 4, mask=running, other=0)), left)
@@ -255,7 +255,7 @@ def _measure_line(source, start, stop, style, advances, pairs, boxes, active):
         following = cursor + 1
         has_next = running & (following < stop)
         next_code = tl.load(source + following, mask=has_next, other=32).to(tl.int64) - 32
-        next_code = tl.maximum(0, tl.minimum(next_code, 94))
+        next_code = tl.where((next_code >= 0) & (next_code < 95), next_code, 0)
         advance = tl.where(
             has_next,
             tl.load(pairs + glyph * 95 + next_code, mask=running, other=0),
@@ -322,18 +322,21 @@ def _text_kernel(
     blue = tl.load(foregrounds + foreground_index * 3 + 2, mask=active, other=0).to(tl.int64)
     foreground = red | (green << 8) | (blue << 16)
     requested_blocks = tl.load(block_counts + (_draw(identity, sampling_seed, tl.full(identity.shape, 10, tl.int64)) % block_count_count.to(tl.uint64)).to(tl.int64), mask=active, other=1).to(tl.int64)
-    delay_index = (_draw(identity, sampling_seed, tl.full(identity.shape, 11, tl.int64)) % delay_count.to(tl.uint64)).to(tl.int64)
-    delay = tl.load(renderer_floats + 4 + delay_index, mask=active, other=0.0)
+    has_chromatic = delay_count > 0
+    delay_index = (_draw(identity, sampling_seed, tl.full(identity.shape, 11, tl.int64)) % tl.maximum(delay_count, 1).to(tl.uint64)).to(tl.int64)
+    delay = tl.load(renderer_floats + 4 + delay_index, mask=active & has_chromatic, other=0.0)
     angle = (_draw(identity, sampling_seed, tl.full(identity.shape, 12, tl.int64)) >> 40).to(tl.float32) * (6.283185307179586 / 16777216.0)
-    shift_x = delay * tl.cos(angle)
-    shift_y = delay * tl.sin(angle)
+    shift_x = tl.where(has_chromatic, delay * tl.cos(angle), 0.0)
+    shift_y = tl.where(has_chromatic, delay * tl.sin(angle), 0.0)
 
     height = tl.load(image_sizes + document * 2, mask=active, other=1).to(tl.int64)
     width = tl.load(image_sizes + document * 2 + 1, mask=active, other=1).to(tl.int64)
     font_size = tl.load(font_sizes + size_index, mask=active, other=1).to(tl.int64)
     margin = tl.maximum(tl.load(renderer_floats + 3).to(tl.int64), (tl.minimum(height, width).to(tl.float32) * tl.load(renderer_floats + 2) + 0.5).to(tl.int64))
     line_height = tl.maximum(font_size + 2, (font_size.to(tl.float32) * tl.load(renderer_floats + 1) + 0.5).to(tl.int64))
-    block_width = tl.maximum(font_size * 8, (width - 2 * margin) // requested_blocks)
+    single_block = requested_blocks == 1
+    full_column_width = width - 2 * margin
+    block_width = tl.where(single_block, full_column_width, tl.maximum(font_size * 8, full_column_width // requested_blocks))
     record_start = tl.load(source_offsets + document, mask=active, other=0).to(tl.int64)
     record_stop = tl.load(source_offsets + document + 1, mask=active, other=0).to(tl.int64)
 
@@ -367,8 +370,8 @@ def _text_kernel(
         line_stop = tl.where(running & (word_stop > word_start), word_stop, line_stop)
         word_width = _measure_line(source_bytes, word_start, word_stop, style, advances, pairs, boxes, wraps)
         line_width = tl.where(wraps, word_width, tl.where(running, candidate_width, line_width))
-        running = active & (cursor < record_stop) & ((line_count + 1) * line_height <= tl.maximum(line_height, height // 3))
-    final_line = active & (line_stop > line_start) & ((line_count + 1) * line_height <= tl.maximum(line_height, height // 3))
+        running = active & (cursor < record_stop) & ((line_count + 1) * line_height <= height - 2 * margin)
+    final_line = active & (line_stop > line_start) & ((line_count + 1) * line_height <= height - 2 * margin)
     final_slot = base + stride - (line_count + 1) * 3
     tl.store(output_integers + final_slot, line_start, mask=final_line)
     tl.store(output_integers + final_slot + 1, line_stop, mask=final_line)
@@ -393,8 +396,10 @@ def _text_kernel(
         text_height = (line_limit - line_cursor) * line_height
         maximum_x = tl.maximum(margin, width - margin - text_width)
         maximum_y = tl.maximum(margin, height - margin - text_height)
-        block_x = margin + (_draw(identity, sampling_seed, 20 + block_index * 2) % (maximum_x - margin + 1).to(tl.uint64)).to(tl.int64)
-        block_y = margin + (_draw(identity, sampling_seed, 21 + block_index * 2) % (maximum_y - margin + 1).to(tl.uint64)).to(tl.int64)
+        random_x = margin + (_draw(identity, sampling_seed, 20 + block_index * 2) % (maximum_x - margin + 1).to(tl.uint64)).to(tl.int64)
+        random_y = margin + (_draw(identity, sampling_seed, 21 + block_index * 2) % (maximum_y - margin + 1).to(tl.uint64)).to(tl.int64)
+        block_x = tl.where(single_block, margin, random_x)
+        block_y = tl.where(single_block, margin, random_y)
         line_index = line_cursor
         placing_lines = placing_blocks & (line_index < line_limit)
         while tl.sum(placing_lines.to(tl.int32), axis=0) > 0:
@@ -406,7 +411,7 @@ def _text_kernel(
             placing_characters = placing_lines & (character < character_stop)
             while tl.sum(placing_characters.to(tl.int32), axis=0) > 0:
                 code = tl.load(source_bytes + character, mask=placing_characters, other=32).to(tl.int64) - 32
-                code = tl.maximum(0, tl.minimum(code, 94))
+                code = tl.where((code >= 0) & (code < 95), code, 0)
                 glyph = style * 95 + code
                 phase_glyph = glyph * 64 + (x_q6 & 63)
                 phase_box = phase_boxes + phase_glyph * 6
@@ -420,7 +425,7 @@ def _text_kernel(
                 following = character + 1
                 has_next = placing_characters & (following < character_stop)
                 next_code = tl.load(source_bytes + following, mask=has_next, other=32).to(tl.int64) - 32
-                next_code = tl.maximum(0, tl.minimum(next_code, 94))
+                next_code = tl.where((next_code >= 0) & (next_code < 95), next_code, 0)
                 advance = tl.where(has_next, tl.load(pairs + glyph * 95 + next_code, mask=placing_characters, other=0), tl.load(advances + glyph, mask=placing_characters, other=0))
                 x_q6 += tl.where(placing_characters, advance.to(tl.int64), 0)
                 character = following

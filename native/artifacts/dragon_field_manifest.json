@@ -1,5 +1,45 @@
 {
   "artifacts": {
+    "pool12-seed20260801-crinkle1024-float32": {
+      "descriptor": [
+        0,
+        12,
+        12,
+        84,
+        1024,
+        24,
+        20,
+        0,
+        11,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "float_values": {
+        "path": "dragon-field-pool12-seed20260801-crinkle1024-float32-f32.bin",
+        "sha256": "PENDING-DEFERRED-BUILD",
+        "shape": [
+          1747710
+        ]
+      },
+      "identity": {
+        "crinkle_resolution": 1024,
+        "dtype": "float32",
+        "mesh_pool_size": 12,
+        "mesh_seed": 20260801
+      },
+      "integer_values": {
+        "path": "dragon-field-pool12-seed20260801-crinkle1024-float32-i64.bin",
+        "sha256": "PENDING-DEFERRED-BUILD",
+        "shape": [
+          33
+        ]
+      }
+    },
     "pool12-seed20260805-crinkle1024-float32": {
       "descriptor": [
         0,

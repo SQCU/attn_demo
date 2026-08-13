@@ -37,8 +37,8 @@ from codec.sit_continuous_experiment import (  # noqa: E402
 from de_fault_transformer.optimizer import FP32MasterAdamW  # noqa: E402
 from de_fault_transformer.train import OverlappedGradientAccumulator  # noqa: E402
 from src.data import (  # noqa: E402
+    LinearSchedule,
     ScaleSupportCurriculum,
-    SparseTaskDataDistribution,
     allocate_sparse_coefficient_token_workspace,
     allocate_sparse_policy_operand_arena,
     estimator_probability_from_route_nll,
@@ -366,9 +366,6 @@ def _stage_source(
     rank: int,
     island_id: int,
     island_count: int,
-    depth_step_probability: float | None = None,
-    epsilon_anchor_probability: float | None = None,
-    source_member_weights: tuple[float, ...] | None = None,
 ):
     physical = int(configuration["training"]["physical_microbatch"])
     staged = data_module.acquire_coefficient_program(physical)
@@ -380,13 +377,7 @@ def _stage_source(
         island_count=island_count,
         output=staged.sample_ids,
     )
-    data_module.stage_coefficient_program(
-        staged,
-        scale_count,
-        depth_step_probability=depth_step_probability,
-        epsilon_anchor_probability=epsilon_anchor_probability,
-        source_member_weights=source_member_weights,
-    )
+    data_module.stage_coefficient_program(staged, scale_count)
     return images_seen, scale_count, staged
 
 
@@ -450,9 +441,37 @@ def train(
         curriculum.active_scale_count,
         int(getattr(data_module.source, "initial_scale_capacity", 0)),
     )
-    sampling_distribution = SparseTaskDataDistribution.from_configuration(
-        training["task_data_distribution"]
+    task_distribution = training["task_data_distribution"]
+    rvq_temperature_schedule = LinearSchedule.from_configuration(
+        task_distribution["rvq_temperature"]
     )
+    rvq_prefix_dropout_schedule = LinearSchedule.from_configuration(
+        task_distribution["rvq_prefix_dropout_mass"]
+    )
+    minimum_rvq_prefix_tokens = int(
+        task_distribution["minimum_rvq_prefix_tokens"]
+    )
+
+    def sampled_task_distribution(
+        training_fraction: float,
+        *,
+        a_quality: float,
+        b_quality: float,
+    ) -> dict[str, float]:
+        """Resolve model-side task schedules; source sampling stays opaque."""
+
+        return {
+            "a_probability": min(1.0, max(0.0, float(a_quality))),
+            "b_probability": min(1.0, max(0.0, float(b_quality))),
+            "rvq_temperature": max(
+                0.0, rvq_temperature_schedule.at(training_fraction)
+            ),
+            "rvq_prefix_dropout_probability": min(
+                1.0,
+                max(0.0, rvq_prefix_dropout_schedule.at(training_fraction)),
+            ),
+        }
+
     category_count = 2
     token_workspaces = [None, None]
     token_capacities = [(0, 0, 0), (0, 0, 0)]
@@ -493,11 +512,6 @@ def train(
     island_id = 0 if deployment is None else int(deployment["island_id"])
     island_count = 1 if deployment is None else int(deployment["island_count"])
     if checkpoint is None:
-        initial_distribution = sampling_distribution.values(
-            0.0,
-            a_quality=0.0,
-            b_quality=0.0,
-        )
         initial = _stage_source(
             data_module,
             configuration,
@@ -506,13 +520,6 @@ def train(
             rank=rank,
             island_id=0,
             island_count=1,
-            depth_step_probability=initial_distribution[
-                "depth_step_probability"
-            ],
-            epsilon_anchor_probability=initial_distribution[
-                "epsilon_anchor_probability"
-            ],
-            source_member_weights=sampling_distribution.source_weights(0.0),
         )
         coefficients = _retire_source(data_module, initial[2])
         initial_slot = initial[2].slot_index
@@ -844,7 +851,7 @@ def train(
             b_quality = estimator_probability_from_route_nll(
                 float(state["b_ground_truth_nll_ema"])
             )
-            sampled_distribution = sampling_distribution.values(
+            sampled_distribution = sampled_task_distribution(
                 training_fraction,
                 a_quality=a_quality,
                 b_quality=b_quality,
@@ -857,15 +864,6 @@ def train(
                 rank=rank,
                 island_id=island_id,
                 island_count=island_count,
-                depth_step_probability=sampled_distribution[
-                    "depth_step_probability"
-                ],
-                epsilon_anchor_probability=sampled_distribution[
-                    "epsilon_anchor_probability"
-                ],
-                source_member_weights=sampling_distribution.source_weights(
-                    training_fraction
-                ),
             )
         else:
             current, sampled_distribution, training_fraction = pending_source
@@ -904,7 +902,7 @@ def train(
             (carried_seconds + time.perf_counter() - run_started)
             / max(float(training["maximum_training_seconds"]), 1.0e-12),
         )
-        next_sampled_distribution = sampling_distribution.values(
+        next_sampled_distribution = sampled_task_distribution(
             next_training_fraction,
             a_quality=estimator_probability_from_route_nll(
                 float(state["a_ground_truth_nll_ema"])
@@ -922,15 +920,6 @@ def train(
                 rank=rank,
                 island_id=island_id,
                 island_count=island_count,
-                depth_step_probability=next_sampled_distribution[
-                    "depth_step_probability"
-                ],
-                epsilon_anchor_probability=next_sampled_distribution[
-                    "epsilon_anchor_probability"
-                ],
-                source_member_weights=sampling_distribution.source_weights(
-                    next_training_fraction
-                ),
             ),
             dict(next_sampled_distribution),
             next_training_fraction,
@@ -993,9 +982,7 @@ def train(
             rvq_prefix_dropout_probability=sampled_distribution[
                 "rvq_prefix_dropout_probability"
             ],
-            minimum_rvq_prefix_tokens=(
-                sampling_distribution.minimum_rvq_prefix_tokens
-            ),
+            minimum_rvq_prefix_tokens=minimum_rvq_prefix_tokens,
             maximum_rvq_prefix_tokens=(
                 model.config.epsilon_ztc_field.rvq_stage_count
             ),
@@ -1736,21 +1723,12 @@ def train(
                     "b_rvq_active_stage_count"
                 ),
                 "task_data_distribution_fraction": training_fraction,
-                "epsilon_anchor_probability": sampled_distribution[
-                    "epsilon_anchor_probability"
-                ],
                 "rvq_sampling_temperature": sampled_distribution[
                     "rvq_temperature"
                 ],
                 "rvq_prefix_dropout_probability": sampled_distribution[
                     "rvq_prefix_dropout_probability"
                 ],
-                "depth_step_probability": sampled_distribution[
-                    "depth_step_probability"
-                ],
-                "source_member_masses": list(
-                    sampling_distribution.source_weights(training_fraction)
-                ),
                 "metadata_rvq_fit_loss": scalar("metadata_rvq_fit"),
                 "epsilon_ztc_field_rvq_fit_loss": scalar("route_rvq_fit"),
                 "a_epsilon_ztc_field_fit_loss": scalar("a_route_field_fit"),

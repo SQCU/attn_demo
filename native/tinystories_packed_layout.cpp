@@ -253,26 +253,35 @@ void render_compact_text(
           font_size + 2, std::nearbyint(font_size * floats[1]));
       const int64_t requested_blocks = block_counts[
           draw(identity, sampling_seed, 10) % values[16]];
-      const int64_t block_width = std::max<int64_t>(
-          font_size * 8, (width - 2 * margin) / requested_blocks);
+      const bool single_block = requested_blocks == 1;
+      const int64_t block_width = single_block
+          ? width - 2 * margin
+          : std::max<int64_t>(
+              font_size * 8, (width - 2 * margin) / requested_blocks);
       const std::string text(
           reinterpret_cast<const char*>(bytes + offsets[document]),
           offsets[document + 1] - offsets[document]);
       const auto lines = wrap_lines(
           text, style, block_width,
-          std::max<int64_t>(line_height, height / 3), line_height,
+          height - 2 * margin, line_height,
           advances, pairs, boxes);
-      const int64_t delay_index =
-          draw(identity, sampling_seed, 11) % values[19];
-      const double angle = (draw(identity, sampling_seed, 12) >> 11)
-          * (6.283185307179586 / static_cast<double>(1ULL << 53));
-      const double delay = floats[4 + delay_index];
+      double shift_x = 0.0;
+      double shift_y = 0.0;
+      if (values[19] > 0) {
+        const int64_t delay_index =
+            draw(identity, sampling_seed, 11) % values[19];
+        const double angle = (draw(identity, sampling_seed, 12) >> 11)
+            * (6.283185307179586 / static_cast<double>(1ULL << 53));
+        const double delay = floats[4 + delay_index];
+        shift_x = delay * std::cos(angle);
+        shift_y = delay * std::sin(angle);
+      }
       int64_t cursor = document * stride;
       output[cursor++] = background;
       output[cursor++] = foreground;
       const int64_t count_position = cursor++;
-      output[cursor++] = std::nearbyint(delay * std::cos(angle) * 65536.0);
-      output[cursor++] = std::nearbyint(delay * std::sin(angle) * 65536.0);
+      output[cursor++] = std::nearbyint(shift_x * 65536.0);
+      output[cursor++] = std::nearbyint(shift_y * 65536.0);
       const int64_t leaf_capacity_position = cursor++;
       const int64_t tree_offset_position = cursor++;
       const size_t lines_per_block = std::max<size_t>(
@@ -289,8 +298,16 @@ void render_compact_text(
         const int64_t text_height = (line_stop - line_cursor) * line_height;
         const int64_t maximum_x = std::max(margin, width - margin - text_width);
         const int64_t maximum_y = std::max(margin, height - margin - text_height);
-        const int64_t block_x = margin + draw(identity, sampling_seed, 20 + block * 2) % (maximum_x - margin + 1);
-        const int64_t block_y = margin + draw(identity, sampling_seed, 21 + block * 2) % (maximum_y - margin + 1);
+        const int64_t block_x = single_block
+            ? margin
+            : margin + static_cast<int64_t>(
+                draw(identity, sampling_seed, 20 + block * 2)
+                % static_cast<uint64_t>(maximum_x - margin + 1));
+        const int64_t block_y = single_block
+            ? margin
+            : margin + static_cast<int64_t>(
+                draw(identity, sampling_seed, 21 + block * 2)
+                % static_cast<uint64_t>(maximum_y - margin + 1));
         for (size_t line_index = line_cursor; line_index < line_stop; ++line_index) {
           int64_t x_q6 = block_x * 64;
           const int64_t y_origin = block_y + (line_index - line_cursor) * line_height;
@@ -360,8 +377,6 @@ void render_compact_text(
       };
       int64_t root_size = 1;
       while (root_size < std::max(height, width)) root_size *= 2;
-      const double shift_x = delay * std::cos(angle);
-      const double shift_y = delay * std::sin(angle);
       for (int64_t glyph_index = 0; glyph_index < glyph_count; ++glyph_index) {
         const int64_t record = base + 7 + glyph_index * 3;
         const int64_t phase_glyph = output[record];

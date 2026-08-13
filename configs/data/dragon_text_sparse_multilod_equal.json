@@ -1,7 +1,7 @@
 {
   "config": {
     "modality": "mixture",
-    "assignment_seed": 20260805,
+    "assignment_seed": 20260804,
     "members": [
       {
         "name": "dragon_sdf",

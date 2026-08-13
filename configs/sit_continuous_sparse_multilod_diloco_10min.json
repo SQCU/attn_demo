@@ -94,24 +94,6 @@
     "telemetry_every_steps": 16,
     "route_nll_ema_new_weight": 0.1,
     "task_data_distribution": {
-      "a_sampling_mass": {
-        "initial": 0.0,
-        "final": 1.0,
-        "begin_fraction": 0.0,
-        "end_fraction": 0.5
-      },
-      "b_sampling_mass": {
-        "initial": 0.0,
-        "final": 1.0,
-        "begin_fraction": 0.1,
-        "end_fraction": 0.75
-      },
-      "epsilon_anchor_mass": {
-        "initial": 0.5,
-        "final": 0.5,
-        "begin_fraction": 0.0,
-        "end_fraction": 1.0
-      },
       "rvq_temperature": {
         "initial": 1.0,
         "final": 0.125,
@@ -124,26 +106,6 @@
         "begin_fraction": 0.0,
         "end_fraction": 1.0
       },
-      "depth_step_probability": {
-        "initial": 0.875,
-        "final": 0.5,
-        "begin_fraction": 0.0,
-        "end_fraction": 1.0
-      },
-      "source_member_masses": [
-        {
-          "initial": 1.0,
-          "final": 1.0,
-          "begin_fraction": 0.0,
-          "end_fraction": 1.0
-        },
-        {
-          "initial": 1.0,
-          "final": 1.0,
-          "begin_fraction": 0.0,
-          "end_fraction": 1.0
-        }
-      ],
       "minimum_rvq_prefix_tokens": 1
     },
     "policy_sampling": {
@@ -180,7 +142,7 @@
     "scale_weights": [1.0, 1.0, 1.0, 1.0],
     "accumulation_dtype": "float32",
     "epsilon_ztc_field": {
-      "anchor_epsilons": [0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1.0, 3.0, 10.0],
+      "anchor_epsilons": [0.001, 0.003, 0.01, 0.03],
       "continuous_samples_per_step": 7
     }
   },

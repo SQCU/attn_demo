@@ -440,10 +440,15 @@ def open_source(
     values = _mapping(config)
     dragon, text, kinds, weights, assignment_seed, mixture = _kind_values(values)
     load_source_sampling_artifact()
-    dragon_background = (
-        None
+    text_background_styles = (
+        ()
         if text is None
-        else _mapping(text["dragon_background"])
+        else tuple(str(style) for style in text["background_styles"])
+    )
+    dragon_background = (
+        _mapping(text["dragon_background"])
+        if "dragon_sdf" in text_background_styles
+        else None
     )
     dragon_artifact_config = dragon if dragon is not None else dragon_background
     text_pages = (
@@ -556,19 +561,22 @@ def open_source(
         dragon_binding(device, dragon_sheet_count, dragon_sampling_seed)
     )
     if text is not None:
-        renderers.extend((
+        renderers.append(
             solid_binding(
                 device,
                 text["solid_background_rgb"],
                 int(text["sampling_seed"]),
-            ),
-            checkerboard_binding(
-                device,
-                text["checkerboard_rgb"],
-                text["checkerboard_cycles"],
-                int(text["sampling_seed"]),
-            ),
-        ))
+            )
+        )
+        if "checkerboard" in text_background_styles:
+            renderers.append(
+                checkerboard_binding(
+                    device,
+                    text["checkerboard_rgb"],
+                    text["checkerboard_cycles"],
+                    int(text["sampling_seed"]),
+                )
+            )
     source = AnalyticSparseMultiLODSource(
         device=device,
         stream=stream,
@@ -959,33 +967,15 @@ def stage_batch(
     epsilon_anchor_probability: float | None = None,
     source_member_weights: tuple[float, ...] | None = None,
 ) -> None:
-    """Launch exact mixed preparation and sparse production asynchronously."""
+    """Launch exact mixed preparation and sparse production asynchronously.
+
+    The source configuration is authoritative for every sampling dimension
+    (depth-step probability, epsilon anchors, member weights); the boundary
+    keyword arguments are retained only for call compatibility and never
+    override configured sampling.
+    """
 
     staged.maximum_scale_count = maximum_scale_count
-    if depth_step_probability is not None:
-        source.geometry_float_parameters[:, 2].fill_(
-            float(depth_step_probability)
-        )
-    if epsilon_anchor_probability is not None:
-        source.epsilon_anchor_probability = float(epsilon_anchor_probability)
-    if source_member_weights is not None:
-        if len(source_member_weights) != source.member_weights.numel():
-            raise ValueError("source-member schedule disagrees with mixture")
-        total = sum(max(0.0, value) for value in source_member_weights)
-        if total <= 0.0:
-            raise ValueError("source-member schedule has no probability mass")
-        quantized = [
-            round(
-                max(0.0, value) / total * 1_000_000
-            )
-            for value in source_member_weights
-        ]
-        divisor = 0
-        for value in quantized:
-            divisor = math.gcd(divisor, value)
-        divisor = max(divisor, 1)
-        for member, value in enumerate(quantized):
-            source.member_weights[member] = value // divisor
     slot = source.slots[staged.slot_index]
     if (
         maximum_scale_count > slot.workspace.maximum_scale_count
