@@ -18,8 +18,8 @@ sys.path.insert(0, str(ROOT))
 from codec.export_metrics import strict_export_statistics_ragged  # noqa: E402
 from codec.sit_continuous_experiment import (  # noqa: E402
     load_configuration,
-    target_coefficients,
 )
+from codec.sit_reference_oracle import target_coefficients  # noqa: E402
 from src.data import open_spectral_autoencoding_data_module  # noqa: E402
 from src.data.export import export_array  # noqa: E402
 

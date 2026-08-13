@@ -13,10 +13,12 @@ from codec.sit_evaluation_configuration import (
     resolve_evaluation_configuration,
 )
 from codec.sit_continuous_experiment import (
-    CHECKPOINT_FORMAT,
     DTYPES,
-    build_reference_codec,
     literal_metadata_transport,
+)
+from codec.sit_reference_oracle import (
+    CHECKPOINT_FORMAT,
+    build_reference_codec,
     prefix_reconstructions,
     reconstruct_task_with_auxiliary,
     target_coefficients,

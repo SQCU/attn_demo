@@ -16,9 +16,9 @@ sys.path.insert(0, str(ROOT))
 from codec.compiled_execution import compile_codec_model  # noqa: E402
 from codec.sit_continuous_experiment import (  # noqa: E402
     DTYPES,
-    build_reference_codec,
     load_configuration,
 )
+from codec.sit_reference_oracle import build_reference_codec  # noqa: E402
 from src.data import open_spectral_autoencoding_data_module  # noqa: E402
 
 

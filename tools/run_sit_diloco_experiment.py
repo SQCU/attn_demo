@@ -19,8 +19,8 @@ from tools.remote_experiment import (  # noqa: E402
 )
 
 
-def _training_command(deployment: str, island: str, initialize: bool):
-    command = [
+def _training_command(deployment: str, island: str):
+    return [
         "uv",
         "run",
         "python",
@@ -30,9 +30,6 @@ def _training_command(deployment: str, island: str, initialize: bool):
         "--island",
         island,
     ]
-    if initialize:
-        command.append("--prepare-initial-checkpoint")
-    return command
 
 
 def _evaluation_command(settings: dict[str, object]):
@@ -101,7 +98,6 @@ def main() -> None:
         default=ROOT
         / "runs/remote_experiments/sit_factorized_compile_isolated/experiment.json",
     )
-    parser.add_argument("--reuse-initial-evidence", action="store_true")
     arguments = parser.parse_args()
     deployment_path = arguments.deployment.resolve()
     deployment = json.loads(deployment_path.read_text())
@@ -122,40 +118,6 @@ def main() -> None:
         manifest_path=manifest_path,
     )
     try:
-        if (
-            not arguments.reuse_initial_evidence
-            and bool(
-                deployment["post_training_evaluation"].get(
-                    "initial_enabled", True
-                )
-            )
-        ):
-            _launch_phase(
-                phase="initialization",
-                deployment=deployment,
-                deployment_relative=deployment_relative,
-                manifest=manifest,
-                manifest_path=manifest_path,
-                streams=streams,
-                collector=collector,
-                command=lambda island: _training_command(
-                    deployment_relative,
-                    island,
-                    True,
-                ),
-            )
-            _launch_phase(
-                phase="initial_evaluation",
-                deployment=deployment,
-                deployment_relative=deployment_relative,
-                manifest=manifest,
-                manifest_path=manifest_path,
-                streams=streams,
-                collector=collector,
-                command=lambda _island: _evaluation_command(
-                    deployment["post_training_evaluation"]
-                ),
-            )
         evaluation_processes = {}
 
         def launch_ready_evaluation(island_name: str, returncode: int) -> None:
@@ -190,7 +152,6 @@ def main() -> None:
             command=lambda island: _training_command(
                 deployment_relative,
                 island,
-                False,
             ),
         )
         if evaluation_processes:

@@ -1,32 +1,16 @@
-"""Shared construction and coefficient reconstruction task for continuous SIT."""
+"""Production construction for the continuous spectral tokenizer."""
 
 from collections.abc import Mapping
-from typing import cast
 
 import torch
 
-from codec.sit_continuous import Codec
 from codec.sit_configuration_io import load_configuration
 from codec.sit_continuous_configuration import (
     continuous_sit_config_from_mapping,
     sparse_multilod_sit_config_from_mapping,
 )
 from src.dnn.modules import (
-    ContinuousSITEncoderForward,
-    ContinuousSITEncoding,
-    ContinuousSITOutput,
     ContinuousSpectralImageTokenizer,
-)
-from src.data import (
-    CoefficientBatch,
-    PreparedSpectralAutoencoding,
-    PreparedSpectralDecoderExecution,
-    SpectralDecoderGeometry,
-    SpectralTrainingContext,
-    prepare_spectral_decoder_execution,
-    ragged_field_metadata_rows,
-    reconstruct_spectral_patches,
-    spectral_decoder_geometry_from_metadata_rows,
 )
 
 
@@ -35,18 +19,7 @@ DTYPES = {
     "float16": torch.float16,
     "bfloat16": torch.bfloat16,
 }
-CHECKPOINT_FORMAT = "sit_continuous_training_v2_literal_metadata"
-
-ReconstructionCodec = Codec
 BuiltCodec = ContinuousSpectralImageTokenizer
-ReconstructionEncoding = ContinuousSITEncoding
-ReconstructionEncoderForward = ContinuousSITEncoderForward
-PreparedReconstructionDecoderExecution = PreparedSpectralDecoderExecution
-PreparedReconstruction = tuple[
-    ReconstructionEncoderForward,
-    ContinuousSITOutput,
-    SpectralTrainingContext,
-]
 
 
 def bind_projection_accelerator_backend(
@@ -119,86 +92,8 @@ def build_codec(
     )
 
 
-def build_reference_codec(
-    model_configuration: Mapping[str, object],
-    patch_dimensions: tuple[int, ...],
-    *,
-    device: torch.device | str,
-    dtype: torch.dtype,
-) -> ReconstructionCodec:
-    """Construct the frozen fixed-depth oracle used by parity evidence only."""
-
-    bind_model_accelerator_backends(model_configuration, device)
-    return Codec(
-        continuous_sit_config_from_mapping(
-            model_configuration,
-            patch_dimensions,
-        ),
-        device=device,
-        dtype=dtype,
-    )
-
-
-def reconstruct_task(
-    model: ReconstructionCodec,
-    prepared: PreparedSpectralAutoencoding,
-) -> tuple[ContinuousSITOutput, SpectralTrainingContext]:
-    """Run SIT across its literal-token decoder boundary.
-
-    The source framing terminates at the encoder.  The decoder receives the
-    literal RVQ token IDs, decodes their exact integer descriptor rows, and
-    asks the data module to derive output geometry from those decoded rows.
-    """
-
-    _encoded, output, decoder_context = reconstruct_task_with_auxiliary(
-        model,
-        prepared,
-    )
-    return output, decoder_context
-
-
-def reconstruct_task_with_auxiliary(
-    model: ReconstructionCodec,
-    prepared: PreparedSpectralAutoencoding,
-) -> PreparedReconstruction:
-    """Run the shared task while retaining optional encoder observations."""
-
-    encoder_tensors, _ = prepared
-    encoded = model.encode_with_auxiliary(encoder_tensors)
-    encoding = encoded.encoding
-    decoder_tensors, decoder_context = prepare_decoder_execution(
-        model,
-        encoding,
-    )
-    return encoded, model(encoding, decoder_tensors), decoder_context
-
-
-def prepare_decoder_execution(
-    model: ReconstructionCodec,
-    encoding: ReconstructionEncoding,
-) -> PreparedReconstructionDecoderExecution:
-    """Decode the public stream into its configured decoder tensor packet."""
-
-    decoded_metadata_rows = model.decode_metadata_tokens(encoding)
-    decoder_tensors, decoder_context = prepare_spectral_decoder_execution(
-        encoding.content_latents,
-        encoding.metadata_token_ids,
-        encoding.metadata_document_offsets,
-        decoded_metadata_rows,
-    )
-    return decoder_tensors, decoder_context
-
-
-def target_coefficients(
-    prepared: PreparedSpectralAutoencoding,
-) -> CoefficientBatch:
-    """Read the reconstruction target from the adjacent training context."""
-
-    return cast(CoefficientBatch, prepared[1]["target"])
-
-
 def literal_metadata_transport(
-    model: ReconstructionCodec,
+    model,
     metadata_document_offsets: torch.Tensor,
 ) -> dict[str, object]:
     """Describe the fixed-width packing cost of public metadata token IDs."""
@@ -219,43 +114,11 @@ def literal_metadata_transport(
     }
 
 
-def prefix_reconstructions(
-    scale_values: tuple[torch.Tensor, ...],
-    geometry: SpectralDecoderGeometry,
-    full_reconstruction: CoefficientBatch | None = None,
-) -> tuple[CoefficientBatch, ...]:
-    """Decode content prefixes while retaining the literal metadata prefix."""
-
-    incomplete = tuple(
-        reconstruct_spectral_patches(
-            tuple(
-                values if scale <= prefix else torch.zeros_like(values)
-                for scale, values in enumerate(scale_values)
-            ),
-            geometry,
-        )
-        for prefix in range(len(scale_values) - 1)
-    )
-    complete = (
-        reconstruct_spectral_patches(scale_values, geometry)
-        if full_reconstruction is None
-        else full_reconstruction
-    )
-    return (*incomplete, complete)
-
-
 __all__ = [
-    "CHECKPOINT_FORMAT",
     "DTYPES",
     "bind_model_accelerator_backends",
     "bind_projection_accelerator_backend",
     "build_codec",
-    "build_reference_codec",
     "literal_metadata_transport",
-    "prepare_decoder_execution",
     "load_configuration",
-    "prefix_reconstructions",
-    "reconstruct_task",
-    "reconstruct_task_with_auxiliary",
-    "target_coefficients",
 ]

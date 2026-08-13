@@ -38,10 +38,12 @@ from de_fault_transformer.optimizer import FP32MasterAdamW  # noqa: E402
 from codec.diloco import DiLoCoIsland  # noqa: E402
 from codec.gradient_geometry import gradient_geometry_report  # noqa: E402
 from codec.sit_continuous_experiment import (  # noqa: E402
-    CHECKPOINT_FORMAT,
     DTYPES,
-    build_reference_codec,
     load_configuration,
+)
+from codec.sit_reference_oracle import (  # noqa: E402
+    CHECKPOINT_FORMAT,
+    build_reference_codec,
     prepare_decoder_execution,
 )
 from src.data import (  # noqa: E402

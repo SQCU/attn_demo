@@ -26,9 +26,11 @@ sys.path.insert(0, str(ROOT))
 
 from codec.sit_continuous_experiment import (  # noqa: E402
     DTYPES,
-    build_reference_codec,
     literal_metadata_transport,
     load_configuration,
+)
+from codec.sit_reference_oracle import (  # noqa: E402
+    build_reference_codec,
     reconstruct_task,
 )
 from codec.text_ocr_metrics import (  # noqa: E402
