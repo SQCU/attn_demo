@@ -56,6 +56,7 @@
     "physical_microbatch": 128,
     "prefetch_depth": 3,
     "sparse_workspace_row_capacity": 32768,
+    "activation_recomputation": false,
     "control_update_every_steps": 8,
     "telemetry_every_steps": 16,
     "evaluation_every_training_seconds": 60.0,

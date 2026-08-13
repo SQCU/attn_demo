@@ -115,19 +115,8 @@ class FrameSparseDocumentsSource:
         self,
         staged: StagedFrameSparseBatch,
         maximum_scale_count: int,
-        *,
-        depth_step_probability: float | None = None,
-        epsilon_anchor_probability: float | None = None,
-        source_member_weights: tuple[float, ...] | None = None,
     ) -> None:
-        stage_batch(
-            self,
-            staged,
-            maximum_scale_count,
-            depth_step_probability=depth_step_probability,
-            epsilon_anchor_probability=epsilon_anchor_probability,
-            source_member_weights=source_member_weights,
-        )
+        stage_batch(self, staged, maximum_scale_count)
 
     def retire_batch(
         self, staged: StagedFrameSparseBatch
@@ -584,16 +573,11 @@ def stage_batch(
     source: FrameSparseDocumentsSource,
     staged: StagedFrameSparseBatch,
     maximum_scale_count: int,
-    *,
-    depth_step_probability: float | None = None,
-    epsilon_anchor_probability: float | None = None,
-    source_member_weights: tuple[float, ...] | None = None,
 ) -> None:
     """Decode, analyze, close, and pack one batch of frame documents.
 
     The source configuration is authoritative for every sampling
-    dimension; the boundary keyword arguments are retained only for call
-    compatibility and never override configured sampling.
+    dimension; the boundary cannot express a per-call override.
     """
 
     staged.maximum_scale_count = maximum_scale_count

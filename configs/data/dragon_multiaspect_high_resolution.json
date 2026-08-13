@@ -10,6 +10,7 @@
     "dtype": "float32",
     "packed_renderer": "triton_cuda",
     "geometry": {
+      "sampling": "legacy",
       "shapes": [
         [512, 512],
         [512, 2048],

@@ -93,7 +93,7 @@ def evaluate_checkpoint_envelope(
         all_rates.index(rate) + 1 for rate in rates
     ]
     record_model_timing = bool(
-        evaluation.get("record_model_timing", False)
+        evaluation["record_model_timing"]
     )
     model_started = (
         torch.cuda.Event(enable_timing=True) if record_model_timing else None

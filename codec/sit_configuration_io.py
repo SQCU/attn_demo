@@ -26,17 +26,25 @@ def _validate_native_kernel_targets(
     key_path: str,
 ) -> None:
     """Reject resolved model blocks pairing a non-native attention backend
-    with a concrete native kernel target."""
+    with a concrete attention native kernel target.
 
-    target = block.get("native_kernel_target")
+    ``native_kernel_target`` is the head spelling and
+    ``attention_native_kernel_target`` is the backbone spelling; both select
+    an attention kernel and must be null unless the block runs
+    ``native-fwd-v3``. ``ffn_native_kernel_target`` selects ffn kernels and
+    is independent of the attention backend.
+    """
+
     backend = block.get("attention_backend")
-    if target is not None and backend != "native-fwd-v3":
-        raise ValueError(
-            f"{origin} resolves {key_path} to native_kernel_target"
-            f" {target!r} alongside attention_backend {backend!r}, but"
-            " native_kernel_target must be null unless attention_backend"
-            " is 'native-fwd-v3'."
-        )
+    for name in ("native_kernel_target", "attention_native_kernel_target"):
+        target = block.get(name)
+        if target is not None and backend != "native-fwd-v3":
+            raise ValueError(
+                f"{origin} resolves {key_path} to {name}"
+                f" {target!r} alongside attention_backend {backend!r}, but"
+                f" {name} must be null unless attention_backend"
+                " is 'native-fwd-v3'."
+            )
     for name, value in block.items():
         if name == "execution_recipe":
             continue

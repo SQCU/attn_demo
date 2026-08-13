@@ -208,8 +208,8 @@ def _prefix_losses(output, target, configuration: dict):
 def _active_dimensions(configuration: dict, optimizer_updates: int) -> int:
     values = configuration["training"]
     ending = int(configuration["model"]["active_dimensions"])
-    starting = int(values.get("active_dimensions_start", ending))
-    anneal_steps = int(values.get("active_dimensions_anneal_steps", 0))
+    starting = int(values["active_dimensions_start"])
+    anneal_steps = int(values["active_dimensions_anneal_steps"])
     if starting <= ending or anneal_steps <= 0:
         return ending
     progress = min(optimizer_updates / anneal_steps, 1.0)

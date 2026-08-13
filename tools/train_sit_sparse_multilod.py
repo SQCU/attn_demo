@@ -425,14 +425,14 @@ def train(
         device,
     )
     configured_row_capacity = int(
-        training.get("sparse_workspace_row_capacity", 65536)
+        training["sparse_workspace_row_capacity"]
     )
     dtype = DTYPES[str(model_values["dtype"])]
     model = cast(
         ContinuousSpectralImageTokenizer,
         build_codec(model_values, (48, 144), device=device, dtype=dtype),
     ).to(device).train()
-    if bool(training.get("activation_recomputation", False)):
+    if bool(training["activation_recomputation"]):
         model.encoder.backbone.enable_layer_recomputation_()
         model.decoder.backbone.enable_layer_recomputation_()
     data_module = open_sparse_multilod_autoencoding_data_module(

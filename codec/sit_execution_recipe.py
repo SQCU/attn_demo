@@ -6,7 +6,7 @@ from collections.abc import Mapping, MutableMapping
 from copy import deepcopy
 
 
-RECIPE_SCHEMA = "sit.execution-recipe/v2"
+RECIPE_SCHEMA = "sit.execution-recipe/v3"
 
 # v2 hard migration: recipe keys that lower onto de_fault_transformer
 # parameters use the library's exact leaf names (config.py FFNConfig and
@@ -15,9 +15,18 @@ RECIPE_SCHEMA = "sit.execution-recipe/v2"
 #   expert_precision          -> portable_expert_precision (FFNConfig leaf)
 #   expert_training_precision -> training_precision        (FFNConfig leaf)
 # model_execution_mode is already the library FFNConfig leaf name and is
-# unchanged. attention_backend, native_kernel_target, quack_dynamic_scheduler,
-# and row_plan_growth_factor were already library names.
-_RETIRED_SCHEMA = "sit.execution-recipe/v1"
+# unchanged. attention_backend, quack_dynamic_scheduler, and
+# row_plan_growth_factor were already library names.
+#
+# v3 hard migration: the single ambiguous ``native_kernel_target`` splits
+# into two explicit keys so the recipe declares each lowering target and no
+# code resolves the pair quietly:
+#   attention_native_kernel_target -> attention/head lowering only
+#   ffn_native_kernel_target       -> backbone ffn lowering only
+# Each key lowers verbatim onto its targets; there is no conditional
+# nulling against attention_backend inside this module.
+_RETIRED_SCHEMA_V1 = "sit.execution-recipe/v1"
+_RETIRED_SCHEMA_V2 = "sit.execution-recipe/v2"
 
 
 def _projection(
@@ -41,16 +50,12 @@ def _apply_head_projection(
     *,
     backend: str,
     seed: int,
-    native_kernel_target: str | None,
+    attention_native_kernel_target: str | None,
     attention_backend: str,
     row_plan_growth_factor: float,
 ) -> None:
     head["attention_backend"] = attention_backend
-    head["native_kernel_target"] = (
-        native_kernel_target
-        if attention_backend == "native-fwd-v3"
-        else None
-    )
+    head["native_kernel_target"] = attention_native_kernel_target
     head["projection"] = _projection(
         backend,
         seed=seed,
@@ -73,15 +78,25 @@ def apply_execution_recipe(
     """
 
     schema = str(recipe.get("schema"))
-    if schema == _RETIRED_SCHEMA:
+    if schema == _RETIRED_SCHEMA_V1:
         raise ValueError(
-            f"SIT execution recipe schema {_RETIRED_SCHEMA!r} is retired;"
+            f"SIT execution recipe schema {_RETIRED_SCHEMA_V1!r} is retired;"
             f" migrate the recipe to {RECIPE_SCHEMA!r} by renaming"
             " expert_kernel -> portable_expert_kernel,"
             " expert_precision -> portable_expert_precision, and"
             " expert_training_precision -> training_precision"
-            " (the de_fault_transformer FFNConfig leaf names);"
-            " model_execution_mode and every other key keep their names."
+            " (the de_fault_transformer FFNConfig leaf names), and by"
+            " splitting native_kernel_target into"
+            " attention_native_kernel_target and ffn_native_kernel_target."
+        )
+    if schema == _RETIRED_SCHEMA_V2:
+        raise ValueError(
+            f"SIT execution recipe schema {_RETIRED_SCHEMA_V2!r} is retired;"
+            f" migrate the recipe to {RECIPE_SCHEMA!r} by splitting"
+            " native_kernel_target into attention_native_kernel_target"
+            " (consumed only by attention/head lowering) and"
+            " ffn_native_kernel_target (consumed only by backbone ffn"
+            " lowering); every other key keeps its name."
         )
     if schema != RECIPE_SCHEMA:
         raise ValueError(f"SIT execution recipe must use {RECIPE_SCHEMA!r}")
@@ -94,7 +109,10 @@ def apply_execution_recipe(
         "portable_expert_precision",
         "model_execution_mode",
         "attention_backend",
-        "native_kernel_target",
+        "attention_native_kernel_target",
+        "ffn_native_kernel_target",
+        "row_plan_growth_factor",
+        "auxiliary_projection_seed_base",
     )
     missing = tuple(name for name in required if name not in recipe)
     if missing:
@@ -110,10 +128,16 @@ def apply_execution_recipe(
     projection_backend = str(recipe["projection_backend"])
     coefficient_backend = str(recipe["coefficient_projection_backend"])
     attention_backend = str(recipe["attention_backend"])
-    target_value = recipe["native_kernel_target"]
-    native_target = None if target_value is None else str(target_value)
-    row_growth = float(recipe.get("row_plan_growth_factor", 1.5))
-    seed_base = int(recipe.get("auxiliary_projection_seed_base", 93000))
+    attention_target_value = recipe["attention_native_kernel_target"]
+    attention_native_target = (
+        None if attention_target_value is None else str(attention_target_value)
+    )
+    ffn_target_value = recipe["ffn_native_kernel_target"]
+    ffn_native_target = (
+        None if ffn_target_value is None else str(ffn_target_value)
+    )
+    row_growth = float(recipe["row_plan_growth_factor"])
+    seed_base = int(recipe["auxiliary_projection_seed_base"])
 
     for name in ("projection_factorization", "independent_projection", "tied_projection"):
         value = model.get(name)
@@ -130,10 +154,8 @@ def apply_execution_recipe(
         if not isinstance(backbone, MutableMapping):
             raise TypeError(f"{name} must be a mapping")
         backbone["attention_backend"] = attention_backend
-        backbone["attention_native_kernel_target"] = (
-            native_target if attention_backend == "native-fwd-v3" else None
-        )
-        backbone["ffn_native_kernel_target"] = native_target
+        backbone["attention_native_kernel_target"] = attention_native_target
+        backbone["ffn_native_kernel_target"] = ffn_native_target
         projection = backbone["projection"]
         if not isinstance(projection, MutableMapping):
             raise TypeError(f"{name}.projection must be a mapping")
@@ -159,7 +181,7 @@ def apply_execution_recipe(
             field,
             backend=projection_backend,
             seed=seed_base + 1000,
-            native_kernel_target=native_target,
+            attention_native_kernel_target=attention_native_target,
             attention_backend=attention_backend,
             row_plan_growth_factor=row_growth,
         )
@@ -173,7 +195,7 @@ def apply_execution_recipe(
                     head,
                     backend=projection_backend,
                     seed=seed_base + 2000 + offset * 100,
-                    native_kernel_target=native_target,
+                    attention_native_kernel_target=attention_native_target,
                     attention_backend=attention_backend,
                     row_plan_growth_factor=row_growth,
                 )

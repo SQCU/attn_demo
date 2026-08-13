@@ -115,12 +115,12 @@ def _transformer_config_from_mapping(
         attention_backend=str(config["attention_backend"]),
         attention_native_kernel_target=(
             None
-            if config.get("attention_native_kernel_target") is None
+            if config["attention_native_kernel_target"] is None
             else str(config["attention_native_kernel_target"])
         ),
         ffn_native_kernel_target=(
             None
-            if config.get("ffn_native_kernel_target") is None
+            if config["ffn_native_kernel_target"] is None
             else str(config["ffn_native_kernel_target"])
         ),
         rope_dims=tuple(int(value) for value in config["rope_dims"]),
@@ -170,7 +170,7 @@ def _causal_auxiliary_head_config_from_mapping(
         projection=projection,
         native_kernel_target=(
             None
-            if config.get("native_kernel_target") is None
+            if config["native_kernel_target"] is None
             else str(config["native_kernel_target"])
         ),
     )
@@ -229,7 +229,7 @@ def epsilon_ztc_field_config_from_mapping(
         rvq_codebook_size=int(config["rvq_codebook_size"]),
         rvq_document_latent_dim=int(config["rvq_document_latent_dim"]),
         rvq_index_bits=int(config["rvq_index_bits"]),
-        quantizer=str(config.get("quantizer", "learned_residual_vq")),
+        quantizer=str(config["quantizer"]),
         rvq_rate_selector=rate_selector,
     )
 

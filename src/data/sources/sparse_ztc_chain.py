@@ -65,10 +65,6 @@ class SparseZTCChainSource:
         self,
         staged: StagedSparseZTCChainBatch,
         maximum_scale_count: int,
-        *,
-        depth_step_probability: float | None = None,
-        epsilon_anchor_probability: float | None = None,
-        source_member_weights: tuple[float, ...] | None = None,
     ) -> None:
         full_scale_count = self.edge_power - self.coarsest_power + 1
         if maximum_scale_count != full_scale_count:

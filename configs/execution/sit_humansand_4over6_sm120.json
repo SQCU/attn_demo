@@ -1,5 +1,5 @@
 {
-  "schema": "sit.execution-recipe/v2",
+  "schema": "sit.execution-recipe/v3",
   "name": "sit_humansand_4over6_sm120",
   "projection_backend": "selfopt_nvfp4_four_over_six_cached_weight",
   "coefficient_projection_backend": "torch_bf16_scalar_2of4_ste",
@@ -8,7 +8,8 @@
   "portable_expert_precision": null,
   "model_execution_mode": "native",
   "attention_backend": "flex",
-  "native_kernel_target": "sm120",
+  "attention_native_kernel_target": null,
+  "ffn_native_kernel_target": "sm120",
   "row_plan_growth_factor": 1.5,
   "auxiliary_projection_seed_base": 93000
 }

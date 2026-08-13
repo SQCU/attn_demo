@@ -197,7 +197,7 @@ def open_source(
     channels = int(_config_value(config, "channels"))
     sampling_seed = int(_config_value(config, "sampling_seed"))
     geometry_values = geometry if isinstance(geometry, Mapping) else vars(geometry)
-    geometry_kind = str(geometry_values.get("sampling", "legacy"))
+    geometry_kind = str(geometry_values["sampling"])
     if geometry_kind == "open_dyadic":
         if scale_depth_configuration is None:
             raise ValueError("open dyadic geometry requires scale_depth")

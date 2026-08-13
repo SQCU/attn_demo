@@ -12,6 +12,7 @@
         "projection_bias": true,
         "context_length": 4096,
         "attention_backend": "flex",
+        "native_kernel_target": null,
         "rope_dims": [
           8
         ],
@@ -35,6 +36,7 @@
         "projection_bias": true,
         "context_length": 4096,
         "attention_backend": "flex",
+        "native_kernel_target": null,
         "rope_dims": [
           8
         ],
@@ -58,6 +60,7 @@
         "projection_bias": true,
         "context_length": 4096,
         "attention_backend": "flex",
+        "native_kernel_target": null,
         "rope_dims": [
           8
         ],

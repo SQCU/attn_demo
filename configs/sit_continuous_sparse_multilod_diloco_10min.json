@@ -76,6 +76,7 @@
       "rvq_codebook_size": 256,
       "rvq_document_latent_dim": 64,
       "rvq_index_bits": 63,
+      "quantizer": "learned_residual_vq",
       "rvq_rate_selector": null
     },
     "sparse_multilod": {
@@ -90,6 +91,8 @@
     "maximum_training_seconds": 600.0,
     "physical_microbatch": 128,
     "sample_key_start": 5000000,
+    "sparse_workspace_row_capacity": 65536,
+    "activation_recomputation": false,
     "control_update_every_steps": 8,
     "telemetry_every_steps": 16,
     "route_nll_ema_new_weight": 0.1,

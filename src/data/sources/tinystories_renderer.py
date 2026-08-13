@@ -386,7 +386,7 @@ def open_source(
     geometry_kind = (
         "legacy"
         if geometry_values is None
-        else str(geometry_values.get("sampling", "legacy"))
+        else str(geometry_values["sampling"])
     )
     if geometry_kind == "open_dyadic":
         if scale_depth_configuration is None:

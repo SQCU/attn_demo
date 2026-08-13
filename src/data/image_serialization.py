@@ -36,8 +36,8 @@ class ImageCoefficientSerialization:
         cls,
         values: Mapping[str, object],
     ) -> "ImageCoefficientSerialization":
-        variable_depth = bool(values.get("variable_depth", False))
-        configured_levels = values.get("levels")
+        variable_depth = bool(values["variable_depth"])
+        configured_levels = values["levels"]
         if variable_depth != (configured_levels is None):
             raise ValueError(
                 "open-depth serialization requires levels=null and fixed-"

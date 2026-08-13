@@ -48,26 +48,20 @@ def transformer_config_from_mapping(
             activation=str(ffn["activation"]),
             num_experts=int(ffn["num_experts"]),
             top_k=int(ffn["top_k"]),
-            moe_intermediate_size=int(
-                ffn.get("moe_intermediate_size", 0)
-            ),
-            num_shared_experts=int(ffn.get("num_shared_experts", 0)),
-            scoring_func=str(ffn.get("scoring_func", "sigmoid")),
-            norm_topk_prob=bool(ffn.get("normalize_top_k", True)),
-            router_compute_dtype=str(
-                ffn.get("router_compute_dtype", "fp32")
-            ),
-            model_execution_mode=str(
-                ffn.get("model_execution_mode", "native")
-            ),
+            moe_intermediate_size=int(ffn["moe_intermediate_size"]),
+            num_shared_experts=int(ffn["num_shared_experts"]),
+            scoring_func=str(ffn["scoring_func"]),
+            norm_topk_prob=bool(ffn["normalize_top_k"]),
+            router_compute_dtype=str(ffn["router_compute_dtype"]),
+            model_execution_mode=str(ffn["model_execution_mode"]),
             portable_expert_kernel=(
                 None
-                if ffn.get("portable_expert_kernel") is None
+                if ffn["portable_expert_kernel"] is None
                 else str(ffn["portable_expert_kernel"])
             ),
             portable_expert_precision=(
                 None
-                if ffn.get("portable_expert_precision") is None
+                if ffn["portable_expert_precision"] is None
                 else str(ffn["portable_expert_precision"])
             ),
             **sm120_options,
@@ -91,13 +85,13 @@ def transformer_config_from_mapping(
                 use_qk_norm=bool(
                     layer.get(
                         "use_qk_norm",
-                        attention.get("use_qk_norm", False),
+                        attention["use_qk_norm"],
                     )
                 ),
                 use_v_norm=bool(
                     layer.get(
                         "use_v_norm",
-                        attention.get("use_v_norm", False),
+                        attention["use_v_norm"],
                     )
                 ),
                 rope_kind=str(
@@ -132,22 +126,22 @@ def transformer_config_from_mapping(
         attention_type=str(config["attention_type"]),
         rope_kind=str(config["rope_kind"]),
         rope_theta=float(config.get("rope_theta", 10000.0)),
-        use_qk_norm=bool(attention.get("use_qk_norm", False)),
-        use_v_norm=bool(attention.get("use_v_norm", False)),
-        index_topk=int(attention.get("index_topk", 0)),
-        index_topk_freq=int(attention.get("index_topk_frequency", 0)),
+        use_qk_norm=bool(attention["use_qk_norm"]),
+        use_v_norm=bool(attention["use_v_norm"]),
+        index_topk=int(attention["index_topk"]),
+        index_topk_freq=int(attention["index_topk_frequency"]),
         index_skip_topk_offset=int(
-            attention.get("index_skip_topk_offset", 0)
+            attention["index_skip_topk_offset"]
         ),
-        index_n_heads=int(attention.get("index_heads", 0)),
-        index_head_dim=int(attention.get("index_head_dim", 0)),
+        index_n_heads=int(attention["index_heads"]),
+        index_head_dim=int(attention["index_head_dim"]),
         indexer_full_layers=(
             None
             if indexer_full_layers is None
             else frozenset(int(index) for index in indexer_full_layers)
         ),
         first_k_dense_replace=int(
-            ffn.get("first_dense_layers", 0)
+            ffn["first_dense_layers"]
         ),
     )
 

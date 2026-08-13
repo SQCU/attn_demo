@@ -1,5 +1,5 @@
 {
-  "schema": "sit.execution-recipe/v2",
+  "schema": "sit.execution-recipe/v3",
   "name": "sit_bf16_portable",
   "projection_backend": "torch_bf16",
   "coefficient_projection_backend": "torch_bf16_scalar_2of4_ste",
@@ -8,7 +8,8 @@
   "portable_expert_precision": "bf16",
   "model_execution_mode": "native",
   "attention_backend": "flex",
-  "native_kernel_target": null,
+  "attention_native_kernel_target": null,
+  "ffn_native_kernel_target": null,
   "row_plan_growth_factor": 1.5,
   "auxiliary_projection_seed_base": 93000
 }
