@@ -1,0 +1,22 @@
+{
+  "experiment_configuration": "configs/sit_continuous_epsilon_ztc_field_probe_5min.json",
+  "name": "sit_continuous_epsilon_ztc_field_probe_canon_parity_5min",
+  "data": {
+    "configuration": "configs/data/dragon_text_haar_legible_multiaspect_levels3_equal.json"
+  },
+  "epsilon_ztc_field": {
+    "anchor_epsilons": [0.001, 0.003, 0.01, 0.03]
+  },
+  "evaluation": {
+    "sample_key_start": 6000000,
+    "physical_microbatch": 8,
+    "batches": 16,
+    "path": "figures/training_evidence/sit_continuous_epsilon_ztc_field_probe_canon_parity_5min/evaluation.json"
+  },
+  "checkpoint": {
+    "directory": "runs/sit_continuous_epsilon_ztc_field_probe_canon_parity_5min"
+  },
+  "telemetry": {
+    "path": "runs/sit_continuous_epsilon_ztc_field_probe_canon_parity_5min/training.jsonl"
+  }
+}
