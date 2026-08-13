@@ -78,8 +78,6 @@ def allocate_sparse_route_address_select_join_workspace(
     reference: torch.Tensor,
     *,
     query_capacity: int,
-    document_capacity: int,
-    scale_capacity: int,
     source_capacity: int,
     width: int,
     dtype: torch.dtype,
