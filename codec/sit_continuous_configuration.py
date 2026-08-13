@@ -65,7 +65,7 @@ def _ffn_config_from_mapping(
         moe_activation=str(ffn_values["moe_activation"]),
         parallel_dense_moe=bool(ffn_values["parallel_dense_moe"]),
         residual_dense_gelu=bool(ffn_values["residual_dense_gelu"]),
-        model_execution_mode=str(ffn_values["execution_mode"]),
+        model_execution_mode=str(ffn_values["model_execution_mode"]),
         portable_expert_kernel=(
             None
             if ffn_values["portable_expert_kernel"] is None

@@ -145,7 +145,7 @@ def apply_execution_recipe(
         # The recipe key is the library FFNConfig leaf ``model_execution_mode``;
         # the model block's ``execution_mode`` spelling is the existing model
         # configuration vocabulary consumed by codec configuration mapping.
-        ffn["execution_mode"] = str(recipe["model_execution_mode"])
+        ffn["model_execution_mode"] = str(recipe["model_execution_mode"])
         ffn["portable_expert_kernel"] = recipe["portable_expert_kernel"]
         ffn["portable_expert_precision"] = recipe["portable_expert_precision"]
         if "quack_dynamic_scheduler" in recipe:

@@ -58,7 +58,7 @@ def transformer_config_from_mapping(
                 ffn.get("router_compute_dtype", "fp32")
             ),
             model_execution_mode=str(
-                ffn.get("execution_mode", "native")
+                ffn.get("model_execution_mode", "native")
             ),
             portable_expert_kernel=(
                 None
