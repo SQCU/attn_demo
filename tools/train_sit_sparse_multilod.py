@@ -39,8 +39,8 @@ from codec.sit_continuous_experiment import (  # noqa: E402
 from de_fault_transformer.optimizer import FP32MasterAdamW  # noqa: E402
 from de_fault_transformer.train import OverlappedGradientAccumulator  # noqa: E402
 from src.data import (  # noqa: E402
-    LinearSchedule,
     ScaleSupportCurriculum,
+    SparseTaskDistribution,
     allocate_sparse_coefficient_token_workspace,
     allocate_sparse_policy_operand_arena,
     estimator_probability_from_route_nll,
@@ -449,48 +449,10 @@ def train(
         int(getattr(data_module.source, "initial_scale_capacity", 0)),
     )
     task_distribution = training["task_data_distribution"]
-    rvq_temperature_schedule = LinearSchedule.from_configuration(
-        task_distribution["rvq_temperature"]
+    task_distribution = SparseTaskDistribution.from_configuration(
+        task_distribution
     )
-    rvq_prefix_dropout_schedule = LinearSchedule.from_configuration(
-        task_distribution["rvq_prefix_dropout_mass"]
-    )
-    minimum_rvq_prefix_tokens = int(
-        task_distribution["minimum_rvq_prefix_tokens"]
-    )
-    minimum_estimator_sampling_probability = min(
-        1.0,
-        max(
-            0.0,
-            float(task_distribution["minimum_estimator_sampling_probability"]),
-        ),
-    )
-
-    def sampled_task_distribution(
-        training_fraction: float,
-        *,
-        a_quality: float,
-        b_quality: float,
-    ) -> dict[str, float]:
-        """Resolve model-side task schedules; source sampling stays opaque."""
-
-        return {
-            "a_probability": min(
-                1.0,
-                max(minimum_estimator_sampling_probability, float(a_quality)),
-            ),
-            "b_probability": min(
-                1.0,
-                max(minimum_estimator_sampling_probability, float(b_quality)),
-            ),
-            "rvq_temperature": max(
-                0.0, rvq_temperature_schedule.at(training_fraction)
-            ),
-            "rvq_prefix_dropout_probability": min(
-                1.0,
-                max(0.0, rvq_prefix_dropout_schedule.at(training_fraction)),
-            ),
-        }
+    minimum_rvq_prefix_tokens = task_distribution.minimum_rvq_prefix_tokens
 
     category_count = 2
     token_workspaces = [None, None]
@@ -871,7 +833,7 @@ def train(
             b_quality = estimator_probability_from_route_nll(
                 float(state["b_ground_truth_nll_ema"])
             )
-            sampled_distribution = sampled_task_distribution(
+            sampled_distribution = task_distribution.values(
                 training_fraction,
                 a_quality=a_quality,
                 b_quality=b_quality,
@@ -922,7 +884,7 @@ def train(
             (carried_seconds + time.perf_counter() - run_started)
             / max(float(training["maximum_training_seconds"]), 1.0e-12),
         )
-        next_sampled_distribution = sampled_task_distribution(
+        next_sampled_distribution = task_distribution.values(
             next_training_fraction,
             a_quality=estimator_probability_from_route_nll(
                 float(state["a_ground_truth_nll_ema"])
