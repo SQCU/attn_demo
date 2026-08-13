@@ -1,0 +1,44 @@
+{
+  "checkpoint": "runs/sit_continuous_epsilon_ztc_field_probe_canon_parity_5min/final.pt",
+  "sample_key_start": 6000000,
+  "images": 128,
+  "evaluation_seconds": 2.1322329139802605,
+  "images_per_second": 60.03096526685779,
+  "total": 3.337237596511841,
+  "b_target_nll": 2.753863573074341,
+  "a_target_nll": 0.635060727596283,
+  "b_accuracy": 0.7961169481277466,
+  "a_accuracy": 0.7559266686439514,
+  "b_unquantized_accuracy": 0.6908971071243286,
+  "a_unquantized_accuracy": 0.7540761828422546,
+  "b_location_mae": 29.87003517150879,
+  "a_b_location_mae": 29.036155700683594,
+  "rvq_fit_loss": 0.8872804641723633,
+  "b_rvq_entropy_bits_per_document": 0.0,
+  "a_rvq_entropy_bits_per_document": 0.0,
+  "b_rvq_active_stages_per_document": 6.0,
+  "a_rvq_active_stages_per_document": 6.0,
+  "anchor_epsilons": [
+    0.001,
+    0.003,
+    0.01,
+    0.03
+  ],
+  "b_accuracy_by_anchor_epsilon": [
+    0.8884735107421875,
+    0.832244873046875,
+    0.746826171875,
+    0.681915283203125
+  ],
+  "a_accuracy_by_anchor_epsilon": [
+    0.91375732421875,
+    0.8044586181640625,
+    0.677581787109375,
+    0.585540771484375
+  ],
+  "rvq_capacity_tokens_per_image": 6,
+  "rvq_tokens_per_image": 6.0,
+  "rvq_nominal_bits_per_image": 48.0,
+  "a_rvq_tokens_per_image": 6.0,
+  "b_rvq_tokens_per_image": 6.0
+}
