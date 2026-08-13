@@ -1,0 +1,60 @@
+{
+  "config": {
+    "policies": [
+      {
+        "name": "complete_column",
+        "mass": 1.0,
+        "origin": "pinned",
+        "wrapping": "greedy_words",
+        "content": "fit_complete",
+        "scale": "continuous_max_fit",
+        "coordinates": "scene",
+        "text_div": "column_count",
+        "padding": "domain_fraction",
+        "padding_fraction": 0.055,
+        "padding_units": 0.0,
+        "line_spacing": 1.25,
+        "text_area_fraction_range": [1.0, 1.0],
+        "minimum_line_em_count": 0.0,
+        "candidate_scales": [],
+        "candidate_column_counts": [1]
+      },
+      {
+        "name": "complete_story_negative_space",
+        "mass": 1.0,
+        "origin": "uniform_within_div",
+        "wrapping": "greedy_words",
+        "content": "fit_complete",
+        "scale": "continuous_max_fit",
+        "coordinates": "scene",
+        "text_div": "area_fraction",
+        "padding": "domain_fraction",
+        "padding_fraction": 0.055,
+        "padding_units": 0.0,
+        "line_spacing": 1.25,
+        "text_area_fraction_range": [0.05, 0.35],
+        "minimum_line_em_count": 0.0,
+        "candidate_scales": [],
+        "candidate_column_counts": [1]
+      },
+      {
+        "name": "complete_story_full_div",
+        "mass": 1.0,
+        "origin": "pinned",
+        "wrapping": "greedy_words",
+        "content": "fit_complete",
+        "scale": "continuous_max_fit",
+        "coordinates": "scene",
+        "text_div": "inset_domain",
+        "padding": "domain_fraction",
+        "padding_fraction": 0.055,
+        "padding_units": 0.0,
+        "line_spacing": 1.25,
+        "text_area_fraction_range": [1.0, 1.0],
+        "minimum_line_em_count": 0.0,
+        "candidate_scales": [],
+        "candidate_column_counts": [1]
+      }
+    ]
+  }
+}

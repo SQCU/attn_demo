@@ -1,0 +1,60 @@
+{
+  "config": {
+    "policies": [
+      {
+        "name": "legacy_canon_column",
+        "mass": 1.0,
+        "origin": "pinned",
+        "wrapping": "greedy_words",
+        "content": "clip_prefix",
+        "scale": "discrete_uniform",
+        "coordinates": "query_grid",
+        "text_div": "column_count",
+        "padding": "maximum_of_fraction_and_units",
+        "padding_fraction": 0.055,
+        "padding_units": 14.0,
+        "line_spacing": 1.25,
+        "text_area_fraction_range": [1.0, 1.0],
+        "minimum_line_em_count": 8.0,
+        "candidate_scales": [28.0, 32.0, 36.0],
+        "candidate_column_counts": [1]
+      },
+      {
+        "name": "legacy_negative_space",
+        "mass": 1.0,
+        "origin": "uniform_within_div",
+        "wrapping": "greedy_words",
+        "content": "clip_prefix",
+        "scale": "discrete_uniform",
+        "coordinates": "query_grid",
+        "text_div": "area_fraction",
+        "padding": "maximum_of_fraction_and_units",
+        "padding_fraction": 0.055,
+        "padding_units": 14.0,
+        "line_spacing": 1.25,
+        "text_area_fraction_range": [0.05, 0.35],
+        "minimum_line_em_count": 8.0,
+        "candidate_scales": [28.0, 32.0, 36.0],
+        "candidate_column_counts": [1]
+      },
+      {
+        "name": "legacy_full_text",
+        "mass": 1.0,
+        "origin": "pinned",
+        "wrapping": "greedy_words",
+        "content": "clip_prefix",
+        "scale": "discrete_first_fit",
+        "coordinates": "query_grid",
+        "text_div": "inset_domain",
+        "padding": "maximum_of_fraction_and_units",
+        "padding_fraction": 0.055,
+        "padding_units": 14.0,
+        "line_spacing": 1.25,
+        "text_area_fraction_range": [1.0, 1.0],
+        "minimum_line_em_count": 0.0,
+        "candidate_scales": [36.0, 32.0, 28.0],
+        "candidate_column_counts": [1]
+      }
+    ]
+  }
+}

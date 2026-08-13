@@ -125,6 +125,26 @@ from .sparse_tree_statistics import (
     sparse_tree_law_to,
 )
 from .sparse_ztc_example import sparse_ztc_chain_image
+from .text_sparse_scene import (
+    ContentPolicy,
+    CoordinateBasis,
+    OriginPolicy,
+    PaddingPolicy,
+    ScalePolicy,
+    SparseCoefficientScene,
+    SparseGlyphScene,
+    TextDivPolicy,
+    TextLayoutDistribution,
+    TextLayoutPolicy,
+    TextLayoutPolicyCode,
+    TextLayoutPolicySlabs,
+    TextSparseSceneBackend,
+    WrappingPolicy,
+    author_text_scene,
+    layout_distribution_from_configuration,
+    pack_layout_distribution,
+    query_text_scene_coefficients,
+)
 from .configuration import load_data_source_configuration
 from .token_rate import LogUniformTokenRate
 from .codec_tasks import (
