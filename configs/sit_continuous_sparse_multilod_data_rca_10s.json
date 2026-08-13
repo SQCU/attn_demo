@@ -4,6 +4,18 @@
   "model": {
     "epsilon_ztc_field": {
       "native_kernel_target": null
+    },
+    "encoder_backbone": {
+      "ffn": {
+        "portable_expert_kernel": "torch-grouped-mm",
+        "portable_expert_precision": "bf16"
+      }
+    },
+    "decoder_backbone": {
+      "ffn": {
+        "portable_expert_kernel": "torch-grouped-mm",
+        "portable_expert_precision": "bf16"
+      }
     }
   },
   "training": {
