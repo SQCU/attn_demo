@@ -1,5 +1,6 @@
 {
   "name": "sit_continuous_sparse_multilod_diloco_10min",
+  "execution_recipe_configuration": "configs/execution/sit_humansand_4over6_sm120.json",
   "model_configuration": "configs/sit_continuous_model_default.json",
   "runtime": {
     "python_seed": 190127,
@@ -59,7 +60,6 @@
       "projection_bias": true,
       "context_length": 4096,
       "attention_backend": "flex",
-      "native_kernel_target": "sm120",
       "rope_dims": [8],
       "rope_kind": "standard",
       "rope_theta": 1000000.0,

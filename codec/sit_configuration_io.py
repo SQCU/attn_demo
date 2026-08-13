@@ -20,7 +20,37 @@ def merge_configuration(
     return merged
 
 
-def load_configuration(path: Path) -> dict[str, object]:
+def _validate_native_kernel_targets(
+    block: Mapping[str, object],
+    origin: Path,
+    key_path: str,
+) -> None:
+    """Reject resolved model blocks pairing a non-native attention backend
+    with a concrete native kernel target."""
+
+    target = block.get("native_kernel_target")
+    backend = block.get("attention_backend")
+    if target is not None and backend != "native-fwd-v3":
+        raise ValueError(
+            f"{origin} resolves {key_path} to native_kernel_target"
+            f" {target!r} alongside attention_backend {backend!r}, but"
+            " native_kernel_target must be null unless attention_backend"
+            " is 'native-fwd-v3'."
+        )
+    for name, value in block.items():
+        if name == "execution_recipe":
+            continue
+        if isinstance(value, Mapping):
+            _validate_native_kernel_targets(
+                value, origin, f"{key_path}.{name}"
+            )
+
+
+def load_configuration(
+    path: Path,
+    *,
+    _outermost: bool = True,
+) -> dict[str, object]:
     """Resolve experiment and model inheritance without importing a backend."""
 
     configuration = json.loads(path.read_text())
@@ -30,7 +60,7 @@ def load_configuration(path: Path) -> dict[str, object]:
         if not reference.is_absolute():
             reference = path.resolve().parents[1] / reference
         configuration = merge_configuration(
-            load_configuration(reference),
+            load_configuration(reference, _outermost=False),
             configuration,
         )
     model_path = configuration.pop("model_configuration", None)
@@ -38,7 +68,7 @@ def load_configuration(path: Path) -> dict[str, object]:
         reference = Path(model_path)
         if not reference.is_absolute():
             reference = path.resolve().parents[1] / reference
-        base = load_configuration(reference)
+        base = load_configuration(reference, _outermost=False)
         configuration["model"] = merge_configuration(
             base["model"],
             configuration.get("model", {}),
@@ -54,6 +84,10 @@ def load_configuration(path: Path) -> dict[str, object]:
         configuration["model"] = apply_execution_recipe(
             configuration["model"], recipe
         )
+    if _outermost:
+        model = configuration.get("model")
+        if isinstance(model, Mapping):
+            _validate_native_kernel_targets(model, path, "model")
     return configuration
 
 

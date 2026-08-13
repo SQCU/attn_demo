@@ -63,6 +63,36 @@ def bind_model_accelerator_backends(
     )
 
 
+def _iter_projection_configurations(
+    model_configuration: Mapping[str, object],
+):
+    """Yield every projection mapping the model configuration carries."""
+
+    for name in ("independent_projection", "tied_projection"):
+        value = model_configuration.get(name)
+        if isinstance(value, Mapping) and "backend" in value:
+            yield value
+    factorization = model_configuration.get("projection_factorization")
+    if isinstance(factorization, Mapping):
+        for key in ("strip_backend", "basis_backend"):
+            if key in factorization:
+                yield {"backend": factorization[key]}
+    for name in ("encoder_backbone", "decoder_backbone", "epsilon_ztc_field"):
+        block = model_configuration.get(name)
+        if isinstance(block, Mapping):
+            projection = block.get("projection")
+            if isinstance(projection, Mapping) and "backend" in projection:
+                yield projection
+    successor = model_configuration.get("epsilon_successor")
+    if isinstance(successor, Mapping):
+        for name in ("teacher", "student", "decoder"):
+            head = successor.get(name)
+            if isinstance(head, Mapping):
+                projection = head.get("projection")
+                if isinstance(projection, Mapping) and "backend" in projection:
+                    yield projection
+
+
 def build_codec(
     model_configuration: Mapping[str, object],
     patch_dimensions: tuple[int, ...],
@@ -73,6 +103,8 @@ def build_codec(
     """Construct the sole production codec for full or sampled support."""
 
     bind_model_accelerator_backends(model_configuration, device)
+    for projection in _iter_projection_configurations(model_configuration):
+        bind_projection_accelerator_backend(projection, device)
     serialization = model_configuration["coefficient_serialization"]
     cells_per_brick = int(serialization["cells_per_brick"])
     channels = int(model_configuration["coefficient_channels"])

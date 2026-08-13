@@ -1,7 +1,7 @@
 {
   "experiment_configuration": "configs/sit_continuous_sparse_multilod_task_parity_30s.json",
   "name": "sit_continuous_sparse_multilod_data_rca_10s",
-  "execution_recipe_configuration": "configs/execution/sit_bf16_portable.json",
+  "execution_recipe_configuration": "configs/execution/sit_humansand_4over6_sm120.json",
   "training": {
     "maximum_training_seconds": 10.0,
     "telemetry_every_steps": 1,
