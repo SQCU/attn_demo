@@ -8,7 +8,11 @@
   },
   "training": {
     "maximum_training_seconds": 10.0,
-    "telemetry_every_steps": 1
+    "telemetry_every_steps": 1,
+    "sparse_workspace_row_capacity": 32768
+  },
+  "loss": {
+    "inactive_leakage_scale_weights": [0.0, 0.0, 0.0, 1.0]
   },
   "checkpoint": {
     "directory": "runs/sit_continuous_sparse_multilod_data_rca_10s"
