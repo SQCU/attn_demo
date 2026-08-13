@@ -654,9 +654,7 @@ def _author_complete_story_kernel(
     overflow = active & (required_end > available_end)
 
     expansion = tl.ceil(
-        (
-            tl.maximum(tl.abs(shift_x), tl.abs(shift_y)) + 1.0
-        ) / tl.maximum(glyph_scale, 1.0e-6)
+        tl.maximum(tl.abs(shift_x), tl.abs(shift_y)) + 1.0
     ).to(tl.int64)
     leaf = tl.zeros(document.shape, tl.int64)
     filling_leaves = active & ~overflow & (leaf < leaf_capacity)

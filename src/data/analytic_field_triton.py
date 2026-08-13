@@ -117,35 +117,35 @@ def _text_region_alpha(
         coverage_stop = tl.load(coverage_offsets + phase_glyph + 1, mask=leaf_glyph, other=0).to(tl.int64)
         covering = leaf_glyph & (coverage < coverage_stop)
         while tl.sum(covering.to(tl.int32), axis=0) > 0:
-            base_row = glyph_offset_y + glyph_scale * (
-                glyph_top.to(tl.float32)
-                + tl.load(
-                    coverage_y + coverage, mask=covering, other=0
-                ).to(tl.float32)
-            )
-            base_column = glyph_offset_x + glyph_scale * (
-                glyph_left.to(tl.float32)
-                + tl.load(
-                    coverage_x + coverage, mask=covering, other=0
-                ).to(tl.float32)
-            )
+            base_row = glyph_top + tl.load(
+                coverage_y + coverage, mask=covering, other=0
+            ).to(tl.int64)
+            base_column = glyph_left + tl.load(
+                coverage_x + coverage, mask=covering, other=0
+            ).to(tl.int64)
             base_alpha = tl.load(coverage_alpha + coverage, mask=covering, other=0).to(tl.float32) * contrast
+            sample_scene_row = tl.floor(
+                (top.to(tl.float32) + 0.5) * scene_height.to(tl.float32)
+                / query_height.to(tl.float32)
+            )
+            sample_scene_column = tl.floor(
+                (left.to(tl.float32) + 0.5) * scene_width.to(tl.float32)
+                / query_width.to(tl.float32)
+            )
             for channel in range(3):
                 channel_offset = channel - 1
-                shifted_row = base_row + channel_offset * shift_y
-                shifted_column = base_column + channel_offset * shift_x
                 sample_row = tl.floor(
-                    (top.to(tl.float32) + 0.5) * scene_height.to(tl.float32)
-                    / query_height.to(tl.float32)
+                    (sample_scene_row - glyph_offset_y) / glyph_scale
+                    - channel_offset * shift_y
                 ).to(tl.int64)
                 sample_column = tl.floor(
-                    (left.to(tl.float32) + 0.5) * scene_width.to(tl.float32)
-                    / query_width.to(tl.float32)
+                    (sample_scene_column - glyph_offset_x) / glyph_scale
+                    - channel_offset * shift_x
                 ).to(tl.int64)
                 selected = covering & (
-                    tl.floor(shifted_row).to(tl.int64) == sample_row
+                    base_row == sample_row
                 ) & (
-                    tl.floor(shifted_column).to(tl.int64) == sample_column
+                    base_column == sample_column
                 ) & (base_alpha > 0.0)
                 contribution = tl.minimum(
                     255, tl.floor(base_alpha + 0.5).to(tl.int64)
