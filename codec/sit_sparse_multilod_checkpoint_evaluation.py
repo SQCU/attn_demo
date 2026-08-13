@@ -41,7 +41,7 @@ from src.dnn.modules import ContinuousSpectralImageTokenizer
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CHECKPOINT_FORMAT = "sit_sparse_multilod_training_v6_single_nfe"
+CHECKPOINT_FORMAT = "sit_sparse_multilod_training_v7_ground_truth_policy_gate"
 REPORT_FORMAT = "sit_sparse_multilod_strict_evaluation_v1"
 
 

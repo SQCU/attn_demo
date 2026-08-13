@@ -60,7 +60,7 @@ from src.losses import (  # noqa: E402
 )
 
 
-CHECKPOINT_FORMAT = "sit_sparse_multilod_training_v6_single_nfe"
+CHECKPOINT_FORMAT = "sit_sparse_multilod_training_v7_ground_truth_policy_gate"
 
 
 class _AsynchronousObservation:
@@ -465,8 +465,8 @@ def train(
         "images_seen": 0,
         "local_images_seen": 0,
         "training_seconds": 0.0,
-        "a_route_nll_ema": math.log(float(category_count)),
-        "b_route_nll_ema": math.log(float(category_count)),
+        "a_ground_truth_nll_ema": math.log(float(category_count)),
+        "b_ground_truth_nll_ema": math.log(float(category_count)),
         "resolution_curriculum": curriculum.state_dict(),
     }
     checkpoint = (
@@ -759,13 +759,13 @@ def train(
         if values is None:
             return False
         ema_weight = float(training["route_nll_ema_new_weight"])
-        state["a_route_nll_ema"] = (
-            (1.0 - ema_weight) * float(state["a_route_nll_ema"])
-            + ema_weight * values["a_route_nll"][0]
+        state["a_ground_truth_nll_ema"] = (
+            (1.0 - ema_weight) * float(state["a_ground_truth_nll_ema"])
+            + ema_weight * values["a_ground_truth_nll"][0]
         )
-        state["b_route_nll_ema"] = (
-            (1.0 - ema_weight) * float(state["b_route_nll_ema"])
-            + ema_weight * values["b_route_nll"][0]
+        state["b_ground_truth_nll_ema"] = (
+            (1.0 - ema_weight) * float(state["b_ground_truth_nll_ema"])
+            + ema_weight * values["b_ground_truth_nll"][0]
         )
         documents = payload["documents"]
         scales = payload["scales"]
@@ -839,10 +839,10 @@ def train(
                 / max(float(training["maximum_training_seconds"]), 1.0e-12),
             )
             a_quality = estimator_probability_from_route_nll(
-                float(state["a_route_nll_ema"])
+                float(state["a_ground_truth_nll_ema"])
             )
             b_quality = estimator_probability_from_route_nll(
-                float(state["b_route_nll_ema"])
+                float(state["b_ground_truth_nll_ema"])
             )
             sampled_distribution = sampling_distribution.values(
                 training_fraction,
@@ -907,10 +907,10 @@ def train(
         next_sampled_distribution = sampling_distribution.values(
             next_training_fraction,
             a_quality=estimator_probability_from_route_nll(
-                float(state["a_route_nll_ema"])
+                float(state["a_ground_truth_nll_ema"])
             ),
             b_quality=estimator_probability_from_route_nll(
-                float(state["b_route_nll_ema"])
+                float(state["b_ground_truth_nll_ema"])
             ),
         )
         pending_source = (
@@ -1177,8 +1177,8 @@ def train(
                 model_forward.encoding.metadata_document_offsets.diff()
             )
             control_values = {
-                "a_route_nll": losses.a_route_nll.detach(),
-                "b_route_nll": losses.b_route_nll.detach(),
+                "a_ground_truth_nll": losses.a_target_nll.detach(),
+                "b_ground_truth_nll": losses.b_route_nll.detach(),
                 "a_estimator_documents": a_authored.sum().reshape(1),
                 "b_estimator_documents": b_authored.sum().reshape(1),
                 "a_ground_truth_rows": (
@@ -1215,12 +1215,15 @@ def train(
                 world_size if world_size > 1 and not diloco_enabled else 1
             )
             if control_world_size > 1:
-                for name in ("a_route_nll", "b_route_nll"):
+                for name in ("a_ground_truth_nll", "b_ground_truth_nll"):
                     distributed.all_reduce(control_values[name])
-                control_values["a_route_nll"].div_(control_world_size)
-                control_values["b_route_nll"].div_(control_world_size)
+                control_values["a_ground_truth_nll"].div_(control_world_size)
+                control_values["b_ground_truth_nll"].div_(control_world_size)
                 for name in tuple(control_values):
-                    if name in ("a_route_nll", "b_route_nll"):
+                    if name in (
+                        "a_ground_truth_nll",
+                        "b_ground_truth_nll",
+                    ):
                         continue
                     value = control_values[name].contiguous()
                     gathered = value.new_empty(
@@ -1713,11 +1716,11 @@ def train(
                 "a_b_epsilon_ztc_location_mae": scalar(
                     "a_b_epsilon_ztc_location_mae"
                 ),
-                "a_route_perplexity_ema": math.exp(
-                    min(float(state["a_route_nll_ema"]), 80.0)
+                "a_ground_truth_route_perplexity_ema": math.exp(
+                    min(float(state["a_ground_truth_nll_ema"]), 80.0)
                 ),
-                "b_route_perplexity_ema": math.exp(
-                    min(float(state["b_route_nll_ema"]), 80.0)
+                "b_ground_truth_route_perplexity_ema": math.exp(
+                    min(float(state["b_ground_truth_nll_ema"]), 80.0)
                 ),
                 "a_estimator_probability": a_probability,
                 "b_estimator_probability": b_probability,
