@@ -27,10 +27,16 @@
     },
     "relative_epsilon_schedule": {
       "sampling_seed": 20260809,
-      "anchor_probability": 0.5,
-      "anchors": [0.001, 0.003, 0.01, 0.03],
+      "anchor_probability": 0.0,
+      "anchors": [
+        0.001,
+        0.003,
+        0.01,
+        0.03
+      ],
       "minimum": 0.001,
       "maximum": 0.03
-    }
+    },
+    "input_support": "sampled_epsilon"
   }
 }
