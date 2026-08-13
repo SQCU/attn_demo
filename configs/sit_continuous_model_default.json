@@ -1,7 +1,6 @@
 {
   "name": "sit_continuous_model_default",
   "model": {
-    "codec_module": "continuous_sit_reference",
     "dtype": "bfloat16",
     "coefficient_channels": 3,
     "scale_count": 4,

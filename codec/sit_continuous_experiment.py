@@ -15,7 +15,7 @@ from src.dnn.modules import (
     ContinuousSITEncoderForward,
     ContinuousSITEncoding,
     ContinuousSITOutput,
-    SparseMultiLODContinuousSpectralImageTokenizer,
+    ContinuousSpectralImageTokenizer,
 )
 from src.data import (
     CoefficientBatch,
@@ -38,7 +38,7 @@ DTYPES = {
 CHECKPOINT_FORMAT = "sit_continuous_training_v2_literal_metadata"
 
 ReconstructionCodec = Codec
-BuiltCodec = ReconstructionCodec | SparseMultiLODContinuousSpectralImageTokenizer
+BuiltCodec = ContinuousSpectralImageTokenizer
 ReconstructionEncoding = ContinuousSITEncoding
 ReconstructionEncoderForward = ContinuousSITEncoderForward
 PreparedReconstructionDecoderExecution = PreparedSpectralDecoderExecution
@@ -97,34 +97,46 @@ def build_codec(
     device: torch.device | str,
     dtype: torch.dtype,
 ) -> BuiltCodec:
+    """Construct the sole production codec for full or sampled support."""
+
     bind_model_accelerator_backends(model_configuration, device)
-    codec_module = str(model_configuration["codec_module"])
-    if codec_module == "continuous_sit_sparse_multilod":
-        serialization = model_configuration["coefficient_serialization"]
-        cells_per_brick = int(serialization["cells_per_brick"])
-        channels = int(model_configuration["coefficient_channels"])
-        patch_dimensions = (
-            channels * cells_per_brick,
-            3 * channels * cells_per_brick,
-        )
+    serialization = model_configuration["coefficient_serialization"]
+    cells_per_brick = int(serialization["cells_per_brick"])
+    channels = int(model_configuration["coefficient_channels"])
+    patch_dimensions = (
+        channels * cells_per_brick,
+        3 * channels * cells_per_brick,
+    )
     sit_config = continuous_sit_config_from_mapping(
         model_configuration,
         patch_dimensions,
     )
-    if codec_module == "continuous_sit_reference":
-        return Codec(
-            sit_config,
-            device=device,
-            dtype=dtype,
-        )
-    if codec_module == "continuous_sit_sparse_multilod":
-        return SparseMultiLODContinuousSpectralImageTokenizer(
-            sit_config,
-            sparse_multilod_sit_config_from_mapping(model_configuration),
-            device=device,
-            dtype=dtype,
-        )
-    raise ValueError(f"unknown configured codec module {codec_module}")
+    return ContinuousSpectralImageTokenizer(
+        sit_config,
+        sparse_multilod_sit_config_from_mapping(model_configuration),
+        device=device,
+        dtype=dtype,
+    )
+
+
+def build_reference_codec(
+    model_configuration: Mapping[str, object],
+    patch_dimensions: tuple[int, ...],
+    *,
+    device: torch.device | str,
+    dtype: torch.dtype,
+) -> ReconstructionCodec:
+    """Construct the frozen fixed-depth oracle used by parity evidence only."""
+
+    bind_model_accelerator_backends(model_configuration, device)
+    return Codec(
+        continuous_sit_config_from_mapping(
+            model_configuration,
+            patch_dimensions,
+        ),
+        device=device,
+        dtype=dtype,
+    )
 
 
 def reconstruct_task(
@@ -238,6 +250,7 @@ __all__ = [
     "bind_model_accelerator_backends",
     "bind_projection_accelerator_backend",
     "build_codec",
+    "build_reference_codec",
     "literal_metadata_transport",
     "prepare_decoder_execution",
     "load_configuration",

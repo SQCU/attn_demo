@@ -3,7 +3,6 @@
   "execution_recipe_configuration": "configs/execution/sit_humansand_4over6_sm120.json",
   "name": "sit_sparse_multilod_candidate_humansand_10min",
   "model": {
-    "codec_module": "continuous_sit_sparse_multilod",
     "scale_count": null,
     "coefficient_serialization": {
       "transform": "haar",
@@ -63,16 +62,16 @@
     "route_nll_ema_new_weight": 0.1,
     "task_data_distribution": {
       "a_sampling_mass": {
-        "initial": 0.0,
-        "final": 0.0,
+        "initial": 1.0,
+        "final": 1.0,
         "begin_fraction": 0.0,
-        "end_fraction": 0.5
+        "end_fraction": 1.0
       },
       "b_sampling_mass": {
-        "initial": 0.0,
-        "final": 0.0,
-        "begin_fraction": 0.1,
-        "end_fraction": 0.75
+        "initial": 1.0,
+        "final": 1.0,
+        "begin_fraction": 0.0,
+        "end_fraction": 1.0
       },
       "epsilon_anchor_mass": {
         "initial": 0.5,

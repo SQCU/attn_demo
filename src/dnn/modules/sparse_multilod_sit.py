@@ -398,7 +398,7 @@ def _prepend_metadata_prefix(
     )
 
 
-class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
+class ContinuousSpectralImageTokenizer(nn.Module):
     """SIT whose learned tensor shapes depend on retained rows, never pixels."""
 
     def __init__(
@@ -1590,7 +1590,7 @@ class SparseMultiLODContinuousSpectralImageTokenizer(nn.Module):
 
 __all__ = [
     "CountedRouteSupervision",
-    "SparseMultiLODContinuousSpectralImageTokenizer",
+    "ContinuousSpectralImageTokenizer",
     "SparseMultiLODDecoding",
     "SparseMultiLODDecode",
     "SparseMultiLODEncoding",

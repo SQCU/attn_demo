@@ -37,7 +37,7 @@ from src.data import (
     open_sparse_multilod_autoencoding_data_module,
 )
 from src.data.sparse_export import export_sparse_haar_prefix_arrays
-from src.dnn.modules import SparseMultiLODContinuousSpectralImageTokenizer
+from src.dnn.modules import ContinuousSpectralImageTokenizer
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -134,7 +134,7 @@ def _terminal_ocr_report(
 
 
 def _execute_public_codec(
-    model: SparseMultiLODContinuousSpectralImageTokenizer,
+    model: ContinuousSpectralImageTokenizer,
     prepared,
     *,
     row_capacity: int,
@@ -280,7 +280,7 @@ def evaluate_checkpoint_envelope(
         scale_count = int(_shared_runtime["scale_count"])
         prepared = _shared_runtime["prepared"]
         model = cast(
-            SparseMultiLODContinuousSpectralImageTokenizer,
+            ContinuousSpectralImageTokenizer,
             _shared_runtime["model"],
         )
         rates = cast(tuple[int, ...], _shared_runtime["rates"])
@@ -349,7 +349,7 @@ def evaluate_checkpoint_envelope(
             token_workspace,
         )
         model = cast(
-            SparseMultiLODContinuousSpectralImageTokenizer,
+            ContinuousSpectralImageTokenizer,
             build_codec(model_values, (48, 144), device=device, dtype=dtype),
         ).to(device)
         model.load_state_dict(

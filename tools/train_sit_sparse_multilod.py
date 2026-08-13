@@ -46,7 +46,7 @@ from src.data import (  # noqa: E402
     open_sparse_multilod_autoencoding_data_module,
 )
 from src.dnn.modules import (  # noqa: E402
-    SparseMultiLODContinuousSpectralImageTokenizer,
+    ContinuousSpectralImageTokenizer,
 )
 from src.dnn.modules.counted_epsilon_ztc_field_rvq_triton import (  # noqa: E402
     counted_epsilon_ztc_document_field_fit,
@@ -431,7 +431,7 @@ def train(
     )
     dtype = DTYPES[str(model_values["dtype"])]
     model = cast(
-        SparseMultiLODContinuousSpectralImageTokenizer,
+        ContinuousSpectralImageTokenizer,
         build_codec(model_values, (48, 144), device=device, dtype=dtype),
     ).to(device).train()
     if bool(training.get("activation_recomputation", False)):

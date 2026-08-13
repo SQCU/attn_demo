@@ -27,7 +27,6 @@
     }
   },
   "model": {
-    "codec_module": "continuous_sit_sparse_multilod",
     "dtype": "bfloat16",
     "coefficient_channels": 3,
     "scale_count": null,

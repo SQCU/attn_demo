@@ -26,7 +26,7 @@ sys.path.insert(0, str(ROOT))
 
 from codec.sit_continuous_experiment import (  # noqa: E402
     DTYPES,
-    build_codec,
+    build_reference_codec,
     literal_metadata_transport,
     load_configuration,
     reconstruct_task,
@@ -254,7 +254,7 @@ def evaluate(
         if envelope is None
         else tuple(int(value) for value in envelope["patch_dimensions"])
     )
-    model = build_codec(
+    model = build_reference_codec(
         model_values,
         patch_dimensions,
         device=device,

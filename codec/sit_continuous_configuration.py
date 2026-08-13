@@ -240,7 +240,7 @@ def continuous_sit_config_from_mapping(
 ) -> ContinuousSITConfig:
     """Construct the paper-scale continuous tokenizer configuration."""
 
-    open_depth = str(config["codec_module"]) == "continuous_sit_sparse_multilod"
+    open_depth = bool(config["coefficient_serialization"]["variable_depth"])
     scale_count = None if open_depth else int(config["scale_count"])
     tokens_per_scale = None if open_depth else scale_token_counts(config)
     factorization_values = config["projection_factorization"]

@@ -38,7 +38,7 @@ class ContinuousSITOutput(NamedTuple):
     decoding: ContinuousSITDecoding
 
 
-class ContinuousSpectralImageTokenizer(nn.Module):
+class ReferenceContinuousSpectralImageTokenizer(nn.Module):
     """Compose the paper's tokenizer without a discrete quantizer."""
 
     def __init__(
@@ -161,5 +161,5 @@ class ContinuousSpectralImageTokenizer(nn.Module):
 
 __all__ = [
     "ContinuousSITOutput",
-    "ContinuousSpectralImageTokenizer",
+    "ReferenceContinuousSpectralImageTokenizer",
 ]

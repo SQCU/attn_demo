@@ -30,11 +30,7 @@ def main() -> None:
     deployment = json.loads(deployment_path.read_text())
     island = deployment["islands"][arguments.island]
     configuration_path = _resolve(deployment["training_configuration"])
-    configuration = load_configuration(configuration_path)
-    open_depth = (
-        str(configuration["model"]["codec_module"])
-        == "continuous_sit_sparse_multilod"
-    )
+    load_configuration(configuration_path)
     command = [
         sys.executable,
         "-m",
@@ -44,35 +40,21 @@ def main() -> None:
         f"--master-addr={island['local_rendezvous_address']}",
         f"--master-port={int(island['local_rendezvous_port'])}",
     ]
-    if not open_depth:
-        command.extend((
-            str(ROOT / "tools/train_sit_continuous.py"),
-            "--config",
-            str(configuration_path),
-            "--diloco-deployment",
-            str(deployment_path),
-            "--island",
-            arguments.island,
-        ))
-    else:
-        command.extend((
-            str(ROOT / "tools/train_sit_sparse_multilod.py"),
-            str(configuration_path),
-            "--diloco-deployment",
-            str(deployment_path),
-            "--island-name",
-            arguments.island,
-        ))
+    command.extend((
+        str(ROOT / "tools/train_sit_sparse_multilod.py"),
+        str(configuration_path),
+        "--diloco-deployment",
+        str(deployment_path),
+        "--island-name",
+        arguments.island,
+    ))
     if arguments.resume is not None:
         command.extend(("--resume", str(arguments.resume.resolve())))
     if arguments.prepare_initial_checkpoint:
-        if open_depth:
-            raise ValueError(
-                "sparse multi-LOD training initializes from its first exact "
-                "coefficient-tree batch and has no separate initial-checkpoint "
-                "phase"
-            )
-        command.append("--prepare-initial-checkpoint")
+        raise ValueError(
+            "production SIT initializes from its first coefficient-tree batch; "
+            "the fixed-depth oracle is not a launcher-selectable trainer"
+        )
     os.execv(sys.executable, command)
 
 

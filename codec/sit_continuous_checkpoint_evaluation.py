@@ -15,7 +15,7 @@ from codec.sit_evaluation_configuration import (
 from codec.sit_continuous_experiment import (
     CHECKPOINT_FORMAT,
     DTYPES,
-    build_codec,
+    build_reference_codec,
     literal_metadata_transport,
     prefix_reconstructions,
     reconstruct_task_with_auxiliary,
@@ -72,7 +72,7 @@ def evaluate_checkpoint_envelope(
     )
     prepared = data_module.prepare(sample_keys)
     references = target_coefficients(prepared)
-    model = build_codec(
+    model = build_reference_codec(
         model_values,
         tuple(int(value) for value in envelope["patch_dimensions"]),
         device=device,

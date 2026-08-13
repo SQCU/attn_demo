@@ -133,11 +133,11 @@ from .spectral_image_tokenizer_decoder import (
 )
 from .spectral_image_tokenizer import (
     ContinuousSITOutput,
-    ContinuousSpectralImageTokenizer,
+    ReferenceContinuousSpectralImageTokenizer,
 )
 from .sparse_multilod_sit import (
     CountedRouteSupervision,
-    SparseMultiLODContinuousSpectralImageTokenizer,
+    ContinuousSpectralImageTokenizer,
     SparseMultiLODDecode,
     SparseMultiLODDecoding,
     SparseMultiLODEncoderExecutionLayout,
@@ -172,6 +172,7 @@ __all__ = [
     "ContinuousSITEncoding",
     "ContinuousSITOutput",
     "ContinuousSpectralImageTokenizer",
+    "ReferenceContinuousSpectralImageTokenizer",
     "FORBIDDEN_ARCHITECTURE_FRAGMENTS",
     "FactorizedSliceReadout",
     "FactorizedSparseVocabulary",
@@ -233,7 +234,6 @@ __all__ = [
     "SparseAttentionAux",
     "SparseFFNAux",
     "SparseTokenBottleneck",
-    "SparseMultiLODContinuousSpectralImageTokenizer",
     "SparseMultiLODDecode",
     "CountedRouteSupervision",
     "SparseMultiLODDecoding",

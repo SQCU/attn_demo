@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 from codec.compiled_execution import compile_codec_model  # noqa: E402
 from codec.sit_continuous_experiment import (  # noqa: E402
     DTYPES,
-    build_codec,
+    build_reference_codec,
     load_configuration,
 )
 from src.data import open_spectral_autoencoding_data_module  # noqa: E402
@@ -49,7 +49,7 @@ def _measure(
     patch_dimensions = tuple(
         int(values.shape[-1]) for values in scale_values
     )
-    model = build_codec(
+    model = build_reference_codec(
         model_values,
         patch_dimensions,
         device=device,

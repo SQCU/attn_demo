@@ -40,7 +40,7 @@ from codec.gradient_geometry import gradient_geometry_report  # noqa: E402
 from codec.sit_continuous_experiment import (  # noqa: E402
     CHECKPOINT_FORMAT,
     DTYPES,
-    build_codec,
+    build_reference_codec,
     load_configuration,
     prepare_decoder_execution,
 )
@@ -603,7 +603,7 @@ def train(
         int(values.shape[-1])
         for values in initial_encoder_tensors[0]
     )
-    model = build_codec(
+    model = build_reference_codec(
         model_values,
         patch_dimensions,
         device=device,

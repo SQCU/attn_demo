@@ -27,6 +27,7 @@ APPROVED_RUNTIME_EXPORTS = frozenset(
         "ContinuousSITEncoding",
         "ContinuousSITOutput",
         "ContinuousSpectralImageTokenizer",
+        "ReferenceContinuousSpectralImageTokenizer",
         "ContinuousEpsilonZTCField",
         "EpsilonZTCFieldEstimate",
         "EpsilonZTCFieldEstimator",
