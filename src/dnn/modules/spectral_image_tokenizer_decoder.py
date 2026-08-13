@@ -22,7 +22,7 @@ from de_fault_transformer.integer_metadata_rvq import (
     IntegerMetadataRVQTokenLayout,
 )
 
-from src.data import DecoderExecutionTensorPacket
+from src.data.model_tensor_packets import DecoderExecutionTensorPacket
 
 from .spectral_image_tokenizer_config import ContinuousSITConfig
 from .spectral_image_tokenizer_encoder import ContinuousSITEncoding

@@ -7,7 +7,10 @@ from torch import nn
 from de_fault_transformer.human_sand_execution import HumanSandExecutionWorkspace
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
-from src.data import DecoderExecutionTensorPacket, EncoderTensorPacket
+from src.data.model_tensor_packets import (
+    DecoderExecutionTensorPacket,
+    EncoderTensorPacket,
+)
 
 from .spectral_image_tokenizer_config import ContinuousSITConfig
 from .spectral_image_tokenizer_decoder import (

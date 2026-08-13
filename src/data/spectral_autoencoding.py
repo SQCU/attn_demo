@@ -28,6 +28,10 @@ from .image_serialization import (
     ImageCoefficientSerialization,
     cast_coefficient_serialization,
 )
+from .model_tensor_packets import (
+    DecoderExecutionTensorPacket,
+    EncoderTensorPacket,
+)
 from .spectral_patches import (
     SpectralDecoderGeometry,
     prepare_spectral_patches,
@@ -55,38 +59,11 @@ from src.losses.spectral_support_preserving import (
 )
 
 
-EncoderTensorPacket = tuple[
-    tuple[torch.Tensor, ...],
-    torch.Tensor,
-    tuple[torch.Tensor, ...],
-    torch.Tensor,
-    torch.Tensor,
-]
-"""Literal tensors consumed by the encoder, in this exact order.
-
-``(scale_values, content_document_offsets, scale_sequence_indices,
-metadata_rvq_values, metadata_rvq_document_row_offsets)``
-
-The packet contains no targets, source provenance, coefficient validity,
-descriptor objects, reconstruction geometry, or semantic side channel.
-"""
 SpectralTrainingContext = dict[str, object]
 PreparedSpectralAutoencoding = tuple[
     EncoderTensorPacket,
     SpectralTrainingContext,
 ]
-DecoderExecutionTensorPacket = tuple[
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
-    tuple[torch.Tensor, ...],
-]
-"""Derived decoder execution tensors, in this exact order.
-
-``(document_offsets, gapless_positions, content_state_indices,
-scale_sequence_indices)``. Semantic geometry remains in the adjacent context
-dictionary and is never passed as a DNN feature.
-"""
 PreparedSpectralDecoderExecution = tuple[
     DecoderExecutionTensorPacket,
     SpectralTrainingContext,

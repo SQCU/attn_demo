@@ -25,7 +25,7 @@ from de_fault_transformer.packed_literal_prefix import (
     prepare_packed_literal_prefix_layout,
 )
 
-from src.data import EncoderTensorPacket
+from src.data.model_tensor_packets import EncoderTensorPacket
 
 from .spectral_image_tokenizer_config import ContinuousSITConfig
 from .spectral_image_tokenizer_transformer import PackedCausalTransformer
