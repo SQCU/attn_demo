@@ -11,7 +11,7 @@
         20,
         0,
         11,
-        0,
+        5,
         0,
         0,
         0,
@@ -21,7 +21,7 @@
       ],
       "float_values": {
         "path": "dragon-field-pool12-seed20260801-crinkle1024-float32-f32.bin",
-        "sha256": "PENDING-DEFERRED-BUILD",
+        "sha256": "8b2dfc190c3b7b4bb124c9645ae4cc54ed5dc9eaa8f6377295ca6df5e33bc1b2",
         "shape": [
           1747710
         ]
@@ -34,7 +34,7 @@
       },
       "integer_values": {
         "path": "dragon-field-pool12-seed20260801-crinkle1024-float32-i64.bin",
-        "sha256": "PENDING-DEFERRED-BUILD",
+        "sha256": "fff93e422180cdda5e6b1bf872b3bbc3d542f35a0cdd93507046b1e064b4d8ee",
         "shape": [
           33
         ]
