@@ -1,0 +1,18 @@
+{
+  "experiment_configuration": "configs/sit_continuous_sparse_multilod_data_rca_10s.json",
+  "name": "sit_sparse_multilod_canon_parity_10min",
+  "training": {
+    "maximum_training_seconds": 600.0,
+    "telemetry_every_steps": 16,
+    "evaluation_every_training_seconds": 120.0
+  },
+  "checkpoint": {
+    "directory": "runs/sit_sparse_multilod_canon_parity_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_sparse_multilod_canon_parity_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_sparse_multilod_canon_parity_10min"
+  }
+}
