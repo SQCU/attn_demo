@@ -11,7 +11,7 @@ Training still consumes only coefficient documents. The runtime source chooses
 the local TinyStories mirror or the local rewrite family with equal probability,
 samples uniformly within that family, and deterministically draws page geometry,
 font, point size, leading, contrast, and colour from the sample identity.
-`src.data.sources.tinystories_renderer` runs that page program on demand and
+`src.data.sources.analytic_sparse_multilod` runs that scene program on demand and
 immediately applies the model-owned Haar hierarchy and Morton ordering. It does
 not replay a pre-rendered image or coefficient archive. Dense images returned by
 the data boundary still appear only through `src.data.export` for terminal

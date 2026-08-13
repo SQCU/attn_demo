@@ -81,7 +81,7 @@ Text renderer (`src/data/sparse_renderers/text.py`, `native/tinystories_packed_l
 
 - Vertical ink extent capped at `height // 3` (`text.py:370-371`,
   `tinystories_packed_layout.cpp:263`). Canon uses the full column
-  `height - 2*margin` (`src/data/sources/tinystories_renderer.py:620`).
+  `height - 2*margin` (retired fixed-depth reference behavior).
   Restore the full-column bound. This is the largest text deviation
   (~3x ink coverage; the `0.386x` target spatial variance recorded in
   `docs/implementation-supersession-equivalence-tickets.md:290-294`).
@@ -92,12 +92,12 @@ Text renderer (`src/data/sparse_renderers/text.py`, `native/tinystories_packed_l
   none (no split, alpha multiplier 1.0).
 - Block origins are independent uniform draws that can overlap
   (`text.py:394-397`); canon pins `x = margin`,
-  `y = margin + row*line_height` (`tinystories_renderer.py:623-632`).
+  `y = margin + row*line_height` (retired fixed-depth reference behavior).
   With a single block the sparse layout must reproduce canon placement
   and full-width wrap (`width - 2*margin`), not the hardcoded
   `font_size * 8` minimum column.
 - Out-of-range codepoints clamp to `~`/space (`text.py:249-250,
-  408-409`); canon substitutes space (`tinystories_renderer.py:242-245`).
+  408-409`); the retired fixed-depth reference substituted space.
   Latent (corpus pre-sanitized) but align to canon substitution.
 - Glyph manifest pins Pillow BASIC layout and macOS face variants;
   acceptable (canon build host lacked raqm), record as known-equal.
