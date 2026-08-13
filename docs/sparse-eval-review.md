@@ -39,6 +39,44 @@ battery under the new ablations and by constructing new measures (with
 the same vanish-at-identity, null-referenced discipline) for the new
 objects: sampled route trees and predicted critical-epsilon fields.
 
+### 1.1 The full program, stated plainly
+
+The work trains on purely synthetic procedural data and evaluates on
+natural images, at roughly nanogpt-speedrun scale — and the sakuga arm
+already returned the first verdict on that grandiosity: the encoder
+prior generalizes with excellent mediocrity. On unseen
+off-distribution frames it **recovers coarse geometric structure with
+fine-detail distortion** — the same band-ordering it exhibits
+in-distribution — rather than recovering nothing; and the
+epsilon-ZTC field retains accuracy at the canon epsilon magnitudes on
+those frames. Those two facts jointly ground a measurable conjecture:
+the rapidly trained prior can *compress unseen data*, at worse
+distortion per unit rate than in-training data, with the gap
+shrinking if training later admits the new data type. The 4.3 program
+run on the sakuga arm through the sampled-epsilon source is the direct
+test.
+
+The hypothesis class under test is therefore not "no inductive bias":
+it is the **measurement and comparison of inductive biases** —
+architecture features, losses, encoding choices — under wallclock
+descent and the measure battery, per the admission-gate discipline.
+There is no external comparator in the literature for this regime
+(no published generalizing neural codec demonstrates multi-band
+feature recovery inside an hour of training), so the internally
+constructed instruments carry the entire argument, and **figure
+rendering is central to the experimental approach**, not reporting:
+a measure without its rendered evidence and nulls is not yet an
+instrument.
+
+Practical note: most of what sections 4.1-4.3 require is **code review
+and assemblage of pre-existing mechanisms** (see the half-built
+inventory in section 2) — per-mode renders exist, the prefix machinery
+compares one input at multiple scale budgets, the sampled-epsilon
+source compares one input at multiple token budgets per scale, and the
+tree renderer and matched-count kernels exist unwired. The assemblage
+must carry its hypotheses: every figure states which ablation it
+varies and which measures it reads.
+
 ## 2. Instrument inventory (verified against code)
 
 Present and shared by both paths (`codec/terminal_codec_evaluation.py`,
