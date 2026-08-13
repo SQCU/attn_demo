@@ -88,6 +88,17 @@ class _SourceSlot:
     device_relative_epsilon: torch.Tensor
     device_analysis_relative_epsilon: torch.Tensor
     device_log_relative_epsilon: torch.Tensor
+    pruned_values: torch.Tensor
+    pruned_document_ids: torch.Tensor
+    pruned_scale_ids: torch.Tensor
+    pruned_ordinals: torch.Tensor
+    pruned_valid_counts: torch.Tensor
+    pruned_significant: torch.Tensor
+    pruned_successor_masks: torch.Tensor
+    pruned_log_critical_epsilon: torch.Tensor
+    pruned_logical_row_count: torch.Tensor
+    pruned_scale_offsets: torch.Tensor
+    pruned_scale_document_offsets: torch.Tensor
     host_status: torch.Tensor
     host_logical_row_count: torch.Tensor
     host_required_row_capacity: torch.Tensor
@@ -143,6 +154,7 @@ class AnalyticSparseMultiLODSource:
     epsilon_minimum_log2: float
     epsilon_maximum_log2: float
     epsilon_anchors: torch.Tensor
+    input_support: str
     channels: int
     cells_per_brick: int
     artifact_float_values: torch.Tensor
@@ -407,6 +419,25 @@ def _empty_slot(
         device_log_relative_epsilon=torch.empty(
             documents, dtype=torch.float32, device=device
         ),
+        pruned_values=torch.empty(0, 0, dtype=torch.float32, device=device),
+        pruned_document_ids=torch.empty(0, dtype=torch.int64, device=device),
+        pruned_scale_ids=torch.empty(0, dtype=torch.int64, device=device),
+        pruned_ordinals=torch.empty(0, dtype=torch.int64, device=device),
+        pruned_valid_counts=torch.empty(0, dtype=torch.int32, device=device),
+        pruned_significant=torch.empty(0, dtype=torch.bool, device=device),
+        pruned_successor_masks=torch.empty(
+            0, dtype=torch.uint8, device=device
+        ),
+        pruned_log_critical_epsilon=torch.empty(
+            0, 4, dtype=torch.float32, device=device
+        ),
+        pruned_logical_row_count=torch.zeros(
+            (), dtype=torch.int64, device=device
+        ),
+        pruned_scale_offsets=torch.empty(0, dtype=torch.int64, device=device),
+        pruned_scale_document_offsets=torch.empty(
+            0, 0, dtype=torch.int64, device=device
+        ),
         host_status=torch.empty((), dtype=torch.int32, pin_memory=True),
         host_logical_row_count=torch.empty(
             (), dtype=torch.int64, pin_memory=True
@@ -506,6 +537,12 @@ def open_source(
         raise ValueError("relative-epsilon continuous bounds are invalid")
     if not 0.0 <= epsilon_anchor_probability <= 1.0:
         raise ValueError("relative-epsilon anchor probability is invalid")
+    input_support = str(values.get("input_support", "analysis_floor"))
+    if input_support not in ("analysis_floor", "sampled_epsilon"):
+        raise ValueError(
+            f"unknown input_support {input_support!r}; expected "
+            "'analysis_floor' or 'sampled_epsilon'"
+        )
     workspace_configurations = tuple(
         _mapping(configured["workspace"])
         for configured in (dragon, text)
@@ -611,6 +648,7 @@ def open_source(
             dtype=torch.float32,
             device=device,
         ),
+        input_support=input_support,
         channels=int(reference["channels"]),
         cells_per_brick=serialization.cells_per_brick,
         artifact_float_values=artifact_float,
@@ -1009,6 +1047,196 @@ def stage_batch(
     _launch_production(source, staged)
 
 
+def _reserve_pruned_publication_arena(
+    source: AnalyticSparseMultiLODSource,
+    slot: _SourceSlot,
+    row_count: int,
+) -> None:
+    """Grow the slot's pruned high-water arena; capacity is never semantics.
+
+    One extra sink row past the retained capacity absorbs every filtered
+    row's compaction write, so membership never needs a data-dependent
+    host synchronization.
+    """
+
+    workspace = slot.workspace
+    width = workspace.values.shape[1]
+    scales = workspace.maximum_scale_count
+    documents = workspace.document_capacity
+    if (
+        slot.pruned_values.shape[0] >= row_count + 1
+        and slot.pruned_values.shape[1] == width
+        and slot.pruned_scale_offsets.shape[0] >= scales + 1
+        and slot.pruned_scale_document_offsets.shape[0] >= scales
+        and slot.pruned_scale_document_offsets.shape[1] >= documents + 1
+    ):
+        return
+    slot.reuse_event.synchronize()
+    capacity = max(row_count, workspace.row_capacity) + 1
+    device = source.device
+    with torch.cuda.device(device), torch.cuda.stream(source.stream):
+        slot.pruned_values = torch.empty(
+            capacity, width, dtype=workspace.values.dtype, device=device
+        )
+        slot.pruned_document_ids = torch.empty(
+            capacity, dtype=torch.int64, device=device
+        )
+        slot.pruned_scale_ids = torch.empty(
+            capacity, dtype=torch.int64, device=device
+        )
+        slot.pruned_ordinals = torch.empty(
+            capacity, dtype=torch.int64, device=device
+        )
+        slot.pruned_valid_counts = torch.empty(
+            capacity, dtype=torch.int32, device=device
+        )
+        slot.pruned_significant = torch.empty(
+            capacity, dtype=torch.bool, device=device
+        )
+        slot.pruned_successor_masks = torch.empty(
+            capacity, dtype=torch.uint8, device=device
+        )
+        slot.pruned_log_critical_epsilon = torch.empty(
+            capacity, 4, dtype=torch.float32, device=device
+        )
+        slot.pruned_scale_offsets = torch.zeros(
+            scales + 1, dtype=torch.int64, device=device
+        )
+        slot.pruned_scale_document_offsets = torch.zeros(
+            scales, documents + 1, dtype=torch.int64, device=device
+        )
+
+
+def _publish_sampled_epsilon_support(
+    source: AnalyticSparseMultiLODSource,
+    staged: StagedAnalyticSparseBatch,
+    slot: _SourceSlot,
+    row_count: int,
+) -> PackedSparseHaarCoefficients:
+    """Publish the sampled-epsilon-pruned subtree as the model input.
+
+    Production measures the visited ancestor-closed tree at the analysis
+    floor; this view filters that arena to the rows a deployment
+    transmit retains at each document's sampled epsilon.  Subtree maxima
+    are monotone toward the root, so thresholding every parent's
+    measured critical edge at the sampled epsilon yields an
+    ancestor-closed retained set without a closure pass.  Filtering
+    preserves the arena's (scale, document, ordinal) row order, so the
+    compacted view keeps the scale-major invariant of the finalize
+    kernels.  Surviving rows keep their floor-measured critical-edge
+    values (the frontier's negative children are the estimator
+    supervision); only successor masks, membership, offsets, and the
+    device logical row count change.
+    """
+
+    workspace = slot.workspace
+    geometry = staged.geometry
+    documents = staged.document_count
+    scales = staged.maximum_scale_count
+    _reserve_pruned_publication_arena(source, slot, row_count)
+    with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
+        document_ids = workspace.document_ids[:row_count]
+        scale_ids = workspace.scale_ids[:row_count]
+        ordinals = workspace.ordinals[:row_count]
+        edges = workspace.log_critical_epsilon[:row_count]
+        log_epsilon = geometry.log_relative_epsilon.index_select(
+            0, document_ids
+        )
+        ordinal_span = ordinals.max() + 1
+        row_keys = (
+            (scale_ids * documents + document_ids) * ordinal_span + ordinals
+        )
+        parent_ordinals = torch.where(
+            scale_ids == 1, ordinals, ordinals >> 2
+        )
+        child_slots = torch.where(
+            scale_ids == 1, torch.zeros_like(ordinals), ordinals & 3
+        )
+        parent_keys = (
+            ((scale_ids - 1) * documents + document_ids) * ordinal_span
+            + parent_ordinals
+        )
+        parent_rows = torch.searchsorted(row_keys, parent_keys).clamp_(
+            max=row_count - 1
+        )
+        parent_edges = edges[parent_rows, child_slots]
+        survive = scale_ids.eq(0) | parent_edges.ge(log_epsilon)
+        survivors = survive.to(torch.int64)
+        inclusive_rows = survivors.cumsum(0)
+        destinations = torch.where(
+            survive,
+            inclusive_rows - 1,
+            torch.full_like(inclusive_rows, row_count),
+        )
+        slot.pruned_values[: row_count + 1].index_copy_(
+            0, destinations, workspace.values[:row_count]
+        )
+        slot.pruned_document_ids[: row_count + 1].index_copy_(
+            0, destinations, document_ids
+        )
+        slot.pruned_scale_ids[: row_count + 1].index_copy_(
+            0, destinations, scale_ids
+        )
+        slot.pruned_ordinals[: row_count + 1].index_copy_(
+            0, destinations, ordinals
+        )
+        slot.pruned_valid_counts[: row_count + 1].index_copy_(
+            0, destinations, workspace.valid_counts[:row_count]
+        )
+        slot.pruned_significant[: row_count + 1].index_copy_(
+            0, destinations, workspace.significant[:row_count]
+        )
+        edge_bits = edges.ge(log_epsilon[:, None]).to(torch.uint8)
+        pruned_masks = workspace.successor_masks[:row_count] & (
+            edge_bits[:, 0]
+            | (edge_bits[:, 1] << 1)
+            | (edge_bits[:, 2] << 2)
+            | (edge_bits[:, 3] << 3)
+        )
+        slot.pruned_successor_masks[: row_count + 1].index_copy_(
+            0, destinations, pruned_masks
+        )
+        slot.pruned_log_critical_epsilon[: row_count + 1].index_copy_(
+            0, destinations, edges
+        )
+        counts = torch.zeros(
+            scales * documents, dtype=torch.int64, device=source.device
+        )
+        counts.scatter_add_(
+            0, scale_ids * documents + document_ids, survivors
+        )
+        inclusive = counts.cumsum(0).view(scales, documents)
+        exclusive = inclusive - counts.view(scales, documents)
+        scale_document_offsets = slot.pruned_scale_document_offsets[
+            :scales, : documents + 1
+        ]
+        scale_document_offsets[:, :documents].copy_(exclusive)
+        scale_document_offsets[:, documents].copy_(inclusive[:, -1])
+        scale_offsets = slot.pruned_scale_offsets[: scales + 1]
+        scale_offsets[:scales].copy_(exclusive[:, 0])
+        scale_offsets[scales].copy_(inclusive[-1, -1])
+        slot.pruned_logical_row_count.copy_(inclusive_rows[-1])
+        slot.status_event.record(source.stream)
+    slot.status_event.synchronize()
+    reference = bind_sparse_haar_publication(
+        geometry, workspace, row_count=row_count
+    )
+    return replace(
+        reference,
+        values=slot.pruned_values[:row_count],
+        document_ids=slot.pruned_document_ids[:row_count],
+        scale_ids=slot.pruned_scale_ids[:row_count],
+        ordinals=slot.pruned_ordinals[:row_count],
+        valid_counts=slot.pruned_valid_counts[:row_count],
+        significant=slot.pruned_significant[:row_count],
+        successor_masks=slot.pruned_successor_masks[:row_count],
+        log_critical_epsilon=slot.pruned_log_critical_epsilon[:row_count],
+        logical_row_count=slot.pruned_logical_row_count,
+        scale_offsets=scale_offsets,
+        scale_document_offsets=scale_document_offsets,
+    )
+
+
 def retire_batch(
     source: AnalyticSparseMultiLODSource,
     staged: StagedAnalyticSparseBatch,
@@ -1020,11 +1248,17 @@ def retire_batch(
         slot.status_event.synchronize()
         status = int(slot.host_status)
         if status == 0:
-            staged.coefficients = bind_sparse_haar_publication(
-                staged.geometry,
-                slot.workspace,
-                row_count=int(slot.host_logical_row_count),
-            )
+            row_count = int(slot.host_logical_row_count)
+            if source.input_support == "sampled_epsilon" and row_count > 0:
+                staged.coefficients = _publish_sampled_epsilon_support(
+                    source, staged, slot, row_count
+                )
+            else:
+                staged.coefficients = bind_sparse_haar_publication(
+                    staged.geometry,
+                    slot.workspace,
+                    row_count=row_count,
+                )
             return staged.coefficients
         if status & 128:
             with torch.cuda.device(source.device), torch.cuda.stream(
