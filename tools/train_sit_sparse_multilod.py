@@ -31,6 +31,8 @@ from codec.async_inference_checkpoint import (  # noqa: E402
 )
 from codec.sit_continuous_experiment import (  # noqa: E402
     DTYPES,
+    bind_model_accelerator_backends,
+    bind_projection_accelerator_backend,
     build_codec,
     load_configuration,
 )
@@ -417,6 +419,11 @@ def train(
 
     model_values = configuration["model"]
     training = configuration["training"]
+    bind_model_accelerator_backends(model_values, device)
+    bind_projection_accelerator_backend(
+        model_values["epsilon_ztc_field"]["projection"],
+        device,
+    )
     configured_row_capacity = int(
         training.get("sparse_workspace_row_capacity", 65536)
     )
