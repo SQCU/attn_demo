@@ -5,7 +5,8 @@
   "training": {
     "maximum_training_seconds": 10.0,
     "telemetry_every_steps": 1,
-    "sparse_workspace_row_capacity": 32768
+    "sparse_workspace_row_capacity": 32768,
+    "activation_recomputation": true
   },
   "loss": {
     "inactive_leakage_scale_weights": [0.0, 0.0, 0.0, 1.0],
