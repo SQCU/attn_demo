@@ -155,10 +155,12 @@ std::vector<std::string> wrap_lines(
     int64_t line_height,
     const int64_t* advances,
     const int64_t* pairs,
-    const int64_t* boxes) {
+    const int64_t* boxes,
+    bool* rendered_fully = nullptr) {
   std::vector<std::string> lines;
   std::string current;
   size_t cursor = 0;
+  bool truncated = false;
   while (cursor < text.size()) {
     while (cursor < text.size() && text[cursor] == ' ') ++cursor;
     const size_t start = cursor;
@@ -174,12 +176,20 @@ std::vector<std::string> wrap_lines(
     current = word;
     if ((static_cast<int64_t>(lines.size()) + 1) * line_height > maximum_height) {
       current.clear();
+      truncated = true;
       break;
     }
   }
-  if (!current.empty()
-      && (static_cast<int64_t>(lines.size()) + 1) * line_height <= maximum_height) {
-    lines.push_back(current);
+  if (!current.empty()) {
+    if ((static_cast<int64_t>(lines.size()) + 1) * line_height
+        <= maximum_height) {
+      lines.push_back(current);
+    } else {
+      truncated = true;
+    }
+  }
+  if (rendered_fully != nullptr) {
+    *rendered_fully = !truncated && cursor >= text.size();
   }
   return lines;
 }
@@ -229,15 +239,35 @@ void render_compact_text(
   for (int64_t document = 0; document <= documents; ++document) {
     document_offsets[document] = document * stride;
   }
+  const float* extra_floats = floats + 4 + values[19];
+  const float canon_threshold = extra_floats[0];
+  const float negative_threshold = extra_floats[1];
+  const float ink_low = extra_floats[2];
+  const float ink_high = extra_floats[3];
+  const float chromatic_probability = extra_floats[4];
+  const float* background_thresholds = extra_floats + 5;
+  const auto* size_order = values + values[22];
   at::parallel_for(0, documents, 1, [&](int64_t begin, int64_t end) {
     for (int64_t document = begin; document < end; ++document) {
       if (kinds[document] != text_kind) continue;
       const uint64_t identity = static_cast<uint64_t>(identities[document]);
       const int64_t face = draw(identity, sampling_seed, 3) % face_count;
       const int64_t size_index = draw(identity, sampling_seed, 4) % size_count;
-      const int64_t style = face * size_count + size_index;
-      const int64_t background = backgrounds[
-          draw(identity, sampling_seed, 5) % values[17]];
+      const uint64_t background_draw = draw(identity, sampling_seed, 5);
+      int64_t background_index;
+      if (values[21] != 0) {
+        const float background_uniform =
+            static_cast<float>(background_draw >> 40) * (1.0f / 16777216.0f);
+        int64_t slot = 0;
+        while (slot < values[17] - 1
+               && background_uniform >= background_thresholds[slot]) {
+          ++slot;
+        }
+        background_index = slot;
+      } else {
+        background_index = background_draw % values[17];
+      }
+      const int64_t background = backgrounds[background_index];
       const int64_t foreground_index =
           draw(identity, sampling_seed, 6) % values[18];
       const int64_t foreground = foregrounds[foreground_index * 3]
@@ -245,36 +275,80 @@ void render_compact_text(
           | (foregrounds[foreground_index * 3 + 2] << 16);
       const int64_t height = sizes[document * 2];
       const int64_t width = sizes[document * 2 + 1];
-      const int64_t font_size = font_sizes[size_index];
       const int64_t margin = std::max<int64_t>(
           static_cast<int64_t>(floats[3]),
           std::nearbyint(std::min(height, width) * floats[2]));
-      const int64_t line_height = std::max<int64_t>(
-          font_size + 2, std::nearbyint(font_size * floats[1]));
       const int64_t requested_blocks = block_counts[
           draw(identity, sampling_seed, 10) % values[16]];
       const bool single_block = requested_blocks == 1;
-      const int64_t block_width = single_block
-          ? width - 2 * margin
-          : std::max<int64_t>(
-              font_size * 8, (width - 2 * margin) / requested_blocks);
+      const float arm_uniform =
+          static_cast<float>(draw(identity, sampling_seed, 13) >> 40)
+          * (1.0f / 16777216.0f);
+      const bool canon_arm = arm_uniform < canon_threshold;
+      const bool negative_arm = !canon_arm && arm_uniform < negative_threshold;
+      const bool full_arm = !canon_arm && !negative_arm;
+      const float ink_uniform =
+          static_cast<float>(draw(identity, sampling_seed, 14) >> 40)
+          * (1.0f / 16777216.0f);
+      const float ink_fraction = ink_low + ink_uniform * (ink_high - ink_low);
+      const float ink_side = std::sqrt(ink_fraction);
+      const int64_t ink_width = static_cast<int64_t>(
+          std::floor(static_cast<float>(width) * ink_side + 0.5f));
+      const int64_t ink_height = static_cast<int64_t>(
+          std::floor(static_cast<float>(height) * ink_side + 0.5f));
       const std::string text(
           reinterpret_cast<const char*>(bytes + offsets[document]),
           offsets[document + 1] - offsets[document]);
-      const auto lines = wrap_lines(
-          text, style, block_width,
-          height - 2 * margin, line_height,
-          advances, pairs, boxes);
+      const int64_t full_column = width - 2 * margin;
+      const int64_t column_height = height - 2 * margin;
+      int64_t chosen_size_index = size_index;
+      int64_t chosen_style = 0;
+      int64_t chosen_font_size = 0;
+      int64_t chosen_line_height = 0;
+      std::vector<std::string> lines;
+      const int64_t size_attempts = full_arm ? size_count : 1;
+      for (int64_t rank = 0; rank < size_attempts; ++rank) {
+        chosen_size_index = full_arm ? size_order[rank] : size_index;
+        chosen_style = face * size_count + chosen_size_index;
+        chosen_font_size = font_sizes[chosen_size_index];
+        chosen_line_height = std::max<int64_t>(
+            chosen_font_size + 2,
+            std::nearbyint(chosen_font_size * floats[1]));
+        const int64_t canon_width = single_block
+            ? full_column
+            : std::max<int64_t>(
+                chosen_font_size * 8, full_column / requested_blocks);
+        const int64_t negative_width = std::max<int64_t>(
+            chosen_font_size * 8, std::min(ink_width, full_column));
+        const int64_t block_width = negative_arm
+            ? negative_width
+            : full_arm ? full_column : canon_width;
+        const int64_t negative_height = std::min(
+            std::max(ink_height, chosen_line_height), column_height);
+        const int64_t wrap_height =
+            negative_arm ? negative_height : column_height;
+        bool rendered_fully = false;
+        lines = wrap_lines(
+            text, chosen_style, block_width,
+            wrap_height, chosen_line_height,
+            advances, pairs, boxes, &rendered_fully);
+        if (rendered_fully) break;
+      }
       double shift_x = 0.0;
       double shift_y = 0.0;
       if (values[19] > 0) {
-        const int64_t delay_index =
-            draw(identity, sampling_seed, 11) % values[19];
-        const double angle = (draw(identity, sampling_seed, 12) >> 11)
-            * (6.283185307179586 / static_cast<double>(1ULL << 53));
-        const double delay = floats[4 + delay_index];
-        shift_x = delay * std::cos(angle);
-        shift_y = delay * std::sin(angle);
+        const float chromatic_uniform =
+            static_cast<float>(draw(identity, sampling_seed, 15) >> 40)
+            * (1.0f / 16777216.0f);
+        if (chromatic_uniform < chromatic_probability) {
+          const int64_t delay_index =
+              draw(identity, sampling_seed, 11) % values[19];
+          const double angle = (draw(identity, sampling_seed, 12) >> 11)
+              * (6.283185307179586 / static_cast<double>(1ULL << 53));
+          const double delay = floats[4 + delay_index];
+          shift_x = delay * std::cos(angle);
+          shift_y = delay * std::sin(angle);
+        }
       }
       int64_t cursor = document * stride;
       output[cursor++] = background;
@@ -284,37 +358,39 @@ void render_compact_text(
       output[cursor++] = std::nearbyint(shift_y * 65536.0);
       const int64_t leaf_capacity_position = cursor++;
       const int64_t tree_offset_position = cursor++;
+      const int64_t effective_blocks = canon_arm ? requested_blocks : 1;
+      const bool pinned = (canon_arm && single_block) || full_arm;
       const size_t lines_per_block = std::max<size_t>(
-          1, lines.size() / static_cast<size_t>(requested_blocks));
+          1, lines.size() / static_cast<size_t>(effective_blocks));
       size_t line_cursor = 0;
       int64_t glyph_count = 0;
-      for (int64_t block = 0; block < requested_blocks; ++block) {
+      for (int64_t block = 0; block < effective_blocks; ++block) {
         const size_t line_stop = std::min(lines.size(), line_cursor + lines_per_block);
         if (line_cursor == line_stop) continue;
         int64_t text_width = 0;
         for (size_t line = line_cursor; line < line_stop; ++line) {
-          text_width = std::max(text_width, line_width(lines[line], style, advances, pairs, boxes));
+          text_width = std::max(text_width, line_width(lines[line], chosen_style, advances, pairs, boxes));
         }
-        const int64_t text_height = (line_stop - line_cursor) * line_height;
+        const int64_t text_height = (line_stop - line_cursor) * chosen_line_height;
         const int64_t maximum_x = std::max(margin, width - margin - text_width);
         const int64_t maximum_y = std::max(margin, height - margin - text_height);
-        const int64_t block_x = single_block
+        const int64_t block_x = pinned
             ? margin
             : margin + static_cast<int64_t>(
                 draw(identity, sampling_seed, 20 + block * 2)
                 % static_cast<uint64_t>(maximum_x - margin + 1));
-        const int64_t block_y = single_block
+        const int64_t block_y = pinned
             ? margin
             : margin + static_cast<int64_t>(
                 draw(identity, sampling_seed, 21 + block * 2)
                 % static_cast<uint64_t>(maximum_y - margin + 1));
         for (size_t line_index = line_cursor; line_index < line_stop; ++line_index) {
           int64_t x_q6 = block_x * 64;
-          const int64_t y_origin = block_y + (line_index - line_cursor) * line_height;
+          const int64_t y_origin = block_y + (line_index - line_cursor) * chosen_line_height;
           const auto& line = lines[line_index];
           for (size_t position = 0; position < line.size(); ++position) {
             const int64_t code = static_cast<uint8_t>(line[position]) - 32;
-            const int64_t glyph = style * 95 + code;
+            const int64_t glyph = chosen_style * 95 + code;
             const int64_t phase_glyph = glyph * 64 + (x_q6 & 63);
             const int64_t* phase_box = phase_boxes + phase_glyph * 6;
             if (phase_box[4] > 0 && phase_box[5] > 0) {
@@ -412,7 +488,7 @@ void render_compact_text(
           }
         }
       }
-      artifact_ids[document] = style * 4 + background;
+      artifact_ids[document] = chosen_style * 4 + background;
     }
   });
 }

@@ -1,0 +1,18 @@
+{
+  "config": {
+    "modality": "mixture",
+    "assignment_seed": 20260804,
+    "members": [
+      {
+        "name": "dragon_sdf",
+        "weight": 1,
+        "configuration": "configs/data/dragon_sparse_multilod_arms.json"
+      },
+      {
+        "name": "tinystories_glyph_fields",
+        "weight": 1,
+        "configuration": "configs/data/tinystories_haar_sparse_multilod_arms.json"
+      }
+    ]
+  }
+}

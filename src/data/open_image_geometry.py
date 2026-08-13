@@ -46,6 +46,7 @@ class OpenDyadicImageGeometry:
     maximum_aspect_ratio: float
     depth_step_probability: float
     sampling_seed: int
+    aspect_mode: str = "constant_long_side"
 
     @classmethod
     def from_configuration(
@@ -68,7 +69,14 @@ class OpenDyadicImageGeometry:
                 geometry["depth_step_probability"]
             ),
             sampling_seed=int(sampling_seed),
+            aspect_mode=str(
+                geometry.get("aspect_mode", "constant_long_side")
+            ),
         )
+        if value.aspect_mode not in ("constant_long_side", "constant_budget"):
+            raise ValueError(
+                f"unknown geometry aspect_mode {value.aspect_mode!r}"
+            )
         if value.target_coarsest_dimension <= 0 or value.minimum_levels < 0:
             raise ValueError("coarsest dimension and minimum depth are invalid")
         if not (
@@ -123,7 +131,14 @@ class OpenDyadicImageGeometry:
         )
         aspect = math.exp(log_aspect)
         coarsest = self.target_coarsest_dimension
-        if aspect >= 1.0:
+        if self.aspect_mode == "constant_budget":
+            # Root cell count approximately preserved across aspect
+            # (root_h ~ D / sqrt(a), root_w ~ D * sqrt(a)).
+            aspect_root = math.sqrt(aspect)
+            root_height = max(1, round(coarsest / aspect_root))
+            root_width = max(1, round(coarsest * aspect_root))
+        elif aspect >= 1.0:
+            # constant_long_side: the long side holds the target dimension.
             root_width = coarsest
             root_height = max(1, round(coarsest / aspect))
         else:

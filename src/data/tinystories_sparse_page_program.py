@@ -59,6 +59,11 @@ class TinyStoriesSparsePageSource:
     line_spacing_ratio: float
     margin_fraction: float
     minimum_margin: int
+    layout_arm_thresholds: tuple[float, float] = (1.0, 1.0)
+    ink_fraction_range: tuple[float, float] = (0.05, 0.35)
+    chromatic_probability: float = 1.0
+    background_style_weighted: bool = False
+    background_style_thresholds: torch.Tensor | None = None
 
     def prepare(
         self,
@@ -122,6 +127,87 @@ def open_tinystories_sparse_page_source(
 
     values = config if isinstance(config, Mapping) else vars(config)
 
+    layout_arm_names = ("canon_column", "negative_space", "full_text")
+    if "layout_arm_masses" in values:
+        configured_arms = values["layout_arm_masses"]
+        arm_mapping = (
+            configured_arms
+            if isinstance(configured_arms, Mapping)
+            else vars(configured_arms)
+        )
+        for name in arm_mapping:
+            if str(name) not in layout_arm_names:
+                raise KeyError(
+                    f"layout_arm_masses names unknown layout arm {name!r}; "
+                    f"known arms are {layout_arm_names}"
+                )
+        arm_masses = tuple(
+            float(arm_mapping.get(name, 0.0)) for name in layout_arm_names
+        )
+        if min(arm_masses) < 0.0:
+            raise ValueError("layout_arm_masses must be non-negative")
+        arm_total = sum(arm_masses)
+        if arm_total <= 0.0:
+            raise ValueError("layout_arm_masses must carry positive total mass")
+        layout_arm_thresholds = (
+            arm_masses[0] / arm_total,
+            (arm_masses[0] + arm_masses[1]) / arm_total,
+        )
+    else:
+        layout_arm_thresholds = (1.0, 1.0)
+
+    if "ink_fraction_range" in values:
+        ink_bounds = tuple(float(bound) for bound in values["ink_fraction_range"])
+        if len(ink_bounds) != 2:
+            raise ValueError("ink_fraction_range must hold exactly [low, high]")
+        if not 0.0 < ink_bounds[0] <= ink_bounds[1] <= 1.0:
+            raise ValueError(
+                "ink_fraction_range must satisfy 0 < low <= high <= 1"
+            )
+        ink_fraction_range = ink_bounds
+    else:
+        ink_fraction_range = (0.05, 0.35)
+
+    if "chromatic_probability" in values:
+        if "chromatic_delay_pixels" not in values:
+            raise KeyError(
+                "chromatic_probability references chromatic split machinery "
+                "but chromatic_delay_pixels is absent"
+            )
+        chromatic_probability = float(values["chromatic_probability"])
+        if not 0.0 <= chromatic_probability <= 1.0:
+            raise ValueError("chromatic_probability must lie in [0, 1]")
+    else:
+        chromatic_probability = 1.0
+
+    style_count = len(values["background_styles"])
+    if "background_style_masses" in values:
+        style_masses = tuple(
+            float(mass) for mass in values["background_style_masses"]
+        )
+        if len(style_masses) != style_count:
+            raise ValueError(
+                "background_style_masses must parallel background_styles"
+            )
+        if min(style_masses) < 0.0:
+            raise ValueError("background_style_masses must be non-negative")
+        style_total = sum(style_masses)
+        if style_total <= 0.0:
+            raise ValueError(
+                "background_style_masses must carry positive total mass"
+            )
+        background_style_weighted = True
+        cumulative_masses = []
+        running_mass = 0.0
+        for mass in style_masses:
+            running_mass += mass
+            cumulative_masses.append(running_mass / style_total)
+    else:
+        background_style_weighted = False
+        cumulative_masses = [
+            (index + 1) / style_count for index in range(style_count)
+        ]
+
     corpus_artifact = open_tinystories_corpus_artifact(
         Path(str(values["corpus_index_path"])),
         mirror_path=Path(str(values["corpus_path"])),
@@ -174,6 +260,13 @@ def open_tinystories_sparse_page_source(
         line_spacing_ratio=float(values["line_spacing_ratio"]),
         margin_fraction=float(values["margin_fraction"]),
         minimum_margin=int(values["minimum_margin_px"]),
+        layout_arm_thresholds=layout_arm_thresholds,
+        ink_fraction_range=ink_fraction_range,
+        chromatic_probability=chromatic_probability,
+        background_style_weighted=background_style_weighted,
+        background_style_thresholds=torch.tensor(
+            cumulative_masses, dtype=torch.float32, pin_memory=True
+        ),
     )
 
 

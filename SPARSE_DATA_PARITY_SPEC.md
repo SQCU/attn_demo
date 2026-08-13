@@ -144,6 +144,56 @@ Trainer/source boundary:
   schedule minimum (0.001); with the canon-restricted schedule this
   coincides with the canon minimum — acceptable, record as known-equal.
 
+## User-authorized text-arm extension (2026-08-12)
+
+> "okay now that we're here at this point of performance it's worth extending
+> the data engine by finding out whatever weird redefinition or configuration
+> lead to narrow oddly aspect ratioed crops of fields of text becoming the
+> primary output of the text to image renderer rather than large negative
+> space, parametrically chosen negative space randomized layouts, and
+> inclusion-of-full-input-text-in-render 'arms' with three characteristic
+> deformations: sub pixel 'anti-aliasing' artifacting, checkerboard
+> backgrounds, dragon curve backgrounds"
+>
+> — User, 2026-08-12
+
+Diagnosis of the narrow-crop redefinition (three compounding causes):
+
+1. `native/open_dyadic_geometry.cpp:66-77` implements aspect by shrinking the
+   short side of the `target_coarsest_dimension` root before dyadic scaling,
+   so page area collapses proportionally to aspect (256x64 at 4:1). The canon
+   shape menus held area constant across aspect (262144 pixels for all three
+   dragon shapes). Introduced by 08cf0d3.
+2. `level = max(minimum_levels, maximum_levels - geometric_steps)`: depth
+   steps subtract from a ceiling set by the resolution curriculum's admitted
+   scale count, pinning typical long sides near 256 until admission.
+3. Text font sizes stayed absolute (28-36 px manifest) while pages shrank,
+   so ink dominates the page and negative space and full-story inclusion
+   disappeared.
+
+Authorized extension (supersedes the blanket removal of these deformations —
+their *unauthorized drift* was the defect, not their existence):
+
+- Geometry: add a source-owned `aspect_mode` with a `constant_budget` option
+  (root cell count approximately preserved across aspect:
+  `root_h ~ D/sqrt(a)`, `root_w ~ D*sqrt(a)`), configurable per kind; the
+  current behavior remains available as `constant_long_side`.
+- Layout arms (config-mass selected, text source only):
+  - `full_text`: the render includes the full sampled story; the page level
+    is raised (within the sampled depth ceiling) until the wrapped story
+    fits the column.
+  - `negative_space`: ink occupies a parametrically drawn fraction of the
+    page (`ink_fraction` range in config) at a uniformly random block
+    origin; the remainder is background.
+  - canon margin-pinned column remains the third arm.
+- Deformation arms, each with an explicit config mass (never implicit):
+  - sub-pixel anti-aliasing artifacting (the chromatic split machinery,
+    gated by a `chromatic_probability` mass instead of all-or-nothing);
+  - checkerboard backgrounds (weighted `background_styles` masses);
+  - dragon curve backgrounds (weighted `background_styles` masses).
+- All of these are sampling dimensions of the text source: configuration
+  plus text-source module changes only, per the opaque-boundary rule.
+
 ## Out-of-scope siblings (recorded dispositions)
 
 - `tools/build_high_resolution_text_fields.py` replicates the drifted layout
@@ -167,8 +217,18 @@ Trainer/source boundary:
    (`python3 tools/build_tinystories_layout_aot.py`) and refresh
    `native/artifacts/tinystories_layout_manifest.json` digests — the prebuilt
    `.so` files still embed the drifted layout.
-3. Run the existing parity instruments (Verification section below).
-4. Optional cleanup: strip the now-inert sampling kwargs from
+3. Rebuild the source-sampling AOT artifact per platform
+   (`python3 tools/build_source_sampling_aot.py --build-directory
+   <scratch build directory>`) and refresh
+   `native/artifacts/source_sampling_manifest.json` digests — the
+   `aspect_mode` extension widened the geometry integer operand block from
+   stride 3 to stride 4 (`seed, target_coarsest_dimension, minimum_levels,
+   aspect_mode` per kind), and the prebuilt `.so` files still read stride 3.
+   Until this rebuild lands, the mixture source packs stride-4 operands that
+   the stale artifact would misread; do not sample from
+   `analytic_sparse_multilod` against a pre-extension artifact.
+4. Run the existing parity instruments (Verification section below).
+5. Optional cleanup: strip the now-inert sampling kwargs from
    `stage_coefficient_program` /`stage_batch` signatures and retire the
    unconsumed `src/data/sparse_task_distribution.py`.
 

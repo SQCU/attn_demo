@@ -52,6 +52,7 @@ DRAGON_KIND = 1
 TEXT_KIND = 2
 KIND_COUNT = 3
 KIND_DESCRIPTOR_WIDTH = 16
+ASPECT_MODES = {"constant_long_side": 0, "constant_budget": 1}
 DRAGON_PARAMETER_WIDTH = 27
 PROVENANCE_WIDTH = DRAGON_PARAMETER_WIDTH * 4
 
@@ -520,7 +521,7 @@ def open_source(
         )
     }
     geometry_integer = torch.zeros(
-        KIND_COUNT, 3, dtype=torch.int64, pin_memory=True
+        KIND_COUNT, 4, dtype=torch.int64, pin_memory=True
     )
     geometry_float = torch.zeros(
         KIND_COUNT, 3, dtype=torch.float64, pin_memory=True
@@ -532,9 +533,15 @@ def open_source(
             continue
         scale = _mapping(configured["scale_depth"])
         geometry = _mapping(configured["geometry"])
+        aspect_mode = str(geometry.get("aspect_mode", "constant_long_side"))
+        if aspect_mode not in ASPECT_MODES:
+            raise ValueError(
+                f"unknown geometry aspect_mode {aspect_mode!r}"
+            )
         geometry_integer[kind, 0] = int(configured["sampling_seed"])
         geometry_integer[kind, 1] = int(scale["target_coarsest_dimension"])
         geometry_integer[kind, 2] = int(scale["minimum_levels"])
+        geometry_integer[kind, 3] = ASPECT_MODES[aspect_mode]
         geometry_float[kind, 0] = float(geometry["minimum_aspect_ratio"])
         geometry_float[kind, 1] = float(geometry["maximum_aspect_ratio"])
         geometry_float[kind, 2] = float(geometry["depth_step_probability"])

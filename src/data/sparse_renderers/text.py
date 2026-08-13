@@ -3,6 +3,27 @@
 The renderer writes positioned glyph records, never expanded pixels. Image
 edge length therefore does not affect storage; text length is the only
 variable-size operand.
+
+Layout arms (mass-selected on rng stream 13; absent config = 100% canon):
+
+- ``canon_column``: the pre-existing behavior — margin-pinned full-width
+  column for one block, random-origin split columns for multi-block draws.
+- ``negative_space``: ``ink_fraction`` ~ U[lo, hi] on stream 14; the block
+  keeps the page aspect ratio, so wrap width is
+  ``clamp(round(width * sqrt(ink_fraction)), font_size * 8,
+  width - 2 * margin)`` and the wrap height bound is
+  ``clamp(round(height * sqrt(ink_fraction)), line_height,
+  height - 2 * margin)`` (block area ~ ink_fraction * page area); origin is
+  uniform over valid positions via the existing block-origin streams 20/21.
+- ``full_text``: wrap at full column width, trying manifest font sizes from
+  largest to smallest and keeping the largest whose wrapped story fits the
+  column; if none fits, the smallest size truncates exactly as canon does.
+
+Chromatic split applies per document with ``chromatic_probability`` (Bernoulli
+uniform on stream 15; absent = 1.0 when delays are configured). Background
+styles honor optional ``background_style_masses`` as cumulative thresholds
+against the high bits of the existing stream-5 draw; without masses the
+original modulo selection is kept bit-identical.
 """
 
 import torch
@@ -311,11 +332,25 @@ def _text_kernel(
     background_count = tl.load(renderer_integers + 17).to(tl.int64)
     foreground_count = tl.load(renderer_integers + 18).to(tl.int64)
     delay_count = tl.load(renderer_integers + 19).to(tl.int64)
+    weighted_backgrounds = tl.load(renderer_integers + 21).to(tl.int64)
+    size_order = renderer_integers + tl.load(renderer_integers + 22)
+    extra_floats = renderer_floats + 4 + delay_count
 
     face = (_draw(identity, sampling_seed, tl.full(identity.shape, 3, tl.int64)) % face_count.to(tl.uint64)).to(tl.int64)
     size_index = (_draw(identity, sampling_seed, tl.full(identity.shape, 4, tl.int64)) % size_count.to(tl.uint64)).to(tl.int64)
     style = face * size_count + size_index
-    background = tl.load(backgrounds + (_draw(identity, sampling_seed, tl.full(identity.shape, 5, tl.int64)) % background_count.to(tl.uint64)).to(tl.int64), mask=active, other=0)
+    background_draw = _draw(identity, sampling_seed, tl.full(identity.shape, 5, tl.int64))
+    uniform_background = (background_draw % background_count.to(tl.uint64)).to(tl.int64)
+    background_uniform = (background_draw >> 40).to(tl.float32) * (1.0 / 16777216.0)
+    background_slot = tl.zeros(document.shape, tl.int64)
+    stepping = active & (weighted_backgrounds != 0) & (background_slot < background_count - 1)
+    while tl.sum(stepping.to(tl.int32), axis=0) > 0:
+        threshold = tl.load(extra_floats + 5 + background_slot, mask=stepping, other=1.0)
+        advancing = stepping & (background_uniform >= threshold)
+        background_slot += advancing.to(tl.int64)
+        stepping = advancing & (background_slot < background_count - 1)
+    background_index = tl.where(weighted_backgrounds != 0, background_slot, uniform_background)
+    background = tl.load(backgrounds + background_index, mask=active, other=0)
     foreground_index = (_draw(identity, sampling_seed, tl.full(identity.shape, 6, tl.int64)) % foreground_count.to(tl.uint64)).to(tl.int64)
     red = tl.load(foregrounds + foreground_index * 3, mask=active, other=0).to(tl.int64)
     green = tl.load(foregrounds + foreground_index * 3 + 1, mask=active, other=0).to(tl.int64)
@@ -326,63 +361,108 @@ def _text_kernel(
     delay_index = (_draw(identity, sampling_seed, tl.full(identity.shape, 11, tl.int64)) % tl.maximum(delay_count, 1).to(tl.uint64)).to(tl.int64)
     delay = tl.load(renderer_floats + 4 + delay_index, mask=active & has_chromatic, other=0.0)
     angle = (_draw(identity, sampling_seed, tl.full(identity.shape, 12, tl.int64)) >> 40).to(tl.float32) * (6.283185307179586 / 16777216.0)
-    shift_x = tl.where(has_chromatic, delay * tl.cos(angle), 0.0)
-    shift_y = tl.where(has_chromatic, delay * tl.sin(angle), 0.0)
+    chromatic_probability = tl.load(extra_floats + 4)
+    chromatic_uniform = (_draw(identity, sampling_seed, tl.full(identity.shape, 15, tl.int64)) >> 40).to(tl.float32) * (1.0 / 16777216.0)
+    chromatic_applied = has_chromatic & (chromatic_uniform < chromatic_probability)
+    shift_x = tl.where(chromatic_applied, delay * tl.cos(angle), 0.0)
+    shift_y = tl.where(chromatic_applied, delay * tl.sin(angle), 0.0)
+
+    arm_uniform = (_draw(identity, sampling_seed, tl.full(identity.shape, 13, tl.int64)) >> 40).to(tl.float32) * (1.0 / 16777216.0)
+    canon_threshold = tl.load(extra_floats)
+    negative_threshold = tl.load(extra_floats + 1)
+    canon_arm = active & (arm_uniform < canon_threshold)
+    negative_arm = active & (arm_uniform >= canon_threshold) & (arm_uniform < negative_threshold)
+    full_arm = active & (arm_uniform >= canon_threshold) & (arm_uniform >= negative_threshold)
 
     height = tl.load(image_sizes + document * 2, mask=active, other=1).to(tl.int64)
     width = tl.load(image_sizes + document * 2 + 1, mask=active, other=1).to(tl.int64)
     font_size = tl.load(font_sizes + size_index, mask=active, other=1).to(tl.int64)
     margin = tl.maximum(tl.load(renderer_floats + 3).to(tl.int64), (tl.minimum(height, width).to(tl.float32) * tl.load(renderer_floats + 2) + 0.5).to(tl.int64))
-    line_height = tl.maximum(font_size + 2, (font_size.to(tl.float32) * tl.load(renderer_floats + 1) + 0.5).to(tl.int64))
     single_block = requested_blocks == 1
     full_column_width = width - 2 * margin
-    block_width = tl.where(single_block, full_column_width, tl.maximum(font_size * 8, full_column_width // requested_blocks))
     record_start = tl.load(source_offsets + document, mask=active, other=0).to(tl.int64)
     record_stop = tl.load(source_offsets + document + 1, mask=active, other=0).to(tl.int64)
 
+    ink_low = tl.load(extra_floats + 2)
+    ink_high = tl.load(extra_floats + 3)
+    ink_uniform = (_draw(identity, sampling_seed, tl.full(identity.shape, 14, tl.int64)) >> 40).to(tl.float32) * (1.0 / 16777216.0)
+    ink_fraction = ink_low + ink_uniform * (ink_high - ink_low)
+    ink_side = tl.sqrt(ink_fraction)
+    ink_width = tl.floor(width.to(tl.float32) * ink_side + 0.5).to(tl.int64)
+    ink_height = tl.floor(height.to(tl.float32) * ink_side + 0.5).to(tl.int64)
+
+    size_rank = tl.zeros(document.shape, tl.int64)
+    chosen_size_index = size_index
+    chosen_font_size = font_size
+    chosen_style = style
     cursor = record_start
     line_start = record_start
     line_stop = record_start
     line_width = tl.zeros(document.shape, tl.int64)
     line_count = tl.zeros(document.shape, tl.int64)
-    running = active & (cursor < record_stop)
-    while tl.sum(running.to(tl.int32), axis=0) > 0:
-        skipping = running & (cursor < record_stop) & (tl.load(source_bytes + cursor, mask=running, other=32) == 32)
-        while tl.sum(skipping.to(tl.int32), axis=0) > 0:
-            cursor += skipping.to(tl.int64)
-            skipping = running & (cursor < record_stop) & (tl.load(source_bytes + cursor, mask=running & (cursor < record_stop), other=32) == 32)
-        word_start = cursor
-        scanning = running & (cursor < record_stop) & (tl.load(source_bytes + cursor, mask=running & (cursor < record_stop), other=32) != 32)
-        while tl.sum(scanning.to(tl.int32), axis=0) > 0:
-            cursor += scanning.to(tl.int64)
+    pending = active
+    while tl.sum(pending.to(tl.int32), axis=0) > 0:
+        candidate_index = tl.where(full_arm, tl.load(size_order + size_rank, mask=pending & full_arm, other=0).to(tl.int64), size_index)
+        chosen_size_index = tl.where(pending, candidate_index, chosen_size_index)
+        chosen_style = tl.where(pending, face * size_count + chosen_size_index, chosen_style)
+        chosen_font_size = tl.where(pending, tl.load(font_sizes + chosen_size_index, mask=active, other=1).to(tl.int64), chosen_font_size)
+        line_height = tl.maximum(chosen_font_size + 2, (chosen_font_size.to(tl.float32) * tl.load(renderer_floats + 1) + 0.5).to(tl.int64))
+        canon_width = tl.where(single_block, full_column_width, tl.maximum(chosen_font_size * 8, full_column_width // requested_blocks))
+        negative_width = tl.maximum(chosen_font_size * 8, tl.minimum(ink_width, full_column_width))
+        block_width = tl.where(negative_arm, negative_width, tl.where(full_arm, full_column_width, canon_width))
+        column_height = height - 2 * margin
+        negative_height = tl.minimum(tl.maximum(ink_height, line_height), column_height)
+        wrap_height = tl.where(negative_arm, negative_height, column_height)
+        cursor = tl.where(pending, record_start, cursor)
+        line_start = tl.where(pending, record_start, line_start)
+        line_stop = tl.where(pending, record_start, line_stop)
+        line_width = tl.where(pending, 0, line_width)
+        line_count = tl.where(pending, 0, line_count)
+        running = pending & (cursor < record_stop)
+        while tl.sum(running.to(tl.int32), axis=0) > 0:
+            skipping = running & (cursor < record_stop) & (tl.load(source_bytes + cursor, mask=running, other=32) == 32)
+            while tl.sum(skipping.to(tl.int32), axis=0) > 0:
+                cursor += skipping.to(tl.int64)
+                skipping = running & (cursor < record_stop) & (tl.load(source_bytes + cursor, mask=running & (cursor < record_stop), other=32) == 32)
+            word_start = cursor
             scanning = running & (cursor < record_stop) & (tl.load(source_bytes + cursor, mask=running & (cursor < record_stop), other=32) != 32)
-        word_stop = cursor
-        has_line = line_stop > line_start
-        candidate_start = tl.where(has_line, line_start, word_start)
-        candidate_width = _measure_line(source_bytes, candidate_start, word_stop, style, advances, pairs, boxes, running & (word_stop > word_start))
-        wraps = running & has_line & (candidate_width > block_width)
-        line_slot = base + stride - (line_count + 1) * 3
-        tl.store(output_integers + line_slot, line_start, mask=wraps)
-        tl.store(output_integers + line_slot + 1, line_stop, mask=wraps)
-        tl.store(output_integers + line_slot + 2, line_width, mask=wraps)
-        line_count += wraps.to(tl.int64)
-        line_start = tl.where(wraps | ~has_line, word_start, line_start)
-        line_stop = tl.where(running & (word_stop > word_start), word_stop, line_stop)
-        word_width = _measure_line(source_bytes, word_start, word_stop, style, advances, pairs, boxes, wraps)
-        line_width = tl.where(wraps, word_width, tl.where(running, candidate_width, line_width))
-        running = active & (cursor < record_stop) & ((line_count + 1) * line_height <= height - 2 * margin)
-    final_line = active & (line_stop > line_start) & ((line_count + 1) * line_height <= height - 2 * margin)
-    final_slot = base + stride - (line_count + 1) * 3
-    tl.store(output_integers + final_slot, line_start, mask=final_line)
-    tl.store(output_integers + final_slot + 1, line_stop, mask=final_line)
-    tl.store(output_integers + final_slot + 2, line_width, mask=final_line)
-    line_count += final_line.to(tl.int64)
+            while tl.sum(scanning.to(tl.int32), axis=0) > 0:
+                cursor += scanning.to(tl.int64)
+                scanning = running & (cursor < record_stop) & (tl.load(source_bytes + cursor, mask=running & (cursor < record_stop), other=32) != 32)
+            word_stop = cursor
+            has_line = line_stop > line_start
+            candidate_start = tl.where(has_line, line_start, word_start)
+            candidate_width = _measure_line(source_bytes, candidate_start, word_stop, chosen_style, advances, pairs, boxes, running & (word_stop > word_start))
+            wraps = running & has_line & (candidate_width > block_width)
+            line_slot = base + stride - (line_count + 1) * 3
+            tl.store(output_integers + line_slot, line_start, mask=wraps)
+            tl.store(output_integers + line_slot + 1, line_stop, mask=wraps)
+            tl.store(output_integers + line_slot + 2, line_width, mask=wraps)
+            line_count += wraps.to(tl.int64)
+            line_start = tl.where(wraps | ~has_line, word_start, line_start)
+            line_stop = tl.where(running & (word_stop > word_start), word_stop, line_stop)
+            word_width = _measure_line(source_bytes, word_start, word_stop, chosen_style, advances, pairs, boxes, wraps)
+            line_width = tl.where(wraps, word_width, tl.where(running, candidate_width, line_width))
+            running = pending & (cursor < record_stop) & ((line_count + 1) * line_height <= wrap_height)
+        final_line = pending & (line_stop > line_start) & ((line_count + 1) * line_height <= wrap_height)
+        final_slot = base + stride - (line_count + 1) * 3
+        tl.store(output_integers + final_slot, line_start, mask=final_line)
+        tl.store(output_integers + final_slot + 1, line_stop, mask=final_line)
+        tl.store(output_integers + final_slot + 2, line_width, mask=final_line)
+        line_count += final_line.to(tl.int64)
+        fits = pending & (cursor >= record_stop) & ((line_stop <= line_start) | final_line)
+        retry = pending & full_arm & ~fits & (size_rank + 1 < size_count)
+        size_rank += retry.to(tl.int64)
+        pending = retry
 
+    line_height = tl.maximum(chosen_font_size + 2, (chosen_font_size.to(tl.float32) * tl.load(renderer_floats + 1) + 0.5).to(tl.int64))
     glyph_count = tl.zeros(document.shape, tl.int64)
-    lines_per_block = tl.maximum(1, line_count // requested_blocks)
+    effective_blocks = tl.where(canon_arm, requested_blocks, 1)
+    pinned = (canon_arm & single_block) | full_arm
+    lines_per_block = tl.maximum(1, line_count // effective_blocks)
     block_index = tl.zeros(document.shape, tl.int64)
     line_cursor = tl.zeros(document.shape, tl.int64)
-    placing_blocks = active & (block_index < requested_blocks) & (line_cursor < line_count)
+    placing_blocks = active & (block_index < effective_blocks) & (line_cursor < line_count)
     while tl.sum(placing_blocks.to(tl.int32), axis=0) > 0:
         line_limit = tl.minimum(line_count, line_cursor + lines_per_block)
         scan_line = line_cursor
@@ -398,8 +478,8 @@ def _text_kernel(
         maximum_y = tl.maximum(margin, height - margin - text_height)
         random_x = margin + (_draw(identity, sampling_seed, 20 + block_index * 2) % (maximum_x - margin + 1).to(tl.uint64)).to(tl.int64)
         random_y = margin + (_draw(identity, sampling_seed, 21 + block_index * 2) % (maximum_y - margin + 1).to(tl.uint64)).to(tl.int64)
-        block_x = tl.where(single_block, margin, random_x)
-        block_y = tl.where(single_block, margin, random_y)
+        block_x = tl.where(pinned, margin, random_x)
+        block_y = tl.where(pinned, margin, random_y)
         line_index = line_cursor
         placing_lines = placing_blocks & (line_index < line_limit)
         while tl.sum(placing_lines.to(tl.int32), axis=0) > 0:
@@ -412,7 +492,7 @@ def _text_kernel(
             while tl.sum(placing_characters.to(tl.int32), axis=0) > 0:
                 code = tl.load(source_bytes + character, mask=placing_characters, other=32).to(tl.int64) - 32
                 code = tl.where((code >= 0) & (code < 95), code, 0)
-                glyph = style * 95 + code
+                glyph = chosen_style * 95 + code
                 phase_glyph = glyph * 64 + (x_q6 & 63)
                 phase_box = phase_boxes + phase_glyph * 6
                 emit = placing_characters & (tl.load(phase_box + 4, mask=placing_characters, other=0) > 0) & (tl.load(phase_box + 5, mask=placing_characters, other=0) > 0)
@@ -434,7 +514,7 @@ def _text_kernel(
             placing_lines = placing_blocks & (line_index < line_limit)
         line_cursor = line_limit
         block_index += placing_blocks.to(tl.int64)
-        placing_blocks = active & (block_index < requested_blocks) & (line_cursor < line_count)
+        placing_blocks = active & (block_index < effective_blocks) & (line_cursor < line_count)
 
     tl.store(output_integers + base, background, mask=active)
     tl.store(output_integers + base + 1, foreground, mask=active)
@@ -444,7 +524,7 @@ def _text_kernel(
     tl.store(output_integers + base + 5, hash_capacity, mask=active)
     tl.store(output_integers + base + 6, hash_offset, mask=active)
     tl.store(output_integers + base + 7, 0, mask=active)
-    tl.store(output_artifact_ids + document, style * 4 + background, mask=active)
+    tl.store(output_artifact_ids + document, chosen_style * 4 + background, mask=active)
 
 
 def _cuda(sample_ids, document_kind_ids, image_sizes, source_bytes, source_offsets, source_family_ids, document_integer_values, document_integer_offsets, renderer_float_values, renderer_integer_values, sampling_seed, dragon_kind, text_kind, output_parameters, output_artifact_ids):
@@ -534,7 +614,15 @@ _CUDA.impl("text", _cuda)
 
 
 def pack_integer_artifact(glyphs, text_block_counts, background_styles, foreground_rgb):
-    arrays = (glyphs.font_sizes, glyphs.glyph_advances_q6, glyphs.pair_advances_q6, glyphs.glyph_layout_boxes, glyphs.glyph_phase_boxes, glyphs.glyph_phase_coverage_offsets, glyphs.coverage_y, glyphs.coverage_x, glyphs.coverage_alpha, text_block_counts, background_styles, foreground_rgb)
+    font_size_values = glyphs.font_sizes.reshape(-1).tolist()
+    descending_size_order = torch.tensor(
+        sorted(
+            range(len(font_size_values)),
+            key=lambda index: (-font_size_values[index], index),
+        ),
+        dtype=torch.int64,
+    )
+    arrays = (glyphs.font_sizes, glyphs.glyph_advances_q6, glyphs.pair_advances_q6, glyphs.glyph_layout_boxes, glyphs.glyph_phase_boxes, glyphs.glyph_phase_coverage_offsets, glyphs.coverage_y, glyphs.coverage_x, glyphs.coverage_alpha, text_block_counts, background_styles, foreground_rgb, descending_size_order)
     offsets = []
     cursor = DESCRIPTOR_WIDTH
     flattened = []
@@ -545,8 +633,9 @@ def pack_integer_artifact(glyphs, text_block_counts, background_styles, foregrou
         flattened.append(values)
     descriptor = torch.zeros(DESCRIPTOR_WIDTH, dtype=torch.int64)
     descriptor[:4] = torch.tensor((glyphs.size_count, glyphs.face_count, glyphs.codepoint_count, glyphs.phase_count))
-    descriptor[4:16] = torch.tensor(offsets)
+    descriptor[4:16] = torch.tensor(offsets[:12])
     descriptor[16:19] = torch.tensor((text_block_counts.numel(), background_styles.numel(), foreground_rgb.shape[0]))
+    descriptor[22] = offsets[12]
     return torch.cat((descriptor, *flattened))
 
 
@@ -554,7 +643,32 @@ def binding(device, source) -> SparseRendererBinding:
     artifact = pack_integer_artifact(source.glyphs, source.text_block_counts, source.background_styles, source.foreground_rgb).to(device, non_blocking=True)
     artifact[19] = source.chromatic_delay_pixels.numel()
     artifact[20] = round(source.chromatic_contrast * 65536.0)
-    floats = torch.tensor((source.chromatic_contrast, source.line_spacing_ratio, source.margin_fraction, float(source.minimum_margin), *source.chromatic_delay_pixels.tolist()), dtype=torch.float32, device=device)
+    background_style_thresholds = getattr(source, "background_style_thresholds", None)
+    if background_style_thresholds is None:
+        background_style_thresholds = torch.zeros(
+            source.background_styles.numel(), dtype=torch.float32
+        )
+    artifact[21] = 1 if getattr(source, "background_style_weighted", False) else 0
+    layout_arm_thresholds = getattr(source, "layout_arm_thresholds", (1.0, 1.0))
+    ink_fraction_range = getattr(source, "ink_fraction_range", (0.05, 0.35))
+    chromatic_probability = getattr(source, "chromatic_probability", 1.0)
+    floats = torch.tensor(
+        (
+            source.chromatic_contrast,
+            source.line_spacing_ratio,
+            source.margin_fraction,
+            float(source.minimum_margin),
+            *source.chromatic_delay_pixels.tolist(),
+            float(layout_arm_thresholds[0]),
+            float(layout_arm_thresholds[1]),
+            float(ink_fraction_range[0]),
+            float(ink_fraction_range[1]),
+            float(chromatic_probability),
+            *background_style_thresholds.tolist(),
+        ),
+        dtype=torch.float32,
+        device=device,
+    )
     return SparseRendererBinding(operation=torch.ops.attn_demo_sparse_renderer.text, float_values=floats, integer_values=artifact, sampling_seed=source.sampling_seed)
 
 

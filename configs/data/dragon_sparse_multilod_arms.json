@@ -1,0 +1,36 @@
+{
+  "config": {
+    "modality": "dragon_sdf",
+    "mesh_pool_size": 12,
+    "mesh_seed": 20260801,
+    "crinkle_resolution": 1024,
+    "field_artifact_manifest": "native/artifacts/dragon_field_manifest.json",
+    "channels": 3,
+    "sampling_seed": 20260801,
+    "dtype": "float32",
+    "workspace": {
+      "initial_row_capacity": 65536,
+      "initial_work_capacity": 262144,
+      "initial_document_capacity": 128,
+      "initial_scale_capacity": 16
+    },
+    "scale_depth": {
+      "target_coarsest_dimension": 16,
+      "minimum_levels": 4
+    },
+    "geometry": {
+      "sampling": "open_dyadic",
+      "aspect_mode": "constant_budget",
+      "minimum_aspect_ratio": 0.25,
+      "maximum_aspect_ratio": 4.0,
+      "depth_step_probability": 0.5
+    },
+    "relative_epsilon_schedule": {
+      "sampling_seed": 20260809,
+      "anchor_probability": 0.5,
+      "anchors": [0.001, 0.003, 0.01, 0.03],
+      "minimum": 0.001,
+      "maximum": 0.03
+    }
+  }
+}

@@ -42,9 +42,10 @@ void open_dyadic_geometry_by_kind_out(
   const auto maximum_levels = maximum_scale_count - 1;
   for (int64_t index = 0; index < sample_ids.numel(); ++index) {
     const int64_t kind = kinds[index];
-    const int64_t sampling_seed = integers[kind * 3];
-    const int64_t target_coarsest_dimension = integers[kind * 3 + 1];
-    const int64_t minimum_levels = integers[kind * 3 + 2];
+    const int64_t sampling_seed = integers[kind * 4];
+    const int64_t target_coarsest_dimension = integers[kind * 4 + 1];
+    const int64_t minimum_levels = integers[kind * 4 + 2];
+    const int64_t aspect_mode = integers[kind * 4 + 3];
     const double minimum_aspect_ratio = floats[kind * 3];
     const double maximum_aspect_ratio = floats[kind * 3 + 1];
     const double depth_step_probability = floats[kind * 3 + 2];
@@ -65,7 +66,16 @@ void open_dyadic_geometry_by_kind_out(
     const double aspect = std::exp(log_aspect);
     int64_t root_height;
     int64_t root_width;
-    if (aspect >= 1.0) {
+    if (aspect_mode == 1) {
+      // constant_budget: root cell count approximately preserved across
+      // aspect (root_h ~ D / sqrt(a), root_w ~ D * sqrt(a)).
+      const double aspect_root = std::sqrt(aspect);
+      root_height = std::max<int64_t>(
+          1, std::nearbyint(target_coarsest_dimension / aspect_root));
+      root_width = std::max<int64_t>(
+          1, std::nearbyint(target_coarsest_dimension * aspect_root));
+    } else if (aspect >= 1.0) {
+      // constant_long_side: the long side holds the target dimension.
       root_width = target_coarsest_dimension;
       root_height = std::max<int64_t>(
           1, std::nearbyint(target_coarsest_dimension / aspect));
