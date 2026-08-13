@@ -150,7 +150,10 @@ def _author_complete_story_kernel(
         _draw(identity, sampling_seed, tl.full(identity.shape, 3, tl.int64))
         % face_count.to(tl.uint64)
     ).to(tl.int64)
-    size_index = tl.load(size_order, mask=active, other=size_count - 1).to(tl.int64)
+    size_index = tl.full(document.shape, 0, tl.int64)
+    size_index = tl.load(
+        size_order + size_index, mask=active, other=size_count - 1
+    ).to(tl.int64)
     style = face * size_count + size_index
     font_size = tl.load(font_sizes + size_index, mask=active, other=1).to(tl.int64)
     line_height = tl.maximum(
