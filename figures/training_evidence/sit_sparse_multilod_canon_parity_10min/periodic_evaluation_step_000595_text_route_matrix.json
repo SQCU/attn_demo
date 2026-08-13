@@ -1,0 +1,44 @@
+{
+  "checkpoint": "/home/user/attn_demo/runs/sit_sparse_multilod_canon_parity_10min/periodic_evaluation_step_000595.pt",
+  "route_modes": [
+    "ground_truth"
+  ],
+  "sampled_route_draws": 1,
+  "reports": [
+    "/home/user/attn_demo/figures/training_evidence/sit_sparse_multilod_canon_parity_10min/periodic_evaluation_step_000595_text_ground_truth/eval.json"
+  ],
+  "route_distribution": {
+    "ground_truth": {
+      "decoded_to_target_row_ratio": {
+        "count": 1,
+        "nonfinite_count": 0,
+        "mean": 1.0,
+        "standard_deviation": 0.0
+      },
+      "a_perplexity": {
+        "count": 1,
+        "nonfinite_count": 0,
+        "mean": 5468.5283203125,
+        "standard_deviation": 0.0
+      },
+      "b_perplexity": {
+        "count": 1,
+        "nonfinite_count": 0,
+        "mean": 5260.30126953125,
+        "standard_deviation": 0.0
+      },
+      "a_accuracy": {
+        "count": 1,
+        "nonfinite_count": 0,
+        "mean": 0.14060555398464203,
+        "standard_deviation": 0.0
+      },
+      "b_accuracy": {
+        "count": 1,
+        "nonfinite_count": 0,
+        "mean": 0.14060555398464203,
+        "standard_deviation": 0.0
+      }
+    }
+  }
+}
