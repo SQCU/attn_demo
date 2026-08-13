@@ -204,18 +204,11 @@ def _fill_policy_operands_kernel(
         tl.where(live, rvq_temperature, 0.0),
         mask=in_capacity,
     )
-    tl.store(a_rng_state, counter, mask=document == 0)
-    tl.store(
-        a_rng_state + 1,
-        seed ^ 0x243F6A88,
-        mask=document == 0,
-    )
-    tl.store(b_rng_state, counter, mask=document == 0)
-    tl.store(
-        b_rng_state + 1,
-        seed ^ 0x13198A2E,
-        mask=document == 0,
-    )
+    first_program = tl.program_id(0) == 0
+    tl.store(a_rng_state, counter, mask=first_program)
+    tl.store(a_rng_state + 1, seed ^ 0x243F6A88, mask=first_program)
+    tl.store(b_rng_state, counter, mask=first_program)
+    tl.store(b_rng_state + 1, seed ^ 0x13198A2E, mask=first_program)
 
 
 def fill_sparse_policy_operand_arena(
