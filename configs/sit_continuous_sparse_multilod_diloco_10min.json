@@ -181,6 +181,10 @@
   },
   "evaluation": {
     "output_directory": "figures/training_evidence/sit_continuous_sparse_multilod_diloco_10min",
+    "intermittent": {
+      "enabled": false,
+      "island_ids": [0]
+    },
     "maximum_scale_count": 5,
     "profiles": {
       "dragon": {
