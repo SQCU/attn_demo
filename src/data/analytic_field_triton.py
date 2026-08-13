@@ -206,9 +206,9 @@ def _dragon_point_geometry(
     for plane in range(20):
         normal = artifact_float_values + plane_offset + plane * 3
         projection = (
-            px * tl.load(normal)
-            + py * tl.load(normal + 1)
-            + pz * tl.load(normal + 2)
+            px * tl.load(normal, mask=active, other=0.0)
+            + py * tl.load(normal + 1, mask=active, other=0.0)
+            + pz * tl.load(normal + 2, mask=active, other=0.0)
         )
         inside &= projection <= 0.7946544722917661
     rho = tl.sqrt(px * px + py * py)
@@ -373,9 +373,9 @@ def _dragon_classify(
         projection_min = tl.full(top.shape, float("inf"), tl.float32)
         projection_max = tl.full(top.shape, -float("inf"), tl.float32)
         normal = artifact_float_values + plane_offset + plane * 3
-        nx = tl.load(normal)
-        ny = tl.load(normal + 1)
-        nz = tl.load(normal + 2)
+        nx = tl.load(normal, mask=active, other=0.0)
+        ny = tl.load(normal + 1, mask=active, other=0.0)
+        nz = tl.load(normal + 2, mask=active, other=0.0)
         for corner in range(4):
             x = tl.where((corner & 1) == 0, x0, x1)
             y = tl.where((corner & 2) == 0, y0, y1)
@@ -407,10 +407,14 @@ def _dragon_classify(
     pyramid_offset = tl.load(descriptor + 7)
     pyramid_levels = tl.load(descriptor + 8)
     top_layout = artifact_integer_values + pyramid_offset + (pyramid_levels - 1) * 3
-    lower_offset = tl.load(top_layout)
-    upper_offset = tl.load(top_layout + 1)
-    crinkle_min = tl.load(artifact_float_values + lower_offset)
-    crinkle_max = tl.load(artifact_float_values + upper_offset)
+    lower_offset = tl.load(top_layout, mask=active, other=0)
+    upper_offset = tl.load(top_layout + 1, mask=active, other=0)
+    crinkle_min = tl.load(
+        artifact_float_values + lower_offset, mask=active, other=0.0
+    )
+    crinkle_max = tl.load(
+        artifact_float_values + upper_offset, mask=active, other=0.0
+    )
     amplitudes_offset = tl.load(descriptor + 2)
     sheet = tl.load(parameter).to(tl.int64)
     amplitude = tl.load(
