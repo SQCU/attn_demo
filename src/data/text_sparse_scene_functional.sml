@@ -64,7 +64,11 @@ sig
   val sampleTextDiv : layoutPolicy -> seed -> domain -> rect
   val inset : rect -> padding -> rect
 
-  (* FitComplete consumes all of text.  Its result is independent of L. *)
+  (***
+   * The domain and text div precede text. FitComplete changes wrapping and a
+   * continuous glyph transform so every character occupies that fixed div;
+   * it never grows the domain or div around the record.
+   ***)
   val typeset : glyphMetrics -> layout -> text -> glyphScene
   val authorScene : glyphMetrics -> layoutPolicy -> seed -> text -> scene
 

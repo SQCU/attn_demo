@@ -1,8 +1,10 @@
 # Text sparse-scene functional
 
-The text source is a function from a complete corpus record and sampled scene
-parameters to an immutable analytic glyph scene. Coefficient scale depth is a
-later query against that scene; it is not an input to layout.
+The text source first samples a domain and a fixed text div. It then lays the
+complete corpus record into that div by changing wrapping and the continuous
+glyph transform. The div does not grow vertically or horizontally around the
+story. The result is an immutable analytic glyph scene. Coefficient scale depth
+is a later query against that scene; it is not an input to layout.
 
 ```sml
 val sampleDomain    : seed -> domain
@@ -33,7 +35,9 @@ the algebra directly:
 | `querySparseHaar` | `backend.query_sparse_haar` | sparse keyed contribution/reduction |
 
 `author_text_scene` deliberately has no LOD, raster shape, image-size, epsilon,
-or ZTC operand. `query_text_scene_coefficients` is the first operation that
+or ZTC operand. Its domain is a normalized fixed-point rectangle plus sampled
+aspect, and `typeset` returns a transform from font-metric coordinates into the
+already sampled div. `query_text_scene_coefficients` is the first operation that
 accepts maximum coefficient depths. Both CPU and accelerator implementations
 implement the same four native operations and borrow caller-owned tensor
 arenas; the hot path does not exchange per-document Python objects.
@@ -61,9 +65,9 @@ expresses the previous behavior without another renderer:
 | force an eight-em minimum column | `minimum_line_em_count = 8` |
 | use the old pixel floor for margins | `padding = maximum_of_fraction_and_units` |
 
-Those operands reproduce the semantic class of all three old arms: canonical
-column, negative space, and the misleadingly named `full_text` arm. The last
-arm was not full-text rendering; at its smallest discrete scale it published a
-prefix. The old implementation was therefore both a wrong production policy
-and an unnecessary second algorithm. Had that ablation been requested, it
-belonged in configuration exactly as shown above.
+Those operands execute the three old arms through the same renderer: canonical
+column, negative space, and the misleadingly named `full_text` arm. The latter
+tries the configured scales in order and, if none fits the query-grid div,
+publishes the prefix that fits at the final scale. The old implementation was
+therefore both a wrong production policy and an unnecessary second algorithm.
+It now exists only as this explicit ablation configuration.

@@ -54,12 +54,37 @@ def _text_region_alpha(
     tree_offset = tl.load(integer_parameter + 6, mask=active, other=12).to(tl.int64)
     scene_height = tl.load(integer_parameter + 7, mask=active, other=1).to(tl.int64)
     scene_width = tl.load(integer_parameter + 8, mask=active, other=1).to(tl.int64)
+    glyph_scale = tl.load(integer_parameter + 12, mask=active, other=65536).to(
+        tl.float32
+    ) * (1.0 / 65536.0)
+    glyph_offset_x = tl.load(
+        integer_parameter + 13, mask=active, other=0
+    ).to(tl.float32) * (1.0 / 65536.0)
+    glyph_offset_y = tl.load(
+        integer_parameter + 14, mask=active, other=0
+    ).to(tl.float32) * (1.0 / 65536.0)
     query_height = tl.maximum(image_height, 1)
     query_width = tl.maximum(image_width, 1)
-    query_top = (top * scene_height) // query_height
-    query_left = (left * scene_width) // query_width
-    query_bottom = ((top + size) * scene_height + query_height - 1) // query_height
-    query_right = ((left + size) * scene_width + query_width - 1) // query_width
+    scene_top = (top * scene_height) // query_height
+    scene_left = (left * scene_width) // query_width
+    scene_bottom = (
+        (top + size) * scene_height + query_height - 1
+    ) // query_height
+    scene_right = (
+        (left + size) * scene_width + query_width - 1
+    ) // query_width
+    query_top = tl.floor(
+        (scene_top.to(tl.float32) - glyph_offset_y) / glyph_scale
+    ).to(tl.int64)
+    query_left = tl.floor(
+        (scene_left.to(tl.float32) - glyph_offset_x) / glyph_scale
+    ).to(tl.int64)
+    query_bottom = tl.ceil(
+        (scene_bottom.to(tl.float32) - glyph_offset_y) / glyph_scale
+    ).to(tl.int64)
+    query_right = tl.ceil(
+        (scene_right.to(tl.float32) - glyph_offset_x) / glyph_scale
+    ).to(tl.int64)
     node_index = tl.full(top.shape, 1, tl.int64)
     present = tl.zeros(top.shape, tl.int1)
     alpha0 = tl.zeros(top.shape, tl.int64)
@@ -83,7 +108,7 @@ def _text_region_alpha(
         valid_leaf = is_leaf & (glyph_index < count)
         found = intersects & valid_leaf
         present |= found
-        record = integer_parameter + 12 + glyph_index * 3
+        record = integer_parameter + 15 + glyph_index * 3
         phase_glyph = tl.load(record, mask=found, other=0).to(tl.int64)
         glyph_left = tl.load(record + 1, mask=found, other=0).to(tl.int64)
         glyph_top = tl.load(record + 2, mask=found, other=0).to(tl.int64)
@@ -92,13 +117,23 @@ def _text_region_alpha(
         coverage_stop = tl.load(coverage_offsets + phase_glyph + 1, mask=leaf_glyph, other=0).to(tl.int64)
         covering = leaf_glyph & (coverage < coverage_stop)
         while tl.sum(covering.to(tl.int32), axis=0) > 0:
-            base_row = glyph_top + tl.load(coverage_y + coverage, mask=covering, other=0).to(tl.int64)
-            base_column = glyph_left + tl.load(coverage_x + coverage, mask=covering, other=0).to(tl.int64)
+            base_row = glyph_offset_y + glyph_scale * (
+                glyph_top.to(tl.float32)
+                + tl.load(
+                    coverage_y + coverage, mask=covering, other=0
+                ).to(tl.float32)
+            )
+            base_column = glyph_offset_x + glyph_scale * (
+                glyph_left.to(tl.float32)
+                + tl.load(
+                    coverage_x + coverage, mask=covering, other=0
+                ).to(tl.float32)
+            )
             base_alpha = tl.load(coverage_alpha + coverage, mask=covering, other=0).to(tl.float32) * contrast
             for channel in range(3):
                 channel_offset = channel - 1
-                shifted_row = base_row.to(tl.float32) + channel_offset * shift_y
-                shifted_column = base_column.to(tl.float32) + channel_offset * shift_x
+                shifted_row = base_row + channel_offset * shift_y
+                shifted_column = base_column + channel_offset * shift_x
                 sample_row = tl.floor(
                     (top.to(tl.float32) + 0.5) * scene_height.to(tl.float32)
                     / query_height.to(tl.float32)

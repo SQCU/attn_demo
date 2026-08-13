@@ -15,7 +15,7 @@ from src.data.sparse_dataset_renderer import SparseRendererBinding
 from src.data.text_sparse_scene import pack_layout_distribution
 
 
-HEADER_WIDTH = 12
+HEADER_WIDTH = 15
 GLYPH_WIDTH = 3
 BVH_WIDTH = 4
 DESCRIPTOR_WIDTH = 32
@@ -77,6 +77,96 @@ def _word_width(source, start, stop, style, advances, pairs, active):
 
 
 @triton.jit
+def _font_size_index(font_sizes, size_count, candidate_size, active):
+    index = tl.zeros(candidate_size.shape, tl.int64)
+    searching = active & (index + 1 < size_count)
+    while tl.sum(searching.to(tl.int32), axis=0) > 0:
+        present = tl.load(font_sizes + index, mask=searching, other=0).to(
+            tl.int64
+        )
+        advance = searching & (present != candidate_size)
+        index += advance.to(tl.int64)
+        searching = advance & (index + 1 < size_count)
+    return index
+
+
+@triton.jit
+def _complete_story_fits(
+    source,
+    record_start,
+    record_stop,
+    style,
+    advances,
+    pairs,
+    space_width,
+    target_width,
+    line_height,
+    target_height,
+    active,
+):
+    cursor = record_start
+    line_start = record_start
+    line_stop = record_start
+    line_width = tl.zeros(record_start.shape, tl.int64)
+    line_count = tl.zeros(record_start.shape, tl.int64)
+    running = active & (cursor < record_stop)
+    while tl.sum(running.to(tl.int32), axis=0) > 0:
+        skipping = running & (cursor < record_stop) & (
+            tl.load(source + cursor, mask=running, other=32) == 32
+        )
+        while tl.sum(skipping.to(tl.int32), axis=0) > 0:
+            cursor += skipping.to(tl.int64)
+            skipping = running & (cursor < record_stop) & (
+                tl.load(
+                    source + cursor,
+                    mask=running & (cursor < record_stop),
+                    other=32,
+                ) == 32
+            )
+        word_start = cursor
+        finding_word_end = running & (cursor < record_stop) & (
+            tl.load(
+                source + cursor,
+                mask=running & (cursor < record_stop),
+                other=32,
+            ) != 32
+        )
+        while tl.sum(finding_word_end.to(tl.int32), axis=0) > 0:
+            cursor += finding_word_end.to(tl.int64)
+            finding_word_end = running & (cursor < record_stop) & (
+                tl.load(
+                    source + cursor,
+                    mask=running & (cursor < record_stop),
+                    other=32,
+                ) != 32
+            )
+        word_stop = cursor
+        word_width = _word_width(
+            source,
+            word_start,
+            word_stop,
+            style,
+            advances,
+            pairs,
+            running & (word_stop > word_start),
+        )
+        has_line = line_stop > line_start
+        candidate_width = (
+            line_width + tl.where(has_line, space_width, 0) + word_width
+        )
+        wraps = running & has_line & (candidate_width > target_width)
+        line_count += wraps.to(tl.int64)
+        line_start = tl.where(wraps | ~has_line, word_start, line_start)
+        line_stop = tl.where(
+            running & (word_stop > word_start), word_stop, line_stop
+        )
+        line_width = tl.where(wraps, word_width, candidate_width)
+        running = active & (cursor < record_stop)
+    line_count += (active & (line_stop > line_start)).to(tl.int64)
+    return active & (line_count * line_height <= target_height)
+
+
+@triton.jit
 def _author_complete_story_kernel(
     sample_ids,
     kind_ids,
@@ -121,6 +211,8 @@ def _author_complete_story_kernel(
     policy_integers = renderer_integers + tl.load(renderer_integers + 24)
     policy_floats = renderer_floats + tl.load(renderer_integers + 25)
     background_thresholds = renderer_floats + tl.load(renderer_integers + 26)
+    candidate_scales = renderer_integers + tl.load(renderer_integers + 27)
+    candidate_scale_offsets = renderer_integers + tl.load(renderer_integers + 28)
 
     policy_uniform = _uniform(
         identity, sampling_seed, tl.full(identity.shape, 13, tl.int64)
@@ -139,8 +231,13 @@ def _author_complete_story_kernel(
     policy_integer = policy_integers + policy * POLICY_INTEGER_WIDTH_TL
     policy_float = policy_floats + policy * POLICY_FLOAT_WIDTH_TL
     origin_policy = tl.load(policy_integer, mask=active, other=0)
+    content_policy = tl.load(policy_integer + 2, mask=active, other=0)
+    scale_policy = tl.load(policy_integer + 3, mask=active, other=0)
+    coordinate_basis = tl.load(policy_integer + 4, mask=active, other=0)
     div_policy = tl.load(policy_integer + 5, mask=active, other=0)
+    padding_policy = tl.load(policy_integer + 6, mask=active, other=0)
     padding_fraction = tl.load(policy_float + 1, mask=active, other=0.0)
+    padding_units = tl.load(policy_float + 2, mask=active, other=0.0)
     line_spacing = tl.load(policy_float + 3, mask=active, other=1.0)
     area_low = tl.load(policy_float + 4, mask=active, other=1.0)
     area_high = tl.load(policy_float + 5, mask=active, other=1.0)
@@ -150,21 +247,6 @@ def _author_complete_story_kernel(
         _draw(identity, sampling_seed, tl.full(identity.shape, 3, tl.int64))
         % face_count.to(tl.uint64)
     ).to(tl.int64)
-    size_index = tl.full(document.shape, 0, tl.int64)
-    size_index = tl.load(
-        size_order + size_index, mask=active, other=size_count - 1
-    ).to(tl.int64)
-    style = face * size_count + size_index
-    font_size = tl.load(font_sizes + size_index, mask=active, other=1).to(tl.int64)
-    line_height = tl.maximum(
-        font_size + 2,
-        tl.floor(font_size.to(tl.float32) * line_spacing + 0.5).to(tl.int64),
-    )
-    space_glyph = style * 95
-    space_width = (
-        tl.load(advances + space_glyph, mask=active, other=64).to(tl.int64) + 32
-    ) // 64
-
     background_draw = _draw(
         identity, sampling_seed, tl.full(identity.shape, 5, tl.int64)
     )
@@ -223,7 +305,132 @@ def _author_complete_story_kernel(
     record_stop = tl.load(source_offsets + document + 1, mask=active, other=0).to(tl.int64)
     query_height = tl.load(image_sizes + document * 2, mask=active, other=1)
     query_width = tl.load(image_sizes + document * 2 + 1, mask=active, other=1)
-
+    domain_height = tl.full(document.shape, 65536, tl.int64)
+    domain_width = tl.floor(
+        domain_height.to(tl.float32)
+        * query_width.to(tl.float32)
+        / tl.maximum(query_height, 1).to(tl.float32)
+        + 0.5
+    ).to(tl.int64)
+    height = tl.where(coordinate_basis == 1, query_height, domain_height)
+    width = tl.where(coordinate_basis == 1, query_width, domain_width)
+    margin_fraction = tl.floor(
+        tl.minimum(height, width).to(tl.float32) * padding_fraction + 0.5
+    ).to(tl.int64)
+    margin = tl.where(
+        padding_policy == 1,
+        tl.maximum(
+            margin_fraction,
+            tl.floor(padding_units + 0.5).to(tl.int64),
+        ),
+        margin_fraction,
+    )
+    available_width = tl.maximum(width - 2 * margin, 1)
+    available_height = tl.maximum(height - 2 * margin, 1)
+    area_uniform = _uniform(
+        identity, sampling_seed, tl.full(identity.shape, 14, tl.int64)
+    )
+    area_fraction = area_low + area_uniform * (area_high - area_low)
+    area_side = tl.where(div_policy == 1, tl.sqrt(area_fraction), 1.0)
+    div_width = tl.maximum(
+        1,
+        tl.floor(available_width.to(tl.float32) * area_side + 0.5).to(tl.int64),
+    )
+    div_height = tl.maximum(
+        1,
+        tl.floor(available_height.to(tl.float32) * area_side + 0.5).to(tl.int64),
+    )
+    scale_start = tl.load(
+        candidate_scale_offsets + policy, mask=active, other=0
+    ).to(tl.int64)
+    scale_stop = tl.load(
+        candidate_scale_offsets + policy + 1, mask=active, other=0
+    ).to(tl.int64)
+    candidate_count = tl.maximum(scale_stop - scale_start, 1)
+    uniform_scale = (
+        _draw(identity, sampling_seed, tl.full(identity.shape, 4, tl.int64))
+        % candidate_count.to(tl.uint64)
+    ).to(tl.int64)
+    candidate_slot = tl.where(scale_policy == 1, uniform_scale, 0)
+    candidate_size = tl.load(
+        candidate_scales + scale_start + candidate_slot,
+        mask=active & (scale_stop > scale_start),
+        other=0,
+    ).to(tl.int64)
+    production_size = tl.load(
+        size_order, mask=active, other=size_count - 1
+    ).to(tl.int64)
+    size_index = _font_size_index(
+        font_sizes,
+        size_count,
+        candidate_size,
+        active & (candidate_size > 0),
+    )
+    size_index = tl.where(scale_policy == 0, production_size, size_index)
+    candidate_rank = tl.zeros(document.shape, tl.int64)
+    selected = tl.zeros(document.shape, tl.int1)
+    selecting = active & (scale_policy == 2) & (candidate_rank < candidate_count)
+    while tl.sum(selecting.to(tl.int32), axis=0) > 0:
+        trial_size = tl.load(
+            candidate_scales + scale_start + candidate_rank,
+            mask=selecting,
+            other=1,
+        ).to(tl.int64)
+        trial_index = _font_size_index(
+            font_sizes, size_count, trial_size, selecting
+        )
+        trial_style = face * size_count + trial_index
+        trial_height = tl.maximum(
+            trial_size + 2,
+            tl.floor(trial_size.to(tl.float32) * line_spacing + 0.5).to(
+                tl.int64
+            ),
+        )
+        trial_space = (
+            tl.load(
+                advances + trial_style * 95,
+                mask=selecting,
+                other=64,
+            ).to(tl.int64)
+            + 32
+        ) // 64
+        fits = _complete_story_fits(
+            source_bytes,
+            record_start,
+            record_stop,
+            trial_style,
+            advances,
+            pairs,
+            trial_space,
+            div_width,
+            trial_height,
+            div_height,
+            selecting,
+        )
+        last = candidate_rank + 1 >= candidate_count
+        choose = selecting & (fits | last)
+        size_index = tl.where(choose, trial_index, size_index)
+        selected |= choose
+        candidate_rank += selecting.to(tl.int64)
+        selecting = (
+            active
+            & (scale_policy == 2)
+            & ~selected
+            & (candidate_rank < candidate_count)
+        )
+    style = face * size_count + size_index
+    font_size = tl.load(font_sizes + size_index, mask=active, other=1).to(
+        tl.int64
+    )
+    line_height = tl.maximum(
+        font_size + 2,
+        tl.floor(font_size.to(tl.float32) * line_spacing + 0.5).to(tl.int64),
+    )
+    space_glyph = style * 95
+    space_width = (
+        tl.load(advances + space_glyph, mask=active, other=64).to(tl.int64)
+        + 32
+    ) // 64
     cursor = record_start
     total_width = tl.zeros(document.shape, tl.int64)
     scanning = active & (cursor < record_stop)
@@ -244,20 +451,18 @@ def _author_complete_story_kernel(
         cursor = following
         scanning = active & (cursor < record_stop)
 
-    area_uniform = _uniform(
-        identity, sampling_seed, tl.full(identity.shape, 14, tl.int64)
-    )
-    area_fraction = area_low + area_uniform * (area_high - area_low)
-    area_side = tl.where(div_policy == 1, tl.sqrt(area_fraction), 1.0)
     div_aspect = query_width.to(tl.float32) / query_height.to(tl.float32)
-    target_width = tl.sqrt(
+    balanced_width = tl.sqrt(
         tl.maximum(total_width, 1).to(tl.float32)
         * line_height.to(tl.float32)
         * div_aspect
     ).to(tl.int64)
-    target_width = tl.maximum(
-        target_width,
+    balanced_width = tl.maximum(
+        balanced_width,
         tl.floor(minimum_line_em * font_size.to(tl.float32) + 0.5).to(tl.int64),
+    )
+    target_width = tl.where(
+        coordinate_basis == 1, div_width, balanced_width
     )
 
     cursor = record_start
@@ -266,6 +471,7 @@ def _author_complete_story_kernel(
     line_width = tl.zeros(document.shape, tl.int64)
     maximum_line_width = tl.zeros(document.shape, tl.int64)
     line_count = tl.zeros(document.shape, tl.int64)
+    consumed_terminal = record_start
     running = active & (cursor < record_stop)
     while tl.sum(running.to(tl.int32), axis=0) > 0:
         skipping = running & (cursor < record_stop) & (
@@ -312,12 +518,27 @@ def _author_complete_story_kernel(
         maximum_line_width = tl.where(
             wraps, tl.maximum(maximum_line_width, line_width), maximum_line_width
         )
+        consumed_terminal = tl.where(wraps, line_stop, consumed_terminal)
         line_count += wraps.to(tl.int64)
         line_start = tl.where(wraps | ~has_line, word_start, line_start)
         line_stop = tl.where(running & (word_stop > word_start), word_stop, line_stop)
         line_width = tl.where(wraps, word_width, candidate_width)
-        running = active & (cursor < record_stop)
-    final_line = active & (line_stop > line_start)
+        running = (
+            active
+            & (cursor < record_stop)
+            & (
+                (content_policy == 0)
+                | ((line_count + 1) * line_height <= div_height)
+            )
+        )
+    final_line = (
+        active
+        & (line_stop > line_start)
+        & (
+            (content_policy == 0)
+            | ((line_count + 1) * line_height <= div_height)
+        )
+    )
     descriptor = base + stride - (line_count + 1) * 3
     tl.store(output_integers + descriptor, line_start, mask=final_line)
     tl.store(output_integers + descriptor + 1, line_stop, mask=final_line)
@@ -325,38 +546,27 @@ def _author_complete_story_kernel(
     maximum_line_width = tl.where(
         final_line, tl.maximum(maximum_line_width, line_width), maximum_line_width
     )
+    consumed_terminal = tl.where(final_line, line_stop, consumed_terminal)
     line_count += final_line.to(tl.int64)
 
     text_height = tl.maximum(line_count, 1) * line_height
-    usable_fraction = tl.maximum(1.0 - 2.0 * padding_fraction, 0.001)
-    required_width = tl.ceil(
-        maximum_line_width.to(tl.float32) / (usable_fraction * area_side)
-    ).to(tl.int64)
-    required_height = tl.ceil(
-        text_height.to(tl.float32) / (usable_fraction * area_side)
-    ).to(tl.int64)
-    width_from_height = tl.ceil(
-        required_height.to(tl.float32) * div_aspect
-    ).to(tl.int64)
-    height_from_width = tl.ceil(
-        required_width.to(tl.float32) / div_aspect
-    ).to(tl.int64)
-    width = tl.maximum(required_width, width_from_height)
-    height = tl.maximum(required_height, height_from_width)
-
-    margin = tl.floor(
-        tl.minimum(height, width).to(tl.float32) * padding_fraction + 0.5
-    ).to(tl.int64)
-    available_width = width - 2 * margin
-    available_height = height - 2 * margin
-    div_width = tl.maximum(
-        maximum_line_width,
-        tl.floor(available_width.to(tl.float32) * area_side + 0.5).to(tl.int64),
+    width_scale = div_width.to(tl.float32) / tl.maximum(
+        maximum_line_width, 1
+    ).to(tl.float32)
+    height_scale = div_height.to(tl.float32) / tl.maximum(
+        text_height, 1
+    ).to(tl.float32)
+    glyph_scale = tl.where(
+        coordinate_basis == 1,
+        1.0,
+        tl.minimum(width_scale, height_scale),
     )
-    div_height = tl.maximum(
-        text_height,
-        tl.floor(available_height.to(tl.float32) * area_side + 0.5).to(tl.int64),
-    )
+    rendered_width = tl.ceil(
+        maximum_line_width.to(tl.float32) * glyph_scale
+    ).to(tl.int64)
+    rendered_height = tl.ceil(
+        text_height.to(tl.float32) * glyph_scale
+    ).to(tl.int64)
     div_x_limit = tl.maximum(margin, width - margin - div_width)
     div_y_limit = tl.maximum(margin, height - margin - div_height)
     random_div_x = margin + (
@@ -371,11 +581,11 @@ def _author_complete_story_kernel(
     div_y = tl.where(div_policy == 1, random_div_y, margin)
     random_text_x = div_x + (
         _draw(identity, sampling_seed, tl.full(identity.shape, 20, tl.int64))
-        % tl.maximum(div_width - maximum_line_width + 1, 1).to(tl.uint64)
+        % tl.maximum(div_width - rendered_width + 1, 1).to(tl.uint64)
     ).to(tl.int64)
     random_text_y = div_y + (
         _draw(identity, sampling_seed, tl.full(identity.shape, 21, tl.int64))
-        % tl.maximum(div_height - text_height + 1, 1).to(tl.uint64)
+        % tl.maximum(div_height - rendered_height + 1, 1).to(tl.uint64)
     ).to(tl.int64)
     text_x = tl.where(origin_policy == 1, random_text_x, div_x)
     text_y = tl.where(origin_policy == 1, random_text_y, div_y)
@@ -389,8 +599,8 @@ def _author_complete_story_kernel(
         character_stop = tl.load(
             output_integers + line_descriptor + 1, mask=placing_lines, other=0
         )
-        x_q6 = text_x * 64
-        y_origin = text_y + line * line_height
+        x_q6 = tl.zeros(document.shape, tl.int64)
+        y_origin = line * line_height
         placing_characters = placing_lines & (character < character_stop)
         while tl.sum(placing_characters.to(tl.int32), axis=0) > 0:
             code = tl.load(
@@ -443,7 +653,11 @@ def _author_complete_story_kernel(
     available_end = stride - line_count * 3
     overflow = active & (required_end > available_end)
 
-    expansion = tl.ceil(tl.maximum(tl.abs(shift_x), tl.abs(shift_y))).to(tl.int64) + 1
+    expansion = tl.ceil(
+        (
+            tl.maximum(tl.abs(shift_x), tl.abs(shift_y)) + 1.0
+        ) / tl.maximum(glyph_scale, 1.0e-6)
+    ).to(tl.int64)
     leaf = tl.zeros(document.shape, tl.int64)
     filling_leaves = active & ~overflow & (leaf < leaf_capacity)
     while tl.sum(filling_leaves.to(tl.int32), axis=0) > 0:
@@ -484,9 +698,20 @@ def _author_complete_story_kernel(
     tl.store(output_integers + base + 6, tree_offset, mask=active)
     tl.store(output_integers + base + 7, height, mask=active)
     tl.store(output_integers + base + 8, width, mask=active)
-    tl.store(output_integers + base + 9, record_stop, mask=active)
+    tl.store(
+        output_integers + base + 9,
+        tl.where(content_policy == 0, record_stop, consumed_terminal),
+        mask=active,
+    )
     tl.store(output_integers + base + 10, record_stop, mask=active)
     tl.store(output_integers + base + 11, overflow.to(tl.int64), mask=active)
+    tl.store(
+        output_integers + base + 12,
+        tl.floor(glyph_scale * 65536.0 + 0.5).to(tl.int64),
+        mask=active,
+    )
+    tl.store(output_integers + base + 13, text_x * 65536, mask=active)
+    tl.store(output_integers + base + 14, text_y * 65536, mask=active)
     tl.store(output_artifact_ids + document, style * 4 + background, mask=active)
 
 
@@ -536,6 +761,8 @@ def pack_integer_artifact(
     background_styles,
     foreground_rgb,
     policy_integer_values,
+    candidate_scale_values,
+    candidate_scale_offsets,
 ):
     font_size_values = glyphs.font_sizes.reshape(-1).tolist()
     descending_size_order = torch.tensor(
@@ -560,6 +787,8 @@ def pack_integer_artifact(
         foreground_rgb,
         descending_size_order,
         policy_integer_values,
+        candidate_scale_values,
+        candidate_scale_offsets,
     )
     offsets = []
     cursor = DESCRIPTOR_WIDTH
@@ -578,6 +807,8 @@ def pack_integer_artifact(
     descriptor[22] = offsets[12]
     descriptor[23] = policy_integer_values.shape[0]
     descriptor[24] = offsets[13]
+    descriptor[27] = offsets[14]
+    descriptor[28] = offsets[15]
     return torch.cat((descriptor, *flattened))
 
 
@@ -593,6 +824,8 @@ def binding(device, source) -> SparseRendererBinding:
         source.background_styles,
         source.foreground_rgb,
         policies.integer_values,
+        policies.candidate_scale_values,
+        policies.candidate_scale_offsets,
     ).to(device, non_blocking=True)
     artifact[19] = source.chromatic_delay_pixels.numel()
     artifact[20] = round(source.chromatic_contrast * 65536.0)
