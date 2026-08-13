@@ -342,6 +342,20 @@ The following boundaries are now measured:
   fills and hard contours produce unambiguous critical-epsilon thresholds;
   the cel-paint statistical signature is a favorable regime for the ZTC
   algorithm, measured with zero training exposure to the arm.
+- **Sakugabooru arm reconstruction, open-depth checkpoint (2026-08-12):**
+  the matched-wallclock canon-parity sparse checkpoint evaluated eight cel
+  frames directly through the frame_sparse_documents carrier source
+  (ground-truth routes from real coefficient magnitudes at the canon
+  epsilon schedule, no fixed-depth path, no training on the arm).
+  Structure transfers gracefully: zero collapse, spatial correlation
+  `0.8343`, boundary recovery `0.5961`, gradient cosine `0.6289`, image
+  MSE `0.0515` (below the in-distribution text MSE `0.0687`; cel flat
+  fills are cheap in L2). Level calibration does not transfer (centered
+  R2 `-9.73`), consistent with the coarse-band photometric deficit
+  already measured in-distribution. Together with the field validity
+  pair, the arm evidence reads: the epsilon-ZTC machinery and the sparse
+  geometry generalize to cel statistics; photometric calibration is the
+  single lagging axis everywhere.
 - **T6 reconstruction reducer:** on identical dense and counted coefficient
   tensors, the total, prefix, document mean, document RMS, document covariance,
   and marginal terms were exact. Maximum absolute differences were
