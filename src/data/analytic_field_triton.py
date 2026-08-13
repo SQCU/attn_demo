@@ -51,7 +51,7 @@ def _text_region_alpha(
     shift_x = tl.load(integer_parameter + 3, mask=active, other=0).to(tl.float32) * (1.0 / 65536.0)
     shift_y = tl.load(integer_parameter + 4, mask=active, other=0).to(tl.float32) * (1.0 / 65536.0)
     leaf_capacity = tl.load(integer_parameter + 5, mask=active, other=1).to(tl.int64)
-    tree_offset = tl.load(integer_parameter + 6, mask=active, other=12).to(tl.int64)
+    tree_offset = tl.load(integer_parameter + 6, mask=active, other=15).to(tl.int64)
     scene_height = tl.load(integer_parameter + 7, mask=active, other=1).to(tl.int64)
     scene_width = tl.load(integer_parameter + 8, mask=active, other=1).to(tl.int64)
     glyph_scale = tl.load(integer_parameter + 12, mask=active, other=65536).to(
