@@ -3,7 +3,16 @@
   "name": "sit_sparse_multilod_canon_parity_10min",
   "training": {
     "maximum_training_seconds": 600.0,
-    "telemetry_every_steps": 16
+    "telemetry_every_steps": 16,
+    "route_nll_ema_new_weight": 0.5,
+    "epsilon_ztc_field_initialization_checkpoint": "runs/sit_continuous_epsilon_ztc_field_probe_canon_parity_5min/final.pt"
+  },
+  "optimizer": {
+    "maximum_gradient_norm": 1.0,
+    "learning_rate_multiplier_by_parameter_prefix": {
+      "a_epsilon_ztc_estimator.": 4.0,
+      "b_epsilon_ztc_estimator.": 4.0
+    }
   },
   "checkpoint": {
     "directory": "runs/sit_sparse_multilod_canon_parity_10min",

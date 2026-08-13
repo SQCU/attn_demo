@@ -39,6 +39,8 @@
   },
   "evaluation": {
     "output_directory": "figures/training_evidence/sit_continuous_sparse_multilod_data_rca_10s",
+    "route_modes": ["ground_truth", "a_only", "b_only"],
+    "sampled_route_draws": 8,
     "intermittent": {
       "enabled": true,
       "device": "cuda:0",
