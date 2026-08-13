@@ -194,6 +194,32 @@ their *unauthorized drift* was the defect, not their existence):
 - All of these are sampling dimensions of the text source: configuration
   plus text-source module changes only, per the opaque-boundary rule.
 
+## Epsilon sampling redesign (recorded 2026-08-12, not yet implemented)
+
+Two defects in the current epsilon handling, identified in review:
+
+1. Train/deploy divergence: the analysis epsilon that builds the visited
+   tree is pinned to the schedule minimum, so the model always
+   forward-passes the maximal-support sequence and looser operating
+   points exist only as conditioning values and loss gates. Deployment
+   transmits the pruned subtree at the target epsilon — a token-set
+   distribution the model never sees. The pin also couples the sampling
+   schedule's lower edge to the data support itself.
+   Fix: production continues measuring the visited closure at the floor
+   (critical-edge supervision must observe edges below the sampled
+   epsilon), but the model input becomes the sampled-epsilon-pruned
+   subtree — a per-document row filter over the produced arena.
+2. The anchor atoms in the sampling schedule concentrate conditioning
+   density at exactly the evaluated operating points (teaching to the
+   test). Anchors remain correct as evaluation probe points; training
+   sampling should be a continuous pdf on log epsilon (log-uniform over
+   the operating range by default; a truncated log-normal only as an
+   explicitly named prior).
+
+Both are source sampling dimensions plus one trainer-side input filter;
+implementation requires a user go-ahead since it redefines the training
+task's input distribution.
+
 ## Out-of-scope siblings (recorded dispositions)
 
 - `tools/build_high_resolution_text_fields.py` replicates the drifted layout
