@@ -12,6 +12,10 @@ from typing import cast
 
 import torch
 
+from codec.eval_figures import (
+    write_route_comparison_strip,
+    write_route_tree_diff_png,
+)
 from codec.sit_continuous_experiment import (
     DTYPES,
     build_codec,
@@ -77,6 +81,106 @@ def _perplexity(nll: torch.Tensor, count: torch.Tensor) -> float:
 
 def _row_counts(offsets: torch.Tensor) -> list[list[int]]:
     return offsets.diff(dim=1).transpose(0, 1).detach().cpu().tolist()
+
+
+def _sparse_join_coverage(
+    decoding,
+    references,
+    document_count: int,
+) -> dict[str, object]:
+    """Matched-row denominators joining the decoded route to the GT tree.
+
+    The present-gated ``matched_count`` pattern of
+    ``src.data.sparse_tree_statistics._successor_comparison_kernel`` consumes a
+    precomputed flat join (``target_positions``/``target_present``) that the
+    public forward result does not expose, so the same matched counts are
+    computed here with torch ops over the row identity tensors
+    ``(document, scale, Morton brick ordinal)``.
+    """
+
+    predicted_rows = int(decoding.logical_row_count.detach().cpu())
+    target_rows = int(references.logical_row_count.detach().cpu())
+    predicted_documents = decoding.document_ids[:predicted_rows].to(torch.int64)
+    predicted_scales = decoding.scale_ids[:predicted_rows].to(torch.int64)
+    predicted_ordinals = decoding.ordinals[:predicted_rows].to(torch.int64)
+    target_documents = references.document_ids[:target_rows].to(torch.int64)
+    target_scales = references.scale_ids[:target_rows].to(torch.int64)
+    target_row_ordinals = references.ordinals[:target_rows].to(torch.int64)
+
+    def _span(left: torch.Tensor, right: torch.Tensor) -> int:
+        maxima = [
+            int(tensor.max().detach().cpu())
+            for tensor in (left, right)
+            if tensor.numel()
+        ]
+        return max(maxima, default=0) + 1
+
+    scale_span = _span(predicted_scales, target_scales)
+    ordinal_span = _span(predicted_ordinals, target_row_ordinals)
+    predicted_keys = (
+        predicted_documents * scale_span + predicted_scales
+    ) * ordinal_span + predicted_ordinals
+    target_keys = (
+        target_documents * scale_span + target_scales
+    ) * ordinal_span + target_row_ordinals
+    matched_flags = torch.isin(predicted_keys, target_keys)
+    matched_by_document = torch.bincount(
+        predicted_documents[matched_flags],
+        minlength=document_count,
+    )
+    predicted_by_document = torch.bincount(
+        predicted_documents,
+        minlength=document_count,
+    )
+    target_by_document = torch.bincount(
+        target_documents,
+        minlength=document_count,
+    )
+    unmatched_predicted = predicted_by_document - matched_by_document
+    unmatched_target = target_by_document - matched_by_document
+    return {
+        "join_key": "document/scale/morton_brick_ordinal",
+        "matched_rows": int(matched_by_document.sum().detach().cpu()),
+        "unmatched_predicted_rows": int(
+            unmatched_predicted.sum().detach().cpu()
+        ),
+        "unmatched_target_rows": int(unmatched_target.sum().detach().cpu()),
+        "matched_rows_by_document": (
+            matched_by_document.detach().cpu().tolist()
+        ),
+        "unmatched_predicted_rows_by_document": (
+            unmatched_predicted.detach().cpu().tolist()
+        ),
+        "unmatched_target_rows_by_document": (
+            unmatched_target.detach().cpu().tolist()
+        ),
+    }
+
+
+def _deepest_prefix_measures(
+    report_value: Mapping[str, object],
+) -> tuple[int, dict[str, float]]:
+    """Deepest-prefix image-statistic measures plus coefficient MSE."""
+
+    image_groups = cast(
+        Mapping[str, Mapping[str, object]],
+        report_value["image_statistics_by_complete_content_scales"],
+    )
+    deepest = max(int(key) for key in image_groups)
+    measures = {
+        name: float(value)
+        for name, value in image_groups[str(deepest)].items()
+        if isinstance(value, (int, float))
+    }
+    coefficient_groups = cast(
+        Mapping[str, Mapping[str, object]],
+        report_value["coefficient_reconstruction_by_complete_content_scales"],
+    )
+    coefficient_deepest = max(int(key) for key in coefficient_groups)
+    measures["coefficient_mse"] = float(
+        coefficient_groups[str(coefficient_deepest)]["coefficient_mse"]
+    )
+    return deepest, measures
 
 
 def _terminal_ocr_report(
@@ -493,6 +597,102 @@ def evaluate_checkpoint_envelope(
     native_geometry = (
         references.coefficient_layout_geometry.detach().cpu().tolist()
     )
+    sampled_log_relative_epsilon = (
+        forward.encoding.log_relative_epsilon.detach()
+        .flatten()
+        .float()
+        .cpu()
+        .tolist()
+    )
+    join_coverage = _sparse_join_coverage(
+        decoding,
+        references,
+        document_count,
+    )
+    diff_views = min(int(evaluation["evidence_views"]), document_count)
+    route_tree_diff = []
+    if diff_views > 0:
+        decoded_documents_host = (
+            decoding.document_ids[:decoded_total].detach().cpu().numpy()
+        )
+        decoded_scales_host = (
+            decoding.scale_ids[:decoded_total].detach().cpu().numpy()
+        )
+        decoded_ordinals_host = (
+            decoding.ordinals[:decoded_total].detach().cpu().numpy()
+        )
+        target_documents_host = (
+            references.document_ids[:target_total].detach().cpu().numpy()
+        )
+        target_scales_host = (
+            references.scale_ids[:target_total].detach().cpu().numpy()
+        )
+        target_ordinals_host = (
+            references.ordinals[:target_total].detach().cpu().numpy()
+        )
+        for view in range(diff_views):
+            decoded_view_rows = decoded_documents_host == view
+            target_view_rows = target_documents_host == view
+            decoded_by_scale = [
+                decoded_ordinals_host[
+                    decoded_view_rows & (decoded_scales_host == scale)
+                ]
+                for scale in range(scale_count)
+            ]
+            target_by_scale = [
+                target_ordinals_host[
+                    target_view_rows & (target_scales_host == scale)
+                ]
+                for scale in range(scale_count)
+            ]
+            native_height, native_width = (
+                int(value) for value in native_geometry[view][:2]
+            )
+            realized_tokens = sum(decoded_counts[view])
+            tokens_per_pixel = realized_tokens / max(
+                native_height * native_width, 1
+            )
+            figure_name = f"route_tree_diff_view_{view}.png"
+            scale_summaries = write_route_tree_diff_png(
+                output_directory / figure_name,
+                target=targets[view],
+                geometry=native_geometry[view],
+                decoded_ordinals_by_scale=decoded_by_scale,
+                target_ordinals_by_scale=target_by_scale,
+                header_lines=(
+                    (
+                        "route-tree diff: ablation=route_mode; reads "
+                        "per-scale admitted-brick sets vs the ground-truth "
+                        "tree (red=false-admit, blue=false-prune, "
+                        "green=matched)"
+                    ),
+                    (
+                        f"checkpoint={path.name} "
+                        f"step={int(training_state['steps'])} "
+                        f"view={view} sample={sample_keys[view]} "
+                        f"route_mode={route_mode} draw={rng_counter} "
+                        f"ln_rel_eps="
+                        f"{sampled_log_relative_epsilon[view]:+.4f} "
+                        f"tokens={realized_tokens} "
+                        f"tokens_per_pixel={tokens_per_pixel:.6f}"
+                    ),
+                ),
+            )
+            route_tree_diff.append(
+                {
+                    "view": view,
+                    "sample_key": sample_keys[view],
+                    "figure": figure_name,
+                    "route_mode": route_mode,
+                    "route_draw": rng_counter,
+                    "sampled_log_relative_epsilon": (
+                        sampled_log_relative_epsilon[view]
+                    ),
+                    "realized_content_tokens": realized_tokens,
+                    "tokens_per_pixel": tokens_per_pixel,
+                    "scales": scale_summaries,
+                }
+            )
     reported_configuration = dict(configuration)
     reported_configuration["evaluation"] = evaluation
     report = {
@@ -508,6 +708,9 @@ def evaluate_checkpoint_envelope(
         "training_seconds": float(training_state["training_seconds"]),
         "training_state": training_state,
         "sample_keys": list(sample_keys),
+        "sampled_log_relative_epsilon_by_document": (
+            sampled_log_relative_epsilon
+        ),
         "evaluation_throughput": {
             "packed_documents": document_count,
             "model_seconds": model_seconds,
@@ -564,7 +767,9 @@ def evaluate_checkpoint_envelope(
             "decoded_to_target_row_ratio": decoded_total / max(target_total, 1),
             "target_rows_by_document_and_scale": target_counts,
             "decoded_rows_by_document_and_scale": decoded_counts,
+            "join_coverage": join_coverage,
         },
+        "route_tree_diff": route_tree_diff,
         "continuous_rates": [
             {
                 "complete_scales": rate,
@@ -736,6 +941,213 @@ def evaluate_checkpoint(
                 ),
             }
         route_distribution[mode] = metrics
+
+    null_source = next(
+        (
+            value
+            for value in report_values
+            if value["route_mode"] == "ground_truth"
+        ),
+        report_values[0],
+    )
+    image_statistic_nulls = cast(
+        Mapping[str, Mapping[str, object]],
+        null_source.get("image_statistic_nulls", {}),
+    ).get("per_image_channel_mean", {})
+    geometry_nulls = cast(
+        Mapping[str, Mapping[str, Mapping[str, object]]],
+        null_source.get("strict_image_evaluation", {}),
+    ).get("geometry_nulls", {}).get("wrong_image", {})
+    measures_by_mode: dict[str, list[dict[str, float]]] = {}
+    deepest_prefix = None
+    for value in report_values:
+        prefix, measures = _deepest_prefix_measures(value)
+        deepest_prefix = (
+            prefix if deepest_prefix is None else max(deepest_prefix, prefix)
+        )
+        measures_by_mode.setdefault(str(value["route_mode"]), []).append(
+            measures
+        )
+    ground_truth_rows = measures_by_mode.get("ground_truth", [])
+    ground_truth_reference: dict[str, float] = {}
+    if ground_truth_rows:
+        for name in set().union(*ground_truth_rows):
+            observations = [
+                float(row[name])
+                for row in ground_truth_rows
+                if name in row and math.isfinite(float(row[name]))
+            ]
+            if observations:
+                ground_truth_reference[name] = statistics.fmean(observations)
+    measure_distribution: dict[str, dict[str, object]] = {}
+    for mode in modes:
+        rows = measures_by_mode.get(mode, [])
+        names = sorted(set().union(*rows)) if rows else []
+        mode_summary: dict[str, object] = {}
+        for name in names:
+            observations = [float(row[name]) for row in rows if name in row]
+            finite = [
+                value for value in observations if math.isfinite(value)
+            ]
+            entry: dict[str, object] = {
+                "count": len(observations),
+                "nonfinite_count": len(observations) - len(finite),
+                "mean": statistics.fmean(finite) if finite else None,
+                "standard_deviation": (
+                    statistics.stdev(finite)
+                    if len(finite) > 1
+                    else (0.0 if finite else None)
+                ),
+                "minimum": min(finite) if finite else None,
+                "maximum": max(finite) if finite else None,
+            }
+            reference = ground_truth_reference.get(name)
+            delta = (
+                cast(float, entry["mean"]) - reference
+                if entry["mean"] is not None and reference is not None
+                else None
+            )
+            if name in image_statistic_nulls:
+                null_reference = (
+                    "image_statistic_nulls/per_image_channel_mean"
+                )
+                null_value = float(
+                    cast(float, image_statistic_nulls[name])
+                )
+            elif name in geometry_nulls:
+                null_reference = "geometry_nulls/wrong_image"
+                null_value = float(cast(float, geometry_nulls[name]))
+            else:
+                null_reference = None
+                null_value = None
+            entry["ground_truth_mean"] = reference
+            entry["delta_vs_ground_truth"] = delta
+            entry["null_reference"] = null_reference
+            entry["null_reference_value"] = null_value
+            entry["null_scaled_delta_vs_ground_truth"] = (
+                delta / max(abs(null_value), 1e-12)
+                if delta is not None and null_value is not None
+                else None
+            )
+            mode_summary[name] = entry
+        measure_distribution[mode] = mode_summary
+
+    by_mode_draw = {
+        (str(value["route_mode"]), int(value["route_draw"])): (
+            value,
+            report.parent,
+        )
+        for value, report in zip(report_values, reports)
+    }
+    ordered_modes = [
+        mode
+        for mode in ("ground_truth", "a_only", "b_only")
+        if mode in modes
+    ]
+    ordered_modes += [mode for mode in modes if mode not in ordered_modes]
+    comparison_figures: list[str] = []
+    reference_value, reference_directory = by_mode_draw[
+        (ordered_modes[0], 0)
+    ]
+    strip_evaluation = cast(
+        Mapping[str, object],
+        cast(Mapping[str, object], reference_value["configuration"])[
+            "evaluation"
+        ],
+    )
+    evidence_side = int(cast(int, strip_evaluation["evidence_side"]))
+    evidence_views = min(
+        int(cast(int, strip_evaluation["evidence_views"])),
+        len(cast(list, reference_value["sample_keys"])),
+    )
+    strip_deepest = max(
+        int(key)
+        for key in cast(
+            Mapping[str, object],
+            reference_value["image_statistics_by_complete_content_scales"],
+        )
+    )
+    for view in range(evidence_views):
+        evidence_name = (
+            f"view_{view}_complete_content_scales_"
+            f"{strip_deepest}_evidence.png"
+        )
+        input_evidence = reference_directory / evidence_name
+        if not input_evidence.exists():
+            continue
+        columns = []
+        for mode in ordered_modes:
+            column_value, column_directory = by_mode_draw[(mode, 0)]
+            column_evidence = column_directory / evidence_name
+            if not column_evidence.exists():
+                continue
+            positions_by_document = next(
+                cast(list, entry["content_positions_by_document"])
+                for entry in cast(
+                    list, column_value["continuous_rates"]
+                )
+                if int(cast(int, entry["complete_scales"])) == strip_deepest
+            )
+            realized_tokens = int(positions_by_document[view])
+            native_height, native_width = (
+                int(value)
+                for value in cast(
+                    list, column_value["documents"]
+                )[view]["native_shape"]
+            )
+            tokens_per_pixel = realized_tokens / max(
+                native_height * native_width, 1
+            )
+            epsilons = column_value.get(
+                "sampled_log_relative_epsilon_by_document"
+            )
+            epsilon_text = (
+                f"ln_rel_eps={float(epsilons[view]):+.4f}"
+                if epsilons is not None
+                else "ln_rel_eps=unrecorded"
+            )
+            columns.append(
+                {
+                    "evidence_png": column_evidence,
+                    "header_lines": (
+                        f"{mode} draw={int(column_value['route_draw'])}",
+                        epsilon_text,
+                        (
+                            f"tokens={realized_tokens} "
+                            f"tokens/px={tokens_per_pixel:.6f}"
+                        ),
+                    ),
+                }
+            )
+        if not columns:
+            continue
+        figure_path = manifest.parent / f"route_comparison_view_{view}.png"
+        write_route_comparison_strip(
+            figure_path,
+            input_evidence_png=input_evidence,
+            evidence_side=evidence_side,
+            header_lines=(
+                (
+                    "route-mode ablation (4.1): varies route_mode "
+                    "(ground_truth/a_only/b_only) at fixed input and "
+                    "sampled epsilon"
+                ),
+                (
+                    "reads deepest-prefix image-statistic measures and "
+                    "coefficient MSE (aggregated in route_matrix.json)"
+                ),
+                (
+                    f"checkpoint={path.name} view={view} "
+                    f"sample="
+                    f"{int(cast(list, reference_value['sample_keys'])[view])}"
+                    f" complete_content_scales={strip_deepest} "
+                    "columns: input | per-mode reconstruction (draw 0)"
+                ),
+            ),
+            columns=columns,
+        )
+        comparison_figures.append(figure_path.name)
+
     manifest.write_text(
         json.dumps(
             {
@@ -744,6 +1156,24 @@ def evaluate_checkpoint(
                 "sampled_route_draws": sampled_draws,
                 "reports": [str(report) for report in reports],
                 "route_distribution": route_distribution,
+                "measure_aggregation": {
+                    "ablation_axis": "route_mode",
+                    "measure_group": (
+                        "deepest complete-content-scale prefix image "
+                        "statistics plus coefficient_mse, aggregated "
+                        "across draws per route mode"
+                    ),
+                    "deepest_complete_content_scales": deepest_prefix,
+                    "delta_reference_mode": "ground_truth",
+                    "null_references": {
+                        "image_statistics": (
+                            "image_statistic_nulls/per_image_channel_mean"
+                        ),
+                        "geometry": "geometry_nulls/wrong_image",
+                    },
+                },
+                "measure_distribution": measure_distribution,
+                "route_comparison_figures": comparison_figures,
             },
             indent=2,
         )

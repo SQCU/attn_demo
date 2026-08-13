@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Iterable
 
@@ -10,6 +11,7 @@ from PIL import Image, ImageDraw
 
 from src.data.covariance_metrics import ReconstructionCovariance
 from src.data.sdf_svg_metrics import ImageGeometry
+from src.data.sparse_export import _compact_rectangular_morton_coordinates
 
 
 _CHANNEL_COLOURS = (
@@ -17,6 +19,10 @@ _CHANNEL_COLOURS = (
     (80, 235, 110),
     (90, 130, 255),
 )
+
+# ``write_evidence_png`` reserves this many pixels above its panel row; every
+# panel is one ``side`` by ``side`` tile pasted at ``(panel * side, header)``.
+_EVIDENCE_HEADER_HEIGHT = 30
 
 
 def _as_hwc(image: np.ndarray) -> np.ndarray:
@@ -276,7 +282,7 @@ def write_evidence_png(
             ),
         ),
     )
-    header_height = 30
+    header_height = _EVIDENCE_HEADER_HEIGHT
     columns = len(panels)
     rows = 1
     canvas = Image.new(
@@ -317,6 +323,221 @@ def write_evidence_png(
         fill=(245, 245, 245),
     )
     canvas.save(destination)
+
+
+def evidence_panel_box(
+    panel_index: int,
+    side: int,
+) -> tuple[int, int, int, int]:
+    """Exact pixel box of one panel inside a ``write_evidence_png`` strip.
+
+    Panel 0 is the input tile and panel 1 the reconstruction tile; both are
+    ``side`` by ``side`` and sit below the ``_EVIDENCE_HEADER_HEIGHT`` text
+    band, exactly as pasted by :func:`write_evidence_png`.
+    """
+
+    return (
+        panel_index * side,
+        _EVIDENCE_HEADER_HEIGHT,
+        (panel_index + 1) * side,
+        _EVIDENCE_HEADER_HEIGHT + side,
+    )
+
+
+def _crop_evidence_panel(
+    path: str | Path,
+    panel_index: int,
+    side: int,
+) -> Image.Image:
+    with Image.open(path) as strip:
+        return strip.convert("RGB").crop(evidence_panel_box(panel_index, side))
+
+
+def write_route_comparison_strip(
+    destination: str | Path,
+    *,
+    input_evidence_png: str | Path,
+    evidence_side: int,
+    header_lines: Sequence[str],
+    columns: Sequence[Mapping[str, object]],
+) -> None:
+    """Compose input plus per-route-mode reconstructions from existing strips.
+
+    Every reconstruction column is cropped from an already rendered
+    ``write_evidence_png`` strip (panel 1); the input column is panel 0 of the
+    reference strip. Each column carries its own provenance header lines
+    (route mode, draw, sampled epsilon, realized tokens and tokens-per-pixel).
+    """
+
+    tiles = [_crop_evidence_panel(input_evidence_png, 0, evidence_side)]
+    tile_headers: list[tuple[str, ...]] = [("input",)]
+    for column in columns:
+        tiles.append(
+            _crop_evidence_panel(
+                column["evidence_png"],
+                1,
+                evidence_side,
+            )
+        )
+        tile_headers.append(
+            tuple(str(line) for line in column["header_lines"])
+        )
+    header_height = 10 + 13 * max(1, len(header_lines))
+    column_band_height = 48
+    canvas = Image.new(
+        "RGB",
+        (
+            len(tiles) * evidence_side,
+            header_height + column_band_height + evidence_side,
+        ),
+        (9, 9, 11),
+    )
+    draw = ImageDraw.Draw(canvas)
+    draw.multiline_text(
+        (7, 5),
+        "\n".join(header_lines),
+        fill=(245, 245, 245),
+        spacing=3,
+    )
+    for index, (tile, lines) in enumerate(zip(tiles, tile_headers)):
+        draw.multiline_text(
+            (index * evidence_side + 6, header_height + 4),
+            "\n".join(lines),
+            fill=(228, 228, 234),
+            spacing=2,
+        )
+        canvas.paste(
+            tile,
+            (index * evidence_side, header_height + column_band_height),
+        )
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    canvas.save(destination)
+
+
+_ROUTE_DIFF_PALETTE = np.array(
+    (
+        (0, 0, 0),  # background (unused: zero alpha)
+        (36, 88, 60),  # matched admitted brick
+        (255, 64, 88),  # false admit: in sampled route, not in GT tree
+        (84, 140, 255),  # false prune: in GT tree, missing from route
+    ),
+    dtype=np.uint8,
+)
+
+
+def write_route_tree_diff_png(
+    destination: str | Path,
+    *,
+    target: np.ndarray,
+    geometry: Sequence[int],
+    decoded_ordinals_by_scale: Sequence[np.ndarray],
+    target_ordinals_by_scale: Sequence[np.ndarray],
+    header_lines: Sequence[str],
+    side: int = 256,
+) -> list[dict[str, int]]:
+    """Render per-scale brick masks of false-admit and false-prune routing.
+
+    One tile per scale overlays the compact rectangular Morton brick plane of
+    that scale on a dimmed input: red bricks were admitted by the sampled
+    route but absent from the ground-truth tree, blue bricks are ground-truth
+    rows the sampled route pruned, green bricks match. Returns per-scale
+    matched / false-admit / false-prune brick counts.
+    """
+
+    height, width, levels, cells_per_brick = (
+        int(value) for value in tuple(geometry)[:4]
+    )
+    input_tile, _ = _letterbox(target, side)
+    _label(input_tile, "input")
+    tiles = [input_tile]
+    dimmed = np.clip(_as_hwc(target) * 0.4, 0.0, 1.0)
+    summaries = []
+    for scale in range(len(target_ordinals_by_scale)):
+        exponent = levels if scale <= 1 else levels - scale + 1
+        span = 1 << max(exponent, 0)
+        plane_height = (height + span - 1) // span
+        plane_width = (width + span - 1) // span
+        decoded = np.unique(
+            np.asarray(decoded_ordinals_by_scale[scale], dtype=np.int64)
+        )
+        expected = np.unique(
+            np.asarray(target_ordinals_by_scale[scale], dtype=np.int64)
+        )
+        matched = np.intersect1d(decoded, expected)
+        false_admit = np.setdiff1d(decoded, expected)
+        false_prune = np.setdiff1d(expected, decoded)
+        classes = np.zeros((plane_height, plane_width), dtype=np.uint8)
+        for value, ordinals in (
+            (1, matched),
+            (2, false_admit),
+            (3, false_prune),
+        ):
+            if ordinals.size == 0:
+                continue
+            cell_ranks = (
+                ordinals[:, None] * cells_per_brick
+                + np.arange(cells_per_brick, dtype=np.int64)[None, :]
+            ).reshape(-1)
+            cell_ranks = cell_ranks[cell_ranks < plane_height * plane_width]
+            if cell_ranks.size == 0:
+                continue
+            rows, columns = _compact_rectangular_morton_coordinates(
+                cell_ranks,
+                plane_height,
+                plane_width,
+            )
+            classes[rows, columns] = value
+        tile, (left, top, region_width, region_height) = _letterbox(
+            dimmed,
+            side,
+        )
+        mask = Image.fromarray(_ROUTE_DIFF_PALETTE[classes]).resize(
+            (region_width, region_height),
+            Image.Resampling.NEAREST,
+        )
+        alpha = Image.fromarray(
+            (classes > 0).astype(np.uint8) * 200
+        ).resize(
+            (region_width, region_height),
+            Image.Resampling.NEAREST,
+        )
+        tile.paste(mask, (left, top), alpha)
+        _label(
+            tile,
+            (
+                f"s{scale} admit+{false_admit.size} "
+                f"prune-{false_prune.size} ok={matched.size}"
+            ),
+        )
+        tiles.append(tile)
+        summaries.append(
+            {
+                "scale": scale,
+                "matched_bricks": int(matched.size),
+                "false_admit_bricks": int(false_admit.size),
+                "false_prune_bricks": int(false_prune.size),
+            }
+        )
+    header_height = 10 + 13 * max(1, len(header_lines))
+    canvas = Image.new(
+        "RGB",
+        (len(tiles) * side, header_height + side),
+        (9, 9, 11),
+    )
+    draw = ImageDraw.Draw(canvas)
+    draw.multiline_text(
+        (7, 5),
+        "\n".join(header_lines),
+        fill=(245, 245, 245),
+        spacing=3,
+    )
+    for index, tile in enumerate(tiles):
+        canvas.paste(tile, (index * side, header_height))
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    canvas.save(destination)
+    return summaries
 
 
 def write_trajectory_montage(
