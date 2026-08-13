@@ -17,6 +17,16 @@
     "path": "runs/sit_continuous_sparse_multilod_data_rca_10s/training.jsonl"
   },
   "evaluation": {
-    "output_directory": "figures/training_evidence/sit_continuous_sparse_multilod_data_rca_10s"
+    "output_directory": "figures/training_evidence/sit_continuous_sparse_multilod_data_rca_10s",
+    "intermittent": {
+      "enabled": true,
+      "device": "cuda:0",
+      "cuda_visible_devices": "1",
+      "cpu_affinity": [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31],
+      "intraop_threads": 1,
+      "profile": "text",
+      "last_complete_scales": 2,
+      "island_ids": [0]
+    }
   }
 }

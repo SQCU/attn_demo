@@ -9,5 +9,11 @@
   },
   "telemetry": {
     "path": "runs/sit_continuous_sparse_multilod_dragon_data_rca_10s/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_continuous_sparse_multilod_dragon_data_rca_10s",
+    "intermittent": {
+      "profile": "dragon"
+    }
   }
 }
