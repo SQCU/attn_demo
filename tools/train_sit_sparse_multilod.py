@@ -1019,50 +1019,19 @@ def train(
             device=device,
         )
 
-        while True:
-            model_forward = model(
-                prepared,
-                workspace=model_workspace,
-                sparsity_operands=policy_arena.operands,
-            )
-            route_status, required_route_rows = overflow_observation.observe(
-                model_forward,
-                synchronize_ranks=world_size > 1 and not diloco_enabled,
-            )
-            if route_status == 0:
-                break
-            model_capacity = (
-                max(required_route_rows, model_capacity[0] * 2),
-                model_capacity[1],
-                model_capacity[2],
-            )
-            model_workspace = model.allocate_execution_workspace(
-                coefficients.values,
-                row_capacity=model_capacity[0],
-                document_capacity=model_capacity[1],
-                scale_capacity=model_capacity[2],
-            )
-            loss_workspace = allocate_sparse_multilod_loss_workspace(
-                coefficients.values,
-                row_capacity=model_capacity[0],
-                row_width=max(model.config.patch_dimensions),
-                document_capacity=model_capacity[1],
-                scale_capacity=model_capacity[2],
-                relative_epsilons=tuple(
-                    float(value)
-                    for value in configuration["loss"]["relative_epsilons"]
-                ),
-                scale_weights=tuple(
-                    float(value)
-                    for value in configuration["loss"]["scale_weights"]
-                ),
-                inactive_leakage_scale_weights=tuple(
-                    float(value)
-                    for value in configuration["loss"][
-                        "inactive_leakage_scale_weights"
-                    ]
-                ),
-                prediction_dtype=dtype,
+        model_forward = model(
+            prepared,
+            workspace=model_workspace,
+            sparsity_operands=policy_arena.operands,
+        )
+        route_status, required_route_rows = overflow_observation.observe(
+            model_forward,
+            synchronize_ranks=world_size > 1 and not diloco_enabled,
+        )
+        if route_status != 0:
+            raise RuntimeError(
+                "configured sparse route capacity is insufficient: "
+                f"capacity={model_capacity[0]}, required={required_route_rows}"
             )
         phase_trace.end("model_forward")
         phase_trace.end("route_status_publication")
