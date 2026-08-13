@@ -1,0 +1,14 @@
+{
+  "source": "src.data.sources.frame_directory:prepare",
+  "config": {
+    "frames_manifest": "data/raw/sakugabooru/manifest.json",
+    "height": 512,
+    "width": 512,
+    "channels": 3,
+    "transform": "haar",
+    "levels": 3,
+    "cells_per_brick": 16,
+    "ordering": "scale_major_morton_minor",
+    "dtype": "float32"
+  }
+}

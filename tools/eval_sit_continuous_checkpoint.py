@@ -26,6 +26,17 @@ def main() -> None:
     parser.add_argument("--profile")
     parser.add_argument("--last-complete-scales", type=int)
     parser.add_argument("--output-suffix")
+    parser.add_argument(
+        "--data-configuration",
+        help=(
+            "evaluate against this data configuration path instead of the "
+            "checkpoint-embedded evaluation data"
+        ),
+    )
+    parser.add_argument(
+        "--sample-key", type=int, action="append", dest="sample_keys",
+        help="override evaluation sample keys (repeatable)",
+    )
     arguments = parser.parse_args()
     evaluation_overrides = {
         name: value
@@ -36,6 +47,8 @@ def main() -> None:
             ("evidence_views", arguments.evidence_views),
             ("geometry_field_names", arguments.geometry_field),
             ("geometry_null_names", arguments.geometry_null),
+            ("data_configuration", arguments.data_configuration),
+            ("sample_keys", arguments.sample_keys),
         )
         if value is not None
     }
