@@ -39,10 +39,11 @@ class _NamedTensorLayout:
 class CudaNamedTensorArrivalPublisher:
     """Publish one ordered set of tensors through one packed float32 slab."""
 
-    __slots__ = ("_backend", "_device", "_length")
+    __slots__ = ("_backend", "_device", "_dtype", "_length")
 
-    def __init__(self, device: torch.device) -> None:
+    def __init__(self, device: torch.device, dtype: torch.dtype) -> None:
         self._device = device
+        self._dtype = dtype
         self._backend = None
         self._length = 0
 
@@ -59,7 +60,7 @@ class CudaNamedTensorArrivalPublisher:
         if total_length != self._length:
             self._backend = CudaDoubleBufferedArrivalPublisher(
                 shape=(total_length,),
-                dtype=torch.float32,
+                dtype=self._dtype,
                 device=self._device,
             )
             self._length = total_length
@@ -75,7 +76,7 @@ class CudaNamedTensorArrivalPublisher:
             else torch.cuda.current_stream(self._device)
         )
         with torch.cuda.stream(stream):
-            flattened = tuple(value.to(torch.float32) for value in sources)
+            flattened = tuple(value.to(self._dtype) for value in sources)
             torch.cat(flattened, out=write.tensor)
         layout = _NamedTensorLayout(names, lengths)
         return write.publish(producer_stream=stream).map(layout.decode)

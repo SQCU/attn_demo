@@ -1,7 +1,6 @@
 """One-NFE training for the counted sparse multi-LOD spectral tokenizer."""
 
 from argparse import ArgumentParser
-import json
 import math
 import os
 from pathlib import Path
@@ -20,12 +19,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from codec.diloco import DiLoCoIsland  # noqa: E402
-from codec.device_metrics import transfer_tensors  # noqa: E402
-from codec.async_inference_checkpoint import (  # noqa: E402
-    AsyncInferenceCheckpointWriter,
-    checkpoint_evaluation_callback,
-    checkpoint_mirror_callback,
-)
 from codec.sit_continuous_experiment import (  # noqa: E402
     DTYPES,
     bind_model_accelerator_backends,
@@ -40,11 +33,13 @@ from codec.sit_sparse_training_curriculum import (  # noqa: E402
     SparseCurriculumController,
     curriculum_observation_tensors,
 )
+from codec.sit_sparse_training_evaluation import (  # noqa: E402
+    SparseTrainingEvaluationPublisher,
+)
 from codec.sit_sparse_training_observations import (  # noqa: E402
-    CudaPhaseTrace,
     RouteOverflowObservation,
-    counted_finite_statistics,
-    counted_nonfinite_rows_by_scale,
+    gradient_finite_statistics,
+    parameter_finite_statistics,
 )
 from codec.sit_sparse_training_optimization import (  # noqa: E402
     learning_rate as update_learning_rate,
@@ -58,6 +53,9 @@ from codec.sit_sparse_training_runtime import (  # noqa: E402
     retire_source,
     save_training_checkpoint,
     stage_source,
+)
+from codec.sit_sparse_training_reporting import (  # noqa: E402
+    SparseTrainingReporter,
 )
 from de_fault_transformer.optimizer import FP32MasterAdamW  # noqa: E402
 from de_fault_transformer.train import OverlappedGradientAccumulator  # noqa: E402
@@ -73,13 +71,9 @@ from src.data import (  # noqa: E402
 from src.dnn.modules import (  # noqa: E402
     ContinuousSpectralImageTokenizer,
 )
-from src.dnn.modules.counted_epsilon_ztc_field_rvq_triton import (  # noqa: E402
-    counted_epsilon_ztc_document_field_fit,
-)
 from src.losses import (  # noqa: E402
     allocate_sparse_multilod_loss_workspace,
     sparse_multilod_losses,
-    sparse_reconstruction_tree_statistics,
     epsilon_ztc_log_epsilon_schedule,
     counted_epsilon_successor_losses,
 )
@@ -307,9 +301,14 @@ def train(
     telemetry_path = rank_path(
         ROOT / str(configuration["telemetry"]["path"]), rank
     )
-    telemetry_path.parent.mkdir(parents=True, exist_ok=True)
-    telemetry = telemetry_path.open(
-        "a" if checkpoint is not None else "w", encoding="utf-8"
+    reporter = SparseTrainingReporter(
+        telemetry_path=telemetry_path,
+        append=checkpoint is not None,
+        device=device,
+        dtype=DTYPES[str(configuration["telemetry"]["dtype"])],
+        model=model,
+        data_module=data_module,
+        gradient_parameter_names=gradient_parameter_names,
     )
     model_workspace = None
     loss_workspace = None
@@ -324,16 +323,13 @@ def train(
     overflow_observation = RouteOverflowObservation(device)
     curriculum_controller = SparseCurriculumController(
         device=device,
+        dtype=DTYPES[str(configuration["telemetry"]["dtype"])],
         training=training,
         state=state,
         curriculum=curriculum,
     )
     finite_since_report = torch.ones((), dtype=torch.int32, device=device)
     expiration_status = torch.zeros((), dtype=torch.int32, device=device)
-    report_started = torch.cuda.Event(enable_timing=True)
-    report_started.record()
-    phase_trace = CudaPhaseTrace()
-    report_images = 0
     run_started = time.perf_counter()
     carried_seconds = float(state["training_seconds"])
     maximum_seconds = float(training["maximum_training_seconds"])
@@ -367,87 +363,22 @@ def train(
             device=device,
         )
     )
-    intermittent_configuration = configuration["evaluation"]["intermittent"]
-    intermittent_island = island_id in tuple(
-        int(value) for value in intermittent_configuration["island_ids"]
+    evaluation_publisher = SparseTrainingEvaluationPublisher(
+        project_root=ROOT,
+        configuration=configuration,
+        checkpoint_format=CHECKPOINT_FORMAT,
+        model=model,
+        state=state,
+        rank=rank,
+        island_id=island_id,
+        device=device,
     )
-    intermittent_callback = (
-        checkpoint_evaluation_callback(
-            project_root=ROOT,
-            device=str(intermittent_configuration["device"]),
-            cuda_visible_devices=str(
-                intermittent_configuration["cuda_visible_devices"]
-            ),
-            cpu_affinity=tuple(
-                int(value)
-                for value in intermittent_configuration["cpu_affinity"]
-            ),
-            intraop_threads=int(intermittent_configuration["intraop_threads"]),
-            profile=str(intermittent_configuration["profile"]),
-            last_complete_scales=int(
-                intermittent_configuration["last_complete_scales"]
-            ),
-            evaluation_entrypoint=(
-                "tools/eval_sit_sparse_multilod_checkpoint.py"
-            ),
-        )
-        if bool(intermittent_configuration["enabled"])
-        else None
-    )
-    mirror_destination = configuration["checkpoint"].get(
-        "mirror_destination"
-    )
-    mirror_callback = (
-        checkpoint_mirror_callback(str(mirror_destination))
-        if mirror_destination
-        else None
-    )
-    intermittent_writer = (
-        AsyncInferenceCheckpointWriter(
-            model,
-            device=device,
-            after_save=tuple(
-                callback
-                for callback in (
-                    intermittent_callback,
-                    mirror_callback,
-                )
-                if callback is not None
-            ),
-        )
-        if (
-            rank == 0
-            and intermittent_island
-            and (intermittent_callback is not None or mirror_callback is not None)
-        )
-        else None
-    )
-
-    def enqueue_evaluation(role: str, *, wait: bool = False) -> bool:
-        if intermittent_writer is None:
-            return False
-        return intermittent_writer.enqueue(
-            checkpoint_path(
-                ROOT,
-                configuration,
-                f"{role}_step_{int(state['steps']):06d}.pt",
-            ),
-            model=model,
-            wait=wait,
-            envelope={
-                "format": CHECKPOINT_FORMAT,
-                "checkpoint_role": role,
-                "resume_capable": False,
-                "configuration": configuration,
-                "training_state": dict(state),
-            },
-        )
 
     if checkpoint is None:
-        enqueue_evaluation("initial_evaluation")
+        evaluation_publisher.enqueue("initial_evaluation")
 
     while True:
-        phase_trace.begin()
+        reporter.begin_step()
         curriculum_controller.drain_ready()
         if pending_source is None:
             training_fraction = min(
@@ -478,9 +409,9 @@ def train(
         else:
             current, sampled_distribution, training_fraction = pending_source
             pending_source = None
-        phase_trace.end("source_operand_staging")
+        reporter.end_phase("source_operand_staging")
         coefficients = retire_source(data_module, current[2])
-        phase_trace.end("source_coefficient_production")
+        reporter.end_phase("source_coefficient_production")
         documents = coefficients.document_scale_counts.shape[0]
         scales = coefficients.ground_truth_scale_squared_sums.shape[1]
         rows = coefficients.values.shape[0]
@@ -578,7 +509,7 @@ def train(
                 ),
                 prediction_dtype=dtype,
             )
-        phase_trace.end("sparse_coefficient_resolution")
+        reporter.end_phase("sparse_coefficient_resolution")
         a_probability = sampled_distribution["a_probability"]
         b_probability = sampled_distribution["b_probability"]
         fill_sparse_policy_operand_arena(
@@ -606,7 +537,7 @@ def train(
                 & 0x7FFFFFFFFFFFFFFF
             ),
         )
-        phase_trace.end("policy_operands")
+        reporter.end_phase("policy_operands")
         field_loss = configuration["loss"]["epsilon_ztc_field"]
         field_log_epsilon = epsilon_ztc_log_epsilon_schedule(
             tuple(float(value) for value in field_loss["anchor_epsilons"]),
@@ -630,8 +561,8 @@ def train(
                 "configured sparse route capacity is insufficient: "
                 f"capacity={model_capacity[0]}, required={required_route_rows}"
             )
-        phase_trace.end("model_forward")
-        phase_trace.end("route_status_publication")
+        reporter.end_phase("model_forward")
+        reporter.end_phase("route_status_publication")
         losses = sparse_multilod_losses(
                 model_forward,
                 prepared,
@@ -664,7 +595,7 @@ def train(
         optimization_objective = losses.total + (
             0.0 if successor_losses is None else successor_losses.total
         )
-        phase_trace.end("loss")
+        reporter.end_phase("loss")
 
         control_step = (int(state["steps"]) + 1) % control_interval == 0
         report_step = (int(state["steps"]) + 1) % telemetry_interval == 0
@@ -674,7 +605,7 @@ def train(
         optimization_objective.backward()
         synchronizer.accumulate()
         synchronizer.finish()
-        phase_trace.end("backward_and_gradient_reduction")
+        reporter.end_phase("backward_and_gradient_reduction")
 
         gradient_norm, finite = synchronizer.norm_and_finiteness()
         maximum_gradient_norm = optimizer_values.get("maximum_gradient_norm")
@@ -685,37 +616,12 @@ def train(
             ).clamp_max(1.0)
             torch._foreach_mul_(synchronizer.gradients(), gradient_scale)
         if report_step:
-            gradient_finite_fractions = torch.stack(tuple(
-                torch.isfinite(gradient).to(torch.float32).mean()
-                for gradient in synchronizer.gradients()
-            ))
-            gradient_nonfinite_counts = torch.stack(tuple(
-                torch.logical_not(torch.isfinite(gradient)).sum()
-                for gradient in synchronizer.gradients()
-            ))
-            gradient_finite_absolute_maxima = torch.stack(tuple(
-                torch.nan_to_num(
-                    gradient.float(), nan=0.0, posinf=0.0, neginf=0.0
-                ).abs().amax()
-                for gradient in synchronizer.gradients()
-            ))
-            parameter_finite_fractions = torch.stack(tuple(
-                torch.isfinite(parameter).to(torch.float32).mean()
-                for parameter in model.parameters()
-                if parameter.requires_grad
-            ))
-            parameter_nonfinite_counts = torch.stack(tuple(
-                torch.logical_not(torch.isfinite(parameter)).sum()
-                for parameter in model.parameters()
-                if parameter.requires_grad
-            ))
-            parameter_finite_absolute_maxima = torch.stack(tuple(
-                torch.nan_to_num(
-                    parameter.float(), nan=0.0, posinf=0.0, neginf=0.0
-                ).abs().amax()
-                for parameter in model.parameters()
-                if parameter.requires_grad
-            ))
+            gradient_statistics = gradient_finite_statistics(
+                synchronizer.gradients()
+            )
+            parameter_statistics = parameter_finite_statistics(
+                model.parameters()
+            )
         finite_value = finite.to(torch.int32)
         if world_size > 1 and not diloco_enabled:
             distributed.all_reduce(finite_value, op=distributed.ReduceOp.MIN)
@@ -736,18 +642,8 @@ def train(
         if adoption is not None:
             optimizer.apply_master_deltas_(adoption.parameter_deltas)
         synchronizer.zero()
-        phase_trace.end("optimizer")
+        reporter.end_phase("optimizer")
 
-        tree_statistics = (
-            sparse_reconstruction_tree_statistics(
-                model_forward.decoding,
-                prepared,
-                model_forward.on_policy_targets,
-                loss_workspace,
-            )
-            if report_step
-            else None
-        )
         if control_step:
             control_values, control_documents = curriculum_observation_tensors(
                 coefficients=coefficients,
@@ -764,629 +660,64 @@ def train(
                 scales=scales,
             ):
                 raise RuntimeError("curriculum observation arrival backpressured")
-        phase_trace.end("training_statistics")
+        if not report_step:
+            reporter.end_phase("training_statistics")
 
         state["steps"] = int(state["steps"]) + 1
         state["optimizer_updates"] = next_update
         state["images_seen"] = int(state["images_seen"]) + image_stride
         state["local_images_seen"] = int(state["local_images_seen"]) + physical
         state["training_seconds"] = carried_seconds + time.perf_counter() - run_started
-        report_images += physical
+        reporter.add_images(physical)
 
         if report_step:
-            report_finished = torch.cuda.Event(enable_timing=True)
-            report_finished.record()
-            source_statistics = data_module.source_statistics(
-                coefficients,
-                tree_statistics.target_law.document_row_counts,
-            )
-            source_finite, source_nonfinite_rows, source_absolute_maximum = (
-                counted_finite_statistics(
-                    coefficients.values,
-                    coefficients.logical_row_count,
-                    valid_counts=coefficients.valid_counts,
-                )
-            )
-            a_content_finite, _, a_content_absolute_maximum = (
-                counted_finite_statistics(
-                    model_forward.auxiliary_states.a_content_latents,
-                    model_forward.a_route.logical_row_count,
-                )
-            )
-            public_content_finite, _, public_content_absolute_maximum = (
-                counted_finite_statistics(
-                    model_forward.encoding.content_latents,
-                    model_forward.b_route.logical_row_count,
-                )
-            )
-            (
-                decoded_coefficient_finite,
-                decoded_coefficient_nonfinite_rows,
-                decoded_coefficient_absolute_maximum,
-            ) = counted_finite_statistics(
-                model_forward.decoding.values,
-                model_forward.decoding.logical_row_count,
-                valid_counts=model_forward.on_policy_targets.valid_counts,
-            )
-            a_document_route_fit = counted_epsilon_ztc_document_field_fit(
-                model_forward.auxiliary_states.a_estimate.field.log_critical_epsilon,
-                model_forward.auxiliary_states.a_estimate.field.precision,
-                model_forward.auxiliary_states.a_estimate.program.field.log_critical_epsilon,
-                model_forward.auxiliary_states.a_estimate.program.field.precision,
-                model_workspace.a_rvq.document_offsets,
-                model_forward.auxiliary_states.a_field_logical_row_count,
-                loss_workspace.a_document_route_fit,
-            )
-            b_document_route_fit = counted_epsilon_ztc_document_field_fit(
-                model_forward.auxiliary_states.b_estimate.field.log_critical_epsilon,
-                model_forward.auxiliary_states.b_estimate.field.precision,
-                model_forward.auxiliary_states.b_estimate.program.field.log_critical_epsilon,
-                model_forward.auxiliary_states.b_estimate.program.field.precision,
-                model_workspace.b_rvq.document_offsets,
-                model_forward.auxiliary_states.b_field_logical_row_count,
-                loss_workspace.b_document_route_fit,
-            )
-            values = transfer_tensors({
-                "optimization_objective": optimization_objective,
-                "reconstruction_loss": losses.coefficient,
-                "epsilon_ztc_field_objective": losses.epsilon_ztc_field,
-                "support_total_by_scale": losses.support_total_by_scale,
-                "support_prefix_by_scale": losses.support_prefix_by_scale,
-                "support_band_relative_by_scale": (
-                    losses.support_band_relative_by_scale
-                ),
-                "support_marginal_gain_by_scale": (
-                    losses.support_marginal_gain_by_scale
-                ),
-                "support_inactive_leakage_by_scale": (
-                    losses.support_inactive_leakage_by_scale
-                ),
-                "support_document_mean_by_scale": (
-                    losses.support_document_mean_by_scale
-                ),
-                "support_document_rms_by_scale": (
-                    losses.support_document_rms_by_scale
-                ),
-                "support_document_covariance_by_scale": (
-                    losses.support_document_covariance_by_scale
-                ),
-                "coefficient_mse_by_scale": losses.coefficient_by_scale,
-                "normalized_target_mean_by_scale": (
-                    losses.normalized_target_mean_by_scale
-                ),
-                "normalized_target_rms_by_scale": (
-                    losses.normalized_target_rms_by_scale
-                ),
-                "normalized_target_std_by_scale": (
-                    losses.normalized_target_std_by_scale
-                ),
-                "normalization_log2_scale_rmse_by_scale": (
-                    losses.normalization_log2_scale_rmse_by_scale
-                ),
-                "normalization_scale_finite_fraction_by_scale": (
-                    losses.normalization_scale_finite_fraction_by_scale
-                ),
-                "normalized_detail_moment_dispersion": (
-                    losses.normalized_detail_moment_dispersion
-                ),
-                "a_route_nll": losses.a_route_nll,
-                "b_route_nll": losses.b_route_nll,
-                "a_route_accuracy": losses.a_route_accuracy,
-                "b_route_accuracy": losses.b_route_accuracy,
-                "a_route_perplexity": losses.a_route_perplexity,
-                "b_route_perplexity": losses.b_route_perplexity,
-                **(
-                    {}
-                    if successor_losses is None
-                    else {
-                        "successor_teacher_nll": successor_losses.teacher_nll,
-                        "successor_student_nll": successor_losses.student_nll,
-                        "successor_decoder_nll": successor_losses.decoder_nll,
-                        "successor_information_gap": successor_losses.information_gap,
-                        "successor_teacher_accuracy": successor_losses.teacher_accuracy,
-                        "successor_decoder_accuracy": successor_losses.decoder_accuracy,
-                    }
-                ),
-                "a_epsilon_ztc_target_nll": losses.a_target_nll,
-                "a_epsilon_ztc_unquantized_accuracy": (
-                    losses.a_unquantized_accuracy
-                ),
-                "b_epsilon_ztc_unquantized_accuracy": (
-                    losses.b_unquantized_accuracy
-                ),
-                "b_epsilon_ztc_location_mae": losses.b_location_mae,
-                "a_b_epsilon_ztc_location_mae": losses.a_b_location_mae,
-                "metadata_rvq_fit": losses.metadata_rvq_fit,
-                "route_rvq_fit": losses.route_rvq_fit,
-                "a_route_field_fit": model_forward.encoding.a_route_field_fit_loss,
-                "a_route_latent_fit": model_forward.encoding.a_route_latent_fit_loss,
-                "b_route_field_fit": model_forward.encoding.b_route_field_fit_loss,
-                "b_route_latent_fit": model_forward.encoding.b_route_latent_fit_loss,
-                "a_route_code_entropy_bits": (
-                    model_forward.encoding.a_route_entropy_bits_per_document
-                ),
-                "b_route_code_entropy_bits": (
-                    model_forward.encoding.b_route_entropy_bits_per_document
-                ),
-                "a_route_code_token_ids": (
-                    model_forward.auxiliary_states.a_estimate.program.token_ids
-                ),
-                "b_route_code_token_ids": (
-                    model_forward.auxiliary_states.b_estimate.program.token_ids
-                ),
-                "a_route_code_document_offsets": (
-                    model_forward.auxiliary_states.a_estimate.program
-                    .token_document_offsets
-                ),
-                "b_route_code_document_offsets": (
-                    model_forward.auxiliary_states.b_estimate.program
-                    .token_document_offsets
-                ),
-                "a_route_code_active_stage_counts": (
-                    model_forward.auxiliary_states.a_estimate.program
-                    .active_stage_counts
-                ),
-                "b_route_code_active_stage_counts": (
-                    model_forward.auxiliary_states.b_estimate.program
-                    .active_stage_counts
-                ),
-                "a_route_document_field_fit": a_document_route_fit,
-                "b_route_document_field_fit": b_document_route_fit,
-                "a_pre_rvq_context_finite": model_forward.auxiliary_states.a_estimate.pre_rvq_context_finite_fraction,
-                "b_pre_rvq_context_finite": model_forward.auxiliary_states.b_estimate.pre_rvq_context_finite_fraction,
-                "a_pre_rvq_field_finite": model_forward.auxiliary_states.a_estimate.pre_rvq_field_finite_fraction,
-                "b_pre_rvq_field_finite": model_forward.auxiliary_states.b_estimate.pre_rvq_field_finite_fraction,
-                "source_coefficient_finite": source_finite,
-                "source_coefficient_absolute_maximum": (
-                    source_absolute_maximum
-                ),
-                "source_coefficient_nonfinite_rows_by_scale": (
-                    counted_nonfinite_rows_by_scale(
-                        source_nonfinite_rows,
-                        coefficients.scale_ids,
-                        coefficients.logical_row_count,
-                        scales,
-                    )
-                ),
-                "a_content_latent_finite": a_content_finite,
-                "a_content_latent_absolute_maximum": (
-                    a_content_absolute_maximum
-                ),
-                "public_content_latent_finite": public_content_finite,
-                "public_content_latent_absolute_maximum": (
-                    public_content_absolute_maximum
-                ),
-                "decoded_coefficient_finite": decoded_coefficient_finite,
-                "decoded_coefficient_absolute_maximum": (
-                    decoded_coefficient_absolute_maximum
-                ),
-                "decoded_coefficient_nonfinite_rows_by_scale": (
-                    counted_nonfinite_rows_by_scale(
-                        decoded_coefficient_nonfinite_rows,
-                        model_forward.decoding.scale_ids,
-                        model_forward.decoding.logical_row_count,
-                        scales,
-                    )
-                ),
-                "decoded_metadata_descriptor_finite": torch.isfinite(
-                    model_forward.auxiliary_states
-                    .decoded_document_scale_input_scales
-                ).to(torch.float32).mean(),
-                "decoded_metadata_descriptor_absolute_maximum": (
-                    torch.nan_to_num(
-                        model_forward.auxiliary_states
-                        .decoded_document_scale_input_scales,
-                        nan=0.0,
-                        posinf=0.0,
-                        neginf=0.0,
-                    ).abs().amax()
-                ),
-                "a_selected_fraction": policy_arena.operands.a_estimator_selections[:documents].float().mean(),
-                "b_selected_fraction": policy_arena.operands.b_estimator_selections[:documents].float().mean(),
-                "dense_control_selected_fraction": (
-                    ~policy_arena.operands.a_estimator_selections[:documents]
-                    & ~policy_arena.operands.b_estimator_selections[:documents]
-                ).float().mean(),
-                "a_rvq_active_stage_count": policy_arena.operands.a_rvq_active_stage_counts[:documents].float().mean(),
-                "b_rvq_active_stage_count": policy_arena.operands.b_rvq_active_stage_counts[:documents].float().mean(),
-                "ground_truth_rows": coefficients.logical_row_count,
-                "a_rows": model_forward.a_route.logical_row_count,
-                "b_rows": model_forward.b_route.logical_row_count,
-                "gradient_norm": gradient_norm,
-                "finite_update": finite_value,
-                "finite_since_report": finite_since_report,
-                "gradient_finite_fractions": gradient_finite_fractions,
-                "gradient_nonfinite_counts": gradient_nonfinite_counts,
-                "gradient_finite_absolute_maxima": (
-                    gradient_finite_absolute_maxima
-                ),
-                "parameter_finite_fractions": parameter_finite_fractions,
-                "parameter_nonfinite_counts": parameter_nonfinite_counts,
-                "parameter_finite_absolute_maxima": (
-                    parameter_finite_absolute_maxima
-                ),
-                "executed_scale_js": tree_statistics.scale_row_distribution_js,
-                "executed_row_ratio": tree_statistics.reconstructed_to_target_row_ratio,
-                "successor_mask_js": tree_statistics.successor_mask_distribution_js,
-                "successor_mask_accuracy": tree_statistics.successor_mask_accuracy,
-                "executed_document_row_wasserstein": (
-                    tree_statistics.executed_distribution
-                    .document_log2_row_count_wasserstein
-                ),
-                "executed_document_row_error": (
-                    tree_statistics.executed_distribution
-                    .document_log2_row_ratio_absolute_mean
-                ),
-                "executed_branching_js": (
-                    tree_statistics.executed_distribution
-                    .branching_arity_distribution_js
-                ),
-                "executed_depth_error": (
-                    tree_statistics.executed_distribution
-                    .normalized_deepest_scale_absolute_error
-                ),
-                "decoded_document_row_wasserstein": (
-                    tree_statistics.decoded_coefficient_distribution
-                    .document_log2_row_count_wasserstein
-                ),
-                "decoded_branching_js": (
-                    tree_statistics.decoded_coefficient_distribution
-                    .branching_arity_distribution_js
-                ),
-                "decoded_depth_error": (
-                    tree_statistics.decoded_coefficient_distribution
-                    .normalized_deepest_scale_absolute_error
-                ),
-                **source_statistics,
-            })
-            report_seconds = report_started.elapsed_time(report_finished) / 1000.0
-            phase_seconds = phase_trace.collect()
-            curriculum_controller.drain_ready()
-
-            def scalar(name):
-                return values[name][0]
-
-            def rvq_code_statistics(prefix):
-                stage_count = model.config.epsilon_ztc_field.rvq_stage_count
-                codebook_size = (
-                    model.config.epsilon_ztc_field.rvq_codebook_size
-                )
-                active = tuple(
-                    int(value)
-                    for value in values[
-                        f"{prefix}_route_code_active_stage_counts"
-                    ][:documents]
-                )
-                offsets = tuple(
-                    int(value)
-                    for value in values[
-                        f"{prefix}_route_code_document_offsets"
-                    ][: documents + 1]
-                )
-                tokens = values[f"{prefix}_route_code_token_ids"]
-                document_fit = values[f"{prefix}_route_document_field_fit"]
-                prefix_histogram = [0] * (stage_count + 1)
-                usage = [[0] * codebook_size for _ in range(stage_count)]
-                fit_total = [0.0] * (stage_count + 1)
-                fit_count = [0] * (stage_count + 1)
-                for document, count in enumerate(active):
-                    prefix_histogram[count] += 1
-                    fit_total[count] += float(document_fit[document])
-                    fit_count[count] += 1
-                    begin = offsets[document]
-                    for stage in range(count):
-                        usage[stage][int(tokens[begin + stage])] += 1
-                return {
-                    "entropy_bits": scalar(
-                        f"{prefix}_route_code_entropy_bits"
-                    ),
-                    "prefix_length_histogram": prefix_histogram,
-                    "code_usage_by_stage": usage,
-                    "field_fit_by_prefix_length": [
-                        {
-                            "prefix_tokens": count,
-                            "documents": fit_count[count],
-                            "mean": (
-                                fit_total[count] / fit_count[count]
-                                if fit_count[count]
-                                else None
-                            ),
-                        }
-                        for count in range(stage_count + 1)
-                    ],
-                }
-
-            nonfinite_gradient_parameters = {
-                name: {
-                    "nonfinite_coordinates": int(nonfinite_count),
-                    "finite_fraction": finite_fraction,
-                    "finite_absolute_maximum": finite_absolute_maximum,
-                }
-                for (
-                    name,
-                    finite_fraction,
-                    nonfinite_count,
-                    finite_absolute_maximum,
-                ) in zip(
-                        gradient_parameter_names,
-                        values["gradient_finite_fractions"],
-                        values["gradient_nonfinite_counts"],
-                        values["gradient_finite_absolute_maxima"],
-                        strict=True,
-                    )
-                if nonfinite_count
-            }
-            nonfinite_model_parameters = {
-                name: {
-                    "nonfinite_coordinates": int(nonfinite_count),
-                    "finite_fraction": finite_fraction,
-                    "finite_absolute_maximum": finite_absolute_maximum,
-                }
-                for (
-                    name,
-                    finite_fraction,
-                    nonfinite_count,
-                    finite_absolute_maximum,
-                ) in zip(
-                    gradient_parameter_names,
-                    values["parameter_finite_fractions"],
-                    values["parameter_nonfinite_counts"],
-                    values["parameter_finite_absolute_maxima"],
-                    strict=True,
-                )
-                if nonfinite_count
-            }
-
-            telemetry.write(json.dumps({
-                "phase": "training",
-                "step": state["steps"],
-                "optimizer_updates": state["optimizer_updates"],
-                "images_seen": state["images_seen"],
-                "local_images_seen": state["local_images_seen"],
-                "training_seconds": state["training_seconds"],
-                "images_per_second": report_images / report_seconds,
-                "phase_seconds": phase_seconds,
-                "model_calls_this_update": 1,
-                "optimizer_update_applied": bool(scalar("finite_update")),
-                "model_call_documents": physical,
-                "active_scale_count": curriculum.active_scale_count,
-                "workspace_row_capacity": model_capacity[0],
-                "streaming_preembed_expected_rows_per_document": (
+            if not reporter.enqueue(
+                coefficients=coefficients,
+                prepared=prepared,
+                model_forward=model_forward,
+                losses=losses,
+                successor_losses=successor_losses,
+                loss_workspace=loss_workspace,
+                model_workspace=model_workspace,
+                policy_operands=policy_arena.operands,
+                optimization_objective=optimization_objective,
+                gradient_norm=gradient_norm,
+                finite_value=finite_value,
+                finite_since_report=finite_since_report,
+                gradient_statistics=gradient_statistics,
+                parameter_statistics=parameter_statistics,
+                documents=documents,
+                scales=scales,
+                state=state,
+                physical=physical,
+                active_scale_count=curriculum.active_scale_count,
+                model_row_capacity=model_capacity[0],
+                streaming_expected_rows_per_document=(
                     streaming_expected_rows_per_document
                 ),
-                "learning_rate": learning_rate,
-                "loss": scalar("reconstruction_loss"),
-                "epsilon_ztc_field_objective": scalar(
-                    "epsilon_ztc_field_objective"
+                learning_rate=learning_rate,
+                a_probability=a_probability,
+                b_probability=b_probability,
+                training_fraction=training_fraction,
+                sampled_distribution=sampled_distribution,
+                curriculum=curriculum_controller.latest,
+                diloco_telemetry=(
+                    None if diloco is None else diloco.telemetry()
                 ),
-                "optimization_objective": scalar("optimization_objective"),
-                "loss_components": {
-                    "total": values["support_total_by_scale"],
-                    "prefix": values["support_prefix_by_scale"],
-                    "band_relative": values[
-                        "support_band_relative_by_scale"
-                    ],
-                    "marginal_gain": values[
-                        "support_marginal_gain_by_scale"
-                    ],
-                    "inactive_leakage": values[
-                        "support_inactive_leakage_by_scale"
-                    ],
-                    "document_mean": values[
-                        "support_document_mean_by_scale"
-                    ],
-                    "document_rms": values[
-                        "support_document_rms_by_scale"
-                    ],
-                    "document_covariance": values[
-                        "support_document_covariance_by_scale"
-                    ],
-                },
-                "coefficient_mse_by_scale": values[
-                    "coefficient_mse_by_scale"
-                ],
-                "normalized_target_mean_by_scale": values[
-                    "normalized_target_mean_by_scale"
-                ],
-                "normalized_target_rms_by_scale": values[
-                    "normalized_target_rms_by_scale"
-                ],
-                "normalized_target_std_by_scale": values[
-                    "normalized_target_std_by_scale"
-                ],
-                "normalization_log2_scale_rmse_by_scale": values[
-                    "normalization_log2_scale_rmse_by_scale"
-                ],
-                "normalization_scale_finite_fraction_by_scale": values[
-                    "normalization_scale_finite_fraction_by_scale"
-                ],
-                "normalized_detail_moment_dispersion": scalar(
-                    "normalized_detail_moment_dispersion"
-                ),
-                "a_route_nll": scalar("a_route_nll"),
-                "b_route_nll": scalar("b_route_nll"),
-                "a_route_accuracy": scalar("a_route_accuracy"),
-                "b_route_accuracy": scalar("b_route_accuracy"),
-                "a_route_perplexity": scalar("a_route_perplexity"),
-                "b_route_perplexity": scalar("b_route_perplexity"),
-                "epsilon_successor": (
-                    None
-                    if successor_losses is None
-                    else {
-                        "teacher_nll": scalar("successor_teacher_nll"),
-                        "student_nll": scalar("successor_student_nll"),
-                        "decoder_nll": scalar("successor_decoder_nll"),
-                        "information_gap": scalar(
-                            "successor_information_gap"
-                        ),
-                        "teacher_accuracy": scalar(
-                            "successor_teacher_accuracy"
-                        ),
-                        "decoder_accuracy": scalar(
-                            "successor_decoder_accuracy"
-                        ),
-                    }
-                ),
-                "a_epsilon_ztc_target_nll": scalar(
-                    "a_epsilon_ztc_target_nll"
-                ),
-                "a_epsilon_ztc_unquantized_accuracy": scalar(
-                    "a_epsilon_ztc_unquantized_accuracy"
-                ),
-                "b_epsilon_ztc_unquantized_accuracy": scalar(
-                    "b_epsilon_ztc_unquantized_accuracy"
-                ),
-                "b_epsilon_ztc_location_mae": scalar(
-                    "b_epsilon_ztc_location_mae"
-                ),
-                "a_b_epsilon_ztc_location_mae": scalar(
-                    "a_b_epsilon_ztc_location_mae"
-                ),
-                "a_ground_truth_route_perplexity_ema": math.exp(
-                    min(float(state["a_ground_truth_nll_ema"]), 80.0)
-                ),
-                "b_ground_truth_route_perplexity_ema": math.exp(
-                    min(float(state["b_ground_truth_nll_ema"]), 80.0)
-                ),
-                "a_estimator_probability": a_probability,
-                "b_estimator_probability": b_probability,
-                "a_estimator_selection_fraction": scalar("a_selected_fraction"),
-                "b_estimator_selection_fraction": scalar("b_selected_fraction"),
-                "dense_control_selection_fraction": scalar(
-                    "dense_control_selected_fraction"
-                ),
-                "a_rvq_active_stage_count": scalar(
-                    "a_rvq_active_stage_count"
-                ),
-                "b_rvq_active_stage_count": scalar(
-                    "b_rvq_active_stage_count"
-                ),
-                "task_data_distribution_fraction": training_fraction,
-                "rvq_sampling_temperature": sampled_distribution[
-                    "rvq_temperature"
-                ],
-                "rvq_prefix_dropout_probability": sampled_distribution[
-                    "rvq_prefix_dropout_probability"
-                ],
-                "metadata_rvq_fit_loss": scalar("metadata_rvq_fit"),
-                "epsilon_ztc_field_rvq_fit_loss": scalar("route_rvq_fit"),
-                "a_epsilon_ztc_field_fit_loss": scalar("a_route_field_fit"),
-                "a_epsilon_ztc_latent_fit_loss": scalar("a_route_latent_fit"),
-                "b_epsilon_ztc_field_fit_loss": scalar("b_route_field_fit"),
-                "b_epsilon_ztc_latent_fit_loss": scalar("b_route_latent_fit"),
-                "rvq_route_codes": {
-                    "a": rvq_code_statistics("a"),
-                    "b": rvq_code_statistics("b"),
-                },
-                "a_pre_rvq_context_finite_fraction": scalar(
-                    "a_pre_rvq_context_finite"
-                ),
-                "b_pre_rvq_context_finite_fraction": scalar(
-                    "b_pre_rvq_context_finite"
-                ),
-                "a_pre_rvq_field_finite_fraction": scalar(
-                    "a_pre_rvq_field_finite"
-                ),
-                "b_pre_rvq_field_finite_fraction": scalar(
-                    "b_pre_rvq_field_finite"
-                ),
-                "source_coefficient_finite_fraction": scalar(
-                    "source_coefficient_finite"
-                ),
-                "source_coefficient_absolute_maximum": scalar(
-                    "source_coefficient_absolute_maximum"
-                ),
-                "source_coefficient_nonfinite_rows_by_scale": list(
-                    values["source_coefficient_nonfinite_rows_by_scale"]
-                ),
-                "a_content_latent_finite_fraction": scalar(
-                    "a_content_latent_finite"
-                ),
-                "a_content_latent_absolute_maximum": scalar(
-                    "a_content_latent_absolute_maximum"
-                ),
-                "public_content_latent_finite_fraction": scalar(
-                    "public_content_latent_finite"
-                ),
-                "public_content_latent_absolute_maximum": scalar(
-                    "public_content_latent_absolute_maximum"
-                ),
-                "decoded_coefficient_finite_fraction": scalar(
-                    "decoded_coefficient_finite"
-                ),
-                "decoded_coefficient_absolute_maximum": scalar(
-                    "decoded_coefficient_absolute_maximum"
-                ),
-                "decoded_coefficient_nonfinite_rows_by_scale": list(
-                    values["decoded_coefficient_nonfinite_rows_by_scale"]
-                ),
-                "decoded_metadata_scale_finite_fraction": scalar(
-                    "decoded_metadata_descriptor_finite"
-                ),
-                "decoded_metadata_scale_absolute_maximum": scalar(
-                    "decoded_metadata_descriptor_absolute_maximum"
-                ),
-                "ground_truth_sparse_rows": int(scalar("ground_truth_rows")),
-                "source_distribution": {
-                    name: values[name]
-                    for name in source_statistics
-                },
-                "a_sparse_rows": int(scalar("a_rows")),
-                "b_sparse_rows": int(scalar("b_rows")),
-                "executed_vs_ground_truth_scale_js": scalar("executed_scale_js"),
-                "executed_to_ground_truth_row_ratio": scalar("executed_row_ratio"),
-                "successor_mask_distribution_js": scalar("successor_mask_js"),
-                "successor_mask_accuracy": scalar("successor_mask_accuracy"),
-                "executed_document_log2_row_count_wasserstein": scalar(
-                    "executed_document_row_wasserstein"
-                ),
-                "executed_document_log2_row_ratio_absolute_mean": scalar(
-                    "executed_document_row_error"
-                ),
-                "executed_branching_arity_distribution_js": scalar(
-                    "executed_branching_js"
-                ),
-                "executed_normalized_deepest_scale_absolute_error": scalar(
-                    "executed_depth_error"
-                ),
-                "decoded_document_log2_row_count_wasserstein": scalar(
-                    "decoded_document_row_wasserstein"
-                ),
-                "decoded_branching_arity_distribution_js": scalar(
-                    "decoded_branching_js"
-                ),
-                "decoded_normalized_deepest_scale_absolute_error": scalar(
-                    "decoded_depth_error"
-                ),
-                "gradient_norm": scalar("gradient_norm"),
-                "nonfinite_gradient_parameters": (
-                    nonfinite_gradient_parameters
-                ),
-                "nonfinite_model_parameters": nonfinite_model_parameters,
-                "finite_since_report": bool(scalar("finite_since_report")),
-                "curriculum": curriculum_controller.latest,
-                "diloco": None if diloco is None else diloco.telemetry(),
-                "outer_update": (
+                adoption_telemetry=(
                     None if adoption is None else adoption.telemetry
                 ),
-            }, sort_keys=True) + "\n")
-            telemetry.flush()
-            report_started = torch.cuda.Event(enable_timing=True)
-            report_started.record()
-            report_images = 0
-            finite_since_report.fill_(1)
+            ):
+                raise RuntimeError("training report arrival backpressured")
 
         del model_forward
         del losses
-        del tree_statistics
         del gradient_norm
         del finite
         del finite_value
         if report_step:
-            del values
-            del gradient_finite_fractions
-            del gradient_nonfinite_counts
-            del gradient_finite_absolute_maxima
+            del gradient_statistics
+            del parameter_statistics
 
         data_module.release_coefficient_program(
             current[2], torch.cuda.current_stream(device)
@@ -1409,7 +740,7 @@ def train(
             break
         if float(state["training_seconds"]) >= next_checkpoint:
             curriculum_controller.finish()
-            enqueue_evaluation("periodic_evaluation")
+            evaluation_publisher.enqueue("periodic_evaluation")
             next_checkpoint += checkpoint_interval
 
     curriculum_controller.finish()
@@ -1426,7 +757,7 @@ def train(
             example_end=int(state["local_images_seen"]),
         )
     final_path = checkpoint_path(ROOT, configuration, "final.pt")
-    enqueue_evaluation("final_evaluation", wait=True)
+    evaluation_publisher.enqueue("final_evaluation", wait=True)
     save_training_checkpoint(
         final_path,
         model,
@@ -1437,9 +768,8 @@ def train(
         rank,
         checkpoint_format=CHECKPOINT_FORMAT,
     )
-    if intermittent_writer is not None:
-        intermittent_writer.finish()
-    telemetry.close()
+    evaluation_publisher.finish()
+    reporter.finish()
     if world_size > 1:
         distributed.destroy_process_group()
     return rank_path(final_path, rank)

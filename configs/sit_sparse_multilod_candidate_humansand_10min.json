@@ -107,6 +107,7 @@
     "mirror_destination": null
   },
   "telemetry": {
+    "dtype": "float32",
     "path": "runs/sit_sparse_multilod_candidate_humansand_10min/training.jsonl"
   },
   "evaluation": {

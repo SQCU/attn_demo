@@ -102,8 +102,8 @@ class SparseCurriculumController:
         "latest",
     )
 
-    def __init__(self, *, device, training, state, curriculum) -> None:
-        self._publisher = CudaNamedTensorArrivalPublisher(device)
+    def __init__(self, *, device, dtype, training, state, curriculum) -> None:
+        self._publisher = CudaNamedTensorArrivalPublisher(device, dtype)
         self._pending = deque()
         self._training = training
         self._state = state

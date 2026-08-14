@@ -65,14 +65,19 @@ class CudaPhaseTrace:
         self._spans.append((name, self._started, finished))
         self._started = finished
 
-    def collect(self) -> dict[str, float]:
+    def snapshot(self):
+        spans = tuple(self._spans)
+        self._started = None
+        self._spans.clear()
+        return spans
+
+    @staticmethod
+    def elapsed_seconds(spans) -> dict[str, float]:
         seconds = {}
-        for name, started, finished in self._spans:
+        for name, started, finished in spans:
             seconds[name] = seconds.get(name, 0.0) + (
                 started.elapsed_time(finished) / 1000.0
             )
-        self._started = None
-        self._spans.clear()
         return seconds
 
 
@@ -142,10 +147,52 @@ def document_scale_counts(scale_document_offsets: torch.Tensor) -> torch.Tensor:
     return scale_document_offsets.diff(dim=1).transpose(0, 1)
 
 
+def parameter_finite_statistics(parameters):
+    values = tuple(parameter for parameter in parameters if parameter.requires_grad)
+    return (
+        torch.stack(tuple(
+            torch.isfinite(parameter).to(torch.float32).mean()
+            for parameter in values
+        )),
+        torch.stack(tuple(
+            torch.logical_not(torch.isfinite(parameter)).sum()
+            for parameter in values
+        )),
+        torch.stack(tuple(
+            torch.nan_to_num(
+                parameter.float(), nan=0.0, posinf=0.0, neginf=0.0
+            ).abs().amax()
+            for parameter in values
+        )),
+    )
+
+
+def gradient_finite_statistics(gradients):
+    values = tuple(gradients)
+    return (
+        torch.stack(tuple(
+            torch.isfinite(gradient).to(torch.float32).mean()
+            for gradient in values
+        )),
+        torch.stack(tuple(
+            torch.logical_not(torch.isfinite(gradient)).sum()
+            for gradient in values
+        )),
+        torch.stack(tuple(
+            torch.nan_to_num(
+                gradient.float(), nan=0.0, posinf=0.0, neginf=0.0
+            ).abs().amax()
+            for gradient in values
+        )),
+    )
+
+
 __all__ = [
     "CudaPhaseTrace",
     "RouteOverflowObservation",
     "counted_finite_statistics",
     "counted_nonfinite_rows_by_scale",
     "document_scale_counts",
+    "gradient_finite_statistics",
+    "parameter_finite_statistics",
 ]
