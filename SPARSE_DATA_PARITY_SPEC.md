@@ -226,6 +226,39 @@ A hypothetical parameter sweep is AUTHORED AND DELIBERATELY NOT RUN:
 from these configurations; running them is a future decision, not an
 implication of their existence.
 
+## Rejection transformation: parameterized family, in-channel, policy-deferred
+
+There is no non-arbitrary scalar for how hard to apply coefficient
+rejection: any budgeted selection is a global order statistic over
+scores, and every softening of it carries a sweep parameter. The
+design therefore declares a parameterized family instead of choosing a
+value:
+
+- The publication/route decision is a linear transformation on
+  per-edge scores — own survival logit, deviation from the sibling
+  group, sibling-concentration (local-floor) term — together with the
+  sampled epsilon. The independent-threshold rule is the family member
+  with weights (1, 0, 0).
+- Pretraining samples the parameter vector per document from declared
+  ranges wide enough to be unregretted across natural inputs
+  (multiply-reencoded imagery, computer graphics with deliberate
+  artifacts, raw and pre-denoised sensor outputs). Epsilon sampling is
+  log-normal with a top end well above one; range edges are degeneracy
+  bounds, not targets.
+- The sampled parameters are published in-channel as document metadata,
+  in the same arrangement as the metadata RVQ tokens prefixing the
+  coefficient embeddings: the regime is part of the code stream and is
+  read, never inferred.
+- Selecting within the family is deferred to a later policy-optimization
+  phase: a learned policy chooses the dropout transformation
+  context-conditionally against its scoring objective. Pretraining owes
+  only coverage and explicitness; no single parameter value is ever
+  blessed as a decision.
+
+All of it lives in the one publication functional
+(`src.data.ztc_publication`) as explicit operands, and in the source
+configurations as declared sampling ranges; no second rule site.
+
 ## Out-of-scope siblings (recorded dispositions)
 
 - `tools/build_high_resolution_text_fields.py` replicates the drifted layout
