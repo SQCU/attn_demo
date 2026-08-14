@@ -981,7 +981,7 @@ def _select_publish_count_kernel(
     tl.store(
         current_scale_output,
         scale,
-        mask=(tl.program_id(0) == 0) & (row == 0),
+        mask=tl.program_id(0) == 0,
     )
     _select_publish_count_block(
         row,
