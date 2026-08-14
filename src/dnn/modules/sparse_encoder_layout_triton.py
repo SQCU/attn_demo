@@ -142,12 +142,6 @@ def _rectangular_attention_layout_kernel(
         ),
         mask=live,
     )
-    tl.atomic_or(
-        overflow,
-        1,
-        mask=live & ~admitted,
-    )
-
     document_live = rows < DOCUMENTS
     start = tl.load(
         document_offsets + rows,
@@ -165,10 +159,12 @@ def _rectangular_attention_layout_kernel(
         tl.minimum(length, ROWS_PER_DOCUMENT),
         mask=document_live,
     )
-    tl.atomic_or(
+    overflowed = (live & ~admitted) | (
+        document_live & (length > ROWS_PER_DOCUMENT)
+    )
+    tl.atomic_max(
         overflow,
-        1,
-        mask=document_live & (length > ROWS_PER_DOCUMENT),
+        tl.max(overflowed.to(tl.int32), axis=0),
     )
 
 
