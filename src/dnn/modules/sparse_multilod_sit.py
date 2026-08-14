@@ -626,7 +626,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             backbone_context_length=self.decoder.backbone.config.context_length,
             field_context_length=self.b_epsilon_ztc_estimator.context_length,
         )
-        packed_row_capacity = a_layout.metadata_prefix.local_ordinals.shape[0]
+        packed_row_capacity = a_layout.backbone_batch.positions.numel()
         return SparseMultiLODExecutionWorkspace(
             a_route=allocate_counted_epsilon_ztc_route_workspace(
                 reference,
