@@ -466,8 +466,6 @@ def open_sparse_multilod_data_module(
         device=device,
         serialization=serialization,
         rejection_configuration=rejection_configuration,
-        policy_arenas=None,
-        policy_events=None,
     )
     return SparseMultiLODDataModule(
         source=state,
@@ -477,6 +475,8 @@ def open_sparse_multilod_data_module(
             scale_normalization_fractional_bits
         ),
         rejection_configuration=rejection_configuration,
+        policy_arenas=None,
+        policy_events=None,
     )
 
 
