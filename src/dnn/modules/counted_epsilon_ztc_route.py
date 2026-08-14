@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import torch
 import triton
 import triton.language as tl
 
 from quack.sparse_tree_frontier import sparse_tree_frontier_out
+from quack.sparse_tree_publication import sparse_tree_publication_out
 
 from src.data.ztc_publication import (
     rejection_mask_from_logits,
@@ -42,6 +43,10 @@ class CountedEpsilonZTCRouteWorkspace:
     root_capacities: torch.Tensor
     next_document_counts: torch.Tensor
     rejection_candidate_counts: torch.Tensor
+    selected_scale_major_masks: torch.Tensor
+    publication_survive_flags: torch.Tensor
+    publication_scale_document_counts: torch.Tensor
+    active_scale_count: torch.Tensor
     route_document_ids: torch.Tensor
     route_scale_ids: torch.Tensor
     route_ordinals: torch.Tensor
@@ -66,10 +71,6 @@ class CountedEpsilonZTCRouteWorkspace:
     required_row_capacity: torch.Tensor
     field_decode: CountedEpsilonZTCFieldRVQWorkspace
     mask: CountedEpsilonZTCMaskWorkspace
-    captured_route_scale_count: int = -1
-    captured_route_graphs: dict[tuple[int, ...], torch.cuda.CUDAGraph] = field(
-        default_factory=dict
-    )
 
 
 def counted_route_index_wave(
@@ -129,8 +130,18 @@ def allocate_counted_epsilon_ztc_route_workspace(
             document_capacity, dtype=torch.int64, device=device
         ),
         rejection_candidate_counts=torch.zeros(
-            document_capacity, dtype=torch.int32, device=device
+            scale_capacity * document_capacity,
+            dtype=torch.int32,
+            device=device,
         ),
+        selected_scale_major_masks=empty(torch.uint8),
+        publication_survive_flags=empty(torch.uint8),
+        publication_scale_document_counts=torch.empty(
+            scale_capacity * document_capacity,
+            dtype=torch.int64,
+            device=device,
+        ),
+        active_scale_count=torch.empty(1, dtype=torch.int64, device=device),
         route_document_ids=empty(torch.int64),
         route_scale_ids=empty(torch.int64),
         route_ordinals=empty(torch.int64),
@@ -1348,6 +1359,47 @@ def finalize_counted_route(
     )
 
 
+def publish_counted_selected_route(
+    workspace: CountedEpsilonZTCRouteWorkspace,
+    *,
+    source_document_ids: torch.Tensor,
+    source_scale_ids: torch.Tensor,
+    source_ordinals: torch.Tensor,
+    source_logical_row_count: torch.Tensor,
+    selected_successor_masks: torch.Tensor,
+    document_count: int,
+    scale_count: int,
+) -> None:
+    """Publish all selected carrier rows in one scale-parallel transaction."""
+
+    workspace.active_scale_count.fill_(scale_count)
+    sparse_tree_publication_out(
+        source_scale_ids,
+        source_document_ids,
+        source_ordinals,
+        source_logical_row_count,
+        selected_successor_masks,
+        workspace.active_scale_count,
+        workspace.publication_survive_flags,
+        workspace.publication_scale_document_counts,
+        workspace.route_scale_ids,
+        workspace.route_document_ids,
+        workspace.route_ordinals,
+        workspace.route_successor_masks,
+        workspace.logical_row_count,
+        workspace.scale_offsets,
+        workspace.scale_document_offsets,
+        workspace.root_capacities,
+        workspace.status,
+        workspace.required_row_capacity,
+    )
+    finalize_counted_route(
+        workspace,
+        document_count=document_count,
+        scale_count=scale_count,
+    )
+
+
 __all__ = [
     "CountedEpsilonZTCRouteWorkspace",
     "advance_counted_route",
@@ -1356,5 +1408,6 @@ __all__ = [
     "finalize_counted_route",
     "counted_route_index_wave",
     "initialize_counted_route",
+    "publish_counted_selected_route",
     "publish_counted_route_index_wave",
 ]

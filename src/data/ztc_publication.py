@@ -235,9 +235,11 @@ def _triton_mix_u64(value):
 def _count_rejection_candidates_kernel(
     selected_masks,
     document_ids,
+    scale_ids,
     row_base,
     logical_row_count,
     candidate_counts,
+    document_capacity,
     ROW_CAPACITY: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
@@ -246,6 +248,7 @@ def _count_rejection_candidates_kernel(
     live = row < terminal
     base = tl.load(row_base)
     document = tl.load(document_ids + base + row, mask=live, other=0)
+    scale = tl.load(scale_ids + base + row, mask=live, other=0)
     selected = tl.load(selected_masks + row, mask=live, other=0).to(tl.int32)
     count = (
         (selected & 1)
@@ -253,7 +256,11 @@ def _count_rejection_candidates_kernel(
         + ((selected >> 2) & 1)
         + ((selected >> 3) & 1)
     )
-    tl.atomic_add(candidate_counts + document, count, mask=live)
+    tl.atomic_add(
+        candidate_counts + scale * document_capacity + document,
+        count,
+        mask=live,
+    )
 
 
 @triton.jit
@@ -267,6 +274,7 @@ def _sample_rejection_budget_kernel(
     budgets,
     tiebreak_seeds,
     candidate_counts,
+    document_capacity,
     budget_minimum_scale,
     tiebreak_stream,
     uniform_scale,
@@ -283,7 +291,9 @@ def _sample_rejection_budget_kernel(
     selected = tl.load(selected_masks + row, mask=live, other=0).to(tl.int32)
     budget = tl.load(budgets + document, mask=live, other=-1).to(tl.int64)
     candidates = tl.load(
-        candidate_counts + document, mask=live, other=1
+        candidate_counts + scale * document_capacity + document,
+        mask=live,
+        other=1,
     ).to(tl.float32)
     probability = tl.minimum(
         1.0,
@@ -325,13 +335,16 @@ def apply_counted_rejection_budget(
 
     candidate_counts.zero_()
     row_capacity = selected_masks.shape[0]
+    document_capacity = budgets.shape[0]
     grid = (triton.cdiv(row_capacity, 128),)
     _count_rejection_candidates_kernel[grid](
         selected_masks,
         document_ids,
+        scale_ids,
         row_base,
         logical_row_count,
         candidate_counts,
+        document_capacity,
         ROW_CAPACITY=row_capacity,
         BLOCK=128,
     )
@@ -345,6 +358,7 @@ def apply_counted_rejection_budget(
         budgets,
         tiebreak_seeds,
         candidate_counts,
+        document_capacity,
         budget_minimum_scale,
         REJECTION_TIEBREAK_STREAM,
         _UNIFORM24_SCALE,
