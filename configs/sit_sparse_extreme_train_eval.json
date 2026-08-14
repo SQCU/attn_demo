@@ -8,7 +8,7 @@
   "training": {
     "maximum_training_seconds": 0.01,
     "physical_microbatch": 1,
-    "sparse_workspace_row_capacity": 8192,
+    "sparse_workspace_row_capacity": 16384,
     "control_update_every_steps": 1,
     "telemetry_every_steps": 1,
     "resolution_curriculum": {
