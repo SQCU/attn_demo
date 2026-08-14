@@ -14,8 +14,9 @@
         "configuration": "configs/data/tinystories_haar_sparse_multilod.json"
       }
     ],
-    "minimum_embedded_scales": 2,
-    "rejection_family": {
+    "rejection": {
+      "minimum_threshold_scale": 2,
+      "budget_minimum_scale": 2,
       "w_own": 1.0,
       "w_sibling_deviation": 0.0,
       "w_concentration": 0.0,

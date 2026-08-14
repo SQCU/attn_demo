@@ -151,6 +151,13 @@ class SparseMultiLODEncoding(NamedTuple):
     geometry: "SparseMultiLODGeometryHeader"
     geometry_word_count: int
     log_relative_epsilon: torch.Tensor
+    rejection_w_own: torch.Tensor
+    rejection_w_sibling_deviation: torch.Tensor
+    rejection_w_concentration: torch.Tensor
+    rejection_budget: torch.Tensor
+    rejection_tiebreak_seed: torch.Tensor
+    rejection_minimum_threshold_scale: int
+    rejection_budget_minimum_scale: int
     content_latents: torch.Tensor
     metadata_rvq_fit_loss: torch.Tensor
     route_fit_loss: torch.Tensor
@@ -899,6 +906,13 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         target_route: SparseTreeRoute,
         target_log_critical_epsilon: torch.Tensor,
         log_relative_epsilon: torch.Tensor,
+        rejection_w_own: torch.Tensor,
+        rejection_w_sibling_deviation: torch.Tensor,
+        rejection_w_concentration: torch.Tensor,
+        rejection_budget: torch.Tensor,
+        rejection_tiebreak_seed: torch.Tensor,
+        rejection_minimum_threshold_scale: int,
+        rejection_budget_minimum_scale: int,
         *,
         field_geometry: torch.Tensor,
         estimator_selections: torch.Tensor,
@@ -915,6 +929,15 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             target_route=target_route,
             target_log_critical_epsilon=target_log_critical_epsilon,
             estimator_selections=estimator_selections,
+            rejection_w_own=rejection_w_own,
+            rejection_w_sibling_deviation=rejection_w_sibling_deviation,
+            rejection_w_concentration=rejection_w_concentration,
+            rejection_budget=rejection_budget,
+            rejection_tiebreak_seed=rejection_tiebreak_seed,
+            rejection_minimum_threshold_scale=(
+                rejection_minimum_threshold_scale
+            ),
+            rejection_budget_minimum_scale=rejection_budget_minimum_scale,
             scale_count=scale_count,
         )
 
@@ -930,6 +953,13 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         source_log_critical_epsilon: torch.Tensor,
         source_valid_counts: torch.Tensor,
         log_relative_epsilon: torch.Tensor,
+        rejection_w_own: torch.Tensor,
+        rejection_w_sibling_deviation: torch.Tensor,
+        rejection_w_concentration: torch.Tensor,
+        rejection_budget: torch.Tensor,
+        rejection_tiebreak_seed: torch.Tensor,
+        rejection_minimum_threshold_scale: int,
+        rejection_budget_minimum_scale: int,
         *,
         field_geometry: torch.Tensor,
         layout_geometry: torch.Tensor,
@@ -945,6 +975,13 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             target_route,
             source_log_critical_epsilon,
             log_relative_epsilon,
+            rejection_w_own,
+            rejection_w_sibling_deviation,
+            rejection_w_concentration,
+            rejection_budget,
+            rejection_tiebreak_seed,
+            rejection_minimum_threshold_scale,
+            rejection_budget_minimum_scale,
             field_geometry=field_geometry,
             estimator_selections=estimator_selections,
             scale_count=scale_count,
@@ -1248,6 +1285,13 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             ground_truth.log_critical_epsilon,
             ground_truth.valid_counts,
             prepared.log_relative_epsilon,
+            prepared.rejection_w_own,
+            prepared.rejection_w_sibling_deviation,
+            prepared.rejection_w_concentration,
+            prepared.rejection_budget,
+            prepared.rejection_tiebreak_seed,
+            prepared.rejection_minimum_threshold_scale,
+            prepared.rejection_budget_minimum_scale,
             field_geometry=ground_truth.field_geometry,
             layout_geometry=ground_truth.coefficient_layout_geometry,
             estimator_selections=sparsity_operands.a_estimator_selections,
@@ -1378,6 +1422,13 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             a_targets.log_critical_epsilon,
             a_targets.valid_counts,
             prepared.log_relative_epsilon,
+            prepared.rejection_w_own,
+            prepared.rejection_w_sibling_deviation,
+            prepared.rejection_w_concentration,
+            prepared.rejection_budget,
+            prepared.rejection_tiebreak_seed,
+            prepared.rejection_minimum_threshold_scale,
+            prepared.rejection_budget_minimum_scale,
             field_geometry=ground_truth.field_geometry,
             layout_geometry=ground_truth.coefficient_layout_geometry,
             estimator_selections=sparsity_operands.b_estimator_selections,
@@ -1440,8 +1491,30 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             metadata_token_ids=metadata.token_ids,
             metadata_document_offsets=metadata.document_token_offsets,
             geometry=geometry,
-            geometry_word_count=geometry.word_count + prepared.log_relative_epsilon.numel(),
+            geometry_word_count=(
+                geometry.word_count
+                + prepared.log_relative_epsilon.numel()
+                + prepared.rejection_w_own.numel()
+                + prepared.rejection_w_sibling_deviation.numel()
+                + prepared.rejection_w_concentration.numel()
+                + prepared.rejection_budget.numel()
+                + prepared.rejection_tiebreak_seed.numel()
+                + 2
+            ),
             log_relative_epsilon=prepared.log_relative_epsilon,
+            rejection_w_own=prepared.rejection_w_own,
+            rejection_w_sibling_deviation=(
+                prepared.rejection_w_sibling_deviation
+            ),
+            rejection_w_concentration=prepared.rejection_w_concentration,
+            rejection_budget=prepared.rejection_budget,
+            rejection_tiebreak_seed=prepared.rejection_tiebreak_seed,
+            rejection_minimum_threshold_scale=(
+                prepared.rejection_minimum_threshold_scale
+            ),
+            rejection_budget_minimum_scale=(
+                prepared.rejection_budget_minimum_scale
+            ),
             content_latents=b_content_latents,
             metadata_rvq_fit_loss=metadata.codebook_fit_loss,
             route_fit_loss=0.5 * (a_program.fit_loss + b_program.fit_loss),
@@ -1553,6 +1626,19 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             target_route=None,
             target_log_critical_epsilon=None,
             estimator_selections=None,
+            rejection_w_own=encoding.rejection_w_own,
+            rejection_w_sibling_deviation=(
+                encoding.rejection_w_sibling_deviation
+            ),
+            rejection_w_concentration=encoding.rejection_w_concentration,
+            rejection_budget=encoding.rejection_budget,
+            rejection_tiebreak_seed=encoding.rejection_tiebreak_seed,
+            rejection_minimum_threshold_scale=(
+                encoding.rejection_minimum_threshold_scale
+            ),
+            rejection_budget_minimum_scale=(
+                encoding.rejection_budget_minimum_scale
+            ),
             scale_count=geometry.scale_count,
         )
         b_layout = self._fill_execution_layout(

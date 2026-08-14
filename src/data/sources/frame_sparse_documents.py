@@ -39,16 +39,13 @@ from pathlib import Path
 import torch
 
 from src.data.analytic_sparse_haar import PackedSparseHaarCoefficients
-from src.data.configuration import (
-    RejectionFamilyConfiguration,
-    parse_rejection_family,
-)
 from src.data.image_serialization import ImageCoefficientSerialization
 from src.data.sources.frame_directory import (
     _decode_cover_crop,
     _manifest_frame_paths,
 )
 from src.data.ztc_publication import (
+    RejectionFamilyConfiguration,
     draw_rejection_operands,
     plan_sampled_epsilon_publication,
 )
@@ -113,7 +110,6 @@ class FrameSparseDocumentsSource:
     target_coarsest_dimension: int
     cells_per_brick: int
     dtype: torch.dtype
-    minimum_embedded_scales: int
     rejection_family: RejectionFamilyConfiguration
     epsilon_sampling_seed: int
     epsilon_anchor_probability: float
@@ -432,6 +428,7 @@ def open_source(
     config: object,
     device: torch.device,
     serialization: ImageCoefficientSerialization,
+    rejection_configuration: RejectionFamilyConfiguration,
 ) -> FrameSparseDocumentsSource:
     """Open the configured frame list once and allocate two live slots."""
 
@@ -495,13 +492,6 @@ def open_source(
         raise ValueError("relative-epsilon continuous bounds are invalid")
     if not 0.0 <= anchor_probability <= 1.0:
         raise ValueError("relative-epsilon anchor probability is invalid")
-    minimum_embedded_scales = int(values["minimum_embedded_scales"])
-    if minimum_embedded_scales < 1:
-        raise ValueError(
-            "minimum_embedded_scales must be at least 1 (the "
-            "approximation scale is always embedded)"
-        )
-    rejection_family = parse_rejection_family(values["rejection_family"])
     if "frames_manifest" in values:
         frame_paths = _manifest_frame_paths(
             Path(str(values["frames_manifest"]))
@@ -550,8 +540,7 @@ def open_source(
         target_coarsest_dimension=target,
         cells_per_brick=serialization.cells_per_brick,
         dtype=dtype,
-        minimum_embedded_scales=minimum_embedded_scales,
-        rejection_family=rejection_family,
+        rejection_family=rejection_configuration,
         epsilon_sampling_seed=int(schedule["sampling_seed"]),
         epsilon_anchor_probability=anchor_probability,
         epsilon_minimum_log2=math.log2(minimum),
@@ -658,19 +647,6 @@ def stage_batch(
             ),
             w_concentration_bounds=rejection.w_concentration_bounds,
             budget_bounds=rejection.budget_bounds,
-        )
-        # analytic_sparse_haar rejection-parameter column order:
-        # log-epsilon, w_own, w_sibling_deviation, w_concentration,
-        # budget-as-float (-1.0 = no budget).
-        rejection_parameters = torch.stack(
-            (
-                log_relative_epsilon,
-                rejection_w_own,
-                rejection_w_sibling_deviation,
-                rejection_w_concentration,
-                rejection_budget.to(torch.float32),
-            ),
-            dim=1,
         )
         per_scale_values = [[] for _ in range(level + 1)]
         per_scale_ordinals = [[] for _ in range(level + 1)]
@@ -854,12 +830,9 @@ def stage_batch(
                 log_critical_epsilon=floor_edges,
                 successor_masks=floor_masks,
                 log_relative_epsilon=log_relative_epsilon,
-                w_own=rejection_w_own,
-                w_sibling_deviation=rejection_w_sibling_deviation,
-                w_concentration=rejection_w_concentration,
-                budget=rejection_budget,
-                tiebreak_seed=rejection_tiebreak_seed,
-                minimum_embedded_scales=source.minimum_embedded_scales,
+                minimum_threshold_scale=(
+                    source.rejection_family.minimum_threshold_scale
+                ),
                 document_count=count,
                 scale_count=scale_count,
             )
@@ -987,7 +960,17 @@ def stage_batch(
             ),
             ground_truth_scale_nonzero_counts=nonzero_counts,
             log_relative_epsilon=log_relative_epsilon,
-            rejection_parameters=rejection_parameters,
+            rejection_w_own=rejection_w_own,
+            rejection_w_sibling_deviation=rejection_w_sibling_deviation,
+            rejection_w_concentration=rejection_w_concentration,
+            rejection_budget=rejection_budget,
+            rejection_tiebreak_seed=rejection_tiebreak_seed,
+            rejection_minimum_threshold_scale=(
+                source.rejection_family.minimum_threshold_scale
+            ),
+            rejection_budget_minimum_scale=(
+                source.rejection_family.budget_minimum_scale
+            ),
             coefficient_layout_geometry=coefficient_layout_geometry,
             source_kind_ids=torch.full(
                 (count,), FRAME_KIND, dtype=torch.int64, device=device
@@ -1020,7 +1003,9 @@ def retire_batch(
     like the analytic production path.
     """
 
-    source.slots[staged.slot_index].completion.synchronize()
+    torch.cuda.current_stream(source.device).wait_event(
+        source.slots[staged.slot_index].completion
+    )
     return staged.coefficients
 
 

@@ -11,12 +11,6 @@ from src.data.analytic_sparse_haar import (
     PackedAnalyticFieldGeometry,
     PackedSparseHaarWorkspace,
     PackedSparseHaarCoefficients,
-    REJECTION_PARAMETER_COLUMN_BUDGET,
-    REJECTION_PARAMETER_COLUMN_LOG_EPSILON,
-    REJECTION_PARAMETER_COLUMN_W_CONCENTRATION,
-    REJECTION_PARAMETER_COLUMN_W_OWN,
-    REJECTION_PARAMETER_COLUMN_W_SIBLING_DEVIATION,
-    REJECTION_PARAMETER_WIDTH,
     allocate_sparse_haar_workspace,
     bind_sparse_haar_publication,
 )
@@ -26,11 +20,7 @@ from src.data.analytic_sparse_haar_triton import (
 from src.data.analytic_source_operands_triton import (
     finalize_mixed_source_operands,
 )
-from src.data.configuration import (
-    RejectionFamilyConfiguration,
-    load_data_source_configuration,
-    parse_rejection_family,
-)
+from src.data.configuration import load_data_source_configuration
 from src.data.dragon_field_artifact import load_dragon_field_artifact
 from src.data.image_serialization import ImageCoefficientSerialization
 from src.data.source_sampling_aot import (
@@ -57,6 +47,7 @@ from src.data.tinystories_sparse_page_program import (
     open_tinystories_sparse_page_source,
 )
 from src.data.ztc_publication import (
+    RejectionFamilyConfiguration,
     draw_rejection_operands,
     plan_sampled_epsilon_publication,
 )
@@ -102,7 +93,9 @@ class _SourceSlot:
     device_relative_epsilon: torch.Tensor
     device_analysis_relative_epsilon: torch.Tensor
     device_log_relative_epsilon: torch.Tensor
-    device_rejection_parameters: torch.Tensor
+    device_rejection_w_own: torch.Tensor
+    device_rejection_w_sibling_deviation: torch.Tensor
+    device_rejection_w_concentration: torch.Tensor
     device_rejection_budget: torch.Tensor
     device_rejection_tiebreak_seed: torch.Tensor
     pruned_values: torch.Tensor
@@ -171,7 +164,6 @@ class AnalyticSparseMultiLODSource:
     epsilon_minimum_log2: float
     epsilon_maximum_log2: float
     epsilon_anchors: torch.Tensor
-    minimum_embedded_scales: int
     rejection_family: RejectionFamilyConfiguration
     channels: int
     cells_per_brick: int
@@ -426,11 +418,14 @@ def _empty_slot(
         device_log_relative_epsilon=torch.empty(
             documents, dtype=torch.float32, device=device
         ),
-        device_rejection_parameters=torch.empty(
-            documents,
-            REJECTION_PARAMETER_WIDTH,
-            dtype=torch.float32,
-            device=device,
+        device_rejection_w_own=torch.empty(
+            documents, dtype=torch.float32, device=device
+        ),
+        device_rejection_w_sibling_deviation=torch.empty(
+            documents, dtype=torch.float32, device=device
+        ),
+        device_rejection_w_concentration=torch.empty(
+            documents, dtype=torch.float32, device=device
         ),
         device_rejection_budget=torch.empty(
             documents, dtype=torch.int64, device=device
@@ -485,6 +480,7 @@ def open_source(
     config: object,
     device: torch.device,
     serialization: ImageCoefficientSerialization,
+    rejection_configuration: RejectionFamilyConfiguration,
 ) -> AnalyticSparseMultiLODSource:
     """Open configured artifacts once and allocate two live tensor arenas."""
 
@@ -556,13 +552,6 @@ def open_source(
         raise ValueError("relative-epsilon continuous bounds are invalid")
     if not 0.0 <= epsilon_anchor_probability <= 1.0:
         raise ValueError("relative-epsilon anchor probability is invalid")
-    minimum_embedded_scales = int(values["minimum_embedded_scales"])
-    if minimum_embedded_scales < 1:
-        raise ValueError(
-            "minimum_embedded_scales must be at least 1 (the "
-            "approximation scale is always embedded)"
-        )
-    rejection_family = parse_rejection_family(values["rejection_family"])
     workspace_configurations = tuple(
         _mapping(configured["workspace"])
         for configured in (dragon, text)
@@ -668,8 +657,7 @@ def open_source(
             dtype=torch.float32,
             device=device,
         ),
-        minimum_embedded_scales=minimum_embedded_scales,
-        rejection_family=rejection_family,
+        rejection_family=rejection_configuration,
         channels=int(reference["channels"]),
         cells_per_brick=serialization.cells_per_brick,
         artifact_float_values=artifact_float,
@@ -925,21 +913,14 @@ def _stage_operands(
             w_concentration_bounds=rejection.w_concentration_bounds,
             budget_bounds=rejection.budget_bounds,
         )
-        rejection_parameters = slot.device_rejection_parameters[:count]
-        rejection_parameters[:, REJECTION_PARAMETER_COLUMN_LOG_EPSILON].copy_(
-            slot.device_log_relative_epsilon[:count]
-        )
-        rejection_parameters[:, REJECTION_PARAMETER_COLUMN_W_OWN].copy_(
+        slot.device_rejection_w_own[:count].copy_(
             rejection_w_own
         )
-        rejection_parameters[
-            :, REJECTION_PARAMETER_COLUMN_W_SIBLING_DEVIATION
-        ].copy_(rejection_w_sibling_deviation)
-        rejection_parameters[
-            :, REJECTION_PARAMETER_COLUMN_W_CONCENTRATION
-        ].copy_(rejection_w_concentration)
-        rejection_parameters[:, REJECTION_PARAMETER_COLUMN_BUDGET].copy_(
-            rejection_budget.to(torch.float32)
+        slot.device_rejection_w_sibling_deviation[:count].copy_(
+            rejection_w_sibling_deviation
+        )
+        slot.device_rejection_w_concentration[:count].copy_(
+            rejection_w_concentration
         )
         slot.device_rejection_budget[:count].copy_(rejection_budget)
         slot.device_rejection_tiebreak_seed[:count].copy_(
@@ -997,8 +978,22 @@ def _stage_operands(
             staged.coefficients = bind_sparse_haar_publication(
                 geometry,
                 slot.workspace,
-                rejection_parameters=(
-                    slot.device_rejection_parameters[:count]
+                rejection_w_own=slot.device_rejection_w_own[:count],
+                rejection_w_sibling_deviation=(
+                    slot.device_rejection_w_sibling_deviation[:count]
+                ),
+                rejection_w_concentration=(
+                    slot.device_rejection_w_concentration[:count]
+                ),
+                rejection_budget=slot.device_rejection_budget[:count],
+                rejection_tiebreak_seed=(
+                    slot.device_rejection_tiebreak_seed[:count]
+                ),
+                rejection_minimum_threshold_scale=(
+                    source.rejection_family.minimum_threshold_scale
+                ),
+                rejection_budget_minimum_scale=(
+                    source.rejection_family.budget_minimum_scale
                 ),
             )
             staged.coefficient_workspace = slot.workspace
@@ -1202,18 +1197,9 @@ def _publish_sampled_epsilon_support(
             log_critical_epsilon=edges,
             successor_masks=workspace.successor_masks[:row_count],
             log_relative_epsilon=geometry.log_relative_epsilon,
-            w_own=slot.device_rejection_parameters[
-                :documents, REJECTION_PARAMETER_COLUMN_W_OWN
-            ],
-            w_sibling_deviation=slot.device_rejection_parameters[
-                :documents, REJECTION_PARAMETER_COLUMN_W_SIBLING_DEVIATION
-            ],
-            w_concentration=slot.device_rejection_parameters[
-                :documents, REJECTION_PARAMETER_COLUMN_W_CONCENTRATION
-            ],
-            budget=slot.device_rejection_budget[:documents],
-            tiebreak_seed=slot.device_rejection_tiebreak_seed[:documents],
-            minimum_embedded_scales=source.minimum_embedded_scales,
+            minimum_threshold_scale=(
+                source.rejection_family.minimum_threshold_scale
+            ),
             document_count=documents,
             scale_count=scales,
         )
@@ -1250,12 +1236,26 @@ def _publish_sampled_epsilon_support(
         scale_offsets.copy_(plan.scale_offsets)
         slot.pruned_logical_row_count.copy_(plan.logical_row_count)
         slot.status_event.record(source.stream)
-    slot.status_event.synchronize()
+    torch.cuda.current_stream(source.device).wait_event(slot.status_event)
     reference = bind_sparse_haar_publication(
         geometry,
         workspace,
         row_count=row_count,
-        rejection_parameters=slot.device_rejection_parameters[:documents],
+        rejection_w_own=slot.device_rejection_w_own[:documents],
+        rejection_w_sibling_deviation=(
+            slot.device_rejection_w_sibling_deviation[:documents]
+        ),
+        rejection_w_concentration=(
+            slot.device_rejection_w_concentration[:documents]
+        ),
+        rejection_budget=slot.device_rejection_budget[:documents],
+        rejection_tiebreak_seed=slot.device_rejection_tiebreak_seed[:documents],
+        rejection_minimum_threshold_scale=(
+            source.rejection_family.minimum_threshold_scale
+        ),
+        rejection_budget_minimum_scale=(
+            source.rejection_family.budget_minimum_scale
+        ),
     )
     return replace(
         reference,
@@ -1294,10 +1294,32 @@ def retire_batch(
                     staged.geometry,
                     slot.workspace,
                     row_count=row_count,
-                    rejection_parameters=(
-                        slot.device_rejection_parameters[
+                    rejection_w_own=slot.device_rejection_w_own[
+                        : staged.document_count
+                    ],
+                    rejection_w_sibling_deviation=(
+                        slot.device_rejection_w_sibling_deviation[
                             : staged.document_count
                         ]
+                    ),
+                    rejection_w_concentration=(
+                        slot.device_rejection_w_concentration[
+                            : staged.document_count
+                        ]
+                    ),
+                    rejection_budget=slot.device_rejection_budget[
+                        : staged.document_count
+                    ],
+                    rejection_tiebreak_seed=(
+                        slot.device_rejection_tiebreak_seed[
+                            : staged.document_count
+                        ]
+                    ),
+                    rejection_minimum_threshold_scale=(
+                        source.rejection_family.minimum_threshold_scale
+                    ),
+                    rejection_budget_minimum_scale=(
+                        source.rejection_family.budget_minimum_scale
                     ),
                 )
             return staged.coefficients
@@ -1344,8 +1366,30 @@ def retire_batch(
         staged.coefficients = bind_sparse_haar_publication(
             staged.geometry,
             slot.workspace,
-            rejection_parameters=(
-                slot.device_rejection_parameters[: staged.document_count]
+            rejection_w_own=slot.device_rejection_w_own[
+                : staged.document_count
+            ],
+            rejection_w_sibling_deviation=(
+                slot.device_rejection_w_sibling_deviation[
+                    : staged.document_count
+                ]
+            ),
+            rejection_w_concentration=(
+                slot.device_rejection_w_concentration[
+                    : staged.document_count
+                ]
+            ),
+            rejection_budget=slot.device_rejection_budget[
+                : staged.document_count
+            ],
+            rejection_tiebreak_seed=slot.device_rejection_tiebreak_seed[
+                : staged.document_count
+            ],
+            rejection_minimum_threshold_scale=(
+                source.rejection_family.minimum_threshold_scale
+            ),
+            rejection_budget_minimum_scale=(
+                source.rejection_family.budget_minimum_scale
             ),
         )
         staged.coefficient_workspace = slot.workspace

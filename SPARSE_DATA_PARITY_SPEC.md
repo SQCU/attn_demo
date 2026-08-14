@@ -197,7 +197,7 @@ their *unauthorized drift* was the defect, not their existence):
 ## Epsilon input publication
 
 The model input is the sampled-epsilon subtree: a row is published iff
-its scale is below `minimum_embedded_scales` or its parent's measured
+its scale is below `rejection.minimum_threshold_scale` or its parent's measured
 critical edge meets the document's sampled epsilon (ancestor-closed by
 edge monotonicity); successor-mask bits follow the same predicate, so
 masks and membership agree exactly. The analysis-minimum tree exists
@@ -209,7 +209,7 @@ points only.
 
 ## Minimum embedded scales (declared knob; sweep authored, not run)
 
-`minimum_embedded_scales` (required in every sparse source
+`rejection.minimum_threshold_scale` (required in every selected sparse dataset
 configuration, integer >= 1) pins the coarsest N scales into every
 sampled-epsilon publication regardless of the sampled threshold:
 survival gains `scale < N` and successor-mask bits for children below N
@@ -226,52 +226,34 @@ A hypothetical parameter sweep is AUTHORED AND DELIBERATELY NOT RUN:
 from these configurations; running them is a future decision, not an
 implication of their existence.
 
-## Rejection transformation: parameterized family, in-channel, policy-deferred
+## Rejection transformation: after a field estimate, identically at A and B
 
-There is no non-arbitrary scalar for how hard to apply coefficient
-rejection: any budgeted selection is a global order statistic over
-scores, and every softening of it carries a sweep parameter. The
-design therefore declares a parameterized family instead of choosing a
-value:
+Ground-truth coefficient publication and learned route rejection are not one
+operation. The data source first publishes the ordinary sampled-epsilon ZTC
+subtree in O(retained rows). The parameterized rejection family then consumes
+either the exact field or an A/B estimated field and transforms each valid
+four-child logit group using own-edge, sibling-deviation, and sibling-dispersion
+weights. It cannot reject a coefficient before a field estimate exists.
 
-- The publication/route decision is a linear transformation on
-  per-edge scores — own survival logit, deviation from the sibling
-  group, sibling-concentration (local-floor) term — together with the
-  sampled epsilon. The independent-threshold rule is the family member
-  with weights (1, 0, 0).
-- Pretraining samples the parameter vector per document from declared
-  ranges wide enough to be unregretted across natural inputs
-  (multiply-reencoded imagery, computer graphics with deliberate
-  artifacts, raw and pre-denoised sensor outputs). Epsilon sampling is
-  log-normal with a top end well above one; range edges are degeneracy
-  bounds, not targets.
-- The sampled parameters are published in-channel as document metadata,
-  in the same arrangement as the metadata RVQ tokens prefixing the
-  coefficient embeddings: the regime is part of the code stream and is
-  read, never inferred.
-- Selecting within the family is deferred to a later policy-optimization
-  phase: a learned policy chooses the dropout transformation
-  context-conditionally against its scoring objective. Pretraining owes
-  only coverage and explicitness; no single parameter value is ever
-  blessed as a decision.
+The selected top-level dataset configuration is the sole authority for the
+family. The data module parses it once and passes that same configuration to the
+selected producer; mixture-member configurations cannot inject or override it.
+Per-document draws retain native float32/int64 operands, including the random
+stream and budget, and the public B encoding carries those operands so decode
+repeats the same route.
 
-The family applies at both presentation sites — the pre-encoder (A)
-and pre-decoder (B) presentations are produced by the same functional
-under declared tuples, never by different rules — so trainer and
-evaluation are behaviorally uniform by construction. The family
-contains the historical budgeted behavior as a coordinate: with zero
-mass on epsilon-choice and sibling terms, selection degenerates to
-uniform draws within scales, coarse first, until the embedding budget
-exhausts — scale-prefix truncation as a declared member, not a
-composed legacy filter. Because every member is a linear
-transformation on scores, one input signal yields continuous families
-of degraded coefficient-patch literals across embedding budgets, each
-stamped in-channel with its producing tuple; the later policy phase
-optimizes over a smooth action space rather than a program space.
+A and B import the same ``rejection_mask_from_logits`` functional from
+`src.data.ztc_publication`. A applies its result to the shallow coefficient
+projection before the encoder backbone. B applies it to the encoded field before
+decoder embedding/backbone execution. Their role-specific losses do not create
+role-specific route rules.
 
-All of it lives in the one publication functional
-(`src.data.ztc_publication`) as explicit operands, and in the source
-configurations as declared sampling ranges; no second rule site.
+A finite budget is an expected retained-row budget per document and frontier
+scale. It is sampled with counted scatter/gather operations rather than a sorted
+global top-k. ``budget_minimum_scale`` is an explicit dataset configuration
+coordinate; every earlier scale is outside budget sampling, so approximation
+and configured coarse-prefix rows cannot be deleted. The no-budget coordinate
+and weights `(1, 0, 0)` preserve the ordinary field-threshold behavior.
 
 ## Out-of-scope siblings (recorded dispositions)
 

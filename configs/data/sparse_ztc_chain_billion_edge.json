@@ -4,6 +4,15 @@
     "edge_power": 30,
     "coarsest_power": 4,
     "channels": 3,
-    "initial_document_capacity": 128
+    "initial_document_capacity": 128,
+    "rejection": {
+      "minimum_threshold_scale": 1,
+      "budget_minimum_scale": 1,
+      "w_own": 1.0,
+      "w_sibling_deviation": 0.0,
+      "w_concentration": 0.0,
+      "budget": null,
+      "sampling_seed": 20260813
+    }
   }
 }

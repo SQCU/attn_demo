@@ -8,15 +8,28 @@ import torch
 import triton
 import triton.language as tl
 
+from src.data.ztc_publication import (
+    rejection_mask_from_logits,
+    rejection_valid_child_mask,
+)
+
 
 @triton.jit
 def _forward_kernel(
     locations,
     precisions,
+    scales,
     document_ids,
+    ordinals,
     row_base,
     logical_row_count,
     document_log_epsilon,
+    field_geometry,
+    w_own,
+    w_sibling_deviation,
+    w_concentration,
+    minimum_threshold_scale,
+    scale_count,
     selected_masks,
     ROW_CAPACITY: tl.constexpr,
     ROW_PROGRAMS: tl.constexpr,
@@ -28,14 +41,39 @@ def _forward_kernel(
     while start < terminal:
         row = start + tl.arange(0, BLOCK)
         live = row < terminal
+        scale = tl.load(scales + base + row, mask=live, other=0)
         document = tl.load(document_ids + base + row, mask=live, other=0)
+        ordinal = tl.load(ordinals + base + row, mask=live, other=0)
         epsilon = tl.load(document_log_epsilon + document, mask=live, other=0.0)
-        selected = tl.zeros(row.shape, tl.int32)
-        for edge in range(4):
-            location = tl.load(locations + row * 4 + edge, mask=live, other=0.0)
-            precision = tl.load(precisions + row * 4 + edge, mask=live, other=0.0)
-            edge_logit = (location - epsilon) * precision
-            selected |= (edge_logit > 0).to(tl.int32) << edge
+        valid_mask = rejection_valid_child_mask(
+            scale, ordinal, document, field_geometry, scale_count
+        )
+        location_0 = tl.load(locations + row * 4, mask=live, other=0.0)
+        location_1 = tl.load(locations + row * 4 + 1, mask=live, other=0.0)
+        location_2 = tl.load(locations + row * 4 + 2, mask=live, other=0.0)
+        location_3 = tl.load(locations + row * 4 + 3, mask=live, other=0.0)
+        precision_0 = tl.load(precisions + row * 4, mask=live, other=0.0)
+        precision_1 = tl.load(precisions + row * 4 + 1, mask=live, other=0.0)
+        precision_2 = tl.load(precisions + row * 4 + 2, mask=live, other=0.0)
+        precision_3 = tl.load(precisions + row * 4 + 3, mask=live, other=0.0)
+        own = tl.load(w_own + document, mask=live, other=1.0)
+        sibling = tl.load(
+            w_sibling_deviation + document, mask=live, other=0.0
+        )
+        concentration = tl.load(
+            w_concentration + document, mask=live, other=0.0
+        )
+        selected = rejection_mask_from_logits(
+            (location_0 - epsilon) * precision_0,
+            (location_1 - epsilon) * precision_1,
+            (location_2 - epsilon) * precision_2,
+            (location_3 - epsilon) * precision_3,
+            valid_mask,
+            own,
+            sibling,
+            concentration,
+            scale + 1 < minimum_threshold_scale,
+        )
         tl.store(selected_masks + row, selected, mask=live)
         start += ROW_PROGRAMS * BLOCK
 
@@ -72,10 +110,18 @@ def allocate_counted_epsilon_ztc_mask_workspace(
 def fill_counted_epsilon_ztc_argmax_masks(
     locations: torch.Tensor,
     precisions: torch.Tensor,
+    scales: torch.Tensor,
     document_ids: torch.Tensor,
+    ordinals: torch.Tensor,
     row_base: torch.Tensor,
     logical_row_count: torch.Tensor,
     document_log_epsilon: torch.Tensor,
+    field_geometry: torch.Tensor,
+    w_own: torch.Tensor,
+    w_sibling_deviation: torch.Tensor,
+    w_concentration: torch.Tensor,
+    minimum_threshold_scale: int,
+    scale_count: int,
     selected_masks: torch.Tensor,
 ) -> None:
     """Publish deterministic estimator masks into the counted carrier."""
@@ -85,10 +131,18 @@ def fill_counted_epsilon_ztc_argmax_masks(
     _forward_kernel[(row_programs,)](
         locations,
         precisions,
+        scales,
         document_ids,
+        ordinals,
         row_base,
         logical_row_count,
         document_log_epsilon,
+        field_geometry,
+        w_own,
+        w_sibling_deviation,
+        w_concentration,
+        minimum_threshold_scale,
+        scale_count,
         selected_masks,
         ROW_CAPACITY=row_capacity,
         ROW_PROGRAMS=row_programs,

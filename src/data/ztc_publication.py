@@ -1,117 +1,32 @@
-"""The one home of sparse ZTC coefficient publication semantics.
+"""Shared sparse ZTC presentation and post-estimator rejection functionals.
 
-Owner rule: the survival/closure/mask/packing semantics that decide which
-measured coefficient rows a source publishes as model input live in this
-module only.  Data sources arrange operands (arenas, streams, storage,
-layout) and call these functions; they never re-implement the rules
-locally.  Production kernels remain the measurement engine (visited-tree
-construction and critical-edge measurement for estimator supervision);
-publication decisions do not live there either.
+There are two operations here and their order is deliberate.
 
-Parameterized rejection family
-------------------------------
+``plan_sampled_epsilon_publication`` converts a measured, subtree-monotone
+critical-epsilon field into the ground-truth sampled-epsilon coefficient
+presentation. It is an O(rows) scatter/gather plan: no sorting, per-scale
+Python loop, host read, or dense logical-domain mask.
 
-Publication is one linear scoring family over the floor-measured
-logits, evaluated under an explicit per-document operand tuple
-``(log_sampled_epsilon, w_own, w_sibling_deviation, w_concentration,
-budget, tiebreak_seed)`` plus the global ``minimum_embedded_scales``.
-For child slot ``i`` of row ``r`` in document ``d``:
+The rejection family consumes field logits only after A or B has estimated a
+field. ``rejection_mask_from_logits`` is the single Triton functional imported
+by both route sites. The three configured weights transform own-edge log odds,
+sibling deviation, and sibling dispersion. A finite budget is sampled as an
+expected retained-row count independently for each document/scale frontier;
+``budget_minimum_scale`` protects every earlier scale, including all
+approximation/root rows. Budget sampling is a pair of counted scatter/gather
+kernels and never a global order statistic.
 
-    score_i(r) = w_own * (edge_i - log_epsilon_d)
-               + w_sibling_deviation * (edge_i - mean_r)
-               + w_concentration * dispersion_r
-
-where ``edge_i`` is row ``r``'s floor-measured critical edge for child
-slot ``i``, ``mean_r`` is the mean edge over the row's VALID child
-slots, and ``dispersion_r`` is the mean absolute deviation of the
-valid edges from ``mean_r``.  Slot validity source: bit ``i`` of the
-row's floor-measured successor mask.  The production kernels pack that
-mask from the reduced child-presence columns
-(``pack_reduced_ztc_masks`` in ``sparse_haar_functional``) and the
-frame source packs it from its ``descend`` visitation flags, so a set
-bit is exactly "the child row exists in the visited floor arena" --
-the same four-child validity every caller already relies on.  Scoring
-uses only linear and absolute ops over the logits; masking is
-vectorized selection, never per-element control flow.
-
-Survival is ancestor-closed for arbitrary weights by construction: a
-scale-major wavefront admits scales coarse to fine, ``S`` sequential
-steps, fully vectorized within each scale.  A row at scale
-``s >= minimum_embedded_scales`` survives iff its parent row survived
-AND its parent's score for its child slot is >= 0.  A row at a forced
-scale (``s < minimum_embedded_scales``) survives iff its parent
-survived; scale 0 always survives, so by induction forced scales are
-always admitted, subject only to the budget below.
-
-Budget: when ``budget_d >= 0`` (``-1`` is the no-budget sentinel),
-admission stays scale-major; within one scale the rows that pass the
-wavefront gate are ranked per document by score, descending, with a
-uniform random tiebreak, and admitted while the document's remaining
-budget lasts.  Once the budget exhausts, every finer scale admits
-nothing for that document: an admitted child always requires an
-admitted parent, so the frontier simply ends.  Forced scales are
-admitted first in the same scale-major order and COUNT AGAINST the
-budget -- the budget is an embedding budget over published rows, so a
-budget smaller than the forced-scale row count truncates even the
-forced scales (scale-0 rows rank on the tiebreak alone; their
-admission score is defined as zero because they have no parent edge).
-At the ``(w_own=0, w_sibling_deviation=0, w_concentration=0)``
-coordinate every gating score is an exact signed zero, so the gate
-passes everything and ranking degenerates to the uniform tiebreak:
-scale-prefix truncation with uniform in-scale draws, the historical
-budgeted behavior as a declared family member.
-
-Tiebreak stream: a stateless counter hash mirroring
-``src/data/source_epsilon_sampling_triton.py`` (the ``_mix_u64``
-split-mix finalizer and top-24-bit uniform), evaluated bit-exactly in
-int64 torch ops.  Per row:
-``u24(mix(mix((scale ^ tiebreak_seed_d) ^ REJECTION_TIEBREAK_STREAM)
-^ ordinal))``.  The stream constant ``0xA4093822299F31D0`` continues
-the pi-hex-digit stream family begun by the epsilon sampler's selector
-(``0x243F6A88...``) and payload (``0x13198A2E...``) constants, as do
-the per-document draw streams below.
-
-Identity coordinate bit-compatibility (verified by argument): at
-``(w_own=1, w_sibling_deviation=0, w_concentration=0, no budget)``
-this plan reproduces the previous flat rule bit for bit.
-
-- Score: every measured edge is finite (both producers clamp the
-  relative magnitude to float32 tiny before the log), so the
-  zero-weight terms are exact signed zeros, ``1.0 * x == x``, and the
-  sum equals ``edge_i - log_epsilon_d`` exactly; IEEE subtraction of
-  unequal floats never rounds to zero (gradual underflow), so
-  ``score >= 0`` iff ``edge >= log_epsilon`` -- the previous per-row
-  predicate.
-- Parent-AND is implied by subtree-max monotonicity: a parent's own
-  qualifying edge is the maximum magnitude over its subtree, which
-  bounds every descendant's qualifying edge from above, so whenever a
-  row's edge test passes, its parent's test passed too (and every
-  scale below ``minimum_embedded_scales`` is admitted
-  unconditionally).  The wavefront therefore admits exactly
-  ``scale < minimum_embedded_scales or parent_edge >= log_epsilon``.
-- Successor masks: bit ``i`` of a surviving row is re-derived as "the
-  child row at slot ``i`` survived", ANDed with floor membership.  A
-  floor bit is set exactly when the child row exists in the arena, and
-  at the identity coordinate that child survives iff its scale is
-  forced or its parent edge meets the threshold -- exactly the
-  previous ``edge >= log_epsilon | forced_children`` bits under the
-  same floor AND.
-- Compaction, destinations, offsets, and the logical-row-count
-  machinery are unchanged and consume the identical survival vector.
-
-Every function is pure torch over explicit operands: no configuration
-reads, no ambient state, no stream or device management.  Callers
-invoke them under their own device/stream scope.  One boundary note:
-the wavefront must slice the scale-major arena per scale, so the plan
-performs one small device-to-host read of the per-scale boundaries;
-both callers are already host-synchronized with production when they
-plan publication (the analytic path reads the production status first,
-the frame path is host-driven).
+The selected dataset configuration is parsed once by the sparse data module.
+Sources receive that same immutable value only to draw explicit per-document
+operands; they do not parse member configurations or define another policy.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 import torch
+import triton
+import triton.language as tl
 
 
 # Stream constants continue the pi-hex-digit family of
@@ -128,6 +43,310 @@ REJECTION_NO_BUDGET = -1
 
 _UNIFORM24_SCALE = 1.0 / 16777216.0
 _UNBOUNDED_BUDGET = 1 << 62
+
+
+@dataclass(frozen=True, slots=True)
+class RejectionFamilyConfiguration:
+    """One dataset-owned field-to-route sampling configuration.
+
+    ``minimum_threshold_scale`` protects the coarse prefix from the field-logit
+    threshold. ``budget_minimum_scale`` independently protects all earlier
+    scales from budget sampling. A finite budget is an expected retained-row
+    budget for each document/scale wave, not a serial global top-k.
+    """
+
+    sampling_seed: int
+    minimum_threshold_scale: int
+    budget_minimum_scale: int
+    w_own_bounds: tuple[float, float]
+    w_sibling_deviation_bounds: tuple[float, float]
+    w_concentration_bounds: tuple[float, float]
+    budget_bounds: tuple[int, int] | None
+
+
+def _weight_bounds(value: object, name: str) -> tuple[float, float]:
+    if isinstance(value, Mapping):
+        low = float(value["minimum"])
+        high = float(value["maximum"])
+    else:
+        low = high = float(value)
+    if high < low:
+        raise ValueError(f"rejection {name} maximum is below its minimum")
+    return low, high
+
+
+def parse_rejection_family(section: object) -> RejectionFamilyConfiguration:
+    """Parse the selected dataset configuration's sole route authority."""
+
+    values = section if isinstance(section, Mapping) else vars(section)
+    budget = values["budget"]
+    if budget is None:
+        budget_bounds = None
+    elif isinstance(budget, Mapping):
+        low = int(budget["minimum"])
+        high = int(budget["maximum"])
+        if low < 0 or high < low:
+            raise ValueError("rejection budget bounds must be non-negative and ordered")
+        budget_bounds = (low, high)
+    else:
+        value = int(budget)
+        if value < 0:
+            raise ValueError("rejection budget must be non-negative")
+        budget_bounds = (value, value)
+    minimum_threshold_scale = int(values["minimum_threshold_scale"])
+    budget_minimum_scale = int(values["budget_minimum_scale"])
+    if minimum_threshold_scale < 1:
+        raise ValueError("minimum_threshold_scale must preserve scale zero")
+    if budget_minimum_scale < 1:
+        raise ValueError("budget_minimum_scale must preserve scale zero")
+    return RejectionFamilyConfiguration(
+        sampling_seed=int(values["sampling_seed"]),
+        minimum_threshold_scale=minimum_threshold_scale,
+        budget_minimum_scale=budget_minimum_scale,
+        w_own_bounds=_weight_bounds(values["w_own"], "w_own"),
+        w_sibling_deviation_bounds=_weight_bounds(
+            values["w_sibling_deviation"], "w_sibling_deviation"
+        ),
+        w_concentration_bounds=_weight_bounds(
+            values["w_concentration"], "w_concentration"
+        ),
+        budget_bounds=budget_bounds,
+    )
+
+
+@triton.jit
+def rejection_score(logit, mean, dispersion, w_own, w_sibling, w_concentration):
+    """The one scalar field-logit transformation imported by A and B."""
+
+    return (
+        w_own * logit
+        + w_sibling * (logit - mean)
+        + w_concentration * dispersion
+    )
+
+
+@triton.jit
+def rejection_mask_from_logits(
+    logit_0,
+    logit_1,
+    logit_2,
+    logit_3,
+    valid_mask,
+    w_own,
+    w_sibling,
+    w_concentration,
+    force_all,
+):
+    """Transform four field logits into one successor mask."""
+
+    count = (
+        ((valid_mask & 1) != 0).to(tl.float32)
+        + ((valid_mask & 2) != 0).to(tl.float32)
+        + ((valid_mask & 4) != 0).to(tl.float32)
+        + ((valid_mask & 8) != 0).to(tl.float32)
+    )
+    denominator = tl.maximum(count, 1.0)
+    mean = (
+        tl.where((valid_mask & 1) != 0, logit_0, 0.0)
+        + tl.where((valid_mask & 2) != 0, logit_1, 0.0)
+        + tl.where((valid_mask & 4) != 0, logit_2, 0.0)
+        + tl.where((valid_mask & 8) != 0, logit_3, 0.0)
+    ) / denominator
+    dispersion = (
+        tl.where((valid_mask & 1) != 0, tl.abs(logit_0 - mean), 0.0)
+        + tl.where((valid_mask & 2) != 0, tl.abs(logit_1 - mean), 0.0)
+        + tl.where((valid_mask & 4) != 0, tl.abs(logit_2 - mean), 0.0)
+        + tl.where((valid_mask & 8) != 0, tl.abs(logit_3 - mean), 0.0)
+    ) / denominator
+    selected = tl.zeros(valid_mask.shape, tl.int32)
+    selected |= (
+        rejection_score(
+            logit_0, mean, dispersion, w_own, w_sibling, w_concentration
+        )
+        >= 0.0
+    ).to(tl.int32)
+    selected |= (
+        rejection_score(
+            logit_1, mean, dispersion, w_own, w_sibling, w_concentration
+        )
+        >= 0.0
+    ).to(tl.int32) << 1
+    selected |= (
+        rejection_score(
+            logit_2, mean, dispersion, w_own, w_sibling, w_concentration
+        )
+        >= 0.0
+    ).to(tl.int32) << 2
+    selected |= (
+        rejection_score(
+            logit_3, mean, dispersion, w_own, w_sibling, w_concentration
+        )
+        >= 0.0
+    ).to(tl.int32) << 3
+    return tl.where(force_all, valid_mask, selected & valid_mask)
+
+
+@triton.jit
+def rejection_valid_child_mask(
+    scale,
+    ordinal,
+    document,
+    field_geometry,
+    scale_count,
+):
+    """Return the four geometrically valid children of one counted row."""
+
+    geometry = field_geometry + document * 5
+    height = tl.load(geometry)
+    width = tl.load(geometry + 1)
+    level = tl.load(geometry + 2)
+    cells_per_brick = tl.load(geometry + 3)
+    admitted = tl.load(geometry + 4)
+    child_scale = scale + 1
+    exponent = tl.where(child_scale <= 1, level, level - child_scale + 1)
+    span = 1 << tl.maximum(exponent, 0)
+    cells = ((height + span - 1) // span) * ((width + span - 1) // span)
+    child_capacity = tl.where(
+        child_scale < admitted,
+        (cells + cells_per_brick - 1) // cells_per_brick,
+        0,
+    )
+    valid = tl.zeros(scale.shape, tl.int32)
+    for slot in range(4):
+        child_ordinal = tl.where(scale == 0, ordinal, ordinal * 4 + slot)
+        slot_valid = (child_ordinal < child_capacity) & (
+            (scale != 0) | (slot == 0)
+        )
+        valid |= slot_valid.to(tl.int32) << slot
+    return tl.where(child_scale < scale_count, valid, 0)
+
+
+@triton.jit
+def _triton_mix_u64(value):
+    value ^= value >> 30
+    value *= tl.full(value.shape, 0xBF58476D1CE4E5B9, tl.uint64)
+    value ^= value >> 27
+    value *= tl.full(value.shape, 0x94D049BB133111EB, tl.uint64)
+    value ^= value >> 31
+    return value
+
+
+@triton.jit
+def _count_rejection_candidates_kernel(
+    selected_masks,
+    document_ids,
+    row_base,
+    logical_row_count,
+    candidate_counts,
+    ROW_CAPACITY: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    terminal = tl.minimum(tl.load(logical_row_count), ROW_CAPACITY)
+    live = row < terminal
+    base = tl.load(row_base)
+    document = tl.load(document_ids + base + row, mask=live, other=0)
+    selected = tl.load(selected_masks + row, mask=live, other=0).to(tl.int32)
+    count = (
+        (selected & 1)
+        + ((selected >> 1) & 1)
+        + ((selected >> 2) & 1)
+        + ((selected >> 3) & 1)
+    )
+    tl.atomic_add(candidate_counts + document, count, mask=live)
+
+
+@triton.jit
+def _sample_rejection_budget_kernel(
+    selected_masks,
+    document_ids,
+    scale_ids,
+    ordinals,
+    row_base,
+    logical_row_count,
+    budgets,
+    tiebreak_seeds,
+    candidate_counts,
+    budget_minimum_scale,
+    ROW_CAPACITY: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    terminal = tl.minimum(tl.load(logical_row_count), ROW_CAPACITY)
+    live = row < terminal
+    base = tl.load(row_base)
+    document = tl.load(document_ids + base + row, mask=live, other=0)
+    scale = tl.load(scale_ids + base + row, mask=live, other=0)
+    ordinal = tl.load(ordinals + base + row, mask=live, other=0)
+    selected = tl.load(selected_masks + row, mask=live, other=0).to(tl.int32)
+    budget = tl.load(budgets + document, mask=live, other=-1).to(tl.int64)
+    candidates = tl.load(
+        candidate_counts + document, mask=live, other=1
+    ).to(tl.float32)
+    probability = tl.minimum(
+        1.0,
+        tl.maximum(budget.to(tl.float32), 0.0) / tl.maximum(candidates, 1.0),
+    )
+    unconstrained = (budget < 0) | (scale + 1 < budget_minimum_scale)
+    seed = tl.load(tiebreak_seeds + document, mask=live, other=0).to(tl.uint64)
+    output = tl.zeros(row.shape, tl.int32)
+    for slot in range(4):
+        child = tl.where(scale == 0, ordinal, ordinal * 4 + slot).to(tl.uint64)
+        counter = (
+            seed
+            ^ child
+            ^ (scale + 1).to(tl.uint64)
+            ^ tl.full(row.shape, REJECTION_TIEBREAK_STREAM, tl.uint64)
+        )
+        draw = ((_triton_mix_u64(counter) >> 40) & 0xFFFFFF).to(tl.float32)
+        draw *= _UNIFORM24_SCALE
+        keep = unconstrained | (draw < probability)
+        bit_live = (((selected >> slot) & 1) != 0) & keep
+        output |= bit_live.to(tl.int32) << slot
+    tl.store(selected_masks + row, output, mask=live)
+
+
+def apply_counted_rejection_budget(
+    *,
+    selected_masks: torch.Tensor,
+    document_ids: torch.Tensor,
+    scale_ids: torch.Tensor,
+    ordinals: torch.Tensor,
+    row_base: torch.Tensor,
+    logical_row_count: torch.Tensor,
+    budgets: torch.Tensor,
+    tiebreak_seeds: torch.Tensor,
+    candidate_counts: torch.Tensor,
+    budget_minimum_scale: int,
+) -> None:
+    """Sample one expected per-scale row budget without sorting or host work."""
+
+    candidate_counts.zero_()
+    row_capacity = selected_masks.shape[0]
+    grid = (triton.cdiv(row_capacity, 128),)
+    _count_rejection_candidates_kernel[grid](
+        selected_masks,
+        document_ids,
+        row_base,
+        logical_row_count,
+        candidate_counts,
+        ROW_CAPACITY=row_capacity,
+        BLOCK=128,
+    )
+    _sample_rejection_budget_kernel[grid](
+        selected_masks,
+        document_ids,
+        scale_ids,
+        ordinals,
+        row_base,
+        logical_row_count,
+        budgets,
+        tiebreak_seeds,
+        candidate_counts,
+        budget_minimum_scale,
+        ROW_CAPACITY=row_capacity,
+        BLOCK=128,
+    )
 
 
 def _signed64(value: int) -> int:
@@ -354,125 +573,27 @@ def plan_sampled_epsilon_publication(
     log_critical_epsilon: torch.Tensor,
     successor_masks: torch.Tensor,
     log_relative_epsilon: torch.Tensor,
-    w_own: torch.Tensor,
-    w_sibling_deviation: torch.Tensor,
-    w_concentration: torch.Tensor,
-    budget: torch.Tensor,
-    tiebreak_seed: torch.Tensor,
-    minimum_embedded_scales: int,
+    minimum_threshold_scale: int,
     document_count: int,
     scale_count: int,
 ) -> SampledEpsilonPublicationPlan:
-    """Decide one measured arena's publication under the rejection family.
+    """Publish the ground-truth sampled-epsilon subtree in O(rows).
 
-    The single entry point both the analytic production arena and the
-    frame per-batch arena call: operands are the packed row identities,
-    the floor-measured critical edges and successor masks, and the
-    per-document rejection tuple (log sampled relative epsilon, the
-    three family weights, the int64 budget with the
-    ``REJECTION_NO_BUDGET`` sentinel, and the tiebreak seed).  Returns
-    the survival flags, stable compaction destinations, re-derived
-    successor masks, recompacted O(S*D) offsets, the device logical row
-    count, and the per-document admitted row counts.
+    This is source presentation, not the learned A/B rejection policy. The
+    measured critical field is subtree-monotone, so every row's parent-edge
+    comparison is independent and already entails ancestor closure. No scale
+    loop, sort, host read, or coefficient-capacity mask participates.
     """
 
     row_count = scale_ids.shape[0]
-    device = scale_ids.device
     log_epsilon = log_relative_epsilon.index_select(0, document_ids)
     parent_rows, child_slots = _parent_topology(
         scale_ids, document_ids, ordinals, document_count
     )
-    scores = sibling_rejection_scores(
-        log_critical_epsilon,
-        successor_masks,
-        log_epsilon,
-        w_own.index_select(0, document_ids),
-        w_sibling_deviation.index_select(0, document_ids),
-        w_concentration.index_select(0, document_ids),
+    parent_edges = log_critical_epsilon[parent_rows, child_slots]
+    survive = scale_ids.lt(minimum_threshold_scale) | parent_edges.ge(
+        log_epsilon
     )
-    admission_scores = torch.where(
-        scale_ids.ge(1),
-        scores[parent_rows, child_slots],
-        torch.zeros((), dtype=scores.dtype, device=device),
-    )
-    row_seed = tiebreak_seed.index_select(0, document_ids)
-    tiebreak = uniform_u24(
-        mix_u64(
-            mix_u64(
-                (scale_ids ^ row_seed)
-                ^ _signed64(REJECTION_TIEBREAK_STREAM)
-            )
-            ^ ordinals
-        )
-    )
-    remaining = torch.where(
-        budget.lt(0),
-        torch.full_like(budget, _UNBOUNDED_BUDGET),
-        budget,
-    )
-    boundaries = torch.searchsorted(
-        scale_ids,
-        torch.arange(
-            scale_count + 1, dtype=scale_ids.dtype, device=device
-        ),
-    ).cpu()
-    survive = torch.zeros(row_count, dtype=torch.bool, device=device)
-    rejected_priority = torch.full(
-        (), float("-inf"), dtype=scores.dtype, device=device
-    )
-    for scale in range(scale_count):
-        begin = int(boundaries[scale])
-        end = int(boundaries[scale + 1])
-        if begin == end:
-            continue
-        scale_documents = document_ids[begin:end]
-        if scale == 0:
-            eligible = torch.ones(
-                end - begin, dtype=torch.bool, device=device
-            )
-        else:
-            eligible = survive.index_select(0, parent_rows[begin:end])
-            if scale >= minimum_embedded_scales:
-                eligible = eligible & admission_scores[begin:end].ge(0.0)
-        priority = torch.where(
-            eligible, admission_scores[begin:end], rejected_priority
-        )
-        order = torch.argsort(tiebreak[begin:end], stable=True)
-        order = order.index_select(
-            0,
-            torch.argsort(
-                priority.index_select(0, order),
-                descending=True,
-                stable=True,
-            ),
-        )
-        order = order.index_select(
-            0,
-            torch.argsort(
-                scale_documents.index_select(0, order), stable=True
-            ),
-        )
-        ordered_documents = scale_documents.index_select(0, order)
-        group_starts = torch.searchsorted(
-            ordered_documents, ordered_documents
-        )
-        ranks = (
-            torch.arange(end - begin, dtype=torch.int64, device=device)
-            - group_starts
-        )
-        admitted_ordered = eligible.index_select(0, order) & ranks.lt(
-            remaining.index_select(0, ordered_documents)
-        )
-        admitted = torch.zeros(
-            end - begin, dtype=torch.bool, device=device
-        )
-        admitted.scatter_(0, order, admitted_ordered)
-        survive[begin:end] = admitted
-        spent = torch.zeros(
-            document_count, dtype=torch.int64, device=device
-        )
-        spent.scatter_add_(0, scale_documents, admitted.to(torch.int64))
-        remaining = remaining - spent
     survivors = survive.to(torch.int64)
     inclusive_rows = survivors.cumsum(0)
     destinations = torch.where(
@@ -480,16 +601,19 @@ def plan_sampled_epsilon_publication(
         inclusive_rows - 1,
         torch.full_like(inclusive_rows, row_count),
     )
-    child_contributions = torch.where(
-        scale_ids.ge(1) & survive,
-        torch.ones_like(child_slots) << child_slots,
-        torch.zeros_like(child_slots),
+    edge_bits = log_critical_epsilon.ge(log_epsilon[:, None]).to(torch.uint8)
+    threshold_masks = (
+        edge_bits[:, 0]
+        | (edge_bits[:, 1] << 1)
+        | (edge_bits[:, 2] << 2)
+        | (edge_bits[:, 3] << 3)
     )
-    child_bits = torch.zeros(
-        row_count, dtype=torch.int64, device=device
+    child_is_forced = scale_ids.add(1).lt(minimum_threshold_scale)
+    pruned_masks = successor_masks & torch.where(
+        child_is_forced,
+        torch.full_like(successor_masks, 15),
+        threshold_masks,
     )
-    child_bits.scatter_add_(0, parent_rows, child_contributions)
-    pruned_masks = successor_masks & child_bits.to(torch.uint8)
     counts = torch.zeros(
         scale_count * document_count,
         dtype=torch.int64,
@@ -527,11 +651,17 @@ __all__ = [
     "REJECTION_W_CONCENTRATION_STREAM",
     "REJECTION_W_OWN_STREAM",
     "REJECTION_W_SIBLING_DEVIATION_STREAM",
+    "RejectionFamilyConfiguration",
     "SampledEpsilonPublicationPlan",
+    "apply_counted_rejection_budget",
     "draw_rejection_operands",
     "mix_u64",
     "parent_critical_edges",
+    "parse_rejection_family",
     "plan_sampled_epsilon_publication",
+    "rejection_score",
+    "rejection_mask_from_logits",
+    "rejection_valid_child_mask",
     "sibling_rejection_scores",
     "uniform_u24",
 ]

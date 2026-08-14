@@ -1,12 +1,16 @@
 """Configured coefficient-native source for extreme sparse ZTC images."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import torch
 
 from src.data.image_serialization import ImageCoefficientSerialization
 from src.data.sparse_ztc_example import sparse_ztc_chain_image
+from src.data.ztc_publication import (
+    RejectionFamilyConfiguration,
+    draw_rejection_operands,
+)
 
 
 @dataclass(slots=True)
@@ -20,6 +24,7 @@ class StagedSparseZTCChainBatch:
 @dataclass(slots=True)
 class _SparseZTCChainSlot:
     sample_ids: torch.Tensor
+    device_sample_ids: torch.Tensor
     completion: torch.cuda.Event
     reuse: torch.cuda.Event
     acquired: bool = False
@@ -38,6 +43,7 @@ class SparseZTCChainSource:
     coarsest_power: int
     channels: int
     cells_per_brick: int
+    rejection_family: RejectionFamilyConfiguration
 
     def acquire_batch(
         self, document_count: int
@@ -52,6 +58,9 @@ class SparseZTCChainSource:
                 dtype=torch.int64,
                 device="cpu",
                 pin_memory=True,
+            )
+            slot.device_sample_ids = torch.empty(
+                document_count, dtype=torch.int64, device=self.device
             )
         slot.acquired = True
         self.next_slot = (index + 1) % 2
@@ -75,13 +84,40 @@ class SparseZTCChainSource:
             )
         slot = self.slots[staged.slot_index]
         with torch.cuda.device(self.device), torch.cuda.stream(self.stream):
-            staged.coefficients = sparse_ztc_chain_image(
+            device_sample_ids = slot.device_sample_ids[: staged.document_count]
+            device_sample_ids.copy_(staged.sample_ids, non_blocking=True)
+            coefficients = sparse_ztc_chain_image(
                 torch.empty(0, dtype=torch.float32, device=self.device),
                 edge_power=self.edge_power,
                 coarsest_power=self.coarsest_power,
                 document_count=staged.document_count,
                 channels=self.channels,
                 cells_per_brick=self.cells_per_brick,
+            )
+            rejection = self.rejection_family
+            w_own, w_sibling, w_concentration, budget, seed = (
+                draw_rejection_operands(
+                    device_sample_ids,
+                    sampling_seed=rejection.sampling_seed,
+                    w_own_bounds=rejection.w_own_bounds,
+                    w_sibling_deviation_bounds=(
+                        rejection.w_sibling_deviation_bounds
+                    ),
+                    w_concentration_bounds=rejection.w_concentration_bounds,
+                    budget_bounds=rejection.budget_bounds,
+                )
+            )
+            staged.coefficients = replace(
+                coefficients,
+                rejection_w_own=w_own,
+                rejection_w_sibling_deviation=w_sibling,
+                rejection_w_concentration=w_concentration,
+                rejection_budget=budget,
+                rejection_tiebreak_seed=seed,
+                rejection_minimum_threshold_scale=(
+                    rejection.minimum_threshold_scale
+                ),
+                rejection_budget_minimum_scale=rejection.budget_minimum_scale,
             )
             slot.completion.record(self.stream)
 
@@ -111,6 +147,7 @@ def open_source(
     config: object,
     device: torch.device,
     serialization: ImageCoefficientSerialization,
+    rejection_configuration: RejectionFamilyConfiguration,
 ) -> SparseZTCChainSource:
     values = config if isinstance(config, Mapping) else vars(config)
     document_capacity = int(values["initial_document_capacity"])
@@ -121,6 +158,9 @@ def open_source(
                 dtype=torch.int64,
                 device="cpu",
                 pin_memory=True,
+            ),
+            device_sample_ids=torch.empty(
+                document_capacity, dtype=torch.int64, device=device
             ),
             completion=torch.cuda.Event(blocking=False),
             reuse=torch.cuda.Event(blocking=False),
@@ -147,6 +187,7 @@ def open_source(
         coarsest_power=int(values["coarsest_power"]),
         channels=int(values["channels"]),
         cells_per_brick=serialization.cells_per_brick,
+        rejection_family=rejection_configuration,
     )
 
 

@@ -6,6 +6,8 @@ from typing import NamedTuple
 
 import torch
 
+from src.data.ztc_publication import apply_counted_rejection_budget
+
 from src.data.sparse_multilod import (
     SparseTreeExecution,
     SparseTreeRoute,
@@ -43,6 +45,13 @@ def execute_stable_counted_epsilon_ztc_route(
     target_route: SparseTreeRoute | None,
     target_log_critical_epsilon: torch.Tensor | None,
     estimator_selections: torch.Tensor | None,
+    rejection_w_own: torch.Tensor,
+    rejection_w_sibling_deviation: torch.Tensor,
+    rejection_w_concentration: torch.Tensor,
+    rejection_budget: torch.Tensor,
+    rejection_tiebreak_seed: torch.Tensor,
+    rejection_minimum_threshold_scale: int,
+    rejection_budget_minimum_scale: int,
     scale_count: int,
 ) -> CountedEpsilonZTCRoute:
     """Lower one shared A/B tree through reusable Kcap device state."""
@@ -103,6 +112,12 @@ def execute_stable_counted_epsilon_ztc_route(
                         row_base,
                         logical_count,
                         log_relative_epsilon,
+                        field_geometry,
+                        rejection_w_own,
+                        rejection_w_sibling_deviation,
+                        rejection_w_concentration,
+                        rejection_minimum_threshold_scale,
+                        scale_count,
                         target_documents,
                         target_scales,
                         target_ordinals,
@@ -117,12 +132,32 @@ def execute_stable_counted_epsilon_ztc_route(
                     fill_counted_epsilon_ztc_argmax_masks(
                         decoded_field.log_critical_epsilon,
                         decoded_field.precision,
+                        workspace.route_scale_ids,
                         documents,
+                        ordinals,
                         row_base,
                         logical_count,
                         log_relative_epsilon,
+                        field_geometry,
+                        rejection_w_own,
+                        rejection_w_sibling_deviation,
+                        rejection_w_concentration,
+                        rejection_minimum_threshold_scale,
+                        scale_count,
                         selected_masks,
                     )
+                apply_counted_rejection_budget(
+                    selected_masks=selected_masks,
+                    document_ids=documents,
+                    scale_ids=workspace.route_scale_ids,
+                    ordinals=ordinals,
+                    row_base=row_base,
+                    logical_row_count=logical_count,
+                    budgets=rejection_budget,
+                    tiebreak_seeds=rejection_tiebreak_seed,
+                    candidate_counts=workspace.rejection_candidate_counts,
+                    budget_minimum_scale=rejection_budget_minimum_scale,
+                )
             advance_counted_route(
                 workspace,
                 selected_masks,
@@ -143,6 +178,11 @@ def execute_stable_counted_epsilon_ztc_route(
         code.active_stage_counts,
         log_relative_epsilon,
         field_geometry,
+        rejection_w_own,
+        rejection_w_sibling_deviation,
+        rejection_w_concentration,
+        rejection_budget,
+        rejection_tiebreak_seed,
     ]
     if training:
         graph_tensors.extend((
@@ -203,6 +243,12 @@ def execute_stable_counted_epsilon_ztc_route(
             zero,
             workspace.logical_row_count,
             log_relative_epsilon,
+            field_geometry,
+            rejection_w_own,
+            rejection_w_sibling_deviation,
+            rejection_w_concentration,
+            rejection_minimum_threshold_scale,
+            scale_count,
             target_documents,
             target_scales,
             target_ordinals,

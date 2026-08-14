@@ -38,6 +38,10 @@ from .sources.sparse_ztc_chain import (
     StagedSparseZTCChainBatch,
     open_source as open_sparse_ztc_chain_source,
 )
+from .ztc_publication import (
+    RejectionFamilyConfiguration,
+    parse_rejection_family,
+)
 
 
 SPARSE_SCALE_NORMALIZATION_ROW_TAG = 4097
@@ -54,6 +58,13 @@ class SparseCoefficientAutoencodingBatch(NamedTuple):
     source_execution: SparseTreeExecution
     metadata_rvq_rows: PackedIntegerDescriptorRows
     log_relative_epsilon: torch.Tensor
+    rejection_w_own: torch.Tensor
+    rejection_w_sibling_deviation: torch.Tensor
+    rejection_w_concentration: torch.Tensor
+    rejection_budget: torch.Tensor
+    rejection_tiebreak_seed: torch.Tensor
+    rejection_minimum_threshold_scale: int
+    rejection_budget_minimum_scale: int
 
 
 class SparseMultiLODCorpusInitialization(NamedTuple):
@@ -233,6 +244,19 @@ def prepare_sparse_multilod_batch(
         source_execution=source_execution,
         metadata_rvq_rows=metadata_rvq_rows,
         log_relative_epsilon=ground_truth.log_relative_epsilon,
+        rejection_w_own=ground_truth.rejection_w_own,
+        rejection_w_sibling_deviation=(
+            ground_truth.rejection_w_sibling_deviation
+        ),
+        rejection_w_concentration=ground_truth.rejection_w_concentration,
+        rejection_budget=ground_truth.rejection_budget,
+        rejection_tiebreak_seed=ground_truth.rejection_tiebreak_seed,
+        rejection_minimum_threshold_scale=(
+            ground_truth.rejection_minimum_threshold_scale
+        ),
+        rejection_budget_minimum_scale=(
+            ground_truth.rejection_budget_minimum_scale
+        ),
     )
 
 
@@ -244,6 +268,7 @@ class SparseMultiLODDataModule:
     serialization: ImageCoefficientSerialization
     metadata_descriptor_width: int
     scale_normalization_fractional_bits: int
+    rejection_configuration: RejectionFamilyConfiguration
 
     def prepare_ground_truth_batch(
         self,
@@ -350,6 +375,7 @@ def open_sparse_multilod_data_module(
     """Bind one sparse coefficient producer without a dense adapter."""
 
     values = config if isinstance(config, Mapping) else vars(config)
+    rejection_configuration = parse_rejection_family(values["rejection"])
     source_modules = {
         "sparse_ztc_chain": open_sparse_ztc_chain_source,
         "analytic_sparse_multilod": open_analytic_sparse_source,
@@ -360,7 +386,10 @@ def open_sparse_multilod_data_module(
     }
     open_source = source_modules[str(values["modality"])]
     state = open_source(
-        config=config, device=device, serialization=serialization
+        config=config,
+        device=device,
+        serialization=serialization,
+        rejection_configuration=rejection_configuration,
     )
     return SparseMultiLODDataModule(
         source=state,
@@ -369,6 +398,7 @@ def open_sparse_multilod_data_module(
         scale_normalization_fractional_bits=(
             scale_normalization_fractional_bits
         ),
+        rejection_configuration=rejection_configuration,
     )
 
 
