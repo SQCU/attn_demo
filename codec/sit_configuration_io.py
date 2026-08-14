@@ -20,6 +20,17 @@ def merge_configuration(
     return merged
 
 
+def streaming_preembed_row_capacity(
+    training: Mapping[str, object],
+    document_count: int,
+) -> int:
+    """Compose one physical carrier from its per-document tile extent."""
+
+    return int(document_count) * int(
+        training["streaming_preembed_rows_per_document"]
+    )
+
+
 def _validate_native_kernel_targets(
     block: Mapping[str, object],
     origin: Path,
@@ -99,4 +110,8 @@ def load_configuration(
     return configuration
 
 
-__all__ = ["load_configuration", "merge_configuration"]
+__all__ = [
+    "load_configuration",
+    "merge_configuration",
+    "streaming_preembed_row_capacity",
+]

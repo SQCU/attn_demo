@@ -36,6 +36,9 @@ from codec.sit_continuous_experiment import (  # noqa: E402
     build_codec,
     load_configuration,
 )
+from codec.sit_configuration_io import (  # noqa: E402
+    streaming_preembed_row_capacity,
+)
 from de_fault_transformer.optimizer import FP32MasterAdamW  # noqa: E402
 from de_fault_transformer.train import OverlappedGradientAccumulator  # noqa: E402
 from src.data import (  # noqa: E402
@@ -424,8 +427,8 @@ def train(
         model_values["epsilon_ztc_field"]["projection"],
         device,
     )
-    configured_row_capacity = int(
-        training["sparse_workspace_row_capacity"]
+    streaming_rows_per_document = int(
+        training["streaming_preembed_rows_per_document"]
     )
     dtype = DTYPES[str(model_values["dtype"])]
     model = cast(
@@ -615,7 +618,7 @@ def train(
     model_workspace = None
     loss_workspace = None
     model_capacity = (
-        configured_row_capacity,
+        streaming_preembed_row_capacity(training, physical),
         physical,
         configured_scale_capacity,
     )
@@ -907,7 +910,7 @@ def train(
             next_training_fraction,
         )
         required_model_capacity = (
-            max(rows, configured_row_capacity),
+            streaming_preembed_row_capacity(training, documents),
             documents,
             max(scales, configured_scale_capacity),
         )
@@ -1597,6 +1600,9 @@ def train(
                 "model_call_documents": physical,
                 "active_scale_count": curriculum.active_scale_count,
                 "workspace_row_capacity": model_capacity[0],
+                "streaming_preembed_rows_per_document": (
+                    streaming_rows_per_document
+                ),
                 "learning_rate": learning_rate,
                 "loss": scalar("reconstruction_loss"),
                 "epsilon_ztc_field_objective": scalar(

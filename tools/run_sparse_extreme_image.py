@@ -18,6 +18,9 @@ from codec.sit_continuous_experiment import (  # noqa: E402
     build_codec,
     load_configuration,
 )
+from codec.sit_configuration_io import (  # noqa: E402
+    streaming_preembed_row_capacity,
+)
 from src.data import (  # noqa: E402
     SparsityOperands,
     allocate_sparse_coefficient_token_workspace,
@@ -79,7 +82,10 @@ def run(configuration_path: Path) -> dict[str, object]:
     _phase("data_engine_prepared")
     workspace = model.allocate_execution_workspace(
         coefficients.values,
-        row_capacity=row_capacity,
+        row_capacity=streaming_preembed_row_capacity(
+            configuration["training"],
+            document_capacity,
+        ),
         document_capacity=document_capacity,
         scale_capacity=scale_capacity,
     )

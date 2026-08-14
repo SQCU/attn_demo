@@ -21,6 +21,7 @@ from codec.sit_continuous_experiment import (
     build_codec,
     literal_metadata_transport,
 )
+from codec.sit_configuration_io import streaming_preembed_row_capacity
 from codec.sit_evaluation_configuration import (
     resolve_evaluation_configuration,
 )
@@ -431,10 +432,12 @@ def evaluate_checkpoint_envelope(
         data_module.stage_coefficient_program(staged, maximum_scale_count)
         references = data_module.retire_coefficient_program(staged)
         document_count = references.document_scale_counts.shape[0]
-        row_count = int(
-            cast(Mapping[str, object], configuration["training"])[
-                "sparse_workspace_row_capacity"
-            ]
+        training = cast(
+            Mapping[str, object], configuration["training"]
+        )
+        row_count = streaming_preembed_row_capacity(
+            training,
+            document_count,
         )
         scale_count = references.scale_count
         metadata_width = int(
@@ -444,7 +447,7 @@ def evaluate_checkpoint_envelope(
         )
         token_workspace = allocate_sparse_coefficient_token_workspace(
             references.values,
-            row_capacity=row_count,
+            row_capacity=references.values.shape[0],
             document_capacity=document_count,
             scale_capacity=scale_count,
             metadata_descriptor_width=metadata_width,
@@ -490,14 +493,7 @@ def evaluate_checkpoint_envelope(
         forward, decoding = _execute_public_codec(
             model,
             prepared,
-            row_capacity=max(
-                row_count,
-                int(
-                    cast(Mapping[str, object], configuration["training"])[
-                        "sparse_workspace_row_capacity"
-                    ]
-                ),
-            ),
+            row_capacity=row_count,
             document_count=document_count,
             scale_count=scale_count,
             route_mode=route_mode,

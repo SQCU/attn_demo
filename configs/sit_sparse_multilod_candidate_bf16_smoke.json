@@ -5,7 +5,6 @@
     "maximum_training_seconds": 3.0,
     "physical_microbatch": 2,
     "prefetch_depth": 2,
-    "sparse_workspace_row_capacity": 2048,
     "control_update_every_steps": 1,
     "telemetry_every_steps": 1,
     "resolution_curriculum": {
