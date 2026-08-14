@@ -19,6 +19,7 @@ from de_fault_transformer.human_sand_execution import (
 )
 from de_fault_transformer.counted_terminal import (
     counted_add,
+    counted_attention_merge,
     counted_layer_norm,
 )
 from dc_attention import (
@@ -190,10 +191,10 @@ class _PackedCausalBlock(nn.Module):
             v=value,
             block_mask=block_mask,
             positions=[positions],
-            preprojected_output_layout="token_major",
         )
+        attended = counted_attention_merge(attended, terminal)
         projected = self.attention_output.forward_with_terminal_offset(
-            attended.reshape(states.shape[0], -1),
+            attended,
             terminal,
         )
         return counted_add(states, projected, terminal)
