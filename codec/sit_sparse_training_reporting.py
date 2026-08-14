@@ -404,8 +404,8 @@ class SparseTrainingReporter:
             (
                 "dense_control_selected_fraction",
                 (
-                    ~policy_operands.a_estimator_selections[:documents]
-                    & ~policy_operands.b_estimator_selections[:documents]
+                    (policy_operands.a_estimator_selections[:documents] == 0)
+                    & (policy_operands.b_estimator_selections[:documents] == 0)
                 ).float().mean(),
             ),
             (

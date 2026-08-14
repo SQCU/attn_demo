@@ -42,6 +42,12 @@ from .ztc_publication import (
     RejectionFamilyConfiguration,
     parse_rejection_family,
 )
+from .sparse_policy_operands import (
+    SparsityOperands,
+    SparsePolicyOperandArena,
+    allocate_sparse_policy_operand_arena,
+    stage_sparse_policy_operand_arena,
+)
 
 
 SPARSE_SCALE_NORMALIZATION_ROW_TAG = 4097
@@ -269,6 +275,29 @@ class SparseMultiLODDataModule:
     metadata_descriptor_width: int
     scale_normalization_fractional_bits: int
     rejection_configuration: RejectionFamilyConfiguration
+    policy_arenas: tuple[
+        SparsePolicyOperandArena, SparsePolicyOperandArena
+    ] | None
+    policy_events: tuple[torch.cuda.Event, torch.cuda.Event] | None
+
+    def configure_policy_staging(self, document_capacity: int) -> None:
+        """Allocate the two policy slots paired with the source slots."""
+
+        reference = torch.empty(
+            0, dtype=torch.float32, device=self.source.device
+        )
+        self.policy_arenas = (
+            allocate_sparse_policy_operand_arena(
+                reference, document_capacity=document_capacity
+            ),
+            allocate_sparse_policy_operand_arena(
+                reference, document_capacity=document_capacity
+            ),
+        )
+        self.policy_events = (
+            torch.cuda.Event(blocking=False),
+            torch.cuda.Event(blocking=False),
+        )
 
     def prepare_ground_truth_batch(
         self,
@@ -305,11 +334,58 @@ class SparseMultiLODDataModule:
     ) -> None:
         self.source.stage_batch(staged, maximum_scale_count)
 
+    def stage_policy_operands(
+        self,
+        staged: StagedAnalyticSparseBatch | StagedSparseZTCChainBatch,
+        *,
+        a_estimator_probability: float,
+        b_estimator_probability: float,
+        rvq_sampling_temperature: float,
+        rvq_prefix_dropout_probability: float,
+        minimum_rvq_prefix_tokens: int,
+        maximum_rvq_prefix_tokens: int,
+        rng_counter: int,
+        seed: int,
+    ) -> None:
+        arena = self.policy_arenas[staged.slot_index]
+        event = self.policy_events[staged.slot_index]
+        with torch.cuda.device(self.source.device), torch.cuda.stream(
+            self.source.stream
+        ):
+            stage_sparse_policy_operand_arena(
+                arena,
+                document_count=staged.document_count,
+                a_estimator_probability=a_estimator_probability,
+                b_estimator_probability=b_estimator_probability,
+                rvq_sampling_temperature=rvq_sampling_temperature,
+                rvq_prefix_dropout_probability=(
+                    rvq_prefix_dropout_probability
+                ),
+                minimum_rvq_prefix_tokens=minimum_rvq_prefix_tokens,
+                maximum_rvq_prefix_tokens=maximum_rvq_prefix_tokens,
+                rng_counter=rng_counter,
+                seed=seed,
+            )
+            event.record(self.source.stream)
+
     def retire_coefficient_program(
         self,
         staged: StagedAnalyticSparseBatch | StagedSparseZTCChainBatch,
     ) -> PackedSparseHaarCoefficients:
-        return self.source.retire_batch(staged)
+        coefficients = self.source.retire_batch(staged)
+        if self.policy_events is not None:
+            torch.cuda.current_stream(self.source.device).wait_event(
+                self.policy_events[staged.slot_index]
+            )
+        return coefficients
+
+    def staged_sparsity_operands(
+        self,
+        staged: StagedAnalyticSparseBatch | StagedSparseZTCChainBatch,
+    ) -> SparsityOperands:
+        """Return the device operands paired with one staged source slot."""
+
+        return self.policy_arenas[staged.slot_index].operands
 
     def release_coefficient_program(
         self,
@@ -390,6 +466,8 @@ def open_sparse_multilod_data_module(
         device=device,
         serialization=serialization,
         rejection_configuration=rejection_configuration,
+        policy_arenas=None,
+        policy_events=None,
     )
     return SparseMultiLODDataModule(
         source=state,

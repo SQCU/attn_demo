@@ -2,50 +2,119 @@
 
 from __future__ import annotations
 
+from collections import deque
+
 import torch
 import torch.distributed as distributed
 
+from codec.named_tensor_arrival import CudaNamedTensorArrivalPublisher
+
 
 class RouteOverflowObservation:
-    """Publish bounded-route overflow to the caller-owned capacity boundary."""
+    """Accumulate route capacity status and publish it without a hot-loop wait."""
 
-    def __init__(self, device: torch.device) -> None:
+    def __init__(
+        self,
+        device: torch.device,
+        *,
+        dtype: torch.dtype,
+    ) -> None:
         self.local_status = torch.empty((), dtype=torch.int32, device=device)
-        self.global_status = torch.empty((), dtype=torch.int32, device=device)
-        self.required_rows = torch.empty((), dtype=torch.int64, device=device)
-        self.host_status = torch.empty((), dtype=torch.int32, pin_memory=True)
-        self.host_required_rows = torch.empty(
-            (), dtype=torch.int64, pin_memory=True
+        self.status_since_publication = torch.zeros(
+            (), dtype=torch.int32, device=device
         )
-        self.event = torch.cuda.Event(blocking=False)
+        self.local_required_rows = torch.empty(
+            (), dtype=torch.int64, device=device
+        )
+        self.required_rows_since_publication = torch.zeros(
+            (), dtype=torch.int64, device=device
+        )
+        self.global_status = torch.empty((), dtype=torch.int32, device=device)
+        self.global_required_rows = torch.empty(
+            (), dtype=torch.int64, device=device
+        )
+        self.publisher = CudaNamedTensorArrivalPublisher(device, dtype)
+        self.pending = deque()
 
-    def observe(self, model_forward, *, synchronize_ranks: bool) -> tuple[int, int]:
+    def accumulate(self, model_forward) -> None:
         torch.bitwise_or(
             model_forward.a_route.status,
             model_forward.b_route.status,
             out=self.local_status,
         )
-        self.global_status.copy_(self.local_status)
+        self.status_since_publication.bitwise_or_(self.local_status)
+        torch.maximum(
+            model_forward.a_route.required_row_capacity,
+            model_forward.b_route.required_row_capacity,
+            out=self.local_required_rows,
+        )
+        torch.maximum(
+            self.required_rows_since_publication,
+            self.local_required_rows,
+            out=self.required_rows_since_publication,
+        )
+
+    def publish(
+        self,
+        *,
+        synchronize_ranks: bool,
+        row_capacity: int,
+    ) -> bool:
+        self.global_status.copy_(self.status_since_publication)
+        self.global_required_rows.copy_(
+            self.required_rows_since_publication
+        )
         if synchronize_ranks:
             distributed.all_reduce(
                 self.global_status,
                 op=distributed.ReduceOp.MAX,
             )
-        torch.maximum(
-            model_forward.a_route.required_row_capacity,
-            model_forward.b_route.required_row_capacity,
-            out=self.required_rows,
-        )
-        if synchronize_ranks:
             distributed.all_reduce(
-                self.required_rows,
+                self.global_required_rows,
                 op=distributed.ReduceOp.MAX,
             )
-        self.host_status.copy_(self.global_status, non_blocking=True)
-        self.host_required_rows.copy_(self.required_rows, non_blocking=True)
-        self.event.record()
-        self.event.synchronize()
-        return int(self.host_status), int(self.host_required_rows)
+        arrival = self.publisher.publish((
+            ("status", self.global_status),
+            ("required_rows", self.global_required_rows),
+        ))
+        if arrival is None:
+            self.drain_ready()
+            arrival = self.publisher.publish((
+                ("status", self.global_status),
+                ("required_rows", self.global_required_rows),
+            ))
+        if arrival is None:
+            return False
+        self.pending.append((arrival, row_capacity))
+        self.status_since_publication.zero_()
+        self.required_rows_since_publication.zero_()
+        return True
+
+    def _consume(self, values, row_capacity: int) -> None:
+        status = int(values["status"][0])
+        if status != 0:
+            raise RuntimeError(
+                "configured sparse route capacity is insufficient: "
+                f"capacity={row_capacity}, "
+                f"required={int(values['required_rows'][0])}"
+            )
+
+    def drain_ready(self) -> None:
+        while self.pending:
+            arrival, row_capacity = self.pending[0]
+            polled = arrival.consume_if_ready(
+                lambda values: self._consume(values, row_capacity)
+            )
+            if not polled.arrived:
+                return
+            self.pending.popleft()
+
+    def finish(self) -> None:
+        while self.pending:
+            arrival, row_capacity = self.pending.popleft()
+            arrival.wait_consume(
+                lambda values: self._consume(values, row_capacity)
+            )
 
 
 class CudaPhaseTrace:

@@ -63,9 +63,7 @@ from src.data import (  # noqa: E402
     ScaleSupportCurriculum,
     SparseTaskDistribution,
     allocate_sparse_coefficient_token_workspace,
-    allocate_sparse_policy_operand_arena,
     estimator_probability_from_route_nll,
-    fill_sparse_policy_operand_arena,
     open_sparse_multilod_autoencoding_data_module,
 )
 from src.dnn.modules import (  # noqa: E402
@@ -132,6 +130,7 @@ def train(
         device=device,
     )
     physical = int(training["physical_microbatch"])
+    data_module.configure_policy_staging(physical)
     curriculum = ScaleSupportCurriculum.from_configuration(
         training["resolution_curriculum"]
     )
@@ -184,7 +183,15 @@ def train(
 
     island_id = 0 if deployment is None else int(deployment["island_id"])
     island_count = 1 if deployment is None else int(deployment["island_count"])
+    policy_seed = (
+        int(runtime["cuda_seed"])
+        ^ ((rank + 1) * 0x517CC1B727220A95)
+        ^ ((island_id + 1) * 0x6C8E9CF570932BD5)
+    ) & 0x7FFFFFFFFFFFFFFF
     if checkpoint is None:
+        initial_distribution = task_distribution.values(
+            0.0, a_quality=0.0, b_quality=0.0
+        )
         initial = stage_source(
             data_module,
             configuration,
@@ -193,6 +200,18 @@ def train(
             rank=rank,
             island_id=0,
             island_count=1,
+            a_estimator_probability=initial_distribution["a_probability"],
+            b_estimator_probability=initial_distribution["b_probability"],
+            rvq_sampling_temperature=initial_distribution["rvq_temperature"],
+            rvq_prefix_dropout_probability=initial_distribution[
+                "rvq_prefix_dropout_probability"
+            ],
+            minimum_rvq_prefix_tokens=minimum_rvq_prefix_tokens,
+            maximum_rvq_prefix_tokens=(
+                model.config.epsilon_ztc_field.rvq_stage_count
+            ),
+            policy_rng_counter=0,
+            policy_seed=policy_seed,
         )
         coefficients = retire_source(data_module, initial[2])
         initial_slot = initial[2].slot_index
@@ -317,10 +336,10 @@ def train(
         physical,
         configured_scale_capacity,
     )
-    policy_arena = allocate_sparse_policy_operand_arena(
-        next(model.parameters()), document_capacity=physical
+    overflow_observation = RouteOverflowObservation(
+        device,
+        dtype=DTYPES[str(configuration["telemetry"]["dtype"])],
     )
-    overflow_observation = RouteOverflowObservation(device)
     curriculum_controller = SparseCurriculumController(
         device=device,
         dtype=DTYPES[str(configuration["telemetry"]["dtype"])],
@@ -380,6 +399,7 @@ def train(
     while True:
         reporter.begin_step()
         curriculum_controller.drain_ready()
+        overflow_observation.drain_ready()
         if pending_source is None:
             training_fraction = min(
                 1.0,
@@ -405,6 +425,20 @@ def train(
                 rank=rank,
                 island_id=island_id,
                 island_count=island_count,
+                a_estimator_probability=sampled_distribution["a_probability"],
+                b_estimator_probability=sampled_distribution["b_probability"],
+                rvq_sampling_temperature=sampled_distribution[
+                    "rvq_temperature"
+                ],
+                rvq_prefix_dropout_probability=sampled_distribution[
+                    "rvq_prefix_dropout_probability"
+                ],
+                minimum_rvq_prefix_tokens=minimum_rvq_prefix_tokens,
+                maximum_rvq_prefix_tokens=(
+                    model.config.epsilon_ztc_field.rvq_stage_count
+                ),
+                policy_rng_counter=int(state["steps"]),
+                policy_seed=policy_seed,
             )
         else:
             current, sampled_distribution, training_fraction = pending_source
@@ -461,6 +495,24 @@ def train(
                 rank=rank,
                 island_id=island_id,
                 island_count=island_count,
+                a_estimator_probability=next_sampled_distribution[
+                    "a_probability"
+                ],
+                b_estimator_probability=next_sampled_distribution[
+                    "b_probability"
+                ],
+                rvq_sampling_temperature=next_sampled_distribution[
+                    "rvq_temperature"
+                ],
+                rvq_prefix_dropout_probability=next_sampled_distribution[
+                    "rvq_prefix_dropout_probability"
+                ],
+                minimum_rvq_prefix_tokens=minimum_rvq_prefix_tokens,
+                maximum_rvq_prefix_tokens=(
+                    model.config.epsilon_ztc_field.rvq_stage_count
+                ),
+                policy_rng_counter=int(state["steps"]) + 1,
+                policy_seed=policy_seed,
             ),
             dict(next_sampled_distribution),
             next_training_fraction,
@@ -512,31 +564,7 @@ def train(
         reporter.end_phase("sparse_coefficient_resolution")
         a_probability = sampled_distribution["a_probability"]
         b_probability = sampled_distribution["b_probability"]
-        fill_sparse_policy_operand_arena(
-            policy_arena,
-            document_count=documents,
-            a_estimator_probability=a_probability,
-            b_estimator_probability=b_probability,
-            rvq_sampling_temperature=sampled_distribution[
-                "rvq_temperature"
-            ],
-            rvq_prefix_dropout_probability=sampled_distribution[
-                "rvq_prefix_dropout_probability"
-            ],
-            minimum_rvq_prefix_tokens=minimum_rvq_prefix_tokens,
-            maximum_rvq_prefix_tokens=(
-                model.config.epsilon_ztc_field.rvq_stage_count
-            ),
-            rng_counter=int(state["steps"]),
-            seed=(
-                (
-                    int(runtime["cuda_seed"])
-                    ^ ((rank + 1) * 0x517CC1B727220A95)
-                    ^ ((island_id + 1) * 0x6C8E9CF570932BD5)
-                )
-                & 0x7FFFFFFFFFFFFFFF
-            ),
-        )
+        policy_operands = data_module.staged_sparsity_operands(current[2])
         reporter.end_phase("policy_operands")
         field_loss = configuration["loss"]["epsilon_ztc_field"]
         field_log_epsilon = epsilon_ztc_log_epsilon_schedule(
@@ -550,18 +578,10 @@ def train(
         model_forward = model(
             prepared,
             workspace=model_workspace,
-            sparsity_operands=policy_arena.operands,
+            sparsity_operands=policy_operands,
         )
-        route_status, required_route_rows = overflow_observation.observe(
-            model_forward,
-            synchronize_ranks=world_size > 1 and not diloco_enabled,
-        )
-        if route_status != 0:
-            raise RuntimeError(
-                "configured sparse route capacity is insufficient: "
-                f"capacity={model_capacity[0]}, required={required_route_rows}"
-            )
         reporter.end_phase("model_forward")
+        overflow_observation.accumulate(model_forward)
         reporter.end_phase("route_status_publication")
         losses = sparse_multilod_losses(
                 model_forward,
@@ -648,7 +668,7 @@ def train(
             control_values, control_documents = curriculum_observation_tensors(
                 coefficients=coefficients,
                 model_forward=model_forward,
-                policy_operands=policy_arena.operands,
+                policy_operands=policy_operands,
                 losses=losses,
                 documents=documents,
                 world_size=world_size,
@@ -671,6 +691,11 @@ def train(
         reporter.add_images(physical)
 
         if report_step:
+            if not overflow_observation.publish(
+                synchronize_ranks=world_size > 1 and not diloco_enabled,
+                row_capacity=model_capacity[0],
+            ):
+                raise RuntimeError("route status arrival backpressured")
             if not reporter.enqueue(
                 coefficients=coefficients,
                 prepared=prepared,
@@ -679,7 +704,7 @@ def train(
                 successor_losses=successor_losses,
                 loss_workspace=loss_workspace,
                 model_workspace=model_workspace,
-                policy_operands=policy_arena.operands,
+                policy_operands=policy_operands,
                 optimization_objective=optimization_objective,
                 gradient_norm=gradient_norm,
                 finite_value=finite_value,
@@ -744,6 +769,7 @@ def train(
             next_checkpoint += checkpoint_interval
 
     curriculum_controller.finish()
+    overflow_observation.finish()
     if pending_source is not None:
         unused, _distribution, _fraction = pending_source
         retire_source(data_module, unused[2])

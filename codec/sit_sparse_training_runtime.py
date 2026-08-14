@@ -106,6 +106,14 @@ def stage_source(
     rank: int,
     island_id: int,
     island_count: int,
+    a_estimator_probability: float,
+    b_estimator_probability: float,
+    rvq_sampling_temperature: float,
+    rvq_prefix_dropout_probability: float,
+    minimum_rvq_prefix_tokens: int,
+    maximum_rvq_prefix_tokens: int,
+    policy_rng_counter: int,
+    policy_seed: int,
 ):
     physical = int(configuration["training"]["physical_microbatch"])
     staged = data_module.acquire_coefficient_program(physical)
@@ -118,6 +126,17 @@ def stage_source(
         output=staged.sample_ids,
     )
     data_module.stage_coefficient_program(staged, scale_count)
+    data_module.stage_policy_operands(
+        staged,
+        a_estimator_probability=a_estimator_probability,
+        b_estimator_probability=b_estimator_probability,
+        rvq_sampling_temperature=rvq_sampling_temperature,
+        rvq_prefix_dropout_probability=rvq_prefix_dropout_probability,
+        minimum_rvq_prefix_tokens=minimum_rvq_prefix_tokens,
+        maximum_rvq_prefix_tokens=maximum_rvq_prefix_tokens,
+        rng_counter=policy_rng_counter,
+        seed=policy_seed,
+    )
     return images_seen, scale_count, staged
 
 

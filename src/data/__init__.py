@@ -77,13 +77,13 @@ from .sparse_multilod import (
     prepare_sparse_coefficient_tokens,
     sparse_tree_route_from_coefficients,
 )
-from .sparse_policy_operands_triton import (
+from .sparse_policy_operands import (
     EPSILON_ZTC_MASK_CATEGORY_COUNT,
     SparsityOperands,
     SparsePolicyOperandArena,
     allocate_sparse_policy_operand_arena,
     estimator_probability_from_route_nll,
-    fill_sparse_policy_operand_arena,
+    stage_sparse_policy_operand_arena,
 )
 from .sparse_task_distribution import (
     LinearSchedule,
@@ -347,7 +347,7 @@ __all__ = [
     "estimator_probability_from_route_nll",
     "LinearSchedule",
     "SparseTaskDistribution",
-    "fill_sparse_policy_operand_arena",
+    "stage_sparse_policy_operand_arena",
     "prepare_sparse_multilod_metadata",
     "SampledDyadicImageGeometry",
     "sparse_scale_input_scales_from_metadata_rows",

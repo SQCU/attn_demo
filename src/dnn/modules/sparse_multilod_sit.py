@@ -34,7 +34,7 @@ from src.data.sparse_multilod_autoencoding import (
 from src.data.sparse_multilod_autoencoding import (
     sparse_scale_input_scales_from_metadata_rows,
 )
-from src.data.sparse_policy_operands_triton import SparsityOperands
+from src.data.sparse_policy_operands import SparsityOperands
 from src.data.sparse_metadata_triton import (
     SparseScaleDecodeWorkspace,
     allocate_sparse_scale_decode_workspace,
