@@ -19,6 +19,18 @@ class SparseEncoderPrefixLayouts(NamedTuple):
     composed_content_positions: torch.Tensor
 
 
+class RectangularAttentionLayout(NamedTuple):
+    """Document-major attention rows with one bounded sequence axis."""
+
+    compact_to_batched: torch.Tensor
+    content_positions: torch.Tensor
+    positions: torch.Tensor
+    document_lengths: torch.Tensor
+    physical_terminal: torch.Tensor
+    overflow: torch.Tensor
+    rows_per_document: int
+
+
 _LAYOUT_MAX_PROGRAMS = 128
 
 
@@ -94,6 +106,137 @@ def _packed_document_id_from_offsets(
         lower = tl.where(at_or_after, midpoint, lower)
         upper = tl.where(at_or_after, upper, midpoint - 1)
     return lower
+
+
+@triton.jit
+def _rectangular_attention_layout_kernel(
+    document_offsets,
+    compact_positions,
+    compact_terminal,
+    compact_to_batched,
+    document_lengths,
+    overflow,
+    DOCUMENTS: tl.constexpr,
+    DOCUMENT_BITS: tl.constexpr,
+    COMPACT_ROWS: tl.constexpr,
+    ROWS_PER_DOCUMENT: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    rows = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    terminal = tl.minimum(tl.load(compact_terminal), COMPACT_ROWS)
+    live = rows < terminal
+    document = _packed_document_id_from_offsets(
+        document_offsets,
+        rows,
+        DOCUMENTS,
+        DOCUMENT_BITS,
+    )
+    local = tl.load(compact_positions + rows, mask=live, other=0)
+    admitted = live & (local < ROWS_PER_DOCUMENT)
+    tl.store(
+        compact_to_batched + rows,
+        tl.where(
+            admitted,
+            document * ROWS_PER_DOCUMENT + local,
+            -1,
+        ),
+        mask=live,
+    )
+    tl.atomic_or(
+        overflow,
+        1,
+        mask=live & ~admitted,
+    )
+
+    document_live = rows < DOCUMENTS
+    start = tl.load(
+        document_offsets + rows,
+        mask=document_live,
+        other=0,
+    )
+    stop = tl.load(
+        document_offsets + rows + 1,
+        mask=document_live,
+        other=0,
+    )
+    length = stop - start
+    tl.store(
+        document_lengths + rows,
+        tl.minimum(length, ROWS_PER_DOCUMENT),
+        mask=document_live,
+    )
+    tl.atomic_or(
+        overflow,
+        1,
+        mask=document_live & (length > ROWS_PER_DOCUMENT),
+    )
+
+
+def allocate_rectangular_attention_layout(
+    reference: torch.Tensor,
+    *,
+    compact_row_capacity: int,
+    content_row_capacity: int,
+    document_capacity: int,
+) -> RectangularAttentionLayout:
+    """Allocate one `[documents, rows]` attention carrier description."""
+
+    rows_per_document = (
+        compact_row_capacity + document_capacity - 1
+    ) // document_capacity
+    device = reference.device
+    return RectangularAttentionLayout(
+        compact_to_batched=torch.empty(
+            compact_row_capacity, dtype=torch.int64, device=device
+        ),
+        content_positions=torch.empty(
+            content_row_capacity, dtype=torch.int64, device=device
+        ),
+        positions=torch.arange(
+            rows_per_document, dtype=torch.int64, device=device
+        ).expand(document_capacity, rows_per_document),
+        document_lengths=torch.empty(
+            document_capacity, dtype=torch.int64, device=device
+        ),
+        physical_terminal=torch.full(
+            (),
+            document_capacity * rows_per_document,
+            dtype=torch.int32,
+            device=device,
+        ),
+        overflow=torch.zeros((), dtype=torch.int32, device=device),
+        rows_per_document=rows_per_document,
+    )
+
+
+def fill_rectangular_attention_layout(
+    layout: RectangularAttentionLayout,
+    document_offsets: torch.Tensor,
+    compact_positions: torch.Tensor,
+    compact_terminal: torch.Tensor,
+) -> None:
+    """Map a compact document-major carrier into fixed document tiles."""
+
+    document_count = document_offsets.shape[0] - 1
+    layout.overflow.zero_()
+    _rectangular_attention_layout_kernel[
+        (_layout_program_count(
+            max(layout.compact_to_batched.shape[0], document_count),
+            256,
+        ),)
+    ](
+        document_offsets,
+        compact_positions,
+        compact_terminal,
+        layout.compact_to_batched,
+        layout.document_lengths,
+        layout.overflow,
+        DOCUMENTS=document_count,
+        DOCUMENT_BITS=max(1, document_count.bit_length()),
+        COMPACT_ROWS=layout.compact_to_batched.shape[0],
+        ROWS_PER_DOCUMENT=layout.rows_per_document,
+        BLOCK=256,
+    )
 
 
 @triton.jit
@@ -678,10 +821,13 @@ def fill_sparse_attention_band_tensors(
         BLOCK_ROWS=256,
     )
 __all__ = [
+    "RectangularAttentionLayout",
     "SparseEncoderPrefixLayouts",
+    "allocate_rectangular_attention_layout",
     "allocate_sparse_attention_band_tensors",
     "allocate_sparse_encoder_prefix_tensors",
     "compose_counted_positions",
     "fill_sparse_attention_band_tensors",
+    "fill_rectangular_attention_layout",
     "fill_sparse_encoder_prefix_tensors",
 ]

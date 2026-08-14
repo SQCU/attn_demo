@@ -160,16 +160,30 @@ class _PackedCausalBlock(nn.Module):
             normalized,
             terminal,
         )
-        qkv = qkv.view(
-            states.shape[0],
-            3,
-            self.num_heads,
-            self.head_dim,
-        )
-        query, key, value = tuple(
-            component.permute(1, 0, 2).unsqueeze(0)
-            for component in qkv.unbind(1)
-        )
+        if positions.ndim == 2:
+            batch, tokens = positions.shape
+            qkv = qkv.view(
+                batch,
+                tokens,
+                3,
+                self.num_heads,
+                self.head_dim,
+            )
+            query, key, value = tuple(
+                component.permute(0, 2, 1, 3)
+                for component in qkv.unbind(2)
+            )
+        else:
+            qkv = qkv.view(
+                states.shape[0],
+                3,
+                self.num_heads,
+                self.head_dim,
+            )
+            query, key, value = tuple(
+                component.permute(1, 0, 2).unsqueeze(0)
+                for component in qkv.unbind(1)
+            )
         attended = self.attention(
             q=query,
             k=key,
@@ -179,7 +193,7 @@ class _PackedCausalBlock(nn.Module):
             preprojected_output_layout="token_major",
         )
         projected = self.attention_output.forward_with_terminal_offset(
-            attended[0],
+            attended.reshape(states.shape[0], -1),
             terminal,
         )
         return counted_add(states, projected, terminal)

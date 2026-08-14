@@ -102,15 +102,15 @@ from .spectral_image_tokenizer_transformer import (
     PackedCausalTransformerWorkspace,
 )
 from .sparse_packed_attention import (
-    SparseAttentionBandTensors,
-    build_sparse_packed_local_causal_block_mask_from_tensors,
+    build_sparse_batched_local_causal_block_mask,
 )
 from .sparse_encoder_layout_triton import (
+    RectangularAttentionLayout,
     SparseEncoderPrefixLayouts,
-    allocate_sparse_attention_band_tensors,
+    allocate_rectangular_attention_layout,
     allocate_sparse_encoder_prefix_tensors,
     compose_counted_positions,
-    fill_sparse_attention_band_tensors,
+    fill_rectangular_attention_layout,
     fill_sparse_encoder_prefix_tensors,
 )
 
@@ -119,9 +119,9 @@ class SparseMultiLODEncoderExecutionLayout(NamedTuple):
     """Background-authored prefix placement and causal attention geometry."""
 
     prefixes: SparseEncoderPrefixLayouts
-    backbone_tensors: SparseAttentionBandTensors
+    backbone_batch: RectangularAttentionLayout
     backbone: BlockMask
-    field_tensors: SparseAttentionBandTensors
+    field_batch: RectangularAttentionLayout
     field_block_mask: BlockMask
     route_literal_terminal: torch.Tensor
     metadata_literal_terminal: torch.Tensor
@@ -519,15 +519,17 @@ class ContinuousSpectralImageTokenizer(nn.Module):
                 self.encoder.maximum_single_row_metadata_token_count
             ),
         )
-        backbone_tensors = allocate_sparse_attention_band_tensors(
-            prefixes.metadata.document_offsets,
-            prefixes.metadata.local_ordinals,
-            local_window=backbone_context_length,
+        backbone_batch = allocate_rectangular_attention_layout(
+            reference,
+            compact_row_capacity=prefixes.metadata.local_ordinals.shape[0],
+            content_row_capacity=row_capacity,
+            document_capacity=document_capacity,
         )
-        field_tensors = allocate_sparse_attention_band_tensors(
-            prefixes.field.document_offsets,
-            prefixes.field.local_ordinals,
-            local_window=field_context_length,
+        field_batch = allocate_rectangular_attention_layout(
+            reference,
+            compact_row_capacity=prefixes.field.local_ordinals.shape[0],
+            content_row_capacity=row_capacity,
+            document_capacity=document_capacity,
         )
         def allocate_terminal() -> torch.Tensor:
             # These terminals index the physically resident transformer carrier,
@@ -544,24 +546,20 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         field_logical_terminal = allocate_terminal()
         return SparseMultiLODEncoderExecutionLayout(
             prefixes=prefixes,
-            backbone_tensors=backbone_tensors,
-            backbone=build_sparse_packed_local_causal_block_mask_from_tensors(
-                document_offsets=prefixes.metadata.document_offsets,
-                positions=prefixes.metadata.local_ordinals,
-                logical_row_terminal=metadata_logical_terminal,
+            backbone_batch=backbone_batch,
+            backbone=build_sparse_batched_local_causal_block_mask(
+                document_lengths=backbone_batch.document_lengths,
+                rows_per_document=backbone_batch.rows_per_document,
                 local_window=backbone_context_length,
                 block_size=128,
-                tensors=backbone_tensors,
             ),
-            field_tensors=field_tensors,
+            field_batch=field_batch,
             field_block_mask=(
-                build_sparse_packed_local_causal_block_mask_from_tensors(
-                    document_offsets=prefixes.field.document_offsets,
-                    positions=prefixes.field.local_ordinals,
-                    logical_row_terminal=field_logical_terminal,
+                build_sparse_batched_local_causal_block_mask(
+                    document_lengths=field_batch.document_lengths,
+                    rows_per_document=field_batch.rows_per_document,
                     local_window=field_context_length,
                     block_size=128,
-                    tensors=field_tensors,
                 )
             ),
             route_literal_terminal=route_literal_terminal,
@@ -756,13 +754,9 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         execution: SparseTreeExecution,
         metadata_document_offsets: torch.Tensor,
         active_route_stage_counts: torch.Tensor,
-        *,
-        backbone_context_length: int,
-        field_context_length: int,
     ) -> SparseMultiLODEncoderExecutionLayout:
         """Fill capacity-shaped prefix and attention carriers for one route."""
 
-        document_count = execution.content_document_offsets.shape[0] - 1
         fill_sparse_encoder_prefix_tensors(
             layout.prefixes,
             execution.content_document_offsets,
@@ -776,23 +770,43 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             metadata_logical_terminal=layout.metadata_logical_terminal,
             field_logical_terminal=layout.field_logical_terminal,
         )
-        fill_sparse_attention_band_tensors(
-            layout.backbone_tensors,
+        fill_rectangular_attention_layout(
+            layout.backbone_batch,
             layout.metadata_prefix.document_offsets,
             layout.metadata_prefix.local_ordinals,
             layout.metadata_logical_terminal,
-            document_count=document_count,
-            local_window=backbone_context_length,
         )
-        fill_sparse_attention_band_tensors(
-            layout.field_tensors,
+        fill_rectangular_attention_layout(
+            layout.field_batch,
             layout.field_prefix.document_offsets,
             layout.field_prefix.local_ordinals,
             layout.field_logical_terminal,
-            document_count=document_count,
-            local_window=field_context_length,
         )
         return layout
+
+    @staticmethod
+    def _rectangularize_sequence(
+        packed: PackedLiteralPrefixEmbeddingResult,
+        compact_terminal: torch.Tensor,
+        content_terminal: torch.Tensor,
+        batch: RectangularAttentionLayout,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Move compact document rows into the bounded `[B,T]` NFE carrier."""
+
+        values = counted_scatter_rows(
+            packed.values,
+            batch.compact_to_batched,
+            compact_terminal,
+            output_rows=batch.positions.numel(),
+            output_terminal=batch.physical_terminal,
+        )
+        content_positions = compose_counted_positions(
+            batch.compact_to_batched,
+            packed.continuous_positions,
+            content_terminal,
+            batch.content_positions,
+        )
+        return values, content_positions
 
     @staticmethod
     def _geometry_header(
@@ -892,19 +906,25 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             encoder_execution_layout.field_literal_terminal,
             execution.logical_row_count,
         )
+        batched_states, field_positions = self._rectangularize_sequence(
+            packed,
+            encoder_execution_layout.field_logical_terminal,
+            execution.logical_row_count,
+            encoder_execution_layout.field_batch,
+        )
         estimate = estimator.forward_counted(
             PackedEpsilonZTCSequence(
-                states=packed.values,
+                states=batched_states,
                 document_offsets=packed.document_offsets,
-                positions=packed.local_ordinals,
-                query_indices=packed.continuous_positions,
+                positions=encoder_execution_layout.field_batch.positions,
+                query_indices=field_positions,
                 field_document_offsets=execution.content_document_offsets,
                 field_positions=self._field_positions(
                     execution.sequence_scale_ids,
                     execution.sequence_ordinals,
                 ),
                 packed_logical_row_count=(
-                    encoder_execution_layout.field_logical_terminal
+                    encoder_execution_layout.field_batch.physical_terminal
                 ),
                 field_logical_row_count=execution.logical_row_count,
                 contextualizer_block_mask=(
@@ -916,7 +936,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             rvq_active_stage_counts=rvq_active_stage_counts,
             rvq_rng_state=rvq_rng_state,
         )
-        return estimate, header_states, packed.values
+        return estimate, header_states, batched_states
 
     def _sample_epsilon_ztc_route(
         self,
@@ -1071,17 +1091,23 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             layout.route_logical_terminal,
             execution.logical_row_count,
         )
-        packed_terminal = layout.metadata_logical_terminal
+        batched_values, content_positions = self._rectangularize_sequence(
+            packed,
+            layout.metadata_logical_terminal,
+            execution.logical_row_count,
+            layout.backbone_batch,
+        )
+        packed_terminal = layout.backbone_batch.physical_terminal
         hidden = self.encoder.backbone(
-            packed.values,
-            packed.local_ordinals,
+            batched_values,
+            layout.backbone_batch.positions,
             layout.backbone,
             packed_terminal,
             backbone_workspace,
         )
         content_hidden = counted_gather_rows(
             hidden,
-            packed.continuous_positions,
+            content_positions,
             execution.logical_row_count,
             packed_terminal,
         )
@@ -1092,8 +1118,8 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             ),
             sequence=CountedEpsilonSuccessorSequence(
                 states=hidden,
-                positions=packed.local_ordinals,
-                query_indices=packed.continuous_positions,
+                positions=layout.backbone_batch.positions,
+                query_indices=content_positions,
                 block_mask=layout.backbone,
                 packed_terminal=packed_terminal,
                 query_terminal=execution.logical_row_count,
@@ -1142,17 +1168,23 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             layout.route_logical_terminal,
             execution.logical_row_count,
         )
-        packed_terminal = layout.metadata_logical_terminal
+        batched_values, content_positions = self._rectangularize_sequence(
+            packed,
+            layout.metadata_logical_terminal,
+            execution.logical_row_count,
+            layout.backbone_batch,
+        )
+        packed_terminal = layout.backbone_batch.physical_terminal
         hidden = self.decoder.backbone(
-            packed.values,
-            packed.local_ordinals,
+            batched_values,
+            layout.backbone_batch.positions,
             layout.backbone,
             packed_terminal,
             backbone_workspace,
         )
         content_hidden = counted_gather_rows(
             hidden,
-            packed.continuous_positions,
+            content_positions,
             execution.logical_row_count,
             packed_terminal,
         )
@@ -1179,8 +1211,8 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             ),
             CountedEpsilonSuccessorSequence(
                 states=hidden,
-                positions=packed.local_ordinals,
-                query_indices=packed.continuous_positions,
+                positions=layout.backbone_batch.positions,
+                query_indices=content_positions,
                 block_mask=layout.backbone,
                 packed_terminal=packed_terminal,
                 query_terminal=execution.logical_row_count,
@@ -1244,8 +1276,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             source_execution,
             metadata.document_token_offsets,
             sparsity_operands.a_rvq_active_stage_counts,
-            backbone_context_length=self.encoder.backbone.config.context_length,
-            field_context_length=self.a_epsilon_ztc_estimator.context_length,
         )
         shallow_ground_truth = self.encoder.project_counted_sparse_rows(
             workspace.ground_truth_projection,
@@ -1319,6 +1349,11 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             estimator_selections=sparsity_operands.a_estimator_selections,
             scale_count=geometry.scale_count,
         )
+        torch.bitwise_or(
+            workspace.a_route.status,
+            ground_truth_layout.field_batch.overflow,
+            out=workspace.a_route.status,
+        )
         a_rows = self.encoder.project_counted_sparse_rows(
             workspace.a_projection,
             values=a_targets.values,
@@ -1335,8 +1370,16 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             a_route.execution,
             metadata.document_token_offsets,
             a_transport_code.active_stage_counts,
-            backbone_context_length=self.encoder.backbone.config.context_length,
-            field_context_length=self.b_epsilon_ztc_estimator.context_length,
+        )
+        torch.bitwise_or(
+            workspace.a_route.status,
+            a_layout.backbone_batch.overflow,
+            out=workspace.a_route.status,
+        )
+        torch.bitwise_or(
+            workspace.a_route.status,
+            a_layout.field_batch.overflow,
+            out=workspace.a_route.status,
         )
         encoder_execution = self.encode(
             a_transport_code,
@@ -1491,8 +1534,11 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             b_route.execution,
             metadata.document_token_offsets,
             b_transport_code.active_stage_counts,
-            backbone_context_length=self.decoder.backbone.config.context_length,
-            field_context_length=self.b_epsilon_ztc_estimator.context_length,
+        )
+        torch.bitwise_or(
+            workspace.b_route.status,
+            b_layout.backbone_batch.overflow,
+            out=workspace.b_route.status,
         )
         decoding, decoder_successor_sequence = self._decode_backbone(
             b_transport_code,
@@ -1592,12 +1638,12 @@ class ContinuousSpectralImageTokenizer(nn.Module):
                 ),
                 student_successor_sequence=CountedEpsilonSuccessorSequence(
                     states=a_packed_states,
-                    positions=ground_truth_layout.prefixes.field.local_ordinals,
-                    query_indices=(
-                        ground_truth_layout.prefixes.field.continuous_positions
-                    ),
+                    positions=ground_truth_layout.field_batch.positions,
+                    query_indices=ground_truth_layout.field_batch.content_positions,
                     block_mask=ground_truth_layout.field_block_mask,
-                    packed_terminal=ground_truth_layout.field_logical_terminal,
+                    packed_terminal=(
+                        ground_truth_layout.field_batch.physical_terminal
+                    ),
                     query_terminal=source_execution.logical_row_count,
                 ),
                 teacher_successor_sequence=encoder_execution.sequence,
@@ -1670,8 +1716,11 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             counted.execution,
             encoding.metadata_document_offsets,
             sparsity_operand.active_stage_counts,
-            backbone_context_length=self.decoder.backbone.config.context_length,
-            field_context_length=self.b_epsilon_ztc_estimator.context_length,
+        )
+        torch.bitwise_or(
+            workspace.b_route.status,
+            b_layout.backbone_batch.overflow,
+            out=workspace.b_route.status,
         )
         decoding, _ = self._decode_backbone(
             sparsity_operand,
