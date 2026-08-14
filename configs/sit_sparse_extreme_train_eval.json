@@ -7,7 +7,7 @@
   },
   "training": {
     "maximum_training_seconds": 0.01,
-    "physical_microbatch": 1,
+    "physical_microbatch": 128,
     "control_update_every_steps": 1,
     "telemetry_every_steps": 1,
     "resolution_curriculum": {
