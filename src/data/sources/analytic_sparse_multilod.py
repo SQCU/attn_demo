@@ -46,6 +46,7 @@ from src.data.tinystories_sparse_page_program import (
     TinyStoriesSparsePageSource,
     open_tinystories_sparse_page_source,
 )
+from src.data.ztc_publication import plan_sampled_epsilon_publication
 
 
 DRAGON_KIND = 1
@@ -154,7 +155,6 @@ class AnalyticSparseMultiLODSource:
     epsilon_minimum_log2: float
     epsilon_maximum_log2: float
     epsilon_anchors: torch.Tensor
-    input_support: str
     minimum_embedded_scales: int
     channels: int
     cells_per_brick: int
@@ -527,21 +527,12 @@ def open_source(
         raise ValueError("relative-epsilon continuous bounds are invalid")
     if not 0.0 <= epsilon_anchor_probability <= 1.0:
         raise ValueError("relative-epsilon anchor probability is invalid")
-    input_support = str(values["input_support"])
-    if input_support not in ("analysis_floor", "sampled_epsilon"):
+    minimum_embedded_scales = int(values["minimum_embedded_scales"])
+    if minimum_embedded_scales < 1:
         raise ValueError(
-            f"unknown input_support {input_support!r}; expected "
-            "'analysis_floor' or 'sampled_epsilon'"
+            "minimum_embedded_scales must be at least 1 (the "
+            "approximation scale is always embedded)"
         )
-    if input_support == "sampled_epsilon":
-        minimum_embedded_scales = int(values["minimum_embedded_scales"])
-        if minimum_embedded_scales < 1:
-            raise ValueError(
-                "minimum_embedded_scales must be at least 1 (the "
-                "approximation scale is always embedded)"
-            )
-    else:
-        minimum_embedded_scales = 1
     workspace_configurations = tuple(
         _mapping(configured["workspace"])
         for configured in (dragon, text)
@@ -647,7 +638,6 @@ def open_source(
             dtype=torch.float32,
             device=device,
         ),
-        input_support=input_support,
         minimum_embedded_scales=minimum_embedded_scales,
         channels=int(reference["channels"]),
         cells_per_brick=serialization.cells_per_brick,
@@ -1111,17 +1101,16 @@ def _publish_sampled_epsilon_support(
     """Publish the sampled-epsilon-pruned subtree as the model input.
 
     Production measures the visited ancestor-closed tree at the analysis
-    floor; this view filters that arena to the rows a deployment
-    transmit retains at each document's sampled epsilon.  Subtree maxima
-    are monotone toward the root, so thresholding every parent's
-    measured critical edge at the sampled epsilon yields an
-    ancestor-closed retained set without a closure pass.  Filtering
-    preserves the arena's (scale, document, ordinal) row order, so the
-    compacted view keeps the scale-major invariant of the finalize
-    kernels.  Surviving rows keep their floor-measured critical-edge
-    values (the frontier's negative children are the estimator
-    supervision); only successor masks, membership, offsets, and the
-    device logical row count change.
+    floor; the shared publication functional
+    (``src.data.ztc_publication``) decides which of those rows a
+    deployment transmit retains at each document's sampled epsilon.
+    This caller only arranges operands and storage: it slices the
+    production arena, scatters surviving rows into the pruned
+    double-buffer with the plan's stable destinations, and binds the
+    published view.  Surviving rows keep their floor-measured
+    critical-edge values (the frontier's negative children are the
+    estimator supervision); only successor masks, membership, offsets,
+    and the device logical row count change.
     """
 
     workspace = slot.workspace
@@ -1134,37 +1123,18 @@ def _publish_sampled_epsilon_support(
         scale_ids = workspace.scale_ids[:row_count]
         ordinals = workspace.ordinals[:row_count]
         edges = workspace.log_critical_epsilon[:row_count]
-        log_epsilon = geometry.log_relative_epsilon.index_select(
-            0, document_ids
+        plan = plan_sampled_epsilon_publication(
+            document_ids=document_ids,
+            scale_ids=scale_ids,
+            ordinals=ordinals,
+            log_critical_epsilon=edges,
+            successor_masks=workspace.successor_masks[:row_count],
+            log_relative_epsilon=geometry.log_relative_epsilon,
+            minimum_embedded_scales=source.minimum_embedded_scales,
+            document_count=documents,
+            scale_count=scales,
         )
-        ordinal_span = ordinals.max() + 1
-        row_keys = (
-            (scale_ids * documents + document_ids) * ordinal_span + ordinals
-        )
-        parent_ordinals = torch.where(
-            scale_ids == 1, ordinals, ordinals >> 2
-        )
-        child_slots = torch.where(
-            scale_ids == 1, torch.zeros_like(ordinals), ordinals & 3
-        )
-        parent_keys = (
-            ((scale_ids - 1) * documents + document_ids) * ordinal_span
-            + parent_ordinals
-        )
-        parent_rows = torch.searchsorted(row_keys, parent_keys).clamp_(
-            max=row_count - 1
-        )
-        parent_edges = edges[parent_rows, child_slots]
-        survive = scale_ids.lt(source.minimum_embedded_scales) | (
-            parent_edges.ge(log_epsilon)
-        )
-        survivors = survive.to(torch.int64)
-        inclusive_rows = survivors.cumsum(0)
-        destinations = torch.where(
-            survive,
-            inclusive_rows - 1,
-            torch.full_like(inclusive_rows, row_count),
-        )
+        destinations = plan.destinations
         slot.pruned_values[: row_count + 1].index_copy_(
             0, destinations, workspace.values[:row_count]
         )
@@ -1183,41 +1153,19 @@ def _publish_sampled_epsilon_support(
         slot.pruned_significant[: row_count + 1].index_copy_(
             0, destinations, workspace.significant[:row_count]
         )
-        forced_children = (scale_ids + 1).lt(
-            source.minimum_embedded_scales
-        )
-        edge_bits = (
-            edges.ge(log_epsilon[:, None]) | forced_children[:, None]
-        ).to(torch.uint8)
-        pruned_masks = workspace.successor_masks[:row_count] & (
-            edge_bits[:, 0]
-            | (edge_bits[:, 1] << 1)
-            | (edge_bits[:, 2] << 2)
-            | (edge_bits[:, 3] << 3)
-        )
         slot.pruned_successor_masks[: row_count + 1].index_copy_(
-            0, destinations, pruned_masks
+            0, destinations, plan.successor_masks
         )
         slot.pruned_log_critical_epsilon[: row_count + 1].index_copy_(
             0, destinations, edges
         )
-        counts = torch.zeros(
-            scales * documents, dtype=torch.int64, device=source.device
-        )
-        counts.scatter_add_(
-            0, scale_ids * documents + document_ids, survivors
-        )
-        inclusive = counts.cumsum(0).view(scales, documents)
-        exclusive = inclusive - counts.view(scales, documents)
         scale_document_offsets = slot.pruned_scale_document_offsets[
             :scales, : documents + 1
         ]
-        scale_document_offsets[:, :documents].copy_(exclusive)
-        scale_document_offsets[:, documents].copy_(inclusive[:, -1])
+        scale_document_offsets.copy_(plan.scale_document_offsets)
         scale_offsets = slot.pruned_scale_offsets[: scales + 1]
-        scale_offsets[:scales].copy_(exclusive[:, 0])
-        scale_offsets[scales].copy_(inclusive[-1, -1])
-        slot.pruned_logical_row_count.copy_(inclusive_rows[-1])
+        scale_offsets.copy_(plan.scale_offsets)
+        slot.pruned_logical_row_count.copy_(plan.logical_row_count)
         slot.status_event.record(source.stream)
     slot.status_event.synchronize()
     reference = bind_sparse_haar_publication(
@@ -1251,7 +1199,7 @@ def retire_batch(
         status = int(slot.host_status)
         if status == 0:
             row_count = int(slot.host_logical_row_count)
-            if source.input_support == "sampled_epsilon" and row_count > 0:
+            if row_count > 0:
                 staged.coefficients = _publish_sampled_epsilon_support(
                     source, staged, slot, row_count
                 )

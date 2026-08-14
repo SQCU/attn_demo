@@ -46,7 +46,6 @@
       "initial_document_capacity": 128,
       "initial_scale_capacity": 16
     },
-    "input_support": "sampled_epsilon",
     "minimum_embedded_scales": 1
   }
 }

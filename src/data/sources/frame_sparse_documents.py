@@ -12,15 +12,22 @@ boundary, and the source is reachable only through an explicitly
 configured ``data_configuration``.
 
 The coefficient, significance, closure, successor-mask, and
-critical-edge rules mirror the analytic sparse production kernels in
-``src/data/sparse_haar_functional.py`` (``_scatter_sparse_point_haar_kernel``,
-``_epsilon_support_kernel``, ``_scatter_ztc_closure_kernel``,
+critical-edge *measurement* rules mirror the analytic sparse production
+kernels in ``src/data/sparse_haar_functional.py``
+(``_scatter_sparse_point_haar_kernel``, ``_epsilon_support_kernel``,
+``_scatter_ztc_closure_kernel``,
 ``_measure_sparse_ztc_critical_edges_kernel``,
-``_finalize_sparse_ztc_rows_kernel``) in plain torch ops.  Because this
-producer is host-driven and knows the exact retained row count before
-publication, capacity overflow degenerates to grow-then-write at the
-outer staging boundary: the slot arena doubles and the batch is packed
-once, never truncated.
+``_finalize_sparse_ztc_rows_kernel``) in plain torch ops: the visited
+ancestor-closed tree is built and measured at the analysis floor (the
+epsilon-schedule minimum).  Which of those measured rows become model
+input is not decided here: the sampled-epsilon publication semantics
+(survival, successor masks, compaction, offsets) live only in
+``src.data.ztc_publication`` and this source calls that shared
+functional over its packed floor arena, exactly like the analytic
+production source.  Because this producer is host-driven and knows the
+exact measured row count before publication, capacity overflow
+degenerates to grow-then-write at the outer staging boundary: the slot
+arena doubles and the batch is packed once, never truncated.
 """
 
 from collections.abc import Mapping
@@ -37,6 +44,7 @@ from src.data.sources.frame_directory import (
     _decode_cover_crop,
     _manifest_frame_paths,
 )
+from src.data.ztc_publication import plan_sampled_epsilon_publication
 
 
 FRAME_KIND = 3
@@ -98,6 +106,7 @@ class FrameSparseDocumentsSource:
     target_coarsest_dimension: int
     cells_per_brick: int
     dtype: torch.dtype
+    minimum_embedded_scales: int
     epsilon_sampling_seed: int
     epsilon_anchor_probability: float
     epsilon_minimum_log2: float
@@ -478,6 +487,12 @@ def open_source(
         raise ValueError("relative-epsilon continuous bounds are invalid")
     if not 0.0 <= anchor_probability <= 1.0:
         raise ValueError("relative-epsilon anchor probability is invalid")
+    minimum_embedded_scales = int(values["minimum_embedded_scales"])
+    if minimum_embedded_scales < 1:
+        raise ValueError(
+            "minimum_embedded_scales must be at least 1 (the "
+            "approximation scale is always embedded)"
+        )
     if "frames_manifest" in values:
         frame_paths = _manifest_frame_paths(
             Path(str(values["frames_manifest"]))
@@ -526,6 +541,7 @@ def open_source(
         target_coarsest_dimension=target,
         cells_per_brick=serialization.cells_per_brick,
         dtype=dtype,
+        minimum_embedded_scales=minimum_embedded_scales,
         epsilon_sampling_seed=int(schedule["sampling_seed"]),
         epsilon_anchor_probability=anchor_probability,
         epsilon_minimum_log2=math.log2(minimum),
@@ -574,8 +590,11 @@ def stage_batch(
     staged: StagedFrameSparseBatch,
     maximum_scale_count: int,
 ) -> None:
-    """Decode, analyze, close, and pack one batch of frame documents.
+    """Decode, analyze, and measure at the floor; publish at sampled epsilon.
 
+    The visited tree is closed and measured at the analysis floor, then
+    the shared publication functional (``src.data.ztc_publication``)
+    decides the sampled-epsilon subtree that is packed as model input.
     The source configuration is authoritative for every sampling
     dimension; the boundary cannot express a per-call override.
     """
@@ -741,12 +760,12 @@ def stage_batch(
                 squared_sums[document, scale] = rows.square().sum()
                 nonzero_counts[document, scale] = rows.ne(0.0).sum()
         total_rows = sum(sum(row) for row in counts_host)
-        if total_rows > slot.row_capacity:
+        if total_rows + 1 > slot.row_capacity:
             if staged.reusing_slot:
                 slot.reuse.synchronize()
             _allocate_row_arena(
                 slot,
-                max(total_rows, slot.row_capacity * 2),
+                max(total_rows + 1, slot.row_capacity * 2),
                 3 * channels * brick,
                 source.dtype,
                 device,
@@ -758,11 +777,9 @@ def stage_batch(
                 for tensor in blocks[scale]
             ]
 
-        slot.values[:total_rows].copy_(torch.cat(flat(per_scale_values)))
-        slot.document_ids[:total_rows].copy_(
-            torch.cat(flat(per_scale_documents))
-        )
-        scale_ids = torch.cat([
+        floor_values = torch.cat(flat(per_scale_values)).to(source.dtype)
+        floor_document_ids = torch.cat(flat(per_scale_documents))
+        floor_scale_ids = torch.cat([
             torch.full(
                 (counts_host[scale][document],),
                 scale,
@@ -772,11 +789,8 @@ def stage_batch(
             for scale in range(level + 1)
             for document in range(count)
         ])
-        slot.scale_ids[:total_rows].copy_(scale_ids)
-        slot.ordinals[:total_rows].copy_(
-            torch.cat(flat(per_scale_ordinals))
-        )
-        valid_counts = torch.cat([
+        floor_ordinals = torch.cat(flat(per_scale_ordinals))
+        floor_valid_counts = torch.cat([
             torch.full(
                 (counts_host[scale][document],),
                 brick * (channels if scale == 0 else 3 * channels),
@@ -786,31 +800,60 @@ def stage_batch(
             for scale in range(level + 1)
             for document in range(count)
         ])
-        slot.valid_counts[:total_rows].copy_(valid_counts)
-        slot.significant[:total_rows].copy_(
-            torch.cat(flat(per_scale_significant))
-        )
-        slot.successor_masks[:total_rows].copy_(
-            torch.cat(flat(per_scale_masks))
-        )
-        slot.log_critical_epsilon[:total_rows].copy_(
-            torch.cat(flat(per_scale_log_epsilon))
-        )
-        slot.logical_row_count.fill_(total_rows)
+        floor_significant = torch.cat(flat(per_scale_significant))
+        floor_masks = torch.cat(flat(per_scale_masks))
+        floor_edges = torch.cat(flat(per_scale_log_epsilon))
+        if total_rows > 0:
+            plan = plan_sampled_epsilon_publication(
+                document_ids=floor_document_ids,
+                scale_ids=floor_scale_ids,
+                ordinals=floor_ordinals,
+                log_critical_epsilon=floor_edges,
+                successor_masks=floor_masks,
+                log_relative_epsilon=log_relative_epsilon,
+                minimum_embedded_scales=source.minimum_embedded_scales,
+                document_count=count,
+                scale_count=scale_count,
+            )
+            destinations = plan.destinations
+            slot.values[: total_rows + 1].index_copy_(
+                0, destinations, floor_values
+            )
+            slot.document_ids[: total_rows + 1].index_copy_(
+                0, destinations, floor_document_ids
+            )
+            slot.scale_ids[: total_rows + 1].index_copy_(
+                0, destinations, floor_scale_ids
+            )
+            slot.ordinals[: total_rows + 1].index_copy_(
+                0, destinations, floor_ordinals
+            )
+            slot.valid_counts[: total_rows + 1].index_copy_(
+                0, destinations, floor_valid_counts
+            )
+            slot.significant[: total_rows + 1].index_copy_(
+                0, destinations, floor_significant
+            )
+            slot.successor_masks[: total_rows + 1].index_copy_(
+                0, destinations, plan.successor_masks
+            )
+            slot.log_critical_epsilon[: total_rows + 1].index_copy_(
+                0, destinations, floor_edges
+            )
+            slot.logical_row_count.copy_(plan.logical_row_count)
+            scale_offsets = plan.scale_offsets
+            scale_document_offsets = plan.scale_document_offsets
+        else:
+            slot.logical_row_count.zero_()
+            scale_offsets = torch.zeros(
+                scale_count + 1, dtype=torch.int64, device=device
+            )
+            scale_document_offsets = torch.zeros(
+                scale_count, count + 1, dtype=torch.int64, device=device
+            )
         slot.status.zero_()
         slot.required_row_capacity.fill_(total_rows)
         slot.required_work_capacity.zero_()
-        counts = torch.tensor(
-            counts_host, dtype=torch.int64, device=device
-        )
-        flat_counts = counts.view(-1)
-        inclusive = flat_counts.cumsum(0)
-        exclusive = (inclusive - flat_counts).view(scale_count, count)
-        scale_document_offsets = torch.cat(
-            (exclusive, inclusive.view(scale_count, count)[:, -1:]),
-            dim=1,
-        )
-        scale_offsets = torch.cat((exclusive[:, 0], inclusive[-1:]))
         cell_counts = [
             (source.height >> exponent) * (source.width >> exponent)
             for exponent in exponents
@@ -921,7 +964,12 @@ def retire_batch(
     source: FrameSparseDocumentsSource,
     staged: StagedFrameSparseBatch,
 ) -> PackedSparseHaarCoefficients | None:
-    """Publish the exactly sized batch; growth already happened at staging."""
+    """Publish the staged batch; growth already happened at staging.
+
+    The physical rows span the measured floor arena; the device logical
+    row count bounds the surviving sampled-epsilon publication, exactly
+    like the analytic production path.
+    """
 
     source.slots[staged.slot_index].completion.synchronize()
     return staged.coefficients

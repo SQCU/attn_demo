@@ -20,8 +20,8 @@ section 4.3) into two experimental figures:
 
 Both subcommands consume per-run evaluation output directories written by
 ``tools/eval_sit_sparse_multilod_checkpoint.py`` (one directory per
-epsilon point, produced against a constant-epsilon data configuration
-with a sampled_epsilon input support, same sample keys and checkpoint).
+epsilon point, produced against a constant-epsilon data configuration,
+same sample keys and checkpoint).
 
 Panel geometry is computed exactly from ``codec.eval_figures
 .write_evidence_png``: the canvas is one row of six side-by-side square
@@ -303,8 +303,8 @@ def run_matrix(arguments: argparse.Namespace) -> dict:
             ),
             f"ablation: {ABLATION_STATEMENT}",
             (
-                "rows=epsilon (constant-epsilon data configuration, "
-                "sampled_epsilon input support)  columns=complete-content-"
+                "rows=epsilon (constant-epsilon data configuration)  "
+                "columns=complete-content-"
                 "scale prefix  cell=reconstruction panel  "
                 "tpp=content tokens / native pixels"
             ),

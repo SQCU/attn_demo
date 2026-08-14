@@ -316,21 +316,6 @@ The following boundaries are now measured:
   (open-dyadic shape sampling in place of the fixed shape lists). The
   superseding sparse text generator is no longer a measurably shifted
   source distribution at the previous magnitudes.
-- **T1 matched-wallclock both-split measurement (2026-08-12):** the
-  canon-parity mixture (both subsets, equal weights, canon seeds) trained for
-  the canon 600-second wallclock on the revived instrument chain
-  (`sit_sparse_multilod_canon_parity_10min`, 984 updates, canon 120-second
-  checkpoint cadence) and was evaluated on both canon profiles at the canon
-  sample keys. Ground-truth-routed reconstruction shows one consistent
-  pattern on both splits: boundary and high-frequency geometry at or above
-  the canon run (dragon gradient cosine `0.8217` vs canon `0.4936`, dragon
-  boundary recovery `0.7465` vs `0.5902`, text boundary recovery `0.9135`
-  vs `0.6981`, text boundary transport `0.0089` vs `0.0135`) while
-  low-frequency photometric calibration lags (text MSE `0.0687` vs
-  `0.0031`, dragon MSE `0.0133` vs `0.0022`, centered R2 and color
-  histogram W1 behind on both). The deepest scale prefix is exercised and
-  reduces coefficient error on every split; the deficit is coarse-band
-  level calibration, not scale utilization.
 - **Epsilon-ZTC field validity pair, sakugabooru arm (2026-08-12):** a
   five-minute field probe trained on the canon dragon distribution at the
   canon anchors was evaluated without training on the evaluation-only
@@ -342,20 +327,6 @@ The following boundaries are now measured:
   fills and hard contours produce unambiguous critical-epsilon thresholds;
   the cel-paint statistical signature is a favorable regime for the ZTC
   algorithm, measured with zero training exposure to the arm.
-- **Sakugabooru arm reconstruction, open-depth checkpoint (2026-08-12):**
-  the matched-wallclock canon-parity sparse checkpoint evaluated eight cel
-  frames directly through the frame_sparse_documents carrier source
-  (ground-truth routes from real coefficient magnitudes at the canon
-  epsilon schedule, no fixed-depth path, no training on the arm).
-  Structure transfers gracefully: zero collapse, spatial correlation
-  `0.8343`, boundary recovery `0.5961`, gradient cosine `0.6289`, image
-  MSE `0.0515` (below the in-distribution text MSE `0.0687`; cel flat
-  fills are cheap in L2). Level calibration does not transfer (centered
-  R2 `-9.73`), consistent with the coarse-band photometric deficit
-  already measured in-distribution. Together with the field validity
-  pair, the arm evidence reads: the epsilon-ZTC machinery and the sparse
-  geometry generalize to cel statistics; photometric calibration is the
-  single lagging axis everywhere.
 - **T6 reconstruction reducer:** on identical dense and counted coefficient
   tensors, the total, prefix, document mean, document RMS, document covariance,
   and marginal terms were exact. Maximum absolute differences were

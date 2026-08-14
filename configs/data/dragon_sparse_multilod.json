@@ -32,7 +32,6 @@
       "minimum": 0.001,
       "maximum": 0.03
     },
-    "input_support": "sampled_epsilon",
     "minimum_embedded_scales": 1
   }
 }
