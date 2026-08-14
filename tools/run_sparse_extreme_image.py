@@ -77,13 +77,9 @@ def run(configuration_path: Path) -> dict[str, object]:
         token_workspace,
     )
     _phase("data_engine_prepared")
-    execution_row_capacity = max(
-        row_capacity,
-        int(configuration["training"]["sparse_workspace_row_capacity"]),
-    )
     workspace = model.allocate_execution_workspace(
         coefficients.values,
-        row_capacity=execution_row_capacity,
+        row_capacity=row_capacity,
         document_capacity=document_capacity,
         scale_capacity=scale_capacity,
     )
