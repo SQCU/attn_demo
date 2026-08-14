@@ -2,7 +2,19 @@
 
 import torch
 
-from .analytic_sparse_haar import PackedSparseHaarCoefficients
+from .analytic_sparse_haar import (
+    PackedSparseHaarCoefficients,
+    REJECTION_PARAMETER_WIDTH,
+)
+
+
+# The chain is a synthetic exact-structure generator: its publication is
+# the full retained tree, so its rejection_parameters tensor is the
+# constant identity coordinate of the rejection family -- log sampled
+# epsilon 0.0 (matching the zero log_relative_epsilon it publishes),
+# w_own 1.0, w_sibling_deviation 0.0, w_concentration 0.0, and the -1.0
+# no-budget sentinel -- in the analytic_sparse_haar column order.
+_IDENTITY_REJECTION_PARAMETERS = (0.0, 1.0, 0.0, 0.0, -1.0)
 
 
 def sparse_ztc_chain_image(
@@ -215,6 +227,11 @@ def sparse_ztc_chain_image(
         log_relative_epsilon=torch.zeros(
             document_count, dtype=dtype, device=device
         ),
+        rejection_parameters=torch.tensor(
+            [_IDENTITY_REJECTION_PARAMETERS],
+            dtype=torch.float32,
+            device=device,
+        ).expand(document_count, REJECTION_PARAMETER_WIDTH).clone(),
         coefficient_layout_geometry=coefficient_layout_geometry,
         source_kind_ids=torch.zeros(
             document_count, dtype=torch.int64, device=device

@@ -37,6 +37,13 @@
       "minimum": 0.001,
       "maximum": 0.03
     },
-    "minimum_embedded_scales": 1
+    "minimum_embedded_scales": 1,
+    "rejection_family": {
+      "w_own": 1.0,
+      "w_sibling_deviation": 0.0,
+      "w_concentration": 0.0,
+      "budget": null,
+      "sampling_seed": 20260813
+    }
   }
 }

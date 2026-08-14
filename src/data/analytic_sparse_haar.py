@@ -9,6 +9,20 @@ from dc_attention.sparse_keyed_segmented_reduce import (
 )
 
 
+# Column order of the per-document ``rejection_parameters`` publication
+# tensor ([documents, REJECTION_PARAMETER_WIDTH] float32): the sampled
+# rejection-family tuple stamped in-channel at the data boundary.  The
+# budget column is the float image of the integer budget with
+# REJECTION_PARAMETER_NO_BUDGET (-1.0) as the no-budget sentinel.
+REJECTION_PARAMETER_COLUMN_LOG_EPSILON = 0
+REJECTION_PARAMETER_COLUMN_W_OWN = 1
+REJECTION_PARAMETER_COLUMN_W_SIBLING_DEVIATION = 2
+REJECTION_PARAMETER_COLUMN_W_CONCENTRATION = 3
+REJECTION_PARAMETER_COLUMN_BUDGET = 4
+REJECTION_PARAMETER_WIDTH = 5
+REJECTION_PARAMETER_NO_BUDGET = -1.0
+
+
 @dataclass(frozen=True, slots=True)
 class PackedAnalyticFieldGeometry:
     """Exact logical image geometry and source provenance for one batch."""
@@ -62,6 +76,7 @@ class PackedSparseHaarCoefficients:
     ground_truth_scale_valid_counts: torch.Tensor
     ground_truth_scale_nonzero_counts: torch.Tensor
     log_relative_epsilon: torch.Tensor
+    rejection_parameters: torch.Tensor
     coefficient_layout_geometry: torch.Tensor
     source_kind_ids: torch.Tensor
     source_artifact_ids: torch.Tensor
@@ -272,8 +287,16 @@ def bind_sparse_haar_publication(
     geometry: PackedAnalyticFieldGeometry,
     workspace: PackedSparseHaarWorkspace,
     row_count: int | None = None,
+    *,
+    rejection_parameters: torch.Tensor,
 ) -> PackedSparseHaarCoefficients:
-    """Bind a non-owning typed view over one source-owned workspace."""
+    """Bind a non-owning typed view over one source-owned workspace.
+
+    ``rejection_parameters`` is the source-owned per-document
+    ``[documents, REJECTION_PARAMETER_WIDTH]`` float32 rejection-family
+    tuple (column order above), threaded explicitly so the publication
+    carries the regime in-channel.
+    """
 
     documents = geometry.image_sizes.shape[0]
     scales = geometry.maximum_scale_count
@@ -311,6 +334,7 @@ def bind_sparse_haar_publication(
             ].T
         ),
         log_relative_epsilon=geometry.log_relative_epsilon,
+        rejection_parameters=rejection_parameters,
         coefficient_layout_geometry=(
             workspace.coefficient_layout_geometry[:documents]
         ),
@@ -328,6 +352,13 @@ __all__ = [
     "PackedAnalyticFieldGeometry",
     "PackedSparseHaarWorkspace",
     "PackedSparseHaarCoefficients",
+    "REJECTION_PARAMETER_COLUMN_BUDGET",
+    "REJECTION_PARAMETER_COLUMN_LOG_EPSILON",
+    "REJECTION_PARAMETER_COLUMN_W_CONCENTRATION",
+    "REJECTION_PARAMETER_COLUMN_W_OWN",
+    "REJECTION_PARAMETER_COLUMN_W_SIBLING_DEVIATION",
+    "REJECTION_PARAMETER_NO_BUDGET",
+    "REJECTION_PARAMETER_WIDTH",
     "allocate_sparse_haar_workspace",
     "bind_sparse_haar_publication",
 ]

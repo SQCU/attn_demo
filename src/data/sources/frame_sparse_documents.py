@@ -39,12 +39,19 @@ from pathlib import Path
 import torch
 
 from src.data.analytic_sparse_haar import PackedSparseHaarCoefficients
+from src.data.configuration import (
+    RejectionFamilyConfiguration,
+    parse_rejection_family,
+)
 from src.data.image_serialization import ImageCoefficientSerialization
 from src.data.sources.frame_directory import (
     _decode_cover_crop,
     _manifest_frame_paths,
 )
-from src.data.ztc_publication import plan_sampled_epsilon_publication
+from src.data.ztc_publication import (
+    draw_rejection_operands,
+    plan_sampled_epsilon_publication,
+)
 
 
 FRAME_KIND = 3
@@ -107,6 +114,7 @@ class FrameSparseDocumentsSource:
     cells_per_brick: int
     dtype: torch.dtype
     minimum_embedded_scales: int
+    rejection_family: RejectionFamilyConfiguration
     epsilon_sampling_seed: int
     epsilon_anchor_probability: float
     epsilon_minimum_log2: float
@@ -493,6 +501,7 @@ def open_source(
             "minimum_embedded_scales must be at least 1 (the "
             "approximation scale is always embedded)"
         )
+    rejection_family = parse_rejection_family(values["rejection_family"])
     if "frames_manifest" in values:
         frame_paths = _manifest_frame_paths(
             Path(str(values["frames_manifest"]))
@@ -542,6 +551,7 @@ def open_source(
         cells_per_brick=serialization.cells_per_brick,
         dtype=dtype,
         minimum_embedded_scales=minimum_embedded_scales,
+        rejection_family=rejection_family,
         epsilon_sampling_seed=int(schedule["sampling_seed"]),
         epsilon_anchor_probability=anchor_probability,
         epsilon_minimum_log2=math.log2(minimum),
@@ -629,6 +639,39 @@ def stage_batch(
             device=device,
         )
         _, log_relative_epsilon = _sample_relative_epsilons(source, keys)
+        device_sample_ids = torch.tensor(
+            keys, dtype=torch.int64, device=device
+        )
+        rejection = source.rejection_family
+        (
+            rejection_w_own,
+            rejection_w_sibling_deviation,
+            rejection_w_concentration,
+            rejection_budget,
+            rejection_tiebreak_seed,
+        ) = draw_rejection_operands(
+            device_sample_ids,
+            sampling_seed=rejection.sampling_seed,
+            w_own_bounds=rejection.w_own_bounds,
+            w_sibling_deviation_bounds=(
+                rejection.w_sibling_deviation_bounds
+            ),
+            w_concentration_bounds=rejection.w_concentration_bounds,
+            budget_bounds=rejection.budget_bounds,
+        )
+        # analytic_sparse_haar rejection-parameter column order:
+        # log-epsilon, w_own, w_sibling_deviation, w_concentration,
+        # budget-as-float (-1.0 = no budget).
+        rejection_parameters = torch.stack(
+            (
+                log_relative_epsilon,
+                rejection_w_own,
+                rejection_w_sibling_deviation,
+                rejection_w_concentration,
+                rejection_budget.to(torch.float32),
+            ),
+            dim=1,
+        )
         per_scale_values = [[] for _ in range(level + 1)]
         per_scale_ordinals = [[] for _ in range(level + 1)]
         per_scale_documents = [[] for _ in range(level + 1)]
@@ -811,6 +854,11 @@ def stage_batch(
                 log_critical_epsilon=floor_edges,
                 successor_masks=floor_masks,
                 log_relative_epsilon=log_relative_epsilon,
+                w_own=rejection_w_own,
+                w_sibling_deviation=rejection_w_sibling_deviation,
+                w_concentration=rejection_w_concentration,
+                budget=rejection_budget,
+                tiebreak_seed=rejection_tiebreak_seed,
                 minimum_embedded_scales=source.minimum_embedded_scales,
                 document_count=count,
                 scale_count=scale_count,
@@ -939,6 +987,7 @@ def stage_batch(
             ),
             ground_truth_scale_nonzero_counts=nonzero_counts,
             log_relative_epsilon=log_relative_epsilon,
+            rejection_parameters=rejection_parameters,
             coefficient_layout_geometry=coefficient_layout_geometry,
             source_kind_ids=torch.full(
                 (count,), FRAME_KIND, dtype=torch.int64, device=device
