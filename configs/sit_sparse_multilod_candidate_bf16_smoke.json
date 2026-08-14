@@ -5,7 +5,7 @@
     "maximum_training_seconds": 3.0,
     "physical_microbatch": 2,
     "prefetch_depth": 2,
-    "streaming_preembed_expected_rows_per_document": 768,
+    "streaming_preembed_expected_rows_per_document": 4096,
     "control_update_every_steps": 1,
     "telemetry_every_steps": 1,
     "resolution_curriculum": {
