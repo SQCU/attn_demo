@@ -57,7 +57,7 @@
     "maximum_training_seconds": 600.0,
     "physical_microbatch": 128,
     "prefetch_depth": 3,
-    "streaming_preembed_rows_per_document": 128,
+    "streaming_preembed_expected_rows_per_document": 128,
     "activation_recomputation": false,
     "control_update_every_steps": 8,
     "telemetry_every_steps": 16,

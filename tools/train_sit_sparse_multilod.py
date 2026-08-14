@@ -427,8 +427,8 @@ def train(
         model_values["epsilon_ztc_field"]["projection"],
         device,
     )
-    streaming_rows_per_document = int(
-        training["streaming_preembed_rows_per_document"]
+    streaming_expected_rows_per_document = int(
+        training["streaming_preembed_expected_rows_per_document"]
     )
     dtype = DTYPES[str(model_values["dtype"])]
     model = cast(
@@ -1600,8 +1600,8 @@ def train(
                 "model_call_documents": physical,
                 "active_scale_count": curriculum.active_scale_count,
                 "workspace_row_capacity": model_capacity[0],
-                "streaming_preembed_rows_per_document": (
-                    streaming_rows_per_document
+                "streaming_preembed_expected_rows_per_document": (
+                    streaming_expected_rows_per_document
                 ),
                 "learning_rate": learning_rate,
                 "loss": scalar("reconstruction_loss"),

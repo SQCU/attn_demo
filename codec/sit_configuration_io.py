@@ -24,10 +24,10 @@ def streaming_preembed_row_capacity(
     training: Mapping[str, object],
     document_count: int,
 ) -> int:
-    """Compose one physical carrier from its per-document tile extent."""
+    """Compose one aggregate arena from expected rows and document count."""
 
     return int(document_count) * int(
-        training["streaming_preembed_rows_per_document"]
+        training["streaming_preembed_expected_rows_per_document"]
     )
 
 

@@ -19,16 +19,12 @@ class SparseEncoderPrefixLayouts(NamedTuple):
     composed_content_positions: torch.Tensor
 
 
-class RectangularAttentionLayout(NamedTuple):
-    """Document-major attention rows with one bounded sequence axis."""
+class PackedAttentionTileLayout(NamedTuple):
+    """One compact ragged sequence exposed as bounded physical row tiles."""
 
-    compact_to_batched: torch.Tensor
-    content_positions: torch.Tensor
+    compact_to_tiled: torch.Tensor
     positions: torch.Tensor
-    document_lengths: torch.Tensor
-    physical_terminal: torch.Tensor
-    overflow: torch.Tensor
-    rows_per_document: int
+    rows_per_tile: int
 
 
 _LAYOUT_MAX_PROGRAMS = 128
@@ -108,131 +104,42 @@ def _packed_document_id_from_offsets(
     return lower
 
 
-@triton.jit
-def _rectangular_attention_layout_kernel(
-    document_offsets,
-    compact_positions,
-    compact_terminal,
-    compact_to_batched,
-    document_lengths,
-    overflow,
-    DOCUMENTS: tl.constexpr,
-    DOCUMENT_BITS: tl.constexpr,
-    COMPACT_ROWS: tl.constexpr,
-    ROWS_PER_DOCUMENT: tl.constexpr,
-    BLOCK: tl.constexpr,
-):
-    rows = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    terminal = tl.minimum(tl.load(compact_terminal), COMPACT_ROWS)
-    live = rows < terminal
-    document = _packed_document_id_from_offsets(
-        document_offsets,
-        rows,
-        DOCUMENTS,
-        DOCUMENT_BITS,
-    )
-    local = tl.load(compact_positions + rows, mask=live, other=0)
-    admitted = live & (local < ROWS_PER_DOCUMENT)
-    tl.store(
-        compact_to_batched + rows,
-        tl.where(
-            admitted,
-            document * ROWS_PER_DOCUMENT + local,
-            -1,
-        ),
-        mask=live,
-    )
-    document_live = rows < DOCUMENTS
-    start = tl.load(
-        document_offsets + rows,
-        mask=document_live,
-        other=0,
-    )
-    stop = tl.load(
-        document_offsets + rows + 1,
-        mask=document_live,
-        other=0,
-    )
-    length = stop - start
-    tl.store(
-        document_lengths + rows,
-        tl.minimum(length, ROWS_PER_DOCUMENT),
-        mask=document_live,
-    )
-    overflowed = (live & ~admitted) | (
-        document_live & (length > ROWS_PER_DOCUMENT)
-    )
-    tl.atomic_max(
-        overflow,
-        tl.max(overflowed.to(tl.int32), axis=0),
-    )
-
-
-def allocate_rectangular_attention_layout(
+def allocate_packed_attention_tile_layout(
     reference: torch.Tensor,
     *,
     compact_row_capacity: int,
-    content_row_capacity: int,
-    document_capacity: int,
-) -> RectangularAttentionLayout:
-    """Allocate one `[documents, rows]` attention carrier description."""
+    expected_tile_count: int,
+) -> PackedAttentionTileLayout:
+    """Tile aggregate capacity without imposing a per-document row limit."""
 
-    rows_per_document = (
-        compact_row_capacity + document_capacity - 1
-    ) // document_capacity
+    rows_per_tile = (
+        compact_row_capacity + expected_tile_count - 1
+    ) // expected_tile_count
+    tile_count = (
+        compact_row_capacity + rows_per_tile - 1
+    ) // rows_per_tile
+    physical_rows = tile_count * rows_per_tile
     device = reference.device
-    return RectangularAttentionLayout(
-        compact_to_batched=torch.empty(
+    return PackedAttentionTileLayout(
+        compact_to_tiled=torch.arange(
             compact_row_capacity, dtype=torch.int64, device=device
         ),
-        content_positions=torch.empty(
-            content_row_capacity, dtype=torch.int64, device=device
-        ),
-        positions=torch.arange(
-            rows_per_document, dtype=torch.int64, device=device
-        ).expand(document_capacity, rows_per_document),
-        document_lengths=torch.empty(
-            document_capacity, dtype=torch.int64, device=device
-        ),
-        physical_terminal=torch.full(
-            (),
-            document_capacity * rows_per_document,
-            dtype=torch.int32,
-            device=device,
-        ),
-        overflow=torch.zeros((), dtype=torch.int32, device=device),
-        rows_per_document=rows_per_document,
+        positions=torch.zeros(
+            physical_rows, dtype=torch.int64, device=device
+        ).view(tile_count, rows_per_tile),
+        rows_per_tile=rows_per_tile,
     )
 
 
-def fill_rectangular_attention_layout(
-    layout: RectangularAttentionLayout,
-    document_offsets: torch.Tensor,
+def fill_packed_attention_tile_layout(
+    layout: PackedAttentionTileLayout,
     compact_positions: torch.Tensor,
-    compact_terminal: torch.Tensor,
 ) -> None:
-    """Map a compact document-major carrier into fixed document tiles."""
+    """Copy compact local positions into the physical tiled tensor view."""
 
-    document_count = document_offsets.shape[0] - 1
-    layout.overflow.zero_()
-    _rectangular_attention_layout_kernel[
-        (_layout_program_count(
-            max(layout.compact_to_batched.shape[0], document_count),
-            256,
-        ),)
-    ](
-        document_offsets,
-        compact_positions,
-        compact_terminal,
-        layout.compact_to_batched,
-        layout.document_lengths,
-        layout.overflow,
-        DOCUMENTS=document_count,
-        DOCUMENT_BITS=max(1, document_count.bit_length()),
-        COMPACT_ROWS=layout.compact_to_batched.shape[0],
-        ROWS_PER_DOCUMENT=layout.rows_per_document,
-        BLOCK=256,
-    )
+    flat_positions = layout.positions.view(-1)
+    flat_positions.zero_()
+    flat_positions[: compact_positions.shape[0]].copy_(compact_positions)
 
 
 @triton.jit
@@ -817,13 +724,13 @@ def fill_sparse_attention_band_tensors(
         BLOCK_ROWS=256,
     )
 __all__ = [
-    "RectangularAttentionLayout",
+    "PackedAttentionTileLayout",
     "SparseEncoderPrefixLayouts",
-    "allocate_rectangular_attention_layout",
+    "allocate_packed_attention_tile_layout",
     "allocate_sparse_attention_band_tensors",
     "allocate_sparse_encoder_prefix_tensors",
     "compose_counted_positions",
     "fill_sparse_attention_band_tensors",
-    "fill_rectangular_attention_layout",
+    "fill_packed_attention_tile_layout",
     "fill_sparse_encoder_prefix_tensors",
 ]

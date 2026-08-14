@@ -4,10 +4,7 @@ from typing import NamedTuple
 
 import torch
 from torch.nn.attention.flex_attention import BlockMask
-from dc_attention import (
-    create_packed_batch_block_mask,
-    lower_block_mask_to_csr,
-)
+from dc_attention import lower_block_mask_to_csr
 
 
 class SparseAttentionBandTensors(NamedTuple):
@@ -178,47 +175,6 @@ def build_sparse_packed_local_causal_block_mask_from_tensors(
     return block_mask
 
 
-def build_sparse_batched_local_causal_block_mask(
-    *,
-    document_lengths: torch.Tensor,
-    rows_per_document: int,
-    local_window: int,
-    block_size: int,
-) -> BlockMask:
-    """Build one fixed-width document batch without a cross-document axis."""
-
-    batch_size = document_lengths.shape[0]
-    row_extent = int(rows_per_document)
-
-    def mask_mod(_batch, _head, query_index, key_index):
-        document = query_index // row_extent
-        query = query_index % row_extent
-        key = key_index % row_extent
-        length = document_lengths[document]
-        valid_query = query < length
-        valid_key = key < length
-        causal = (key <= query) & ((query - key) < local_window)
-        padding_self = (query >= length) & (key == query)
-        return (valid_query & valid_key & causal) | padding_self
-
-    block_mask = create_packed_batch_block_mask(
-        mask_mod,
-        logical_batch_size=batch_size,
-        query_tokens_per_owner=row_extent,
-        key_tokens_per_owner=row_extent,
-        device=document_lengths.device,
-        BLOCK_SIZE=block_size,
-        causal_candidates=True,
-        local_window=local_window,
-    )
-    lower_block_mask_to_csr(
-        block_mask,
-        block_m=block_size,
-        block_n=block_size,
-    )
-    return block_mask
-
-
 def build_sparse_packed_local_causal_block_mask(
     *,
     document_offsets: torch.Tensor,
@@ -259,7 +215,6 @@ def build_sparse_packed_local_causal_block_mask(
 
 __all__ = [
     "SparseAttentionBandTensors",
-    "build_sparse_batched_local_causal_block_mask",
     "build_sparse_packed_local_causal_block_mask",
     "build_sparse_packed_local_causal_block_mask_from_tensors",
 ]
