@@ -269,6 +269,7 @@ def _sample_rejection_budget_kernel(
     candidate_counts,
     budget_minimum_scale,
     tiebreak_stream,
+    uniform_scale,
     ROW_CAPACITY: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
@@ -300,7 +301,7 @@ def _sample_rejection_budget_kernel(
             ^ tiebreak_stream.to(tl.uint64)
         )
         draw = ((_triton_mix_u64(counter) >> 40) & 0xFFFFFF).to(tl.float32)
-        draw *= _UNIFORM24_SCALE
+        draw *= uniform_scale
         keep = unconstrained | (draw < probability)
         bit_live = (((selected >> slot) & 1) != 0) & keep
         output |= bit_live.to(tl.int32) << slot
@@ -346,6 +347,7 @@ def apply_counted_rejection_budget(
         candidate_counts,
         budget_minimum_scale,
         REJECTION_TIEBREAK_STREAM,
+        _UNIFORM24_SCALE,
         ROW_CAPACITY=row_capacity,
         BLOCK=128,
     )
