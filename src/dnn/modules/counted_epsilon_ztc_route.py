@@ -117,8 +117,8 @@ def allocate_counted_epsilon_ztc_route_workspace(
         current_ordinals=empty(torch.int64),
         next_document_ids=empty(torch.int64),
         next_ordinals=empty(torch.int64),
-        current_count=torch.zeros((), dtype=torch.int64, device=device),
-        next_count=torch.zeros((), dtype=torch.int64, device=device),
+        current_count=torch.zeros(1, dtype=torch.int64, device=device),
+        next_count=torch.zeros(1, dtype=torch.int64, device=device),
         current_document_offsets=torch.zeros(
             document_capacity + 1, dtype=torch.int64, device=device
         ),
