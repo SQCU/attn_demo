@@ -50,6 +50,8 @@ def execute_stable_counted_epsilon_ztc_route(
     rejection_w_concentration: torch.Tensor,
     rejection_budget: torch.Tensor,
     rejection_tiebreak_seed: torch.Tensor,
+    minimum_stream_scale: torch.Tensor,
+    avoided_row_threshold: torch.Tensor,
     rejection_minimum_threshold_scale: int,
     rejection_budget_minimum_scale: int,
     scale_count: int,
@@ -162,6 +164,8 @@ def execute_stable_counted_epsilon_ztc_route(
                 workspace,
                 selected_masks,
                 field_geometry,
+                minimum_stream_scale,
+                avoided_row_threshold,
                 scale=scale,
                 scale_count=scale_count,
                 document_count=document_count,
@@ -183,6 +187,8 @@ def execute_stable_counted_epsilon_ztc_route(
         rejection_w_concentration,
         rejection_budget,
         rejection_tiebreak_seed,
+        minimum_stream_scale,
+        avoided_row_threshold,
     ]
     if training:
         graph_tensors.extend((

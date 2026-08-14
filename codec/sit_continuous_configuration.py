@@ -401,6 +401,8 @@ def sparse_multilod_sit_config_from_mapping(
         scale_normalization_fractional_bits=int(
             values["scale_normalization_fractional_bits"]
         ),
+        minimum_stream_scale=int(values["minimum_stream_scale"]),
+        avoided_row_threshold=int(values["avoided_row_threshold"]),
     )
 
 

@@ -343,6 +343,8 @@ class SparseMultiLODSITConfig:
 
     route_prior_pseudocount: float
     scale_normalization_fractional_bits: int
+    minimum_stream_scale: int
+    avoided_row_threshold: int
 
 
 def _pack_causal_route_prefix(
@@ -478,6 +480,24 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         )
         self.config = config
         self.sparse_config = sparse_config
+        self.register_buffer(
+            "minimum_stream_scale",
+            torch.tensor(
+                [sparse_config.minimum_stream_scale],
+                dtype=torch.int64,
+                device=device,
+            ),
+            persistent=False,
+        )
+        self.register_buffer(
+            "avoided_row_threshold",
+            torch.tensor(
+                [sparse_config.avoided_row_threshold],
+                dtype=torch.int64,
+                device=device,
+            ),
+            persistent=False,
+        )
 
     def _allocate_execution_layout(
         self,
@@ -934,6 +954,8 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             rejection_w_concentration=rejection_w_concentration,
             rejection_budget=rejection_budget,
             rejection_tiebreak_seed=rejection_tiebreak_seed,
+            minimum_stream_scale=self.minimum_stream_scale,
+            avoided_row_threshold=self.avoided_row_threshold,
             rejection_minimum_threshold_scale=(
                 rejection_minimum_threshold_scale
             ),
@@ -1633,6 +1655,8 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             rejection_w_concentration=encoding.rejection_w_concentration,
             rejection_budget=encoding.rejection_budget,
             rejection_tiebreak_seed=encoding.rejection_tiebreak_seed,
+            minimum_stream_scale=self.minimum_stream_scale,
+            avoided_row_threshold=self.avoided_row_threshold,
             rejection_minimum_threshold_scale=(
                 encoding.rejection_minimum_threshold_scale
             ),
