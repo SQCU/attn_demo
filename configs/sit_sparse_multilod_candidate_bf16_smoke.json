@@ -8,7 +8,7 @@
     "control_update_every_steps": 1,
     "telemetry_every_steps": 1,
     "resolution_curriculum": {
-      "initial_completed_scale_count": 4,
+      "initial_completed_scale_count": 6,
       "minimum_observations": 2
     }
   },
