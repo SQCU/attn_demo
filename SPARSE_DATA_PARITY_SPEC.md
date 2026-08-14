@@ -255,6 +255,20 @@ value:
   only coverage and explicitness; no single parameter value is ever
   blessed as a decision.
 
+The family applies at both presentation sites — the pre-encoder (A)
+and pre-decoder (B) presentations are produced by the same functional
+under declared tuples, never by different rules — so trainer and
+evaluation are behaviorally uniform by construction. The family
+contains the historical budgeted behavior as a coordinate: with zero
+mass on epsilon-choice and sibling terms, selection degenerates to
+uniform draws within scales, coarse first, until the embedding budget
+exhausts — scale-prefix truncation as a declared member, not a
+composed legacy filter. Because every member is a linear
+transformation on scores, one input signal yields continuous families
+of degraded coefficient-patch literals across embedding budgets, each
+stamped in-channel with its producing tuple; the later policy phase
+optimizes over a smooth action space rather than a program space.
+
 All of it lives in the one publication functional
 (`src.data.ztc_publication`) as explicit operands, and in the source
 configurations as declared sampling ranges; no second rule site.
