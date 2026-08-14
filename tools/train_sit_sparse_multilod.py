@@ -1,9 +1,6 @@
 """One-NFE training for the counted sparse multi-LOD spectral tokenizer."""
 
 from argparse import ArgumentParser
-from collections import deque
-from collections.abc import Mapping
-from datetime import timedelta
 import json
 import math
 import os
@@ -39,6 +36,29 @@ from codec.sit_continuous_experiment import (  # noqa: E402
 from codec.sit_configuration_io import (  # noqa: E402
     streaming_preembed_row_capacity,
 )
+from codec.sit_sparse_training_curriculum import (  # noqa: E402
+    SparseCurriculumController,
+    curriculum_observation_tensors,
+)
+from codec.sit_sparse_training_observations import (  # noqa: E402
+    CudaPhaseTrace,
+    RouteOverflowObservation,
+    counted_finite_statistics,
+    counted_nonfinite_rows_by_scale,
+)
+from codec.sit_sparse_training_optimization import (  # noqa: E402
+    learning_rate as update_learning_rate,
+    optimizer_parameter_groups,
+)
+from codec.sit_sparse_training_runtime import (  # noqa: E402
+    checkpoint_path,
+    distributed_context,
+    load_deployment,
+    rank_path,
+    retire_source,
+    save_training_checkpoint,
+    stage_source,
+)
 from de_fault_transformer.optimizer import FP32MasterAdamW  # noqa: E402
 from de_fault_transformer.train import OverlappedGradientAccumulator  # noqa: E402
 from src.data import (  # noqa: E402
@@ -68,332 +88,6 @@ from src.losses import (  # noqa: E402
 CHECKPOINT_FORMAT = "sit_sparse_multilod_training_v7_ground_truth_policy_gate"
 
 
-class _AsynchronousObservation:
-    """Pinned telemetry publication whose host conversion is a report boundary."""
-
-    def __init__(self, values: Mapping[str, torch.Tensor]) -> None:
-        self.names = tuple(values)
-        self.host = {}
-        for name, value in values.items():
-            source = value.detach().reshape(-1)
-            target = torch.empty(
-                source.shape,
-                dtype=source.dtype,
-                device="cpu",
-                pin_memory=True,
-            )
-            target.copy_(source, non_blocking=True)
-            self.host[name] = target
-        self.finished = torch.cuda.Event()
-        self.finished.record()
-
-    def collect(self, *, wait: bool):
-        if wait:
-            self.finished.synchronize()
-        elif not self.finished.query():
-            return None
-        return {
-            name: tuple(self.host[name].tolist())
-            for name in self.names
-        }
-
-
-class _RouteOverflowObservation:
-    """Publish bounded-route overflow to the caller-owned capacity boundary."""
-
-    def __init__(self, device: torch.device) -> None:
-        self.local_status = torch.empty((), dtype=torch.int32, device=device)
-        self.global_status = torch.empty((), dtype=torch.int32, device=device)
-        self.required_rows = torch.empty((), dtype=torch.int64, device=device)
-        self.host_status = torch.empty((), dtype=torch.int32, pin_memory=True)
-        self.host_required_rows = torch.empty(
-            (), dtype=torch.int64, pin_memory=True
-        )
-        self.event = torch.cuda.Event(blocking=False)
-
-    def observe(self, model_forward, *, synchronize_ranks: bool) -> tuple[int, int]:
-        torch.bitwise_or(
-            model_forward.a_route.status,
-            model_forward.b_route.status,
-            out=self.local_status,
-        )
-        self.global_status.copy_(self.local_status)
-        if synchronize_ranks:
-            distributed.all_reduce(
-                self.global_status,
-                op=distributed.ReduceOp.MAX,
-            )
-        torch.maximum(
-            model_forward.a_route.required_row_capacity,
-            model_forward.b_route.required_row_capacity,
-            out=self.required_rows,
-        )
-        if synchronize_ranks:
-            distributed.all_reduce(
-                self.required_rows,
-                op=distributed.ReduceOp.MAX,
-            )
-        self.host_status.copy_(self.global_status, non_blocking=True)
-        self.host_required_rows.copy_(self.required_rows, non_blocking=True)
-        self.event.record()
-        self.event.synchronize()
-        return int(self.host_status), int(self.host_required_rows)
-
-
-class _CudaPhaseTrace:
-    """Accumulate asynchronous CUDA phase spans until a report boundary."""
-
-    def __init__(self) -> None:
-        self._started = None
-        self._spans = []
-
-    def begin(self) -> None:
-        self._started = torch.cuda.Event(enable_timing=True)
-        self._started.record()
-
-    def end(self, name: str) -> None:
-        finished = torch.cuda.Event(enable_timing=True)
-        finished.record()
-        self._spans.append((name, self._started, finished))
-        self._started = finished
-
-    def collect(self) -> dict[str, float]:
-        seconds = {}
-        for name, started, finished in self._spans:
-            seconds[name] = seconds.get(name, 0.0) + (
-                started.elapsed_time(finished) / 1000.0
-            )
-        self._started = None
-        self._spans.clear()
-        return seconds
-
-
-def _learning_rate(
-    optimizer,
-    configuration,
-    update: int,
-) -> float:
-    values = configuration["optimizer"]
-    maximum = float(values["learning_rate"])
-    total = int(values["onecycle_total_updates"])
-    warmup_fraction = float(values["onecycle_pct_start"])
-    initial = maximum / float(values["onecycle_div_factor"])
-    final = initial / float(values["onecycle_final_div_factor"])
-    coordinate = min(max(update / max(total, 1), 0.0), 1.0)
-    if coordinate < warmup_fraction:
-        progress = coordinate / max(warmup_fraction, 1.0e-12)
-        result = initial + 0.5 * (maximum - initial) * (
-            1.0 - math.cos(math.pi * progress)
-        )
-    else:
-        progress = min(
-            (coordinate - warmup_fraction)
-            / max(1.0 - warmup_fraction, 1.0e-12),
-            1.0,
-        )
-        result = final + 0.5 * (maximum - final) * (
-            1.0 + math.cos(math.pi * progress)
-        )
-    for group in optimizer.param_groups:
-        group["lr"] = result * float(group["lr_multiplier"])
-    return result
-
-
-def _optimizer_parameter_groups(model, configuration):
-    """Compose configured prefix-local rate multipliers into AdamW groups."""
-
-    multipliers = {
-        str(prefix): float(multiplier)
-        for prefix, multiplier in configuration.get(
-            "learning_rate_multiplier_by_parameter_prefix", {}
-        ).items()
-    }
-    grouped = {}
-    for name, parameter in model.named_parameters():
-        if not parameter.requires_grad:
-            continue
-        multiplier = math.prod(
-            value for prefix, value in multipliers.items()
-            if name.startswith(prefix)
-        )
-        grouped.setdefault(multiplier, []).append(parameter)
-    return tuple(
-        {
-            "params": tuple(parameters),
-            "lr_multiplier": multiplier,
-        }
-        for multiplier, parameters in grouped.items()
-    )
-
-
-def _counted_finite_statistics(
-    values: torch.Tensor,
-    logical_row_count: torch.Tensor,
-    *,
-    valid_counts: torch.Tensor | None = None,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Measure only device-counted operands, excluding stale arena suffixes."""
-
-    rows = torch.arange(
-        values.shape[0], dtype=torch.int64, device=values.device
-    )
-    live_rows = rows < logical_row_count
-    coordinate_live = live_rows[:, None]
-    if valid_counts is not None:
-        coordinates = torch.arange(
-            values.shape[1], dtype=torch.int64, device=values.device
-        )
-        coordinate_live = coordinate_live & (
-            coordinates[None, :] < valid_counts[:, None]
-        )
-    finite_coordinates = torch.logical_not(coordinate_live) | torch.isfinite(
-        values
-    )
-    finite_rows = finite_coordinates.all(dim=1)
-    live_count = live_rows.sum().clamp_min(1)
-    finite_fraction = (
-        finite_rows & live_rows
-    ).to(torch.float32).sum() / live_count
-    nonfinite_rows = live_rows & torch.logical_not(finite_rows)
-    absolute_maximum = torch.where(
-        coordinate_live,
-        torch.nan_to_num(
-            values.float(), nan=0.0, posinf=0.0, neginf=0.0
-        ).abs(),
-        torch.zeros((), dtype=torch.float32, device=values.device),
-    ).amax()
-    return finite_fraction, nonfinite_rows, absolute_maximum
-
-
-def _counted_nonfinite_rows_by_scale(
-    nonfinite_rows: torch.Tensor,
-    scale_ids: torch.Tensor,
-    logical_row_count: torch.Tensor,
-    scale_count: int,
-) -> torch.Tensor:
-    rows = torch.arange(
-        scale_ids.shape[0], dtype=torch.int64, device=scale_ids.device
-    )
-    live = rows < logical_row_count
-    indices = torch.where(live, scale_ids, torch.zeros_like(scale_ids)).clamp(
-        0, scale_count - 1
-    )
-    result = torch.zeros(
-        scale_count, dtype=torch.int64, device=scale_ids.device
-    )
-    return result.scatter_add_(
-        0,
-        indices,
-        (nonfinite_rows & live).to(torch.int64),
-    )
-
-
-def _distributed_context(configuration):
-    values = configuration["distributed"]
-    rank = int(os.environ.get("RANK", values["single_process_rank"]))
-    world_size = int(
-        os.environ.get("WORLD_SIZE", values["single_process_world_size"])
-    )
-    local_rank = int(
-        os.environ.get("LOCAL_RANK", values["single_process_local_rank"])
-    )
-    device = torch.device(str(values["device_type"]), local_rank)
-    torch.cuda.set_device(device)
-    if world_size > 1:
-        distributed.init_process_group(
-            backend=str(values["backend"]),
-            timeout=timedelta(seconds=float(values["timeout_seconds"])),
-            rank=rank,
-            world_size=world_size,
-        )
-    return rank, world_size, local_rank, device
-
-
-def _deployment(path: Path | None, island_name: str | None):
-    if path is None:
-        return None
-    return dict(
-        json.loads(path.expanduser().resolve().read_text())["islands"][island_name]
-    )
-
-
-def _rank_path(path: Path, rank: int) -> Path:
-    if rank == 0:
-        return path
-    return path.with_name(f"{path.stem}.rank{rank}{path.suffix}")
-
-
-def _checkpoint_path(configuration, name: str) -> Path:
-    return ROOT / str(configuration["checkpoint"]["directory"]) / name
-
-
-def _save(path, model, optimizer, state, configuration, diloco, rank) -> None:
-    path = _rank_path(path, rank)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    pending = path.with_name(f"{path.name}.streaming")
-    torch.save(
-        {
-            "format": CHECKPOINT_FORMAT,
-            "configuration": configuration,
-            "model_state": model.state_dict(),
-            "optimizer_state": optimizer.state_dict(),
-            "training_state": state,
-            "diloco_state": None if diloco is None else diloco.state_dict(),
-        },
-        pending,
-    )
-    os.replace(pending, path)
-
-
-def _sample_ids(
-    configuration,
-    *,
-    images_seen: int,
-    rank: int,
-    island_id: int,
-    island_count: int,
-    output: torch.Tensor,
-) -> None:
-    physical = int(configuration["training"]["physical_microbatch"])
-    first = images_seen + rank * physical
-    torch.arange(physical, out=output)
-    output.add_(first).mul_(island_count).add_(
-        int(configuration["training"]["sample_key_start"]) + island_id
-    )
-
-
-def _stage_source(
-    data_module,
-    configuration,
-    *,
-    images_seen: int,
-    scale_count: int,
-    rank: int,
-    island_id: int,
-    island_count: int,
-):
-    physical = int(configuration["training"]["physical_microbatch"])
-    staged = data_module.acquire_coefficient_program(physical)
-    _sample_ids(
-        configuration,
-        images_seen=images_seen,
-        rank=rank,
-        island_id=island_id,
-        island_count=island_count,
-        output=staged.sample_ids,
-    )
-    data_module.stage_coefficient_program(staged, scale_count)
-    return images_seen, scale_count, staged
-
-
-def _retire_source(data_module, staged):
-    return data_module.retire_coefficient_program(staged)
-
-
-def _document_scale_counts(scale_document_offsets: torch.Tensor) -> torch.Tensor:
-    return scale_document_offsets.diff(dim=1).transpose(0, 1)
-
-
 def train(
     configuration_path: Path,
     *,
@@ -403,8 +97,8 @@ def train(
 ) -> Path:
     configuration = load_configuration(configuration_path)
     runtime = configuration["runtime"]
-    deployment = _deployment(deployment_path, island_name)
-    rank, world_size, local_rank, device = _distributed_context(configuration)
+    deployment = load_deployment(deployment_path, island_name)
+    rank, world_size, local_rank, device = distributed_context(configuration)
     if hasattr(os, "sched_setaffinity"):
         os.sched_setaffinity(
             0,
@@ -477,7 +171,7 @@ def train(
         None
         if resume_path is None
         else torch.load(
-            _rank_path(resume_path, rank),
+            rank_path(resume_path, rank),
             map_location="cpu",
             weights_only=False,
         )
@@ -497,7 +191,7 @@ def train(
     island_id = 0 if deployment is None else int(deployment["island_id"])
     island_count = 1 if deployment is None else int(deployment["island_count"])
     if checkpoint is None:
-        initial = _stage_source(
+        initial = stage_source(
             data_module,
             configuration,
             images_seen=0,
@@ -506,7 +200,7 @@ def train(
             island_id=0,
             island_count=1,
         )
-        coefficients = _retire_source(data_module, initial[2])
+        coefficients = retire_source(data_module, initial[2])
         initial_slot = initial[2].slot_index
         initial_capacity = (
             coefficients.values.shape[0],
@@ -585,7 +279,7 @@ def train(
     optimizer = FP32MasterAdamW(
         model,
         synchronizer.gradients(),
-        parameter_groups=_optimizer_parameter_groups(model, optimizer_values),
+        parameter_groups=optimizer_parameter_groups(model, optimizer_values),
         lr=float(optimizer_values["learning_rate"]),
         betas=(float(optimizer_values["beta1"]), float(optimizer_values["beta2"])),
         eps=float(optimizer_values["epsilon"]),
@@ -610,7 +304,9 @@ def train(
     if diloco is not None:
         diloco.start()
 
-    telemetry_path = _rank_path(ROOT / str(configuration["telemetry"]["path"]), rank)
+    telemetry_path = rank_path(
+        ROOT / str(configuration["telemetry"]["path"]), rank
+    )
     telemetry_path.parent.mkdir(parents=True, exist_ok=True)
     telemetry = telemetry_path.open(
         "a" if checkpoint is not None else "w", encoding="utf-8"
@@ -625,14 +321,18 @@ def train(
     policy_arena = allocate_sparse_policy_operand_arena(
         next(model.parameters()), document_capacity=physical
     )
-    overflow_observation = _RouteOverflowObservation(device)
-    pending_control = deque()
-    latest_curriculum = None
+    overflow_observation = RouteOverflowObservation(device)
+    curriculum_controller = SparseCurriculumController(
+        device=device,
+        training=training,
+        state=state,
+        curriculum=curriculum,
+    )
     finite_since_report = torch.ones((), dtype=torch.int32, device=device)
     expiration_status = torch.zeros((), dtype=torch.int32, device=device)
     report_started = torch.cuda.Event(enable_timing=True)
     report_started.record()
-    phase_trace = _CudaPhaseTrace()
+    phase_trace = CudaPhaseTrace()
     report_images = 0
     run_started = time.perf_counter()
     carried_seconds = float(state["training_seconds"])
@@ -727,7 +427,8 @@ def train(
         if intermittent_writer is None:
             return False
         return intermittent_writer.enqueue(
-            _checkpoint_path(
+            checkpoint_path(
+                ROOT,
                 configuration,
                 f"{role}_step_{int(state['steps']):06d}.pt",
             ),
@@ -745,85 +446,9 @@ def train(
     if checkpoint is None:
         enqueue_evaluation("initial_evaluation")
 
-    def apply_control(observation, payload, *, wait: bool) -> bool:
-        nonlocal latest_curriculum
-        values = observation.collect(wait=wait)
-        if values is None:
-            return False
-        ema_weight = float(training["route_nll_ema_new_weight"])
-        state["a_ground_truth_nll_ema"] = (
-            (1.0 - ema_weight) * float(state["a_ground_truth_nll_ema"])
-            + ema_weight * values["a_ground_truth_nll"][0]
-        )
-        state["b_ground_truth_nll_ema"] = (
-            (1.0 - ema_weight) * float(state["b_ground_truth_nll_ema"])
-            + ema_weight * values["b_ground_truth_nll"][0]
-        )
-        documents = payload["documents"]
-        scales = payload["scales"]
-        if scales != curriculum.active_scale_count:
-            latest_curriculum = {
-                "stale_observation_scale_count": scales,
-                "active_scale_count": curriculum.active_scale_count,
-                "admitted_next_scale": False,
-            }
-            return True
-
-        a_observations = sum(
-            int(value) for value in values["a_estimator_documents"]
-        )
-        b_observations = sum(
-            int(value) for value in values["b_estimator_documents"]
-        )
-        if a_observations == 0 or b_observations == 0:
-            latest_curriculum = {
-                "active_scale_count": curriculum.active_scale_count,
-                "a_estimator_authored_documents": a_observations,
-                "b_estimator_authored_documents": b_observations,
-                "admitted_next_scale": False,
-                "reason": "awaiting estimator-authored A and B routes",
-            }
-            return True
-
-        def matrix(name):
-            flat = values[name]
-            return tuple(
-                tuple(int(flat[document * scales + scale]) for scale in range(scales))
-                for document in range(documents)
-            )
-
-        latest_curriculum = curriculum.observe_sparse_multilod(
-            document_scale_a_ground_truth_rows=matrix(
-                "a_ground_truth_rows"
-            ),
-            document_scale_a_capacities=matrix("a_ground_truth_capacities"),
-            document_scale_a_sampled_rows=matrix("a_sampled_rows"),
-            document_scale_b_ground_truth_rows=matrix(
-                "b_ground_truth_rows"
-            ),
-            document_scale_b_capacities=matrix("b_ground_truth_capacities"),
-            document_scale_b_sampled_rows=matrix("b_sampled_rows"),
-            public_route_tokens_per_document=tuple(
-                int(value) for value in values["public_route_tokens"]
-            ),
-            semantic_metadata_tokens_per_document=tuple(
-                int(value) for value in values["metadata_tokens"]
-            ),
-            geometry_words_per_document=tuple(
-                int(value) for value in values["geometry_words"]
-            ),
-            a_observation_count=a_observations,
-            b_observation_count=b_observations,
-        )
-        state["resolution_curriculum"] = curriculum.state_dict()
-        return True
-
     while True:
         phase_trace.begin()
-        while pending_control and apply_control(
-            pending_control[0][0], pending_control[0][1], wait=False
-        ):
-            pending_control.popleft()
+        curriculum_controller.drain_ready()
         if pending_source is None:
             training_fraction = min(
                 1.0,
@@ -841,7 +466,7 @@ def train(
                 a_quality=a_quality,
                 b_quality=b_quality,
             )
-            current = _stage_source(
+            current = stage_source(
                 data_module,
                 configuration,
                 images_seen=int(state["images_seen"]),
@@ -854,7 +479,7 @@ def train(
             current, sampled_distribution, training_fraction = pending_source
             pending_source = None
         phase_trace.end("source_operand_staging")
-        coefficients = _retire_source(data_module, current[2])
+        coefficients = retire_source(data_module, current[2])
         phase_trace.end("source_coefficient_production")
         documents = coefficients.document_scale_counts.shape[0]
         scales = coefficients.ground_truth_scale_squared_sums.shape[1]
@@ -897,7 +522,7 @@ def train(
             ),
         )
         pending_source = (
-            _stage_source(
+            stage_source(
                 data_module,
                 configuration,
                 images_seen=int(state["images_seen"]) + image_stride,
@@ -1095,7 +720,7 @@ def train(
         if world_size > 1 and not diloco_enabled:
             distributed.all_reduce(finite_value, op=distributed.ReduceOp.MIN)
         finite_since_report.mul_(finite_value)
-        learning_rate = _learning_rate(
+        learning_rate = update_learning_rate(
             optimizer,
             configuration,
             int(state["optimizer_updates"]),
@@ -1124,92 +749,21 @@ def train(
             else None
         )
         if control_step:
-            ground_truth_counts = _document_scale_counts(
-                coefficients.scale_document_offsets
+            control_values, control_documents = curriculum_observation_tensors(
+                coefficients=coefficients,
+                model_forward=model_forward,
+                policy_operands=policy_arena.operands,
+                losses=losses,
+                documents=documents,
+                world_size=world_size,
+                synchronize_ranks=world_size > 1 and not diloco_enabled,
             )
-            a_counts = _document_scale_counts(
-                model_forward.a_route.scale_document_offsets
-            )
-            b_counts = _document_scale_counts(
-                model_forward.b_route.scale_document_offsets
-            )
-            a_authored = policy_arena.operands.a_estimator_selections[
-                :documents
-            ].to(torch.int64)
-            b_authored = policy_arena.operands.b_estimator_selections[
-                :documents
-            ].to(torch.int64)
-            a_authored_scales = a_authored[:, None]
-            b_authored_scales = b_authored[:, None]
-            route_tokens_by_document = (
-                model_forward.sparsity_operand
-                .token_document_offsets.diff()
-            )
-            metadata_tokens_by_document = (
-                model_forward.encoding.metadata_document_offsets.diff()
-            )
-            control_values = {
-                "a_ground_truth_nll": losses.a_target_nll.detach(),
-                "b_ground_truth_nll": losses.b_route_nll.detach(),
-                "a_estimator_documents": a_authored.sum().reshape(1),
-                "b_estimator_documents": b_authored.sum().reshape(1),
-                "a_ground_truth_rows": (
-                    ground_truth_counts * a_authored_scales
-                ),
-                "a_ground_truth_capacities": (
-                    coefficients.scale_capacities * a_authored_scales
-                ),
-                "b_ground_truth_rows": (
-                    a_counts * b_authored_scales
-                ),
-                "b_ground_truth_capacities": (
-                    coefficients.scale_capacities * b_authored_scales
-                ),
-                "a_sampled_rows": (
-                    a_counts * a_authored_scales
-                ),
-                "b_sampled_rows": (
-                    b_counts * b_authored_scales
-                ),
-                "public_route_tokens": (
-                    route_tokens_by_document * b_authored
-                ),
-                "metadata_tokens": (
-                    metadata_tokens_by_document * b_authored
-                ),
-                "geometry_words": (
-                    b_authored
-                    * model_forward.encoding.geometry_word_count
-                    // max(documents, 1)
-                ),
-            }
-            control_world_size = (
-                world_size if world_size > 1 and not diloco_enabled else 1
-            )
-            if control_world_size > 1:
-                for name in ("a_ground_truth_nll", "b_ground_truth_nll"):
-                    distributed.all_reduce(control_values[name])
-                control_values["a_ground_truth_nll"].div_(control_world_size)
-                control_values["b_ground_truth_nll"].div_(control_world_size)
-                for name in tuple(control_values):
-                    if name in (
-                        "a_ground_truth_nll",
-                        "b_ground_truth_nll",
-                    ):
-                        continue
-                    value = control_values[name].contiguous()
-                    gathered = value.new_empty(
-                        (value.shape[0] * control_world_size, *value.shape[1:])
-                    )
-                    distributed.all_gather_into_tensor(gathered, value)
-                    control_values[name] = gathered
-            pending_control.append((
-                _AsynchronousObservation(control_values),
-                {
-                    "documents": documents * control_world_size,
-                    "scales": scales,
-                },
-            ))
+            if not curriculum_controller.enqueue(
+                control_values,
+                documents=control_documents,
+                scales=scales,
+            ):
+                raise RuntimeError("curriculum observation arrival backpressured")
         phase_trace.end("training_statistics")
 
         state["steps"] = int(state["steps"]) + 1
@@ -1227,20 +781,20 @@ def train(
                 tree_statistics.target_law.document_row_counts,
             )
             source_finite, source_nonfinite_rows, source_absolute_maximum = (
-                _counted_finite_statistics(
+                counted_finite_statistics(
                     coefficients.values,
                     coefficients.logical_row_count,
                     valid_counts=coefficients.valid_counts,
                 )
             )
             a_content_finite, _, a_content_absolute_maximum = (
-                _counted_finite_statistics(
+                counted_finite_statistics(
                     model_forward.auxiliary_states.a_content_latents,
                     model_forward.a_route.logical_row_count,
                 )
             )
             public_content_finite, _, public_content_absolute_maximum = (
-                _counted_finite_statistics(
+                counted_finite_statistics(
                     model_forward.encoding.content_latents,
                     model_forward.b_route.logical_row_count,
                 )
@@ -1249,7 +803,7 @@ def train(
                 decoded_coefficient_finite,
                 decoded_coefficient_nonfinite_rows,
                 decoded_coefficient_absolute_maximum,
-            ) = _counted_finite_statistics(
+            ) = counted_finite_statistics(
                 model_forward.decoding.values,
                 model_forward.decoding.logical_row_count,
                 valid_counts=model_forward.on_policy_targets.valid_counts,
@@ -1387,7 +941,7 @@ def train(
                     source_absolute_maximum
                 ),
                 "source_coefficient_nonfinite_rows_by_scale": (
-                    _counted_nonfinite_rows_by_scale(
+                    counted_nonfinite_rows_by_scale(
                         source_nonfinite_rows,
                         coefficients.scale_ids,
                         coefficients.logical_row_count,
@@ -1407,7 +961,7 @@ def train(
                     decoded_coefficient_absolute_maximum
                 ),
                 "decoded_coefficient_nonfinite_rows_by_scale": (
-                    _counted_nonfinite_rows_by_scale(
+                    counted_nonfinite_rows_by_scale(
                         decoded_coefficient_nonfinite_rows,
                         model_forward.decoding.scale_ids,
                         model_forward.decoding.logical_row_count,
@@ -1487,10 +1041,7 @@ def train(
             })
             report_seconds = report_started.elapsed_time(report_finished) / 1000.0
             phase_seconds = phase_trace.collect()
-            while pending_control and apply_control(
-                pending_control[0][0], pending_control[0][1], wait=False
-            ):
-                pending_control.popleft()
+            curriculum_controller.drain_ready()
 
             def scalar(name):
                 return values[name][0]
@@ -1813,7 +1364,7 @@ def train(
                 ),
                 "nonfinite_model_parameters": nonfinite_model_parameters,
                 "finite_since_report": bool(scalar("finite_since_report")),
-                "curriculum": latest_curriculum,
+                "curriculum": curriculum_controller.latest,
                 "diloco": None if diloco is None else diloco.telemetry(),
                 "outer_update": (
                     None if adoption is None else adoption.telemetry
@@ -1857,18 +1408,14 @@ def train(
         if should_stop:
             break
         if float(state["training_seconds"]) >= next_checkpoint:
-            while pending_control:
-                observation, payload = pending_control.popleft()
-                apply_control(observation, payload, wait=True)
+            curriculum_controller.finish()
             enqueue_evaluation("periodic_evaluation")
             next_checkpoint += checkpoint_interval
 
-    while pending_control:
-        observation, payload = pending_control.popleft()
-        apply_control(observation, payload, wait=True)
+    curriculum_controller.finish()
     if pending_source is not None:
         unused, _distribution, _fraction = pending_source
-        _retire_source(data_module, unused[2])
+        retire_source(data_module, unused[2])
         data_module.release_coefficient_program(
             unused[2], torch.cuda.current_stream(device)
         )
@@ -1878,15 +1425,24 @@ def train(
             step_end=int(state["optimizer_updates"]),
             example_end=int(state["local_images_seen"]),
         )
-    final_path = _checkpoint_path(configuration, "final.pt")
+    final_path = checkpoint_path(ROOT, configuration, "final.pt")
     enqueue_evaluation("final_evaluation", wait=True)
-    _save(final_path, model, optimizer, state, configuration, diloco, rank)
+    save_training_checkpoint(
+        final_path,
+        model,
+        optimizer,
+        state,
+        configuration,
+        diloco,
+        rank,
+        checkpoint_format=CHECKPOINT_FORMAT,
+    )
     if intermittent_writer is not None:
         intermittent_writer.finish()
     telemetry.close()
     if world_size > 1:
         distributed.destroy_process_group()
-    return _rank_path(final_path, rank)
+    return rank_path(final_path, rank)
 
 
 def main() -> None:
