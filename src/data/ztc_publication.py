@@ -268,6 +268,7 @@ def _sample_rejection_budget_kernel(
     tiebreak_seeds,
     candidate_counts,
     budget_minimum_scale,
+    tiebreak_stream,
     ROW_CAPACITY: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
@@ -296,7 +297,7 @@ def _sample_rejection_budget_kernel(
             seed
             ^ child
             ^ (scale + 1).to(tl.uint64)
-            ^ tl.full(row.shape, REJECTION_TIEBREAK_STREAM, tl.uint64)
+            ^ tiebreak_stream.to(tl.uint64)
         )
         draw = ((_triton_mix_u64(counter) >> 40) & 0xFFFFFF).to(tl.float32)
         draw *= _UNIFORM24_SCALE
@@ -344,6 +345,7 @@ def apply_counted_rejection_budget(
         tiebreak_seeds,
         candidate_counts,
         budget_minimum_scale,
+        REJECTION_TIEBREAK_STREAM,
         ROW_CAPACITY=row_capacity,
         BLOCK=128,
     )
