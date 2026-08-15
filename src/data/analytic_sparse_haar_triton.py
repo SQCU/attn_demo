@@ -121,6 +121,35 @@ def execute_sparse_haar_production(
         workspace.candidate_count,
         workspace.radix_workspace,
     )
+    publish_sparse_haar_candidates(
+        image_sizes,
+        levels,
+        analysis_relative_epsilon,
+        workspace,
+        maximum_scale_count=maximum_scale_count,
+        channels=channels,
+        cells_per_brick=cells_per_brick,
+    )
+
+
+def publish_sparse_haar_candidates(
+    image_sizes: torch.Tensor,
+    levels: torch.Tensor,
+    analysis_relative_epsilon: torch.Tensor,
+    workspace: PackedSparseHaarWorkspace,
+    *,
+    maximum_scale_count: int,
+    channels: int,
+    cells_per_brick: int,
+) -> None:
+    """Turn any source's sparse Haar candidates into the common ZTC tree.
+
+    Candidate producers own only exact coefficient values and their
+    ``(document, scale, Morton ordinal)`` keys.  This function is the sole
+    implementation of analysis-floor support, ancestor closure, continuous
+    critical-edge measurement, and packed coefficient publication.
+    """
+
     epsilon_support_from_sparse_coefficients(
         workspace.candidate_document_ids,
         workspace.candidate_scale_ids,
@@ -214,4 +243,7 @@ def execute_sparse_haar_production(
     )
 
 
-__all__ = ["execute_sparse_haar_production"]
+__all__ = [
+    "execute_sparse_haar_production",
+    "publish_sparse_haar_candidates",
+]

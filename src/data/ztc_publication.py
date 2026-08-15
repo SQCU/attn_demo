@@ -22,11 +22,13 @@ operands; they do not parse member configurations or define another policy.
 """
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import torch
 import triton
 import triton.language as tl
+
+from .analytic_sparse_haar import PackedSparseHaarCoefficients
 
 
 # Stream constants continue the pi-hex-digit family of
@@ -62,6 +64,23 @@ class RejectionFamilyConfiguration:
     w_sibling_deviation_bounds: tuple[float, float]
     w_concentration_bounds: tuple[float, float]
     budget_bounds: tuple[int, int] | None
+
+
+@dataclass(frozen=True, slots=True)
+class SampledEpsilonPublicationArena:
+    """Caller-owned storage for one sampled subtree publication."""
+
+    values: torch.Tensor
+    document_ids: torch.Tensor
+    scale_ids: torch.Tensor
+    ordinals: torch.Tensor
+    valid_counts: torch.Tensor
+    significant: torch.Tensor
+    successor_masks: torch.Tensor
+    log_critical_epsilon: torch.Tensor
+    logical_row_count: torch.Tensor
+    scale_offsets: torch.Tensor
+    scale_document_offsets: torch.Tensor
 
 
 def _weight_bounds(value: object, name: str) -> tuple[float, float]:
@@ -661,6 +680,78 @@ def plan_sampled_epsilon_publication(
     )
 
 
+def publish_sampled_epsilon_support(
+    coefficients: PackedSparseHaarCoefficients,
+    arena: SampledEpsilonPublicationArena,
+    *,
+    row_count: int,
+    document_count: int,
+    scale_count: int,
+    minimum_threshold_scale: int,
+) -> PackedSparseHaarCoefficients:
+    """Scatter one measured floor tree into its sampled-epsilon subtree."""
+
+    document_ids = coefficients.document_ids[:row_count]
+    scale_ids = coefficients.scale_ids[:row_count]
+    ordinals = coefficients.ordinals[:row_count]
+    edges = coefficients.log_critical_epsilon[:row_count]
+    plan = plan_sampled_epsilon_publication(
+        document_ids=document_ids,
+        scale_ids=scale_ids,
+        ordinals=ordinals,
+        log_critical_epsilon=edges,
+        successor_masks=coefficients.successor_masks[:row_count],
+        log_relative_epsilon=coefficients.log_relative_epsilon,
+        minimum_threshold_scale=minimum_threshold_scale,
+        document_count=document_count,
+        scale_count=scale_count,
+    )
+    destinations = plan.destinations
+    arena.values[: row_count + 1].index_copy_(
+        0, destinations, coefficients.values[:row_count]
+    )
+    arena.document_ids[: row_count + 1].index_copy_(
+        0, destinations, document_ids
+    )
+    arena.scale_ids[: row_count + 1].index_copy_(
+        0, destinations, scale_ids
+    )
+    arena.ordinals[: row_count + 1].index_copy_(0, destinations, ordinals)
+    arena.valid_counts[: row_count + 1].index_copy_(
+        0, destinations, coefficients.valid_counts[:row_count]
+    )
+    arena.significant[: row_count + 1].index_copy_(
+        0, destinations, coefficients.significant[:row_count]
+    )
+    arena.successor_masks[: row_count + 1].index_copy_(
+        0, destinations, plan.successor_masks
+    )
+    arena.log_critical_epsilon[: row_count + 1].index_copy_(
+        0, destinations, edges
+    )
+    scale_offsets = arena.scale_offsets[: scale_count + 1]
+    scale_document_offsets = arena.scale_document_offsets[
+        :scale_count, : document_count + 1
+    ]
+    scale_offsets.copy_(plan.scale_offsets)
+    scale_document_offsets.copy_(plan.scale_document_offsets)
+    arena.logical_row_count.copy_(plan.logical_row_count)
+    return replace(
+        coefficients,
+        values=arena.values[:row_count],
+        document_ids=arena.document_ids[:row_count],
+        scale_ids=arena.scale_ids[:row_count],
+        ordinals=arena.ordinals[:row_count],
+        valid_counts=arena.valid_counts[:row_count],
+        significant=arena.significant[:row_count],
+        successor_masks=arena.successor_masks[:row_count],
+        log_critical_epsilon=arena.log_critical_epsilon[:row_count],
+        logical_row_count=arena.logical_row_count,
+        scale_offsets=scale_offsets,
+        scale_document_offsets=scale_document_offsets,
+    )
+
+
 __all__ = [
     "REJECTION_BUDGET_STREAM",
     "REJECTION_NO_BUDGET",
@@ -670,6 +761,7 @@ __all__ = [
     "REJECTION_W_OWN_STREAM",
     "REJECTION_W_SIBLING_DEVIATION_STREAM",
     "RejectionFamilyConfiguration",
+    "SampledEpsilonPublicationArena",
     "SampledEpsilonPublicationPlan",
     "apply_counted_rejection_budget",
     "draw_rejection_operands",
@@ -677,6 +769,7 @@ __all__ = [
     "parent_critical_edges",
     "parse_rejection_family",
     "plan_sampled_epsilon_publication",
+    "publish_sampled_epsilon_support",
     "rejection_score",
     "rejection_mask_from_logits",
     "rejection_valid_child_mask",

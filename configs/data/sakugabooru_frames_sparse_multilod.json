@@ -2,13 +2,16 @@
   "config": {
     "modality": "frame_sparse_documents",
     "frames_manifest": "data/raw/sakugabooru/manifest.json",
-    "height": 512,
-    "width": 512,
     "channels": 3,
     "dtype": "float32",
+    "input_scale": 0.00392156862745098,
+    "decode_worker_count": 16,
     "workspace": {
       "initial_row_capacity": 65536,
-      "initial_document_capacity": 128
+      "initial_work_capacity": 262144,
+      "initial_document_capacity": 128,
+      "initial_scale_capacity": 16,
+      "initial_raster_value_capacity": 100663296
     },
     "scale_depth": {
       "target_coarsest_dimension": 16,

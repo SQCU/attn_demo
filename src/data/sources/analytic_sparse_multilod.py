@@ -50,8 +50,9 @@ from src.data.tinystories_sparse_page_program import (
 )
 from src.data.ztc_publication import (
     RejectionFamilyConfiguration,
+    SampledEpsilonPublicationArena,
     draw_rejection_operands,
-    plan_sampled_epsilon_publication,
+    publish_sampled_epsilon_support,
 )
 
 
@@ -1161,91 +1162,53 @@ def _publish_sampled_epsilon_support(
     scales = staged.maximum_scale_count
     _reserve_pruned_publication_arena(source, slot, row_count)
     with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
-        document_ids = workspace.document_ids[:row_count]
-        scale_ids = workspace.scale_ids[:row_count]
-        ordinals = workspace.ordinals[:row_count]
-        edges = workspace.log_critical_epsilon[:row_count]
-        plan = plan_sampled_epsilon_publication(
-            document_ids=document_ids,
-            scale_ids=scale_ids,
-            ordinals=ordinals,
-            log_critical_epsilon=edges,
-            successor_masks=workspace.successor_masks[:row_count],
-            log_relative_epsilon=geometry.log_relative_epsilon,
+        reference = bind_sparse_haar_publication(
+            geometry,
+            workspace,
+            row_count=row_count,
+            rejection_w_own=slot.device_rejection_w_own[:documents],
+            rejection_w_sibling_deviation=(
+                slot.device_rejection_w_sibling_deviation[:documents]
+            ),
+            rejection_w_concentration=(
+                slot.device_rejection_w_concentration[:documents]
+            ),
+            rejection_budget=slot.device_rejection_budget[:documents],
+            rejection_tiebreak_seed=(
+                slot.device_rejection_tiebreak_seed[:documents]
+            ),
+            rejection_minimum_threshold_scale=(
+                source.rejection_family.minimum_threshold_scale
+            ),
+            rejection_budget_minimum_scale=(
+                source.rejection_family.budget_minimum_scale
+            ),
+        )
+        publication = publish_sampled_epsilon_support(
+            reference,
+            SampledEpsilonPublicationArena(
+                values=slot.pruned_values,
+                document_ids=slot.pruned_document_ids,
+                scale_ids=slot.pruned_scale_ids,
+                ordinals=slot.pruned_ordinals,
+                valid_counts=slot.pruned_valid_counts,
+                significant=slot.pruned_significant,
+                successor_masks=slot.pruned_successor_masks,
+                log_critical_epsilon=slot.pruned_log_critical_epsilon,
+                logical_row_count=slot.pruned_logical_row_count,
+                scale_offsets=slot.pruned_scale_offsets,
+                scale_document_offsets=slot.pruned_scale_document_offsets,
+            ),
+            row_count=row_count,
+            document_count=documents,
+            scale_count=scales,
             minimum_threshold_scale=(
                 source.rejection_family.minimum_threshold_scale
             ),
-            document_count=documents,
-            scale_count=scales,
         )
-        destinations = plan.destinations
-        slot.pruned_values[: row_count + 1].index_copy_(
-            0, destinations, workspace.values[:row_count]
-        )
-        slot.pruned_document_ids[: row_count + 1].index_copy_(
-            0, destinations, document_ids
-        )
-        slot.pruned_scale_ids[: row_count + 1].index_copy_(
-            0, destinations, scale_ids
-        )
-        slot.pruned_ordinals[: row_count + 1].index_copy_(
-            0, destinations, ordinals
-        )
-        slot.pruned_valid_counts[: row_count + 1].index_copy_(
-            0, destinations, workspace.valid_counts[:row_count]
-        )
-        slot.pruned_significant[: row_count + 1].index_copy_(
-            0, destinations, workspace.significant[:row_count]
-        )
-        slot.pruned_successor_masks[: row_count + 1].index_copy_(
-            0, destinations, plan.successor_masks
-        )
-        slot.pruned_log_critical_epsilon[: row_count + 1].index_copy_(
-            0, destinations, edges
-        )
-        scale_document_offsets = slot.pruned_scale_document_offsets[
-            :scales, : documents + 1
-        ]
-        scale_document_offsets.copy_(plan.scale_document_offsets)
-        scale_offsets = slot.pruned_scale_offsets[: scales + 1]
-        scale_offsets.copy_(plan.scale_offsets)
-        slot.pruned_logical_row_count.copy_(plan.logical_row_count)
         slot.status_event.record(source.stream)
     torch.cuda.current_stream(source.device).wait_event(slot.status_event)
-    reference = bind_sparse_haar_publication(
-        geometry,
-        workspace,
-        row_count=row_count,
-        rejection_w_own=slot.device_rejection_w_own[:documents],
-        rejection_w_sibling_deviation=(
-            slot.device_rejection_w_sibling_deviation[:documents]
-        ),
-        rejection_w_concentration=(
-            slot.device_rejection_w_concentration[:documents]
-        ),
-        rejection_budget=slot.device_rejection_budget[:documents],
-        rejection_tiebreak_seed=slot.device_rejection_tiebreak_seed[:documents],
-        rejection_minimum_threshold_scale=(
-            source.rejection_family.minimum_threshold_scale
-        ),
-        rejection_budget_minimum_scale=(
-            source.rejection_family.budget_minimum_scale
-        ),
-    )
-    return replace(
-        reference,
-        values=slot.pruned_values[:row_count],
-        document_ids=slot.pruned_document_ids[:row_count],
-        scale_ids=slot.pruned_scale_ids[:row_count],
-        ordinals=slot.pruned_ordinals[:row_count],
-        valid_counts=slot.pruned_valid_counts[:row_count],
-        significant=slot.pruned_significant[:row_count],
-        successor_masks=slot.pruned_successor_masks[:row_count],
-        log_critical_epsilon=slot.pruned_log_critical_epsilon[:row_count],
-        logical_row_count=slot.pruned_logical_row_count,
-        scale_offsets=scale_offsets,
-        scale_document_offsets=scale_document_offsets,
-    )
+    return publication
 
 
 def retire_batch(
