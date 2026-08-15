@@ -120,7 +120,7 @@
       "rvq_fit_weight": 0.1
     },
     "resolution_curriculum": {
-      "initial_completed_scale_count": 6,
+      "initial_completed_scale_count": 4,
       "admission_fraction": 0.5,
       "minimum_occupied_row_similarity": 0.5,
       "maximum_occupancy_js": 0.05,

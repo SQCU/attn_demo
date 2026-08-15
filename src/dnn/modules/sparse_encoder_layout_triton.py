@@ -19,14 +19,6 @@ class SparseEncoderPrefixLayouts(NamedTuple):
     composed_content_positions: torch.Tensor
 
 
-class PackedAttentionTileLayout(NamedTuple):
-    """One compact ragged sequence exposed as bounded physical row tiles."""
-
-    compact_to_tiled: torch.Tensor
-    positions: torch.Tensor
-    rows_per_tile: int
-
-
 _LAYOUT_MAX_PROGRAMS = 128
 
 
@@ -102,44 +94,6 @@ def _packed_document_id_from_offsets(
         lower = tl.where(at_or_after, midpoint, lower)
         upper = tl.where(at_or_after, upper, midpoint - 1)
     return lower
-
-
-def allocate_packed_attention_tile_layout(
-    reference: torch.Tensor,
-    *,
-    compact_row_capacity: int,
-    expected_tile_count: int,
-) -> PackedAttentionTileLayout:
-    """Tile aggregate capacity without imposing a per-document row limit."""
-
-    rows_per_tile = (
-        compact_row_capacity + expected_tile_count - 1
-    ) // expected_tile_count
-    tile_count = (
-        compact_row_capacity + rows_per_tile - 1
-    ) // rows_per_tile
-    physical_rows = tile_count * rows_per_tile
-    device = reference.device
-    return PackedAttentionTileLayout(
-        compact_to_tiled=torch.arange(
-            compact_row_capacity, dtype=torch.int64, device=device
-        ),
-        positions=torch.zeros(
-            physical_rows, dtype=torch.int64, device=device
-        ).view(tile_count, rows_per_tile),
-        rows_per_tile=rows_per_tile,
-    )
-
-
-def fill_packed_attention_tile_layout(
-    layout: PackedAttentionTileLayout,
-    compact_positions: torch.Tensor,
-) -> None:
-    """Copy compact local positions into the physical tiled tensor view."""
-
-    flat_positions = layout.positions.view(-1)
-    flat_positions.zero_()
-    flat_positions[: compact_positions.shape[0]].copy_(compact_positions)
 
 
 @triton.jit
@@ -730,13 +684,10 @@ def fill_sparse_attention_band_tensors(
         BLOCK_ROWS=256,
     )
 __all__ = [
-    "PackedAttentionTileLayout",
     "SparseEncoderPrefixLayouts",
-    "allocate_packed_attention_tile_layout",
     "allocate_sparse_attention_band_tensors",
     "allocate_sparse_encoder_prefix_tensors",
     "compose_counted_positions",
     "fill_sparse_attention_band_tensors",
-    "fill_packed_attention_tile_layout",
     "fill_sparse_encoder_prefix_tensors",
 ]

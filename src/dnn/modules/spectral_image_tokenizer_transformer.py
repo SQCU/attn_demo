@@ -19,7 +19,6 @@ from de_fault_transformer.human_sand_execution import (
 )
 from de_fault_transformer.counted_terminal import (
     counted_add,
-    counted_attention_merge,
     counted_layer_norm,
 )
 from dc_attention import (
@@ -161,40 +160,26 @@ class _PackedCausalBlock(nn.Module):
             normalized,
             terminal,
         )
-        if positions.ndim == 2:
-            batch, tokens = positions.shape
-            qkv = qkv.view(
-                batch,
-                tokens,
-                3,
-                self.num_heads,
-                self.head_dim,
-            )
-            query, key, value = tuple(
-                component.permute(0, 2, 1, 3)
-                for component in qkv.unbind(2)
-            )
-        else:
-            qkv = qkv.view(
-                states.shape[0],
-                3,
-                self.num_heads,
-                self.head_dim,
-            )
-            query, key, value = tuple(
-                component.permute(1, 0, 2).unsqueeze(0)
-                for component in qkv.unbind(1)
-            )
+        qkv = qkv.view(
+            states.shape[0],
+            3,
+            self.num_heads,
+            self.head_dim,
+        )
+        query, key, value = tuple(
+            component.permute(1, 0, 2).unsqueeze(0)
+            for component in qkv.unbind(1)
+        )
         attended = self.attention(
             q=query,
             k=key,
             v=value,
             block_mask=block_mask,
             positions=[positions],
+            preprojected_output_layout="token_major",
         )
-        attended = counted_attention_merge(attended, terminal)
         projected = self.attention_output.forward_with_terminal_offset(
-            attended,
+            attended[0],
             terminal,
         )
         return counted_add(states, projected, terminal)
