@@ -1148,7 +1148,7 @@ def _compile_raster_haar_pass(
     groups = fake_tensor(Int64, (group_capacity + 1,))
     group_control = fake_tensor(Int64, (2,))
     rows_i64 = fake_tensor(Int64, (row_capacity,))
-    rows = fake_tensor(output_dtype, (row_capacity * row_width,))
+    rows = fake_tensor(output_dtype, (row_capacity, row_width))
     scalar_i64 = fake_tensor(Int64, (1,))
     scalar_i32 = fake_tensor(Int32, (1,))
     return cute.compile(
@@ -1206,7 +1206,7 @@ def _compile_packed_haar_document_rms(
     channels: int,
     row_width: int,
 ):
-    values = fake_tensor(dtype, (row_capacity * row_width,))
+    values = fake_tensor(dtype, (row_capacity, row_width))
     groups = fake_tensor(Int64, (group_capacity + 1,))
     sizes = fake_tensor(Int64, (document_capacity, 2))
     levels = fake_tensor(Int64, (document_capacity,))
@@ -1256,8 +1256,8 @@ def _compile_packed_haar_candidates(
     row_width: int,
     morton_input: bool,
 ):
-    input_values = fake_tensor(dtype, (row_capacity * row_width,))
-    output_values = fake_tensor(dtype, (output_capacity * row_width,))
+    input_values = fake_tensor(dtype, (row_capacity, row_width))
+    output_values = fake_tensor(dtype, (output_capacity, row_width))
     groups = fake_tensor(Int64, (group_capacity + 1,))
     sizes = fake_tensor(Int64, (document_capacity, 2))
     levels = fake_tensor(Int64, (document_capacity,))
@@ -1424,16 +1424,16 @@ def raster_haar_significant_keys_out(
         output_scale_ids,
         output_document_ids,
         output_ordinals,
-        output_values.reshape(-1),
-        output_count,
-        required_work_capacity,
-        status,
+        output_values,
+        output_count.reshape(1),
+        required_work_capacity.reshape(1),
+        status.reshape(1),
         input_scale,
     )
     _compile_finalize_ingress_count(output_values.shape[0])(
-        required_work_capacity,
-        output_count,
-        status,
+        required_work_capacity.reshape(1),
+        output_count.reshape(1),
+        status.reshape(1),
     )
 
 
@@ -1491,10 +1491,10 @@ def raster_haar_retained_values_out(
         output_scale_ids,
         output_document_ids,
         output_ordinals,
-        output_values.reshape(-1),
-        output_count,
-        required_work_capacity,
-        status,
+        output_values,
+        output_count.reshape(1),
+        required_work_capacity.reshape(1),
+        status.reshape(1),
         input_scale,
     )
 
@@ -1527,7 +1527,7 @@ def packed_haar_document_rms_out(
     )
     document_square_sums.zero_()
     energy(
-        input_values.reshape(-1),
+        input_values,
         input_group_offsets,
         image_sizes,
         levels,
@@ -1536,7 +1536,7 @@ def packed_haar_document_rms_out(
     )
     finalize(
         image_sizes,
-        active_document_count,
+        active_document_count.reshape(1),
         document_square_sums,
         document_rms,
     )
@@ -1588,7 +1588,7 @@ def packed_haar_candidates_out(
     required_work_capacity.zero_()
     output_count.zero_()
     compiled(
-        input_values.reshape(-1),
+        input_values,
         input_group_offsets,
         image_sizes,
         levels,
@@ -1598,15 +1598,15 @@ def packed_haar_candidates_out(
         output_scale_ids,
         output_document_ids,
         output_ordinals,
-        output_values.reshape(-1),
-        output_count,
-        required_work_capacity,
-        status,
+        output_values,
+        output_count.reshape(1),
+        required_work_capacity.reshape(1),
+        status.reshape(1),
     )
     _compile_finalize_ingress_count(output_values.shape[0])(
-        required_work_capacity,
-        output_count,
-        status,
+        required_work_capacity.reshape(1),
+        output_count.reshape(1),
+        status.reshape(1),
     )
 
 
