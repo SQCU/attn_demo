@@ -22,6 +22,10 @@ from codec.sit_continuous_experiment import (
     literal_metadata_transport,
 )
 from codec.sit_configuration_io import streaming_preembed_row_capacity
+from codec.sit_capacity_execution import (
+    decode_sit_with_capacity_growth,
+    execute_sit_with_capacity_growth,
+)
 from codec.sit_evaluation_configuration import (
     resolve_evaluation_configuration,
 )
@@ -281,12 +285,6 @@ def _execute_public_codec(
         dtype=torch.int32,
         device=reference.device,
     )
-    workspace = model.allocate_execution_workspace(
-        reference,
-        row_capacity=row_capacity,
-        document_capacity=document_count,
-        scale_capacity=scale_count,
-    )
     sparsity_operands = SparsityOperands(
         a_selections,
         b_selections,
@@ -305,51 +303,27 @@ def _execute_public_codec(
             device=reference.device,
         ),
     )
-    forward = model(
+    forward, _, row_capacity = execute_sit_with_capacity_growth(
+        model,
         prepared,
-        workspace=workspace,
-        sparsity_operands=sparsity_operands,
-    )
-    status = int(
-        torch.bitwise_or(forward.a_route.status, forward.b_route.status)
-        .detach()
-        .cpu()
-    )
-    if status != 0:
-        required = int(
-            torch.maximum(
-                forward.a_route.required_row_capacity,
-                forward.b_route.required_row_capacity,
-            )
-            .detach()
-            .cpu()
-        )
-        raise RuntimeError(
-            "configured sparse evaluation workspace is too small: "
-            f"capacity={row_capacity}, required={required}"
-        )
-    if not use_b:
-        return forward, forward.decoding
-
-    decode_workspace = model.allocate_execution_workspace(
-        reference,
-        row_capacity=row_capacity,
+        sparsity_operands,
+        initial_row_capacity=row_capacity,
         document_capacity=document_count,
         scale_capacity=scale_count,
     )
-    public = model.decode(
+    if not use_b:
+        return forward, forward.decoding
+
+    decoding, _ = decode_sit_with_capacity_growth(
+        model,
         forward.sparsity_operand,
         forward.encoding,
-        workspace=decode_workspace,
+        reference=reference,
+        initial_row_capacity=row_capacity,
+        document_capacity=document_count,
+        scale_capacity=scale_count,
     )
-    status = int(public.status.detach().cpu())
-    if status != 0:
-        required = int(public.required_row_capacity.detach().cpu())
-        raise RuntimeError(
-            "configured public decode workspace is too small: "
-            f"capacity={row_capacity}, required={required}"
-        )
-    return forward, public.decoding
+    return forward, decoding
 
 
 def evaluate_checkpoint_envelope(

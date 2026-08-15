@@ -1,0 +1,98 @@
+"""High-water workspace execution for the continuous SIT public ABI."""
+
+from __future__ import annotations
+
+import torch
+
+from src.data.sparse_policy_operands import SparsityOperands
+from src.dnn.modules.sparse_multilod_sit import (
+    ContinuousSpectralImageTokenizer,
+    SparseMultiLODDecoding,
+    SparseMultiLODEncoding,
+    SparseMultiLODForward,
+)
+from src.dnn.modules.epsilon_ztc_field import EpsilonZTCFieldRVQCode
+
+
+def execute_sit_with_capacity_growth(
+    model: ContinuousSpectralImageTokenizer,
+    prepared,
+    sparsity_operands: SparsityOperands,
+    *,
+    initial_row_capacity: int,
+    document_capacity: int,
+    scale_capacity: int,
+):
+    """Execute one NFE, growing and replaying only at the arena boundary."""
+
+    reference = prepared.execution_coefficients.values
+    row_capacity = initial_row_capacity
+    while True:
+        workspace = model.allocate_execution_workspace(
+            reference,
+            row_capacity=row_capacity,
+            document_capacity=document_capacity,
+            scale_capacity=scale_capacity,
+        )
+        forward: SparseMultiLODForward = model(
+            prepared,
+            workspace=workspace,
+            sparsity_operands=sparsity_operands,
+        )
+        status = int(
+            torch.bitwise_or(
+                forward.a_route.status,
+                forward.b_route.status,
+            )
+            .detach()
+            .cpu()
+        )
+        if status == 0:
+            return forward, workspace, row_capacity
+        required = int(
+            torch.maximum(
+                forward.a_route.required_row_capacity,
+                forward.b_route.required_row_capacity,
+            )
+            .detach()
+            .cpu()
+        )
+        row_capacity = max(required, row_capacity * 2)
+
+
+def decode_sit_with_capacity_growth(
+    model: ContinuousSpectralImageTokenizer,
+    sparsity_operand: EpsilonZTCFieldRVQCode,
+    encoding: SparseMultiLODEncoding,
+    *,
+    reference: torch.Tensor,
+    initial_row_capacity: int,
+    document_capacity: int,
+    scale_capacity: int,
+) -> tuple[SparseMultiLODDecoding, int]:
+    """Decode one public encoding with the same high-water arena contract."""
+
+    row_capacity = initial_row_capacity
+    while True:
+        workspace = model.allocate_execution_workspace(
+            reference,
+            row_capacity=row_capacity,
+            document_capacity=document_capacity,
+            scale_capacity=scale_capacity,
+        )
+        public = model.decode(
+            sparsity_operand,
+            encoding,
+            workspace=workspace,
+        )
+        status = int(public.status.detach().cpu())
+        if status == 0:
+            return public.decoding, row_capacity
+        required = int(public.required_row_capacity.detach().cpu())
+        row_capacity = max(required, row_capacity * 2)
+
+
+__all__ = [
+    "decode_sit_with_capacity_growth",
+    "execute_sit_with_capacity_growth",
+]
