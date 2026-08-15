@@ -290,7 +290,7 @@ def _expand_text_sample_hash_kernel(
                         * query_height.to(tl.float32)
                         / scene_height.to(tl.float32)
                         - 0.5
-                    ).to(tl.int64),
+                    ).to(tl.int64) - 2,
                 )
                 row_stop = tl.minimum(
                     query_height - 1,
@@ -299,7 +299,7 @@ def _expand_text_sample_hash_kernel(
                         * query_height.to(tl.float32)
                         / scene_height.to(tl.float32)
                         - 0.5
-                    ).to(tl.int64) - 1,
+                    ).to(tl.int64) + 1,
                 )
                 column_start = tl.maximum(
                     0,
@@ -308,7 +308,7 @@ def _expand_text_sample_hash_kernel(
                         * query_width.to(tl.float32)
                         / scene_width.to(tl.float32)
                         - 0.5
-                    ).to(tl.int64),
+                    ).to(tl.int64) - 2,
                 )
                 column_stop = tl.minimum(
                     query_width - 1,
@@ -317,7 +317,7 @@ def _expand_text_sample_hash_kernel(
                         * query_width.to(tl.float32)
                         / scene_width.to(tl.float32)
                         - 0.5
-                    ).to(tl.int64) - 1,
+                    ).to(tl.int64) + 1,
                 )
                 row = row_start
                 row_live = covering & (contribution > 0) & (row <= row_stop)
