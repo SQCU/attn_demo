@@ -680,14 +680,15 @@ def _find_candidate_row(
             lower = middle + 1
         elif probe:
             upper = middle
+    result = Int64(-1)
     if lower < active:
         matched = (
             Int64(scale_ids[lower]) == scale
             and Int64(document_ids[lower]) == document
             and Int64(ordinals[lower]) == ordinal
         )
-        return lower if matched else Int64(-1)
-    return Int64(-1)
+        result = lower if matched else Int64(-1)
+    return result
 
 
 class FinalizeIngressCount:
