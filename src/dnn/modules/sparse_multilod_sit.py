@@ -133,6 +133,7 @@ class SparseMultiLODEncoderExecutionLayout(NamedTuple):
     route_literal_terminal: torch.Tensor
     metadata_literal_terminal: torch.Tensor
     field_literal_terminal: torch.Tensor
+    content_logical_terminal: torch.Tensor
     route_logical_terminal: torch.Tensor
     metadata_logical_terminal: torch.Tensor
     field_logical_terminal: torch.Tensor
@@ -556,6 +557,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         route_literal_terminal = allocate_terminal()
         metadata_literal_terminal = allocate_terminal()
         field_literal_terminal = allocate_terminal()
+        content_logical_terminal = allocate_terminal()
         route_logical_terminal = allocate_terminal()
         metadata_logical_terminal = allocate_terminal()
         field_logical_terminal = allocate_terminal()
@@ -588,6 +590,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             route_literal_terminal=route_literal_terminal,
             metadata_literal_terminal=metadata_literal_terminal,
             field_literal_terminal=field_literal_terminal,
+            content_logical_terminal=content_logical_terminal,
             route_logical_terminal=route_logical_terminal,
             metadata_logical_terminal=metadata_logical_terminal,
             field_logical_terminal=field_logical_terminal,
@@ -789,6 +792,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             route_literal_terminal=layout.route_literal_terminal,
             metadata_literal_terminal=layout.metadata_literal_terminal,
             field_literal_terminal=layout.field_literal_terminal,
+            content_logical_terminal=layout.content_logical_terminal,
             route_logical_terminal=layout.route_logical_terminal,
             metadata_logical_terminal=layout.metadata_logical_terminal,
             field_logical_terminal=layout.field_logical_terminal,
@@ -935,7 +939,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             states,
             encoder_execution_layout.field_prefix,
             encoder_execution_layout.field_literal_terminal,
-            execution.logical_row_count,
+            encoder_execution_layout.content_logical_terminal,
         )
         tiled_states = self._tile_sequence(
             packed,
@@ -956,7 +960,9 @@ class ContinuousSpectralImageTokenizer(nn.Module):
                 packed_logical_row_count=(
                     encoder_execution_layout.field_logical_terminal
                 ),
-                field_logical_row_count=execution.logical_row_count,
+                field_logical_row_count=(
+                    encoder_execution_layout.content_logical_terminal
+                ),
                 contextualizer_block_mask=(
                     encoder_execution_layout.field_block_mask
                 ),
@@ -1112,7 +1118,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             content_rows,
             layout.route_prefix,
             layout.route_literal_terminal,
-            execution.logical_row_count,
+            layout.content_logical_terminal,
         )
         packed = _prepend_metadata_prefix(
             self.encoder.metadata_embedding,
@@ -1122,7 +1128,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             layout.prefixes.composed_content_positions,
             layout.metadata_literal_terminal,
             layout.route_logical_terminal,
-            execution.logical_row_count,
+            layout.content_logical_terminal,
         )
         tiled_values = self._tile_sequence(
             packed,
@@ -1140,13 +1146,13 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         content_hidden = counted_gather_rows(
             hidden,
             packed.continuous_positions,
-            execution.logical_row_count,
+            layout.content_logical_terminal,
             packed_terminal,
         )
         return _SparseBackboneExecution(
             content=self.encoder.latent_projection.forward_with_terminal_offset(
                 content_hidden,
-                execution.logical_row_count,
+                layout.content_logical_terminal,
             ),
             sequence=CountedEpsilonSuccessorSequence(
                 states=hidden,
@@ -1154,7 +1160,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
                 query_indices=packed.continuous_positions,
                 block_mask=layout.backbone,
                 packed_terminal=packed_terminal,
-                query_terminal=execution.logical_row_count,
+                query_terminal=layout.content_logical_terminal,
             ),
             content_hidden=content_hidden,
         )
@@ -1176,7 +1182,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         execution = counted.execution
         content_states = self.decoder.latent_embedding.forward_with_terminal_offset(
             content_latents,
-            execution.logical_row_count,
+            layout.content_logical_terminal,
         )
         route_rows = self._route_token_rows(
             sparsity_operand,
@@ -1188,7 +1194,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             content_states,
             layout.route_prefix,
             layout.route_literal_terminal,
-            execution.logical_row_count,
+            layout.content_logical_terminal,
         )
         packed = _prepend_metadata_prefix(
             self.decoder.metadata_embedding,
@@ -1198,7 +1204,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             layout.prefixes.composed_content_positions,
             layout.metadata_literal_terminal,
             layout.route_logical_terminal,
-            execution.logical_row_count,
+            layout.content_logical_terminal,
         )
         tiled_values = self._tile_sequence(
             packed,
@@ -1216,7 +1222,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         content_hidden = counted_gather_rows(
             hidden,
             packed.continuous_positions,
-            execution.logical_row_count,
+            layout.content_logical_terminal,
             packed_terminal,
         )
         values = self.decoder.project_counted_sparse_rows(
@@ -1224,7 +1230,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             content_hidden,
             source_to_sequence=execution.source_to_sequence,
             scale_offsets=execution.scale_offsets,
-            logical_row_count=execution.logical_row_count,
+            logical_row_count=layout.content_logical_terminal,
             document_ids=execution.document_ids,
             scale_ids=execution.scale_ids,
             document_scale_input_scales=document_scale_input_scales,
@@ -1246,7 +1252,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
                 query_indices=packed.continuous_positions,
                 block_mask=layout.backbone,
                 packed_terminal=packed_terminal,
-                query_terminal=execution.logical_row_count,
+                query_terminal=layout.content_logical_terminal,
             ),
         )
 
@@ -1317,7 +1323,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             document_scale_input_scales=tokens.document_scale_input_scales,
             source_to_sequence=tokens.source_to_sequence,
             scale_offsets=source_execution.scale_offsets,
-            logical_row_count=source_execution.logical_row_count,
+            logical_row_count=ground_truth_layout.content_logical_terminal,
             source_index_base=source_execution.sequence_index_base,
         )
         a_estimate, a_header_states, a_packed_states = (
@@ -1380,6 +1386,12 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             estimator_selections=sparsity_operands.a_estimator_selections,
             scale_count=geometry.scale_count,
         )
+        a_layout = self._fill_execution_layout(
+            workspace.a_layout,
+            a_route.execution,
+            metadata.document_token_offsets,
+            a_transport_code.active_stage_counts,
+        )
         a_rows = self.encoder.project_counted_sparse_rows(
             workspace.a_projection,
             values=a_targets.values,
@@ -1389,13 +1401,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             document_scale_input_scales=tokens.document_scale_input_scales,
             source_to_sequence=a_route.execution.source_to_sequence,
             scale_offsets=a_route.execution.scale_offsets,
-            logical_row_count=a_route.execution.logical_row_count,
-        )
-        a_layout = self._fill_execution_layout(
-            workspace.a_layout,
-            a_route.execution,
-            metadata.document_token_offsets,
-            a_transport_code.active_stage_counts,
+            logical_row_count=a_layout.content_logical_terminal,
         )
         encoder_execution = self.encode(
             a_transport_code,

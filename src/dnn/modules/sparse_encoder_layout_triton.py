@@ -203,6 +203,7 @@ def _sparse_encoder_prefix_kernel(
     route_literal_terminal,
     metadata_literal_terminal,
     field_literal_terminal,
+    content_logical_terminal,
     route_logical_terminal,
     metadata_logical_terminal,
     field_logical_terminal,
@@ -234,6 +235,7 @@ def _sparse_encoder_prefix_kernel(
         mask=first,
     )
     tl.store(field_literal_terminal, DOCUMENTS, mask=first)
+    tl.store(content_logical_terminal, content_terminal, mask=first)
     tl.store(route_logical_terminal, route_terminal, mask=first)
     tl.store(metadata_logical_terminal, metadata_terminal, mask=first)
     tl.store(field_logical_terminal, field_terminal, mask=first)
@@ -463,6 +465,7 @@ def fill_sparse_encoder_prefix_tensors(
     route_literal_terminal: torch.Tensor,
     metadata_literal_terminal: torch.Tensor,
     field_literal_terminal: torch.Tensor,
+    content_logical_terminal: torch.Tensor,
     route_logical_terminal: torch.Tensor,
     metadata_logical_terminal: torch.Tensor,
     field_logical_terminal: torch.Tensor,
@@ -511,6 +514,7 @@ def fill_sparse_encoder_prefix_tensors(
         route_literal_terminal,
         metadata_literal_terminal,
         field_literal_terminal,
+        content_logical_terminal,
         route_logical_terminal,
         metadata_logical_terminal,
         field_logical_terminal,
