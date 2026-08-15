@@ -235,10 +235,12 @@ def execute_stable_counted_epsilon_ztc_route(
         correct_count = None
         supervised_count = None
     route = SparseTreeRoute(
-        successor_masks=workspace.route_successor_masks,
-        document_ids=workspace.route_document_ids,
-        scale_ids=workspace.route_scale_ids,
-        ordinals=workspace.route_ordinals,
+        successor_masks=(
+            workspace.route_successor_masks[: workspace.row_capacity]
+        ),
+        document_ids=workspace.route_document_ids[: workspace.row_capacity],
+        scale_ids=workspace.route_scale_ids[: workspace.row_capacity],
+        ordinals=workspace.route_ordinals[: workspace.row_capacity],
         logical_row_count=workspace.logical_row_count,
         scale_offsets=workspace.scale_offsets[: scale_count + 1],
         scale_document_offsets=workspace.scale_document_offsets[
@@ -247,9 +249,9 @@ def execute_stable_counted_epsilon_ztc_route(
         root_capacities=workspace.root_capacities[:document_count],
     )
     execution = SparseTreeExecution(
-        document_ids=workspace.route_document_ids,
-        scale_ids=workspace.route_scale_ids,
-        ordinals=workspace.route_ordinals,
+        document_ids=workspace.route_document_ids[: workspace.row_capacity],
+        scale_ids=workspace.route_scale_ids[: workspace.row_capacity],
+        ordinals=workspace.route_ordinals[: workspace.row_capacity],
         logical_row_count=workspace.logical_row_count,
         scale_offsets=workspace.scale_offsets[: scale_count + 1],
         scale_document_offsets=workspace.scale_document_offsets[
