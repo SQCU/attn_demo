@@ -435,9 +435,9 @@ def evaluate_checkpoint_envelope(
         training = cast(
             Mapping[str, object], configuration["training"]
         )
-        row_count = streaming_preembed_row_capacity(
-            training,
-            document_count,
+        row_count = max(
+            streaming_preembed_row_capacity(training, document_count),
+            int(references.logical_row_count.detach().cpu()),
         )
         scale_count = references.scale_count
         metadata_width = int(
