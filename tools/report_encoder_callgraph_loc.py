@@ -232,6 +232,14 @@ def _imported_key(
     key = f"{imported.module}:{imported.member}"
     if key in functions or key in classes:
         return key
+    reexports = [
+        candidate
+        for candidate in (*functions, *classes)
+        if candidate.rpartition(":")[2] == imported.member
+        and candidate.partition(":")[0].startswith(imported.module + ".")
+    ]
+    if len(reexports) == 1:
+        return reexports[0]
     submodule = f"{imported.module}.{imported.member}"
     return submodule
 
