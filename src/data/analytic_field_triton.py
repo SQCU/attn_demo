@@ -2306,7 +2306,7 @@ def _produce_sparse_regions_kernel(
             width,
             entering,
             KIND=ACTIVE_KIND,
-            INCLUDE_TEXT=False,
+            INCLUDE_TEXT=ACTIVE_KIND != DRAGON_KIND_TL,
             max_bits=maximum_morton_bit_count,
         )
         variation = _resolved_region_variation_bound(
@@ -2718,35 +2718,6 @@ def produce_sparse_analytic_regions(
     documents = image_sizes.shape[0]
     block = 8
     programs = triton.cdiv(documents * maximum_root_cells, block)
-    hash_capacity = 1 << (region_document_ids.shape[0].bit_length() - 1)
-    if contains_text:
-        _initialize_text_sample_hash_kernel[
-            (triton.cdiv(hash_capacity, 256),)
-        ](
-            region_document_ids,
-            hash_capacity,
-            BLOCK=256,
-        )
-        _expand_text_sample_hash_kernel[
-            (documents * TEXT_GLYPH_TILES_PER_DOCUMENT,)
-        ](
-            document_kind_ids,
-            document_integer_values,
-            document_integer_offsets,
-            artifact_integer_values,
-            descriptors,
-            image_sizes,
-            region_document_ids,
-            region_rows,
-            region_columns,
-            region_sizes,
-            required_capacity,
-            status,
-            documents,
-            hash_capacity,
-            BLOCK=128,
-            num_warps=4,
-        )
     document_energy.zero_()
     for active_kind in (
         DRAGON_KIND,
@@ -2786,53 +2757,6 @@ def produce_sparse_analytic_regions(
             ENERGY_PASS=True,
             BLOCK=block,
         )
-    point_count.zero_()
-    if contains_text:
-        _compact_text_sample_hash_kernel[
-            (triton.cdiv(hash_capacity, 128),)
-        ](
-            region_document_ids,
-            region_rows,
-            region_columns,
-            region_sizes,
-            point_document_ids,
-            point_rows,
-            point_columns,
-            point_values,
-            point_count,
-            required_point_capacity,
-            status,
-            hash_capacity,
-            point_document_ids.shape[0],
-            BLOCK=128,
-        )
-        overlay_programs = triton.cdiv(point_document_ids.shape[0], 128)
-        for active_kind in (
-            TEXT_SOLID_RENDERER,
-            TEXT_CHECKERBOARD_RENDERER,
-            TEXT_DRAGON_RENDERER,
-        ):
-            _evaluate_text_overlay_kernel[(overlay_programs,)](
-                document_artifact_ids,
-                document_float_values,
-                document_float_offsets,
-                document_integer_values,
-                document_integer_offsets,
-                artifact_float_values,
-                artifact_integer_values,
-                descriptors,
-                image_sizes,
-                document_energy,
-                point_document_ids,
-                point_rows,
-                point_columns,
-                point_values,
-                point_count,
-                point_document_ids.shape[0],
-                maximum_morton_bit_count,
-                ACTIVE_KIND=active_kind,
-                BLOCK=128,
-            )
     _finalize_sparse_region_rms_kernel[(triton.cdiv(documents, 128),)](
         image_sizes,
         document_energy,
@@ -2878,27 +2802,6 @@ def produce_sparse_analytic_regions(
             ACTIVE_KIND=active_kind,
             ENERGY_PASS=False,
             BLOCK=block,
-        )
-    if contains_text:
-        _append_text_overlay_regions_kernel[
-            (triton.cdiv(point_document_ids.shape[0], 128),)
-        ](
-            point_document_ids,
-            point_rows,
-            point_columns,
-            point_values,
-            point_count,
-            region_document_ids,
-            region_rows,
-            region_columns,
-            region_sizes,
-            region_sums,
-            region_count,
-            required_capacity,
-            status,
-            point_document_ids.shape[0],
-            region_document_ids.shape[0],
-            BLOCK=128,
         )
 
 

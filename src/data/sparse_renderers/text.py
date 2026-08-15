@@ -17,11 +17,13 @@ from src.data.text_sparse_scene import pack_layout_distribution
 
 HEADER_WIDTH = 15
 GLYPH_WIDTH = 3
+BVH_WIDTH = 4
 DESCRIPTOR_WIDTH = 32
 POLICY_INTEGER_WIDTH = 7
 POLICY_FLOAT_WIDTH = 7
 HEADER_WIDTH_TL = tl.constexpr(HEADER_WIDTH)
 GLYPH_WIDTH_TL = tl.constexpr(GLYPH_WIDTH)
+BVH_WIDTH_TL = tl.constexpr(BVH_WIDTH)
 POLICY_INTEGER_WIDTH_TL = tl.constexpr(POLICY_INTEGER_WIDTH)
 POLICY_FLOAT_WIDTH_TL = tl.constexpr(POLICY_FLOAT_WIDTH)
 
@@ -641,17 +643,155 @@ def _author_complete_story_kernel(
         line += placing_lines.to(tl.int64)
         placing_lines = active & (line < line_count)
 
-    required_end = HEADER_WIDTH_TL + glyph_count * GLYPH_WIDTH_TL
+    leaf_capacity = tl.full(document.shape, 1, tl.int64)
+    growing_tree = active & (leaf_capacity < glyph_count)
+    while tl.sum(growing_tree.to(tl.int32), axis=0) > 0:
+        leaf_capacity = tl.where(
+            growing_tree, leaf_capacity * 2, leaf_capacity
+        )
+        growing_tree = active & (leaf_capacity < glyph_count)
+    tree_offset = HEADER_WIDTH_TL + glyph_count * GLYPH_WIDTH_TL
+    required_end = tree_offset + 2 * leaf_capacity * BVH_WIDTH_TL
     available_end = stride - line_count * 3
     overflow = active & (required_end > available_end)
+
+    expansion = tl.ceil(
+        tl.maximum(tl.abs(shift_x), tl.abs(shift_y)) + 1.0
+    ).to(tl.int64)
+    leaf = tl.zeros(document.shape, tl.int64)
+    filling_leaves = active & ~overflow & (leaf < leaf_capacity)
+    while tl.sum(filling_leaves.to(tl.int32), axis=0) > 0:
+        valid_glyph = filling_leaves & (leaf < glyph_count)
+        glyph_record = base + HEADER_WIDTH_TL + leaf * GLYPH_WIDTH_TL
+        phase_glyph = tl.load(
+            output_integers + glyph_record, mask=valid_glyph, other=0
+        )
+        glyph_left = tl.load(
+            output_integers + glyph_record + 1, mask=valid_glyph, other=0
+        )
+        glyph_top = tl.load(
+            output_integers + glyph_record + 2, mask=valid_glyph, other=0
+        )
+        phase_box = phase_boxes + phase_glyph * 6
+        glyph_width = tl.load(
+            phase_box + 4, mask=valid_glyph, other=0
+        )
+        glyph_height = tl.load(
+            phase_box + 5, mask=valid_glyph, other=0
+        )
+        node = base + tree_offset + (
+            leaf_capacity + leaf
+        ) * BVH_WIDTH_TL
+        tl.store(
+            output_integers + node,
+            tl.where(valid_glyph, glyph_top - expansion, 1 << 30),
+            mask=filling_leaves,
+        )
+        tl.store(
+            output_integers + node + 1,
+            tl.where(valid_glyph, glyph_left - expansion, 1 << 30),
+            mask=filling_leaves,
+        )
+        tl.store(
+            output_integers + node + 2,
+            tl.where(
+                valid_glyph,
+                glyph_top + glyph_height + expansion,
+                -(1 << 30),
+            ),
+            mask=filling_leaves,
+        )
+        tl.store(
+            output_integers + node + 3,
+            tl.where(
+                valid_glyph,
+                glyph_left + glyph_width + expansion,
+                -(1 << 30),
+            ),
+            mask=filling_leaves,
+        )
+        leaf += filling_leaves.to(tl.int64)
+        filling_leaves = active & ~overflow & (leaf < leaf_capacity)
+    parent = leaf_capacity - 1
+    building_tree = active & ~overflow & (parent >= 1)
+    while tl.sum(building_tree.to(tl.int32), axis=0) > 0:
+        node = base + tree_offset + parent * BVH_WIDTH_TL
+        left_child = base + tree_offset + parent * 2 * BVH_WIDTH_TL
+        right_child = left_child + BVH_WIDTH_TL
+        tl.store(
+            output_integers + node,
+            tl.minimum(
+                tl.load(
+                    output_integers + left_child,
+                    mask=building_tree,
+                    other=1 << 30,
+                ),
+                tl.load(
+                    output_integers + right_child,
+                    mask=building_tree,
+                    other=1 << 30,
+                ),
+            ),
+            mask=building_tree,
+        )
+        tl.store(
+            output_integers + node + 1,
+            tl.minimum(
+                tl.load(
+                    output_integers + left_child + 1,
+                    mask=building_tree,
+                    other=1 << 30,
+                ),
+                tl.load(
+                    output_integers + right_child + 1,
+                    mask=building_tree,
+                    other=1 << 30,
+                ),
+            ),
+            mask=building_tree,
+        )
+        tl.store(
+            output_integers + node + 2,
+            tl.maximum(
+                tl.load(
+                    output_integers + left_child + 2,
+                    mask=building_tree,
+                    other=-(1 << 30),
+                ),
+                tl.load(
+                    output_integers + right_child + 2,
+                    mask=building_tree,
+                    other=-(1 << 30),
+                ),
+            ),
+            mask=building_tree,
+        )
+        tl.store(
+            output_integers + node + 3,
+            tl.maximum(
+                tl.load(
+                    output_integers + left_child + 3,
+                    mask=building_tree,
+                    other=-(1 << 30),
+                ),
+                tl.load(
+                    output_integers + right_child + 3,
+                    mask=building_tree,
+                    other=-(1 << 30),
+                ),
+            ),
+            mask=building_tree,
+        )
+        parent -= building_tree.to(tl.int64)
+        building_tree = active & ~overflow & (parent >= 1)
 
     tl.store(output_integers + base, background, mask=active)
     tl.store(output_integers + base + 1, foreground, mask=active)
     tl.store(output_integers + base + 2, glyph_count, mask=active)
     tl.store(output_integers + base + 3, (shift_x * 65536.0).to(tl.int64), mask=active)
     tl.store(output_integers + base + 4, (shift_y * 65536.0).to(tl.int64), mask=active)
-    tl.store(output_integers + base + 5, 0, mask=active)
-    tl.store(output_integers + base + 6, 0, mask=active)
+    tl.store(output_integers + base + 5, leaf_capacity, mask=active)
+    tl.store(output_integers + base + 6, tree_offset, mask=active)
     tl.store(output_integers + base + 7, height, mask=active)
     tl.store(output_integers + base + 8, width, mask=active)
     tl.store(
