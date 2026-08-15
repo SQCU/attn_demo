@@ -730,7 +730,7 @@ def _cuda(
     output_parameters,
     output_artifact_ids,
 ):
-    block = 128
+    block = 8
     _author_complete_story_kernel[(triton.cdiv(sample_ids.shape[0], block),)](
         sample_ids,
         document_kind_ids,

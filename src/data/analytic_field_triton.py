@@ -14,6 +14,7 @@ TEXT_DRAGON_RENDERER = 4
 DESCRIPTOR_WIDTH = 16
 CHANNELS = 3
 FIELD_STACK_SIZE = 32
+TEXT_GLYPH_TILES_PER_DOCUMENT = 8
 DRAGON_KIND_TL = tl.constexpr(DRAGON_KIND)
 TEXT_KIND_TL = tl.constexpr(TEXT_KIND)
 TEXT_SOLID_RENDERER_TL = tl.constexpr(TEXT_SOLID_RENDERER)
@@ -21,6 +22,9 @@ TEXT_CHECKERBOARD_RENDERER_TL = tl.constexpr(TEXT_CHECKERBOARD_RENDERER)
 TEXT_DRAGON_RENDERER_TL = tl.constexpr(TEXT_DRAGON_RENDERER)
 DESCRIPTOR_WIDTH_TL = tl.constexpr(DESCRIPTOR_WIDTH)
 CHANNELS_TL = tl.constexpr(CHANNELS)
+TEXT_GLYPH_TILES_PER_DOCUMENT_TL = tl.constexpr(
+    TEXT_GLYPH_TILES_PER_DOCUMENT
+)
 
 
 @triton.jit
@@ -145,7 +149,9 @@ def _expand_text_sample_hash_kernel(
     hash_capacity,
     BLOCK: tl.constexpr,
 ):
-    document = tl.program_id(0)
+    program = tl.program_id(0)
+    document = program // TEXT_GLYPH_TILES_PER_DOCUMENT_TL
+    glyph_tile = program - document * TEXT_GLYPH_TILES_PER_DOCUMENT_TL
     lane = tl.arange(0, BLOCK)
     document_live = (document < documents) & (
         tl.load(document_kind_ids + document) == TEXT_KIND_TL
@@ -213,7 +219,9 @@ def _expand_text_sample_hash_kernel(
         1,
     ).to(tl.int64)
 
-    glyph_index = lane.to(tl.int64)
+    glyph_index = (
+        glyph_tile * BLOCK + lane
+    ).to(tl.int64)
     glyph_live = document_live & (glyph_index < glyph_count)
     while tl.sum(glyph_live.to(tl.int32), axis=0) > 0:
         record = integer_parameter + 15 + glyph_index * 3
@@ -409,7 +417,7 @@ def _expand_text_sample_hash_kernel(
                     )
                 row += row_live.to(tl.int64)
                 row_live = glyph_live & (glyph_height > 0) & (row <= row_stop)
-        glyph_index += BLOCK
+        glyph_index += TEXT_GLYPH_TILES_PER_DOCUMENT_TL * BLOCK
         glyph_live = document_live & (glyph_index < glyph_count)
 
 
@@ -2719,7 +2727,9 @@ def produce_sparse_analytic_regions(
             hash_capacity,
             BLOCK=256,
         )
-        _expand_text_sample_hash_kernel[(documents,)](
+        _expand_text_sample_hash_kernel[
+            (documents * TEXT_GLYPH_TILES_PER_DOCUMENT,)
+        ](
             document_kind_ids,
             document_integer_values,
             document_integer_offsets,
