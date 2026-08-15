@@ -42,6 +42,7 @@ def execute_sparse_haar_production(
     maximum_root_row_count: int,
     channels: int,
     cells_per_brick: int,
+    contains_text: bool,
 ) -> None:
     """Produce one ancestor-closed packed coefficient publication."""
 
@@ -69,10 +70,17 @@ def execute_sparse_haar_production(
         workspace.region_sizes,
         workspace.region_sums,
         workspace.region_count,
+        workspace.document_ids,
+        workspace.scale_ids,
+        workspace.ordinals,
+        workspace.log_critical_epsilon,
+        workspace.candidate_count,
         workspace.required_work_capacity,
+        workspace.required_row_capacity,
         workspace.status,
         maximum_root_cells=maximum_root_row_count * cells_per_brick,
         maximum_morton_bit_count=maximum_morton_bit_count,
+        contains_text=contains_text,
     )
     initialize_sparse_keyed_rows(
         workspace.contribution_document_ids,

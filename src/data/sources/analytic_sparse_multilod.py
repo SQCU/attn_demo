@@ -862,6 +862,7 @@ def _stage_operands(
             slot.device_artifact_ids[:count],
             dragon_kind=DRAGON_KIND,
             text_kind=TEXT_KIND,
+            contains_text=source.text_pages is not None,
         )
         finalize_mixed_source_operands(
             device_kinds,

@@ -38,6 +38,7 @@ def synthesize_sparse_document_coefficients(
         maximum_root_row_count=geometry.maximum_root_row_count,
         channels=geometry.channels,
         cells_per_brick=geometry.cells_per_brick,
+        contains_text=request.scene.contains_text,
     )
 
 

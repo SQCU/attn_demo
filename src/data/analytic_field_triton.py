@@ -30,6 +30,355 @@ def _combine_alpha(prior, next_alpha):
 
 
 @triton.jit
+def _text_hash64(value):
+    additive = tl.full(value.shape, -7046029254386353131, tl.int64).to(tl.uint64)
+    multiplier_a = tl.full(value.shape, -4658895280553007687, tl.int64).to(tl.uint64)
+    multiplier_b = tl.full(value.shape, -7723592293110705685, tl.int64).to(tl.uint64)
+    value += additive
+    value = (value ^ (value >> 30)) * multiplier_a
+    value = (value ^ (value >> 27)) * multiplier_b
+    return value ^ (value >> 31)
+
+
+@triton.jit
+def _insert_text_sample(
+    hash_documents,
+    hash_rows,
+    hash_columns,
+    hash_alphas,
+    document,
+    row,
+    column,
+    packed_alpha,
+    active,
+    capacity,
+):
+    empty = tl.full(document.shape, 0x7FFFFFFFFFFFFFFF, tl.int64)
+    claimed = tl.full(document.shape, -0x8000000000000000, tl.int64)
+    mixed = _text_hash64(document.to(tl.uint64))
+    mixed ^= _text_hash64(row.to(tl.uint64))
+    mixed ^= _text_hash64(column.to(tl.uint64))
+    slot = (mixed % capacity.to(tl.uint64)).to(tl.int64)
+    probes = tl.zeros(document.shape, tl.int64)
+    matched = tl.zeros(document.shape, tl.int1)
+    searching = active
+    while tl.sum(searching.to(tl.int32), axis=0) > 0:
+        document_pointer = hash_documents + slot
+        prior = tl.atomic_cas(
+            tl.where(searching, document_pointer, hash_documents),
+            tl.where(searching, empty, tl.full(empty.shape, -1, tl.int64)),
+            claimed,
+        )
+        created = searching & (prior == empty)
+        tl.store(hash_rows + slot, row, mask=created)
+        tl.store(hash_columns + slot, column, mask=created)
+        tl.store(hash_alphas + slot, 0, mask=created)
+        tl.atomic_xchg(document_pointer, document, mask=created)
+        pending = searching & (prior == claimed)
+        existing = searching & (prior == document)
+        same = existing & (
+            (tl.load(hash_rows + slot, mask=existing, other=-1) == row)
+            & (tl.load(hash_columns + slot, mask=existing, other=-1) == column)
+        )
+        accepted = created | same
+        matched |= accepted
+        collision = searching & ~accepted & ~pending
+        probes += collision.to(tl.int64)
+        slot = tl.where(collision, (slot + 1) % capacity, slot)
+        searching = active & ~matched & (probes < capacity)
+
+    updating = matched & (packed_alpha != 0)
+    alpha_pointer = hash_alphas + slot
+    old = tl.load(alpha_pointer, mask=updating, other=0).to(tl.int64)
+    while tl.sum(updating.to(tl.int32), axis=0) > 0:
+        new = old
+        for channel in range(CHANNELS_TL):
+            incoming = (packed_alpha >> (channel * 8)) & 255
+            prior_alpha = (old >> (channel * 8)) & 255
+            combined = _combine_alpha(prior_alpha, incoming)
+            new = (new & ~(255 << (channel * 8))) | (
+                combined << (channel * 8)
+            )
+        observed = tl.atomic_cas(
+            tl.where(updating, alpha_pointer, hash_alphas),
+            tl.where(updating, old, tl.full(old.shape, -1, tl.int64)),
+            new,
+        )
+        succeeded = observed == old
+        old = observed
+        updating &= ~succeeded
+    return active & ~matched
+
+
+@triton.jit
+def _initialize_text_sample_hash_kernel(
+    hash_documents,
+    capacity,
+    BLOCK: tl.constexpr,
+):
+    slot = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    tl.store(
+        hash_documents + slot,
+        0x7FFFFFFFFFFFFFFF,
+        mask=slot < capacity,
+    )
+
+
+@triton.jit(
+    do_not_specialize=["documents", "hash_capacity"],
+    do_not_specialize_on_alignment=["hash_capacity"],
+)
+def _expand_text_sample_hash_kernel(
+    document_kind_ids,
+    document_integer_values,
+    document_integer_offsets,
+    artifact_integer_values,
+    descriptors,
+    image_sizes,
+    hash_documents,
+    hash_rows,
+    hash_columns,
+    hash_alphas,
+    required_capacity,
+    status,
+    documents,
+    hash_capacity,
+    BLOCK: tl.constexpr,
+):
+    document = tl.program_id(0)
+    lane = tl.arange(0, BLOCK)
+    document_live = (document < documents) & (
+        tl.load(document_kind_ids + document) == TEXT_KIND_TL
+    )
+    integer_offset = tl.load(
+        document_integer_offsets + document,
+        mask=document_live,
+        other=0,
+    )
+    integer_parameter = document_integer_values + integer_offset
+    text_descriptor = descriptors + TEXT_KIND_TL * DESCRIPTOR_WIDTH_TL
+    artifact = artifact_integer_values + tl.load(text_descriptor)
+    coverage_offsets = artifact + tl.load(artifact + 9)
+    coverage_y = artifact + tl.load(artifact + 10)
+    coverage_x = artifact + tl.load(artifact + 11)
+    coverage_alpha = artifact + tl.load(artifact + 12)
+    contrast = tl.load(artifact + 20).to(tl.float32) * (1.0 / 65536.0)
+    glyph_count = tl.load(
+        integer_parameter + 2,
+        mask=document_live,
+        other=0,
+    ).to(tl.int64)
+    shift_x = tl.load(
+        integer_parameter + 3,
+        mask=document_live,
+        other=0,
+    ).to(tl.float32) * (1.0 / 65536.0)
+    shift_y = tl.load(
+        integer_parameter + 4,
+        mask=document_live,
+        other=0,
+    ).to(tl.float32) * (1.0 / 65536.0)
+    scene_height = tl.load(
+        integer_parameter + 7,
+        mask=document_live,
+        other=1,
+    ).to(tl.int64)
+    scene_width = tl.load(
+        integer_parameter + 8,
+        mask=document_live,
+        other=1,
+    ).to(tl.int64)
+    glyph_scale = tl.load(
+        integer_parameter + 12,
+        mask=document_live,
+        other=65536,
+    ).to(tl.float32) * (1.0 / 65536.0)
+    glyph_offset_x = tl.load(
+        integer_parameter + 13,
+        mask=document_live,
+        other=0,
+    ).to(tl.float32) * (1.0 / 65536.0)
+    glyph_offset_y = tl.load(
+        integer_parameter + 14,
+        mask=document_live,
+        other=0,
+    ).to(tl.float32) * (1.0 / 65536.0)
+    query_height = tl.maximum(
+        tl.load(image_sizes + document * 2, mask=document_live, other=1),
+        1,
+    ).to(tl.int64)
+    query_width = tl.maximum(
+        tl.load(image_sizes + document * 2 + 1, mask=document_live, other=1),
+        1,
+    ).to(tl.int64)
+
+    glyph_index = lane.to(tl.int64)
+    glyph_live = document_live & (glyph_index < glyph_count)
+    while tl.sum(glyph_live.to(tl.int32), axis=0) > 0:
+        record = integer_parameter + 15 + glyph_index * 3
+        phase_glyph = tl.load(record, mask=glyph_live, other=0).to(tl.int64)
+        glyph_left = tl.load(record + 1, mask=glyph_live, other=0).to(tl.int64)
+        glyph_top = tl.load(record + 2, mask=glyph_live, other=0).to(tl.int64)
+        coverage = tl.load(
+            coverage_offsets + phase_glyph,
+            mask=glyph_live,
+            other=0,
+        ).to(tl.int64)
+        coverage_stop = tl.load(
+            coverage_offsets + phase_glyph + 1,
+            mask=glyph_live,
+            other=0,
+        ).to(tl.int64)
+        covering = glyph_live & (coverage < coverage_stop)
+        while tl.sum(covering.to(tl.int32), axis=0) > 0:
+            base_row = glyph_top + tl.load(
+                coverage_y + coverage,
+                mask=covering,
+                other=0,
+            ).to(tl.int64)
+            base_column = glyph_left + tl.load(
+                coverage_x + coverage,
+                mask=covering,
+                other=0,
+            ).to(tl.int64)
+            source_alpha = tl.load(
+                coverage_alpha + coverage,
+                mask=covering,
+                other=0,
+            ).to(tl.float32) * contrast
+            contribution = tl.minimum(
+                255,
+                tl.floor(source_alpha + 0.5).to(tl.int64),
+            )
+            for channel in range(CHANNELS_TL):
+                channel_offset = channel - 1
+                scene_row_low = tl.ceil(
+                    glyph_offset_y
+                    + glyph_scale
+                    * (base_row.to(tl.float32) + channel_offset * shift_y)
+                ).to(tl.int64)
+                scene_row_high = tl.ceil(
+                    glyph_offset_y
+                    + glyph_scale
+                    * (
+                        base_row.to(tl.float32)
+                        + 1.0
+                        + channel_offset * shift_y
+                    )
+                ).to(tl.int64) - 1
+                scene_column_low = tl.ceil(
+                    glyph_offset_x
+                    + glyph_scale
+                    * (
+                        base_column.to(tl.float32)
+                        + channel_offset * shift_x
+                    )
+                ).to(tl.int64)
+                scene_column_high = tl.ceil(
+                    glyph_offset_x
+                    + glyph_scale
+                    * (
+                        base_column.to(tl.float32)
+                        + 1.0
+                        + channel_offset * shift_x
+                    )
+                ).to(tl.int64) - 1
+                row_start = tl.maximum(
+                    0,
+                    tl.ceil(
+                        scene_row_low.to(tl.float32)
+                        * query_height.to(tl.float32)
+                        / scene_height.to(tl.float32)
+                        - 0.5
+                    ).to(tl.int64),
+                )
+                row_stop = tl.minimum(
+                    query_height - 1,
+                    tl.ceil(
+                        (scene_row_high + 1).to(tl.float32)
+                        * query_height.to(tl.float32)
+                        / scene_height.to(tl.float32)
+                        - 0.5
+                    ).to(tl.int64) - 1,
+                )
+                column_start = tl.maximum(
+                    0,
+                    tl.ceil(
+                        scene_column_low.to(tl.float32)
+                        * query_width.to(tl.float32)
+                        / scene_width.to(tl.float32)
+                        - 0.5
+                    ).to(tl.int64),
+                )
+                column_stop = tl.minimum(
+                    query_width - 1,
+                    tl.ceil(
+                        (scene_column_high + 1).to(tl.float32)
+                        * query_width.to(tl.float32)
+                        / scene_width.to(tl.float32)
+                        - 0.5
+                    ).to(tl.int64) - 1,
+                )
+                row = row_start
+                row_live = covering & (contribution > 0) & (row <= row_stop)
+                while tl.sum(row_live.to(tl.int32), axis=0) > 0:
+                    column = column_start
+                    pixel_live = row_live & (column <= column_stop)
+                    while tl.sum(pixel_live.to(tl.int32), axis=0) > 0:
+                        sample_scene_row = tl.floor(
+                            (row.to(tl.float32) + 0.5)
+                            * scene_height.to(tl.float32)
+                            / query_height.to(tl.float32)
+                        )
+                        sample_scene_column = tl.floor(
+                            (column.to(tl.float32) + 0.5)
+                            * scene_width.to(tl.float32)
+                            / query_width.to(tl.float32)
+                        )
+                        sample_row = tl.floor(
+                            (sample_scene_row - glyph_offset_y) / glyph_scale
+                            - channel_offset * shift_y
+                        ).to(tl.int64)
+                        sample_column = tl.floor(
+                            (sample_scene_column - glyph_offset_x) / glyph_scale
+                            - channel_offset * shift_x
+                        ).to(tl.int64)
+                        inserting = pixel_live & (sample_row == base_row) & (
+                            sample_column == base_column
+                        )
+                        failed = _insert_text_sample(
+                            hash_documents,
+                            hash_rows,
+                            hash_columns,
+                            hash_alphas,
+                            document + tl.zeros(row.shape, tl.int64),
+                            row,
+                            column,
+                            contribution << (channel * 8),
+                            inserting,
+                            hash_capacity,
+                        )
+                        tl.atomic_or(
+                            status,
+                            8,
+                            mask=tl.sum(failed.to(tl.int32), axis=0) != 0,
+                        )
+                        tl.atomic_max(
+                            required_capacity,
+                            hash_capacity * 2,
+                            mask=tl.sum(failed.to(tl.int32), axis=0) != 0,
+                        )
+                        column += pixel_live.to(tl.int64)
+                        pixel_live = row_live & (column <= column_stop)
+                    row += row_live.to(tl.int64)
+                    row_live = covering & (contribution > 0) & (row <= row_stop)
+            coverage += covering.to(tl.int64)
+            covering = glyph_live & (coverage < coverage_stop)
+        glyph_index += BLOCK
+        glyph_live = document_live & (glyph_index < glyph_count)
+
+
+@triton.jit
 def _text_region_alpha(
     integer_parameter,
     artifact_integer_values,
@@ -1914,7 +2263,7 @@ def _produce_sparse_regions_kernel(
             width,
             entering,
             KIND=ACTIVE_KIND,
-            INCLUDE_TEXT=ACTIVE_KIND != DRAGON_KIND_TL,
+            INCLUDE_TEXT=False,
             max_bits=maximum_morton_bit_count,
         )
         variation = _resolved_region_variation_bound(
@@ -2023,6 +2372,248 @@ def _produce_sparse_regions_kernel(
         )
 
 
+@triton.jit(
+    do_not_specialize=["hash_capacity", "point_capacity"],
+    do_not_specialize_on_alignment=["hash_capacity", "point_capacity"],
+)
+def _compact_text_sample_hash_kernel(
+    hash_documents,
+    hash_rows,
+    hash_columns,
+    hash_alphas,
+    point_document_ids,
+    point_rows,
+    point_columns,
+    point_values,
+    point_count,
+    required_capacity,
+    status,
+    hash_capacity,
+    point_capacity,
+    BLOCK: tl.constexpr,
+):
+    slot = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    active = slot < hash_capacity
+    document = tl.load(hash_documents + slot, mask=active, other=-1)
+    active &= document >= 0
+    row = tl.load(hash_rows + slot, mask=active, other=0)
+    column = tl.load(hash_columns + slot, mask=active, other=0)
+    packed_alpha = tl.load(hash_alphas + slot, mask=active, other=0)
+    active &= packed_alpha != 0
+    prefix = tl.cumsum(active.to(tl.int32), axis=0) - active.to(tl.int32)
+    active_count = tl.sum(active.to(tl.int32), axis=0)
+    active_base = tl.atomic_add(
+        point_count,
+        active_count,
+        mask=active_count != 0,
+    )
+    output = active_base + prefix
+    stored = active & (output < point_capacity)
+    tl.store(point_document_ids + output, document, mask=stored)
+    tl.store(point_rows + output, row, mask=stored)
+    tl.store(point_columns + output, column, mask=stored)
+    tl.store(
+        point_values + output * 4 + 3,
+        packed_alpha.to(tl.float32),
+        mask=stored,
+    )
+    tl.atomic_max(
+        required_capacity,
+        active_base + active_count,
+        mask=active_count != 0,
+    )
+    tl.atomic_or(
+        status,
+        16,
+        mask=tl.sum((active & ~stored).to(tl.int32), axis=0) != 0,
+    )
+
+
+@triton.jit(
+    do_not_specialize=["point_capacity", "maximum_morton_bit_count"],
+    do_not_specialize_on_alignment=["point_capacity"],
+)
+def _evaluate_text_overlay_kernel(
+    document_artifact_ids,
+    document_float_values,
+    document_float_offsets,
+    document_integer_values,
+    document_integer_offsets,
+    artifact_float_values,
+    artifact_integer_values,
+    descriptors,
+    image_sizes,
+    document_energy,
+    point_document_ids,
+    point_rows,
+    point_columns,
+    point_values,
+    point_count,
+    point_capacity,
+    maximum_morton_bit_count,
+    ACTIVE_KIND: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    point = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    active = (point < point_capacity) & (point < tl.load(point_count))
+    document = tl.load(point_document_ids + point, mask=active, other=0)
+    artifact_id = tl.load(
+        document_artifact_ids + document,
+        mask=active,
+        other=0,
+    )
+    active &= (artifact_id & 3) == (
+        ACTIVE_KIND - TEXT_SOLID_RENDERER_TL
+    )
+    row = tl.load(point_rows + point, mask=active, other=0)
+    column = tl.load(point_columns + point, mask=active, other=0)
+    packed_alpha = tl.load(
+        point_values + point * 4 + 3,
+        mask=active,
+        other=0.0,
+    ).to(tl.int64)
+    height = tl.load(image_sizes + document * 2, mask=active, other=1)
+    width = tl.load(image_sizes + document * 2 + 1, mask=active, other=1)
+    float_offset = tl.load(
+        document_float_offsets + document,
+        mask=active,
+        other=0,
+    )
+    integer_offset = tl.load(
+        document_integer_offsets + document,
+        mask=active,
+        other=0,
+    )
+    parameter = document_float_values + float_offset
+    integer_parameter = document_integer_values + integer_offset
+    base = _evaluate_field_node(
+        artifact_id,
+        parameter,
+        integer_parameter,
+        artifact_float_values,
+        artifact_integer_values,
+        descriptors,
+        row,
+        column,
+        tl.full(row.shape, 1, tl.int64),
+        height,
+        width,
+        active,
+        KIND=ACTIVE_KIND,
+        INCLUDE_TEXT=False,
+        max_bits=maximum_morton_bit_count,
+    )
+    foreground = tl.load(integer_parameter + 1, mask=active, other=0)
+    alpha0 = (packed_alpha & 255).to(tl.float32) * (1.0 / 255.0)
+    alpha1 = ((packed_alpha >> 8) & 255).to(tl.float32) * (1.0 / 255.0)
+    alpha2 = ((packed_alpha >> 16) & 255).to(tl.float32) * (1.0 / 255.0)
+    foreground0 = (foreground & 255).to(tl.float32) * (1.0 / 255.0)
+    foreground1 = ((foreground >> 8) & 255).to(tl.float32) * (1.0 / 255.0)
+    foreground2 = ((foreground >> 16) & 255).to(tl.float32) * (1.0 / 255.0)
+    composite0 = base[2] * (1.0 - alpha0) + foreground0 * alpha0
+    composite1 = base[3] * (1.0 - alpha1) + foreground1 * alpha1
+    composite2 = base[4] * (1.0 - alpha2) + foreground2 * alpha2
+    delta0 = composite0 - base[2]
+    delta1 = composite1 - base[3]
+    delta2 = composite2 - base[4]
+    correction = (
+        composite0 * composite0
+        + composite1 * composite1
+        + composite2 * composite2
+        - base[5]
+        - base[6]
+        - base[7]
+    )
+    tl.atomic_add(document_energy + document, correction, mask=active)
+    tl.store(point_values + point * 4, delta0, mask=active)
+    tl.store(point_values + point * 4 + 1, delta1, mask=active)
+    tl.store(point_values + point * 4 + 2, delta2, mask=active)
+    tl.store(
+        point_values + point * 4 + 3,
+        (
+            (delta0 != 0.0) | (delta1 != 0.0) | (delta2 != 0.0)
+        ).to(tl.float32),
+        mask=active,
+    )
+
+
+@triton.jit(
+    do_not_specialize=["point_capacity", "region_capacity"],
+    do_not_specialize_on_alignment=["point_capacity", "region_capacity"],
+)
+def _append_text_overlay_regions_kernel(
+    point_document_ids,
+    point_rows,
+    point_columns,
+    point_values,
+    point_count,
+    region_document_ids,
+    region_rows,
+    region_columns,
+    region_sizes,
+    region_sums,
+    region_count,
+    required_capacity,
+    status,
+    point_capacity,
+    region_capacity,
+    BLOCK: tl.constexpr,
+):
+    point = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live = (point < point_capacity) & (point < tl.load(point_count))
+    live &= tl.load(
+        point_values + point * 4 + 3,
+        mask=live,
+        other=0.0,
+    ) != 0.0
+    prefix = tl.cumsum(live.to(tl.int32), axis=0) - live.to(tl.int32)
+    live_count = tl.sum(live.to(tl.int32), axis=0)
+    base = tl.atomic_add(region_count, live_count, mask=live_count != 0)
+    output = base + prefix
+    stored = live & (output < region_capacity)
+    tl.store(
+        region_document_ids + output,
+        tl.load(point_document_ids + point, mask=live, other=0),
+        mask=stored,
+    )
+    tl.store(
+        region_rows + output,
+        tl.load(point_rows + point, mask=live, other=0),
+        mask=stored,
+    )
+    tl.store(
+        region_columns + output,
+        tl.load(point_columns + point, mask=live, other=0),
+        mask=stored,
+    )
+    tl.store(region_sizes + output, 1, mask=stored)
+    tl.store(
+        region_sums + output * 3,
+        tl.load(point_values + point * 4, mask=live, other=0.0),
+        mask=stored,
+    )
+    tl.store(
+        region_sums + output * 3 + 1,
+        tl.load(point_values + point * 4 + 1, mask=live, other=0.0),
+        mask=stored,
+    )
+    tl.store(
+        region_sums + output * 3 + 2,
+        tl.load(point_values + point * 4 + 2, mask=live, other=0.0),
+        mask=stored,
+    )
+    tl.atomic_max(
+        required_capacity,
+        base + live_count,
+        mask=live_count != 0,
+    )
+    tl.atomic_or(
+        status,
+        1,
+        mask=tl.sum((live & ~stored).to(tl.int32), axis=0) != 0,
+    )
+
+
 @triton.jit
 def _finalize_sparse_region_rms_kernel(
     image_sizes,
@@ -2066,17 +2657,51 @@ def produce_sparse_analytic_regions(
     region_sizes: torch.Tensor,
     region_sums: torch.Tensor,
     region_count: torch.Tensor,
+    point_document_ids: torch.Tensor,
+    point_rows: torch.Tensor,
+    point_columns: torch.Tensor,
+    point_values: torch.Tensor,
+    point_count: torch.Tensor,
     required_capacity: torch.Tensor,
+    required_point_capacity: torch.Tensor,
     status: torch.Tensor,
     *,
     maximum_root_cells: int,
     maximum_morton_bit_count: int,
+    contains_text: bool,
 ) -> None:
     """Emit one sparse partition shared by every analytic source renderer."""
 
     documents = image_sizes.shape[0]
     block = 8
     programs = triton.cdiv(documents * maximum_root_cells, block)
+    hash_capacity = 1 << (region_document_ids.shape[0].bit_length() - 1)
+    if contains_text:
+        _initialize_text_sample_hash_kernel[
+            (triton.cdiv(hash_capacity, 256),)
+        ](
+            region_document_ids,
+            hash_capacity,
+            BLOCK=256,
+        )
+        _expand_text_sample_hash_kernel[(documents,)](
+            document_kind_ids,
+            document_integer_values,
+            document_integer_offsets,
+            artifact_integer_values,
+            descriptors,
+            image_sizes,
+            region_document_ids,
+            region_rows,
+            region_columns,
+            region_sizes,
+            required_capacity,
+            status,
+            documents,
+            hash_capacity,
+            BLOCK=128,
+            num_warps=4,
+        )
     document_energy.zero_()
     for active_kind in (
         DRAGON_KIND,
@@ -2116,6 +2741,53 @@ def produce_sparse_analytic_regions(
             ENERGY_PASS=True,
             BLOCK=block,
         )
+    point_count.zero_()
+    if contains_text:
+        _compact_text_sample_hash_kernel[
+            (triton.cdiv(hash_capacity, 128),)
+        ](
+            region_document_ids,
+            region_rows,
+            region_columns,
+            region_sizes,
+            point_document_ids,
+            point_rows,
+            point_columns,
+            point_values,
+            point_count,
+            required_point_capacity,
+            status,
+            hash_capacity,
+            point_document_ids.shape[0],
+            BLOCK=128,
+        )
+        overlay_programs = triton.cdiv(point_document_ids.shape[0], 128)
+        for active_kind in (
+            TEXT_SOLID_RENDERER,
+            TEXT_CHECKERBOARD_RENDERER,
+            TEXT_DRAGON_RENDERER,
+        ):
+            _evaluate_text_overlay_kernel[(overlay_programs,)](
+                document_artifact_ids,
+                document_float_values,
+                document_float_offsets,
+                document_integer_values,
+                document_integer_offsets,
+                artifact_float_values,
+                artifact_integer_values,
+                descriptors,
+                image_sizes,
+                document_energy,
+                point_document_ids,
+                point_rows,
+                point_columns,
+                point_values,
+                point_count,
+                point_document_ids.shape[0],
+                maximum_morton_bit_count,
+                ACTIVE_KIND=active_kind,
+                BLOCK=128,
+            )
     _finalize_sparse_region_rms_kernel[(triton.cdiv(documents, 128),)](
         image_sizes,
         document_energy,
@@ -2161,6 +2833,27 @@ def produce_sparse_analytic_regions(
             ACTIVE_KIND=active_kind,
             ENERGY_PASS=False,
             BLOCK=block,
+        )
+    if contains_text:
+        _append_text_overlay_regions_kernel[
+            (triton.cdiv(point_document_ids.shape[0], 128),)
+        ](
+            point_document_ids,
+            point_rows,
+            point_columns,
+            point_values,
+            point_count,
+            region_document_ids,
+            region_rows,
+            region_columns,
+            region_sizes,
+            region_sums,
+            region_count,
+            required_capacity,
+            status,
+            point_document_ids.shape[0],
+            region_document_ids.shape[0],
+            BLOCK=128,
         )
 
 

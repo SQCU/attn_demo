@@ -56,6 +56,7 @@ def render_sparse_document_scenes(
     *,
     dragon_kind: int,
     text_kind: int,
+    contains_text: bool,
 ) -> PackedSparseDocumentScene:
     """Author packed analytic scenes into caller-owned device arenas."""
 
@@ -88,7 +89,8 @@ def render_sparse_document_scenes(
             artifact_float_values=artifact_float_values,
             artifact_integer_values=artifact_integer_values,
             kind_artifact_descriptors=kind_artifact_descriptors,
-        )
+        ),
+        contains_text=contains_text,
     )
 
 

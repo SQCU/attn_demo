@@ -12,6 +12,7 @@ class PackedSparseDocumentScene:
 
 
     program: PackedAnalyticSourceProgram
+    contains_text: bool
 
 
 @dataclass(frozen=True, slots=True)
