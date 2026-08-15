@@ -2173,6 +2173,54 @@ def _finalize_rms_kernel(
     )
 
 
+@triton.jit
+def _resolved_region_variation_bound(
+    parameter,
+    resolved_class,
+    size,
+    height,
+    width,
+    active,
+    ACTIVE_KIND: tl.constexpr,
+):
+    bound = tl.zeros(size.shape, tl.float32)
+    if (
+        ACTIVE_KIND == DRAGON_KIND_TL
+        or ACTIVE_KIND == TEXT_DRAGON_RENDERER_TL
+    ):
+        color_delta = tl.zeros(size.shape, tl.float32)
+        for channel in range(CHANNELS_TL):
+            color_delta = tl.maximum(
+                color_delta,
+                tl.abs(
+                    tl.load(parameter + 21 + channel, mask=active, other=0.0)
+                    - tl.load(
+                        parameter + 18 + channel, mask=active, other=0.0
+                    )
+                ),
+            )
+        horizontal = tl.sqrt(width.to(tl.float32) / height.to(tl.float32))
+        vertical = 1.0 / horizontal
+        phase_span = (
+            2.0
+            * horizontal
+            * tl.abs(tl.load(parameter + 25, mask=active, other=0.0))
+            * size.to(tl.float32)
+            / tl.maximum(width.to(tl.float32) - 1.0, 1.0)
+            + 2.0
+            * vertical
+            * tl.abs(tl.load(parameter + 26, mask=active, other=0.0))
+            * size.to(tl.float32)
+            / tl.maximum(height.to(tl.float32) - 1.0, 1.0)
+        )
+        bound = tl.where(
+            resolved_class == 1,
+            0.5 * color_delta * phase_span * size.to(tl.float32),
+            0.0,
+        )
+    return bound
+
+
 @triton.jit(
     do_not_specialize=[
         "region_capacity",
@@ -2194,6 +2242,8 @@ def _produce_sparse_regions_kernel(
     descriptors,
     image_sizes,
     levels,
+    relative_epsilon,
+    document_rms,
     document_energy,
     region_document_ids,
     region_rows,
@@ -2209,6 +2259,7 @@ def _produce_sparse_regions_kernel(
     maximum_morton_bit_count,
     STACK_SIZE: tl.constexpr,
     ACTIVE_KIND: tl.constexpr,
+    ENERGY_PASS: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     lane = tl.arange(0, BLOCK)
@@ -2298,39 +2349,59 @@ def _produce_sparse_regions_kernel(
             INCLUDE_TEXT=ACTIVE_KIND != DRAGON_KIND_TL,
             max_bits=maximum_morton_bit_count,
         )
-        terminal = entering & resolved
-        tl.atomic_add(
-            document_energy + document,
-            square0 + square1 + square2,
-            mask=terminal,
+        variation = _resolved_region_variation_bound(
+            parameter,
+            resolved_class,
+            size,
+            height,
+            width,
+            entering,
+            ACTIVE_KIND=ACTIVE_KIND,
         )
-        emit = terminal & (resolved_class != 5) & (
-            (sum0 != 0.0) | (sum1 != 0.0) | (sum2 != 0.0)
+        threshold = (
+            tl.load(document_rms + document, mask=entering, other=0.0)
+            * tl.load(relative_epsilon + document, mask=entering, other=0.0)
         )
-        prefix = tl.cumsum(emit.to(tl.int32), axis=0) - emit.to(tl.int32)
-        emit_count = tl.sum(emit.to(tl.int32), axis=0)
-        emit_base = tl.atomic_add(
-            region_count, emit_count, mask=emit_count != 0
-        )
-        output = emit_base + prefix
-        stored = emit & (output < region_capacity)
-        tl.store(region_document_ids + output, document, mask=stored)
-        tl.store(region_rows + output, top, mask=stored)
-        tl.store(region_columns + output, left, mask=stored)
-        tl.store(region_sizes + output, size, mask=stored)
-        tl.store(region_sums + output * 3, sum0, mask=stored)
-        tl.store(region_sums + output * 3 + 1, sum1, mask=stored)
-        tl.store(region_sums + output * 3 + 2, sum2, mask=stored)
-        tl.atomic_max(
-            required_capacity,
-            emit_base + emit_count,
-            mask=emit_count != 0,
-        )
-        tl.atomic_or(
-            status,
-            1,
-            mask=tl.sum((emit & ~stored).to(tl.int32), axis=0) != 0,
-        )
+        if ENERGY_PASS:
+            terminal = entering & resolved
+        else:
+            terminal = entering & resolved & (
+                (size == 1) | (variation <= threshold)
+            )
+        if ENERGY_PASS:
+            tl.atomic_add(
+                document_energy + document,
+                square0 + square1 + square2,
+                mask=terminal,
+            )
+        else:
+            emit = terminal & (resolved_class != 5) & (
+                (sum0 != 0.0) | (sum1 != 0.0) | (sum2 != 0.0)
+            )
+            prefix = tl.cumsum(emit.to(tl.int32), axis=0) - emit.to(tl.int32)
+            emit_count = tl.sum(emit.to(tl.int32), axis=0)
+            emit_base = tl.atomic_add(
+                region_count, emit_count, mask=emit_count != 0
+            )
+            output = emit_base + prefix
+            stored = emit & (output < region_capacity)
+            tl.store(region_document_ids + output, document, mask=stored)
+            tl.store(region_rows + output, top, mask=stored)
+            tl.store(region_columns + output, left, mask=stored)
+            tl.store(region_sizes + output, size, mask=stored)
+            tl.store(region_sums + output * 3, sum0, mask=stored)
+            tl.store(region_sums + output * 3 + 1, sum1, mask=stored)
+            tl.store(region_sums + output * 3 + 2, sum2, mask=stored)
+            tl.atomic_max(
+                required_capacity,
+                emit_base + emit_count,
+                mask=emit_count != 0,
+            )
+            tl.atomic_or(
+                status,
+                1,
+                mask=tl.sum((emit & ~stored).to(tl.int32), axis=0) != 0,
+            )
         at_root = stack_pointer == 0
         active &= ~(terminal & at_root)
         stack_pointer = tl.where(
@@ -2660,6 +2731,7 @@ def produce_sparse_analytic_regions(
     descriptors: torch.Tensor,
     image_sizes: torch.Tensor,
     levels: torch.Tensor,
+    relative_epsilon: torch.Tensor,
     document_energy: torch.Tensor,
     document_rms: torch.Tensor,
     region_document_ids: torch.Tensor,
@@ -2668,11 +2740,18 @@ def produce_sparse_analytic_regions(
     region_sizes: torch.Tensor,
     region_sums: torch.Tensor,
     region_count: torch.Tensor,
+    point_document_ids: torch.Tensor,
+    point_rows: torch.Tensor,
+    point_columns: torch.Tensor,
+    point_values: torch.Tensor,
+    point_count: torch.Tensor,
     required_capacity: torch.Tensor,
+    required_point_capacity: torch.Tensor,
     status: torch.Tensor,
     *,
     maximum_root_cells: int,
     maximum_morton_bit_count: int,
+    contains_text: bool,
 ) -> None:
     """Emit one sparse partition shared by every analytic source renderer."""
 
@@ -2680,6 +2759,52 @@ def produce_sparse_analytic_regions(
     block = 8
     programs = triton.cdiv(documents * maximum_root_cells, block)
     document_energy.zero_()
+    for active_kind in (
+        DRAGON_KIND,
+        TEXT_SOLID_RENDERER,
+        TEXT_CHECKERBOARD_RENDERER,
+        TEXT_DRAGON_RENDERER,
+    ):
+        _produce_sparse_regions_kernel[(programs,)](
+            document_kind_ids,
+            document_artifact_ids,
+            document_float_values,
+            document_float_offsets,
+            document_integer_values,
+            document_integer_offsets,
+            artifact_float_values,
+            artifact_integer_values,
+            descriptors,
+            image_sizes,
+            levels,
+            relative_epsilon,
+            document_rms,
+            document_energy,
+            region_document_ids,
+            region_rows,
+            region_columns,
+            region_sizes,
+            region_sums,
+            region_count,
+            required_capacity,
+            status,
+            region_document_ids.shape[0],
+            maximum_root_cells,
+            documents,
+            maximum_morton_bit_count,
+            STACK_SIZE=FIELD_STACK_SIZE,
+            ACTIVE_KIND=active_kind,
+            ENERGY_PASS=True,
+            BLOCK=block,
+            num_warps=1,
+        )
+    _finalize_sparse_region_rms_kernel[(triton.cdiv(documents, 128),)](
+        image_sizes,
+        document_energy,
+        document_rms,
+        documents,
+        BLOCK=128,
+    )
     region_count.zero_()
     for active_kind in (
         DRAGON_KIND,
@@ -2699,6 +2824,8 @@ def produce_sparse_analytic_regions(
             descriptors,
             image_sizes,
             levels,
+            relative_epsilon,
+            document_rms,
             document_energy,
             region_document_ids,
             region_rows,
@@ -2714,16 +2841,10 @@ def produce_sparse_analytic_regions(
             maximum_morton_bit_count,
             STACK_SIZE=FIELD_STACK_SIZE,
             ACTIVE_KIND=active_kind,
+            ENERGY_PASS=False,
             BLOCK=block,
             num_warps=1,
         )
-    _finalize_sparse_region_rms_kernel[(triton.cdiv(documents, 128),)](
-        image_sizes,
-        document_energy,
-        document_rms,
-        documents,
-        BLOCK=128,
-    )
 
 
 def _execute_cuda(
