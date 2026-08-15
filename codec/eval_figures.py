@@ -484,7 +484,7 @@ def write_route_tree_diff_png(
             cell_ranks = cell_ranks[cell_ranks < plane_height * plane_width]
             if cell_ranks.size == 0:
                 continue
-    rows, columns = compact_rectangular_morton_coordinates(
+            rows, columns = compact_rectangular_morton_coordinates(
                 cell_ranks,
                 plane_height,
                 plane_width,
