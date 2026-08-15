@@ -501,7 +501,6 @@ def _finalize_sparse_ztc_rows_kernel(
     scale_document_counts,
     scale_squared_sums,
     scale_nonzero_counts,
-    status,
     coefficient_capacity,
     route_capacity,
     documents,
@@ -571,14 +570,9 @@ def _finalize_sparse_ztc_rows_kernel(
         & (found_scale == scale)
         & (found_ordinal == ordinal)
     )
-    tl.atomic_or(
-        status,
-        64,
-        mask=tl.sum((live & ~found).to(tl.int32), axis=0) != 0,
-    )
-    height = tl.load(image_sizes + document * 2, mask=found, other=1)
-    width = tl.load(image_sizes + document * 2 + 1, mask=found, other=1)
-    level = tl.load(levels + document, mask=found, other=0)
+    height = tl.load(image_sizes + document * 2, mask=live, other=1)
+    width = tl.load(image_sizes + document * 2 + 1, mask=live, other=1)
+    level = tl.load(levels + document, mask=live, other=0)
     exponent = tl.where(scale <= 1, level, level - scale + 1)
     span = 1 << tl.maximum(exponent, 0)
     cells = ((height + span - 1) // span) * ((width + span - 1) // span)
@@ -587,15 +581,15 @@ def _finalize_sparse_ztc_rows_kernel(
         CELLS_PER_BRICK,
     )
     scalar_count = valid_cells * tl.where(scale == 0, CHANNELS, 3 * CHANNELS)
-    tl.store(valid_counts + row, scalar_count, mask=found)
+    tl.store(valid_counts + row, scalar_count, mask=live)
     is_significant = tl.load(coefficient_support + low, mask=found, other=False)
-    tl.store(significant + row, is_significant, mask=found)
+    tl.store(significant + row, is_significant, mask=live)
     packed = tl.zeros(row.shape, tl.int32)
     for bit in range(4):
         packed |= (
-            tl.load(route_mask_bits + row * 4 + bit, mask=found, other=0) > 0
+            tl.load(route_mask_bits + row * 4 + bit, mask=live, other=0) > 0
         ).to(tl.int32) << bit
-    tl.store(successor_masks + row, packed.to(tl.uint8), mask=found)
+    tl.store(successor_masks + row, packed.to(tl.uint8), mask=live)
     square_sum = tl.zeros(row.shape, tl.float32)
     nonzero_count = tl.zeros(row.shape, tl.int64)
     for column in range(ROW_WIDTH):
@@ -604,17 +598,17 @@ def _finalize_sparse_ztc_rows_kernel(
             mask=found & (column < scalar_count),
             other=0.0,
         )
-        tl.store(values + row * ROW_WIDTH + column, value, mask=found)
+        tl.store(values + row * ROW_WIDTH + column, value, mask=live)
         square_sum += value.to(tl.float32) * value.to(tl.float32)
         nonzero_count += (value != 0.0).to(tl.int64)
     statistic_index = scale * document_capacity + document
     count_index = scale * documents + document
-    tl.atomic_add(scale_document_counts + count_index, 1, mask=found)
+    tl.atomic_add(scale_document_counts + count_index, 1, mask=live)
     tl.atomic_add(
-        scale_squared_sums + statistic_index, square_sum, mask=found
+        scale_squared_sums + statistic_index, square_sum, mask=live
     )
     tl.atomic_add(
-        scale_nonzero_counts + statistic_index, nonzero_count, mask=found
+        scale_nonzero_counts + statistic_index, nonzero_count, mask=live
     )
 
 
@@ -1364,7 +1358,6 @@ def finalize_sparse_ztc_rows(
     scale_squared_sums: torch.Tensor,
     scale_valid_counts: torch.Tensor,
     scale_nonzero_counts: torch.Tensor,
-    status: torch.Tensor,
     *,
     scale_count: int,
     cells_per_brick: int,
@@ -1418,7 +1411,6 @@ def finalize_sparse_ztc_rows(
         metadata_counts,
         scale_squared_sums,
         scale_nonzero_counts,
-        status,
         coefficient_document_ids.shape[0],
         route_document_ids.shape[0],
         documents,

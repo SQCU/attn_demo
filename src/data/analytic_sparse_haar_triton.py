@@ -236,7 +236,6 @@ def publish_sparse_haar_candidates(
         workspace.ground_truth_scale_squared_sums,
         workspace.ground_truth_scale_valid_counts,
         workspace.ground_truth_scale_nonzero_counts,
-        workspace.status,
         scale_count=maximum_scale_count,
         cells_per_brick=cells_per_brick,
         channels=channels,

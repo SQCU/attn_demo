@@ -1283,8 +1283,6 @@ def retire_batch(
             raise RuntimeError(
                 "analytic source partition stack is shallower than geometry"
             )
-        if status & 64:
-            raise RuntimeError("a ZTC route key has no coefficient contribution")
         with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
             slot.workspace = _allocate_workspace(
                 source,
