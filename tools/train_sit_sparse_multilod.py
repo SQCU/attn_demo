@@ -396,52 +396,95 @@ def train(
     if checkpoint is None:
         evaluation_publisher.enqueue("initial_evaluation")
 
+    training_fraction = min(
+        1.0,
+        float(state["training_seconds"])
+        / max(float(training["maximum_training_seconds"]), 1.0e-12),
+    )
+    a_quality = estimator_probability_from_route_nll(
+        float(state["a_ground_truth_nll_ema"])
+    )
+    b_quality = estimator_probability_from_route_nll(
+        float(state["b_ground_truth_nll_ema"])
+    )
+    sampled_distribution = task_distribution.values(
+        training_fraction,
+        a_quality=a_quality,
+        b_quality=b_quality,
+    )
+    current = stage_source(
+        data_module,
+        configuration,
+        images_seen=int(state["images_seen"]),
+        scale_count=curriculum.active_scale_count,
+        rank=rank,
+        island_id=island_id,
+        island_count=island_count,
+        a_estimator_probability=sampled_distribution["a_probability"],
+        b_estimator_probability=sampled_distribution["b_probability"],
+        rvq_sampling_temperature=sampled_distribution["rvq_temperature"],
+        rvq_prefix_dropout_probability=sampled_distribution[
+            "rvq_prefix_dropout_probability"
+        ],
+        minimum_rvq_prefix_tokens=minimum_rvq_prefix_tokens,
+        maximum_rvq_prefix_tokens=(
+            model.config.epsilon_ztc_field.rvq_stage_count
+        ),
+        policy_rng_counter=int(state["steps"]),
+        policy_seed=policy_seed,
+    )
+
     while True:
         reporter.begin_step()
         curriculum_controller.drain_ready()
         overflow_observation.drain_ready()
-        training_fraction = min(
+        coefficients = retire_source(data_module, current[2])
+        reporter.end_phase("source_coefficient_production")
+
+        next_training_fraction = min(
             1.0,
             float(state["training_seconds"])
             / max(float(training["maximum_training_seconds"]), 1.0e-12),
         )
-        a_quality = estimator_probability_from_route_nll(
+        next_a_quality = estimator_probability_from_route_nll(
             float(state["a_ground_truth_nll_ema"])
         )
-        b_quality = estimator_probability_from_route_nll(
+        next_b_quality = estimator_probability_from_route_nll(
             float(state["b_ground_truth_nll_ema"])
         )
-        sampled_distribution = task_distribution.values(
-            training_fraction,
-            a_quality=a_quality,
-            b_quality=b_quality,
+        next_sampled_distribution = task_distribution.values(
+            next_training_fraction,
+            a_quality=next_a_quality,
+            b_quality=next_b_quality,
         )
-        current = stage_source(
+        next_source = stage_source(
             data_module,
             configuration,
-            images_seen=int(state["images_seen"]),
+            images_seen=int(state["images_seen"]) + image_stride,
             scale_count=curriculum.active_scale_count,
             rank=rank,
             island_id=island_id,
             island_count=island_count,
-            a_estimator_probability=sampled_distribution["a_probability"],
-            b_estimator_probability=sampled_distribution["b_probability"],
-            rvq_sampling_temperature=sampled_distribution[
+            a_estimator_probability=next_sampled_distribution[
+                "a_probability"
+            ],
+            b_estimator_probability=next_sampled_distribution[
+                "b_probability"
+            ],
+            rvq_sampling_temperature=next_sampled_distribution[
                 "rvq_temperature"
             ],
-            rvq_prefix_dropout_probability=sampled_distribution[
+            rvq_prefix_dropout_probability=next_sampled_distribution[
                 "rvq_prefix_dropout_probability"
             ],
             minimum_rvq_prefix_tokens=minimum_rvq_prefix_tokens,
             maximum_rvq_prefix_tokens=(
                 model.config.epsilon_ztc_field.rvq_stage_count
             ),
-            policy_rng_counter=int(state["steps"]),
+            policy_rng_counter=int(state["steps"]) + 1,
             policy_seed=policy_seed,
         )
         reporter.end_phase("source_operand_staging")
-        coefficients = retire_source(data_module, current[2])
-        reporter.end_phase("source_coefficient_production")
         documents = coefficients.document_scale_counts.shape[0]
         scales = coefficients.ground_truth_scale_squared_sums.shape[1]
         rows = coefficients.values.shape[0]
@@ -699,6 +742,9 @@ def train(
         data_module.release_coefficient_program(
             current[2], torch.cuda.current_stream(device)
         )
+        current = next_source
+        training_fraction = next_training_fraction
+        sampled_distribution = next_sampled_distribution
 
         expired = float(state["training_seconds"]) >= maximum_seconds
         outer_boundary = (
@@ -720,6 +766,10 @@ def train(
             evaluation_publisher.enqueue("periodic_evaluation")
             next_checkpoint += checkpoint_interval
 
+    retire_source(data_module, current[2])
+    data_module.release_coefficient_program(
+        current[2], torch.cuda.current_stream(device)
+    )
     curriculum_controller.finish()
     overflow_observation.finish()
     state["resolution_curriculum"] = curriculum.state_dict()
