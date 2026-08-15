@@ -505,51 +505,91 @@ def _text_region_alpha(
         glyph_left = tl.load(record + 1, mask=found, other=0).to(tl.int64)
         glyph_top = tl.load(record + 2, mask=found, other=0).to(tl.int64)
         leaf_glyph = found & (size == 1)
-        coverage = tl.load(coverage_offsets + phase_glyph, mask=leaf_glyph, other=0).to(tl.int64)
-        coverage_stop = tl.load(coverage_offsets + phase_glyph + 1, mask=leaf_glyph, other=0).to(tl.int64)
-        covering = leaf_glyph & (coverage < coverage_stop)
-        while tl.sum(covering.to(tl.int32), axis=0) > 0:
-            base_row = glyph_top + tl.load(
-                coverage_y + coverage, mask=covering, other=0
+        coverage_start = tl.load(
+            coverage_offsets + phase_glyph, mask=leaf_glyph, other=0
+        ).to(tl.int64)
+        coverage_stop = tl.load(
+            coverage_offsets + phase_glyph + 1, mask=leaf_glyph, other=0
+        ).to(tl.int64)
+        sample_scene_row = tl.floor(
+            (top.to(tl.float32) + 0.5) * scene_height.to(tl.float32)
+            / query_height.to(tl.float32)
+        )
+        sample_scene_column = tl.floor(
+            (left.to(tl.float32) + 0.5) * scene_width.to(tl.float32)
+            / query_width.to(tl.float32)
+        )
+        for channel in range(CHANNELS_TL):
+            channel_offset = channel - 1
+            sample_row = tl.floor(
+                (sample_scene_row - glyph_offset_y) / glyph_scale
+                - channel_offset * shift_y
             ).to(tl.int64)
-            base_column = glyph_left + tl.load(
-                coverage_x + coverage, mask=covering, other=0
+            sample_column = tl.floor(
+                (sample_scene_column - glyph_offset_x) / glyph_scale
+                - channel_offset * shift_x
             ).to(tl.int64)
-            base_alpha = tl.load(coverage_alpha + coverage, mask=covering, other=0).to(tl.float32) * contrast
-            sample_scene_row = tl.floor(
-                (top.to(tl.float32) + 0.5) * scene_height.to(tl.float32)
-                / query_height.to(tl.float32)
-            )
-            sample_scene_column = tl.floor(
-                (left.to(tl.float32) + 0.5) * scene_width.to(tl.float32)
-                / query_width.to(tl.float32)
-            )
-            for channel in range(3):
-                channel_offset = channel - 1
-                sample_row = tl.floor(
-                    (sample_scene_row - glyph_offset_y) / glyph_scale
-                    - channel_offset * shift_y
+            relative_row = sample_row - glyph_top
+            relative_column = sample_column - glyph_left
+            target = (relative_row << 32) | relative_column
+            low = coverage_start
+            high = coverage_stop
+            searching_coverage = leaf_glyph & (low < high)
+            while tl.sum(searching_coverage.to(tl.int32), axis=0) > 0:
+                middle = (low + high) // 2
+                candidate = (
+                    tl.load(
+                        coverage_y + middle,
+                        mask=searching_coverage,
+                        other=0,
+                    ).to(tl.int64)
+                    << 32
+                ) | tl.load(
+                    coverage_x + middle,
+                    mask=searching_coverage,
+                    other=0,
                 ).to(tl.int64)
-                sample_column = tl.floor(
-                    (sample_scene_column - glyph_offset_x) / glyph_scale
-                    - channel_offset * shift_x
-                ).to(tl.int64)
-                selected = covering & (
-                    base_row == sample_row
-                ) & (
-                    base_column == sample_column
-                ) & (base_alpha > 0.0)
-                contribution = tl.minimum(
-                    255, tl.floor(base_alpha + 0.5).to(tl.int64)
+                lower = searching_coverage & (candidate < target)
+                low = tl.where(lower, middle + 1, low)
+                high = tl.where(
+                    searching_coverage & ~lower, middle, high
                 )
-                if channel == 0:
-                    alpha0 = tl.where(selected, _combine_alpha(alpha0, contribution), alpha0)
-                elif channel == 1:
-                    alpha1 = tl.where(selected, _combine_alpha(alpha1, contribution), alpha1)
-                else:
-                    alpha2 = tl.where(selected, _combine_alpha(alpha2, contribution), alpha2)
-            coverage += covering.to(tl.int64)
-            covering = leaf_glyph & (coverage < coverage_stop)
+                searching_coverage = leaf_glyph & (low < high)
+            selected = leaf_glyph & (low < coverage_stop)
+            selected_key = (
+                tl.load(coverage_y + low, mask=selected, other=-1).to(
+                    tl.int64
+                )
+                << 32
+            ) | tl.load(
+                coverage_x + low, mask=selected, other=-1
+            ).to(tl.int64)
+            selected &= selected_key == target
+            source_alpha = tl.load(
+                coverage_alpha + low, mask=selected, other=0
+            ).to(tl.float32) * contrast
+            contribution = tl.minimum(
+                255, tl.floor(source_alpha + 0.5).to(tl.int64)
+            )
+            selected &= contribution > 0
+            if channel == 0:
+                alpha0 = tl.where(
+                    selected,
+                    _combine_alpha(alpha0, contribution),
+                    alpha0,
+                )
+            elif channel == 1:
+                alpha1 = tl.where(
+                    selected,
+                    _combine_alpha(alpha1, contribution),
+                    alpha1,
+                )
+            else:
+                alpha2 = tl.where(
+                    selected,
+                    _combine_alpha(alpha2, contribution),
+                    alpha2,
+                )
         descend = intersects & ~is_leaf
         ascending_node = node_index
         ascending = scanning & ~descend & ((ascending_node & 1) == 1)
